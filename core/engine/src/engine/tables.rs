@@ -41,6 +41,10 @@ macro_rules! tables {
 }
 
 tables! {
+    /// The paths table (`apply::paths`), its subjects the held split commits.
+    paths: crate::apply::paths::Table = |st: &State| crate::apply::paths::table(&st.ix.commits);
+    /// The retake table (`flows::retake`), its subjects `Indexes::untaken`.
+    retake: crate::flows::RetakeTable = |st: &State| crate::flows::retake_table(&st.ix.untaken);
     /// The addenda gather table (`flows::addenda`), its subjects the held removals.
     addenda: crate::flows::addenda::Table = |st: &State| crate::flows::addenda::table(&st.ix.commits);
     /// The validity table (`apply::validity`), its subjects the held commits.

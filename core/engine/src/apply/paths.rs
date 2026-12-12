@@ -2,17 +2,16 @@
 //! Per consumer). A thing's path is header data: a node judging the thing's parts opens its entry
 //! with the path key an encryption of the thing's parts carried (`CommitBlob::keys`), else with
 //! the read roles secrets it holds of the things up the thing's record chain. A thing whose path
-//! opens to a bad list, or opens nowhere here, has its parts judged invalid (`View::paths`);
-//! one opening nowhere here waits (`Wait`) and is opened again when a roles secret or a record
-//! that may open it moves (`refresh`) or a late encryption brings its key (`atomic::join_late`),
-//! and decided again when a record or roles secret that may have opened it goes (`openers_gone`):
-//! what a node decided of paths is a function of what it holds, live as a load decides it.
+//! opens to a bad list, or opens nowhere here, has its parts judged invalid (`View::paths`); what
+//! a node decides of each held split commit's paths is a verdict over what it holds (`Table`),
+//! so one opening nowhere waits until a key, roles secret or record opens it, and one opened goes
+//! back to waiting as what opened it goes.
 
-use crate::engine::State;
-use crate::engine::{Core, Decided, Tx};
-use osis_base::Tid;
+use crate::engine::judge::Judge;
+use crate::engine::{Decided, State, Tx};
+use osis_base::{CommitId, Tid};
 use osis_commit::{Header, ThingPath};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The path commit header `h` states for the thing `t` at place `i`, opened here: under `key`
@@ -79,174 +78,57 @@ fn known(p: ThingPath) -> Option<osis_commit::Path> {
     }
 }
 
-/// Whether a split commit's view leaves a thing undecided (`decided`).
-pub(crate) fn undecided(h: &Header, paths: Option<&Decided>) -> bool {
-    paths.is_some_and(|p| h.things().iter().any(|t| !p.contains_key(t)))
+/// The paths table's place in the fixed order (`memo::Verdicts`): beside validity, which reads
+/// what it decides.
+pub(crate) const STRATUM: u8 = 3;
+
+/// The paths table (`Tables::paths`): what this node decides of each held split commit's paths
+/// (`decided`).
+pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Option<Arc<Decided>>>;
+
+/// A new table, its subjects the held split commits.
+pub(crate) fn table(commits: &crate::engine::Commits) -> Table {
+    osis_base::memo::Verdicts::new("paths", STRATUM, commits.feed(), commits.removals())
 }
 
-/// What the node holds of the things `open` tries for the things of commit `id` whose paths open
-/// nowhere here: per such thing, per thing up its record chain, the epochs of its own secrets
-/// whose roles secret is held (`Indexes::secrets`). What may open an entry, read from stamped
-/// containers alone (no state, no derivation): a `memo::Effects` following it is due exactly when
-/// one of them moves (a record learned up a chain, a thing's secrets).
-fn openers(core: &Core, id: &osis_base::CommitId) -> Openers {
-    let Some(m) = core.ix.commits.get(id) else { return Vec::new() };
-    let Some(paths) = m.view.paths.as_deref() else { return Vec::new() };
-    let mut undecided: Vec<Tid> = m.view.aspects.iter().map(|a| a.tid).filter(|t| !paths.contains_key(t)).collect();
-    undecided.dedup();
-    let mut out = Vec::new();
-    for t in undecided {
-        for cur in up_chain(core, &t) {
-            let own = core.ix.secrets.get(&cur).map(|e| e.read.epochs().filter(|(ep, _)| e.read.roles_secret(ep).is_some()).map(|(ep, _)| *ep).collect()).unwrap_or_default();
-            out.push((cur, own));
-        }
-    }
-    out
-}
-
-type Openers = Vec<(Tid, Vec<osis_crypto::Epoch>)>;
-
-/// The wait of held split commits with a thing whose path opens nowhere here
-/// (`Indexes::paths_unknown`): each followed (`memo::Effects`) by what may open it
-/// (`openers`), opened again only when that moves (notes/sync-facade.md Pending). In memory only:
-/// a rollback and an open rebuilding the index build it again from `paths_unknown`, trying each
-/// commit there once (what moved since its view was decided is unknown: a rollback may come
-/// between a commit's judging and a roles secret's arrival); an open from the persisted index
-/// takes each as tried (`follow_loaded`).
-#[derive(Clone)]
-pub(crate) struct Wait {
-    fx: osis_base::memo::Effects<osis_base::CommitId, Openers>,
-    /// `paths_unknown`'s additions since: followed, and tried at their first settle.
-    added: osis_base::memo::Feed<osis_base::CommitId>,
-}
-
-impl Wait {
-    /// Following every commit in `paths_unknown`, none settled yet.
-    fn new(core: &Core) -> Wait {
-        let mut fx = osis_base::memo::Effects::new("paths: wait");
-        for id in core.ix.paths_unknown.iter() {
-            fx.want(*id);
-        }
-        Wait { fx, added: core.ix.paths_unknown.feed() }
+/// What this node decides of held split commit `id`'s paths now (`decided`): under the path keys
+/// its record's encryptions carry, else under the roles secrets held up each thing's record
+/// chain. Its fixed facts are read (`Commits::get`): its own act moves them, judged once more. A
+/// record that fails to read leaves the held decision.
+fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Option<Arc<Decided>> {
+    let (h, held) = j.st().ix.commits.get(id).map(|m| (m.header.clone(), m.view.paths.clone()))?;
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("paths: judged", 1);
+    match j.get_commit(id) {
+        Ok(Some(b)) => decided(j.st(), &h, &b.keys),
+        _ => held,
     }
 }
 
-/// An open from the persisted index: the wait follows each commit in `paths_unknown` as tried,
-/// its view decided against what the store holds with it (no wake was missed at a durable
-/// transaction's end: `missed`). Decodes no header.
-pub(crate) fn follow_loaded(tx: &mut Tx<'_>) {
-    let mut w = Wait::new(tx.core);
-    let core: &Core = tx.core;
-    for id in w.fx.due() {
-        w.fx.settle(&id, || openers(core, &id));
+/// Brings each held split commit's view into line with the paths table (`judge`): where it
+/// decides otherwise than the view, the view takes it and its parts are judged again
+/// (`set_paths`). A path that opens nowhere here waits as the view's absent entry, opened as
+/// what may open it arrives, decided again as it goes: what a node decided of paths is a function
+/// of what it holds, live as a load decides it.
+pub(crate) fn settle(tx: &mut Tx<'_>) {
+    let Some(mut t) = tx.core.tables.paths.take() else { return };
+    if !t.may_be_due() {
+        tx.core.tables.paths = Some(t);
+        return;
     }
-    tx.core.paths_wait = Some(w);
-}
-
-/// Opens again the paths of the held split commits waiting in `Indexes::paths_unknown` whose
-/// openers moved (`Wait`): where more are decided, a commit's view takes them and its parts are
-/// judged again. Such a thing has no key held (a held part carries its own), so only roles
-/// secrets are tried. Costs the commits whose openers moved, never the commits waiting (but
-/// each once where the wait is built again).
-pub(crate) fn refresh(tx: &mut Tx<'_>) {
-    let mut w = tx.core.paths_wait.take().unwrap_or_else(|| Wait::new(tx.core));
-    for id in w.added.added() {
-        if tx.core.ix.paths_unknown.contains(&id) {
-            w.fx.want(id);
-        }
-    }
-    for id in w.fx.due() {
-        if !tx.core.ix.paths_unknown.contains(&id) {
-            w.fx.unwant(&id);
-            continue;
-        }
-        let core: &Core = tx.core;
-        let moved = w.fx.settle(&id, || {
-            osis_base::costs::count("paths: waits settled", 1);
-            openers(core, &id)
-        });
-        // tried at its first settle (followed anew) and whenever its openers move
-        if moved.is_some() {
-            reopen(tx, &id);
-            if !tx.core.ix.paths_unknown.contains(&id) {
-                w.fx.unwant(&id);
-            }
-        }
-    }
-    tx.core.paths_wait = Some(w);
-}
-
-/// Debug builds, after every durable transaction and at an engine's drop: no wake of the wait was
-/// missed. No thing of a commit waiting in `Indexes::paths_unknown` has an entry a fresh attempt
-/// with what is held now opens. `Some`: the first that does.
-#[cfg(debug_assertions)]
-pub(crate) fn missed(tx: &mut Tx<'_>) -> crate::Result<Option<String>> {
-    let core: &Core = tx.core;
-    for id in core.ix.paths_unknown.iter() {
-        let Some(m) = core.ix.commits.get(id) else { return Ok(Some(format!("{id:?} waits, not held"))) };
-        let h = m.header.clone();
-        let known = m.view.paths.as_deref();
-        for (i, t) in h.things().into_iter().enumerate() {
-            if known.is_some_and(|p| !p.contains_key(&t))
-                && let Some(p) = open(core, &h, None, i, &t)
-            {
-                return Ok(Some(format!("{id:?} waits on {t:?}, whose entry opens to {p:?}")));
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Tries the roles secrets held on commit `id`'s things whose paths open nowhere here.
-fn reopen(tx: &mut Tx<'_>, id: &osis_base::CommitId) {
-    let Some(m) = tx.core.ix.commits.get(id).cloned() else { return };
-    osis_base::costs::count("paths: commits opened again", 1);
-    let h = m.header.clone();
-    let mut now = m.view.paths.as_deref().cloned().unwrap_or_default();
-    let before = now.len();
-    for (i, t) in h.things().into_iter().enumerate() {
-        if !now.contains_key(&t)
-            && let Some(p) = open(tx.core, &h, None, i, &t)
-        {
-            now.insert(t, known(p));
-        }
-    }
-    if now.len() != before {
-        set_paths(tx, id, Some(Arc::new(now)));
-    }
-}
-
-/// Openers went (records forgotten, read secrets dropped): each held split commit with an entry
-/// decided on a thing of `opened` (the things going, found before they went) has its paths decided again from what is held now (the keys its record
-/// keeps, the roles secrets and records left), as a load decides them; a thing whose entry opens
-/// nowhere now waits (`Wait`). With `refresh` (openers arriving), what a node decided of paths
-/// is a function of what it holds. O(the commits on `opened`).
-pub(crate) fn openers_gone(tx: &mut Tx<'_>, opened: &BTreeSet<Tid>) -> crate::Result<()> {
-    let core: &Core = tx.core;
-    let ids: BTreeSet<osis_base::CommitId> = opened.iter().flat_map(|t| core.on_thing(t)).filter(|id| core.ix.commits.get(id).is_some_and(|m| m.view.paths.as_deref().is_some_and(|p| p.keys().any(|t| opened.contains(t))))).collect();
-    for id in ids {
-        let Some(blob) = tx.get_commit(&id)? else { continue };
-        let Some(m) = tx.core.ix.commits.get(&id) else { continue };
-        let h = m.header.clone();
-        let paths = decided(tx.core, &h, &blob.keys);
-        if paths == m.view.paths {
-            continue;
-        }
-        if undecided(&h, paths.as_deref()) {
-            tx.core.ix.paths_unknown.insert(id);
-        }
+    let present = |tx: &mut Tx<'_>, k: &CommitId| tx.core.ix.commits.get(k).is_some_and(|m| m.header.is_split());
+    let due = t.due(tx, present, |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.view.paths == *v));
+    let out: Vec<(CommitId, Option<Arc<Decided>>)> = due.into_iter().filter_map(|c| Some((c, t.verdict(&c)?))).collect();
+    tx.core.tables.paths = Some(t);
+    for (id, paths) in out {
         set_paths(tx, &id, paths);
     }
-    Ok(())
 }
 
-/// Commit `id`'s view with the paths decided here `paths`: its parts judged again, and it leaves
-/// `Indexes::paths_unknown` once none is undecided.
-pub(crate) fn set_paths(tx: &mut Tx<'_>, id: &osis_base::CommitId, paths: Option<Arc<Decided>>) {
+/// Commit `id`'s view with the paths decided here `paths`: its parts judged again.
+fn set_paths(tx: &mut Tx<'_>, id: &CommitId, paths: Option<Arc<Decided>>) {
+    osis_base::costs::count("paths: decided again", 1);
     let Some(mut m) = tx.core.ix.commits.get(id).cloned() else { return };
-    if !undecided(&m.header, paths.as_deref()) {
-        tx.core.ix.paths_unknown.remove(id);
-    }
     m.view = Arc::new(crate::engine::View { paths, ..(*m.view).clone() });
     let h = m.header.clone();
     let v = crate::apply::validity::parts_valid(tx.core, &h, &m.view, id);

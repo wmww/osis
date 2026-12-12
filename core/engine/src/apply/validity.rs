@@ -1088,7 +1088,7 @@ pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<
     let mut out: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     let mut guard = osis_base::loop_guard::LoopGuard::new("validity::rejudge_all");
     loop {
-        super::paths::refresh(tx);
+        super::paths::settle(tx);
         let flipped = rejudge_once(tx, rebuild, judged)?;
         // each pass after the first follows a verdict an act moved, and no verdict reads back
         // through itself: bounded by the held commits

@@ -268,29 +268,8 @@ pub(crate) struct Waits {
     /// (`atomic::wait_again`).
     named_follow: EpochFollow,
     /// Epochs `named_due` stopped following in the transaction running: a rollback, which
-    /// brings back the commits naming them, follows them again (`retake_rolled_back`).
+    /// brings back the commits naming them, follows them again (`named_rolled_back`).
     unnamed: Vec<(Tid, osis_crypto::Epoch)>,
-    /// Things whose applied boxes gave secrets the node's roles did not give then
-    /// (`rotation::may_take_role`), with the roles kept out: taken again once they do
-    /// (`flows::retake`). In memory: the open's `reopen_all` refuses and lists
-    /// them again.
-    untaken: BTreeMap<Tid, BTreeSet<Role>>,
-    /// Entries `retaken` took off `untaken` in the transaction running: a rollback lists them
-    /// again (`Core::rollback_to`; the secrets they gave are rolled back), a commit forgets them.
-    retaking: Vec<(Tid, BTreeSet<Role>)>,
-    /// Each `untaken` entry's `may_take_role`, followed by what it read (`untaken_due`), so a
-    /// call judges only the entries whose inputs moved.
-    untaken_follow: UntakenFollow,
-}
-
-/// `Waits::untaken_follow`.
-#[derive(Clone)]
-struct UntakenFollow(Effects<(Tid, Role), bool>);
-
-impl Default for UntakenFollow {
-    fn default() -> Self {
-        UntakenFollow(Effects::new("retake: judged"))
-    }
 }
 
 /// `Waits::named_follow`.
@@ -353,77 +332,16 @@ impl Waits {
         out
     }
 
-    /// Reading `thing`'s `secrets.0` gave `roles` otherwise than the node holds them, which its
-    /// roles kept as they were (`Core::ingest_view`); `whole`: the state was read whole, so these
-    /// are all it keeps out (none once the state goes).
-    pub fn untaken(&mut self, thing: Tid, roles: BTreeSet<Role>, whole: bool) {
-        if whole && let Some(rs) = self.untaken.remove(&thing) {
-            for r in rs {
-                self.untaken_follow.0.unwant(&(thing, r));
-            }
-        }
-        for r in &roles {
-            self.untaken_follow.0.want((thing, *r));
-        }
-        if !roles.is_empty() {
-            self.untaken.entry(thing).or_default().extend(roles);
-        }
-    }
-
-    /// How many things are listed (`Engine::retake_listed`).
-    pub fn untaken_len(&self) -> usize {
-        self.untaken.len()
-    }
-
-    /// The untaken things where `may` allows a role kept out: of the entries judged afresh, those
-    /// listed since or whose judgement's reads moved (`may` reads only stamped state).
-    pub fn untaken_due(&mut self, may: impl Fn(&Tid, Role) -> bool) -> Vec<Tid> {
-        let mut out = BTreeSet::new();
-        for (a, r) in self.untaken_follow.0.due() {
-            if !self.untaken.get(&a).is_some_and(|rs| rs.contains(&r)) {
-                self.untaken_follow.0.unwant(&(a, r));
-                continue;
-            }
-            let now = match self.untaken_follow.0.settle(&(a, r), || may(&a, r)) {
-                Some((_, now)) => now,
-                None => self.untaken_follow.0.current(&(a, r)).unwrap_or(false),
-            };
-            if now {
-                out.insert(a);
-            }
-        }
-        out.into_iter().collect()
-    }
-
-    /// `thing`, taken off the untaken list (opened again).
-    pub fn retaken(&mut self, thing: &Tid) {
-        if let Some(rs) = self.untaken.remove(thing) {
-            for r in &rs {
-                self.untaken_follow.0.unwant(&(*thing, *r));
-            }
-            self.retaking.push((*thing, rs));
-        }
-    }
-
-    /// The transaction committed: what `retaken` took stays taken, and an epoch `named_due`
-    /// stopped following stays so.
-    pub fn retake_committed(&mut self) {
-        self.retaking.clear();
+    /// The transaction committed: an epoch `named_due` stopped following stays so.
+    pub fn named_committed(&mut self) {
         self.unnamed.clear();
     }
 
-    /// The transaction (or a step of it) rolled back: what `retaken` took is listed again (a
-    /// superset is harmless: `flows::retake` judges each entry again), and the epochs
-    /// `named_due` stopped following are followed again.
-    pub fn retake_rolled_back(&mut self) {
+    /// The transaction (or a step of it) rolled back: the epochs `named_due` stopped following
+    /// are followed again.
+    pub fn named_rolled_back(&mut self) {
         for k in self.unnamed.drain(..) {
             self.named_follow.0.want(k);
-        }
-        for (a, rs) in self.retaking.drain(..) {
-            for r in &rs {
-                self.untaken_follow.0.want((a, *r));
-            }
-            self.untaken.entry(a).or_default().extend(rs);
         }
     }
 

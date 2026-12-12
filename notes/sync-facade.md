@@ -18,7 +18,7 @@ The rule: notes/sync.md, Arriving early; spec/commits.md §4 Examined again. Eve
 
 Outside the table:
 - Blob waits (`apply::walks`): a slot's walk lacking a blob, taken on by `walks::round`.
-- A path waiting (`apply::paths::Wait`, its doc): `paths::refresh` at each `rejudge_all` and at load.
+- A path waiting: the paths table (`apply::paths::Table`), settled at each `rejudge_all`, at load and at the transaction's end.
 - A box the reading-only budget refused: room, read at every step end (`waits::arrivals`).
 - What arrives outside the node closure is judged for what a held thing needs once the passes in flight as it came end (`retention::needed`, `Since`); every arrival comes inside a pass (a complete pass; a delivery, each read of a connection, open until no message it brought is in hand and nothing its step asked is unanswered, an ask for `ASKED_MS` at most, `Driver::delivering`, `Streams::deliveries`, so no peer keeps one open by sending more or answering slowly; a hand-taking call such as `Osis::grant_keys`, `Engine::open_pass`), so one with none in flight is judged at once.
 

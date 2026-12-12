@@ -442,23 +442,43 @@ fn reread(tx: &mut Tx<'_>, thing: &Tid, boxes: &[osis_base::Value]) -> Result<bo
     Ok(crate::apply::keys::reread_invalid(tx, thing)? | learned)
 }
 
+/// The retake table's place in the fixed order (`memo::Verdicts`): with the flows.
+const RETAKE_STRATUM: u8 = 6;
+
+/// The retake table (`Tables::retake`): whether the node's roles now give a role each untaken
+/// thing's boxes were kept out of (`may_retake`).
+pub(crate) type RetakeTable = osis_base::memo::Verdicts<Tid, bool>;
+
+/// A new table, its subjects the keys of `Indexes::untaken`.
+pub(crate) fn retake_table(untaken: &crate::engine::maps::JMap<Tid, BTreeSet<Role>>) -> RetakeTable {
+    osis_base::memo::Verdicts::new("retake: judged", RETAKE_STRATUM, untaken.feed(), untaken.removals())
+}
+
+/// Whether the node's roles now give `a` a role its boxes were kept out of
+/// (`rotation::may_take_role`).
+fn may_retake(st: &crate::engine::State, a: &Tid) -> bool {
+    st.ix.untaken.get(a).is_some_and(|rs| rs.iter().any(|r| crate::rotation::may_take_role(st, a, *r)))
+}
+
 /// Re-opens the `secrets.0` of every thing whose applied boxes gave secrets `rotation::may_take_role`
-/// kept out (`Waits::untaken`) where the node's roles now give them: a box applied before the
-/// grant that makes it the node's (a rotation by another admin, a re-seal) is taken once the grant
-/// applies. Called wherever roles may have grown (`apply::rejudged`).
+/// kept out (`Indexes::untaken`) where the node's roles now give them (the retake table): a box
+/// applied before the grant that makes it the node's (a rotation by another admin, a re-seal) is
+/// taken once the grant applies. Called wherever roles may have grown (`apply::rejudged`).
 /// Invariant: nothing opens here that `ingest_view` would not take now (each box is judged by
-/// `may_take_role` again as it opens; the list only says which things to try), and the work is one
-/// `may_take_role` per listed thing and role kept out, never per held thing, and only where its inputs moved (`retake: judged`).
+/// `may_take_role` again as it opens; the list only says which things to try), and the work is
+/// one judgement per listed thing whose reads moved, never per held thing (`retake: judged`).
 /// Whether any was due.
 pub(crate) fn retake(tx: &mut Tx<'_>) -> Result<bool> {
-    osis_base::costs::count("retake: calls", 1);
-    let mut waits = std::mem::take(&mut tx.core.waits);
-    let core = &*tx.core;
-    let due = waits.untaken_due(|a, r| crate::rotation::may_take_role(core, a, r));
-    tx.core.waits = waits;
+    let Some(mut t) = tx.core.tables.retake.take() else { return Ok(false) };
+    if !t.may_be_due() {
+        tx.core.tables.retake = Some(t);
+        return Ok(false);
+    }
+    let due = t.due(tx, |tx, a| tx.core.ix.untaken.contains_key(a), |tx, a| may_retake(crate::engine::judge::Judge::of(tx).st(), a), |_, _, may| !*may);
+    tx.core.tables.retake = Some(t);
     let any = !due.is_empty();
     for a in due {
-        tx.core.waits.retaken(&a);
+        tx.core.ix.untaken.remove(&a);
         observe_secrets(tx, &a)?;
     }
     Ok(any)

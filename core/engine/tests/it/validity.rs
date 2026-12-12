@@ -3536,6 +3536,17 @@ fn bob_writes_both(lp: &mut LocalPeer, d: Tid, p: Tid) -> (osis_base::CommitId, 
 
 /// `two_paths_world` with Bob's write of both made (`bob_writes_both`): D, P, its ID and opened
 /// form. Built once (`LocalPeer::cached`).
+/// Whether held split commit `id` has a thing whose path opens nowhere at `e` yet (`View::paths`).
+fn waits_on_path(e: &osis_engine::Engine, id: &osis_base::CommitId) -> bool {
+    let m = e.core.ix.commits.get(id).unwrap();
+    m.view.paths.as_ref().is_some_and(|p| m.header.things().iter().any(|t| !p.contains_key(t)))
+}
+
+/// How many held split commits wait on a path at `e` (`waits_on_path`).
+fn waiting_on_paths(e: &osis_engine::Engine) -> usize {
+    e.core.ix.commits.iter().filter(|(id, _)| waits_on_path(e, id)).count()
+}
+
 fn split_world() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_commit::CommitBlob)) {
     LocalPeer::cached("validity::split_world", || {
         let (mut lp, _, d, p) = two_paths_world();
@@ -3645,7 +3656,7 @@ fn a_sealed_split_commit_gives_each_reader_its_own_things_keys() {
         let things = c.header.things();
         let keys: Vec<Tid> = c.keys.keys().map(|i| things[*i]).collect();
         let paths = e.core.ix.commits.get(&id).unwrap().view.paths.clone().unwrap();
-        (keys, paths.get(&d).map(Option::is_some), paths.get(&p).map(Option::is_some), e.core.ix.paths_unknown.contains(&id))
+        (keys, paths.get(&d).map(Option::is_some), paths.get(&p).map(Option::is_some), waits_on_path(e, &id))
     };
     assert_eq!(stated(&mut lp, 2), (vec![p], None, Some(true), true), "Carol: P's key alone, D waits");
     assert_eq!(lp.peers[2].engine.get(&p, &ak("t:reg.0")).unwrap(), Some(s("on p")));
@@ -3982,10 +3993,9 @@ fn an_entry_opening_under_two_keys_judges_alike_in_any_order() {
 // the key the entry commits to): the roles-secret route. Bob's entry for D commits to a key of his
 // own, `mine`, its ciphertext also opening (to no list) under the key Alice derives from D's roles
 // secret. Holding P's section alone, Alice tries her roles secret: it is no key of D's entry, so
-// D's path waits (undecided, the commit in `paths_unknown`), as it does where D's section carries
-// a key the entry does not commit to; once D's section carrying `mine` comes, D's part is held,
-// its path opened (made-up things, so it waits unjudged). Every durable step checks that no waiting entry opens to a fresh attempt
-// (debug builds, `apply::paths::missed`).
+// D's path waits (undecided), as it does where D's section carries a key the entry does not
+// commit to; once D's section carrying `mine` comes, D's part is held, its path opened (made-up
+// things, so it waits unjudged).
 #[test]
 fn a_roles_secret_opens_an_entry_only_as_its_committed_key() {
     let (mut lp, (d, p, _, c)) = split_world();
@@ -4010,7 +4020,7 @@ fn a_roles_secret_opens_an_entry_only_as_its_committed_key() {
         w.peers[0].reexamine().unwrap();
         w.peers[0].engine.check_index();
         assert_eq!(state(&mut w), (false, before.clone()), "{name}: nothing of D is held");
-        assert!(w.peers[0].engine.core.ix.paths_unknown.contains(&id), "{name}: D's entry opens nowhere");
+        assert!(waits_on_path(&w.peers[0].engine, &id), "{name}: D's entry opens nowhere");
         assert_eq!(w.peers[0].engine.get(&p, &ak("t:reg.0")).unwrap(), Some(s("on p")), "{name}: P applies");
         unless_refused(w.peers[0].engine.ingest(&opened_sections(&f, &c, &[id_], &keyed(mine)), Vec::new()));
         w.peers[0].reexamine().unwrap();
@@ -4202,7 +4212,7 @@ fn a_split_commits_path_outlives_its_parts() {
         assert_eq!(e.get(&d, &ak("t:reg.0")).unwrap(), Some(s("on d")), "D stands ({reopened})");
         let paths = e.core.ix.commits.get(&id).unwrap().view.paths.clone().unwrap();
         assert_eq!((paths.get(&p).map(Option::is_some), paths.get(&d).map(Option::is_some)), (Some(true), Some(true)), "kept ({reopened})");
-        assert!(!e.core.ix.paths_unknown.contains(&id));
+        assert!(!waits_on_path(e, &id));
         e.check_index();
     }
 }
@@ -4291,7 +4301,7 @@ fn a_path_waiting_opens_when_its_roles_secret_comes() {
         unless_refused(lp.peers[2].engine.ingest(&only_p.encode(), Vec::new()));
         lp.peers[2].reexamine().unwrap();
         assert_eq!(lp.peers[2].engine.get(&p, &ak("t:reg.0")).unwrap(), Some(s("on p")));
-        assert!(lp.peers[2].engine.core.ix.paths_unknown.contains(&id), "D's path opens nowhere at Carol");
+        assert!(waits_on_path(&lp.peers[2].engine, &id), "D's path opens nowhere at Carol");
         if rolled_back {
             let r: osis_engine::Result<()> = lp.peers[2].engine.run(|tx| {
                 tx.core.touch();
@@ -4311,7 +4321,7 @@ fn a_path_waiting_opens_when_its_roles_secret_comes() {
         lp.tell_unless_held(2).unwrap();
         lp.peers[2].reexamine().unwrap();
         assert!(lp.peers[2].engine.epochs(&d).is_some_and(|e| !e.read.held_roles().is_empty()), "Carol holds D's roles secret");
-        assert!(!lp.peers[2].engine.core.ix.paths_unknown.contains(&id), "D's path opened (rolled back: {rolled_back})");
+        assert!(!waits_on_path(&lp.peers[2].engine, &id), "D's path opened (rolled back: {rolled_back})");
         assert_eq!(lp.peers[2].engine.core.ix.commits.get(&id).unwrap().view.paths.as_ref().unwrap().get(&d).map(Option::is_some), Some(true));
         lp.peers[2].engine.check_index();
     }
@@ -4329,7 +4339,7 @@ fn a_path_waiting_opens_when_a_pending_commit_gives_its_roles_secret() {
     let only_p = osis_commit::CommitBlob { keys: BTreeMap::from([(ip, c.keys[&ip])]), ..osis_commit::rewrite(&c, |ai| c.header.aspects[ai].tid != p) };
     unless_refused(lp.peers[2].engine.ingest(&only_p.encode(), Vec::new()));
     lp.peers[2].reexamine().unwrap();
-    assert!(lp.peers[2].engine.core.ix.paths_unknown.contains(&id), "D's path opens nowhere at Carol");
+    assert!(waits_on_path(&lp.peers[2].engine, &id), "D's path opens nowhere at Carol");
     let carol = lp.peers[2].engine.tid();
     lp.peers[0].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
     let grant = lp.peers[0].engine.grant(&d, &carol, &grant(Role::Read)).unwrap().commits;
@@ -4340,7 +4350,7 @@ fn a_path_waiting_opens_when_a_pending_commit_gives_its_roles_secret() {
         assert!(matches!(lp.peers[2].engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap(), osis_engine::Ingested::Pending(_, osis_engine::Reason::Drift)));
     }
     assert!(lp.peers[2].engine.epochs(&d).is_some_and(|e| e.read.epochs().any(|(ep, _)| e.read.roles_secret(ep).is_some())), "Carol reads D's roles secret");
-    assert!(!lp.peers[2].engine.core.ix.paths_unknown.contains(&id), "D's path opened");
+    assert!(!waits_on_path(&lp.peers[2].engine, &id), "D's path opened");
     assert_eq!(lp.peers[2].engine.core.ix.commits.get(&id).unwrap().view.paths.as_ref().unwrap().get(&d).map(Option::is_some), Some(true));
     lp.peers[2].engine.check_index();
 }
@@ -4366,11 +4376,11 @@ fn split_commits_waiting_on_a_path_cost_an_unrelated_write_nothing() {
             unless_refused(lp.peers[0].engine.ingest(&opened_sections(&f, &c, &[ip], &own(&c)), Vec::new()));
             lp.peers[0].reexamine().unwrap();
         }
-        assert_eq!(lp.peers[0].engine.core.ix.paths_unknown.len(), k);
+        assert_eq!(waiting_on_paths(&lp.peers[0].engine), k);
         osis_base::costs::take();
         put(&mut lp, 0, mine, &REG, &s("unrelated"));
         let costs = osis_base::costs::take();
-        ["paths: waits settled", "paths: commits opened again", "timeline: commits given"].map(|n| costs.iter().find(|x| x.0 == n).map_or(0, |x| x.2))
+        ["paths: judged", "paths: decided again", "timeline: commits given"].map(|n| costs.iter().find(|x| x.0 == n).map_or(0, |x| x.2))
     };
     // the write is given to the walk once: its later touches (`put_meta`) move nothing the walk
     // reads (`Paths::reads`)
@@ -4775,7 +4785,7 @@ fn lost_secrets_paths(lp: &mut LocalPeer, d: Tid, p: Tid, reader: Tid) {
     let state = |lp: &LocalPeer| {
         let e = &lp.peers[2].engine;
         let paths = e.core.ix.commits.get(&id).unwrap().view.paths.clone().unwrap();
-        (paths.get(&d).map(Option::is_some), paths.get(&p).map(Option::is_some), e.core.ix.paths_unknown.contains(&id))
+        (paths.get(&d).map(Option::is_some), paths.get(&p).map(Option::is_some), waits_on_path(e, &id))
     };
     assert_eq!(state(lp), (Some(true), Some(true), false), "D's entry opened by her secrets");
     lp.peers[2].engine.check_index();

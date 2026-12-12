@@ -2452,7 +2452,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             let valid = vec![true; h.aspects.len()];
             let missing = (0..h.aspects.len()).filter(|ai| blob.part(*ai).is_none() && !head.dropped.contains_key(ai) && !head.stripped.contains(ai)).collect();
             // the paths of a split commit's things as the held keys and secrets open them, again
-            // as the secrets load (`paths::refresh`)
+            // as the secrets load (`paths::settle`)
             let m = Meta::new(h.clone(), paths::decided(tx.core, &h, &blob.keys), valid, head, missing);
             // what a dropped part judged, kept in its record (`Dropped::role`)
             for (ai, d) in m.dropped_parts() {
@@ -2597,12 +2597,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
         }
     }
-    // the split commits' paths the loaded secrets open (`paths::refresh`); persisted, as decided
-    if fast {
-        paths::follow_loaded(tx);
-    } else {
-        paths::refresh(tx);
-    }
+    // the split commits' paths the loaded secrets open (`paths::settle`)
+    paths::settle(tx);
     if fast {
         return Ok(None);
     }

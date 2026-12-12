@@ -26,11 +26,11 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
-    /// How many things `flows::retake` lists (`Waits::untaken`): each entry is owned by its
+    /// How many things `flows::retake` lists (`Indexes::untaken`): each entry is owned by its
     /// thing's `secrets.0` state, so none outlives it.
     #[doc(hidden)]
     pub fn retake_listed(&self) -> usize {
-        self.core.waits.untaken_len()
+        self.core.ix.untaken.len()
     }
 
 
@@ -729,7 +729,6 @@ impl<T: std::fmt::Debug + Ord + 'static> Table for imbl::OrdSet<T> {
 fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
     vec![
         ("by_thing", ix.by_thing.entries()),
-        ("paths_unknown", &*ix.paths_unknown),
         ("by_acting", ix.by_acting.entries()),
         ("by_named_epoch", ix.by_named_epoch.entries()),
         ("purges_on", ix.purges_on.entries()),
@@ -1083,10 +1082,10 @@ mod tests {
         // (`forgotten`); events, not the held set (`falls`, `passes`, `role_arrivals`,
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // a verdict table's output, judged again at an open (`addenda_gathered`, `freed`,
-        // `chained`); the needed table's waits, every held thing judged at
+        // `chained`); the boxes kept out, listed again by an open's sweep (`untaken`); the needed table's waits, every held thing judged at
         // an open (`needs_wait`); set where a memory part is judged, never by a load (`supersedable`,
         // `supersedable_at`, checked on their own in `Engine::checked_index`).
-        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "redeliver_found", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_gathered", "freed", "chained"];
+        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "redeliver_found", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_gathered", "freed", "chained", "untaken"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

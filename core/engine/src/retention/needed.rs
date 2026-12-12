@@ -618,7 +618,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
     }
     tx.core.update_timelines();
     // the paths their records and secrets opened, decided again without them
-    crate::apply::paths::openers_gone(tx, &gone)?;
+    crate::apply::paths::settle(tx);
     crate::apply::rejudged(tx, true)?;
     Ok(())
 }

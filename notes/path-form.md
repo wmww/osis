@@ -10,7 +10,7 @@ A thing T's path is read by every node that judges T's parts: T's holders, who h
 |---|---|---|
 | reader, writer, admin of T or of a holder of T; reader of a unit whose unit holds T | yes | yes |
 | holder of a floor on T, epochs below it | role parts, lasting requests | yes: history entries carry T's earlier roles secrets |
-| holder lacking the entry's epoch | once it holds a part | by the key in any encryption of T's parts (a re-encryption under a later epoch, a copy); with none, T's parts are judged invalid until a key or the epoch comes (`apply::paths::refresh`) |
+| holder lacking the entry's epoch | once it holds a part | by the key in any encryption of T's parts (a re-encryption under a later epoch, a copy); with none, T's parts are judged invalid until a key or the epoch comes (`apply::paths::Table`) |
 | reader of another thing of the commit, a store, a keyless holder | no | no |
 | node needing a destroyed T | the destroying request | by the key in the request's header-only copy |
 

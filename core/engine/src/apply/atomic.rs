@@ -65,15 +65,11 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
 }
 
 /// Adds a commit whose purge author is not its author to `Indexes::by_acting` (that thing, a
-/// member of its path, is needed while the commit is held), and a split commit with a path
-/// undecided here to `Indexes::paths_unknown`.
+/// member of its path, is needed while the commit is held).
 fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = h.other_purge_author() {
         core.ix.by_acting.insert((x, h.author), *id);
-    }
-    if h.paths.as_ref().is_some_and(|p| h.aspects.iter().any(|a| !p.contains_key(&a.tid))) {
-        core.ix.paths_unknown.insert(*id);
     }
 }
 
@@ -715,8 +711,8 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
         }
         // roles may have grown: boxes kept out for want of them open now
         crate::flows::retake(tx)?;
-        // and so may the secrets opening split commits' paths (`paths::refresh`)
-        super::paths::refresh(tx);
+        // and so may the secrets opening split commits' paths (`paths::settle`)
+        super::paths::settle(tx);
         all.extend(flipped);
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
@@ -823,9 +819,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     if learned {
         meta.view = Arc::new(crate::engine::View { paths, ..(*meta.view).clone() });
         index_acting(tx.core, id, &meta.view);
-        if !super::paths::undecided(&h, meta.view.paths.as_deref()) {
-            tx.core.ix.paths_unknown.remove(id);
-        }
         let v = validity::parts_valid(tx.core, &h, &meta.view, id);
         meta.set_valid(v);
     }

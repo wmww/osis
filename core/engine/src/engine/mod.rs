@@ -573,9 +573,6 @@ indexes! {
     pub own_replaces: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
     /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
     pub by_thing: JSetMap<(Tid, Tid), CommitId>,
-    /// Held split commits with a thing whose path opens nowhere here yet (`View::paths`), opened
-    /// again as role inputs move (`apply::paths::refresh`).
-    pub paths_unknown: JSet<CommitId>,
     /// Held commits carrying a purge request, per thing they have a delta on (a request has one
     /// on each thing it names, spec/history.md §8): what finds a thing's requests
     /// (`retention::destroy`) without reading its other commits.
@@ -734,6 +731,10 @@ indexes! {
     /// What each held removal gathers (`flows::addenda::Gathered`), as the gather table last
     /// judged it (`Tables::addenda`), read by its decide (`Core::addenda_owed`). Memory only.
     pub addenda_gathered: JMap<CommitId, Arc<crate::flows::addenda::Gathered>>,
+    /// Things whose applied boxes gave secrets the node's roles did not give then
+    /// (`rotation::may_take_role`), with the roles kept out: taken once they do (`flows::retake`).
+    /// Memory only: the open's `reopen_all` lists them again.
+    pub untaken: JMap<Tid, BTreeSet<osis_base::Role>>,
     /// Each epoch's rotation commit, from its keyset record in the `keys.0` state, live or
     /// removed (`Intro`, spec/keys.md §1 Epochs and keysets): (thing, role, epoch). Absent: no
     /// record. What a box naming the keyset carries (spec/keys.md §12, Carried) and the rotator
@@ -915,9 +916,6 @@ pub struct Core {
     /// a removal's decide reads it (`flows::addenda::Decides`): a role change on the thing that
     /// leaves this node's role as it was moves no reader.
     pub(crate) own_roles: memo::Cutoff<Tid, Option<osis_base::Role>>,
-    /// The held split commits waiting for a path to open (`apply::paths::Wait`): built again
-    /// from `Indexes::paths_unknown` where `None` (an open, a rollback).
-    pub(crate) paths_wait: Option<crate::apply::paths::Wait>,
     /// The pend table (`apply::pend`), its subjects the pending set's keys; out only while it
     /// judges (`pend::due`).
     pub(crate) pend: Option<crate::apply::pend::Table>,
@@ -1001,8 +999,8 @@ pub struct Core {
     pub detect: bool,
     /// The running transaction called `touch` (`rollback` drops the caches).
     pub dirty: bool,
-    /// The reading-only budget's refusals, and the followed waits of held parts' write epochs and
-    /// of untaken secrets (`apply::Waits`).
+    /// The reading-only budget's refusals, and the followed waits of held parts' write epochs
+    /// (`apply::Waits`).
     pub(crate) waits: crate::apply::Waits,
     /// Whether this node answers removals with addenda (tests: an oracle checking that reads
     /// are a function of the received commits turns it off, `Engine::write_addenda`).
@@ -1781,7 +1779,7 @@ impl Core {
         self.ix.commit();
         self.schemas.commit();
         self.sides.commit();
-        self.waits.retake_committed();
+        self.waits.named_committed();
         self.written.clear();
         self.reach_log.clear();
         self.walks.committed();
@@ -1873,8 +1871,6 @@ impl Core {
             // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)
             self.closure_follow.rolled_back();
             self.touches.clear();
-            // what it followed may have gone back: built again from the restored index
-            self.paths_wait = None;
             // every cache goes (`dirty` is restored below)
             self.touch();
             for k in self.written.split_off(m.written) {
@@ -1883,7 +1879,7 @@ impl Core {
             }
         }
         self.dirty = m.dirty;
-        self.waits.retake_rolled_back();
+        self.waits.named_rolled_back();
         // the held set keeps its queues (`Held::restore`), and the timelines go back beside it:
         // the walk at the mark took every change before it (`mark`), the sides' trust set
         // included; validity flags are restored with `commits`
@@ -1957,8 +1953,6 @@ impl Core {
             stub_covering: _,
             proven: _,
             addenda_owed: _,
-            // built again from `ix.paths_unknown` (`apply::paths::Wait`)
-            paths_wait: _,
             // a verdict table (`memo::Verdicts`): what a rollback restores moves its reads, and a
             // copy given and not acted on is given again until it agrees
             pend: _,
@@ -2247,7 +2241,6 @@ impl Core {
             proven: memo::Memo::new("sync: proven"),
             addenda_owed: crate::flows::addenda::Decides::default(),
             own_roles: memo::Cutoff::new("own roles"),
-            paths_wait: None,
             holders_named: memo::Memo::new("holders named: read"),
             cert_epochs: memo::Memo::new("certificate epochs: read"),
             header_pass: memo::Memo::new("header pass: read"),
@@ -2970,9 +2963,9 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     }
     // what the held changes above moved in the walk is judged here: a transaction leaves the
     // next nothing of its own to judge, a split path the steps above let open included
-    // (`apply::paths::refresh`: a commit whose path opens turns stale)
+    // (`apply::paths::settle`: a commit whose path opens turns stale)
     if r.is_ok() {
-        crate::apply::paths::refresh(tx);
+        crate::apply::paths::settle(tx);
     }
     then(r, || crate::retention::drops::settle(tx))
 }
@@ -3487,7 +3480,7 @@ impl Engine {
         // debug builds: how many commits it changed
         #[cfg(debug_assertions)]
         let mut commits_changed = 0u64;
-        // debug builds: whether the transaction was durable (`check_missed_wakes` after it)
+        // debug builds: whether the transaction was durable (the blob wait check after it)
         #[cfg(debug_assertions)]
         let mut durable = false;
         // the blobs it held, once committed
@@ -3619,11 +3612,8 @@ impl Engine {
                 if durable && !self.loading && self.check_every_tx && !self.index_poked() {
                     self.check_index();
                 }
-                // no addendum trigger missed, at the end of every durable transaction (an
-                // answer owed only mid-history escapes a check at the drop alone)
                 #[cfg(debug_assertions)]
                 if durable && !self.loading {
-                    self.check_missed_wakes("after a transaction");
                     // no blob wait wants a blob held here unnoted (a lost wake)
                     if self.core.walks.any() {
                         let r = self.check_walks(false);
@@ -4041,7 +4031,6 @@ impl Drop for Engine {
         // a store that fails (a crash test's) has nothing to check
         assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "end of history: {:?}", r.err());
         if r.is_ok() {
-            self.check_missed_wakes("end of history");
             let r = self.check_walks(true);
             assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "blob waits at the end of history: {:?}", r.err());
             // every held blob with a seal is made again byte for byte (notes/slim-design.md B)
@@ -4095,12 +4084,6 @@ impl Engine {
         }
     }
 
-    /// Debug builds: no waiting split path a fresh attempt opens (`apply::paths::missed`),
-    /// counting nothing.
-    fn check_missed_wakes(&mut self, when: &str) {
-        let p = osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(crate::apply::paths::missed))));
-        assert!(matches!(p, Ok(None) | Err(Error::Store(_))), "{when}: a split path's wake missed: {p:?}");
-    }
 }
 
 

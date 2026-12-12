@@ -120,7 +120,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     if let Some(x) = v.other_purge_author() {
         core.ix.by_acting.remove(&(x, v.author), id);
     }
-    core.ix.paths_unknown.remove(id);
     super::validity::forget_addenda(core, id, &v.aspects);
     crate::engine::edits::unindex_commit(core, id, v);
     // its keyset parts' rows (`records::OWN_SECRETS`: kept while the commit is held)

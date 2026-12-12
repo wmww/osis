@@ -34,11 +34,27 @@ impl Core {
     pub(crate) fn ingest_noting_full(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &Alts) -> (bool, Vec<(Role, osis_keys::Cap)>) {
         let whole = matches!(read, SecretsRead::State);
         let (epochs, untaken, full) = self.ingest_view(thing, secrets, read, alts);
-        self.waits.untaken(*thing, untaken, whole);
+        self.note_untaken(thing, untaken, whole);
         let Some(epochs) = epochs else { return (false, full) };
         self.note_learned(thing, &epochs);
         self.ix.secrets.insert(*thing, epochs);
         (true, full)
+    }
+
+    /// Reading `thing`'s `secrets.0` gave `roles` otherwise than the node holds them, which its
+    /// roles kept as they were (`ingest_view`): listed for `flows::retake`. `whole`: the state
+    /// was read whole, so these are all it keeps out (none once the state goes).
+    fn note_untaken(&mut self, thing: &Tid, roles: BTreeSet<Role>, whole: bool) {
+        let was = self.ix.untaken.get(thing).cloned();
+        let mut now = if whole { BTreeSet::new() } else { was.clone().unwrap_or_default() };
+        now.extend(roles);
+        if was.as_ref() == Some(&now) || was.is_none() && now.is_empty() {
+            return;
+        }
+        match now.is_empty() {
+            true => self.ix.untaken.remove(thing),
+            false => self.ix.untaken.insert(*thing, now),
+        };
     }
 
     /// Notes in `learned_due` the epochs whose secret `thing`'s record comes to hold as `new`:
