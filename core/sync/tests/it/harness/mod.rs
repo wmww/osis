@@ -1487,8 +1487,10 @@ impl World {
     /// service, and of it no body the reader deleted (spec/sync-opens.md §6 Service: the
     /// superseding entries of the epochs it proved and the entries carrying its claims; the
     /// holder is served no deletion): a store under a fork serves outdated a side that removed
-    /// its holder. Only between nodes on one side (`forks::trust_set`): another side's writes are
-    /// no reader's to hold (spec/validity.md §5.2 Another side's writes).
+    /// it. That holds only where their heads share no sync epoch, judged from what each holds at
+    /// quiet, not from the holder's member: a reader sharing one proves it and is owed whole.
+    /// Only between nodes on one side (`forks::trust_set`): another side's writes are no
+    /// reader's to hold (spec/validity.md §5.2 Another side's writes).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
             return;
@@ -1507,13 +1509,15 @@ impl World {
                 let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
+                let head_keys = |w: &mut Self, n: usize| -> BTreeSet<[u8; 32]> { w.engine(n).unit_head(&s.tid).unwrap().into_iter().flat_map(|o| o.head.sync.iter().filter_map(|h| h.sync.map(|k| k.to_bytes())).collect::<Vec<_>>()).collect() };
+                let head_j = head_keys(self, j);
                 for (i, c) in holders {
                     if sides.get(&i) != sides.get(&j) {
                         continue;
                     }
                     // what i serves j outdated, as i's member of the connection's other end
                     let Some(&(_, back)) = self.net.links.get(&(j, c)) else { continue };
-                    let outdated = self.node(i).node.opens().member(back, &s).and_then(|m| m.outdated.clone());
+                    let outdated = self.node(i).node.opens().member(back, &s).and_then(|m| m.outdated.clone()).filter(|_| head_j.is_disjoint(&head_keys(self, i)));
                     let held_at_i: BTreeSet<Tid> = self.store(i).syncs().contains_key(&s).then_some(s.tid).into_iter().collect();
                     let certified_at_i = self.certified(i, &held_at_i);
                     for (_, c) in self.musts(i, Some(&s)) {
