@@ -7,6 +7,7 @@ use crate::common::{cfg, clock, db};
 use osis::internals::proto::Msg;
 use osis::internals::proto::api::{ApiCode, Outcome};
 use osis::internals::{ManualClock, ManualNet};
+use osis::internals::core_types::NotificationKind as N;
 use osis::{Error, LinkOpts, MemStore, Osis, Role, Value};
 use std::sync::Arc;
 
@@ -404,6 +405,8 @@ fn a_reader_removed_and_granted_again_redeems_a_locator() {
     a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
     net.run();
+    let bn = b.node();
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
     a.set_role(t, b.node(), None, SetRoleOpts::default()).unwrap();
     net.run();
     assert_eq!(b.role_on(t).unwrap(), None, "removed");
@@ -440,6 +443,8 @@ fn a_grant_needs_the_holders_current_keys() {
     net.run();
     a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
     let k = a.links().unwrap().into_iter().find(|l| l.target == p).expect("the link").id.thing();
+    // t's removal; Interim (issues/own-leave-told-lost-access.md): its own leaves of K and p
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     for x in [k, p] {
         b.leave(bn, x, SetRoleOpts::default()).unwrap();
     }

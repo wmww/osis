@@ -489,7 +489,14 @@ struct Fabric {
     standing: (u64, Time),
     /// The storm caps are divided by `SHRINK_STORM_DIV` (`ManualNet::storm_sooner`).
     sooner: bool,
+    /// The notifications the test expects (`ManualNet::expect`).
+    expected: Vec<Expected>,
+    /// Per node thing, the place of the last notification checked.
+    notified: BTreeMap<Tid, crate::CommitPos>,
 }
+
+/// A notification a test expects: of the node (its node thing) and the kind given.
+type Expected = Arc<dyn Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync>;
 
 /// Deliveries one `run` may make before it panics as a storm. At 0 nothing runs; at infinity a
 /// storm whose clock moves (wakes) hangs the test instead of failing it. A storm of costly ones
@@ -516,7 +523,7 @@ const MANUAL_HORIZON_MS: u64 = 3_600_000;
 impl ManualNet {
     /// A network whose nodes run on `clock` (give each node the same clock, `Knobs::clock`).
     pub fn new(clock: Arc<ManualClock>) -> ManualNet {
-        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)), sooner: false })))
+        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)), sooner: false, expected: Vec::new(), notified: BTreeMap::new() })))
     }
 
     /// A new node's place (`Osis::start`).
@@ -586,10 +593,46 @@ impl ManualNet {
     /// Delivers until nothing is queued and no wake is due within an hour of simulated time,
     /// moving the clock to each wake. Panics as a storm past `MANUAL_CAP` deliveries, past
     /// `MANUAL_STANDING_CAP` with the clock standing, or once its seed is marked hung while it
-    /// delivers.
+    /// delivers; then at a notification the test does not expect (`expect`).
     pub fn run(&self) {
         let horizon = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(MANUAL_HORIZON_MS));
         self.until(horizon, false, false);
+        self.check_notified();
+    }
+
+    /// From now on, notifications of node thing `node` of a kind `f` takes are expected: every
+    /// other one a node on this network fires fails the next `run` or `advance`. A notification
+    /// reports a problem (notes/notifications-design.md), so an honest run fires none but those
+    /// its test provokes.
+    pub fn expect(&self, f: impl Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync + 'static) {
+        lock(&self.0).expected.push(Arc::new(f));
+    }
+
+    /// Panics at a notification fired by a node open on this network since the last check that
+    /// the test does not expect (`expect`).
+    fn check_notified(&self) {
+        let (nodes, expected) = {
+            let f = lock(&self.0);
+            (f.nodes.iter().filter_map(|n| n.0.clone()).collect::<Vec<_>>(), f.expected.clone())
+        };
+        for n in nodes {
+            let Some(db) = n.hold() else { continue };
+            let node = db.node();
+            loop {
+                let from = lock(&self.0).notified.get(&node).map_or(crate::CommitFrom::Oldest, |p| crate::CommitFrom::After(*p));
+                let q = crate::CommitQuery { from, ..Default::default() };
+                let Ok(page) = db.at(node, osis_schema::core_types::NOTIFICATION).fired(&q) else { break };
+                for c in &page.commits {
+                    lock(&self.0).notified.insert(node, c.pos());
+                    let Some(crate::Body::Held(Some(x))) = c.at(node, osis_schema::core_types::NOTIFICATION).map(|p| p.body) else { continue };
+                    let kind = x.kind.unwrap_or_else(|| panic!("manual net: node {node} notified a kind this build does not know: {}", x.message));
+                    assert!(expected.iter().any(|e| e(node, &kind)), "manual net: node {node} notified {kind:?} unexpected ({}; {}): an honest run notifies nothing (`ManualNet::expect`)", x.message, x.details);
+                }
+                if !page.more {
+                    break;
+                }
+            }
+        }
     }
 
     /// Delivers what is queued and the wakes due now, leaving the clock where it is: what a call
@@ -603,6 +646,7 @@ impl ManualNet {
     pub fn advance(&self, ms: u64) {
         let to = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(ms));
         self.until(to, true, false);
+        self.check_notified();
     }
 
     /// Delivers one input or wake due now, if any: tests read a node between deliveries.

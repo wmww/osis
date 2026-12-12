@@ -35,7 +35,9 @@ pub fn person(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> (Osis, Accoun
 
 /// A new node `seed` paired into `a`'s account at `db`, configured to dial nothing: it reaches
 /// `db` as the offer says; synced.
-pub fn pair(net: &ManualNet, (db, a, _): &(Osis, Account, osis::Address), seed: u64, c: &Arc<ManualClock>) -> Osis {
+pub fn pair(net: &ManualNet, first: &(Osis, Account, osis::Address), seed: u64, c: &Arc<ManualClock>) -> Osis {
+    let (db, a, _) = first;
+    pairing_not_held(net, a);
     let o = opening(net, seed, c, Vec::new());
     let offering = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
@@ -44,6 +46,21 @@ pub fn pair(net: &ManualNet, (db, a, _): &(Osis, Account, osis::Address), seed: 
     assert_eq!((got, node), (*a, b.node()));
     drive(net, b.wait_synced(osis::SyncScope::All)).unwrap();
     b
+}
+
+/// Interim (issues/honest-runs-notify.md): a node paired into `a` is told `not_held` of it.
+pub fn pairing_not_held(net: &ManualNet, a: &Account) {
+    let a = a.thing();
+    net.expect(move |_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(x) if x.target.0 == a));
+}
+
+/// Interim (issues/honest-runs-notify.md): the sharer of `a`'s contact link is told
+/// `own_write_invalid` once it is redeemed, and the redeemer stranded.
+pub fn contact_link_falls(net: &ManualNet, a: &Account) {
+    use osis::internals::core_types::{NotificationKind as N, StrandAct};
+    let a = a.thing();
+    net.expect(move |_, k| matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == a)));
+    net.expect(|_, k| matches!(k, N::Stranded(x) if x.by.iter().all(|b| b.did == StrandAct::LeftOut)));
 }
 
 /// Node 1 with an account of its own and node 2 paired into it, on one net and clock.

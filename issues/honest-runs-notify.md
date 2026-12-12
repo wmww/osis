@@ -1,5 +1,5 @@
 # Honest flows raise warning notifications
-> Summary: Ordinary flows with no fault and no hostile party fire warning notifications: the sharer of a single-use contact link gets `own_write_invalid` once it is redeemed; a newly paired node and a shared node get `not_held` at start. `diag` prints neither kind's details, so a user cannot tell what they are about. No test checks that an honest run fires no warnings.
+> Summary: Ordinary flows with no fault and no hostile party fire warning notifications: the sharer of a single-use contact link gets `own_write_invalid` once it is redeemed; a newly paired node and a shared node get `not_held` at start. More found by the honest-run check (`ManualNet::expect`), allowed as Interim naming this issue. `diag` prints neither kind's details, so a user cannot tell what they are about.
 > Priority: normal
 > Tags: engine, cli, tests
 
@@ -9,4 +9,6 @@
 
 **`diag` drops the kind's data** (checked: `cli/src/cmd.rs` `diag_line`): it prints the message and `details`, which are empty for both kinds; `commit`, `things`, `thing`, `target` are printed neither as text nor in `--json`.
 
-**Why no test caught it**: notification tests provoke each kind on purpose and check it fires; flow tests (contacts, links, pairing, chat relay) check the end state only. Nothing asserts the converse: an honest run fires no warning-class notification it did not cause. The same blind spot hides every spurious `lost_access`, `parked`, `mismatch`, `refused` or `stranded` from a flow that ends right, and every misreported fall the end state does not show. Direction: an end check in the world harness and in the osis/account/chat flow tests (honest scripts: the warning notifications fired are exactly those the script expects), plus diag printing each kind's fields.
+**Also seen** (by the honest-run check, below): the redeemer of a contact link fires `stranded` (`LeftOut` by the sharer) on a thing of the link (osis-account `a_contact_link_lets_both_grant_each_other`); a paired node fires `not_held` of the account (every osis-app `sync::` test). A role ending at its `until` fires `lost_access` and `not_held` (osis `tracking::an_until_passing_tells_tracked_role_reads`), and the node's dial entries on the account fall as `own_write_invalid` (osis-account `a_node_acts_for_the_account_while_it_may_write`): a write the user never made.
+
+**The check**: every `ManualNet::run` and `advance` fails at a notification its test does not expect (`ManualNet::expect`). The kinds above are allowed as Interim naming this issue (osis-account `pairing_not_held`, `contact_link_falls`; osis-chat's relay test; osis-app `sync::two_clocked`); `a_contact_link_and_a_pairing_notify_nothing` (osis-account, ignored on this issue) fails until they are fixed. `diag` still drops the kinds' data.

@@ -27,7 +27,11 @@ fn two_clocked() -> (Data, Data, Arc<ManualClock>) {
     };
     let a = crate::common::created(on(1));
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
-    let offering = osis_account::Account::of(&a).unwrap().unwrap().offer_pairing(&a).unwrap();
+    let acc = osis_account::Account::of(&a).unwrap().unwrap();
+    // Interim (issues/honest-runs-notify.md): the paired node is told `not_held` of the account
+    let at = acc.thing();
+    net.expect(move |_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(x) if x.target.0 == at));
+    let offering = acc.offer_pairing(&a).unwrap();
     let o = on(2);
     let j = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
     let (_, reply) = offering.accept(&a, j.request()).unwrap();

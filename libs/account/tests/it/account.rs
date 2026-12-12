@@ -1,5 +1,6 @@
-use crate::{clock, drive, opening, paired, person};
+use crate::{clock, contact_link_falls, drive, opening, paired, pairing_not_held, person};
 use osis::internals::ManualNet;
+use osis::internals::core_types::NotificationKind as N;
 use osis::{Error, GrantOpts, Osis, Role, SetRoleOpts, SyncScope, Tid, Weak};
 use osis_account::schema::{OF, REALM};
 use osis_account::{Account, AccountNode, Realm};
@@ -103,6 +104,7 @@ fn a_contact_link_lets_both_grant_each_other() {
     w.at(p, osis::core::NAME).set(&"Alice".to_string()).unwrap();
     w.commit().unwrap();
     let link = aa.realm().contact_link(&alice, None).unwrap();
+    contact_link_falls(&net, &aa);
     assert_eq!(aa.realm().contact_links(&alice).unwrap().len(), 1, "listed until redeemed");
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     assert_eq!(who, aa.thing());
@@ -129,8 +131,12 @@ fn a_removed_contact_is_granted_nothing() {
     let (alice, aa, _) = person(&net, 1, &c);
     let (bob, ba, _) = person(&net, 2, &c);
     let link = aa.realm().contact_link(&alice, None).unwrap();
+    contact_link_falls(&net, &aa);
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     net.run();
+    // Interim (issues/own-leave-told-lost-access.md): Bob, leaving, is told his access was removed
+    let bn = bob.node();
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     ba.realm().remove_contact(&bob, who).unwrap();
     net.run();
     assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), None, "no longer recorded");
@@ -213,6 +219,9 @@ fn a_removed_node_no_longer_acts_through_its_client() {
     let r = b.add_client(a.thing(), None);
     assert!(matches!(r, Err(Error::Permission { tid, needs: Role::Admin }) if tid == a.thing()), "{r:?}");
     assert_eq!(b.clients().unwrap().len(), 1, "no new entry");
+    // Interim (issues/removed-node-told-stranded.md): stranded there too
+    let bn = b.node();
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::Stranded(_)));
     a.remove_node(db, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
     let mut w = b.write();
     w.act_as(client).at(t, osis::core::NAME).set(&"after removal".to_string()).unwrap();
@@ -235,6 +244,7 @@ fn a_removed_node_acts_for_no_account() {
     let (db, a, _) = &first;
     let o = opening(&net, 2, &c, Vec::new());
     let store = o.store.clone();
+    pairing_not_held(&net, a);
     let offering = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, offering.offer(), o.cfg.clone()).unwrap();
     let (_, reply) = offering.accept(db, join.request()).unwrap();
@@ -252,6 +262,8 @@ fn a_removed_node_acts_for_no_account() {
     let cl = client(&net, &b);
     assert_eq!(Account::of(&b).unwrap(), Some(*a));
     assert_eq!(Account::of(&cl).unwrap(), Some(*a), "at its client");
+    let bn = b.node();
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap();
     // b learns its removal from db (neither waits on A synced: it is b's no more)
     net.run();
@@ -282,6 +294,7 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     let first = person(&net, 1, &c);
     let (db, a, _) = &first;
     let o = opening(&net, 2, &c, Vec::new());
+    pairing_not_held(&net, a);
     let offering = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
     let (_, reply) = offering.accept(db, join.request()).unwrap();
@@ -295,6 +308,9 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     assert_eq!(b.grants(a.thing()).unwrap().get(&b.node()).and_then(|g| g.until), Some(until), "b holds the timed grant");
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "before its end");
+    // its role ends: it loses access, and its dial entries there fall (issues/honest-runs-notify.md)
+    let bn = b.node();
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_)));
     net.advance(until.0 - b.now().unwrap().0);
     assert_eq!(Account::of(&b).unwrap(), None, "its end passed, nothing written");
     assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
@@ -382,4 +398,23 @@ fn harness_account_is_laid_out_as_the_librarys() {
     osis::internals::engine::local_peer::make_account(&mut p.engine).unwrap();
     let harness = layout(&mut p.engine, &before);
     assert_eq!(harness, lib, "the harness's account against the library's");
+}
+
+// Honest flows notify nothing: a contact link redeemed and a node paired, with nothing failing.
+#[test]
+#[ignore = "issues/honest-runs-notify.md"]
+fn a_contact_link_and_a_pairing_notify_nothing() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let (alice, aa, _) = person(&net, 1, &c);
+    let (bob, ba, _) = person(&net, 2, &c);
+    let link = aa.realm().contact_link(&alice, None).unwrap();
+    drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
+    net.run();
+    let o = opening(&net, 3, &c, Vec::new());
+    let offering = aa.offer_pairing(&alice).unwrap();
+    let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
+    let (_, reply) = offering.accept(&alice, join.request()).unwrap();
+    let (b, _) = drive(&net, join.finish(&reply)).unwrap();
+    drive(&net, b.wait_synced(SyncScope::All)).unwrap();
 }

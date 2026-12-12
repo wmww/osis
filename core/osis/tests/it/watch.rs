@@ -235,6 +235,9 @@ fn two_nodes_remote_watch() {
 fn an_until_passing_tells_a_roster_watcher() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
+    // the role gone at its `until`: the node lost access, and its strong holds what it no
+    // longer holds
+    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
     let mut o = cfg(3, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     let carol = osis::internals::create(o).unwrap();
@@ -754,6 +757,9 @@ fn a_watch_reads_as_its_acting_subscriber() {
 fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
+    // the role gone at its `until`: the node lost access, and its strong holds what it no
+    // longer holds
+    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();

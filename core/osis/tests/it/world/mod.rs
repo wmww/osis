@@ -7,6 +7,7 @@ pub mod check;
 pub mod driver;
 pub mod never_held;
 
+use osis::internals::core_types::{NotificationKind as N, StoreReport};
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
 use osis::{GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -263,6 +264,13 @@ impl World {
         self.nodes[i].party
     }
 
+    /// From now on node `i` may notify of a kind `f` takes (`ManualNet::expect`): what the world
+    /// did provokes it. Every other notification fails the run.
+    pub fn expect(&self, i: usize, f: impl Fn(&N) -> bool + Send + Sync + 'static) {
+        let p = self.party(i);
+        self.net.expect(move |n, k| n == p && f(k));
+    }
+
     /// Delivers until quiet with every node as it is (online or not).
     pub fn run(&self) {
         self.net.run();
@@ -328,6 +336,9 @@ impl World {
             let known = self.log.known.get(&p);
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
             self.log.void.insert((t, p), unheard);
+        }
+        for i in 0..self.nodes.len() {
+            self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
         }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
@@ -403,6 +414,7 @@ impl World {
         self.net.set_online(self.nodes[i].fab, false);
         let db = self.nodes[i].db.take().expect("node is up");
         if power_lost {
+            self.expect(i, |k| matches!(k, N::Store(x) if x.reason == StoreReport::Unclosed));
             self.nodes[i].faults.at(0, Fault::Crash);
             drop(db);
             self.nodes[i].faults.revive();
@@ -434,6 +446,8 @@ impl World {
         let fired = self.nodes[i].faults.writes() > n;
         self.nodes[i].faults.revive();
         if fired {
+            // the failed write ended the session without closing it
+            self.expect(i, |k| matches!(k, N::Store(x) if x.reason == StoreReport::Unclosed));
             self.log.failed_writes += 1;
             let r = self.db(i).at(self.homes[i], key(0)).get();
             assert_eq!(r, Err(osis::Error::Closed), "node {i}: a failed durable write ({fault:?}) closes the node");
@@ -448,6 +462,14 @@ impl World {
     /// Node `i`'s wall clock `ms` off the world's from now on (a restart keeps it).
     pub fn skew(&mut self, i: usize, ms: i64) {
         self.nodes[i].skew.store(ms, Ordering::Relaxed);
+        // a clock this far from a peer's is told (spec/sync-transport.md, clock offset)
+        for j in 0..self.nodes.len() {
+            if self.nodes[j].skew.load(Ordering::Relaxed).abs_diff(ms) > osis::internals::proto::OFFSET_REPORT_MS {
+                for x in [i, j] {
+                    self.expect(x, |k| matches!(k, N::ClockSkew));
+                }
+            }
+        }
     }
 
     /// Node `i` mints a thing it holds and administers.
@@ -545,8 +567,18 @@ impl World {
         self.lower(i, t, j, None)
     }
 
+    /// Node `j` loses read on `t` (a lowering, or a chain giving it read gone): it is told so,
+    /// and of its writes there the lowering left out, which fall.
+    pub fn removed_from(&self, j: usize, t: Tid) {
+        self.expect(j, move |k| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
+        // Interim (issues/removed-node-told-stranded.md): it may be told stranded there first
+        self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
+    }
+
     /// Node `j` leaves `t`: its node thing's grant there ends (`Osis::leave`).
     pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
+        // Interim (issues/own-leave-told-lost-access.md): told as a removal
+        self.removed_from(j, t);
         self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
         self.log.roles.entry(t).or_default().remove(&j);
         self.log.removed.entry(t).or_default().insert(j);
@@ -559,6 +591,7 @@ impl World {
     /// keeps receiving what it no longer reads).
     pub fn lower(&mut self, i: usize, t: Tid, j: usize, to: Option<Role>) -> osis::Result<()> {
         assert!(to.is_none_or(|r| r < Role::Read));
+        self.removed_from(j, t);
         self.db(i).set_role(t, self.party(j), to, SetRoleOpts::default())?;
         match to {
             Some(r) => self.log.roles.entry(t).or_default().insert(j, r),
@@ -652,6 +685,8 @@ impl World {
         let writer = self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write);
         if writer {
             self.log.pending.push((t, k, before, set, i));
+        } else {
+            self.expect(i, move |k| matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
         }
     }
 

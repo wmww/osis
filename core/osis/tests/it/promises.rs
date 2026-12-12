@@ -2,6 +2,7 @@
 //! `// promise: <id>` line (notes/promises.md); `tools/promises.py` lists them by promise.
 
 use crate::world::{World, driver};
+use osis::internals::core_types::NotificationKind as N;
 use osis::{GrantOpts, Role, Tid, Value};
 use std::collections::BTreeSet;
 
@@ -439,6 +440,8 @@ fn a_grant_raced_by_a_rotation_reads_once_resealed() {
     w.quiet();
     w.online(1, false);
     w.remove(1, t, 3).unwrap();
+    // stranded at node 1's epoch until re-sealed
+    w.expect(2, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
     w.share(0, t, 2, Role::Read).unwrap();
     w.quiet();
     let v = w.write(1, t, 0).unwrap();
@@ -998,6 +1001,9 @@ fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
     w.link(0, t, 1, Role::Write).unwrap();
     w.quiet();
     w.remove(0, t, 1).unwrap();
+    // its role on t was the link's thing's, which it loses; Interim
+    // (issues/removed-node-told-stranded.md): stranded there first
+    w.expect(1, |k| matches!(k, N::LostAccess(_) | N::Stranded(_)));
     w.quiet();
     w.net.advance(3_600_000);
     w.run();
@@ -1149,6 +1155,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     w.quiet();
     assert_eq!(read(&w, 1), Some(Value::Int(3)), "through h alone");
     w.db(0).set_role(t, h, None, osis::SetRoleOpts::default()).unwrap();
+    w.removed_from(1, t);
     set(&w, 0, 4).unwrap();
     w.quiet();
     assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
@@ -1218,6 +1225,7 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
     w.check();
     assert!(!w.db(1).has_content(t).unwrap(), "out of the closure, though granted");
     let them = w.party(2);
+    w.expect(2, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
     crate::common::TestWrites::commit_with(w.db(2), |x| x.hold(them, t)).unwrap();
     w.quiet();
     assert_eq!(w.read(2, t, 0), None, "a strong without a role reads nothing");
@@ -1390,6 +1398,8 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
         w.share(0, x, 2, Role::Read).unwrap();
     }
     w.quiet();
+    // Interim (issues/own-leave-told-lost-access.md): node 1 is told its access was removed
+    w.expect(1, |k| matches!(k, N::LostAccess(_)));
     let leave = |w: &World, x: Tid| w.db(1).leave(w.party(1), x, osis::SetRoleOpts::default()).unwrap();
     leave(&w, t);
     w.quiet();
