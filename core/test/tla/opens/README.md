@@ -46,11 +46,12 @@ A sync and a read keyset, each rotated on its own; the holder at read, lowered t
 | `OLC_noclosed` | no head move told where the peer states P closed | fails `Good`: whole by a read proof the holder dropped, a sync head move is never told |
 
 ## OpensRestore
-The proofs half of issues/record-own-statements.md, not built: a shower and a tester, each record backed up and restored (`Who`), connections lost; positions counting the peer's statements written and (`CountProofs`) proofs added at a Hit accepted; at a take a position past the record's is a record lost, a side behind its peer's position restates and the peer drops its statement (`Owes`), and tests and adds everything again (`OwesTests`); a whole filter answering additions on a base the tester lacked is tested whole (`WholeTests`). One worker each, by hand: `core/test/tla/run.sh opensrestore`.
+The proofs half of issues/record-own-statements.md: a shower and a tester, each record backed up and restored (`Who`), connections lost; positions counting the peer's statements written and (`CountProofs`) proofs added at a Hit accepted; at a take a position past the record's is a record lost, a side behind its peer's position restates and the peer drops its statement (`Owes`), and tests and adds everything again (`OwesTests`); a whole filter answering additions on a base the tester lacked is tested whole (`WholeTests`). One addition generation is unacknowledged at a time, which bounds the queues. `core/test/tla/run.sh opensrestore`.
 
 | cfg | checks | result |
 |---|---|---|
-| `OR_tester`, `OR_shower` | `Good` (at rest both hold a proof of each credential shown and held, each holds the other's statement as it is); one credential, one drop, one loss, one restore of that record; `Owes`, `WholeTests`, `CountProofs` | not exhausted (by hand, not in run.sh): `OR_tester` 124 million states to depth 78 with no violation: the search wants a bound (positions grow with each restatement) |
+| `OR_tester`, `OR_shower` | `Good` (at rest both hold a proof of each credential shown and held, each holds the other's statement as it is); one credential, one drop, one loss, one restore of that record; `Owes`, `WholeTests`, `CountProofs`, no `OwesTests` | pass (131,095 and 86,432 states) |
+| `OR_tester2`, `OR_shower2` | the same at two credentials (by hand: `tools/heavy core/test/tla/run.sh opensrestore OR_tester2.cfg OR_shower2.cfg`) | pass (19,567,156 and 9,953,523 states; about 500 s each at one worker) |
 | `ORC_owes` | `Owes` off | fails `Good`: an acknowledgement lost, the verdict back where it was acknowledged, the peer holding the open |
 | `ORC_count` | `CountProofs` off | fails `Good`: the shower restored from before a Hit it accepted |
 | `ORC_whole`, `ORC_wholeowes` | `WholeTests` off; and with `OwesTests` | fails `Good`: the tester restored from before a filter addition; no position moved |

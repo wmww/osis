@@ -99,7 +99,9 @@ RestoreB == /\ bkB # None /\ restores < MaxRestore /\ restores' = restores + 1
 Env == Show \/ Drop \/ Hold \/ Loss \/ BackupS \/ BackupB \/ RestoreS \/ RestoreB
 
 \* ---- the filter: S's additions, owed until acknowledged ----
+\* one generation unacknowledged at a time (spec/sync-opens.md §5 Filter): bounds the queues
 SendAdd == /\ recS.adds # {} /\ ~\E i \in 1..Len(toB) : toB[i].t = "add"
+           /\ ~\E i \in 1..Len(toS) : toS[i].t = "addack"
            /\ toB' = Append(toB, [t |-> "add", cs |-> recS.adds])
            /\ UNCHANGED <<shown, held, recS, recB, bkS, bkB, toS, hit, said, drops, losses, restores>>
 \* ---- tests: B tests each held credential not proven and not tested, against its copy ----

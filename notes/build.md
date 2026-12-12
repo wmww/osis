@@ -89,6 +89,6 @@ Warm worktree. Compare CPU-s; wall follows load. More than about 3x the CPU-s: s
 | clean `cargo build`; then `--all-targets`; first clippy | 82 s; +53 s; +17 s |
 | first GUI build on a built core | 183 s, 1240 CPU-s |
 | `cargo test -p osis --test it` | about 380 CPU-s |
-| `core/test/tla/run.sh <module>` | under 3 min each at one worker |
+| `core/test/tla/run.sh <module>` | under 3 min each at one worker (the default; every core inside a `tools/heavy` hold) |
 
 A build's critical path: `cargo test --no-run --timings`. Signs of unravelling: a build on a tree built minutes ago compiles more than the touched crates and their dependents; tool calls lasting exactly 10 minutes; a "wait for X" shell loop; `--jobs`, `--release` or `--features` creeping into commands; normal CPU-s at 10x wall (the scheduler: notes/build-internals.md, Scheduler).

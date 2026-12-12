@@ -267,12 +267,19 @@ print(t, time.time())
 """
 with open(os.path.join(d, "spin.py"), "w") as f:
     f.write("import sys, time\nt = time.time() + float(sys.argv[1])\nwhile time.time() < t:\n    pass\n")
+with open(os.path.join(d, "burn.py"), "w") as f:
+    f.write("import sys, time\nwhile time.process_time() < float(sys.argv[1]):\n    pass\n")
 logf = os.path.join(d, ".cache/osis/heavy.log")
 waitf = os.path.join(d, "wait")
 
 
 def spinners(n, secs):
     return f"for i in {' '.join(map(str, range(n)))}; do {sys.executable} {d}/spin.py {secs} & done; wait"
+
+
+def burners(n, cpu):
+    """n processes each ending once it has used cpu CPU-s, however long the box takes to give them."""
+    return f"for i in {' '.join(map(str, range(n)))}; do {sys.executable} {d}/burn.py {cpu} & done; wait"
 
 
 def yielding(cores, job, hold_s=0.0, waiter=True):
@@ -295,8 +302,11 @@ def yielding(cores, job, hold_s=0.0, waiter=True):
 # one spinning process: under 1.5 cores, so the waiter gets the lock while it still runs
 rc, ev, (wacq, _), end = yielding(1.5, spinners(1, 2))
 expect("spinner yields", (rc, [o["ev"] for o in ev if o["ev"] in ("yld", "back")], wacq < end - 0.5), (["0"], ["yld"], True))
-# idle, then over its share beside the waiter's hold: stopped until it holds the lock again, then done
-rc, ev, (_, wrel), _ = yielding(0.5, f"sleep 1; {spinners(4, 0.5)}", hold_s=1.5)
+# idle, then over its share beside the waiter's hold: stopped until it holds the lock again, then
+# done. Whatever the box's load: the burners end by CPU-s used, never by the clock, so they are
+# still running at the sample that finds them over (four over 0.05 cores up to a load of 80 per
+# core), and the idle 2 s leave the yield and the waiter's start 1.4 s of slack
+rc, ev, (_, wrel), _ = yielding(0.05, f"sleep 2; {burners(4, 0.5)}", hold_s=3)
 backs = [o for o in ev if o["ev"] == "back"]
 expect("idle then busy: yields, stops, resumes", (rc, [o["ev"] for o in ev if o["ev"] in ("yld", "back")], [o["paused"] for o in backs]),
        (["0"], ["yld", "back"], [True]))

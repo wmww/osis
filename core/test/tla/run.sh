@@ -7,7 +7,8 @@
 #   below. Modules of one directory run one after another: two at once there
 #   fail TLC's parse ("Module-Table lookup failure").
 # The branch that edits a model (or its spec sections) runs its module.
-# TLC_WORKERS (default 1); TLC_KEEP_LOGS=<dir> copies each TLC log there.
+# TLC_WORKERS (default 1; inside a tools/heavy hold every core: a hold is for
+# an all-core run, notes/build.md); TLC_KEEP_LOGS=<dir> copies each TLC log there.
 # Downloads tla2tools.jar into ~/.cache/tla/ if missing. Exits non-zero on a
 # TLC error or a result other than the expected one (a listed fail is a
 # negative control or an open finding: it must fail). `fail:<Name>` must fail
@@ -18,7 +19,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 jar=${TLA_JAR:-$HOME/.cache/tla/tla2tools.jar}
-workers=${TLC_WORKERS:-1}
+if [ -n "${HEAVY_HELD:-}" ]; then workers=${TLC_WORKERS:-auto}; else workers=${TLC_WORKERS:-1}; fi
 
 # module dir tla cfg expect
 instances=(
@@ -199,6 +200,8 @@ instances=(
   "opensverdict opens OpensVerdict OVC_askclaims.cfg fail:Good"   # negative control: no Head asked for a head move told: a holder behind, holding its own head and no open, never asks
   "opensverdict opens OpensVerdict OVC_askmoved.cfg fail:Good"    # negative control: the head move told kept by the connection alone: lost with it
   "opensverdict opens OpensVerdict OVC_askanswered.cfg fail:Good" # negative control: the head move told kept by the record until the Head is answered: the head heard is lost with the connection before it is tested at
+  "opensrestore opens OpensRestore OR_tester.cfg pass"            # issues/record-own-statements.md: the tester's record restored: a side behind its peer's position restates and the peer drops its statement, a whole filter on a base it lacked is tested whole, a Hit accepted counts in the position
+  "opensrestore opens OpensRestore OR_shower.cfg pass"            # ... the shower's record restored
   "opensrestore opens OpensRestore ORC_owes.cfg fail:Good"        # negative control: a side behind its peer's position owes nothing: an acknowledgement lost leaves the peer holding its open
   "opensrestore opens OpensRestore ORC_count.cfg fail:Good"       # negative control: a proof added moves no position: the shower restored from before it, the tester's proof one-sided
   "opensrestore opens OpensRestore ORC_whole.cfg fail:Good"       # negative control: a whole filter tests nothing anew: the tester restored from before an addition never tests its credential
