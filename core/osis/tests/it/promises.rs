@@ -514,6 +514,24 @@ fn a_removed_readers_commits_leave_no_stranger_pending() {
     w.check();
 }
 
+// promise: close-leaks
+// A writer is removed and goes offline, then a stranger to it is granted sync: once all is
+// exchanged the stranger holds no commit it cannot judge (spec/commits.md §4).
+#[test]
+#[ignore = "issues/stranger-pends-removed-readers-commit.md"]
+fn a_removed_writers_commits_leave_no_blind_stranger_pending() {
+    let mut w = World::strangers(89, 4);
+    let t = w.mint(1).unwrap();
+    w.share(1, t, 0, Role::Write).unwrap();
+    w.remove(1, t, 0).unwrap();
+    w.online(0, false);
+    w.share(1, t, 3, Role::Sync).unwrap();
+    w.quiet();
+    // read directly: `nothing_pends` allows this shape under its Interim
+    assert_eq!(osis::internals::with_engine(w.db(3), |e| e.pending()), vec![], "node 3 pends");
+    w.check();
+}
+
 // promise: commit-whole, commit-any-parts
 // One commit writes two aspects on each of three things. A reader of all three, read after every
 // delivery, reads all six values or none; a reader of one reads its parts, and the parts on a
