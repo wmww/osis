@@ -111,9 +111,9 @@ fn an_asked_reseal_writes_over_a_junk_box() {
     lp.peers[0].engine.run_upkeep(&g).unwrap();
     lp.sync_all().unwrap();
     assert!(!reads_current(&lp, 2, g), "the trigger sees a box: no re-seal");
-    report_and_pass(&mut lp, g, tids[2]);
+    report(&mut lp, g, tids[2]);
     lp.sync_all().unwrap();
-    assert!(reads_current(&lp, 2, g), "the asked re-seal left the junk box");
+    assert!(reads_current(&lp, 2, g), "the asked re-seal, at once, left the junk box");
 }
 
 // spec/sync-status.md §4 (stranded): an ask is keyed by the holder's current key commits and the
@@ -126,7 +126,7 @@ fn a_holder_stranded_again_asks_again() {
         hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], Some(2));
         lp.sync_all().unwrap();
         assert!(!reads_current(&lp, 2, g), "2 stranded");
-        report_and_pass(&mut lp, g, tids[2]);
+        report(&mut lp, g, tids[2]);
         lp.sync_all().unwrap();
         assert!(reads_current(&lp, 2, g), "re-sealed");
     }
@@ -262,11 +262,11 @@ fn asks(lp: &mut LocalPeer, g: Tid) -> Vec<(Tid, bool)> {
     lp.peers[0].engine.core.ix.reseal_asks.iter().filter(|((a, _), _)| *a == g).map(|((_, m), k)| (*m, k.met)).collect()
 }
 
-/// Peer 0 takes a report from holder `m` on `g` (no keys) and runs a pass end's re-seals.
-fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
+/// Peer 0 takes a report from holder `m` on `g` (no keys): its re-seal is made at once, with no
+/// pass's end.
+fn report(lp: &mut LocalPeer, g: Tid, m: Tid) {
     let s = crate::sync::Unit::thing(g);
     assert!(lp.peers[0].engine.take_stranded(&s, &m, &osis_blob::Certificates::default()).unwrap(), "asked");
-    lp.peers[0].engine.run_upkeep(&g).unwrap();
 }
 
 // spec/keys.md §14 (Re-seal: none to a holder whose grant it may finalize), spec/sync-status.md §4 (stranded):
@@ -275,7 +275,9 @@ fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
 fn an_ended_holders_ask_goes_with_its_finalize() {
     let (mut lp, g, tids) = until_granted();
     lp.peers[0].clock.advance(2_000);
-    report_and_pass(&mut lp, g, tids[1]);
+    report(&mut lp, g, tids[1]);
+    assert_eq!(asks(&mut lp, g), vec![(tids[1], false)], "not re-sealed: its grant ended");
+    lp.peers[0].engine.run_upkeep(&g).unwrap();
     assert!(!lp.peers[0].engine.core.key_holders(&g).iter().any(|x| x.0 == tids[1]), "finalized");
     assert_eq!(asks(&mut lp, g), Vec::new(), "its ask gone");
 }
@@ -286,8 +288,8 @@ fn an_ended_holders_ask_goes_with_its_finalize() {
 #[test]
 fn a_met_ask_goes_with_its_holder() {
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
-    report_and_pass(&mut lp, g, tids[1]);
-    assert_eq!(asks(&mut lp, g), vec![(tids[1], true)], "met");
+    report(&mut lp, g, tids[1]);
+    assert_eq!(asks(&mut lp, g), vec![(tids[1], true)], "met at once");
     lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[1], new: None, retain: None }).unwrap();
     lp.peers[0].engine.run_upkeep(&g).unwrap();
     assert_eq!(asks(&mut lp, g), Vec::new(), "gone with the holder");

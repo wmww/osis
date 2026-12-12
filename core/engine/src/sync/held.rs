@@ -304,7 +304,7 @@ impl Engine {
         // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded): met at a pass's end; an open ask on a missing part on S's thing (`sync::missing`); a link of S's thing owed its finalization
+        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded) left unmet: tried again at a pass's end; an open ask on a missing part on S's thing (`sync::missing`); a link of S's thing owed its finalization
         // (`link_finalize_due`)
         let a = s.tid;
         let since = [crate::sync::missing::wanted_since(&self.core, &a), self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(0, u64::max);

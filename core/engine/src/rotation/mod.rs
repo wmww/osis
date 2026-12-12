@@ -964,6 +964,27 @@ fn trigger_secrets(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<std::sync::Arc
     if may_rotate(tx.core, who, a).is_empty() { secrets_in(tx, a) } else { flows::secrets_state(tx, a).map(std::sync::Arc::new) }
 }
 
+/// The re-seals stranded reports asked for on `a` (spec/sync-status.md §4 Stranded), each judged
+/// now: an ask of a holder no longer current goes, met or not; one refused (nothing to seal to,
+/// the grant ended, a rewrite Authority refuses: issues/asked-reseal-refused.md) stays asked,
+/// tried again at the thing's next upkeep, the rest standing.
+fn reseal_asked(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
+    let me = tx.core.tid();
+    let holders: BTreeMap<Tid, Role> = tx.core.key_holders(&a).into_iter().collect();
+    crate::sync::stranded::drop_asks(tx, &a, |m| holders.contains_key(m))?;
+    for m in crate::sync::stranded::asked(tx, &a) {
+        let Some(role) = holders.get(&m).copied() else { continue };
+        let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= role && reseals(tx.core, &me, &a).contains(r)).collect();
+        // a rotation it makes before a refusal stays in `done`
+        match reseal_one_into(tx, a, m, &roles, Reseal::Asked, done) {
+            Ok(()) => crate::sync::stranded::meet(tx, &a, &m)?,
+            Err(Error::Misuse(_) | Error::Permission { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// The roles of `a` `who` re-seals (spec/keys.md §14 Re-seal): those it may rotate, writing
 /// boxes, and those it holds, both for keys and now, writing reader boxes (spec/keys.md §4 Reader
 /// boxes; a grant past its `until` gives none, as for a history add).
@@ -1345,27 +1366,26 @@ impl Engine {
             for (m, roles) in due {
                 done.extend(reseal_one(tx, a, m, &roles, Reseal::Missing)?);
             }
-            // the re-seals stranded reports asked for (spec/sync-status.md §4 Stranded), each judged now:
-            // an ask of a holder no longer current goes, met or not; one refused (nothing to seal
-            // to, the grant ended, a rewrite Authority refuses: issues/asked-reseal-refused.md)
-            // stays asked, tried again at the thing's next pass end, the rest of this one standing
-            let holders: BTreeMap<Tid, Role> = tx.core.key_holders(&a).into_iter().collect();
-            crate::sync::stranded::drop_asks(tx, &a, |m| holders.contains_key(m))?;
-            for m in crate::sync::stranded::asked(tx, &a) {
-                let Some(role) = holders.get(&m).copied() else { continue };
-                let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= role && reseals(tx.core, &me, &a).contains(r)).collect();
-                // a rotation it makes before a refusal stays in `done`
-                match reseal_one_into(tx, a, m, &roles, Reseal::Asked, &mut done) {
-                    Ok(()) => crate::sync::stranded::meet(tx, &a, &m)?,
-                    Err(Error::Misuse(_) | Error::Permission { .. }) => {}
-                    Err(e) => return Err(e),
-                }
-            }
+            reseal_asked(tx, a, &mut done)?;
             done.extend(add_history(tx, a)?);
             done.extend(tip_add(tx, a)?);
             // the snapshots a grant without history owes, written at its end
             // (`retention::resnapshots`, spec/keys.md §17, Granted without history)
             floors::owe_state(tx, &a)?;
+            Ok(done)
+        })
+    }
+
+    /// The re-seals stranded reports asked for on `thing` (spec/keys.md §14 Re-seal: an asked one
+    /// is answered at once, not at a pass's end), each judged now.
+    pub(crate) fn reseal_asked(&mut self, thing: &Tid) -> Result<Done> {
+        let a = *thing;
+        if self.core.fork_pending(&a) {
+            return Ok(Done::default());
+        }
+        self.run(|tx| {
+            let mut done = Done::default();
+            reseal_asked(tx, a, &mut done)?;
             Ok(done)
         })
     }

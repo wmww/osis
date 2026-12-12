@@ -291,8 +291,6 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
 #[test]
 fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
-    // Interim (issues/honest-runs-notify.md): a link's redeemer stranded by its finalization
-    w.expect_stranded(1);
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
@@ -551,8 +549,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 
 fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
-    // Interim (issues/honest-runs-notify.md): the finalization strands the redeemers
-    w.expect_stranded(1);
+    // Interim (issues/honest-runs-notify.md): the race's loser by the finalization is told stranded
     w.expect_stranded(2);
     w.pair(0);
     w.run();

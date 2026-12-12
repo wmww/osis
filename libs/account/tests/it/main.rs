@@ -72,13 +72,6 @@ pub fn join(net: &ManualNet, db: &Osis, a: &Account, o: Opening) -> Osis {
     b
 }
 
-/// Interim (issues/honest-runs-notify.md): the redeemer of a contact link is told stranded on
-/// the link's thing, left out by the sharer's finalizing rotation.
-pub fn contact_link_strands(net: &ManualNet) {
-    use osis::internals::core_types::{NotificationKind as N, StrandAct};
-    net.expect(|_, k| matches!(k, N::Stranded(x) if x.by.iter().all(|b| b.did == StrandAct::LeftOut)));
-}
-
 /// Node 1 with an account of its own and node 2 paired into it, on one net and clock.
 pub fn paired() -> (ManualNet, Arc<ManualClock>, (Osis, Account, osis::Address), Osis) {
     let c = clock();

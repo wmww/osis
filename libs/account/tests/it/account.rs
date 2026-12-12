@@ -1,4 +1,4 @@
-use crate::{clock, contact_link_strands, drive, opening, paired, person};
+use crate::{clock, drive, opening, paired, person};
 use osis::internals::ManualNet;
 use osis::internals::core_types::NotificationKind as N;
 use osis::{Error, GrantOpts, Osis, Role, SetRoleOpts, SyncScope, Tid, Weak};
@@ -122,7 +122,6 @@ fn a_contact_link_lets_both_grant_each_other() {
     let mut w = alice.write();
     w.at(p, osis::core::NAME).set(&"Alice".to_string()).unwrap();
     w.commit().unwrap();
-    contact_link_strands(&net);
     let link = aa.realm().contact_link(&alice, None).unwrap();
     assert_eq!(aa.realm().contact_links(&alice).unwrap().len(), 1, "listed until redeemed");
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();

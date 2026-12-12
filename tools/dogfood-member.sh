@@ -1,13 +1,15 @@
 #!/bin/sh
 # One box's side of a dogfood build update (notes/dogfood.md, Update the build).
 #   tools/dogfood-member.sh build PIN                  in a claimed worktree: build osis-cli at PIN into ~/osis-dogfood/bin/osis-SHORT
-#   tools/dogfood-member.sh host PIN LISTEN            the shared node: new store host-SHORT, its card and account, its daemon listening at LISTEN (quic://IP:PORT)
-#   tools/dogfood-member.sh create NAME PIN ADDR HOST  new own store NAME-SHORT dialing ADDR (URL#KEY), a new channel, its link,
-#                                                      `chat relay` to the shared node's account (HOST: its host-SHORT dir copied here, or card and account files)
-#   tools/dogfood-member.sh accept PIN CHAT K          on the shared node: keep the channel and K in a blind store
+#   tools/dogfood-member.sh host PIN LISTEN            the shared node: new store host-SHORT, its contact link (card) and account, its daemon listening at LISTEN (quic://IP:PORT)
+#   tools/dogfood-member.sh create NAME PIN ADDR HOST  new own store NAME-SHORT dialing ADDR (URL#KEY): the shared node's contact added, a new channel, its link,
+#                                                      `chat relay` to the shared node's account, the locators of the channel and K
+#                                                      (HOST: its host-SHORT dir copied here, or card and account files)
+#   tools/dogfood-member.sh accept PIN DIR             on the shared node: keep the channel and K in a blind store by redeeming
+#                                                      their locators (DIR: the creator's NAME-SHORT dir copied here, or its locator files)
 #   tools/dogfood-member.sh join NAME PIN ADDR LINK    new own store NAME-SHORT dialing ADDR, joined by LINK through the shared node
 #   tools/dogfood-member.sh start NAME PIN             its daemon again after a stop (`systemctl --user stop UNIT`); NAME host: the shared node
-# Store dirs keep address, chat, k, link, cursor (members) or card, account, address, listen (host): never commit them.
+# Store dirs keep address, chat, k, link, locator-chat, locator-k, cursor (members) or card, account, address, listen (host): never commit them.
 # Every command runs with --no-lan: members reach the shared node by its address alone, and a node on
 # the local network (another build's, a test's) is no one to meet.
 # OSIS_DOGFOOD: the state directory (default ~/osis-dogfood); OSIS_DOGFOOD_UNIT: the user units' name prefix
@@ -52,11 +54,12 @@ host)
 	printf %s "$listen" > "$dir/listen"
 	"$bin" --no-lan -s "$dir/store" init >/dev/null
 	"$bin" --no-lan -s "$dir/store" whoami | awk '$1 == "me" { print $2 }' > "$dir/account"
-	"$bin" --no-lan -s "$dir/store" contact show > "$dir/card"
+	"$bin" --no-lan -s "$dir/store" contact link > "$dir/card"
+	t=$(date +%s)
 	host_daemon "$s" "$bin" "$dir"
-	# its first line is the address, once it listens
+	# its first line is the address, once it listens (this run's: the unit's journal outlives it)
 	i=0
-	until journalctl --user -u "$U-dogfood-host-$s" -o cat | grep -m1 '#' > "$dir/address"; do
+	until journalctl --user -u "$U-dogfood-host-$s" --since "@$t" -o cat | grep -m1 '#' > "$dir/address"; do
 		i=$((i + 1))
 		[ "$i" -lt 30 ] || { echo "no address yet: journalctl --user -u $U-dogfood-host-$s" >&2; exit 1; }
 		sleep 1
@@ -69,21 +72,26 @@ create)
 	printf %s "$addr" > "$dir/address"
 	o() { "$bin" --no-lan -s "$dir/store" --dial "$addr" --timeout 60s "$@"; }
 	o init >/dev/null
-	o contact import "$(cat "$host/card")" >/dev/null
+	# the shared node's account, by its contact link
+	[ "$(o contact add "$(cat "$host/card")")" = "$(cat "$host/account")" ] || { echo "the card is not the host's account" >&2; exit 1; }
 	o chat create --name channel > "$dir/chat"
 	c=$(cat "$dir/chat")
 	o chat link "$c" > "$dir/link"
 	o link ls "$c" | awk '{ print $1 }' > "$dir/k"
-	# exit 6 until the host holds the channel (`accept`): nothing else holds it yet
-	o chat relay "$c" "$(cat "$host/account")" >/dev/null || [ $? -eq 6 ]
+	# written now; exit 6 (not delivered) until the host holds the channel (`accept`)
+	"$bin" --no-lan -s "$dir/store" --dial "$addr" --timeout 5s chat relay "$c" "$(cat "$host/account")" >/dev/null || [ $? -eq 6 ]
+	o link locator "$c" > "$dir/locator-chat"
+	o link locator "$(cat "$dir/k")" > "$dir/locator-k"
 	o --json chat read "$c" | cursor > "$dir/cursor"
 	daemon "$U-$name-$s" "$bin" "$dir" "$addr"
 	echo "$dir"
 	;;
 accept)
-	pin=$1 c=$2 k=$3; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/host-$s"
-	# holding the channel and K keeps each in a blind store by the sync grant `chat relay` wrote this account
-	"$bin" --no-lan -s "$dir/store" hold "$c" "$k"
+	pin=$1 from=$2; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/host-$s"
+	# through the host's daemon: redeeming each locator holds it, kept in a blind store by the
+	# sync grant `chat relay` wrote this account (the creator's daemon dials the host)
+	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem "$(cat "$from/locator-chat")" >/dev/null
+	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem "$(cat "$from/locator-k")" >/dev/null
 	"$bin" --no-lan -s "$dir/store" status
 	;;
 join)

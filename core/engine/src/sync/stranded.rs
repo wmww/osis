@@ -5,7 +5,7 @@
 //! anyway (spec/keys.md §14 Re-seal); the receiver judges it from what it holds, never
 //! from the sender. So a report brings nothing but the named holder's keys, taken only along that
 //! holder's authority chain and only where judged valid, and records one ask per (thing, holder),
-//! met at the end of the next complete pass of the thing's units like the re-seal trigger.
+//! met at once: a stranded holder waits for no pass of the re-sealer's.
 //!
 //! - Sending side: `stranded(s)` (S read here, a current read epoch of its thing known and none
 //!   held), with the holder this node reads the thing through, its current key commits and
@@ -13,10 +13,11 @@
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
 //!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking and
 //!   the thing's current epochs: a report again with nothing new asks nothing (a peer repeating
-//!   a message). `passes_wanted` wants a pass of the thing's units from an
-//!   unmet ask on; `upkeep` re-seals each asked holder (`rotation::Reseal::Asked`: every
-//!   current epoch held, whatever box is there: a junk one looks like any other) and marks the ask
-//!   met; one refused stays unmet, tried again at the thing's next pass end. An ask goes, met or
+//!   a message). The ask is answered at once (`Engine::reseal_asked`): each asked holder
+//!   re-sealed (`rotation::Reseal::Asked`: every current epoch held, whatever box is there: a
+//!   junk one looks like any other) and its ask marked met; one refused stays unmet,
+//!   `passes_wanted` wants a pass of the thing's units from it on, and `upkeep` tries it again
+//!   at the thing's next pass end. An ask goes, met or
 //!   not, once its holder is no longer current (at a pass's end, which a role commit of the thing
 //!   begins) or this node loses or destroys the thing.
 //!
@@ -51,7 +52,7 @@ pub struct Ask {
     /// A digest of the holder's current key commits and the thing's current epochs held when it
     /// was taken (`ask_digest`).
     pub keys: [u8; 32],
-    /// Met at a pass's end: kept so the same report asks nothing more.
+    /// Met: kept so the same report asks nothing more.
     pub met: bool,
 }
 
@@ -267,8 +268,8 @@ impl Engine {
     /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/sync-status.md
     /// §4 Stranded): only for a unit read here whose thing `holder` is a current holder of and that this
     /// node re-seals a role of at or below the holder's; then the keys are taken
-    /// (`take_holder_keys`) and the re-seal asked for, met at the end of the thing's next complete
-    /// pass (`upkeep`). Returns whether the ask is new.
+    /// (`take_holder_keys`) and the re-seal asked for is made at once (`reseal_asked`); one
+    /// refused stays asked, tried again at the thing's next upkeep. Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
         if self.read_head(s)?.is_none() {
             return Ok(false);
@@ -299,14 +300,21 @@ impl Engine {
         if self.core.ix.reseal_asks.get(&(a, m)).is_some_and(|k| k.keys == digest) {
             return Ok(false);
         }
-        // the next pass place, as a role commit's arrival takes (`sync::held`)
+        // the next pass place, as a role commit's arrival takes (`sync::held`): an ask left
+        // unmet waits for the next pass's upkeep
         self.core.place += 1;
         let k = Ask { at: self.core.place, keys: digest, met: false };
         self.run(|tx| {
             tx.txn.put_local(&ask_key(&a, &m), &k.encode(), Shred::No)?;
             tx.core.ix.reseal_asks.insert((a, m), k);
-            Ok(true)
-        })
+            Ok(())
+        })?;
+        // answered at once (spec/keys.md §14 Re-seal). Invariant (security): it boxes only a
+        // holder current as this node judges now (`may_reseal`, judged again in `reseal_asked`),
+        // only at epochs it holds: a holder removed where this node has not heard of it yet gets
+        // the epochs this node would box it at anyway, as at its next upkeep
+        self.reseal_asked(&a)?;
+        Ok(true)
     }
 
     /// `m` is a current holder of `a` and this node re-seals a role of `a` at or below `m`'s
