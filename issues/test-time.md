@@ -32,7 +32,9 @@ Each binary's budget is its line in tools/test_cost.txt; each new default test n
 9. **Fixed-seed loops in default tests** (engine lib `engine::pages` `seq_placement_differential_*`, 10-20 G each): a pinned sample of a property; plant its rule's code with `tools/mutate.py`, keep a hand test for what it alone catches, delete it.
 10. **Properties whose controls default tests catch** go (notes/test-design.md, Target, step 1): plant each named control with `tools/mutate.py` against the crate's default tests, narrowest module first. Left: the three that alone catch a control, each waiting on a hand test or the world driver's forks.
 
-11. **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured.
+11. **osis's named world tests** (`promises`, built on tests/it/world): 64 tests, 500 G of osis/it's 813 G at 9eeb45a9af (osis/it was 317 G two days before, the growth all new tests), 5-30 G each, each building its world afresh (module count equals the per-test sum). Shared worlds copied per test (lever 2), or the cases a driver run already reaches left to the property.
+
+12. **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured.
 
 Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or memoized crypto in tests (debug and release differ; every forgery test must opt out).
 

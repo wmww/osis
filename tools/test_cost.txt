@@ -2,14 +2,14 @@
 # line, CRATE/NAME G, NAME the binary's file name without cargo's hash, G in 10^9 user-space
 # instructions (tools/icount over the whole binary). The gate fails a binary over its G (OVER-COST)
 # and calls a line stale under G / 2 (STALE-COST); a new or raised line is 1.5x the count, as the
-# summary prints it, with the reason in the commit message. A binary under 50 G
+# summary prints it, with what grew traced and named in the commit message. A binary under 50 G
 # (gate_failures.FLOOR) needs no line.
 osis-account/it 120
-osis-app/it 490
+osis-app/it 500
 osis-cli/it 140
 osis-crdt/osis_crdt 82
 osis-engine/it 1800
 osis-engine/osis_engine 1300
 osis-kit/it 240
 osis-sync/it 1800
-osis/it 990
+osis/it 1300
