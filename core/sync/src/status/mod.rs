@@ -776,9 +776,13 @@ impl Status {
         }
         for s in std::mem::take(&mut self.own_new) {
             let now = g.own_commits(&s)?;
-            if self.own.insert(s, BTreeSet::new()).is_none() {
-                self.unheld.insert(s, 0);
-            }
+            // Invariant: `unheld` of S is its own commits not in `held_pairs`. One followed
+            // already (its class moved between read and stub) is forgotten first, pairs and
+            // count together: taken over what was counted, each commit counts twice and S is
+            // never synced again.
+            self.forget_own(&s);
+            self.own.insert(s, BTreeSet::new());
+            self.unheld.insert(s, 0);
             for c in now.iter() {
                 self.own_moved(s, *c, true, &mut moved);
             }

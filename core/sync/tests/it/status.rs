@@ -550,6 +550,27 @@ fn a_body_no_other_node_may_hold_is_held() {
     assert!(!t.st.held(&cid(1)) && !t.wait(S), "a reader may hold it again");
 }
 
+// spec/sync-status.md §3 (`wait_synced`: each own commit under S held elsewhere): S's class here
+// moves from read to stub and back (lowered, then granted again) with an own commit held
+// elsewhere: its own commits are taken afresh and each counts once, so S is synced. Fails with
+// the commits counted again over the count kept: the wait never ends.
+#[test]
+fn own_commits_taken_afresh_count_once() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    t.own(S, cid(1), blob(1), 3);
+    t.g.knows.insert((Source::Record(RA), S, blob(1)));
+    t.settle();
+    assert!(t.wait(S), "held elsewhere");
+    for h in [Holding::Stub, Holding::Read] {
+        t.g.set.insert((), Arc::new(SyncSet { ids: [(S, h)].into(), unsyncable: BTreeSet::new() }));
+        t.settle();
+        assert_eq!(t.st.of(&S, &t.g).and_then(|x| x.unheld), Some(0), "as {h:?}: the one commit, held, counts for none");
+    }
+    assert!(t.wait(S));
+}
+
 // spec/sync-status.md §2 (must hold): only what S must hold of the commit waits.
 #[test]
 fn nothing_to_hold_is_held() {
