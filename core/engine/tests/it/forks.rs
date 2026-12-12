@@ -132,6 +132,22 @@ fn backdated_removal_loses_where_the_honest_one_was_first() {
     assert_eq!(the_fork(&f, 1).side.map(|s| s.trust), Some(true));
 }
 
+// spec/validity.md §5.2 No order, no side: what one delivery brings is first held after the same
+// reading, however many writer steps take it in. Peer 2 takes b's removal and then a's in one
+// batch (`Engine::batch`): no side, so pending. Fails where each step of the batch is a reading
+// of its own: b's removal, held first, is trusted (as above, apart).
+#[test]
+fn one_delivery_orders_nothing() {
+    let mut f = fork(3);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    f.lp.peers[2].engine.batch(true);
+    send_carried(&mut f.lp, 1, 2, &w);
+    send_carried(&mut f.lp, 0, 2, &r);
+    f.lp.peers[2].engine.batch(false);
+    assert_eq!(the_fork(&f, 2).side, None, "both held after the same reading: no side");
+    assert!(f.lp.peers[2].engine.core.fork_pending(&f.t), "so pending");
+}
+
 // notes/forks.md, Detection and sides (choices): the default side is durable: after a restart the
 // node reads as before, and the fork is listed with the side it took. A chosen side replaces
 // the default, switching back and forth reads each side as a node that always stood there, and a

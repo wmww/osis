@@ -182,7 +182,9 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
 /// that is a seed of R (`op`), held before as R was, and the reading before applied R other than
 /// as a may-grant grant.
 fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
-    if c.fresh.contains(&op.0) || core.timelines().way(&op) == Some(osis_perm::paths::Way::MayGrant) {
+    // R taken in this batch, in an earlier update of the walk: held after the same reading as
+    // the seed, no order (No order, no side)
+    if c.fresh.contains(&op.0) || core.took.contains(&op.0) || core.timelines().way(&op) == Some(osis_perm::paths::Way::MayGrant) {
         return false;
     }
     let was = if c.ops.contains(&op) { c.was_applied.contains(&op) } else { core.timelines().is_applied(&op) };

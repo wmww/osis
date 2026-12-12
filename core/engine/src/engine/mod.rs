@@ -854,6 +854,7 @@ pub(crate) struct CoreMark {
     dates_moved: usize,
     bodies_rewritten: usize,
     died: usize,
+    took: usize,
     /// `wrote_on`'s length: a write undone owes no holding.
     wrote_on: usize,
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
@@ -1050,6 +1051,12 @@ pub struct Core {
     /// (`retention::mark_killed`): an aspect keeps held writes from its first death
     /// (`retention::bounds::settle_index`).
     pub(crate) died: Vec<(Tid, Ak)>,
+    /// The commits the walk took fresh in the running batch (`Changed::fresh`): first held after
+    /// the same reading, in whatever turn the walk took them (spec/validity.md §5.2 No order, no
+    /// side). A batch is a delivery (`Engine::batch`), else a writer step.
+    pub(crate) took: Vec<CommitId>,
+    /// A delivery's batch runs (`Engine::batch`): its writer steps end no batch.
+    pub(crate) batch: bool,
     /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`), ever:
     /// a caller compares it before and after a change (an expiry stripping the state in place).
     pub(crate) revivals: u64,
@@ -1756,6 +1763,7 @@ impl Core {
             self.timelines_changed(changed);
             if let Some(c) = detect {
                 crate::sides::after_update(self, &c);
+                self.took.extend(c.fresh);
             }
         }
     }
@@ -1816,6 +1824,7 @@ impl Core {
             dates_moved: self.dates_moved.len(),
             bodies_rewritten: self.bodies_rewritten.len(),
             died: self.died.len(),
+            took: self.took.len(),
             wrote_on: self.wrote_on.len(),
             batched: self.batched.clone(),
             refetch: self.refetch.clone(),
@@ -1900,6 +1909,7 @@ impl Core {
         self.dates_moved.truncate(m.dates_moved);
         self.bodies_rewritten.truncate(m.bodies_rewritten);
         self.died.truncate(m.died);
+        self.took.truncate(m.took);
         self.index_settled.clear();
         self.wrote_on.truncate(m.wrote_on);
         self.batched = m.batched;
@@ -1926,6 +1936,7 @@ impl Core {
             bodies_rewritten: _,
             index_settled: _,
             died: _,
+            took: _,
             revivals: _,
             wrote_on: _,
             written: _,
@@ -2052,6 +2063,7 @@ impl Core {
             list_bound,
             sourced_elsewhere,
             kept_scopes: _,
+            batch,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2095,7 +2107,7 @@ impl Core {
         format!(
             "{:?}",
             (
-                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
+                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless, batch),
                 (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
                 (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
             )
@@ -2285,6 +2297,8 @@ impl Core {
             bodies_rewritten: Vec::new(),
             index_settled: BTreeMap::new(),
             died: Vec::new(),
+            took: Vec::new(),
+            batch: false,
             revivals: 0,
             redeliver: memo::Stamped::named("engine: redeliver"),
             forge_bad: BTreeSet::new(),
@@ -3382,6 +3396,14 @@ impl Engine {
         r
     }
 
+    /// Sets whether a delivery's batch runs: what the writer steps take from `batch(true)` to
+    /// `batch(false)` is first held after the same reading (`Core::took`; spec/validity.md §5.2
+    /// No order, no side).
+    pub fn batch(&mut self, on: bool) {
+        self.core.batch = on;
+        self.core.took.clear();
+    }
+
     /// `f` as one writer step: its transactions end no step of their own, the step ends once
     /// `f` returns, whatever it returns (`step_end`). A caller that takes a transaction's fault
     /// as its own (`take_units`, `tick`, an ingest) runs so: a fault of the step's end is none of
@@ -3423,6 +3445,9 @@ impl Engine {
     fn step_end(&mut self) -> Result<()> {
         if self.depth > 0 {
             return Ok(());
+        }
+        if !self.core.batch {
+            self.core.took.clear();
         }
         self.depth += 1;
         let was = std::mem::replace(&mut self.core.alone, false);

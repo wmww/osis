@@ -274,7 +274,11 @@ impl Node {
         self.streams.set_delivery(None);
         // the compaction trigger runs at each step (spec/sync-compaction.md §1): what its snapshots
         // cover is judged by the settle after it
+        // one delivery, one batch: what it brings is first held after the same reading
+        // (spec/validity.md §5.2 No order, no side)
+        self.engine.batch(true);
         let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).local()).and_then(|()| self.settle(&mut out)).and_then(|()| self.flush());
+        self.engine.batch(false);
         // a failed step leaves what the modules hold in memory unknown beside the store: the
         // node closes. Only a local fault fails one (`Error`): a store failure, or a broken
         // invariant of this node's, which debug builds stop at

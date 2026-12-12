@@ -1401,21 +1401,14 @@ fn history_is_listed_only_where_retention_keeps_it() {
 
 // promise: fork-side-or-pending
 // Node 2, granted t by node 0 after admins 0 and 1 of t forked, holds both lowerings first
-// together: with no order it has no side, so it lists the fork with none, and reading or writing
-// t fails `Pending` until it chooses a side; then it reads t as that side does. Each party is on
-// its own side.
+// together, in one delivery: with no order it has no side, so it lists the fork with none, and
+// reading or writing t fails `Pending` until it chooses a side; then it reads t as that side
+// does. Each party is on its own side. Fails where a delivery's commits, taken in turn, order the
+// lowerings: node 2 takes party 1's side by default, where it holds no role, and is told it lost
+// access to what it never read.
 #[test]
 fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
-    both_lowerings_at_once(World::new(36, 3));
-}
-
-#[test]
-#[ignore = "issues/pending-bystander-told-lost.md"]
-fn repro_a_node_holding_both_lowerings_at_once_is_told_no_loss() {
-    both_lowerings_at_once(World::new(28, 3));
-}
-
-fn both_lowerings_at_once(mut w: World) {
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Admin).unwrap();
     let v = w.write(0, t, 0).unwrap();
