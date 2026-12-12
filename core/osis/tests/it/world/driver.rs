@@ -153,6 +153,16 @@ pub fn play(w: &mut World, s: &Step) {
                 if w.log.roles.get(&t).and_then(|r| r.get(&b)) != Some(&Role::Admin) {
                     share(w, a, t, b, Role::Admin);
                 }
+                // the parties hear each other before the step's own grants, which they may not:
+                // a second party yet to hear its own admin grant removes with no authority, so
+                // makes no fork
+                for i in 0..n {
+                    w.online(i, i == a || i == b);
+                }
+                w.run();
+                for i in 0..n {
+                    w.online(i, true);
+                }
                 let role = |w: &World, c: usize| w.log.roles.get(&t).and_then(|r| r.get(&c)).copied();
                 if bridged {
                     let (s, c) = (others[0], others[1]);
@@ -381,6 +391,10 @@ pub struct Reached {
     pub side_changes: usize,
     /// Nodes down through a fork.
     pub forked_down: usize,
+    /// Fork parties that had not received some role change of the other party's.
+    pub partial: usize,
+    /// Readers on a fork's side whose grant that side's party never received.
+    pub dropped: usize,
     /// (thing, node) pairs a lost role was judged against a twin (`World::removed_never_held`).
     pub never_held: usize,
 }
@@ -415,6 +429,8 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
             through_store: l.forks.iter().flat_map(|(t, (a, b))| [*a, *b].into_iter().flat_map(move |p| beside(t, p).into_iter().map(move |j| (t, p, j)))).filter(|&(t, p, j)| w.reached_on(t, j, p) && !w.reached_on_sided(t, j, p)).count(),
             side_changes: l.fork_changed.len(),
             forked_down: l.forked_down,
+            partial: l.partial,
+            dropped: l.dropped.iter().map(|((t, p), d)| d.iter().filter(|j| l.sides[t].get(*j) == Some(p)).count()).sum(),
             never_held,
         };
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is

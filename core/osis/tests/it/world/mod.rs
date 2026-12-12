@@ -113,8 +113,14 @@ pub struct Log {
     /// had not received when it removed the other: dropped on its side (spec/validity.md §5.1
     /// Seeds), so they read nothing there until it grants them read.
     pub dropped: BTreeMap<(Tid, usize), BTreeSet<usize>>,
-    /// (thing, node): the node that last granted it its role.
-    pub granter: BTreeMap<(Tid, usize), usize>,
+    /// (thing, node): the node that last granted it its role, and that grant's number.
+    pub granter: BTreeMap<(Tid, usize), (usize, u64)>,
+    /// Grants each node has received (by a quiet reaching it on the thing), by number.
+    pub heard: BTreeMap<usize, BTreeSet<u64>>,
+    grants: u64,
+    /// Fork parties that had not received some role change of the other party's (`void`,
+    /// `dropped`).
+    pub partial: usize,
     /// (forked thing, node): removed or lowered to sync after the fork by the party named, on
     /// that party's side alone.
     pub side_removed: BTreeMap<(Tid, usize), usize>,
@@ -351,6 +357,8 @@ impl World {
                 })
                 .collect();
             self.log.known.entry(i).or_default().extend(got);
+            let heard: Vec<u64> = self.log.granter.iter().filter(|((t, _), _)| !self.log.forks.contains_key(t) && self.reached(t, i)).map(|(_, g)| g.1).collect();
+            self.log.heard.entry(i).or_default().extend(heard);
         }
     }
 
@@ -366,23 +374,19 @@ impl World {
         self.online(a, false);
         self.online(b, false);
         // a removal (or lowering) of the other party's that a party still reads as a reader: its
-        // own removal of that party does not list it, so its side drops it
-        for p in [a, b] {
+        // own removal of that party does not list it, so its side drops it (`void`); a grant by
+        // the other party it has not received neither, so its side drops that too (`dropped`)
+        let mut drops = Vec::new();
+        for (p, q) in [(a, b), (b, a)] {
             let holders: BTreeSet<Tid> = self.db(p).holders(t)?.into_iter().filter(|h| h.role >= Role::Read).map(|h| h.thing).collect();
             let unheard: BTreeSet<usize> = self.log.removed.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
-            // read off the party's own roster: one the log has it holding cannot be void
+            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q)).collect();
+            // read off the party's own roster: one the log has it receiving cannot be void or unseen
             let known = self.log.known.get(&p);
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
-            self.log.void.insert((t, p), unheard);
-            // a grant by the other party that a party has not received: its removal of that party
-            // does not list it, so its side drops it
-            let q = if p == a { b } else { a };
-            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)) == Some(&q)).collect();
-            // such a reader on that side lost read there, and is told so
-            for &j in &unseen {
-                self.removed_from(j, t);
-            }
-            self.log.dropped.insert((t, p), unseen);
+            let heard = self.log.heard.get(&p);
+            assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no holders");
+            drops.push((p, unheard, unseen));
         }
         for i in 0..self.nodes.len() {
             self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
@@ -391,6 +395,15 @@ impl World {
         }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
+        for (p, unheard, unseen) in drops {
+            self.log.partial += usize::from(!unheard.is_empty() || !unseen.is_empty());
+            // a reader dropped on that side lost read there, and is told so
+            for &j in &unseen {
+                self.removed_from(j, t);
+            }
+            self.log.void.insert((t, p), unheard);
+            self.log.dropped.insert((t, p), unseen);
+        }
         self.log.forks.insert(t, (a, b));
         self.log.sides.insert(t, BTreeMap::from([(a, a), (b, b)]));
         Ok(())
@@ -586,7 +599,8 @@ impl World {
     /// Node `i` gives node `j` `role` on `t`, by the log.
     fn given(&mut self, i: usize, t: Tid, j: usize, role: Role) {
         self.log.roles.entry(t).or_default().insert(j, role);
-        self.log.granter.insert((t, j), i);
+        self.log.grants += 1;
+        self.log.granter.insert((t, j), (i, self.log.grants));
         let peak = self.log.peak.entry((t, j)).or_insert(role);
         *peak = role.max(*peak);
     }

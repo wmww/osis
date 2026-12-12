@@ -89,8 +89,9 @@ impl World {
 
     /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
     /// thing, the nodes of one side reached through that side's nodes (`reached_on`), but those
-    /// whose grant it dropped (`Log::dropped`), read alike,
-    /// and none of a side, nor one removed there, reads what a node on the other side wrote there.
+    /// whose grant it dropped (`Log::dropped`), read alike; none of a side, nor one removed there,
+    /// reads what a node on the other side wrote there, and one dropped there reads nothing
+    /// written there since.
     pub fn sides_read_alike(&self) {
         for (t, sides) in &self.log.sides {
             let (a, b) = self.log.forks[t];
@@ -109,6 +110,8 @@ impl World {
                         && let Some(&w) = self.log.fork_writes.get(&(*t, k, v))
                     {
                         assert_eq!(w, side, "forks: node {i}, on node {side}'s side of {t}, reads {name} = {v}, written on node {w}'s side");
+                        let dropped = self.log.dropped.get(&(*t, side)).is_some_and(|d| d.contains(&i));
+                        assert!(!dropped, "forks: node {i}, dropped on node {side}'s side of {t}, reads {name} = {v}, written there after the fork");
                     }
                 }
             }
@@ -137,8 +140,8 @@ impl World {
 
     /// Whether read epoch `e` of forked thing `t` was made on the other side from node `i`'s:
     /// its rotator, as any node holding it valid records, stood on the other side when it
-    /// rotated it (`Log::rotated_on`, else where it stands now); none held at the fork was. The one epoch a write may wait
-    /// on at quiet (spec/keys.md §9 Taken in for writes): its side takes in nothing made knowing
+    /// rotated it (`Log::rotated_on`, else where it stands now); none held at the fork was. The
+    /// one epoch a write may wait on at quiet (spec/keys.md §9 Taken in for writes): its side takes in nothing made knowing
     /// the lowering it defeats (spec/validity.md §5.4, the node's own writes included), nor a
     /// rotation by the party it removed.
     fn other_sides(&self, i: usize, t: &Tid, e: &osis::internals::crypto::Epoch) -> bool {

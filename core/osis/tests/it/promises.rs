@@ -269,6 +269,8 @@ fn promises_hold_of_any_history_plain() {
         floor("nodes reaching their side only through a blind store", |r| r.through_store, 0, 1);
         floor("roles changed on a side", |r| r.side_changes, 0, 1);
         floor("nodes down through a fork", |r| r.forked_down, 0, 1);
+        floor("fork parties missing a role change of the other's", |r| r.partial, 0, 1);
+        floor("readers dropped on their side", |r| r.dropped, 0, 1);
     }
     if driver::NEVER_HELD {
         floor("lost roles judged against a twin", |r| r.never_held, 1, 1);
@@ -990,7 +992,7 @@ fn a_reader_reaches_its_side_through_a_blind_store_alone() {
 // Node 0 grants reader 3 while admin 1 is away; 0 and 1 then remove each other, 1 never having
 // heard the grant, so it falls on 1's side (spec/validity.md §5.1 Seeds). Node 3 hears 1's removal
 // of 0 first, through blind store 2: it lost read there and is told so (a fact, not a passing
-// state), takes 1's side, and reads again once its user switches to 0's.
+// state), takes 1's side, reads nothing 1 writes, and reads again once its user switches to 0's.
 #[test]
 fn a_grant_one_fork_party_never_heard_falls_on_its_side() {
     let mut w = World::strangers(28, 4);
@@ -1013,20 +1015,16 @@ fn a_grant_one_fork_party_never_heard_falls_on_its_side() {
     assert_eq!(w.log.sides[&t].get(&3), Some(&1), "on the side it heard first");
     assert!(told_lost(&w, 3, t), "told it lost read on its side");
     assert!(w.db(3).role_on(t).unwrap() < Some(Role::Read));
+    // its side's writes since are not its to read
+    let u = w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(3, t, 1), None, "reads node 1's write {u}");
     let v = w.write(0, t, 0).unwrap();
     w.choose_side(3, t, 0);
     w.quiet();
     w.check();
     assert_eq!(w.read(3, t, 0), Some(v), "reads node 0's side once on it");
-}
-
-// The driver's fork step cuts its parties off as they are: the second party's removal drops a
-// grant of the first's it never heard, and the log has that reader lose read on its side, told so
-// (`Log::dropped`; world seed 51, shrunk).
-#[test]
-fn a_fork_step_drops_on_a_side_the_grants_its_party_never_heard() {
-    use crate::world::driver::{Step::*, replay};
-    replay(51, 4, &[Mint(3), Share(3, 0, 1, Role::Admin), Fork(0, 3, 0, 29700)]);
 }
 
 // promise: forks-permanent
