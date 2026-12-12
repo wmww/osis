@@ -53,7 +53,7 @@ use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Holding, Position, RecordId, Result, Scope, SourceClass, Waiting};
 use crate::unread::Unread;
 use osis_base::memo::{Clock, Effects, Stamped, StampedSet};
-use osis_base::{BlobId, CommitId, Mono, Tid, Time};
+use osis_base::{BlobId, CommitId, Mono, Time};
 use osis_engine::sync::{Stranding, SyncSet};
 use osis_proto::limits::PASS_WAIT_MS;
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,9 +114,9 @@ pub struct SyncStatus {
     /// Stranded here (spec/sync-status.md §4 Stranded): kept in a blind store at a head past its keys, or read and
     /// heard out holding no current read secret (`Status::strandings`).
     pub stranded: bool,
-    /// Read and so stranded: the rotators of the current read epochs it lacks
-    /// (spec/sync-status.md §3), whom an admin may remove where the rotation was hostile.
-    pub stranded_by: BTreeSet<Tid>,
+    /// Read and so stranded: whose writes stranded it, and what each did (spec/sync-status.md
+    /// §3), whom an admin may remove where the write was hostile.
+    pub stranded_by: BTreeSet<osis_schema::core_types::StrandedBy>,
     /// While a complete pass of S waits: the recorded peers it waits for.
     pub pass_waits: Option<BTreeSet<RecordId>>,
     /// This node's own commits under S not held elsewhere yet (none: not known yet).
@@ -269,8 +269,8 @@ pub trait Ground: Net {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::default()
     }
-    /// This node became stranded on read S (a `stranded` notification), by the rotators `by`.
-    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>);
+    /// This node became stranded on read S (a `stranded` notification), by `by`.
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<osis_schema::core_types::StrandedBy>);
 }
 
 /// A complete pass of S under way (§1).

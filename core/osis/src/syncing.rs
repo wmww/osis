@@ -37,10 +37,11 @@ pub struct UnitSync {
     /// Connected nodes with it open that take no more of it for now: full, or refusing what
     /// this node sends. Informational: they are not waited for.
     pub not_taking: usize,
-    /// While `Stranded`: who made the keys it lacks (the rotators of the epochs it cannot
-    /// read). A writer rotating to strand others shows here, as does one that left this node out
-    /// unknowingly; removing it is an admin's call.
-    pub stranded_by: BTreeSet<Tid>,
+    /// While `Stranded`: whose writes left it without the keys, and what each did: wrote the box
+    /// it holds that opens nothing, removed its box, or made the keys boxing it none. A writer
+    /// stranding others shows here, as does one that left this node out unknowingly; removing it
+    /// is an admin's call.
+    pub stranded_by: BTreeSet<crate::core::StrandedBy>,
 }
 
 /// How sync stands: connections and each thing this node syncs, read or kept in a blind store.

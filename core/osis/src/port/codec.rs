@@ -3,6 +3,7 @@
 //! API error maps onto a Reply's outcome and back (spec/wire.md §11.2 Outcome error codes). One
 //! `Form` per type, used by both sides; a write op, which may refuse to travel, has its own pair.
 
+use crate::core::{StrandAct, StrandedBy};
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
@@ -276,6 +277,18 @@ impl Form for LinkId {
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
 form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
 form_place!(Side, "side", [Side::Author, Side::Holder]);
+form_place!(StrandAct, "strand act", [StrandAct::BadBox, StrandAct::RemovedBox, StrandAct::LeftOut]);
+
+/// `[tid, did]`, did as `StrandAct` places it.
+impl Form for StrandedBy {
+    fn to_wire(&self) -> Value {
+        Value::List(vec![self.party.0.to_wire(), self.did.to_wire()])
+    }
+    fn from_wire(v: Value) -> Result<StrandedBy> {
+        let [party, did] = fixed(v, "stranded by")?;
+        Ok(StrandedBy { party: osis_base::Weak(Form::from_wire(party)?), did: Form::from_wire(did)? })
+    }
+}
 
 /// `GrantOpts`: `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless]`.
 impl Form for GrantOpts {
@@ -690,8 +703,8 @@ impl Form for Stamp {
     }
 }
 
-/// `status`: `[connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`, state 0 synced, 1
-/// syncing, 2 not connected, 3 stranded.
+/// `status`: `[connected, [[tid, state, not_taking, [[tid, did]*]]*]]`, state 0 synced, 1
+/// syncing, 2 not connected, 3 stranded; did 0 bad box, 1 removed box, 2 left out.
 impl Form for Status {
     fn to_wire(&self) -> Value {
         let units = self.units.iter().map(|(t, g)| Value::List(vec![t.to_wire(), g.state.to_wire(), g.not_taking.to_wire(), Value::List(g.stranded_by.iter().map(|x| x.to_wire()).collect())]));

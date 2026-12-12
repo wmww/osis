@@ -232,7 +232,7 @@ impl Ground for Fake {
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>> {
         Ok(self.strandings.get(s).cloned())
     }
-    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<osis_base::Tid>) {
+    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<osis_schema::core_types::StrandedBy>) {
         self.stranded_told.push(*s);
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {

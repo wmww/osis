@@ -115,7 +115,7 @@ pub mod core {
     /// setting keeping none turns them off). A kind this build does not know reads as `kind:
     /// None`, its `message` and `details` still there.
     pub use osis_schema::core_types::NOTIFICATION;
-    pub use osis_schema::core_types::{About, ForkFound, ForkSide, NotHeld, Notification, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Things};
+    pub use osis_schema::core_types::{About, ForkFound, ForkSide, NotHeld, Notification, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, StrandAct, StrandedBy, Things};
 }
 
 /// Which calls each key kind takes, checked at compile time: value operations do not compile on

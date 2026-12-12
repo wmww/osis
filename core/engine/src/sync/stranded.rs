@@ -31,7 +31,9 @@ use crate::apply::Ingested;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::per_unit::Certs;
-use osis_base::{CommitId, CreationRecord, Role, Tid, Value};
+use osis_base::{CommitId, CreationRecord, Role, Tid, Value, Weak};
+use osis_schema::Codec;
+use osis_schema::core_types::{SecretBox, StrandAct, StrandedBy};
 use osis_commit::CommitBlob;
 use osis_blob::Certificates;
 use osis_store::Shred;
@@ -77,9 +79,61 @@ pub struct Stranding {
     /// The thing's current read epochs, none held: a report goes again when they move (a
     /// rotation strands it again, which moves neither the step's sync key nor `keys`).
     pub lacks: BTreeSet<osis_crypto::Epoch>,
-    /// The rotators of the thing's current read epochs this node lacks (spec/sync-status.md §3):
-    /// who stranded it, local only. Empty where none is known (a snapshot's epoch).
-    pub by: BTreeSet<Tid>,
+    /// Whose signed writes stranded it, and what each did (spec/sync-status.md §3, `stranded_by`):
+    /// local only.
+    pub by: BTreeSet<StrandedBy>,
+}
+
+/// Whose signed writes stranded this node on `a` (spec/sync-status.md §3), judged from what it
+/// holds, at each current read epoch `e` in `lacks` (none held), at `holder`'s box key there:
+/// - each live box there, a reader box too, naming only keysets of `holder` whose secret this
+///   node holds: it was tried and opened nothing; its writer did `BadBox`;
+/// - with no live box there (reader boxes aside), each removal of one by a commit putting none
+///   there (a re-seal replaces, so it is no removal): its writer did `RemovedBox`;
+/// - with no box ever there: `e`'s rotator did `LeftOut`.
+///
+/// Invariant: a party is named only for a write of its own whose effect the node sees, so a
+/// writer junking or removing a holder's box at an honest writer's epoch is named, never that
+/// writer. A live box at a keyset of the holder this node lacks (an honest box at a keyset it has
+/// not got yet) is not judged and names nobody; a writer not known (its commit compacted away,
+/// absorbed by no held snapshot) is not named. O(log n + the records at the key) per epoch.
+fn stranded_by(tx: &mut Tx<'_>, a: &Tid, holder: &Tid, lacks: &[osis_crypto::Epoch]) -> Result<BTreeSet<StrandedBy>> {
+    use crate::engine::secrets::{field_map, typed_as};
+    let ak = crate::flows::ak("secrets.0")?;
+    tx.state(a, &ak)?;
+    let core = &*tx.core;
+    let st = core.states.get(&(*a, ak.clone())).and_then(Option::as_ref);
+    let (boxes, readers) = (st.and_then(|f| field_map(f, 0)), st.and_then(|f| field_map(f, crate::flows::READERS)));
+    let keys = core.epochs(holder);
+    let tried = |b: &SecretBox| osis_keys::box_keysets(b).iter().all(|ks| keys.as_ref().is_some_and(|k| k.role(Role::Read).secret(ks).is_some()));
+    let author = |d: &osis_crdt::Dot| core.commit_of(a, &ak, d).and_then(|c| core.author_on(a, &ak, &c));
+    let mut out = BTreeSet::new();
+    let mut by = |who: Option<Tid>, did| out.extend(who.map(|p| StrandedBy { party: Weak(p), did }));
+    for e in lacks {
+        let key = osis_keys::aspects::box_key(*holder, Role::Read, e).to_value();
+        let live: Vec<_> = boxes.into_iter().chain(readers).flat_map(|m| m.live(&key)).collect();
+        for (id, f) in &live {
+            if f.read().and_then(|v| typed_as::<SecretBox>(&v, "box")).is_none_or(|b| tried(&b)) {
+                by(author(&id.dot), StrandAct::BadBox);
+            }
+        }
+        if boxes.is_some_and(|m| !m.live(&key).is_empty()) {
+            continue;
+        }
+        let records = boxes.map(|m| m.records(&key)).unwrap_or_default();
+        if records.is_empty() {
+            by(core.rotator(a, Role::Read, e), StrandAct::LeftOut);
+            continue;
+        }
+        let puts: BTreeSet<CommitId> = records.iter().filter_map(|(d, _)| core.commit_of(a, &ak, d)).collect();
+        for (_, reset) in records {
+            let Some(c) = reset.and_then(|r| core.commit_of(a, &ak, &r.dot)) else { continue };
+            if !puts.contains(&c) {
+                by(core.author_on(a, &ak, &c), StrandAct::RemovedBox);
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn ask_key(a: &Tid, m: &Tid) -> Vec<u8> {
@@ -165,8 +219,8 @@ impl Engine {
         if current.is_empty() || current.iter().any(|ep| read.secret(ep).is_some()) {
             return Ok(None);
         }
-        let by = current.iter().filter_map(|ep| self.core.rotator(&s.tid, Role::Read, ep)).collect();
         let holder = self.own_holder(&s.tid);
+        let by = self.read(|tx| stranded_by(tx, &s.tid, &holder, &current))?;
         let step = o.head.keys(osis_crypto::RoleKey::Sync).first().map_or([0; 32], |k| k.to_bytes());
         Ok(Some(Stranding { thing: s.tid, holder, step, keys: self.current_keys(&holder)?, lacks: current.into_iter().collect(), by }))
     }

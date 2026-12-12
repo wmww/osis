@@ -7,6 +7,7 @@
 use super::tests::{grant, granted, put_on, reads_key, sealable_actor, synced};
 use crate::local_peer::LocalPeer;
 use osis_base::{CommitId, Role, Tid};
+use osis_schema::core_types::{StrandAct, StrandedBy};
 use std::collections::BTreeSet;
 
 /// Peer 2's holder T holds read on G, a thing of peer 0's; everyone synced. (lp, G, T)
@@ -179,14 +180,64 @@ fn two_stranded_writers_rotate_once_each() {
     }
 }
 
-// spec/sync-status.md §3: a stranded reader's status names who made the epochs it lacks.
+fn stranded_by(lp: &mut LocalPeer, i: usize, g: Tid) -> BTreeSet<StrandedBy> {
+    lp.peers[i].engine.stranded(&crate::sync::Unit::thing(g)).unwrap().expect("stranded").by
+}
+
+fn did(who: Tid, did: StrandAct) -> StrandedBy {
+    StrandedBy { party: osis_base::Weak(who), did }
+}
+
+// spec/sync-status.md §3: a reader a rotation boxed nothing names its rotator, as leaving it out.
 #[test]
 fn a_stranding_names_its_rotator() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
     hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], None);
     lp.sync_all().unwrap();
-    let s = lp.peers[2].engine.stranded(&crate::sync::Unit::thing(g)).unwrap().expect("stranded");
-    assert_eq!(s.by, BTreeSet::from([tids[1]]));
+    assert_eq!(stranded_by(&mut lp, 2, g), BTreeSet::from([did(tids[1], StrandAct::LeftOut)]));
+}
+
+/// Writer 1 rotates read leaving reader 2 out; writer 3 then writes 2 a box at the new epoch that
+/// opens nothing (2's box of the epoch before). (lp, G, tids)
+fn junk_at_anothers_epoch() -> (LocalPeer, Tid, Vec<Tid>) {
+    let (mut lp, g, tids) = granted(4, &[(1, Role::Write), (2, Role::Read), (3, Role::Write)]);
+    let key = |e: &osis_crypto::Epoch| osis_keys::aspects::box_key(tids[2], Role::Read, e);
+    let old = lp.peers[3].engine.epochs(&g).unwrap().read.newest_held().unwrap().0;
+    let stale = lp.peers[3].engine.get_typed(&g, &osis_schema::core_types::SECRETS).unwrap().unwrap().boxes[&key(&old)].clone();
+    let e = hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1, 3], None);
+    lp.sync_all().unwrap();
+    let mut m = crate::Mutation::new();
+    let w = osis_keys::SecretsWrite { boxes: [(key(&e), stale)].into(), ..Default::default() };
+    crate::flows::put_secrets(&mut m, g, &w, false).unwrap();
+    lp.peers[3].commit(m).unwrap();
+    lp.sync_all().unwrap();
+    assert!(!reads_current(&lp, 2, g), "2 stranded");
+    (lp, g, tids)
+}
+
+// spec/sync-status.md §3: writer 3 writes reader 2 a box at writer 1's epoch that opens nothing
+// (2's box of the epoch before). 2 holds 3's box: it names 3, who wrote it, not 1's rotation
+// (failed: the rotators of the epochs lacked named 1, framed by any writer junking a box at its
+// epoch).
+#[test]
+fn a_stranding_names_the_bad_boxs_writer_not_the_rotator() {
+    let (mut lp, g, tids) = junk_at_anothers_epoch();
+    assert_eq!(stranded_by(&mut lp, 2, g), BTreeSet::from([did(tids[3], StrandAct::BadBox)]));
+}
+
+// spec/sync-status.md §3: writer 3 writes reader 2 a box at writer 1's epoch, then removes it. 2
+// names 3 as removing its box, not 1 (failed: the rotator named as leaving 2 out, which a removal
+// of a box it wrote would frame).
+#[test]
+fn a_stranding_names_who_removed_the_box() {
+    let (mut lp, g, tids) = junk_at_anothers_epoch();
+    let k = lp.peers[2].engine.stranded(&crate::sync::Unit::thing(g)).unwrap().unwrap().lacks.into_iter().next().unwrap();
+    let w = osis_keys::SecretsWrite { removed: [osis_keys::aspects::box_key(tids[2], Role::Read, &k)].into(), ..Default::default() };
+    let mut m = crate::Mutation::new();
+    crate::flows::put_secrets(&mut m, g, &w, false).unwrap();
+    lp.peers[3].commit(m).unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(stranded_by(&mut lp, 2, g), BTreeSet::from([did(tids[3], StrandAct::RemovedBox)]));
 }
 
 // spec/sync-status.md §4 (stranded): no grant write of anything off the chain. Peer 0 knows X, a

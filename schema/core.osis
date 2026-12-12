@@ -346,6 +346,22 @@ type store_report = enum {
     unclosed 2,
 };
 
+/// What a party did at a current read epoch a stranded node lacks (spec/sync-status.md §3).
+type strand_act = enum {
+    /// Wrote the box there that opens nothing.
+    bad_box 0,
+    /// Removed the box there.
+    removed_box 1,
+    /// Rotated to the epoch boxing the node nothing.
+    left_out 2,
+};
+
+/// A party whose signed write stranded a node, and what it did.
+type stranded_by = struct {
+    party 0: weak,
+    did 1: strand_act,
+};
+
 /// What happened, with what it names.
 type notification_kind = enum {
     /// A fork found (spec/validity.md §5.1): `author` removed `holder` on `target` in `op` of
@@ -358,11 +374,11 @@ type notification_kind = enum {
         op 4: int,
         side 5: option<fork_side>,
     }),
-    /// This node can read nothing new of `thing` until a holder gives it the keys; `by`: the
-    /// rotators of the read epochs it lacks (spec/sync-status.md §3).
+    /// This node can read nothing new of `thing` until a holder gives it the keys; `by`: whose
+    /// writes stranded it (spec/sync-status.md §3).
     stranded 1 (struct {
         thing 0: weak,
-        by 1: set<weak>,
+        by 1: set<stranded_by>,
     }),
     /// Data from another node refused; `author` where the commit names one.
     refused 2 (struct {

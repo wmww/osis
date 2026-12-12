@@ -1416,18 +1416,21 @@ impl crate::engine::State {
         *t == self.tid() || self.link_keys.contains_key(t)
     }
 
-    /// Every keyset of thing `m` a valid body of which is noted (`Indexes::keysets`), held or not.
     /// The rotator of epoch `e` of role `r` of `a` (spec/keys.md §1 Epochs and keysets): the
-    /// author of its rotation commit (`Indexes::epoch_intro`), by the commit's header where held,
-    /// else as a held `keys.0` compaction snapshot's `Absorbed` names it. `None`: no record, or
-    /// neither held.
+    /// author of its rotation commit (`Indexes::epoch_intro`). `None`: no record, or no author
+    /// known (`author_on`).
     pub(crate) fn rotator(&self, a: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> Option<Tid> {
         let c = self.ix.epoch_intro.get(&(*a, r, *e))?.commit;
-        if let Some(m) = self.ix.commits.get(&c) {
+        self.author_on(a, &Ak::new("keys.0").ok()?, &c)
+    }
+
+    /// The author of commit `c` that wrote on `(a, ak)`: by its header where held, else as a held
+    /// compaction snapshot of `(a, ak)` names it in its `Absorbed`.
+    pub(crate) fn author_on(&self, a: &Tid, ak: &Ak, c: &CommitId) -> Option<Tid> {
+        if let Some(m) = self.ix.commits.get(c) {
             return Some(m.view.author);
         }
-        let ak = Ak::new("keys.0").ok()?;
-        self.held_snapshots(&(*a, ak)).find_map(|x| x.3.iter().find(|(id, _)| *id == c).map(|x| x.1))
+        self.held_snapshots(&(*a, ak.clone())).find_map(|x| x.3.iter().find(|(id, _)| id == c).map(|x| x.1))
     }
 
     pub(crate) fn keysets_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {

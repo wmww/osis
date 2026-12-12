@@ -23,6 +23,12 @@ impl Map {
     pub fn live(&self, k: &Value) -> Vec<(&Eid, &Fragment)> {
         self.live_ids(k).into_iter().filter_map(|id| Some((id, self.entries.get(id)?.frag.as_deref()?))).collect()
     }
+
+    /// Every record of key `k`, live or removed (O(log n + their number)): its dot and its reset.
+    pub fn records(&self, k: &Value) -> Vec<(&Dot, Option<&Stamp>)> {
+        let Some(ids) = self.keys.get(k) else { return Vec::new() };
+        ids.iter().filter_map(|id| Some((&id.dot, self.entries.get(id)?.reset.as_ref()))).collect()
+    }
 }
 
 impl crate::fragment::Struct {
