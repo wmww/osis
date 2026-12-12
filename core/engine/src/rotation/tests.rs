@@ -2817,3 +2817,17 @@ fn a_readers_pending_write_grant_is_no_lowering() {
     assert!(lp.peers[1].engine.epochs(&g).is_some_and(|e| e.write.held().next().is_some()), "granted write, it holds no write secret");
     lp.peers[1].engine.check_index();
 }
+
+// spec/sync-judgement.md §3 (outside the required set: a part that may hold a strong, header
+// only), spec/keys.md §15 Lost access: peer 1, removed from sync on `g`, keeps `g`'s role parts
+// but `secrets.0`, which it holds as headers only with no sync secret to open them. A role-class
+// part holds no strong, so `g`'s thing unit stays settled and what is outside it still leaves
+// (failed: unsettled for good, a pending certificate copy's commit stayed, world seed 54967349190).
+#[test]
+fn a_thing_whose_secrets_went_with_its_sync_is_settled() {
+    let (mut lp, g, tids) = granted(2, &[(1, Role::Sync)]);
+    lp.peers[0].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    assert!(lp.peers[1].engine.unit_settled(&crate::sync::Unit::thing(g)).unwrap());
+}

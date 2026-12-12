@@ -1438,10 +1438,12 @@ impl Engine {
     }
 
     /// Whether unit `u`'s scope is known whole here: no thing in it holds a part that may hold a
-    /// strong as a header only (spec/sync-judgement.md §3).
+    /// strong as a header only (spec/sync-judgement.md §3). A role-class part holds none
+    /// (spec/data-model.md §9): a stub's `secrets.0`, unopened with no sync secret, settles it.
     pub fn unit_settled(&mut self, u: &crate::sync::Unit) -> Result<bool> {
         let unit = self.scope(u)?;
-        Ok(!unit.iter().any(|x| self.core.ix.missing_things.contains_key(x)))
+        let strong = |ak: &osis_base::Ak| !osis_schema::core_types::is_role_class(ak.as_str());
+        Ok(!unit.iter().any(|x| self.core.ix.missing_things.get(x).into_iter().flatten().any(strong)))
     }
 
     /// The targets of `x`'s strongs the node does not hold (spec/sync-set.md §2 Not held): none
