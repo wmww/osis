@@ -378,6 +378,10 @@ impl World {
             // does not list it, so its side drops it
             let q = if p == a { b } else { a };
             let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)) == Some(&q)).collect();
+            // such a reader on that side lost read there, and is told so
+            for &j in &unseen {
+                self.removed_from(j, t);
+            }
             self.log.dropped.insert((t, p), unseen);
         }
         for i in 0..self.nodes.len() {

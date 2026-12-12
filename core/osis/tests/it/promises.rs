@@ -985,7 +985,6 @@ fn a_grant_one_fork_party_never_heard_falls_on_its_side() {
     w.share(0, t, 3, Role::Read).unwrap();
     w.contact(2, 3).unwrap();
     w.run();
-    w.removed_from(3, t);
     w.fork(t, 0, 1).unwrap();
     for i in 1..4 {
         w.online(i, true);
@@ -1003,11 +1002,11 @@ fn a_grant_one_fork_party_never_heard_falls_on_its_side() {
     assert_eq!(w.read(3, t, 0), Some(v), "reads node 0's side once on it");
 }
 
-// The driver's fork step lets both parties hear the roles it sets before they cut each other
-// off: else the second party's removal drops a grant it never heard, and the log has that reader
-// read on its side (world seed 51, shrunk).
+// The driver's fork step cuts its parties off as they are: the second party's removal drops a
+// grant of the first's it never heard, and the log has that reader lose read on its side, told so
+// (`Log::dropped`; world seed 51, shrunk).
 #[test]
-fn a_fork_step_forks_once_both_parties_heard_its_grants() {
+fn a_fork_step_drops_on_a_side_the_grants_its_party_never_heard() {
     use crate::world::driver::{Step::*, replay};
     replay(51, 4, &[Mint(3), Share(3, 0, 1, Role::Admin), Fork(0, 3, 0, 29700)]);
 }
