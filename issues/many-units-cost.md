@@ -1,5 +1,5 @@
 # What a node pays for holding many units
-> Summary: Every thing has its own units and a node holds those of every thing it reaches, so work per unit held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once in round trips that do not grow per member (first.rs). Left: opens' filter reload, fixed rows per input, verifications and store rows per member at a first sync, a connection's first Hit indexing every shown credential, ephemeral presence relearned per connection, and no count test of an attach.
+> Summary: Every thing has its own units and a node holds those of every thing it reaches, so work per unit held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once in round trips that do not grow per member (first.rs). Left: opens' filter reload, fixed rows per input, verifications and store rows per member at a first sync, a connection's first Hit indexing every shown credential, ephemeral presence relearned per connection and on each fall, and no count test of an attach.
 > Priority: low
 > Tags: sync, engine, performance
 
@@ -30,6 +30,8 @@ Option (wire change): a Hit also carries the f-bit value of the beacon it hit in
 
 ## Ephemeral presence relearned per connection
 A node relearns which memory entries a peer keeping S in a blind store holds on every connection, from each stream's listing of its live ephemeral entries (spec/sync-compaction.md §2, spec/sync-streams.md §4), though only a peer restart loses them. A cost on reconnects, not a correctness gap.
+
+A held ephemeral part falling (turning invalid or purged, `retention::memory::fell`) has each stream carrying its thing ask the peer's live ephemeral entries again (`Streams::ephemeral_again`), and that Pull lists every member's, not the fallen thing's alone. Falls coalesce to one ask per Pull round per connection, but each costs the connection's whole live ephemeral listing, and a writer can make falls at will (purging its own ephemeral writes). Direction: ask one member's ephemeral entries (a protocol change), or ask only where a part could have been superseded on the aspect.
 
 Wanted: list them again only after the peer restarted. Needs a design first: the requester cannot tell a restart (a cursor is sealed, and a restarted log draws its new incarnation only at its first append), the memory part of the node log has no cursor and keeps no deletion events, and the requester would keep presence per peer across connections.
 

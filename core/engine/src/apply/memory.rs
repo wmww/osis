@@ -93,14 +93,14 @@ impl Engine {
         })
     }
 
-    /// Held memory commits: id, how many of its parts are held, whether this node authored it
-    /// (tests, diagnostics).
     /// The things a held memory part fell on since the last call (`Core::refetch`): node-sync
     /// asks its peers for their live ephemeral entries of the units holding them again.
     pub fn take_refetch(&mut self) -> std::collections::BTreeSet<osis_base::Tid> {
         std::mem::take(&mut self.core.refetch)
     }
 
+    /// Held memory commits: id, how many of its parts are held, whether this node authored it
+    /// (tests, diagnostics).
     pub fn memory_commits(&self) -> Vec<(CommitId, usize, bool)> {
         let me = self.core.tid();
         self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(id, m)| (*id, (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).count(), m.view.author == me)).collect()
