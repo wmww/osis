@@ -405,6 +405,9 @@ impl Ground for Live<'_, '_> {
         let _ = c;
         self.under_head(s, e)
     }
+    fn wrap_for(&mut self, s: &Unit, e: &Entry) -> Result<bool> {
+        self.cx.engine.wrap_for(s, &e.blob, &e.wrap).local()
+    }
     fn holds_body(&mut self, meta: &BodyMeta, b: &BlobId) -> Result<bool> {
         Ok(self.cx.engine.body_held_by(meta, b))
     }

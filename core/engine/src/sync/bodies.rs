@@ -1247,6 +1247,21 @@ impl Engine {
         Ok(Some(osis_crypto::wrap(&w, b, &key, order)?))
     }
 
+    /// Whether wrap `wrap` of entry `b` under `s` is one for S here: it opens under no read epoch
+    /// of S's thing whose secret this node holds but may not encrypt under (an epoch its reading
+    /// does not establish, or one held for reading only: spec/keys.md §9; one made on the other
+    /// side of a fork, a rotation pending here). Such a wrap is no wrap for S here (spec/crypto.md
+    /// §4 Who wraps under what): S's readers by this node's reading may hold nothing opening it,
+    /// so its entry is no log of a body (spec/sync-judgement.md §4 Own store). Only those
+    /// epochs' secrets are tried (usually none).
+    pub fn wrap_for(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Result<bool> {
+        let Some(t) = self.read_thing(s)? else { return Ok(true) };
+        let Some(e) = self.core.epochs(&t) else { return Ok(true) };
+        let read = e.role(Role::Read);
+        let uncounted = read.epochs().filter(|(x, i)| i.secret.is_some() && !(read.is_established(x) && read.secret(x).is_some()));
+        Ok(!uncounted.filter_map(|(_, i)| i.secret.as_ref()).any(|x| osis_crypto::unwrap(x.secret(), b, wrap).is_ok()))
+    }
+
     /// Opens entry `blob` (`bytes`, its `wrap`) logged under `s` and takes what it holds
     /// (spec/sync-store.md §5): a commit blob whose wrap opens under a held read secret of `s`'s thing, opened
     /// (`open_commit`, each section's opening kept) and ingested, the epoch its wrap opened under

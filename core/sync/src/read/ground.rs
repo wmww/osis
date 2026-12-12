@@ -137,6 +137,12 @@ pub trait Ground {
         let _ = (meta, b);
         Ok(true)
     }
+    /// Whether entry `e`'s wrap is one for S here (`Engine::wrap_for`): one under a read epoch
+    /// of S's thing this node may not encrypt under is no log of a body.
+    fn wrap_for(&mut self, s: &Unit, e: &Entry) -> Result<bool> {
+        let _ = (s, e);
+        Ok(true)
+    }
     /// Whether a peer's deposited entry `b` of `c` under S is promoted (spec/sync-deposits.md §2,
     /// `deposits::promotion`): stamped in place as this node's log of the body.
     fn promotion(&mut self, s: &Unit, c: &BodyId, b: &BlobId) -> Result<crate::deposits::Promotion> {

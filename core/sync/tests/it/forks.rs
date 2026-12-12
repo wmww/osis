@@ -74,6 +74,56 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     assert_eq!(reads(&mut w, 2), Some(x), "a's write fetched");
 }
 
+// spec/crypto.md §4 Who wraps under what, spec/sync-judgement.md §4 Own store: admins a (node 0)
+// and b (node 1) of T remove each other apart; writer c (node 2), holding a's removal alone,
+// logs its own write x, made before the fork, afresh (its entry lost) under a's new epoch. It
+// takes b's side: that epoch is no wrap for T there (b's side holds none of its secrets), so c
+// logs x again under a wrap of b's side and its entry under a's epoch leaves. Fails with an
+// entry's wrap not judged (it is stamped in place under b's side's head, and no reader on b's side
+// opens c's log of x: world seeds 953788512289, 29738303640).
+#[test]
+fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = osis_engine::sync::Unit::thing(t);
+    let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    let x = write_own(&mut w, 2, t, 0);
+    let _ = crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run], String::new());
+    w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
+    w.run();
+    assert!(!w.engine(2).roster(&t).contains_key(&b), "c holds a's removal of b");
+    let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
+    // c's log of x lost: logged afresh under a's epoch
+    let mut st = w.store(2).clone();
+    for e in entries(&mut w) {
+        st.unlog_entry(&s, &e.blob).unwrap();
+    }
+    w.write(2, |_| ());
+    w.run();
+    let under_a = entries(&mut w);
+    assert!(!under_a.is_empty(), "c logs x again");
+    let _ = crate::harness::play(&mut w, &[Heal, Run], String::new());
+    let (ds, _) = w.engine(2).forks(usize::MAX);
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    let d = &ds[0];
+    // b's side: trust b's removal of a, or not a's of b
+    let trust = d.holder == osis_base::Holder::from(a);
+    w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
+    w.run();
+    assert!(!w.engine(2).roster(&t).contains_key(&a), "c on b's side");
+    let now = entries(&mut w);
+    assert!(!now.is_empty(), "c logs x");
+    for e in &now {
+        assert!(!under_a.iter().any(|o| o.blob == e.blob && o.wrap == e.wrap), "c's log of x under a's epoch stays");
+        assert!(w.engine(2).wrap_for(&s, &e.blob, &e.wrap).unwrap(), "c's log of x under a wrap of b's side");
+    }
+}
+
 /// Node `i` writes a value under its own key `n` of thing `t`: the commit.
 fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
     w.write(i, |e| {

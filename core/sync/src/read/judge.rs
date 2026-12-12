@@ -388,6 +388,14 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // loss, must-not-hold), or as spare (fewer sections this node did not open, or the same under
     // a lower ID). The body counts as unlogged until the rest is logged as the strip's rewrite
     let mut stale: Vec<BlobId> = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
+    // an entry under a wrap that is none for S here (an epoch this node's reading does not
+    // establish: one made on the other side of a fork it took) is no log of the body either:
+    // stamped in place, its readers here could not open it, so it leaves as the rest is logged
+    for e in &own {
+        if !stale.contains(&e.blob) && !g.wrap_for(s, e)? {
+            stale.push(e.blob);
+        }
+    }
     let mut held: BTreeSet<BlobId> = own.iter().map(|e| e.blob).filter(|b| !stale.contains(b)).collect();
     // a certificate copy holding none of S's excerpt of it leaves as outside, once final
     let (unnamed, unnamed_gone, unnamed_wait) = unnamed_copies(g, mine, s, c, &held)?;
