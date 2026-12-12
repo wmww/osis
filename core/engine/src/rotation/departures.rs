@@ -331,26 +331,33 @@ fn administered(core: &crate::engine::State, h: &Tid) -> bool {
     core.is_own(h) || core.role_now(&core.tid(), h) == Some(Role::Admin)
 }
 
-/// Whether this node left `a` itself, or a holder of `a` it read `a` through: the newest write
-/// changing an own holder's grant there (its own things', or a holder they administer: its
-/// account) is an own self-removal (`own_removal_on`), on `a` or, transitively, on a holder of a
-/// grant on `a`. Its loss of `a` is then its own act, not a removal (`lost_access`). O(the
-/// grant writes on `a` and the things reaching it).
+/// Whether this node lost `a` by its own act alone: every own holder's grant reaching `a` (its own
+/// things', or a holder they administer: its account; on `a` or, transitively, on a holder of a
+/// grant on `a`) last changed by an own self-removal (`own_removal_on`). A path another ended
+/// (a removal, a rotation leaving it out) makes the loss another's, though the node left
+/// another path itself first (`lost_access`). O(the grant writes on `a` and the things
+/// reaching it).
 pub(crate) fn left_itself(core: &State, a: &Tid) -> bool {
     let mut seen = BTreeSet::new();
     let mut todo = vec![*a];
+    let mut left = false;
     while let Some(x) = todo.pop() {
         if !seen.insert(x) {
             continue;
         }
         let Some(tl) = core.timelines().get(&x) else { continue };
         let holders: BTreeSet<Tid> = grant_writes(tl, &x).filter_map(|(_, op)| op.holder.thing()).collect();
-        if holders.iter().any(|h| administered(core, h) && own_removal_on(core, tl, &x, h).is_some()) {
-            return true;
+        for h in holders {
+            if !administered(core, &h) {
+                todo.push(h);
+            } else if own_removal_on(core, tl, &x, &h).is_some() {
+                left = true;
+            } else {
+                return false;
+            }
         }
-        todo.extend(holders.into_iter().filter(|h| !administered(core, h)));
     }
-    false
+    left
 }
 
 /// Whether the newest write changing `holder`'s grant on `a` is an own self-removal sync waits

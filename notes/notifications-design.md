@@ -18,7 +18,7 @@ A new kind is a new enum case in core's schema, noted where the engine, sync or 
 - `refused { reason, author, things, commit }`: data from another node refused; `reason` malformed, double signed (one session's counters used twice), colliding record.
 - `store { reason, things, commit }`: the local store: readable by others, a commit set aside for a fault of this build or of damaged storage (Failed store for the third), the last session ended without closing.
 - `own_write_invalid { commit, things }`: parts of an own commit judged invalid, `things` theirs; a part on a thing no longer held here (released, a link's seed thing finalized, its record gone) is judged against nothing and tells nothing.
-- `lost_access { thing }`: read access lost to another's act; none where the node left the thing itself, or a holder it read the thing through (`departures::left_itself`: an own self-removal, whichever own node made it).
+- `lost_access { thing }`: read access lost to another's act; none where the node lost it by its own leaves alone: every path it read the thing through ended by an own self-removal, whichever own node made it (`departures::left_itself`).
 - `uncommitted { things }` (a background write waiting: a text session's edits, an addendum, a cover or snapshot the engine could not write), `not_held { thing, target }`, `mismatch { thing }`, `unreadable { thing }`, `parked { things, commit, author }`, `clock_skew`, `callback` (an app callback panicked).
 
 Not notifications: what nobody acts on (a commit waiting for what it depends on, a connection up or down, a dial failing) goes to `tracing`, the standard Rust log facade, never into a commit: as commits, connection events would be N's busiest writes.

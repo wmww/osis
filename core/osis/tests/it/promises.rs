@@ -1668,3 +1668,33 @@ fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does()
     w.quiet();
     w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, removed from p and so from {x},"));
 }
+
+fn told_lost(w: &World, i: usize, t: Tid) -> bool {
+    crate::common::notified(w.db(i)).iter().any(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t))
+}
+
+// notes/notifications-design.md (`lost_access`): node 1 reads t through g and h; it leaves g
+// itself, still reading t through h, and is then removed from h: it lost t to another's act, and
+// is told so.
+#[test]
+fn a_leave_then_a_removal_on_another_path_tells_lost_access() {
+    let mut w = World::new(43, 2);
+    let (t, g, h) = (w.mint(0).unwrap(), w.mint(0).unwrap(), w.mint(0).unwrap());
+    for x in [g, h] {
+        w.db(0).set_actor(x, true).unwrap();
+        w.db(0).grant(t, x, Role::Read, GrantOpts::default()).unwrap();
+        w.share(0, x, 1, Role::Read).unwrap();
+    }
+    let v = w.write(0, t, 0).unwrap();
+    w.hand(0, t, 1).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), Some(v));
+    w.leave(1, g).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), Some(v), "read through h");
+    w.removed_from(1, t);
+    w.remove(0, h, 1).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), None);
+    assert!(told_lost(&w, 1, t), "told lost access to t");
+}

@@ -5000,3 +5000,37 @@ fn a_superseder_purged_brings_back_a_part_of_a_commit_still_held() {
     lp.peers[1].commit(m).unwrap();
     both_read_the_first_set(&mut lp, d, r);
 }
+
+fn told_fallen(lp: &LocalPeer, i: usize, d: Tid) -> bool {
+    use osis_schema::core_types::NotificationKind as N;
+    lp.peers[i].engine.noted().iter().any(|(n, _)| matches!(&n.kind, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == d)))
+}
+
+// notes/notifications-design.md (`own_write_invalid`): a write refused while its thing is held
+// is told, and stays told once the thing is dropped; a part on a thing no longer held tells
+// nothing.
+#[test]
+fn a_write_refused_while_held_is_told() {
+    let (mut lp, d, b, _) = setup();
+    add_tag(&mut lp, 1, d, "x"); // offline
+    let f = frontier_now(&mut lp, 0, &of(b, d));
+    set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Read)), Some(f));
+    sync(&mut lp, 0, 1);
+    assert!(lp.peers[1].engine.closure_holds(&d));
+    assert!(told_fallen(&lp, 1, d));
+    remove(&mut lp, 0, d, b);
+    sync(&mut lp, 0, 1);
+    assert!(!lp.peers[1].engine.closure_holds(&d));
+    assert!(told_fallen(&lp, 1, d));
+}
+
+// the same, the removal refusing the write also dropping its thing: judged while still held
+#[test]
+fn a_write_refused_by_its_drop_is_told() {
+    let (mut lp, d, b, _) = setup();
+    add_tag(&mut lp, 1, d, "x");
+    remove(&mut lp, 0, d, b);
+    sync(&mut lp, 0, 1);
+    assert!(!lp.peers[1].engine.closure_holds(&d));
+    assert!(told_fallen(&lp, 1, d));
+}
