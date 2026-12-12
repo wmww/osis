@@ -89,7 +89,7 @@ impl World {
 
     /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
     /// thing, the nodes of one side reached through that side's nodes (`reached_on`) read alike,
-    /// and none reads what a node on the other side wrote there.
+    /// and none of a side, nor one removed there, reads what a node on the other side wrote there.
     pub fn sides_read_alike(&self) {
         for (t, sides) in &self.log.sides {
             let (a, b) = self.log.forks[t];
@@ -98,12 +98,15 @@ impl World {
                 for (k, name) in ASPECTS.iter().enumerate() {
                     let reads: Vec<(usize, Option<i64>)> = on.iter().map(|&i| (i, self.read(i, *t, k))).collect();
                     assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "forks: side of node {side} on {t} reads {name} unlike: {reads:?}");
-                    for (i, v) in reads {
-                        if let Some(v) = v
-                            && let Some(&w) = self.log.fork_writes.get(&(*t, k, v))
-                        {
-                            assert_eq!(w, side, "forks: node {i}, on node {side}'s side of {t}, reads {name} = {v}, written on node {w}'s side");
-                        }
+                }
+            }
+            let removed = self.log.side_removed.iter().filter(|((u, j), _)| u == t && !sides.contains_key(j)).map(|((_, j), s)| (j, s));
+            for (&i, &side) in sides.iter().chain(removed) {
+                for (k, name) in ASPECTS.iter().enumerate() {
+                    if let Some(v) = self.read(i, *t, k)
+                        && let Some(&w) = self.log.fork_writes.get(&(*t, k, v))
+                    {
+                        assert_eq!(w, side, "forks: node {i}, on node {side}'s side of {t}, reads {name} = {v}, written on node {w}'s side");
                     }
                 }
             }
@@ -131,11 +134,18 @@ impl World {
     }
 
     /// Whether read epoch `e` of forked thing `t` was made on the other side from node `i`'s:
-    /// a rotator of it, as any node holding it valid records, stands on the other side. The one
-    /// epoch a write may wait on at quiet (spec/keys.md §9 Taken in for writes): its side takes
-    /// in nothing made knowing the lowering it defeats, nor a rotation by the party it removed.
+    /// its rotator, as any node holding it valid records, stood on the other side when it
+    /// rotated it (`Log::rotated_on`, else where it stands now); none held at the fork was. The one epoch a write may wait
+    /// on at quiet (spec/keys.md §9 Taken in for writes): its side takes in nothing made knowing
+    /// the lowering it defeats (spec/validity.md §5.4, the node's own writes included), nor a
+    /// rotation by the party it removed.
     fn other_sides(&self, i: usize, t: &Tid, e: &osis::internals::crypto::Epoch) -> bool {
         let Some(mine) = self.log.sides.get(t).and_then(|s| s.get(&i)) else { return false };
+        match self.log.rotated_on.get(&(*t, e.clone())) {
+            Some(None) => return false,
+            Some(Some(side)) => return side != mine,
+            None => {}
+        }
         let authors: std::collections::BTreeSet<Tid> = self
             .nodes
             .iter()

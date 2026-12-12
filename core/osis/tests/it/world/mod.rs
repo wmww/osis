@@ -114,9 +114,10 @@ pub struct Log {
     pub side_removed: BTreeMap<(Tid, usize), usize>,
     /// (forked thing, node): its role changed after the fork, on one side alone.
     pub fork_changed: BTreeSet<(Tid, usize)>,
-    /// Things a removed or lowered node was granted again on. Interim
-    /// (issues/regranted-on-a-fork.md): the driver forks none.
-    pub regranted: BTreeSet<Tid>,
+    /// (forked thing, read epoch): the side its rotator stood on when it rotated it, where the
+    /// rotator has switched sides since (`choose_side`); an epoch is its rotation's side's. The
+    /// epochs a node held when the thing forked are no side's (`None`).
+    pub rotated_on: BTreeMap<(Tid, osis::internals::crypto::Epoch), Option<usize>>,
     /// Nodes down through a fork (the driver's `Step::Fork`).
     pub forked_down: usize,
     /// (forked thing, node): the party whose side the node's user chooses when it holds the
@@ -350,6 +351,12 @@ impl World {
     /// Admins `a` and `b` of `t`, cut off, remove each other: neither has seen the other's
     /// removal, so `t` forks (spec/validity.md §5).
     pub fn fork(&mut self, t: Tid, a: usize, b: usize) -> osis::Result<()> {
+        for db in self.nodes.iter().filter_map(|n| n.db.as_ref()) {
+            let held: Vec<_> = osis::internals::with_engine(db, |x| x.epochs(&t).map(|v| v.read.epochs().map(|(e, _)| e.clone()).collect()).unwrap_or_default());
+            for e in held {
+                self.log.rotated_on.insert((t, e), None);
+            }
+        }
         self.online(a, false);
         self.online(b, false);
         // a removal (or lowering) of the other party's that a party still reads as a reader: its
@@ -408,6 +415,15 @@ impl World {
     /// Node `j` takes fork party `side`'s side of `t`'s fork (`choose_side`) and re-reads.
     pub fn choose_side(&mut self, j: usize, t: Tid, side: usize) {
         let (a, b) = self.log.forks[&t];
+        if let Some(&old) = self.log.sides[&t].get(&j).filter(|s| **s != side) {
+            let me = self.party(j);
+            let mine: Vec<_> = osis::internals::with_engine(self.db(j), |x| {
+                x.epochs(&t).map(|v| v.read.epochs().filter(|(_, info)| info.rotations.keys().any(|c| x.header(c).is_some_and(|h| h.author == me))).map(|(e, _)| e.clone()).collect()).unwrap_or_default()
+            });
+            for e in mine {
+                self.log.rotated_on.entry((t, e)).or_insert(Some(old));
+            }
+        }
         let (forks, _) = self.db(j).forks().unwrap();
         for f in forks {
             let osis::Fork::Removal { target, author, .. } = f.clone();

@@ -144,10 +144,6 @@ pub fn play(w: &mut World, s: &Step) {
             };
             if let Some(t) = roles(w, t)
                 && a != b
-                // Interim (issues/regranted-on-a-fork.md): no fork of a thing a node was removed
-                // or lowered on, whose grants would grant it again, or granted again on
-                && !w.log.removed.get(&t).is_some_and(|r| !r.is_empty())
-                && !w.log.regranted.contains(&t)
                 && (0..n).all(|i| up(w, i))
                 && w.log.roles.get(&t).and_then(|r| r.get(&a)) == Some(&Role::Admin)
             {
@@ -265,39 +261,40 @@ pub fn play(w: &mut World, s: &Step) {
 /// Admin `i` grants node `j` `role` on `t` and hands it a locator, both online. A grantee fails
 /// to redeem its granter's locator only as a failure.
 fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
-    let again = w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
     if i != j
         && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
         && w.nodes[i].online
         && w.nodes[j].online
         && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
     {
-        if again {
-            w.log.regranted.insert(t);
-        }
         let r = w.hand(i, t, j);
         assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
     }
 }
 
-/// Fork party `p` of `t` grants node `j` read or write (`role`, clamped) on its own side: `j`
-/// holding no role on `t`, or on `p`'s side. `j` is then on `p`'s side alone.
+/// Fork party `p` of `t` grants node `j` read or write (`role`, clamped) on its own side: `j` on
+/// `p`'s side, or removed there (`j` is then on `p`'s side), or removed on the other party's
+/// side. That last stays there: a node's side is the trust it recorded, which no grant on the
+/// other side moves (notes/forks.md, Detection and sides), so it reads nothing and the log gives
+/// it nothing.
 fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
     let role = role.clamp(Role::Read, Role::Write);
     let (a, b) = w.log.forks[&t];
-    let fresh = !w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j)) && !w.log.sides[&t].contains_key(&j);
-    if [a, b].contains(&p)
-        && ![a, b].contains(&j)
-        // Interim (issues/regranted-on-a-fork.md): no grant to a node removed or lowered on the thing
-        && !w.log.removed.get(&t).is_some_and(|r| r.contains(&j))
-        && (fresh || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
-        && w.nodes[p].online
-        && w.nodes[j].online
+    let removed = w.log.side_removed.get(&(t, j)).copied().filter(|_| !w.log.sides[&t].contains_key(&j));
+    if ![a, b].contains(&p) || [a, b].contains(&j) || !w.nodes[p].online || !w.nodes[j].online {
+        return;
+    }
+    if removed.is_some_and(|q| q != p) {
+        let Ok(keys) = w.db(j).keys(w.party(j)) else { return };
+        if w.db(p).grant_keys(t, &keys, role, osis::GrantOpts::default()).is_ok() {
+            w.log.fork_changed.insert((t, j));
+        }
+    } else if (removed == Some(p) || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
         && w.grant(p, t, j, role, osis::GrantOpts::default()).is_ok()
     {
         w.log.fork_changed.insert((t, j));
         w.log.sides.get_mut(&t).unwrap().insert(j, p);
-        if fresh {
+        if removed.is_some() {
             let r = w.hand(p, t, j);
             assert!(r.is_ok(), "node {j} granted {role:?} on {t} by fork party {p} fails to redeem its locator: {r:?}");
         }
