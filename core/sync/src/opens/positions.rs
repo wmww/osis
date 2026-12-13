@@ -19,12 +19,15 @@ pub enum Reported {
     /// An outdated member was served everything its service of this mark serves, the peer applied
     /// it all (spec/sync-opens.md §6 Served out).
     Served(ConnId, Unit, [u8; 32]),
+    /// The peer told an entry served the member as not held (spec/sync-opens.md §6 `served`: a
+    /// join is due): a report of it served out no longer counts.
+    Unserved(ConnId, Unit),
 }
 
 impl Reported {
     pub fn conn(&self) -> ConnId {
         match self {
-            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Served(c, ..) => *c,
+            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Served(c, ..) | Reported::Unserved(c, _) => *c,
         }
     }
 }
@@ -63,7 +66,7 @@ impl Positions {
                 }
                 Some(s)
             }
-            Reported::Served(..) => None,
+            Reported::Served(..) | Reported::Unserved(..) => None,
         }
     }
 

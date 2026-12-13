@@ -2426,6 +2426,25 @@ fn an_outdated_member_is_served_out_once_applied() {
 }
 
 // spec/sync-opens.md §6 (`served`: a join is due after the peer told an entry served it as not
+// held): b, reported served out, then tells a holds none of the rotation: a takes the report back
+// (failed while opens was told nothing: its open closed before the join due merged).
+#[test]
+fn a_served_out_member_told_an_entry_not_held_is_taken_back() {
+    let (s, t) = (sid(1), sid(2));
+    let mut p = Pair::sharing(&[s, t]);
+    p.b.table.held = true;
+    let rotation = p.a.log(s, 101);
+    p.a.table.superseding.insert(rotation);
+    p.run();
+    set_outdated(&mut p, s, true);
+    p.run();
+    assert!(p.a.reported.iter().any(|r| matches!(r, Reported::Served(_, x, _) if *x == s)), "served out");
+    let st = osis_proto::Stream { events: vec![(s.name(), Event::Refused(rotation, Code::DECLINED))], cursor: None, report: false, seq: 0 };
+    p.a.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
+    assert!(p.a.reported.contains(&Reported::Unserved(C, s)), "taken back: {:?}", p.a.reported);
+}
+
+// spec/sync-opens.md §6 (`served`: a join is due after the peer told an entry served it as not
 // held, until a join from where it stands merged): the reply that merges b's join of outdated S
 // also serves it the rotation; b applies it holding none of the rotation yet, tells so and
 // reports the reply applied. That merge is of a join answered before b's word: S is not served

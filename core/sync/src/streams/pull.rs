@@ -1104,7 +1104,9 @@ impl Streams {
                 }
                 if let Event::Refused(b, _) = e {
                     // what the peer's next Applied counts held leaves this out
-                    self.serve.entry(conn).or_default().told(s, b);
+                    if self.serve.entry(conn).or_default().told(s, b) {
+                        ctx.reported.push(crate::opens::Reported::Unserved(conn, s));
+                    }
                 }
                 match e {
                     // a fact of this connection, whatever the source (`known`)

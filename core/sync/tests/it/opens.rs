@@ -874,6 +874,32 @@ fn a_member_served_out_at_a_service_since_moved_is_not_served_out() {
     assert!(!k.open(adv.peer, &K), "served out at the service it has now");
 }
 
+// spec/sync-opens.md §6 (`served`: a join is due after the peer told an entry served it as not
+// held): a report of served out that streams took back counts for nothing, the service unmoved
+// (failed while a taken-back report still counted: the open closed before the join serving the
+// entry again merged).
+#[test]
+fn a_served_out_report_taken_back_does_not_count() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.table.epochs.insert(s0.pk(), 0);
+    k.table.epochs.insert(s1.pk(), 1);
+    k.table.removed.insert(K.tid);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    served(&mut k, adv.peer, K);
+    k.opens.reported(osis_sync::opens::Reported::Unserved(adv.peer, K));
+    k.settle();
+    assert!(k.open(adv.peer, &K), "taken back: not served out");
+    served(&mut k, adv.peer, K);
+    k.settle();
+    assert!(!k.open(adv.peer, &K), "served out once reported again");
+}
+
 // spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
 // spec/sync-streams.md §4 (Outdated members: told outdated again as what it is served grows); Routes
 // RT_grows: the superseding entries of an open outdated at s0 grow (a concurrent rotation superseding s0,

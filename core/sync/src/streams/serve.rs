@@ -171,8 +171,9 @@ impl Serve {
     }
 
     /// The peer told it does not hold entry `b` of S: kept for the next Applied only where a
-    /// message it may report carried it.
-    pub(super) fn told(&mut self, s: Unit, b: BlobId) {
+    /// message it may report carried it. Whether S is an outdated member here, its report of
+    /// served out taken back (`Reported::Unserved`).
+    pub(super) fn told(&mut self, s: Unit, b: BlobId) -> bool {
         if self.asked.iter().any(|a| a.added.contains(&(s, b))) {
             self.told.insert((s, b));
         }
@@ -183,7 +184,9 @@ impl Serve {
             let after = self.merging.get(&s).map_or(0, |n| n + 1).max(self.sent + 1);
             self.rejoin.entry(s).and_modify(|n| *n = (*n).max(after)).or_insert(after);
             self.served_out.remove(&s);
+            return true;
         }
+        false
     }
 
     /// Refusals told of entries no message in `asked` carries any more count for nothing.

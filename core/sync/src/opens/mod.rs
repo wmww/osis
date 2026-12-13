@@ -746,7 +746,7 @@ struct Conn {
     again: BTreeSet<(Tid, Credential)>,
     /// Members streams reported served out (`Reported::Served`), each with the mark of the
     /// service it was served out at: one counts while that is its service now (`served_out`).
-    /// Kept while it is a member here, as streams keeps its own (a join is reported afresh).
+    /// Kept while it is a member here and streams did not take it back (`Reported::Unserved`).
     served: BTreeMap<Unit, [u8; 32]>,
     /// What the peer owes of statements answered so far: a page's answer, its size of a round
     /// this side's size waits on, its list's end (`owed`).
@@ -997,10 +997,8 @@ pub struct Opens {
     /// Opens whose `proven` moved outside a step that judges them: judged at the step's end of
     /// opens' part (`settle_pending`).
     rejudge: BTreeSet<(RecordId, Tid)>,
-    /// Members streams reported served out since the last tick, each with its service's mark.
-    served_q: Vec<(ConnId, Unit, [u8; 32])>,
-    /// Opens a member of which, or whose found state, moved this step: whether each is served
-    /// out is judged at the step's end of opens' part (`settle_pending`).
+    /// Opens a member of which, what streams reported of one, or whose found state moved:
+    /// whether each is served out is judged at the next settle (`settle_pending`).
     serving: BTreeSet<(RecordId, Tid)>,
     /// The memo effects the product's `Holds` settles.
     fx: holds::Fx,
@@ -1083,7 +1081,6 @@ impl Default for Opens {
             said_by: BTreeMap::new(),
             pending: BTreeSet::new(),
             rejudge: BTreeSet::new(),
-            served_q: Vec::new(),
             serving: BTreeSet::new(),
 
             fx: holds::Fx::default(),
@@ -1483,12 +1480,12 @@ impl Opens {
     }
 
     /// Streams' reported positions (`reported`); whether one is left to act on at the next
-    /// settle (an outdated member served out).
+    /// settle (an open a member of which was reported served out, or taken back).
     pub fn on_reported(&mut self, reported: &mut Vec<Reported>) -> bool {
         for r in reported.drain(..) {
             self.reported(r);
         }
-        !self.served_q.is_empty()
+        !self.serving.is_empty()
     }
 
     /// Whether anything acted (a member that moved is in `moved`).
@@ -1751,11 +1748,10 @@ impl Opens {
     /// Streams' word: the peer reported a position on `conn`.
     pub fn reported(&mut self, r: Reported) {
         let conn = r.conn();
-        if let Reported::Served(_, s, mark) = r {
-            if self.conns.contains_key(&conn) {
-                self.served_q.push((conn, s, mark));
-            }
-            return;
+        match r {
+            Reported::Served(_, s, mark) => return self.served(conn, s, Some(mark)),
+            Reported::Unserved(_, s) => return self.served(conn, s, None),
+            _ => {}
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.reported.take(r);
@@ -2108,9 +2104,6 @@ impl Opens {
             if self.ok(read).is_none() {
                 return false;
             }
-        }
-        for (conn, s, mark) in std::mem::take(&mut self.served_q) {
-            self.served(ctx, conn, s, mark, moved);
         }
         let conns: Vec<ConnId> = self.conns.keys().copied().collect();
         for c in conns {
@@ -4767,14 +4760,18 @@ impl Opens {
         }
     }
 
-    /// Streams says member S on `conn` was served everything its service of `mark` serves: each
-    /// outdated open it is shared within may be served out.
-    fn served(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, mark: [u8; 32], moved: &mut Vec<Moved>) {
+    /// Streams says member S on `conn` was served everything its service of `mark` serves, or
+    /// took that back (none): each open it is shared within is judged at the next settle
+    /// (`settle_pending`). Taken as it comes, so a later leave or join of S clears it.
+    fn served(&mut self, conn: ConnId, s: Unit, mark: Option<[u8; 32]>) {
         let Some(via) = self.member(conn, &s).map(|m| m.via.clone()) else { return };
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        c.served.insert(s, mark);
-        for p in via {
-            self.served_out(ctx, conn, p, moved);
+        match mark {
+            Some(mark) => drop(c.served.insert(s, mark)),
+            None => drop(c.served.remove(&s)),
+        }
+        if let Some(rid) = c.rec {
+            self.serving.extend(via.into_iter().map(|p| (rid, p)));
         }
     }
 
