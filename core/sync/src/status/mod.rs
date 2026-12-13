@@ -35,8 +35,8 @@
 //!   Release): a fresh Pull at each source, ended by every source caught up since, waiting for
 //!   no recorded peer and no clock (`heard_since`); nothing durable, as leave's wait is not;
 //! - per read S, whether this node is stranded there (spec/sync-status.md §4 Stranded, `stranding`): the
-//!   engine's word (a current read epoch of S's thing known, none held) once S is heard out, the
-//!   reading of "after a complete pass there"; stranded sends the report.
+//!   engine's word (a current read epoch of S's thing known, none held) once S is heard out;
+//!   stranded sends the report.
 //!
 //! Only `handle` makes outputs: reading status or a wait changes nothing.
 
@@ -666,8 +666,8 @@ impl Status {
         self.unsettled.remove(s);
     }
 
-    /// Per read S, whether this node is stranded there (spec/sync-status.md §4 Stranded): heard out (the
-    /// reading of "after a complete pass there": every unrefusing source caught up) and the
+    /// Per read S, whether this node is stranded there (spec/sync-status.md §4 Stranded): heard out (every
+    /// unrefusing source caught up) and the
     /// engine holding no current read secret of S's thing though one is known. O(keys moved):
     /// S's sources are read only where the engine's word could make it stranded, so a source
     /// joining or leaving (a reconnect) judges no other S again. Once judged it lasts while the
