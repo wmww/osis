@@ -788,3 +788,30 @@ fn a_box_sealed_by_a_drop_gives_once_its_side_is_taken() {
     assert!(!e.lost_due(&f.t).unwrap(), "{}", e.why_role(&f.t));
     assert_eq!(e.get(&f.t, &crate::common::ak("t:reg.0")).unwrap(), Some(crate::common::s("b's")), "read again");
 }
+
+// spec/commits.md §4 Outside the node closure, spec/validity.md §5.2 Pending: a thing pending on
+// a fork is kept in the node closure as in a blind store, its units synced, so a write on it
+// waits carried across a pass end and applies once a side is taken. Peer 3 holds both removals
+// with no order, then a's write. Fails with a part on a thing the node closure keeps read as
+// carried by nothing: gone at the pass end, and taking the side fetches nothing again.
+#[test]
+fn a_write_waiting_on_a_pending_fork_stays_until_a_side_is_taken() {
+    let mut f = fork(4);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let mut m = osis_engine::Mutation::new();
+    m.set(f.t, &crate::common::REG, &crate::common::s("a's")).unwrap();
+    let x = f.lp.peers[0].commit(m).unwrap().unwrap();
+    send_carried(&mut f.lp, 0, 3, &r);
+    send_carried(&mut f.lp, 1, 3, &w);
+    let pk = f.lp.peers[0].engine.package(&x).unwrap().unwrap();
+    // as a source holding it whole sends it (peer 0 sends peer 3 nothing of t while pending there)
+    f.lp.deliver_any(3, &pk).unwrap();
+    let e3 = &mut f.lp.peers[3].engine;
+    assert!(e3.core.fork_pending(&f.t), "no order: pending");
+    assert!(e3.pending().iter().any(|(c, r)| *c == x && *r == osis_engine::Reason::Outside(f.t)), "a's write waits: {:?}", e3.pending());
+    crate::common::upkeep(e3);
+    assert!(f.lp.peers[3].engine.pends(&x), "carried across the pass end");
+    let d = the_fork(&f, 3);
+    f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, false).unwrap();
+    assert_eq!(f.lp.peers[3].engine.get(&f.t, &crate::common::ak("t:reg.0")).unwrap(), Some(crate::common::s("a's")), "a's side taken: the write applies");
+}

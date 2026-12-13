@@ -201,11 +201,13 @@ fn outside<'a>(st: &'a crate::engine::State, c: &CommitId) -> impl Iterator<Item
 }
 
 /// Whether no carrier carries a part waiting on `t` to enter the node closure (spec/commits.md
-/// §4 Outside the node closure): `t` is not held whole and the node holds a commit minting it,
-/// so it judges `t` in the scope of no unit it syncs (a unit holds only things of the node
-/// closure). Until it holds one, such a part is carried as its commit is.
+/// §4 Outside the node closure): the node closure does not hold `t` (one kept as in a blind
+/// store, a fork pending among them, keeps its units synced) nor holds it whole, and the node
+/// holds a commit minting it, so it judges `t` in the scope of no unit it syncs (a unit holds
+/// only things of the node closure). Until it holds one, such a part is carried as its commit
+/// is.
 fn uncarried_on(st: &crate::engine::State, t: &Tid) -> bool {
-    !crate::retention::needed::whole(st, t) && crate::retention::needed::minted_here(st, t)
+    !st.ix.closure.holds(t) && !crate::retention::needed::whole(st, t) && crate::retention::needed::minted_here(st, t)
 }
 
 /// Whether every pass in flight as commit `c` came to pend has ended (spec/history.md §12
