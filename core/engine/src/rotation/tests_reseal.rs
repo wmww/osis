@@ -586,6 +586,54 @@ fn header_passes_by_a_section_under_an_established_epoch() {
     assert_eq!(m_opens_entry(&mut lp, g, w0, &e.id, &e.blob, &wrap), (true, true), "M reads w0 through V's wrap");
 }
 
+// spec/keys.md §17 (Passing on: the wrap gates the header, judged per wrap; core/test/tla/forks/
+// ForkPass.tla, two things): R writes c on g and on h (R and V read h, M does not). Its blob
+// carrying h's part alone reaches V wrapped under e_h (established at V) and under e_R (not):
+// V holds no content of c's part on g, so only the header clause binds a wrap of it under g. The
+// opening under e_h says the header reached h's holders, not g's: V wraps c under none of its
+// epochs of g (M holds V's newest established one) until W arrives and e_R is established.
+#[test]
+fn header_passes_under_a_thing_only_by_an_opening_on_it() {
+    let (mut lp, g, w_commits, e_r, _, _) = shape_at_v();
+    let h = super::tests::target_thing(&mut lp, R);
+    let v_tid = lp.peers[V].engine.tid();
+    lp.peers[R].engine.grant(&h, &v_tid, &grant(Role::Read)).unwrap();
+    send_skipping(&mut lp, R, V, &w_commits);
+    assert!(lp.peers[M].engine.epochs(&h).is_none_or(|e| e.read.newest_held().is_none()), "M holds no read secret of h");
+    lp.advance(7);
+    let mut m = Mutation::new();
+    for t in [g, h] {
+        m.op(t, &x(), PathOp { path: vec![PathSeg::Key(Value::Str("c".into()))], op: Op::Put(Value::Int(1)) }).unwrap();
+    }
+    let c = lp.peers[R].commit(m).unwrap().unwrap();
+    // R's blob of c holding h's part alone, wrapped under h's unit and g's
+    let r = &mut lp.peers[R].engine;
+    let full = osis_commit::CommitBlob::decode(&r.commit_bytes(&c).unwrap().unwrap()).unwrap();
+    let on_h = osis_commit::rewrite(&full, |ai| full.header.aspects[ai].tid != h);
+    let parts: Vec<usize> = on_h.parts.iter().map(|p| p.ai).collect();
+    let mut body = r.body(&c).unwrap().unwrap();
+    (body.parts, body.plaintext) = (parts.clone(), on_h.encode());
+    let mut rng = osis_crypto::SeededRng::from_u64(37);
+    let b = r.seal(&body, osis_blob::Class::Durable, &[], &mut rng).unwrap().unwrap();
+    let wrap_of = |r: &mut crate::Engine, t: &Tid| osis_crypto::wrap(&r.wrap_secret(t, Some((&c, &parts))).unwrap().unwrap(), &b.id, &b.key, 1).unwrap();
+    let (wh, wg) = (wrap_of(r, &h), wrap_of(r, &g));
+    for (t, w) in [(h, wh), (g, wg)] {
+        let o = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(t), &b.id, &w, &b.blob, &[]).unwrap();
+        assert!(matches!(o, crate::sync::Opened::Commit(x, _) if x == c), "V opens R's blob under {t:?}'s unit: {o:?}");
+    }
+    assert!(reads(&mut lp, V, h, "c") && !reads(&mut lp, V, g, "c"), "V holds c's part on h, not on g");
+    let v = &mut lp.peers[V].engine;
+    if let Some(k) = v.wrap_secret(&g, Some((&c, &parts))).unwrap() {
+        let wrap = osis_crypto::wrap(&k, &b.id, &b.key, 1).unwrap();
+        let (header, _) = m_opens_entry(&mut lp, g, c, &b.id, &b.blob, &wrap);
+        panic!("V wraps c under g lacking W: M opens its header {header}");
+    }
+    w_arrives(&mut lp, g, &w_commits, &e_r);
+    let k = lp.peers[V].engine.wrap_secret(&g, Some((&c, &parts))).unwrap().expect("V wraps c under g once e_R is established");
+    let wrap = osis_crypto::wrap(&k, &b.id, &b.key, 1).unwrap();
+    assert_eq!(m_opens_entry(&mut lp, g, c, &b.id, &b.blob, &wrap), (false, false), "M opens V's wrap of c");
+}
+
 // spec/keys.md §17 (Passing on: an opening counts only under an epoch established here, and
 // only for the delta it carried): M forges a copy of R's write w (its header, junk delta, one
 // section under the blob key) wrapped under M's newest epoch of g, established at V. V takes it

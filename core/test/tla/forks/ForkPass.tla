@@ -2,7 +2,9 @@
 \* Which header rule keeps a fork's side reading
 \* alike when a pre-fork write reaches a node of that side only under the
 \* other side's wrap (spec/keys.md §17 Passing on, its header clause; spec/
-\* history.md §5 Covered). One thing, one content part per commit.
+\* history.md §5 Covered). Thing T1 (epochs E2, E6, E7), one content part
+\* per commit on it; with Two, thing T2 too (epoch F, unforked: W and R hold
+\* it, P2 does not).
 \* Party P2 (side "2"; its counterpart's nodes behave as W does); W, a writer
 \* valid on both sides, on side 3; R, a reader valid on both sides, pending
 \* ("none") until it takes a side. Epochs: E2 from before the fork (every
@@ -36,30 +38,42 @@
 \*            Passing on, departures), so a content leak is reachable.
 \*   Gen: TRUE (as built): a forged section is no opening; FALSE
 \*        (negative control): it counts as one under its epoch.
+\*   Two: commit k too, W's write on side 3 with a part on T1 (section under
+\*        E6) and one on T2 (F); its blob wrapped under F carries T2's
+\*        section alone (s "none": the node holds no content of the T1 part,
+\*        so only the header clause binds a wrap of k under T1). P2 must
+\*        never hold an entry of k (NoHeader). The header clause is judged
+\*        per wrap: an opening counts only under an epoch of the wrap's thing
+\*        (Hdr "any", negative control: of any thing, the rule before).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Hdr, Keep, Fresh, Hostile, Gen
+CONSTANTS Hdr, Keep, Fresh, Hostile, Gen, Two
 
 Nodes == {"W", "P2", "R"}
-X == {"c", "g"}
-Sec(n) == CASE n = "W" -> {"E2", "E6", "E7"}
+X == IF Two THEN {"c", "g", "k"} ELSE {"c", "g"}
+Sec(n) == CASE n = "W" -> {"E2", "E6", "E7", "F"}
             [] n = "P2" -> {"E2", "E7"}
-            [] n = "R" -> {"E2", "E6", "E7"}
+            [] n = "R" -> {"E2", "E6", "E7", "F"}
+Thing(e) == IF e = "F" THEN "T2" ELSE "T1"
+Things(x) == IF x = "k" THEN {"T1", "T2"} ELSE {"T1"}
 
 VARIABLES side, has, unw, opn, cov
 vars == <<side, has, unw, opn, cov>>
 
 Side(n) == CASE n = "R" -> side [] n = "W" -> "3" [] n = "P2" -> "2"
-Role(n, e) == e = "E2" \/ (e = "E6" /\ Side(n) = "3") \/ (e = "E7" /\ Side(n) = "2")
+Role(n, e) == e \in {"E2", "F"} \/ (e = "E6" /\ Side(n) = "3") \/ (e = "E7" /\ Side(n) = "2")
 Counts(n, e) == IF Hdr = "open" THEN e \in Sec(n) ELSE Role(n, e)
-Chosen(n) == CASE Side(n) = "3" -> "E6" [] Side(n) = "2" -> "E7" [] OTHER -> "E2"
+Chosen(n, t) == CASE t = "T2" -> "F" [] Side(n) = "3" -> "E6" [] Side(n) = "2" -> "E7" [] OTHER -> "E2"
 Own(n, x) == n = "W"
 
+\* opn holds T1's sections' openings only (T2's are not modelled)
 Dep(n, x) == opn[n][x] = {} \/ \E e \in opn[n][x] : Counts(n, e)
-HdrOk(n, x) == \/ unw[n][x] = {}
-               \/ \E e \in unw[n][x] : Counts(n, e)
-               \/ Hdr \in {"section", "open"} /\ \E e \in opn[n][x] : Counts(n, e)
-MayLog(n, x) == Own(n, x) \/ (Dep(n, x) /\ HdrOk(n, x))
+\* an opening counts for a wrap under thing t when under an epoch of t
+On(e, t) == Hdr = "any" \/ Thing(e) = t
+HdrOk(n, x, t) == \/ unw[n][x] = {}
+                  \/ \E e \in unw[n][x] : Counts(n, e) /\ On(e, t)
+                  \/ Hdr \in {"section", "open", "any"} /\ \E e \in opn[n][x] : Counts(n, e) /\ On(e, t)
+MayLog(n, x, t) == Own(n, x) \/ (Dep(n, x) /\ HdrOk(n, x, t))
 
 Bad(n) == Hostile /\ n = "P2"
 \* n holds x's header
@@ -72,9 +86,9 @@ Under(s) == IF s = "FE2" THEN "E2" ELSE s
 Out(n, x) == IF Bad(n) /\ x = "g"
   THEN {[w |-> w, s |-> f] : w \in Sec(n), f \in Forged}
   ELSE has[n][x]
-    \cup {[w |-> Chosen(n), s |-> e.s] : e \in has[n][x]}
-    \cup (IF Fresh /\ Own(n, x) THEN {[w |-> Chosen(n), s |-> Chosen(n)]} ELSE {})
-    \cup (IF Hostile /\ x = "g" /\ \E e \in opn[n][x] : Counts(n, e) THEN {[w |-> Chosen(n), s |-> Chosen(n)]} ELSE {})
+    \cup {[w |-> Chosen(n, t), s |-> e.s] : e \in has[n][x], t \in Things(x)}
+    \cup (IF Fresh /\ Own(n, x) THEN {[w |-> Chosen(n, "T1"), s |-> Chosen(n, "T1")]} ELSE {})
+    \cup (IF Hostile /\ x = "g" /\ \E e \in opn[n][x] : Counts(n, e) THEN {[w |-> Chosen(n, "T1"), s |-> Chosen(n, "T1")]} ELSE {})
 
 Serves(m, n) == n # "W" /\ ~(Side(m) = "3" /\ n = "P2")
 
@@ -84,13 +98,17 @@ Take(n, x, e) ==
   /\ opn' = [opn EXCEPT ![n][x] = IF e.s \in Sec(n) \/ (~Gen /\ Under(e.s) \in Sec(n)) THEN @ \cup {Under(e.s)} ELSE @]
 
 Send(m, n, x) ==
-  /\ m # n /\ Serves(m, n) /\ Hdr_(m, x) /\ ((Bad(m) /\ x = "g") \/ MayLog(m, x))
-  /\ \E e \in Out(m, x) : e.w \in Sec(n) /\ e \notin has[n][x] /\ Take(n, x, e)
+  /\ m # n /\ Serves(m, n) /\ Hdr_(m, x)
+  /\ \E e \in Out(m, x) : ((Bad(m) /\ x = "g") \/ MayLog(m, x, Thing(e.w))) /\ e.w \in Sec(n) /\ e \notin has[n][x] /\ Take(n, x, e)
   /\ UNCHANGED <<side, cov>>
 
+\* replaces m's entries of x wrapped under one thing
 Relog(m, x) ==
-  /\ has[m][x] # {} /\ MayLog(m, x)
-  /\ \E e \in Out(m, x) : e.w = Chosen(m) /\ has[m][x] # {e} /\ has' = [has EXCEPT ![m][x] = {e}]
+  /\ has[m][x] # {}
+  /\ \E t \in Things(x), e \in Out(m, x) :
+       LET keep == {d \in has[m][x] : Thing(d.w) # t} IN
+       /\ e.w = Chosen(m, t) /\ MayLog(m, x, t) /\ has[m][x] # keep \cup {e}
+       /\ has' = [has EXCEPT ![m][x] = keep \cup {e}]
   /\ UNCHANGED <<side, unw, opn, cov>>
 
 Cover == ~cov /\ cov' = TRUE /\ UNCHANGED <<side, has, unw, opn>>
@@ -100,9 +118,11 @@ Choose == side = "none" /\ side' \in {"2", "3"} /\ UNCHANGED <<has, unw, opn, co
 
 Init ==
   /\ side = "none" /\ cov = FALSE
-  /\ has = [n \in Nodes |-> [x \in X |-> IF n # "W" THEN {} ELSE IF x = "c" THEN {[w |-> "E2", s |-> "E2"]} ELSE {[w |-> "E6", s |-> "E6"]}]]
-  /\ unw = [n \in Nodes |-> [x \in X |-> IF n # "W" THEN {} ELSE IF x = "c" THEN {"E2"} ELSE {"E6"}]]
-  /\ opn = unw
+  /\ has = [n \in Nodes |-> [x \in X |-> IF n # "W" THEN {} ELSE CASE x = "c" -> {[w |-> "E2", s |-> "E2"]}
+                                                                    [] x = "g" -> {[w |-> "E6", s |-> "E6"]}
+                                                                    [] x = "k" -> {[w |-> "E6", s |-> "E6"], [w |-> "F", s |-> "none"]}]]
+  /\ unw = [n \in Nodes |-> [x \in X |-> {e.w : e \in has[n][x]}]]
+  /\ opn = [n \in Nodes |-> [x \in X |-> {e.s : e \in has[n][x]} \ {"none"}]]
 
 Next == \/ \E m, n \in Nodes, x \in X : Send(m, n, x)
         \/ \E m \in Nodes, x \in X : Relog(m, x)
@@ -117,6 +137,8 @@ Quiet == ~ENABLED Next
 Alike == Quiet => \A n, m \in Nodes, x \in X : Side(n) = Side(m) /\ Side(n) # "none" => (Reads(n, x) <=> Reads(m, x))
 \* P2 never holds an entry of g it can open
 NoLeak == has["P2"]["g"] = {}
+\* P2 never holds an entry of k
+NoHeader == "k" \in X => has["P2"]["k"] = {}
 \* P2 never holds a genuine section of g it can open
 NoContent == \A e \in has["P2"]["g"] : e.s \notin Sec("P2")
 \* probe: P2 reads c, which R unwrapped under E6 alone
