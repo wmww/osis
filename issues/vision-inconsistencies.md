@@ -1,7 +1,7 @@
 # Where the project and vision/ disagree
 > Summary: The standing list (CLAUDE.md, Vision) of places where spec, notes or code diverge from vision/, each with its source: a contradiction in vision, an instruction ahead of a vision update, or an agent's decision that vision is impractical. Each is addressed in time by changing vision (Tess) or the project.
 > Priority: normal
-> Tags: vision
+> Tags: notes, spec
 
 - **Actor chain** (vision/implementation.md, Terms): "starts with the commit's signer ... Each actor holds at least `write` on the next". The spec calls it the commit's path (notes/terms.md, Path); its first thing, signed as through a key grant, need not be an actor (a key holds that grant, not the thing). Source: the actor decision (Tess), ahead of a vision update.
 - **Dependent thing, Independent thing** (vision/implementation.md, Terms): neither exists; every role epoch is derived from the mint admin's or random (spec/keys.md §3; notes/representation.md). Source: Tess adopted the design.
