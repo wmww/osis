@@ -93,6 +93,11 @@ impl Sides {
         self.map.iter().filter(|(_, s)| s.is_some_and(|s| s.trust)).map(|(k, _)| k.0).collect()
     }
 
+    /// Whether a side recorded trusts `op`.
+    fn trust_of(&self, op: &WriteId) -> bool {
+        self.map.range((*op, Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))..).take_while(|(k, _)| k.0 == *op).any(|(_, s)| s.is_some_and(|s| s.trust))
+    }
+
     /// The side recorded in fork (R, holder).
     pub(crate) fn get(&self, op: WriteId, holder: Holder) -> Option<Side> {
         self.map.get(&(op, holder)).copied().flatten()
@@ -165,36 +170,33 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if c.ops.is_empty() && c.held.is_empty() {
         return;
     }
-    let mut trusts = false;
+    // the sides recorded trusted now, and whether a choice dropped one (the walk fed anew)
+    let mut add = BTreeSet::new();
+    let mut dropped = false;
     // Its own, recorded as it is made: each lowering a trust set may hold that the update
     // brought of this node's own making, a choice. Invariant: only `apply::apply_local` (a
     // commit this engine built) gives `Local`, kept in the commit's record; a copy of its commit
     // reaching it from outside is another party's.
     let own = |core: &Core, c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
     let made: BTreeSet<CommitId> = c.fresh.iter().filter(|s| own(core, s)).copied().collect();
-    // the recorded sides whose R may have become a fork (R and a seed of R): its own made now,
-    // and each R a commit brought now seeds
-    let mut seeded = BTreeSet::new();
     if !made.is_empty() {
-        for op in core.timelines_mut().aside().contested_of(&made) {
+        for op in core.timelines().contested_of(&made) {
             // (one the reading applies as a may-grant grant is no explicit lowering)
             if core.timelines().way(&op) == Some(osis_perm::paths::Way::MayGrant) {
                 continue;
             }
             let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
-            record(core, op, holder, Side { trust: true, chosen: false });
+            dropped |= record(core, op, holder, Side { trust: true, chosen: false });
             core.judge_gives([op.0]);
-            trusts = true;
-            if !core.timelines_mut().aside().seed_commits(&op).is_empty() {
-                seeded.insert(op);
-            }
+            add.insert(op);
         }
-        if trusts {
-            feed(core);
-        }
+        feed_with(core, dropped, &add);
     }
+    // the recorded sides whose R may have become a fork (R and a seed of R): its own made now,
+    // and each R a commit brought now seeds
     let fresh: BTreeSet<CommitId> = c.fresh.iter().copied().collect();
-    seeded.extend(core.timelines().seeded_by(&fresh));
+    let mut seeded = core.timelines().seeded_by(&fresh);
+    seeded.extend(add.iter().copied());
     let first = held_first(core, c);
     // held first records R whether or not it is an open fork now: a seed void at its arrival
     // makes one later, with no seed fresh then
@@ -203,7 +205,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
         core.sides.set(op, holder, Some(Side { trust: true, chosen: false }));
         core.judge_gives([op.0]);
-        trusts = true;
+        add.insert(op);
     }
     for op in found_all.iter().copied() {
         let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
@@ -218,13 +220,21 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
             core.sides.set(op, holder, Some(Side { trust, chosen: false }));
             core.judge_gives([op.0]);
         }
-        trusts |= trust;
+        if trust {
+            add.insert(op);
+        }
     }
-    // each fork told once: the open ones, and each recorded side whose R has a seed
+    let fed = !add.is_empty() || seeded.iter().any(|op| core.sides.trust_of(op));
+    if fed {
+        seeded.extend(add.iter().copied());
+        feed_with(core, dropped, &seeded);
+    }
+    // each fork told once: the open ones, and each recorded side whose R its trust decides now
+    // (an open fork of the walk trusting the rest)
     for op in found_all.iter().chain(seeded.iter()).copied().collect::<BTreeSet<_>>() {
         let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
         let side = core.sides.get(op, holder);
-        if core.sides.told(op, holder) || !found_all.contains(&op) && side.is_none() {
+        if core.sides.told(op, holder) || !found_all.contains(&op) && (side.is_none() || !core.timelines_mut().aside().decides(&op)) {
             continue;
         }
         core.sides.tell(op, holder);
@@ -235,10 +245,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
             core.events.notify(n, core.mono);
         }
     }
-    if trusts {
-        feed(core);
-    }
-    defeat(core, (!trusts).then_some(found_all));
+    defeat(core, (!fed).then_some(found_all));
 }
 
 /// Held first (spec/validity.md §5.2 Sides): the lowerings R the update `c` makes trusted.
@@ -321,8 +328,11 @@ fn own_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Spa
 /// the settled walk does not apply. Read after the walk settles and never by it (the
 /// coherence rule's walk output; notes/forks.md).
 pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
-    let (f, d): (BTreeSet<CommitId>, BTreeSet<CommitId>) = if core.sides.map.is_empty() && forks.as_ref().is_none_or(BTreeSet::is_empty) {
-        // no fork recorded or told: nothing defeated (every fork found is told at once)
+    // no fork told, and no trusted write that may decide one fed to the walk (its own nobody
+    // contests is not)
+    let quiet = core.sides.map.iter().all(|(k, _)| core.sides.untold.contains_key(k)) && core.timelines().trusted().is_empty();
+    let (f, d): (BTreeSet<CommitId>, BTreeSet<CommitId>) = if quiet && forks.as_ref().is_none_or(BTreeSet::is_empty) {
+        // nothing defeated (every open fork found is told at once)
         Default::default()
     } else {
         let forks = match forks {
@@ -349,24 +359,48 @@ pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
 /// Records `side` in fork (`w`, `holder`). Choosing R (`side.trust`) drops the record of every
 /// lowering that cannot stand beside it (spec/validity.md §5.2 A side is an answer), whatever
 /// side it took.
-fn record(core: &mut Core, w: WriteId, holder: Holder, side: Side) {
+/// Whether a recorded side was dropped.
+fn record(core: &mut Core, w: WriteId, holder: Holder, side: Side) -> bool {
+    let mut gone = Vec::new();
     if side.trust {
         let against = core.timelines_mut().aside().cannot_stand_beside(&w);
-        let gone: Vec<(WriteId, Holder)> = core.sides.map.iter().filter(|(k, s)| s.is_some() && against.contains(&k.0)).map(|(k, _)| *k).collect();
+        gone = core.sides.map.iter().filter(|(k, s)| s.is_some() && against.contains(&k.0)).map(|(k, _)| *k).collect();
         // told still, no side
-        for (l, h) in gone {
+        for &(l, h) in &gone {
             core.sides.set(l, h, None);
         }
     }
     core.sides.set(w, holder, Some(side));
+    !gone.is_empty()
 }
 
-/// Feeds the recorded sides to the walk as its trust set; the things whose validity may have
-/// changed wait for `rejudge_all` as after any timeline change.
+/// Feeds the recorded sides to the walk as its trust set: each trusted write whose trust may
+/// change the walk (`Timeline::trust_matters`; one that may not reads alike either way, so the
+/// walk pays nothing for a node's own lowerings nobody contests). The things whose validity may
+/// have changed wait for `rejudge_all` as after any timeline change.
 fn feed(core: &mut Core) {
-    let trust = core.sides.trust();
+    let trust: BTreeSet<WriteId> = core.sides.trust().into_iter().filter(|op| core.timelines_mut().aside().trust_matters(op)).collect();
     let changed = core.timelines_mut().change(|t| t.set_trust(&trust));
     core.timelines_changed(changed);
+}
+
+/// `feed` after recording: anew where a side was `dropped`, else adding to the walk's trust set
+/// those of `ops` recorded trusted whose trust may now matter (a seed brought makes it so).
+fn feed_with(core: &mut Core, dropped: bool, ops: &BTreeSet<WriteId>) {
+    if dropped {
+        return feed(core);
+    }
+    let mut trust = core.timelines().trusted();
+    let before = trust.len();
+    for op in ops {
+        if core.sides.trust_of(op) && core.timelines_mut().aside().trust_matters(op) {
+            trust.insert(*op);
+        }
+    }
+    if trust.len() > before {
+        let changed = core.timelines_mut().change(|t| t.set_trust(&trust));
+        core.timelines_changed(changed);
+    }
 }
 
 /// Commit `c` is forgotten: the sides recorded in its forks go with it (a side's owner is its
@@ -594,9 +628,9 @@ fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut V
 
 impl crate::engine::State {
     /// The forks held: each fork listed (`forks`: open, or with a side recorded). None
-    /// where no fork was ever told (every one found is told at once, `after_update`).
+    /// where no fork was ever told (every open one found is told at once, `after_update`).
     pub(crate) fn forks_held(&self) -> Arc<Vec<Fork>> {
-        if self.sides.map.is_empty() {
+        if self.sides.map.iter().all(|(k, _)| self.sides.untold.contains_key(k)) {
             return Arc::default();
         }
         self.forks.get(&(), || Arc::new(self.forks(usize::MAX).0.into_iter().map(|d| (WriteId(d.commit, d.op), d.holder, d.target)).collect()))
@@ -667,14 +701,18 @@ impl crate::engine::State {
         self.side_walks.get(forks, || {
             let base: osis_perm::Timeline = (**self.timelines()).clone();
             let mut out = Vec::new();
-            let recorded: BTreeMap<(WriteId, Holder), bool> = self.sides.map.iter().map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
+            // the trust set fed to the walk (`feed`)
+            let fed = base.trusted();
             for a in assignments(forks.len()) {
                 // the trust set `choose_in` of this assignment feeds the walk
-                let mut sides = recorded.clone();
-                for ((w, h, _), t) in forks.iter().zip(&a) {
-                    sides.insert((*w, *h), *t);
+                let mut trust = fed.clone();
+                for ((w, _, _), t) in forks.iter().zip(&a) {
+                    if *t {
+                        trust.insert(*w);
+                    } else {
+                        trust.remove(w);
+                    }
                 }
-                let trust: BTreeSet<WriteId> = sides.iter().filter(|(_, t)| **t).map(|(k, _)| k.0).collect();
                 let mut tl = base.clone();
                 tl.set_trust(&trust);
                 if forks.iter().zip(&a).any(|((w, _, _), t)| *t && !tl.is_applied(w)) {
@@ -889,9 +927,7 @@ impl crate::engine::State {
     pub(crate) fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
         let mut out: BTreeMap<(WriteId, Holder), ForkInfo> = BTreeMap::new();
         let mut tl: osis_perm::Timeline = (**self.timelines()).clone();
-        let mut open = tl.forks();
-        // the counter-removals of its recorded sides, told beside them (spec/validity.md §5.2)
-        open.extend(tl.countered());
+        let open = tl.forks();
         let left = open.len().saturating_sub(max);
         for op in open.into_iter().take(max) {
             let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
@@ -914,6 +950,7 @@ impl crate::engine::State {
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     if let Some(b) = tx.txn.get_local(records::SIDES)? {
         tx.core.sides = Sides::decode(&b)?;
+        // (every trusted write: before anything is held, none can be judged inert)
         let trust = tx.core.sides.trust();
         if !trust.is_empty() {
             tx.core.timelines_mut().change(|t| t.set_trust(&trust));
@@ -924,8 +961,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 
 impl crate::engine::Engine {
     /// The forks this node knows: the open ones (trusting a removal closes its fork: the
-    /// walk then applies it) and the counter-removals of its recorded sides (`Timeline::countered`),
-    /// and every side recorded whose removal is still held, each with the
+    /// walk then applies it), and every side recorded whose removal is still held, each with the
     /// side taken here; at most `max` open ones are listed: (forks, those left out). Reads a
     /// copy of the timeline (each candidate's trust is switched on and back).
     pub fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
@@ -1161,34 +1197,27 @@ mod tests {
         assert!(ds.iter().any(|d| r.contains(&d.commit) && d.side.is_some_and(|s| s.trust)), "told, trusted: {ds:?}");
     }
 
-    // spec/validity.md §5.2 The counter-removal is told: H trusts its own counter-removal R,
-    // whose seeds take X's removal of H (L). L is no open fork at H (a trusted write drops it),
-    // yet choosing it would change H's reading: H lists it, with no side. Peer 0, trusting
-    // nothing, lists R alone.
-    #[test]
-    fn the_counter_removal_of_a_recorded_side_is_told() {
-        let (mut lp, g, tids) = removed_h();
-        lp.advance(1_000);
-        counter_removal(&mut lp, 1, g, tids[2]);
-        let (ds, _) = lp.peers[1].engine.forks(64);
-        assert!(ds.iter().any(|d| d.author == tids[2] && d.holder == Holder::Thing(tids[1]) && d.side.is_none()), "L told at H: {ds:?}");
-        lp.sync_all().unwrap();
-        let (ds, _) = lp.peers[0].engine.forks(64);
-        assert!(!ds.iter().any(|d| d.author == tids[2]), "peer 0 tells R alone: {ds:?}");
-    }
-
     // spec/validity.md §5.2 A side is an answer: choosing L drops the record of every lowering
     // that cannot stand beside L. H, trusting its own counter-removal R, chooses X's removal of
-    // it (L, told as R's counter-removal): R's side goes (told still, no side) and H reads itself
-    // removed. Fails where a choice adds to the trust set alone (both trusted: R voids L).
+    // it (L): R's side goes (told still, no side) and H reads itself removed. Fails where a
+    // choice adds to the trust set alone (both trusted: R voids L).
     #[test]
     fn choosing_a_lowering_drops_the_side_that_cannot_stand_beside_it() {
-        let (mut lp, g, tids) = removed_h();
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Admin)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let l = lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap().commits;
+        lp.sync_all().unwrap();
         lp.advance(1_000);
         counter_removal(&mut lp, 1, g, tids[2]);
         let e = &mut lp.peers[1].engine;
-        let l = e.forks(64).0.into_iter().find(|d| d.author == tids[2]).unwrap();
-        e.choose(l.commit, l.op, l.holder, true).unwrap();
+        assert!(e.roster(&g).contains_key(&tids[1]), "H stands on its own side");
+        e.choose(l[0], 0, Holder::Thing(tids[1]), true).unwrap();
         let ds = e.forks(64).0;
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "R's side dropped: {ds:?}");
         let r = e.roster(&g);
@@ -1433,8 +1462,8 @@ mod tests {
     // X, not having seen L, removes H (S); H, holding L, removes X (R), its list leaving S out.
     // Peer 0 holds L and R, then S: S is a seed of R, void there through L, so trusting R changes
     // nothing and R is no fork. Peer 0 records R trusted all the same (a seed void now may apply
-    // after another change, with no seed fresh then). Fails where held first is judged only over
-    // the update's forks.
+    // after another change, with no seed fresh then), and lists nothing. Fails where held first
+    // is judged only over the update's forks.
     #[test]
     fn held_first_records_a_lowering_whose_seed_comes_void() {
         let mut lp = synced(4);
@@ -1466,8 +1495,8 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         assert!(s.iter().all(|c| e.core.ix.commits.contains_key(c) && !e.gives(c).unwrap()), "S held, void");
         assert!(!e.core.timelines_mut().aside().forks().iter().any(|w| r.contains(&w.0)), "R is no open fork");
-        let (ds, _) = e.forks(64);
-        assert!(ds.iter().any(|d| r.contains(&d.commit) && d.side.is_some_and(|s| s.trust)), "R recorded trusted: {ds:?}");
+        assert!(e.core.sides.trust().iter().any(|op| r.contains(&op.0)), "R recorded trusted");
+        assert!(e.forks(64).0.is_empty(), "no fork to list while its trust changes nothing");
     }
 
     /// Peer `i` commits what `f` puts in a mutation stamped `ms` before now, past its writer's

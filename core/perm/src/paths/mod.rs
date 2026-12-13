@@ -481,21 +481,23 @@ impl<S: Store> Paths<S> {
         self.timeline.contested_of(commits)
     }
 
-    /// The counter-removals of the trust set (spec/validity.md §5.2 The counter-removal is
-    /// told): each held lowering of another holder's grant a trusted write's seeds take, whose
-    /// choice (it trusted, every trusted write that cannot stand beside it untrusted) would change
-    /// the reading. Cost: per one, what cannot stand beside it and a switch there and back.
-    pub fn countered(&mut self) -> BTreeSet<WriteId> {
+    /// Whether trusting held write `r` may change the walk (`Walk::trust_matters`).
+    pub fn trust_matters(&mut self, r: &WriteId) -> bool {
+        self.timeline.trust_matters(r)
+    }
+
+    /// Whether trusted write `r` decides the reading: it is an open fork of the walk trusting
+    /// the rest of the trust set (spec/validity.md §5.3). Cost: two switches.
+    pub fn decides(&mut self, r: &WriteId) -> bool {
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
-        let mut out = BTreeSet::new();
-        for j in self.timeline.seeded_lowerings(&self.trust) {
-            let drop = self.timeline.cannot_stand_beside(&j).unwrap_or_default();
-            let mut trust: BTreeSet<WriteId> = held.difference(&drop).copied().collect();
-            trust.insert(j);
-            if self.switch(trust, j, &mut Counts::default()).1 {
-                out.insert(j);
-            }
+        if !held.contains(r) {
+            return false;
         }
+        let mut rest = held.clone();
+        rest.remove(r);
+        self.set_trust(rest);
+        let out = self.forks_of(&mut Counts::default(), |f| f == r).contains(r);
+        self.set_trust(held);
         out
     }
 

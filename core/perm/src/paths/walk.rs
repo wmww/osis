@@ -1985,25 +1985,18 @@ impl Walk {
         self.contested(s) && ((self.it(s).how.is_none() && self.presses(s)) || !self.seeds_of(s).is_empty())
     }
 
+    /// Trusting held write `id` may change the walk (spec/validity.md §5.1): it has a seed, or
+    /// failing it would take a self-removal it presses. One that may not reads alike trusted or
+    /// not: its D is empty, and failing it takes nothing.
+    pub(super) fn trust_matters(&mut self, id: &WriteId) -> bool {
+        let Some(&s) = self.ids.get(id) else { return false };
+        self.presses(s) || !self.seeds_of(s).is_empty()
+    }
+
     /// The parts of `commits` that are lowerings of another holder's grant carrying a frontier:
     /// what a trust set may hold (spec/validity.md §5.1).
     pub(super) fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
         commits.iter().flat_map(|c| self.commits.get(c).into_iter().flat_map(|v| v.iter())).copied().filter(|&s| self.contested(s) && self.it(s).frontier.is_some()).map(|s| self.it(s).id).collect()
-    }
-
-    /// The held lowerings of another holder's grant that the seeds of trusted writes `trust`
-    /// take (spec/validity.md §5.2 The counter-removal is told), none of them trusted.
-    pub(super) fn seeded_lowerings(&mut self, trust: &Set<WriteId>) -> BTreeSet<WriteId> {
-        let mut out = BTreeSet::new();
-        for id in trust {
-            let Some(&r) = self.ids.get(id) else { continue };
-            for j in self.seeds_of(r) {
-                if self.contested(j) && !trust.contains(&self.it(j).id) {
-                    out.insert(self.it(j).id);
-                }
-            }
-        }
-        out
     }
 
     /// The commits of the seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds).

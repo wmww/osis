@@ -362,6 +362,11 @@ impl<S: Store> Timeline<S> {
         Timeline::new(self.trusted.iter().copied().collect())
     }
 
+    /// The trust set as last set, held or not.
+    pub fn trusted(&self) -> BTreeSet<WriteId> {
+        self.trusted.iter().copied().collect()
+    }
+
     /// The held trusted grant writes.
     pub fn trust(&self) -> BTreeSet<WriteId> {
         self.paths.trust().iter().filter_map(|w| self.op_of(w)).collect()
@@ -514,9 +519,14 @@ impl<S: Store> Timeline<S> {
         self.paths.contested_of(commits).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
-    /// `Paths::countered`, as grant writes.
-    pub fn countered(&mut self) -> BTreeSet<WriteId> {
-        self.paths.countered().iter().filter_map(|w| self.op_of(w)).collect()
+    /// `Paths::trust_matters`, of grant write `op`.
+    pub fn trust_matters(&mut self, op: &WriteId) -> bool {
+        self.part_of(op).is_some_and(|r| self.paths.trust_matters(&r))
+    }
+
+    /// `Paths::decides`, of grant write `op`.
+    pub fn decides(&mut self, op: &WriteId) -> bool {
+        self.part_of(op).is_some_and(|r| self.paths.decides(&r))
     }
 
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:
