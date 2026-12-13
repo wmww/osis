@@ -102,13 +102,21 @@ instances=(
   "forkpass forks ForkPass FP_two_drop.cfg pass"             # a commit on two things, its blob under T2 carrying T2's section alone: the header clause judged per wrap (an opening under an epoch of the wrap's thing): no header reaches P2, sides read alike
   "forkpass forks ForkPass FP_two_hostile.cfg pass"          # ... with the party side 3 removed forging sections of g (c left out: it shares only side and cov)
   "forkpass forks ForkPass FP_two_any.cfg fail:NoHeader"     # negative control: an opening under any thing's epoch counts (the rule before): R, pending, wraps k under E2 (an epoch P2 holds) by its opening under F
-  "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two forks, every side rotating (FN_named_flood passes by hand, about 4 min)
+  "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store or pending node judging each epoch and role entry by its own side, two forks, every side rotating, any own reading (FN_named_flood passes by hand)
+  "forknamed forks ForkNamed FN_nb.cfg pass"                          # ... a fork blocking nothing, role entries resting on it, H naming it
+  "forknamed forks ForkNamed FN_onesided_duty.cfg pass"               # ... a fork departing nothing on its trusted side, with the rotation duty
   "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's forks push an honest side out
-  "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
-  "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fork that blocks nothing
-  "forknamed forks ForkNamed FN_onesided.cfg fail:Served"             # the premise failing: a fork blocking on one side alone (a key's removal, a lowering to a role), that side's pre-fork head unserved
-  "forknamed forks ForkNamed FN_onesided_lean.cfg pass"               # ... an epoch read on the side of such a fork where it blocks nothing (FN_onesided_lean_flood passes by hand, about 250 CPU-s)
+  "forknamed forks ForkNamed FN_namesonly.cfg fail:Lineage"           # negative control: an epoch's side by its names alone, path sides dropped
+  "forknamed forks ForkNamed FN_nolemma.cfg fail:NoExtra"             # negative control: a rotation depending on a fork that blocks nothing
+  "forknamed forks ForkNamed FN_onesided.cfg fail:Served"             # negative control: no rotation duty, a side's pre-fork head unserved
+  "forknamed forks ForkNamed FN_duty_head.cfg fail:NoExtra"           # negative control: the head keeps an epoch only the duty blocks
+  "forknamed forks ForkNamed FN_derived.cfg fail:NoExtra"             # negative control: a derived head keeps an epoch whose root is blocked
+  "forknamed forks ForkNamed FN_nb_key.cfg fail:DelExact"             # negative control: a Delete judged at the key's own side alone
+  "forknamed forks ForkNamed FN_nb_side.cfg fail:Served"              # negative control: superseded by what the own reading's default takes
+  "forknamed forks ForkNamed FN_nb_carry.cfg fail:NoExtra"            # negative control: honest rotations name a fork the duty leaves out
+  "forknamed forks ForkNamed FN_nb_peer.cfg fail:PeerRole"            # negative control: a peer's role resting on a fork that blocks nothing
+  "forknamed forks ForkNamed FN_nb_cover.cfg fail:NoExtra"            # open (issues/store-sides-found.md): H supersedes an epoch on both sides of a fork it names alone
   "forkintake forks ForkIntake FI_built.cfg fail:Live"            # notes/forks-principle.md, The rotation path: the rule before (snapshots judged in the rotation commit's stead): a reader on a side its snapshot's writer never held waits for good
   "forkintake forks ForkIntake FI_built_forge.cfg fail:Safe"      # ... the rotation commit read off the earliest record's dot: Q's admin epoch taken in
   "forkintake forks ForkIntake FI_built_forge_dos.cfg fail:NoStall" # ... an honest epoch made to wait at its own rotator
