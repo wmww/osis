@@ -51,8 +51,8 @@ pub(crate) enum Act {
     /// waited for), so it goes only on a connection the source told so.
     Delete { at: Source, head: SrcHead, blob: BlobId, full: bool },
     /// Logged again once past a delete at the source (spec/sync-judgement.md §5), a fresh encryption: `old` leaves the
-    /// own log; the stand records `head` and `fall`. `full`: as a Delete's.
-    Again { at: Source, head: SrcHead, fall: u64, old: Vec<BlobId>, full: bool },
+    /// own log; the stand records `head` and `ground`. `full`: as a Delete's.
+    Again { at: Source, head: SrcHead, ground: u64, old: Vec<BlobId>, full: bool },
     /// The body given to a source on `head` as own entry `blob`, a Deposit item of it where the
     /// head's write key does not verify its stamp (spec/sync-store.md §6 Taking a stamped entry).
     Deposit { at: Source, head: SrcHead, blob: BlobId },
@@ -820,7 +820,7 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at:
     // owed there as if full (what full adds only lets more go): nothing owed reads nothing of
     // the source's membership
     let mut owed = Toward::default();
-    calls(g, &mut owed, &SrcView { at: *at, store: true, head: Some(head.clone()), role_unheld: false }, true)?;
+    calls(g, &mut owed, &SrcView { at: *at, store: true, head: Some(head.clone()) }, true)?;
     t.wait = owed.wait;
     if owed.acts.is_empty() {
         return Ok(t);
@@ -868,7 +868,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Un
 
 /// Deletes at a source keeping S in a blind store (spec/sync-judgement.md §4 Deletes, Agreement of grounds; spec/sync-compaction.md §1
 /// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
-/// shows no role commit this node does not hold.
+/// shows no entry this node wants and lacks (§4 Inputs first).
 #[allow(clippy::too_many_arguments)]
 fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Unit, c: &BodyId, f: Option<&ReadFacts>, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials) -> Result<()> {
     let why = match verdict {
@@ -976,7 +976,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
             blobs.retain(|b| !resting.contains(b));
         }
     }
-    if blobs.is_empty() || src.role_unheld || role_wait(g, mine, src, full, s, c, creds, false)? {
+    if blobs.is_empty() || g.shows_wanted(s, &src.at) || role_wait(g, mine, src, full, s, c, creds, false)? {
         return Ok(());
     }
     // each by the head's write key (spec/sync-store.md §6 Delete); without it nothing is sent
@@ -1051,14 +1051,14 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     if expires.is_some_and(|e| mine.reached(e.0.saturating_sub(MAX_DRIFT_MS))) {
         return Ok(());
     }
-    let fall = g.fall_mark(s, c);
-    if g.stand(&src.at, s, c)?.is_some_and(|st: Stand| st.head == crate::types::src_head_id(&head) && st.fall == fall) {
+    let ground = g.ground_mark(s, c);
+    if g.stand(&src.at, s, c)?.is_some_and(|st: Stand| st.head == crate::types::src_head_id(&head) && st.ground == ground) {
         return Ok(());
     }
-    if role_wait(g, mine, src, full, s, c, creds, true)? {
+    if g.shows_wanted(s, &src.at) || role_wait(g, mine, src, full, s, c, creds, true)? {
         return Ok(());
     }
-    t.acts.insert(Act::Again { at: src.at, head, fall, old: own.iter().map(|e| e.blob).collect(), full: false });
+    t.acts.insert(Act::Again { at: src.at, head, ground, old: own.iter().map(|e| e.blob).collect(), full: false });
     Ok(())
 }
 

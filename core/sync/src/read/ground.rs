@@ -25,9 +25,6 @@ pub struct SrcView {
     pub store: bool,
     /// Its head for S, as its stream last named it.
     pub head: Option<SrcHead>,
-    /// Its stream shows a role commit this node does not hold (spec/sync-judgement.md §4 Role
-    /// entries first: deletes toward it wait while it does).
-    pub role_unheld: bool,
 }
 
 /// What a source holds of one commit's entries under S (`known`).
@@ -94,8 +91,12 @@ pub trait Ground {
     /// Thing `t`'s held mintings with their orders and expiries (`Engine::mintings_of`,
     /// spec/history.md §11 A thing's mintings travel with its record).
     fn mintings(&mut self, t: &Tid) -> Arc<Vec<Minting>>;
-    /// Falls of held parts on `c`'s aspects so far (`Engine::fall_mark`, summed over them).
-    fn fall_mark(&mut self, s: &Unit, c: &BodyId) -> u64;
+    /// The ground mark of `c`'s body here (`Engine::body_ground_mark`): it moves with any move of
+    /// what its verdict reads (spec/sync-judgement.md §5).
+    fn ground_mark(&mut self, s: &Unit, c: &BodyId) -> u64;
+    /// Source `at`'s stream shows an entry of S this node wants and lacks (`Streams::shows_wanted`):
+    /// a delete or a logging again there waits (spec/sync-judgement.md §4 Inputs first).
+    fn shows_wanted(&mut self, s: &Unit, at: &Source) -> bool;
     fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>>;
     /// This node syncs S read (`Store::holding`: the sync set, or leaving and waiting): read judges
     /// nothing else.

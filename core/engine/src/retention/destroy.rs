@@ -307,7 +307,7 @@ pub(super) fn forget_aspect_rows(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()
     for p in [records::GONE, records::PURGES, records::FORGOTTEN, records::RESNAPSHOTS_OWED] {
         tx.txn.remove_local(&records::aspect_key(p, t, ak), Shred::Yes)?;
     }
-    crate::sync::falls::forget(tx, t, ak)?;
+    crate::sync::ground::forget(tx, t, ak)?;
     for p in [records::LEFTOVER, records::PURGES_NAMED] {
         tx.remove_scanned(&records::aspect_key(p, t, ak), |_| Ok(true))?;
     }

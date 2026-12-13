@@ -645,9 +645,10 @@ indexes! {
     /// (`sync::certblobs`): a unit's blobs a run, so a read of one blob moves with that blob
     /// alone (an entry's parking) and a read of the unit's with its blobs alone.
     pub cert_blobs: JMap<(crate::sync::Unit, osis_base::BlobId), crate::sync::CertBlob>,
-    /// Fall marks per aspect (`sync::falls`, spec/sync-judgement.md §5): a count of events, not
-    /// derived from the commits held, so no rebuild compares it.
-    pub falls: JMap<(Tid, Ak), u64>,
+    /// Ground marks per aspect and per thing (`sync::ground`, spec/sync-judgement.md §5): counts
+    /// of events, not derived from the commits held, so no rebuild compares them.
+    pub aspect_marks: JMap<(Tid, Ak), u64>,
+    pub thing_marks: JMap<Tid, u64>,
     /// Self-removals waiting to be held elsewhere (`sync::held`).
     pub held_wait: JSet<CommitId>,
     /// Per pending commit, its carriers (`apply::carriers`, rows `pc/`): an event, not derived
@@ -3046,6 +3047,10 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 
 /// The transaction's end, step 6 (notes/engine.md): what the steps above settled, stored.
 fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
+    // each aspect a changed commit has a part on moves its ground mark (`sync::ground`)
+    if !tx.txn.is_memory() {
+        r = then(r, || crate::sync::ground::settle(tx));
+    }
     // every state written above stored in its form (`Tx::settle_states`)
     r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
     r = then(r, || Core::commit_changes(tx));

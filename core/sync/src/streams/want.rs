@@ -16,7 +16,7 @@
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::Unit;
 use osis_base::BlobId;
-use osis_base::memo::{Effects, Feed};
+use osis_base::memo::{Effects, Feed, Stamps};
 use osis_engine::sync::Holding;
 use osis_proto::Code;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +43,11 @@ pub(super) struct Wants {
     /// Keys wanting a fetch that no connection up shows: placed again as S joins a connection.
     /// Bound: as `fx`.
     unplaced: BTreeMap<Unit, BTreeSet<BlobId>>,
+    /// Per S, the keys whose want is not `No`, stamped per S: what a delete or a logging again
+    /// at a source waits for while that source shows one (`Streams::shows_wanted`). Bound: as
+    /// `fx`.
+    wanted: BTreeMap<Unit, BTreeSet<BlobId>>,
+    wanted_at: Stamps,
 }
 
 impl std::fmt::Debug for Wants {
@@ -58,7 +63,7 @@ impl Wants {
         for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: announced, unplaced: BTreeMap::new() }
+        Wants { fx, rows, retry: announced, unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted") }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -73,8 +78,27 @@ impl Wants {
         self.retry.insert((s, b));
     }
 
+    /// The want of entry `b` of S is now `v`.
+    fn note(&mut self, s: Unit, b: BlobId, v: Want) {
+        let moved = match v {
+            Want::No => {
+                let set = self.wanted.get_mut(&s);
+                let was = set.is_some_and(|x| x.remove(&b));
+                if self.wanted.get(&s).is_some_and(BTreeSet::is_empty) {
+                    self.wanted.remove(&s);
+                }
+                was
+            }
+            _ => self.wanted.entry(s).or_default().insert(b),
+        };
+        if moved {
+            self.wanted_at.wrote(&s, true);
+        }
+    }
+
     /// Entry `b` of S is held now: wanted no more.
     pub(super) fn held(&mut self, s: Unit, b: BlobId) {
+        self.note(s, b, Want::No);
         self.fx.unwant(&(s, b));
         self.retry.remove(&(s, b));
         if let Some(bs) = self.unplaced.get_mut(&s) {
@@ -142,10 +166,11 @@ impl Streams {
                 wants.held(k.0, k.1);
                 continue;
             }
-            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, &k.0, &k.1))
-                && now != Want::No
-            {
-                wants.retry.insert(k);
+            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, &k.0, &k.1)) {
+                wants.note(k.0, k.1, now);
+                if now != Want::No {
+                    wants.retry.insert(k);
+                }
             }
         }
         let mut placed = BTreeSet::new();
@@ -159,6 +184,13 @@ impl Streams {
         }
     }
 
+    /// Whether `at` shows an entry of S this node wants and lacks (spec/sync-judgement.md §4
+    /// Inputs first). Reads S's wanted keys (stamped per S) and their rows at `at`.
+    pub fn shows_wanted(&self, at: crate::store::Source, s: &Unit) -> bool {
+        self.wants.wanted_at.read(s);
+        self.wants.wanted.get(s).is_some_and(|bs| bs.iter().any(|b| self.known.knows(at, s, b)))
+    }
+
     /// `k`'s want as it holds now.
     fn want_of(&mut self, ctx: &mut Ctx, k: (Unit, BlobId)) -> Want {
         let Streams { wants, known, .. } = self;
@@ -169,7 +201,10 @@ impl Streams {
             return v;
         }
         match wants.fx.settle(&k, || judge(ctx, known, &k.0, &k.1)) {
-            Some((_, v)) => v,
+            Some((_, v)) => {
+                wants.note(k.0, k.1, v);
+                v
+            }
             None => wants.fx.current(&k).unwrap_or(Want::No),
         }
     }

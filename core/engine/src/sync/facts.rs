@@ -1,6 +1,6 @@
 //! What `read` judges one body at a unit on beside `BodyFacts` (spec/sync-judgement.md §3-§4,
 //! spec/sync-compaction.md §1), and what moves its judgement: the commits held (a feed) and the
-//! falls on a body's aspects. Each field is a direct statement of its spec clause over what the
+//! ground marks of a body's aspects. Each field is a direct statement of its spec clause over what the
 //! engine holds; every one answers the side that keeps data while it cannot be judged.
 
 use crate::sync::Unit;
@@ -281,10 +281,10 @@ impl Engine {
         Ok(!self.named_by_a_fallen_purge(c, &parts)?)
     }
 
-    /// Falls of held parts on commit `c`'s aspects so far, summed (spec/sync-judgement.md §5: a
-    /// stand compares marks).
-    pub fn body_fall_mark(&mut self, c: &CommitId) -> u64 {
+    /// The ground marks of commit `c`'s aspects and their things, summed (`sync::ground`,
+    /// spec/sync-judgement.md §5: a stand compares marks).
+    pub fn body_ground_mark(&mut self, c: &CommitId) -> u64 {
         let Some(h) = self.header(c) else { return 0 };
-        h.aspects.iter().map(|a| self.fall_mark(&a.tid, &a.ak)).fold(0u64, u64::saturating_add)
+        h.aspects.iter().map(|a| self.ground_mark(&a.tid, &a.ak)).fold(0u64, u64::saturating_add)
     }
 }

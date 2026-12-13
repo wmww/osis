@@ -129,8 +129,8 @@ impl Policy {
 }
 
 /// A source's stand of "logged again once" for one body (spec/sync-judgement.md §5): the
-/// encryption logged again and the ground it was logged at: the source's head and the body's fall
-/// mark (`Engine::fall_mark`, summed over its aspects). Kept in the source's record,
+/// encryption logged again and the ground it was logged at: the source's head and the body's ground
+/// mark (`Engine::body_ground_mark`). Kept in the source's record,
 /// durably, until `at` is `TOMBSTONE_LIFETIME` old; toward a peer with no record, in memory
 /// while the connection lasts and no longer than that.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,16 +138,16 @@ pub struct Stand {
     pub at: Time,
     pub logged: BlobId,
     pub head: HeadId,
-    pub fall: u64,
+    pub ground: u64,
 }
 
 impl Stand {
     fn encode(&self) -> Vec<u8> {
-        W::default().u64(self.at.0).raw(&self.logged.0).raw(&self.head.0).u64(self.fall).take()
+        W::default().u64(self.at.0).raw(&self.logged.0).raw(&self.head.0).u64(self.ground).take()
     }
     fn decode(v: &[u8]) -> Result<Stand> {
         let mut r = R::new(v);
-        Ok(Stand { at: Time(r.u64()?), logged: BlobId(r.array()?), head: HeadId(r.array()?), fall: r.u64()? })
+        Ok(Stand { at: Time(r.u64()?), logged: BlobId(r.array()?), head: HeadId(r.array()?), ground: r.u64()? })
     }
 }
 

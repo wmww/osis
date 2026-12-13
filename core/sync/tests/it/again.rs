@@ -132,7 +132,7 @@ fn a_body_expiring_within_max_drift_is_not_logged_again() {
 
 // spec/sync-judgement.md §5 (a restart is no change of ground; Once the head moves): node 0 logged its write again once
 // past node 1's delete, node 1 deleted that too, and node 0 restarted: the restart allows nothing,
-// and S's head moving there afterwards (a reader removed) allows exactly one more.
+// and S's head moving there afterwards (a reader removed) allows one more per change of ground.
 #[test]
 fn a_head_move_after_a_restart_logs_again_once_more() {
     let (mut w, t, s, c) = setup();
@@ -154,7 +154,14 @@ fn a_head_move_after_a_restart_logs_again_once_more() {
     assert_ne!(w.store(1).head_id(&s).unwrap(), head, "node 1's head moved");
     assert_eq!(encryptions(&mut w, &c), before + 2, "the head moved: logged again once more");
     assert!(!at_store(&mut w, &s, &c).is_empty(), "node 1 holds the write again");
+    // the rotation's later commits on t, held after that logging, are a change of ground too
+    // (spec/sync-judgement.md §5: any input of the body's verdict moving): one more at most, then
+    // none while nothing moves
     store_deletes(&mut w, &s, &c);
     w.run();
-    assert_eq!(encryptions(&mut w, &c), before + 2, "once per ground");
+    let n = encryptions(&mut w, &c);
+    assert!(n <= before + 3, "once per ground: {n}");
+    store_deletes(&mut w, &s, &c);
+    w.run();
+    assert_eq!(encryptions(&mut w, &c), n, "once per ground");
 }

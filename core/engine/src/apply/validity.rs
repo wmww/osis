@@ -1146,7 +1146,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     // parts dropped while invalid that turn valid: missing again, fetched
     let mut fresh = false;
     let current = tx.core.current_sessions();
-    let mut falls: Vec<(Tid, Ak)> = Vec::new();
     let mut memory_falls: Vec<(Tid, Ak)> = Vec::new();
     let mut snapshots_fell: BTreeMap<(Tid, Ak), osis_base::Ts> = BTreeMap::new();
     for (id, now) in news {
@@ -1177,11 +1176,8 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 } else {
                     fell.entry((x.tid, x.ak.clone())).or_default().push((id, ai));
                     // a held part's fall: one missing here (a release's) marks nothing
-                    if m.holds(ai) {
-                        falls.push((x.tid, x.ak.clone()));
-                        if m.view.memory {
-                            memory_falls.push((x.tid, x.ak.clone()));
-                        }
+                    if m.holds(ai) && m.view.memory {
+                        memory_falls.push((x.tid, x.ak.clone()));
                     }
                 }
                 if x.ak.as_str() == "secrets.0" {
@@ -1214,9 +1210,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         if !held.is_empty() {
             crate::retention::resnapshots::owe(tx, &tid, &ak, held, false)?;
         }
-    }
-    for (t, ak) in falls {
-        crate::sync::falls::fell(tx, &t, &ak)?;
     }
     for (t, ak) in memory_falls {
         crate::retention::memory::fell(tx, &t, &ak);

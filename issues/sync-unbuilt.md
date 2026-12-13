@@ -10,7 +10,6 @@ The module notes (notes/sync-*.md) point here.
 ## Convergence
 - **Stale copies** (spec/keys.md §15 Copies: `open_entry` takes none, `Opened::NotOpen`) are opened again only when S's read secrets move, not when this node gets secrets of the part's thing.
 - **Freed links** (spec/sync-compaction.md §1): a judgment waiting on a node blob not held asks nobody for it (it is judged again once held); freed deletes wait neither on Role entries first (spec/sync-judgement.md §4) nor for a complete pass after the freed judgment last turned (spec/commits.md §4 Acts on a verdict: a body still linking it may not have arrived).
-- `SrcView::role_unheld` is always false: deletes toward a source do not wait for a role commit it lacks (spec/sync-judgement.md §4 Role entries first).
 - **Pieces** (Retag, spec/sync-judgement.md §1): a thing leaving a sync unit leaves its pieces under the old unit; a non-writer's pieces reach a store source only as deposits, never relayed under the writer's stamp.
 - **Two stamps on one entry**: a reader shown an entry it holds under another stamp that also verifies under its head keeps its own (spec/sync-store.md §6 Role entries: the lower, as bytes), so two writers stamping under either domain need not settle on one.
 - **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-store.md §6 Wraps).

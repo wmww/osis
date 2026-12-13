@@ -5,7 +5,7 @@
 //! only for a reason every holder sees after one exchange; a node acts at a peer only over what
 //! that peer's stream showed (`known`), deletes there only by a Delete signed for the right, and
 //! every delete and every logging again is bounded by a change of ground (the peer's head, or a
-//! held part falling here). Models: the NetHold TLA model (removed; git history).
+//! move of the body's verdict inputs here). Models: the NetHold TLA model (removed; git history).
 //!
 //! Per (S, commit) a judgement (`judge::body`) gives the body's `Verdict` (must-hold, may-hold,
 //! must-not-hold, unjudged) and what the own store calls for: it logs what S must hold and drops
@@ -685,10 +685,10 @@ impl Read {
                 true => owed::State::Sent(conn),
                 false => owed::State::Done,
             },
-            (Act::Again { head, fall, old, .. }, Some(c)) => {
+            (Act::Again { head, ground, old, .. }, Some(c)) => {
                 // a fresh encryption under this unit alone; its stand first, durably
                 if let Some(logged) = g.log_own(s, c, true, &[])? {
-                    g.set_stand(&at, s, c, &Stand { at: g.now(), logged, head: crate::types::src_head_id(head), fall: *fall })?;
+                    g.set_stand(&at, s, c, &Stand { at: g.now(), logged, head: crate::types::src_head_id(head), ground: *ground })?;
                     for b in old {
                         g.drop_own(s, b, c)?;
                     }

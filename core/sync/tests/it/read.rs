@@ -161,6 +161,8 @@ struct Fake {
     bodies_read: Stamped<CommitId, u64>,
     facts: Stamped<(Unit, CommitId), Fx>,
     marks: Stamped<(Unit, CommitId), u64>,
+    /// Sources showing an entry of S this node wants and lacks (`Ground::shows_wanted`).
+    wanted_shown: Stamped<(Source, Unit), ()>,
     creds: Stamped<Unit, Arc<ReadCredentials>>,
     own: Stamped<(Unit, CommitId), Vec<Entry>>,
     tombs: Stamped<(Unit, CommitId), Vec<BlobId>>,
@@ -381,7 +383,10 @@ impl Ground for Fake {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).map(|f| f.carriers.clone()).unwrap_or_default())
     }
-    fn fall_mark(&mut self, s: &Unit, c: &BodyId) -> u64 {
+    fn shows_wanted(&mut self, s: &Unit, at: &Source) -> bool {
+        self.wanted_shown.contains_key(&(*at, *s))
+    }
+    fn ground_mark(&mut self, s: &Unit, c: &BodyId) -> u64 {
         let c = &c.commit;
         self.marks.get(&(*s, *c)).copied().unwrap_or(0)
     }
@@ -655,7 +660,7 @@ impl W {
     fn source(&mut self, s: Unit, at: Source, conn: ConnId, store: bool) {
         let mut v = (*self.g.sources(&s)).clone();
         v.retain(|x| x.at != at);
-        v.push(SrcView { at, store, head: Some(src(0)), role_unheld: false });
+        v.push(SrcView { at, store, head: Some(src(0)) });
         self.g.set_sources(s, v);
         self.g.conns.insert(at, conn);
     }
@@ -1272,12 +1277,12 @@ fn head_move_allows_one_more() {
     assert_eq!(w.logs(S, cid(1)), 3);
 }
 
-// spec/sync-judgement.md §5 (such a part falls; judged invalid here counts as a fall) (again-stand):
-// a held cover or killing write falling here, with no head move, allows one more logging
-// (HN_standfall); the stand compares the engine's fall mark alone, which a snapshot arriving
-// invalid moves as one held valid falling does (HN_fallany).
+// spec/sync-judgement.md §5 (such an input moves) (again-stand): an input of the body's verdict
+// moving here (a held cover falling, a purge request arriving), with no head move, allows one more
+// logging (HN_standfall); the stand compares the engine's ground mark alone
+// (`ground::tests::a_bodys_ground_mark_moves_with_its_inputs_alone` says what moves it).
 #[test]
-fn fall_allows_one_more() {
+fn a_ground_move_allows_one_more() {
     let mut w = at_k_must_hold();
     for _ in 0..2 {
         w.k_delete(cid(1));
@@ -1378,19 +1383,37 @@ fn a_logging_again_waits_for_every_role_commit_held() {
     assert_eq!(w.logs(S, cid(1)), 1, "logged again before K held the pulled role commit");
 }
 
-// spec/sync-judgement.md §4 (role entries first): a delete toward K waits while K's stream shows
-// a role commit this node does not hold (HN_delview).
+// spec/sync-judgement.md §4 (Inputs first): a delete toward K waits while K's stream shows an
+// entry of S this node wants and lacks (a purge of the cover's replacer, say), and goes once it
+// holds it (Converge `InputsFirst`, against CVC_relog_groundonly).
 #[test]
-fn delete_waits_for_a_role_commit_shown() {
+fn a_delete_waits_while_its_source_shows_an_entry_wanted() {
     let mut w = W::new();
     w.hold(cid(2), &[S], uncovered());
     w.hold(cid(1), &[S], uncovered());
     w.exchange();
-    w.edit_source(K, |x| x.role_unheld = true);
+    w.g.wanted_shown.insert((K, S), ());
     w.judge(S, cid(1), covered(cid(2)));
-    assert_eq!(w.deletes(), 0);
-    w.edit_source(K, |x| x.role_unheld = false);
+    assert_eq!(w.deletes(), 0, "deleted while K shows an entry wanted");
+    w.g.wanted_shown.remove(&(K, S));
+    w.settle();
     assert_eq!(w.deletes(), 1);
+}
+
+// spec/sync-judgement.md §4 (Inputs first): a logging again toward K waits while K's stream shows
+// an entry of S this node wants and lacks, and goes once it holds it: it is judged first, so a
+// cover K shows spends no logging again.
+#[test]
+fn a_logging_again_waits_while_its_source_shows_an_entry_wanted() {
+    let mut w = at_k_must_hold();
+    w.g.wanted_shown.insert((K, S), ());
+    w.k_delete(cid(1));
+    w.exchange();
+    assert_eq!(w.logs(S, cid(1)), 1, "logged again while K shows an entry wanted");
+    w.g.wanted_shown.remove(&(K, S));
+    w.settle();
+    w.exchange();
+    assert_eq!(w.logs(S, cid(1)), 2);
 }
 
 // spec/sync-judgement.md §3 (established uncovered) (never-quiet): a later snapshot of the aspect

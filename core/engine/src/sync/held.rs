@@ -134,6 +134,7 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     crate::rotation::forget_timed(tx, a)?;
     crate::rotation::claimed::forget(tx, a)?;
     tx.core.unfollow_thing_rows(a);
+    crate::sync::ground::forget_thing(tx, a)?;
     if tx.core.ix.role_arrivals.remove(a).is_some() {
         tx.txn.remove_local(&[ARRIVALS, a.as_bytes()].concat(), Shred::No)?;
     }

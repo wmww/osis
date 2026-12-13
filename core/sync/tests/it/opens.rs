@@ -1906,7 +1906,7 @@ fn an_evicted_record_goes_whole_and_is_a_first_contact() {
     let mut p = readers();
     let rid = p.a.opens.record(p.ca).unwrap();
     // rows of other modules in the record: a stand (store), a source's word (streams)
-    let stand = osis_sync::store::Stand { at: osis_base::Time(1), logged: osis_base::BlobId([1; 32]), head: osis_blob::HeadId([2; 32]), fall: 0 };
+    let stand = osis_sync::store::Stand { at: osis_base::Time(1), logged: osis_base::BlobId([1; 32]), head: osis_blob::HeadId([2; 32]), ground: 0 };
     p.a.store.set_stand(Source::Record(rid), &S, b"body", Some(&stand)).unwrap();
     p.a.store.with_tx(|t| t.record_put_row(&rid, b'k', &S, &[3; 32], Vec::new())).unwrap();
     // in use: kept whatever the budget

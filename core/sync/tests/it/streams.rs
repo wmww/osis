@@ -664,6 +664,30 @@ fn cursor_stored_with_the_rows_it_covers() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
+// spec/sync-judgement.md §4 (Inputs first: a delete or a logging again at a source waits while
+// its stream shows an entry this node wants and lacks): b is shown a body it wants and fetches;
+// the source shows one wanted until the fetch brings it, and none after.
+#[test]
+fn a_source_shows_an_entry_wanted_until_it_is_held() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    let big = p.a.log(s, 40_000);
+    p.shared_read(s);
+    assert!(!p.b.streams.shows_wanted(p.b.src(), &s));
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(knows(&p.b, p.b.src(), s, big));
+    assert!(p.b.streams.shows_wanted(p.b.src(), &s), "a body to fetch is wanted");
+    let held = std::mem::take(&mut p.held);
+    for (_, f) in held {
+        let m = f.msg();
+        let Frame::Ans(id, _) = f else { continue };
+        p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, m)));
+    }
+    p.run();
+    assert_eq!(p.b.table.opened, [big]);
+    assert!(!p.b.streams.shows_wanted(p.b.src(), &s), "held: wanted no more");
+}
+
 // spec/sync-streams.md §5 (First sync: it ends when nothing is left to fetch; a node that stopped
 // part way goes on from what it listed, without listing again): b's listing of S from the start is
 // read to its end with a body's fetch held back, and b restarts. The stored place means no listing

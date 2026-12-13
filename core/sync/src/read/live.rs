@@ -335,8 +335,11 @@ impl Ground for Live<'_, '_> {
     fn mintings(&mut self, t: &Tid) -> Arc<Vec<osis_engine::retention::Minting>> {
         Arc::new(self.cx.engine.mintings_of(t))
     }
-    fn fall_mark(&mut self, _s: &Unit, c: &BodyId) -> u64 {
-        self.cx.engine.body_fall_mark(&c.commit)
+    fn ground_mark(&mut self, _s: &Unit, c: &BodyId) -> u64 {
+        self.cx.engine.body_ground_mark(&c.commit)
+    }
+    fn shows_wanted(&mut self, s: &Unit, at: &Source) -> bool {
+        self.streams.shows_wanted(*at, s)
     }
     fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
         self.cx.engine.read_credentials(s).local()
@@ -480,7 +483,7 @@ impl Ground for Live<'_, '_> {
     }
     fn source(&mut self, s: &Unit, at: &Source) -> Option<SrcView> {
         let store = self.opens.member_at(*at, s)?.class == crate::types::SourceClass::Store;
-        Some(SrcView { at: *at, store, head: self.streams.known().head(*at, s), role_unheld: false })
+        Some(SrcView { at: *at, store, head: self.streams.known().head(*at, s) })
     }
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.opens.agreed_on(*at)
