@@ -27,9 +27,18 @@
 \*                 only ones too (for Dep alike).
 \*   Keep "drop" (as built): side 3 drops c once covered; "keep"
 \*        (direction 2): kept, the cover being one side 2 excludes.
+\*   Hostile: P2, the party side 3 removed, holds g's header (not its
+\*            content) from the start and sends every entry of g it can
+\*            build: a section forged under E2 ("FE2": not genuine, E2
+\*            established on both sides), wrapped under any epoch it holds. Every node then
+\*            also seals g afresh, under its chosen epoch, once it opened
+\*            a section of g under an epoch that counts (spec/keys.md §17
+\*            Passing on, departures), so a content leak is reachable.
+\*   Gen: TRUE (as built): a forged section is no opening; FALSE
+\*        (negative control): it counts as one under its epoch.
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Hdr, Keep, Fresh
+CONSTANTS Hdr, Keep, Fresh, Hostile, Gen
 
 Nodes == {"W", "P2", "R"}
 X == {"c", "g"}
@@ -52,20 +61,30 @@ HdrOk(n, x) == \/ unw[n][x] = {}
                \/ Hdr \in {"section", "open"} /\ \E e \in opn[n][x] : Counts(n, e)
 MayLog(n, x) == Own(n, x) \/ (Dep(n, x) /\ HdrOk(n, x))
 
+Bad(n) == Hostile /\ n = "P2"
+\* n holds x's header
+Hdr_(n, x) == has[n][x] # {} \/ (Bad(n) /\ x = "g")
+
+Forged == {"FE2"}
+Under(s) == IF s = "FE2" THEN "E2" ELSE s
+
 \* the entries n may send of x
-Out(n, x) == has[n][x]
-  \cup {[w |-> Chosen(n), s |-> e.s] : e \in has[n][x]}
-  \cup (IF Fresh /\ Own(n, x) THEN {[w |-> Chosen(n), s |-> Chosen(n)]} ELSE {})
+Out(n, x) == IF Bad(n) /\ x = "g"
+  THEN {[w |-> w, s |-> f] : w \in Sec(n), f \in Forged}
+  ELSE has[n][x]
+    \cup {[w |-> Chosen(n), s |-> e.s] : e \in has[n][x]}
+    \cup (IF Fresh /\ Own(n, x) THEN {[w |-> Chosen(n), s |-> Chosen(n)]} ELSE {})
+    \cup (IF Hostile /\ x = "g" /\ \E e \in opn[n][x] : Counts(n, e) THEN {[w |-> Chosen(n), s |-> Chosen(n)]} ELSE {})
 
 Serves(m, n) == n # "W" /\ ~(Side(m) = "3" /\ n = "P2")
 
 Take(n, x, e) ==
   /\ has' = [has EXCEPT ![n][x] = @ \cup {e}]
   /\ unw' = [unw EXCEPT ![n][x] = @ \cup {e.w}]
-  /\ opn' = [opn EXCEPT ![n][x] = IF e.s \in Sec(n) THEN @ \cup {e.s} ELSE @]
+  /\ opn' = [opn EXCEPT ![n][x] = IF e.s \in Sec(n) \/ (~Gen /\ Under(e.s) \in Sec(n)) THEN @ \cup {Under(e.s)} ELSE @]
 
 Send(m, n, x) ==
-  /\ m # n /\ Serves(m, n) /\ has[m][x] # {} /\ MayLog(m, x)
+  /\ m # n /\ Serves(m, n) /\ Hdr_(m, x) /\ ((Bad(m) /\ x = "g") \/ MayLog(m, x))
   /\ \E e \in Out(m, x) : e.w \in Sec(n) /\ e \notin has[n][x] /\ Take(n, x, e)
   /\ UNCHANGED <<side, cov>>
 
@@ -98,6 +117,8 @@ Quiet == ~ENABLED Next
 Alike == Quiet => \A n, m \in Nodes, x \in X : Side(n) = Side(m) /\ Side(n) # "none" => (Reads(n, x) <=> Reads(m, x))
 \* P2 never holds an entry of g it can open
 NoLeak == has["P2"]["g"] = {}
+\* P2 never holds a genuine section of g it can open
+NoContent == \A e \in has["P2"]["g"] : e.s \notin Sec("P2")
 \* probe: P2 reads c, which R unwrapped under E6 alone
 Bridge == ~(Reads("P2", "c") /\ unw["R"]["c"] = {"E6"})
 ====

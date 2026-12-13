@@ -94,6 +94,9 @@ instances=(
   "forkpass forks ForkPass FP_wrap_drop.cfg fail:Alike"      # negative control: the header clause by wraps alone (before): the side reads unlike for good
   "forkpass forks ForkPass FP_wrap_keep.cfg fail:Alike"      # rejected: the covered body kept by the side whose cover the other excludes
   "forkpass forks ForkPass FP_open_drop.cfg fail:NoLeak"     # negative control: reading-only openings count: the other side's write reaches the party it removed
+  "forkpass forks ForkPass FP_section_hostile.cfg pass"      # the party side 3 removed holding g's header and forging a section of it under E2; every node sealing g afresh where it may: no content reaches it
+  "forkpass forks ForkPass FP_section_hostile_gen.cfg fail:NoContent" # negative control: ... a forged section counting as an opening
+  "forkpass forks ForkPass FP_open_hostile.cfg fail:NoContent" # negative control: ... reading-only openings counting
   "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two forks, every side rotating (FN_named_flood passes by hand, about 4 min)
   "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's forks push an honest side out
