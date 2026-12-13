@@ -3164,7 +3164,7 @@ fn a_listing_cut_short_is_read_again_from_the_start() {
     });
     let first: Vec<_> = p.sent_by_a(42).into_iter().filter_map(|m| if let Msg::PullReply(r) = m { Some(r.clone()) } else { None }).collect();
     assert!(matches!(first.as_slice(), [r] if r.whole && !r.trimmed && r.more), "{:?}", first.iter().map(|r| (r.whole, r.trimmed, r.more, r.events.len())).collect::<Vec<_>>());
-    assert!(knows(&p.b, p.b.src(), s, y), "a listing not read to its end replaces nothing");
+    assert!(!knows(&p.b, p.b.src(), s, y), "a reply from the start ends what the old log showed");
     p.held.clear();
     p.a.streams.closed(C);
     p.b.streams.closed(C);
@@ -4055,6 +4055,36 @@ fn a_source_holding_s_again_is_pulled_from_the_start() {
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "S pulled from the start at the source");
     assert!(knows(&p.b, p.b.src(), s, y));
     assert!(!knows(&p.b, p.b.src(), s, x), "the old incarnation's entry is not counted held there");
+}
+
+// spec/sync-opens.md §6 (Incarnations: a began event ends S's log at the source, and what it
+// showed goes with it): as above, the join from the start held back: the old incarnation's entry
+// is counted held there no more at once, the new one's from the same message is. Fails with what
+// the old log showed kept until the join's listing ends.
+#[test]
+fn a_began_event_drops_what_the_old_log_showed() {
+    let (mut p, s, x) = Pair::read_one();
+    let rec = p.b.open.record.unwrap();
+    p.a.streams.closed(C);
+    p.b.streams.closed(C);
+    p.a.set.ids.remove(&s);
+    p.a.store.set_sync_set(&p.a.set).unwrap();
+    p.a.store.shred(&s).unwrap();
+    p.a.hold(s, Holding::Read);
+    let y = p.a.log(s, 101);
+    p.a.join(p.now, s);
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    let mut replies = 0;
+    p.run_with(|ab, m| {
+        if ab && matches!(m, Msg::PullReply(_)) {
+            replies += 1;
+        }
+        replies > 1
+    });
+    assert!(p.sent_by_b(41).iter().any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "joined from the start");
+    assert!(!p.held.is_empty(), "the join's reply held back");
+    assert!(!knows(&p.b, p.b.src(), s, x), "the old log's entry goes with it");
+    assert!(knows(&p.b, p.b.src(), s, y), "the new log's stays");
 }
 
 // spec/sync-opens.md §6 (Incarnations: of S's log at the source: a began event read outside a

@@ -9,7 +9,7 @@
 //!
 //! A refusal stands only while its ground does: it goes when the entry is offered again to that
 //! source (`Op::Lift`, from serving), when the source's stream shows the entry present, with
-//! every refusal of S there when the head its stream names moves, and with the entry
+//! every refusal of S there when the head its stream names moves or S's log there ends, and with the entry
 //! (`store::entries::remove`; `settle` for memory rows). `full` is a fact of the connection it
 //! was told on (spec/sync-streams.md §4 Full), kept under `Source::Conn` whatever the source: it
 //! ends with `full` false, S leaving the connection, or the connection.
@@ -75,6 +75,9 @@ pub(super) enum Op {
     Refused(Unit, BlobId, Code),
     /// The source's refusal of one entry of S, or of every entry of S, ends: offered to it again.
     Lift(Unit, Option<BlobId>),
+    /// S's log at the source ended (spec/sync-opens.md §6 Incarnations): its head and refusals
+    /// go. Its presence goes row by row (`Op::Remove`, which the feed sees: `Streams::log_ended`).
+    Ended(Unit),
     /// Everything shown of S goes.
     Forget(Unit),
 }
@@ -116,12 +119,16 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
         Op::Refused(s, b, c) => source::put(t, src, REFUSED, s, &b.0, c.0.to_be_bytes().to_vec()),
         Op::Lift(s, Some(b)) => source::remove(t, src, REFUSED, s, &b.0).map(drop),
         Op::Lift(s, None) => lift_all(t, s),
-        Op::Forget(s) => {
+        Op::Ended(s) => {
             lift_all(t, s)?;
+            source::remove(t, src, HEAD, s, b"").map(drop)
+        }
+        Op::Forget(s) => {
+            write(t, src, &Op::Ended(*s))?;
             for (k, _) in source::rows(t, src, PRESENT, s, usize::MAX)? {
                 source::remove(t, src, PRESENT, s, &k)?;
             }
-            for tag in [KEPT, HEAD, FULL] {
+            for tag in [KEPT, FULL] {
                 source::remove(t, src, tag, s, b"")?;
             }
             Ok(())
@@ -134,7 +141,7 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
 pub(super) fn memory_lift(op: &Op, moved: bool) -> Option<Op> {
     match op {
         Op::Add(s, b, _) | Op::Lift(s, Some(b)) => Some(Op::Lift(*s, Some(*b))),
-        Op::Lift(s, None) | Op::Forget(s) => Some(Op::Lift(*s, None)),
+        Op::Lift(s, None) | Op::Ended(s) | Op::Forget(s) => Some(Op::Lift(*s, None)),
         Op::Head(s, _) if moved => Some(Op::Lift(*s, None)),
         _ => None,
     }

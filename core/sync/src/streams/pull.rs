@@ -600,6 +600,14 @@ impl Streams {
         self.places.entry(src).or_default()
     }
 
+    /// What S's log at `src` showed goes, that log ended (spec/sync-opens.md §6 Incarnations):
+    /// its presence row by row, its head and refusals; what the source said of itself joining
+    /// (`Op::Kept`, `Op::Full`) stays. O(the rows S has there).
+    fn log_ended(&self, src: Source, s: &Unit) -> std::result::Result<Vec<(Source, Op)>, osis_store::Error> {
+        let rows = self.known.list(src, s)?;
+        Ok(rows.into_iter().map(|b| (src, Op::Remove(*s, b))).chain([(src, Op::Ended(*s))]).collect())
+    }
+
     /// Makes durable what moved: `ops` of what sources showed, the place of each of `ss` and,
     /// with `cursor`, the stream's cursor, in one transaction for a record source (the one
     /// applying what they cover); a connection's in memory. Whether it was written (a store
@@ -1667,7 +1675,8 @@ impl Streams {
         // the joins a reply answers of members still in the stream they were asked in: one that
         // left since its Pull went (and maybe opened again: another join) is not among them
         let answered: BTreeSet<Unit> = batch.reply.iter().flat_map(|r| r.asked.iter()).filter(|(s, g)| members.contains(s) && p.joins.get(s).is_none_or(|j| j.generation == *g)).map(|(s, _)| *s).collect();
-        if batch.reply.as_ref().is_some_and(|r| r.whole) && p.listing.is_none() {
+        let begins = batch.reply.as_ref().is_some_and(|r| r.whole) && p.listing.is_none();
+        if begins {
             // the whole listing covers the members its first page does: their joins from the
             // start are part of it
             p.listing = Some(covered.iter().map(|s| (*s, BTreeSet::new())).collect());
@@ -1685,6 +1694,16 @@ impl Streams {
         };
         let already: BTreeSet<Unit> = p.stood.clone();
         let mut ops = Vec::new();
+        // a reply from the start ends S's log as this node read it at the source: what that
+        // showed goes before the listing shows S anew (spec/sync-opens.md §6 Incarnations)
+        if begins {
+            for s in &covered {
+                match self.log_ended(src, s) {
+                    Ok(o) => ops.extend(o),
+                    Err(e) => return self.failed(Err(e.into())),
+                }
+            }
+        }
         // the members a deletion here shows a refused entry of may be gone at this source
         // (`Store::refused_may_be_gone`)
         let mut gone: BTreeSet<Unit> = BTreeSet::new();
@@ -1740,6 +1759,14 @@ impl Streams {
                     }
                 }
                 Event::Head(h) => ops.push((src, Op::Head(*s, std::sync::Arc::new(h.clone())))),
+                // S's log at the source began anew: what the old one showed goes
+                // (spec/sync-opens.md §6 Incarnations)
+                Event::Began if !listing.as_ref().is_some_and(|l| l.contains_key(s)) && !join_listing.contains_key(s) => {
+                    match self.log_ended(src, s) {
+                        Ok(o) => ops.extend(o),
+                        Err(e) => return self.failed(Err(e.into())),
+                    }
+                }
                 _ => {}
             }
         }
