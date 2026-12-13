@@ -66,6 +66,32 @@ fn listening_publishes_where_the_node_is_dialed() {
     }
 }
 
+// spec/sync-set.md §1 (dial list), spec/sync.md §2 (work in proportion to change): a pass end
+// writes the node's entry on each named thing that lacks it, judged again only when what decides
+// that moves, so one that brought nothing reads no dial list (failed with every pass end reading
+// the node's and each named thing's list).
+#[test]
+fn a_pass_end_bringing_nothing_reads_no_dial_list() {
+    use osis::internals::Internals;
+    use osis::internals::costs;
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 9, &c);
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    a.publish_dial_on(&[t]).unwrap();
+    a.listen(&["peer://203.0.113.5:4040".parse().unwrap()]).unwrap();
+    let reads = || {
+        costs::take();
+        a.engine(|e| {
+            let p = e.open_pass();
+            e.close_pass(p).unwrap()
+        });
+        costs::take().iter().filter(|x| x.0 == "read").map(|x| x.2).sum::<u64>()
+    };
+    reads();
+    assert_eq!(reads(), 0, "reads at a pass end that brought nothing");
+}
+
 // spec/sync-opens.md §1 (where to dial): a configured address is dialed; the connection comes up
 // at both ends, and once it shares nothing it closes.
 #[test]

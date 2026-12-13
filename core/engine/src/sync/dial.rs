@@ -7,11 +7,15 @@ use super::Holding;
 use crate::engine::Engine;
 use crate::error::Result;
 use crate::Mutation;
-use osis_base::{Address, Tid, Value, Weak, peer_url};
+use osis_base::{Address, Tid, Value, Weak, memo, peer_url};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// `Engine::refresh_dial`'s owed writes: this node's last published entry and the named things
+/// lacking it (none before its first listen or with nothing named).
+pub(crate) type DialOwed = Option<Arc<(ct::Dial, Vec<Tid>)>>;
 
 /// The address a dial record gives: its key at its first URL (none: not dialable).
 fn address(key: &[u8], urls: &[String]) -> Option<Address> {
@@ -68,38 +72,71 @@ impl Engine {
     /// `publish_dial` again with what this node published last (its node thing's entry), on
     /// `on`: where the things it keeps its entry on changed. Nothing before its first listen.
     pub fn republish_dial(&mut self, on: &[Tid]) -> Result<()> {
-        let n = self.core.tid();
-        let me = Weak(n);
-        let Some(last) = self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&me) else { return Ok(()) };
+        let Some(last) = self.own_dial()? else { return Ok(()) };
         self.write_dial(last, on)
     }
 
     /// `republish_dial` the things its node thing's `dial_on^.0` names: each such thing
     /// writable here since (an account's, arriving after its pairing) gets the entry it lacks.
-    /// O(the things named).
+    /// Which things lack it is a memo (`dial_owed`), so a pass end that moved none of what
+    /// decides it costs nothing.
     pub fn refresh_dial(&mut self) -> Result<()> {
+        let owed = memo::Memo::get_in(self, |e| &e.core.dial_owed, &(), |e| e.dial_owed_now())?;
+        match owed.as_deref() {
+            Some((d, on)) if !on.is_empty() => self.write_entry(d, on),
+            _ => Ok(()),
+        }
+    }
+
+    /// This node's last published entry and the things `dial_on^.0` names that lack it and it
+    /// may write (`dial_lacking`).
+    fn dial_owed_now(&mut self) -> Result<DialOwed> {
         let n = self.core.tid();
         let on: Vec<Tid> = self.get_typed(&n, &ct::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
         if on.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
-        self.republish_dial(&on)
+        let Some(last) = self.own_dial()? else { return Ok(None) };
+        let lacking = self.dial_lacking(&last, &on)?;
+        Ok(Some(Arc::new((last, lacking))))
+    }
+
+    /// What this node published last: its node thing's own entry.
+    fn own_dial(&mut self) -> Result<Option<ct::Dial>> {
+        let n = self.core.tid();
+        Ok(self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&Weak(n)))
     }
 
     /// `publish_dial`'s writes: this node's entry `d`.
     fn write_dial(&mut self, d: ct::Dial, on: &[Tid]) -> Result<()> {
+        let lacking = self.dial_lacking(&d, on)?;
+        self.write_entry(&d, &lacking)
+    }
+
+    /// Of its node thing and `on`, those whose `dial.0` lacks entry `d` and that it may write
+    /// now: a node writes only what it holds, so a thing not here yet (an account just paired
+    /// into) gets the entry at a later pass's end or listen.
+    fn dial_lacking(&mut self, d: &ct::Dial, on: &[Tid]) -> Result<Vec<Tid>> {
         let n = self.core.tid();
         let me = Weak(n);
-        let mut m = Mutation::new();
+        let mut out = Vec::new();
         for t in std::iter::once(n).chain(on.iter().copied()) {
-            // a node writes only what it holds: a thing not here yet (an account just paired
-            // into) gets the entry at the next listen
             if t != n && (self.role_on(&t)? < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
                 continue;
             }
-            if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(&d) {
-                m.op(t, &ct::DIAL, PathOp { path: vec![PathSeg::Key(Value::Weak(me.0))], op: Op::Set(osis_schema::Codec::to_value(&d)) })?;
+            if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(d) {
+                out.push(t);
             }
+        }
+        Ok(out)
+    }
+
+    /// Writes this node's entry `d` into the `dial.0` of each of `on`.
+    fn write_entry(&mut self, d: &ct::Dial, on: &[Tid]) -> Result<()> {
+        let me = Weak(self.core.tid());
+        let mut m = Mutation::new();
+        for t in on {
+            m.op(*t, &ct::DIAL, PathOp { path: vec![PathSeg::Key(Value::Weak(me.0))], op: Op::Set(osis_schema::Codec::to_value(d)) })?;
         }
         if !m.is_empty() {
             self.commit(m)?;

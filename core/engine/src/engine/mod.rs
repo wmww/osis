@@ -922,6 +922,8 @@ pub struct Core {
     pub(crate) sync_set: memo::Memo<(), Arc<crate::sync::SyncSet>>,
     /// `Engine::dial_peers` per unit (`memo`): sync's dials read it at each move of what it read.
     pub(crate) dial_peers: memo::Memo<crate::sync::Unit, Arc<Vec<(osis_base::Tid, osis_base::Address)>>>,
+    /// `Engine::refresh_dial`'s owed entry (`memo`): asked at every pass end.
+    pub(crate) dial_owed: memo::Memo<(), crate::sync::dial::DialOwed>,
     pub(crate) covering: memo::Memo<crate::sync::Unit, Arc<BTreeMap<Tid, osis_base::Role>>>,
     pub(crate) stub_covering: memo::Memo<crate::sync::Unit, Arc<BTreeSet<Tid>>>,
     /// `Engine::proven` per (claims, copies) digest (`memo`): opens reads a connection's per sync
@@ -1976,6 +1978,7 @@ impl Core {
             sync_things: _,
             sync_set: _,
             dial_peers: _,
+            dial_owed: _,
             covering: _,
             stub_covering: _,
             proven: _,
@@ -2266,6 +2269,7 @@ impl Core {
             sync_things: memo::Memo::new("sync: things"),
             sync_set: memo::Memo::new("sync: sync set"),
             dial_peers: memo::Memo::new("sync: dial peers"),
+            dial_owed: memo::Memo::new("sync: dial owed"),
             covering: memo::Memo::new("sync: covering"),
             stub_covering: memo::Memo::new("sync: stub covering"),
             proven: memo::Memo::new("sync: proven"),
