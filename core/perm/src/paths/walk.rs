@@ -11,7 +11,7 @@
 //! value or none, so every commit resting on one author's key hop shares no component for it.
 
 use super::path::shape;
-use super::{Changed, Commit, Part, PartKind, Status};
+use super::{Changed, Commit, Part, PartKind, Span, Status};
 use crate::types::{Frontier, Grant, WriteId};
 use osis_base::{CommitId, Holder, Role, Tid, Time, Ts};
 use osis_base::flat::{Map, Set, SetMap};
@@ -1461,6 +1461,34 @@ impl Walk {
 
     pub(super) fn statuses(&self) -> BTreeMap<WriteId, Status> {
         self.ids.iter().filter_map(|(&id, &s)| Some((id, self.status_of(s)?))).collect()
+    }
+
+    /// Grant write `id`'s span (notes/write-path.md §1 L3): `Nothing` where the settled walk does
+    /// not apply it; else the earliest `ts` at or after its own at which a hop of its stated path
+    /// stops giving admin (an `until` passing, a later write setting it below, its holder
+    /// closed); else `Never`. O(the writes on its hops).
+    pub(super) fn span(&self, id: &WriteId) -> Span {
+        let Some(&s) = self.ids.get(id) else { return Span::Nothing };
+        if self.status_of(s) != Some(Status::Applied) {
+            return Span::Nothing;
+        }
+        let it = self.it(s);
+        let from = it.ts;
+        let mut first: Option<Ts> = None;
+        for &e in &it.hops {
+            let ed = self.ed(e);
+            let mut points: Vec<Ts> = std::iter::once(from)
+                .chain(ed.hist.iter().flat_map(|(k, en)| [Some(k.ts), en.a.value.and_then(|v| v.until).and_then(|u| Ts::make(u, 0))]).flatten())
+                .filter(|t| *t >= from)
+                .collect();
+            points.sort_unstable();
+            // what the hop gives at `t`, every write stamped by then applied
+            let gives = |t: Ts| Ts::from_u64(t.to_u64() + 1).map_or(ADMIN, |n| self.at(e, Key::start(n), t));
+            if let Some(t) = points.into_iter().find(|&t| gives(t) < ADMIN) {
+                first = Some(first.map_or(t, |f| f.min(t)));
+            }
+        }
+        first.map_or(Span::Never, Span::At)
     }
 
     pub(super) fn key_of(&self, id: &WriteId) -> Option<Key> {

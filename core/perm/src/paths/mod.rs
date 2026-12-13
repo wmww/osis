@@ -128,6 +128,15 @@ pub struct Right {
     pub write: bool,
 }
 
+/// When a grant write's own path stops giving admin (notes/write-path.md §1 L3, its span),
+/// ordered: `Nothing` (it does not apply), each `ts`, `Never`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Span {
+    Nothing,
+    At(Ts),
+    Never,
+}
+
 /// What the settled walk did with a grant-class part.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -564,6 +573,11 @@ impl<S: Store> Paths<S> {
     /// follows theirs (`Changed`).
     pub fn naming(&self, id: &WriteId) -> Vec<WriteId> {
         self.facts.naming(id)
+    }
+
+    /// Grant write `id`'s span (`Span`).
+    pub fn span(&self, id: &WriteId) -> Span {
+        self.timeline.span(id)
     }
 
     /// The part's key (spec/validity.md §1.2).

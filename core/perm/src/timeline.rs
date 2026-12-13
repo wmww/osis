@@ -476,6 +476,12 @@ impl<S: Store> Timeline<S> {
         matches!(self.status(w), Some(Status::Applied | Status::MayGrant))
     }
 
+    /// Held grant write `w`'s span (notes/write-path.md §1 L3): when its own path stops giving
+    /// admin, `Nothing` where the settled walk does not apply it.
+    pub fn span(&self, w: &WriteId) -> paths::Span {
+        self.part_of(w).map_or(paths::Span::Nothing, |p| self.paths.span(&p))
+    }
+
     /// How the settled walk applies `w`.
     pub fn way(&self, w: &WriteId) -> Option<Way> {
         self.paths.way(&self.part_of(w)?)

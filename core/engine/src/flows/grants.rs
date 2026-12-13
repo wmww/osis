@@ -668,7 +668,8 @@ impl Engine {
             keep.extend(named.iter().copied());
             f = self.frontier_fitted(&scope, as_of, &keep)?;
         }
-        Ok((Some(osis_perm::Frontier::new(f.commits)), named.into_iter().collect()))
+        let list = self.writers_list(target, &ops, f.commits);
+        Ok((Some(osis_perm::Frontier::new(list)), named.into_iter().collect()))
     }
 
     /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, spec/keys.md §13 Rotation duties, spec/validity.md §1): an
