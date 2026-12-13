@@ -20,3 +20,5 @@ The world driver's 16 seeds (0-15, a process each) cost 305 CPU-s at 7afc32b429 
 Each side's reading kept like the node's own: its verdicts and waits held per side and moved by what changed, so a change costs (sides) x (what changed). Which sides exist decides what is kept: enumerated assignments (today, capped by `SIDES_MAX`, 2^k for k forks reaching one thing) or one per distinct own side of the held epochs (issues/store-sides-found.md). Build it once that question is settled; an incremental store of every enumerated side would be thrown away.
 
 Count test to add with it: a node keeping a thing in a blind store under 1, 2 and 3 forks, the work per delivered write (`validity: judged`) in proportion to the write, not to the node.
+
+Slow seeds of the same shape, cause unchecked: world seed 371393660113 (`promises_hold_of_any_history_plain`; the `Quiet` after `Switch(0, 2)`, about 1,200 trial switches) and 352987838591 (a fork, `Switch(1, 0)`, `Switch(3, 0)`: about 310 s for the seed).

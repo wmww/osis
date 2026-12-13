@@ -58,7 +58,7 @@ Per node, a body it holds is **must-hold**, **must-not-hold** or **may-hold** at
   - expired (its blob's prefix expiry, spec/sync-store.md §1, whatever of it the unit's thing reads);
   - outside the required set, judged only once both hold, and unjudged until then:
     - no thing of the scope holds, as a header only, a part that may hold a strong (any but a role-class part, spec/data-model.md §9) whose entry under S, or a delete of one within its tombstone, the node knows (its body may hold a strong to it); a header-only part with neither counts as gone, as for Forgetting;
-    - a complete pass of S (spec/sync-status.md §1) ended that began after both the entry came into the node's store and what decides the commit's body under S here (role commits, the strongs that decide the scope, evidence touching it) last moved.
+    - a complete pass of S (spec/sync-status.md §1) ended that began after both the entry came into the node's store and what decides the commit's body under S here (role commits, the strongs that decide the scope, evidence touching it) last moved; with no entry of it in the node's store and none shown by a source keeping S in a blind store, no pass is waited for, as the judgement drops and deletes nothing.
 
     An entry this judgement drops leaves with no tombstone (§4 Tombstones);
   - a blob that strips, or loses as needed to another held blob of its commit under that unit (Per blob, below);

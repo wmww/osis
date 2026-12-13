@@ -2815,6 +2815,31 @@ fn a_pulled_entry_outside_the_required_set_leaves_after_a_pass() {
     assert!(w.read.passes_wanted().is_empty(), "no pass wanted any more");
 }
 
+// spec/sync-judgement.md §3 (outside the required set; spec/commits.md §4 Acts on a verdict): the
+// pass wait guards what the verdict acts on, an own entry leaving or a delete at a store. A body
+// outside S this node holds no entry of, shown only by a reader source, is outside at once, so a
+// source's entry of it coming and going restarts no wait (world seed 371393660113 stormed so: node by
+// node, an hour each); once a store source shows it, a delete there waits for the pass.
+#[test]
+fn an_outside_body_held_nowhere_here_waits_no_pass_but_at_a_store() {
+    let mut w = W::new();
+    w.source(S, Source::Conn(RC), RC, false);
+    w.g.done.insert(S, 0);
+    let c = cid(42);
+    w.g.place = 9;
+    w.g.bodies.insert(c, Arc::new([(S2, meta())].into()));
+    w.g.added.push(c);
+    let shown = Seen { present: [BlobId([42; 32])].into(), deleted: BTreeSet::new() };
+    w.g.put_seen((Source::Conn(RC), S, c), shown.clone());
+    w.settle();
+    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::MustNot(Why::OutsideRequired)), "held nowhere here: no wait");
+    assert!(w.read.passes_wanted().is_empty());
+    w.g.put_seen((K, S, c), shown);
+    w.settle();
+    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Unjudged), "a store shows it: a delete there waits");
+    assert_eq!(w.read.passes_wanted().get(&S), Some(&9));
+}
+
 // spec/sync-judgement.md §1 (Unjudged blobs: kept while it cannot judge them): while S's closure is
 // not settled an entry is unjudged and wants no pass; settled, it waits a pass after what its
 // bodies read last moved: a move during the wait (its commit coming under S) keeps it.

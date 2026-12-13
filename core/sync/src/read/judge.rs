@@ -252,13 +252,29 @@ fn verdict_since(mine: &Mine, s: &Unit, c: &BodyId) -> u64 {
 /// Outside S's required set as this node judges it now (spec/sync-judgement.md §3): final only
 /// past a complete pass of S begun after both an entry of it came and what its bodies read last
 /// moved (§1 Unjudged blobs: what arrives in that pass may still put it inside), else unjudged,
-/// with the place the wait runs from.
-fn outside(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> (Verdict, Option<u64>) {
+/// with the place the wait runs from. The wait guards the acts the verdict takes, an own entry
+/// leaving or a delete at a source keeping S in a blind store: with no own entry of it (`held`
+/// false) and no such source showing it, it acts on nothing and is final at once, so a body this
+/// node dropped is not unjudged again each time a source's entry of it goes.
+fn outside(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, held: bool) -> Result<(Verdict, Option<u64>)> {
+    if !held && !at_a_store(g, s, c)? {
+        return Ok((Verdict::MustNot(Why::OutsideRequired), None));
+    }
     let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0));
-    match g.passed(s, since) {
+    Ok(match g.passed(s, since) {
         true => (Verdict::MustNot(Why::OutsideRequired), None),
         false => (Verdict::Unjudged, Some(since)),
+    })
+}
+
+/// A source keeping S in a blind store shows an entry of `c`.
+fn at_a_store(g: &mut impl Ground, s: &Unit, c: &BodyId) -> Result<bool> {
+    for src in g.sources(s).iter().filter(|x| x.store) {
+        if !g.seen(&src.at, s, c)?.present.is_empty() {
+            return Ok(true);
+        }
     }
+    Ok(false)
 }
 
 /// Held blob `b` of a commit whose body at S is a certificate (`meta`): a copy holding deltas,
@@ -287,7 +303,7 @@ fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, blobs:
     if out.is_empty() {
         return Ok((out, false, None));
     }
-    let (v, wait) = outside(g, mine, s, c);
+    let (v, wait) = outside(g, mine, s, c, true)?;
     Ok((out, matches!(v, Verdict::MustNot(_)), wait))
 }
 
@@ -451,7 +467,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     let (f, verdict) = match mine.meta(s, c) {
         None if !g.unit_settled(s)? => (None, Verdict::Unjudged),
         None => {
-            let (v, wait) = outside(g, mine, s, c);
+            let (v, wait) = outside(g, mine, s, c, !own.is_empty())?;
             why = if wait.is_some() { "no body meta at S: outside, waiting for a complete pass" } else { "no body meta at S: outside S's required set" };
             j.wait = wait;
             (None, v)
@@ -475,7 +491,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
                 why = "must-hold but not loggable here";
             }
             if v == Verdict::MustNot(Why::OutsideRequired) {
-                let (x, wait) = outside(g, mine, s, c);
+                let (x, wait) = outside(g, mine, s, c, !own.is_empty())?;
                 if wait.is_some() {
                     why = "outside S's required set, waiting for a complete pass";
                 }
