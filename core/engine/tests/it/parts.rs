@@ -973,3 +973,36 @@ fn parked_part_goes_at_its_purge() {
         assert_eq!(found_in(&mut p, PARKED_MARK), vec![], "parked first: {parked_first}");
     }
 }
+
+// spec/history.md §8 (Lasting: a commit is lasting on a thing t when a permanent delta of it on t is
+// dropped; every unit holding t holds a blob of it for good): one commit writes D, whose `t:reg.0`
+// is kept for good, and E; both parts purged, the commit keeps a header-only blob under D's unit
+// and none under E's, which holds no permanent part of it (`retention::lasting`'s `on`).
+#[test]
+fn a_lasting_header_stays_only_where_its_permanent_part_was() {
+    use crate::common::*;
+    use osis_engine::sync::Unit;
+    let (mut lp, d, _) = hand::world();
+    let e = new_thing(&mut lp, 0);
+    set_setting(&mut lp, 0, d, &setting(&[("t:reg.0", osis_schema::History::FOREVER)]));
+    lp.advance(1_000);
+    let mut m = Mutation::new();
+    for t in [d, e] {
+        m.set(t, &REG, &s("x")).unwrap();
+    }
+    let c = hand::write(&mut lp, 0, m);
+    let mut m = Mutation::new();
+    let now = lp.peers[0].engine.wall();
+    for t in [d, e] {
+        m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
+        m.purge_commit(c, t, ak("t:reg.0"));
+    }
+    hand::write(&mut lp, 0, m);
+    let eng = &mut lp.peers[0].engine;
+    let mut under = |t: Tid| {
+        let ctx = eng.body_ctx(&Unit::thing(t)).unwrap();
+        eng.commit_bodies_under(&ctx, &c).unwrap().into_iter().map(|b| b.parts).collect::<Vec<_>>()
+    };
+    assert_eq!(under(d), vec![Vec::<usize>::new()], "D: its header alone");
+    assert_eq!(under(e), Vec::<Vec<usize>>::new(), "E: nothing");
+}
