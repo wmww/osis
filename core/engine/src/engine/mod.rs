@@ -4054,13 +4054,17 @@ impl Drop for Engine {
         if self.index_poked {
             return;
         }
+        let whole = self.whole_check_due();
         let r = self.end_checks();
         // a store that fails (a crash test's) has nothing to check
         assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "end of history: {:?}", r.err());
         if r.is_ok() {
-            // every held blob with a seal is made again byte for byte (notes/engine-store.md, Blob seals)
-            let (_, failed) = self.check_seals();
-            assert!(failed.is_empty(), "held blobs not made again from their seals at the end of history:\n{}", failed.join("\n"));
+            // every held blob with a seal is made again byte for byte (notes/engine-store.md,
+            // Blob seals): O(the blobs held), so with the whole index check
+            if whole {
+                let (_, failed) = self.check_seals();
+                assert!(failed.is_empty(), "held blobs not made again from their seals at the end of history:\n{}", failed.join("\n"));
+            }
             // every strip due is written in the transaction that makes it due
             let unwritten = self.unwritten_strips();
             assert!(unwritten.is_empty(), "strips due and not written at the end of history: {unwritten:?}");
