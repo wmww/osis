@@ -7,5 +7,5 @@ Shape: node 0 mints t and u, grants node 1 read on both, hands node 1 t alone, a
 
 Direction: either a node wanting a thing opens it on its own proof (it holds a role there, whether or not it knows; spec/sync-opens.md §2), so the Wants is answered, or strong-ref says the weaker thing (a strong syncs its target only where an open covers it) and the promise line drops the exception.
 
-## Recommended decision (coordinator to confirm)
-Not Tess's: the first option keeps strong-ref as promised, so it is a fix, not a limit. A node wanting a thing opens it on its own proof (spec/sync-opens.md §2) and the peer answers where its roster holds the node; the peer learns only that the node wants a thing it already named in Wants. Remove `tess-call`.
+## Direction
+Not Tess's: the first option keeps strong-ref as promised, so it is a fix, not a limit. A node wanting a thing opens it on its own proof (spec/sync-opens.md §2) and the peer answers where its roster holds the node; the peer learns only that the node wants a thing it already named in Wants.

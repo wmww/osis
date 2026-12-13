@@ -45,5 +45,5 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 ## Method
 Per test or module: `tools/pertest.py` (`top`, `compare`, `run --modules`). Whole binaries: `tools/icount <bin> -q` under `tools/heavy`. Profile: `tools/cpuprof OUT <bin> -q`. Why a judgement re-ran: `osis_base::costs::take()` (notes/engine.md, Why a key went due). Compare instructions, not CPU seconds (they move 20-40% with load). A slow test is fixed, never turned down (notes/principles.md, Slow tests are fixed, never turned down). Test-writing patterns that keep cost down: notes/testing.md, notes/test-harnesses.md.
 
-## Recommended decision (coordinator to confirm)
-Lever 11 is not Tess's (a build dependency, not the model): measure first (`tools/icount` on the three largest binaries); if it saves 5% or more, use it for test binaries only, product builds keeping the system allocator. Remove `tess-call`.
+## Direction
+Lever 11 is not Tess's (a build dependency, not the model): measure first (`tools/icount` on the three largest binaries); if it saves 5% or more, use it for test binaries only, product builds keeping the system allocator.

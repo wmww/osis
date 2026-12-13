@@ -24,5 +24,5 @@ A node's settings are its node thing's entries, keyed by it, on the thing its no
 - Resolution node, then account, then default; the listener fires on a change at either level, not on a write hidden behind the node's value.
 - A window's content reaches no other node; two windows on one node keep separate state.
 
-## Recommended decision (coordinator to confirm)
-(a) now, (b) once `act_as` confined to paths from the writing thing is built (issues/act-as-several.md). The end state is Tess's direction (per-node settings sync), so nothing to ask. Remove `tess-call`.
+## Direction
+(a) now, (b) once `act_as` confined to paths from the writing thing is built (issues/act-as-several.md). The end state is Tess's direction (per-node settings sync), so nothing to ask.

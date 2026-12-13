@@ -3,5 +3,5 @@
 > Priority: low
 > Tags: schema
 
-## Recommended decision (coordinator to confirm)
-Keep them where they are, documented as protocol records apps leave alone, their schema docs pointing to the spec: a second aspect space for them adds a concept to the model with no reader's gain. Remove `tess-call`.
+## Direction
+Keep them where they are, documented as protocol records apps leave alone, their schema docs pointing to the spec: a second aspect space for them adds a concept to the model with no reader's gain.
