@@ -1094,13 +1094,14 @@ fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start() {
     assert!(knows(&p.b, p.b.src(), t, x), "T joined from the start after the reconnect");
 }
 
-// spec/sync-streams.md §4 (Joining: a join of a member the server does not share is answered
-// so; named again once the server joins it): b joins T before a shares it, as when a lacks b's
-// statement naming T. The refused join is not named again on its own; a's own join of T, as it
-// comes to share T, has b name it again, and T is caught up. Fails with the refused join dropped
-// for good: T stays unjoined on the connection until it closes.
+// spec/sync-streams.md §4 (Joining: a join of a member the server does not share is answered so;
+// one of a member still shared here is named again): b's join of T reaches a before b's statement
+// naming T does, as when b's answer naming T was lost with a connection and a's restatement crossed
+// b's first Pull. b names T again at once, with nothing from a; a, sharing T by then, merges it.
+// Fails with the refused join dropped (T unjoined until the connection closes) or waiting on an
+// event of a's.
 #[test]
-fn a_refused_join_is_named_again_once_the_server_joins() {
+fn a_refused_join_of_a_member_is_named_again() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     // a log with a position: b's stream holds a cursor, so its join is a join (not a listing)
@@ -1111,14 +1112,40 @@ fn a_refused_join_is_named_again_once_the_server_joins() {
     p.b.hold(t, Holding::Read);
     let x = p.a.log(t, 100);
     p.b.join(p.now, t);
-    p.run();
-    let named = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == t.name()))).count();
+    // b's Pulls naming T after the first are held: what a shares meanwhile moves nothing of b's
+    let mut named = 0;
+    p.run_with(|ab, m| {
+        let joins_t = !ab && matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == t.name()));
+        named += joins_t as usize;
+        joins_t && named > 1
+    });
     assert!(!p.b.streams.caught_up(C, &t), "refused: not in the stream");
-    assert_eq!(named(&p), 1, "not named again on its own");
+    assert_eq!(named, 2, "named again at once");
+    // a has read b's statement: T is shared there before the join named again arrives
     p.a.join(p.now, t);
+    p.release();
     p.run();
-    assert_eq!(named(&p), 2, "named again");
     assert!(p.b.streams.caught_up(C, &t) && knows(&p.b, p.b.src(), t, x), "merged: T caught up");
+}
+
+// spec/sync-streams.md §4 (Joining: named again once): a source refusing the join of a member
+// again (one dropping b's statements) is not asked a third time on the connection. Fails with a
+// join named again at every refusal (a Pull per refusal: the pair never settles).
+#[test]
+fn a_member_refused_twice_is_not_named_again() {
+    let mut p = Pair::new();
+    let (s, t) = (sid(1), sid(2));
+    p.a.log(s, 50);
+    p.shared_read(s);
+    p.run();
+    p.a.hold(t, Holding::Read);
+    p.b.hold(t, Holding::Read);
+    p.a.log(t, 100);
+    p.b.join(p.now, t);
+    p.run();
+    let named = p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == t.name()))).count();
+    assert_eq!(named, 2, "named again once");
+    assert!(!p.b.streams.caught_up(C, &t), "not in the stream");
 }
 
 // spec/sync-opens.md §6 (Positions), spec/sync-judgement.md §4 (`known`): what a source

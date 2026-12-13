@@ -6,7 +6,8 @@
    a property. The shared set is NetShared.tla: here who may open is the ghost `roles`, a
    server's open of a unit (`srv`) is its statement (spec/sync-opens.md §3 Statements), kept
    until acknowledged and stated first on a connection taking the record, and a requester's
-   naming is implicit (it names every unit). A record has a position (§3 Record position): a
+   naming is implicit (it names every unit; with ReqStmt it is stated too, and an answer page is
+   its answerer's statement). A record has a position (§3 Record position): a
    connection whose side names the peer a position not of the peer's record is a first contact.
    A member that stops being shared keeps the requester's own position while the connection
    lasts (§6 Positions). With Trim, a cursor or join position below the deletion horizon (the newest
@@ -31,6 +32,12 @@ CONSTANTS
     ServerGate,                     \* each reply is judged on the server's S now
     BothPull,                       \* the listener pulls too
     StmtKept,                       \* a statement is kept until acknowledged and stated again on the next connection
+    ReqStmt,                        \* the requester's naming is stated too, and an answer page is its answerer's
+                                    \* statement, in flight until read (lost with a drop): a server shares l only
+                                    \* once it holds the requester's statement naming l
+    Rejoin,                         \* spec/sync-streams.md §4 Joining: a join refused while l is still a member
+                                    \* at the requester is named again, once per connection (else the requester
+                                    \* leaves it unjoined)
     RecPos,                         \* a record older than its peer was told counts as lost (a first contact)
     LeftVoid,                       \* spec/sync-opens.md §6 Incarnations: a reply from the start drops the position
                                     \* and presence a member that left the stream keeps
@@ -75,7 +82,7 @@ Rec0 == [rid |-> 0, cur |-> NoCur, mem |-> [l \in Ls |-> Mem0], srv |-> [l \in L
          ack |-> [l \in Ls |-> FALSE], psrv |-> [l \in Ls |-> FALSE],
          rpos |-> NoPos, rends |-> {}, rdrawn |-> FALSE, ppos |-> NoPos,
          listing |-> [on |-> FALSE, seen |-> {}], knew |-> {}, everCur |-> FALSE,
-         pres |-> {}, plist |-> [l \in Ls |-> "none"], anc |-> NoCur, anew |-> NoCur, ancOk |-> FALSE, apend |-> {}, rep |-> {}]
+         pres |-> {}, plist |-> [l \in Ls |-> "none"], anc |-> NoCur, anew |-> NoCur, ancOk |-> FALSE, apend |-> {}, rep |-> {}, rj |-> {}]
 \* srv: this side's open of each unit toward the peer (its naming); ack: the one the peer
 \* acknowledged; psrv: the peer's latest statement held. rpos: the record position (incarnation,
 \* count), rends the incarnations before it with the count each ended at, rdrawn whether this
@@ -83,17 +90,20 @@ Rec0 == [rid |-> 0, cur |-> NoCur, mem |-> [l \in Ls |-> Mem0], srv |-> [l \in L
 \* anc: the anchor, a position of the peer's log covering every send of this node it counts the peer
 \* holding; anew: a newer one waiting for a reply on the connection to check anc, apend the counts
 \* it carries; ancOk: one has. rep (control "window"): what a listing's pages took, unreported.
+\* rj: the members whose refused join was named again on the connection up.
 Store0(seed, inc) == [log |-> {}, end |-> 0, held |-> {}, tomb |-> {}, lid |-> seed, inc |-> inc, seed |-> seed, draws |-> 0,
                      pend |-> FALSE, hist |-> {[inc |-> inc, end |-> Inf]}, rec |-> Rec0, hz |-> 0, rdraws |-> 0]
 NoReply == [on |-> FALSE, items |-> {}, whole |-> FALSE, listing |-> FALSE, more |-> FALSE, cur |-> NoCur, refused |-> {}, stale |-> FALSE, asked |-> {}, before |-> {},
             lfrom |-> {}, ltrim |-> {}, snap |-> {}, acks |-> [took |-> {}, gone |-> {}, anc |-> NoCur]]
 
 VARIABLES st, link, dialer, inflight, active, cloned, cu, dirty, ever, written,
-          roles, cnt, unforced, lostW, badServe, ctd
+          roles, cnt, unforced, lostW, badServe, ctd, ans
 \* ctd[s]: what s's peer on the connection up counts s holding from the sends s reported applied
 \* (Echo # "stream"): an entry with the position of s's event of it then. Kept with the connection:
 \* an Applied lost with it is no count, and the cursor its peer stored covers what it skipped.
-vars == <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
+\* ans[s] (ReqStmt): s's answers in flight to its peer, each to the peer's statement of l (`open`) and
+\* stating s's own naming of l (`nm`), with s's record position after the write (`pos`).
+vars == <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd, ans>>
 
 Init ==
     /\ st = [s \in Stores |-> IF s = "a" THEN Store0(1, 1) ELSE Store0(2, 2)]
@@ -112,6 +122,7 @@ Init ==
     /\ lostW = {}
     /\ badServe = FALSE
     /\ ctd = [s \in Stores |-> {}]
+    /\ ans = [s \in Stores |-> {}]
 
 \* Logging ------------------------------------------------------------------
 Drop_e(lg, e) == {ev \in lg : ev.e # e}
@@ -194,7 +205,8 @@ Pull(x) ==
             ELSE IF r.mem[l].st = "join"
                  THEN IF Valid(r.mem[l].c, s) THEN r.mem[l].c.pos ELSE 0
                  ELSE r.cur.pos
-        Shared(l) == r.mem[l].st # "out" /\ (s.rec.srv[l] \/ ~ServerGate)
+        Shares(l) == s.rec.srv[l] /\ (ReqStmt => s.rec.psrv[l])
+        Shared(l) == r.mem[l].st \in {"join", "stream"} /\ (Shares(l) \/ ~ServerGate)
         Carried(ev) == ev.k = "add" \/ ListingDels \/ ~(wholeNew \/ r.mem[EL[ev.e]].st = "join")
         FromStart(l) == wholeNew \/ (r.mem[l].st = "join" /\ From(l) = 0)
         \* the requester counts the server holding e as of the server's event at or after this one
@@ -204,7 +216,7 @@ Pull(x) ==
         pg == Page(all)
         more == pg # all
         p == IF more THEN CHOOSE q \in {ev.pos : ev \in pg} : \A ev \in pg : ev.pos <= q ELSE s.end
-        refused == {l \in Ls : ~s.rec.srv[l] /\ r.mem[l].st = "join"}
+        refused == {l \in Ls : ~Shares(l) /\ r.mem[l].st = "join"}
         lfrom == IF wholeNew THEN {l \in Ls : r.mem[l].st # "out"}
                  ELSE {l \in Ls : r.mem[l].st = "join" /\ ~Valid(r.mem[l].c, s)}
         ltrim == IF wholeNew THEN (IF Trimmed(r.cur, s) THEN lfrom ELSE {})
@@ -213,11 +225,14 @@ Pull(x) ==
     /\ x \in link
     /\ ~inflight[x].on
     /\ x = dialer \/ BothPull
-    /\ \E l \in Ls : r.mem[l].st # "out" /\ ~cu[x][l]
+    \* x's statements and answers reach y before its Pull (a join goes after the statement it rests on)
+    /\ ans[x] = {}
+    /\ ReqStmt => \A l \in Untold(x) : \E a \in ans[y] : a.l = l
+    /\ \E l \in Ls : r.mem[l].st \in {"join", "stream"} /\ ~cu[x][l]
     /\ inflight' = [inflight EXCEPT ![x] =
             [on |-> TRUE, items |-> {[k |-> ev.k, e |-> ev.e] : ev \in pg},
              whole |-> wholeNew, listing |-> wholeNew \/ r.listing.on, more |-> more,
-             cur |-> [lid |-> s.lid, inc |-> s.inc, pos |-> p], refused |-> refused, stale |-> FALSE, asked |-> {l \in Ls : r.mem[l].st # "out"},
+             cur |-> [lid |-> s.lid, inc |-> s.inc, pos |-> p], refused |-> refused, stale |-> FALSE, asked |-> {l \in Ls : r.mem[l].st \in {"join", "stream"}},
              before |-> {<<l, st[y].rec.srv[l]>> : l \in Untold(y)},
              lfrom |-> IF TrackPres THEN lfrom ELSE {}, ltrim |-> IF TrackPres THEN ltrim ELSE {},
              snap |-> IF TrackPres THEN {e \in s.held : Shared(EL[e])} ELSE {},
@@ -226,7 +241,7 @@ Pull(x) ==
                         ![x].rec.everCur = IF CursorOnApply THEN @ ELSE TRUE]
     /\ unforced' = (unforced \/ (wholeNew /\ ~r.listing.on /\ ~Forced(r, s)))
     /\ badServe' = (badServe \/ \E ev \in pg : ~roles[x][EL[ev.e]])
-    /\ UNCHANGED <<link, dialer, active, cloned, cu, dirty, ever, written, roles, cnt, lostW, ctd>>
+    /\ UNCHANGED <<link, dialer, active, cloned, cu, dirty, ever, written, roles, cnt, lostW, ctd, ans>>
 
 Apply(x) ==
     LET y == Other(x, link)
@@ -246,7 +261,8 @@ Apply(x) ==
         s2 == Fold(s1, {[k |-> "del", e |-> e] : e \in candidates})
         Mem2(l) ==
             LET m == r.mem[l] IN
-            IF l \in rp.refused \/ m.st = "out" \/ l \notin rp.asked THEN m
+            IF l \in rp.refused /\ m.st = "join" /\ ~(Rejoin /\ l \notin r.rj) THEN [st |-> "idle", c |-> m.c]
+            ELSE IF l \in rp.refused \/ m.st \in {"out", "idle"} \/ l \notin rp.asked THEN m
             ELSE IF m.st = "join" /\ rp.more /\ JoinDurable /\ ~rp.whole THEN [st |-> "join", c |-> rp.cur]
             ELSE [st |-> "stream", c |-> NoCur]
         mem2 == [l \in Ls |-> Mem2(l)]
@@ -297,6 +313,7 @@ Apply(x) ==
     /\ x \in link
     /\ inflight[x].on
     /\ \A b \in inflight[x].before : st[y].rec.ack[b[1]] = b[2]
+    /\ ans[y] = {}
     /\ inflight' = [inflight EXCEPT ![x] = NoReply,
                                     ![y].acks = IF queued THEN [took |-> (@.took \ ack.gone) \cup ack.took,
                                                                 gone |-> (@.gone \ ack.took) \cup ack.gone,
@@ -310,6 +327,7 @@ Apply(x) ==
                 !.rec.mem = [l \in Ls |-> IF Void(l) THEN Mem0 ELSE mem2[l]],
                 !.rec.listing = IF rp.more THEN listing2 ELSE [on |-> FALSE, seen |-> {}],
                 !.rec.knew = @ \cup {i.e : i \in rp.items},
+                !.rec.rj = @ \cup {l \in rp.refused : r.mem[l].st = "join"},
                 !.rec.pres = IF TrackPres THEN {e \in Acked(pres2 \cup pend, rp.acks) : ~Void(EL[e])} ELSE @,
                 !.rec.apend = {},
                 !.rec.rep = IF midList THEN r.rep \cup tookAt ELSE {},
@@ -322,7 +340,7 @@ Apply(x) ==
     /\ cu' = [cu EXCEPT ![x] = [l \in Ls |-> ~rp.more /\ ~(Rearm /\ rp.stale) /\ mem2[l].st = "stream" /\ l \in rp.asked]]
     /\ dirty' = [dirty EXCEPT ![x] = @ \/ s2.end # st[x].end]
     /\ lostW' = lostW \cup (candidates \ ever)
-    /\ UNCHANGED <<link, dialer, active, cloned, ever, written, roles, cnt, unforced, badServe>>
+    /\ UNCHANGED <<link, dialer, active, cloned, ever, written, roles, cnt, unforced, badServe, ans>>
 
 \* A push on the connection: whoever holds a change tells the peer's follow.
 Notify(x) ==
@@ -332,7 +350,7 @@ Notify(x) ==
     /\ dirty' = [dirty EXCEPT ![y] = FALSE]
     /\ cu' = [cu EXCEPT ![x] = [l \in Ls |-> FALSE]]
     /\ inflight' = [inflight EXCEPT ![x].stale = @ \/ inflight[x].on]
-    /\ UNCHANGED <<st, link, dialer, active, cloned, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<st, link, dialer, active, cloned, ever, written, roles, cnt, unforced, lostW, badServe, ctd, ans>>
 
 \* The shared set, abstracted ------------------------------------------------
 Open(y, l) ==
@@ -342,15 +360,16 @@ Open(y, l) ==
     /\ ~st[y].rec.srv[l]
     /\ ~st[y].rec.ack[l]
     /\ st' = [st EXCEPT ![y].rec.srv[l] = TRUE]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd, ans>>
 
 Join(x, l) ==
     /\ x \in link
     /\ st[x].rec.psrv[l]
+    /\ ReqStmt => st[x].rec.srv[l]
     /\ st[x].rec.mem[l].st = "out"
     /\ st' = [st EXCEPT ![x].rec.mem[l].st = "join"]
     /\ cu' = [cu EXCEPT ![x][l] = FALSE]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd, ans>>
 
 Remove(x, l) ==
     LET y == Other(x, link) IN
@@ -359,19 +378,22 @@ Remove(x, l) ==
     /\ roles[x][l]
     /\ st[y].rec.srv[l] /\ st[y].rec.ack[l]
     /\ roles' = [roles EXCEPT ![x][l] = FALSE]
-    /\ st' = [st EXCEPT ![y].rec.srv[l] = FALSE]
+    /\ st' = [st EXCEPT ![y].rec.srv[l] = FALSE,
+                        ![y].rec.mem[l] = IF ReqStmt /\ @.st # "out" THEN [st |-> "out", c |-> OwnPos(st[y].rec, l)] ELSE @]
     /\ cnt' = [cnt EXCEPT !.remove = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, unforced, lostW, badServe, ctd, ans>>
 
 Regrant(x, l) ==
     /\ ~roles[x][l]
     /\ roles' = [roles EXCEPT ![x][l] = TRUE]
-    /\ UNCHANGED <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, cnt, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, cnt, unforced, lostW, badServe, ctd, ans>>
 
-\* y's statement of l reaches x, after the reply in flight unless made before y read its Pull, and
-\* is acknowledged:
-\* x writes it (its record position moves) and y keeps x's position from the answer. A member l
-\* stops being shared at x where y closed it, keeping x's own position.
+\* y's statement of l reaches x, after the reply in flight unless made before y read its Pull: x
+\* writes it (its record position moves). A member l stops being shared at x where y closed it,
+\* keeping x's own position. Without ReqStmt it is acknowledged at once (y keeps x's position from
+\* the answer); with it, x's answer goes, stating x's naming of l, and is read by Answer: x counts
+\* its naming told by the answer (nothing acknowledges an answer), so an answer lost with a drop
+\* leaves y's record without it until y, its own statement unacknowledged, states it again.
 State(x, l) ==
     LET y == Other(x, link)
         open == st[y].rec.srv[l]
@@ -383,8 +405,31 @@ State(x, l) ==
     /\ x \in link
     /\ ~inflight[x].on \/ <<l, open>> \in inflight[x].before
     /\ open # st[y].rec.ack[l]
-    /\ st' = [st EXCEPT ![x] = sx, ![y].rec.ack[l] = open, ![y].rec.ppos = sx.rec.rpos]
+    /\ ~\E a \in ans[x] : a.l = l
+    \* y's answer stating its naming of l went before this statement: it arrives first
+    /\ ~\E a \in ans[y] : a.l = l
+    /\ IF ReqStmt
+       THEN /\ st' = [st EXCEPT ![x] = [sx EXCEPT !.rec.ack[l] = st[x].rec.srv[l]]]
+            /\ ans' = [ans EXCEPT ![x] = @ \cup {[l |-> l, open |-> open, nm |-> st[x].rec.srv[l], pos |-> sx.rec.rpos]}]
+       ELSE /\ st' = [st EXCEPT ![x] = sx, ![y].rec.ack[l] = open, ![y].rec.ppos = sx.rec.rpos]
+            /\ UNCHANGED ans
     /\ cu' = IF open THEN cu ELSE [cu EXCEPT ![x][l] = FALSE]
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
+
+\* x's answer reaches y (ReqStmt): the statement of y's it answers is acknowledged, and y writes
+\* x's naming of l it states. A member l stops being shared at y where x names it no more.
+Answer(y, l) ==
+    LET x == Other(y, link)
+        r == st[y].rec
+    IN
+    /\ y \in link
+    /\ \E a \in ans[x] :
+        /\ a.l = l
+        /\ st' = [st EXCEPT ![y] = RecWrite([@ EXCEPT !.rec.ack[l] = a.open, !.rec.ppos = a.pos,
+                                                       !.rec.psrv[l] = a.nm,
+                                                       !.rec.mem[l] = IF a.nm \/ @.st = "out" THEN @ ELSE [st |-> "out", c |-> OwnPos(r, l)]])]
+        /\ ans' = [ans EXCEPT ![x] = @ \ {a}]
+        /\ cu' = IF a.nm THEN cu ELSE [cu EXCEPT ![y][l] = FALSE]
     /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
 
 \* Local events -------------------------------------------------------------
@@ -395,7 +440,7 @@ Write(s, e) ==
     /\ st' = [st EXCEPT ![s] = LogAdd(@, e)]
     /\ written' = written \cup {e}
     /\ dirty' = [dirty EXCEPT ![s] = s \in link]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, ever, roles, cnt, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, ever, roles, cnt, unforced, lostW, badServe, ctd, ans>>
 
 Delete(s, e) ==
     /\ s \in active
@@ -405,7 +450,7 @@ Delete(s, e) ==
     /\ ever' = ever \cup {e}
     /\ cnt' = [cnt EXCEPT !.delete = @ + 1]
     /\ dirty' = [dirty EXCEPT ![s] = s \in link]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, written, roles, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, written, roles, unforced, lostW, badServe, ctd, ans>>
 
 \* TOMBSTONE_LIFETIME passes for the oldest deletion event. Unfair.
 Expire(s) ==
@@ -416,7 +461,7 @@ Expire(s) ==
        IN st' = [st EXCEPT ![s].log = @ \ {ev}, ![s].tomb = @ \ {ev.e},
                            ![s].hz = IF Trim /\ ev.pos > @ THEN ev.pos ELSE @]
     /\ cnt' = [cnt EXCEPT !.expire = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe, ctd, ans>>
 
 \* A start draws nothing until its first append (Drawn) or record write (RecWrite).
 Started(s) == [s EXCEPT !.pend = TRUE, !.rec.rdrawn = FALSE]
@@ -426,9 +471,10 @@ Started(s) == [s EXCEPT !.pend = TRUE, !.rec.rdrawn = FALSE]
 \* (StmtKept; else they are forgotten).
 Ended(s) ==
     LET out == {l \in Ls : s.rec.mem[l].st = "out"} IN
-    [s EXCEPT !.rec.mem = [l \in Ls |-> IF l \in out THEN Mem0 ELSE @[l]],
+    [s EXCEPT !.rec.mem = [l \in Ls |-> IF l \in out THEN Mem0 ELSE IF @[l].st = "idle" THEN [@[l] EXCEPT !.st = "join"] ELSE @[l]],
               !.rec.pres = {e \in @ : EL[e] \notin out},
-              !.rec.ack = IF StmtKept THEN @ ELSE s.rec.srv]
+              !.rec.ack = IF StmtKept THEN @ ELSE s.rec.srv,
+              !.rec.rj = {}]
 EndAll(sts) == [z \in Stores |-> IF z \in link THEN Ended(sts[z]) ELSE sts[z]]
 
 Drop ==
@@ -440,6 +486,7 @@ Drop ==
     /\ cu' = [s \in Stores |-> [l \in Ls |-> FALSE]]
     /\ dirty' = [s \in Stores |-> FALSE]
     /\ ctd' = IF Echo = "durable" THEN ctd ELSE [s \in Stores |-> {}]
+    /\ ans' = [s \in Stores |-> {}]
     /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
     /\ UNCHANGED <<dialer, active, cloned, ever, written, roles, unforced, lostW, badServe>>
 
@@ -454,8 +501,9 @@ Restart(s) ==
             /\ cu' = [z \in Stores |-> [l \in Ls |-> FALSE]]
             /\ dirty' = [z \in Stores |-> FALSE]
             /\ ctd' = IF Echo = "durable" THEN ctd ELSE [z \in Stores |-> {}]
+            /\ ans' = [z \in Stores |-> {}]
        ELSE /\ st' = [st EXCEPT ![s] = Started(@)]
-            /\ UNCHANGED <<link, inflight, cu, dirty, ctd>>
+            /\ UNCHANGED <<link, inflight, cu, dirty, ctd, ans>>
     /\ UNCHANGED <<dialer, active, cloned, ever, written, roles, unforced, lostW, badServe>>
 
 LoseRecord(s) ==
@@ -464,7 +512,7 @@ LoseRecord(s) ==
     /\ cnt.recloss < MaxRecLoss
     /\ st' = [st EXCEPT ![s].rec = Rec0]
     /\ cnt' = [cnt EXCEPT !.recloss = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe, ctd, ans>>
 
 \* The copy is taken at any instant, restored or started later.
 Clone ==
@@ -474,7 +522,7 @@ Clone ==
     /\ st' = [st EXCEPT !["c"] = [st["b"] EXCEPT !.seed = 3]]
     /\ cloned' = TRUE
     /\ cnt' = [cnt EXCEPT !.clone = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cu, dirty, ever, written, roles, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cu, dirty, ever, written, roles, unforced, lostW, badServe, ctd, ans>>
 
 Activate ==
     /\ cloned
@@ -488,8 +536,9 @@ Activate ==
             /\ cu' = [z \in Stores |-> [l \in Ls |-> FALSE]]
             /\ dirty' = [z \in Stores |-> FALSE]
             /\ ctd' = IF Echo = "durable" THEN ctd ELSE [z \in Stores |-> {}]
+            /\ ans' = [z \in Stores |-> {}]
        ELSE /\ st' = [st EXCEPT !["c"] = Started(@)]
-            /\ UNCHANGED <<link, inflight, cu, dirty, ctd>>
+            /\ UNCHANGED <<link, inflight, cu, dirty, ctd, ans>>
     /\ UNCHANGED <<dialer, cloned, ever, written, roles, unforced, lostW, badServe>>
 
 \* A record is taken where both hold it and each names the other a position of its record (RecPos);
@@ -517,11 +566,12 @@ Connect(x, y) ==
        ELSE /\ st' = [st EXCEPT ![x] = Fresh(@), ![y] = Fresh(@)]
             /\ cnt' = [cnt EXCEPT !.rid = rid]
     /\ ctd' = IF Echo = "durable" THEN ctd ELSE [z \in Stores |-> {}]
+    /\ ans' = [z \in Stores |-> {}]
     /\ UNCHANGED <<inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe>>
 
 Honest ==
     \/ \E s \in Stores : Pull(s) \/ Apply(s) \/ Notify(s)
-    \/ \E s \in Stores, l \in Ls : Open(s, l) \/ Join(s, l) \/ Regrant(s, l) \/ State(s, l)
+    \/ \E s \in Stores, l \in Ls : Open(s, l) \/ Join(s, l) \/ Regrant(s, l) \/ State(s, l) \/ Answer(s, l)
     \/ \E s \in Stores, e \in Entries : Write(s, e)
     \/ Activate
     \/ \E p \in Dials : Connect(p[1], p[2])
@@ -611,6 +661,7 @@ Settled ==
     /\ \A x \in link : LET y == Other(x, link) IN
         /\ ~inflight[x].on
         /\ Told(y)
+        /\ ans[x] = {}
         /\ \A l \in Ls : roles[x][l] => st[x].rec.mem[l].st = "stream" /\ cu[x][l]
 Settles == <>[]Settled
 ====

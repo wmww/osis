@@ -177,6 +177,8 @@ instances=(
   "netstream net MCStream S_join.cfg pass"
   "netstream net MCStream S_oneway.cfg pass"
   "netstream net MCStream S_live.cfg pass"
+  "netstream net MCStream S_lostans.cfg pass"     # a server lacking the requester's statement (an answer lost with a drop): the refused join named again settles
+  "netstream net MCStream SN_lostans.cfg fail:temporal" # negative control: a join refused while l is a member left unjoined
   "netstream net MCStream SN_inc.cfg fail"
   "netstream net MCStream SN_copies.cfg fail"
   "netstream net MCStream SN_infer_lit.cfg fail"
