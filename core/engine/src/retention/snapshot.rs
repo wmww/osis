@@ -587,7 +587,8 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
 /// it holding a part (spec/crdt.md §8), so it reaches none of its counters and covers what joins
 /// unchanged.
 pub(super) fn unseen_by(fr: &osis_crdt::Frontiers, h: &Header, c: &CommitId, hi: u64) -> bool {
-    if !h.form.counted() || !h.kind.has_own_writes() {
+    // session form is a content commit's alone (`Header::validate`): one with own writes
+    if !h.form.counted() {
         return false;
     }
     let src = h.form.own_source(h.author, *c);
@@ -606,7 +607,7 @@ pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c
     if by_id(h.kind, h.form) {
         return abs.iter().any(|x| x.0 == *c);
     }
-    h.form.counted() && h.kind.has_own_writes() && fr.lists(&h.form.own_source(h.author, *c)) && !unseen_by(fr, h, c, hi)
+    h.form.counted() && fr.lists(&h.form.own_source(h.author, *c)) && !unseen_by(fr, h, c, hi)
 }
 
 /// The frontiers a snapshot of `(tid, ak)` built now carries, and the session-form commits
@@ -996,7 +997,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         // the snapshot holds nothing of the body's session or commit (spec/crdt.md §8): its
         // writes are dead where the body is held and joins unchanged (below); a body not held
         // here establishes nothing, as the writer may never have applied it.
-        let untraced = match (h.form.counted() && h.kind.has_own_writes(), by_id(h.kind, h.form)) {
+        let untraced = match (h.form.counted(), by_id(h.kind, h.form)) {
             (true, _) => !fr.lists(&h.form.own_source(h.author, *c)),
             (_, true) => !abs.iter().any(|x| x.0 == *c),
             _ => false,
@@ -1356,7 +1357,7 @@ fn held_sources(core: &Core, tid: &Tid, ak: &Ak) -> BTreeSet<osis_crdt::Source> 
     on.filter_map(|(_, c)| {
         let m = core.ix.commits.get(c).filter(|m| (0..m.view.aspects.len()).any(|ai| m.holds(ai)))?;
         let h = &m.header;
-        (h.kind.has_own_writes() && (h.form.counted() || by_id(h.kind, h.form))).then(|| h.form.own_source(h.author, *c))
+        (h.form.counted() || by_id(h.kind, h.form)).then(|| h.form.own_source(h.author, *c))
     })
     .collect()
 }
