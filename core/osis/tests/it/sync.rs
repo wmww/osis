@@ -517,3 +517,18 @@ fn a_grant_needs_the_holders_current_keys() {
 // ---- leaving (spec/sync-set.md §3) ----
 
 // ---- sync unit sources: the hand-off (spec/sync-set.md §4) ----
+
+// spec/sync-set.md §2 (Stubs): a holder on a held thing's roster is followed as a stub, not held;
+// status lists only what this node holds.
+#[test]
+fn status_lists_no_thing_followed_as_a_stub() {
+    let (a, b, c) = crate::common::shared();
+    let n = osis::internals::create(cfg(9, MemStore::new(), &c)).unwrap();
+    crate::common::deliver(&n, &a);
+    let g = crate::common::home(&a);
+    crate::common::grant_shown(&a, g, n.node(), Role::Write, Default::default()).unwrap();
+    a.commit_with(|w| w.unhold(g, n.author())).unwrap();
+    let listed: Vec<_> = a.status().unwrap().things.into_keys().collect();
+    assert!(listed.contains(&g));
+    assert!(!listed.contains(&n.node()) && !listed.contains(&b.node()), "{listed:?}");
+}

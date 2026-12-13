@@ -286,25 +286,25 @@ impl Osis {
     /// call dropped before it answers leaves it so, syncing here too until a restart (moving it
     /// again ends that). `Invalid` for a node not connected, for the node thing (it always syncs
     /// here), or when `thing` moved away again before it caught up.
-    pub async fn set_source(&self, unit: Tid, to: Source) -> Result<()> {
+    pub async fn set_source(&self, thing: Tid, to: Source) -> Result<()> {
         self.local("set_source")?;
         let moving_back = self.locked(|l| -> Result<bool> {
             match &to {
                 Source::Node(a) if !l.remotes.iter().any(|r| r.addr == *a) => Err(Error::Invalid(format!("not connected to {a} (connect_node)"))),
                 // the node thing is this node's own: it always syncs here
-                Source::Node(_) if unit == self.node() => Err(Error::Invalid("the node thing is never sourced at another node".into())),
+                Source::Node(_) if thing == self.node() => Err(Error::Invalid("the node thing is never sourced at another node".into())),
                 Source::Node(a) => {
-                    l.unit_sources.insert(unit, a.clone());
-                    l.moving_back.remove(&unit);
+                    l.unit_sources.insert(thing, a.clone());
+                    l.moving_back.remove(&thing);
                     record(self, l)?;
                     // the sync set moved: sync steps now, as moving back does
                     l.handle(osis_sync::Input::Wrote);
                     Ok(false)
                 }
-                Source::Local if !l.unit_sources.contains_key(&unit) => Ok(false),
+                Source::Local if !l.unit_sources.contains_key(&thing) => Ok(false),
                 Source::Local => {
                     // syncing here again, read at its node until it caught up
-                    if l.moving_back.insert(unit) {
+                    if l.moving_back.insert(thing) {
                         mirror(l)?;
                         l.handle(osis_sync::Input::Wrote);
                     }
@@ -317,17 +317,17 @@ impl Osis {
         }
         self.waiting(move |db| {
             db.locked(|l| -> Option<Result<()>> {
-                if !l.unit_sources.contains_key(&unit) {
+                if !l.unit_sources.contains_key(&thing) {
                     return Some(Ok(()));
                 }
-                if !l.moving_back.contains(&unit) {
-                    return Some(Err(Error::Invalid(format!("{unit} moved away again before it caught up"))));
+                if !l.moving_back.contains(&thing) {
+                    return Some(Err(Error::Invalid(format!("{thing} moved away again before it caught up"))));
                 }
-                match l.engine().caught_up(&unit) {
+                match l.engine().caught_up(&thing) {
                     Ok(false) => None,
                     Ok(true) => {
-                        l.unit_sources.remove(&unit);
-                        l.moving_back.remove(&unit);
+                        l.unit_sources.remove(&thing);
+                        l.moving_back.remove(&thing);
                         Some(record(db, l))
                     }
                     Err(e) => Some(Err(e.into())),
