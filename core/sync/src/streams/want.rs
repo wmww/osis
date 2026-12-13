@@ -123,15 +123,13 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
     let bytes_held = ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some();
     let fetch = |c: Option<(u8, u64)>| c.map_or(Want::No, Want::Fetch);
     match holding {
-        // a node keeping S in a blind store takes stamped entries its head's write key verifies, and role
-        // entries it opens on their own signature (spec/sync-store.md §6), its bytes held or not: a
-        // take it would refuse wants nothing until its head moves (so a want read only the bytes
-        // would take once, be refused, and never be judged again)
+        // a node keeping S in a blind store takes role entries it opens on their own signature,
+        // stamped or not, and other stamped entries its head's write key verifies
+        // (spec/sync-store.md §6), its bytes held or not, as `take_body` takes them: a take it
+        // would refuse wants nothing until what refused it moves (so a want that read less than
+        // the take would take once, be refused, and never be judged again)
         Holding::Unread => {
-            let takes = match &stamp {
-                Some(st) => ctx.store.stamp_refusal(s, b, &wrap, Some(st)).is_ok_and(|c| c == Code::OK),
-                None => ctx.ground.unread_opens(s, b, &wrap),
-            };
+            let takes = ctx.ground.unread_opens(s, b, &wrap) || stamp.as_ref().is_some_and(|st| ctx.store.stamp_refusal(s, b, &wrap, Some(st)).is_ok_and(|c| c == Code::OK));
             match (takes, bytes_held) {
                 (false, _) => Want::No,
                 (true, true) => Want::Take,

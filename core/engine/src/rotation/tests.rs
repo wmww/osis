@@ -2831,3 +2831,28 @@ fn a_thing_whose_secrets_went_with_its_sync_is_settled() {
     lp.peers[1].engine.drop_lost_secrets().unwrap();
     assert!(lp.peers[1].engine.unit_settled(&crate::sync::Unit::thing(g)).unwrap());
 }
+
+// streams' want at a node keeping S in a blind store (`unread_wrap_opens`) wants a role entry
+// by its wrap exactly where `take_unread_entry` takes it so: one opened before (under S's thing
+// unit) gives nothing new, so neither wants nor takes it by its wrap. Fails if the want reads
+// the wrap alone: it wants a take that refuses, never judged again.
+#[test]
+fn a_role_entry_opened_before_is_wanted_by_its_wrap_no_more() {
+    let mut lp = synced(2);
+    let g = target_thing(&mut lp, 0);
+    let h = lp.peers[1].engine.tid();
+    lp.peers[0].engine.grant(&g, &h, &grant(Role::Sync)).unwrap();
+    lp.sync_all().unwrap();
+    let c = *lp.peers[0].engine.grant(&g, &h, &ct::Grant { may_grant: true, ..grant(Role::Sync) }).unwrap().commits.last().expect("a role commit");
+    let pk = lp.sealed(0, &[c]).unwrap().pop().expect("sealed");
+    let e = &pk.entries[0];
+    let wrap = e.wraps.iter().find(|(t, _)| *t == g).expect("a wrap for g").1;
+    let b = &mut lp.peers[1].engine;
+    let (thing, kept) = (crate::sync::Unit::thing(g), crate::sync::Unit::kept(g));
+    assert!(b.unread_wrap_opens(&thing, &e.id, &wrap).unwrap(), "its wrap opens at the store");
+    let o = b.take_unread_entry(&thing, &e.id, &wrap, &e.blob, &[]).unwrap();
+    assert!(matches!(o, crate::sync::Opened::Commit(x, _) if x == c), "taken under g's thing unit: {o:?}");
+    let o = b.take_unread_entry(&kept, &e.id, &wrap, &e.blob, &[]).unwrap();
+    assert!(matches!(o, crate::sync::Opened::NotOpen), "not taken again by its wrap: {o:?}");
+    assert!(!b.unread_wrap_opens(&kept, &e.id, &wrap).unwrap(), "so not wanted by its wrap");
+}

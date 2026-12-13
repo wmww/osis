@@ -1352,9 +1352,14 @@ impl Engine {
         self.opened_entry(s, blob, wrap, bytes, t, &key, section.as_slice())
     }
 
-    /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept in a blind store here: a role
-    /// entry (spec/keys.md §7 Roles secrets), fetched to be opened (`take_unread_entry`).
+    /// Whether `take_unread_entry` takes entry `blob` of S kept in a blind store here as a role
+    /// entry by its wrap alone: a held secret opens it (spec/keys.md §7 Roles secrets) and it did
+    /// not open here before (one that did gives nothing new, taken on its stamp alone). The want
+    /// reads this, so it never wants what the take refuses.
     pub fn unread_wrap_opens(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap) -> Result<bool> {
+        if self.core.ix.blob_parts.contains_key(blob) {
+            return Ok(false);
+        }
         Ok(self.unit_thing(s)?.iter().any(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).is_some()))
     }
 

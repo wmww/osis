@@ -64,6 +64,9 @@ struct Table {
     role: std::collections::BTreeSet<BlobId>,
     /// Superseding entries of every epoch (`Ground::supersedes_epoch`).
     superseding: std::collections::BTreeSet<BlobId>,
+    /// Entries whose wrap a held sync roles secret opens at a node keeping S in a blind store:
+    /// role entries it takes on their own signature (`Ground::unread_opens`, `take_unread`).
+    role_opens: std::collections::BTreeSet<BlobId>,
 }
 
 impl Ground for Table {
@@ -86,6 +89,12 @@ impl Ground for Table {
     }
     fn holds(&mut self, b: &BlobId) -> bool {
         self.taken.contains(b)
+    }
+    fn unread_opens(&mut self, _s: &Unit, b: &BlobId, _wrap: &[u8; WRAP_LEN]) -> bool {
+        self.role_opens.contains(b)
+    }
+    fn take_unread(&mut self, _store: &Store, _s: &Unit, e: &Entry, _bytes: &[u8]) -> Result<Opening> {
+        Ok(if self.role_opens.contains(&e.blob) { Opening::Held } else { Opening::NotOpen })
     }
     fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {
         self.unkept.push(*b);
@@ -2060,6 +2069,20 @@ fn a_refused_entry_whose_bytes_a_blind_store_holds_is_taken_once_its_head_moves(
     p.b.store.serve(&k.child(1, 0xee));
     p.run();
     assert!(held(&p), "taken once its head moved");
+}
+
+// spec/sync-store.md §6 (Role entries: a node keeping S in a blind store takes a role entry it
+// opens on its own signature, stamped or not): a stamped role entry the store opens, its stamp
+// under a key its head lacks and too large to inline, is fetched and kept. Fails if the want
+// reads the stamp alone (it wants nothing, though the take would keep it).
+#[test]
+fn a_blind_store_fetches_a_role_entry_it_opens_whatever_its_stamp() {
+    let (mut p, k) = Pair::kept();
+    let x = k.stamped(&mut p.a, INLINE_LIMIT as usize + 1, false);
+    p.b.table.role_opens.insert(x);
+    p.join(k.id);
+    p.run();
+    assert!(p.b.store.entry(&k.id, &x).unwrap().is_some_and(|e| e.role), "kept as a role entry");
 }
 
 // spec/sync-streams.md §4 (Refused), §3 (Durability): n peers each told a code 1 refusal, none
