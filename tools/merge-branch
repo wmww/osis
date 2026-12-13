@@ -156,6 +156,8 @@ def gate(name, args):
         w = r.stdout.strip().splitlines()[-1]
     git("fetch", "-q", "--prune", "origin", cwd=w)
     rebase(w, 2)
+    if git("rev-parse", "HEAD", cwd=w) == git("rev-parse", "origin/main", cwd=w):
+        stop(f"{name} holds nothing origin/main lacks: nothing to gate (to test main itself, run tools/gate.sh --base)", 2)
     # a stale lock (the fuzz crate's goes stale on any dependency change: tools/locks) refreshed in
     # a commit of its own, so the gate does not fail on it
     if manifests(git("diff", "--name-only", "origin/main", "HEAD", cwd=w).split()) and shown("tools/locks", "--fix", cwd=w):
