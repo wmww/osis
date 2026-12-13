@@ -136,6 +136,13 @@ instances=(
   "unjudged converge Unjudged UJC_copy_out.cfg fail:temporal" # negative control: a copy kept while a reader's rows show its entry: a removed reader's rows lose nothing, kept for good
   "unjudged converge Unjudged UJ_copy_out.cfg pass"           # the built rule: kept only by a source it does not stand outdated at
   "unjudged converge Unjudged UJ_copy_back.cfg pass"          # ... the reader whole again after
+  "unjudged converge Unjudged UJ_built_src.cfg pass"          # notes/pending.md: the built rule, what it awaits served by sources: removed and whole again, a restart, a hostile source showing e
+  "unjudged converge Unjudged UJ_built_local.cfg pass"        # ... what it awaits a local input that may never arrive (clock, open, entering the closure)
+  "unjudged converge Unjudged UJ_now_src.cfg pass"            # an unjudged entry leaving at once (no grace): the grace is cost alone
+  "unjudged converge Unjudged UJ_now_local.cfg pass"          # ... a local input
+  "unjudged converge Unjudged UJ_ground_local.cfg pass"       # no copy, not fetched again until the local input arrives (a part awaiting its thing's entry, its commit held)
+  "unjudged converge Unjudged UJC_supply_local.cfg fail:temporal" # rejected: a copy kept only by a source that also serves what it awaits: a local input, fetched and dropped for good
+  "unjudged converge Unjudged UJC_keep_local.cfg fail:temporal"   # finding (parked today): an entry its node cannot judge kept until it can: an input that never arrives keeps a withdrawn entry for good
   "routes converge Routes RT_loser.cfg pass"                # routes rule: a frontier drop under an epoch the holder lacks, read through the copy at its certificate epoch
   "routes converge Routes RT_winner.cfg pass"               # ... a write making the holder's void grant stand, under an epoch it takes only after
   "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, logged under the covering rotation's epoch
