@@ -305,11 +305,14 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.seq_of(k).is_some()
     }
 
-    /// `k`'s value as last settled, when it holds now: followed, settled, not known due, and
-    /// nothing it read written since (each read's stamp checked, no log read). `None`: settle it.
+    /// `k`'s value as last settled, when it holds now: followed, settled, nothing it read
+    /// written since (each read's stamp checked, no log read) and the judging time inside its
+    /// interval. A key known due fails one of these, or holds again (a cutoff row refreshed to
+    /// the same value, an undone stretch's stamps put back) and its value with it. `None`:
+    /// settle it.
     pub fn current(&self, k: &K) -> Option<V> {
         let f = self.get(k)?;
-        if self.pending.contains(&f.seq) || !f.deps.iter().all(Dep::holds) || !spans_hold(&f.spans) {
+        if !f.deps.iter().all(Dep::holds) || !spans_hold(&f.spans) {
             return None;
         }
         f.value.clone()
@@ -1478,13 +1481,15 @@ mod tests {
         assert_eq!(c.next_wake(), Some(50), "a time read whole wakes nothing");
         c.set(21);
         assert_eq!(w.due(), [1], "yet any move makes it due");
-        let mut two: Effects<u8, bool> = Effects::new("test two ends");
+        let mut other = Clock::default();
+        other.set(10);
+        let mut two: Effects<u8, bool> = Effects::new("test two clocks");
         two.want(1);
         two.want(2);
         two.due();
         two.settle(&1, || c.until(Some(70)) >= 70);
-        two.settle(&2, || c.until(Some(40)) >= 40);
-        assert_eq!(two.next(), Some(40), "the earliest end of its keys");
+        two.settle(&2, || other.until(Some(40)) >= 40);
+        assert_eq!(two.next(), Some(40), "the earliest end of its keys, of any clock");
     }
 
     // `Stamps::restored`: a container put back by value writes nothing at the undo of a
@@ -1510,6 +1515,21 @@ mod tests {
         });
         s.end(true);
         assert_eq!(e.due(), [1], "the undo put the key back");
+        e.settle(&1, || {
+            t.read(&1u8);
+            0
+        });
+        // a key read absent inside the stretch, after the stretch's removal of it
+        e.want(7);
+        e.due();
+        let s = Undoable::start();
+        t.wrote(&7u8, false);
+        e.settle(&7, || {
+            t.read(&7u8);
+            7
+        });
+        s.end(true);
+        assert_eq!(e.due(), [7], "the undo put its bucket back");
     }
 
     // `may_be_due` and `moved` say whether a `due` may give a key: a key wanted and never
