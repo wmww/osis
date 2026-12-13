@@ -292,7 +292,43 @@ impl Core {
     }
 }
 
-fn own_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Span> {
+impl Core {
+    /// The path giving `r`'s author admin on the target of its writes at `r.ts` in its own walk
+    /// trusting `r` (spec/validity.md §5.2 Its own): read where the seeds `r` would take are
+    /// gone, as the walk's first pass trusting it reads (spec/validity.md §5.1). What a lowering
+    /// by an admin its own reading has lowered (its own removal not yet answered: a
+    /// counter-removal) states; `r`'s own path is not read. `None`: no such path.
+    pub(crate) fn trusting_path(&self, mut r: osis_perm::RoleCommit) -> Option<crate::engine::write::Found> {
+        r.id = TRIAL;
+        let target = r.ops.first()?.target;
+        let (author, ts) = (r.author, r.ts);
+        let (mut trial, writes) = with_trusted(self, r);
+        let seeds: BTreeSet<CommitId> = writes.iter().flat_map(|w| trial.seed_commits(w)).collect();
+        struct Without<'a> {
+            core: &'a Core,
+            seeds: &'a BTreeSet<CommitId>,
+        }
+        impl osis_perm::HeldSet for Without<'_> {
+            fn created(&self, t: &Tid) -> Option<osis_base::CreationRecord> {
+                osis_perm::HeldSet::created(self.core, t)
+            }
+            fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
+                osis_perm::HeldSet::signed_as(self.core, author).into_iter().filter(|c| !self.seeds.contains(c)).collect()
+            }
+            fn commit(&self, id: &CommitId) -> Option<osis_perm::Held> {
+                if self.seeds.contains(id) { None } else { osis_perm::HeldSet::commit(self.core, id) }
+            }
+        }
+        let mut tl: osis_perm::Timeline = (**self.timelines()).clone();
+        tl.update(&Without { core: self, seeds: &seeds }, &seeds, &BTreeSet::new());
+        let (ways, _) = tl.ways_now(&target, osis_perm::Need::Role(osis_base::Role::Admin), ts);
+        ways.path(tl.records(), &author)
+    }
+}
+
+/// A copy of `core`'s timeline holding `r` (its ID unread elsewhere), its writes trusted beside
+/// the trust set as its own: the timeline and those writes.
+fn with_trusted(core: &Core, r: osis_perm::RoleCommit) -> (osis_perm::Timeline, Vec<osis_perm::WriteId>) {
     struct With<'a> {
         core: &'a Core,
         r: osis_perm::Held,
@@ -319,8 +355,14 @@ fn own_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Spa
     trust.extend(writes.iter().copied());
     tl.set_trust(&trust);
     tl.update(&With { core, r: held }, &std::iter::once(TRIAL).collect(), &BTreeSet::new());
+    (tl, writes)
+}
+
+fn own_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Span> {
+    let (tl, writes) = with_trusted(core, r);
     writes.iter().map(|w| tl.span(w)).collect()
 }
+
 
 /// Records this node's fork lowerings and what its reading defeats of them (spec/validity.md
 /// §5.4, `Indexes::forks`, `Indexes::defeated`): the commits of the fork lowerings of its forks
@@ -988,30 +1030,14 @@ impl crate::engine::Engine {
     /// caller's but the trial's, told and `None`, so no peer's data makes a read that trials
     /// fail (notes/sync-driver.md, Failures). Invariant (security): `Err` is a store failure.
     pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<Option<T>> {
-        let waits = self.core.waits.clone();
-        let pend = self.core.pend.clone();
-        let drops = self.core.tables.drops.clone();
-        let queues = self.core.ix.held.queues();
-        let mut out = None;
         let planted = self.core.trial_fault;
-        let r = self.run(|tx| {
+        let r = self.undone(|tx| {
             choose_in(tx, sides)?;
             if planted {
                 return Err(Error::Corrupt("a trial's fault (planted)"));
             }
-            out = Some(f(tx));
-            // rolled back
-            Err::<(), _>(Error::Misuse("trial"))
+            f(tx)
         });
-        self.core.waits = waits;
-        self.core.pend = pend;
-        self.core.tables.drops = drops;
-        self.core.ix.held.requeue(queues);
-        let r = match (out, r) {
-            (Some(v), _) => v,
-            (None, Err(e)) => Err(e),
-            (None, Ok(())) => Err(Error::Misuse("trial")),
-        };
         match r {
             Ok(v) => Ok(Some(v)),
             Err(e) if e.is_store() => Err(e),
@@ -1020,6 +1046,30 @@ impl crate::engine::Engine {
                 crate::apply::tell_fault(&mut self.core, None, things, &e);
                 Ok(None)
             }
+        }
+    }
+
+    /// `f` of this node's state, all of it undone after: the transaction rolls back, and what
+    /// `apply::take_in` took from the waits and the held set's queues is put back.
+    pub(crate) fn undone<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
+        let waits = self.core.waits.clone();
+        let pend = self.core.pend.clone();
+        let drops = self.core.tables.drops.clone();
+        let queues = self.core.ix.held.queues();
+        let mut out = None;
+        let r = self.run(|tx| {
+            out = Some(f(tx));
+            // rolled back
+            Err::<(), _>(Error::Misuse("trial"))
+        });
+        self.core.waits = waits;
+        self.core.pend = pend;
+        self.core.tables.drops = drops;
+        self.core.ix.held.requeue(queues);
+        match (out, r) {
+            (Some(v), _) => v,
+            (None, Err(e)) => Err(e),
+            (None, Ok(())) => Err(Error::Misuse("trial")),
         }
     }
 
@@ -1119,14 +1169,10 @@ mod tests {
 
     /// Peer `h` removes `x` from `g`, its list leaving out what came before (a fork's other
     /// side): the writer's check refuses a removed admin's lowering, so it is written past it.
+    /// Peer `h`, removed, removes `x` (spec/validity.md §1.8: its list leaves out `x`'s removal of
+    /// it): a counter-removal.
     fn counter_removal(lp: &mut LocalPeer, h: usize, g: Tid, x: Tid) {
-        let mut m = crate::Mutation::new();
-        lp.peers[h].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, x)).unwrap();
-        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
-        m.unchecked();
-        lp.peers[h].engine.core.skip_writer_rules = true;
-        lp.peers[h].commit(m).unwrap().unwrap();
-        lp.peers[h].engine.core.skip_writer_rules = false;
+        lp.peers[h].engine.lower(&g, &Lowering { holder: x, new: None, retain: None }).unwrap();
     }
 
     /// Admins H (peer 1) and X (peer 2) of g (peer 0's); X removes H, every peer holding it.
@@ -1165,6 +1211,34 @@ mod tests {
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.forks(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+    }
+
+    // spec/validity.md §1.8, spec/keys.md §13 A removal's rotation: H, removed by X (L, its
+    // rotation leaving H out), removes X with `lower`, judged in its own walk trusting the
+    // removal: one commit stating H's admin path and carrying g's read rotation, made from the
+    // epochs H's side reads. Its epoch is H's newest; X holds no secret of it, peer 0 does once
+    // on H's side.
+    // Fails where the writer judges H by its reading alone (refused), or rotates by it.
+    #[test]
+    fn a_removed_admins_counter_removal_carries_its_rotation() {
+        let (mut lp, g, tids) = removed_h();
+        lp.advance(1_000);
+        let done = lp.peers[1].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+        let [c] = done.commits[..] else { panic!("one commit: {:?}", done.commits) };
+        let e = &mut lp.peers[1].engine;
+        let m = e.core.ix.commits.get(&c).unwrap();
+        let wrote = |ak: &str| m.view.aspects.iter().any(|a| a.tid == g && a.ak.as_str() == ak);
+        assert!(wrote("roles.0") && wrote("keys.0"), "the removal carries the rotation");
+        assert!(e.gives(&c).unwrap(), "applies at H");
+        let e = &lp.peers[1].engine;
+        let read = |lp: &LocalPeer, i: usize| lp.peers[i].engine.epochs(&g).unwrap().role(Role::Read).clone();
+        let new = read(&lp, 1).newest().unwrap();
+        assert!(e.core.ix.epoch_intro.get(&(g, Role::Read, new)).is_some_and(|i| i.commit == c), "H's newest read epoch is the removal's");
+        lp.sync_all().unwrap();
+        let d = lp.peers[0].engine.forks(64).0.remove(0);
+        lp.peers[0].engine.choose(d.commit, d.op, d.holder, true).unwrap();
+        assert!(read(&lp, 0).secret(&new).is_some(), "peer 0, on H's side, boxed");
+        assert!(read(&lp, 2).secret(&new).is_none(), "X left out");
     }
 
     // spec/validity.md §5.2 The counter-removal is a side: X's removal of H (L) and H's

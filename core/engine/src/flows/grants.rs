@@ -321,8 +321,71 @@ pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl I
 /// to the history). A self-removal carries no frontier and no rotation (the next node that may
 /// rotate does), and the leaver drops what it lost. An explicit removal of an absent grant resets
 /// its dead entries (spec/permissions.md §2.1). With `others`, an explicit removal of those
-/// holders' grants too, under the same frontier and one rotation (spec/commits.md §2).
-pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: Option<osis_perm::Frontier>) -> Result<Done> {
+/// holders' grants too, under the same frontier and one rotation (spec/commits.md §2). With
+/// `trusting`, a lowering by an admin this node's reading has lowered (`Engine::trusting`): its
+/// path and rotation as read trusting it, no cascade.
+pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: Option<osis_perm::Frontier>, trusting: Option<Trusting>) -> Result<Done> {
+    let mut p = lowering(tx, author, target, d, others, frontier)?;
+    let mut done = Done::default();
+    let Some(t) = trusting else {
+        if !p.selfr && !p.admin {
+            return Err(Error::Permission { tid: target, needs: Role::Admin });
+        }
+        let mut roles = BTreeSet::new();
+        if !p.selfr && !p.left.is_empty() {
+            // boxing to the remaining holders encrypts under their keysets: the cascade first (no
+            // finalize of a grant this commit removes; no rotation of a role of the target the
+            // holders leave, which would box them at it: this commit rotates it)
+            rotation::ensure_rotated_but(tx, p.who, target, &p.removing, &p.left, &mut done)?;
+            roles = rotation::departure_rotates(tx, &p.who, &target, p.left.clone());
+        }
+        if p.selfr {
+            p.m.unchecked();
+        }
+        rotation::commit_rotating(tx, p.m, p.who, target, &roles, &p.skip, p.departs, &mut done)?;
+        return Ok(done);
+    };
+    // authority, path and rotation judged trusting it (`Engine::trusting`)
+    p.m.path = Some(t.path);
+    p.m.unchecked();
+    match t.rotation {
+        None => {
+            let c = Engine::commit_tx(tx, p.m)?;
+            done.add(c);
+        }
+        Some((r, rot)) => {
+            merge_rotation(&mut p.m, r);
+            let c = Engine::commit_tx(tx, p.m)?;
+            rotation::recorded(tx, target, c, &rot, &mut done)?;
+        }
+    }
+    Ok(done)
+}
+
+/// A lowering by an admin this node's reading has lowered, as read in the walk trusting it
+/// (`Engine::trusting`): the path it states and the rotation it carries, if any.
+pub(crate) struct Trusting {
+    path: osis_commit::Path,
+    rotation: Option<(Mutation, osis_keys::Rotation)>,
+}
+
+/// What a lowering's commit holds before its rotation (`lower_in`), and what its rotation reads.
+struct Lowered {
+    who: Tid,
+    m: Mutation,
+    selfr: bool,
+    /// `who` holds admin on the target in this node's reading now.
+    admin: bool,
+    /// The holders lowered: `d.holder` and the others removed.
+    removing: Vec<Tid>,
+    /// The roles the holders left (none for a self-removal).
+    left: BTreeSet<Role>,
+    skip: Vec<(Tid, Option<Role>)>,
+    departs: rotation::Departs,
+}
+
+/// The lowering `lower_in` writes, before its rotation.
+fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: Option<osis_perm::Frontier>) -> Result<Lowered> {
     let who = author.unwrap_or(tx.core.tid());
     let holder = d.holder;
     let ts = now_ts(tx.core);
@@ -344,10 +407,9 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lo
     }
     let selfr = old.is_some() && crate::apply::validity::self_removal(tx.core, &who, &target, &holder, ts);
     let admin = crate::engine::secrets::usable_role_now(tx.core, &who, &target) == Some(Role::Admin);
-    if !selfr && !admin || selfr && !gone.is_empty() {
+    if selfr && !gone.is_empty() {
         return Err(Error::Permission { tid: target, needs: Role::Admin });
     }
-    let mut done = Done::default();
     let mut m = Mutation::new();
     // before the rotation: a departing commit's names carry its author (`rotation_into`)
     if let Some(s) = author {
@@ -366,10 +428,6 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lo
     if !selfr && let Some(f) = frontier {
         m.frontier(f);
     }
-    // an explicit lowering carries the target's rotation of the roles the holders left
-    let mut roles = BTreeSet::new();
-    let mut departs = rotation::Departs::No;
-    let mut skip = Vec::new();
     // departures for keys: roles with `until` disregarded (spec/keys.md §10 Departures and covering), so a removal of an
     // grant past its `until` is the departure and rotates
     let new_role = rotation::key_role(new_p.as_ref());
@@ -393,24 +451,78 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lo
     if removing.iter().any(|x| tx.core.mint_admin(&target) == Some(*x)) {
         tx.random.push(target);
     }
-    if !selfr && !left.is_empty() {
-        // boxing to the remaining holders encrypts under their keysets: the cascade first (no
-        // finalize of a grant this commit removes; no rotation of a role of the target the
-        // holders leave, which would box them at it: this commit rotates it)
-        rotation::ensure_rotated_but(tx, who, target, &removing, &left, &mut done)?;
-        roles = rotation::departure_rotates(tx, &who, &target, left);
-        skip = std::iter::once((holder, new_role)).chain(gone.iter().map(|(x, _)| (*x, None))).collect();
-        departs = match (pending.is_empty(), lowers) {
-            (true, _) => rotation::Departs::No,
-            (false, false) => rotation::Departs::Holder,
-            (false, true) => rotation::Departs::Lowering,
-        };
-    }
     if selfr {
-        m.unchecked();
+        left.clear();
     }
-    rotation::commit_rotating(tx, m, who, target, &roles, &skip, departs, &mut done)?;
-    Ok(done)
+    let skip = std::iter::once((holder, new_role)).chain(gone.iter().map(|(x, _)| (*x, None))).collect();
+    let departs = match (pending.is_empty(), lowers) {
+        (true, _) => rotation::Departs::No,
+        (false, false) => rotation::Departs::Holder,
+        (false, true) => rotation::Departs::Lowering,
+    };
+    Ok(Lowered { who, m, selfr, admin, removing, left, skip, departs })
+}
+
+/// `m` carrying rotation `r`'s writes (`rotation::rotation_into` on a mutation of its own).
+fn merge_rotation(m: &mut Mutation, r: Mutation) {
+    m.aspects.extend(r.aspects);
+    m.dead_resets.extend(r.dead_resets);
+    m.fresh_resets.extend(r.fresh_resets);
+    m.ts = r.ts.or(m.ts);
+    m.blind = r.blind.or(m.blind);
+}
+
+impl Engine {
+    /// A lowering by `author` (`None`: this node) of `d` and `others` on `target` with frontier
+    /// `frontier`, where `author` holds admin there only in its own walk trusting the lowering
+    /// (spec/validity.md §5.2 Its own, §1.8: its own removal not yet answered, a
+    /// counter-removal): the path it states and the rotation it carries, read in a trial holding
+    /// it trusted, undone after. `None` where its reading gives it admin, or for a self-removal;
+    /// `Permission` where trusting it gives none.
+    fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: &Option<osis_perm::Frontier>) -> Result<Option<Trusting>> {
+        let who = author.unwrap_or(self.core.tid());
+        if crate::engine::secrets::usable_role_now(&self.core, &who, &target) == Some(Role::Admin) {
+            return Ok(None);
+        }
+        let ts = self.core.peek_ts();
+        if self.core.timelines().get(&target).is_some_and(|tl| tl.edges_at(None).get(&d.holder, &target).is_some()) && crate::apply::validity::self_removal(&self.core, &who, &target, &d.holder, ts) {
+            return Ok(None);
+        }
+        let Some(f) = frontier else { return Err(Error::Permission { tid: target, needs: Role::Admin }) };
+        let new = match self.core.timelines().get(&target) {
+            Some(tl) => written(&self.core, &target, tl.edges_at(None).get(&d.holder, &target), d)?,
+            None => None,
+        };
+        let ops: Vec<osis_perm::GrantOp> = std::iter::once((d.holder, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(h, grant)| osis_perm::GrantOp { target, holder: Holder::Thing(h), grant }).collect();
+        let key = self.core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
+        let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: who, key, listed: Vec::new(), direct: 0, frontier: Some(std::sync::Arc::new(f.clone())), ops };
+        let Some((things, direct, _)) = self.core.trusting_path(r) else { return Err(Error::Permission { tid: target, needs: Role::Admin }) };
+        let path = osis_commit::Path { purge: 0, things, direct };
+        let (d, frontier, others) = (d.clone(), frontier.clone(), others.to_vec());
+        self.undone(|tx| {
+            // the lowering alone, held and trusted as its own: the reading trusting it
+            let mut p = lowering(tx, author, target, &d, &others, frontier)?;
+            p.m.path = Some(path.clone());
+            p.m.unchecked();
+            let stand_in = Engine::commit_tx(tx, p.m.clone())?;
+            if crate::engine::secrets::usable_role_now(tx.core, &p.who, &target) != Some(Role::Admin) {
+                return Err(Error::Permission { tid: target, needs: Role::Admin });
+            }
+            let roles = rotation::departure_rotates(tx, &p.who, &target, p.left.clone());
+            let rotation = if roles.is_empty() {
+                None
+            } else {
+                let held = tx.core.epochs(&target).ok_or(Error::Misuse("no secrets held for the thing"))?;
+                let holders = rotation::recipients(tx, &p.who, &target, &p.skip)?;
+                let mut r = Mutation::new();
+                r.author = p.m.author;
+                r.stood_for_by = stand_in;
+                let rot = rotation::rotation_into(tx, &mut r, target, &roles, &held, &holders, p.departs)?;
+                Some((r, rot))
+            };
+            Ok(Some(Trusting { path, rotation }))
+        })
+    }
 }
 
 /// The grants on `target` that `who` (its node thing, or a link key it signs as) may finalize now
@@ -714,9 +826,10 @@ impl Engine {
         let new = new.as_ref().map(perm_grant);
         let ops: Vec<osis_perm::GrantOp> = std::iter::once((d.holder, new)).chain(others.iter().map(|x| (*x, None))).map(|(holder, grant)| osis_perm::GrantOp { target: t, holder: osis_base::Holder::Thing(holder), grant }).collect();
         let (frontier, covers) = if audits { self.lowering_frontier(t, ops)? } else { (None, Vec::new()) };
+        let trusting = self.trusting(author, t, d, others, &frontier)?;
         let d = d.clone();
         let mut done = self.run(|tx| {
-            let done = lower_in(tx, author, t, &d, others, frontier)?;
+            let done = lower_in(tx, author, t, &d, others, frontier, trusting)?;
             then(tx)?;
             Ok(done)
         })?;

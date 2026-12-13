@@ -529,8 +529,14 @@ pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, role
     } else {
         None
     };
-    let names = departures::names(tx.core, &a, own);
-    let carried = osis_keys::Carried { lowerings: departures::carried(tx.core, &a), lowers: departs == Departs::Lowering };
+    let mut names = departures::names(tx.core, &a, own);
+    let mut lowerings = departures::carried(tx.core, &a);
+    // a stand-in's departure and lowering are this commit's own: its departs mark and `lowers`
+    if let Some(x) = m.stood_for_by {
+        names.list.retain(|n| n.key.commit != x);
+        lowerings.remove(&x);
+    }
+    let carried = osis_keys::Carried { lowerings, lowers: departs == Departs::Lowering };
     let bare = kem::bare(tx, &a, roles);
     // a derived role never rotates (spec/keys.md §3 Derived epochs): every holder holds it
     // through M, its epochs move with M's; it rotates random only where it is made boxed in this

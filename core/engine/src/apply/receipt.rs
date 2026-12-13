@@ -146,14 +146,18 @@ impl Engine {
         // as the lowering will be stamped: after everything held
         let ts = core.peek_ts();
         let none: crate::engine::write::Records<'_> = &|_| None;
-        let Some((listed, direct, _)) = crate::engine::write::path_with(core, who, none, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts) else { return list };
         let key = core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
         let tl = core.timelines();
         let (mut classed, base): (Vec<CommitId>, Vec<CommitId>) = list.into_iter().partition(|c| tl.role_commit(c).is_some());
         classed.sort_by_key(|c| (core.ix.commits.get(c).map(|m| m.received), *c));
+        let commit = |listed: Vec<Tid>, direct, l: &[CommitId]| osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: who, key, listed, direct, frontier: Some(std::sync::Arc::new(osis_perm::Frontier::new(l.iter().copied()))), ops: ops.to_vec() };
+        // the author's path in its own walk trusting the lowering: where its reading lowered it
+        // (a counter-removal), as that walk reads it with every grant write the list may leave out
+        // taken as a seed
+        let path = crate::engine::write::path_with(core, who, none, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts).or_else(|| core.trusting_path(commit(Vec::new(), 0, &base)));
+        let Some((listed, direct, _)) = path else { return base.into_iter().chain(classed).collect() };
         let spans = |l: &[CommitId]| {
-            let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: who, key, listed: listed.clone(), direct, frontier: Some(std::sync::Arc::new(osis_perm::Frontier::new(l.iter().copied()))), ops: ops.to_vec() };
-            core.own_spans(r).into_iter().zip(&lowering).filter(|(_, l)| **l).map(|(s, _)| s).collect::<Vec<_>>()
+            core.own_spans(commit(listed.clone(), direct, l)).into_iter().zip(&lowering).filter(|(_, l)| **l).map(|(s, _)| s).collect::<Vec<_>>()
         };
         writers_keep(base, &classed, spans).into_iter().collect()
     }

@@ -6,9 +6,8 @@
 Judgement in brackets. Line numbers drift; grep the quoted words.
 
 ## spec/validity.md, spec/links.md
-- The §5.2 Sides and §1.8 items below are settled in roles-model, each rule with a control failing (`Sides::Received`: held first by arrival, `choose` dropping `against`, `countered`); left is the §1.8 item below. The counter-removal and "cannot stand beside" are reachable without a removed admin writing: two admins removing each other concurrently (as `sides::tests::junk_signed_with_no_authority_joins_no_fork` sets up).
+- The §5.2 Sides rules are settled in roles-model, each with a control failing (`Sides::Received`: held first by arrival, `choose` dropping `against`, `countered`).
 - §5.2 Held first, "no recorded lowering cannot stand beside R": `sides::held_first` reads every recorded side, untrusted ones (Its own's "not trusted", a choice of the holder's side) included; roles-model's `Sim::stood` reads the trust set alone. They differ where an untrusted record cannot stand beside R. Settle which the spec means, by model. [Low.]
-- §1.8: the list is built (`Engine::writers_list`), but the writer still refuses a removed admin's counter-removal, a writer rule no spec states (tests write one past it, `skip_writer_rules`, as `sides::tests::counter_removal`): `lower_in` judges the author's admin (and `writers_list` its path) in its walk without the lowering trusted. Left: judge both with the lowering trusted (a trial, as `own_spans`), and the rotation such a removal carries from that side: its epochs are those of the reading trusting it, which the node does not read until the commit exists (build it in a trial trusting a stand-in, then commit with that rotation). [Large.]
 - spec/links.md §2 Redeem, a link ended once every route refused L's claim key: unbuilt (issues/waits-on-a-designated-node.md, Ended link every source refuses). [Medium.]
 
 ## spec/sync-opens.md

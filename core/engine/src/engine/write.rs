@@ -77,6 +77,13 @@ pub struct Mutation {
     pub(crate) ts: Option<Ts>,
     /// The header's blind, when taken before the commit (a rotation's departs mark names it).
     pub(crate) blind: Option<[u8; 16]>,
+    /// The path a role commit states, where its flow read it (a lowering by an admin its own
+    /// reading has lowered: the path in the walk trusting it, `Core::trusting_path`).
+    pub(crate) path: Option<osis_commit::Path>,
+    /// A held commit standing for this one, not yet made (a trial's, `Engine::trusting`): a
+    /// rotation it carries reads its departure and lowering as this commit's own
+    /// (`rotation::rotation_into`).
+    pub(crate) stood_for_by: Option<CommitId>,
 }
 
 impl Default for Mutation {
@@ -91,7 +98,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None, path: None, stood_for_by: None }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -517,6 +524,9 @@ fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
 }
 
 fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {
+    if let Some(p) = &plan.path {
+        return Ok(Some(p.clone()));
+    }
     let node = plan.author;
     let records: Records<'_> = &|t| plan.creates.get(t);
     let things: BTreeSet<Tid> = writes.iter().map(|w| w.tid).collect();
@@ -951,6 +961,8 @@ pub(crate) struct CommitPlan {
     /// The things it writes a frozen keyset of: their paths go through their mint admin
     /// (`role_path`).
     pub frozen_on: BTreeSet<Tid>,
+    /// A role commit's path as its flow read it (`Mutation::path`).
+    pub path: Option<osis_commit::Path>,
 }
 
 /// A fresh header blind.
@@ -1444,7 +1456,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         m.purge.push(item);
     }
     let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Put(v) if crate::apply::keys::keyset_of_value(v).is_some_and(|ks| ks.frozen.is_some())))).map(|((t, _), _)| *t).collect();
-    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, frozen_on };
+    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, frozen_on, path: m.path.take() };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;
     }
