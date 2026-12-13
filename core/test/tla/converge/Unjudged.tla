@@ -1,0 +1,126 @@
+---- MODULE Unjudged ----
+\* An entry a reader cannot judge (spec/sync-judgement.md §1 Unjudged blobs).
+\* A logger L stands by entry e of S (a minting) while its judgement needs it,
+\* and with it logs record blob R, which a receiver needs to judge e. Readers
+\* r1 and r2 meet L and each other directly (every reader a source of every
+\* other). L's need flips at most Flips times; between flips it logs or drops
+\* e and R one at a time, in any order (an honest withdrawal: R may go first).
+\* A receiver holding e without R pends it ("pend"); once it holds both it has
+\* applied e ("app") and from then on judges e and R as L does (the converged
+\* judgement the other models check), fetching or dropping them by `need`.
+\*   Rule "keep":  a pending entry is kept (today's rule).
+\*   Rule "shown": dropped once no source shows e (the issue's direction).
+\*   Rule "pass":  dropped once no source shows R (in the code: a complete pass
+\*                 begun after it came ended still pending: every shown entry is
+\*                 fetched within a pass).
+\* Hide: a reader's stream shows e only once it applied it (FALSE: today, every
+\* entry its store holds).
+\* Memo: after an unjudged drop, a reader does not fetch e again while
+\*   "none": never; "shown": some source shows e (a blob row kept while shown);
+\*   "ground": no source shows R (until what decides it moves);
+\*   "both": some source shows e and none shows R (a memo that ends once
+\*           nothing could bring e back).
+EXTENDS Naturals
+
+CONSTANTS Rule, Hide, Memo, Flips
+
+Readers == {"r1", "r2"}
+
+VARIABLES need, flips, lshow, know, hE, hR, memo
+vars == <<need, flips, lshow, know, hE, hR, memo>>
+
+Show(r) ==
+  (IF hE[r] /\ (know[r] = "app" \/ ~Hide) THEN {"e"} ELSE {})
+  \cup (IF hR[r] THEN {"R"} ELSE {})
+
+Shown(r, x) == x \in lshow \/ \E o \in Readers \ {r} : x \in Show(o)
+
+MemoHolds(r) ==
+  CASE Memo = "shown"  -> Shown(r, "e")
+    [] Memo = "ground" -> ~Shown(r, "R")
+    [] Memo = "both"   -> Shown(r, "e") /\ ~Shown(r, "R")
+    [] OTHER           -> FALSE
+
+Init ==
+  /\ need = TRUE
+  /\ flips = 0
+  /\ lshow = {}
+  /\ know = [r \in Readers |-> "none"]
+  /\ hE = [r \in Readers |-> FALSE]
+  /\ hR = [r \in Readers |-> FALSE]
+  /\ memo = [r \in Readers |-> FALSE]
+
+Flip ==
+  /\ flips < Flips
+  /\ need' = ~need
+  /\ flips' = flips + 1
+  /\ UNCHANGED <<lshow, know, hE, hR, memo>>
+
+\* L logs or drops one of e, R as its need says.
+LSet(x) ==
+  /\ (need /\ x \notin lshow) \/ (~need /\ x \in lshow)
+  /\ lshow' = IF need THEN lshow \cup {x} ELSE lshow \ {x}
+  /\ UNCHANGED <<need, flips, know, hE, hR, memo>>
+
+WantE(r) == IF know[r] = "app" THEN need ELSE ~memo[r]
+
+FetchE(r) ==
+  /\ ~hE[r]
+  /\ Shown(r, "e")
+  /\ WantE(r)
+  /\ hE' = [hE EXCEPT ![r] = TRUE]
+  /\ know' = [know EXCEPT ![r] = IF know[r] = "app" \/ hR[r] THEN "app" ELSE "pend"]
+  /\ UNCHANGED <<need, flips, lshow, hR, memo>>
+
+\* R is wanted while e awaits it, or by the judgement once e applied.
+FetchR(r) ==
+  /\ ~hR[r]
+  /\ Shown(r, "R")
+  /\ know[r] = "pend" \/ (know[r] = "app" /\ need)
+  /\ hR' = [hR EXCEPT ![r] = TRUE]
+  /\ know' = [know EXCEPT ![r] = "app"]
+  /\ UNCHANGED <<need, flips, lshow, hE, memo>>
+
+\* An applied reader drops what its judgement no longer needs.
+JudgedDrop(r) ==
+  /\ know[r] = "app"
+  /\ ~need
+  /\ hE[r] \/ hR[r]
+  /\ \/ hE' = [hE EXCEPT ![r] = FALSE] /\ UNCHANGED hR
+     \/ hR' = [hR EXCEPT ![r] = FALSE] /\ UNCHANGED hE
+  /\ UNCHANGED <<need, flips, lshow, know, memo>>
+
+\* The rule under test: a pending entry leaves; its pending commit counts as
+\* never received.
+UnjudgedDrop(r) ==
+  /\ know[r] = "pend"
+  /\ CASE Rule = "shown" -> ~Shown(r, "e")
+       [] Rule = "pass"  -> ~Shown(r, "R")
+       [] OTHER          -> FALSE
+  /\ know' = [know EXCEPT ![r] = "none"]
+  /\ hE' = [hE EXCEPT ![r] = FALSE]
+  /\ memo' = [memo EXCEPT ![r] = Memo # "none"]
+  /\ UNCHANGED <<need, flips, lshow, hR>>
+
+Forget(r) ==
+  /\ memo[r]
+  /\ ~MemoHolds(r)
+  /\ memo' = [memo EXCEPT ![r] = FALSE]
+  /\ UNCHANGED <<need, flips, lshow, know, hE, hR>>
+
+Next ==
+  \/ Flip
+  \/ \E x \in {"e", "R"} : LSet(x)
+  \/ \E r \in Readers : FetchE(r) \/ FetchR(r) \/ JudgedDrop(r) \/ UnjudgedDrop(r) \/ Forget(r)
+
+Fairness ==
+  /\ \A x \in {"e", "R"} : WF_vars(LSet(x))
+  /\ \A r \in Readers : WF_vars(FetchE(r)) /\ WF_vars(FetchR(r)) /\ WF_vars(JudgedDrop(r))
+                        /\ WF_vars(UnjudgedDrop(r)) /\ WF_vars(Forget(r))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+\* Each reader comes to hold e exactly while L needs it: nothing L stands by is
+\* left unfetched (or dropped for good), nothing L withdrew is kept for good.
+Agree == <>[](\A r \in Readers : hE[r] = need)
+====

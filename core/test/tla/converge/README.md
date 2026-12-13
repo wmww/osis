@@ -1,7 +1,7 @@
 # Convergence models (TLA+)
-> Summary: TLC models of notes/convergence-design.md. `Converge.tla`: two readers meeting only through a store, one body and two judgement inputs in any order; rows of every shown entry plus re-judgement converge, today's three finalities diverge, and bounded logging again needs Deletes to wait for every input the store shows and any input move to count as ground. `Incarnation.tla`: the incarnation rule (record restored with no cursor in play, a unit shredded and kept again, a stub widening). `Routes.tla`: the routes rule (an ended holder served its superseding entries judged now, and every write deciding its grant readable by it through a copy at the write's certificate epoch on the unit's own thing).
+> Summary: TLC models of notes/convergence-design.md. `Converge.tla`: two readers meeting only through a store, one body and two judgement inputs in any order; rows of every shown entry plus re-judgement converge, today's three finalities diverge, and bounded logging again needs Deletes to wait for every input the store shows and any input move to count as ground. `Incarnation.tla`: the incarnation rule (record restored with no cursor in play, a unit shredded and kept again, a stub widening). `Unjudged.tla`: when a reader stops keeping an entry it cannot judge (spec/sync-judgement.md §1 Unjudged blobs). `Routes.tla`: the routes rule (an ended holder served its superseding entries judged now, and every write deciding its grant readable by it through a copy at the write's certificate epoch on the unit's own thing).
 
-Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance (`CV_*`, `IN_*`, `RT_*` pass; `CVC_*`, `INC_*`, `RTC_*` must fail). Run: `../run.sh converge`, `../run.sh incarnation`, `../run.sh routes` (each under a minute).
+Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, `Unjudged.tla`, one `.cfg` per instance (`CV_*`, `IN_*`, `RT_*`, `UJ_*` pass; `CVC_*`, `INC_*`, `RTC_*`, `UJC_*` must fail). Run: `../run.sh converge`, `incarnation`, `routes`, `unjudged` (each under a minute).
 
 ## What is modelled
 - Readers r1 and r2 and a store s keeping the unit in a blind store. The readers never meet: s is their only route. s takes what readers give it and deletes only on a covering reader's Delete, never for invalidity.
@@ -50,5 +50,17 @@ Holder H at node N; N receives in any order the writes deciding H's grant or cre
 | RTC_spent | fails `Told`: C is logged after the close; the rotations did not move, the credential stays spent |
 | RTC_grows | fails `Told`: ending judged at logging misses an entry judged later |
 
+## Unjudged.tla
+A logger L stands by entry e (a minting) while its judgement needs it and logs with it record blob R, which a receiver needs to judge e; L's need flips up to `Flips` times, and between flips it logs or drops e and R one at a time in any order. Readers r1, r2 meet L and each other. A reader holding e without R pends it; holding both it has applied e and judges as L does. `Rule`: what ends a pending entry ("keep": nothing, today; "shown": no source shows e; "pass": no source shows R, in the code a complete pass begun after it came ended still pending). `Hide`: a reader shows e only once applied (FALSE: today, every entry its store holds). `Memo`: after such a drop e is not fetched again while ("none") never, ("shown") a source shows e, ("ground") no source shows R, ("both") a source shows e and none shows R. Property `Agree` (liveness): each reader comes to hold e exactly while L needs it.
+
+| cfg | result |
+|---|---|
+| UJC_keep | fails `Agree`: L withdraws e and R; a reader keeps e pending for good (issues/pends-missing-chain-at-quiet.md) |
+| UJC_shown | fails `Agree`: r1 and r2 both pend e, L withdraws it; each shows it to the other for good |
+| UJ_shown_hide | pass, 447 |
+| UJC_pass | fails `Agree`: r1 drops e, fetches it back from r2, which drops it and fetches it from r1, for good |
+| UJC_pass_memo | fails `Agree`: both drop e before L shows R; L shows e throughout, so neither fetches it again |
+| UJ_pass_ground, UJ_pass_both | pass, 615 |
+
 ## Not modelled
-Several bodies, stores or units; readers meeting directly (Want by ID); the missing set's forgetting; Deletes by stale writers of other units, and a change of head as ground; fork exclusion; wraps and claims in Routes (H opens exactly R, X and C), several ended holders or nodes, a derived epoch's base rotating (never a sharing point's sync epoch, notes/convergence-design.md Faces).
+Several bodies, stores or units (Unjudged: no store; a store keeps what no writer deletes, so under rule "shown" its readers keep a withdrawn deposit while it does); readers meeting directly in Converge (Want by ID); the missing set's forgetting; Deletes by stale writers of other units, and a change of head as ground; fork exclusion; wraps and claims in Routes (H opens exactly R, X and C), several ended holders or nodes, a derived epoch's base rotating (never a sharing point's sync epoch, notes/convergence-design.md Faces).
