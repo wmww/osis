@@ -2,7 +2,7 @@
 //! tenures, lowered holders, audits, key grants, the earliest `until`.
 
 use osis_base::{CommitId, CreationRecord, Holder, Role, SignKey, Tid, Time, Ts};
-use osis_perm::{Frontier, Grant, GrantOp, Held, HeldSet, RoleCommit, Timeline};
+use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -99,6 +99,18 @@ fn lowered_holders_are_below_their_top() {
     w.write(2, 20, a, vec![op(t, b, Some(Grant::new(Role::Read))), op(t, c, Some(Grant::new(Role::Write)))], true);
     w.write(3, 30, a, vec![op(t, c, Some(Grant::new(Role::Write)))], true);
     assert_eq!(w.timeline().lowered(&t, ms(40)), BTreeSet::from([b]));
+}
+
+// A past grant state reads a grant as it stood there, never as it stands now: raised later, it
+// lets grant nothing before.
+#[test]
+fn a_grant_raised_later_lets_grant_nothing_before() {
+    let (mut w, a, b, _, t) = three();
+    w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Read)))], false);
+    let raise = w.write(2, 20, a, vec![op(t, b, Some(Grant::new(Role::Admin)))], false);
+    let tl = w.timeline();
+    assert_eq!(tl.may_grant(&b, &t, At::END), Some(Role::Admin));
+    assert_eq!(tl.may_grant(&b, &t, At::before(Point { ts: ms(20), node: a, commit: raise })), None);
 }
 
 // spec/validity.md §1.4: an explicit write audits only where it takes the grant down; admin

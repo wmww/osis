@@ -764,7 +764,7 @@ impl Walk {
     fn note(&mut self, s: Slot) {
         let id = self.it(s).id;
         if !self.journal.status.contains_key(&id) {
-            let st = self.status_of(s).map(|x| (x, self.gives_of(s)));
+            let st = Some((self.status_of(s), self.gives_of(s)));
             self.journal.status.insert(id, st);
         }
     }
@@ -856,7 +856,7 @@ impl Walk {
         let j = std::mem::take(&mut self.journal);
         let mut ch = Changed::default();
         for (id, was) in j.status {
-            let now = self.ids.get(&id).and_then(|&s| Some((self.status_of(s)?, self.gives_of(s))));
+            let now = self.ids.get(&id).map(|&s| (self.status_of(s), self.gives_of(s)));
             if now.is_some() && was != now {
                 ch.parts.insert(id);
                 if matches!(was, Some((Status::Applied | Status::MayGrant, _))) {
@@ -1148,7 +1148,7 @@ impl Walk {
         for (id, gave) in moved {
             let Some(&s) = self.ids.get(&id) else { continue };
             if self.find(self.it(s).e) == c && !self.journal.status.contains_key(&id) {
-                let st = self.status_of(s).map(|x| (x, self.own_gives(s) || gave));
+                let st = Some((self.status_of(s), self.own_gives(s) || gave));
                 self.journal.status.insert(id, st);
             }
         }
@@ -1654,31 +1654,32 @@ impl Walk {
 
     // ---- readings ----
 
-    fn status_of(&self, s: Slot) -> Option<Status> {
+    fn status_of(&self, s: Slot) -> Status {
         let it = self.it(s);
-        Some(match it.how {
-            _ if !it.live => return None,
+        debug_assert!(it.live, "a read reaches a removed part");
+        match it.how {
             Some(How::Flag) => Status::MayGrant,
             Some(_) => Status::Applied,
             None if it.dropped.is_some() || it.seeded => Status::Dropped,
             None if it.verdict == Some(Verdict::Void) => Status::Void,
             None => Status::Unapplied,
-        })
+        }
     }
 
     pub(super) fn status(&self, id: &WriteId) -> Option<Status> {
-        self.ids.get(id).and_then(|&s| self.status_of(s))
+        self.ids.get(id).map(|&s| self.status_of(s))
     }
 
     fn gives_of(&self, s: Slot) -> bool {
         let it = self.it(s);
-        self.own_gives(s) || (it.live && self.plain.as_ref().is_some_and(|p| self.comps.get(&self.find(it.e)).is_some_and(|c| c.plain) && p.gives(&it.id)))
+        debug_assert!(it.live, "a read reaches a removed part");
+        self.own_gives(s) || (self.plain.as_ref().is_some_and(|p| self.comps.get(&self.find(it.e)).is_some_and(|c| c.plain) && p.gives(&it.id)))
     }
 
     /// `gives_of` short of the first round `plain` walks.
     fn own_gives(&self, s: Slot) -> bool {
         let it = self.it(s);
-        it.live && (it.how.is_some() || it.ran > 0 || it.before)
+        it.how.is_some() || it.ran > 0 || it.before
     }
 
     /// Whether some pass of a walk the reading reads applies held part `id`: the settled walk,
@@ -1691,7 +1692,7 @@ impl Walk {
     }
 
     pub(super) fn statuses(&self) -> BTreeMap<WriteId, Status> {
-        self.ids.iter().filter_map(|(&id, &s)| Some((id, self.status_of(s)?))).collect()
+        self.ids.iter().map(|(&id, &s)| (id, self.status_of(s))).collect()
     }
 
     /// Grant write `id`'s span (notes/write-path.md §1 L3): `Nothing` where the settled walk does
@@ -1700,7 +1701,7 @@ impl Walk {
     /// closed); else `Never`. O(the writes on its hops).
     pub(super) fn span(&self, id: &WriteId) -> Span {
         let Some(&s) = self.ids.get(id) else { return Span::Nothing };
-        if self.status_of(s) != Some(Status::Applied) {
+        if self.status_of(s) != Status::Applied {
             return Span::Nothing;
         }
         let it = self.it(s);
@@ -1794,7 +1795,7 @@ impl Walk {
     /// part applies nowhere).
     pub(super) fn would_apply(&self, id: &WriteId, old: Option<Grant>) -> bool {
         let Some(it) = self.ids.get(id).map(|&s| self.it(s)) else { return false };
-        if !it.live || !it.well || it.dropped.is_some() || it.seeded || it.verdict == Some(Verdict::Void) {
+        if !it.well || it.dropped.is_some() || it.seeded || it.verdict == Some(Verdict::Void) {
             return false;
         }
         let by = if it.finalize {
@@ -1809,7 +1810,7 @@ impl Walk {
     /// The lowering whose drops hold part `id` (`None`: not dropped, or a trusted write's seed).
     pub(super) fn dropped_by(&self, id: &WriteId) -> Option<WriteId> {
         let it = self.it(*self.ids.get(id)?);
-        it.dropped.filter(|_| it.live).map(|d| self.it(d).id)
+        it.dropped.map(|d| self.it(d).id)
     }
 
     /// How the settled walk applies part `id` (`None`: held, not applied; not held).
