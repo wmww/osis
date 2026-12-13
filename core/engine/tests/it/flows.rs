@@ -1923,6 +1923,32 @@ fn a_current_secret_boxed_at_another_epoch_leaves_wraps_under_it_standing() {
     assert!(lp.peers[0].engine.wrap_for(&osis_engine::sync::Unit::thing(d), &b, &wrap).unwrap(), "a wrap under the current epoch is one for d");
 }
 
+// spec/keys.md §9 (Reading-only secrets: they prove opens to fetch), spec/sync-opens.md §6: a
+// sync secret held for reading only, at an epoch older than the head, is one of the node's
+// credentials of the thing's unit, signing no deposit; a peer serves its proof that epoch's
+// superseding entries (notes/never-held.md rule 1 rests on it).
+#[test]
+fn a_reading_only_sync_secret_proves_an_open() {
+    let (mut lp, ps, d) = granted(2, &[(1, Role::Read)]);
+    let pa = ps[0];
+    let old = osis_crypto::Secret32::from_bytes([0xab; 32]);
+    let e = osis_crypto::Epoch::derive(&d, Role::Sync, 0, &old).unwrap();
+    let mut v = osis_keys::ThingEpochs::default();
+    v.sync.set_secret(e, old);
+    v.sync.set_established(e, osis_keys::Provenance::Fixed);
+    let rc = osis_keys::Recipient { holder: pa, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&lp.peers[0].engine.get_typed(&pa, &ct::KEYS).unwrap().unwrap()).unwrap(), floor: 0 };
+    let w = osis_keys::box_holder(&d, &v, &osis_keys::HistoryBoxes::new(), &rc, &BTreeSet::from([Role::Sync]), &mut osis_crypto::SeededRng::from_u64(5)).unwrap().unwrap();
+    let mut s = ct::Secrets::default();
+    w.apply(&mut s);
+    let forged = stranger_secrets(&mut lp, d, &s);
+    lp.peers[0].receive(&forged, Vec::new()).unwrap();
+    assert!(lp.peers[0].engine.epochs(&d).unwrap().sync.is_reading_only(&e), "reading-only");
+    let c = lp.peers[0].engine.read_credentials(&osis_engine::sync::Unit::thing(d)).unwrap().unwrap();
+    let held = c.held.iter().find(|h| h.epoch == e).expect("its proof among the credentials");
+    assert!(held.deposit.is_none(), "it signs no deposit");
+    assert_eq!(lp.peers[0].engine.credential_epoch(&osis_engine::sync::Unit::thing(d), Some(&held.sync_pk), None).unwrap(), Some((Role::Sync, e)), "an open by it is outdated at its epoch");
+}
+
 // spec/validity.md §1.7 Frontier (commit IDs only, never counters): a lowerer lists C's held
 // edit by its commit ID, whatever thing it is under.
 #[test]

@@ -32,19 +32,24 @@
 \*   units with their presence rows, held entries); what is served again is held again. A pass
 \*   rule judging none keeps only the entries served by what it took and its coverage, and
 \*   neither proves with reading-only secrets nor judges again until a new entry arrives (dec).
+\* Lag (a pass that ends with nothing more served, as N can tell it): "none", a source serves
+\*   by N's proofs as they are now; otherwise by the proofs it took (pv: N's proofs at its last
+\*   Settle, an exchange of filters and Hits), and a pass ends once N holds what the sources
+\*   serve (heard out): "naive" so alone, "settled" also with its proofs as they are taken (the
+\*   end waits for the exchange). A claim of N's own at the head serves at once (not lagged).
 \* N joins (starts following T) at any point; Done ends the world once N is overlooked nowhere.
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Rule, Cover, Copies, All, ProveRO, MaxE, MaxCur, LMax, Steps
+CONSTANTS Rule, Cover, Copies, All, ProveRO, MaxE, MaxCur, LMax, Steps, Lag
 
 VARIABLES ents, cur, dl, hl, mStand, lo, done, rM, rH,
           on, hd, tk, ro, units, rows, dec,
-          passed, s1, pact, pset, pws, paft,
+          passed, s1, pact, pset, pws, paft, pv,
           waiting, wcnt, lat, fol, cyc, post
 
 world == <<ents, cur, dl, hl, mStand, lo, done, rM, rH>>
 node == <<on, hd, tk, ro, units, rows, dec>>
-pass == <<passed, s1, pact, pset, pws, paft>>
+pass == <<passed, s1, pact, pset, pws, paft, pv>>
 meter == <<waiting, wcnt, lat, fol, cyc>>
 vars == <<world, node, pass, meter, post>>
 
@@ -91,24 +96,28 @@ RoleFull == RoleOf(Idx)
 AtHead == \E i \in Idx : ents[i].at = cur /\ \E b \in ents[i].box : b[1] = "N"
 CovNow(head) == head \/ (rM /\ mStand) \/ (rH /\ hl >= 1)
 Proofs(H, T, me, p) == {e \in Ep : <<1, e>> \in (IF p THEN Clo(H, T, me) ELSE T) /\ \E i \in H : ents[i].at = e /\ \E b \in ents[i].box : Lv(b, me) >= 1}
-Outdated(H, T, me, p) == {i \in Idx : ents[i].w \in Proofs(H, T, me, p) \/ (Copies /\ ents[i].cw \in Proofs(H, T, me, p))}
+Outdated(P) == {i \in Idx : ents[i].w \in P \/ (Copies /\ ents[i].cw \in P)}
 LastIdx(k) == LET I == {i \in Idx : ents[i].k = k} IN IF I = {} THEN 0 ELSE MaxS(I)
 HEver == LastIdx("grantH") > 0
-ServedAs(H, T, me, head, dever, p) ==
+\* P: the proofs the sources serve by
+ServedAs(P, head, dever) ==
   IF CovNow(head) THEN Idx
-  ELSE CASE Cover = "ever" -> IF dever \/ rM \/ (rH /\ HEver) THEN Idx ELSE Outdated(H, T, me, p)
-         [] Cover = "narrow" -> Outdated(H, T, me, p) \cup (IF rM THEN 1..LastIdx("lowerM") ELSE {})
+  ELSE CASE Cover = "ever" -> IF dever \/ rM \/ (rH /\ HEver) THEN Idx ELSE Outdated(P)
+         [] Cover = "narrow" -> Outdated(P) \cup (IF rM THEN 1..LastIdx("lowerM") ELSE {})
                                 \cup (IF rH /\ HEver THEN 1..LastIdx("removeH") ELSE {})
-         [] OTHER -> Outdated(H, T, me, p)
-ServedP(p) == IF on THEN ServedAs(hd, tk \cup ro, "N", AtHead, LastIdx("grantN") > 0, p) ELSE {}
+         [] OTHER -> Outdated(P)
+NProofs(p) == Proofs(hd, tk \cup ro, "N", p)
+ServedP(p) == IF on THEN ServedAs(NProofs(p), AtHead, LastIdx("grantN") > 0) ELSE {}
 \* undecided, N proves with every secret it can compute; once a pass judged it no role, only
 \* with what it took
-Served == ServedP(ProveRO /\ ~dec)
+ProofsNow == NProofs(ProveRO /\ ~dec)
+Served == IF Lag = "none" THEN ServedP(ProveRO /\ ~dec)
+          ELSE IF on THEN ServedAs(pv, AtHead, LastIdx("grantN") > 0) ELSE {}
 
 \* ---- the twin: joined now, given N's roles now and never more ----
 IdealTk == {s \in Secrets : s[1] <= RoleFull /\ s[2] <= cur}
 RECURSIVE TwinIt(_, _)
-TwinIt(k, H) == IF k = 0 THEN H ELSE TwinIt(k - 1, ServedAs(H, IdealTk, "Z", dl >= 1, dl >= 1, FALSE))
+TwinIt(k, H) == IF k = 0 THEN H ELSE TwinIt(k - 1, ServedAs(Proofs(H, IdealTk, "Z", FALSE), dl >= 1, dl >= 1))
 TwinHeld == TwinIt(MaxE, {})
 TwinOpens == Opn(TwinHeld, Clo(TwinHeld, IdealTk, "Z"), "Z", TRUE)
 NOpens == Opn(hd, Clo(hd, tk \cup ro, "N"), "N", TRUE)
@@ -139,7 +148,8 @@ Judge(H, ws) ==
          LET S == SN(H, tk) IN
          J(IF ~All \/ AllReached(H, S) THEN RoleOf(Opn(H, S, "N", TRUE)) ELSE 0, S, tk)
 
-\* trim: at a complete pass's end, judged to hold nothing, N keeps only the entries served now.
+\* trim: at a complete pass's end, judged to hold nothing, N keeps only the entries served by
+\* what it took and its coverage; with Lag, once its sources took its proofs so (Trim).
 Apply(j, wc, trim) ==
   IF j.fg
   THEN /\ hd' = {} /\ tk' = {} /\ ro' = {} /\ units' = FALSE /\ rows' = FALSE
@@ -152,7 +162,7 @@ Apply(j, wc, trim) ==
        /\ IF waiting /\ HasRead(j.tk)
           THEN lat' = Max2(lat, wc) /\ waiting' = FALSE
           ELSE UNCHANGED <<lat, waiting>>
-       /\ hd' = IF trim /\ j.dn THEN hd \cap ServedP(FALSE) ELSE hd
+       /\ hd' = IF trim /\ j.dn /\ Lag = "none" THEN hd \cap ServedP(FALSE) ELSE hd
        /\ dec' = (trim /\ j.dn)
        /\ UNCHANGED <<fol, cyc>>
 
@@ -171,7 +181,7 @@ Write(e) ==
      /\ waiting' = up
      /\ wcnt' = 0
   /\ paft' = FALSE  \* a pass begun before this write does not count
-  /\ UNCHANGED <<done, rM, rH, node, passed, s1, pact, pset, pws, lat, fol, cyc>>
+  /\ UNCHANGED <<done, rM, rH, node, passed, s1, pact, pset, pws, pv, lat, fol, cyc>>
 
 Room == ~done /\ Len(ents) < MaxE
 CanRot == Room /\ cur < MaxCur
@@ -202,11 +212,14 @@ Serve == on /\ \E i \in Served \ hd : hd' = hd \cup {i}
          /\ dec' = FALSE  \* a new entry is judged afresh
          /\ UNCHANGED <<world, on, tk, ro, units, rows, pass, meter>>
 \* after Done, N fetches what it is served before it begins or ends a pass (a fair schedule)
-First == done => Served \subseteq hd
+First == done => Served \subseteq hd /\ (Lag # "none" => pv = ProofsNow /\ ~(dec /\ ~(hd \subseteq ServedP(FALSE))))
+\* N's sources take its proofs as they are now (an exchange: filter, test, Hit)
+Settle == on /\ Lag # "none" /\ pv # ProofsNow /\ pv' = ProofsNow
+          /\ UNCHANGED <<world, node, passed, s1, pact, pset, pws, paft, meter>>
 PassBegin == on /\ First /\ ~pact /\ pact' = TRUE /\ pset' = Served
              /\ pws' = s1 /\ paft' = waiting
-             /\ UNCHANGED <<world, node, passed, s1, meter>>
-PassEnd == on /\ First /\ pact /\ pset \subseteq hd
+             /\ UNCHANGED <<world, node, passed, s1, pv, meter>>
+PassEnd == on /\ First /\ pact /\ pset \subseteq hd /\ (Lag = "settled" => pv = ProofsNow)
            /\ LET wc == IF waiting /\ paft /\ ~lo THEN Min2(wcnt + 1, 3) ELSE wcnt IN
               /\ wcnt' = wc
               \* a pass ending with more to fetch (its own entries gave N a new proof) judges nothing
@@ -217,24 +230,29 @@ PassEnd == on /\ First /\ pact /\ pset \subseteq hd
                  ELSE LET j == Judge(hd, pws) IN
                       /\ Apply(j, wc, Rule # "main")
                       /\ IF j.fg THEN TRUE ELSE pact' = FALSE /\ passed' = TRUE /\ s1' = TRUE
-           /\ UNCHANGED <<world, on, pset, pws, paft>>
+           /\ UNCHANGED <<world, on, pset, pws, paft, pv>>
 \* a pass whose source stops serving an entry it began with never completes
 PassLost == on /\ pact /\ ~(pset \subseteq hd) /\ ~(pset \subseteq Served) /\ pact' = FALSE
-            /\ UNCHANGED <<world, node, passed, s1, pset, pws, paft, meter>>
+            /\ UNCHANGED <<world, node, passed, s1, pset, pws, paft, pv, meter>>
 JudgeNow == on /\ First /\ Immediate
             /\ LET j == Judge(hd, TRUE) IN
                /\ (j.fg \/ j.tk # tk \/ j.ro # ro)
                /\ Apply(j, wcnt, FALSE)
                /\ IF j.fg THEN TRUE ELSE UNCHANGED <<pact, passed, s1>>
-            /\ UNCHANGED <<world, on, pset, pws, paft, wcnt>>
-Node == Join \/ Serve \/ PassBegin \/ PassEnd \/ PassLost \/ JudgeNow
+            /\ UNCHANGED <<world, on, pset, pws, paft, pv, wcnt>>
+\* judged none, N drops what it is no longer served once its sources took its proofs without
+\* the reading-only ones (else they serve the entries again, each a new entry: a loop)
+Trim == on /\ Lag # "none" /\ dec /\ pv = ProofsNow /\ ~(hd \subseteq ServedP(FALSE))
+        /\ hd' = hd \cap ServedP(FALSE)
+        /\ UNCHANGED <<world, on, tk, ro, units, rows, dec, pass, meter>>
+Node == Join \/ Serve \/ Settle \/ Trim \/ PassBegin \/ PassEnd \/ PassLost \/ JudgeNow
 
 Init == /\ ents = <<[k |-> "mint", lv |-> 0, w |-> 0, at |-> 0, cw |-> 0, box |-> {}]>>
         /\ cur = 0 /\ dl = 0 /\ hl = 0 /\ mStand = TRUE /\ lo = FALSE /\ done = FALSE
         /\ rM \in BOOLEAN /\ rH \in BOOLEAN
         /\ on = FALSE /\ dec = FALSE /\ hd = {} /\ tk = {} /\ ro = {} /\ units = FALSE /\ rows = FALSE
         /\ passed = FALSE /\ s1 = FALSE /\ pact = FALSE /\ pset = {}
-        /\ pws = FALSE /\ paft = FALSE
+        /\ pws = FALSE /\ paft = FALSE /\ pv = {}
         /\ waiting = rM /\ wcnt = 0 /\ lat = 0 /\ fol = 0 /\ cyc = 0 /\ post = 0
 
 \* post: N's steps since Done, up to Steps
@@ -245,6 +263,7 @@ Spec == Init /\ [][Next]_vars
 \* ---- properties ----
 \* Quiet: after quiet, nothing to serve, a pass ended, and judging changes nothing.
 Settled == /\ done /\ on /\ Served \subseteq hd /\ (Immediate \/ passed)
+           /\ (Lag # "none" => pv = ProofsNow)
            /\ IF ~Immediate /\ dec THEN tk = {} /\ ro = {} /\ hd \subseteq ServedP(FALSE)
               ELSE LET j == Judge(hd, s1) IN
                    /\ ~j.fg /\ j.tk = tk /\ j.ro = ro

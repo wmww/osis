@@ -16,7 +16,7 @@ Option: on a loss to none drop every secret and credential and the thing whole; 
 - Keeping sync secrets beyond the role only where an own thing holds a grant there, alive or ended, passes every crate test; its test needs the whole drop.
 
 ## Direction
-The rule in notes/never-held.md, checked by core/test/tla/keys/NeverHeld.tla: open the thing's role entries with every secret the node can compute (claims, boxes to holders it reads, derivation), for reading only; take only at the end of a complete pass that ends with nothing more served, on the role over every held role entry, and only where all of them open and every sync epoch they name is reached; forget whole on a loss to none; judged none, keep only what coverage and taken secrets serve; serve a stub to a holder's readers only up to the write ending that holder's grant. First read: one pass. A never-held node follows the same rule, so no marker.
+The rule in notes/never-held.md, checked by core/test/tla/keys/NeverHeld.tla (its premises checked against the engine there). Building it needs three things the engine and osis-sync lack (notes/never-held.md, What the engine lacks): reading-only secrets beside an applied box, a pass end waiting for the node's proofs to be taken, and per-entry stub service.
 
 What failed before, and why (both on local branches, not landed):
 - **Third option** (above): no gate, so a node forgotten whole derives on the record before the lowering opens, and loops (model: `NHC_third`, `NHC_third_live`).

@@ -110,6 +110,7 @@ instances=(
   "cutepoch keys CutEpoch CE_carryall.cfg fail:Bound"        # negative control: history carrying every unbacked epoch held: a removed writer's rotations alone grow it
   "cutepoch keys CutEpoch CE_probe.cfg fail:Probe"           # probe: an honest write under the removed writer's epoch is read where the removal is held
   "neverheld keys NeverHeld NH_fix4.cfg pass"               # notes/never-held.md: the rule (4 writes; NH_fix, 5 writes, by hand)
+  "neverheld keys NeverHeld NHC_lag_naive.cfg fail:Bound"    # negative control: judged on a pass begun after the last new proof, before its sources took it
   "neverheld keys NeverHeld NHC_fix_nopass.cfg fail:Bound"   # negative control: judged at once: a mint admin's reader derives on the record before the lowering opens
   "neverheld keys NeverHeld NHC_fix_now.cfg fail:QSecrets"   # negative control: coverage by roles now: a derived-role reader of M is never served the lowering
   "neverheld keys NeverHeld NHC_main.cfg fail:Bound"         # today: takes on what it opened so far

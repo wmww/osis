@@ -21,13 +21,16 @@ Thing T, read alone. A (admin) removes W (writer) once (R: a rotation boxing the
 Not modelled: several roles, forks (the keyset's names: spec/validity.md §5.4, `ForkIntake`), floors, stores and deposits, W's lists and history boxes, snapshots.
 
 ## Never held (`NeverHeld.tla`)
-The rule of notes/never-held.md and the rules it replaces; the module header says what is modelled. `Rule` (main, third, gate1, two, fix, fixNoPass, roster), `Cover` (ever, narrow, now), `Copies` (a deciding write also under its holder's grant commit's epoch), `All` (take only where every held role entry opens and every epoch they name is reached), `ProveRO` (prove older epochs with reading-only secrets while undecided), `MaxE` entries (the mint among them), `MaxCur` 3, `LMax` passes, `Steps` (N's steps after Done before `Live` asks it settled; 0 off). Invariants: `QSecrets`, `QHeld`, `QOpens` (at quiet N holds, keeps and opens what a twin given its roles now does), `NoLoop`, `Bound`, `Latency`, `Live`.
+The rule of notes/never-held.md and the rules it replaces; the module header says what is modelled. `Rule` (main, third, gate1, two, fix, fixNoPass, roster), `Cover` (ever, narrow, now), `Copies` (a deciding write also under its holder's grant commit's epoch), `All` (take only where every held role entry opens and every epoch they name is reached), `ProveRO` (prove older epochs with reading-only secrets while undecided), `MaxE` entries (the mint among them), `MaxCur` 3, `LMax` passes, `Steps` (N's steps after Done before `Live` asks it settled; 0 off), `Lag` (none: sources serve by N's proofs as they are; naive: by the proofs they took, a pass ending heard out; settled: and ending only once they took N's proofs as they are). Invariants: `QSecrets`, `QHeld`, `QOpens` (at quiet N holds, keeps and opens what a twin given its roles now does), `NoLoop`, `Bound`, `Latency`, `Live`.
 
 | cfg | setting | result | distinct states |
 |---|---|---|---|
 | NH_fix | fix, narrow, copies, all, ProveRO, 5 entries | pass | 5,152,545 |
 | NH_fix4 | NH_fix at 4 entries, `Live` (12 steps) | pass | 786,170 |
 | NH_fix_nocopy | NH_fix without copies | pass | 5,055,326 |
+| NH_lag | NH_fix, `Lag` settled (by hand: 3,500 CPU-s) | pass | 13,900,330 |
+| NH_lag4 | NH_fix4, `Lag` settled, `Live` at 22 steps (by hand: 660 CPU-s) | pass | 1,983,730 |
+| NHC_lag_naive | NH_fix4, `Lag` naive | fails `Bound`: joining after its removal, judged before its claim's older proof is taken | 620,125 |
 | NHC_fix_noall | NH_fix without `All` | fails `QSecrets`: overlooked, then removed under the epoch it missed, N keeps its old sync secret | 2,711,649 |
 | NHC_fix_noro | NH_fix without `ProveRO` | fails `Bound`: joining after its removal, N is served M's coverage only up to the lowering; its own claim would have proved the epoch the removal lies under | 552,058 |
 | NHC_fix_ever | NH_fix, coverage ever | fails `QHeld`: a removed N is served T's entries for good | 1,246,362 |
