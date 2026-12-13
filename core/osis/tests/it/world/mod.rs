@@ -451,6 +451,16 @@ impl World {
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
             let heard = self.log.heard.get(&p);
             assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no holders");
+            // a reader on the party's side whose keys it lacks (a grant received without its
+            // carried keyset) its rotation leaves out, to be re-sealed once they come (spec/keys.md
+            // §12 Seal); on its side only it holds that epoch, so the reader may stay stranded
+            // by its rotation until the party is back
+            for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
+                if self.db(p).keys(self.party(j)).is_err() {
+                    let by = osis::internals::core_types::StrandedBy { party: osis::Weak(self.party(p)), did: osis::internals::core_types::StrandAct::LeftOut };
+                    self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && x.by.iter().all(|b| *b == by)));
+                }
+            }
             drops.push((p, unheard, unseen));
         }
         for i in 0..self.nodes.len() {
