@@ -19,7 +19,9 @@
 \*   "none": never; "shown": some source shows e (a blob row kept while shown);
 \*   "ground": no source shows R (until what decides it moves);
 \*   "both": some source shows e and none shows R (a memo that ends once
-\*           nothing could bring e back).
+\*           nothing could bring e back);
+\*   "copy": some source shows e, keeping its pending copy ("copy"): what
+\*           the copy awaits is fetched and applies it, as a pending one's.
 EXTENDS Naturals
 
 CONSTANTS Rule, Hide, Memo, Flips
@@ -62,7 +64,10 @@ LSet(x) ==
   /\ lshow' = IF need THEN lshow \cup {x} ELSE lshow \ {x}
   /\ UNCHANGED <<need, flips, know, hE, hR, memo>>
 
-WantE(r) == IF know[r] = "app" THEN need ELSE ~memo[r]
+WantE(r) ==
+  CASE know[r] = "app"  -> need
+    [] know[r] = "copy" -> FALSE
+    [] OTHER            -> ~memo[r]
 
 FetchE(r) ==
   /\ ~hE[r]
@@ -76,7 +81,7 @@ FetchE(r) ==
 FetchR(r) ==
   /\ ~hR[r]
   /\ Shown(r, "R")
-  /\ know[r] = "pend" \/ (know[r] = "app" /\ need)
+  /\ know[r] \in {"pend", "copy"} \/ (know[r] = "app" /\ need)
   /\ hR' = [hR EXCEPT ![r] = TRUE]
   /\ know' = [know EXCEPT ![r] = "app"]
   /\ UNCHANGED <<need, flips, lshow, hE, memo>>
@@ -97,10 +102,17 @@ UnjudgedDrop(r) ==
   /\ CASE Rule = "shown" -> ~Shown(r, "e")
        [] Rule = "pass"  -> ~Shown(r, "R")
        [] OTHER          -> FALSE
-  /\ know' = [know EXCEPT ![r] = "none"]
+  /\ know' = [know EXCEPT ![r] = IF Memo = "copy" /\ Shown(r, "e") THEN "copy" ELSE "none"]
   /\ hE' = [hE EXCEPT ![r] = FALSE]
-  /\ memo' = [memo EXCEPT ![r] = Memo # "none"]
+  /\ memo' = [memo EXCEPT ![r] = Memo \notin {"none", "copy"}]
   /\ UNCHANGED <<need, flips, lshow, hR>>
+
+\* A kept copy goes once no source shows e.
+CopyGone(r) ==
+  /\ know[r] = "copy"
+  /\ ~Shown(r, "e")
+  /\ know' = [know EXCEPT ![r] = "none"]
+  /\ UNCHANGED <<need, flips, lshow, hE, hR, memo>>
 
 Forget(r) ==
   /\ memo[r]
@@ -111,12 +123,12 @@ Forget(r) ==
 Next ==
   \/ Flip
   \/ \E x \in {"e", "R"} : LSet(x)
-  \/ \E r \in Readers : FetchE(r) \/ FetchR(r) \/ JudgedDrop(r) \/ UnjudgedDrop(r) \/ Forget(r)
+  \/ \E r \in Readers : FetchE(r) \/ FetchR(r) \/ JudgedDrop(r) \/ UnjudgedDrop(r) \/ Forget(r) \/ CopyGone(r)
 
 Fairness ==
   /\ \A x \in {"e", "R"} : WF_vars(LSet(x))
   /\ \A r \in Readers : WF_vars(FetchE(r)) /\ WF_vars(FetchR(r)) /\ WF_vars(JudgedDrop(r))
-                        /\ WF_vars(UnjudgedDrop(r)) /\ WF_vars(Forget(r))
+                        /\ WF_vars(UnjudgedDrop(r)) /\ WF_vars(Forget(r)) /\ WF_vars(CopyGone(r))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

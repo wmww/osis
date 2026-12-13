@@ -51,7 +51,7 @@ Holder H at node N; N receives in any order the writes deciding H's grant or cre
 | RTC_grows | fails `Told`: ending judged at logging misses an entry judged later |
 
 ## Unjudged.tla
-A logger L stands by entry e (a minting) while its judgement needs it and logs with it record blob R, which a receiver needs to judge e; L's need flips up to `Flips` times, and between flips it logs or drops e and R one at a time in any order. Readers r1, r2 meet L and each other. A reader holding e without R pends it; holding both it has applied e and judges as L does. `Rule`: what ends a pending entry ("keep": nothing, today; "shown": no source shows e; "pass": no source shows R, in the code a complete pass begun after it came ended still pending). `Hide`: a reader shows e only once applied (FALSE: today, every entry its store holds). `Memo`: after such a drop e is not fetched again while ("none") never, ("shown") a source shows e, ("ground") no source shows R, ("both") a source shows e and none shows R. Property `Agree` (liveness): each reader comes to hold e exactly while L needs it.
+A logger L stands by entry e (a minting) while its judgement needs it and logs with it record blob R, which a receiver needs to judge e; L's need flips up to `Flips` times, and between flips it logs or drops e and R one at a time in any order. Readers r1, r2 meet L and each other. A reader holding e without R pends it; holding both it has applied e and judges as L does. `Rule`: what ends a pending entry ("keep": nothing, today; "shown": no source shows e; "pass": no source shows R, in the code a complete pass begun after it came ended still pending). `Hide`: a reader shows e only once applied (FALSE: today, every entry its store holds). `Memo`: after such a drop e is not fetched again while ("none") never, ("shown") a source shows e, ("ground") no source shows R, ("both") a source shows e and none shows R; ("copy") a source shows e, the reader keeping its pending copy meanwhile, which fetches R as a pending one does and applies. Property `Agree` (liveness): each reader comes to hold e exactly while L needs it.
 
 | cfg | result |
 |---|---|
@@ -61,6 +61,7 @@ A logger L stands by entry e (a minting) while its judgement needs it and logs w
 | UJC_pass | fails `Agree`: r1 drops e, fetches it back from r2, which drops it and fetches it from r1, for good |
 | UJC_pass_memo | fails `Agree`: both drop e before L shows R; L shows e throughout, so neither fetches it again |
 | UJ_pass_ground, UJ_pass_both | pass, 615 |
+| UJ_pass_copy | pass, 624; fails `Agree` if a kept copy does not fetch R (a record learned only for a pending commit) |
 
 ## Not modelled
 Several bodies, stores or units (Unjudged: no store; a store keeps what no writer deletes, so under rule "shown" its readers keep a withdrawn deposit while it does); readers meeting directly in Converge (Want by ID); the missing set's forgetting; Deletes by stale writers of other units, and a change of head as ground; fork exclusion; wraps and claims in Routes (H opens exactly R, X and C), several ended holders or nodes, a derived epoch's base rotating (never a sharing point's sync epoch, notes/convergence-design.md Faces).
