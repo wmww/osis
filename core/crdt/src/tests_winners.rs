@@ -1304,3 +1304,57 @@ fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     assert_eq!(ix.date(&body(0).c).unwrap(), None);
     assert_eq!(ix.check().unwrap(), Ok(()));
 }
+
+/// §5.6, §4.8: a map dot's records are one entry, so its winners are those of their join. A set
+/// element in one record and the value removal hiding it in another (each write in its own
+/// record, as prune leaves them) is hidden: its write does not win. Fails with each record
+/// walked alone (`joined_entries`' dot grouping).
+#[test]
+fn a_map_dots_records_win_as_their_join() {
+    use crate::fragment::{Eid, Entry, Map};
+    let b = Value::Strong(Tid::from_bytes([2; 15]));
+    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
+    let c = Stamp::new(ts(2), x(), 9);
+    let rec = |key: Option<Value>, created: Option<Stamp>, set: Fragment| (Eid::new(c.dot.clone(), key), Entry { reset: None, frag: Some(Box::new(set)), created });
+    let elem = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
+    let removal = set_of(vec![(Dot::new(x(), 7), removal_at(&Stamp::new(ts(5), x(), 7), b, 4))]);
+    let two = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([rec(None, None, removal.clone()), rec(Some(s_("k")), Some(c.clone()), elem.clone())])));
+    let mut pruned = two.clone();
+    pruned.prune(None, &mut crate::Changes::new());
+    assert_eq!(pruned, two, "canonical: each write in its own record");
+    let one = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([rec(Some(s_("k")), Some(c.clone()), joined(&elem, &removal))])));
+    assert_eq!(two.winners(), one.winners());
+    assert!(!two.winners().iter().any(|w| w.stamp == s), "the hidden element's write wins nowhere");
+}
+
+fn s_(v: &str) -> Value {
+    Value::Str(v.into())
+}
+
+/// §7 The embedding is the register's, §4.8: an embedded char's creation is register write `s`,
+/// which no delete beats: with every char of the embedding deleted, `s` still wins at the text's
+/// position. Fails with a text creation under a delete left out whatever its source.
+#[test]
+fn a_deleted_embedded_char_is_still_its_register_write() {
+    let st = Stamp::new(ts(5), x(), 3);
+    let mut t = embedded_text_under(&st, ts(5), &[(1, 'a')], Some(st.clone()));
+    let Fragment::Seq(seq) = &mut t else { unreachable!() };
+    let del = Stamp::new(ts(7), x(), 8);
+    let mut elems = seq.elems().clone();
+    elems.values_mut().for_each(|e| e.deleted = Some((del.clone(), true)));
+    let t = Fragment::Seq(Seq::new(true, Meta { reset: Some(st.clone()), ..Meta::default() }, elems));
+    let w = t.winners();
+    assert!(w.contains(&Won { path: vec![], kind: Kind::Value, stamp: st }), "{w:?}");
+    assert!(w.iter().any(|x| x.kind == Kind::Delete && x.stamp == del), "the delete wins too");
+}
+
+/// §5.6: `keyed_resets` sees a keyed record's reset, never a key-erased one's (an erased
+/// tombstone names no key, so any aspect may hold it).
+#[test]
+fn keyed_resets_are_keyed_records_resets_alone() {
+    use crate::fragment::{Eid, Entry, Map};
+    let d = Dot::new(x(), 1);
+    let tomb = |key: Option<Value>| Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d.clone(), key), Entry::tomb(&Stamp::new(ts(4), x(), 2)))])));
+    assert!(tomb(Some(s_("k"))).keyed_resets());
+    assert!(!tomb(None).keyed_resets());
+}
