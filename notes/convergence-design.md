@@ -56,7 +56,7 @@ How each known divergence falls under the principle.
 | A left-out holder (issues/waits-on-a-designated-node.md) | any holder relays its Stranded report, any reader re-seals it |
 | Differential: a stub dropping a record blob a role entry then awaits | the blob's verdict reads what awaits its records: kept, and fetched again where shown, while one it carries is awaited. Built |
 | Retention state of an aspect dropped with its last valid body | what retention derives from an aspect is a function of the commits held there, valid or not; today `bounds::expiring_held` keeps it while a commit with an end is held; piece 2 keys it by held commits |
-| Freed links, `role_unheld`, pieces under an old unit, deposits clearing | instances to build, no rules (issues/sync-unbuilt.md) |
+| Freed links, pieces under an old unit, deposits clearing | instances to build, no rules (issues/sync-unbuilt.md) |
 
 ## Rules
 1. **Rows and re-judgement** (spec/sync-judgement.md §4 Rows and Wants; built in sync, part built in the engine): rows per shown entry, verdicts re-judged as inputs move, a verdict turning take fetching where a row is and asking readers by ID where none is, a body fetched to check a drop judged before anything reads it, the missing set's forgetting.
