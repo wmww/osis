@@ -512,14 +512,16 @@ fn orders_history(seed: u64) -> usize {
     for (a, c) in &third {
         send_carried(&mut lp, *a, 3, &[*c]);
     }
-    // default sides follow arrival order (`walk_sides`): both take the walk's
-    walk_sides(&mut lp.peers[4]);
-    for round in 0.. {
-        assert!(round < 50, "seed {seed}: taking the walk's sides never settles");
-        if !lp.peers[3].engine.forks(usize::MAX).0.iter().any(|d| d.side.is_some_and(|s| s.trust)) {
-            break;
+    // default sides follow arrival order: both take the walk's (`walk_sides`) in every fork
+    // told, and in those a choice then tells
+    for r in [4, 3] {
+        for round in 0.. {
+            assert!(round < 50, "seed {seed}: taking the walk's sides never settles");
+            if !lp.peers[r].engine.forks(usize::MAX).0.iter().any(|d| d.side.is_some_and(|s| s.trust)) {
+                break;
+            }
+            walk_sides(&mut lp.peers[r]);
         }
-        walk_sides(&mut lp.peers[3]);
     }
     for (name, on) in [("P", p), ("t", t)] {
         assert_eq!(lp.peers[3].engine.roster(&on), lp.peers[4].engine.roster(&on), "seed {seed}: readers 3 and 4 read {name}'s roster unlike");
@@ -895,15 +897,64 @@ fn crossed_read_as_walk(order: [usize; 4]) -> bool {
     (r.contains_key(&ps[0]), r.contains_key(&ps[1]), r.contains_key(&ps[2])) == (false, true, false)
 }
 
-// spec/validity.md §5.2 The counter-removal is a side: the reader holds a's and c's removals
-// of b, then b's of c, which seeds c's, then b's of a, which seeds both: both recorded trusted
-// (held first), each one alone enough to drop b's removals, so trusting either changes nothing
-// beside the other. Choosing b's removal of a drops both, and the walk differs: both are told.
-// Fails where a side is told only as an open fork of the walk trusting the rest (each hides the
-// other: neither listed, the reader keeps a and c).
+// spec/validity.md §5.2 Sides decide together: the reader holds a's and c's removals of b,
+// then b's of c, which seeds c's, then b's of a, which seeds both: both recorded trusted (held
+// first), each one alone enough to drop b's removals, so trusting either changes nothing beside
+// the other. Trusting neither reads otherwise: both are told. Fails where a side is judged
+// against the others still trusted (each hides the other: neither listed, the reader keeps a
+// and c).
 #[test]
 fn two_sides_taking_one_seed_are_both_told() {
     assert!(crossed_read_as_walk([1, 3, 2, 0]));
+}
+
+// spec/validity.md §5.4 Fork lowerings: the reader holds a's and c's removals of b, then b's of
+// a, a seed of both, and of c: both recorded trusted (held first), each alone enough to keep a
+// and c. b's removal of a, signed with authority, is defeated (b's of c is not: in this reading
+// b holds no admin by then). Fails where the forks a side decides are read only beside the rest
+// of the trust set: each hides the other, nothing is defeated, and b's rotation leaving a out
+// would be taken in though the reading keeps a admin.
+#[test]
+fn two_sides_taking_one_seed_defeat_it() {
+    let (mut lp, _, _, made) = crossed_removals();
+    for i in [1, 3, 0, 2] {
+        send_carried(&mut lp, made[i].0, 3, &[made[i].1]);
+    }
+    let defeated: BTreeSet<CommitId> = lp.peers[3].engine.core.ix.defeated.iter().copied().collect();
+    assert_eq!(defeated, BTreeSet::from([made[0].1]));
+}
+
+// spec/validity.md §5.2 Sides decide together: c grants itself admin on t through P (g) and
+// removes k there along it (l); a, holding neither, lowers c on P to read and then removes it,
+// each taking g, a grant: neither has a counter-removal. The walk applies l by the verdict it got
+// while g stood. The reader holds a's two first, then g (both recorded trusted, held first),
+// then l: trusting either drops g and l with it, so they decide together and both are told,
+// and taking the walk's side it reads l applied. forks::orders_read_alike_large seed
+// 129050663671. Fails where a side is told only when choosing a counter-removal changes the
+// reading (none here: the reader keeps k).
+#[test]
+fn two_sides_taking_one_grant_are_both_told() {
+    let (mut lp, ps, p, t) = orders_world();
+    let (a, c, k) = (ps[0], ps[2], ps[5]);
+    let made = |lp: &mut LocalPeer, w: usize, f: &dyn Fn(&mut osis_engine::Engine)| {
+        lp.advance(1000);
+        let before = ids(lp, w);
+        f(&mut lp.peers[w].engine);
+        new_ids(lp, w, &before)
+    };
+    let g = made(&mut lp, 2, &|e| { e.grant(&t, &c, &grant_of(Role::Admin)).unwrap(); });
+    let l = made(&mut lp, 2, &|e| { e.lower(&t, &Lowering { holder: k, new: None, retain: None }).unwrap(); });
+    let r1 = made(&mut lp, 0, &|e| { e.lower(&p, &Lowering { holder: c, new: Some(grant_of(Role::Read)), retain: None }).unwrap(); });
+    let r2 = made(&mut lp, 0, &|e| { e.lower(&p, &Lowering { holder: c, new: None, retain: None }).unwrap(); });
+    send_carried(&mut lp, 0, 3, &r1);
+    send_carried(&mut lp, 0, 3, &r2);
+    send_carried(&mut lp, 2, 3, &g);
+    assert!(lp.peers[3].engine.roster(&t).contains_key(&k) && !lp.peers[3].engine.roster(&p).contains_key(&c));
+    send_carried(&mut lp, 2, 3, &l);
+    let told = lp.peers[3].engine.forks(usize::MAX).0;
+    assert_eq!(told.iter().filter(|d| d.author == a && d.side.is_some_and(|s| s.trust)).count(), 2, "both told: {told:?}");
+    walk_sides(&mut lp.peers[3]);
+    assert!(!lp.peers[3].engine.roster(&t).contains_key(&k), "the walk's side: l applies");
 }
 
 // spec/validity.md §5.1 Trust set (nodes holding the same commits under the same trust set read

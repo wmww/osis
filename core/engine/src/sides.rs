@@ -270,27 +270,28 @@ fn tell(core: &mut Core, op: WriteId, holder: Holder) {
     }
 }
 
-/// Tells each recorded side trusting R, untold, a seed of R held, where choosing a
-/// counter-removal of R would change the reading (spec/validity.md §5.2 The counter-removal is
-/// a side; `Timeline::countered`). Judged over the whole state after every update and choice,
-/// never only where a seed of R came: a commit or a choice elsewhere can make R's seed apply
-/// without R, and two sides taking one seed judged one at a time would hide each other.
-/// Whether it told any.
+/// Tells the recorded sides trusting R, untold, a seed of R held, that decide the reading
+/// together (spec/validity.md §5.2 Sides decide together; `Timeline::deciding`). Judged over
+/// the whole state after every update and choice, never only where a seed of R came, and never
+/// one side against the others still trusted: two sides taking one seed, or each enough alone,
+/// would hide each other. Whether it told any.
 ///
-/// Invariant: an untold side is inert, so a node's reading with every told fork on the walk's
-/// side is its walk's alone, whatever order brought its commits (spec/validity.md §5.1). Cost:
-/// per untold seeded side, two switches per counter-removal; a side whose seed never came is
-/// not read.
+/// Invariant: an untold side is inert (trusting none of them reads the same), so a node's
+/// reading with every told fork on the walk's side is its walk's alone, whatever order brought
+/// its commits (spec/validity.md §5.1). Cost: none while trusting none of the untold seeded sides
+/// reads the same, one switch to learn it; else per round a switch per such side. A side whose
+/// seed never came is not read.
 fn tell_untold(core: &mut Core) -> bool {
-    let pending: Vec<(WriteId, Holder)> = core.sides.untold.iter().filter(|(k, seeded)| **seeded && core.sides.get(k.0, k.1).is_some_and(|s| s.trust)).map(|(k, _)| *k).collect();
-    let mut told = false;
-    for (op, holder) in pending {
-        if core.timelines_mut().aside().countered(&op) {
-            tell(core, op, holder);
-            told = true;
-        }
+    let pending: BTreeMap<WriteId, Holder> = core.sides.untold.iter().filter(|(k, seeded)| **seeded && core.sides.get(k.0, k.1).is_some_and(|s| s.trust)).map(|(k, _)| (k.0, k.1)).collect();
+    if pending.is_empty() {
+        return false;
     }
-    told
+    let ops: BTreeSet<WriteId> = pending.keys().copied().collect();
+    let told = core.timelines_mut().aside().deciding(&ops);
+    for (&op, &holder) in pending.iter().filter(|(op, _)| told.contains(op)) {
+        tell(core, op, holder);
+    }
+    !told.is_empty()
 }
 
 /// Held first (spec/validity.md §5.2 Sides): the lowerings R the update `c` makes trusted.

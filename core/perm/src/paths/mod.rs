@@ -486,39 +486,66 @@ impl<S: Store> Paths<S> {
         self.timeline.trust_matters(r)
     }
 
-    /// Whether choosing a counter-removal of trusted write `r` would change the reading
-    /// (spec/validity.md §5.2 The counter-removal is a side): a seed of `r` a trust set may hold,
-    /// trusted, every trusted write that cannot stand beside it dropped (§5.2 Choosing R). Every
-    /// trusted write taking that seed goes with `r`, so two taking one seed never hide each
-    /// other. Cost: per such seed, two switches.
-    pub fn countered(&mut self, r: &WriteId) -> bool {
+    /// The members of `among` (trusted writes) that decide the reading together (spec/validity.md
+    /// §5.2 Sides decide together): while trusting none of the undecided ones reads otherwise,
+    /// each undecided one whose trust alone beside the rest changes that reading decides, or,
+    /// where none does, every one of them. Never one judged against the others still trusted:
+    /// two taking one seed, or each enough alone, would hide each other. What is left decides
+    /// nothing: dropping it all reads the same. Cost: per round, a switch per undecided write and
+    /// one more; a round decides one at least.
+    pub fn deciding(&mut self, among: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
-        if !held.contains(r) {
-            return false;
-        }
-        for j in self.timeline.seed_lowerings(r) {
-            let against = self.cannot_stand_beside(&j);
-            let mut trust: BTreeSet<WriteId> = held.iter().filter(|x| !against.contains(x)).copied().collect();
-            trust.insert(j);
-            if let (false, true) = self.switch(trust, j, &mut Counts::default()) {
-                return true;
+        let mut left: BTreeSet<WriteId> = among.intersection(&held).copied().collect();
+        let mut out = BTreeSet::new();
+        while !left.is_empty() {
+            let base: BTreeSet<WriteId> = held.difference(&left).copied().collect();
+            if !self.differ(&base, &held) {
+                break;
             }
+            let mut found = BTreeSet::new();
+            for &u in &left {
+                let mut t = base.clone();
+                t.insert(u);
+                if self.differ(&base, &t) {
+                    found.insert(u);
+                }
+            }
+            if found.is_empty() {
+                found = left.clone();
+            }
+            left.retain(|x| !found.contains(x));
+            out.extend(found);
         }
-        false
+        out
+    }
+
+    /// Whether the readings under trust sets `a` and `b` differ (what a fork compares, `switch`),
+    /// the trust set put back after.
+    fn differ(&mut self, a: &BTreeSet<WriteId>, b: &BTreeSet<WriteId>) -> bool {
+        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
+        self.set_trust(a.clone());
+        let id = b.iter().chain(a).next().copied().unwrap_or(WriteId(CommitId([0; 32]), 0));
+        let (_, d) = self.switch(b.clone(), id, &mut Counts::default());
+        self.set_trust(held);
+        d
     }
 
     /// The fork lowerings given the node's open forks `open` (spec/validity.md §5.4): of its
-    /// forks, `open` and the forks each trusted write R decides (each open fork of the walk
-    /// trusting the rest of the trust set that is R or that R cannot stand beside), each fork
-    /// and every held lowering that cannot stand beside one; and of them the defeated, those
-    /// the settled walk does not apply. Exclusion and Stale read them; nothing they decide
-    /// feeds the walk. Cost: per trusted lowering of another holder's grant, what cannot stand
-    /// beside it read once in the node's reading and, where that or it may be a fork, its
-    /// component walked without it and back and `forks` there over those candidates alone.
+    /// forks, `open`, the forks the trusted writes deciding the reading together decide (each
+    /// open fork of the walk trusting none of them that is one or that one cannot stand beside:
+    /// two taking one seed, or each enough alone, never hide each other) and those each trusted
+    /// write R decides beside the rest (each open fork of the walk trusting the rest of the trust
+    /// set that is R or that R cannot stand beside), each fork and every held lowering that
+    /// cannot stand beside one; and of them the defeated, those the settled walk does not apply.
+    /// Exclusion and Stale read them; nothing they decide feeds the walk. Cost: per trusted
+    /// lowering of another holder's grant, what cannot stand beside it read once in the node's
+    /// reading and, where that or it may be a fork, its component walked without it and back and
+    /// `forks` there over those candidates alone; `deciding` over those, and `forks` once more
+    /// where any decides.
     pub fn fork_lowerings(&mut self, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
         let mut forks = open.clone();
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
-        let decides: Vec<(WriteId, BTreeSet<WriteId>)> = held
+        let decides: BTreeMap<WriteId, BTreeSet<WriteId>> = held
             .iter()
             .filter_map(|&r| {
                 let mut d = self.timeline.cannot_stand_beside(&r)?;
@@ -530,15 +557,27 @@ impl<S: Store> Paths<S> {
                 Some((r, d))
             })
             .collect();
+        if decides.is_empty() {
+            return self.defeated_of(forks);
+        }
+        let together = self.deciding(&decides.keys().copied().collect());
+        if !together.is_empty() {
+            let d: BTreeSet<WriteId> = together.iter().filter_map(|r| decides.get(r)).flatten().copied().collect();
+            self.set_trust(held.difference(&together).copied().collect());
+            forks.extend(self.forks_of(&mut Counts::default(), |f| d.contains(f)));
+        }
         for (r, d) in &decides {
             let mut rest = held.clone();
             rest.remove(r);
             self.set_trust(rest);
             forks.extend(self.forks_of(&mut Counts::default(), |f| d.contains(f)));
         }
-        if !decides.is_empty() {
-            self.set_trust(held);
-        }
+        self.set_trust(held);
+        self.defeated_of(forks)
+    }
+
+    /// The fork lowerings of `forks` and, of them, those the settled walk does not apply.
+    fn defeated_of(&mut self, forks: BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
         let f = self.timeline.fork_lowerings(&forks);
         let d = f.iter().filter(|w| !matches!(self.timeline.status(w), Some(Status::Applied | Status::MayGrant))).copied().collect();
         (f, d)
