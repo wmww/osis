@@ -1,7 +1,7 @@
 # A store's view re-judges the whole node per side at every change
 > Summary: Where a node keeps a forked thing in a blind store or pending, every change re-derives `sides::Readings`: per side, a trial switch that re-judges the whole node and rolls back. World seed 79 (OSIS_FULL, three forks) passes only after about 1,800 CPU-s, over the seed timeout. Cause checked. Fix: keep each side's reading as a maintained derivation, which waits on which sides a store keeps (issues/store-sides-found.md).
 > Priority: normal
-> Tags: engine, tests, tess-call
+> Tags: engine, tests
 
 Replay: `OSIS_SEED_TIMEOUT_SECS=4000 OSIS_FULL=1 OSIS_WORLD_START=79 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain` passes (1,471 user + 304 sys CPU-s); at the default timeout it fails as hung, last in `sides::readings`. Not from the hold steps.
 
