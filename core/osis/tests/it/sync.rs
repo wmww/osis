@@ -370,7 +370,13 @@ fn a_redeem_returns_once_joined() {
     let mut f = std::pin::pin!(b.redeem(&link, b.node()));
     let mut poll = || f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
     assert!(poll().is_pending());
-    net.run();
+    // not to quiet: the redeem gives up at its follow time
+    for _ in 0..60 {
+        if b.role_on(t).unwrap().is_some() {
+            break;
+        }
+        net.advance(1_000);
+    }
     assert!(b.role_on(t).unwrap().is_some(), "L reads t");
     assert!(poll().is_pending(), "not joined without K's keyset");
 }
