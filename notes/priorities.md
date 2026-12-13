@@ -37,7 +37,6 @@ Standing beside it:
 ## Waiting on Tess
 The one list of questions for Tess, each brought one at a time with its trade-off (the issue's Question for Tess). Keep it in step with the `tess-call` tag (`grep -l tess-call issues/*.md`).
 - **Privacy, one session before alpha** (issues/roster-shown-past-promise.md, Question for Tess): hold or weaken Who sees the roster and What a blind store learns (issues/blind-store-learns-past-promise.md); a hide-readers setting, yes or no (issues/readers-see-readers.md); per-thing headers and two entries for one thing (issues/per-thing-headers.md); the dial-hint and filter defaults (issues/privacy.md); relaying behind NAT (issues/p2p-own.md).
-- **A pending fork keeps secrets**: a node pending on a fork keeps the thing's secrets and syncs it while any side gives it a role, its own reading's removal included, until its user chooses (spec/validity.md §5.2 Pending; notes/forks.md, Pending and ending): accept as built, or drop by the node's own reading, which takes a side for the user.
 - **Writes gone under a cover turned invalid**: allowed (gone at every node alike) and excused by the oracle from the history, or a rule that the drop waits while the cover's writer's role is contested (issues/covered-drop-final.md).
 - **A leaving node trusts one reader**: weaken the promise (lean), or fetch-back on the self-removal path (issues/leaving-node-trusts-one-reader.md).
 - **A fork's network-wide end**: only a party removing itself ends it, or any removal and a fork may reopen (issues/fork-ends-when-a-party-is-removed-everywhere.md).
