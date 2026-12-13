@@ -27,6 +27,7 @@ Coarse reruns:
 
 With units and things:
 - issues/many-units-cost.md: work per unit held at a reconnect or first sync (a first Hit, ephemeral presence relisted each connection, an attach).
+- issues/many-things-cost.md: one more thing minted rereads sync bodies of home's record under every unit, and `holds.0` compaction is O(n) per snapshot.
 - issues/plain-class-per-thing.md: a removal from A re-judges the class of every thing minted with A that has no grants of its own (all unchanged): the closure follow pushes a re-judgement per thing where it could pull the class through A's row.
 - issues/record-chain-depth-cost.md: one actor under a chain of d costs O(d) (role walk, derived epochs, records up the chain).
 - Keys taken in by tenure: a hop's tenure reads its holder's own grant writes on the thing (`Timeline::held_on_by`), so judging the epochs' rotation paths costs in proportion to the epochs (`scale::tenure_judgements_read_the_holders_writes`, linear). What is left is the epochs view rerunning whole on every grant write of a hop's thing (`Core::epochs`, `view_epochs`): every epoch is judged again, not those whose inputs moved. A memo per rotation commit would need a stamp per (thing, holder) and on the keysets and records its writes' boxes name; it is the same coarse rerun as the view's own, and moves with it. `seal_caps` likewise reruns over every holder of a thing on each grant write there (each holder's own writes alone): a joiner taking n grant writes on one thing does O(n²) (uncounted; `scale::role_history_join_is_linear` would show it).
