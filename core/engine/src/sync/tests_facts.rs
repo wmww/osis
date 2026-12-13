@@ -417,3 +417,22 @@ fn a_seal_is_kept_only_for_the_blob_it_makes() {
     assert!(e.regenerate(&other).unwrap().is_none());
     assert_eq!(e.check_seals().1, Vec::<String>::new());
 }
+
+// spec/sync-judgement.md §4 (Rows: a known blob is wanted as its body is): a held commit's copy
+// no entry names keeps its row while some source shows it, so the want judges a showing of it
+// by its body (dropped as outside S, it is not fetched again); once no source shows it, it goes.
+// Fails if the copy's row goes while shown (world seed 371393660113: three nodes passed a
+// copy round for good, each fetching it as unknown and dropping it again).
+#[test]
+fn a_copy_no_entry_names_is_known_while_a_source_shows_it() {
+    let (mut lp, d) = two_nodes();
+    let mut m = Mutation::new();
+    m.set(d, &ak("x:a.0"), &Value::Int(1)).unwrap();
+    let c = lp.peers[0].engine.commit(m).unwrap().unwrap();
+    let b = opened(&mut lp, 0, 9, &c, &[0], true);
+    let e = &mut lp.peers[0].engine;
+    e.unnamed_blob(&b, false, true).unwrap();
+    assert_eq!(e.blob_commit(&b), Some(c), "shown: known");
+    e.unnamed_blob(&b, false, false).unwrap();
+    assert_eq!(e.blob_commit(&b), None, "shown nowhere: gone");
+}

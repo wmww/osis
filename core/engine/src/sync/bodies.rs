@@ -821,22 +821,30 @@ impl Engine {
     /// No entry names blob `b` any more (the store's `unnamed_feed`): what this node noted of it
     /// goes where its commit is neither held nor pending (forgotten with lost access, its notes
     /// kept for its entries alone: spec/sync-set.md §3, Nothing of R stays), or it is a copy no
-    /// tombstone names either (`tombstoned`: sealed for the units whose entries named it, so a
-    /// certificate copy its units need no more leaves nothing; a tombstone of it is still
-    /// found by its row). A held or pending commit's shared blob stays the commit's, its seal
-    /// gone: a blob nothing names is made again for nobody (its bytes would have gone with its last
-    /// entry).
-    pub fn unnamed_blob(&mut self, b: &BlobId, tombstoned: bool) -> Result<()> {
+    /// tombstone names and no source shows (`tombstoned`: sealed for the units whose entries
+    /// named it, so a certificate copy its units need no more leaves nothing; a tombstone of it
+    /// is still found by its row; `shown`: some source's stream shows it present, so its want
+    /// reads it as known, judged as its body is, and a copy dropped here is not fetched again,
+    /// spec/sync-judgement.md §4 Rows). A held or pending commit's shared blob, or such a copy,
+    /// stays the commit's, its seal gone: a blob nothing names is made again for nobody (its
+    /// bytes would have gone with its last entry).
+    pub fn unnamed_blob(&mut self, b: &BlobId, tombstoned: bool, shown: bool) -> Result<()> {
         let ix = &self.core.ix;
         let Some(row) = ix.blob_parts.get(b).cloned() else { return Ok(()) };
         let b = *b;
-        if (row.copy && !tombstoned) || !(ix.commits.contains_key(&row.commit) || ix.pending.contains_key(&row.commit)) {
+        if (row.copy && !tombstoned && !shown) || !(ix.commits.contains_key(&row.commit) || ix.pending.contains_key(&row.commit)) {
             return self.run(|tx| unnote_blob(tx, &b));
         }
         if row.seal.is_none() {
             return Ok(());
         }
         self.run(|tx| put_row(tx, &b, BlobOf { seal: None, ..(*row).clone() }, false))
+    }
+
+    /// Every copy's blob row (a start judges again which no entry names, `unnamed_blob`).
+    /// O(the blob rows).
+    pub fn copy_blobs(&self) -> Vec<BlobId> {
+        self.core.ix.blob_parts.iter().filter(|(_, o)| o.copy).map(|(b, _)| *b).collect()
     }
 
     /// The parts blob `b` holds of its commit, as this node opened or sealed it.

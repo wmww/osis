@@ -783,6 +783,19 @@ impl Store {
         Ok(!self.naming(b)?.is_empty())
     }
 
+    /// Whether some source's stream shows blob `b` present under a unit synced here (its
+    /// presence rows, `streams::known`). O(the units synced).
+    pub fn shown_anywhere(&self, b: &BlobId) -> Result<bool> {
+        for s in self.syncs().keys() {
+            for m in [true, false] {
+                if self.with_read_in(m, |t| source::any_row(t, s, rows::tag::PRESENT, &b.0))? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// The units whose entries name blob `b` (durable or in memory).
     pub fn naming(&self, b: &BlobId) -> Result<Vec<Unit>> {
         let mut out = self.lock().each(|t, _| entries::naming(t, b))?.concat();

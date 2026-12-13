@@ -141,11 +141,21 @@ impl Parked {
 /// engine keeps its pending copy only while an entry of it is in the store. A blob no entry names
 /// any more lets its commit's pending entry carrier go once no blob of it is named (`release`).
 /// Nothing kept but the feeds' cursors: a start sweeps every pending commit once.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Carriers {
     unnamed: Option<Feed<BlobId>>,
     /// Commits wanted redelivered (`Engine::redeliver_feed`).
     redeliver: Option<Feed<CommitId>>,
+    /// Per blob row no entry names, whether an entry names it again and whether a source's
+    /// stream shows it (`Engine::unnamed_blob`): judged again as either moves, followed while
+    /// only a showing keeps it.
+    unnamed_rows: Effects<BlobId, (bool, bool)>,
+}
+
+impl Default for Carriers {
+    fn default() -> Carriers {
+        Carriers { unnamed: None, redeliver: None, unnamed_rows: Effects::new("store: unnamed blob rows") }
+    }
 }
 
 /// Blob `b`'s bytes held here: made again by the engine where it keeps the blob's seal
@@ -215,6 +225,24 @@ pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Resul
 }
 
 impl Carriers {
+    /// Each blob row no entry names whose fate may have moved (`unnamed_rows`): the engine told
+    /// whether a source shows it. Whether one was told.
+    fn unnamed(&mut self, engine: &mut Engine, store: &Store) -> Result<bool> {
+        let mut acted = false;
+        let fx = &mut self.unnamed_rows;
+        for b in fx.due() {
+            let Some((_, (named, shown))) = fx.try_settle(&b, || Ok::<_, crate::types::Error>((store.named(&b)?, store.shown_anywhere(&b)?)))? else { continue };
+            if !named {
+                engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty(), shown).local()?;
+                acted = true;
+            }
+            if named || !shown || engine.blob_of(&b).is_none() {
+                fx.unwant(&b);
+            }
+        }
+        Ok(acted)
+    }
+
     fn settle(&mut self, engine: &mut Engine, store: &mut Store) -> Result<bool> {
         let mut acted = false;
         match self.unnamed.as_mut() {
@@ -223,9 +251,7 @@ impl Carriers {
                     engine.forget_carrier(&b);
                     // its commit read first: an unnamed copy's row goes with it
                     let c = engine.blob_commit(&b);
-                    if !store.named(&b)? {
-                        engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty()).local()?;
-                    }
+                    self.unnamed_rows.want(b);
                     if let Some(c) = c {
                         release(engine, store, &c)?;
                     }
@@ -235,6 +261,10 @@ impl Carriers {
                 self.unnamed = Some(store.unnamed_feed());
                 for c in engine.entry_carried_all() {
                     release(engine, store, &c)?;
+                }
+                // a copy's row kept while shown: the showing may have gone while down
+                for b in engine.copy_blobs() {
+                    self.unnamed_rows.want(b);
                 }
             }
         }
@@ -302,13 +332,12 @@ impl Follow {
         match self.unnamed.as_mut() {
             Some(u) => {
                 for b in u.moved(engine)? {
-                    if !store.named(&b)? {
-                        engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty()).local()?;
-                    }
+                    self.carriers.unnamed_rows.want(b);
                 }
             }
             None => self.unnamed = Some(Unnamed::new(engine)),
         }
+
         let moved = self.set.settle(store);
         let mut acted = !moved.is_empty();
         for (s, was, now) in &moved {
@@ -421,6 +450,7 @@ impl Follow {
             acted = true;
         }
         acted |= self.carriers.settle(engine, store)?;
+        acted |= self.carriers.unnamed(engine, store)?;
         acted |= store.settle_at(now)?;
         Ok(acted)
     }
