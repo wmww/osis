@@ -198,7 +198,7 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed) -> BTreeSet<WriteId> {
     if fresh.is_empty() {
         return BTreeSet::new();
     }
-    let recorded: Vec<WriteId> = core.sides.map.iter().filter(|(_, s)| s.is_some()).map(|(k, _)| k.0).collect();
+    let recorded: BTreeSet<WriteId> = core.sides.map.iter().filter(|(_, s)| s.is_some()).map(|(k, _)| k.0).collect();
     let mut out = BTreeSet::new();
     for op in core.timelines().seeded_by(&fresh) {
         let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
@@ -208,7 +208,7 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed) -> BTreeSet<WriteId> {
             continue;
         }
         let was = if c.ops.contains(&op) { c.was_applied.contains(&op) } else { core.timelines().is_applied(&op) };
-        if was && !recorded.iter().any(|l| core.timelines_mut().aside().cannot_stand_beside(&op, l)) {
+        if was && core.timelines_mut().aside().cannot_stand_beside(&op).is_disjoint(&recorded) {
             out.insert(op);
         }
     }

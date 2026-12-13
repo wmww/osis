@@ -502,13 +502,11 @@ impl<S: Store> Timeline<S> {
         self.paths.seeded_by(commits).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
-    /// Held lowering `l` cannot stand beside held lowering `r` (spec/validity.md §5.2), both
+    /// The held lowerings that cannot stand beside held lowering `r` (spec/validity.md §5.2), as
     /// grant writes.
-    pub fn cannot_stand_beside(&mut self, r: &WriteId, l: &WriteId) -> bool {
-        match (self.part_of(r), self.part_of(l)) {
-            (Some(r), Some(l)) => self.paths.cannot_stand_beside(&r, &l),
-            _ => false,
-        }
+    pub fn cannot_stand_beside(&mut self, r: &WriteId) -> BTreeSet<WriteId> {
+        let Some(r) = self.part_of(r) else { return BTreeSet::new() };
+        self.paths.cannot_stand_beside(&r).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:

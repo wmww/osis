@@ -1938,15 +1938,40 @@ impl Walk {
         out
     }
 
-    /// Held lowering `l` cannot stand beside held lowering `r` (spec/validity.md §5.2): `r`'s
-    /// seeds take it, its seeds take `r`, or it is ordered before `r` and lowers a hop `r`
-    /// rests on.
-    pub(super) fn cannot_stand_beside(&mut self, r: &WriteId, l: &WriteId) -> bool {
-        let (Some(&r), Some(&l)) = (self.ids.get(r), self.ids.get(l)) else { return false };
-        if r == l || !self.it(l).lowering() || !self.contested(r) {
-            return false;
+    /// The held lowerings that cannot stand beside held lowering `r` of another holder's grant
+    /// (spec/validity.md §5.2): those `r`'s seeds take, those whose seeds take `r`, and those
+    /// ordered before `r` lowering a hop `r` rests on. Only lowerings of a hop `r` or a part of
+    /// its commit on its thing rests on can be any but the first, so the cost is `r`'s seeds
+    /// and, per setter of those hops, its seeds. None where `r` is no held lowering of another
+    /// holder's grant.
+    pub(super) fn cannot_stand_beside(&mut self, r: &WriteId) -> Option<BTreeSet<WriteId>> {
+        let &r = self.ids.get(r)?;
+        if !self.contested(r) {
+            return None;
         }
-        (self.it(l).key < self.it(r).key && self.it(r).rests_on(self.it(l).e)) || self.seeds_of(r).contains(&l) || self.seeds_of(l).contains(&r)
+        let mut out: BTreeSet<Slot> = self.seeds_of(r).into_iter().filter(|&l| self.it(l).lowering()).collect();
+        let rt = self.it(r).clone();
+        // `r` is a seed of `l` only as, or beside, a part of its commit on its thing resting
+        // on `l`'s hop
+        let parts: Vec<Slot> = self.commits.get(&rt.id.0).into_iter().flat_map(|v| v.iter()).copied().filter(|&x| self.it(x).on == rt.on).collect();
+        let mut hops = BTreeSet::new();
+        for x in parts {
+            hops.extend(self.it(x).rests());
+        }
+        for h in hops {
+            let setters: Vec<Slot> = self.ed(h).setters.iter().map(|x| x.1).collect();
+            for l in setters {
+                if l == r || out.contains(&l) || !self.it(l).lowering() {
+                    continue;
+                }
+                let before = self.it(l).key < rt.key && rt.rests_on(h);
+                if before || self.seeds_of(l).contains(&r) {
+                    out.insert(l);
+                }
+            }
+        }
+        out.remove(&r);
+        Some(out.into_iter().map(|l| self.it(l).id).collect())
     }
 
     /// The commits of the seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds).
