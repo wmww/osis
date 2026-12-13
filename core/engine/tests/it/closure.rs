@@ -1793,8 +1793,9 @@ fn a_removed_holders_open_still_covers_the_thing_as_a_stub() {
 
 // spec/sync-opens.md §4 Covers (in the stub class: a grant write that ever gave a role): a removal
 // saying retain is written as a grant at read with `until` 0, yet gives nothing. One written for
-// T, who never held a grant on X (an admin's raw write: no client writes it so), leaves T's open
-// covering X in no class (fails with the removal counted as a grant ever given).
+// T, who never held a grant on X (an admin's raw write with its frontier: no client writes it so;
+// without one it is a finalize, which ends no absent grant), leaves T's open covering X in no
+// class (fails with the removal counted as a grant ever given).
 #[test]
 fn a_removal_saying_retain_alone_covers_nothing_in_the_stub_class() {
     use osis_base::Role;
@@ -1808,6 +1809,7 @@ fn a_removal_saying_retain_alone_covers_nothing_in_the_stub_class() {
     let removal = ct::Grant { until: Some(osis_base::Time(0)), ..crate::common::grant(Role::Read) };
     let mut m = Mutation::new();
     m.op(x, &ct::ROLES, PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Weak(t))], op: Op::Set(osis_schema::Codec::to_value(&removal)) }).unwrap();
+    m.frontier(osis_perm::Frontier::default());
     let c = lp.peers[0].engine.commit_hostile(m).unwrap().unwrap();
     let unit = osis_engine::sync::Unit::thing(x);
     assert!(lp.peers[0].engine.grant_write_applied(&x, &c), "the removal applies");
