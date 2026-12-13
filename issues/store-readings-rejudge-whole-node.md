@@ -1,5 +1,5 @@
 # A store's view re-judges the whole node per side at every change
-> Summary: Where a node keeps a forked thing in a blind store or pending, every change re-derives `sides::Readings`: per side, a trial switch that re-judges the whole node and rolls back. World seed 79 (OSIS_FULL, three forks) costs about 150 CPU-s (626 G instructions), most of it this view. Cause checked. Fix: keep each side's reading as a maintained derivation, which waits on which sides a store keeps (issues/store-sides-found.md).
+> Summary: Where a node keeps a forked thing in a blind store or pending, every change re-derives `sides::Readings`: per side, a trial switch that re-judges the whole node and rolls back. World seed 79 (OSIS_FULL, three forks) costs about 150 CPU-s (626 G instructions); its share in this view is unmeasured since. Cause checked. Fix: keep each side's reading as a maintained derivation, which waits on which sides a store keeps (issues/store-sides-found.md).
 > Priority: normal
 > Tags: engine, tests
 
