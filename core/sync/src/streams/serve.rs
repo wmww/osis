@@ -359,10 +359,12 @@ impl Streams {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
         }
+        let named: Vec<Unit> = p.joins.iter().filter_map(|(n, _)| ctx.store.unit_named(n)).collect();
         match self.reply(ctx, conn, id, p) {
             Ok(r) => ctx.wire.answer(conn, id, Msg::PullReply(Box::new(r))),
             Err(_) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED }),
         }
+        self.unshared_joined(ctx, conn, &named);
     }
 
     fn reply(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, p: Pull) -> Result<PullReply> {

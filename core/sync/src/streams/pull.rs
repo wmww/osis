@@ -279,6 +279,9 @@ pub(super) struct Pulling {
     /// The latest cursor received (applied or in hand): what the next Pull names.
     recv: Option<Cursor>,
     joins: BTreeMap<Unit, Join>,
+    /// Members whose join the source answered not shared: joined again once its own Pull joins
+    /// them, as it shares them then (`unshared_joined`).
+    unshared: BTreeSet<Unit>,
     /// Members the source told outdated on this connection (spec/sync-streams.md §4 Outdated members):
     /// stopped where they stood, joined again once told whole.
     stood: BTreeSet<Unit>,
@@ -391,6 +394,7 @@ impl Pulling {
             inline_check: false,
             listing: None,
             join_listing: BTreeMap::new(),
+            unshared: BTreeSet::new(),
             tell: Vec::new(),
             told_full: BTreeSet::new(),
             applied_owed: None,
@@ -735,6 +739,19 @@ impl Streams {
         self.join_member(ctx, conn, s, true);
     }
 
+    /// The source's Pull on `conn` joins `named`: those of them whose join it answered not shared
+    /// are joined again (spec/sync-streams.md §4 Joining).
+    /// Invariant (liveness): a member here is joined on the stream until a reply merges its join.
+    /// A source joins a member on its own stream as it comes to share it (`joined`), so a join it
+    /// refused is named again when it can merge, and not before (no Pull per refusal).
+    pub(super) fn unshared_joined(&mut self, ctx: &mut Ctx, conn: ConnId, named: &[Unit]) {
+        let Some(p) = self.pull.get_mut(&conn) else { return };
+        let again: Vec<Unit> = named.iter().filter(|s| p.unshared.remove(*s)).copied().collect();
+        for s in again {
+            self.join_member(ctx, conn, s, false);
+        }
+    }
+
     /// Kept record `rid` is connected on `conn` (spec/sync-streams.md §4 Joining: a connection
     /// that takes a record pulls its members from where the record holds them): its place, kept
     /// in memory with the record, is this connection's; a member at the stream needs no join and
@@ -846,6 +863,7 @@ impl Streams {
     pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, how: Leaving) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
+        p.unshared.remove(&s);
         // what it keeps of the source's showing stands still, told nothing (spec/sync-opens.md
         // §6 Positions)
         p.stand(s, false);
@@ -1103,9 +1121,13 @@ impl Streams {
             match joins.get(s) {
                 // still in pages: name it again from its own cursor (SN_joindur)
                 Some(Some(c)) if !r.whole => j.cursor = Some(c.clone()),
-                // merged, or not shared there: a refusal is acted on in nothing, the peer's
-                // statement ending S there having reached this side first (spec/sync-opens.md
-                // §3 Statements)
+                // not shared there, S still a member here: the source lacks this side's statement
+                // naming S (its own ending S would have come first), so it shares S once that
+                // reaches it, and joins S then (`unshared_joined`)
+                Some(None) if members.contains_key(s) => {
+                    p.joins.remove(s);
+                    p.unshared.insert(*s);
+                }
                 _ => {
                     p.joins.remove(s);
                 }

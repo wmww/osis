@@ -1094,10 +1094,13 @@ fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start() {
     assert!(knows(&p.b, p.b.src(), t, x), "T joined from the start after the reconnect");
 }
 
-// spec/sync-streams.md §4 (joining): a join of a member the server does not share is answered so,
-// and the requester acts on nothing of it: nothing joins it again on its own, SN_joinans.
+// spec/sync-streams.md §4 (Joining: a join of a member the server does not share is answered
+// so; named again once the server joins it): b joins T before a shares it, as when a lacks b's
+// statement naming T. The refused join is not named again on its own; a's own join of T, as it
+// comes to share T, has b name it again, and T is caught up. Fails with the refused join dropped
+// for good: T stays unjoined on the connection until it closes.
 #[test]
-fn a_refused_join_is_acted_on_in_nothing() {
+fn a_refused_join_is_named_again_once_the_server_joins() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     // a log with a position: b's stream holds a cursor, so its join is a join (not a listing)
@@ -1106,15 +1109,16 @@ fn a_refused_join_is_acted_on_in_nothing() {
     p.run();
     p.a.hold(t, Holding::Read);
     p.b.hold(t, Holding::Read);
-    p.a.log(t, 100);
+    let x = p.a.log(t, 100);
     p.b.join(p.now, t);
     p.run();
+    let named = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == t.name()))).count();
     assert!(!p.b.streams.caught_up(C, &t), "refused: not in the stream");
+    assert_eq!(named(&p), 1, "not named again on its own");
     p.a.join(p.now, t);
-    let pulls = p.sent_by_b(41).len();
-    p.now += 2 * osis_sync::types::RESYNC_MS;
     p.run();
-    assert_eq!(p.sent_by_b(41).len(), pulls, "not joined again");
+    assert_eq!(named(&p), 2, "named again");
+    assert!(p.b.streams.caught_up(C, &t) && knows(&p.b, p.b.src(), t, x), "merged: T caught up");
 }
 
 // spec/sync-opens.md §6 (Positions), spec/sync-judgement.md §4 (`known`): what a source
