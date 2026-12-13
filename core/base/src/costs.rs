@@ -8,6 +8,7 @@
 //! backtrace probe gave.
 
 use std::cell::{Cell, RefCell};
+use crate::hash::Ids;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
@@ -15,11 +16,15 @@ thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
     /// `paused` calls running on this thread.
     static PAUSED: Cell<u32> = const { Cell::new(0) };
-    static COSTS: RefCell<BTreeMap<&'static str, (Duration, u64)>> = const { RefCell::new(BTreeMap::new()) };
+    static COSTS: RefCell<HashMap<Name, (Duration, u64), Ids>> = RefCell::default();
+    /// Each name's address to its phase: the first name seen with its text.
+    static CANON: RefCell<HashMap<Name, Name, Ids>> = RefCell::default();
+    /// Each text named to its phase (read only when an address is first seen).
+    static TEXTS: RefCell<HashMap<&'static str, Name>> = RefCell::default();
     static SCOPE: Cell<Option<&'static str>> = const { Cell::new(None) };
     static NODE: Cell<Option<usize>> = const { Cell::new(None) };
     static CALLERS: RefCell<Vec<(&'static str, usize)>> = const { RefCell::new(Vec::new()) };
-    static LABELS: RefCell<HashMap<(&'static str, Label), &'static str>> = RefCell::default();
+    static LABELS: RefCell<HashMap<(Name, Label), &'static str, Ids>> = RefCell::default();
     /// Under `trail`: every count each `take` returned on this thread.
     static TRAIL: RefCell<Option<Vec<Counted>>> = const { RefCell::new(None) };
 }
@@ -27,21 +32,50 @@ thread_local! {
 /// Every phase's count at one `take`.
 pub type Counted = BTreeMap<&'static str, u64>;
 
+/// A phase name, compared and hashed by its address, so a record hashes a pointer and never
+/// compares text; equal texts at two addresses are one phase (`canon`).
+#[derive(Clone, Copy)]
+struct Name(&'static str);
+
+impl PartialEq for Name {
+    fn eq(&self, o: &Name) -> bool {
+        std::ptr::eq(self.0, o.0)
+    }
+}
+
+impl Eq for Name {}
+
+impl std::hash::Hash for Name {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        h.write_usize(self.0.as_ptr() as usize);
+    }
+}
+
+/// The phase `name` records under: the first name seen with its text.
+fn canon(name: &'static str) -> Name {
+    if let Some(n) = CANON.with(|c| c.borrow().get(&Name(name)).copied()) {
+        return n;
+    }
+    let n = TEXTS.with(|t| *t.borrow_mut().entry(name).or_insert(Name(name)));
+    CANON.with(|c| c.borrow_mut().insert(Name(name), n));
+    n
+}
+
 /// What a phase's split label adds to its name.
 #[derive(PartialEq, Eq, Hash)]
 enum Label {
     Node(usize),
-    By(&'static str),
+    By(Name),
     Callers(String),
 }
 
 /// The interned `&'static str` naming phase `name` split by `key` (each made once per thread).
 fn label(name: &'static str, key: Label) -> &'static str {
     LABELS.with(|l| {
-        *l.borrow_mut().entry((name, key)).or_insert_with_key(|(n, k)| {
+        *l.borrow_mut().entry((canon(name), key)).or_insert_with_key(|(Name(n), k)| {
             Box::leak(match k {
                 Label::Node(i) => format!("{n} @node {i}"),
-                Label::By(by) => format!("{n} <- {by}"),
+                Label::By(Name(by)) => format!("{n} <- {by}"),
                 Label::Callers(path) => format!("{n}{path}"),
             }.into_boxed_str())
         })
@@ -52,15 +86,15 @@ fn label(name: &'static str, key: Label) -> &'static str {
 fn record(name: &'static str, f: impl Fn(&mut (Duration, u64))) {
     COSTS.with(|c| {
         let mut c = c.borrow_mut();
-        f(c.entry(name).or_default());
+        f(c.entry(canon(name)).or_default());
         if let Some(i) = NODE.with(Cell::get) {
-            f(c.entry(label(name, Label::Node(i))).or_default());
+            f(c.entry(canon(label(name, Label::Node(i)))).or_default());
         }
     });
     let depth = CALLERS.with(|c| c.borrow().iter().find(|x| x.0 == name).map(|x| x.1));
     if let Some(depth) = depth {
         let path = callers(depth);
-        COSTS.with(|c| f(c.borrow_mut().entry(label(name, Label::Callers(path))).or_default()));
+        COSTS.with(|c| f(c.borrow_mut().entry(canon(label(name, Label::Callers(path)))).or_default()));
     }
 }
 
@@ -154,7 +188,7 @@ pub fn on() -> bool {
 /// `count` under `"{name} <- {by}"`: what moved a phase, per cause (each label made once).
 pub fn count_by(name: &'static str, by: &'static str, n: u64) {
     if on() {
-        count(label(name, Label::By(by)), n);
+        count(label(name, Label::By(canon(by))), n);
     }
 }
 
@@ -182,7 +216,8 @@ pub fn count_scoped(name: &'static str, n: u64) {
 /// recording on for this thread (and returns nothing).
 pub fn take() -> Vec<(&'static str, Duration, u64)> {
     ON.with(|on| on.set(true));
-    let taken: Vec<_> = COSTS.with(|c| std::mem::take(&mut *c.borrow_mut()).into_iter().map(|(k, (d, n))| (k, d, n)).collect());
+    let mut taken: Vec<_> = COSTS.with(|c| std::mem::take(&mut *c.borrow_mut()).into_iter().map(|(Name(k), (d, n))| (k, d, n)).collect());
+    taken.sort_unstable_by_key(|x| x.0);
     TRAIL.with(|t| {
         if let Some(t) = t.borrow_mut().as_mut() {
             t.push(taken.iter().map(|(k, _, n)| (*k, *n)).collect());
@@ -329,6 +364,25 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// Phases are keyed by a name's address: one text at two addresses is one phase, by node
+    /// and by cause too.
+    #[test]
+    fn one_text_at_two_addresses_is_one_phase() {
+        take();
+        let other: &'static str = Box::leak(String::from("work").into_boxed_str());
+        let by: &'static str = Box::leak(String::from("cause").into_boxed_str());
+        count("work", 1);
+        count(other, 2);
+        count_by("work", "cause", 1);
+        count_by(other, by, 2);
+        {
+            let _n = node(0);
+            count("work", 4);
+            count(other, 8);
+        }
+        assert_eq!(counted(), BTreeMap::from([("work", 15), ("work <- cause", 3), ("work @node 0", 12)]));
     }
 
     // notes/test-harnesses.md, Counting
