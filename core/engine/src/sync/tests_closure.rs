@@ -100,3 +100,38 @@ fn the_class_counts_only_secrets_held_for_a_role() {
         assert_eq!(super::units::class_of(&e.core, &x), Class::Stub, "{role:?}: X held as a stub");
     }
 }
+
+// spec/keys.md §9 (Reading-only secrets: how a node holds a thing counts only secrets held for a
+// role); spec/sync-set.md §4 (a link's or locator's target, followed outside the node closure, is
+// read once a read secret of it is held): peer 1 follows a locator to X, which it holds no role
+// on, then holds X's read secret for reading only (as a box in a commit not taken in gives it):
+// X is followed as a stub still. Read, its content would open and wait to enter the node closure
+// with no carrier (spec/commits.md §4 Outside the node closure), fetched again each pass while
+// the locator reaches nothing (notes/pending.md, Premise of `UJC_part_only`). Failed with any
+// secret counting.
+#[test]
+fn a_followed_thing_is_read_only_by_secrets_held_for_a_role() {
+    use super::{Holding, Unit};
+    let mut lp = LocalPeer::new(2, 0, T0).unwrap();
+    let p0 = lp.peers[0].engine.tid();
+    lp.sync_all().unwrap();
+    let mut m = Mutation::new();
+    let x = lp.peers[0].engine.new_actor_in(&mut m, p0);
+    lp.peers[0].commit(m).unwrap();
+    let link = lp.peers[0].engine.locator(&x, Vec::new()).unwrap().unwrap();
+    lp.peers[1].engine.follow_locator(&link).unwrap();
+    lp.sync_all().unwrap();
+    let e = &mut lp.peers[1].engine;
+    assert!(e.core.created(&x).is_some() && !e.core.ix.closure.holds(&x), "X's record held, X outside");
+    assert_eq!(e.sync_holder(&Unit::thing(x)).unwrap(), Some(Holding::Stub), "no secret: a stub");
+    let from = osis_keys::Unchecked { author: p0, commit: osis_base::CommitId([9; 32]) };
+    e.run(|tx| {
+        let mut with = tx.core.ix.secrets.get(&x).cloned().unwrap_or_default();
+        let s = osis_crypto::Secret32::random(&mut osis_crypto::SeededRng::from_u64(5));
+        with.read.set_reading_secret(osis_crypto::Epoch::new(1, [5; 32]).unwrap(), s, from);
+        tx.core.ix.secrets.insert(x, with);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(e.sync_holder(&Unit::thing(x)).unwrap(), Some(Holding::Stub), "a read secret for reading only: a stub still");
+}

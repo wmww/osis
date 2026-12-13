@@ -70,7 +70,7 @@ How long a reader keeps what it cannot judge (notes/pending.md). A logger L stan
 | UJC_supply_local | fails `Quiet`: no source supplies a local input, so the copy is dropped and fetched again for good |
 | UJC_keep_local | fails `Grounded`: kept until judged, an input that never comes keeps a withdrawn entry for good (parked today) |
 | UJ_part_src, UJ_part_local, UJ_part_now_src, UJ_part_now_local | `Part` "also" with the built rule and with a drop at any time, a hostile source, a removed reader whole again and a restart: pass `Agree`, `Grounded`, `Quiet` (B held exactly while L needs it once T entered); swept by hand over `Rule` pass and now, every `Kind`, `LocalFair`, `EnterFair`, `Out` none and back, `Hostile`: all 88 pass |
-| UJC_part_only | fails `Quiet`: a blob whose every part the reader holds lies outside its closure: nothing keeps it known, so it is fetched and dropped for good while T stays out (issues/outside-unit-read.md) |
+| UJC_part_only | fails `Quiet`: a blob whose every part the reader holds lies outside its closure: nothing keeps it known, so it is fetched and dropped for good while T stays out (notes/pending.md, Premise of `UJC_part_only`) |
 
 ## Not modelled
 Several bodies, stores or units (Unjudged: no store; a store keeps what no writer deletes, so under rule "shown" its readers keep a withdrawn deposit while it does); readers meeting directly in Converge (Want by ID); the missing set's forgetting; Deletes by stale writers of other units, and a change of head as ground; fork exclusion; wraps and claims in Routes (H opens exactly R, X and C), several ended holders or nodes, a derived epoch's base rotating (never a sharing point's sync epoch, notes/convergence-design.md Faces).

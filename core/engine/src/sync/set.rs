@@ -265,10 +265,11 @@ impl Engine {
     /// unread (its role entries alone); its kept unit kept in a blind store.
     pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Unit, Holding)>> {
         // a thing followed outside the node closure (a link's K, a locator's target) is held
-        // read only once a read secret of it is held, else as a stub; one followed for a wanted
-        // thing a peer found, as a stub until its record arrives (spec/sync-set.md §2)
+        // read only once a read secret of it is held for its role (spec/keys.md §9
+        // Reading-only secrets), else as a stub; one followed for a wanted thing a peer found,
+        // as a stub until its record arrives (spec/sync-set.md §2)
         let found = self.core.found.by.contains_key(t) && self.core.created(t).is_none();
-        let outside = self.core.ix.closure.class(t).is_none() && (found || !self.core.epochs(t).is_some_and(|e| e.role(Role::Read).holds_any()));
+        let outside = self.core.ix.closure.class(t).is_none() && (found || !self.core.epochs(t).is_some_and(|e| e.role(Role::Read).holds_for_role()));
         let read = if self.core.ix.closure.stub_only(t) || outside { Holding::Stub } else { Holding::Read };
         Ok(match self.thing_sync(t)? {
             ThingSync::Read(ids) => ids.into_iter().map(|s| (s, read)).collect(),

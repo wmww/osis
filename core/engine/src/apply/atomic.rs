@@ -527,15 +527,18 @@ fn note_created(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]) -> Resu
         }
         tx.core.note_brought(a.tid);
         if tx.core.created(&a.tid).is_some() {
-            // the commit minting it: it is judged once the pass ends (`retention::needed`), and
-            // nothing carries what waits on it to enter the node closure from now
-            // (`apply::carriers`), so that waits for the passes in flight now
+            // the commit minting it: it is judged once the pass ends (`retention::needed`); the
+            // first held, nothing carries what waits on it to enter the node closure from now
+            // (`apply::carriers`), so that waits for the passes in flight now. Another minting
+            // (any writer of it may sign one) changes no carrier, so restarts no grace.
             let ids: Vec<CommitId> = tx.core.ix.awaits.get(&super::Await::Enters(a.tid)).into_iter().flatten().copied().collect();
             if !ids.is_empty() {
                 tx.core.note_arrived(a.tid);
             }
-            for id in ids {
-                super::waits::grace_from_now(tx.core, &id);
+            if !crate::retention::needed::minted_here(tx.core, &a.tid) {
+                for id in ids {
+                    super::waits::grace_from_now(tx.core, &id);
+                }
             }
             continue;
         }

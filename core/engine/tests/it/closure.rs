@@ -1682,6 +1682,34 @@ fn an_outside_part_waits_for_the_passes_in_flight_as_its_carrier_went() {
     }
 }
 
+// spec/commits.md §4 Pending storage (a waiting part nothing carries goes once the passes under
+// way as the minting that left it uncarried arrived end): only the first minting held leaves
+// it so. D waits on W's entry from C's arrival in pass q; another minting of W (any writer of
+// X may sign one) arriving in pass r restarts nothing: D goes as q ends, r still in flight.
+// Fails with every minting restarting the grace: a writer re-minting W each pass keeps D.
+#[test]
+fn another_minting_restarts_no_grace() {
+    let (mut lp, (w, d, steps, blobs, _, sx, record)) = record_world();
+    lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(sx), &record.0, &record.2, &record.1, &[]).unwrap();
+    lp.peers[1].receive(&steps["D"], blobs.clone()).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    let q = e1.begin_pass();
+    e1.passes_in_flight(&[q].into()).unwrap();
+    lp.peers[1].receive(&steps["C on W"], blobs.clone()).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    let r = e1.begin_pass();
+    e1.passes_in_flight(&[q, r].into()).unwrap();
+    let rec = e1.core.created(&w).cloned().unwrap();
+    let ts = osis_base::Ts::make(osis_base::Time(lp.peers[0].engine.wall().0 + 1), 0).unwrap();
+    let op = osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(rec.to_value()) };
+    let again = crate::validity::forge_minting(&mut lp, 0, &rec, ts, 9000, &[op], true, osis_base::PurgeBy::Admin, None).unwrap();
+    lp.peers[1].receive(&again, Vec::new()).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    assert!(e1.pending().iter().any(|(c, x)| *c == d && *x == osis_engine::Reason::Outside(w)), "D waits on W: {:?}", e1.pending());
+    e1.passes_in_flight(&[r].into()).unwrap();
+    assert!(!e1.pends(&d) && e1.header(&d).is_none(), "q ended: never received");
+}
+
 // interim (notes/representation.md Build order), was (The local part's log; First entry): a grant then a reference. Peer 0
 // makes T and grants peer 1's node thing read; peer 1 holds T's stub by the grant, then its node
 // root strongs T: the local part carries T, logged there while the grant gave T's role entries.
