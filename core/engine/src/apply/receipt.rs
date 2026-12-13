@@ -143,7 +143,8 @@ impl Engine {
         if !lowering.contains(&true) {
             return list;
         }
-        let ts = crate::flows::now_ts(core);
+        // as the lowering will be stamped: after everything held
+        let ts = core.peek_ts();
         let none: crate::engine::write::Records<'_> = &|_| None;
         let Some((listed, direct, _)) = crate::engine::write::path_with(core, who, none, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts) else { return list };
         let key = core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
