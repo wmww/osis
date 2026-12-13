@@ -276,7 +276,12 @@ impl Side {
     }
 
     fn join_on(&mut self, now: u64, c: ConnId, s: Unit) {
-        self.open.members.entry(c).or_default().insert(s, member());
+        self.join_as(now, c, s, member());
+    }
+
+    /// S a member on `c` as `m` says.
+    fn join_as(&mut self, now: u64, c: ConnId, s: Unit, m: Member) {
+        self.open.members.entry(c).or_default().insert(s, m);
         self.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(c, s)));
     }
 
@@ -1132,6 +1137,58 @@ fn the_class_a_source_joined_lasts_with_what_it_showed() {
     join(&mut p.b, p.now, SourceClass::Store);
     p.b.leave_as(p.now, s, Leaving::Forgot);
     assert!(!p.b.streams.known().kept(src, &s), "gone with what it showed");
+}
+
+/// S's classes at both sides move to `class` (b's own at a, a's of b), as opens moves them: S leaves
+/// and joins again, its place kept (spec/sync-opens.md §4 Source). Whether b joined it from the
+/// start.
+fn reclass(p: &mut Pair, s: Unit, class: SourceClass) -> bool {
+    p.b.leave(p.now, s);
+    p.a.leave(p.now, s);
+    let pulls = p.sent_by_b(41).len();
+    p.a.join_as(p.now, C, s, Member { class, ..member() });
+    p.b.join_as(p.now, C, s, Member { own: class, ..member() });
+    p.run();
+    p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)]))
+}
+
+// spec/sync-opens.md §6 (Incarnations, Of the class: a class declared at one source rising from
+// the stub class ends the listing there): b reads S, but a names it a stub there, so a serves it
+// S's role entries alone. With b's class there a stub again, S joins from where it stood; risen to
+// reader, from the start, and b takes what the stub listing left out. Fails with the position read
+// as a stub kept at the rise, or ended at the join as a stub.
+#[test]
+fn a_position_listed_as_a_stub_ends_at_a_rise_to_reader() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    let x = p.a.log(s, 200);
+    p.a.hold(s, Holding::Read);
+    p.b.hold(s, Holding::Read);
+    p.a.join_as(p.now, C, s, Member { class: SourceClass::Stub, ..member() });
+    p.b.join_as(p.now, C, s, Member { own: SourceClass::Stub, ..member() });
+    p.run();
+    assert!(p.b.table.opened.is_empty(), "served as a stub");
+    assert!(!reclass(&mut p, s, SourceClass::Stub), "a stub again: from where it stood");
+    assert!(reclass(&mut p, s, SourceClass::Reader), "risen: from the start");
+    assert_eq!(p.b.table.opened, [x], "took what the stub listing left out");
+}
+
+// spec/sync-opens.md §6 (Incarnations, Of the class): b's class of S at a falls from reader to a
+// stub: its listing goes on (a stub is served less), and what a logs meanwhile is not served it;
+// once the class rises again b lists S from the start and takes it. Fails with the place kept as
+// read by a reader across the fall (no listing at the rise), or listed again at the fall.
+#[test]
+fn a_class_falling_to_a_stub_and_rising_again_lists_at_the_rise() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    p.shared_read(s);
+    p.run();
+    assert!(!reclass(&mut p, s, SourceClass::Stub), "not listed again at the fall");
+    let x = p.a.log(s, 200);
+    p.run();
+    assert!(p.b.table.opened.is_empty(), "served as a stub");
+    assert!(reclass(&mut p, s, SourceClass::Reader), "listed from the start at the rise");
+    assert_eq!(p.b.table.opened, [x]);
 }
 
 // spec/sync-opens.md §6 (Positions), spec/sync-judgement.md §6 (Stops): S that left keeping where

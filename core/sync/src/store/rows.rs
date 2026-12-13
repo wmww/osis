@@ -131,6 +131,8 @@ pub(crate) mod tag {
     // the source's anchor (record-wide: `h` held, `n` waiting for a reply to check the held one)
     pub(crate) const CLOSED: u8 = b'l';
     pub(crate) const ANCHOR: u8 = b'g';
+    // streams: the class a member's position was listed under (`Place::listed`)
+    pub(crate) const LISTED: u8 = b'o';
 }
 
 pub(crate) fn head_key(s: &Unit) -> Vec<u8> {

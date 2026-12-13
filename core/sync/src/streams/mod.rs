@@ -769,9 +769,10 @@ impl Streams {
 /// pages there (`pulling`: a whole listing's first page puts S at the stream in memory).
 /// Invariant: a place holds S at the stream past a listing's pages only once a listing of S from
 /// the start there was read to its end (a join from the start or a whole listing, its cursor
-/// stored at its end), and every change of S's class here moves it back to the start
-/// (`pull_anew`, run in a tick before this is judged): so it stands for a listing ended under the
-/// class held now, durably, and a restart part way loses nothing (what it showed is wanted again
+/// stored at its end), every change of S's class here moves it back to the start (`pull_anew`,
+/// run in a tick before this is judged), and a rise from a stub at that source is a leave and a
+/// join from the start (`Place::listed`): so it stands for a listing ended under the class held
+/// now, durably, and a restart part way loses nothing (what it showed is wanted again
 /// from its rows, and placed on the connection by `wants_step` before this is judged). An
 /// outdated member (`Pulling::stands`) read no listing to its end and ends nothing. The peer's
 /// pull of this side says nothing of what this side holds. Every read is stamped (`pulling`, the

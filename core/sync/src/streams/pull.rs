@@ -9,7 +9,7 @@ use crate::types::Unit;
 use super::serve::{At, Sent};
 use super::{ASKED_MS, Ctx, FETCHES_OUT, INLINE_LIMIT, Opening, Rank, Streams};
 use crate::opens::Leaving;
-use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM};
+use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, LISTED};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
 use osis_store::Transaction;
@@ -34,6 +34,10 @@ pub(super) struct Place {
     /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §6 Positions
     /// stopped): it lasts that connection. Row `CLOSED`, so a start finds those a crash left.
     pub closed: BTreeSet<Unit>,
+    /// Per member with a position here, this side's class at the source (`Member::own`) its
+    /// listing was read under: a join reads it, and a position read as a stub stands only while
+    /// S stays one there (`stands_under`). Row `LISTED`.
+    pub listed: Stamped<Unit, SourceClass>,
     /// Members whose rows hold another form of the same position (`effective`): a member at the
     /// stream that left it, stopped at the stream's cursor, still stored as at it. Written with
     /// the next cursor that moves (`Streams::save`), before it could mean another position.
@@ -54,6 +58,7 @@ impl Place {
         self.stopped.remove(s);
         self.closed.remove(s);
         self.stale.remove(s);
+        self.listed.remove(s);
     }
 
     /// Record `rec`'s place as its rows hold it. O(its members and those that left).
@@ -71,6 +76,9 @@ impl Place {
         }
         for (s, ..) in t.record_tag_rows(rec, CLOSED)? {
             p.closed.insert(s);
+        }
+        for (s, _, v) in t.record_tag_rows(rec, LISTED)? {
+            p.listed.insert(s, class_of(&v)?);
         }
         p.anchor = t.record_get_wide_row(rec, ANCHOR, b"")?;
         Ok(p)
@@ -106,10 +114,26 @@ impl Place {
                 false => drop(t.record_remove_row(rec, tag, s, b"")?),
             }
         }
+        match self.listed.get(s).filter(|_| self.effective(s).is_some()) {
+            Some(c) => t.record_put_row(rec, LISTED, s, b"", vec![class_byte(*c)])?,
+            None => drop(t.record_remove_row(rec, LISTED, s, b"")?),
+        }
         match self.join_from(s) {
             Some(c) => t.record_put_row(rec, JOIN_FROM, s, b"", opt_cursor(c)),
             None => t.record_remove_row(rec, JOIN_FROM, s, b"").map(drop),
         }
+    }
+
+    /// S's position here goes and it joins from the start, listed under `own` (a pull anew).
+    fn list_anew(&mut self, s: Unit, own: Option<SourceClass>) {
+        self.at_stream.remove(&s);
+        self.stopped.remove(&s);
+        self.joining.insert(s, None);
+        self.stale.remove(&s);
+        match own {
+            Some(c) => self.listed.insert(s, c),
+            None => self.listed.remove(&s),
+        };
     }
 
     /// Where member `s` joins from, as stored: joining from it, or stopped there.
@@ -124,6 +148,32 @@ impl Place {
             true => Some(self.cursor.clone()),
             false => self.join_from(s).cloned(),
         }
+    }
+}
+
+/// Whether a position listed under class `listed` stands with this side's class at the source now
+/// `own` (spec/sync-opens.md §6 Incarnations, Of the class): a stub is served S's role entries
+/// alone (spec/sync-streams.md §4), so a listing read as one ends once S is not a stub there, and
+/// one under no class known ends; a move between store and reader, or down to a stub, leaves out
+/// nothing the listing passed, and it stands, then under `own`.
+pub(super) fn stands_under(listed: Option<SourceClass>, own: SourceClass) -> bool {
+    listed == Some(own) || matches!(listed, Some(SourceClass::Store | SourceClass::Reader))
+}
+
+fn class_byte(c: SourceClass) -> u8 {
+    match c {
+        SourceClass::Store => 0,
+        SourceClass::Reader => 1,
+        SourceClass::Stub => 2,
+    }
+}
+
+fn class_of(v: &[u8]) -> std::result::Result<SourceClass, osis_store::Error> {
+    match v {
+        [0] => Ok(SourceClass::Store),
+        [1] => Ok(SourceClass::Reader),
+        [2] => Ok(SourceClass::Stub),
+        _ => Err(osis_store::Error::Corrupt("streams listed row")),
     }
 }
 
@@ -659,8 +709,20 @@ impl Streams {
         // the cursor this connection's first Pull names, while none went out: a member stopped
         // there is at the stream's cursor (spec/sync-streams.md §4 Joining)
         let first = self.pull.get(&conn).filter(|p| !p.first_sent).map(|p| p.recv.clone());
+        let own = ctx.shared.members(conn).get(&s).map(|m| m.own);
         let place = self.place(ctx.store, src);
         let first = first.filter(|c| *c == place.cursor);
+        // a position listed under a class it does not stand under ends: S joins from the start
+        // (spec/sync-opens.md §6 Incarnations, Of the class)
+        let was_listed = place.listed.get(&s).copied();
+        if let Some(o) = own
+            && place.effective(&s).is_some()
+            && !stands_under(was_listed, o)
+        {
+            place.at_stream.remove(&s);
+            place.stopped.remove(&s);
+            place.joining.remove(&s);
+        }
         let from = if let Some(c) = place.stopped.get(&s).filter(|c| first.as_ref() != Some(*c)) {
             Some(c.clone())
         } else if let Some(c) = place.joining.get(&s) {
@@ -674,6 +736,11 @@ impl Streams {
         // stopped at the cursor the connection's first Pull names (it left with a connection, and
         // the stream has not moved since): it is at the stream, with no join; its rows hold that
         // position
+        // the class its listing goes on under
+        if let Some(o) = own {
+            place.listed.insert(s, o);
+        }
+        let relisted = place.listed.get(&s).copied() != was_listed;
         let Some(c) = from else {
             if place.stopped.remove(&s).is_some() {
                 place.at_stream.insert(s);
@@ -681,9 +748,11 @@ impl Streams {
                 if matches!(src, Source::Record(_)) {
                     place.stale.insert(s);
                 }
-                if reopened {
+                if reopened || relisted {
                     self.save(ctx, src, &[s], false, Vec::new());
                 }
+            } else if relisted {
+                self.save(ctx, src, &[s], false, Vec::new());
             }
             return;
         };
@@ -692,7 +761,7 @@ impl Streams {
         place.stopped.remove(&s);
         place.at_stream.remove(&s);
         place.joining.insert(s, c.clone());
-        let moved = place.effective(&s) != was;
+        let moved = place.effective(&s) != was || relisted;
         if !moved && matches!(src, Source::Record(_)) {
             place.stale.insert(s);
         }
@@ -1411,14 +1480,13 @@ impl Streams {
         };
         let srcs: Vec<Source> = read.iter().copied().collect();
         for src in &srcs {
+            // listed under the class S has at the source pulling it; elsewhere under the one it
+            // joins in
+            let own = pulling.get(src).and_then(|c| ctx.shared.members(*c).get(&s)).map(|m| m.own);
             if let Some(p) = pulling.get(src).and_then(|c| self.pull.get_mut(c)) {
                 p.join(s, None);
             }
-            let place = self.place(ctx.store, *src);
-            place.at_stream.remove(&s);
-            place.stopped.remove(&s);
-            place.joining.insert(s, None);
-            place.stale.remove(&s);
+            self.place(ctx.store, *src).list_anew(s, own);
         }
         let places = &self.places;
         let r = ctx.store.reset_anew(&s, &srcs, |t| {

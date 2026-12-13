@@ -3840,36 +3840,24 @@ impl Opens {
             (Some(m), None) => {
                 self.hold(s, rid, None);
                 self.record_members.wrote(&(src, s), false);
-                // where it stood in the stub class while this side holds S above it was served
-                // role entries alone: a position of no class S may join with again here but the
-                // stub, so it goes with it (spec/sync-opens.md §6 Incarnations, Of the class)
-                let below = m.own == SourceClass::Stub && self.naming.get(&s).is_some_and(|n| n.holding != Holding::Stub);
                 match conn {
-                    Some(c) => self.left_conn(c, s, &m, if gone || below { Leaving::Forgot } else { Leaving::Kept }, moved),
+                    Some(c) => self.left_conn(c, s, &m, if gone { Leaving::Forgot } else { Leaving::Kept }, moved),
                     None if kept => moved.push(Moved::Gone(rid, s)),
                     None => {}
                 }
             }
-            // a raise of the holding from stub is pulled from the start at every source by the
-            // store's mark (`Store::set_holdings`); the class declared here may rise from stub
-            // later (a stub's open covering it until another covers it read): where it stood
-            // here was served role entries alone, so it goes (spec/sync-opens.md §6 Of the class)
-            (Some(a), Some(b)) if (a.class, a.own) != (b.class, b.own) => {
-                let raised = a.own == SourceClass::Stub && b.own != SourceClass::Stub;
-                match conn {
-                    Some(c) => {
-                        self.left_conn(c, s, &a, if raised { Leaving::Forgot } else { Leaving::Kept }, moved);
-                        self.joined(c, s, moved);
-                    }
-                    None => {
-                        self.member_changed(rid, &s);
-                        if raised && kept {
-                            moved.push(Moved::Gone(rid, s));
-                        }
-                        self.untold(rid);
-                    }
+            // its classes moving: where it stood is judged by the class it was listed under
+            // (streams' `stands_under`, spec/sync-opens.md §6 Of the class) at its join
+            (Some(a), Some(b)) if (a.class, a.own) != (b.class, b.own) => match conn {
+                Some(c) => {
+                    self.left_conn(c, s, &a, Leaving::Kept, moved);
+                    self.joined(c, s, moved);
                 }
-            }
+                None => {
+                    self.member_changed(rid, &s);
+                    self.untold(rid);
+                }
+            },
             (Some(a), Some(b)) => {
                 self.member_changed(rid, &s);
                 // outdated, what it is served moving (a proof added, a mark moved): told as a
