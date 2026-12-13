@@ -10,7 +10,7 @@ A node fetches what it counts missing now. Each keep, drop, refusal or position 
 
 ## Faces: missing while a copy exists (the problem)
 - **A late purge of a replacer; a cover written before its commit**: issues/covered-drop-final.md.
-- **Differential classes**: a storm past the delivery cap; a node reading unlike the reference; a paired node with no role on its account (issues/differential-classes.md).
+- **Differential classes**: a storm past the delivery cap (issues/differential-classes.md).
 - **Unbuilt rules**: stale copies not reopened on new secrets of a thing, freed links, pieces left under an old unit, two stamps on one entry, wraps, ephemeral refused for the cap, fill order (issues/sync-unbuilt.md, Convergence).
 - The faces below, each with its detail.
 

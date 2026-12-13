@@ -1,7 +1,7 @@
 # Where the project and vision/ disagree
 > Summary: The standing list (CLAUDE.md, Vision) of places where spec, notes or code diverge from vision/, each with its source: a contradiction in vision, an instruction ahead of a vision update, or an agent's decision that vision is impractical. Each is addressed in time by changing vision (Tess) or the project.
 > Priority: normal
-> Tags: tess-call
+> Tags: vision
 
 - **Actor chain** (vision/implementation.md, Terms): "starts with the commit's signer ... Each actor holds at least `write` on the next". The spec calls it the commit's path (notes/terms.md, Path); its first thing, signed as through a key grant, need not be an actor (a key holds that grant, not the thing). Source: the actor decision (Tess), ahead of a vision update.
 - **Dependent thing, Independent thing** (vision/implementation.md, Terms): neither exists; every role epoch is derived from the mint admin's or random (spec/keys.md §3; notes/representation.md). Source: Tess adopted the design.
@@ -12,5 +12,4 @@
 - **What removal promises** (vision/abstract-model.md, Permissions): vision says nothing of what removing a holder promises, for its earlier writes (spec/validity.md, A lowering keeps what it names) or for what it reads after (spec/keys.md, Departures are covered: a removed party reads no new content). Source: agents' and Tess's design, ahead of a vision update.
 - **A node's role** (vision/abstract-model.md, Reference graph and Permissions): vision's `node root` is the spec's **node thing** N, one thing: the node's actor, holding its roles, and the start of its node closure, holding its strongs (spec/sync-set.md §1). Two differences remain. The word: vision says node root, the project node thing (issues/deprecated-terms.md). And "a node has a role on a thing if its node root holds it (including indirectly)": link keys, and per-account actors of a node keeping accounts unlinked (notes/accounts.md, Members), act for the node by its keys, not through a role N holds (a grant from N on them would put N on their rosters, which their readers follow, linking them), so the sentence needs "or its keys" (spec/permissions.md §1.2 Own things). A thing the whole account reads about a node is not N (a role on N exposes its strongs): N-keyed entries on A (`caps^.0`, `dial.0`), or an ordinary thing minted with admin A, a library's choice (issues/settings.md, To build). Source: agents' decision.
 
-## Tag
-Each entry waits on a vision edit by Tess (CLAUDE.md, Vision), so `tess-call` adds nothing here; an entry needing her decision has its own issue (network-wide resolution: issues/fork-ends-when-a-party-is-removed-everywhere.md). Recommend removing the tag.
+Each entry waits on a vision edit by Tess (CLAUDE.md, Vision); an entry needing her decision has its own issue.

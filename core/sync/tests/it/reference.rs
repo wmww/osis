@@ -406,20 +406,19 @@ fn a_caught_up_reader_holds_every_must_hold_body() {
     holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Public, Reads), Pair(1), Run, Give(1, 0, Holder::Node(0), Reads), Rotate(3, 0), Lower(1, 0, Holder::Node(0), Syncs), PowerOff(1), Strong(0, None, 0)], String::new(), false);
 }
 
-// issues/differential-classes.md, A paired node holding no role on its account: node 1 pairs node
-// 3, whose device fails its 13th write. At quiet node 3 holds no role on its account.
+// A paired node holds its role on its account: node 1 pairs node 3, whose device fails its 13th
+// write; at quiet node 3 holds its role.
 #[test]
-#[ignore = "issues/differential-classes.md"]
 fn a_paired_node_whose_write_failed_holds_its_role() {
     use crate::harness::script::*;
     holds_on(0, 2, 3, &[Pair(1), Disk(3, 13, Fail)], String::new(), false);
 }
 
-// spec/overview.md Convergence; issues/differential-classes.md, A node reads a thing unlike the reference: node 0 makes thing 0,
+// spec/overview.md Convergence: node 0 makes thing 0,
 // node 1 holds it by a strong, node 0 gives the public read; after a run node 0 removes node 2
-// from its account and writes thing 0. At quiet node 1 reads thing 0 unlike its account's twin.
+// from its account and writes thing 0. At quiet node 1 reads thing 0 as its account's twin does.
 #[test]
-#[ignore = "issues/differential-classes.md"]
+#[ignore = "by hand: passes; 6 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
 fn a_reader_reads_a_write_after_a_node_removal_as_the_reference() {
     use crate::harness::script::*;
     holds_on(0, 2, 3, &[New(0), Strong(1, None, 0), Give(0, 0, Holder::Public, Reads), Run, Unpair(0, 2), Write(0, 0)], String::new(), false);
