@@ -2612,7 +2612,12 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
     // (a write below admin: the same worlds under every `Until`)
     let lows: Vec<Id> = (0..w.commits.len()).filter(|&k| w.lowers(k).is_some() && !w.leave(k)).collect();
     if i % 3 == 0 && !lows.is_empty() {
-        v.trust.insert(lows[(i / 3) as usize % lows.len()]);
+        // a trust set holds only fork candidates (spec/validity.md §5.1): a world picking a
+        // lowering of its author's own grant trusts nothing
+        let r = lows[(i / 3) as usize % lows.len()];
+        if candidate(&w, rules, r) {
+            v.trust.insert(r);
+        }
     }
     Tiny { w, v, recv, honest_writers: mode.honest == Honesty::Writers }
 }
