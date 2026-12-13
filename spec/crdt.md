@@ -674,7 +674,7 @@ Deltas, states and snapshots share one grammar, so any element array, field map 
 - They have the `Snapshot` form (§3.2): `Frontiers := [[Src, ctr]*]`, `Absorbed := [[bytes(32), tid]*]`, `Facts := [Fact*]`, `Fact := by | [by, tid]`.
 - **Sources** holds the sources that occur in the fragment, and the own source of each session-form commit with a delta on the aspect that the writer holds.
   - A source occurs in the fragment when a stamp, an element or entry dot, an anchor or a sibling key names it, tombstones included (§3.3 rule 1).
-  - The writer holds such a commit when it holds its header, however much of the body and however judged.
+  - The writer holds such a commit while it holds a part of it, as its body or its leftover (spec/history.md §8), of any aspect and however judged; a commit it holds the header of alone is not held.
 - **Frontiers** holds one entry per `Session` source of `Sources`, in table order. `Commit` sources have none.
   - `ctr` ≥ 0 is the greatest counter up to which the writer has applied all that source's writes in this aspect. The fragment reflects every write in those ranges.
   - Applied writes, here, include those a held valid snapshot's frontier reaches, and those below a held valid delta of the source resetting the aspect root or writing it as a register. The fragment reflects them.
@@ -684,7 +684,7 @@ Deltas, states and snapshots share one grammar, so any element array, field map 
 - **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, as for `ctr`, and whose source occurs in the fragment or that the writer holds with a delta on the aspect.
   - Each entry is the commit ID, then its author's 15-byte tid. Entries are sorted by ID.
   - It lists no commit writing a live map record the fragment leaves out, as a `secrets.0` snapshot may (spec/keys.md §9 Established and current).
-- **Absence**: a commit the tables do not name left no write in the fragment, and is no commit the writer held with a delta on the aspect.
+- **Absence**: a commit the tables do not name left no write in the fragment.
   - A reader takes a commit's absence for that, never for "not received".
   - A `Frontiers` entry of 0 says the writer applied none of the source's writes contiguously.
 - **Facts** holds one entry per `Commits` entry, in table order: what a purge judges that commit's writes by where its header is not held (spec/history.md §8 Purge).
