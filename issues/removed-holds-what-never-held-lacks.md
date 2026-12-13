@@ -1,7 +1,7 @@
 # A node that lost a role holds what a never-held node lacks
 > Summary: Breaks Removed is never held (notes/principles.md): a removed node keeps the thing's record, role commits and stub entries; one that read through a holder keeps its sync secrets. The rule that fixes it is modelled (notes/never-held.md; core/test/tla/keys/NeverHeld.tla), not built. Driver check off; named tests ignored here.
 > Priority: normal
-> Tags: security, sync, keys, tests, tess-call
+> Tags: security, sync, keys, tests
 
 ## What the check finds
 `World::removed_never_held` (core/osis/tests/it/world/never_held.rs) compares, at quiet, a node that lost a role with a twin joined then, given its roles now and never more. Lost access forgets what was read as a release does (spec/keys.md §15 Lost access), but:
