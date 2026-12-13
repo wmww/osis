@@ -576,6 +576,12 @@ mod tests {
         assert_eq!(e.settle(&1, || row(&m)), None);
         assert_eq!(e.settle(&2, || unreachable!("its read holds again")), None);
         assert!(e.due().is_empty());
+        // unfollowed, its row goes: a reader moves, as nothing keeps the row up to date
+        assert!(!ask(&m));
+        c.unfollow(&1);
+        m.insert(1, 9);
+        assert!(ask(&m), "unfollowed: read anew");
+        assert!(c.follows(&1), "and followed again");
     }
 
     // notes/committed-views.md, Derived values at a view. A row

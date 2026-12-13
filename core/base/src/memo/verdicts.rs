@@ -71,9 +71,6 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
         let keys: BTreeSet<K> = self.effects.due().into_iter().chain(std::mem::take(&mut self.open)).collect();
         let mut out = Vec::new();
         for k in keys {
-            if !self.effects.wants(&k) {
-                continue;
-            }
             let v = match self.effects.settle(&k, || judge(cx, &k)) {
                 Some((_, v)) => v,
                 None => match self.effects.value(&k) {
@@ -175,6 +172,32 @@ mod tests {
         w.facts.insert(2, 9);
         assert!(due(&mut t, &mut w).is_empty(), "a removed subject is judged no more");
         assert_eq!(t.len(), 1);
+    }
+
+    // `may_be_due` and `moved`: a subject added or removed, or a read written, since the last
+    // `due`, moves both; a key left disagreeing may be given again by the next `due`, though
+    // nothing moved.
+    #[test]
+    fn may_be_due_and_moved_say_what_a_due_may_give() {
+        let mut w = world();
+        let mut t = table(&w);
+        let quiet = |t: &Verdicts<u8, u8>| (t.may_be_due(), t.moved());
+        assert_eq!(quiet(&t), (false, false));
+        w.subjects.insert(1);
+        assert_eq!(quiet(&t), (true, true), "a subject added");
+        assert_eq!(due(&mut t, &mut w), vec![1]);
+        assert_eq!(quiet(&t), (true, false), "left disagreeing");
+        w.held.insert(1, 0);
+        assert!(due(&mut t, &mut w).is_empty());
+        assert_eq!(quiet(&t), (false, false));
+        w.facts.insert(1, 1);
+        assert_eq!(quiet(&t), (true, true), "a read written");
+        w.held.insert(1, 1);
+        assert!(due(&mut t, &mut w).is_empty());
+        w.subjects.remove(&1);
+        assert_eq!(quiet(&t), (true, true), "a subject removed");
+        assert!(due(&mut t, &mut w).is_empty());
+        assert_eq!(quiet(&t), (false, false));
     }
 
     // notes/engine-verdicts.md, The rule. Subjects of two containers

@@ -1289,6 +1289,7 @@ mod tests {
         m.insert(1, 2);
         assert_eq!(e.due(), [1]);
         assert_eq!(e.try_settle(&1, || m.get(&1).map_or(Err("failed"), |_| Err("failed"))), Err("failed"));
+        assert_eq!(e.current(&1), None, "no value holds after a failure");
         assert_eq!(e.due(), [1], "due again after a failure");
         assert_eq!(e.try_settle(&1, || Ok::<_, ()>(m.get(&1).copied().unwrap_or(0))), Ok(Some((None, 2))), "reported anew");
         assert_eq!(e.due(), Vec::<u8>::new());
@@ -1477,6 +1478,61 @@ mod tests {
         assert_eq!(c.next_wake(), Some(50), "a time read whole wakes nothing");
         c.set(21);
         assert_eq!(w.due(), [1], "yet any move makes it due");
+        let mut two: Effects<u8, bool> = Effects::new("test two ends");
+        two.want(1);
+        two.want(2);
+        two.due();
+        two.settle(&1, || c.until(Some(70)) >= 70);
+        two.settle(&2, || c.until(Some(40)) >= 40);
+        assert_eq!(two.next(), Some(40), "the earliest end of its keys");
+    }
+
+    // `Stamps::restored`: a container put back by value writes nothing at the undo of a
+    // stretch, which logs again each key the stretch moved, so a follower that settled inside the
+    // stretch on its write settles again.
+    #[test]
+    fn a_restored_containers_undo_gives_its_followers_the_keys_it_moved() {
+        use super::super::Undoable;
+        let t = Stamps::named("test restored").restored();
+        let mut e: Effects<u8, u8> = Effects::new("test follower");
+        e.want(1);
+        e.due();
+        e.settle(&1, || {
+            t.read(&1u8);
+            0
+        });
+        let s = Undoable::start();
+        t.wrote(&1u8, true);
+        assert_eq!(e.due(), [1]);
+        e.settle(&1, || {
+            t.read(&1u8);
+            1
+        });
+        s.end(true);
+        assert_eq!(e.due(), [1], "the undo put the key back");
+    }
+
+    // `may_be_due` and `moved` say whether a `due` may give a key: a key wanted and never
+    // settled, a container a key read written, the judging time out of a key's interval.
+    #[test]
+    fn moved_says_what_a_due_may_give() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        let mut c = Clock::default();
+        c.set(10);
+        let mut e: Effects<u8, u8> = Effects::new("test moved");
+        assert!(!e.moved() && !e.may_be_due());
+        e.want(1);
+        assert!(e.moved() && e.may_be_due(), "wanted, never settled");
+        e.due();
+        e.settle(&1, || m.get(&1).copied().unwrap_or(0) + u8::from(c.until(Some(20)) >= 20));
+        assert!(!e.moved() && !e.may_be_due());
+        m.insert(1, 1);
+        assert!(e.moved() && e.may_be_due(), "a read written");
+        e.due();
+        e.settle(&1, || m.get(&1).copied().unwrap_or(0) + u8::from(c.until(Some(20)) >= 20));
+        assert!(!e.moved());
+        c.set(20);
+        assert!(e.moved() && e.may_be_due(), "out of its interval");
     }
 
     // The time a judgement reads (`Clock::now`) holds only as far as the

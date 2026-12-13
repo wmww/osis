@@ -2382,7 +2382,8 @@ mod tests {
         let t = Stamps::named("test undoable").undoable();
         let one: Memo<u8, u8> = Memo::new("test one");
         let whole: Memo<(), u8> = Memo::new("test whole");
-        let ask = || (one.get(&1, || { t.read(&1u8); 1 }), whole.get(&(), || { t.read_all(); 0 }));
+        let gone: Memo<u8, u8> = Memo::new("test gone");
+        let ask = || (one.get(&1, || { t.read(&1u8); 1 }), whole.get(&(), || { t.read_all(); 0 }), gone.get(&7, || { t.read(&7u8); 7 }));
         t.wrote(&1u8, true);
         ask();
         crate::costs::take();
@@ -2402,7 +2403,7 @@ mod tests {
         assert_eq!(costs_of(["test one", "test whole"]), [2, 0]);
         ask();
         one.get(&9, || 9);
-        assert_eq!(costs_of(["test one", "test whole"]), [0, 0], "nothing kept from before or of an unwritten key moved");
+        assert_eq!(costs_of(["test one", "test whole", "test gone"]), [0, 0, 0], "nothing kept from before or of an unwritten key moved");
         one.get(&2, || 2);
         assert_eq!(runs("test one"), 1, "a read of the stretch's own write moves");
         t.wrote(&5u8, true);
@@ -2872,6 +2873,40 @@ mod tests {
         crate::costs::take();
         assert_eq!(ask(&m), 3);
         assert_eq!(runs("test amend"), 0, "the entry held is patched");
+    }
+
+    // `amend`: an entry holding over a time interval goes instead of taking the patched value,
+    // the interval a fresh run would hold over not known.
+    #[test]
+    fn amend_drops_an_entry_holding_over_an_interval() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        let mut c = Clock::default();
+        c.set(50);
+        m.insert(1, 5);
+        let memo: Memo<u8, bool> = Memo::new("test amend timed");
+        let ask = |m: &Stamped<u8, u8>, c: &Clock| {
+            memo.get(&1, || {
+                let end = 100 + 10 * u64::from(m.get(&1).copied().unwrap_or(0));
+                c.at(|now| (now < end, Some(end)))
+            })
+        };
+        assert!(ask(&m, &c));
+        let (_, g) = memo.held(&1).unwrap();
+        m.insert(1, 0);
+        memo.amend(&1, g, true);
+        c.set(120);
+        assert!(!ask(&m, &c), "past the end the patched state holds to");
+    }
+
+    // `row_moves`: a row kept to the same value writes its stamp unless it only starts later
+    // on the same clocks: a clock dropped, or a time read whole where it was bounded, writes.
+    #[test]
+    fn a_row_moves_unless_it_only_starts_later() {
+        let (a, b) = (Clock::default(), Clock::default());
+        let s = |c: &Clock, from, to, whole| Span { clock: c.0.clone(), from, to, whole };
+        assert!(!row_moves(&[s(&a, 10, 50, false)], &[s(&a, 20, 50, false)]), "a later start");
+        assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 10, 50, false)], &[s(&a, 10, 50, false)]), "a clock dropped");
+        assert!(row_moves(&[s(&a, 10, 11, false)], &[s(&a, 10, 11, true)]), "read whole");
     }
 
     // notes/committed-views.md, Derived values at a view. A prefix
