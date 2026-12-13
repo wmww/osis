@@ -952,8 +952,9 @@ impl Walk {
         self.seeds(r, false)
     }
 
-    /// `seeds_of`, or with `signed` only the seeds by themselves its holder's grant let sign
-    /// (spec/validity.md §5.4 Fork lowerings): whose least need at `r`'s hop that hop met just
+    /// `seeds_of`, or with `signed` only the seeds its holder's grant let sign, each judged by
+    /// itself, a part beside a seed in its commit too (spec/validity.md §5.4 Signed with
+    /// authority): whose least need at `r`'s hop that hop met just
     /// before the seed's own key in the settled walk. A part signed where the hop never gave
     /// what it needs applies in no pass, so it makes no fork.
     ///
@@ -964,17 +965,18 @@ impl Walk {
         let rt = self.it(r).clone();
         let before: Vec<Slot> = self.ed(rt.e).resting.range(..(rt.key, 0)).map(|x| x.1).collect();
         self.counts.audited += before.len() as u64;
-        let alone: Vec<Slot> = before
-            .into_iter()
-            .filter(|&j| {
-                let jt = self.it(j);
-                self.seeds_alone(r, j) && (!signed || self.need(j, rt.e, true).met(self.at(rt.e, jt.key, jt.ts), self.lets(rt.e, jt.key, jt.ts)))
-            })
-            .collect();
+        let alone: Vec<Slot> = before.into_iter().filter(|&j| self.seeds_alone(r, j)).collect();
         let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
         for j in alone {
             let jt = self.it(j);
             out.extend(self.commits.get(&jt.id.0).into_iter().flat_map(|v| v.iter()).copied().filter(|&x| self.it(x).on == jt.on && self.it(x).key < rt.key));
+        }
+        // each seed judged by itself, one beside a seed by itself too
+        if signed {
+            out.retain(|&j| {
+                let jt = self.it(j);
+                self.need(j, rt.e, true).met(self.at(rt.e, jt.key, jt.ts), self.lets(rt.e, jt.key, jt.ts))
+            });
         }
         out
     }

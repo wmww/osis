@@ -415,6 +415,18 @@ fn story_run(start: u64, n: u64, forks: bool) -> Vec<String> {
     fails
 }
 
+// spec/validity.md §5.4 Signed with authority, each seed judged by itself: tiny may-grant world
+// 947947363077 (seed 905852080326 of `paths_tiny_agree_large`) trusts N5's write of Z (11), its
+// commit's other part N5's lowering of its own grant on T1 (10), each a seed of H's lowering of
+// N5 (8, an open fork). 10 is unsigned, 11 signed: 11 is a fork lowering. Failed where a part
+// beside a seed was signed only with the seed beside it.
+#[test]
+fn a_part_beside_an_unsigned_seed_is_signed_by_itself() {
+    let mode = TinyMode { flags: true, detached: false, keys: false, honest: Honesty::None };
+    let t = m::tiny_world(947_947_363_077, mode, &rules());
+    assert_eq!(diff(&t.w, &t.v, true), None);
+}
+
 // spec/validity.md §1: the walk reads small worlds of admins, of may-grant grants and of a detached
 // thing written by marked direct hops as the model does, at every honesty, forks included.
 #[test]
