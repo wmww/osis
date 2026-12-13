@@ -559,3 +559,36 @@ fn readers_pending_an_entry_let_it_go_and_take_it_back_once_it_applies() {
         assert!(w.engine(i).holds_commit(&c) && logged(&mut w, i), "node {i} applied and logged it");
     }
 }
+
+// spec/commits.md §4 (Pending storage): a pending copy kept by a source's showing alone goes once
+// that showing does, a restart between: node 1 reads t, node 2 keeps it in a blind store and holds
+// node 0's write from a day ahead, which node 1 pends and, after a pass, keeps by node 2's showing
+// alone. Restarted, then node 2's entry gone, node 1 lets the copy go (else it held it for good:
+// nothing followed the showing after the start).
+#[test]
+fn a_pending_copy_kept_by_a_showing_goes_with_it_across_a_restart() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, world_of};
+    const DAY: u64 = 86_400_000;
+    let mut w = world_of(0, 3, 3);
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
+    let t = w.history.things[0].0;
+    w.partition(0, 1);
+    w.skew(0, DAY as i64);
+    let c = w.set_value(0, t, "ahead").expect("written");
+    w.run();
+    w.partition(0, 2);
+    let b = w.engine(1).commit_blobs(&c).unwrap()[0];
+    let under = w.store(2).naming(&b).unwrap();
+    assert!(!under.is_empty(), "node 2 holds it");
+    assert!(w.engine(1).pends(&c) && !w.store(1).named(&b).unwrap(), "node 1 keeps the copy, its entry gone");
+    w.power_off(1);
+    w.power_on(1);
+    w.run();
+    assert!(w.engine(1).pends(&c), "node 2 still shows it");
+    for u in under {
+        w.store(2).clone().unlog_entry(&u, &b).unwrap();
+    }
+    w.run();
+    assert!(!w.engine(1).pends(&c), "node 1 let the copy go with node 2's showing");
+}

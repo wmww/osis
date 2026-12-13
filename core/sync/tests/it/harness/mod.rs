@@ -1519,14 +1519,21 @@ impl World {
                         // held with no part of its body under S missing, held with its entry
                         // and waiting for its epoch (excluded on j's side, spec/validity.md
                         // §5.4), an entry of it fetched that waits to open (parked), or pending
-                        // (its entry gone after a pass, the copy carried by a source's showing:
-                        // spec/commits.md §4 Pending storage)
+                        // on what no delivery brings: the clock, or a fault of j's own (its
+                        // entry may have left after a pass, the copy carried by a source's
+                        // showing: spec/commits.md §4 Pending storage). Pending on anything
+                        // else, entry or not, it never applies at quiet (Unjudged.tla `Agree`).
                         let entry = |w: &mut Self| blobs.iter().any(|b| w.store(j).entry(&s, b).unwrap().is_some());
+                        let why = self.engine(j).pending().into_iter().find(|(x, _)| *x == c.commit).map(|(_, why)| why);
                         let reached = if self.engine(j).holds_commit(&c.commit) {
-                            let waits = self.engine(j).pending().iter().any(|(x, why)| *x == c.commit && matches!(why, osis_engine::Reason::Epoch(..)));
-                            !self.engine(j).read_facts(&s, &c).unwrap().missing || waits && entry(self)
+                            !self.engine(j).read_facts(&s, &c).unwrap().missing || matches!(why, Some(osis_engine::Reason::Epoch(..))) && entry(self)
                         } else {
-                            self.engine(j).pends(&c.commit) || blobs.iter().any(|b| self.store(j).entry(&s, b).unwrap().is_some())
+                            use osis_engine::Reason;
+                            match why {
+                                Some(Reason::Drift | Reason::Fault) => true,
+                                None | Some(Reason::Parked) => entry(self),
+                                Some(_) => false,
+                            }
                         };
                         if !reached {
                             lost.push((i, j, s, c));

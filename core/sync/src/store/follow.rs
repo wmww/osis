@@ -235,7 +235,13 @@ impl Carriers {
         let mut acted = false;
         let fx = &mut self.unnamed_rows;
         for b in fx.due() {
-            let Some((_, (named, shown))) = fx.try_settle(&b, || Ok::<_, crate::types::Error>((store.named(&b)?, store.shown_anywhere(&b)?)))? else { continue };
+            let Some((_, (named, shown))) = fx.try_settle(&b, || {
+                let named = store.named(&b)?;
+                Ok::<_, crate::types::Error>((named, !named && store.shown_anywhere(&b)?))
+            })?
+            else {
+                continue;
+            };
             if !named {
                 // the carrier first: a row of a commit no longer pending goes with it
                 if !shown && let Some(c) = engine.blob_commit(&b) {
@@ -271,8 +277,20 @@ impl Carriers {
                 // while down
                 for c in engine.entry_carried_all() {
                     release(engine, store, &c)?;
-                    for b in engine.commit_blobs(&c).local()?.iter() {
-                        self.unnamed_rows.want(*b);
+                    if !engine.entry_carried(&c) {
+                        continue;
+                    }
+                    // kept by a showing alone: followed (a named one is not, or every start
+                    // read every held blob's showing under every unit)
+                    let blobs = engine.commit_blobs(&c).local()?;
+                    let mut named = false;
+                    for b in blobs.iter() {
+                        named = named || store.named(b)?;
+                    }
+                    if !named {
+                        for b in blobs.iter() {
+                            self.unnamed_rows.want(*b);
+                        }
                     }
                 }
                 for b in engine.copy_blobs() {
