@@ -735,6 +735,25 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     assert!(after.iter().all(|b| *b < r), "{after:?}");
 }
 
+// spec/history.md §4 Keep bounds: a replacement ahead of the clock bounds a part only where it is
+// later than the part's own keep bound; a part kept an hour past a replacement ahead of the clock
+// is kept that hour, not to the replacement alone.
+#[test]
+fn a_replacement_ahead_of_the_clock_shortens_no_later_keep() {
+    let (mut lp, d) = setup();
+    let base = base(&mut lp);
+    let x = set(&mut lp, 0, d, &setting(&[(A, keep(HOUR))]));
+    let v1 = put(&mut lp, 1, d, "one");
+    lp.advance(1_000);
+    let v2 = put(&mut lp, 1, d, "two");
+    let pks = [pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
+    let at = Time(lp.peers[0].engine.wall().0 - HOUR / 2);
+    let mut p = fresh(d, &base, &[&pks[0], &pks[1], &pks[2]], at);
+    let r = p.engine.header(&v2).unwrap().ts.wall_ms().0;
+    let keeps = p.engine.part_keeps(&v1).unwrap();
+    assert!(keeps.iter().all(|k| *k >= r + HOUR), "kept an hour past its replacement: {keeps:?}, replaced at {r}");
+}
+
 // spec/history.md §4 Dated per delta: each part of a body is dated by its own
 // writes and kept by its own aspect's setting alone. One commit writes the register (kept an
 // hour) and another aspect (no history). Replacing only the other aspect dates nothing: the kept
