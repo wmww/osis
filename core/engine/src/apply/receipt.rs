@@ -139,8 +139,8 @@ impl Engine {
         let core = &self.core;
         let who = core.tid();
         // the lowerings: a self-removal beside them ends its own hop, so has no span to keep
-        let lowering: Vec<usize> = (0..ops.len()).filter(|&k| ops[k].holder != Holder::Thing(who)).collect();
-        if lowering.is_empty() {
+        let lowering: Vec<bool> = ops.iter().map(|o| o.holder != Holder::Thing(who)).collect();
+        if !lowering.contains(&true) {
             return list;
         }
         let ts = crate::flows::now_ts(core);
@@ -152,8 +152,7 @@ impl Engine {
         classed.sort_by_key(|c| (core.ix.commits.get(c).map(|m| m.received), *c));
         let spans = |l: &[CommitId]| {
             let r = osis_perm::RoleCommit { id: TRIAL, ts, author: who, key, listed: listed.clone(), direct, frontier: Some(std::sync::Arc::new(osis_perm::Frontier::new(l.iter().copied()))), ops: ops.to_vec() };
-            let all = trial_spans(core, r);
-            lowering.iter().map(|&k| all[k]).collect::<Vec<_>>()
+            trial_spans(core, r).into_iter().zip(&lowering).filter(|(_, l)| **l).map(|(s, _)| s).collect::<Vec<_>>()
         };
         writers_keep(base, &classed, spans).into_iter().collect()
     }
