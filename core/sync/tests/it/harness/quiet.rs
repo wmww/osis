@@ -372,7 +372,7 @@ impl World {
     /// an epoch counts as excluded where `i` reports a fork on its thing.
     fn stuck_at_quiet(&mut self, i: usize) -> BTreeSet<CommitId> {
         let e = self.engine(i);
-        let forked: BTreeSet<Tid> = e.forks(usize::MAX).0.into_iter().map(|d| d.target).collect();
+        let forked = crate::forks::forked_things(e);
         e.pends_at_quiet(|t, _| forked.contains(t)).unwrap().into_iter().map(|(c, _)| c).collect()
     }
 }

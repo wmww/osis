@@ -19,6 +19,12 @@ pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitI
     e.forks(usize::MAX).0.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).map(|d| (d.commit, d.op, d.holder)).collect()
 }
 
+/// The things engine `e` reports a fork on: the pending quiet check counts an epoch of one as
+/// excluded (`World::stuck_at_quiet`).
+pub(crate) fn forked_things(e: &osis_engine::Engine) -> BTreeSet<Tid> {
+    e.forks(usize::MAX).0.into_iter().map(|d| d.target).collect()
+}
+
 // spec/validity.md §5.2 A side is an answer (what the new reading makes valid and the node lacks
 // is fetched like anything newly valid), spec/validity.md §4 What gives: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
