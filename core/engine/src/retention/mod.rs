@@ -1080,12 +1080,6 @@ pub(crate) fn on_late(tx: &mut Tx<'_>, id: &CommitId, ais: Option<&BTreeSet<usiz
     on_parts(tx, id, &h, ais.cloned().unwrap_or_else(|| (0..h.aspects.len()).collect()), &mut purged, changed)?;
     if ais.is_none() {
         purge::apply_request(tx, id, &h, &mut purged)?;
-        // a further minting of a held thing may bring it back after its expiry (`destroy::apply_destructions`)
-        for a in h.aspects.iter().filter(|a| a.ak.as_str() == osis_commit::retention::CREATED) {
-            if tx.core.mintings(&a.tid).nth(1).is_some() {
-                tx.core.gone_dirty.insert((a.tid, a.ak.clone()));
-            }
-        }
     }
     purged_changed(tx, purged, changed);
     Ok(())
