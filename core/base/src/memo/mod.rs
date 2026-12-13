@@ -1387,7 +1387,7 @@ impl Clone for Group {
 }
 
 impl<V> Entry<V> {
-    fn new(value: V, deps: Arc<[Dep]>, spans: Box<[Span]>) -> Entry<V> {
+    fn new(value: V, deps: Arc<[Dep]>, spans: Box<[Span]>, #[cfg(debug_assertions)] was: Option<Checks>) -> Entry<V> {
         let mut deps = deps.to_vec();
         deps.sort_by_key(|d| Arc::as_ptr(&d.table) as usize);
         let deps: Arc<[Dep]> = deps.into();
@@ -1395,7 +1395,7 @@ impl<V> Entry<V> {
         Entry {
             value,
             #[cfg(debug_assertions)]
-            checks: Checks::new(&deps, &groups),
+            checks: Checks::new(&deps, &groups, was),
             groups,
             newest: deps.iter().map(|d| d.seen).max().unwrap_or(0),
             generation: GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1,
@@ -1463,28 +1463,31 @@ fn groups(deps: &[Dep]) -> Box<[Group]> {
 
 /// Debug builds: when a kept answer is compared with a fresh run (`Memo::compare`), to find a
 /// read the function made without its stamp. Such a read shows only once what it read changed
-/// since the answer was last known right (kept or compared). Two schedules, each by
-/// powers: the 1st, 4th, 16th, ... hit at which a container it read has changed since its last
-/// such hit (`moves`), which finds a missed read whose container, or another
-/// container it reads, changes with it; and its hits 16, 256, 4096, ... whatever changed, which
-/// finds one that changes alone (a container it reads nothing of, a field in none) once the
-/// answer is asked often. A hit inside a comparison (`comparing`) counts for neither: the outer
-/// hit is compared.
+/// since the answer was last known right (kept or compared). Two schedules, each by powers and
+/// each counted over a key's answers (an answer computed again carries its key's counts), so a
+/// key's comparisons, each a run, grow with the log of its hits, not with its runs: the 1st,
+/// 4th, 16th, ... hit at which a container its answer read has changed since that answer's last
+/// such hit (`moves`), which finds a missed read whose container, or another container it
+/// reads, changes with it; and its hits 16, 256, 4096, ... whatever changed, which finds one
+/// that changes alone (a container it reads nothing of, a field in none) once the key is asked
+/// often. A hit inside a comparison (`comparing`) counts for neither: the outer hit is compared.
 #[cfg(debug_assertions)]
 #[derive(Clone, Copy, Debug)]
 struct Checks {
-    /// `moves` of the reads at the last hit after a change.
+    /// `moves` of this answer's reads at its last hit after a change.
     at: u128,
-    /// Hits after a change.
+    /// The key's hits after a change.
     moved: u64,
-    /// Hits.
+    /// The key's hits.
     hits: u64,
 }
 
 #[cfg(debug_assertions)]
 impl Checks {
-    fn new(deps: &[Dep], groups: &[Group]) -> Checks {
-        Checks { at: moves(deps, groups), moved: 0, hits: 0 }
+    /// An answer's, carrying the key's counts from the answer it replaces (`was`).
+    fn new(deps: &[Dep], groups: &[Group], was: Option<Checks>) -> Checks {
+        let (moved, hits) = was.map_or((0, 0), |c| (c.moved, c.hits));
+        Checks { at: moves(deps, groups), moved, hits }
     }
 
     /// A hit on an answer that read `deps`: whether
@@ -1713,13 +1716,15 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
             }
             // a view older than the slot's keeps nothing
             if let Some((_, m)) = slot.as_mut().filter(|(id, _)| *id == v.id) {
-                m.insert(k.clone(), Entry::new(value.clone(), deps, spans));
+                m.insert(k.clone(), Entry::new(value.clone(), deps, spans, #[cfg(debug_assertions)] None));
             }
             return;
         }
         let table = if crate::costs::pausing() { &self.checking } else { &self.entries };
         let mut entries = lock(table);
-        entries.map.insert(k.clone(), Entry::new(value.clone(), deps, spans));
+        #[cfg(debug_assertions)]
+        let was = entries.map.get(k).map(|e| e.checks);
+        entries.map.insert(k.clone(), Entry::new(value.clone(), deps, spans, #[cfg(debug_assertions)] was));
         if entries.map.len() >= SWEEP.saturating_mul(entries.kept.max(1)) {
             entries.map.retain(|_, e| e.stamps_hold());
             entries.kept = entries.map.len();
@@ -2596,6 +2601,27 @@ mod tests {
         assert_eq!(failed, [false, false, true], "compared at the 4th hit after a change");
         let failed: Vec<bool> = (7..=16).map(|_| ask(&m)).collect();
         assert_eq!(failed, [false, false, false, false, false, false, false, false, false, true], "compared at its 16th hit, nothing it read changed");
+    }
+
+    // The schedules count a key's hits over its answers (`Checks`): a key computed again before
+    // each hit after a change is compared at the key's 1st, 4th, 16th such hit, not at each
+    // answer's first, so its comparisons do not double its runs.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_key_computed_again_is_compared_by_its_own_counts() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        let hidden = Cell::new(0u8);
+        let memo: Memo<u8, u8> = Memo::new("test recomputed");
+        let ask = |m: &Stamped<u8, u8>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| memo.get(&1, || m.get(&1).copied().unwrap_or(0) + hidden.get()))).is_err();
+        let compared: Vec<u8> = (1..=16u8).filter(|&i| {
+            m.insert(1, i);
+            hidden.set(0);
+            assert!(!ask(&m), "a run compares nothing");
+            hidden.set(1);
+            m.insert(2, i);
+            ask(&m)
+        }).collect();
+        assert_eq!(compared, [1, 4, 16]);
     }
 
     // A memo read inside another passes on what it read; a container
