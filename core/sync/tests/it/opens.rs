@@ -168,14 +168,14 @@ fn a_reader_opens_a_store_at_its_step() {
     assert_eq!(p.a.opens.members(p.ca)[&K].class, SourceClass::Store);
 }
 
-// spec/sync-opens.md §4 (Held-set log: a side that stops naming a unit while no connection
-// holds the record lists that open again at its next take): a store stops keeping K in a step
-// whose opens' work is lost (a store failure, a crash after the sync set moved), so its opens
-// first sees K gone at its restart; the reader's record still holds the store's statement of K.
-// At their next take the store lists again and the reader drops it as a source of K. A start
-// judging from an empty baseline drops K from its own record alone and fails this.
-#[test]
-fn a_unit_left_across_a_restart_is_stated_gone() {
+// spec/sync-opens.md §3 (The peer's statements: of the units a side syncs no more its record
+// keeps only asks) and §4 (Held-set log: a side that stops naming a unit while no connection
+// holds the record lists that open again): a node stops syncing K in a step lost at any point
+// after its sync set moved. Its record still holds K's member and the peer's statement of K,
+// so the next start judges K left: the open lists again at the next take and the peer drops
+// this node as a source of K. `lost`: the whole of opens' step (it never ran), or only its
+// end (the held-set log's entry went, the record's write did not).
+fn a_unit_left_in_a_lost_step_is_stated_gone(reader_leaves: bool, lost: fn(&mut Side)) {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
     let mut k = Side::new(2);
@@ -186,13 +186,37 @@ fn a_unit_left_across_a_restart_is_stated_gone() {
     k.table.set(K, Some(store(&st)));
     let mut p = Pair::new(r, k, account(1), account(2));
     p.run();
-    assert!(p.a.open(p.ca, &K) && p.a.open(p.ca, &S), "a store source of K");
+    assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K) && p.a.open(p.ca, &S), "K shared, the reader's source a store");
     p.close();
-    p.b.table.set(K, None);
-    p.b.restart();
+    let left = if reader_leaves { &mut p.a } else { &mut p.b };
+    left.table.set(K, None);
+    lost(left);
     p.connect(2, account(1), account(2));
     p.run();
-    assert!(p.a.open(p.ca, &S) && !p.a.open(p.ca, &K), "the store keeps K no more: no source of it");
+    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "S stays shared");
+    assert!(!p.a.open(p.ca, &K) && !p.b.open(p.cb, &K), "K is synced by one side alone: shared by neither");
+}
+
+#[test]
+fn a_unit_a_store_left_unseen_is_stated_gone() {
+    a_unit_left_in_a_lost_step_is_stated_gone(false, Side::restart);
+}
+
+// The reader's record holds the store's statement of K as an ask, kept of units it does not
+// sync: K's member row alone shows the statement gone is owed.
+#[test]
+fn a_unit_a_reader_left_unseen_is_stated_gone() {
+    a_unit_left_in_a_lost_step_is_stated_gone(true, Side::restart);
+}
+
+#[test]
+fn a_unit_a_store_left_in_a_step_cut_short_is_stated_gone() {
+    a_unit_left_in_a_lost_step_is_stated_gone(false, Side::crash_settling);
+}
+
+#[test]
+fn a_unit_a_reader_left_in_a_step_cut_short_is_stated_gone() {
+    a_unit_left_in_a_lost_step_is_stated_gone(true, Side::crash_settling);
 }
 
 // spec/sync-opens.md §4 (Admissible: keeping S in a blind store with no head, its step is the newest sync

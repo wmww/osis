@@ -943,6 +943,10 @@ pub struct Opens {
     shreds: Option<osis_base::memo::Feed<Unit>>,
     /// What changed of each kept record since `flush`.
     dirty: BTreeMap<RecordId, records::Dirty>,
+    /// The units that left the sync set since `flush`: their record rows go in its write, with
+    /// the statements gone their leaving owes, so a step lost before it leaves the rows for the
+    /// next start to judge (`judge_left`).
+    forgets: BTreeSet<Unit>,
     /// A local fault this step met: `settle` and `flush` fail the step with it.
     fault: Option<crate::types::Error>,
     /// `RECORD_BUDGET`, as this node keeps it (tests set it).
@@ -1052,6 +1056,7 @@ impl Default for Opens {
             records: BTreeMap::new(),
             shreds: None,
             dirty: BTreeMap::new(),
+            forgets: BTreeSet::new(),
             fault: None,
             budget: osis_store::RECORD_BUDGET,
             conns: BTreeMap::new(),
@@ -1206,6 +1211,7 @@ impl Opens {
     pub fn flush(&mut self, store: &mut Store) -> Result<Vec<RecordId>> {
         if let Some(e) = self.fault.take() {
             self.dirty.clear();
+            self.forgets.clear();
             return Err(e);
         }
         // in use: held by a connection, or listed in a Resume whose answer may name it
@@ -1215,6 +1221,7 @@ impl Opens {
         });
         let in_use: BTreeSet<RecordId> = self.conns.values().filter_map(|c| c.rec).filter(|r| self.records.get(r).is_some_and(|r| r.kept)).chain(listed).collect();
         let dirty = std::mem::take(&mut self.dirty);
+        let forgets = std::mem::take(&mut self.forgets);
         let records = &self.records;
         let budget = self.budget;
         let dropped: BTreeSet<RecordId> = self.dropped.iter().filter(|id| !in_use.contains(*id)).copied().collect();
@@ -1224,7 +1231,7 @@ impl Opens {
                     records::write(t, &id, r, d)?;
                 }
             }
-            Ok(())
+            forgets.iter().try_for_each(|s| t.records_forget_unit(s))
         })?;
         for id in evicted.iter().chain(&dropped) {
             self.forget_record(*id, Source::Record(*id));
@@ -1887,16 +1894,15 @@ impl Opens {
     fn follow_kept(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> Result<()> {
         self.start(ctx.store)?;
         self.following = true;
-        // a unit the held-set log holds that this node syncs no more left in a step whose work
-        // here was lost (a store failure, a crash after the sync set moved): it leaves now as it
-        // would have then, stated gone or listed again in each record whose peer names it, so
-        // no peer keeps counting this node a source of it (spec/sync-opens.md §4 Held-set log)
-        let held = ctx.store.with_read(|t| t.held_subjects())?;
-        for subject in held {
-            let Some(s) = Unit::from_bytes(&subject) else { continue };
-            if !self.naming.contains_key(&s) && ctx.holds.naming(&s).is_none() {
-                self.moved_naming(ctx, s, None, false, moved);
-            }
+        // the held-set log holds an entry per unit synced and per thing wanted, no other
+        // (spec/sync-opens.md §4 Held-set log): one a step left behind (its work here lost after
+        // the sync set moved) goes. O(entries), once per start
+        let names: BTreeSet<UnitName> = self.naming.keys().map(Unit::name).collect();
+        let wanted: BTreeSet<[u8; 33]> = self.wanted_by.keys().map(wanted_key).collect();
+        let stale = |k: &Vec<u8>| !k.as_slice().try_into().is_ok_and(|n| names.contains(&UnitName(n))) && !k.as_slice().try_into().is_ok_and(|w| wanted.contains::<[u8; 33]>(&w));
+        let keys: Vec<Vec<u8>> = ctx.store.with_read(|t| t.held_keys())?.into_iter().filter(stale).collect();
+        if !keys.is_empty() {
+            ctx.store.with_tx(|t| keys.iter().try_for_each(|k| t.held_forget(k)))?;
         }
         for id in self.unjudged.take().unwrap_or_default() {
             self.judge_record(ctx, id, moved);
@@ -1908,6 +1914,7 @@ impl Opens {
     /// Judges every open of record `id` and computes its shared set again: a record read from
     /// its rows, or one whose peer's proofs moved.
     fn judge_record(&mut self, ctx: &mut Ctx, id: RecordId, moved: &mut Vec<Moved>) {
+        self.judge_left(ctx, id, moved);
         let Some(r) = self.records.get(&id) else { return };
         let opens: BTreeSet<Tid> = r.opens.keys().chain(r.proven.keys()).copied().collect();
         let mut units: BTreeSet<Unit> = r.members.keys().copied().collect();
@@ -2117,12 +2124,46 @@ impl Opens {
     /// This node holds S no more (spec/sync-set.md §3 Stopping, spec/sync-opens.md §3): S left the
     /// sync set, or its rows went with a shred. Its naming ends in this step: on each connection
     /// it is stated gone within each open the peer names it in or a page out there states it
-    /// in; a record no connection holds
-    /// lists that open again at its next take; the peer's statements of S go but an ask; and
-    /// S's record rows go with it.
+    /// in; a record no connection holds lists that open again at its next take; the peer's
+    /// statements of S go but an ask; and S's record rows go in the step's write (`flush`),
+    /// with what its leaving owes each record.
     fn left(&mut self, ctx: &mut Ctx, s: Unit, moved: &mut Vec<Moved>) {
-        let name = s.name();
-        osis_base::trace::note(|| format!("opens: {s:?} left, stated by the peers of {:?}", self.said_by.get(&name).map(|x| x.iter().map(rid_name).collect::<Vec<_>>())));
+        self.unnamed(ctx, s.name());
+        let ids = self.held.get(&s).cloned().unwrap_or_default();
+        for id in ids {
+            self.set_member(id, s, None, true, moved);
+        }
+        self.peers.wrote(&s, false);
+        for c in self.conns.keys() {
+            self.member_stamps.wrote(&(*c, s), false);
+            if let Some(src) = self.source_of(*c) {
+                self.record_members.wrote(&(src, s), false);
+            }
+        }
+        self.forgets.insert(s);
+    }
+
+    /// What record `id` holds of units this node syncs no more leaves it (spec/sync-opens.md §3
+    /// The peer's statements): a member, or a statement of the peer's that is no ask, is there
+    /// only while this side's statement gone is not owed by the record, so each such unit
+    /// leaves here as in the step it left the sync set (`left`). That step's work may be lost
+    /// (a store failure, a crash after the sync set moved), so this is judged of every record
+    /// read from its rows. O(its members and the peer's statements).
+    fn judge_left(&mut self, ctx: &mut Ctx, id: RecordId, moved: &mut Vec<Moved>) {
+        let Some(r) = self.records.get(&id) else { return };
+        let units: Vec<Unit> = r.members.keys().filter(|s| ctx.store.unit_named(&s.name()).is_none()).copied().collect();
+        let names: Vec<UnitName> = r.said.values().flatten().filter(|(n, c)| !asked(n, **c) && ctx.store.unit_named(n).is_none()).map(|(n, _)| *n).collect();
+        for s in units {
+            self.left(ctx, s, moved);
+        }
+        for name in names {
+            self.unnamed(ctx, name);
+        }
+    }
+
+    /// This node syncs no unit named `name` any more: its naming ends in every record (`left`).
+    fn unnamed(&mut self, ctx: &mut Ctx, name: UnitName) {
+        osis_base::trace::note(|| format!("opens: {name:?} left, stated by the peers of {:?}", self.said_by.get(&name).map(|x| x.iter().map(rid_name).collect::<Vec<_>>())));
         // a page out on a connection states S: the peer may hold that statement, and this
         // record holds none of the peer's naming S to say so. O(connections and their pages out)
         let stated: Vec<(ConnId, Vec<Tid>)> = self.conns.iter().filter(|(c, _)| self.agreed(**c)).map(|(c, k)| {
@@ -2156,22 +2197,6 @@ impl Opens {
                 self.said_index(name, rid, false);
             }
         }
-        let ids = self.held.get(&s).cloned().unwrap_or_default();
-        for id in ids {
-            self.set_member(id, s, None, true, moved);
-        }
-        self.peers.wrote(&s, false);
-        for c in self.conns.keys() {
-            self.member_stamps.wrote(&(*c, s), false);
-            if let Some(src) = self.source_of(*c) {
-                self.record_members.wrote(&(src, s), false);
-            }
-        }
-        for d in self.dirty.values_mut() {
-            d.members.remove(&s);
-        }
-        let r = ctx.store.with_tx(|t| t.records_forget_unit(&s));
-        self.ok(r);
     }
 
     /// How this node holds S moved to `now` (none: S left the sync set); `shredded`: S's rows
@@ -2184,6 +2209,14 @@ impl Opens {
         let old = if shredded { None } else { self.naming.get(&s).cloned() };
         if shredded || now.is_none() {
             self.left(ctx, s, moved);
+        }
+        // synced again before the step's end: its rows go before anything of it is kept anew
+        if now.is_some() && self.forgets.remove(&s) {
+            for d in self.dirty.values_mut() {
+                d.members.remove(&s);
+            }
+            let r = ctx.store.with_tx(|t| t.records_forget_unit(&s));
+            self.ok(r);
         }
         self.set_naming(ctx, s, now.clone());
         self.peers.wrote(&s, true);
@@ -2252,7 +2285,7 @@ impl Opens {
         let pos = match &now {
             Some(n) => {
                 let digest = n.digest();
-                self.ok(ctx.store.with_tx(|t| t.held_note(&name.0, &digest, &s.to_bytes())))
+                self.ok(ctx.store.with_tx(|t| t.held_note(&name.0, &digest)))
             }
             None => {
                 let r = ctx.store.with_tx(|t| t.held_forget(&name.0));
@@ -2839,7 +2872,7 @@ impl Opens {
                 if self.wanted.contains_key(&t) {
                     continue;
                 }
-                let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&key, &[0; 32], t.as_bytes()))) else { continue };
+                let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&key, &[0; 32]))) else { continue };
                 self.wanted.insert(t, pos);
                 self.wanted_by.insert(addr, t);
                 self.wanted_log.insert((pos, t));

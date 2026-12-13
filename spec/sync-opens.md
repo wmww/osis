@@ -187,6 +187,7 @@ An open serves a unit whole while a credential in `proven` of the head here is o
   - at each change of `proven` or `served`;
   - at each change of who its peer may be (§3), what its record names moving at a take.
 - A connection taking a record judges nothing that did not change.
+- A unit leaving the sync set is judged so in every record, whether or not the step that made it leave completed: a record holds a member or a statement of the peer's (§3 The peer's statements) of a unit this side syncs no more only until this side's statement gone, or the open's listing again (§4 Held-set log), is owed by the record.
 - A change of an open or of a naming is a statement (§3 Statements); nothing else moves the shared set.
 - **Service**: an open of P serves a unit **whole** while a held credential in `proven` of the head here is of the level the unit needs or above: read for a thing unit both sides read, sync for any other. Else it serves it **outdated**: the superseding entries of each epoch e of a held credential in `proven` (their union), e a sync or read proof's epoch, or for a claim key the epoch of the sync key its claim is bound to; beside a claim key in `proven`, also each entry whose claim blocks carry it (spec/sync-store.md §3): the entries boxing the holder it proves.
 - **Superseding entries** of e, judged per entry from what this node holds now, in any of P's readings (spec/sync-store.md §3 Readings):
