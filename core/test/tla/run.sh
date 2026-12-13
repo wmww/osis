@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, netstream, netshared, opensrestore, openswants
+#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, netstream1, netstream2, netstream3, netstream4, netshared, opensrestore, openswants
 #   no cfg: the module's instances listed below (each module under 3 min at
-#   one worker); with cfg names: those instances instead
+#   one worker, but netstream1-4: the stream model's instances in four parts,
+#   each one tools/heavy hold, S_restore alone in the first at about 550 s);
+#   with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
 #   below. Modules of one directory run one after another: two at once there
 #   fail TLC's parse ("Module-Table lookup failure").
@@ -177,40 +179,40 @@ instances=(
   "routes converge Routes RTC_newest.cfg fail:temporal"     # negative control: the copy at the newest epoch boxed to the holder, which the winner takes only after
   "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential keyed on the rotations alone: a copy logged after the close never reopens
   "routes converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
-  "netstream net MCStream S_loss.cfg pass"
-  "netstream net MCStream S_restore.cfg pass"
-  "netstream net MCStream S_copies.cfg pass"
-  "netstream net MCStream S_join.cfg pass"
-  "netstream net MCStream S_oneway.cfg pass"
-  "netstream net MCStream S_live.cfg pass"
-  "netstream net MCStream S_lostans.cfg pass"     # a server lacking the requester's statement (an answer lost with a drop): the refused join named again settles
-  "netstream net MCStream SN_lostans.cfg fail:temporal" # negative control: a join refused while l is a member left unjoined
-  "netstream net MCStream SN_inc.cfg fail"
-  "netstream net MCStream SN_copies.cfg fail"
-  "netstream net MCStream SN_infer_lit.cfg fail"
-  "netstream net MCStream SN_infer_knew.cfg fail"
-  "netstream net MCStream SN_joindur.cfg fail"
-  "netstream net MCStream SN_cursor.cfg fail"
-  "netstream net MCStream SN_gate.cfg fail"
-  "netstream net MCStream SN_bothpull.cfg fail"
-  "netstream net MCStream SN_rearm.cfg fail"
-  "netstream net MCStream SN_stmtkept.cfg fail:CaughtUpHolds" # negative control: a close lost with a drop is never stated again
-  "netstream net MCStream SN_naming.cfg fail:CaughtUpHolds" # finding (issues/record-own-statements.md): a record restored from before its own acknowledged open, the spec as written
-  "netstream net MCStream SN_leftvoid.cfg fail:PresenceSound" # control: a member that left keeps its position past a reply from the start (LeftVoid off)
-  "netstream net MCStream SN_history.cfg fail"
-  "netstream net MCStream SN_listdels.cfg fail"
-  "netstream net MCStream SN_servehalf.cfg fail"   # negative control: caught up from the pulling half alone (CaughtUpServed)
-  "netstream net MCStream SN_applied.cfg fail"     # negative control: served to the end counted before the peer's Applied
-  "netstream net MCStream SN_pres.cfg fail"        # finding: only a trimmed listing replaces presence (the spec as written)
-  "netstream net MCStream SN_trim.cfg fail"        # negative control: no trimmed reply below the deletion horizon (PresenceSound)
-  "netstream net MCStream SN_echotold.cfg fail:PresenceSound" # negative control: an applied send counts though the requester took it not and told nothing (PresenceSound)
-  "netstream net MCStream SN_echocount.cfg fail:PresenceComplete" # negative control: the filter without counting applied sends (PresenceComplete)
-  "netstream net MCStream SN_echodurable.cfg fail:PresenceComplete" # negative control: the peer's count kept across connections (PresenceComplete)
-  "netstream net MCStream SN_echoanchor.cfg fail:PresenceSound" # negative control: no anchor, b restored from before it took the entry is counted holding it (PresenceSound)
-  "netstream net MCStream SN_echocheck.cfg fail:PresenceSound" # negative control: the held anchor replaced before a reply checked it (PresenceSound)
-  "netstream net MCStream SN_echowait.cfg fail:PresenceSound" # negative control: a waiting anchor carried across connections, its counts taken at once (PresenceSound)
-  "netstream net MCStream S_reportwin.cfg pass"      # every applied page reports, a listing's too
-  "netstream net MCStream SN_reportwin.cfg fail:PresenceComplete" # negative control: a listing reports at its end and the server counts its newest page alone (PresenceComplete)
+  "netstream1 net MCStream S_restore.cfg pass"
+  "netstream2 net MCStream S_loss.cfg pass"
+  "netstream2 net MCStream S_oneway.cfg pass"
+  "netstream2 net MCStream S_live.cfg pass"
+  "netstream2 net MCStream S_lostans.cfg pass"     # a server lacking the requester's statement (an answer lost with a drop): the refused join named again settles
+  "netstream2 net MCStream SN_lostans.cfg fail:temporal" # negative control: a join refused while l is a member left unjoined
+  "netstream3 net MCStream S_join.cfg pass"
+  "netstream3 net MCStream SN_inc.cfg fail"
+  "netstream3 net MCStream SN_copies.cfg fail"
+  "netstream3 net MCStream SN_infer_lit.cfg fail"
+  "netstream3 net MCStream SN_infer_knew.cfg fail"
+  "netstream3 net MCStream SN_joindur.cfg fail"
+  "netstream3 net MCStream SN_cursor.cfg fail"
+  "netstream3 net MCStream SN_gate.cfg fail"
+  "netstream3 net MCStream SN_bothpull.cfg fail"
+  "netstream3 net MCStream SN_rearm.cfg fail"
+  "netstream3 net MCStream SN_stmtkept.cfg fail:CaughtUpHolds" # negative control: a close lost with a drop is never stated again
+  "netstream3 net MCStream SN_naming.cfg fail:CaughtUpHolds" # finding (issues/record-own-statements.md): a record restored from before its own acknowledged open, the spec as written
+  "netstream4 net MCStream S_copies.cfg pass"
+  "netstream4 net MCStream SN_leftvoid.cfg fail:PresenceSound" # control: a member that left keeps its position past a reply from the start (LeftVoid off)
+  "netstream4 net MCStream SN_history.cfg fail"
+  "netstream4 net MCStream SN_listdels.cfg fail"
+  "netstream4 net MCStream SN_servehalf.cfg fail"   # negative control: caught up from the pulling half alone (CaughtUpServed)
+  "netstream4 net MCStream SN_applied.cfg fail"     # negative control: served to the end counted before the peer's Applied
+  "netstream4 net MCStream SN_pres.cfg fail"        # finding: only a trimmed listing replaces presence (the spec as written)
+  "netstream4 net MCStream SN_trim.cfg fail"        # negative control: no trimmed reply below the deletion horizon (PresenceSound)
+  "netstream4 net MCStream SN_echotold.cfg fail:PresenceSound" # negative control: an applied send counts though the requester took it not and told nothing (PresenceSound)
+  "netstream4 net MCStream SN_echocount.cfg fail:PresenceComplete" # negative control: the filter without counting applied sends (PresenceComplete)
+  "netstream4 net MCStream SN_echodurable.cfg fail:PresenceComplete" # negative control: the peer's count kept across connections (PresenceComplete)
+  "netstream4 net MCStream SN_echoanchor.cfg fail:PresenceSound" # negative control: no anchor, b restored from before it took the entry is counted holding it (PresenceSound)
+  "netstream4 net MCStream SN_echocheck.cfg fail:PresenceSound" # negative control: the held anchor replaced before a reply checked it (PresenceSound)
+  "netstream4 net MCStream SN_echowait.cfg fail:PresenceSound" # negative control: a waiting anchor carried across connections, its counts taken at once (PresenceSound)
+  "netstream4 net MCStream S_reportwin.cfg pass"      # every applied page reports, a listing's too
+  "netstream4 net MCStream SN_reportwin.cfg fail:PresenceComplete" # negative control: a listing reports at its end and the server counts its newest page alone (PresenceComplete)
   "netshared net MCShared T_cred.cfg pass"
   "netshared net MCShared T_gain.cfg pass"
   "netshared net MCShared T_remove.cfg pass"
@@ -254,7 +256,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|netstream|netshared|opensrestore|openswants [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|netstream1|netstream2|netstream3|netstream4|netshared|opensrestore|openswants [cfg...]" >&2
   exit 2
 fi
 

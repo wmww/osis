@@ -4,7 +4,7 @@
 Files: `NetStream.tla`, `MCStream.tla`, `NetShared.tla`, `MCShared.tla`; cfgs `S_*` / `SN_*` (stream), `T_*` / `TN_*` (shared); `*N_*` are rule removals or findings, which must fail. Each cfg's first line says what it checks and why a failing one fails. `ASSUMPTIONS.md`: what is abstracted. The open rule, membership, holding and keeping in a blind store were modelled too (NetOpen, NetMember, NetHold, NetKeep: git history); core/sync's tests carry their controls.
 
 ## Run
-`tools/heavy env TMPDIR=<dir on disk> TLC_WORKERS=12 ../run.sh netstream` or `netshared` from this directory, or one cfg at a time by name (`S_echorestore.cfg`, `S_members.cfg` and `S_pres.cfg` by name only).
+`tools/heavy ../run.sh netstream1`, then `netstream2`, `netstream3`, `netstream4` (the stream instances in four parts, one hold each: together past the `heavy` wall limit; `S_restore` alone in the first, about 550 s of wall at load), or `netshared`, from this directory, or one cfg at a time by name (`S_echorestore.cfg`, `S_members.cfg` and `S_pres.cfg` by name only).
 
 ## Principle
 A record says only what need not be sent again: each side states each change of its naming, keeps it until acknowledged and states what is unacknowledged first on a connection taking the record; a record older than what its peer was told is lost (a first contact). Nothing about data is inferred from absence: an entry leaves a node by a log event or a right holder's delete, a member leaves the stream by its server's statement, keeping the requester's own position while the connection lasts.
