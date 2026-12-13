@@ -51,6 +51,7 @@ The one list of questions for Tess, each brought one at a time with its trade-of
 - Tagged with no question of their own: issues/vision-inconsistencies.md and issues/p2p-own.md recommend dropping the tag (the coordinator confirms).
 
 ## Pending
+- **Removed is never held: paused** after five build rounds (model holds; the build keeps finding failures under real sync). Branch `never-held-2` in wt23 (local, head a4f97c0de9; claimed: do not release) holds step 2 with 17 failing tests listed in issues/removed-holds-what-never-held-lacks.md. Undecided ends when a pass hears the unit out (sources caught up, exchange settled), not at the complete pass's away-peer wait. Resume only after Tess has seen where it stands.
 - tools/policy.py reads untracked files (a stale untracked generated test map in a reused worktree failed two gates): it should judge tracked files only (`git ls-files`).
 
 ## Later
