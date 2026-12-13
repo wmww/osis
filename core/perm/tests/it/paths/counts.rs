@@ -334,6 +334,32 @@ fn a_void_check_reads_each_setter_once() {
     assert!(per[1] >= 9 * per[0] && per[1] <= 11 * per[0], "{per:?}");
 }
 
+// A restart judges a void lowering again only where something its judgment read moved
+// (spec/validity.md §1.4; issues/perm-eval-cost.md): X grants z0 and n holders admin on A; z0
+// removes X v = n/10 times listing nothing, each void (it would drop X's grant of z0, its own
+// path). H then removes Y at the end listing nothing, dropping Y's early grant of W: one restart
+// through all of it, its own audit (1) alone at n = 100 and 1000. Mutation (every void lowering
+// judged again): v·(n + 1) + 1, 1,011 and 100,101.
+#[test]
+fn a_restart_judges_again_only_the_void_lowerings_whose_reads_moved() {
+    const Y: u32 = 30;
+    const W: u32 = 32;
+    let z0 = 3000;
+    for n in [100u32, 1000] {
+        let v = n / 10;
+        let mut base = vec![anchor(A), write(1, H, 1, &[], A, Y, Some(Role::Admin)), write(2, Y, 2, &[], A, W, Some(Role::Admin))];
+        base.push(write(3, H, 3, &[], A, X, Some(Role::Admin)));
+        base.push(write(4, X, 4, &[], A, z0, Some(Role::Admin)));
+        base.extend((0..n).map(|i| write(1000 + i as u64, X, 10 + i as u64, &[], A, holder(i), Some(Role::Admin))));
+        let end = 10 + n as u64;
+        base.extend((0..v).map(|i| write(100_000 + i as u64, z0, end + i as u64, &[], A, X, None)));
+        let (d, p) = cost_of(&base, write(5, H, end + v as u64, &[], A, Y, None));
+        assert_eq!((d.restarts, d.audited), (1, 1), "n {n}: {d:?}");
+        assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Dropped));
+        assert!((0..v).all(|i| p.status(&WriteId(cid(100_000 + i as u64), 0)) == Some(Status::Void)));
+    }
+}
+
 // From scratch: one step per part (no lowering, no restart), so linear in the parts; one pass per
 // component (the history `anchor`ed: one).
 #[test]

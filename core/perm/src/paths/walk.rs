@@ -237,13 +237,21 @@ struct Item {
     /// Some pass of an earlier round or a void check of its component's last settle applied it
     /// (`Comp::before`).
     before: bool,
+    /// Truncated and not yet taken again: how it applied before (`Walk::run` compares).
+    was: Option<(How, Entry)>,
+    pending: bool,
+    /// A void verdict's inputs (spec/validity.md §1.4): the tick it was last judged or found
+    /// unmoved at, and the grants its audit and `keeps` read. It is judged again only where
+    /// one of them moved since (`GrantInfo::moved`).
+    judged: u64,
+    reads: Arc<[E]>,
 }
 
 impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false, was: None, pending: false, judged: 0, reads: Arc::from([]) }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -298,12 +306,14 @@ struct GrantInfo {
     /// The held parts setting it, and those resting on it.
     setters: Set<(Key, Slot)>,
     resting: Set<(Key, Slot)>,
+    /// The tick its history, or the status of a part resting on it, last moved at.
+    moved: u64,
 }
 
 impl GrantInfo {
     fn nil() -> GrantInfo {
         let none = Tid::from_bytes([0; 15]);
-        GrantInfo { name: (Holder::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new() }
+        GrantInfo { name: (Holder::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new(), moved: 0 }
     }
 }
 
@@ -365,6 +375,8 @@ pub(super) struct Walk {
     comps: Map<E, Comp>,
     void: Set<WriteId>,
     journal: Journal,
+    /// Counts the moves (`GrantInfo::moved`).
+    tick: u64,
     pub counts: Counts,
 }
 
@@ -388,6 +400,7 @@ impl Walk {
             comps: Map::new(),
             void: Set::new(),
             journal: Journal::default(),
+            tick: 0,
             counts: Counts::default(),
         };
         for (t, a) in records {
@@ -522,6 +535,18 @@ impl Walk {
         *d = Some(d.map_or(k, |x| x.min(k)));
     }
 
+    /// Part `s` moved within a run (applied otherwise than before, in D or out): its grant's
+    /// history, and what an audit of each grant it rests on reads. An input moving between runs
+    /// (a part come or gone, seeds, records, `expires`) undoes every event at or after its key,
+    /// so no void verdict reading it stands.
+    fn moved(&mut self, s: Slot) {
+        self.tick += 1;
+        let es: Vec<E> = self.it(s).rests().chain([self.it(s).e]).collect();
+        for e in es {
+            self.grants[e].moved = self.tick;
+        }
+    }
+
     /// A commit's grant-class parts as items, in the commit's order (spec/validity.md §1.2): the parts on no
     /// hop of a path the commit states, then those on one; in each by thing, then holder.
     fn compile(&mut self, c: &Commit) -> Vec<Item> {
@@ -585,9 +610,7 @@ impl Walk {
                 dropped: None,
                 seeded: false,
                 pressed: false,
-                how: None,
-                ran: 0,
-                before: false,
+                ..Item::nil()
             });
         }
         out
@@ -765,8 +788,20 @@ impl Walk {
         let later: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.order.range(m..).map(|x| *x.1)).collect();
         for s in later {
             self.note(s);
+            if !self.it(s).pending {
+                let was = self.outcome(s);
+                let it = &mut self.items[s];
+                it.was = was;
+                it.pending = true;
+            }
             self.unapply(s);
         }
+    }
+
+    /// How part `s` applies in the pass, with its entry.
+    fn outcome(&self, s: Slot) -> Option<(How, Entry)> {
+        let it = self.it(s);
+        Some((it.how?, *self.ed(it.e).hist.get(&it.key)?))
     }
 
     /// What the update since `begin` changed.
@@ -1205,6 +1240,7 @@ impl Walk {
                     continue;
                 }
                 self.note(s);
+                self.moved(s);
                 let it = &mut self.items[s];
                 if s == ev.slot {
                     it.verdict = None;
@@ -1230,6 +1266,14 @@ impl Walk {
                 }
                 next = Excluded(k);
                 self.step(c, s, &mut cdrops);
+                if self.it(s).pending {
+                    let now = self.outcome(s);
+                    let it = &mut self.items[s];
+                    it.pending = false;
+                    if it.was.take() != now {
+                        self.moved(s);
+                    }
+                }
             }
             // the pass ends once a commit whose lowerings dropped has taken effect; the next
             // goes on from the earliest drop
@@ -1306,11 +1350,28 @@ impl Walk {
         let explicit = how == How::Admin && !it.leave;
         let mut drops = vec![];
         if verdict.is_none() && explicit && (restored > after || rgrant > after_grant) {
+            // Void again where nothing its judgment read moved since. Invariant: a void verdict
+            // reads h's history and the statuses of the parts resting on h (the audit), and the
+            // histories `keeps` reads with which of their entries are gone; within a run each
+            // moving bumps a grant in `reads` (`moved`), and an input moving between runs undoes
+            // every event at or after its key, this one's among them where it could read it.
+            if it.verdict == Some(Verdict::Void) && !it.reads.is_empty() && it.reads.iter().all(|&e| self.ed(e).moved <= it.judged) {
+                self.items[s].judged = self.tick;
+                return;
+            }
             let q = self.audit(s, restored, rgrant);
             let gone: BTreeSet<Slot> = q.iter().chain(cdrops.iter()).copied().collect();
-            let kept = self.keeps(s, &gone);
-            if !kept && it.verdict == Some(Verdict::Void) {
-                return;
+            let mut reads = vec![it.e];
+            let kept = self.keeps(s, &gone, &mut reads);
+            if !kept {
+                reads.sort_unstable();
+                reads.dedup();
+                let lt = &mut self.items[s];
+                lt.judged = self.tick;
+                lt.reads = Arc::from(reads);
+                if it.verdict == Some(Verdict::Void) {
+                    return;
+                }
             }
             self.note(s);
             self.items[s].verdict = Some(if kept { Verdict::Applied } else { Verdict::Void });
@@ -1336,6 +1397,7 @@ impl Walk {
         self.apply(s, how, Entry { a, slot: s, restored: new, rgrant: new_grant });
         for j in drops {
             self.note(j);
+            self.moved(j);
             self.items[j].dropped = Some(s);
             cdrops.push(j);
         }
@@ -1376,7 +1438,8 @@ impl Walk {
     /// of its path keeps admin, read back along the parts the pass applied on it, latest first,
     /// passing over `gone`, self-removals still giving admin and grants that do not keep in turn.
     /// Each part's own check is made once; no later part is read and nothing is walked again.
-    fn keeps(&mut self, l: Slot, gone: &BTreeSet<Slot>) -> bool {
+    /// `read` takes every grant whose history it reads.
+    fn keeps(&mut self, l: Slot, gone: &BTreeSet<Slot>, read: &mut Vec<E>) -> bool {
         let mut memo: BTreeMap<Slot, bool> = BTreeMap::new();
         // per applied part passed over for good (gone, or a grant that does not keep): the
         // earliest part passed over in one run with it, so a later scan reads the run once
@@ -1390,6 +1453,7 @@ impl Walk {
                 stack.pop();
                 continue;
             };
+            read.push(e);
             let mut upper = from;
             let mut passed: Vec<Key> = vec![];
             // whether the hop keeps admin, or the part whose own check comes first
