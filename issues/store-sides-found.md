@@ -1,7 +1,7 @@
 # A store's sides are enumerated
-> Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on a claim about blocked epochs that fails where one side's lowering is no departure (a key party, a lowering to a role): a duty or a store rule must close it first (Tess).
+> Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on a claim about blocked epochs that fails where one side's lowering is no departure (a key party, a lowering to a role): closed by the duty below (coordinator: one mechanism, rotation, already the answer to every departure; the store rule brings back a walk per side).
 > Priority: normal
-> Tags: engine, sync, keys, security, tess-call
+> Tags: engine, sync, keys, security
 
 notes/forks-store.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which sides a store serves; A store judging by an epoch's own side).
 
@@ -23,7 +23,7 @@ Tested (engine `rotation::tests_forks::a_fork_blocks_what_boxes_its_thing_on_eve
 On such a side nothing is due, so its head stays the epoch from before the fork, which names no side; a store reading that fork its own way may refuse it for good. The public is no case: it signs nothing and nothing rests on its hop, so it is never a fork's party, and its removal is a departure like any. A seed undercutting R's author through another holder A (P holds admin on X through A) departs A, which X's epochs box: blocked through the box, as tested.
 
 Model (`ForkNamed` `OneSided`, core/test/tla/forks/README.md): `FN_onesided` fails `Served`. Two ways out, both pass there; the choice is Tess's:
-- **A duty**: a node holding a fork rotates every role of the forked thing, naming its side (`departures::carried` reads a key's removal and a lowering to write as carried; untested), so every fork blocks on every side and `FN_named` holds as is. Cost: a rotation of the forked thing per side, nodes with no departure due among them.
+- **A duty (the direction)**: a node holding a fork rotates every role of the forked thing, naming its side (`departures::carried` reads a key's removal and a lowering to write as carried; untested), so every fork blocks on every side and `FN_named` holds as is. Cost: a rotation of the forked thing per side, nodes with no departure due among them.
 - **Read such a fork on its side that blocks nothing** (`namedos`; `FN_onesided_lean`, `FN_onesided_lean_flood` pass): for an epoch naming no side of a fork, the store takes the side whose lowering is no departure for the epoch's role, where there is one. No rotation, but per fork and role the store must know which side departs: one walk per side of each fork, and a rule naming roles and keys in the store's judgement.
 
 Also unchecked: `blocked_epoch` and the head (`heads::derived_write_keys`) do not follow a derived epoch to its epoch of the mint admin, so a derived epoch whose root is blocked counts as unblocked; outside forks a mint admin's departure comes with its rotation, so whether a node ever writes under one is open.
