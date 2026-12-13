@@ -404,7 +404,7 @@ impl Side {
         self.restart();
     }
 
-    /// The store syncs what `moved` says, as the product's leave does it (`Leave::step`): a unit
+    /// The store syncs what `moved` says, as the product's leave does it (`Leave::settle`): a unit
     /// that stops is shredded, then listed synced no more.
     fn stop(&mut self, moved: &[(Unit, Option<Holding>)]) {
         for (s, _) in moved.iter().filter(|(_, h)| h.is_none()) {
