@@ -30,7 +30,7 @@
 use crate::store::Source;
 use crate::types::Unit;
 use crate::store::Store;
-use crate::store::rows::tag::{FULL, HEAD, KEPT, PRESENT, REFUSED};
+use crate::store::rows::tag::{FULL, HEAD, KEPT, OUTDATED, PRESENT, REFUSED};
 use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
@@ -72,6 +72,10 @@ pub(super) enum Op {
     Kept(Unit, bool),
     /// Told on a connection (under `Source::Conn` only).
     Full(Unit, bool),
+    /// The source told S outdated on this connection (under `Source::Conn` only), or whole
+    /// again: what the named source shows of S stands where it stood, its deletions untold
+    /// (`Store::shown_whole`).
+    Outdated(Unit, Source, bool),
     Refused(Unit, BlobId, Code),
     /// The source's refusal of one entry of S, or of every entry of S, ends: offered to it again.
     Lift(Unit, Option<BlobId>),
@@ -116,6 +120,8 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
             None => source::put(t, src, FULL, s, b"", Vec::new()),
         },
         Op::Full(s, false) => source::remove(t, src, FULL, s, b"").map(drop),
+        Op::Outdated(s, of, true) => source::put(t, src, OUTDATED, s, &crate::store::rows::source_bytes(*of), Vec::new()),
+        Op::Outdated(s, of, false) => source::remove(t, src, OUTDATED, s, &crate::store::rows::source_bytes(*of)).map(drop),
         Op::Refused(s, b, c) => source::put(t, src, REFUSED, s, &b.0, c.0.to_be_bytes().to_vec()),
         Op::Lift(s, Some(b)) => source::remove(t, src, REFUSED, s, &b.0).map(drop),
         Op::Lift(s, None) => lift_all(t, s),
@@ -278,7 +284,7 @@ impl Known {
     /// Everything a connection's source showed goes with it (its ephemeral entries and what a
     /// peer with no record showed): the rows under the tags `Known` keeps.
     pub fn forget_source(&mut self, src: Source) -> crate::types::Result<()> {
-        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, HEAD, KEPT, FULL, REFUSED].contains(&x)))
+        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, HEAD, KEPT, FULL, REFUSED, OUTDATED].contains(&x)))
     }
 
     /// Whether `src` holds `b` present under S.

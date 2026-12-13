@@ -133,6 +133,9 @@ instances=(
   "unjudged converge Unjudged UJ_pass_ground.cfg pass"        # ... not fetched again until what it awaits is shown
   "unjudged converge Unjudged UJ_pass_both.cfg pass"          # ... and that memo ends once no source shows the entry
   "unjudged converge Unjudged UJ_pass_copy.cfg pass"          # the built rule: its pending copy kept while a source shows it, what it awaits fetched for it
+  "unjudged converge Unjudged UJC_copy_out.cfg fail:temporal" # negative control: a copy kept while a reader's rows show its entry: a removed reader's rows lose nothing, kept for good
+  "unjudged converge Unjudged UJ_copy_out.cfg pass"           # the built rule: kept only by a source it does not stand outdated at
+  "unjudged converge Unjudged UJ_copy_back.cfg pass"          # ... the reader whole again after
   "routes converge Routes RT_loser.cfg pass"                # routes rule: a frontier drop under an epoch the holder lacks, read through the copy at its certificate epoch
   "routes converge Routes RT_winner.cfg pass"               # ... a write making the holder's void grant stand, under an epoch it takes only after
   "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, logged under the covering rotation's epoch

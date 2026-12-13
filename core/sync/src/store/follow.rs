@@ -210,7 +210,7 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
 }
 
 /// Commit `c`'s entry carrier goes when no entry in the store names a blob of it and no
-/// source's stream shows one, pending or applied (spec/commits.md §4 Pending storage: kept only
+/// source's stream serving its unit whole shows one (`Store::shown_whole`), pending or applied (spec/commits.md §4 Pending storage: kept only
 /// while something carries it; `Engine::release_entry`, whose other carriers, reports, the
 /// engine follows itself). A showing carries it so an entry of a commit still pending after a
 /// pass leaves (`read`) while what it awaits can still bring it, and is not fetched again
@@ -220,7 +220,7 @@ pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Resul
         return Ok(());
     }
     for b in engine.commit_blobs(c).local()?.iter() {
-        if store.named(b)? || store.shown_anywhere(b)? {
+        if store.named(b)? || store.shown_whole(b)? {
             return Ok(());
         }
     }
@@ -237,7 +237,7 @@ impl Carriers {
         for b in fx.due() {
             let Some((_, (named, shown))) = fx.try_settle(&b, || {
                 let named = store.named(&b)?;
-                Ok::<_, crate::types::Error>((named, !named && store.shown_anywhere(&b)?))
+                Ok::<_, crate::types::Error>((named, !named && store.shown_whole(&b)?))
             })?
             else {
                 continue;

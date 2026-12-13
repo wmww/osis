@@ -592,3 +592,25 @@ fn a_pending_copy_kept_by_a_showing_goes_with_it_across_a_restart() {
     w.run();
     assert!(!w.engine(1).pends(&c), "node 1 let the copy go with node 2's showing");
 }
+
+// spec/commits.md §4 (Pending storage): a showing carries a pending copy only from a source
+// serving its unit whole. Node 1 reads t and keeps node 0's write from a day ahead, its entry
+// gone after a pass, by node 0's showing alone; node 0 then removes it and serves it t outdated,
+// its deletions untold (spec/sync-streams.md §4 Outdated members): the copy goes (else kept for
+// good: world seed 839452309669).
+#[test]
+fn a_pending_copy_kept_by_a_showing_goes_once_its_source_serves_it_outdated() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, Holder, world_of};
+    const DAY: u64 = 86_400_000;
+    let mut w = world_of(0, 2, 2);
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    let t = w.history.things[0].0;
+    w.skew(0, DAY as i64);
+    let c = w.set_value(0, t, "ahead").expect("written");
+    w.run();
+    let b = w.engine(1).commit_blobs(&c).unwrap()[0];
+    assert!(w.engine(1).pends(&c) && !w.store(1).named(&b).unwrap(), "node 1 keeps the copy, its entry gone");
+    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
+    assert!(!w.engine(1).pends(&c), "node 1 let the copy go");
+}

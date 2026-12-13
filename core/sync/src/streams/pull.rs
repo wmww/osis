@@ -412,6 +412,13 @@ impl Pulling {
         self.stood.contains(s)
     }
 
+    /// Member S told outdated on this connection (`on`), or whole again or gone: the
+    /// connection's row to write where that moved (`Op::Outdated`).
+    fn stand(&mut self, s: Unit, on: bool) -> Option<Op> {
+        let moved = if on { self.stood.insert(s) } else { self.stood.remove(&s) };
+        moved.then_some(Op::Outdated(s, self.src, on))
+    }
+
     /// The members whose listing from the start (a whole one, or a join's) is under way.
     pub(super) fn listing_now(&self) -> Vec<Unit> {
         self.listing.iter().flat_map(|l| l.keys()).chain(self.join_listing.keys()).copied().collect()
@@ -813,7 +820,7 @@ impl Streams {
     pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, how: Leaving) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
-        p.stood.remove(&s);
+        let stood = p.stand(s, false);
         // what the source serves S is judged again at its rejoin: what it answered with nothing
         // is asked again then (spec/sync-streams.md §4 Bodies)
         for (s, b) in p.unfail(s) {
@@ -825,7 +832,8 @@ impl Streams {
         // `full` both ways is a fact of S on this connection: told again at a rejoin
         p.told_full.remove(&s);
         p.tell.retain(|(x, e)| *x != s || !matches!(e, Event::Full(_)));
-        let r = self.known.remember(&[(Source::Conn(conn), Op::Full(s, false))]);
+        let ops: Vec<(Source, Op)> = [Some(Op::Full(s, false)), stood].into_iter().flatten().map(|op| (Source::Conn(conn), op)).collect();
+        let r = self.known.remember(&ops);
         self.failed(r.map(drop));
         let Some(p) = self.pull.get(&conn) else { return };
         let src = p.src;
@@ -1989,11 +1997,12 @@ impl Streams {
         // an outdated member keeps its join under way (it reads what the source serves it
         // and moves nothing of where it stands), and is joined again from where it stands when
         // what it is served widens
-        p.stood.extend(stood);
+        let mut marks: Vec<(Source, Op)> = stood.into_iter().filter_map(|s| p.stand(s, true)).map(|op| (Source::Conn(conn), op)).collect();
         for (s, at) in widened {
             p.peek(s, at);
         }
-        let go: Vec<Unit> = go.into_iter().filter(|s| p.stood.remove(s)).collect();
+        let go: Vec<Unit> = go.into_iter().filter(|s| p.stands(s)).collect();
+        marks.extend(go.iter().filter_map(|s| p.stand(*s, false)).map(|op| (Source::Conn(conn), op)));
         // Invariant: an entry announced to this side is fetched from the source until it comes or
         // the source stops showing it; a Fetch answered with nothing while the member was outdated
         // (served only its superseding entries) is asked again once the source says it serves more
@@ -2008,6 +2017,8 @@ impl Streams {
         for s in began {
             p.join(s, None);
         }
+        let r = self.known.remember(&marks);
+        self.failed(r);
         for (s, b) in again {
             self.wants.again(s, b);
         }
