@@ -15,6 +15,7 @@
 pub mod history;
 pub mod lies;
 pub mod netmap;
+mod quiet;
 pub mod scripted;
 pub mod sid;
 pub mod trace;
@@ -581,6 +582,8 @@ pub struct World {
     pub id: u32,
     /// The notifications the test expects (`expect`).
     expected: Vec<Expected>,
+    /// What moved since the must-hold checks last ran (`quiet`).
+    moved: quiet::Moved,
 }
 
 /// A notification a test expects: of the node and the kind given.
@@ -604,6 +607,10 @@ fn next_world() -> u32 {
 
 impl Drop for World {
     fn drop(&mut self) {
+        // the must-hold checks whole, once, at the last run's quiet (`quiet`)
+        if osis_base::testenv::end_checks() && !std::thread::panicking() {
+            osis_base::costs::paused(|| self.must_holds_at_end());
+        }
         // the trace's summary
         if self.tracer.is_some() && !osis_base::testenv::quiet() {
             eprintln!("w{} {}", self.id, self.net.census());
@@ -648,6 +655,7 @@ impl World {
             tracer: trace::Tracer::from_env().map(Box::new),
             id: next_world(),
             expected: Vec::new(),
+            moved: quiet::Moved::default(),
         }
     }
 
@@ -1336,7 +1344,7 @@ impl World {
                 self.notified_as_expected();
                 self.sources_are_members();
                 self.pairs_entered();
-                self.unlogged_must_holds();
+                self.must_holds_moved();
                 self.wanted_blobs_in_reach();
             });
         }
@@ -1399,151 +1407,6 @@ impl World {
             }
         }
         assert!(stale.is_empty(), "sources status counts that are no member at quiet (node, S, conn): {stale:?}");
-    }
-
-    /// At quiet, each node logs every body it judges must-hold under S, wherever a reader can
-    /// pull S from it and the body counts as held (spec/sync-judgement.md §3: must-hold only what
-    /// it may log under S; §4 Own store).
-    fn unlogged_must_holds(&mut self) {
-        let mut stuck = Vec::new();
-        for i in 0..self.nodes.len() {
-            let dials = self.engine(i).publishes_dial().unwrap();
-            for (s, id) in self.musts(i, None) {
-                if !dials && self.node(i).node.status_of(&s).is_none_or(|x| x.sources.is_empty()) {
-                    continue;
-                }
-                if self.engine(i).read_facts(&s, &id).unwrap().missing {
-                    continue;
-                }
-                // an entry of a blob of it (the store's lookup before the body's)
-                let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
-                if !blobs.iter().any(|b| self.store(i).entry(&s, b).unwrap().is_some() && self.engine(i).blob_body(&s, b).unwrap() == Some(id)) {
-                    stuck.push((i, s, id));
-                }
-            }
-        }
-        let statuses: BTreeSet<String> = stuck.iter().map(|(i, s, _)| format!("\n  node {i} {s:?}: {:?}", self.node(*i).node.status_of(s))).collect();
-        assert!(stuck.is_empty(), "must-hold bodies with no entry at quiet (node, S, commit): {stuck:?}\nS's status there:{}", statuses.into_iter().collect::<String>());
-        self.unreached_must_holds();
-    }
-
-    /// The bodies of commits node `i` holds that its read judges must-hold, under `s` or every S
-    /// (each a body `Engine::sync_bodies` names): read's verdicts, not every held commit's bodies.
-    fn musts(&mut self, i: usize, s: Option<&Unit>) -> Vec<(Unit, osis_engine::sync::BodyId)> {
-        let held: BTreeSet<osis_base::CommitId> = self.engine(i).commit_ids().into_iter().collect();
-        let musts = self.node(i).node.read().must_bodies();
-        musts
-            .into_iter()
-            .filter(|(x, id)| s.is_none_or(|s| s == x) && held.contains(&id.commit))
-            .filter(|(x, id)| self.engine(i).sync_bodies(&id.commit).unwrap().contains_key(&(*x, id.on)))
-            .collect()
-    }
-
-    /// The commits node `i`'s certificates of things `ts` name (`Engine::certificates`: copies,
-    /// headers, mintings).
-    fn certified(&mut self, i: usize, ts: &BTreeSet<osis_base::Tid>) -> BTreeSet<osis_base::CommitId> {
-        let mut out = BTreeSet::new();
-        for t in ts {
-            let c = self.engine(i).certificates(&Unit::thing(*t)).unwrap();
-            out.extend(c.commits.keys().chain(c.headers.iter()).chain(c.mintings.keys()).copied());
-        }
-        out
-    }
-
-    /// The blobs of body `id` under `s` as node `i` opened or sealed them (`Engine::blob_body`).
-    fn body_blobs(&mut self, i: usize, s: &Unit, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
-        let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
-        blobs.iter().copied().filter(|b| self.engine(i).blob_body(s, b).unwrap() == Some(*id)).collect()
-    }
-
-    /// At quiet, a body some node judges must-hold under S (so may log, and logs) reaches every
-    /// reader of S connected to it, caught up on S there and able to open that node's entry of
-    /// it (spec/sync-judgement.md §3 Loggable is no way to lose a body a reader needs: who may
-    /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
-    /// holder (its things' certificates name the commit) is owed only to a reader whose own
-    /// certificates of S name it. A reader the holder serves S outdated is owed only that
-    /// service, and of it no body the reader deleted (spec/sync-opens.md §6 Service: the
-    /// superseding entries of the epochs it proved and the entries carrying its claims; the
-    /// holder is served no deletion): a store under a fork serves outdated a side that removed
-    /// it. That holds only where their heads share no sync epoch, judged from what each holds at
-    /// quiet, not from the holder's member: a reader sharing one proves it and is owed whole.
-    /// Only between nodes on one side (`forks::trust_set`): another side's writes are no
-    /// reader's to hold (spec/validity.md §5.2 Another side's writes).
-    fn unreached_must_holds(&mut self) {
-        if !self.liars.is_empty() {
-            return;
-        }
-        let mut lost = Vec::new();
-        let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j)).collect();
-        let sides: BTreeMap<usize, _> = on.iter().map(|&i| (i, crate::forks::trust_set(self.engine(i)))).collect();
-        for &j in &on {
-            let peers: BTreeMap<ConnId, usize> = self.net.links.iter().filter(|((m, _), _)| *m == j).map(|((_, c), (t, _))| (*c, *t)).collect();
-            for (s, h) in self.store(j).syncs() {
-                if h != osis_engine::sync::Holding::Read {
-                    continue;
-                }
-                let Some(st) = self.node(j).node.status_of(&s) else { continue };
-                let holders: Vec<(usize, ConnId)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, *c))).filter(|(i, _)| on.contains(i)).collect();
-                let t: BTreeSet<Tid> = [s.tid].into();
-                let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
-                let certified_at_j = self.certified(j, &t);
-                let head_keys = |w: &mut Self, n: usize| -> BTreeSet<[u8; 32]> { w.engine(n).unit_head(&s.tid).unwrap().into_iter().flat_map(|o| o.head.sync.iter().filter_map(|h| h.sync.map(|k| k.to_bytes())).collect::<Vec<_>>()).collect() };
-                let head_j = head_keys(self, j);
-                for (i, c) in holders {
-                    if sides.get(&i) != sides.get(&j) {
-                        continue;
-                    }
-                    // what i serves j outdated, as i's member of the connection's other end
-                    let Some(&(_, back)) = self.net.links.get(&(j, c)) else { continue };
-                    let outdated = self.node(i).node.opens().member(back, &s).and_then(|m| m.outdated.clone()).filter(|_| head_j.is_disjoint(&head_keys(self, i)));
-                    let held_at_i: BTreeSet<Tid> = self.store(i).syncs().contains_key(&s).then_some(s.tid).into_iter().collect();
-                    let certified_at_i = self.certified(i, &held_at_i);
-                    for (_, c) in self.musts(i, Some(&s)) {
-                        if certified_at_i.contains(&c.commit) && !certified_at_j.contains(&c.commit) {
-                            continue;
-                        }
-                        let blobs = self.body_blobs(i, &s, &c);
-                        // needed: j opens the wrap of an entry of it at i (one under an epoch j
-                        // never held, say before a grant without history, is not j's to read)
-                        let opens = blobs.iter().any(|b| self.store(i).entry(&s, b).unwrap().is_some_and(|e| osis_blob::unwrap_any(secrets.iter(), b, &e.wrap).is_some()));
-                        if !opens {
-                            continue;
-                        }
-                        if let Some(o) = &outdated {
-                            let deleted = blobs.iter().any(|b| self.store(j).tombstone(&s, b).unwrap().is_some());
-                            let served = blobs.iter().any(|b| o.at.iter().any(|(r, e)| self.engine(i).supersedes_epoch(&s, *r, e, b).unwrap()) || o.claims.iter().any(|k| self.store(i).carries_claim(&s, b, k).unwrap()));
-                            if deleted || !served {
-                                continue;
-                            }
-                        }
-                        // held with no part of its body under S missing, held with its entry
-                        // and waiting for its epoch (excluded on j's side, spec/validity.md
-                        // §5.4), an entry of it fetched that waits to open (parked), or pending
-                        // on what no delivery brings: the clock, or a fault of j's own (its
-                        // entry may have left after a pass, the copy carried by a source's
-                        // showing: spec/commits.md §4 Pending storage). Pending on anything
-                        // else, entry or not, it never applies at quiet (Unjudged.tla `Agree`).
-                        let entry = |w: &mut Self| blobs.iter().any(|b| w.store(j).entry(&s, b).unwrap().is_some());
-                        let why = self.engine(j).pending().into_iter().find(|(x, _)| *x == c.commit).map(|(_, why)| why);
-                        let reached = if self.engine(j).holds_commit(&c.commit) {
-                            !self.engine(j).read_facts(&s, &c).unwrap().missing || matches!(why, Some(osis_engine::Reason::Epoch(..))) && entry(self)
-                        } else {
-                            use osis_engine::Reason;
-                            match why {
-                                Some(Reason::Drift | Reason::Fault) => true,
-                                None | Some(Reason::Parked) => entry(self),
-                                Some(_) => false,
-                            }
-                        };
-                        if !reached {
-                            lost.push((i, j, s, c));
-                        }
-                    }
-                }
-            }
-        }
-        let first = lost.first().map(|&(i, j, s, c)| self.lost_body(i, j, &s, &c)).unwrap_or_default();
-        assert!(lost.is_empty(), "must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): {lost:?}\nthe first: {first}");
     }
 
     /// At quiet, no commit waits at a node for a blob in its reach: one its own sync store holds
@@ -1717,6 +1580,7 @@ impl World {
         let cfg = n.node.config().clone();
         n.store = store.clone();
         n.node = Node::open(engine, store, cfg, Box::new(SeededRng::from_u64(seed ^ 2)));
+        self.reopened(i);
     }
 
     pub fn power_on(&mut self, i: usize) {
@@ -1730,7 +1594,7 @@ impl World {
     }
 
     /// An exact copy sharing nothing with this world (`osis_base::copying`).
-    pub fn copy(&self) -> World {
+    pub fn copy(&mut self) -> World {
         let clock = Arc::new(ManualClock::new(self.now()));
         let nodes = osis_base::copying::copying(|| {
             self.nodes
@@ -1744,7 +1608,7 @@ impl World {
                 })
                 .collect()
         });
-        World {
+        let mut copy = World {
             clock,
             rng: self.rng.test_copy(),
             nodes,
@@ -1770,7 +1634,10 @@ impl World {
             tracer: self.tracer.clone(),
             id: next_world(),
             expected: self.expected.clone(),
-        }
+            moved: quiet::Moved::default(),
+        };
+        self.moved_for_copy(&mut copy);
+        copy
     }
 }
 

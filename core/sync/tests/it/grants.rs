@@ -123,7 +123,7 @@ fn a_paired_node_enters_the_profile() {
 // in place. It redeems on from what its store holds and reads T, whichever write the crash took.
 #[test]
 fn a_crash_while_redeeming_still_enters_the_thing() {
-    let (base, t) = {
+    let (mut base, t) = {
         let mut w = contacts();
         let t = make(&mut w, 0, "hi");
         give_bob(&mut w, t, Role::Read);

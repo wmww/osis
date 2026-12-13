@@ -727,7 +727,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
 #[ignore = "by hand: a restart per durable write"]
 fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
     use crate::harness::DiskFault;
-    let (w, t, s) = three_of(Gives::Writes, 1);
+    let (mut w, t, s) = three_of(Gives::Writes, 1);
     let s = Unit::kept(s);
     let write = |w: &mut World, v: &str| {
         w.write(2, |e| {
