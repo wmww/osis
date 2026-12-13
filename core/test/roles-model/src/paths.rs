@@ -256,6 +256,9 @@ pub enum Sides {
     /// Control `-told-all`: every explicit lowering a recorded lowering's seeds take is reported,
     /// whether or not choosing it would change the reading.
     ToldAll,
+    /// Control `-at-fork`: held first judged at fork detection, recording only a lowering that is
+    /// an open fork (`forks`) once the update is held.
+    AtFork,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

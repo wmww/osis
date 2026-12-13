@@ -1044,6 +1044,7 @@ fn each_fix_is_needed_plain() {
         ("once", Rules { rewrite: false, ..f }),
         ("no-own", Rules { sides: Sides::NoOwn, ..f }),
         ("no-receipt", Rules { sides: Sides::NoReceipt, ..f }),
+        ("at-fork", Rules { sides: Sides::AtFork, ..f }),
     ];
     for (name, rules) in cases {
         assert!(random_from(0, 100, &rules).failures() > 0, "{name}");

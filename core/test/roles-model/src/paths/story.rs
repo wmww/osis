@@ -1069,6 +1069,9 @@ impl Sim {
                         (!late.is_empty()).then_some((r, late))
                     })
                     .collect();
+                // control `AtFork`: only what is an open fork once the update is held
+                let open: Option<Vec<Id>> = (rules.sides == Sides::AtFork && !cands.is_empty()).then(|| forks(w, rules, &View { held: now.clone(), trust: trust.clone() }));
+                let cands: Vec<(Id, Vec<Id>)> = cands.into_iter().filter(|(r, _)| open.as_ref().is_none_or(|o| o.contains(r))).collect();
                 if !cands.is_empty() {
                     let rd = (!tie).then(|| judge(w, rules, &View { held: before.clone(), trust: trust.clone() }));
                     for (r, late) in cands {
@@ -2175,7 +2178,7 @@ pub fn family_run(rules: &Rules, stride: usize) -> Stats {
 /// (a cut answers itself alone); `-no-end` (the
 /// remover keeps a role write wherever its removal applies with it, L3's end clause off); how a
 /// node records its sides (`Sides`): `-no-own`, `-no-receipt`, `-unapplied`, `-tie`, `-lowered`, `-both`,
-/// `-choice-adds`, `-choice-seeds`, `-key-own`, `-untold`, `-told-all`; keys: `-no-key-hop`
+/// `-choice-adds`, `-choice-seeds`, `-key-own`, `-untold`, `-told-all`, `-at-fork`; keys: `-no-key-hop`
 /// (the key hop unread).
 /// `-exh` runs the small family in place of random worlds.
 pub fn mode_rules(mode: &str) -> Option<Rules> {
@@ -2200,6 +2203,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-told-all" => Rules { sides: Sides::ToldAll, ..f },
         "-lowered" => Rules { sides: Sides::Lowered, ..f },
         "-both" => Rules { sides: Sides::Both, ..f },
+        "-at-fork" => Rules { sides: Sides::AtFork, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
