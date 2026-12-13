@@ -1,0 +1,8 @@
+# A node pends a commit on a missing record chain at quiet, after the pass rule
+> Summary: World seed 839452309669 still ends with node 1 holding a commit pending `MissingChain` at quiet, on main after the rule that unlogs an entry still pending after a pass (5c931a73b9). Cause untraced.
+> Priority: normal
+> Tags: sync, engine, tests
+
+Replay: `OSIS_WORLD_START=839452309669 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain` fails at core/osis/tests/it/world/check.rs:129: `node 1 pends at quiet: [(CommitId(a3d9af6f29bf1ea0..), MissingChain(Tid(q46zJ7gJA60_ocaWDQ_i)))]`, after 39 steps: `[Mint(3), Quiet, Write(3, 0, 0), Share(3, 0, 2, Write), Write(3, 0, 1), Write(3, 0, 1), Lower(3, 0, 2), Advance(1922956), Write(3, 0, 1), Write(3, 0, 1), Quiet, Write(3, 0, 1), Share(3, 0, 2, Read), Contact(1, 1), Remove(3, 0, 2), Clear(2, 0, 1), Share(3, 0, 3, Write), Quiet, Device(3, 2, Fail), Device(3, 1, Unsynced), Advance(1643760), Write(3, 0, 0), Quiet, Run, Share(3, 0, 1, Write), Write(1, 0, 0), Write(3, 0, 0), Share(3, 0, 3, Write), Lose(3), Restart(3), Share(3, 0, 1, Admin), Lose(3), Hold(2, 1, 0), Write(1, 0, 1), Write(3, 0, 1), Write(1, 0, 1), Remove(3, 0, 1), Share(3, 0, 3, Sync), Quiet]`. Fails at 85a4c09058 (main) too; found by the gate of the perm-cost walk change.
+
+Earlier shape of the same symptom (seed 208062627705, an entry logged for a moment and withdrawn with the record it awaits) is fixed by the pass rule (`Read::unjudged`, `Engine::pends_unjudged`; Unjudged.tla). Whether this seed is another route to that shape (a `Lose` and `Restart` of the logger in between) is not checked.
