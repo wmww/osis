@@ -169,6 +169,7 @@ impl Engine {
     pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Unit) -> Result<Certs> {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
+        osis_base::costs::count("certificates: required copies", req.len() as u64);
         for (c, x) in &req {
             self.add_excerpt(c, x, Excerpt::Evidence, &mut out);
         }
@@ -331,6 +332,7 @@ impl Engine {
             if fresh.is_empty() {
                 break;
             }
+            osis_base::costs::count("certificates: records closed", fresh.len() as u64);
             for t in fresh {
                 done.insert(t);
                 let c = self.record_certificates(ev, &t);

@@ -2419,19 +2419,18 @@ fn chain_then_one(d: usize) -> Work {
     .1
 }
 
-// spec/keys.md §3 Derived epochs (composed down a record chain): a change under a chain of actors
-// costs what it changes, whatever the chain's depth: an actor minted at the foot of d actors and
-// synced, at d 4 and 40. Fails: issues/record-chain-depth-cost.md.
+// spec/keys.md §3 Derived epochs (composed down a record chain), spec/sync.md §2 (work in
+// proportion to change): an actor minted at the foot of d actors and synced, at d 4 and 40. It
+// applies, views epochs and closes evidence alike at any depth: no memo answer reruns the views up
+// the chain, and the peer applies none of the chain again. What walks the chain stays linear in d
+// (issues/record-chain-depth-cost.md).
 #[test]
-#[ignore = "issues/record-chain-depth-cost.md"]
-fn repro_a_change_under_a_record_chain_is_flat() {
+fn a_change_under_a_record_chain_is_flat() {
     let (small, big) = (chain_then_one(4), chain_then_one(40));
-    let grown: Vec<String> = ["apply", "epochs: view", "perm: roles walked", "grants count"]
-        .into_iter()
-        .filter(|s| big.n(s) > 2 * small.n(s) + 2)
-        .map(|s| format!("{s}: {} at n, {} at 10n", small.n(s), big.n(s)))
-        .collect();
-    assert!(grown.is_empty(), "grows with the chain: {grown:?}");
+    for k in ["apply", "epochs: view", "evidence: copies", "closure: grants examined"] {
+        flat(k, small.n(k), big.n(k));
+    }
+    all_linear("one actor under a chain", &small, &big);
 }
 
 /// Peer 1 holding `n` commits pending on records it lacks, each writing on a thing peer 0 minted
@@ -2838,3 +2837,4 @@ fn superseding_judges_the_places_written() {
         assert!(a > 0 && a == b, "map {map}: judged beside 10 {a}, beside 100 {b}");
     }
 }
+

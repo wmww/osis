@@ -50,7 +50,7 @@ Not yet checked: sync and admin epochs apart from read and write, floors and con
 
 ## Build order
 Built: keys and heads (roles derived or boxed, actors, heads by current covering epochs, no steps or `sync.0`), carriage (thing and kept units by address, opens per sharing point with finding, wants and found, holder stubs, kept units at readers, ending opens) and purge (a bag's current writers delete; no per-blob delete keys). What is open:
-- **Piece 1** (the walk per thing): minting n things costs minutes at 2000 and its work moves with the batch size (issues/many-things-cost.md); fetching again at a new strong; the walk missing a change holder stubs read.
+- **Piece 1** (the walk per thing): minting is flat in what is held but costs about 75 ms a make in debug builds, and its work moves with the batch size (issues/many-things-cost.md); fetching again at a new strong; the walk missing a change holder stubs read.
 - **Piece 2** (opens and finding): a naming ended while away lists its open again (issues/carriage-close-while-away-lists.md).
 - **Piece 3** (kept units at readers, holder stubs): the holder stub bound (notes/sync-reasons.md, Open).
 - **Piece 4** (boxed roles at holders outside M): the `order::` fixed histories (issues/order-gaps.md).

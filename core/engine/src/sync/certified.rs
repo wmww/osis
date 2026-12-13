@@ -125,7 +125,9 @@ impl Certified {
         let none = Certs::default();
         let (was, now) = (was.unwrap_or(&none), now.unwrap_or(&none));
         // per (commit, thing), and per commit
-        for id in named(was).union(&named(now)) {
+        let ids: BTreeSet<CommitId> = named(was).union(&named(now)).copied().collect();
+        osis_base::costs::count("certified: commits compared", ids.len() as u64);
+        for id in &ids {
             let (a, b) = (Named::of(was, id), Named::of(now, id));
             if a == b {
                 continue;

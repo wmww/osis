@@ -63,8 +63,9 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 // paged at both: a set pages from about 3 KB). Among them: a role is read back from its thing
 // (`perm: roles walked`), the new leaf moves its component's whole-timeline reads once
 // (`timelines: components moved`), what reaches its mint admin gains it without a walk
-// (`perm: chain reach walked`), and the account's certificates derive the new record's
-// contribution alone (`certificates: record contributions derived`), finding stubs among the
+// (`perm: chain reach walked`), the account's certificates derive the new record's
+// contribution alone (`certificates: record contributions derived`) and no unit's certificates
+// are built or diffed whole (`certificates: records closed`, `certified: commits compared`), finding stubs among the
 // strongs leaving the unit, not its every thing (`read`), and status takes the one own commit
 // it made, not the account's every one (`status: own commits taken`).
 #[test]
