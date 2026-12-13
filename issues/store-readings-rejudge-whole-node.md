@@ -10,6 +10,9 @@ Replay: `OSIS_SEED_TIMEOUT_SECS=4000 OSIS_FULL=1 OSIS_WORLD_START=79 OSIS_WORLD_
 - Per derivation about 5 trials: one per side of each group of forks reaching a listed thing (`State::side_walks`). The three forks are on different things, so the sides add (2+2+...), not 2^3: this seed is linear in forks and in held commits, times the derivations, one or more per transaction.
 - CPU profile: `readings_now` 63% of the run; the trials' `take_in` 56%, most of it `Waits::named_due` scanning effects a trust switch moved (47%); the debug memo comparison of the readings, a second full derivation, 40% (debug builds only).
 
+## What it costs the gate
+The world driver's 16 seeds (0-15, a process each) cost 305 CPU-s at 7afc32b429 and about 1,000 now. Most of the growth is forks on things with removals no longer skipped (11da6af413: 566 to 1,067), each fork history paying this view; the pending state (00a347c1f8) added 104, the hold steps (cbcf0f9f8c) 114 over the same histories.
+
 ## Cause
 `Engine::readings_now` derives each side's reading by a trial switch (`trial_sides`: `choose_in`, a whole `take_in`, rolled back). Its memo reads everything a trial read, so any write moves it, and the next `unit_head` or `gives` derives it all again. Cost per change: (sides) x (the whole node), where the node's own reading costs what changed.
 
