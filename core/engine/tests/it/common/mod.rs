@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, dead_code)]
 //! Shared test helpers: a test schema with one aspect per encoding, grants, delivery.
 
+pub mod hand;
+
 use osis_commit::Kind;
 use osis_base::{Ak, CommitId, Role, Tid, Value, Time};
 use osis_crdt::{Op, PathOp, PathSeg};

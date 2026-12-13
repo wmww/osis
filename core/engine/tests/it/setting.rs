@@ -4,7 +4,7 @@
 //! stamp; the setting itself has fixed retention and binds nothing for a writer that is no admin.
 
 use crate::common::*;
-use osis_base::{CommitId, PurgeBy, Role, Tid, Value, Time};
+use osis_base::{CommitId, PurgeBy, Tid, Value, Time};
 use osis_commit::retention::fixed_purge_by;
 use osis_engine::local_peer::{LocalPeer, Package, Peer};
 use osis_engine::Mutation;
@@ -19,43 +19,17 @@ fn keep(after: u64) -> History {
     History::Keep { until: None, after: Some(after) }
 }
 
-/// Alice (0) is mint admin of D, Bob (1) writes, Carol (2) is an admin: built once
-/// (`LocalPeer::cached`).
+/// The hand world (`hand::world`) without its base.
 fn setup() -> (LocalPeer, Tid) {
-    LocalPeer::cached("setting::setup", build_setup)
-}
-
-fn build_setup() -> (LocalPeer, Tid) {
-    let mut lp = net(3, 0);
-    let mut m = Mutation::new();
-    let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
-    let d = lp.peers[0].engine.new_thing(&mut m, ids[0]);
-    lp.peers[0].commit(m).unwrap().unwrap();
-    lp.hold(d);
-    set_grant(&mut lp.peers[0].engine, d, ids[1], Some(grant(Role::Write)), None);
-    set_grant(&mut lp.peers[0].engine, d, ids[2], Some(grant(Role::Admin)), None);
-    // the fresh node's account, granted read on D: what it is handed of D applies (content of a
-    // thing outside its node closure waits, spec/commits.md §4 Outside the node closure)
-    let mut f = fresh_account();
-    lp.meet(0, &mut f).unwrap();
-    set_grant(&mut lp.peers[0].engine, d, f.engine.tid(), Some(grant(Role::Read)), None);
-    lp.sync_all().unwrap();
-    lp.advance(1_000);
+    let (lp, d, _) = hand::world();
     (lp, d)
-}
-
-/// The fresh node's account as `setup` grants it (seed `FRESH` at `T0`).
-fn fresh_account() -> Peer {
-    Peer::new(FRESH, crate::common::T0).unwrap()
 }
 
 /// Peer `i` writes `v` on `A` of `d`.
 fn put(lp: &mut LocalPeer, i: usize, d: Tid, v: &str) -> CommitId {
     let mut m = Mutation::new();
     m.set(d, &ak(A), &s(v)).unwrap();
-    let c = lp.peers[i].commit(m).unwrap().unwrap();
-    lp.advance(1_000);
-    c
+    hand::write(lp, i, m)
 }
 
 /// Peer `i`, an admin, writes `x` on `d`.
@@ -67,53 +41,6 @@ fn set(lp: &mut LocalPeer, i: usize, d: Tid, x: &ct::RetentionSetting) -> Commit
 
 fn listed(p: &mut Peer, c: &CommitId, d: Tid) -> bool {
     p.engine.listed_at(c, &[(d, ak(A))]).unwrap()
-}
-
-fn pack(lp: &mut LocalPeer, i: usize, c: &CommitId) -> Package {
-    lp.peers[i].engine.package(c).unwrap().unwrap()
-}
-
-/// What every node holds before the writes under test: the thing and its roles, and the locators
-/// the fresh account is told its grant by.
-struct Base {
-    packs: Vec<Package>,
-    /// Peer 0's locators of what it granted the fresh node: what that node is told.
-    told: Vec<osis_blob::Locator>,
-}
-
-fn base(lp: &mut LocalPeer) -> Base {
-    let ids = lp.peers[0].engine.commit_ids();
-    let mut x: Vec<(osis_base::Ts, Package)> = ids.iter().map(|c| (lp.peers[0].engine.header(c).unwrap().ts, pack(lp, 0, c))).collect();
-    x.sort_by_key(|x| x.0);
-    Base { packs: x.into_iter().map(|x| x.1).collect(), told: told_fresh(lp) }
-}
-
-/// Peer 0's locators of the things it granted the fresh node (`fresh_account`).
-fn told_fresh(lp: &mut LocalPeer) -> Vec<osis_blob::Locator> {
-    let me = fresh_account().engine.tid();
-    let e = &mut lp.peers[0].engine;
-    e.grants_of(&me).into_iter().filter_map(|t| e.locator(&t, Vec::new()).unwrap()).collect()
-}
-
-/// A node apart from `setup`'s (seeds 0 to 2).
-const FRESH: u64 = 3;
-
-/// A node of the account `setup` grants read on `d` (`fresh_account`), holding `d`, at wall
-/// time `at`, holding `base` then `order`.
-fn fresh(d: Tid, base: &Base, order: &[&Package], at: Time) -> Peer {
-    let mut p = fresh_account();
-    p.engine.hold(osis_base::Strong(d)).unwrap();
-    for l in &base.told {
-        p.engine.follow_locator(l).unwrap();
-    }
-    p.clock.set(at);
-    for x in &base.packs {
-        p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
-    }
-    for x in order {
-        p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
-    }
-    p
 }
 
 // spec/history.md §3 The setting: `retention^.0` has ordinary retention (`admin` by default),
@@ -273,7 +200,7 @@ fn a_setting_is_kept_for_bodies_not_held() {
     lp.peers[0].engine.set_now(now);
     assert!(lp.peers[0].engine.covered_drops(&s0).unwrap().is_empty(), "kept: a body replaced under it may still be in history");
     for c in [v1, v2] {
-        let pk = pack(&mut lp, 1, &c);
+        let pk = hand::pack(&mut lp, 1, &c);
         lp.deliver(0, &pk).unwrap();
     }
     assert!(listed(&mut lp.peers[1], &v1, d));
@@ -313,12 +240,12 @@ fn heard_late() -> (LocalPeer, Tid, CommitId, Package) {
     let v2 = put(&mut lp, 1, d, "two");
     let snap = lp.peers[1].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
     for c in [v1, v2, snap] {
-        let pk = pack(&mut lp, 1, &c);
+        let pk = hand::pack(&mut lp, 1, &c);
         lp.deliver(0, &pk).unwrap();
     }
     lp.advance(DAY);
     let x = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
-    let px = pack(&mut lp, 2, &x);
+    let px = hand::pack(&mut lp, 2, &x);
     lp.deliver(1, &px).unwrap();
     lp.advance(2 * DAY);
     let now = lp.peers[0].engine.wall();
@@ -366,7 +293,7 @@ fn a_body_fetched_back_does_not_drop_before_it_arrives() {
 fn late_purge_on_replace_setting_makes_holders_cover() {
     let (mut lp, d) = setup();
     let x = set(&mut lp, 2, d, &setting(&[(A, History::PurgeOnReplace)]));
-    let px = pack(&mut lp, 2, &x);
+    let px = hand::pack(&mut lp, 2, &x);
     let v1 = put(&mut lp, 1, d, "one");
     put(&mut lp, 1, d, "two");
     let snaps = |p: &mut Peer| p.engine.commit_ids().iter().filter(|c| p.engine.header(c).unwrap().kind == osis_commit::Kind::ContentSnapshot).count();
@@ -385,12 +312,12 @@ fn late_purge_on_replace_setting_makes_holders_cover() {
 fn a_cover_owed_partway_through_a_batch_waits_for_its_end() {
     let (mut lp, d) = setup();
     let x = set(&mut lp, 2, d, &setting(&[(A, History::PurgeOnReplace)]));
-    let px = pack(&mut lp, 2, &x);
+    let px = hand::pack(&mut lp, 2, &x);
     let v1 = put(&mut lp, 1, d, "one");
     put(&mut lp, 1, d, "two");
     lp.advance(1_000);
     let v3 = put(&mut lp, 2, d, "three");
-    let p3 = pack(&mut lp, 2, &v3);
+    let p3 = hand::pack(&mut lp, 2, &v3);
     let snaps = |p: &mut Peer| p.engine.commit_ids().iter().filter(|c| p.engine.header(c).unwrap().kind == osis_commit::Kind::ContentSnapshot && p.engine.header(c).unwrap().author == p.engine.tid()).count();
     lp.peers[1].engine.begin_batch();
     for pk in [&px, &p3] {
@@ -663,22 +590,21 @@ fn written_in_the_keeps_own_ms_before_it_is_under_purge() {
 // lists what was replaced after the keep, written under the purge or not.
 #[test]
 fn concurrent_admins_keep_purge_on_replace() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     let p = set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let v0 = put(&mut lp, 1, d, "zero");
     let v1 = put(&mut lp, 1, d, "one");
     let k = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
     let v2 = put(&mut lp, 1, d, "two");
     let v3 = put(&mut lp, 1, d, "three");
-    let pk: Vec<Package> = [(0, &p), (1, &v0), (1, &v1), (2, &k), (1, &v2), (1, &v3)].into_iter().map(|(i, c)| pack(&mut lp, i, c)).collect();
+    let pk: Vec<Package> = [(0, &p), (1, &v0), (1, &v1), (2, &k), (1, &v2), (1, &v3)].into_iter().map(|(i, c)| hand::pack(&mut lp, i, c)).collect();
     let rest = [&pk[1], &pk[2], &pk[4], &pk[5]];
     let now = lp.peers[0].engine.wall();
-    let mut alone = fresh(d, &base, &[&pk[3], rest[0], rest[1], rest[2], rest[3]], now);
+    let mut alone = base.fresh(d, &[&pk[3], rest[0], rest[1], rest[2], rest[3]], now);
     assert!(!listed(&mut alone, &v0, d), "replaced before every setting it holds: under none");
     assert!(listed(&mut alone, &v1, d), "replaced after the keep: that node never heard of the purge");
     for order in [[&pk[0], &pk[3]], [&pk[3], &pk[0]]] {
-        let mut n = fresh(d, &base, &[order[0], order[1], rest[0], rest[1], rest[2], rest[3]], now);
+        let mut n = base.fresh(d, &[order[0], order[1], rest[0], rest[1], rest[2], rest[3]], now);
         assert!(!listed(&mut n, &v0, d), "replaced under purge on replace");
         assert!(listed(&mut n, &v2, d), "written after the keep");
         assert!(!listed(&mut n, &v1, d), "written under purge on replace");
@@ -689,17 +615,16 @@ fn concurrent_admins_keep_purge_on_replace() {
 // even when its replacing write is stamped ahead of the node's clock (within drift)
 #[test]
 fn purge_on_replace_never_listed_ahead_of_the_clock() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     // a keep before it: the timeline dates its bodies
     let k = set(&mut lp, 0, d, &setting(&[(A, keep(10 * HOUR))]));
     let x = set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let v1 = put(&mut lp, 1, d, "one");
     let v2 = put(&mut lp, 1, d, "two");
-    let pks = [pack(&mut lp, 0, &k), pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
+    let pks = [hand::pack(&mut lp, 0, &k), hand::pack(&mut lp, 0, &x), hand::pack(&mut lp, 1, &v1), hand::pack(&mut lp, 1, &v2)];
     // half an hour behind the writer
     let at = Time(lp.peers[0].engine.wall().0 - HOUR / 2);
-    let mut p = fresh(d, &base, &[&pks[0], &pks[1], &pks[2], &pks[3]], at);
+    let mut p = base.fresh(d, &[&pks[0], &pks[1], &pks[2], &pks[3]], at);
     assert!(p.engine.body_not_dropped(&v1, &d, &ak(A)), "a reader holds it until a writer covers it");
     assert!(!listed(&mut p, &v1, d), "never history");
 }
@@ -709,8 +634,7 @@ fn purge_on_replace_never_listed_ahead_of_the_clock() {
 // alone.
 #[test]
 fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     // v1 written under purge on replace, replaced after the keep: under purge on replace, out at
     // its replacement, but dated (a setting keeps history)
     let x = set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
@@ -719,9 +643,9 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     let k = set(&mut lp, 0, d, &setting(&[(A, keep(10 * HOUR))]));
     lp.advance(1_000);
     let v2 = put(&mut lp, 1, d, "two");
-    let pks = [pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 0, &k), pack(&mut lp, 1, &v2)];
+    let pks = [hand::pack(&mut lp, 0, &x), hand::pack(&mut lp, 1, &v1), hand::pack(&mut lp, 0, &k), hand::pack(&mut lp, 1, &v2)];
     let at = Time(lp.peers[0].engine.wall().0 - HOUR / 2);
-    let mut p = fresh(d, &base, &[&pks[0], &pks[1], &pks[2], &pks[3]], at);
+    let mut p = base.fresh(d, &[&pks[0], &pks[1], &pks[2], &pks[3]], at);
     let r = p.engine.header(&v2).unwrap().ts.wall_ms().0;
     let mut fx: osis_base::memo::Effects<(), Vec<u64>> = osis_base::memo::Effects::new("test keeps");
     fx.want(());
@@ -740,15 +664,14 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
 // is kept that hour, not to the replacement alone.
 #[test]
 fn a_replacement_ahead_of_the_clock_shortens_no_later_keep() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     let x = set(&mut lp, 0, d, &setting(&[(A, keep(HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
     lp.advance(1_000);
     let v2 = put(&mut lp, 1, d, "two");
-    let pks = [pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
+    let pks = [hand::pack(&mut lp, 0, &x), hand::pack(&mut lp, 1, &v1), hand::pack(&mut lp, 1, &v2)];
     let at = Time(lp.peers[0].engine.wall().0 - HOUR / 2);
-    let mut p = fresh(d, &base, &[&pks[0], &pks[1], &pks[2]], at);
+    let mut p = base.fresh(d, &[&pks[0], &pks[1], &pks[2]], at);
     let r = p.engine.header(&v2).unwrap().ts.wall_ms().0;
     let keeps = p.engine.part_keeps(&v1).unwrap();
     assert!(keeps.iter().all(|k| *k >= r + HOUR), "kept an hour past its replacement: {keeps:?}, replaced at {r}");
@@ -834,8 +757,7 @@ fn purge_on_replace_part_goes_whatever_its_commit_keeps() {
 fn two_admins_at_one_stamp_ordered_by_key() {
     let mut seen = Vec::new();
     for keeper in [0, 2] {
-        let (mut lp, d) = setup();
-        let base = base(&mut lp);
+        let (mut lp, d, base) = hand::world();
         let other = 2 - keeper;
         let k = set_setting(&mut lp, keeper, d, &setting(&[(A, keep(HOUR))]));
         let n = set_setting(&mut lp, other, d, &setting(&[]));
@@ -846,10 +768,10 @@ fn two_admins_at_one_stamp_ordered_by_key() {
         seen.push(keeps);
         let v1 = put(&mut lp, 1, d, "one");
         let v2 = put(&mut lp, 1, d, "two");
-        let pks = [pack(&mut lp, keeper, &k), pack(&mut lp, other, &n), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
+        let pks = [hand::pack(&mut lp, keeper, &k), hand::pack(&mut lp, other, &n), hand::pack(&mut lp, 1, &v1), hand::pack(&mut lp, 1, &v2)];
         let now = lp.peers[1].engine.wall();
         for order in [[0, 1, 2, 3], [1, 0, 2, 3], [2, 3, 1, 0], [3, 0, 2, 1]] {
-            let mut p = fresh(d, &base, &order.map(|i| &pks[i]), now);
+            let mut p = base.fresh(d, &order.map(|i| &pks[i]), now);
             assert_eq!(listed(&mut p, &v1, d), keeps, "keeper {keeper}, {order:?}: the later by key is in force");
         }
     }
@@ -1088,16 +1010,15 @@ fn told(p: &mut Peer, d: Tid) -> Vec<CommitId> {
 // listener, and nothing that stays is told
 #[test]
 fn history_follows_the_setting_and_leaving_is_told_in_any_order() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     let x = set(&mut lp, 0, d, &setting(&[(A, keep(HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
     let v2 = put(&mut lp, 1, d, "two");
-    let pks = [pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
+    let pks = [hand::pack(&mut lp, 0, &x), hand::pack(&mut lp, 1, &v1), hand::pack(&mut lp, 1, &v2)];
     let now = lp.peers[0].engine.wall();
     let orders = [[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 1, 0], [0, 2, 1], [2, 0, 1]].map(|o| (o, false));
     for (order, restart) in orders.into_iter().chain([([1, 2, 0], true)]) {
-        let mut p = fresh(d, &base, &order.map(|i| &pks[i]), now);
+        let mut p = base.fresh(d, &order.map(|i| &pks[i]), now);
         if restart {
             p.restart(355).unwrap();
         }
@@ -1129,7 +1050,7 @@ fn late_setting_brings_back_and_is_told() {
     lp.sync_all().unwrap();
     // Carol extends while v1 is in history; Alice receives it two hours later
     let late = set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
-    let pk = pack(&mut lp, 2, &late);
+    let pk = hand::pack(&mut lp, 2, &late);
     watch(&mut lp.peers[0]);
     lp.advance(2 * HOUR);
     lp.peers[0].tick().unwrap();
@@ -1150,11 +1071,11 @@ fn late_setting_brings_back_and_is_told() {
 fn first_keeping_setting_arriving_late_shows_and_tells() {
     let (mut lp, d) = setup();
     let late = set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
-    let pk = pack(&mut lp, 2, &late);
+    let pk = hand::pack(&mut lp, 2, &late);
     let v1 = put(&mut lp, 1, d, "one");
     let v2 = put(&mut lp, 1, d, "two");
     for c in [v1, v2] {
-        let p = pack(&mut lp, 1, &c);
+        let p = hand::pack(&mut lp, 1, &c);
         lp.deliver(0, &p).unwrap();
     }
     assert!(!listed(&mut lp.peers[0], &v1, d), "no history promised yet");
@@ -1200,8 +1121,7 @@ fn a_snapshot_is_told_leaving_history() {
 // replaced-at), in history until the clock passes 10 min after it, and told once out.
 #[test]
 fn a_late_row_leaves_no_earlier_than_replaced() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     let early = lp.peers[0].engine.wall();
     let keep = set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let v = put(&mut lp, 0, d, "alice");
@@ -1209,8 +1129,8 @@ fn a_late_row_leaves_no_earlier_than_replaced() {
     let b = put(&mut lp, 1, d, "bob");
     lp.sync_all().unwrap();
     let c = put(&mut lp, 2, d, "carol");
-    let packs: Vec<Package> = [(0, keep), (0, v), (2, c), (1, b)].iter().map(|(i, x)| pack(&mut lp, *i, x)).collect();
-    let mut p = fresh(d, &base, &packs.iter().collect::<Vec<_>>(), early);
+    let packs: Vec<Package> = [(0, keep), (0, v), (2, c), (1, b)].iter().map(|(i, x)| hand::pack(&mut lp, *i, x)).collect();
+    let mut p = base.fresh(d, &packs.iter().collect::<Vec<_>>(), early);
     p.engine.listen_commits(std::sync::Arc::new(|_: &Tid| true));
     p.drain_events();
     let told = |p: &mut Peer| -> Vec<CommitId> { p.drain_events().into_iter().filter_map(|e| if let osis_engine::Event::Commits(ch) = e { Some(ch.iter().filter(|x| x.tid == d).map(|x| x.id).collect::<Vec<_>>()) } else { None }).flatten().collect() };
@@ -1366,8 +1286,7 @@ fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_fo
 // is bounded by when it dropped, `Dating::Undated`; a snapshot has no keep while live).
 #[test]
 fn a_drop_made_before_any_setting_is_fetched_back_by_one_stamped_earlier() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     let x = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
     let b1 = put(&mut lp, 1, d, "v1");
     lp.sync_all().unwrap();
@@ -1376,8 +1295,8 @@ fn a_drop_made_before_any_setting_is_fetched_back_by_one_stamped_earlier() {
     lp.sync_all().unwrap();
     let s2 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
     let at = lp.peers[0].engine.wall();
-    let [px, p1, ps1, p2, ps2] = [x, b1, s1, b2, s2].map(|c| pack(&mut lp, 0, &c));
-    let mut p = fresh(d, &base, &[&p1, &ps1, &p2, &ps2], at);
+    let [px, p1, ps1, p2, ps2] = [x, b1, s1, b2, s2].map(|c| hand::pack(&mut lp, 0, &c));
+    let mut p = base.fresh(d, &[&p1, &ps1, &p2, &ps2], at);
     assert!(p.engine.covered_drops(&s1).unwrap().contains(&(d, ak(A))), "no setting held: covered, nothing keeps it");
     p.engine.drop_body(&s1, &d, &ak(A)).unwrap();
     assert!(!listed(&mut p, &s1, d));
@@ -1392,8 +1311,7 @@ fn a_drop_made_before_any_setting_is_fetched_back_by_one_stamped_earlier() {
 // they died.
 #[test]
 fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
-    let (mut lp, d) = setup();
-    let base = base(&mut lp);
+    let (mut lp, d, base) = hand::world();
     let x = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
     let b1 = put(&mut lp, 1, d, "v1");
     lp.sync_all().unwrap();
@@ -1405,8 +1323,8 @@ fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
     let b2 = put(&mut lp, 1, d, "v2");
     lp.sync_all().unwrap();
     let at = lp.peers[0].engine.wall();
-    let packs: Vec<Package> = [x, b1, s0, s2, b2].iter().map(|c| pack(&mut lp, 0, c)).collect();
-    let mut p = fresh(d, &base, &packs.iter().collect::<Vec<_>>(), at);
+    let packs: Vec<Package> = [x, b1, s0, s2, b2].iter().map(|c| hand::pack(&mut lp, 0, c)).collect();
+    let mut p = base.fresh(d, &packs.iter().collect::<Vec<_>>(), at);
     let (lo, hi) = (s0.min(s2), s0.max(s2));
     assert!(p.engine.covered_drops(&hi).unwrap().contains(&(d, ak(A))), "the lower keeps its history: it drops");
     assert!(p.engine.covered_drops(&lo).unwrap().is_empty(), "the lower is kept, replaced");

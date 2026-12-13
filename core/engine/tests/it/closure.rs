@@ -929,6 +929,29 @@ fn a_retained_copy_stays_once_released() {
     assert_eq!([x, y].map(|t| e1.get(&t, &reg).unwrap()), before, "the copy reads as it did: {}", e1.why_kept(&y));
 }
 
+// spec/keys.md §16 Retain: a kept copy takes no new content. Peer 1, removed from X saying
+// retain, keeps a copy of X; a later commit on X alone is taken as nothing there: not held, not
+// pending.
+#[test]
+fn a_commit_wholly_on_a_kept_copy_is_taken_as_nothing() {
+    let (mut lp, ps) = people(2);
+    let x = crate::flows::actor_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
+    crate::flows::spread(&mut lp);
+    lp.peers[0].engine.lower(&x, &osis_engine::flows::Lowering { holder: ps[1], new: None, retain: Some(true) }).unwrap();
+    crate::flows::spread(&mut lp);
+    lp.peers[1].engine.role_duties().unwrap();
+    assert!(lp.peers[1].engine.kept_copies().contains(&x), "a copy of X kept");
+    let mut m = Mutation::new();
+    m.set(x, &crate::common::REG, &Value::Str("later".into())).unwrap();
+    let c = lp.peers[0].engine.commit(m).unwrap().unwrap();
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+    // whole, by hand: a sync sends a party removed nothing of X
+    let r = lp.deliver_any(1, &pk).unwrap();
+    assert!(matches!(r, osis_engine::Ingested::Duplicate(_)), "{r:?}");
+    assert!(lp.peers[1].engine.header(&c).is_none() && !lp.peers[1].engine.pending().iter().any(|x| x.0 == c));
+}
+
 // spec/sync-set.md §3 Release, spec/history.md §12 (a released thing; Covered): a release judges
 // each commit it reaches on the held set as it stood, never on what forgetting another changed.
 // Peer 1 keeps a retained copy of X and releases Y: its writes on Y alone go whole, and one

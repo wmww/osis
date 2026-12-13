@@ -1,5 +1,5 @@
 # Test harnesses
-> Summary: Running and replaying seeded tests, seed runners and coverage floors, copied worlds, skips that miss, debug checks, why-kept dumps, `LocalPeer` delivery, measuring (icount, cpuprof, memprof), default-test cost, forged writes, mutation probes, harness footguns.
+> Summary: Running and replaying seeded tests, seed runners and coverage floors, copied worlds, hand worlds, skips that miss, debug checks, why-kept dumps, `LocalPeer` delivery, measuring (icount, cpuprof, memprof), default-test cost, forged writes, mutation probes, harness footguns.
 
 ## Env vars and seeds
 - Harness env vars (`OSIS_*_START`/`_SEEDS`, ...) are read through `osis_base::testenv`, which panics on an unparsable value, zero seeds, or any set `OSIS_*` variable not in core/base/testenv-known.txt (add new ones at its end). A set variable is echoed past capture: check that line on a passing run, not only `1 passed`. Sizes: notes/testing.md, Sizes.
@@ -25,6 +25,9 @@ A setup many tests share is built once per process and each test gets an exact i
 - Adding one: `LocalPeer::cached(key, ..)`, `LocalPeer::cached_world`, or `osis_base::copying::cached` (its module doc). osis's world (`World::copy`) copies each node with `internals::test_copy_node` on a copy of its `ManualNet` (`ManualNet::test_copy`), its store with `internals::test_copy_store`; watchers are not copied, and a copy prints no node trace, so `OSIS_NODE_TRACE` builds each world afresh (checked: `world::a_copied_world_goes_on_as_its_original`).
 - Hooks are test-only (`Engine::test_copy`, `Store::test_copy`, `NodeRng::test_copy`, `Peer::copy`, `LocalPeer::copy`); policy.py keeps them out of product code, since two live copies are one node twice. `World::probe(i, input)` steps a node outside the network. Commit listeners are not copied.
 - **A test passing fresh and failing on a cached setup** has found a copy that is not its original: rerun it fresh before suspecting the edit. A copy's gap may be a state a product path also reaches (a rollback): check before fixing only the copy.
+
+## Hand worlds
+A rule judged on an order of arrival (a verdict, a keep bound, a purge) is tested in the engine's hand world (tests/it `common::hand`): peers write on one thing D, `hand::write` commits and moves the clock on, `hand::pack` takes a commit's package, and `Base::fresh(d, order, at)` makes a node of an account granted read on D, handed what every node held at setup and then the packages in the order given, at the time given; the test reads its verdicts. Built once per process (`world`).
 
 ## Skips that miss
 A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save work alone (notes/engine.md, Quiet). Debug builds make skips miss at random: on one thread in `copies::a_copied_world_goes_on_as_the_original` (a copy with skips missing must make the same commits, bytes and counts), process-wide with `OSIS_QUIET_MISS=1` by hand. A count test whose count moves under it counts work other threads decide; reads, store or commits moving is a bug. A debug check's schedule counts only what the node's own history decides, and its answers are not kept.

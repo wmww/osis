@@ -5053,3 +5053,46 @@ fn a_write_refused_by_its_drop_is_told() {
     assert!(!lp.peers[1].engine.closure_holds(&d));
     assert!(told_fallen(&lp, 1, d));
 }
+
+// spec/permissions.md §2.1 Entries: a removal resets the holder's entry,
+// keyed by that holder, and names the holder its creation keyed (`Engine::holders_named`).
+#[test]
+fn a_removal_names_the_holder_it_resets() {
+    let (mut lp, d, _) = hand::world();
+    let bob = lp.peers[1].engine.tid();
+    let c = grant_write(&mut lp.peers[0].engine, d, bob, None, None);
+    let named = lp.peers[0].engine.holders_named(&c);
+    assert!(named.values().any(|x| x.contains(&bob)), "{named:?}");
+}
+
+// spec/permissions.md §2.1 Entries: a removal names the writes it ends by the entries it resets, so a
+// reset of an entry whose creation is not held leaves its commit applying nothing until it is
+// held, whatever other entries the commit creates (`grant_ops`).
+#[test]
+fn a_removal_beside_a_put_waits_for_the_creation_it_resets() {
+    use osis_crdt::{Op, PathOp, PathSeg};
+    use osis_schema::core_types as ct;
+    let (mut lp, d, base) = hand::world();
+    let carol = lp.peers[2].engine.tid();
+    let y = new_actor_thing(&mut lp, 0);
+    let g = grant_write(&mut lp.peers[0].engine, d, y, Some(grant(Role::Write)), None);
+    lp.advance(1_000);
+    // one commit: Y removed, Carol's grant replaced
+    lp.peers[0].engine.write_addenda(false);
+    let mut m = Mutation::new();
+    for h in [y, carol] {
+        m.op(d, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(h)) }).unwrap();
+    }
+    m.op(d, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(carol))], op: Op::Set(grant(Role::Write).to_value()) }).unwrap();
+    m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+    let r = hand::write(&mut lp, 0, m);
+    let [pg, pr] = [g, r].map(|c| hand::pack(&mut lp, 0, &c));
+    let now = lp.peers[0].engine.wall();
+    let mut p = base.fresh(d, &[], now);
+    p.engine.learn_records(vec![lp.peers[0].engine.core.created(&y).unwrap().clone()]).unwrap();
+    p.engine.ingest(&pr.bytes, pr.blobs.clone()).unwrap();
+    assert_eq!(p.engine.key_role(&d, &carol), Some(Role::Admin), "Y's grant not held: the commit applies nothing yet");
+    p.engine.ingest(&pg.bytes, pg.blobs.clone()).unwrap();
+    assert_eq!(p.engine.key_role(&d, &carol), Some(Role::Write));
+}
+
