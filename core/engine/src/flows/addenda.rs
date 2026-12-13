@@ -106,6 +106,11 @@ impl Default for Decides {
 }
 
 impl Decides {
+    /// Whether a decide waits to run: its reads moved since it last ran (`write_owed`).
+    pub(crate) fn may_be_due(&self) -> bool {
+        self.fx.may_be_due()
+    }
+
     /// `r` read the roles on `things` at its last settle: the rows read by it alone before and
     /// not now go.
     fn note_read(&mut self, core: &Core, r: &CommitId, things: BTreeSet<Tid>) {
@@ -156,9 +161,8 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
         if !tx.core.addenda_on || out.is_err() {
             break;
         }
-        // inside a delivery's batch the decides wait for its end (`Engine::begin_batch`)
-        if tx.core.batch {
-            tx.core.owed_after_batch |= ds.fx.may_be_due();
+        // partway through an input the decides wait for its end (`engine::own`)
+        if !tx.core.writes_own(ds.fx.may_be_due()) {
             break;
         }
         // a decide reads its roles as rows: brought up to date before asking what moved

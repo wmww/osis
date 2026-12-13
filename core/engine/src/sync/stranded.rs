@@ -272,8 +272,9 @@ impl Engine {
     /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/sync-status.md
     /// §4 Stranded): only for a unit read here whose thing `holder` is a current holder of and that this
     /// node re-seals a role of at or below the holder's; then the keys are taken
-    /// (`take_holder_keys`) and the re-seal asked for is made at once (`reseal_asked`); one
-    /// refused stays asked, tried again at the thing's next upkeep. Returns whether the ask is new.
+    /// (`take_holder_keys`) and the re-seal asked for is made at once (`reseal_asked`), at the
+    /// input's end partway through one (`engine::own`); one refused stays asked, tried again at
+    /// the thing's next upkeep. Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
         self.take_stranded_from(s, holder, keys, Carrier::Report { thing: s.tid, holder: *holder })
     }
@@ -310,11 +311,16 @@ impl Engine {
             tx.core.ix.reseal_asks.insert((a, m), k);
             Ok(())
         })?;
-        // answered at once (spec/keys.md §14 Re-seal). Invariant (security): it boxes only a
-        // holder current as this node judges now (`may_reseal`, judged again in `reseal_asked`),
-        // only at epochs it holds: a holder removed where this node has not heard of it yet gets
-        // the epochs this node would box it at anyway, as at its next upkeep. A refusal a peer
-        // can cause leaves the ask for that upkeep: the report was taken (spec/wire.md, Stranded)
+        // answered at once (spec/keys.md §14 Re-seal), at the input's end where partway through
+        // one (`engine::own`). Invariant (security): it boxes only a holder current as this node
+        // judges then (`may_reseal`, judged again in `reseal_asked`), only at epochs it holds: a
+        // holder removed where this node has not heard of it yet gets the epochs this node would
+        // box it at anyway, as at its next upkeep. A refusal a peer can cause leaves the ask for
+        // that upkeep: the report was taken (spec/wire.md, Stranded)
+        if self.partway() {
+            self.core.own_owed.reseals.insert(a);
+            return Ok(true);
+        }
         match self.reseal_asked(&a) {
             Err(e) if e.is_store() => Err(e),
             _ => Ok(true),

@@ -378,6 +378,30 @@ fn late_purge_on_replace_setting_makes_holders_cover() {
     assert!(!listed(&mut lp.peers[1], &v1, d));
 }
 
+// spec/validity.md §5.2 Own writes (notes/engine.md, Own writes): the setting and a third write
+// over the aspect taken in one batch: the setting alone owes the writer a cover, written at the
+// batch's end alone, one of both replaced bodies
+#[test]
+fn a_cover_owed_partway_through_a_batch_waits_for_its_end() {
+    let (mut lp, d) = setup();
+    let x = set(&mut lp, 2, d, &setting(&[(A, History::PurgeOnReplace)]));
+    let px = pack(&mut lp, 2, &x);
+    let v1 = put(&mut lp, 1, d, "one");
+    put(&mut lp, 1, d, "two");
+    lp.advance(1_000);
+    let v3 = put(&mut lp, 2, d, "three");
+    let p3 = pack(&mut lp, 2, &v3);
+    let snaps = |p: &mut Peer| p.engine.commit_ids().iter().filter(|c| p.engine.header(c).unwrap().kind == osis_commit::Kind::ContentSnapshot && p.engine.header(c).unwrap().author == p.engine.tid()).count();
+    lp.peers[1].engine.begin_batch();
+    for pk in [&px, &p3] {
+        lp.deliver(1, pk).unwrap();
+        assert_eq!(snaps(&mut lp.peers[1]), 0, "nothing written partway through the batch");
+    }
+    lp.peers[1].engine.end_batch().unwrap();
+    assert_eq!(snaps(&mut lp.peers[1]), 1, "one cover at its end");
+    assert!(!lp.peers[1].engine.body_not_dropped(&v1, &d, &ak(A)), "and what it covers goes");
+}
+
 // spec/crdt.md §4.8 (When), spec/history.md §1 (Bodies and deaths): only a write lasting at least
 // as long supersedes. Under purge on replace a value overwritten only by an expiring one is not
 // replaced: no cover is owed for it, a later judgment owes none either (covers do not chase each

@@ -1338,9 +1338,15 @@ impl Engine {
     /// `thing`'s upkeep (spec/keys.md §14 Complete pass), once a complete pass of its units began
     /// after every role commit on it received from elsewhere (`note_complete_pass`); nothing
     /// otherwise: its rotations (`upkeep_rotations`), the re-seals of the holders the trigger
-    /// names, history adds, the tip add and the snapshots a grant without history owes.
+    /// names, history adds, the tip add and the snapshots a grant without history owes. Partway
+    /// through an input, at its end (`engine::own`).
     pub fn upkeep(&mut self, thing: &Tid) -> Result<Done> {
         if !self.core.complete_pass(thing) {
+            return Ok(Done::default());
+        }
+        // partway through an input it waits for the input's end (`engine::own`)
+        if self.partway() {
+            self.core.own_owed.upkeep.insert(*thing);
             return Ok(Done::default());
         }
         self.run_upkeep(thing)

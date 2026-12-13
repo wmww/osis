@@ -88,12 +88,9 @@ fn the_public_is_granted_at_most_read_without_may_grant() {
     assert_eq!(open_boxes(&mut lp, 0, g), sync, "a sync grant boxes the sync secret alone");
 }
 
-// A box to the public of another form than open, or an open box whose secret does not name its
-// key's epoch, is ignored (spec/keys.md §4 Boxes), so it is no box to the re-seal trigger
-// (spec/keys.md §14 Re-seal): a writer's junk at the public's keys is re-sealed over and
-// anyone opens g's current read and sync epochs again.
-#[test]
-fn an_ignored_box_to_the_public_is_resealed_over() {
+/// G, a thing of peer 0's that writer 1 and the public read, peer 1's junk at the public's boxes
+/// at the current read and sync epochs taken everywhere: (lp, G, those epochs).
+fn junk_at_the_public() -> (LocalPeer, Tid, BTreeSet<(Role, osis_crypto::Epoch)>) {
     use osis_crdt::{Op, PathOp, PathSeg};
     use osis_schema::Codec;
     let (mut lp, g, _) = granted(2, &[(1, Role::Write)]);
@@ -116,9 +113,37 @@ fn an_ignored_box_to_the_public_is_resealed_over() {
     lp.sync_all().unwrap();
     let s = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     assert!(current.iter().all(|(r, e)| !osis_keys::has_box(&g, &s, &osis_keys::aspects::box_key(Tid::PUBLIC, *r, e))), "the junk applied, ignored");
+    (lp, g, current)
+}
+
+// A box to the public of another form than open, or an open box whose secret does not name its
+// key's epoch, is ignored (spec/keys.md §4 Boxes), so it is no box to the re-seal trigger
+// (spec/keys.md §14 Re-seal): a writer's junk at the public's keys is re-sealed over and
+// anyone opens g's current read and sync epochs again.
+#[test]
+fn an_ignored_box_to_the_public_is_resealed_over() {
+    let (mut lp, g, current) = junk_at_the_public();
     assert!(!lp.peers[0].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "the trigger re-seals the public");
     assert_eq!(current_read_sync(&lp, 0, g), current, "a re-seal, no rotation");
     assert_eq!(opened_by_anyone(&mut lp, g), current);
+}
+
+// spec/validity.md §5.2 Own writes: a pass ending partway through an input upkeeps at the input's
+// end (`Engine::upkeep`): the re-seal over the junk waits for the batch to end.
+#[test]
+fn an_upkeep_partway_through_a_batch_waits_for_its_end() {
+    let (mut lp, g, _) = junk_at_the_public();
+    let e = &mut lp.peers[0].engine;
+    let was = e.own_commit_count();
+    e.begin_batch();
+    let began = e.begin_pass_now();
+    if let crate::sync::ThingSync::Read(ids) = e.thing_sync(&g).unwrap() {
+        for s in ids {
+            e.note_complete_pass_now(&s, began).unwrap();
+        }
+    }
+    assert!(e.upkeep(&g).unwrap().commits.is_empty() && e.own_commit_count() == was, "nothing written partway through the batch");
+    assert!(e.end_batch().unwrap() && e.own_commit_count() > was, "the trigger re-seals the public at its end");
 }
 
 // An open box to the public replayed from an earlier epoch: well formed and opening, but its

@@ -18,6 +18,7 @@ pub mod listing;
 pub(crate) mod index;
 pub(crate) mod judge;
 pub(crate) mod maps;
+pub(crate) mod own;
 mod notify;
 use osis_base::memo;
 pub(crate) mod pages;
@@ -872,6 +873,7 @@ pub(crate) struct CoreMark {
     bodies_rewritten: usize,
     died: usize,
     took: usize,
+    own_in_tx: u64,
     /// `wrote_on`'s length: a write undone owes no holding.
     wrote_on: usize,
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
@@ -1077,8 +1079,15 @@ pub struct Core {
     pub(crate) took: Vec<CommitId>,
     /// A delivery's batch runs (`Engine::begin_batch`): its writer steps end no batch.
     pub(crate) batch: bool,
-    /// Addenda a transaction's end left for the batch's end (`Engine::begin_batch`).
-    pub(crate) owed_after_batch: bool,
+    /// The running transaction is partway through an input (`own`): the node's own writes wait.
+    pub(crate) own_wait: bool,
+    /// What the node owes of its own, left for its input's end (`own::Owed`).
+    pub(crate) own_owed: own::Owed,
+    /// Own commits the running transaction made (`write::commit_mutation`).
+    pub(crate) own_in_tx: u64,
+    /// Own commits made partway through an input, ever (`Engine::own_written_partway`): none,
+    /// unless a write goes around `own`.
+    pub(crate) own_partway: u64,
     /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`), ever:
     /// a caller compares it before and after a change (an expiry stripping the state in place).
     pub(crate) revivals: u64,
@@ -1847,6 +1856,7 @@ impl Core {
             bodies_rewritten: self.bodies_rewritten.len(),
             died: self.died.len(),
             took: self.took.len(),
+            own_in_tx: self.own_in_tx,
             wrote_on: self.wrote_on.len(),
             batched: self.batched.clone(),
             refetch: self.refetch.clone(),
@@ -1931,6 +1941,7 @@ impl Core {
         self.bodies_rewritten.truncate(m.bodies_rewritten);
         self.died.truncate(m.died);
         self.took.truncate(m.took);
+        self.own_in_tx = m.own_in_tx;
         self.index_settled.clear();
         self.wrote_on.truncate(m.wrote_on);
         self.batched = m.batched;
@@ -1958,6 +1969,7 @@ impl Core {
             index_settled: _,
             died: _,
             took: _,
+            own_in_tx: _,
             revivals: _,
             wrote_on: _,
             written: _,
@@ -2087,7 +2099,10 @@ impl Core {
             sourced_elsewhere,
             kept_scopes: _,
             batch,
-            owed_after_batch: _,
+            own_wait,
+            // set by a transaction's end, taken at an input's end (`own`)
+            own_owed: _,
+            own_partway: _,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2131,7 +2146,7 @@ impl Core {
         format!(
             "{:?}",
             (
-                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless, batch),
+                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless, batch, own_wait),
                 (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
                 (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
             )
@@ -2325,7 +2340,10 @@ impl Core {
             died: Vec::new(),
             took: Vec::new(),
             batch: false,
-            owed_after_batch: false,
+            own_wait: false,
+            own_owed: Default::default(),
+            own_in_tx: 0,
+            own_partway: 0,
             revivals: 0,
             redeliver: memo::Stamped::named("engine: redeliver"),
             forge_bad: BTreeSet::new(),
@@ -3429,25 +3447,20 @@ impl Engine {
         r
     }
 
-    /// Begins a delivery's batch: what the writer steps take until `end_batch` is first held
-    /// after the same reading (`Core::took`; spec/validity.md §5.2 No order, no side). Its writer
-    /// steps write no addenda at their ends (`flows::addenda::write_owed`): one would read a
-    /// reading the batch never stood on, such as one lowering of a fork the batch brings both of.
+    /// Begins a delivery's batch, one input: what the writer steps take until `end_batch` is
+    /// first held after the same reading (`Core::took`; spec/validity.md §5.2 No order, no side),
+    /// and this node writes nothing of its own until then (`own`).
     pub fn begin_batch(&mut self) {
         self.core.batch = true;
         self.core.took.clear();
     }
 
-    /// Ends a delivery's batch (`begin_batch`): the addenda its steps left are written, in a
-    /// transaction of its own. Whether it ran.
+    /// Ends a delivery's batch (`begin_batch`): what this node owes of its own is written
+    /// (`write_own`). Whether anything ran.
     pub fn end_batch(&mut self) -> Result<bool> {
         self.core.batch = false;
         self.core.took.clear();
-        if !std::mem::take(&mut self.core.owed_after_batch) {
-            return Ok(false);
-        }
-        self.run(|_| Ok(()))?;
-        Ok(true)
+        self.write_own()
     }
 
     /// `f` as one writer step: its transactions end no step of their own, the step ends once
@@ -3486,8 +3499,9 @@ impl Engine {
 
     /// The end of a writer step (the outermost `run`, or a move between transactions,
     /// `moved_between`): the tables whose acts run outside a transaction act while any is due
-    /// (`settle_outside`), whichever entry point began the step. In a transaction taking one unit
-    /// alone (`Core::alone`), the step's end is no part of that unit.
+    /// (`settle_outside`), whichever entry point began the step; then, outside a delivery's
+    /// batch, the step's own writes (`write_own`). In a transaction taking one unit alone
+    /// (`Core::alone`), the step's end is no part of that unit.
     fn step_end(&mut self) -> Result<()> {
         if self.depth > 0 {
             return Ok(());
@@ -3500,6 +3514,8 @@ impl Engine {
         let r = self.settle_outside();
         self.core.alone = was;
         self.depth -= 1;
+        // the step is an input of its own outside a batch: its own writes now (`own`)
+        let r = r.and_then(|()| self.write_own().map(drop));
         #[cfg(test)]
         if self.core.end_fault == Some(EndFault::StepEnd) {
             return r.and(Err(Error::Corrupt("a step's end fault (tests)")));
@@ -3537,6 +3553,9 @@ impl Engine {
             self.core.end_fault_due = false;
         }
         self.core.memory_tx = false;
+        // partway through an input past a writer step's outermost transaction (`own`)
+        self.core.own_wait = self.core.batch || self.depth > 1;
+        self.core.own_in_tx = 0;
         // a rolled-back transaction leaves what a computation running it read as it was
         // (`memo::Undoable`: the indexes and the store are put back whole)
         let undoable = memo::Undoable::start();
@@ -3657,6 +3676,9 @@ impl Engine {
             Ok(v) => {
                 undoable.end(false);
                 self.core.committed();
+                if self.core.own_wait {
+                    self.core.own_partway += self.core.own_in_tx;
+                }
                 // the node closure is settled as of a committed transaction (a rolled-back one
                 // undid its settle)
                 #[cfg(debug_assertions)]

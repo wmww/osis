@@ -204,3 +204,37 @@ fn a_memory_snapshot_falling_is_written_again_by_a_writer() {
     crate::common::grant_write(&mut lp.peers[0].engine, t, w, None, Some(ct::Frontier::default()));
     assert_eq!(own(&lp), 1, "0 wrote its own snapshot of the aspect");
 }
+
+// spec/validity.md §5.2 Own writes: writer 1 takes admin 0's purge request and 0's own
+// re-snapshot after it in one batch. The request alone owes 1 a re-snapshot; with 0's taken too
+// it owes none, so 1 writes none: nothing partway through the batch.
+#[test]
+fn a_resnapshot_owed_partway_through_a_batch_is_judged_at_its_end() {
+    let (mut lp, t) = world();
+    let mut c = None;
+    for v in ["old", "SECRET"] {
+        let mut m = Mutation::new();
+        m.purge_by(t, &reg(), PurgeBy::Writer).unwrap();
+        m.set(t, &reg(), &Value::Str(v.into())).unwrap();
+        let id = lp.peers[0].commit(m).unwrap().unwrap();
+        let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+        c = Some(id);
+        lp.advance(1_000);
+    }
+    let before = lp.peers[0].engine.commit_ids();
+    let mut m = Mutation::new();
+    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
+    m.purge(lp.peers[0].engine.purge_item(&c.unwrap(), t, reg()).unwrap());
+    let p = lp.peers[0].commit(m).unwrap().unwrap();
+    let after: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|x| !before.contains(x) && *x != p).collect();
+    assert!(!after.is_empty(), "0 re-snapshots after its request");
+    lp.peers[1].engine.begin_batch();
+    for id in std::iter::once(p).chain(after) {
+        let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+        assert_eq!(own_snapshots(&lp, t), 0, "nothing written partway through the batch");
+    }
+    lp.peers[1].engine.end_batch().unwrap();
+    assert_eq!(own_snapshots(&lp, t), 0, "0's re-snapshot covers what the request dropped");
+}

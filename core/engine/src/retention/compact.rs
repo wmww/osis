@@ -881,6 +881,10 @@ impl Engine {
     /// snapshots written, by aspect: an ephemeral one's covered bodies are dropped as it applies
     /// (`retention::memory::drop_covered`), a durable one's by node-sync.
     pub fn compactions(&mut self) -> Result<Vec<(Tid, Ak, CommitId)>> {
+        // own writes: partway through an input the due aspects wait (`engine::own`)
+        if self.partway() {
+            return Ok(Vec::new());
+        }
         let mut due = std::mem::take(&mut self.core.compaction.due);
         let forced = std::mem::take(&mut self.core.compaction.forced);
         let mut out = Vec::new();
@@ -1083,6 +1087,21 @@ mod tests {
         assert_eq!(step(e), (1, 1), "weighed and compacted at the next step");
         let l = gap_load(e);
         assert!(l.held <= FACTOR * l.snapshot + l.largest, "{l:?}");
+    }
+
+    // spec/validity.md §5.2 Own writes: the trigger writes nothing partway through an input; what
+    // the batch's bodies made due is weighed and compacted at the first step after it.
+    #[test]
+    fn the_trigger_waits_for_the_batch_end() {
+        let (mut lp, _, bodies) = restarted(3, false, None);
+        let e = &mut lp.peers[0].engine;
+        e.begin_batch();
+        for b in &bodies {
+            take(e, b);
+        }
+        assert_eq!(step(e), (0, 0), "nothing partway through the batch");
+        e.end_batch().unwrap();
+        assert_eq!(step(e), (1, 1), "weighed and compacted after it");
     }
 
     // spec/sync-compaction.md §1 (trigger): a gap closed by its missing body is noticed as it arrives: the

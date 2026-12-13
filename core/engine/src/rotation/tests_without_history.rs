@@ -822,7 +822,7 @@ fn a_repair_after_a_grant_without_history_passes_on_live_state_alone() {
     let lost: BTreeSet<osis_base::BlobId> = replaced.iter().chain(&shared).copied().collect();
     let e = &mut lp.peers[0].engine;
     assert!(replaced.iter().all(|b| e.read(|tx| tx.blobs.held(b)).unwrap()), "the replaced version is kept");
-    let c = e.relink(&lost, &[g].into(), &mut |_, _| true).unwrap().expect("a repair after the grant");
+    let c = e.relink(&lost, &[g].into()).unwrap().expect("a repair after the grant");
     let now = e.live_trees(&g).unwrap().blobs;
     assert!(now.is_disjoint(&lost), "the repair links no lost chunk");
     let parts: crate::sync::PartSet = (0..e.header(&c).unwrap().aspects.len()).collect();

@@ -823,7 +823,7 @@ impl Ground for Live<'_, '_> {
         let Some(h) = self.cx.engine.header(c) else { return Ok(()) };
         let things: BTreeSet<Tid> = h.aspects.iter().map(|a| a.tid).collect();
         // a rewrite refused (no write here now, a value too large) leaves it
-        self.cx.engine.relink(b, &things, &mut |_, _| true).isolate()?;
+        self.cx.engine.relink(b, &things).isolate()?;
         Ok(())
     }
     fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {

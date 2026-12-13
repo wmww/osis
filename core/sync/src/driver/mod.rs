@@ -272,16 +272,18 @@ impl Node {
         self.rounds = 0;
         // a step takes a delivery only where its input is a read (`bytes`)
         self.streams.set_delivery(None);
-        // the compaction trigger runs at each step (spec/sync-compaction.md §1): what its snapshots
-        // cover is judged by the settle after it
-        // one delivery, one batch: what it brings is first held after the same reading
-        // (spec/validity.md §5.2 No order, no side)
+        // the compaction trigger runs at each step (spec/sync-compaction.md §1), on the reading
+        // the last input left: what its snapshots cover is judged by the settle after it
+        let r = self.engine.compactions().map(drop).local();
+        // one delivery, one batch: what it brings is first held after the same reading, and this
+        // node writes nothing of its own until it is taken in whole (spec/validity.md §5.2 No
+        // order, no side): the modules that write wait for the settle after it
         self.engine.begin_batch();
-        let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).local()).and_then(|()| self.settle(&mut out));
-        // the delivery taken in whole: what this node owes of its own is written on its one
-        // reading (`Engine::end_batch`), and settled
+        let r = r.and_then(|()| self.step(input, &mut out)).and_then(|()| self.settle(&mut out, false));
+        // on the reading it left: what the engine owes of its own (`Engine::end_batch`), and the
+        // modules' writes
         let ended = self.engine.end_batch().local();
-        let r = r.and(ended).and_then(|wrote| if wrote { self.settle(&mut out) } else { Ok(()) }).and_then(|()| self.flush());
+        let r = r.and(ended).and_then(|_| self.settle(&mut out, true)).and_then(|()| self.flush());
         // a failed step leaves what the modules hold in memory unknown beside the store: the
         // node closes. Only a local fault fails one (`Error`): a store failure, or a broken
         // invariant of this node's, which debug builds stop at
@@ -792,8 +794,9 @@ impl Node {
     /// per round, before the modules: a module's `due` sees an entry move only once it is
     /// refreshed, and a module that writes the engine acts, so the next round's follow refreshes
     /// what it moved. A round ends the loop only when its follow moved nothing and no module
-    /// wrote after it.
-    fn settle(&mut self, out: &mut Vec<Out>) -> Result<()> {
+    /// wrote after it. Not `own` (partway through a delivery's batch), the modules writing this
+    /// node's own commits (redeem, life) wait: their values stay due for the settle after it.
+    fn settle(&mut self, out: &mut Vec<Out>, own: bool) -> Result<()> {
         let mut moved = Vec::new();
         let mut guard = osis_base::loop_guard::LoopGuard::new("node-sync settle loop (Node::settle)");
         loop {
@@ -842,7 +845,9 @@ impl Node {
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             acted |= acts.by(Act::Deposits, osis_base::costs::scoped("deposits", || self.deposits.settle(&mut cx, sessions, &self.opens))?);
-            acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
+            if own {
+                acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
+            }
             acted |= acts.by(Act::Stranded, osis_base::costs::scoped("stranded", || self.stranded.settle(&mut cx, sessions, &self.opens, &self.status))?);
             let mut cx = cx!(self, out);
             // a held ephemeral part fell: the streams carrying its thing ask again
@@ -873,7 +878,9 @@ impl Node {
             let (status, opens, store) = (&self.status, &self.opens, &self.store);
             // a unit no peer is to be waited for on is heard out at once (the rule a leave's
             // wait reads)
-            acted |= acts.by(Act::Life, self.life.settle(&mut self.engine, &mut LifeHears { status, opens, store })?);
+            if own {
+                acted |= acts.by(Act::Life, self.life.settle(&mut self.engine, &mut LifeHears { status, opens, store })?);
+            }
             // a delivery ends at a round that moved nothing, with no message it brought in hand
             // and nothing its step asked unanswered
             if !acted {

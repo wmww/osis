@@ -13,6 +13,7 @@ impl World {
         self.standing_writes_arrive();
         self.nothing_pends();
         self.sides_read_alike();
+        self.own_writes_at_input_ends();
     }
 
     /// The nodes the log gives read or above on `t`.
@@ -130,6 +131,16 @@ impl World {
             let excluded: std::collections::BTreeSet<_> = epochs.into_iter().filter(|(t, e)| self.other_sides(i, t, e)).collect();
             let stuck = osis::internals::with_engine(db, |e| e.pends_at_quiet(|t, x| excluded.contains(&(*t, *x)))).unwrap();
             assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
+        }
+    }
+
+    /// spec/validity.md §5.2 No order, no side: a node writes nothing of its own partway through
+    /// an input, a delivery above all (`Engine::own_written_partway`, since its last open).
+    pub fn own_writes_at_input_ends(&self) {
+        for (i, n) in self.nodes.iter().enumerate() {
+            let Some(db) = &n.db else { continue };
+            let n = osis::internals::with_engine(db, |e| e.own_written_partway());
+            assert_eq!(n, 0, "node {i} wrote {n} own commits partway through an input");
         }
     }
 

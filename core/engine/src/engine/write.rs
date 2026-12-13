@@ -1368,6 +1368,7 @@ fn node_part(m: &mut Mutation, n: Tid) -> Option<Mutation> {
 
 /// `commit_in` for any mutation.
 pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
+    tx.core.own_in_tx += 1;
     let (node, key) = match m.author {
         Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?.1),
         None => (tx.core.tid(), None),

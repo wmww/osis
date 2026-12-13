@@ -1,0 +1,87 @@
+//! The node's own writes (spec/validity.md §5.2 No order, no side): what it writes unasked
+//! (addenda and the rotations they need, purge-on-replace covers, owed re-snapshots, a complete
+//! pass's upkeep, the re-seals a stranded report asks for, repairs of lost blobs) it writes on the reading after an
+//! input, never on one partway through it. An input is a delivery's batch (`Engine::begin_batch`
+//! to `Engine::end_batch`), else a writer step: an API call, a tick or an ingest, its
+//! transactions past the outermost one (`Engine::in_step`, `step_end`) partway through it.
+//!
+//! Partway through an input (`Core::own_wait`) the verdicts are still judged; an act that would
+//! write is left undone, its key left disagreeing with the held state, so what is owed is read
+//! from the state at the input's end, not from a record of what moved. There `Engine::write_own`
+//! runs a transaction whose end writes it, and the upkeeps, re-seals and repairs the input asked
+//! for (`Owed`), each judged then.
+
+use super::{Core, Engine};
+use crate::error::Result;
+use osis_base::{BlobId, Tid};
+use std::collections::BTreeSet;
+
+/// What an input left for its end (`Engine::write_own`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Owed {
+    /// A transaction's end left an own write undone (`Core::writes_own`).
+    ends: bool,
+    /// Things a complete pass made due an upkeep (`Engine::upkeep`).
+    pub(crate) upkeep: BTreeSet<Tid>,
+    /// Things a stranded report asked re-seals on (`Engine::take_stranded`).
+    pub(crate) reseals: BTreeSet<Tid>,
+    /// Lost blobs to repair, with the things to look for them among (`Engine::relink`).
+    pub(crate) relinks: Vec<(BTreeSet<BlobId>, BTreeSet<Tid>)>,
+}
+
+impl Core {
+    /// Whether the running transaction's end may write what this node owes of its own: not
+    /// partway through an input (`own_wait`). Where it may not and `owed`, the input's end
+    /// runs a transaction for it.
+    pub(crate) fn writes_own(&mut self, owed: bool) -> bool {
+        if self.own_wait && owed {
+            self.own_owed.ends = true;
+        }
+        !self.own_wait
+    }
+}
+
+impl Engine {
+    /// Partway through an input: in a delivery's batch or inside a writer step.
+    pub(crate) fn partway(&self) -> bool {
+        self.core.batch || self.depth > 0
+    }
+
+    /// An input's end: what its steps left (`Owed`) written on the reading it leaves, each
+    /// judged now. Whether anything ran. Nothing partway through an input.
+    pub(crate) fn write_own(&mut self) -> Result<bool> {
+        if self.partway() {
+            return Ok(false);
+        }
+        let owed = std::mem::take(&mut self.core.own_owed);
+        // a refusal is that write's alone (the thing's next upkeep tries it again); a store
+        // failure is the node's
+        let alone = |r: Result<crate::flows::Done>| match r {
+            Err(e) if e.is_store() => Err(e),
+            _ => Ok(()),
+        };
+        for a in &owed.reseals {
+            alone(self.reseal_asked(a))?;
+        }
+        for a in &owed.upkeep {
+            alone(self.upkeep(a))?;
+        }
+        for (lost, things) in &owed.relinks {
+            match self.relink(lost, things) {
+                Err(e) if e.is_store() => return Err(e),
+                _ => {}
+            }
+        }
+        if owed.ends {
+            self.run(|_| Ok(()))?;
+        }
+        Ok(owed.ends || !owed.upkeep.is_empty() || !owed.reseals.is_empty() || !owed.relinks.is_empty())
+    }
+
+    /// Own commits made partway through an input, ever: none unless a write goes around `own`
+    /// (tests: the world's end checks).
+    #[doc(hidden)]
+    pub fn own_written_partway(&self) -> u64 {
+        self.core.own_partway
+    }
+}

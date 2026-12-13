@@ -768,7 +768,7 @@ fn relink_without_the_removal_leaks_nothing() {
     };
     assert_eq!(read_v(&mut lp, V), Some(Value::Bytes(v.clone())), "V reads R's edit by e_R's box");
     let lost = lp.peers[V].engine.live_trees(&g).unwrap().blobs;
-    let r = lp.peers[V].engine.relink(&lost, &[g].into(), &mut |_, _| true).unwrap();
+    let r = lp.peers[V].engine.relink(&lost, &[g].into()).unwrap();
     if let Some(c) = r {
         let pks = lp.sealed(V, &[c]).unwrap();
         lp.deliver_sealed(M, &pks).unwrap();
@@ -779,7 +779,7 @@ fn relink_without_the_removal_leaks_nothing() {
     for pk in lp.packages_for(A2, V).unwrap().into_iter().filter(|p| w_commits.contains(&p.id)) {
         let _ = lp.deliver(V, &pk);
     }
-    let c = lp.peers[V].engine.relink(&lost, &[g].into(), &mut |_, _| true).unwrap().expect("a repair once e_R is established");
+    let c = lp.peers[V].engine.relink(&lost, &[g].into()).unwrap().expect("a repair once e_R is established");
     let pks = lp.sealed(V, &[c]).unwrap();
     lp.deliver_sealed(M, &pks).unwrap();
     assert_ne!(read_v(&mut lp, M), Some(Value::Bytes(v)), "M reads R's edit through V's repair");

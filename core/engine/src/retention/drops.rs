@@ -239,7 +239,8 @@ pub(crate) fn settle_chains(tx: &mut Tx<'_>) {
 }
 
 /// Brings every part whose drop verdict moved into line (`due`), validity judged again between
-/// rounds (an act reopening a part marks its commit stale), until none differs.
+/// rounds (an act reopening a part marks its commit stale), until none differs; partway through
+/// an input while addenda wait, none dropping as invalid.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::drops::settle (validity flips moving drops)");
     loop {
@@ -248,7 +249,13 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
         // the chains each covered drop reads
         settle_chains(tx);
-        let due = due(tx);
+        let mut due = due(tx);
+        // partway through an input, while addenda wait (`engine::own`), a body judged invalid
+        // stays till its end, where they vouch for what they list first
+        let invalid = |v: &Option<DropFor>| *v == Some(DropFor::Invalid);
+        if tx.core.addenda_on && tx.core.addenda_owed.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
+            due.retain(|(_, v)| !invalid(v));
+        }
         if due.is_empty() {
             return Ok(());
         }

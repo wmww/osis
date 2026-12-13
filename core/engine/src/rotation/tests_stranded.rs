@@ -434,3 +434,29 @@ fn a_report_letting_go_forgets_what_only_it_carries() {
 fn awaited_at(e: &crate::Engine, w: &Tid) -> bool {
     e.core.ix.awaits.contains_key(&crate::apply::Await::Record(*w))
 }
+
+// spec/validity.md §5.2 Own writes, spec/keys.md §14 Re-seal: a report taken partway through a
+// batch is answered at its end, on the reading the batch leaves. Lagging writer 1 takes reader
+// 2's report and 2's removal in one batch: the report alone would have it re-seal 2; with both
+// it re-seals nothing.
+#[test]
+fn a_report_and_its_holders_removal_in_one_batch_reseal_nothing() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], None);
+    lp.sync_all().unwrap();
+    assert!(!reads_current(&lp, 2, g), "2 stranded");
+    lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+    lp.peers[0].engine.run_upkeep(&g).unwrap();
+    // peer 1's own commits on G's secrets: its re-seals
+    let reseals = |lp: &LocalPeer| {
+        let e = &lp.peers[1].engine;
+        e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.author == tids[1] && h.aspects.iter().any(|a| a.tid == g && a.ak.as_str() == "secrets.0"))).count()
+    };
+    let was = reseals(&lp);
+    lp.peers[1].engine.begin_batch();
+    assert!(lp.peers[1].engine.take_stranded(&crate::sync::Unit::thing(g), &tids[2], &osis_blob::Certificates::default()).unwrap(), "asked");
+    assert_eq!(reseals(&lp), was, "nothing written partway through the batch");
+    lp.sync(0, 1).unwrap();
+    lp.peers[1].engine.end_batch().unwrap();
+    assert_eq!(reseals(&lp), was, "2 removed: no re-seal");
+}

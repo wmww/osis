@@ -264,25 +264,28 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
             (2 * n + 4, format!("{n} aspects acted on"))
         });
         for (k, v) in due {
-            act(tx, &k, &v)?;
+            // partway through an input a cover waits for its end, its verdict left disagreeing
+            // (`engine::own`)
+            let cover = tx.core.writes_own(v.cover.is_some());
+            act(tx, &k, &v, cover)?;
             acted.insert(k, v);
         }
     }
 }
 
 /// The act on aspect `k` for verdict `v`: its strips marked, its wait entered, its cover written
-/// (one that fails is reported, never failing the transaction: the write's own check at its stamp
-/// has the last word), its covered bodies dropped, a memory commit so spent forgotten
+/// where `cover` (one that fails is reported, never failing the transaction: the write's own check
+/// at its stamp has the last word), its covered bodies dropped, a memory commit so spent forgotten
 /// (`memory::forget_if_spent`). Each checks what it changes first: an act of another aspect in
 /// the same round may have moved it.
-fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed) -> Result<()> {
+fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed, cover: bool) -> Result<()> {
     let (tid, ak) = (&k.0, &k.1);
     let memory = ak.ephemeral();
     mark_strips(tx, &v.strips)?;
     if v.waits {
         await_cover(tx.core, tid, ak);
     }
-    if let Some(ends) = v.cover
+    if let Some(ends) = v.cover.filter(|_| cover)
         && let Err(e) = tx.step(Step::Cover, |tx| tx.in_class(memory, |tx| super::snapshot::write_cover(tx, tid, ak, memory, ends)))
     {
         tx.core.events.notify(crate::Note::uncommitted(vec![*tid], format!("purge-on-replace cover: {e}")), tx.core.mono);

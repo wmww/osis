@@ -610,6 +610,11 @@ impl Drop for World {
         // the must-hold checks whole, once, at the last run's quiet (`quiet`)
         if osis_base::testenv::end_checks() && !std::thread::panicking() {
             osis_base::costs::paused(|| self.must_holds_at_end());
+            // spec/validity.md §5.2 Own writes: none partway through an input
+            for (i, n) in self.nodes.iter_mut().enumerate() {
+                let k = n.node.engine().own_written_partway();
+                assert_eq!(k, 0, "node {i} wrote {k} own commits partway through an input");
+            }
         }
         // the trace's summary
         if self.tracer.is_some() && !osis_base::testenv::quiet() {

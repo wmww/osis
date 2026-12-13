@@ -3083,7 +3083,7 @@ fn invalid_reuse_lends_relink_no_expiry() {
     assert_eq!(lp.peers[0].receive(&blob.encode(), Vec::new()).unwrap(), Ingested::Applied(id));
     let e = &mut lp.peers[0].engine;
     let lost = e.live_trees(&t).unwrap().blobs;
-    let c = e.relink(&lost, &[t].into(), &mut |_, _| true).unwrap().expect("a rewrite");
+    let c = e.relink(&lost, &[t].into()).unwrap().expect("a rewrite");
     assert_eq!(e.header(&c).unwrap().expires, None, "the own commit's expiry, not the reader's");
 }
 
@@ -3107,7 +3107,7 @@ fn relink_waits_for_a_commit_pending_on_the_aspect() {
     assert!(matches!(lp.deliver(0, &pk).unwrap(), Ingested::Pending(_, osis_engine::Reason::Drift)));
     let e = &mut lp.peers[0].engine;
     let lost = e.live_trees(&t).unwrap().blobs;
-    assert_eq!(e.relink(&lost, &[t].into(), &mut |_, _| true).unwrap(), None, "a commit pends on the aspect");
+    assert_eq!(e.relink(&lost, &[t].into()).unwrap(), None, "a commit pends on the aspect");
 }
 
 // spec/wire.md §4 position 12, spec/validity.md §1.7 (made as explicit writes carries one **frontier**): an explicit grant

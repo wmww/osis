@@ -609,9 +609,13 @@ impl Engine {
     /// held one). For each aspect whose newest own commit linking one is held: every large position
     /// of the current value whose tree holds one is written again (`Op::Put` at that position:
     /// no reset, so every other write stays), with the lost blobs re-encrypted and the own
-    /// commit's purge-by and expiry. `allow` gates each aspect (the caller's back-off). Needs
-    /// write on the thing and the aspect's schema registered here. One commit, if any.
-    pub fn relink(&mut self, lost: &BTreeSet<BlobId>, things: &BTreeSet<Tid>, allow: &mut dyn FnMut(&Tid, &Ak) -> bool) -> Result<Option<CommitId>> {
+    /// commit's purge-by and expiry. Needs write on the thing and the aspect's schema registered
+    /// here. One commit, if any. Partway through an input, at its end (`engine::own`).
+    pub fn relink(&mut self, lost: &BTreeSet<BlobId>, things: &BTreeSet<Tid>) -> Result<Option<CommitId>> {
+        if self.partway() {
+            self.core.own_owed.relinks.push((lost.clone(), things.clone()));
+            return Ok(None);
+        }
         let held: BTreeSet<BlobId> = self.read(|tx| {
             let mut out = BTreeSet::new();
             for b in lost {
@@ -658,9 +662,7 @@ impl Engine {
                 Err(e @ Error::Store(_)) => return Err(e),
                 Err(_) => continue,
             };
-            if allow(&tid, &ak) {
-                m.aspects.insert((tid, ak), e);
-            }
+            m.aspects.insert((tid, ak), e);
         }
         if m.aspects.is_empty() {
             return Ok(None);
