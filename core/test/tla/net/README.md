@@ -34,7 +34,7 @@ TLC 2.19, 12 workers. Positive cfgs pass; each `*N_*` fails with the listed prop
 | S_join | a second unit joins a running stream, paged | pass | 2,466,867 |
 | S_oneway | only the far side can dial | pass, `Settles` | 14,671 |
 | S_live | settles after restart and drop | pass, `Settles` | 26,443 |
-| S_lostans | `ReqStmt` (the requester's naming stated too, an answer page its answerer's statement, lost with a drop) and `Rejoin`: an answer naming L lost, the requester joins L from its record at the take before the server's restatement is answered, the server refuses; the join named again merges | pass, `Settles` | 34,484 |
+| S_lostans | `ReqStmt` (the requester's naming stated too, an answer page its answerer's statement, lost with a drop) and `Rejoin`: an answer naming L lost, the requester joins L from its record at the take before the server's restatement is answered, the server refuses; the join named again merges | pass, `Settles` | 36,020 |
 | SN_lostans | ... `Rejoin` off: the refused join of a member left unjoined | fails `Settles` | |
 | S_echo | `Echo` "applied": record loss, delete, expiry with trimmed replies, drop; `PresenceSound`, `PresenceComplete` (by hand: 62 s at 12 workers, past the module budget at one) | pass | 1,121,961 |
 | S_echorestore | `Echo` "applied" in `S_pres`'s world: b restored from a backup taken at any instant (by hand: 506-597 s at 12 workers at load 30, a hold of its own) | not rerun since the statements rework | |
