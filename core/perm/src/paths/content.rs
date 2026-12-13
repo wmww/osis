@@ -1,5 +1,5 @@
 //! Content (spec/validity.md §2): a delta's validity derived at read from the walk's per-grant state,
-//! its first points and what names the delta (notes/perm-paths.md, Step 3b design).
+//! its first points and what names the delta (notes/perm-paths.md, Content by point query).
 //! Delta facts are read through the `Store` seam the engine backs with its store index
 //! (notes/perm-paths.md, The delta-facts seam); in memory stay only role commits' facts and the
 //! frontiers naming commits. Addenda validity is the one stored verdict, judged again for those
