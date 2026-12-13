@@ -560,6 +560,32 @@ fn old_epoch_section_sealed_while_newest_unestablished() {
     }
 }
 
+// spec/keys.md §17 (Passing on: the wrap gates the header; core/test/tla/forks/ForkPass.tla):
+// A's write w0, under e0, reaches V only as A's blob wrapped again by R under e_R, which V holds
+// but has not established. V's only unwrap of w0 is under e_R, but it opened w0's genuine
+// section under e0, established: the header goes with that section to e0's holders, so V wraps
+// w0 under its own epoch and M reads it, as it reads A's own entry.
+#[test]
+fn header_passes_by_a_section_under_an_established_epoch() {
+    let (mut lp, g, _, e_r, _, _) = shape_at_v();
+    let w0 = put(&mut lp, A, g, "w0");
+    let entry = lp.sealed(A, &[w0]).unwrap();
+    let e = &entry.iter().find(|p| p.id == w0).unwrap().entries[0];
+    let a_wrap = e.wraps.iter().find(|(a, _)| *a == g).unwrap().1;
+    lp.deliver_sealed(R, &entry).unwrap();
+    let r = &mut lp.peers[R].engine;
+    let (_, key) = osis_blob::unwrap_any(r.opening_secrets_of(&g).iter(), &e.id, &a_wrap).expect("R opens A's entry");
+    let parts = r.body(&w0).unwrap().unwrap().parts;
+    let k = r.wrap_secret(&g, Some((&w0, &parts))).unwrap().expect("R wraps w0 under e_R");
+    let held = HeldBlob { unit: crate::sync::Unit::thing(g), wrap: osis_crypto::wrap(&k, &e.id, &key, 1).unwrap(), bytes: e.blob.clone() };
+    assert!(osis_blob::unwrap_any(lp.peers[M].engine.opening_secrets_of(&g).iter(), &e.id, &held.wrap).is_none(), "R's wrap is under e_R, which M lacks");
+    v_takes(&mut lp, &g, w0, &held);
+    assert!(!lp.peers[V].engine.epochs(&g).unwrap().read.is_established(&e_r));
+    assert!(reads(&mut lp, V, g, "w0"));
+    let wrap = lp.peers[V].engine.rewrap(&crate::sync::BodyId::unit(w0), &e.id, &held.unit, &held.wrap, &held.unit).unwrap().expect("V wraps w0 again under its own epoch");
+    assert_eq!(m_opens_entry(&mut lp, g, w0, &e.id, &e.blob, &wrap), (true, true), "M reads w0 through V's wrap");
+}
+
 // spec/keys.md §17 (Passing on: an opening counts only under an epoch established here, and
 // only for the delta it carried): M forges a copy of R's write w (its header, junk delta, one
 // section under the blob key) wrapped under M's newest epoch of g, established at V. V takes it

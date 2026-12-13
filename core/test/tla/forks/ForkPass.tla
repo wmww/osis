@@ -1,0 +1,103 @@
+---- MODULE ForkPass ----
+\* Which header rule keeps a fork's side reading
+\* alike when a pre-fork write reaches a node of that side only under the
+\* other side's wrap (spec/keys.md §17 Passing on, its header clause; spec/
+\* history.md §5 Covered). One thing, one content part per commit.
+\* Party P2 (side "2"; its counterpart's nodes behave as W does); W, a writer
+\* valid on both sides, on side 3; R, a reader valid on both sides, pending
+\* ("none") until it takes a side. Epochs: E2 from before the fork (every
+\* node), E6 side 3's rotation removing P2 (W, R hold it), E7 side 2's (W,
+\* P2, R). A
+\* node holds an epoch for its role (established, spec/keys.md §9) where it is
+\* E2 or its side's; another held secret is for reading only: it opens and
+\* judges, shows nothing, passes nothing on.
+\* Commits: c, W's write before the fork (section and wrap under E2), which P2
+\* missed; g, W's write on side 3 under E6, valid on both sides (it names no
+\* lowering): no node of side 2 may pass it to P2 (NoLeak). W's snapshot on
+\* side 3 covers c; side 2 excludes it.
+\* An entry is [w: its wrap's epoch, s: its section's]. A node may log a
+\* commit (wrap it under its chosen epoch, its side's, E2 while pending) by
+\* Hdr and Dep; it sends a held entry verbatim or wrapped again, W (Fresh)
+\* its own encrypted afresh too; a sent entry is taken where its wrap opens. Relog
+\* replaces a node's entries of a commit by one under its chosen epoch.
+\*   Hdr "wrap"    (as built): no wrap opened, or one under an epoch held
+\*                 for its role;
+\*       "section" (direction 1): ... or a section opened under one;
+\*       "open"    (negative control): every opened epoch counts, reading-
+\*                 only ones too (for Dep alike).
+\*   Keep "drop" (as built): side 3 drops c once covered; "keep"
+\*        (direction 2): kept, the cover being one side 2 excludes.
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS Hdr, Keep, Fresh
+
+Nodes == {"W", "P2", "R"}
+X == {"c", "g"}
+Sec(n) == CASE n = "W" -> {"E2", "E6", "E7"}
+            [] n = "P2" -> {"E2", "E7"}
+            [] n = "R" -> {"E2", "E6", "E7"}
+
+VARIABLES side, has, unw, opn, cov
+vars == <<side, has, unw, opn, cov>>
+
+Side(n) == CASE n = "R" -> side [] n = "W" -> "3" [] n = "P2" -> "2"
+Role(n, e) == e = "E2" \/ (e = "E6" /\ Side(n) = "3") \/ (e = "E7" /\ Side(n) = "2")
+Counts(n, e) == IF Hdr = "open" THEN e \in Sec(n) ELSE Role(n, e)
+Chosen(n) == CASE Side(n) = "3" -> "E6" [] Side(n) = "2" -> "E7" [] OTHER -> "E2"
+Own(n, x) == n = "W"
+
+Dep(n, x) == opn[n][x] = {} \/ \E e \in opn[n][x] : Counts(n, e)
+HdrOk(n, x) == \/ unw[n][x] = {}
+               \/ \E e \in unw[n][x] : Counts(n, e)
+               \/ Hdr \in {"section", "open"} /\ \E e \in opn[n][x] : Counts(n, e)
+MayLog(n, x) == Own(n, x) \/ (Dep(n, x) /\ HdrOk(n, x))
+
+\* the entries n may send of x
+Out(n, x) == has[n][x]
+  \cup {[w |-> Chosen(n), s |-> e.s] : e \in has[n][x]}
+  \cup (IF Fresh /\ Own(n, x) THEN {[w |-> Chosen(n), s |-> Chosen(n)]} ELSE {})
+
+Serves(m, n) == n # "W" /\ ~(Side(m) = "3" /\ n = "P2")
+
+Take(n, x, e) ==
+  /\ has' = [has EXCEPT ![n][x] = @ \cup {e}]
+  /\ unw' = [unw EXCEPT ![n][x] = @ \cup {e.w}]
+  /\ opn' = [opn EXCEPT ![n][x] = IF e.s \in Sec(n) THEN @ \cup {e.s} ELSE @]
+
+Send(m, n, x) ==
+  /\ m # n /\ Serves(m, n) /\ has[m][x] # {} /\ MayLog(m, x)
+  /\ \E e \in Out(m, x) : e.w \in Sec(n) /\ e \notin has[n][x] /\ Take(n, x, e)
+  /\ UNCHANGED <<side, cov>>
+
+Relog(m, x) ==
+  /\ has[m][x] # {} /\ MayLog(m, x)
+  /\ \E e \in Out(m, x) : e.w = Chosen(m) /\ has[m][x] # {e} /\ has' = [has EXCEPT ![m][x] = {e}]
+  /\ UNCHANGED <<side, unw, opn, cov>>
+
+Cover == ~cov /\ cov' = TRUE /\ UNCHANGED <<side, has, unw, opn>>
+Drop(n) == /\ Keep = "drop" /\ cov /\ Side(n) = "3" /\ has[n]["c"] # {}
+           /\ has' = [has EXCEPT ![n]["c"] = {}] /\ UNCHANGED <<side, unw, opn, cov>>
+Choose == side = "none" /\ side' \in {"2", "3"} /\ UNCHANGED <<has, unw, opn, cov>>
+
+Init ==
+  /\ side = "none" /\ cov = FALSE
+  /\ has = [n \in Nodes |-> [x \in X |-> IF n # "W" THEN {} ELSE IF x = "c" THEN {[w |-> "E2", s |-> "E2"]} ELSE {[w |-> "E6", s |-> "E6"]}]]
+  /\ unw = [n \in Nodes |-> [x \in X |-> IF n # "W" THEN {} ELSE IF x = "c" THEN {"E2"} ELSE {"E6"}]]
+  /\ opn = unw
+
+Next == \/ \E m, n \in Nodes, x \in X : Send(m, n, x)
+        \/ \E m \in Nodes, x \in X : Relog(m, x)
+        \/ Cover \/ (\E n \in Nodes : Drop(n)) \/ Choose
+Spec == Init /\ [][Next]_vars
+
+\* what n reads of x: a section under an epoch held for its role; c also
+\* through the cover on side 3
+Reads(n, x) == (\E e \in has[n][x] : Role(n, e.s)) \/ (x = "c" /\ cov /\ Side(n) = "3")
+Quiet == ~ENABLED Next
+\* at quiet, the nodes of a side read alike
+Alike == Quiet => \A n, m \in Nodes, x \in X : Side(n) = Side(m) /\ Side(n) # "none" => (Reads(n, x) <=> Reads(m, x))
+\* P2 never holds an entry of g it can open
+NoLeak == has["P2"]["g"] = {}
+\* probe: P2 reads c, which R unwrapped under E6 alone
+Bridge == ~(Reads("P2", "c") /\ unw["R"]["c"] = {"E6"})
+====

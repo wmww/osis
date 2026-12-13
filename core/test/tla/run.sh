@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, cutepoch, neverheld, netstream, netshared, opensrestore, openswants
+#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, netstream, netshared, opensrestore, openswants
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -88,6 +88,12 @@ instances=(
   "forkend forks ForkEnd FE_one.cfg fail:One"               # finding: both parties removed on every side, two winners
   "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fork
   "forkend forks ForkEnd FE_stays_final.cfg pass"           # ... with none, an end stays
+  "forkpass forks ForkPass FP_section_drop.cfg pass"         # spec/keys.md §17 Passing on (the header clause): a section opened under an epoch held for its role counts for the header: sides read alike, nothing leaks
+  "forkpass forks ForkPass FP_section_drop_fresh.cfg pass"   # ... the writer encrypting its own afresh under its side's epoch
+  "forkpass forks ForkPass FP_section_probe.cfg fail:Bridge" # probe: the reader passes the write on having unwrapped it under the other side's epoch alone
+  "forkpass forks ForkPass FP_wrap_drop.cfg fail:Alike"      # negative control: the header clause by wraps alone (before): the side reads unlike for good
+  "forkpass forks ForkPass FP_wrap_keep.cfg fail:Alike"      # rejected: the covered body kept by the side whose cover the other excludes
+  "forkpass forks ForkPass FP_open_drop.cfg fail:NoLeak"     # negative control: reading-only openings count: the other side's write reaches the party it removed
   "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two forks, every side rotating (FN_named_flood passes by hand, about 4 min)
   "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's forks push an honest side out
@@ -240,7 +246,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|cutepoch|neverheld|netstream|netshared|opensrestore|openswants [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|netstream|netshared|opensrestore|openswants [cfg...]" >&2
   exit 2
 fi
 

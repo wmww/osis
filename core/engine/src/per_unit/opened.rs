@@ -29,7 +29,12 @@
 //! A header is read by whoever unwraps an entry of the commit's blob, so the epoch an entry's wrap
 //! opened under (`note_unwrapped`, per thing of the unit) is an opening of the header: a
 //! header this node read only under epochs not established here is wrapped by it under none of
-//! its own (`header_passes`), whether it came header-only or its parts were dropped since.
+//! its own (`header_passes`), whether it came header-only or its parts were dropped since, unless
+//! it opened a genuine section of the commit under an epoch of the part's thing established here:
+//! whoever encrypted that section gave the header with it to that epoch's holders, under these
+//! same rules. So a node on one side of a fork that unwrapped a write from before the fork only
+//! under the other side's epoch still passes it on to its own side
+//! (core/test/tla/forks/ForkPass.tla).
 //!
 //! Storage: an opening rides in memory (`Core::openings`) from `Engine::open_commit` to the
 //! commit's next ingest, which writes it where the commit is then held or pending and the
@@ -431,6 +436,8 @@ fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result
         return Ok(out);
     }
     let wraps = header_openings(tx, c)?;
+    // a header passes by a wrap opened under an epoch established here, or by a genuine section
+    // opened under one of its part's thing (below)
     out.unwrapped_gone = !wraps.is_empty() && !wraps.iter().any(|(t, e)| tx.core.read_established(t, e));
     let mut all: std::collections::BTreeMap<usize, Vec<Opening>> = std::collections::BTreeMap::new();
     for o in openings(tx, c, None)? {
@@ -439,6 +446,9 @@ fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result
     osis_base::costs::count("sync: header parts judged", content.len() as u64);
     for (ai, t) in content {
         let under = all.remove(&ai).unwrap_or_default();
+        if out.unwrapped_gone && established_genuine(tx, c, ai, &t, under.clone())? {
+            out.unwrapped_gone = false;
+        }
         if !part_passes(tx, c, own, ai, &t, &under, None)? {
             out.fails.push((ai, t));
         }
@@ -469,7 +479,8 @@ fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result
 /// of (its own: any) has a genuine opening under an epoch established here now, of the part's thing or
 /// of the wrap's (`opened_under_wrap`; a part dropped or gone keeps none); if an
 /// entry's wrap of it opened here, one such wrap's epoch is established here now
-/// (`note_unwrapped`: kept whatever is dropped); and every content part on the wrap's thing has
+/// (`note_unwrapped`: kept whatever is dropped) or a genuine section of it opened under an
+/// epoch of its part's thing established here now; and every content part on the wrap's thing has
 /// an opening (or own record) under an epoch of floor at least the
 /// wrap's: the header names the part's thing, aspect and delta hash. Per wrap only the parts
 /// that fail by `p` are judged against it.

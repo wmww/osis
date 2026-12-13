@@ -26,7 +26,7 @@ A lowering spends its holder's authority: its list is its author's cut of what t
 ## Properties
 1. **No take-over at honest-first nodes**: a node that made, held first or chose a lowering reads it applied, whatever the stamps.
 2. **No irrevocable control**: every side is a local answer; switching re-reads.
-3. **No cross-side keys**: a write made on a side under an epoch that reaches the forked holder at its writer (an epoch with a box to it there, or one below it) is read by no party that side removed. A write under an epoch that does not reach the fork at its writer is shared: it counts on both sides, and each side's admins hand it to that side's holders as any content.
+3. **No cross-side keys**: a write made on a side under an epoch that reaches the forked holder at its writer (an epoch with a box to it there, or one below it) is read by no party that side removed. A write under an epoch that does not reach the fork at its writer is shared: it counts on both sides, and each side's admins hand it to that side's holders as any content. A node passes such a write on to its side once it opened a genuine section of it under an epoch established there, even if it unwrapped the write only under the other side's epoch (the header clause, spec/keys.md §17 Passing on; `ForkPass.tla`): the other side may have dropped it as covered by a snapshot this side excludes.
 4. **Convergence**: same held commits and same trust set read alike.
 5. **Locality**: a side changes nothing outside what names a defeated lowering.
 6. **Stores serve every side**: a node keeping a unit in a blind store takes, keeps and serves for each side what that side's own head admits, and no side removes what only another takes.
