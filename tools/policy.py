@@ -6,7 +6,7 @@ dependency has its line in notes/architecture.md §5, no target marked `test = f
 core/base/testenv-known.txt lists exactly the `OSIS_*` variables the sources name (`env_vars`),
 fork queries stay in their places (`fork_types`), no test binds the real LAN port or announces on the
 real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
-test-only (`test_copies`), only the engine's `apply::checked` vouches for checked delta bytes
+test-only (`test_copies`), hooks committing past the writer's rules stay test-only (`hostile_hooks`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), a pending
 copy leaves the store and `Core::brought` moves only at their chokepoints (`pending_removals`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
@@ -359,6 +359,22 @@ def swallowed_failures():
 def test_copies():
     for rel, n in product_lines(COPY_HOOKS, lambda rel: rel in COPY_DEFS):
         yield f"{rel}:{n}: a world-copy hook outside tests (notes/test-harnesses.md, Copied worlds)"
+
+# notes/test-harnesses.md (Forged writes): the hooks that commit past the writer's rules are
+# test-only; no product code calls them or sets `skip_writer_rules`.
+HOSTILE_HOOKS = re.compile(r"\.(?:commit_hostile|commit_forged|take_forged|rotate_boxing_only|rotate_boxing_junk|rotate_leaving_out)\(|\bskip_writer_rules\s*=[^=]")
+HOSTILE_DEFS = {"core/engine/src/engine/testing.rs", "core/engine/src/local_peer.rs"}
+
+def hostile_hooks():
+    # a member's src/ before its test module (`product_code`), its test files aside
+    for m in members:
+        for path in glob.glob(os.path.join(m, "src/**/*.rs"), recursive=True):
+            rel = os.path.relpath(path, ROOT)
+            if rel in HOSTILE_DEFS or rel.startswith("core/test/") or os.path.basename(rel).startswith("tests"):
+                continue
+            for n, line in enumerate(product_code(rel).split("\n"), 1):
+                if HOSTILE_HOOKS.search(line):
+                    yield f"{rel}:{n}: a hook committing past the writer's rules outside tests (notes/test-harnesses.md, Forged writes)"
 
 # notes/engine-paged.md (Checked once): `osis_crdt::Checked` vouches that bytes passed the full
 # check on this node, and the decode-only readers trust it. Product code builds one only in the
@@ -794,7 +810,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):

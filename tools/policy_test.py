@@ -78,6 +78,9 @@ PLANTS = [
     ("core/crypto/src/lib.rs", None, "\nfn planted(x: X) { x.test_copy(); }\n"),
     ("core/perm/src/lib.rs", None, "\nfn planted(b: B) { let _ = Checked(b); }\n"),
     ("core/engine/src/apply/mod.rs", None, "\nfn planted(b: B) { let _ = Checked::verified(b); }\n"),
+    # hostile_hooks
+    ("core/osis/src/lib.rs", None, "\nfn planted(e: E) { e.commit_hostile(m); }\n"),
+    ("core/engine/src/flows/mod.rs", None, "\nfn planted(c: C) { c.skip_writer_rules = true; }\n"),
     # pending_removals: a raw removal elsewhere, a second brought write in a chokepoint file, a read let through
     ("core/engine/src/retention/forget.rs", None, "\nfn planted(tx: T) { tx.txn.remove_pending(&id, s); }\nfn near_miss(c: C) -> bool { c.brought.contains_key(&t) }\n"),
     ("core/engine/src/retention/needed.rs", None, "\nfn planted(c: C) { c.brought.insert(t, 0); }\n"),
@@ -155,6 +158,8 @@ EXPECT = [  # regexes the output must hold
     r"core/crypto/src/lib\.rs:\d+: a world-copy hook outside tests",
     r"core/perm/src/lib\.rs:\d+: osis_crdt::Checked built outside",
     r"core/engine/src/apply/mod\.rs: 2 Checked::verified uses, want 1",
+    r"core/osis/src/lib\.rs:\d+: a hook committing past the writer's rules outside tests",
+    r"core/engine/src/flows/mod\.rs:\d+: a hook committing past the writer's rules outside tests",
     r"core/engine/src/retention/forget\.rs:\d+: a stored pending copy removed outside its chokepoint",
     r"core/engine/src/retention/needed\.rs: 2 uses of .*brought.*, want 1",
     r"core/base/src/planted_ignore\.rs:2: #\[ignore\] names issues/planted-missing\.md, which does not exist",

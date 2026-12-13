@@ -67,7 +67,7 @@ What each check the gate and policy run on tests is for (what each caught and co
 - **Disabled tests** (`ignore_issues`): a test ignored on an issue stays findable from it.
 - **Promise ids** (tools/promises.py): a `// promise:` line names a promise of notes/promises.md, so the board counts it.
 - **Known `OSIS_*` variables** (`env_vars`): the harnesses panic on a set variable they do not know (a typo runs the defaults unseen), so the list matches the sources.
-- **Test isolation** (`real_lan_tests`, `test_copies`, `peer_ticks`, `pinned_seeds`, `test = false` targets): no test touches the real LAN, no product code copies a node, a test peer ticks through its wake, sync's worlds use seed 0, and no test sits in a target that never runs it.
+- **Test isolation** (`real_lan_tests`, `test_copies`, `hostile_hooks`, `peer_ticks`, `pinned_seeds`, `test = false` targets): no test touches the real LAN, no product code copies a node or commits past the writer's rules, a test peer ticks through its wake, sync's worlds use seed 0, and no test sits in a target that never runs it.
 - **Coverage floors** (notes/test-harnesses.md, Coverage floors): a random driver that stops reaching a case fails instead of passing on less.
 
 `tools/merge-branch gate` rebases the branch in place: name commits by branch, never by a SHA taken before the gate.
