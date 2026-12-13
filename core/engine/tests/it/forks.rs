@@ -306,7 +306,7 @@ fn of_the_other_side_only_the_contested_write_gives_and_switching_applies_the_re
 // nothing naming a lowering its reading defeats. Admins a (peer 0) and b (peer 1) of t remove
 // each other (`fork`'s shape); t holds read on y, whose admins Bob (peer 2) and Carol (peer 3)
 // hold their roles directly, so both are admins on both sides. Bob holds b's removal first (b's
-// side) and rotates y knowing it: his keyset carries b's removal. Carol holds a's first (a's
+// side) and rotates y as the fork reaches him: his keyset carries b's removal. Carol holds a's first (a's
 // side): there b's removal is defeated, so Bob's epoch waits, and so does his write under it,
 // though Bob is valid on both sides. Carol's own rotation of y then carries only what she takes
 // in, so a, sealed into it, never holds what Bob wrote under knowing b had removed a. Carol
@@ -333,13 +333,13 @@ fn a_side_takes_in_nothing_naming_the_lowering_it_defeats() {
     let r = new_ids(&lp, 0, &before);
     // Bob: b's removal first; Carol: a's first
     send_carried(&mut lp, 1, 2, &w);
+    let before = ids(&lp, 2);
     send_carried(&mut lp, 0, 2, &r);
     send_carried(&mut lp, 0, 3, &r);
     send_carried(&mut lp, 1, 3, &w);
     let admin_of_t = |lp: &LocalPeer, i: usize| lp.peers[i].engine.roster(&t).contains_key(&a);
     assert!(!admin_of_t(&lp, 2) && admin_of_t(&lp, 3), "Bob on b's side, Carol on a's");
-    // Bob writes y: he first rotates it for the departure below t he knows
-    let before = ids(&lp, 2);
+    // Bob rotates y holding the fork below t (the rotation duty), then writes it
     let mut m = osis_engine::Mutation::new();
     m.set(y, &crate::common::REG, &crate::common::s("Bob's")).unwrap();
     lp.peers[2].commit(m).unwrap().unwrap();
