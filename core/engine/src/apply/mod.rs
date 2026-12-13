@@ -424,29 +424,36 @@ pub(crate) fn entering(tx: &Tx<'_>) -> bool {
     tx.core.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|t| cl.reads_now(t)))
 }
 
-/// The parts waiting for `t` to enter the node closure count as never received: no unit the
-/// node syncs carries them (spec/commits.md §4 Pending storage, `retention::needed::uncarried`),
-/// or `t` went whole. Each leaves its commit's stored copy; a copy left with no part goes, as does
-/// a commit nothing of which applied; one with other parts waiting is examined again.
+/// The parts waiting for `t` to enter the node closure count as never received: `t` went whole
+/// (`unreceive_on`).
 pub(crate) fn unreceive_outside(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     let ids: Vec<CommitId> = tx.core.ix.awaits.get(&Await::Enters(*t)).into_iter().flatten().copied().collect();
     for id in ids {
-        let Some(mut b) = read_pending(tx, &id)? else { continue };
-        let things: Vec<Tid> = match tx.core.ix.commits.get(&id).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()) {
-            Some(things) => things,
-            None if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut b.header) => b.header.aspects.iter().map(|a| a.tid).collect(),
-            None => continue,
-        };
-        let ais: BTreeSet<usize> = b.parts.iter().map(|p| p.ai).filter(|ai| things.get(*ai) == Some(t)).collect();
-        let Some(rest) = crate::retention::take_parts(tx, &id, &ais)? else { continue };
-        tx.core.touch();
-        if rest.parts.is_empty() {
-            drop_pending(tx, &id)?;
-            continue;
-        }
-        tx.core.waits.examined += 1;
-        retry_pending(tx, id, rest)?;
+        unreceive_on(tx, &id, |x| x == t)?;
     }
+    Ok(())
+}
+
+/// The waiting parts of commit `id` on the things `on` takes count as never received (nothing
+/// carries them, spec/commits.md §4 Pending storage, or their thing went whole). Each leaves the
+/// commit's stored copy; a copy left with no part goes, as does a commit nothing of which
+/// applied; one with other parts waiting is examined again.
+pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> bool) -> Result<()> {
+    let Some(mut b) = read_pending(tx, id)? else { return Ok(()) };
+    let things: Vec<Tid> = match tx.core.ix.commits.get(id).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()) {
+        Some(things) => things,
+        None if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut b.header) => b.header.aspects.iter().map(|a| a.tid).collect(),
+        None => return Ok(()),
+    };
+    let ais: BTreeSet<usize> = b.parts.iter().map(|p| p.ai).filter(|ai| things.get(*ai).is_some_and(&on)).collect();
+    let Some(rest) = crate::retention::take_parts(tx, id, &ais)? else { return Ok(()) };
+    tx.core.touch();
+    if rest.parts.is_empty() {
+        drop_pending(tx, id)?;
+        return Ok(());
+    }
+    tx.core.waits.examined += 1;
+    retry_pending(tx, *id, rest)?;
     Ok(())
 }
 

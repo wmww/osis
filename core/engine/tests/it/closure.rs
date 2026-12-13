@@ -1417,7 +1417,7 @@ fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure() {
     };
     let (small, large) = (work(5), work(50));
     eprintln!("wait, enter, release, gone at n, 10n:\n{small:?}\n{large:?}");
-    assert!(small.3.get("needed: things judged").is_some_and(|c| *c > 0), "a thing judged");
+    assert!(small.3.get("carriers: judged").is_some_and(|c| *c > 0), "its commit judged");
     assert!(small.1.get("units pulled anew").is_some_and(|c| *c > 0), "pulled anew on entry");
     assert_eq!(small, large);
 }
@@ -1429,8 +1429,11 @@ type End = (String, usize, Vec<(String, String)>, BTreeMap<osis_base::CommitId, 
 /// writes W again; peer 1 holds X. Peer 1 takes C and D in each of `orders` (a step: C whole, C's
 /// part on W, C's part on X, D, a restart, or a pass end), and once what it pulled anew is given
 /// again, what it holds and shows of C and D, with how many pulls each took.
-fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
-    let (mut lp, (w, d, steps, blobs, ids, sx, record)) = LocalPeer::cached("closure::record_with_strong", || {
+/// `record_with_strong`'s world: (W, D, each step's bytes, the blobs, C and D, X, W's record blob).
+type RecordWorld = (Tid, osis_base::CommitId, BTreeMap<&'static str, Vec<u8>>, Vec<(osis_base::BlobId, Vec<u8>)>, BTreeSet<osis_base::CommitId>, Tid, (osis_base::BlobId, Vec<u8>, osis_engine::sync::Wrap));
+
+fn record_world() -> (LocalPeer, RecordWorld) {
+    LocalPeer::cached("closure::record_with_strong", || {
         let (mut lp, ps) = people(2);
         let e0 = &mut lp.peers[0].engine;
         let mut m = Mutation::new();
@@ -1460,7 +1463,11 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         let sx = x;
         let record = crate::facade::record_blob_by_hand(&mut lp, 0, &x, &[rec_w]);
         (lp, (w, d, steps, blobs, ids, sx, record))
-    });
+    })
+}
+
+fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
+    let (mut lp, (w, d, steps, blobs, ids, sx, record)) = record_world();
     let mut ends = Vec::new();
     for order in orders {
         let name = order.join(", ");
@@ -1641,6 +1648,37 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike() {
     let first = &ends[0];
     for e in &ends[1..] {
         assert_eq!((&e.2, &e.3), (&first.2, &first.3), "{} ends as {}", e.0, first.0);
+    }
+}
+
+// spec/commits.md §4 Outside the node closure (no carrier once the node holds the thing's minting,
+// never received once the passes in flight as that came end): D, carried across a pass end, comes
+// to wait on W's entry with no carrier as C's part on W (W's minting, no strong) arrives in a
+// later pass: D waits for that pass, not the one it came in. Two routes: W's record comes with
+// C, so D comes to wait on W's entry then (`pend::found`), or first from a record blob, so D
+// waits on W's entry from its arrival and C takes its carrier (`note_created`). Fails with
+// either route's grace counted from when D came to pend: D goes as C arrives.
+#[test]
+fn an_outside_part_waits_for_the_passes_in_flight_as_its_carrier_went() {
+    for record_first in [false, true] {
+        let (mut lp, (w, d, steps, blobs, _, sx, record)) = record_world();
+        let p = lp.peers[1].engine.begin_pass();
+        lp.peers[1].engine.passes_in_flight(&[p].into()).unwrap();
+        if record_first {
+            lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(sx), &record.0, &record.2, &record.1, &[]).unwrap();
+        }
+        lp.peers[1].receive(&steps["D"], blobs.clone()).unwrap();
+        let e1 = &mut lp.peers[1].engine;
+        e1.passes_in_flight(&Default::default()).unwrap();
+        assert!(e1.pends(&d), "record first {record_first}: D carried");
+        let q = e1.begin_pass();
+        e1.passes_in_flight(&[q].into()).unwrap();
+        lp.peers[1].receive(&steps["C on W"], blobs.clone()).unwrap();
+        let e1 = &mut lp.peers[1].engine;
+        assert!(!e1.closure_holds(&w) && e1.core.created(&w).is_some(), "record first {record_first}: W minted, outside");
+        assert!(e1.pending().iter().any(|(c, r)| *c == d && *r == osis_engine::Reason::Outside(w)), "record first {record_first}: D waits on W, the pass C came in in flight: {:?}", e1.pending());
+        e1.passes_in_flight(&Default::default()).unwrap();
+        assert!(!e1.pends(&d) && e1.header(&d).is_none(), "record first {record_first}: that pass ended: never received");
     }
 }
 

@@ -9,6 +9,16 @@ use crate::engine::{Core, Tx};
 use osis_base::{BlobId, CommitId, CreationRecord, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What of pending commit `id` nothing carries waits from now, for the passes in flight now
+/// (`carriers::pend_over`): it came to wait on a thing's entry, or that thing's minting arrived,
+/// either of which may leave a part of it carried by nothing.
+pub(crate) fn grace_from_now(core: &mut Core, id: &CommitId) {
+    if core.ix.pending.contains_key(id) {
+        let since = core.st.flights.since_arrival(core.place);
+        core.ix.pend_since.insert(*id, since);
+    }
+}
+
 /// Commit `id` pends for `r` (`None`: no more; `h`: its header, where it decoded). The one door
 /// to `Indexes::pending`: what its last examination found follows it (`pend::found`).
 pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Option<&osis_commit::Header>)>) {

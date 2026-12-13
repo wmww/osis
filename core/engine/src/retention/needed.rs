@@ -356,18 +356,11 @@ pub(crate) fn takes_part(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
 /// which sync units hold `t` by its own view (spec/commits.md §4 Pending storage, Outside the
 /// node closure). Until then a strong bringing `t` in may come with its record in one transaction
 /// (the commit minting it), which pulls nothing anew (spec/sync-judgement.md §4 Dropped bodies),
-/// so what waits on `t` is kept while carried. O(the commits on `t`'s `created.0`).
+/// so what waits on `t` is kept while its commit is carried (`apply::carriers`). O(the commits on
+/// `t`'s `created.0`).
 pub(crate) fn minted_here(core: &State, t: &Tid) -> bool {
     let Ok(ak) = osis_base::Ak::new("created.0") else { return false };
     core.ix.by_aspect.get(&(*t, ak.clone())).is_some_and(|cs| cs.iter().any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(t, &ak).is_some_and(|ai| m.holds(ai)))))
-}
-
-/// Whether parts wait on `t` to enter the node closure that no unit the node syncs carries
-/// (spec/commits.md §4 Pending storage): `t` is not held whole and the node judges it in no sync
-/// unit (`minted_here`; a unit holds only things of the node closure). They count as never
-/// received once the pass that brought them ends (`settle`).
-pub(crate) fn uncarried(core: &State, t: &Tid) -> bool {
-    core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !whole(core, t) && minted_here(core, t)
 }
 
 /// Whether the node holds more of `t` than `holding` allows.
@@ -375,9 +368,6 @@ fn excess(j: &mut Judge<'_, '_>, t: &Tid) -> Result<bool> {
     let st = j.st();
     if !holds_any(st, t) {
         return Ok(false);
-    }
-    if uncarried(st, t) {
-        return Ok(true);
     }
     Ok(match holding(j, t, &mut Reached::new())? {
         Holding::Whole => false,
@@ -405,7 +395,8 @@ pub(crate) enum Root {
     /// What waits under Pending storage awaits its record or its entry into the node closure
     /// (`apply::awaited`): nothing on it applies before its record, nor content before it
     /// enters, so what came for it pends, kept while carried. An entry is awaited only until the
-    /// node holds the commit minting it (`uncarried`).
+    /// node holds the commit minting it: then nothing carries what waits on it
+    /// (`apply::carriers`).
     Awaited,
 }
 
@@ -521,12 +512,6 @@ pub(crate) fn holds_any(core: &State, t: &Tid) -> bool {
 /// every one nothing rooted needs goes, with what only it kept, whole, as never received
 /// (`forget::Scope::Whole`), its secrets, record, role arrival and wait with it.
 fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
-    // what waits on a thing no synced unit carries counts as never received (`uncarried`)
-    for t in &due {
-        if uncarried(tx.core, t) {
-            crate::apply::unreceive_outside(tx, t)?;
-        }
-    }
     let mut gone: BTreeSet<Tid> = BTreeSet::new();
     let mut content: BTreeSet<Tid> = BTreeSet::new();
     for t in due {

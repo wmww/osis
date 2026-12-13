@@ -196,8 +196,9 @@ pub(crate) fn examining(tx: &mut Tx<'_>, id: &CommitId, copy: &osis_commit::Comm
 
 /// Records what an examination leaving `id` pending (or no longer) found: its verdict now
 /// (`Indexes::pend_found`), and what that awaits (`Indexes::awaits`). A record newly awaited is
-/// learned if loose and judged at the pass's end; so is a thing newly awaited to enter, and one
-/// no longer awaited is judged again (`retention::needed`). Called by every write of the pending
+/// learned if loose and judged at the pass's end; so is a thing newly awaited to enter, which
+/// also starts the copy's grace again (`waits::grace_from_now`); one no longer awaited is judged
+/// again (`retention::needed`). Called by every write of the pending
 /// set (`waits::set_pending`), so the record follows it in every transaction and rollback.
 pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     let seen = tx.core.pend_seen.remove(id);
@@ -233,8 +234,12 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
                 // judged once the pass ends: a record nothing needs is not awaited (`retention::needed`)
                 tx.core.note_arrived(*t);
             }
-            // judged once the pass ends: what no synced unit carries goes (`needed::uncarried`)
-            Await::Enters(t) => tx.core.note_arrived(*t),
+            // the thing is judged once the pass ends (`retention::needed`); what comes to wait on
+            // its entry may have no carrier from now, so it waits from now (`carriers::pend_over`)
+            Await::Enters(t) => {
+                tx.core.note_arrived(*t);
+                super::waits::grace_from_now(tx.core, id);
+            }
         }
     }
     match now {

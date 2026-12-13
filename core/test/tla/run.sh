@@ -151,6 +151,11 @@ instances=(
   "unjudged converge Unjudged UJ_ground_local.cfg pass"       # no copy, not fetched again until the local input arrives (a part awaiting its thing's entry, its commit held)
   "unjudged converge Unjudged UJC_supply_local.cfg fail:temporal" # rejected: a copy kept only by a source that also serves what it awaits: a local input, fetched and dropped for good
   "unjudged converge Unjudged UJC_keep_local.cfg fail:temporal"   # finding (parked today): an entry its node cannot judge kept until it can: an input that never arrives keeps a withdrawn entry for good
+  "unjudged converge Unjudged UJ_part_src.cfg pass"           # parts carried separately: a part on a thing outside the node closure whose minting is held has no carrier, its blob staying for the other part
+  "unjudged converge Unjudged UJ_part_local.cfg pass"         # ... the other part awaiting a local input
+  "unjudged converge Unjudged UJ_part_now_src.cfg pass"       # ... an unjudged entry leaving at once (any grace)
+  "unjudged converge Unjudged UJ_part_now_local.cfg pass"     # ... a local input
+  "unjudged converge Unjudged UJC_part_only.cfg fail:temporal" # premise: a blob whose every part the reader holds lies outside its closure is fetched and dropped for good
   "routes converge Routes RT_loser.cfg pass"                # routes rule: a frontier drop under an epoch the holder lacks, read through the copy at its certificate epoch
   "routes converge Routes RT_winner.cfg pass"               # ... a write making the holder's void grant stand, under an epoch it takes only after
   "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, logged under the covering rotation's epoch

@@ -462,3 +462,20 @@ fn at_quiet_an_outside_wait_stands_and_a_wait_on_sources_does_not() {
     assert!(e1.pending().iter().any(|(p, r)| *p == c && matches!(r, osis_engine::Reason::MissingChain(_))), "{:?}", e1.pending());
     assert_eq!(e1.pends_at_quiet(|_, _| false).unwrap().into_iter().map(|(p, _)| p).collect::<Vec<_>>(), vec![c]);
 }
+
+// spec/commits.md §4 Pending storage, Outside the node closure: carriers are per part. Commit
+// `c` applied for its part on X, its parts on W waiting aside (`waiting_on_w`), W's minting held:
+// no unit peer 1 syncs carries them, so once the pass they came in ends they count as never
+// received while `c` keeps its carrier; W entering brings them back. Fails with carriers read
+// per commit: the parts stay while the commit's entry does.
+#[test]
+fn a_part_no_unit_carries_goes_while_its_commit_is_carried() {
+    let (mut lp, _, w, c, _) = waiting_on_w(false, true);
+    let e1 = &mut lp.peers[1].engine;
+    assert!(e1.core.ix.carriers.contains_key(&c), "control: c carried");
+    e1.settle_needs().unwrap();
+    assert!(!e1.pends(&c), "W's parts gone: {:?}", e1.pending());
+    assert!(e1.core.ix.carriers.contains_key(&c), "c still carried");
+    enter(&mut lp, w);
+    assert_eq!(lp.peers[1].engine.get(&w, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("SECRET-W8a3".into())), "brought again as W entered");
+}

@@ -1019,8 +1019,7 @@ impl Engine {
     /// Judged at the end of the pass): its unjudged entries leave once it has, still pending
     /// (spec/sync-judgement.md §1 Unjudged blobs). A stamped read of the passes in flight.
     pub fn pend_passes_ended(&self, c: &CommitId) -> bool {
-        let since = self.core.ix.pend_since.get(c).copied().unwrap_or(crate::retention::needed::Since::At(0));
-        self.core.flights.over(&since)
+        crate::apply::carriers::pend_over(&self.core, c)
     }
 
     /// The blobs of commit `c` opened or sealed here.
