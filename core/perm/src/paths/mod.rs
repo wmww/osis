@@ -475,6 +475,12 @@ impl<S: Store> Paths<S> {
         self.timeline.cannot_stand_beside(r).unwrap_or_default()
     }
 
+    /// The parts of `commits` that are lowerings of another holder's grant carrying a
+    /// frontier (spec/validity.md §5.1: what a trust set may hold).
+    pub fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+        self.timeline.contested_of(commits)
+    }
+
     /// The counter-removals of the trust set (spec/validity.md §5.2 The counter-removal is
     /// told): each held lowering of another holder's grant a trusted write's seeds take, whose
     /// choice (it trusted, every trusted write that cannot stand beside it untrusted) would change
@@ -499,8 +505,8 @@ impl<S: Store> Paths<S> {
     /// and every held lowering that cannot stand beside one; and of them the defeated, those
     /// the settled walk does not apply. Exclusion and Stale read them; nothing they decide
     /// feeds the walk. Cost: per trusted lowering of another holder's grant, what cannot stand
-    /// beside it read once in the node's reading, its component walked without it and back, and
-    /// `forks` there over those candidates alone.
+    /// beside it read once in the node's reading and, where that or it may be a fork, its
+    /// component walked without it and back and `forks` there over those candidates alone.
     pub fn fork_lowerings(&mut self, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
         let mut forks = open.clone();
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
@@ -508,6 +514,10 @@ impl<S: Store> Paths<S> {
             .iter()
             .filter_map(|&r| {
                 let mut d = self.timeline.cannot_stand_beside(&r)?;
+                // (decides nothing: a node's own lowering no other contests)
+                if d.is_empty() && !self.timeline.may_fork(&r) {
+                    return None;
+                }
                 d.insert(r);
                 Some((r, d))
             })

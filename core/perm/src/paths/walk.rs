@@ -1977,6 +1977,20 @@ impl Walk {
         Some(out.into_iter().map(|l| self.it(l).id).collect())
     }
 
+    /// Held write `id` may be an open fork with some trust set (spec/validity.md §5.3): a
+    /// lowering of another holder's grant with a seed, or failing were it trusted (`candidates`
+    /// but for what the trust set drops).
+    pub(super) fn may_fork(&mut self, id: &WriteId) -> bool {
+        let Some(&s) = self.ids.get(id) else { return false };
+        self.contested(s) && ((self.it(s).how.is_none() && self.presses(s)) || !self.seeds_of(s).is_empty())
+    }
+
+    /// The parts of `commits` that are lowerings of another holder's grant carrying a frontier:
+    /// what a trust set may hold (spec/validity.md §5.1).
+    pub(super) fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+        commits.iter().flat_map(|c| self.commits.get(c).into_iter().flat_map(|v| v.iter())).copied().filter(|&s| self.contested(s) && self.it(s).frontier.is_some()).map(|s| self.it(s).id).collect()
+    }
+
     /// The held lowerings of another holder's grant that the seeds of trusted writes `trust`
     /// take (spec/validity.md §5.2 The counter-removal is told), none of them trusted.
     pub(super) fn seeded_lowerings(&mut self, trust: &Set<WriteId>) -> BTreeSet<WriteId> {

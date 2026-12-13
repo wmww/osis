@@ -509,6 +509,11 @@ impl<S: Store> Timeline<S> {
         self.paths.cannot_stand_beside(&r).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
+    /// `Paths::contested_of`, as grant writes.
+    pub fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+        self.paths.contested_of(commits).iter().filter_map(|w| self.op_of(w)).collect()
+    }
+
     /// `Paths::countered`, as grant writes.
     pub fn countered(&mut self) -> BTreeSet<WriteId> {
         self.paths.countered().iter().filter_map(|w| self.op_of(w)).collect()

@@ -4,7 +4,7 @@
 //! tools/policy.py).
 //!
 //! A side is recorded per fork (R, holder) by default or by `Engine::choose`
-//! (spec/validity.md §5.2 Sides): R trusted where this node made it (its own), or where an
+//! (spec/validity.md §5.2 Sides): R trusted as this node makes it (its own), or where an
 //! update brought another party's seed of R while the reading before applied R (held first);
 //! with no order between R and its seeds, nothing, the fork only told. A recorded side stays
 //! until chosen otherwise or until R is forgotten (`forget_commit`: a side's owner is R); a
@@ -51,13 +51,16 @@ pub struct ForkInfo {
 #[derive(Clone, Default)]
 pub struct Sides {
     map: JMap<(WriteId, Holder), Option<Side>>,
+    /// The sides recorded before their fork was found (Its own at write, held first of no fork
+    /// yet): told once it is.
+    untold: JMap<(WriteId, Holder), ()>,
 }
 
 impl Sides {
     pub(crate) fn decode(bytes: &[u8]) -> Result<Sides> {
         let bad = || Error::Corrupt("sides");
         let Some(Value::List(items)) = Value::from_bytes(bytes) else { return Err(bad()) };
-        let mut map = JMap::default();
+        let (mut map, mut untold) = (JMap::default(), JMap::default());
         for it in items {
             let Value::List(f) = it else { return Err(bad()) };
             match f.as_slice() {
@@ -67,17 +70,21 @@ impl Sides {
                     let holder = <Holder as Rec>::from(holder).ok_or_else(bad)?;
                     let side = (flags & 4 == 0).then_some(Side { trust: flags & 1 == 1, chosen: flags & 2 == 2 });
                     map.insert((WriteId(commit, op), holder), side);
+                    if flags & 8 != 0 {
+                        untold.insert((WriteId(commit, op), holder), ());
+                    }
                 }
                 _ => return Err(bad()),
             }
         }
         map.commit();
-        Ok(Sides { map })
+        untold.commit();
+        Ok(Sides { map, untold })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let flags = |s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1);
-        let items: Vec<Value> = self.map.iter().map(|((w, m), s)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(s))])).collect();
+        let flags = |k: &(WriteId, Holder), s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1) | i64::from(self.untold.contains_key(k)) << 3;
+        let items: Vec<Value> = self.map.iter().map(|(k @ (w, m), s)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(k, s))])).collect();
         Value::List(items).to_bytes()
     }
 
@@ -98,11 +105,29 @@ impl Sides {
 
     /// Whether fork (R, holder) was told.
     fn told(&self, op: WriteId, holder: Holder) -> bool {
-        self.map.contains_key(&(op, holder))
+        self.map.contains_key(&(op, holder)) && !self.untold.contains_key(&(op, holder))
     }
 
+    /// Records `side` in fork (`op`, `holder`); a side recorded in a fork not yet told stays
+    /// untold until `tell`.
     fn set(&mut self, op: WriteId, holder: Holder, side: Option<Side>) {
+        if side.is_some() && !self.map.contains_key(&(op, holder)) {
+            self.untold.insert((op, holder), ());
+        }
         self.map.insert((op, holder), side);
+    }
+
+    /// Fork (`op`, `holder`) is told.
+    fn tell(&mut self, op: WriteId, holder: Holder) {
+        self.untold.remove(&(op, holder));
+        if !self.map.contains_key(&(op, holder)) {
+            self.map.insert((op, holder), None);
+        }
+    }
+
+    fn forget(&mut self, k: &(WriteId, Holder)) {
+        self.map.remove(k);
+        self.untold.remove(k);
     }
 }
 
@@ -114,68 +139,97 @@ fn first_of(c: &CommitId) -> (WriteId, Holder) {
 impl Sides {
     /// Whether the running transaction changed a side.
     fn changed(&self) -> bool {
-        self.map.changed()
+        self.map.changed() || self.untold.changed()
     }
 }
 
 impl Indexed for Sides {
     fn commit(&mut self) {
         self.map.commit();
+        self.untold.commit();
     }
     fn writes(&self) -> u64 {
-        self.map.writes()
+        self.map.writes() + self.untold.writes()
     }
 }
 
-/// Records the default side of every fork held after the timeline update that reported `c`
-/// that has no side recorded (spec/validity.md §5.2 Sides), feeds the trust set to the walk
-/// when one trusts, and notes each fork once (a `fork` notification). R is trusted when
-/// this node made it (Its own: decided at the first update where trusting it matters, which
-/// reads as recording it when made), or when the update brought another party's seed of R and
-/// the reading before applied R, other than as a may-grant grant (Held first); else nothing is
-/// recorded (No order), and a later update bringing a seed may still record it.
-/// The fork lowerings read the held grant writes, so a commit leaving (`Changed::held`, no op
-/// new or moved) is judged again too.
+/// Records the sides the timeline update that reported `c` decides (spec/validity.md §5.2
+/// Sides), feeds the trust set to the walk when one trusts, and tells each fork once (a `fork`
+/// notification). Its own: each lowering a trust set may hold that this node made, trusted as it
+/// is made (a choice), and R not trusted where one of R's seeds is its own. Held first: R
+/// trusted where the update brought another party's seed of R and the reading before applied
+/// R, other than as a may-grant grant. Else nothing is recorded (No order), and a later update
+/// bringing a seed may still record it. The fork lowerings read the held grant writes, so a
+/// commit leaving (`Changed::held`, no op new or moved) is judged again too.
 pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if c.ops.is_empty() && c.held.is_empty() {
         return;
     }
-    let first = held_first(core, c);
-    let found_all = core.timelines_mut().aside().forks();
-    let found = found_all.clone();
     let mut trusts = false;
-    // held first records R whether or not it is a fork now: a seed void at its arrival makes
-    // one later, with no seed fresh then
+    // Its own, recorded as it is made: each lowering a trust set may hold that the update
+    // brought of this node's own making, a choice. Invariant: only `apply::apply_local` (a
+    // commit this engine built) gives `Local`, kept in the commit's record; a copy of its commit
+    // reaching it from outside is another party's.
+    let own = |core: &Core, c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
+    let made: BTreeSet<CommitId> = c.fresh.iter().filter(|s| own(core, s)).copied().collect();
+    // the recorded sides whose R may have become a fork (R and a seed of R): its own made now,
+    // and each R a commit brought now seeds
+    let mut seeded = BTreeSet::new();
+    if !made.is_empty() {
+        for op in core.timelines_mut().aside().contested_of(&made) {
+            // (one the reading applies as a may-grant grant is no explicit lowering)
+            if core.timelines().way(&op) == Some(osis_perm::paths::Way::MayGrant) {
+                continue;
+            }
+            let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
+            record(core, op, holder, Side { trust: true, chosen: false });
+            core.judge_gives([op.0]);
+            trusts = true;
+            if !core.timelines_mut().aside().seed_commits(&op).is_empty() {
+                seeded.insert(op);
+            }
+        }
+        if trusts {
+            feed(core);
+        }
+    }
+    let fresh: BTreeSet<CommitId> = c.fresh.iter().copied().collect();
+    seeded.extend(core.timelines().seeded_by(&fresh));
+    let first = held_first(core, c);
+    // held first records R whether or not it is an open fork now: a seed void at its arrival
+    // makes one later, with no seed fresh then
+    let found_all = core.timelines_mut().aside().forks();
     for &op in first.iter().filter(|op| !found_all.contains(op)) {
         let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
         core.sides.set(op, holder, Some(Side { trust: true, chosen: false }));
         core.judge_gives([op.0]);
         trusts = true;
     }
-    for op in found {
-        let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
+    for op in found_all.iter().copied() {
+        let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
         if core.sides.get(op, holder).is_some() {
             continue;
         }
-        // Invariant: only `apply::apply_local` (a commit this engine built) gives `Local`, and it
-        // is kept in the commit's record, so a reopened node reads its own alike; a copy of
-        // its commit reaching it from outside is another party's (Its own). Read lazily, it
-        // stands for a record made when R was made only while nothing drops an unchosen record
-        // ("cannot stand beside", not read: notes/perm-paths.md); once that is built, record own
-        // lowerings at commit instead.
-        let own = |core: &Core, c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
-        let trust = own(core, &op.0) || first.contains(&op);
+        let trust = first.contains(&op);
         // its own lowering among R's seeds: R cannot stand beside it, so the node is on the
         // holder's side (Its own)
         let against = !trust && core.timelines_mut().aside().seed_commits(&op).iter().any(|s| own(core, s));
-        let side = (trust || against).then_some(Side { trust, chosen: false });
-        let told = core.sides.told(op, holder);
-        if side.is_some() || !told {
-            core.sides.set(op, holder, side);
+        if trust || against {
+            core.sides.set(op, holder, Some(Side { trust, chosen: false }));
             core.judge_gives([op.0]);
         }
         trusts |= trust;
-        if !told && core.shows_fork(&target) {
+    }
+    // each fork told once: the open ones, and each recorded side whose R has a seed
+    for op in found_all.iter().chain(seeded.iter()).copied().collect::<BTreeSet<_>>() {
+        let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
+        let side = core.sides.get(op, holder);
+        if core.sides.told(op, holder) || !found_all.contains(&op) && side.is_none() {
+            continue;
+        }
+        core.sides.tell(op, holder);
+        core.judge_gives([op.0]);
+        if core.shows_fork(&target) {
             let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
             let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), holder, commit: op.0, op: op.1 as u64, side });
             core.events.notify(n, core.mono);
@@ -322,7 +376,7 @@ pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
     let trusted = gone.iter().any(|(_, t)| *t);
     let any = !gone.is_empty();
     for (k, _) in gone {
-        core.sides.map.remove(&k);
+        core.sides.forget(&k);
     }
     if trusted {
         feed(core);
@@ -844,7 +898,8 @@ impl crate::engine::State {
             out.insert((op, holder), ForkInfo { commit: op.0, op: op.1, holder, target, author, side: self.sides.get(op, holder) });
         }
         for ((op, holder), side) in self.sides.map.iter() {
-            if out.contains_key(&(*op, *holder)) {
+            // (a side recorded in no fork yet is no fork)
+            if out.contains_key(&(*op, *holder)) || self.sides.untold.contains_key(&(*op, *holder)) {
                 continue;
             }
             if let Some((author, h, target)) = tl.grant_op(op).filter(|x| x.1 == *holder) {
@@ -1074,6 +1129,36 @@ mod tests {
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.forks(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+    }
+
+    // spec/validity.md §5.2 Its own: H records its removal of X (R) trusted as it makes it,
+    // with no fork yet; it is no fork to list. X's removal of H (L), made earlier without seeing
+    // R, then arrives: a seed of R, so H stands, and the fork is told then, trusted. Fails where
+    // its own is recorded only once found as a fork (nothing trusted before L arrives).
+    #[test]
+    fn a_node_records_its_own_lowering_as_it_makes_it() {
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Admin)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let l = lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap().commits;
+        lp.advance(1_000);
+        let r = lp.peers[1].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap().commits;
+        let e = &mut lp.peers[1].engine;
+        assert!(e.core.sides.trust().iter().any(|op| r.contains(&op.0)), "recorded as made");
+        assert!(e.forks(64).0.is_empty(), "no fork to list");
+        for c in &l {
+            let pk = lp.peers[2].engine.package(c).unwrap().unwrap();
+            lp.deliver(1, &pk).unwrap();
+        }
+        let e = &mut lp.peers[1].engine;
+        assert!(e.roster(&g).contains_key(&tids[1]), "H stands");
+        let ds = e.forks(64).0;
+        assert!(ds.iter().any(|d| r.contains(&d.commit) && d.side.is_some_and(|s| s.trust)), "told, trusted: {ds:?}");
     }
 
     // spec/validity.md §5.2 The counter-removal is told: H trusts its own counter-removal R,
@@ -1493,3 +1578,4 @@ mod tests {
         assert_eq!(defeated, l.iter().copied().collect(), "L alone is defeated");
     }
 }
+
