@@ -1977,6 +1977,21 @@ impl Walk {
         Some(out.into_iter().map(|l| self.it(l).id).collect())
     }
 
+    /// The held lowerings of another holder's grant that the seeds of trusted writes `trust`
+    /// take (spec/validity.md §5.2 The counter-removal is told), none of them trusted.
+    pub(super) fn seeded_lowerings(&mut self, trust: &Set<WriteId>) -> BTreeSet<WriteId> {
+        let mut out = BTreeSet::new();
+        for id in trust {
+            let Some(&r) = self.ids.get(id) else { continue };
+            for j in self.seeds_of(r) {
+                if self.contested(j) && !trust.contains(&self.it(j).id) {
+                    out.insert(self.it(j).id);
+                }
+            }
+        }
+        out
+    }
+
     /// The commits of the seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds).
     pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };

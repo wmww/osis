@@ -509,6 +509,11 @@ impl<S: Store> Timeline<S> {
         self.paths.cannot_stand_beside(&r).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
+    /// `Paths::countered`, as grant writes.
+    pub fn countered(&mut self) -> BTreeSet<WriteId> {
+        self.paths.countered().iter().filter_map(|w| self.op_of(w)).collect()
+    }
+
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:
     /// `Paths::fork_lowerings` given the node's open forks `open`.
     pub fn fork_lowerings(&mut self, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {

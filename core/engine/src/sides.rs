@@ -292,6 +292,21 @@ pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
     core.touch();
 }
 
+/// Records `side` in fork (`w`, `holder`). Choosing R (`side.trust`) drops the record of every
+/// lowering that cannot stand beside it (spec/validity.md §5.2 A side is an answer), whatever
+/// side it took.
+fn record(core: &mut Core, w: WriteId, holder: Holder, side: Side) {
+    if side.trust {
+        let against = core.timelines_mut().aside().cannot_stand_beside(&w);
+        let gone: Vec<(WriteId, Holder)> = core.sides.map.iter().filter(|(k, s)| s.is_some() && against.contains(&k.0)).map(|(k, _)| *k).collect();
+        // told still, no side
+        for (l, h) in gone {
+            core.sides.set(l, h, None);
+        }
+    }
+    core.sides.set(w, holder, Some(side));
+}
+
 /// Feeds the recorded sides to the walk as its trust set; the things whose validity may have
 /// changed wait for `rejudge_all` as after any timeline change.
 fn feed(core: &mut Core) {
@@ -337,7 +352,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
 /// the side excludes waits, one it takes in joins, whatever came first.
 pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> Result<()> {
     for (w, holder, trust) in sides {
-        tx.core.sides.set(*w, *holder, Some(Side { trust: *trust, chosen: true }));
+        record(tx.core, *w, *holder, Side { trust: *trust, chosen: true });
     }
     tx.core.judge_gives(sides.iter().map(|s| s.0 .0));
     feed(tx.core);
@@ -820,7 +835,9 @@ impl crate::engine::State {
     pub(crate) fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
         let mut out: BTreeMap<(WriteId, Holder), ForkInfo> = BTreeMap::new();
         let mut tl: osis_perm::Timeline = (**self.timelines()).clone();
-        let open = tl.forks();
+        let mut open = tl.forks();
+        // the counter-removals of its recorded sides, told beside them (spec/validity.md §5.2)
+        open.extend(tl.countered());
         let left = open.len().saturating_sub(max);
         for op in open.into_iter().take(max) {
             let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
@@ -852,7 +869,8 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 
 impl crate::engine::Engine {
     /// The forks this node knows: the open ones (trusting a removal closes its fork: the
-    /// walk then applies it), and every side recorded whose removal is still held, each with the
+    /// walk then applies it) and the counter-removals of its recorded sides (`Timeline::countered`),
+    /// and every side recorded whose removal is still held, each with the
     /// side taken here; at most `max` open ones are listed: (forks, those left out). Reads a
     /// copy of the timeline (each candidate's trust is switched on and back).
     pub fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
@@ -967,7 +985,7 @@ mod tests {
     use crate::flows::Lowering;
     use crate::local_peer::LocalPeer;
     use crate::rotation::tests::{grant, synced, target_thing};
-    use osis_base::{Role, Tid};
+    use osis_base::{Holder, Role, Tid};
 
     // notes/forks-principle.md, The store (`SIDES_MAX`, a resource bound): the sides a store
     // tries are every assignment of trust to its forks, those trusting fewest first, distinct;
@@ -1056,6 +1074,40 @@ mod tests {
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.forks(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+    }
+
+    // spec/validity.md §5.2 The counter-removal is told: H trusts its own counter-removal R,
+    // whose seeds take X's removal of H (L). L is no open fork at H (a trusted write drops it),
+    // yet choosing it would change H's reading: H lists it, with no side. Peer 0, trusting
+    // nothing, lists R alone.
+    #[test]
+    fn the_counter_removal_of_a_recorded_side_is_told() {
+        let (mut lp, g, tids) = removed_h();
+        lp.advance(1_000);
+        counter_removal(&mut lp, 1, g, tids[2]);
+        let (ds, _) = lp.peers[1].engine.forks(64);
+        assert!(ds.iter().any(|d| d.author == tids[2] && d.holder == Holder::Thing(tids[1]) && d.side.is_none()), "L told at H: {ds:?}");
+        lp.sync_all().unwrap();
+        let (ds, _) = lp.peers[0].engine.forks(64);
+        assert!(!ds.iter().any(|d| d.author == tids[2]), "peer 0 tells R alone: {ds:?}");
+    }
+
+    // spec/validity.md §5.2 A side is an answer: choosing L drops the record of every lowering
+    // that cannot stand beside L. H, trusting its own counter-removal R, chooses X's removal of
+    // it (L, told as R's counter-removal): R's side goes (told still, no side) and H reads itself
+    // removed. Fails where a choice adds to the trust set alone (both trusted: R voids L).
+    #[test]
+    fn choosing_a_lowering_drops_the_side_that_cannot_stand_beside_it() {
+        let (mut lp, g, tids) = removed_h();
+        lp.advance(1_000);
+        counter_removal(&mut lp, 1, g, tids[2]);
+        let e = &mut lp.peers[1].engine;
+        let l = e.forks(64).0.into_iter().find(|d| d.author == tids[2]).unwrap();
+        e.choose(l.commit, l.op, l.holder, true).unwrap();
+        let ds = e.forks(64).0;
+        assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "R's side dropped: {ds:?}");
+        let r = e.roster(&g);
+        assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "L's side: {r:?}");
     }
 
     // spec/validity.md §5.2 Pending: as `a_remover_sides_with_its_own_counter_removal`, with

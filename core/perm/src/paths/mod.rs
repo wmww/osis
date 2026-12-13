@@ -475,6 +475,24 @@ impl<S: Store> Paths<S> {
         self.timeline.cannot_stand_beside(r).unwrap_or_default()
     }
 
+    /// The counter-removals of the trust set (spec/validity.md §5.2 The counter-removal is
+    /// told): each held lowering of another holder's grant a trusted write's seeds take, whose
+    /// choice (it trusted, every trusted write that cannot stand beside it untrusted) would change
+    /// the reading. Cost: per one, what cannot stand beside it and a switch there and back.
+    pub fn countered(&mut self) -> BTreeSet<WriteId> {
+        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
+        let mut out = BTreeSet::new();
+        for j in self.timeline.seeded_lowerings(&self.trust) {
+            let drop = self.timeline.cannot_stand_beside(&j).unwrap_or_default();
+            let mut trust: BTreeSet<WriteId> = held.difference(&drop).copied().collect();
+            trust.insert(j);
+            if self.switch(trust, j, &mut Counts::default()).1 {
+                out.insert(j);
+            }
+        }
+        out
+    }
+
     /// The fork lowerings given the node's open forks `open` (spec/validity.md §5.4): of its
     /// forks, `open` and the forks each trusted write R decides (each open fork of the walk
     /// trusting the rest of the trust set that is R or that R cannot stand beside), each fork
