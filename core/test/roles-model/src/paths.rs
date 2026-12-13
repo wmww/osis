@@ -265,21 +265,24 @@ pub enum Sides {
     IfChanges,
 }
 
-/// What a recorded side counts as its fork for exclusion (spec/validity.md §5.4 Fork lowerings;
-/// issues/spec-code-gaps.md, §5.4 Exclusion by an inert side). None passes `defeat_failures`'
-/// `alike` in the story (noted, not failed: counts in README.md, Paths).
+/// What the trust set adds to a node's forks for exclusion (spec/validity.md §5.4 Fork
+/// lowerings). None passes `defeat_failures`' `alike` in the story (noted, not failed: counts in
+/// README.md, Paths).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Exclusion {
-    /// The spec's: every seed signed with authority, whatever its trust changes. An inert side
-    /// (held first, its seed dropped whatever the trust set) defeats an honest lowering.
-    AllSeeds,
-    /// Variant `-dropped`: its seeds signed with authority that apply with it untrusted and not
-    /// in the node's reading. A seed an inert side hides as an open fork goes undefeated there.
-    Dropped,
-    /// Variant `-decides`: the forks the trust set decides, those open forks (§5.3) of the node
-    /// holding what it holds and trusting nothing that are trusted or that a trusted lowering
-    /// cannot stand beside, each read as an open fork.
+    /// The spec's: the forks the trust set decides, those open forks (§5.3) of the node holding
+    /// what it holds and trusting nothing that are trusted or that a trusted lowering cannot
+    /// stand beside, each read as an open fork. Its residue: an inert side still decides a fork
+    /// its trust no longer changes.
     Decides,
+    /// Control `-all-seeds`: each recorded side with every seed signed with authority, whatever
+    /// its trust changes. An inert side (held first, its seed dropped whatever the trust set)
+    /// defeats an honest lowering.
+    AllSeeds,
+    /// Control `-dropped`: each recorded side with its seeds signed with authority that apply
+    /// with it untrusted and not in the node's reading. A seed an inert side hides as an open
+    /// fork goes undefeated there.
+    Dropped,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -598,7 +601,7 @@ impl Rules {
             drops: Drops::Commit,
             close: Close::Rule,
             answers: Answers::PerGrant,
-            exclusion: Exclusion::AllSeeds,
+            exclusion: Exclusion::Decides,
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own

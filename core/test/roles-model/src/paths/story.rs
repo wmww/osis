@@ -2228,7 +2228,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-at-fork" => Rules { sides: Sides::AtFork, ..f },
         "-if-changes" => Rules { sides: Sides::IfChanges, ..f },
         "-dropped" => Rules { exclusion: Exclusion::Dropped, ..f },
-        "-decides" => Rules { exclusion: Exclusion::Decides, ..f },
+        "-all-seeds" => Rules { exclusion: Exclusion::AllSeeds, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
