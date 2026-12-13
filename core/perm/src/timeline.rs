@@ -496,16 +496,29 @@ impl<S: Store> Timeline<S> {
         }
     }
 
+    /// The held lowerings of another holder's grant that a grant-class part of one of `commits`
+    /// seeds (spec/validity.md §5.1 Seeds), as grant writes: what Sides' held first reads.
+    pub fn seeded_by(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+        self.paths.seeded_by(commits).iter().filter_map(|w| self.op_of(w)).collect()
+    }
+
+    /// Held lowering `l` cannot stand beside held lowering `r` (spec/validity.md §5.2), both
+    /// grant writes.
+    pub fn cannot_stand_beside(&mut self, r: &WriteId, l: &WriteId) -> bool {
+        match (self.part_of(r), self.part_of(l)) {
+            (Some(r), Some(l)) => self.paths.cannot_stand_beside(&r, &l),
+            _ => false,
+        }
+    }
+
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:
-    /// `Paths::fork_lowerings` over the node's forks, each recorded trusted write `trusted` with a signed
-    /// seed and each open fork of `open`.
-    pub fn fork_lowerings(&mut self, trusted: &BTreeSet<WriteId>, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-        let mut forks: Vec<(WriteId, bool)> = trusted.iter().filter_map(|w| self.part_of(w)).map(|p| (p, true)).collect();
-        forks.extend(open.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
-        if forks.is_empty() {
+    /// `Paths::fork_lowerings` given the node's open forks `open`.
+    pub fn fork_lowerings(&mut self, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
+        let open: BTreeSet<WriteId> = open.iter().filter_map(|w| self.part_of(w)).collect();
+        if open.is_empty() && self.paths.trust().is_empty() {
             return Default::default();
         }
-        let (f, d) = self.paths.fork_lowerings(&forks);
+        let (f, d) = self.paths.fork_lowerings(&open);
         let ops = |s: BTreeSet<WriteId>| s.iter().filter_map(|w| self.op_of(w)).collect();
         (ops(f), ops(d))
     }

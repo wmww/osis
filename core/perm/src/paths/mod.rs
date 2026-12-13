@@ -463,13 +463,39 @@ impl<S: Store> Paths<S> {
         self.timeline.seed_commits(id)
     }
 
-    /// The fork lowerings given the node's fork candidates `forks` (spec/validity.md §5.4;
-    /// each with whether it is a fork only with a signed seed: a recorded side): each fork and
-    /// every held lowering that cannot stand beside one; and of them the defeated, those the
-    /// settled walk does not apply. Exclusion and Stale read them; nothing they decide feeds
-    /// the walk.
-    pub fn fork_lowerings(&mut self, forks: &[(WriteId, bool)]) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-        let f = self.timeline.fork_lowerings(forks);
+    /// The held lowerings of another holder's grant that a part of one of `commits` seeds
+    /// (spec/validity.md §5.1 Seeds).
+    pub fn seeded_by(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+        self.timeline.seeded_by(commits)
+    }
+
+    /// Held lowering `l` cannot stand beside held lowering `r`, a lowering of another holder's
+    /// grant (spec/validity.md §5.2).
+    pub fn cannot_stand_beside(&mut self, r: &WriteId, l: &WriteId) -> bool {
+        self.timeline.cannot_stand_beside(r, l)
+    }
+
+    /// The fork lowerings given the node's open forks `open` (spec/validity.md §5.4): of its
+    /// forks, `open` and the forks each trusted write R decides (each open fork of the walk
+    /// trusting the rest of the trust set that is R or that R cannot stand beside), each fork
+    /// and every held lowering that cannot stand beside one; and of them the defeated, those
+    /// the settled walk does not apply. Exclusion and Stale read them; nothing they decide
+    /// feeds the walk. Cost: per trusted write, its component walked without it and back, and
+    /// `forks` there over the candidates it decides.
+    pub fn fork_lowerings(&mut self, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
+        let mut forks = open.clone();
+        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
+        for &r in &held {
+            let mut rest = held.clone();
+            rest.remove(&r);
+            self.set_trust(rest);
+            let decided = self.forks_of(&mut Counts::default(), |p, f| *f == r || p.timeline.cannot_stand_beside(&r, f));
+            forks.extend(decided);
+        }
+        if !held.is_empty() {
+            self.set_trust(held);
+        }
+        let f = self.timeline.fork_lowerings(&forks);
         let d = f.iter().filter(|w| !matches!(self.timeline.status(w), Some(Status::Applied | Status::MayGrant))).copied().collect();
         (f, d)
     }
@@ -661,8 +687,20 @@ impl<S: Store> Paths<S> {
     /// `forks`, counting into `counts` the work of the switches' walks and of the verdicts
     /// compared.
     pub fn forks_counted(&mut self, counts: &mut Counts) -> BTreeSet<WriteId> {
+        self.forks_of(counts, |_, _| true)
+    }
+
+    /// `forks_counted`, of the candidates `keep` picks alone (the others still tried together
+    /// with them as reach-back candidates).
+    fn forks_of(&mut self, counts: &mut Counts, mut keep: impl FnMut(&mut Self, &WriteId) -> bool) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
-        let cands = self.timeline.candidates(&self.trust);
+        let all = self.timeline.candidates(&self.trust);
+        let mut cands = Vec::new();
+        for &(id, back) in &all {
+            if keep(self, &id) {
+                cands.push((id, back));
+            }
+        }
         let base = self.counts();
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
         // a candidate applied as a may-grant grant where trusted is none
@@ -677,11 +715,12 @@ impl<S: Store> Paths<S> {
                 out.insert(id);
             }
         }
-        let back: BTreeSet<WriteId> = cands.iter().filter(|c| c.1).map(|c| c.0).collect();
-        if back.len() > 1 {
+        let back: BTreeSet<WriteId> = all.iter().filter(|c| c.1).map(|c| c.0).collect();
+        let tried: Vec<WriteId> = cands.iter().filter(|c| c.1 && !out.contains(&c.0) && !flagged.contains(&c.0)).map(|c| c.0).collect();
+        if back.len() > 1 && !tried.is_empty() {
             let all: BTreeSet<WriteId> = held.union(&back).copied().collect();
             self.set_trust(all.clone());
-            for &id in back.iter().filter(|id| !out.contains(id) && !flagged.contains(id)).collect::<Vec<_>>() {
+            for id in tried {
                 let mut others = all.clone();
                 others.remove(&id);
                 if let (false, true) = self.switch(others, id, counts) {

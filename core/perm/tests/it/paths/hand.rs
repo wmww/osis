@@ -6,7 +6,8 @@
 //! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use super::{agree, agree_all, may_grant_world, paired, rows};
+use super::{agree, agree_all, all, may_grant_world, paired, rows, walk};
+use std::collections::BTreeSet;
 use roles_model::paths::*;
 use roles_model::Role::{self, Admin, None as Gone, Read, Write};
 
@@ -1164,4 +1165,35 @@ fn voided_then_judged_again(contested: bool) -> (World, Vec<Vec<Id>>) {
     w.grant(X, 1, &[], A, X, Gone, &[]);
     w.grant(N5, 2, &[], A, X, Admin, &[]);
     (w, vec![vec![], vec![out], vec![r]])
+}
+
+// spec/validity.md §5.4 Fork lowerings, the forks a trust set decides (roles-model
+// `an_inert_side_and_exclusion`). X lowers B (L); H, not having received it, removes X (R): R
+// drops L whatever the trust set, so R is no fork, and a node that held R first and trusts it
+// defeats nothing (counting every signed seed of a recorded side, it would defeat L, an honest
+// lowering). Second world: Z grants H admin until 4, H makes Z then B admins; B removes H at 9
+// (S); H removes B at 10 (R2), stamped after, so trusting R2 changes nothing read, yet S, a seed
+// of R2, is an open fork of the walk trusting nothing: R2 decides it, so S is defeated at the
+// node trusting R2 as where nothing is trusted (counting only the open forks, it would not be).
+#[test]
+fn a_trust_set_counts_the_forks_it_decides() {
+    let (mut w, ..) = paired();
+    let l = w.grant(X, 4, &[], A, B, Gone, &[]);
+    let r = w.grant(H, 5, &[], A, X, Gone, &[]);
+    agree_all(&w, &[r]);
+    let (_, mut p) = walk(&w, &all(&w, &[r]));
+    assert!(p.forks().is_empty());
+    assert_eq!(p.fork_lowerings(&BTreeSet::new()).1, BTreeSet::new(), "L {l} not defeated");
+    let mut w = account();
+    let z = w.push(Z, 2, &[], A, Kind::set(H, Admin).until(4));
+    let hz = w.grant(H, 2, &[], A, Z, Admin, &[]);
+    let hb = w.grant(H, 4, &[], A, B, Admin, &[z, hz]);
+    let r2 = w.grant(H, 10, &[], A, B, Gone, &[z, hb]);
+    let s = w.grant(B, 9, &[], A, H, Gone, &[hb]);
+    agree_all(&w, &[r2]);
+    let (bi, mut bare) = walk(&w, &all(&w, &[]));
+    assert_eq!(bare.forks(), BTreeSet::from([bi.ids[&s]]));
+    let (inp, mut p) = walk(&w, &all(&w, &[r2]));
+    assert!(p.forks().is_empty());
+    assert!(p.fork_lowerings(&BTreeSet::new()).1.contains(&inp.ids[&s]));
 }

@@ -1896,7 +1896,7 @@ impl Walk {
     /// drops include another lowering of another holder's grant (a reach-back candidate).
     pub(super) fn candidates(&mut self, trust: &Set<WriteId>) -> Vec<(WriteId, bool)> {
         let slots: Vec<Slot> = self.ids.values().copied().collect();
-        let contested = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).author);
+        let contested = |w: &Self, s: Slot| w.contested(s);
         let back: BTreeSet<Slot> = slots.iter().filter(|&&s| contested(self, s)).filter_map(|&s| self.it(s).dropped).collect();
         let mut out = vec![];
         for s in slots {
@@ -1912,34 +1912,66 @@ impl Walk {
         out
     }
 
+    /// A lowering of another holder's grant (no self-removal): what may make a fork.
+    fn contested(&self, s: Slot) -> bool {
+        let it = self.it(s);
+        it.lowering() && self.ed(it.e).name.0 != Holder::Thing(it.author)
+    }
+
+    /// The held lowerings of another holder's grant that a part of one of `commits` seeds
+    /// (spec/validity.md §5.1 Seeds, read for §5.2 Held first). Cost: per part of `commits`, the
+    /// held writes setting a grant it rests on ordered after it.
+    pub(super) fn seeded_by(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+        let mut out = BTreeSet::new();
+        for c in commits {
+            for &j in self.commits.get(c).into_iter().flat_map(|v| v.iter()) {
+                let jt = self.it(j);
+                for h in jt.rests() {
+                    for &(_, r) in self.ed(h).setters.range((jt.key, 0)..) {
+                        if self.it(r).live && self.contested(r) && self.seeds_alone(r, j) {
+                            out.insert(self.it(r).id);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Held lowering `l` cannot stand beside held lowering `r` (spec/validity.md §5.2): `r`'s
+    /// seeds take it, its seeds take `r`, or it is ordered before `r` and lowers a hop `r`
+    /// rests on.
+    pub(super) fn cannot_stand_beside(&mut self, r: &WriteId, l: &WriteId) -> bool {
+        let (Some(&r), Some(&l)) = (self.ids.get(r), self.ids.get(l)) else { return false };
+        if r == l || !self.it(l).lowering() || !self.contested(r) {
+            return false;
+        }
+        (self.it(l).key < self.it(r).key && self.it(r).rests_on(self.it(l).e)) || self.seeds_of(r).contains(&l) || self.seeds_of(l).contains(&r)
+    }
+
     /// The commits of the seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds).
     pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };
         self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
     }
 
-    /// The fork lowerings of fork candidates `forks` (spec/validity.md §5.4): each fork (a
-    /// candidate marked `seeded`, a recorded side, only with a signed seed: `seeds`), its
-    /// signed seeds that lower, and every held lowering whose path gave admin at its key that
-    /// cannot stand beside it (§5.2): one whose seeds take it, or one ordered before it that
-    /// lowers a hop it rests on. Only lowerings on the hops a fork rests on can take it, so a
-    /// fork costs its seeds and those lowerings' seeds.
+    /// The fork lowerings of forks `forks` (spec/validity.md §5.4): each fork, its seeds
+    /// signed with authority that lower (`seeds`), and every held lowering whose path gave
+    /// admin at its key that cannot stand beside it (§5.2): one whose seeds take it, or one
+    /// ordered before it that lowers a hop it rests on. Only lowerings on the hops a fork rests
+    /// on can take it, so a fork costs its seeds and those lowerings' seeds.
     ///
     /// Invariant: a part applying in no pass moves no exclusion, so a removed party's parts
     /// signed with no authority (charged, kept by nobody) neither make a fork nor join one.
-    pub(super) fn fork_lowerings(&mut self, forks: &[(WriteId, bool)]) -> BTreeSet<WriteId> {
+    pub(super) fn fork_lowerings(&mut self, forks: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
-        for (id, seeded) in forks {
+        for id in forks {
             let Some(&r) = self.ids.get(id) else { continue };
             if !self.it(r).lowering() {
                 continue;
             }
-            let seeds = self.seeds(r, true);
-            if *seeded && seeds.is_empty() {
-                continue;
-            }
             out.insert(*id);
-            for j in seeds {
+            for j in self.seeds(r, true) {
                 if self.it(j).lowering() {
                     out.insert(self.it(j).id);
                 }

@@ -273,6 +273,14 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
         if md != pd {
             return Some(format!("forks: model {md:?}, walk {pd:?}"));
         }
+        // spec/validity.md §5.4: the fork lowerings and the defeated
+        let ids = |s: m::Set| -> BTreeSet<WriteId> { s.iter().map(|i| inp.ids[i]).collect() };
+        let (mf, md) = m::fork_lowerings(w, rules, v);
+        let (mf, md) = (ids(mf), ids(md));
+        let (pf, pdf) = p.fork_lowerings(&pd);
+        if (&mf, &md) != (&pf, &pdf) {
+            return Some(format!("fork lowerings: model {mf:?} defeated {md:?}, walk {pf:?} defeated {pdf:?}"));
+        }
     }
     None
 }

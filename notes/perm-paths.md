@@ -120,7 +120,7 @@ What the engine reads short of spec/permissions.md, each to finish against the m
 - the engine places a grant write among its own commit's by the grants of its own thing's stated path alone, where the walk reads those of every thing the commit writes (a record grant down to another thing written: issues/stated-path-certificates.md, Wait order by one thing's path);
 - could hold (spec/history.md §2 Could hold the right) is read by `retention::purge::authors_could` from roles of any validity at any time, not along the request's stated path;
 - the list (§5.1): the frontier leaves out no commit with grant-class parts that would end the lowering's authority, and the writer's check (`flows::grants::lower_in`, `usable_role_now`) reads the walk without the lowering trusted, so a removed admin cannot write its counter-removal (sides record its own lowering trusted all the same: `sides::tests`);
-- sides: "cannot stand beside" is read only for exclusion's fork lowerings (`Paths::fork_lowerings`), not to drop a recorded side; "the counter-removal is told" is not read; held first is judged only for the update's forks (issues/spec-code-gaps.md, §5.2 Held first); `Engine::forks` clones the timeline per call;
+- sides: "cannot stand beside" is read for exclusion's fork lowerings (`Paths::fork_lowerings`) and by held first, not to drop a recorded side on a choice; "the counter-removal is told" is not read; `Engine::forks` clones the timeline per call;
 - `rotation::members::keyless_in` runs over the whole timeline at every grant change;
 - `Timelines::get`/`path_now` stamp the whole timeline (coarser memo invalidation than per component).
 

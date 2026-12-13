@@ -140,9 +140,18 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if c.ops.is_empty() && c.held.is_empty() {
         return;
     }
+    let first = held_first(core, c);
     let found_all = core.timelines_mut().aside().forks();
     let found = found_all.clone();
     let mut trusts = false;
+    // held first records R whether or not it is a fork now: a seed void at its arrival makes
+    // one later, with no seed fresh then
+    for &op in first.iter().filter(|op| !found_all.contains(op)) {
+        let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
+        core.sides.set(op, holder, Some(Side { trust: true, chosen: false }));
+        core.judge_gives([op.0]);
+        trusts = true;
+    }
     for op in found {
         let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
         if core.sides.get(op, holder).is_some() {
@@ -155,7 +164,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         // ("cannot stand beside", not read: notes/perm-paths.md); once that is built, record own
         // lowerings at commit instead.
         let own = |core: &Core, c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
-        let trust = own(core, &op.0) || held_first(core, c, op);
+        let trust = own(core, &op.0) || first.contains(&op);
         // its own lowering among R's seeds: R cannot stand beside it, so the node is on the
         // holder's side (Its own)
         let against = !trust && core.timelines_mut().aside().seed_commits(&op).iter().any(|s| own(core, s));
@@ -178,21 +187,32 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     defeat(core, (!trusts).then_some(found_all));
 }
 
-/// Held first (spec/validity.md §5.2 Sides): the update `c` brought a commit of another party
-/// that is a seed of R (`op`), held before as R was, and the reading before applied R other than
-/// as a may-grant grant.
-fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
-    // R taken in this batch, in an earlier update of the walk: held after the same reading as
-    // the seed, no order (No order, no side)
-    if c.fresh.contains(&op.0) || core.took.contains(&op.0) || core.timelines().way(&op) == Some(osis_perm::paths::Way::MayGrant) {
-        return false;
+/// Held first (spec/validity.md §5.2 Sides): the lowerings R the update `c` makes trusted.
+/// Each is seeded by a commit of another party `c` brought, has no side recorded, no recorded
+/// side's lowering cannot stand beside it, it was held before the update's batch, and the
+/// reading before applied it other than as a may-grant grant. Seeds are read over what the
+/// node now holds. Cost: `Timeline::seeded_by` over the remote commits `c` brought, then a
+/// lookup per recorded side for each lowering they seed.
+fn held_first(core: &mut Core, c: &osis_perm::Changed) -> BTreeSet<WriteId> {
+    let fresh: BTreeSet<CommitId> = c.fresh.iter().filter(|s| core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote)).copied().collect();
+    if fresh.is_empty() {
+        return BTreeSet::new();
     }
-    let was = if c.ops.contains(&op) { c.was_applied.contains(&op) } else { core.timelines().is_applied(&op) };
-    if !was {
-        return false;
+    let recorded: Vec<WriteId> = core.sides.map.iter().filter(|(_, s)| s.is_some()).map(|(k, _)| k.0).collect();
+    let mut out = BTreeSet::new();
+    for op in core.timelines().seeded_by(&fresh) {
+        let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
+        // R taken in this batch, in an earlier update of the walk: held after the same reading
+        // as the seed, no order (No order, no side)
+        if core.sides.get(op, holder).is_some() || c.fresh.contains(&op.0) || core.took.contains(&op.0) || core.timelines().way(&op) == Some(osis_perm::paths::Way::MayGrant) {
+            continue;
+        }
+        let was = if c.ops.contains(&op) { c.was_applied.contains(&op) } else { core.timelines().is_applied(&op) };
+        if was && !recorded.iter().any(|l| core.timelines_mut().aside().cannot_stand_beside(&op, l)) {
+            out.insert(op);
+        }
     }
-    let seeds = core.timelines_mut().aside().seed_commits(&op);
-    seeds.iter().any(|s| c.fresh.contains(s) && core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote))
+    out
 }
 
 /// The ID a lowering not yet written stands under in a trial walk (`own_spans`).
@@ -243,11 +263,10 @@ fn own_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Spa
 
 /// Records this node's fork lowerings and what its reading defeats of them (spec/validity.md
 /// §5.4, `Indexes::forks`, `Indexes::defeated`): the commits of the fork lowerings of its forks
-/// (each recorded trusted write with a seed, each fork: `forks`, else found afresh), and
-/// those the settled walk does not apply. Read after the walk settles and never by it (the
+/// (its open forks, `forks` or else found afresh, and those its trust set decides), and those
+/// the settled walk does not apply. Read after the walk settles and never by it (the
 /// coherence rule's walk output; notes/forks.md).
 pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
-    let trust = core.sides.trust();
     let (f, d): (BTreeSet<CommitId>, BTreeSet<CommitId>) = if core.sides.map.is_empty() && forks.as_ref().is_none_or(BTreeSet::is_empty) {
         // no fork recorded or told: nothing defeated (every fork found is told at once)
         Default::default()
@@ -256,7 +275,7 @@ pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
             Some(d) => d,
             None => core.timelines_mut().aside().forks(),
         };
-        let (f, d) = core.timelines_mut().aside().fork_lowerings(&trust, &forks);
+        let (f, d) = core.timelines_mut().aside().fork_lowerings(&forks);
         (f.into_iter().map(|w| w.0).collect(), d.into_iter().map(|w| w.0).collect())
     };
     let same = |set: &crate::engine::maps::JSet<CommitId>, to: &BTreeSet<CommitId>| set.len() == to.len() && to.iter().all(|c| set.contains(c));
@@ -1273,6 +1292,106 @@ mod tests {
         .unwrap();
     }
 
+    // spec/validity.md §5.2 Held first, fork or not: admins H, X and Y of g. Y removes X (L);
+    // X, not having seen L, removes H (S); H, holding L, removes X (R), its list leaving S out.
+    // Peer 0 holds L and R, then S: S is a seed of R, void there through L, so trusting R changes
+    // nothing and R is no fork. Peer 0 records R trusted all the same (a seed void now may apply
+    // after another change, with no seed fresh then). Fails where held first is judged only over
+    // the update's forks.
+    #[test]
+    fn held_first_records_a_lowering_whose_seed_comes_void() {
+        let mut lp = synced(4);
+        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for i in [1, 2, 3] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Admin)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        let send = |lp: &mut LocalPeer, from: usize, cs: &[osis_base::CommitId], to: &[usize]| {
+            for c in cs {
+                let pk = lp.peers[from].engine.package(c).unwrap().unwrap();
+                for &t in to {
+                    lp.deliver(t, &pk).unwrap();
+                }
+            }
+        };
+        lp.advance(1_000);
+        let l = lp.peers[3].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap().commits;
+        send(&mut lp, 3, &l, &[0, 1]);
+        lp.advance(1_000);
+        let s = lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap().commits;
+        lp.advance(1_000);
+        let r = lp.peers[1].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap().commits;
+        send(&mut lp, 1, &r, &[0]);
+        let e = &mut lp.peers[0].engine;
+        assert!(e.forks(64).0.is_empty(), "no fork before S");
+        send(&mut lp, 2, &s, &[0]);
+        let e = &mut lp.peers[0].engine;
+        assert!(s.iter().all(|c| e.core.ix.commits.contains_key(c) && !e.gives(c).unwrap()), "S held, void");
+        assert!(!e.core.timelines_mut().aside().forks().iter().any(|w| r.contains(&w.0)), "R is no open fork");
+        let (ds, _) = e.forks(64);
+        assert!(ds.iter().any(|d| r.contains(&d.commit) && d.side.is_some_and(|s| s.trust)), "R recorded trusted: {ds:?}");
+    }
+
+    /// Peer `i` commits what `f` puts in a mutation stamped `ms` before now, past its writer's
+    /// rules (a party writing with no authority, or backdating).
+    fn forged(lp: &mut LocalPeer, i: usize, ms: u64, f: impl FnOnce(&crate::engine::Tx<'_>, &mut crate::Mutation) -> crate::Result<()>) -> osis_base::CommitId {
+        let mut m = crate::Mutation::new();
+        lp.peers[i].engine.run(|tx| f(tx, &mut m)).unwrap();
+        m.ts = Some(osis_base::Ts::make(osis_base::Time(lp.peers[i].engine.wall().0 - ms), 0).unwrap());
+        m.unchecked();
+        lp.peers[i].engine.core.skip_writer_rules = true;
+        let c = lp.peers[i].commit(m).unwrap().unwrap();
+        lp.peers[i].engine.core.skip_writer_rules = false;
+        c
+    }
+
+    // spec/validity.md §5.2 Held first, a recorded side keeps the other side of its fork
+    // unrecorded (roles-model `a_recorded_side_keeps_the_other_side_of_its_fork_unrecorded`). H
+    // and X administer g, B (peer 3) reads it. H removes X (R); X, not having seen R, lowers H to
+    // write (D). B holds D, then R, a seed of D: it records D, whose seeds take R. X then
+    // backdates its own leave before R, so D applies nowhere and B's walk applies R, and a grant
+    // of B's stamped between, a seed of R. B records nothing for R: D cannot stand beside it.
+    // Fails where held first reads no recorded side.
+    #[test]
+    fn a_recorded_side_keeps_the_other_side_of_its_fork_unrecorded() {
+        let mut lp = synced(4);
+        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Admin)).unwrap();
+        }
+        lp.peers[0].engine.grant(&g, &tids[3], &grant(Role::Read)).unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(10_000);
+        let send = |lp: &mut LocalPeer, from: usize, cs: &[osis_base::CommitId]| {
+            for c in cs {
+                let pk = lp.peers[from].engine.package(c).unwrap().unwrap();
+                lp.deliver(3, &pk).unwrap();
+            }
+        };
+        let r = lp.peers[1].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap().commits;
+        lp.advance(1_000);
+        let d = lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: Some(grant(Role::Write)), retain: None }).unwrap().commits;
+        send(&mut lp, 2, &d);
+        send(&mut lp, 1, &r);
+        let e = &mut lp.peers[3].engine;
+        assert!(e.forks(64).0.iter().any(|f| d.contains(&f.commit) && f.side.is_some_and(|s| s.trust)), "D recorded");
+        let leave = forged(&mut lp, 2, 7_000, |tx, m| crate::flows::grants::removal(tx, m, g, tids[2]));
+        send(&mut lp, 2, &[leave]);
+        let e = &mut lp.peers[3].engine;
+        assert!(r.iter().any(|c| e.gives(c).unwrap()), "R applies at B");
+        let b = tids[3];
+        let s = forged(&mut lp, 2, 5_000, |tx, m| {
+            crate::flows::grants::reset_current(tx, m, g, b)?;
+            crate::flows::put_grant(m, g, b, &grant(Role::Write))
+        });
+        send(&mut lp, 2, &[s]);
+        let e = &mut lp.peers[3].engine;
+        assert!(e.core.ix.commits.contains_key(&s), "S held");
+        let ds = e.forks(64).0;
+        assert!(!ds.iter().any(|f| r.contains(&f.commit) && f.side.is_some_and(|s| s.trust)), "R not recorded: {ds:?}");
+    }
     // spec/validity.md §5.4 Fork lowerings: a part signed with no authority applies in no pass,
     // so it joins no fork. H and X read g, then administer it. H removes X (L); X, not having
     // seen L, removes H later (R). Peer 0 holds R first, then L: R is recorded and forks L.
