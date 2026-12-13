@@ -2018,6 +2018,26 @@ fn a_blob_known_before_it_is_shown_leaves_a_blind_stores_row_announced() {
     a_known_blob_refused_in_a_blind_store(false);
 }
 
+// spec/sync-judgement.md §4 (Wants): a node keeping S in a blind store takes a stamped entry only
+// under its head, its bytes held already (under another unit) or not: refused under its head, the
+// entry is taken once the head moves (world seed 525033211391: the bytes held, the want took
+// at once, was refused, and was never judged again, so the writer's wait never ended).
+#[test]
+fn a_refused_entry_whose_bytes_a_blind_store_holds_is_taken_once_its_head_moves() {
+    let (mut p, k) = Pair::kept();
+    let x = k.stamped(&mut p.a, 500, false);
+    let other = sid(1);
+    p.b.hold(other, Holding::Read);
+    assert_eq!(p.b.log(other, 500), x, "b holds its bytes under another unit");
+    p.join(k.id);
+    p.run();
+    let held = |p: &Pair| p.b.store.entry(&k.id, &x).unwrap().is_some();
+    assert!(!held(&p), "refused under its head");
+    p.b.store.serve(&k.child(1, 0xee));
+    p.run();
+    assert!(held(&p), "taken once its head moved");
+}
+
 // spec/sync-streams.md §4 (Refused), §3 (Durability): n peers each told a code 1 refusal, none
 // connected now and their records out of memory: a head move pulls S anew at each from its
 // record's rows and holds no place in memory after (a place lasts while its record is in memory),

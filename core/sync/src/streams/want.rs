@@ -25,9 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Want {
     No,
-    /// Its bytes are held (under another unit) and the engine does not know the blob, or S is kept
-    /// in a blind store: taken with them (as at its announcement, `pull::stage`, which a start or a failed take may have
-    /// passed).
+    /// Its bytes are held (under another unit) and the entry is wanted: taken with them (as at its
+    /// announcement, `pull::stage`, which a start or a failed take may have passed).
     Take,
     /// Fetched, in this fill-order class (`pull::class`).
     Fetch((u8, u64)),
@@ -97,20 +96,25 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
         return Want::No;
     }
     let Some((_, (wrap, stamp))) = known.announcements(s, b).into_iter().next() else { return Want::No };
-    if ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() {
-        return Want::Take;
-    }
+    let bytes_held = ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some();
     let fetch = |c: Option<(u8, u64)>| c.map_or(Want::No, Want::Fetch);
     match holding {
         // a node keeping S in a blind store takes stamped entries its head's write key verifies, and role
-        // entries it opens on their own signature (spec/sync-store.md §6)
+        // entries it opens on their own signature (spec/sync-store.md §6), its bytes held or not: a
+        // take it would refuse wants nothing until its head moves (so a want read only the bytes
+        // would take once, be refused, and never be judged again)
         Holding::Unread => {
             let takes = match &stamp {
                 Some(st) => ctx.store.stamp_refusal(s, b, &wrap, Some(st)).is_ok_and(|c| c == Code::OK),
                 None => ctx.ground.unread_opens(s, b, &wrap),
             };
-            if takes { fetch(class(Rank::Unopened, false)) } else { Want::No }
+            match (takes, bytes_held) {
+                (false, _) => Want::No,
+                (true, true) => Want::Take,
+                (true, false) => fetch(class(Rank::Unopened, false)),
+            }
         }
+        _ if bytes_held => Want::Take,
         // a record or list blob opened before counts while a source shows it: a fetch would
         // only open it again
         Holding::Read | Holding::Stub if ctx.ground.counted(s, b) => Want::No,
