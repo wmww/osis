@@ -1,9 +1,9 @@
 # A store's view re-judges the whole node per side at every change
-> Summary: Where a node keeps a forked thing in a blind store or pending, every change re-derives `sides::Readings`: per side, a trial switch that re-judges the whole node and rolls back. World seed 79 (OSIS_FULL, three forks) passes only after about 1,800 CPU-s, over the seed timeout. Cause checked. Fix: keep each side's reading as a maintained derivation, which waits on which sides a store keeps (issues/store-sides-found.md).
+> Summary: Where a node keeps a forked thing in a blind store or pending, every change re-derives `sides::Readings`: per side, a trial switch that re-judges the whole node and rolls back. World seed 79 (OSIS_FULL, three forks) costs about 150 CPU-s (626 G instructions), most of it this view. Cause checked. Fix: keep each side's reading as a maintained derivation, which waits on which sides a store keeps (issues/store-sides-found.md).
 > Priority: normal
 > Tags: engine, tests
 
-Replay: `OSIS_SEED_TIMEOUT_SECS=4000 OSIS_FULL=1 OSIS_WORLD_START=79 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain` passes (1,471 user + 304 sys CPU-s); at the default timeout it fails as hung, last in `sides::readings`. Not from the hold steps.
+Replay: `OSIS_FULL=1 OSIS_WORLD_START=79 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain` passes in about 150 CPU-s. The counts below were taken when it cost about 1,800.
 
 ## The work, counted (one thread, `costs` per world step)
 - The third fork step alone: 310 derivations of the readings, 1,466 whole-node re-judgings (`rejudge`), 99,547 commit judgements; the final quiet then about 2.5 derivations and 12 re-judgings per delivery, each re-judging the ~80 held commits and the waits' effects, about 1.5 s a delivery.

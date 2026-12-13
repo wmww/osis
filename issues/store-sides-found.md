@@ -16,7 +16,13 @@ No enumeration and no `SIDES_MAX`: one walk per distinct own side among the held
 ## What it rests on
 The claim: an epoch naming no side of a fork on a holder it boxes is blocked on every side. It holds by the rotation duty (built: notes/forks-principle.md, The rotation duty): at a node holding a fork, every current epoch of the forked thing naming no side as its reading takes it is blocked until the node rotates it, so what boxes the thing is blocked through the box, whichever lowering stands there (a key's removal and a lowering to a role depart nothing). `FN_nolemma` shows the rules fail `Served` without it; `FN_onesided` (no duty) fails, `FN_named` (the duty) passes. Tested: engine `rotation::tests_forks::a_fork_blocks_what_boxes_its_thing_on_every_side` and its key and lowering-to-a-role variants, judged by `blocked_epoch` at nodes on each side and in a trial of the other, derived epochs at the epoch of their mint admin they derive from.
 
-A derived epoch is blocked where its epoch of the mint admin is (spec/keys.md §11; `rotation::tests_forks::a_derived_epoch_is_blocked_where_its_root_is`). The store's head of a derived role (`heads::derived_write_keys`) reads the mint admin's current keysets: the head rule below must judge them blocked the same way.
+A derived epoch is blocked where its epoch of the mint admin is (spec/keys.md §11; `rotation::tests_forks::a_derived_epoch_is_blocked_where_its_root_is`).
+
+## What building it needs
+- **The model first**: `ForkNamed` has no pending node (notes/forks.md, Pending and ending: it too changes what an epoch's side means at a node, and walks per side) and covers epochs alone; a role entry's own side (Each operation) is defined nowhere yet. Both go in the model before code.
+- **Names to sides**: a fork's trusted side is named by its R, its untrusted side by each lowering in `Timeline::cannot_stand_beside` of R; an epoch's names are `members::named_fork_lowerings`, a derived epoch's its root's (`Core::derivation`).
+- **Path sides**: built nowhere. Per fork on the rotation commit's path (`members::commit_rests`), the side the path holds under: the walk with that fork trusted and untrusted, two walks per fork, never per assignment.
+- **Head rule**: `heads::head_of` drops only `uncovered` epochs; one blocked by the duty (`members::fork_unnamed`), and a derived head key whose root is so blocked (`heads::derived_write_keys`), still counts. The exact reading the model compares with (`Head(s)`) drops them.
 
 ## Costs (accepted by Tess)
 - A side with no rotation since a fork cannot open at stores until it rotates; it still fetches the entries that catch it up, and its writers are already blocked.
@@ -28,5 +34,3 @@ A derived epoch is blocked where its epoch of the mint admin is (spec/keys.md §
 - The peer stating its side at the open: each peer shows its trust set to every store, store-to-store pulls have none to give, and "an entry no side takes may be deleted" cannot be checked.
 - Rotations stating their side (`ForkSides` `stated`): the cliff moves to the count of rotators, with a privacy cost, a duty, and a side with no rotator unserved.
 - Enumerating only coherent sides: a removed party's own forks collapse where the honest removal is trusted, but parties it grants removing each other give 2^k distinct sides.
-
-Model it with the pending state (notes/forks.md, Pending and ending) first: both change what an epoch's side means at a node and both walk per side.
