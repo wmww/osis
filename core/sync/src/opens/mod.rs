@@ -1255,14 +1255,11 @@ impl Opens {
         // of them across its connections), without its peer's filter entries: one with none
         // keeps nothing there that its rows do not, so a dialer proving fresh link keys with no
         // role on any S costs memory only while connected
-        let unloaded = &mut self.unloaded;
-        self.records.retain(|id, r| {
-            let stays = !r.kept || held.contains(id) || !r.members.is_empty() || !r.opens.is_empty();
-            if !stays {
-                unloaded.push(*id);
-            }
-            stays
-        });
+        let leave: Vec<RecordId> = self.records.iter().filter(|(id, r)| r.kept && !held.contains(*id) && r.members.is_empty() && r.opens.is_empty()).map(|(id, _)| *id).collect();
+        for id in leave {
+            // with what indexes it: its proofs of an open served out (`held_points`)
+            self.forget_record(id, Source::Record(id));
+        }
         for (_, r) in self.records.iter_mut().filter(|(id, r)| r.kept && !held.contains(*id)) {
             if let Some(p) = r.peer.as_mut().filter(|p| p.held) {
                 p.values = Arc::default();
@@ -1454,6 +1451,14 @@ impl Opens {
     #[doc(hidden)]
     pub fn records_in_memory(&self) -> usize {
         self.records.len()
+    }
+
+    /// Tests only: the records an index names (`held`, `held_points`, `said_by`) that are not in
+    /// memory. Invariant: none.
+    #[doc(hidden)]
+    pub fn records_indexed_gone(&self) -> usize {
+        let ids: BTreeSet<&RecordId> = self.held.values().chain(self.held_points.values()).chain(self.said_by.values()).flatten().collect();
+        ids.into_iter().filter(|id| !self.records.contains_key(*id)).count()
     }
 
     /// Tests only: `RECORD_BUDGET` as this node keeps it.

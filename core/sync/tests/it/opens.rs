@@ -4020,6 +4020,32 @@ fn told_and_asked(p: &mut Pair) -> (usize, usize) {
     (told, asked)
 }
 
+// spec/sync-opens.md §3 (records in memory): a kept record leaving memory leaves every index of
+// it. One whose open was served out holds proofs and no open or member, so it leaves at the
+// flush after its connection ends (failed while its proofs kept it indexed under their sharing
+// point: named there for good once evicted).
+#[test]
+fn a_record_served_out_leaves_memory_with_its_index() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.table.set(S, Some(reader(&s0, &[])));
+    b.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+    for (n, st) in [(0, &s0), (1, &s1)] {
+        b.table.epochs.insert(st.pk(), n);
+        b.table.epochs.insert(st.read, n);
+    }
+    b.table.removed.insert(S.tid);
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    served(&mut p.b, p.cb, S);
+    p.b.settle();
+    p.run();
+    assert!(!p.b.open(p.cb, &S), "served out");
+    p.close();
+    p.b.flush();
+    assert_eq!((p.b.opens.records_in_memory(), p.b.opens.records_indexed_gone()), (0, 0));
+}
+
 // spec/sync-opens.md §5 (HeadMoved: owed where P is not served whole to the peer), §6 (Served
 // out: a role's return ends it): a removed reader behind its source is served out, the source's
 // open closing; granted again, the open is back outdated with no exchange, and the grant's claim
