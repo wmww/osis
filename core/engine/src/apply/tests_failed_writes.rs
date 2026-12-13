@@ -142,10 +142,10 @@ fn a_removal_owing_an_addendum() {
 }
 
 // spec/commits.md §4 (Apply: a transaction that fails or is refused leaves the node as it was,
-// waits included): a transaction or step that fails leaves nothing due that it brought. A wait
-// kept for commit C, unknown here, and its trees asked, in a transaction that then fails, and in
-// a step that fails inside one that commits: no blob is wanted for C, no trees are due, nothing
-// is due by the clock, and the next wake is as it was.
+// waits included): a transaction or step that fails leaves nothing due that it brought. Commit
+// C's trees asked, in a transaction that then fails, and in a step that fails inside one that
+// commits: no trees are due, nothing is due by the clock, and the next wake is as it was (a
+// walk's frontier: `tests_paged::a_walk_rolled_back_lacks_its_page_again`).
 #[test]
 fn a_failed_transaction_leaves_no_wait_due_for_what_it_brought() {
     let mut lp = LocalPeer::fresh(1, T0);
@@ -153,12 +153,11 @@ fn a_failed_transaction_leaves_no_wait_due_for_what_it_brought() {
     let before = e.clock_next();
     let c = CommitId([7; 32]);
     let waits = |tx: &mut crate::engine::Tx<'_>| -> crate::Result<()> {
-        crate::apply::walks::wait_part(tx, &c, 0, &[], false)?;
         crate::apply::walks::trees_of(tx.core, c);
         Err(crate::Error::Misuse("fails"))
     };
     assert!(e.run(waits).is_err());
-    let idle = |e: &mut crate::Engine| e.blob_wants().unwrap().missing.is_empty() && e.core.ix.walk_trees.is_empty() && !e.timers_due();
+    let idle = |e: &mut crate::Engine| e.core.ix.walk_trees.is_empty() && !e.timers_due();
     assert!(idle(e), "a failed transaction");
     assert_eq!(e.clock_next(), before, "a failed transaction");
     e.run(|tx| {
