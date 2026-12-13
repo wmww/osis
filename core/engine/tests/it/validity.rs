@@ -4968,16 +4968,13 @@ fn a_superseder_purged_where_every_holder_dropped_what_it_superseded() {
     }
 }
 
-// spec/sync-compaction.md §2 Superseded parts: as `a_superseder_purged_brings_back_what_it_superseded`,
-// but Bob's first set also appends to his log in the same commit, so the reader keeps that commit
-// known for its log part while its `k` part is dropped as superseded. Bob purges the second set:
-// the reader fetches the `k` part again (it does not come as a new commit).
-#[test]
-fn a_superseder_purged_brings_back_a_part_of_a_commit_still_held() {
-    let (mut lp, d, _, _) = setup();
-    let r = push_reader(&mut lp, d, 77);
+/// As `superseded_at_a_reader`, but Bob's first set also appends to his log in the same commit,
+/// so the reader keeps that commit known for its log part while its `k` part is dropped as
+/// superseded: the reader and the second set.
+fn superseded_part_of_a_held_commit(lp: &mut LocalPeer, d: Tid) -> (usize, osis_base::CommitId) {
+    let r = push_reader(lp, d, 77);
     lp.sync_all().unwrap();
-    bob_sets(&mut lp, d, "zero", &[0, r]);
+    bob_sets(lp, d, "zero", &[0, r]);
     // "one" and a log entry, in one commit
     lp.advance(10);
     let mut m = Mutation::new();
@@ -4991,13 +4988,35 @@ fn a_superseder_purged_brings_back_a_part_of_a_commit_still_held() {
     for i in [0, r] {
         lp.peers[i].engine.ingest_memory(&bl).unwrap();
     }
-    let q = bob_sets(&mut lp, d, "two", &[r]);
+    let q = bob_sets(lp, d, "two", &[r]);
     assert!(lp.peers[r].engine.memory_commits().iter().any(|h| h.0 == one && h.1 == 1), "the reader holds only the log part of the first set");
+    (r, q)
+}
+
+// spec/sync-compaction.md §2 Superseded parts: Bob purges the second set of
+// `superseded_part_of_a_held_commit`: the reader fetches the `k` part again (it does not come
+// as a new commit).
+#[test]
+fn a_superseder_purged_brings_back_a_part_of_a_commit_still_held() {
+    let (mut lp, d, _, _) = setup();
+    let (r, q) = superseded_part_of_a_held_commit(&mut lp, d);
     let item = lp.peers[1].engine.purge_item(&q, d, osis_base::Ak::new(osis_schema::RawKey::ak(&EMAP)).unwrap()).unwrap();
     let mut m = Mutation::new();
     m.set(d, &osis_schema::core_types::PURGE, &lp.peers[1].engine.wall()).unwrap();
     m.purge(item);
     lp.peers[1].commit(m).unwrap();
+    both_read_the_first_set(&mut lp, d, r);
+}
+
+// spec/sync-compaction.md §2 Superseded parts: Alice removes Bob, so the second set of
+// `superseded_part_of_a_held_commit` turns invalid at the reader: the reader fetches the `k`
+// part again, its commit still known.
+#[test]
+fn a_superseder_turning_invalid_brings_back_a_part_of_a_commit_still_held() {
+    let (mut lp, d, b, _) = setup();
+    let (r, _) = superseded_part_of_a_held_commit(&mut lp, d);
+    lp.advance(10);
+    remove(&mut lp, 0, d, b);
     both_read_the_first_set(&mut lp, d, r);
 }
 

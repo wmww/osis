@@ -644,9 +644,9 @@ impl<U: Udp> RelayServer<U> {
                     c.close();
                     return;
                 };
+                // its registrations go as its serving loop ends, the connection closed
                 let oldest = st.conns.iter().find(|(_, (s, _))| *s == v).map(|(i, _)| *i);
-                if let Some((i, (_, vc))) = oldest.and_then(|i| st.conns.remove(&i).map(|e| (i, e))) {
-                    st.regs.retain(|_, r| r.0 != i);
+                if let Some((_, vc)) = oldest.and_then(|i| st.conns.remove(&i)) {
                     vc.close();
                 }
             }

@@ -801,6 +801,8 @@ mod keys_tests {
             osis_crdt::Fragment::wrap(&[(osis_crdt::Step::Field(0), None, None)], f)
         };
         assert_eq!(super::super::validity::secrets_role(&rm(Some(&read)), &|_| true), Role::Write, "a read box's removal: at least write");
+        let readers = osis_crdt::Fragment::wrap(&[(osis_crdt::Step::Field(crate::flows::READERS), None, None)], osis_crdt::reset_entries(&w, &[(dot.clone(), read.to_value())]));
+        assert_eq!(super::super::validity::secrets_role(&readers, &|_| true), Role::Write, "a reader box's removal too: no entry of its own");
         assert_eq!(super::super::validity::secrets_role(&rm(Some(&admin)), &|_| true), Role::Admin);
         assert_eq!(super::super::validity::secrets_role(&rm(None), &|_| true), Role::Admin, "key-erased");
         // the decoded-secrets fast path never reads a reset key as gone: it may have another
