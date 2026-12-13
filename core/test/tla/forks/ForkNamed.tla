@@ -15,7 +15,7 @@
 \* Exact reading of side s: an epoch is established where every literal holds;
 \* current where established and listed by no epoch established there; a head
 \* where current and not blocked by a fork it names no side of (a path literal
-\* names nothing). A role entry gives where every literal holds.
+\* names nothing). A role entry is valid where every literal holds.
 \*
 \* Blocking: a fork is a departure on every side from a holder every epoch of
 \* the role boxes (the lemma), so an epoch naming no side of a blocking fork is
@@ -25,7 +25,7 @@
 \* (a node holding a fork rotates every role of the forked thing naming its
 \* side) they block on every side.
 \*
-\* The node: dflt, any fixed trust of the forks an epoch does not name (a store's
+\* The node: dflt, any fixed trust of what an epoch does not name (a store's
 \* own reading, or a pending node's recorded sides): chosen at Init, so every
 \* invariant holds for every choice.
 \*
@@ -65,7 +65,7 @@ Rcs == DOMAIN rc
 \* the forks blocking on side s
 Blocks(s) == {f \in live \ NB : f \notin OneSided \/ Duty \/ f \notin s}
 ReqF(L) == {r[1] : r \in L}
-\* the forks an epoch names (a path literal names nothing: the duty blocks it)
+\* Named(e): whose sides e names (a path literal names nothing: the duty blocks it)
 Named(e) == {r[1] : r \in {x \in ye[e].req : x[3] = "name"}}
 Consistent(L) == ~\E a, b \in L : a[1] = b[1] /\ a[2] # b[2]
 Holds(s, L) == \A r \in L : (r[1] \in s) = r[2]
@@ -184,7 +184,7 @@ DelExact == \A k \in StoreHead \cap ExactHead :
 Lineage == Rule # "enum" => \A e \in Eps :
   {j \in Eps : e \in ye[j].lists /\ Own(j) /\ Est(Side(Lits(j)), j)}
     = {j \in Eps : e \in ye[j].lists /\ \E s \in AllSides : Est(s, j)}
-\* whether a role entry gives: on its own side
+\* whether a role commit gives: on its own side
 GivesExact == Rule # "enum" => \A c \in Rcs :
   (Consistent(rc[c].req) /\ Gives(Side(rc[c].req), c)) = \E s \in AllSides : Gives(s, c)
 \* a peer opening under head sync epoch e: its role on the thing on e's side
