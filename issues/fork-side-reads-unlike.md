@@ -1,7 +1,7 @@
 # A fork's side reads unlike at quiet
 > Summary: A pre-fork write valid on both sides of a fork can end up, on one side, held only by a node that may not log it (it unwrapped its blob only under the other side's epoch), while the other side dropped every passable copy as covered by its own snapshot: that side reads unlike for good. Cause checked; the fix needs a rule change.
 > Priority: normal
-> Tags: osis, engine, sync, keys, tess-call
+> Tags: osis, engine, sync, keys
 
 Found by the world driver, seed 505300658765 (`promises::promises_hold_of_any_history_plain`), failing up to 1d6bc92250:
 
@@ -20,7 +20,7 @@ Parties 2 and 3 (`Fork(1, 2, 3, ..)`), node 1 a writer, node 0 a reader.
 
 Each step follows the spec as written. The gap is between the header clause, exclusion, and covers judged per side.
 
-## Directions (Tess)
+## Directions (to settle by model: both keep the promises; pick the one the fork model passes)
 - Header clause: also accept a section of the commit genuinely opened under an established read epoch of its thing. Node 0's epoch-2 opening shows that the writer gave the content, header included, to epoch 2's holders.
 - Or covers: a node that lists a fork keeps a body that is covered only by snapshots another side of that fork excludes.
 - Either way, a reader on one side must never hold and read a body it may not pass on to its own side.
