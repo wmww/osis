@@ -4,7 +4,7 @@
 > Tags: api, cli, proto, transport, security
 
 ## Not built
-- **`thin-profile`** (Tess's decision: a default `store` feature on `osis`, outside notes/architecture.md §4's networking-only rule): `--no-default-features` keeps base, crypto, crdt, schema, commit, proto, transport and the port client; `connect`/`connect_socket` without a store; a gate step `cargo check -p osis --no-default-features`. `Inner` holds an engine, so the socket client's scratch store goes first and every API method's `Local` arm moves behind the feature.
+- **`thin-profile`** (Tess's decision: a default `store` feature on `osis`, outside notes/architecture.md §4's networking-only rule): `--no-default-features` keeps base, crypto, crdt, schema, commit, proto, transport and the port client; `connect` without a store; a gate step `cargo check -p osis --no-default-features`. `Inner` holds an engine, so the socket client's scratch store goes first and every API method's `Local` arm moves behind the feature.
 - **`client-cache`**: no need shown (a read is one round trip; `on_change` already carries each value). If built: cached values only for live-subscribed aspects, invalidated when the subscription lapses, no write-through.
 - Network clients ship only with a client listener key that does not rotate with reach.
 

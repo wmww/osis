@@ -97,7 +97,7 @@ impl Config {
 }
 
 /// How one `Osis` handle behaves, whether its data is here or at another node: all of a thin
-/// client's config (`Osis::connect`, `connect_socket`), and `Config::app` of a node.
+/// client's config (`Osis::connect`), and `Config::app` of a node.
 #[derive(Clone)]
 pub struct AppConfig {
     /// The most a read holds, in bytes: of the value's canonical bytes, of what its links decode
@@ -191,7 +191,7 @@ pub(crate) struct Inner {
     pub store_dir: Option<std::path::PathBuf>,
     /// Futures waiting on sync (`wait_synced`, `redeem`): polled again after each step.
     pub waiters: Mutex<Vec<std::task::Waker>>,
-    /// A thin client (`Osis::connect`, `connect_socket`): its node's answers to who it is. Its
+    /// A thin client (`Osis::connect`): its node's answers to who it is. Its
     /// own engine is a scratch one no call reads.
     pub thin: std::sync::OnceLock<crate::port::client::Thin>,
     /// Some node is connected or some sync unit sourced elsewhere: only then is a source looked up

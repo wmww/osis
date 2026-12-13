@@ -164,10 +164,10 @@ fn close_returns_once_the_driver_is_gone() {
             let _ = &kept;
         }));
         let db = osis::internals::create(o).unwrap();
-        db.listen_socket().unwrap();
+        db.listen(&[osis::socket_url(&dir.0).unwrap()]).unwrap();
         // a client's arrival is a step of the driver's; the client's own outcome does not matter
         let path = dir.0.clone();
-        let client = std::thread::spawn(move || drop(block_on(Osis::connect_socket(&path, osis::AppConfig::default()))));
+        let client = std::thread::spawn(move || drop(block_on(Osis::connect(&[osis::NodeLogin::Socket(osis::socket_url(&path).unwrap())], osis::AppConfig::default()))));
         stepped_rx.recv().unwrap();
         assert_eq!((db.close().unwrap(), Arc::strong_count(&hook)), (osis::Close::Closed, 1), "{name}: closed, the driver's hook dropped");
         client.join().unwrap();
@@ -214,8 +214,8 @@ fn socket_dir_rules() {
 }
 
 // spec/sync-transport.md §3 (`peer://`), §6 (main session): a node with direct sync starts its dialable listener on the fixed port or, held by another node of this host, on
-// any; its client socket is added beside it, and listening at a URL after (as `osis serve` does)
-// works on both nodes.
+// any; listening at its client socket and a URL beside it (as `osis serve` does) works on both
+// nodes.
 #[test]
 fn two_nodes_of_one_host_listen() {
     let dirs = [Dir::new("listen-a"), Dir::new("listen-b")];
@@ -227,9 +227,8 @@ fn two_nodes_of_one_host_listen() {
             osis::internals::create(o).unwrap()
         })
         .collect();
-    for db in &dbs {
-        db.listen_socket().unwrap();
-        db.listen(&["quic://127.0.0.1:0".parse().unwrap()]).unwrap();
+    for (db, d) in dbs.iter().zip(&dirs) {
+        db.listen(&[osis::socket_url(&d.0).unwrap(), "quic://127.0.0.1:0".parse().unwrap()]).unwrap();
     }
     for db in dbs {
         assert_eq!(db.close().unwrap(), osis::Close::Closed);

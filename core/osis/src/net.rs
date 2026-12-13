@@ -180,9 +180,7 @@ impl Net {
                 let key = secret.public_key();
                 net.listen(*index, key);
                 let urls = urls.unwrap_or_default();
-                if set == Listening::Socket {
-                    lock(&net.0).sockets.extend(urls.iter().map(|u| (u.clone(), *index)));
-                }
+                lock(&net.0).sockets.extend(urls.iter().filter(|u| crate::sources::is_socket(u)).map(|u| (u.clone(), *index)));
                 Ok(urls.into_iter().map(|url| osis_blob::Address { url, key }).collect())
             }
             Net::Driver { ctl, .. } => {
@@ -246,28 +244,14 @@ impl crate::Osis {
         Ok(())
     }
 
-    /// Serves clients on this store's own unix socket: processes of this uid that connect
-    /// (`Osis::connect_socket` with this store's directory) act as this node itself, with
-    /// no authentication (there is no security boundary between them); the kernel refuses
-    /// others. `Invalid` for a store in memory (no directory names it); `Storage` when the
-    /// socket's directory is not safely this user's; `Network` without a runtime. Returns the
-    /// socket's path, accepting clients from then on.
-    pub fn listen_socket(&self) -> Result<std::path::PathBuf> {
-        self.local("listen_socket")?;
-        let Some(dir) = &self.inner.store_dir else { return Err(Error::Invalid("a store in memory has no client socket".into())) };
-        let path = crate::sources::socket_path(dir)?;
-        let url = osis_transport::unix::url_of(&path);
-        let secret = self.locked(|l| StaticSecret::from_bytes(*l.secret.as_bytes()));
-        self.inner.net.listen(Listening::Socket, Some(vec![url]), secret)?;
-        Ok(path)
-    }
-
-    /// Listens at `urls` (`quic://example.org:4040`) under this node's one key: other nodes sync
-    /// with it there, and clients use it as the things they authenticate for (`add_client`). Returns
-    /// each address (with its real port) to hand out. Replaces the listeners of an earlier call;
-    /// no URL stops them. Direct sync's own listener and the client socket are not this call's:
-    /// they stay. Needs a runtime. Listening does not last past this process: call it at each
-    /// start.
+    /// Listens at `urls` under this node's one key. At a `quic://example.org:4040` (or other
+    /// network) URL other nodes sync with it, and clients use it as the things they authenticate
+    /// for (`add_client`). At a `unix://` path (`socket_url` names a store's) only processes of
+    /// this user connect, each acting as this node itself (`NodeLogin::Socket`): there is no
+    /// security boundary within a user. Returns each address (with its real port) to hand out.
+    /// Replaces the listeners of an earlier call; no URL stops them. Direct sync's own listener
+    /// is not this call's: it stays. Needs a runtime. Listening does not last past this
+    /// process: call it at each start.
     pub fn listen(&self, urls: &[crate::Url]) -> Result<Vec<crate::Address>> {
         self.local("listen")?;
         let secret = self.locked(|l| StaticSecret::from_bytes(*l.secret.as_bytes()));
@@ -474,7 +458,7 @@ struct Fabric {
     accepted: u64,
     /// Nodes cut off from the network: dials to and from them fail.
     offline: std::collections::BTreeSet<usize>,
-    /// Client sockets by URL (`Osis::listen_socket`), and the accepted ends of connections
+    /// Client sockets by URL (`Osis::listen` at a `unix://` URL), and the accepted ends of connections
     /// dialed there: main sessions (spec/sync-transport.md §6).
     sockets: BTreeMap<String, usize>,
     main: std::collections::BTreeSet<(usize, ConnId)>,

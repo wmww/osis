@@ -66,8 +66,6 @@ pub enum Listening {
     Dialable,
     /// The URLs the app listens at (`Osis::listen`).
     Urls,
-    /// The client socket (`Osis::listen_socket`).
-    Socket,
 }
 
 /// A listener serving: `serve` hands its sessions to `fwd`, which reports them; aborting `fwd`

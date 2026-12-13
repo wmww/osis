@@ -272,7 +272,7 @@ fn a_removed_node_acts_for_no_account() {
         let mut app = osis::AppConfig::default();
         app.internals.net = Some(net.clone());
         app.internals.clock = Some(c.clone());
-        drive(net, Osis::connect(&[osis::NodeLogin { addr, secret: secret.clone() }], app)).unwrap()
+        drive(net, Osis::connect(&[osis::NodeLogin::Client { addr, secret: secret.clone() }], app)).unwrap()
     };
     let cl = client(&net, &b);
     assert_eq!(Account::of(&b).unwrap(), Some(*a));

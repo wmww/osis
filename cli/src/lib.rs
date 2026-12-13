@@ -196,7 +196,7 @@ pub(crate) fn wait_bound(g: &Global) -> anyhow::Result<Option<Duration>> {
 /// The connection `--connect ADDR --connect-secret FILE` asks for.
 fn connect_flags(g: &Global) -> anyhow::Result<Option<osis::NodeLogin>> {
     let (Some(addr), Some(file)) = (&g.connect, &g.connect_secret) else { return Ok(None) };
-    Ok(Some(osis::NodeLogin { addr: addr.parse()?, secret: read_secret(file)? }))
+    Ok(Some(osis::NodeLogin::Client { addr: addr.parse()?, secret: read_secret(file)? }))
 }
 
 /// A client's secret file: 64 hex digits.
@@ -256,7 +256,8 @@ fn open(sel: &Store, g: &Global, net: Network, use_daemon: bool) -> anyhow::Resu
 /// is this node, not another: reaching it is bounded by sync's dial and stall bounds, never
 /// `--timeout`, which bounds waits on other nodes alone.
 fn daemon(d: &Path, g: &Global) -> anyhow::Result<Osis> {
-    crate::cmd::within(None, Osis::connect_socket(d, app_config(g))).map_err(|e| match e {
+    let url = osis::socket_url(d).map_err(|e| anyhow::Error::new(e).context("store in use; reaching its daemon"))?;
+    crate::cmd::within(None, Osis::connect(&[osis::NodeLogin::Socket(url)], app_config(g))).map_err(|e| match e {
         Error::Network(_) => anyhow::Error::new(e).context(Error::InUse),
         e => anyhow::Error::new(e).context("store in use; reaching its daemon"),
     })
@@ -267,15 +268,14 @@ fn daemon(d: &Path, g: &Global) -> anyhow::Result<Osis> {
 fn client_of_node(g: &Global) -> anyhow::Result<Osis> {
     let (Some(addr), Some(file)) = (&g.node, &g.client_secret) else { return Err(usage("--node needs --client-secret")) };
     let secret = read_secret(file)?;
-    let login = osis::NodeLogin { addr: addr.parse()?, secret };
+    let login = osis::NodeLogin::Client { addr: addr.parse()?, secret };
     Ok(crate::cmd::within(wait_bound(g)?, Osis::connect(&[login], app_config(g)))?)
 }
 
-/// Serves the client port while `serve` runs, on the store's socket, returning its path. A memory
-/// store has none.
-pub(crate) fn listen(sel: &Store, db: &Osis) -> anyhow::Result<Option<PathBuf>> {
-    let Store::Dir(_) = sel else { return Ok(None) };
-    match db.listen_socket() {
+/// Where `serve` serves the client port: the store's socket. A memory store has none.
+pub(crate) fn socket(sel: &Store) -> anyhow::Result<Option<osis::Url>> {
+    let Store::Dir(d) = sel else { return Ok(None) };
+    match osis::socket_url(d) {
         // a socket directory another user made first (no XDG_RUNTIME_DIR, `/tmp/osis-<uid>`) costs
         // the clients, never the daemon
         Err(Error::Storage(e)) => {

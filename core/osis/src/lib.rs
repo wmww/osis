@@ -346,14 +346,14 @@
 //!
 //! # Using a node from another program
 //! A client is a program using a node from outside its process. A thin client has no store of its
-//! own: `Osis::connect` and `Osis::connect_socket` make one, and it reads and writes at the node as if
-//! it were local. A node can be a client too (`Osis::connect_node`).
+//! own: `Osis::connect` makes one, and it reads and writes at the node as if it were local. A
+//! node can be a client too (`Osis::connect_node`).
 //! ```no_run
 //! # use osis::{AppConfig, NodeLogin, Osis};
 //! # async fn demo(node: &Osis, addr: osis::Address) -> osis::Result<()> {
 //! let (thing, secret) = node.add_client(node.node(), None)?;
 //! // on the other program, given `addr` and `secret`:
-//! let client = Osis::connect(&[NodeLogin { addr, secret }], AppConfig::default()).await?;
+//! let client = Osis::connect(&[NodeLogin::Client { addr, secret }], AppConfig::default()).await?;
 //! assert_eq!(client.author(), thing);
 //! assert!(!client.has_store());
 //! # Ok(()) }
@@ -502,7 +502,7 @@ pub use read::{AspectRef, Grant, Grants, PathRef, Stamp};
 pub use retention::History;
 pub use share::{Address, GrantOpts, Holder, HolderKind, Keys, LinkId, LinkInfo, Link, LinkOpts, Reads, SetRoleOpts, Url};
 pub use syncing::{Status, SyncScope, SyncState, ThingSync};
-pub use sources::{NodeLogin, Source};
+pub use sources::{NodeLogin, Source, socket_url};
 pub use text::{Splice, TextSession};
 pub use commits::{Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 pub use value_type::{NestedType, RecordField, TypeCase, ValueType};

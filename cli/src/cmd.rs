@@ -1302,17 +1302,20 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
 }
 
 fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
-    let urls = listen.iter().map(|u| u.parse()).collect::<osis::Result<Vec<osis::Url>>>()?;
+    let mut urls = listen.iter().map(|u| u.parse()).collect::<osis::Result<Vec<osis::Url>>>()?;
     let db = ctx.db.clone();
     // other invocations on this store become its clients (notes/cli.md Design)
-    let socket = crate::listen(&ctx.sel, &db)?;
+    let socket = crate::socket(&ctx.sel)?;
+    urls.extend(socket.clone());
     for a in if urls.is_empty() { Vec::new() } else { db.listen(&urls).map_err(|e| exit(6, format!("listen: {e}")))? } {
-        ctx.one("address", a)?;
+        if socket.as_ref() != Some(&a.url()) {
+            ctx.one("address", a)?;
+        }
     }
     // the socket's line says the daemon takes clients: a command run before would open the store
     // itself
-    if let Some(p) = socket {
-        ctx.one("socket", p.display())?;
+    if let Some(u) = socket {
+        ctx.one("socket", u)?;
     }
     ctx.out.flush()?;
     // the address lines above are a hard failure; the notifications after them are best effort (a

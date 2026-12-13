@@ -28,14 +28,40 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-/// How to log in to a node (`Osis::connect`, `Osis::connect_node`): where it is and what proves
-/// who this client is there. The node says which thing that makes it (`Osis::author`).
+/// How to log in to a node (`Osis::connect`, `Osis::connect_node`), and as what.
 #[derive(Clone, Debug)]
-pub struct NodeLogin {
-    /// Where it is.
-    pub addr: Address,
-    /// What proves who this client is.
-    pub secret: crate::ClientSecret,
+pub enum NodeLogin {
+    /// At `addr`, as the client `secret` proves (`Osis::add_client`): the node says which thing
+    /// that makes it (`Osis::author`).
+    Client {
+        /// Where the node is.
+        addr: Address,
+        /// What proves who this client is.
+        secret: crate::ClientSecret,
+    },
+    /// On a `unix://` URL the node listens at (`Osis::listen`), as the node itself: the kernel
+    /// lets in only processes of the node's own user.
+    Socket(crate::Url),
+}
+
+impl NodeLogin {
+    /// Where to dial and the secret to show (none on a socket).
+    fn parts(&self) -> Result<(Address, Option<crate::ClientSecret>)> {
+        match self {
+            NodeLogin::Client { addr, .. } if is_socket(&addr.0.url) => Err(Error::Invalid(format!("{addr}: a socket takes no secret (NodeLogin::Socket)"))),
+            NodeLogin::Client { addr, secret } => Ok((addr.clone(), Some(secret.clone()))),
+            NodeLogin::Socket(url) if !is_socket(&url.0) => Err(Error::Invalid(format!("{url}: not a unix:// URL"))),
+            NodeLogin::Socket(url) => {
+                let uid = osis_transport::unix::own_uid().map_err(|e| Error::Network(e.to_string()))?;
+                Ok((Address(osis_blob::Address { url: url.0.clone(), key: osis_transport::unix::uid_key(uid) }), None))
+            }
+        }
+    }
+}
+
+/// Whether `url` names a unix socket.
+pub(crate) fn is_socket(url: &str) -> bool {
+    url.starts_with("unix://")
 }
 
 /// Where a thing is read and written (`Osis::set_source`): here, or at another node.
@@ -94,8 +120,7 @@ fn split(l: &mut Locked, t: Tid, at: &Address) -> Result<Option<Tid>> {
 }
 
 impl ReadOnly {
-    /// Whether this handle has a store of its own: `false` on a thin client (`connect`,
-    /// `connect_socket`).
+    /// Whether this handle has a store of its own: `false` on a thin client (`connect`).
     pub fn has_store(&self) -> bool {
         self.inner.thin.get().is_none()
     }
@@ -229,27 +254,15 @@ fn scratch(mut cfg: AppConfig) -> Result<Osis> {
 }
 
 impl Osis {
-    /// Makes a thin client of the node running on the store at `store_dir`, over its unix socket
-    /// (`Osis::listen_socket`), acting as the node itself.
-    pub async fn connect_socket(store_dir: &Path, cfg: AppConfig) -> Result<Osis> {
-        let url = osis_transport::unix::url_of(&socket_path(store_dir)?);
-        let uid = osis_transport::unix::own_uid().map_err(|e| Error::Network(e.to_string()))?;
-        let addr = Address(osis_blob::Address { url, key: osis_transport::unix::uid_key(uid) });
-        Osis::thin(&[(addr, None)], cfg).await
-    }
-
-    /// Makes a thin client of the nodes it logs in to, each dialed at its address, which pins the
-    /// node's key: every call goes to them, as the thing a login makes this program act as (`author()`).
+    /// Makes a thin client of the nodes it logs in to: every call goes to them, as the thing a
+    /// login makes this program act as (`author()`). A login's address pins the node's key.
     /// Several logins must make it one thing (`Invalid` otherwise); a thing goes to the first
     /// node holding it.
     pub async fn connect(logins: &[NodeLogin], cfg: AppConfig) -> Result<Osis> {
         if logins.is_empty() {
             return Err(Error::Invalid("connect needs a node to log in to".into()));
         }
-        if let Some(l) = logins.iter().find(|l| l.addr.0.url.starts_with("unix://")) {
-            return Err(Error::Invalid(format!("{}: a socket takes no secret (connect_socket)", l.addr)));
-        }
-        let all: Vec<_> = logins.iter().map(|l| (l.addr.clone(), Some(l.secret.clone()))).collect();
+        let all = logins.iter().map(NodeLogin::parts).collect::<Result<Vec<_>>>()?;
         Osis::thin(&all, cfg).await
     }
 
@@ -269,12 +282,14 @@ impl Osis {
         Ok(db)
     }
 
-    /// Makes this node a client of the node at `login`'s address, beside its own store:
-    /// `set_source` can then read things there. Lasts until `disconnect_node` or
-    /// this handle closes; a connection lost is dialed again.
+    /// Makes this node a client of the node `login` names, beside its own store: `set_source`
+    /// can then read things there. Lasts until `disconnect_node` or this handle closes; a
+    /// connection lost is dialed again. `Invalid` for a socket: a node is another node's client
+    /// only as a client thing of it.
     pub async fn connect_node(&self, login: &NodeLogin) -> Result<()> {
         self.local("connect_node")?;
-        self.add_remote(login.addr.clone(), Some(login.secret.clone())).await.map(drop)
+        let NodeLogin::Client { addr, secret } = login else { return Err(Error::Invalid("connect_node needs NodeLogin::Client".into())) };
+        self.add_remote(addr.clone(), Some(secret.clone())).await.map(drop)
     }
 
     /// Moves where `thing` and what it holds are read and written, between this node and a node
@@ -368,14 +383,16 @@ impl Osis {
     }
 }
 
-/// The path of the client socket of the store at `store` (`Osis::listen_socket`,
-/// `Osis::connect_socket`): under `$XDG_RUNTIME_DIR/osis/`, else `/tmp/osis-<uid>/` (made 0700 and
-/// checked), named by a hash of the store's path.
-pub fn socket_path(store: &Path) -> Result<std::path::PathBuf> {
-    socket_path_under(std::env::var_os("XDG_RUNTIME_DIR").as_deref().map(Path::new), store)
+/// The URL of the client socket of the store at `store`: a `unix://` path under
+/// `$XDG_RUNTIME_DIR/osis/`, else `/tmp/osis-<uid>/` (made 0700 and checked), named by a hash
+/// of the store's path. Where a node on that store listens for its own user's programs
+/// (`Osis::listen`) and they find it (`NodeLogin::Socket`).
+pub fn socket_url(store: &Path) -> Result<crate::Url> {
+    let path = socket_path_under(std::env::var_os("XDG_RUNTIME_DIR").as_deref().map(Path::new), store)?;
+    osis_transport::unix::url_of(&path).parse()
 }
 
-/// `socket_path` under `runtime_dir` (`None`: `/tmp/osis-<uid>/`).
+/// The socket path `socket_url` gives, under `runtime_dir` (`None`: `/tmp/osis-<uid>/`).
 pub fn socket_path_under(runtime_dir: Option<&Path>, store: &Path) -> Result<std::path::PathBuf> {
     let uid = osis_transport::unix::own_uid().map_err(|e| Error::Storage(e.to_string()))?;
     let dir = match runtime_dir.filter(|d| !d.as_os_str().is_empty()) {

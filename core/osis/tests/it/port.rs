@@ -1,5 +1,5 @@
 //! The client port end to end (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6,
-//! spec/sync-set.md §4): thin clients (`Osis::connect`, `connect_socket`) and sync unit sources
+//! spec/sync-set.md §4): thin clients (`Osis::connect`) and sync unit sources
 //! (`connect_node`, `set_source`) against nodes on one in-process test network
 //! (`internals::ManualNet`), one manual clock. A call on the test network runs it until quiet.
 
@@ -38,7 +38,7 @@ fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
 }
 
 fn connect(net: &ManualNet, c: &Arc<ManualClock>, addr: &osis::Address, secret: &ClientSecret) -> osis::Result<Osis> {
-    ready(Osis::connect(&[NodeLogin { addr: addr.clone(), secret: secret.clone() }], app(net, c)))
+    ready(Osis::connect(&[NodeLogin::Client { addr: addr.clone(), secret: secret.clone() }], app(net, c)))
 }
 
 fn v() -> DynamicAspectKey {
@@ -231,7 +231,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.links().map(drop));
     u(cl.listen(&[]).map(drop));
     u(cl.at(t, v()).path(osis::p![]).edit_text().map(drop));
-    u(ready(cl.connect_node(&NodeLogin { addr: w.addr.clone(), secret: w.secret.clone() })));
+    u(ready(cl.connect_node(&NodeLogin::Client { addr: w.addr.clone(), secret: w.secret.clone() })));
     u(ready(cl.set_source(t, Source::Local)));
 }
 
@@ -429,10 +429,26 @@ fn a_lost_connection_comes_back() {
     assert_eq!(got, vec![Ok(Some(Value::Int(5))), Ok(Some(Value::Int(6)))]);
 }
 
+// notes/api.md Sync configuration: the URL's scheme says the login: a socket takes no secret,
+// a secret goes nowhere but a network URL, and a node is another's client only by a secret.
+#[test]
+fn a_login_matches_its_scheme() {
+    let w = world(None);
+    let (net, c) = (&w.net, &w.c);
+    let sock: osis::Url = "unix:///nowhere.sock".parse().unwrap();
+    let mut addr = w.addr.to_string();
+    addr.replace_range(..addr.find('#').unwrap(), sock.to_string().as_str());
+    let bad = [NodeLogin::Socket(w.addr.url()), NodeLogin::Client { addr: addr.parse().unwrap(), secret: w.secret.clone() }];
+    for l in bad {
+        assert!(matches!(ready(Osis::connect(&[l.clone()], app(net, c))), Err(Error::Invalid(_))), "{l:?}");
+    }
+    assert!(matches!(ready(w.a.connect_node(&NodeLogin::Socket(sock))), Err(Error::Invalid(_))));
+}
+
 // ---- sync unit sources ----
 
 fn login(w: &World) -> NodeLogin {
-    NodeLogin { addr: w.addr.clone(), secret: w.secret.clone() }
+    NodeLogin::Client { addr: w.addr.clone(), secret: w.secret.clone() }
 }
 
 // spec/sync-set.md §4: a sync unit sourced at another node is read and written there as this
@@ -548,14 +564,14 @@ fn a_socket_client_over_a_real_socket() {
     o.runtime = osis::Runtime::Own;
     o.app.internals.no_listen = true;
     let a = osis::internals::create(o).unwrap();
-    a.listen_socket().unwrap();
+    a.listen(&[osis::socket_url(&dir.0).unwrap()]).unwrap();
     let t = a.commit_with(|x| {
         let t = x.create_held()?;
         x.at(t, v()).set(&Value::Int(5))?;
         Ok(t)
     })
     .unwrap();
-    let cl = crate::common::block_on(Osis::connect_socket(&dir.0, AppConfig::default())).unwrap();
+    let cl = crate::common::block_on(Osis::connect(&[NodeLogin::Socket(osis::socket_url(&dir.0).unwrap())], AppConfig::default())).unwrap();
     assert_eq!(cl.author(), a.author());
     assert_eq!(cl.at(t, v()).get().unwrap(), Some(Value::Int(5)));
     let (_sub, rx) = changes(&cl, t);
@@ -804,9 +820,9 @@ fn daemon(net: &ManualNet, c: &Arc<ManualClock>, seed: u64, name: &str) -> (Dir,
     o.app.internals.clock = Some(c.clone());
     o.app.internals.net = Some(net.clone());
     let a = osis::internals::create(o).unwrap();
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
-    a.listen_socket().unwrap();
-    let cl = ready(Osis::connect_socket(&dir.0, app(net, c))).unwrap();
+    let sock = osis::socket_url(&dir.0).unwrap();
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap(), sock.clone()]).unwrap();
+    let cl = ready(Osis::connect(&[NodeLogin::Socket(sock)], app(net, c))).unwrap();
     (dir, a, cl)
 }
 

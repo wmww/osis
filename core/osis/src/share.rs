@@ -264,7 +264,7 @@ impl std::str::FromStr for Keys {
 /// A transport URL, such as `quic://example.org:4040`: where something listens or is dialed.
 /// `FromStr` checks it; a `quic://` URL without a port gets `:4040` spelled out.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Url(String);
+pub struct Url(pub(crate) String);
 
 impl std::str::FromStr for Url {
     type Err = Error;

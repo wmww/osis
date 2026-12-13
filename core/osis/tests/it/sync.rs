@@ -19,13 +19,12 @@ fn on(net: &ManualNet, seed: u64, clock: &Arc<ManualClock>) -> Osis {
 }
 
 // spec/sync-transport.md §5 (One key): a node listens under its one key; with no network it
-// cannot, and a store in memory has no client socket.
+// cannot.
 #[test]
-fn listening_needs_a_network_and_a_socket_a_directory() {
+fn listening_needs_a_network() {
     let db = db(4);
     let url: osis::Url = "quic://127.0.0.1:4040".parse().unwrap();
     assert!(matches!(db.listen(&[url]), Err(Error::Network(_))));
-    assert!(matches!(db.listen_socket(), Err(Error::Invalid(_))));
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 5, &c);

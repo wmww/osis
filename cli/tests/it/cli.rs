@@ -232,7 +232,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     o.runtime = osis::Runtime::Own;
     o.app.internals.no_listen = true;
     let held = osis::internals::open(o).unwrap();
-    held.listen_socket().unwrap();
+    held.listen(&[osis::socket_url(&d).unwrap()]).unwrap();
     assert_eq!(s.code(&["inspect", "thing", "me"]), 8, "inspect holds the store itself");
     assert_eq!(s.node(), held.node().to_uri(), "the node itself");
     // reaching the daemon is reaching this node: no `--timeout`, however short, bounds it
@@ -288,7 +288,10 @@ fn commands_run_through_the_daemon_plan_cli() {
 /// process: the offer read from its output, the request given on its stdin; the new node dials
 /// `held` at a loopback address and finishes.
 fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
-    let at = held.listen(&["peer://127.0.0.1:0".parse().unwrap()]).unwrap();
+    // one call names every listener: the daemon's socket stays
+    let sock = osis::socket_url(d).unwrap();
+    let mut at = held.listen(&[sock.clone(), "peer://127.0.0.1:0".parse().unwrap()]).unwrap();
+    at.retain(|a| a.url() != sock);
     let (mut out_r, out_w) = std::io::pipe().unwrap();
     let (in_r, mut in_w) = std::io::pipe().unwrap();
     std::thread::scope(|sc| {
@@ -747,7 +750,7 @@ fn clients_commands_plan_cli() {
     assert_eq!(s.code(&["--node", &addr, "--client-secret", bad.to_str().unwrap(), "inspect", "thing", "me"]), 2);
 }
 
-// notes/cli.md Design (daemon), notes/client-port.md §5: a socket directory another user made first (here: one of the wrong mode) does not stop `serve`: it warns and serves without the client socket; with a good one, its first line is the socket's path (the one test here that runs the binary)
+// notes/cli.md Design (daemon), notes/client-port.md §5: a socket directory another user made first (here: one of the wrong mode) does not stop `serve`: it warns and serves without the client socket; with a good one, its first line is the socket's URL (the one test here that runs the binary)
 #[test]
 fn serve_survives_a_bad_socket_dir() {
     use std::io::BufRead;
@@ -768,7 +771,7 @@ fn serve_survives_a_bad_socket_dir() {
     let _ = c.kill();
     let _ = c.wait();
     assert!(warned && running);
-    // a socket it may use: its line, once it takes clients, is the socket's path
+    // a socket it may use: its line, once it takes clients, is the socket's URL
     std::fs::set_permissions(xdg.join("osis"), std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_osis")).env("XDG_RUNTIME_DIR", &*xdg).args(["--no-lan", "-s", ds, "serve"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let out = std::io::BufReader::new(c.stdout.take().unwrap());
@@ -778,7 +781,7 @@ fn serve_survives_a_bad_socket_dir() {
     let _ = c.kill();
     let _ = c.wait();
     let line = line.expect("a socket line");
-    assert!(line.starts_with(xdg.join("osis").to_str().unwrap()) && line.ends_with(".sock"), "{line}");
+    assert!(line.starts_with(&format!("unix://{}", xdg.join("osis").display())) && line.ends_with(".sock"), "{line}");
 }
 
 // notes/sync-test-harness.md Trace: debug builds, `OSIS_NODE_TRACE` on a daemon prints its node's steps on stderr from its start, a client's request on the socket decoded

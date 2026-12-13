@@ -810,7 +810,6 @@ fn waiting_calls_are_send() {
         send(db.connect_node(&login));
         send(db.set_source(t, osis::Source::Local));
         send(Osis::connect(std::slice::from_ref(&login), osis::AppConfig::default()));
-        send(Osis::connect_socket(std::path::Path::new("x"), osis::AppConfig::default()));
     }
     let _ = all;
 }
