@@ -263,6 +263,8 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
         (osis_crypto::blob_id(&b), key, b)
     };
     let (wrapped, wkey, wb) = blob(b"WRAPPED-BLOB-MARK", &mut rng);
+    // a wrap at the start of a value above a quarter page, which sits in a unit of its own
+    let (big, bkey, bb) = blob(b"LARGE-WRAP-MARK", &mut rng);
     // the keyed blob holds the key of an inner one (as a large value's tree node holds chunk keys)
     let (inner, ikey, ib) = blob(b"INNER-BLOB-MARK", &mut rng);
     let (keyed, kkey, kb) = blob(&[b"KEYED-BLOB-MARK".as_slice(), ikey.expose()].concat(), &mut rng);
@@ -270,6 +272,8 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     t.put_blob(&inner, ib).unwrap();
     t.put_blob(&wrapped, wb).unwrap();
     t.put_local(&[b"wrap/".as_slice(), &wrapped.0].concat(), &osis_crypto::wrap(&secret, &wrapped, &wkey, 1).unwrap(), Shred::No).unwrap();
+    t.put_blob(&big, bb).unwrap();
+    t.put_local(&[b"wrap/".as_slice(), &big.0].concat(), &[&osis_crypto::wrap(&secret, &big, &bkey, 1).unwrap()[..], &[7u8; 300]].concat(), Shred::No).unwrap();
     t.put_blob(&keyed, kb).unwrap();
     t.put_local(&[b"blobkey/".as_slice(), &keyed.0].concat(), kkey.expose(), Shred::No).unwrap();
     t.commit().unwrap();
@@ -278,6 +282,7 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
         osis_store::attack(&ev, Some(&CIPHERS)).into_iter().filter(|r| contains(&r.plain, m)).map(|r| r.from).collect::<Vec<_>>()
     };
     assert_eq!(found(&mut s, b"WRAPPED-BLOB-MARK"), vec![osis_store::Source::Blob { id: wrapped, wrapped: true }]);
+    assert_eq!(found(&mut s, b"LARGE-WRAP-MARK"), vec![osis_store::Source::Blob { id: big, wrapped: true }]);
     assert_eq!(found(&mut s, b"KEYED-BLOB-MARK"), vec![osis_store::Source::Blob { id: keyed, wrapped: false }]);
     assert_eq!(found(&mut s, b"INNER-BLOB-MARK"), vec![osis_store::Source::Blob { id: inner, wrapped: false }]);
     // one drop per transaction, each judged before the next: a shredded drop rewrites the whole
@@ -296,18 +301,23 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     t.commit().unwrap();
     assert_eq!(found(&mut s, b"WRAPPED-BLOB-MARK"), vec![], "a dropped wrap opened its blob");
     // the freed ciphertexts are still in the attacker's hands
-    assert_eq!(dev.backend.blob_history().iter().filter(|(_, b)| b.is_some()).count(), 3);
+    assert_eq!(dev.backend.blob_history().iter().filter(|(_, b)| b.is_some()).count(), 4);
 }
 
 // spec/crypto.md, Deleted stays deleted: the attack reads what the store keeps in clear (pointer and
 // journal rows) and blobs as stored
 #[test]
 fn attack_reads_clear_rows_and_raw_blobs() {
-    let (dev, mut rng, mut s) = recorded();
+    let dev = MemDevice::new();
+    dev.backend.record_history();
+    let mut rng = SeededRng::from_u64(0);
+    // every write spills, so a journal row is written
+    let mut s = Store::create(dev.backend(), dev.root(), osis_store::StoreConfig { spill_bytes: 1, ..cfg() }, &mut rng).unwrap();
     commit(&mut s, &mut rng, |t| t.put_blob(&BlobId([5; 32]), b"CLEAR-BLOB-MARK".to_vec()).unwrap());
     let all = osis_store::attack(&Evidence::of(s.forensic_keys().unwrap(), &dev.backend), None);
     assert!(all.iter().any(|r| r.from == osis_store::Source::RawBlob(BlobId([5; 32])) && contains(&r.plain, b"CLEAR-BLOB-MARK")));
     assert!(all.iter().any(|r| r.from == osis_store::Source::Row(b"r".to_vec())), "the clear pointer row");
+    assert!(all.iter().any(|r| matches!(&r.from, osis_store::Source::Row(k) if k.first() == Some(&b'j'))), "a clear journal row");
 }
 
 // spec/crypto.md, Nothing guessable (no confirmation of a guess): around a shredded drop of a small

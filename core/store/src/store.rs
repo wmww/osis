@@ -400,9 +400,6 @@ impl Store {
     /// Opens a store, finishing or rolling back a commit a crash interrupted.
     pub fn open(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig) -> Result<Store, Error> {
         let pager = Pager::open(backend, root, cfg)?;
-        if pager.meta().catalog == u64::MAX {
-            return Err(Error::NoStore);
-        }
         Ok(Store { pager, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() })
     }
 

@@ -4,7 +4,9 @@
 > Tags: tests, sync, crdt, store, perm
 
 ## osis-crdt
-From the test-design sample (notes/test-design.md): `held.rs` `*lo <= *st` as `<`, `h.wins` as `true`; `seq_span.rs` `ob == 0` as `true`; `seq_lin.rs` the range end check (`e.last().is_none_or(..)` as `true`), `b.shown != x.shown` as `false`, the work and arena bounds (`*work > ..`, `arena > 4 * n + 64` as `>=`: likely cost-only); `seq_ops.rs` `cs.is_empty()` as `false`; `state.rs` `en.created.is_some()` as `true`, `a >= b` as `>`, `has_link(x)` as `false`; `row_pages.rs` `to <= prefix` as `<`, `from < to` as `<=`, `named != id` as `==`; `page_view.rs` the reset's `max()` as `min()`; `view.rs` `slots.values().any(on)` as `false`; `codec.rs` `ok(e.deleted..)` as `true`.
+From the test-design sample (notes/test-design.md), left after a pass (none fails an osis-crdt or osis-engine test):
+- Equivalent or cost-only: `held.rs` `above`'s memo hit (`*lo <= *st` as `<`: computed afresh alike); `state.rs` `opt_value_cmp`'s `has_link(x)` (links on one side only compare alike by `Value`'s order), `join_meta`'s `a >= b` and the record pass's `en.created.is_some()` (a spurious change report: `Changes` may over-report, and does on many joins, so no oracle can require the converse); `seq_ops.rs` `op`'s empty-insert returns (an empty run writes nothing, the builder drops it); `seq_lin.rs` the work and arena bounds; `row_pages.rs` `to <= prefix` as `<`, `from < to` as `<=` (an empty range reads nothing either way).
+- Not read through: `held.rs` `h.wins` in `held` and in the dating filter (as `true`); `row_pages.rs` `nest`'s `named != id`; `page_view.rs` the graft's reset `max()` as `min()` (maybe equivalent: prune keeps one reset per map dot); `codec.rs` `derived_ok`'s deletion clause (`ok(e.deleted..)` as `true`: a test builds a snapshot whose deletion is stamped `Derived`).
 Plants that fail no osis-crdt lib test, properties included (`_large` at full size for stream; osis-engine's tests not tried). shape, seq_wire, wire and fragment are read through; what is left there is cost-only (`wire` `q.is_empty()`, the collecting and checking short cuts, `src_order`'s early return; `fragment` `index_id`'s membership check), equivalent (`check_tables` `a < b`: a repeated source is refused on reading), or unreachable for every input as read:
 - `wire.rs` `is_own`'s source clause and `add_commit`'s own-source clause (a foreign stamp at the delta's `ts` cannot occur: sibling keys lie below it), `has_source`'s own clause.
 - `wire.rs` a counter below its commit's base, a repeated source: the full check refuses both (`check_tables`), a decode-only read reads them, bounded; untested there.
@@ -33,11 +35,13 @@ Cost-only plants left (each changes work, never a result; no counter to see it b
 - `loop_guard` (debug diagnostic): re-deriving the bound one round early or late.
 
 ## osis-store
-`pager.rs` and `store.rs` plants that fail no osis-store test (osis-engine's tests not tried: about 70 plants, hours of the heavy lock), by function:
-- `Pager`: `begin`'s `Instant::now() < r.at` as `<=`; `Dirty::rollback_to`'s undo log cleared when no savepoint is left (memory within a transaction); `Dirty::is_empty`'s `self.spills == 0`; `commit`'s early refusal of a page left out for change (`DirtyUnit::Taken`: without it the commit fails later, as a failed write recovering in place); `spill_if_due`'s and the unit cache's `>` as `>=`.
-- Key tree: `ensure`/`node` at the top (`level == self.top_level()`, `idx == 0` as `true`: no caller asks above the top), the commit's tree growth (`entry.is_none()`, `grows`, `level < old_top`, `old.is_some()`, `self.ensure(level, idx)?`), the erase walk (`!self.ensure(..)`, `level > 0`).
-- `store.rs`: the memory overlay's table bit (`t.0 & MEM_TABLE != 0` dropped in five places: likely cost-only, a durable lookup of a memory table finds nothing), its row and blob removals (`gone`, `self.mem.blob_remove(id)`), savepoint and undo guards (`open_savepoints() > 0`, `!self.mem.undo.is_empty()`, `!self.d.is_empty()`), `*v == val`, `durable`, the row counts' `+ 1`, `n < PAGE`, a unit state's `u32` length check, a range's empty end (`start >= e`), the catalog's `catalog == u64::MAX`, the blob kind's index, the key display (`*b == b'/'`, `min`s).
-- Forensic support (the shredding tests' attacker): `forensic_unit_slot`, `forensic_clear_row` and the padding check of a row it opens: weakening the attacker passes every test, so the oracle wants a test that it recovers each kind of row.
+Cost-only plants left in `pager.rs` and `store.rs` (each changes work or memory, never a result):
+- `Dirty::rollback_to`'s undo log cleared when no savepoint is left (memory within a transaction); `spill_if_due`'s and the unit cache's `>` as `>=`.
+- The memory overlay's table bit (`t.0 & MEM_TABLE != 0` dropped in `pure`, `table_get`, `table_remove`, `table_rows`: a durable lookup of a memory table finds nothing) and `table_rows`' empty range (`start >= e`).
+- The row counts' `+ 1`, `cat_any`'s `n < PAGE` as `<=` (one more empty page), the census's key display (`*b == b'/'`, `min`s, the blob kind's index: a diagnostic).
+- `forensic_open`'s padding pre-check (the AEAD pass decides alike).
+- `ensure`'s answer at and above the top (`level == self.top_level() && idx == 0` as `true`): equivalent, `node` reads the same check and gives none.
+- `put_aspect`'s 4 GiB length check: a test would allocate 4 GiB.
 
 ## osis-perm
 Cost-only plants left (timeline.rs, graph.rs; no osis-perm, osis-engine, osis-keys or osis test fails):

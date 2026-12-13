@@ -168,7 +168,8 @@ pub(crate) fn elems_eq(a: &Elems, b: &Elems) -> bool {
     loop {
         let (Some((ka, ea, oa)), Some((kb, eb, ob))) = (ca, cb) else { return ca.is_none() && cb.is_none() };
         let len = (ea.span - oa).min(eb.span - ob);
-        let same = if oa == 0 && ob == 0 && ea.span == len && eb.span == len {
+        // whole records on both sides (`len` reaches a record's span only from its start)
+        let same = if ea.span == len && eb.span == len {
             ka == kb && ea == eb
         } else {
             piece(ka, ea, oa, len) == piece(kb, eb, ob, len)

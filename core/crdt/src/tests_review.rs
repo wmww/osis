@@ -780,3 +780,15 @@ fn root_table_paging_rejections() {
     items[2] = Value::List(vec![Value::link(page)]);
     rejects(&osis_base::encode(&Value::List(items)), &mut pages, "twice");
 }
+
+/// spec/data-model.md §6: a value that must be chunked counts in a slot beside a register too.
+#[test]
+fn a_large_value_in_a_slot_is_unchunked() {
+    use crate::fragment::{Eid, Entry, Map};
+    let big = Value::Str("x".repeat(osis_base::format::CHUNK_THRESHOLD));
+    let (a, b) = (st(2, 1, 1), st(3, 2, 1));
+    let e = Entry { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: b, value: big }) }))), created: None };
+    let map = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(a.dot.clone(), Some(Value::Str("k".into()))), e)])));
+    assert!(map.holds_unchunked());
+    assert!(Fragment::Slots(Slots { reg: Some(reg(st(1, 3, 1), 5)), slots: BTreeMap::from([(Encoding::Map, map)]) }).holds_unchunked());
+}

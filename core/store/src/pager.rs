@@ -1160,10 +1160,10 @@ impl Pager {
             let mut next: BTreeMap<u64, BTreeMap<u32, Option<Entry>>> = BTreeMap::new();
             let mut next_rotate = BTreeSet::new();
             for (idx, ch) in changes {
-                let old = if level < old_top { self.child_entry(level + 1, idx / arity, (idx % arity) as u32)? } else { None };
+                let old = self.child_entry(level + 1, idx / arity, (idx % arity) as u32)?;
                 let mut node = if level == old_top && idx == 0 {
                     (*self.top).clone()
-                } else if old.is_some() && self.ensure(level, idx)? {
+                } else if self.ensure(level, idx)? {
                     self.node(level, idx).cloned().unwrap_or_default()
                 } else {
                     Node::default()
@@ -1534,6 +1534,19 @@ mod tests {
             assert!(matches!(p.read(0), Err(Error::Broken)), "spill {spill}: closed");
             assert!(matches!(p.begin(), Err(Error::Broken)), "spill {spill}: closed");
         }
+    }
+
+    // A commit holding a table page still taken out for change is refused before it writes
+    // anything: the misuse leaves the store open (only a failed durable write closes it).
+    #[test]
+    fn a_commit_with_a_page_left_out_is_refused_and_the_store_stays_open() {
+        let (mut p, _b, _r, mut rng) = fresh(small());
+        let mut d = p.begin().unwrap();
+        let slot = p.alloc(&mut d).unwrap();
+        p.txn_put_page(&mut d, slot, Page::Leaf(Vec::new()), false, &mut rng).unwrap();
+        p.txn_take_page(&mut d, slot).unwrap();
+        assert!(matches!(p.commit(d, &mut rng), Err(Error::Corrupt(_))));
+        assert_eq!(p.read(slot).unwrap(), None, "still open, nothing written");
     }
 
     // notes/local-store.md, Failed writes: a commit whose sync failed is

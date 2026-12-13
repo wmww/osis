@@ -131,6 +131,60 @@ fn table_rows_range_descending() {
     }
 }
 
+// A transaction with a savepoint open neither commits nor is set aside: the savepoint would
+// lose what it undoes.
+#[test]
+fn a_savepoint_open_refuses_commit_and_suspend() {
+    let (_dev, mut rng, mut s) = fresh(cfg());
+    let mut t = s.transaction(&mut rng).unwrap();
+    let _sp = t.savepoint();
+    assert_eq!(t.commit().err(), Some(Error::Misuse("commit with a savepoint open")));
+    let mut t = s.transaction(&mut rng).unwrap();
+    let _sp = t.savepoint();
+    assert_eq!(t.suspend().err(), Some(Error::Misuse("suspend with a savepoint open")));
+}
+
+// `Transaction::wrote` counts durable writes and memory rows alike.
+#[test]
+fn a_durable_write_is_a_write() {
+    let (_dev, mut rng, mut s) = fresh(cfg());
+    let mut t = s.transaction(&mut rng).unwrap();
+    assert!(!t.wrote());
+    t.put_local(b"k", b"v", Shred::No).unwrap();
+    assert!(t.wrote());
+}
+
+// notes/local-store.md, Memory overlay: a memory row written again with the same bytes changes
+// nothing, so no reader moves.
+#[test]
+fn the_same_bytes_again_over_a_memory_row_move_no_reader() {
+    let (_dev, mut rng, mut s) = fresh(cfg());
+    let mut t = s.transaction(&mut rng).unwrap();
+    t.set_memory(true);
+    t.put_local(b"k", b"v", Shred::No).unwrap();
+    let stamp = t.local_stamp(b"k");
+    t.put_local(b"k", b"v", Shred::No).unwrap();
+    assert_eq!(t.local_stamp(b"k"), stamp);
+}
+
+// A memory blob deleted is gone; removing a durable table row says the row was there.
+#[test]
+fn removals_say_what_went() {
+    let (_dev, mut rng, mut s) = fresh(cfg());
+    let mut t = s.transaction(&mut rng).unwrap();
+    let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
+    t.table_put(tb, b"k", b"v".to_vec(), Shred::No).unwrap();
+    t.commit().unwrap();
+    let mut t = s.transaction(&mut rng).unwrap();
+    assert!(t.table_remove(tb, b"k", Shred::No).unwrap(), "a durable row");
+    assert!(!t.table_remove(tb, b"k", Shred::No).unwrap(), "gone");
+    let id = BlobId([5; 32]);
+    t.set_memory(true);
+    t.put_blob(&id, vec![1]).unwrap();
+    t.delete_blob(&id);
+    assert_eq!(t.get_blob(&id).unwrap(), None, "a memory blob");
+}
+
 // notes/local-store.md, Units: `*_local` records.
 #[test]
 fn local_records() {
@@ -452,6 +506,7 @@ fn suspended_transaction_is_one() {
     // memory rows cannot be set aside: refused, and the transaction aborted
     t.set_memory(true);
     t.create_table(&tid(2), &ak("m.0"), 0).unwrap();
+    t.set_memory(false);
     assert_eq!(t.suspend().err(), Some(Error::Misuse("suspend with memory rows")));
     let mut t = s.transaction(&mut rng).unwrap();
     assert_eq!(t.table(&tid(2), &ak("m.0"), 0).unwrap(), None);

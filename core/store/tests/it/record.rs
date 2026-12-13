@@ -318,3 +318,18 @@ fn any_row_moves_only_as_it_can_turn() {
         assert_eq!(runs(), 1, "the last went");
     }
 }
+
+// `records_any_row` finds a row whose index entry sorts after a page of longer keys' entries
+#[test]
+fn any_row_reads_past_a_page_of_longer_keys() {
+    let (_d, mut rng, mut s) = fresh(cfg());
+    let a = create(&mut s, &mut rng, 1, 1);
+    assert!(a[0] > 0, "the seeded id sorts after the longer keys");
+    let mut t = s.transaction(&mut rng).unwrap();
+    for i in 0..300u16 {
+        t.record_put_row(&a, b'k', &l(1), &[&[0u8][..], &i.to_be_bytes()].concat(), vec![]).unwrap();
+    }
+    assert!(!t.records_any_row(&l(1), b'k', b"").unwrap());
+    t.record_put_row(&a, b'k', &l(1), b"", vec![]).unwrap();
+    assert!(t.records_any_row(&l(1), b'k', b"").unwrap());
+}

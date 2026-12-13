@@ -2089,3 +2089,35 @@ fn undo_copies_an_undeletes_char() {
     assert!(undo(&mut w, &u, &state, &before, &text_view()).unwrap().is_some());
     assert_eq!(*w.copied(), [st(2).dot].into(), "the undo's copies");
 }
+
+/// §4.3: an empty sequence created is present (an explicit `W`); §5.7: an insert of nothing
+/// writes nothing.
+#[test]
+fn an_empty_sequence_is_written_and_an_empty_insert_is_not() {
+    let view = TyView(Ty::List(Box::new(Ty::Register)));
+    let empty = create(&mut Writer::new(ts(1 << 16), node(1), 1), &view, &Value::List(vec![])).unwrap();
+    assert_eq!(empty.read(), Some(Value::List(vec![])));
+    for o in [Op::Insert { at: 0, items: vec![] }, Op::InsertAfter { anchor: None, items: vec![] }] {
+        assert!(build(&empty, Writer::new(ts(2 << 16), node(2), 1), &[op(o.clone())], &view).is_none(), "{o:?}");
+    }
+}
+
+/// `SeqPlace::fill`, `fill_chunk`: a stored placement's block or dot-map chunk loads only where
+/// it fits the counts and bounds its top keeps (a visible count off, an entry past the chunk's end).
+#[test]
+fn placement_pieces_that_do_not_fit_are_refused() {
+    let view = text_view();
+    let text: String = (0..4_000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
+    let Fragment::Seq(sq) = create(&mut Writer::new(ts(1 << 16), node(1), 1), &view, &s(&text)).unwrap() else { panic!() };
+    let mut pg = Pager::new(&sq, 64);
+    let (bs, cs) = pg.p.stubs();
+    let mut rows = pg.whole.rows(bs[0]).unwrap();
+    rows[0].shown = !rows[0].shown;
+    assert!(!pg.p.fill(bs[0], rows), "a visible count off");
+    assert!(pg.p.fill(bs[0], pg.whole.rows(bs[0]).unwrap()));
+    assert!(cs.len() > 1, "several chunks");
+    let mut e = pg.whole.chunk(cs[0].as_ref()).unwrap();
+    e.push((cs[1].clone().unwrap(), 0));
+    assert!(!pg.p.fill_chunk(cs[0].as_ref(), e), "an entry past the chunk's end");
+    assert!(pg.p.fill_chunk(cs[0].as_ref(), pg.whole.chunk(cs[0].as_ref()).unwrap()));
+}
