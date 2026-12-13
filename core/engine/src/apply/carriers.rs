@@ -188,7 +188,7 @@ fn judge(j: &mut crate::engine::judge::Judge<'_, '_>, c: &CommitId) -> Carried {
 
 /// Whether pending `c` is a memory commit, carried by the memory lane (the module doc): read from
 /// its record where held, else from its stored copy's header.
-fn in_memory_lane(j: &mut crate::engine::judge::Judge<'_, '_>, c: &CommitId) -> bool {
+pub(crate) fn in_memory_lane(j: &mut crate::engine::judge::Judge<'_, '_>, c: &CommitId) -> bool {
     match j.st().ix.commits.get(c) {
         Some(m) => m.view.memory,
         None => j.stored(c).is_some_and(|(_, b)| b.header.ephemeral.is_some()),

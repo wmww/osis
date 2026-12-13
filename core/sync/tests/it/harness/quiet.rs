@@ -343,24 +343,17 @@ impl World {
                                 continue;
                             }
                         }
-                        // held with no part of its body under S missing, held with its entry
-                        // and waiting for its epoch (excluded on j's side, spec/validity.md
-                        // §5.4), an entry of it fetched that waits to open (parked), or pending
-                        // on what no delivery brings: the clock, or a fault of j's own (its
-                        // entry may have left after a pass, the copy carried by a source's
-                        // showing: spec/commits.md §4 Pending storage). Pending on anything
-                        // else, entry or not, it never applies at quiet (Unjudged.tla `Agree`).
-                        let entry = |w: &mut Self| blobs.iter().any(|b| w.store(j).entry(&s, b).unwrap().is_some());
+                        // held with no part of its body under S missing; pending (whole or
+                        // in part) as the rule allows at quiet (`Engine::pends_at_quiet`, an
+                        // epoch excluded where j reports a fork on its thing); or an entry of it
+                        // fetched that waits to open. Pending on anything else it never applies
+                        // at quiet (Unjudged.tla `Agree`).
                         let why = self.engine(j).pending().into_iter().find(|(x, _)| *x == c.commit).map(|(_, why)| why);
+                        let allowed = why.is_some() && !self.stuck_at_quiet(j).contains(&c.commit);
                         let reached = if self.engine(j).holds_commit(&c.commit) {
-                            !self.engine(j).read_facts(&s, &c).unwrap().missing || matches!(why, Some(osis_engine::Reason::Epoch(..))) && entry(self)
+                            !self.engine(j).read_facts(&s, &c).unwrap().missing || allowed
                         } else {
-                            use osis_engine::Reason;
-                            match why {
-                                Some(Reason::Drift | Reason::Fault) => true,
-                                None | Some(Reason::Parked) => entry(self),
-                                Some(_) => false,
-                            }
+                            allowed || why.is_none() && blobs.iter().any(|b| self.store(j).entry(&s, b).unwrap().is_some())
                         };
                         if !reached {
                             lost.push((i, j, s, c));
@@ -371,6 +364,16 @@ impl World {
         }
         let first = lost.first().map(|&(i, j, s, c)| self.lost_body(i, j, &s, &c)).unwrap_or_default();
         assert!(lost.is_empty(), "must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): {lost:?}\nthe first: {first}");
+    }
+}
+
+impl World {
+    /// The commits node `i` pends that the rule does not allow at quiet (`Engine::pends_at_quiet`):
+    /// an epoch counts as excluded where `i` reports a fork on its thing.
+    fn stuck_at_quiet(&mut self, i: usize) -> BTreeSet<CommitId> {
+        let e = self.engine(i);
+        let forked: BTreeSet<Tid> = e.forks(usize::MAX).0.into_iter().map(|d| d.target).collect();
+        e.pends_at_quiet(|t, _| forked.contains(t)).unwrap().into_iter().map(|(c, _)| c).collect()
     }
 }
 

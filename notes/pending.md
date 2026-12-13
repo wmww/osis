@@ -1,5 +1,5 @@
 # Pending: how long a node keeps what it cannot judge
-> Summary: The one rule for a pending commit's lifecycle (kept exactly while a grounded carrier would bring it again, whatever it awaits), the reasons a commit pends, the mechanisms that build the rule today and where they diverge from it (parked kept for good, two quiet oracles, a second grace and a second drop path), the model (core/test/tla/converge/Unjudged.tla), and a build plan.
+> Summary: The one rule for a pending commit's lifecycle (kept exactly while a grounded carrier would bring it again, whatever it awaits), the reasons a commit pends, the mechanisms that build the rule today and where they diverge from it (parked kept for good, a second grace and a second drop path), the model (core/test/tla/converge/Unjudged.tla), and a build plan.
 
 ## The rule
 A pending copy (a commit pending whole, or the waiting parts of a held one) is a cache of what its carriers would bring again.
@@ -35,11 +35,11 @@ Each builds a part of the rule.
 - **The grace** (`Read::unjudged`, `Engine::pends_unjudged`, spec/sync-judgement.md §1 Unjudged blobs): an own entry of a commit pending whole, not parked, leaves with no tombstone once a complete pass of S begun after it came ends still pending.
 - **Outside the node closure** (`retention::needed::uncarried`, spec/commits.md §4 Outside the node closure): a part awaiting its thing's entry goes once the passes in flight as it came end, whatever carries it. The held commit is the memo: its blob is known, so it is not fetched again until the thing enters and its unit brings the part (`UJ_ground_local`).
 - **Records learned only while awaited** (`Engine::record_awaited`, `Root::Awaited`): the same rule from the other side; a record blob's other records pend with its entry as carrier.
+- **The quiet check** (`Engine::pends_at_quiet`, the osis world's and the osis-sync harness's one oracle of pending): at quiet a node pends only on a local input not in hand (`Drift`, `Fault`, `Parked`, `Outside`, an excluded `Epoch`), carried.
 - **Pending again** (`atomic::pend_again`): a held commit turned unjudgeable is forgotten and its entries opened again, so it pends carried by them.
 
 ## Where code or spec diverge
 - **Parked is kept until it can be judged.** An entry of a commit not held is not judged (`read/ground.rs`), and `pends_unjudged` leaves parked commits out of the grace, so a parked entry stands in the own store, shown to other readers, until an upgrade. A writer's withdrawn parked commit stays at every reader of an older build for good, each showing it to the others (`UJC_keep_local`). spec/versioning.md §2 asks a node to store and relay what it cannot read; the rule says relay it while a ground source stands by it. Question for Tess: issues/parked-kept-for-good.md.
-- **Two quiet oracles, two lists.** osis `world/check.rs` `nothing_pends` allows `Drift`, `Outside`, and an `Epoch` made on the other side of a fork; osis-sync `harness/quiet.rs` counts as reached `Drift`, `Fault`, and `Parked` or `Epoch` with an entry. By the rule, a node at quiet pends exactly the commits whose input is local and not in hand (`Drift`, `Fault`, `Parked`, `Outside`, an excluded `Epoch`), each carried by a ground carrier.
 - **Two graces.** The unjudged entry waits for a complete pass of S begun after it came; the outside part waits for the passes in flight as it came (spec/history.md §12 Judged at the end of the pass). The model shows the grace is cost alone (`UJ_now_*`: no grace converges too): it saves fetching the blob again when what it awaits comes in the same pass. One grace serves both.
 - **The entry carrier released by event**: issues/entry-carrier-unreleased.md (a blob whose row went first maps to no commit).
 - **Carriers are per commit**, so `uncarried` is a second drop path for outside parts beside the carriers verdict.
@@ -54,8 +54,7 @@ core/test/tla/converge/Unjudged.tla (README there): `Kind` "src" (what e awaits 
 
 ## Build plan
 Not built. In order; each lands alone.
-1. One oracle: a shared predicate in osis-engine test support (pending at quiet only on a local input not in hand, and carried), used by both quiet checks. Tests only; expect it to find what the two lists hid.
-2. Parked follows the rule, once Tess agrees: `pends_unjudged` becomes "pends whole", the grace and the showing carrier apply to parked commits, spec/versioning.md §2 and spec/sync-judgement.md §1 say relay while shown. Deletes the parked carve-out in `pends_unjudged`, `read/ground.rs` and the oracles.
+2. Parked follows the rule, once Tess agrees: `pends_unjudged` becomes "pends whole", the grace and the showing carrier apply to parked commits, spec/versioning.md §2 and spec/sync-judgement.md §1 say relay while shown. Deletes the parked carve-out in `pends_unjudged` and `read/ground.rs`.
 3. The entry carrier as a verdict over what the store names (issues/entry-carrier-unreleased.md's direction), deleting the release-by-event path in `Carriers::settle` and the start sweep's `entry_carried_all` loop.
 4. One grace: the unjudged entry leaves once the passes in flight as it came end (the needed table's `flights`), deleting `Read::unjudged_since`, the `Unjudged` verdict's pass places and its `wait_pass`; spec/sync-judgement.md §1 cites spec/history.md §12. Check first: a first sync of S then fetches again a body whose record came later in a pass begun after it (count in a scale test).
 5. Carriers per part, so a part on a thing outside the node closure has none and goes by the carriers verdict, deleting `needed::uncarried` and its `excess` branch. Check first that no unit the node syncs shows a blob whose every part lies outside its closure (else that commit, pending whole, is fetched again each pass); model parts before building.

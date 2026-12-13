@@ -118,14 +118,17 @@ impl World {
         }
     }
 
-    /// spec/commits.md §4: at quiet no node holds a commit pending but one whose `ts` is ahead of
-    /// its clock, with a part outside its node closure, or naming an epoch made on the other side
-    /// of a forked thing (`other_sides`; excluded, spec/validity.md §5.4).
+    /// spec/commits.md §4 Pending: at quiet a node pends only on a local input not in hand, and
+    /// only while carried (`Engine::pends_at_quiet`, shared with the osis-sync harness). The one
+    /// epoch it may wait on is one made on the other side of a forked thing (`other_sides`;
+    /// excluded, spec/validity.md §5.4).
     pub fn nothing_pends(&self) {
         use osis::internals::engine::Reason;
         for (i, n) in self.nodes.iter().enumerate() {
             let Some(db) = &n.db else { continue };
-            let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::Epoch(t, e) if self.other_sides(i, t, e))).collect();
+            let epochs: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter_map(|(_, r)| if let Reason::Epoch(t, e) = r { Some((t, e)) } else { None }).collect();
+            let excluded: std::collections::BTreeSet<_> = epochs.into_iter().filter(|(t, e)| self.other_sides(i, t, e)).collect();
+            let stuck = osis::internals::with_engine(db, |e| e.pends_at_quiet(|t, x| excluded.contains(&(*t, *x)))).unwrap();
             assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
         }
     }

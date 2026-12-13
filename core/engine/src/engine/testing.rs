@@ -443,6 +443,33 @@ impl Engine {
         Ok(None)
     }
 
+    /// The commits this node pends that it may not pend at quiet, and why (the quiet checks of
+    /// the osis world and the osis-sync harness; notes/pending.md, The rule): at quiet a node
+    /// pends a commit only on a local input not in hand (`Drift`, `Fault`, `Parked`, `Outside`,
+    /// or an `Epoch` the caller's `excluded` says its side excludes: spec/validity.md §5.4), and
+    /// only while something carries it (`apply::carriers`: a carrier row or the memory lane).
+    /// What sources serve has come at quiet.
+    #[doc(hidden)]
+    pub fn pends_at_quiet(&mut self, excluded: impl Fn(&Tid, &osis_crypto::Epoch) -> bool) -> Result<Vec<(CommitId, crate::Reason)>> {
+        use crate::Reason;
+        let pending = self.pending();
+        self.read(|tx| {
+            let mut j = crate::engine::judge::Judge::of(tx);
+            Ok(pending
+                .into_iter()
+                .filter(|(c, r)| {
+                    let local = match r {
+                        Reason::Drift | Reason::Fault | Reason::Parked | Reason::Outside(_) => true,
+                        Reason::Epoch(t, e) => excluded(t, e),
+                        Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
+                    };
+                    let carried = j.st().ix.carriers.contains_key(c) || crate::apply::carriers::in_memory_lane(&mut j, c);
+                    !(local && carried)
+                })
+                .collect())
+        })
+    }
+
     /// The part indexes of the parts waiting commit `c`'s stored copy holds, gone ones
     /// included (`None`: not waiting).
     #[doc(hidden)]
