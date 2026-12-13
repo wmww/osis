@@ -1,7 +1,7 @@
 # A node that lost a role holds what a never-held node lacks
 > Summary: Breaks Removed is never held (notes/principles.md): a removed node keeps the thing's record, role commits and stub entries; one that read through a holder keeps its sync secrets. Dropping whole fails because the "ever" coverage must stay (it carries removals to parties with no open of their own) and serves the record again, from which the node derives or claims secrets before the role entries ending its role arrive. Driver check off; named tests ignored here.
 > Priority: normal
-> Tags: tess-call, security, sync, keys, tests
+> Tags: security, sync, keys, tests
 
 ## What the check finds
 `World::removed_never_held` (core/osis/tests/it/world/never_held.rs) compares, at quiet, a node that lost a role with a twin joined then, given its roles now and never more. Lost access forgets what was read as a release does (spec/keys.md §15 Lost access), but:
@@ -15,8 +15,8 @@ Option: on a loss to none drop every secret and credential and the thing whole; 
 - **A stub trimmed to current role state cannot be built at commit granularity**: `roles.0` is never compacted and a grant commit's `secrets.0` part stays partly live after the removal (its history-box entry), so a faithful stub keeps carrying the old box and its claim; and it does not touch derivation.
 - Keeping sync secrets beyond the role only where an own thing holds a grant there, alive or ended, passes every crate test; its test needs the whole drop.
 
-## For Tess
-May a node that has not yet judged a thing's role entries whole derive or claim its secrets? Today it may (a grantee reads before its grant arrives; a reader of a mint admin derives from the record alone). Forbidding it until a complete pass of the stub's unit makes dropping whole safe without a marker, at the cost of that first read waiting a pass.
+## Direction
+A node derives or claims none of a thing's secrets (from a record, a mint admin it reads, or a box in a grant commit) until a complete pass of the stub's unit has given it the thing's role entries whole; a never-held node follows the same rule, so no marker. With that, dropping whole on a loss to none (the third option above) is safe, ever-coverage stays. Cost: a new grantee's first read waits one pass.
 
 ## Check harness
 Turning the check on in the driver showed twin bugs, fixed: a twin redeemed a locator of a thing it was never granted (no admin but the node itself) and waited `FOLLOW_LINK_MS`; its grants must reach every holder (quiet) before it redeems; holders swap the node's and twin's names. The twin's `contact` storms at `OSIS_FULL` seeds 59 and 97 with main's engine (issues/late-joiner-contact-storm.md). Lowered-to-sync and still-reading nodes differ from a newcomer in store entries and covered headers (seeds 7, 10, 11, 20, 63): history a reader keeps for having read early, so a twin joined now is the wrong comparison there.
