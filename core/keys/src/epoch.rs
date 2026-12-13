@@ -141,6 +141,15 @@ pub struct EpochInfo {
     /// waits (`taken`). Set on the view
     /// (`RoleEpochs::set_unrecorded`) before `establish`, never stored.
     pub unrecorded: bool,
+    /// Unbacked (spec/keys.md §9 Taken in for writes): unrecorded, an invalid rotation commit of
+    /// it held whose keyset is taken in (`osis_engine` `members::set_waiting`). It takes writes
+    /// in, its secret held for opening them and for history, but it is never established:
+    /// never current, superseding nothing, never encrypted under or boxed. Set on the view, never
+    /// stored.
+    pub unbacked: bool,
+    /// A held write names it as its write epoch (`Indexes::writes_at`): an unbacked one is
+    /// carried in history (`RoleEpochs::held_unbacked`). Set on the view, never stored.
+    pub named: bool,
     /// Taken in for writes (spec/keys.md §9 Taken in, `RoleEpochs::settle_taken`). A content
     /// part naming it as its write epoch is taken in only while it is (spec/commits.md §4
     /// Apply). Set on the view (`RoleEpochs::settle_taken`) after `establish`, never stored.
@@ -796,7 +805,7 @@ impl RoleEpochs {
     /// can be fetched at any depth (model `ForkIntake` `FI_rc*`, `FD_rc*`).
     pub fn settle_taken(&mut self) {
         for i in self.map.values_mut() {
-            i.taken = i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting) || (i.is_derived() && i.root_taken);
+            i.taken = i.established.is_some() || (i.derived.is_none() && (!i.unrecorded || i.unbacked) && !i.waiting) || (i.is_derived() && i.root_taken);
         }
     }
 
@@ -806,6 +815,22 @@ impl RoleEpochs {
         if let Some(i) = self.map.get_mut(e) {
             i.unrecorded = true;
         }
+    }
+
+    /// Marks `e` unbacked (`EpochInfo::unbacked`), `named` where a held write names it (on the
+    /// view, before `establish`).
+    pub fn set_unbacked(&mut self, e: &Epoch, named: bool) {
+        if let Some(i) = self.map.get_mut(e) {
+            i.unbacked = true;
+            i.named = named;
+        }
+    }
+
+    /// The unbacked epochs a held write names whose secret is held, reading-only or not (spec/keys.md §7: a
+    /// history entry carries them whatever their n, the carry rule permitting; §9 Taken in for
+    /// writes: their own rotation commit's box gives the secret for its role). Ascending.
+    pub fn held_unbacked(&self) -> impl Iterator<Item = (Epoch, &RoleSecret)> {
+        self.map.iter().filter(|(_, i)| i.unbacked && i.named && i.taken).filter_map(|(e, i)| i.secret.as_ref().map(|s| (*e, s)))
     }
 
     /// Whether the secret of every current epoch is held, and there is one (what a holder reaches
@@ -1169,6 +1194,8 @@ impl ThingEpochs {
                 i.junk = false;
                 i.waiting = false;
                 i.unrecorded = false;
+                i.unbacked = false;
+                i.named = false;
                 i.taken = false;
             }
         }

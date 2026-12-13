@@ -300,7 +300,9 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
         }
         // the carry rule (spec/keys.md §8 Floors): what its floor lets in (its rotator's is at most it);
         // a grant without history's floor, its own n, none
-        let earlier: Vec<(Epoch, Secret32)> = established.into_iter().filter(|(e, _)| !without_history && re.carries_into(floor, e)).collect();
+        // and the unbacked epochs a held write names, whatever their n (spec/keys.md §7)
+        let unbacked = re.held_unbacked().map(|(e, s)| (e, s.secret().clone()));
+        let earlier: Vec<(Epoch, Secret32)> = established.into_iter().chain(unbacked).filter(|(e, _)| !without_history && re.carries_into(floor, e)).collect();
         in_history.insert(r, earlier.iter().map(|(e, _)| *e).collect());
         floors.insert(r, floor);
         // every earlier roles secret held, the carry rule aside (spec/keys.md §7, Roles secrets)
@@ -430,7 +432,7 @@ pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &
             // the carry rule (spec/keys.md §8 Floors): what the live entries list goes again as it is
             // (every holder of e reads it already); what this node adds, only as e's floor and
             // its rotator's let in
-            for (x, sx) in re.held_established().filter(|(x, _)| x.n() < e.n() && !re.is_current(x) && re.carries(&e, x)) {
+            for (x, sx) in re.held_established().filter(|(x, _)| x.n() < e.n() && !re.is_current(x)).chain(re.held_unbacked()).filter(|(x, _)| re.carries(&e, x)) {
                 earlier.entry(x).or_insert_with(|| sx.secret().clone());
             }
             roles.retain(|x, _| !earlier.contains_key(x));

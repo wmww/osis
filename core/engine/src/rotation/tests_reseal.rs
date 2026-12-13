@@ -843,15 +843,11 @@ fn access_down_a_holder_chain_is_lost_at_its_until() {
 }
 
 
-// spec/keys.md §9 Taken in for writes, spec/validity.md §1.7: W, a writer, rotates read while A
-// removes it, neither seeing the other (an honest race). Z takes W's rotation first and writes
-// under its epoch; A's removal's list does not name W's rotation, so it is invalid everywhere,
-// its epoch takes no write in, and Z's write, valid by its path, is refused at Z and waits for
-// good at A.
-#[test]
-#[ignore = "issues/write-under-a-cut-rotation-lost.md"]
-fn repro_a_write_under_a_concurrently_removed_writers_epoch_is_kept() {
-    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
+/// W (1), a writer, rotates g's read while A (0) removes it, neither seeing the other (an honest
+/// race); Z (2) takes W's rotation first, so W's epoch is its newest current one, and writes "z"
+/// under it. Returns the peers, g, the tids and W's epoch.
+fn z_writes_under_ws_epoch(n: usize) -> (LocalPeer, Tid, Vec<Tid>, osis_crypto::Epoch) {
+    let (mut lp, g, tids) = granted(n, &[(1, Role::Write), (2, Role::Write)]);
     lp.advance(1_000);
     super::tests::rotate_as(&mut lp, 1, g, &BTreeSet::from([Role::Read]), &[]).unwrap();
     let e_w = newest_read(&lp, 1, g).unwrap();
@@ -860,7 +856,42 @@ fn repro_a_write_under_a_concurrently_removed_writers_epoch_is_kept() {
     lp.advance(1_000);
     lp.peers[0].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
     put(&mut lp, 2, g, "z");
+    (lp, g, tids, e_w)
+}
+
+// spec/keys.md §9 Taken in for writes (unbacked), spec/validity.md §1.7: as
+// `z_writes_under_ws_epoch`. A's removal's list does not name W's rotation, so it is invalid
+// wherever the removal is held: W's epoch is unbacked, never current there, and Z's write, valid
+// by its path, is taken in at A and kept at Z. Fails with unbacked epochs taking nothing in: Z's
+// write is refused at Z and waits for good at A.
+#[test]
+fn a_write_under_a_concurrently_removed_writers_epoch_is_kept() {
+    let (mut lp, g, _, e_w) = z_writes_under_ws_epoch(3);
     lp.sync_all().unwrap();
     lp.sync_all().unwrap();
+    for i in [0, 2] {
+        assert!(!lp.peers[i].engine.epochs(&g).unwrap().read.is_current(&e_w), "peer {i}: W's epoch is not current");
+    }
     assert_eq!((reads(&mut lp, 0, g, "z"), reads(&mut lp, 2, g, "z")), (true, true), "A and Z read Z's write");
+}
+
+// spec/keys.md §7 History (an unbacked epoch a held write names, whatever its n), §13 History
+// add: as `a_write_under_a_concurrently_removed_writers_epoch_is_kept`, A grants G (3) read with
+// history after the removal, its grant's history not carrying W's epoch (A had not received Z's
+// write, nor would it carry an epoch not established). At their upkeep A and Z, holding Z's write
+// and W's epoch's secret, add it to the history of the current epoch (of W's epoch's own n), and G
+// reads Z's write. Fails with unbacked epochs left out of history (or held to a lower n): G alone
+// lacks Z's write.
+#[test]
+fn a_reader_granted_after_the_removal_reads_a_write_under_an_unbacked_epoch() {
+    let (mut lp, g, tids, _) = z_writes_under_ws_epoch(4);
+    lp.peers[0].engine.grant(&g, &tids[3], &grant(Role::Read)).unwrap();
+    for _ in 0..3 {
+        lp.sync_all().unwrap();
+        for i in 0..4 {
+            lp.peers[i].engine.upkeep_after_pass(&g).unwrap();
+        }
+    }
+    lp.sync_all().unwrap();
+    assert_eq!((0..4).map(|i| reads(&mut lp, i, g, "z")).collect::<Vec<_>>(), vec![true, true, true, true], "every reader reads Z's write");
 }

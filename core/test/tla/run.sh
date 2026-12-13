@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensrestore
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, cutepoch, netstream, netshared, opensrestore
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -104,6 +104,9 @@ instances=(
   "forkintake forks ForkIntake FD_skip.cfg fail:TakenSafe"        # negative control: a write named by an epoch of the mint admin not known let in unjudged: a made-up one passes
   "forkintake forks ForkIntake FD_probe_before.cfg fail:NeverBefore" # probe: a reader granted at a freeze takes in a write under a derived epoch from before it (FD_rc, the rule, passes by hand)
   "forkintake forks ForkIntake FD_probe_after.cfg fail:NeverAfter"   # probe: ... and from after it
+  "cutepoch keys CutEpoch CE_cut.cfg fail:Kept"             # spec/keys.md §9 Taken in for writes (unbacked; CE_any, the rule, passes by hand): negative control: only a cut's epoch taken in: a removed writer's rotation stamped after its removal loses the write
+  "cutepoch keys CutEpoch CE_carryall.cfg fail:Bound"        # negative control: history carrying every unbacked epoch held: a removed writer's rotations alone grow it
+  "cutepoch keys CutEpoch CE_probe.cfg fail:Probe"           # probe: an honest write under the removed writer's epoch is read where the removal is held
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid

@@ -302,9 +302,6 @@ pub fn seal_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, e
     if sorted.iter().any(|(e, s)| !e.names(thing, role, s)) || roles.iter().any(|(e, r)| !e.names_roles(thing, role, r)) {
         return Err(Error::Malformed("history epoch"));
     }
-    if sorted.iter().chain(roles.iter()).any(|(e, _)| e.n >= epoch.n) {
-        return Err(Error::Malformed("history epoch not earlier"));
-    }
     let list = |v: &[&(Epoch, Secret32)]| Value::List(v.iter().map(|(e, s)| Value::List(vec![Value::Int(e.n), Value::Bytes(s.expose().to_vec())])).collect());
     let floor = Value::Int(i64::try_from(entry.floor).map_err(|_| Error::Malformed("history floor"))?);
     let value = Value::List(vec![list(&sorted), entry.names.clone(), floor, list(&roles)]);
@@ -314,8 +311,8 @@ pub fn seal_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, e
 }
 
 /// Opens a history box: each secret at the epoch it names (spec/keys.md §7 History), the names value as
-/// written, the floor and the roles secrets; an entry out of order, or whose n is not below
-/// `epoch`'s, is `Malformed`.
+/// written, the floor and the roles secrets; an entry out of order is `Malformed`. An entry may
+/// name an epoch of any n (spec/keys.md §7: an unbacked one is carried whatever its n).
 pub fn open_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, ct: &[u8]) -> Result<HistoryEntry, Error> {
     let pt = Zeroizing::new(aead::open(kdf(kdf::HISTORY, secret.expose(), b"").expose(), &ZERO_NONCE, &history_ad(thing, role, epoch), ct)?);
     let value = decode(&pt, &Limits::DEFAULT).map_err(|_| Error::Malformed("history"))?;
@@ -324,15 +321,15 @@ pub fn open_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, c
         parts.into_iter().for_each(wipe_value);
         return Err(Error::Malformed("history"));
     };
-    let earlier = parse_history(&pairs, thing, role, epoch, Epoch::derive);
-    let roles_out = parse_history(&roles, thing, role, epoch, Epoch::derive_roles);
+    let earlier = parse_history(&pairs, thing, role, Epoch::derive);
+    let roles_out = parse_history(&roles, thing, role, Epoch::derive_roles);
     wipe_value(pairs);
     wipe_value(roles);
     Ok(HistoryEntry { earlier: earlier?, names, floor: get_uint(&floor)?, roles: roles_out? })
 }
 
 /// A list of `[n, secret]` pairs, each naming its epoch by `derive`.
-fn parse_history(v: &Value, thing: &Tid, role: Role, epoch: &Epoch, derive: fn(&Tid, Role, u64, &Secret32) -> Result<Epoch, Error>) -> Result<Vec<(Epoch, Secret32)>, Error> {
+fn parse_history(v: &Value, thing: &Tid, role: Role, derive: fn(&Tid, Role, u64, &Secret32) -> Result<Epoch, Error>) -> Result<Vec<(Epoch, Secret32)>, Error> {
     let Value::List(items) = v else { return Err(Error::Malformed("history")) };
     let mut out: Vec<(Epoch, Secret32)> = Vec::with_capacity(items.len());
     for item in items {
@@ -342,9 +339,6 @@ fn parse_history(v: &Value, thing: &Tid, role: Role, epoch: &Epoch, derive: fn(&
         let e = derive(thing, role, get_uint(n)?, &s)?;
         if out.last().is_some_and(|(prev, _)| *prev >= e) {
             return Err(Error::Malformed("history order"));
-        }
-        if e.n >= epoch.n {
-            return Err(Error::Malformed("history epoch not earlier"));
         }
         out.push((e, s));
     }
@@ -592,7 +586,7 @@ mod tests {
         assert!(e2.names_roles(&a, Role::Read, &roles_secret(&sec(2))) && !e2.names_roles(&a, Role::Read, &sec(2)));
     }
 
-    // spec/keys.md §7 History: a history box lists only earlier epochs, each the one its secret names.
+    // spec/keys.md §7 History: a history box lists epochs each the one its secret names, in order.
     #[test]
     fn history_rejections() {
         let s = sec(1);
@@ -602,22 +596,13 @@ mod tests {
         assert_eq!(seal_history(&s, &a, Role::Read, &e3, &entry(&lie)), Err(Error::Malformed("history epoch")));
         let lie_roles = HistoryEntry { roles: vec![(ep(Role::Read, 1, 2), sec(2))], ..entry(&[]) };
         assert_eq!(seal_history(&s, &a, Role::Read, &e3, &lie_roles), Err(Error::Malformed("history epoch")));
-        for late in [ep(Role::Read, 3, 2), ep(Role::Read, 4, 2)] {
-            assert!(seal_history(&s, &a, Role::Read, &e3, &entry(&[(late, sec(2))])).is_err());
-        }
-        // A box listing its own n (built by hand) is rejected on open; so is one out of order.
+        // A box out of order (built by hand) is rejected on open.
         let key = kdf(kdf::HISTORY, s.expose(), b"");
         let item = |n: i64, b: u8| Value::List(vec![Value::Int(n), Value::Bytes(vec![b; 32])]);
         let none = Value::List(vec![]);
-        let pt = encode(&Value::List(vec![Value::List(vec![item(3, 2)]), names(), Value::Int(0), none.clone()]));
-        let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &pt).unwrap();
-        assert_eq!(open_history(&s, &a, Role::Read, &e3, &ct), Err(Error::Malformed("history epoch not earlier")));
         let pt = encode(&Value::List(vec![Value::List(vec![item(2, 2), item(1, 3)]), names(), Value::Int(0), none.clone()]));
         let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &pt).unwrap();
         assert_eq!(open_history(&s, &a, Role::Read, &e3, &ct), Err(Error::Malformed("history order")));
-        let pt = encode(&Value::List(vec![none.clone(), names(), Value::Int(0), Value::List(vec![item(3, 2)])]));
-        let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &pt).unwrap();
-        assert_eq!(open_history(&s, &a, Role::Read, &e3, &ct), Err(Error::Malformed("history epoch not earlier")));
         // the plaintext is exactly [pairs, names, floor, roles]
         for pt in [Value::List(vec![item(1, 3)]), Value::List(vec![none.clone(), names(), Value::Int(0)]), Value::List(vec![none.clone(), names(), Value::Int(0), none.clone(), none.clone()])] {
             let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &encode(&pt)).unwrap();

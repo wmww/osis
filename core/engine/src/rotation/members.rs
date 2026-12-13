@@ -278,6 +278,9 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
             // established, and no epoch listing it waits on it
             let Some(intro) = core.ix.epoch_intro.get(&(*a, r, e)).filter(|i| i.own) else {
                 view.role_mut(r).set_unrecorded(&e);
+                if unbacked_taken(core, a, r, &e) {
+                    view.role_mut(r).set_unbacked(&e, r == Role::Read && core.ix.writes_at.contains_key(&(*a, e)));
+                }
                 continue;
             };
             // and one listing an epoch that waits here: its history hands that epoch on
@@ -292,6 +295,19 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
     }
     // counted: scale tests read how many grant writes judging the epochs' paths reads
     osis_base::costs::count("keys: path writes read", judged.read);
+}
+
+/// Whether epoch `e` of role `r` of `a`, with no valid rotation commit held, takes writes in
+/// (spec/keys.md §9 Taken in for writes): an invalid rotation commit writing its keyset is held,
+/// and every lowering and cause that keyset names is held and not defeated. Its rotator's
+/// authority is not read: whatever it was, the epoch is never current here, so no node knowing
+/// that encrypts under it, and a write made under it was made by a writer that judged it current
+/// (its rotation valid then: a lowering it had not received invalidated it since) or that could
+/// hand its plaintext to the rotator anyway. A keyset naming a lowering this reading defeats is
+/// the other side's: its writes wait (spec/validity.md §5.4). Model: core/test/tla/keys
+/// `CutEpoch.tla`.
+fn unbacked_taken(core: &crate::engine::State, a: &Tid, r: Role, e: &Epoch) -> bool {
+    core.keyset_invalid(a, r, e) && core.ix.keysets_invalid_names.get(&(*a, r, *e)).is_none_or(|cs| cs.iter().all(|c| core.cause_held(c)))
 }
 
 /// Whether epoch `e` of role `r` of `a` waits for what its own keyset names (`set_waiting`).
