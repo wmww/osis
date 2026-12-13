@@ -1617,12 +1617,12 @@ fn refused_boxes_read_when_a_grant_applies() {
         (lp, t)
     }
 
-    // spec/keys.md §15 No secret taken back, spec/keys.md §7 Roles secrets: node 1, removed
-    // from t by peer 0, its loss not carried out (t's read secrets still held), gets a rotation
-    // concurrent with the removal by peer 2, an admin that had not seen it, boxing it a new epoch:
-    // it takes neither that epoch's secret nor its roles secret, which no history entry opened
-    // under a secret it holds carries (else it reads the role parts of later commits wrapped
-    // under that epoch).
+    // spec/keys.md §15 No secret taken back, Undecided, spec/keys.md §7 Roles secrets: node 1,
+    // removed from t by peer 0, its loss not carried out (t's read secrets still held), gets a
+    // rotation concurrent with the removal by peer 2, an admin that had not seen it, boxing it a
+    // new epoch: it takes neither that epoch's secret nor its roles secret (else it reads and
+    // writes under that epoch); its role undecided, it holds them for reading only, and once a
+    // complete pass of t's unit judged the role, not at all.
     #[test]
     fn a_removed_node_takes_no_roles_secret_from_a_concurrent_box() {
         let (mut lp, t) = removed_reader();
@@ -1644,7 +1644,11 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(e1.read.held().next().is_some(), "its loss is not carried out yet");
         let i = e1.read.get(&e2);
         assert!(i.is_some(), "the box arrived");
-        assert!(i.is_none_or(|i| i.secret.is_none() && i.checked_roles().is_none()), "{i:?}");
+        assert!(i.is_none_or(|i| i.checked().is_none() && i.checked_roles().is_none()), "taken: {i:?}");
+        assert!(i.is_some_and(|i| i.secret.is_some() && i.undecided), "undecided, held for reading: {i:?}");
+        lp.peers[1].engine.upkeep_after_pass(&t).unwrap();
+        let i = lp.peers[1].engine.epochs(&t).unwrap().read.get(&e2).cloned();
+        assert!(i.as_ref().is_none_or(|i| i.secret.is_none() && i.roles.is_none()), "judged by a pass: {i:?}");
     }
 
     // spec/keys.md §1 Epochs and keysets (`keys.0` vouches for no secret): a writer

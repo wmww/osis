@@ -230,6 +230,17 @@ fn may_hold(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
     holds_at(core, a, r.max(Role::Read))
 }
 
+/// Whether the node's role on `a` is undecided (spec/keys.md §15 Undecided): `a` is no own thing,
+/// its record is held, and no complete pass of its thing unit began after the newest role commit
+/// on `a` from elsewhere arrived (`role_arrival`), or none at all. Meanwhile the secrets its roles
+/// do not give are held for reading only (`Core::ingest_view`). A function of rows a load reads
+/// before the secrets (passes, arrivals, records), never of the node closure, which a load walks
+/// after: what an open reads whole is what the live node held.
+pub(crate) fn undecided(core: &State, a: &Tid) -> bool {
+    let u = crate::sync::Unit::thing(*a);
+    !core.is_own(a) && core.created(a).is_some() && core.ix.passes.get(&u).is_none_or(|b| core.role_arrival(a).is_some_and(|at| *b <= at))
+}
+
 /// Whether a box may give this node `a`'s secret of role `r` (spec/keys.md §15 No secret
 /// taken back): where its roles give it (`may_hold`), the sync secret where they give only
 /// sync. Every applied box is opened by this rule (`Core::ingest_view`), so no
@@ -296,7 +307,8 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 /// which may yet give it the role (a reader's write grant arriving before what it rests on).
 fn holds_counted(core: &Core, e: &ThingEpochs, r: Role) -> bool {
     let pending = |i: &osis_keys::EpochInfo| i.checked().is_none() && i.sources().next().is_some() && i.sources().all(|u| core.ix.pending.contains_key(&u.commit));
-    e.role(r).epochs().any(|(_, i)| i.secret.is_some() && (r <= Role::Read || !pending(i)))
+    // one held while the role is undecided is no role's (a pass drops it)
+    e.role(r).epochs().any(|(_, i)| i.secret.is_some() && !i.undecided && (r <= Role::Read || !pending(i)))
 }
 
 /// Whether the node holds content of `a` that `a`'s grants as held no longer give it read on

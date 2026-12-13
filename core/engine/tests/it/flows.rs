@@ -2941,7 +2941,7 @@ fn a_strong_after_the_grant_arrived_enters() {
     for pk in lp.packages_of(0, &d).unwrap() {
         p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap();
     }
-    assert!(!p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "not held: D's grants count for nothing here");
+    assert!(!p.engine.epochs(&d).is_some_and(|e| e.read.holds_for_role()), "not held: D's grants count for nothing here");
     p.engine.hold(osis_base::Strong(d)).unwrap();
     assert!(p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "held: D's read secret taken");
 }

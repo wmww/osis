@@ -96,8 +96,10 @@ impl Core {
         MAX_READING_THINGS.saturating_sub(self.ix.secrets.values().filter(|e| Self::reading_only(e)).count())
     }
 
+    /// Held through pending commits' reading-only secrets alone (what the budget bounds; one
+    /// held while the node's role is undecided came from applied boxes).
     fn reading_only(e: &ThingEpochs) -> bool {
-        ROLES.iter().all(|r| e.role(*r).held().next().is_none()) && e.holds_any()
+        ROLES.iter().all(|r| e.role(*r).held().next().is_none()) && ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.secret.is_some() && !i.reading.is_empty()))
     }
 
     /// What `ingest_secrets` would make of `thing`'s epochs, when it changes them, and the roles
@@ -127,6 +129,11 @@ impl Core {
             }
         };
         let mut epochs = before.cloned().unwrap_or_default();
+        // read whole, what the node computes while its role is undecided is computed afresh
+        let whole = matches!(read, SecretsRead::State);
+        if whole {
+            epochs.drop_undecided();
+        }
         for r in ROLES {
             clear_covered(epochs.role_mut(r), r);
         }
@@ -172,12 +179,19 @@ impl Core {
         // it was never boxed. A node that lost the role's secrets holds none to open from.
         // A box this node's own claim reached gives its secret also here, while it holds no grant
         // on `thing` of its holders (`rotation::claimed`): that secret opens the history too.
+        // While the node's role on `thing` is undecided (spec/keys.md §15 Undecided), what its roles
+        // do not give is held for reading only (`EpochInfo::undecided`): it opens role entries so a
+        // pass can judge them, and proves opens; once a pass judged, it goes.
         let mut untaken = std::collections::BTreeSet::new();
         if unchecked.is_none() {
+            let undecided = crate::rotation::undecided(self, thing);
             let claimed = crate::rotation::claimed::gives(self, thing);
             for r in ROLES.into_iter().filter(|r| !crate::rotation::may_take_role(self, thing, *r)) {
                 let mut held = ThingEpochs::default();
                 *held.role_mut(r) = before.map(|b| b.role(r).clone()).unwrap_or_default();
+                if whole {
+                    held.role_mut(r).drop_undecided();
+                }
                 clear_covered(held.role_mut(r), r);
                 for (_, e) in claimed.into_iter().flatten().filter(|(q, _)| *q == r) {
                     if let Some(s) = epochs.role(r).get(e).and_then(|i| i.checked()) {
@@ -185,7 +199,16 @@ impl Core {
                     }
                 }
                 let _ = osis_keys::open_histories(thing, secrets, alts, &mut held, None);
-                let kept = std::mem::take(held.role_mut(r));
+                let mut kept = std::mem::take(held.role_mut(r));
+                if undecided {
+                    for (e, i) in epochs.role(r).epochs() {
+                        if let Some(x) = &i.secret {
+                            kept.set_undecided_secret(*e, x.clone());
+                        } else if let Some(x) = &i.roles {
+                            kept.set_undecided_roles(*e, x.clone());
+                        }
+                    }
+                }
                 // listed only where an epoch whose secret either holds differs (epochs observed
                 // without one are no access, and listing them would list every thing the node
                 // cannot read); a secret a pending read gave for reading only is not held, and
@@ -195,6 +218,9 @@ impl Core {
                     untaken.insert(r);
                 }
                 *epochs.role_mut(r) = kept;
+            }
+            if !undecided {
+                epochs.drop_undecided();
             }
         }
         // a frozen epoch's history box is at a derived epoch: opened, in a scratch view, by the
@@ -712,6 +738,7 @@ pub(crate) fn encode_epochs(a: &ThingEpochs) -> Vec<u8> {
                             Value::List(i.floor.iter().map(|f| Value::Int(i64::try_from(*f).unwrap_or(i64::MAX))).collect()),
                             Value::List(i.roles.iter().map(|s| Value::Bytes(s.expose().to_vec())).collect()),
                             sources(&i.roles_reading),
+                            Value::Bool(i.undecided),
                         ])
                     })
                     .collect(),
@@ -814,7 +841,7 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ThingEpochs> {
         let Value::List(items) = items else { return Err(bad()) };
         for it in items {
             let Value::List(f) = it else { return Err(bad()) };
-            let [e, Value::List(rotations), Value::List(snapshots), Value::List(names), Value::Bool(fixed), Value::List(sup), Value::List(sec), Value::List(reading), Value::List(floor), Value::List(roles), Value::List(roles_reading)] = f.as_slice() else { return Err(bad()) };
+            let [e, Value::List(rotations), Value::List(snapshots), Value::List(names), Value::Bool(fixed), Value::List(sup), Value::List(sec), Value::List(reading), Value::List(floor), Value::List(roles), Value::List(roles_reading), Value::Bool(undecided)] = f.as_slice() else { return Err(bad()) };
             let e = Epoch::from_wire(e).map_err(|_| bad())?;
             let info = a.role_mut(*r).observe(e);
             for x in rotations {
@@ -863,7 +890,8 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ThingEpochs> {
             };
             info.reading = reading.iter().map(source).collect::<Result<_>>()?;
             info.roles_reading = roles_reading.iter().map(source).collect::<Result<_>>()?;
-            if (!info.reading.is_empty() && info.secret.is_none()) || (!info.roles_reading.is_empty() && info.roles.is_none()) {
+            info.undecided = *undecided;
+            if (!info.reading.is_empty() && info.secret.is_none()) || (!info.roles_reading.is_empty() && info.roles.is_none()) || (info.undecided && info.secret.is_none() && info.roles.is_none()) {
                 return Err(bad());
             }
         }

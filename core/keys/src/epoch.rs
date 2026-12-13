@@ -96,6 +96,11 @@ pub struct EpochInfo {
     /// (`MAX_READING`, `MAX_READING_PER_AUTHOR`); dropped with their last source commit
     /// (`drop_reading_from`).
     pub reading: BTreeSet<Unchecked>,
+    /// Its secret (and roles secret) computed while the node's role on the thing is undecided
+    /// and its roles do not give it (spec/keys.md §15 Undecided): held for reading only, as a
+    /// pending commit's is, until a pass judges the role. Counted in no reading-only budget: an
+    /// applied box (or the history it opens) gave it.
+    pub undecided: bool,
     /// A derived epoch's order n where it differs from its n: the base epoch's (past the cap,
     /// `derived_n`). `RoleEpochs` orders by it (`newest`), so derived epochs order as the
     /// mint admin's (spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles).
@@ -197,6 +202,12 @@ impl EpochInfo {
 
     /// Its secret, or its roles secret, is known only from pending commits.
     pub fn is_reading_only(&self) -> bool {
+        (self.secret.is_some() && (self.undecided || !self.reading.is_empty())) || (self.roles.is_some() && (self.undecided || !self.roles_reading.is_empty()))
+    }
+
+    /// Its secret or roles secret is known only from pending commits (`reading`, `roles_reading`):
+    /// what the reading-only budgets count.
+    fn is_pending_only(&self) -> bool {
         (self.secret.is_some() && !self.reading.is_empty()) || (self.roles.is_some() && !self.roles_reading.is_empty())
     }
 
@@ -225,12 +236,12 @@ impl EpochInfo {
 
     /// Its secret when it may be encrypted under (not reading-only).
     pub fn checked(&self) -> Option<&RoleSecret> {
-        self.secret.as_ref().filter(|_| self.reading.is_empty())
+        self.secret.as_ref().filter(|_| self.reading.is_empty() && !self.undecided)
     }
 
     /// Its roles secret when it may be encrypted under (`RoleEpochs::checked_roles`).
     pub fn checked_roles(&self) -> Option<Secret32> {
-        self.checked().map(|s| osis_crypto::roles_secret(s)).or_else(|| self.roles.clone().filter(|_| self.roles_reading.is_empty()))
+        self.checked().map(|s| osis_crypto::roles_secret(s)).or_else(|| self.roles.clone().filter(|_| self.roles_reading.is_empty() && !self.undecided))
     }
 
     /// A valid rotation commit of it or a `secrets.0` snapshot keying it is held (spec/keys.md
@@ -363,6 +374,7 @@ impl RoleEpochs {
         let info = self.observe(e);
         info.secret = Some(secret.into());
         info.reading.clear();
+        info.undecided = false;
         // the roles secret derives from it
         info.roles = None;
         info.roles_reading.clear();
@@ -441,6 +453,60 @@ impl RoleEpochs {
         info.reading.insert(from);
     }
 
+    /// Records a secret computed while the node's role on the thing is undecided and its roles do
+    /// not give it (`EpochInfo::undecided`): for reading only until a pass judges the role. A
+    /// secret held already stays as it is.
+    pub fn set_undecided_secret(&mut self, e: Epoch, secret: impl Into<RoleSecret>) {
+        if self.map.get(&e).is_some_and(|i| i.secret.is_some()) {
+            return;
+        }
+        let info = self.observe(e);
+        info.secret = Some(secret.into());
+        info.undecided = true;
+    }
+
+    /// `set_undecided_secret` for a roles secret a history entry carried.
+    pub fn set_undecided_roles(&mut self, e: Epoch, roles: Secret32) {
+        if self.map.get(&e).is_some_and(|i| i.secret.is_some() || i.roles.is_some()) {
+            return;
+        }
+        let info = self.observe(e);
+        info.roles = Some(roles);
+        info.undecided = true;
+    }
+
+    /// Whether `e`'s secret is held for reading only while the role is undecided.
+    pub fn is_undecided(&self, e: &Epoch) -> bool {
+        self.map.get(e).is_some_and(|i| i.undecided)
+    }
+
+    /// Whether any secret is held for reading only while the role is undecided.
+    pub fn holds_undecided(&self) -> bool {
+        self.map.values().any(|i| i.undecided)
+    }
+
+    /// Drops every secret held for reading only while the role was undecided (a pass judged it):
+    /// what a pending commit gave it too stays with that commit.
+    pub fn drop_undecided(&mut self) {
+        let mut touched = Vec::new();
+        for (e, i) in self.map.iter_mut() {
+            if !i.undecided {
+                continue;
+            }
+            i.undecided = false;
+            if i.reading.is_empty() {
+                i.secret = None;
+            }
+            if i.roles_reading.is_empty() {
+                i.roles = None;
+            }
+            touched.push(*e);
+        }
+        for e in &touched {
+            self.drop_bare(e);
+        }
+    }
+
     /// Whether a new epoch known only from `from` fits the reading-only bounds; else the cap
     /// refusing it is noted on the view (`full`), its author budget's before the role's.
     fn reading_room(&mut self, from: &Unchecked) -> bool {
@@ -459,7 +525,7 @@ impl RoleEpochs {
     /// How many more reading-only epochs `cap` takes, its author budgets as the view's
     /// chainless authors make them (`ThingEpochs::set_chainless`).
     pub fn room(&self, cap: Cap) -> usize {
-        let reading = self.map.values().filter(|i| i.is_reading_only());
+        let reading = self.map.values().filter(|i| i.is_pending_only());
         match cap {
             Cap::Role => MAX_READING.saturating_sub(reading.count()),
             Cap::Author(b) => MAX_READING_PER_AUTHOR.saturating_sub(reading.filter(|i| i.sources().any(|u| self.budget(&u.author) == b)).count()),
@@ -491,10 +557,11 @@ impl RoleEpochs {
         for (e, i) in self.map.iter_mut() {
             // each secret goes with its own last source
             let (a, b) = (drop_source(&mut i.reading, commit), drop_source(&mut i.roles_reading, commit));
-            if a == Some(true) {
+            // a secret computed while the role is undecided stays so
+            if a == Some(true) && !i.undecided {
                 i.secret = None;
             }
-            if b == Some(true) {
+            if b == Some(true) && !i.undecided {
                 i.roles = None;
             }
             if a.is_some() || b.is_some() {
@@ -952,6 +1019,7 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role) -> Vec<(Epoch, EpochInfo)>
                 established: i.established.map(|_| Provenance::Derived),
                 secret: ds.clone().map(RoleSecret::new),
                 reading: i.reading.clone(),
+                undecided: i.undecided,
                 order: Some(order).filter(|&x| x != de.n()),
                 floor: base.floors.as_ref().map(|_| base.floor(e)),
                 derived: Some(*e),
@@ -1064,7 +1132,12 @@ impl ThingEpochs {
             let takes = takes(r);
             for (de, info) in derive_role(base.role(r), tid, r) {
                 let into = self.role_mut(r).observe(de);
+                let had = into.secret.is_some();
                 into.secret = into.secret.take().or(info.secret.filter(|_| takes));
+                // derived from a secret held while the mint admin's role is undecided: so too
+                if !had && into.secret.is_some() {
+                    into.undecided |= info.undecided;
+                }
                 if into.reading.is_empty() || info.reading.is_empty() {
                     into.reading = info.reading;
                 }
@@ -1206,6 +1279,18 @@ impl ThingEpochs {
     pub fn invalidate(&mut self, commit: &CommitId) {
         for r in ROLES {
             self.role_mut(r).invalidate(commit);
+        }
+    }
+
+    /// Whether any role holds a secret for reading only while the role is undecided.
+    pub fn holds_undecided(&self) -> bool {
+        ROLES.iter().any(|r| self.role(*r).holds_undecided())
+    }
+
+    /// `RoleEpochs::drop_undecided` for every role.
+    pub fn drop_undecided(&mut self) {
+        for r in ROLES {
+            self.role_mut(r).drop_undecided();
         }
     }
 

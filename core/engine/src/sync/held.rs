@@ -123,6 +123,19 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
     for a in things {
         tx.txn.put_local(&[ARRIVALS, a.as_bytes()].concat(), &at.to_be_bytes(), Shred::No)?;
         tx.core.ix.role_arrivals.insert(a, at);
+        undecided_moved(tx, &a)?;
+    }
+    Ok(())
+}
+
+/// Whether the node's role on `a` is undecided (`rotation::undecided`) may have moved (a role
+/// arrival, a complete pass, a pass forgotten): what it holds for reading only meanwhile is what
+/// the whole `secrets.0` state gives (spec/keys.md §15 Undecided), so it is read whole where that
+/// may change: some such secret is held, or its boxes give what its roles keep out
+/// (`Indexes::untaken`). O(things whose undecided-ness moved), each read whole only then.
+pub(crate) fn undecided_moved(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
+    if tx.core.ix.untaken.contains_key(a) || tx.core.ix.secrets.get(a).is_some_and(|e| e.holds_undecided()) {
+        crate::flows::observe_secrets(tx, a)?;
     }
     Ok(())
 }
@@ -221,6 +234,9 @@ impl Engine {
         self.run(|tx| {
             tx.txn.put_local(&[PASSES, &s.to_bytes()[..]].concat(), &began.to_be_bytes(), Shred::No)?;
             tx.core.ix.passes.insert(s, began);
+            if !s.is_kept() {
+                undecided_moved(tx, &s.tid)?;
+            }
             Ok(())
         })
     }
@@ -248,6 +264,9 @@ impl Engine {
         self.run(|tx| {
             tx.txn.remove_local(&[PASSES, &s.to_bytes()[..]].concat(), Shred::No)?;
             tx.core.ix.passes.remove(&s);
+            if !s.is_kept() {
+                undecided_moved(tx, &s.tid)?;
+            }
             if certs {
                 super::certblobs::forget(tx, &s)?;
             }

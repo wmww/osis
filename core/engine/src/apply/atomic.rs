@@ -1004,6 +1004,14 @@ pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value],
     };
     tx.core.touch();
     crate::apply::keys::note_boxed(tx.core, thing, Some(&st), Some(boxes));
+    // what it holds for reading only while its role is undecided is what the whole state gives
+    // (a box gone from it gives nothing): read whole
+    if tx.core.ix.secrets.get(thing).is_some_and(|e| e.holds_undecided()) {
+        tx.core.states.insert(k, Some(st));
+        let s = crate::flows::secrets_in(tx, thing)?;
+        let alts = crate::flows::secrets_alts(tx, thing)?;
+        return Ok(tx.core.ingest_secrets(thing, &s, crate::engine::secrets::SecretsRead::State, &alts));
+    }
     let learned = tx.core.ingest_keyed(thing, &st, boxes, history);
     tx.core.states.insert(k, Some(st));
     Ok(learned)

@@ -290,6 +290,27 @@ fn reading_only_through_history() {
     assert!(!gv.drop_reading_from(&from(2).commit));
 }
 
+// spec/keys.md §15 Undecided: what a secret held while the role is undecided opens through history
+// boxes is held so too (never for its role), and goes with it once a pass judges.
+#[test]
+fn undecided_through_history() {
+    let mut f = concurrent();
+    let (g, ge, s) = f.grant_reader();
+    let mut applied = ThingEpochs::default();
+    ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut applied, None).unwrap();
+    let mut gv = ThingEpochs::default();
+    for e in &f.concurrent {
+        gv.read.set_undecided_secret(*e, applied.read.secret(e).unwrap().clone());
+    }
+    osis_keys::open_histories(&f.a, &s, &Default::default(), &mut gv, None);
+    let older: Vec<_> = applied.read.held_newest_first().into_iter().map(|x| x.0).filter(|e| !f.concurrent.contains(e)).collect();
+    assert!(!older.is_empty());
+    assert!(older.iter().all(|e| gv.read.is_undecided(e) && gv.read.reading_secret(e).is_some() && gv.read.secret(e).is_none()), "held for reading only");
+    assert!(gv.read.held().next().is_none(), "none for its role");
+    gv.drop_undecided();
+    assert!(!gv.read.holds_any(), "judged: gone");
+}
+
 // spec/keys.md §4 Boxes: a box carrying a secret that is not its key's epoch's (a lying grant by an
 // may-grant holder, pending or applied) is ignored on sight, before or after the genuine box: the
 // genuine secret is held either way.

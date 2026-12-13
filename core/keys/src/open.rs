@@ -185,7 +185,9 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &Alts, epochs: &mut 
                 Some(u) => vec![u],
                 None => re.reading_sources(&e).into_iter().collect(),
             };
-            let checked = sources.is_empty();
+            // one held while the role is undecided gives what it opens so too
+            let undecided = from.is_none() && re.is_undecided(&e);
+            let checked = sources.is_empty() && !undecided;
             if done.get(k).is_some_and(|was| *was || !checked) {
                 continue;
             }
@@ -205,6 +207,8 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &Alts, epochs: &mut 
                 for (x, sx) in h.earlier {
                     if checked {
                         re.set_secret(x, sx);
+                    } else if undecided {
+                        re.set_undecided_secret(x, sx);
                     } else {
                         for u in &sources {
                             re.set_reading_secret(x, sx.clone(), *u);
@@ -216,6 +220,8 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &Alts, epochs: &mut 
                 for (x, rx) in h.roles {
                     if checked {
                         re.set_roles(x, rx);
+                    } else if undecided {
+                        re.set_undecided_roles(x, rx);
                     } else {
                         for u in &sources {
                             re.set_reading_roles(x, rx.clone(), *u);
