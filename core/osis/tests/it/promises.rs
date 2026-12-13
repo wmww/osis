@@ -2069,8 +2069,9 @@ fn a_node_thing_is_shared_like_any_thing() {
 // promise: options-keep-property
 // t keeps the history of one aspect for good and purges the other on replace. A writer replaces a
 // marked value at each: a reader lists the replaced one kept, and an attacker holding any node's
-// device recovers the one purged on replace from none (spec/history.md §5, notes/principles.md
-// Options keep their property).
+// device recovers the one purged on replace from none (spec/history.md §4 Purge on replace,
+// notes/principles.md Options keep their property). The replacing value is large, so no
+// compaction's cost trigger nor own replaces drop the replaced one: under no setting it stays.
 #[test]
 fn each_history_option_keeps_its_property() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
@@ -2092,7 +2093,7 @@ fn each_history_option_keeps_its_property() {
     };
     write(&w, &k0, &p0);
     w.quiet();
-    write(&w, "new", "new");
+    write(&w, "new", &"n".repeat(4000));
     w.quiet();
     let scope = osis::Scope::Aspects(vec![(t, kept.name())]);
     let page = w.db(2).writes(&scope, &osis::CommitQuery::default()).unwrap();
