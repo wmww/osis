@@ -2305,6 +2305,37 @@ fn a_member_told_outdated_before_its_join_is_joined() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
+// spec/commits.md §4 (Pending storage: a showing carries a pending copy only from a source
+// serving its unit whole), spec/sync-opens.md §6 (Positions), spec/sync-streams.md §4 (Outdated
+// members): what a source showed stands still, its deletions untold, while S is outdated there
+// or after S left it (keeping its stop), until S joins there served whole (`Store::shown_whole`,
+// the carrier's read). Told outdated then left, it still stands still (failed while a leave
+// cleared the outdated mark); joined again outdated, too.
+#[test]
+fn a_sources_rows_stand_still_from_a_leave_or_outdated_until_joined_whole() {
+    let (mut p, s, x) = Pair::read_one();
+    let whole = |p: &Pair| p.b.store.shown_whole(&x).unwrap();
+    assert!(whole(&p));
+    p.b.leave_as(p.now, s, Leaving::Kept);
+    assert!(knows(&p.b, p.b.src(), s, x) && !whole(&p), "left: kept, standing still");
+    p.b.join(p.now, s);
+    p.run();
+    assert!(whole(&p), "joined served whole");
+    set_outdated(&mut p, s, true);
+    p.run();
+    assert!(!whole(&p), "outdated");
+    p.a.leave_as(p.now, s, Leaving::Kept);
+    p.b.leave_as(p.now, s, Leaving::Kept);
+    assert!(knows(&p.b, p.b.src(), s, x) && !whole(&p), "outdated, then left");
+    p.join(s);
+    set_outdated(&mut p, s, true);
+    p.run();
+    assert!(!whole(&p), "joined again while outdated");
+    set_outdated(&mut p, s, false);
+    p.run();
+    assert!(whole(&p), "whole again");
+}
+
 // spec/sync-streams.md §4 (Outdated members: told outdated again when what it is served widens, b joins
 // again from where it stands), NetMember MN_widenrejoin: an entry a pushed past b while it was
 // not b's (a re-seal boxing b's holder, logged before b proved its claim key) becomes b's; a

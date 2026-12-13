@@ -437,3 +437,28 @@ fn a_locators_found_chain_stays_while_it_is_redeemed() {
     upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.core.created(&x).is_none() && lp.peers[1].engine.core.created(&d).is_none(), "both go once the locator is let go");
 }
+
+// spec/commits.md §4 Pending, notes/pending.md (The rule): at quiet a node pends only on a local
+// input not in hand, and only while carried (`Engine::pends_at_quiet`, the quiet check of the
+// osis world and the osis-sync harness). Content waiting on a thing outside the node closure,
+// whole or aside, may stand; a write waiting for its author's grant, which sources serve, may
+// not. Fails if the check reads an outside wait as one sources serve, or the other way round.
+#[test]
+fn at_quiet_an_outside_wait_stands_and_a_wait_on_sources_does_not() {
+    for aside in [false, true] {
+        let (mut lp, _, _, _, _) = waiting_on_w(false, aside);
+        assert_eq!(lp.peers[1].engine.pends_at_quiet(|_, _| false).unwrap(), vec![], "aside {aside}");
+    }
+    let ((mut lp, x), ps) = base_n(3);
+    lp.peers[0].engine.grant(&x, &ps[2], &crate::flows::grant_of(osis_base::Role::Write)).unwrap();
+    lp.hold_at(2, x);
+    lp.sync(0, 2).unwrap();
+    let mut m = Mutation::new();
+    m.set(x, &crate::common::ak("t:reg.0"), &Value::Str("x".into())).unwrap();
+    let c = lp.peers[2].engine.commit(m).unwrap().unwrap();
+    let pk = lp.peers[2].engine.package(&c).unwrap().unwrap();
+    lp.deliver_any(1, &pk).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    assert!(e1.pending().iter().any(|(p, r)| *p == c && matches!(r, osis_engine::Reason::MissingChain(_))), "{:?}", e1.pending());
+    assert_eq!(e1.pends_at_quiet(|_, _| false).unwrap().into_iter().map(|(p, _)| p).collect::<Vec<_>>(), vec![c]);
+}
