@@ -477,6 +477,36 @@ fn a_lowered_admins_own_invalid_rotation_gives_back_nothing() {
     lp.peers[1].engine.check_index();
 }
 
+// spec/keys.md §15 Lost access (What a drop took comes back only by a box applied valid): admin
+// peer 1 rotates read on `g` while peer 0, not having seen it, lowers it to sync. Its rotation is
+// invalid and boxes it the new read secret, given for reading only: the drop takes it, keeps `g`
+// in a blind store. The rotation forgotten whole and taken again (as a box-only commit is, by the
+// drop and its pull anew), its box gives back nothing, so the loss is not seen anew (world seed
+// 129050663643: a drop and refetch each pass, without end). Fails with the seal going with the
+// forgotten commit.
+#[test]
+fn an_invalid_box_taken_again_after_the_drop_gives_back_nothing() {
+    let mut lp = synced(2);
+    let b = lp.peers[1].engine.tid();
+    let g = target_thing(&mut lp, 0);
+    lp.grant_through(0, g, b, &grant(Role::Admin));
+    lp.sync_all().unwrap();
+    rotate_random(&mut lp, 1, g, &BTreeSet::from([Role::Read]));
+    lp.peers[0].engine.lower(&g, &Lowering { holder: b, new: Some(grant(Role::Sync)), retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[1].engine.role_on(&g).unwrap(), Some(Role::Sync));
+    assert!(holds_role(&lp, 1, g, Role::Read), "its own rotation gives read for reading");
+    let rot = *lp.peers[1].engine.core.ix.commits.iter().find(|(_, m)| m.view.author == b && m.header.kind.is_role() && m.header.aspect_index(&g, "secrets.0").is_some()).expect("its rotation").0;
+    assert_eq!(lp.peers[1].engine.drop_lost_secrets().unwrap(), vec![g]);
+    assert!(!holds_role(&lp, 1, g, Role::Read), "dropped, it holds read secrets");
+    lp.peers[1].engine.forget_commits(&[rot]).unwrap();
+    lp.sync_all().unwrap();
+    assert!(lp.peers[1].engine.core.ix.commits.contains_key(&rot), "its rotation is taken again");
+    assert!(!holds_role(&lp, 1, g, Role::Read), "taken again, its box gives read back");
+    assert!(lp.peers[1].engine.drop_lost_secrets().unwrap().is_empty(), "the loss is seen anew");
+    lp.peers[1].engine.check_index();
+}
+
 /// A step of an arrival-order history (`Arrival::play`): peer `by` grants N read, removes N, or
 /// rotates read and write boxing A, B, M and N; a sync between two peers.
 #[derive(Clone, Copy, Debug)]

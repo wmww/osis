@@ -577,6 +577,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
     for t in &gone {
         super::destroy::note(tx, t, false)?;
         crate::per_unit::opened::forget_thing(tx, t)?;
+        crate::apply::keys::unseal_thing(tx, t)?;
         // its keyset notes go with it, though a held commit keeps its other parts
         let keyed: Vec<osis_base::CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         for id in keyed {

@@ -1109,10 +1109,16 @@ pub(crate) fn edit_epochs(tx: &mut Tx<'_>, thing: Tid, f: impl FnOnce(&mut osis_
 /// never read as candidates (they would keep the lost secrets for good), only applied.
 pub(crate) const SEALED: &[u8] = b"b/";
 
-/// (held commit, thing) whose invalid `secrets.0` part gives, for reading, no secret of the roles
-/// a drop of the thing took (`seal_invalid`); value: those roles, a bit each (`role_bits`).
-/// Read by `read_invalid`. Goes with the commit (`unseal_invalid`), never when it applies.
+/// (thing, commit) whose invalid `secrets.0` part on the thing gives, for reading, no secret of
+/// the roles a drop of the thing took (`seal_invalid`); value: those roles, a bit each
+/// (`role_bits`). Read by `read_invalid`. Outlives the commit: a loss that keeps the thing in a
+/// blind store forgets a commit whose parts were all on it, and its pull anew takes it again
+/// (spec/keys.md §15 Lost access). Goes with the thing (`unseal_thing`).
 const INVALID_SEALED: &[u8] = b"bs/";
+
+fn invalid_sealed_key(id: &CommitId, a: &Tid) -> Vec<u8> {
+    [INVALID_SEALED, a.as_bytes(), &id.0[..]].concat()
+}
 
 /// `roles` as `INVALID_SEALED`'s value: bit i for `Role::ALL[i]`.
 fn role_bits(roles: impl IntoIterator<Item = Role>) -> u8 {
@@ -1121,7 +1127,7 @@ fn role_bits(roles: impl IntoIterator<Item = Role>) -> u8 {
 
 /// The roles `INVALID_SEALED` seals for `id`'s part on `a`.
 fn sealed_roles(tx: &mut Tx<'_>, id: &CommitId, a: &Tid) -> Result<u8> {
-    Ok(tx.txn.get_local(&[INVALID_SEALED, &id.0[..], a.as_bytes()].concat())?.and_then(|v| v.first().copied()).unwrap_or(0))
+    Ok(tx.txn.get_local(&invalid_sealed_key(id, a))?.and_then(|v| v.first().copied()).unwrap_or(0))
 }
 
 /// Whether held role commit `id`'s `secrets.0` part on `a` is held and invalid: its boxes give
@@ -1148,22 +1154,23 @@ fn invalid_parts(core: &crate::engine::Core, a: &Tid) -> Vec<(CommitId, usize, T
 /// whichever box gave it: the drop's input (the reading sources) never decides it, as a node's
 /// own rotation it applied valid, then invalid once its lowering arrived, is none. Read again
 /// for reading (the next reading of `a`'s invalid parts, a load, the part forgotten and taken
-/// again), such a box would give the dropped secrets back, the loss would stand again, and each
-/// pass would drop them anew without end. O(the commits invalid on `a`).
+/// again, the commit forgotten whole and taken again), such a box would give the dropped secrets
+/// back, the loss would stand again, and each pass would drop them anew without end. O(the
+/// commits invalid on `a`).
 pub(crate) fn seal_invalid(tx: &mut Tx<'_>, a: &Tid, roles: &[Role]) -> Result<()> {
     for (id, _, _) in invalid_parts(tx.core, a) {
         let had = sealed_roles(tx, &id, a)?;
         let bits = had | role_bits(roles.iter().copied());
         if bits != had {
-            tx.txn.put_local(&[INVALID_SEALED, &id.0[..], a.as_bytes()].concat(), &[bits], Shred::No)?;
+            tx.txn.put_local(&invalid_sealed_key(&id, a), &[bits], Shred::No)?;
         }
     }
     Ok(())
 }
 
-/// Forgotten commit `id`'s seals (`seal_invalid`) go with it.
-pub(crate) fn unseal_invalid(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
-    let prefix = [INVALID_SEALED, &id.0[..]].concat();
+/// Thing `a`'s seals (`seal_invalid`) go with it: the node forgets it whole.
+pub(crate) fn unseal_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
+    let prefix = [INVALID_SEALED, a.as_bytes()].concat();
     for k in tx.scan_rows(&prefix, |k, _| Ok([prefix.as_slice(), k].concat()))? {
         tx.txn.remove_local(&k, Shred::No)?;
     }
