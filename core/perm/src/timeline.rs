@@ -524,9 +524,9 @@ impl<S: Store> Timeline<S> {
         self.part_of(op).is_some_and(|r| self.paths.trust_matters(&r))
     }
 
-    /// `Paths::decides`, of grant write `op`.
-    pub fn decides(&mut self, op: &WriteId) -> bool {
-        self.part_of(op).is_some_and(|r| self.paths.decides(&r))
+    /// `Paths::countered`, of grant write `op`.
+    pub fn countered(&mut self, op: &WriteId) -> bool {
+        self.part_of(op).is_some_and(|r| self.paths.countered(&r))
     }
 
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:

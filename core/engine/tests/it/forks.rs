@@ -859,3 +859,60 @@ fn a_write_waiting_on_a_pending_fork_stays_until_a_side_is_taken() {
     f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert_eq!(f.lp.peers[3].engine.get(&f.t, &crate::common::ak("t:reg.0")).unwrap(), Some(crate::common::s("a's")), "a's side taken: the write applies");
 }
+
+/// Admins a, b and c of P (peers 0-2, `orders_world`), none hearing another, cross their
+/// removals: b removes a, a removes b, b removes c, c removes b, stamped in that order. The
+/// walk keeps b alone: b's removal of a defeats a's of b, and b's of c defeats c's.
+fn crossed_removals() -> (LocalPeer, Vec<Tid>, Tid, [(usize, CommitId); 4]) {
+    let (mut lp, ps, p, _) = orders_world();
+    let mut made = Vec::new();
+    for (i, (w, holder)) in [(1, 0), (0, 1), (1, 2), (2, 1)].into_iter().enumerate() {
+        lp.peers[w].clock.advance(10 * (i as u64 + 1));
+        let before = ids(&lp, w);
+        lp.peers[w].engine.lower(&p, &Lowering { holder: ps[holder], new: None, retain: None }).unwrap();
+        let c = new_ids(&lp, w, &before);
+        assert_eq!(c.len(), 1);
+        made.push((w, c[0]));
+    }
+    (lp, ps, p, [made[0], made[1], made[2], made[3]])
+}
+
+/// Reader 3 takes the removals of `crossed_removals` in order `order` (indices into them), then
+/// the walk's side in every fork listed trusted until none is: whether it reads b admin alone,
+/// as the walk does.
+fn crossed_read_as_walk(order: [usize; 4]) -> bool {
+    let (mut lp, ps, p, made) = crossed_removals();
+    for i in order {
+        send_carried(&mut lp, made[i].0, 3, &[made[i].1]);
+    }
+    for _ in 0..8 {
+        if !lp.peers[3].engine.forks(usize::MAX).0.iter().any(|d| d.side.is_some_and(|s| s.trust)) {
+            break;
+        }
+        walk_sides(&mut lp.peers[3]);
+    }
+    let r = lp.peers[3].engine.roster(&p);
+    (r.contains_key(&ps[0]), r.contains_key(&ps[1]), r.contains_key(&ps[2])) == (false, true, false)
+}
+
+// spec/validity.md §5.2 The counter-removal is a side: the reader holds a's and c's removals
+// of b, then b's of c, which seeds c's, then b's of a, which seeds both: both recorded trusted
+// (held first), each one alone enough to drop b's removals, so trusting either changes nothing
+// beside the other. Choosing b's removal of a drops both, and the walk differs: both are told.
+// Fails where a side is told only as an open fork of the walk trusting the rest (each hides the
+// other: neither listed, the reader keeps a and c).
+#[test]
+fn two_sides_taking_one_seed_are_both_told() {
+    assert!(crossed_read_as_walk([1, 3, 2, 0]));
+}
+
+// spec/validity.md §5.1 Trust set (nodes holding the same commits under the same trust set read
+// alike): the reader holds a's and c's removals of b, then b's of a, which seeds both: both
+// recorded trusted, neither told, since c's removal drops b's of a in the walk anyway. b's
+// removal of c then comes, a seed of c's removal alone, and makes b's removal of a apply without
+// the sides: a's side now decides too. Fails where only the sides the update seeds are judged
+// again (a's stays untold and trusted: the reader keeps a and c).
+#[test]
+fn a_side_is_told_when_a_commit_seeding_another_makes_it_decide() {
+    assert!(crossed_read_as_walk([1, 3, 0, 2]));
+}

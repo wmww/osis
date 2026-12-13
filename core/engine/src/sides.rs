@@ -52,8 +52,9 @@ pub struct ForkInfo {
 pub struct Sides {
     map: JMap<(WriteId, Holder), Option<Side>>,
     /// The sides recorded before their fork was found (Its own at write, held first of no fork
-    /// yet): told once it is.
-    untold: JMap<(WriteId, Holder), ()>,
+    /// yet): told once it is. True once a seed of R was held: judged again at every update and
+    /// choice (`tell_untold`).
+    untold: JMap<(WriteId, Holder), bool>,
 }
 
 impl Sides {
@@ -71,7 +72,7 @@ impl Sides {
                     let side = (flags & 4 == 0).then_some(Side { trust: flags & 1 == 1, chosen: flags & 2 == 2 });
                     map.insert((WriteId(commit, op), holder), side);
                     if flags & 8 != 0 {
-                        untold.insert((WriteId(commit, op), holder), ());
+                        untold.insert((WriteId(commit, op), holder), flags & 16 != 0);
                     }
                 }
                 _ => return Err(bad()),
@@ -83,7 +84,7 @@ impl Sides {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let flags = |k: &(WriteId, Holder), s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1) | i64::from(self.untold.contains_key(k)) << 3;
+        let flags = |k: &(WriteId, Holder), s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1) | i64::from(self.untold.contains_key(k)) << 3 | i64::from(self.untold.get(k) == Some(&true)) << 4;
         let items: Vec<Value> = self.map.iter().map(|(k @ (w, m), s)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(k, s))])).collect();
         Value::List(items).to_bytes()
     }
@@ -117,9 +118,17 @@ impl Sides {
     /// untold until `tell`.
     fn set(&mut self, op: WriteId, holder: Holder, side: Option<Side>) {
         if side.is_some() && !self.map.contains_key(&(op, holder)) {
-            self.untold.insert((op, holder), ());
+            self.untold.insert((op, holder), false);
         }
         self.map.insert((op, holder), side);
+    }
+
+    /// A seed of `op` is held: each untold side recorded in its forks is judged from now on.
+    fn seeded(&mut self, op: WriteId) {
+        let ks: Vec<(WriteId, Holder)> = self.untold.range((op, Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))..).take_while(|(k, _)| k.0 == op).filter(|(_, s)| !**s).map(|(k, _)| *k).collect();
+        for k in ks {
+            self.untold.insert(k, true);
+        }
     }
 
     /// Fork (`op`, `holder`) is told.
@@ -195,7 +204,8 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     // the recorded sides whose R may have become a fork (R and a seed of R): its own made now,
     // and each R a commit brought now seeds
     let fresh: BTreeSet<CommitId> = c.fresh.iter().copied().collect();
-    let mut seeded = core.timelines().seeded_by(&fresh);
+    let fresh_seeds = core.timelines().seeded_by(&fresh);
+    let mut seeded = fresh_seeds.clone();
     seeded.extend(add.iter().copied());
     let first = held_first(core, c);
     // held first records R whether or not it is an open fork now: a seed void at its arrival
@@ -229,23 +239,58 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         seeded.extend(add.iter().copied());
         feed_with(core, dropped, &seeded);
     }
-    // each fork told once: the open ones, and each recorded side whose R its trust decides now
-    // (an open fork of the walk trusting the rest)
-    for op in found_all.iter().chain(seeded.iter()).copied().collect::<BTreeSet<_>>() {
-        let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
-        let side = core.sides.get(op, holder);
-        if core.sides.told(op, holder) || !found_all.contains(&op) && (side.is_none() || !core.timelines_mut().aside().decides(&op)) {
-            continue;
-        }
-        core.sides.tell(op, holder);
-        core.judge_gives([op.0]);
-        if core.shows_fork(&target) {
-            let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
-            let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), holder, commit: op.0, op: op.1 as u64, side });
-            core.events.notify(n, core.mono);
+    // each open fork told once; a recorded side, once a seed of R is held, is judged again at
+    // every update (`tell_untold`): R a commit brought now seeds, or R recorded now whose seed
+    // was held before it
+    for op in seeded {
+        if fresh_seeds.contains(&op) || !core.timelines_mut().aside().seed_commits(&op).is_empty() {
+            core.sides.seeded(op);
         }
     }
-    defeat(core, (!fed).then_some(found_all));
+    for op in found_all.iter().copied() {
+        let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
+        if !core.sides.told(op, holder) {
+            tell(core, op, holder);
+        }
+    }
+    let told = tell_untold(core);
+    defeat(core, (!fed && !told).then_some(found_all));
+}
+
+/// Tells fork (`op`, `holder`): recorded told, and a `fork` notification where shown.
+fn tell(core: &mut Core, op: WriteId, holder: Holder) {
+    let Some((author, _, target)) = core.timelines().grant_op(&op) else { return };
+    let side = core.sides.get(op, holder);
+    core.sides.tell(op, holder);
+    core.judge_gives([op.0]);
+    if core.shows_fork(&target) {
+        let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
+        let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), holder, commit: op.0, op: op.1 as u64, side });
+        core.events.notify(n, core.mono);
+    }
+}
+
+/// Tells each recorded side trusting R, untold, a seed of R held, where choosing a
+/// counter-removal of R would change the reading (spec/validity.md §5.2 The counter-removal is
+/// a side; `Timeline::countered`). Judged over the whole state after every update and choice,
+/// never only where a seed of R came: a commit or a choice elsewhere can make R's seed apply
+/// without R, and two sides taking one seed judged one at a time would hide each other.
+/// Whether it told any.
+///
+/// Invariant: an untold side is inert, so a node's reading with every told fork on the walk's
+/// side is its walk's alone, whatever order brought its commits (spec/validity.md §5.1). Cost:
+/// per untold seeded side, two switches per counter-removal; a side whose seed never came is
+/// not read.
+fn tell_untold(core: &mut Core) -> bool {
+    let pending: Vec<(WriteId, Holder)> = core.sides.untold.iter().filter(|(k, seeded)| **seeded && core.sides.get(k.0, k.1).is_some_and(|s| s.trust)).map(|(k, _)| *k).collect();
+    let mut told = false;
+    for (op, holder) in pending {
+        if core.timelines_mut().aside().countered(&op) {
+            tell(core, op, holder);
+            told = true;
+        }
+    }
+    told
 }
 
 /// Held first (spec/validity.md §5.2 Sides): the lowerings R the update `c` makes trusted.
@@ -486,6 +531,7 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> R
     }
     tx.core.judge_gives(sides.iter().map(|s| s.0 .0));
     feed(tx.core);
+    tell_untold(tx.core);
     defeat(tx.core, None);
     crate::apply::take_in(tx)
 }

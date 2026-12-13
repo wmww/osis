@@ -486,19 +486,25 @@ impl<S: Store> Paths<S> {
         self.timeline.trust_matters(r)
     }
 
-    /// Whether trusted write `r` decides the reading: it is an open fork of the walk trusting
-    /// the rest of the trust set (spec/validity.md §5.3). Cost: two switches.
-    pub fn decides(&mut self, r: &WriteId) -> bool {
+    /// Whether choosing a counter-removal of trusted write `r` would change the reading
+    /// (spec/validity.md §5.2 The counter-removal is a side): a seed of `r` a trust set may hold,
+    /// trusted, every trusted write that cannot stand beside it dropped (§5.2 Choosing R). Every
+    /// trusted write taking that seed goes with `r`, so two taking one seed never hide each
+    /// other. Cost: per such seed, two switches.
+    pub fn countered(&mut self, r: &WriteId) -> bool {
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
         if !held.contains(r) {
             return false;
         }
-        let mut rest = held.clone();
-        rest.remove(r);
-        self.set_trust(rest);
-        let out = self.forks_of(&mut Counts::default(), |f| f == r).contains(r);
-        self.set_trust(held);
-        out
+        for j in self.timeline.seed_lowerings(r) {
+            let against = self.cannot_stand_beside(&j);
+            let mut trust: BTreeSet<WriteId> = held.iter().filter(|x| !against.contains(x)).copied().collect();
+            trust.insert(j);
+            if let (false, true) = self.switch(trust, j, &mut Counts::default()) {
+                return true;
+            }
+        }
+        false
     }
 
     /// The fork lowerings given the node's open forks `open` (spec/validity.md §5.4): of its
