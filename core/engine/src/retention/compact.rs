@@ -1138,6 +1138,39 @@ mod tests {
         }
     }
 
+    // spec/sync-compaction.md §1 (trigger): bodies a held valid snapshot already drops as its
+    // cover weigh nothing (`covered_already`): they go whether or not this node writes one. Peer 1
+    // holds peer 0's three writes, then peer 0's snapshot of them, node-sync not dropping them yet.
+    #[test]
+    fn bodies_a_held_snapshot_covers_weigh_nothing() {
+        use osis_schema::core_types as ct;
+        let x = Ak::new("x:m.0").unwrap();
+        let mut lp = LocalPeer::fresh(2, osis_base::Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let (a, r) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
+        let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
+        lp.hold(t);
+        lp.peers[0].engine.grant(&t, &r, &ct::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
+        lp.sync_all().unwrap();
+        let send = |lp: &mut LocalPeer, c: &CommitId| {
+            let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
+            lp.deliver(1, &pk).unwrap();
+        };
+        for i in 0..3 {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &x, &Value::Int(i)).unwrap();
+            let c = lp.peers[0].commit(m).unwrap().unwrap();
+            send(&mut lp, &c);
+        }
+        let bodies = |lp: &mut LocalPeer| lp.peers[1].engine.compaction_load().unwrap().into_iter().find(|l| l.tid == t && l.ak == x).map_or(0, |l| l.bodies);
+        assert_eq!(bodies(&mut lp), 3, "no snapshot held: each counts");
+        lp.advance(10);
+        let s = lp.peers[0].engine.snapshot(&t, &x).unwrap().unwrap();
+        send(&mut lp, &s);
+        assert_eq!(bodies(&mut lp), 0, "the held snapshot drops them all");
+    }
+
     // spec/sync-compaction.md §1 (trigger): a snapshot this node cannot write (a local error of
     // its own, not its store's) costs that aspect alone: the step weighs and compacts the aspects
     // after it and does not fail, the failure is counted (`compact: snapshots failed`), and the failing one
