@@ -1,7 +1,7 @@
 # Spec rules without code or test, and code rules without spec
 > Summary: Per spec file, rules unbuilt, contradicted or untested, and code enforcing what no spec states, each with a line of judgement: a second implementation built from the spec would differ from ours at each.
 > Priority: normal
-> Tags: tests, spec, engine, perm
+> Tags: tests, spec, engine, perm, tess-call
 
 Judgement in brackets. Line numbers drift; grep the quoted words.
 
@@ -12,6 +12,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
   **Code**: `sides::after_update` walks `Timeline::forks()` only and `held_first` needs S in that update's `fresh`. If S is void when it arrives (its author's authority ended by another lowering), R is no fork then and nothing is recorded; when a later update makes S apply (that other lowering voided, or a user choice), R becomes a fork with no fresh seed: no side, the walk's.
   **World**: admins H, X, Y of g. Y removes X; X's backdated removal S of H (seed of H's held removal R of X) arrives at node N after R, void through Y's removal. Later Y's removal goes void (a fork Y loses at N). N: spec trusts R (H stands); code records nothing (S applies, H removed).
   **Fix shape**: judge held first per fresh remote grant-class part over every held frontier-carrying lowering it seeds (the walk's `seeds_alone` inverted), not over the update's forks (roles-model `Sim::stood`, F2).
+  **Blocked (tess-call)**: built on local branch forks-3-held-first (perm lookups for the lowerings a commit seeds and for cannot stand beside, `sides::held_first` per seed, two tests failing with each rule off), it breaks `rotation::tests_members::a_void_lowering_gives_while_a_keyset_carries_it`. There h0's removal R of A and A's lowering L of V tie on `ts` and L orders first: the walk drops L whatever the trust set (R's list leaves it out), so R is no fork. N holds R, then L arrives: per seed, held first records R. A recorded side's signed seeds are fork lowerings (§5.4), so L is defeated and D's honest keyset carrying L is excluded at N. Any ordinary race whose lowered party's write orders before the removal does this. The spec text agrees with the new code, so the choice is the spec's: held first per seed only where R's trust changes the reading (losing the void-seed case above), or §5.4 counting only the seeds that R's trust drops (what the walk without it applies).
 - §5.2 The counter-removal is told: only roles-model builds it (`countered`); `Engine::forks` lists none. [Medium: port the model's rule.]
 - §5.2 "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
 - §1.8: the list is built (`Engine::writers_list`), but the writer still refuses a removed admin's counter-removal, a writer rule no spec states (tests write one past it, `skip_writer_rules`): `lower_in` judges the author's admin in its walk without the lowering trusted. Left: judge it with the lowering trusted (Its own, recorded at write, not lazily at `sides::after_update`), and the rotation such a removal carries from that side. [Large.]
