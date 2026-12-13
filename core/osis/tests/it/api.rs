@@ -808,7 +808,7 @@ fn waiting_calls_are_send() {
         send(db.set_role(t, t, None, o));
         send(db.end_link(id));
         send(db.connect_node(&login));
-        send(db.unit_source(t, osis::UnitSource::Local));
+        send(db.set_source(t, osis::Source::Local));
         send(Osis::connect(std::slice::from_ref(&login), osis::AppConfig::default()));
         send(Osis::connect_socket(std::path::Path::new("x"), osis::AppConfig::default()));
     }

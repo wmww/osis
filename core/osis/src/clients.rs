@@ -116,7 +116,7 @@ impl Osis {
     /// wrote went through this node, so there is nothing elsewhere to catch up on, and a client's
     /// thing has no node to keep a copy. A role this node may not remove fails here, as does one
     /// on a thing this node reads at another node (`Unsupported`, the sessions ended, the entry
-    /// staying: move its sync unit back here and call this again).
+    /// staying: move it back here (`set_source`) and call this again).
     /// `Unsupported` on a client with a thing of its own.
     pub fn remove_client(&self, thing: Tid) -> Result<bool> {
         if let Some(at) = self.process_at("remove_client")? {

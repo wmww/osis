@@ -3,7 +3,7 @@
 //! API error maps onto a Reply's outcome and back (spec/wire.md §11.2 Outcome error codes). One
 //! `Form` per type, used by both sides; a write op, which may refuse to travel, has its own pair.
 
-use crate::core::{StrandAct, StrandedBy};
+use crate::core::{ForkSide, StrandAct, StrandedBy};
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
@@ -11,8 +11,8 @@ use crate::read::{Grant, Grants, Stamp};
 use crate::share::{GrantOpts, Holder, HolderKind, Keys, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
-use crate::forks::{Fork, ForkId, Side};
-use crate::syncing::{Status, SyncScope, SyncState, UnitSync};
+use crate::forks::{Fork, ForkId};
+use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
 use osis_base::{Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
@@ -276,7 +276,7 @@ impl Form for LinkId {
 }
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
 form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
-form_place!(Side, "side", [Side::Author, Side::Holder]);
+form_place!(ForkSide, "side", [ForkSide::Author, ForkSide::Holder]);
 form_place!(StrandAct, "strand act", [StrandAct::BadBox, StrandAct::RemovedBox, StrandAct::LeftOut]);
 
 /// `[tid, did]`, did as `StrandAct` places it.
@@ -326,12 +326,12 @@ impl Form for LinkInfo {
 /// A removal fork: `[id, target, author, holder, commit id, side, chosen]`.
 impl Form for Fork {
     fn to_wire(&self) -> Value {
-        let Fork::Removal { id, target, author, holder, commit, side, chosen } = self;
+        let Fork { id, target, author, holder, commit, side, chosen } = self;
         Value::List(vec![id.to_wire(), target.to_wire(), author.to_wire(), holder.to_wire(), commit.to_wire(), side.to_wire(), chosen.to_wire()])
     }
     fn from_wire(v: Value) -> Result<Fork> {
         let [id, target, author, holder, commit, side, chosen] = fixed(v, "fork")?;
-        Ok(Fork::Removal { id: Form::from_wire(id)?, target: Form::from_wire(target)?, author: Form::from_wire(author)?, holder: Form::from_wire(holder)?, commit: Form::from_wire(commit)?, side: Form::from_wire(side)?, chosen: Form::from_wire(chosen)? })
+        Ok(Fork { id: Form::from_wire(id)?, target: Form::from_wire(target)?, author: Form::from_wire(author)?, holder: Form::from_wire(holder)?, commit: Form::from_wire(commit)?, side: Form::from_wire(side)?, chosen: Form::from_wire(chosen)? })
     }
 }
 
@@ -707,7 +707,7 @@ impl Form for Stamp {
 /// syncing, 2 not connected, 3 stranded; did 0 bad box, 1 removed box, 2 left out.
 impl Form for Status {
     fn to_wire(&self) -> Value {
-        let units = self.units.iter().map(|(t, g)| Value::List(vec![t.to_wire(), g.state.to_wire(), g.not_taking.to_wire(), Value::List(g.stranded_by.iter().map(|x| x.to_wire()).collect())]));
+        let units = self.things.iter().map(|(t, g)| Value::List(vec![t.to_wire(), g.state.to_wire(), g.not_taking.to_wire(), Value::List(g.stranded_by.iter().map(|x| x.to_wire()).collect())]));
         Value::List(vec![self.connected.to_wire(), Value::List(units.collect())])
     }
     fn from_wire(v: Value) -> Result<Status> {
@@ -717,10 +717,10 @@ impl Form for Status {
             .map(|g| {
                 let [t, state, not_taking, by] = fixed(g, "status")?;
                 let stranded_by = list(by, "status")?.into_iter().map(Form::from_wire).collect::<Result<_>>()?;
-                Ok((Form::from_wire(t)?, UnitSync { state: Form::from_wire(state)?, not_taking: Form::from_wire(not_taking)?, stranded_by }))
+                Ok((Form::from_wire(t)?, ThingSync { state: Form::from_wire(state)?, not_taking: Form::from_wire(not_taking)?, stranded_by }))
             })
             .collect::<Result<_>>()?;
-        Ok(Status { connected: Form::from_wire(connected)?, units })
+        Ok(Status { connected: Form::from_wire(connected)?, things: units })
     }
 }
 
@@ -923,7 +923,6 @@ pub(crate) fn outcome_of(e: &Error) -> Outcome {
         Error::InUse => (ApiCode::IN_USE, Vec::new()),
         Error::NotUndoable { commit, reason } => (ApiCode::NOT_UNDOABLE, vec![commit.to_wire(), reason.to_wire()]),
         // no code of its own on the wire: told as what it is
-        e @ Error::NotBuilt => (ApiCode::INVALID, text(&e.to_string())),
     };
     Outcome::Err { code, detail }
 }

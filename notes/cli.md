@@ -56,7 +56,7 @@ One JSON document per command; streaming commands print JSON lines. int → numb
 | code | meaning |
 |---|---|
 | 0 | ok |
-| 1 | other: `Storage`, `Closed`, `NotUndoable`, `NotBuilt`, `Unsupported`, a command not built yet (kind `Cli`), I/O |
+| 1 | other: `Storage`, `Closed`, `NotUndoable`, `Unsupported`, a command not built yet (kind `Cli`), I/O |
 | 2 | usage, unparsable argument or value |
 | 3 | `UnknownThing`, `UnknownKeys`, absent on `get`, nothing to undo/redo |
 | 4 | `Permission`, `Refused`, `Pending` |

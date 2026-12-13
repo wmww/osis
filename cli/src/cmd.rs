@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
-const SIDES: [(&str, osis::Side); 2] = [("author", osis::Side::Author), ("holder", osis::Side::Holder)];
+const SIDES: [(&str, osis::core::ForkSide); 2] = [("author", osis::core::ForkSide::Author), ("holder", osis::core::ForkSide::Holder)];
 const KINDS: [(&str, CommitKind); 4] = [("content", CommitKind::Content), ("revert", CommitKind::Revert), ("role", CommitKind::Role), ("snapshot", CommitKind::Snapshot)];
 
 /// The name of `v` in a table of words.
@@ -136,7 +136,7 @@ pub(crate) fn delivered(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<()> {
     if synced(ctx, &things.iter().map(|t| SyncScope::Thing(*t)).collect::<Vec<_>>())? {
         return Ok(());
     }
-    let alone = ctx.db.status().is_ok_and(|s| things.iter().any(|t| s.units.get(t).is_none_or(|u| u.state == osis::SyncState::NotConnected)));
+    let alone = ctx.db.status().is_ok_and(|s| things.iter().any(|t| s.things.get(t).is_none_or(|u| u.state == osis::SyncState::NotConnected)));
     let why = match alone {
         true => "done here; no node that may hold it is connected: it goes out as this node syncs",
         false => "done here, not yet held where it goes: it goes on as this node syncs",
@@ -543,17 +543,16 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Forks(ForkCmd::Ls) => {
             let (ds, left) = db.forks()?;
-            let side = |s: Option<osis::Side>| s.map_or("pending", |s| name_in(&SIDES, s));
+            let side = |s: Option<osis::core::ForkSide>| s.map_or("pending", |s| name_in(&SIDES, s));
             let (mut lines, js): (Vec<String>, Vec<J>) = ds
                 .iter()
                 .map(|d| {
-                    let (chosen, flag) = if d.chosen() { (" chosen", "true") } else { ("", "false") };
-                    match d {
-                        osis::Fork::Removal { id, target, author, holder, side: s, .. } => (
-                            format!("{id} {} {} {} {}{chosen}", target.to_uri(), author.to_uri(), holder.to_uri(), side(*s)),
-                            J::obj([("id", J::str(id.to_string())), ("target", J::tid(*target)), ("author", J::tid(*author)), ("holder", J::tid(*holder)), ("side", J::str(side(*s))), ("chosen", J::str(flag))]),
-                        ),
-                    }
+                    let (chosen, flag) = if d.chosen { (" chosen", "true") } else { ("", "false") };
+                    let osis::Fork { id, target, author, holder, side: s, .. } = d;
+                    (
+                        format!("{id} {} {} {} {}{chosen}", target.to_uri(), author.to_uri(), holder.to_uri(), side(*s)),
+                        J::obj([("id", J::str(id.to_string())), ("target", J::tid(*target)), ("author", J::tid(*author)), ("holder", J::tid(*holder)), ("side", J::str(side(*s))), ("chosen", J::str(flag))]),
+                    )
                 })
                 .unzip();
             if left > 0 {
@@ -590,10 +589,10 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             }
             let g = ctx.tid(&t)?;
             let Some(to) = to else {
-                return ctx.one("source", db.unit_sources().get(&g).map_or("local".to_string(), |a| a.to_string()));
+                return ctx.one("source", db.sources().get(&g).map_or("local".to_string(), |a| a.to_string()));
             };
-            let to = if to == "local" { osis::UnitSource::Local } else { osis::UnitSource::Node(to.parse()?) };
-            Ok(within(ctx.timeout()?, db.unit_source(g, to))?)
+            let to = if to == "local" { osis::Source::Local } else { osis::Source::Node(to.parse()?) };
+            Ok(within(ctx.timeout()?, db.set_source(g, to))?)
         }
         Cmd::Inspect(i) => inspect(ctx, i),
         Cmd::Diag { follow } => diag(ctx, follow, false),
@@ -1111,9 +1110,9 @@ fn grants_out(r: &osis::Grants, raw: bool) -> (Vec<String>, J) {
 
 fn status_out(s: &osis::Status) -> (Vec<String>, J) {
     let did = |b: &osis::core::StrandedBy| format!("{:?}", b.did);
-    let by = |x: &osis::UnitSync| x.stranded_by.iter().map(|b| format!("{} {}", b.party.0.to_uri(), did(b))).collect::<Vec<_>>().join(", ");
-    let units = s.units.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
-    let j = s.units.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::Arr(x.stranded_by.iter().map(|b| J::obj([("party", J::tid(b.party.0)), ("did", J::str(did(b)))])).collect()))]));
+    let by = |x: &osis::ThingSync| x.stranded_by.iter().map(|b| format!("{} {}", b.party.0.to_uri(), did(b))).collect::<Vec<_>>().join(", ");
+    let units = s.things.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
+    let j = s.things.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::Arr(x.stranded_by.iter().map(|b| J::obj([("party", J::tid(b.party.0)), ("did", J::str(did(b)))])).collect()))]));
     (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("units", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
 }
 
@@ -1471,7 +1470,7 @@ mod tests {
     fn status_shows_not_taking_notes_api() {
         let g = osis::Tid::from_bytes([7; 15]);
         let mut s = osis::Status::default();
-        s.units.insert(g, osis::UnitSync { state: osis::SyncState::Syncing, not_taking: 2, stranded_by: Default::default() });
+        s.things.insert(g, osis::ThingSync { state: osis::SyncState::Syncing, not_taking: 2, stranded_by: Default::default() });
         let (l, j) = super::status_out(&s);
         assert_eq!(l[1], format!("{} Syncing not taking: 2", g.to_uri()));
         assert!(j.text().contains("\"not_taking\":2"));

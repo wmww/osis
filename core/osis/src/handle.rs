@@ -138,9 +138,9 @@ pub(crate) struct Locked {
     /// The nodes this process is a client of (`Osis::connect`, `connect_node`), in the order
     /// connected.
     pub remotes: Vec<crate::port::client::Remote>,
-    /// Sync units read and written at another node (`unit_source`), by its address.
+    /// Sync units read and written at another node (`set_source`), by its address.
     pub unit_sources: std::collections::BTreeMap<Tid, Address>,
-    /// Of `unit_sources`, the sync units moving back (`unit_source`): they sync here while they
+    /// Of `unit_sources`, the sync units moving back (`set_source`): they sync here while they
     /// catch up, still read at their node.
     pub moving_back: std::collections::BTreeSet<Tid>,
     /// When the armed timer writes the next notification edit due (`ReadOnly::locked`).

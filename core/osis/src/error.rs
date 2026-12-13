@@ -28,8 +28,8 @@ pub enum Error {
     /// The newest commit in an undo or redo scope cannot be undone (its body was dropped, or a
     /// register it wrote is no longer its winner). Nothing older is undone instead.
     NotUndoable { commit: CommitId, reason: NotUndoableReason },
-    /// These things' units are stranded here: they cannot catch up, and waiting would not help
-    /// (`wait_synced`, `unit_source`).
+    /// These things are stranded here: they cannot catch up, and waiting would not help
+    /// (`wait_synced`, `set_source`).
     Stranded { things: Vec<Tid> },
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
@@ -66,9 +66,6 @@ pub enum Error {
     Refused(String),
     /// The node is closed: by `Osis::close`, or because its storage failed (open it again).
     Closed,
-    /// Sync is not built yet: every call that needs another node, or a connection to one, fails
-    /// this way.
-    NotBuilt,
 }
 
 osis_base::impl_error!(Error {
@@ -90,7 +87,6 @@ osis_base::impl_error!(Error {
     Unsupported(m) => ("not available on this handle: {m}"),
     Refused(m) => ("refused by the node: {m}"),
     Closed => ("node closed"),
-    NotBuilt => ("sync is not built yet"),
 });
 
 /// A result whose failure is an `Error`.

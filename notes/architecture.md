@@ -19,7 +19,7 @@ One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed
 | 5 | `osis-proto` | the node-to-node protocol's bytes: frames, Hello, messages, proofs, the shared-set filter, the relay gate; no session |
 | 7 | `osis-engine` | engine, apply, retention, undo, events, identity, ephemeral, per_unit, flows, rotation, `local_peer` (notes/engine.md); the persisted index tag (`build.rs`: a hash of the engine's and its osis dependencies' sources) |
 | 8 | `osis-sync` | sync as one sans-I/O step (`Node::handle`, outputs carried out by `apply` through `Links`): modules session, opens, store (the store per unit, the engine's ciphertext door), read, unread, leave, streams, deposits, redeem, stranded, status, life, driver (notes/sync.md); default feature `driver` (tokio driver) |
-| 9 | `osis` | public API over osis-engine and osis-sync (a sync part not built fails `NotBuilt`) |
+| 9 | `osis` | public API over osis-engine and osis-sync |
 | 10 | `osis-cli` | binary `osis` |
 | 10 | `osis-vectors` (`core/test/vectors/`) | conformance vector format, checkers, in-memory generators, fuzz seeds |
 | 10 | `osis-bench` | bench harness (no deps) and benches; size budgets (by hand) |

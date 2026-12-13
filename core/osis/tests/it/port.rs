@@ -1,13 +1,13 @@
 //! The client port end to end (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6,
 //! spec/sync-set.md §4): thin clients (`Osis::connect`, `connect_socket`) and sync unit sources
-//! (`connect_node`, `unit_source`) against nodes on one in-process test network
+//! (`connect_node`, `set_source`) against nodes on one in-process test network
 //! (`internals::ManualNet`), one manual clock. A call on the test network runs it until quiet.
 
 use crate::common::Held as _;
 use crate::common::TestWrites as _;
 use crate::common::{Dir, ak, cfg, clock, untyped};
 use osis::internals::{ManualClock, ManualNet};
-use osis::{AppConfig, ClientSecret, DynamicAspectKey, Error, UnitSource, MemStore, NodeLogin, Origin, Osis, Role, Tid, Value};
+use osis::{AppConfig, ClientSecret, DynamicAspectKey, Error, Source, MemStore, NodeLogin, Origin, Osis, Role, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 
@@ -232,7 +232,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.listen(&[]).map(drop));
     u(cl.at(t, v()).path(osis::p![]).edit_text().map(drop));
     u(ready(cl.connect_node(&NodeLogin { addr: w.addr.clone(), secret: w.secret.clone() })));
-    u(ready(cl.unit_source(t, UnitSource::Local)));
+    u(ready(cl.set_source(t, Source::Local)));
 }
 
 // ---- the node side, request by request ----
@@ -442,11 +442,11 @@ fn login(w: &World) -> NodeLogin {
 fn a_group_read_at_another_node() {
     let w = world(Some(Role::Write));
     let (b, _) = node(&w.net, 2, &w.c);
-    assert!(matches!(ready(b.unit_source(w.t, UnitSource::Node(w.addr.clone()))), Err(Error::Invalid(_))), "not connected");
+    assert!(matches!(ready(b.set_source(w.t, Source::Node(w.addr.clone()))), Err(Error::Invalid(_))), "not connected");
     ready(b.connect_node(&login(&w))).unwrap();
     assert_eq!(b.at(w.t, v()).get().unwrap(), None, "not sourced yet: this node's own answer");
-    ready(b.unit_source(w.t, UnitSource::Node(w.addr.clone()))).unwrap();
-    assert_eq!(b.unit_sources().into_iter().collect::<Vec<_>>(), vec![(w.t, w.addr.clone())]);
+    ready(b.set_source(w.t, Source::Node(w.addr.clone()))).unwrap();
+    assert_eq!(b.sources().into_iter().collect::<Vec<_>>(), vec![(w.t, w.addr.clone())]);
     assert_eq!(b.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
     let mut x = b.write();
     x.at(w.t, v()).set(&Value::Int(6)).unwrap();
@@ -460,7 +460,7 @@ fn a_group_read_at_another_node() {
     }
     assert!(b.has_store());
     b.status().unwrap();
-    ready(b.unit_source(w.t, UnitSource::Local)).unwrap();
+    ready(b.set_source(w.t, Source::Local)).unwrap();
     assert_eq!(b.at(w.t, v()).get().unwrap(), None);
     assert!(b.disconnect_node(&w.addr).unwrap());
     assert!(!b.disconnect_node(&w.addr).unwrap());
@@ -473,8 +473,8 @@ fn the_node_thing_is_never_sourced_away() {
     let w = world(Some(Role::Write));
     let (b, _) = node(&w.net, 2, &w.c);
     ready(b.connect_node(&login(&w))).unwrap();
-    assert!(matches!(ready(b.unit_source(b.node(), UnitSource::Node(w.addr.clone()))), Err(Error::Invalid(m)) if m.contains("node thing")));
-    assert!(b.unit_sources().is_empty());
+    assert!(matches!(ready(b.set_source(b.node(), Source::Node(w.addr.clone()))), Err(Error::Invalid(m)) if m.contains("node thing")));
+    assert!(b.sources().is_empty());
 }
 
 // spec/sync-set.md §4 (a write on a sourced thing): a thing B made in its own `g`, then read at
@@ -492,7 +492,7 @@ fn a_write_on_a_split_thing_is_refused() {
         x.commit().unwrap();
         t
     };
-    ready(b.unit_source(t, UnitSource::Node(w.addr.clone()))).unwrap();
+    ready(b.set_source(t, Source::Node(w.addr.clone()))).unwrap();
     let mut x = b.write();
     x.at(t, v()).set(&Value::Int(6)).unwrap();
     assert!(matches!(x.commit(), Err(Error::Invalid(m)) if m.contains("also carried by")));
@@ -511,10 +511,10 @@ fn unit_sources_are_kept_notes_client_port() {
     };
     let b = open(true);
     ready(b.connect_node(&login(&w))).unwrap();
-    ready(b.unit_source(w.t, UnitSource::Node(w.addr.clone()))).unwrap();
+    ready(b.set_source(w.t, Source::Node(w.addr.clone()))).unwrap();
     assert_eq!(b.close().unwrap(), osis::Close::Closed);
     let b = open(false);
-    assert_eq!(b.unit_sources().into_iter().collect::<Vec<_>>(), vec![(w.t, w.addr.clone())]);
+    assert_eq!(b.sources().into_iter().collect::<Vec<_>>(), vec![(w.t, w.addr.clone())]);
     assert!(matches!(b.at(w.t, v()).get(), Err(Error::Network(_))));
     ready(b.connect_node(&login(&w))).unwrap();
     assert_eq!(b.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));

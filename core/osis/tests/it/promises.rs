@@ -1383,7 +1383,7 @@ fn data_of_a_schema_a_node_lacks_syncs_through_it() {
 fn status_says_what_is_true_now() {
     let (mut w, t) = World::sharing(28, 2, &[Role::Read]);
     w.quiet();
-    let state = |w: &World, i: usize| w.db(i).status().unwrap().units.get(&t).map(|u| u.state);
+    let state = |w: &World, i: usize| w.db(i).status().unwrap().things.get(&t).map(|u| u.state);
     use osis::SyncState::*;
     assert_eq!((state(&w, 0), state(&w, 1)), (Some(Synced), Some(Synced)));
     w.online(1, false);
@@ -1453,7 +1453,7 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
     w.share(0, t, 2, Role::Write).unwrap();
     w.quiet();
     let (forks, _) = w.db(2).forks().unwrap();
-    assert!(forks.iter().any(|f| matches!(f, osis::Fork::Removal { target, side: None, .. } if *target == t)), "node 2 lists the fork with no side: {forks:?}");
+    assert!(forks.iter().any(|f| matches!(f, osis::Fork { target, side: None, .. } if *target == t)), "node 2 lists the fork with no side: {forks:?}");
     let pending = |r: osis::Result<_>| matches!(r, Err(osis::Error::Pending { tid }) if tid == t);
     assert!(pending(w.db(2).at(t, crate::world::key(0)).get().map(drop)), "a pending thing's read fails");
     assert!(pending(w.write(2, t, 1).map(drop)), "and its write");
@@ -1567,7 +1567,7 @@ fn a_fork_ends_once_a_party_is_removed_on_every_side() {
     w.quiet();
     for j in [0, 2, 3] {
         let (forks, _) = w.db(j).forks().unwrap();
-        assert!(!forks.iter().any(|f| matches!(f, osis::Fork::Removal { target, .. } if *target == t)), "node {j} lists the fork");
+        assert!(!forks.iter().any(|f| matches!(f, osis::Fork { target, .. } if *target == t)), "node {j} lists the fork");
         assert_eq!((w.read(j, t, 0), w.read(j, t, 1)), (Some(a), None), "node {j}");
     }
     let _ = b;

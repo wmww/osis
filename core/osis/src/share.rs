@@ -504,8 +504,8 @@ impl Osis {
     /// leaving) is `LeavesNoAdmin` unless `SetRoleOpts::leave_adminless` says it is meant: nobody
     /// can change the grants of such a thing again, nor delete it; its holders keep their roles.
     ///
-    /// `Unsupported` on a client with a thing of its own, and on a thing this node reads at another node: move its sync unit
-    /// back here first. A removal written to the copy here would never leave it.
+    /// `Unsupported` on a client with a thing of its own, and on a thing this node reads at another node: move it
+    /// back here first (`set_source`). A removal written to the copy here would never leave it.
     pub fn set_role(&self, target: Tid, holder: Tid, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         if let Some(at) = self.process_at("set_role")? {
             return self.forward(&at, crate::port::method::SET_ROLE, (target, holder, role, o));

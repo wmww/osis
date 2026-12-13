@@ -102,7 +102,7 @@ pub enum CommitEvent {
     /// Events may have been missed: a connection to the node dropped or came back, or a commit
     /// did not fit. Read the pages shown again; the subscription goes on.
     Reread,
-    /// The subscription is over (its sync unit's source moved, or the node ended it): subscribe again.
+    /// The subscription is over (its thing moved to another source, or the node ended it): subscribe again.
     Ended(Error),
 }
 

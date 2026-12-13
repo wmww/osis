@@ -225,7 +225,7 @@ fn forks_listed_told_and_chosen() {
     let (listed, _) = c.forks().unwrap();
     assert_eq!(listed.len(), 1, "{listed:?}");
     let told = listed[0].clone();
-    let osis::Fork::Removal { author, holder, side, chosen, commit, .. } = told.clone();
+    let osis::Fork { author, holder, side, chosen, commit, .. } = told.clone();
     // told as a `fork` notification naming it, with the side taken
     let forks: Vec<_> = crate::common::notified(&c).into_iter().filter_map(|(k, n)| match k {
         osis::core::NotificationKind::Fork(x) => Some((x, n)),
@@ -233,18 +233,17 @@ fn forks_listed_told_and_chosen() {
     }).collect();
     assert_eq!(forks.len(), 1, "{forks:?}");
     let (x, _) = &forks[0];
-    let side_told = x.side.map(|s| if s == osis::core::ForkSide::Author { osis::Side::Author } else { osis::Side::Holder });
-    assert_eq!((x.target.0, x.author.0, x.holder.thing(), osis::CommitId::from(x.commit), side_told), (g, author, Some(holder), commit, side));
+    assert_eq!((x.target.0, x.author.0, x.holder.thing(), osis::CommitId::from(x.commit), x.side), (g, author, Some(holder), commit, side));
     assert!((author, holder) == (a.author(), b.author()) || (author, holder) == (b.author(), a.author()), "one of the two removals: {told:?}");
     // the side a stands on: the author's of a's removal, the holder's of b's
-    let (a_side, b_side) = if author == a.author() { (osis::Side::Author, osis::Side::Holder) } else { (osis::Side::Holder, osis::Side::Author) };
+    let (a_side, b_side) = if author == a.author() { (osis::core::ForkSide::Author, osis::core::ForkSide::Holder) } else { (osis::core::ForkSide::Holder, osis::core::ForkSide::Author) };
     assert_eq!((side, chosen), (Some(b_side), false), "b's side, by the removal held first");
-    let id: osis::ForkId = told.id().to_string().parse().unwrap();
-    assert_eq!(id, told.id());
+    let id: osis::ForkId = told.id.to_string().parse().unwrap();
+    assert_eq!(id, told.id);
     c.choose_side(id, a_side).unwrap();
     assert!(holds(&c, a.author()) && !holds(&c, b.author()), "a's side: b's removal of a does not count, a's of b does");
     let (ds, _) = c.forks().unwrap();
-    assert_eq!((ds[0].side(), ds[0].chosen()), (Some(a_side), true));
+    assert_eq!((ds[0].side, ds[0].chosen), (Some(a_side), true));
     c.choose_side(id, b_side).unwrap();
     assert!(!holds(&c, a.author()) && holds(&c, b.author()));
     assert!(holds(&a, a.author()) && !holds(&a, b.author()), "each party stands with itself");

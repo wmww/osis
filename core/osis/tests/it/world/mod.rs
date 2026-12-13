@@ -507,9 +507,9 @@ impl World {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
         forks.into_iter().find_map(|f| {
-            let osis::Fork::Removal { target, author, holder, side, .. } = f;
+            let osis::Fork { target, author, holder, side, .. } = f;
             let side = side?;
-            (target == t && [(pa, pb), (pb, pa)].contains(&(author, holder))).then(|| if (side == osis::Side::Author) == (author == pa) { a } else { b })
+            (target == t && [(pa, pb), (pb, pa)].contains(&(author, holder))).then(|| if (side == osis::core::ForkSide::Author) == (author == pa) { a } else { b })
         })
     }
 
@@ -527,10 +527,10 @@ impl World {
         }
         let (forks, _) = self.db(j).forks().unwrap();
         for f in forks {
-            let osis::Fork::Removal { target, author, .. } = f.clone();
+            let osis::Fork { target, author, .. } = f.clone();
             if target == t {
-                let by = if author == self.party(side) { osis::Side::Author } else { osis::Side::Holder };
-                self.db(j).choose_side(f.id(), by).unwrap();
+                let by = if author == self.party(side) { osis::core::ForkSide::Author } else { osis::core::ForkSide::Holder };
+                self.db(j).choose_side(f.id, by).unwrap();
             }
         }
         assert_eq!(self.side_of(j, t, a, b), Some(side));

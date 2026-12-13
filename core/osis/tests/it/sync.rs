@@ -148,7 +148,7 @@ fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
         net.run();
         c.advance(60_000);
     }
-    assert!(!a.status().unwrap().units.contains_key(&never));
+    assert!(!a.status().unwrap().things.contains_key(&never));
 }
 
 // spec/sync-opens.md §1 (where to dial), notes/api-design.md (explicit where a wrong default is

@@ -590,8 +590,8 @@ type Told = (Ak, Read, Origin);
 
 /// A status as nothing reaches its node now: no connection, each thing not connected.
 fn unreachable(s: &Status) -> Status {
-    let units = s.units.keys().map(|t| (*t, crate::UnitSync { state: crate::SyncState::NotConnected, not_taking: 0, stranded_by: Default::default() })).collect();
-    Status { connected: 0, units }
+    let things = s.things.keys().map(|t| (*t, crate::ThingSync { state: crate::SyncState::NotConnected, not_taking: 0, stranded_by: Default::default() })).collect();
+    Status { connected: 0, things }
 }
 
 /// The statuses of several nodes as one.
@@ -599,8 +599,8 @@ fn merged<'a>(all: impl Iterator<Item = &'a Status>) -> Status {
     let mut out = Status::default();
     for s in all {
         out.connected += s.connected;
-        for (t, g) in &s.units {
-            crate::syncing::merge(&mut out.units, *t, g.clone());
+        for (t, g) in &s.things {
+            crate::syncing::merge(&mut out.things, *t, g.clone());
         }
     }
     out

@@ -38,21 +38,12 @@ pub struct NodeLogin {
     pub secret: crate::ClientSecret,
 }
 
-/// Where a sync unit's calls go (`Osis::unit_source`).
+/// Where a thing is read and written (`Osis::set_source`): here, or at another node.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum UnitSource {
-    /// This node: it syncs the sync unit.
+pub enum Source {
+    /// This node.
     Local,
     /// The node at this address, which must be connected (`Osis::connect_node`).
-    Node(Address),
-}
-
-/// Where a call on a thing goes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Source {
-    /// This process's engine.
-    Local,
-    /// The node at this address.
     Node(Address),
 }
 
@@ -279,30 +270,30 @@ impl Osis {
     }
 
     /// Makes this node a client of the node at `login`'s address, beside its own store:
-    /// `unit_source` can then make it the source of sync units. Lasts until `disconnect_node` or
+    /// `set_source` can then read things there. Lasts until `disconnect_node` or
     /// this handle closes; a connection lost is dialed again.
     pub async fn connect_node(&self, login: &NodeLogin) -> Result<()> {
         self.local("connect_node")?;
         self.add_remote(login.addr.clone(), Some(login.secret.clone())).await.map(drop)
     }
 
-    /// Moves where `sync unit` is read and written, between this node and a node it is connected to
-    /// (`connect_node`). At a node, the sync unit's things are read there and written there, and a
-    /// write on one also carried by a sync unit that syncs here or at a third node fails `Invalid`;
-    /// this node keeps the copy it had and stops syncing the sync unit once its own writes there
-    /// reached another holder. Moving back here answers once this node's copy caught up (a complete
-    /// pass of each unit carrying the sync unit: at most `PASS_WAIT_MS` past a holder away); until
-    /// then the sync unit stays read at its node, and a call dropped before it answers leaves it so,
-    /// syncing here too until a restart (moving it again ends that). `Invalid` for a node not connected, for
-    /// the node thing (it always syncs here), or when the sync unit moved away again before it caught up.
-    pub async fn unit_source(&self, unit: Tid, to: UnitSource) -> Result<()> {
-        self.local("unit_source")?;
+    /// Moves where `thing` and what it holds are read and written, between this node and a node
+    /// it is connected to (`connect_node`). At a node, they are read there and written there, and
+    /// a write on one of them also held here through another thing read here or at a third node
+    /// fails `Invalid`; this node keeps the copy it had and stops syncing `thing` once its own
+    /// writes there reached another holder. Moving back here answers once this node's copy
+    /// caught up with its connected holders; until then `thing` stays read at its node, and a
+    /// call dropped before it answers leaves it so, syncing here too until a restart (moving it
+    /// again ends that). `Invalid` for a node not connected, for the node thing (it always syncs
+    /// here), or when `thing` moved away again before it caught up.
+    pub async fn set_source(&self, unit: Tid, to: Source) -> Result<()> {
+        self.local("set_source")?;
         let moving_back = self.locked(|l| -> Result<bool> {
             match &to {
-                UnitSource::Node(a) if !l.remotes.iter().any(|r| r.addr == *a) => Err(Error::Invalid(format!("not connected to {a} (connect_node)"))),
+                Source::Node(a) if !l.remotes.iter().any(|r| r.addr == *a) => Err(Error::Invalid(format!("not connected to {a} (connect_node)"))),
                 // the node thing is this node's own: it always syncs here
-                UnitSource::Node(_) if unit == self.node() => Err(Error::Invalid("the node thing is never sourced at another node".into())),
-                UnitSource::Node(a) => {
+                Source::Node(_) if unit == self.node() => Err(Error::Invalid("the node thing is never sourced at another node".into())),
+                Source::Node(a) => {
                     l.unit_sources.insert(unit, a.clone());
                     l.moving_back.remove(&unit);
                     record(self, l)?;
@@ -310,8 +301,8 @@ impl Osis {
                     l.handle(osis_sync::Input::Wrote);
                     Ok(false)
                 }
-                UnitSource::Local if !l.unit_sources.contains_key(&unit) => Ok(false),
-                UnitSource::Local => {
+                Source::Local if !l.unit_sources.contains_key(&unit) => Ok(false),
+                Source::Local => {
                     // syncing here again, read at its node until it caught up
                     if l.moving_back.insert(unit) {
                         mirror(l)?;
@@ -351,8 +342,8 @@ impl Osis {
         Ok(self.drop_remote(addr))
     }
 
-    /// The sync units whose source is another node, with its address (`unit_source`).
-    pub fn unit_sources(&self) -> BTreeMap<Tid, Address> {
+    /// The things read at another node, with its address (`set_source`).
+    pub fn sources(&self) -> BTreeMap<Tid, Address> {
         self.locked(|l| l.unit_sources.clone())
     }
 

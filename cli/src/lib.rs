@@ -61,7 +61,6 @@ pub fn category(e: &Error) -> (i32, &'static str) {
         Error::NotUndoable { .. } => (1, "NotUndoable"),
         Error::Storage(_) => (1, "Storage"),
         Error::InUse => (8, "InUse"),
-        Error::NotBuilt => (1, "NotBuilt"),
         Error::Unsupported(_) => (1, "Unsupported"),
         Error::Closed => (1, "Closed"),
     }

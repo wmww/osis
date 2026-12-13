@@ -56,7 +56,7 @@ pub struct Global {
     #[arg(long = "client-secret", global = true, value_name = "FILE", requires = "node")]
     pub client_secret: Option<PathBuf>,
     /// Beside this store, connect to this node as its client (URL#KEY; needs --connect-secret):
-    /// for the sync units whose `source` it is
+    /// for the things whose `source` it is
     #[arg(long, global = true, value_name = "ADDR", requires = "connect_secret", conflicts_with = "node")]
     pub connect: Option<String>,
     /// The file holding that client's secret (64 hex digits)
@@ -356,18 +356,18 @@ pub enum Cmd {
     /// Forks: the side this node is on in each, chosen or by default
     #[command(subcommand)]
     Forks(ForkCmd),
-    /// Sync connections up, then how each sync unit's sync stands
+    /// Sync connections up, then how each thing's sync stands
     Status {
         #[arg(long)]
         watch: bool,
     },
-    /// Sync now and wait until everything (or T) is caught up with every connected node; a unit another node may hold waits for it to be connected (until --timeout)
+    /// Sync now and wait until everything (or T) is caught up with every connected node; a thing another node may hold waits for it to be connected (until --timeout)
     #[command(visible_alias = "wait")]
     Sync {
         #[arg(long, value_name = "T")]
         thing: Option<String>,
     },
-    /// Where sync unit T's calls go: shows it, or moves it to TO: `local`, or ADDR (URL#KEY) of
+    /// Where thing T is read and written: shows it, or moves it to TO: `local`, or ADDR (URL#KEY) of
     /// the node connected by --connect; held in the store. Local: this store syncs it, and it is
     /// caught up before calls come back here
     Source { t: String, to: Option<String> },

@@ -408,7 +408,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::FORKS => on(args, |()| h.forks()),
-        method::CHOOSE_SIDE => on(args, |(id, side): (crate::ForkId, crate::Side)| h.choose_side(id, side)),
+        method::CHOOSE_SIDE => on(args, |(id, side): (crate::ForkId, crate::core::ForkSide)| h.choose_side(id, side)),
         method::ADD_CLIENT => on(args, |(admin, until): (Tid, Option<crate::Time>)| h.add_client(admin, until)),
         method::CLIENTS => on(args, |()| h.clients()),
         method::REMOVE_CLIENT => on(args, |(t,): (Tid,)| h.remove_client(t)),
