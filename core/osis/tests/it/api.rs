@@ -597,7 +597,9 @@ fn close_waits_or_names_holders() {
             let _ = entered.send(());
             let _ = wait.lock().unwrap().recv();
             if keep {
-                *kept2.lock().unwrap() = Some(db.clone());
+                // locked before the clone: a close seeing the clone's handle finds it kept
+                let mut k = kept2.lock().unwrap();
+                *k = Some(db.clone());
             }
         }).unwrap().detach();
         db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
