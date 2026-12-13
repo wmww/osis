@@ -30,7 +30,8 @@ impl Scope {
 /// What moved since the must-hold checks last ran: per node, cursors over what its store and
 /// engine change (entries, holdings, commits held or opened); the units and commits they named
 /// so far; and the world as the checks last saw it, for what no cursor follows (read's verdicts,
-/// pending commits, sources and members per unit, compared whole: memory only). A unit moved where an
+/// pending commits, sources and members per unit, the secrets opening each unit read, compared
+/// whole: memory only). A unit moved where an
 /// input of either check under it did at some node; a commit moved names the units of its bodies.
 #[derive(Default)]
 pub(super) struct Moved {
@@ -70,6 +71,9 @@ struct NodeSeen {
     musts: BTreeSet<(Unit, BodyId)>,
     /// What it holds pending, and why.
     pending: BTreeMap<CommitId, osis_engine::Reason>,
+    /// Per unit it reads, the secrets opening its thing's wraps (moved by commits under other
+    /// units too: a box opened by a secret its account gained).
+    secrets: BTreeMap<Unit, Vec<osis_crypto::Secret32>>,
     /// Per unit: each source's connection, peer and whether caught up; each open member.
     units: BTreeMap<Unit, UnitSeen>,
 }
@@ -87,6 +91,8 @@ impl NodeSeen {
             }
         }
         out.extend(other.units.keys().filter(|s| !self.units.contains_key(*s)));
+        out.extend(self.secrets.iter().filter(|(s, x)| other.secrets.get(*s) != Some(*x)).map(|(s, _)| *s));
+        out.extend(other.secrets.keys().filter(|s| !self.secrets.contains_key(*s)));
     }
 }
 
@@ -209,7 +215,9 @@ impl World {
             }
         }
         let pending = self.engine(i).pending().into_iter().collect();
-        NodeSeen { dials, side, musts, pending, units }
+        let read: Vec<Unit> = self.store(i).syncs().into_iter().filter(|(_, h)| *h == osis_engine::sync::Holding::Read).map(|(s, _)| s).collect();
+        let secrets = read.into_iter().map(|s| (s, self.engine(i).opening_secrets_of(&s.tid))).collect();
+        NodeSeen { dials, side, musts, pending, units, secrets }
     }
 
     /// At quiet, each node logs every body it judges must-hold under S, wherever a reader can
@@ -368,6 +376,6 @@ impl World {
 
 impl Seen {
     fn clone_seen(&self) -> Seen {
-        Seen { online: self.online.clone(), liars: self.liars.clone(), nodes: self.nodes.iter().map(|n| NodeSeen { dials: n.dials, side: n.side.clone(), musts: n.musts.clone(), pending: n.pending.clone(), units: n.units.clone() }).collect() }
+        Seen { online: self.online.clone(), liars: self.liars.clone(), nodes: self.nodes.iter().map(|n| NodeSeen { dials: n.dials, side: n.side.clone(), musts: n.musts.clone(), pending: n.pending.clone(), units: n.units.clone(), secrets: n.secrets.clone() }).collect() }
     }
 }
