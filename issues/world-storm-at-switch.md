@@ -18,3 +18,7 @@ Replay: `OSIS_WORLD_START=371393660113 OSIS_WORLD_SEEDS=1 cargo test -p osis --t
 - Test: the corner as a sync world (a node dropping a copy outside S while a peer still shows it does not fetch it again), and the growth test above unchanged.
 
 Also slow on this seed once the storm is gone: the `Quiet` after `Switch(0, 2)` (step 74) takes about 218 s, about 1,200 trial switches (issues/store-readings-rejudge-whole-node.md).
+
+## Other seeds (cause unchecked, both on main without the forks-list change)
+- `OSIS_WORLD_START=352987838595`: net.rs:791 `manual net: a storm: 2000 deliveries this run, 2001 with the clock standing, queued 8`, after 22 steps (`Mint(3), Release, Share(3, 0, 2, Sync), Share(3, 0, 1, Write), Share(3, 0, 2, Sync), Fork(0, 3, 2, 108893), Advance(2798386), Lower(2, 0, 1), Clear(1, 0, 0), Advance(3267260), Write(1, 0, 0), Remove(3, 0, 1), Switch(1, 0), Switch(3, 0), ...`).
+- `OSIS_WORLD_START=352987838591`: hung past `OSIS_SEED_TIMEOUT_SECS` (last checkpoint core/engine/src/apply/validity.rs:1095); at a 150 s timeout, net.rs:791 `a storm: 146 deliveries this run, 67 with the clock standing, queued 14`.
