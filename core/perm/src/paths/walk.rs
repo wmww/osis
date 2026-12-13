@@ -1999,6 +1999,13 @@ impl Walk {
         commits.iter().flat_map(|c| self.commits.get(c).into_iter().flat_map(|v| v.iter())).copied().filter(|&s| self.contested(s) && self.it(s).frontier.is_some()).map(|s| self.it(s).id).collect()
     }
 
+    /// The seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds) that a trust set
+    /// may hold: its counter-removals (§5.2 The counter-removal is a side).
+    pub(super) fn seed_lowerings(&mut self, id: &WriteId) -> Vec<WriteId> {
+        let Some(&r) = self.ids.get(id) else { return Vec::new() };
+        self.seeds_of(r).into_iter().filter(|&j| self.contested(j) && self.it(j).frontier.is_some()).map(|j| self.it(j).id).collect()
+    }
+
     /// The commits of the seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds).
     pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };

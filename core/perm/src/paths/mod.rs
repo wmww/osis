@@ -486,27 +486,51 @@ impl<S: Store> Paths<S> {
         self.timeline.trust_matters(r)
     }
 
+    /// Whether choosing a counter-removal of trusted write `r` would change the reading
+    /// (spec/validity.md §5.2 The counter-removal is a side): a seed of `r` a trust set may hold,
+    /// trusted, every trusted write that cannot stand beside it dropped (§5.2 Choosing R). Every
+    /// trusted write taking that seed goes with `r`, so two taking one seed never hide each
+    /// other. Cost: per such seed, a switch.
+    pub fn countered(&mut self, r: &WriteId) -> bool {
+        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
+        if !held.contains(r) {
+            return false;
+        }
+        for j in self.timeline.seed_lowerings(r) {
+            let against = self.cannot_stand_beside(&j);
+            let mut trust: BTreeSet<WriteId> = held.iter().filter(|x| !against.contains(x)).copied().collect();
+            trust.insert(j);
+            if let (false, true) = self.switch(trust, j, &mut Counts::default()) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The members of `among` (trusted writes) that decide the reading together (spec/validity.md
     /// §5.2 Sides decide together): while trusting none of the undecided ones reads otherwise,
     /// each undecided one whose trust alone beside the rest changes that reading decides, or,
     /// where none does, every one of them. Never one judged against the others still trusted:
     /// two taking one seed, or each enough alone, would hide each other. What is left decides
     /// nothing: dropping it all reads the same. Cost: per round, a switch per undecided write and
-    /// one more; a round decides one at least.
+    /// one more, from the trust set without the undecided; a round decides one at least, so k
+    /// writes each needing the one before take k rounds.
     pub fn deciding(&mut self, among: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
         let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
         let mut left: BTreeSet<WriteId> = among.intersection(&held).copied().collect();
         let mut out = BTreeSet::new();
-        while !left.is_empty() {
+        let counts = &mut Counts::default();
+        while let Some(&any) = left.first() {
             let base: BTreeSet<WriteId> = held.difference(&left).copied().collect();
-            if !self.differ(&base, &held) {
+            self.set_trust(base.clone());
+            if !self.switch(held.clone(), any, counts).1 {
                 break;
             }
             let mut found = BTreeSet::new();
             for &u in &left {
                 let mut t = base.clone();
                 t.insert(u);
-                if self.differ(&base, &t) {
+                if self.switch(t, u, counts).1 {
                     found.insert(u);
                 }
             }
@@ -516,18 +540,8 @@ impl<S: Store> Paths<S> {
             left.retain(|x| !found.contains(x));
             out.extend(found);
         }
-        out
-    }
-
-    /// Whether the readings under trust sets `a` and `b` differ (what a fork compares, `switch`),
-    /// the trust set put back after.
-    fn differ(&mut self, a: &BTreeSet<WriteId>, b: &BTreeSet<WriteId>) -> bool {
-        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
-        self.set_trust(a.clone());
-        let id = b.iter().chain(a).next().copied().unwrap_or(WriteId(CommitId([0; 32]), 0));
-        let (_, d) = self.switch(b.clone(), id, &mut Counts::default());
         self.set_trust(held);
-        d
+        out
     }
 
     /// The fork lowerings given the node's open forks `open` (spec/validity.md §5.4): of its

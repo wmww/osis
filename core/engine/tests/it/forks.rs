@@ -967,3 +967,45 @@ fn two_sides_taking_one_grant_are_both_told() {
 fn a_side_is_told_when_a_commit_seeding_another_makes_it_decide() {
     assert!(crossed_read_as_walk([1, 3, 0, 2]));
 }
+
+// spec/validity.md §5.2 The counter-removal is a side: b lowers a to write (l1), then removes a
+// (l2); a, holding neither, grants the reader write (g) and removes b (r), stamped between them:
+// seeds of l2, not of l1. The reader holds l1 and l2, then g: l2 recorded trusted (held first);
+// then r, which l2's seeds take, so no open fork. Trusting none of its sides reads the same (l1
+// voids r anyway), so l2 decides nothing together; yet choosing r keeps a admin, so l2 is told.
+// Fails where only the sides deciding together are told: the reader silently keeps b's side
+// (roles-model `paths::tests::an_inert_side_is_told_by_its_counter_removal`).
+#[test]
+fn an_inert_side_whose_counter_removal_changes_the_reading_is_told() {
+    let (mut lp, ps) = people(4);
+    let (a, b) = (ps[0], ps[1]);
+    let t = crate::flows::actor_of(&mut lp, 2, ps[2]);
+    for p in [a, b] {
+        lp.peers[2].engine.grant(&t, &p, &grant_of(Role::Admin)).unwrap();
+    }
+    lp.peers[2].engine.grant(&t, &ps[3], &grant_of(Role::Read)).unwrap();
+    spread(&mut lp);
+    lp.advance(1000);
+    let lp = &mut lp;
+    let made = |lp: &mut LocalPeer, w: usize, l: Lowering| {
+        let before = ids(lp, w);
+        lp.peers[w].engine.lower(&t, &l).unwrap();
+        new_ids(lp, w, &before)
+    };
+    let l1 = made(lp, 1, Lowering { holder: a, new: Some(grant_of(Role::Write)), retain: None });
+    lp.peers[0].clock.advance(2000);
+    let before = ids(lp, 0);
+    lp.peers[0].engine.grant(&t, &ps[3], &grant_of(Role::Write)).unwrap();
+    let g = new_ids(lp, 0, &before);
+    let r = made(lp, 0, Lowering { holder: b, new: None, retain: None });
+    lp.peers[1].clock.advance(5000);
+    let l2 = made(lp, 1, Lowering { holder: a, new: None, retain: None });
+    // the reader holds b's lowerings first
+    send_carried(lp, 1, 3, &[l1.clone(), l2.clone()].concat());
+    send_carried(lp, 0, 3, &g);
+    send_carried(lp, 0, 3, &r);
+    let roster = lp.peers[3].engine.roster(&t);
+    assert!(!roster.contains_key(&a) && roster.contains_key(&b), "the walk's reading: {roster:?}");
+    let (ds, _) = lp.peers[3].engine.forks(usize::MAX);
+    assert!(ds.iter().any(|d| l2.contains(&d.commit) && d.side.is_some_and(|s| s.trust)), "a's removal of b silently lost: {ds:?}");
+}

@@ -524,6 +524,11 @@ impl<S: Store> Timeline<S> {
         self.part_of(op).is_some_and(|r| self.paths.trust_matters(&r))
     }
 
+    /// `Paths::countered`, of grant write `op`.
+    pub fn countered(&mut self, op: &WriteId) -> bool {
+        self.part_of(op).is_some_and(|r| self.paths.countered(&r))
+    }
+
     /// `Paths::deciding`, of grant writes `ops`.
     pub fn deciding(&mut self, ops: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
         let parts: BTreeSet<WriteId> = ops.iter().filter_map(|w| self.part_of(w)).collect();

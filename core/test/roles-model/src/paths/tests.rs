@@ -4373,3 +4373,27 @@ fn two_sides_taking_one_seed_both_decide_exclusion() {
         assert_eq!(defeat_failures(&w, &rules, &v).1.is_some(), !defeated, "{:?}", rules.exclusion);
     }
 }
+
+/// The counter-removal is a side (spec/validity.md §5.2), told beside the sides deciding
+/// together. X lowers B to write (L1), then removes it (L2); B, holding neither, removes X
+/// stamped between them (R: a seed of L2, not of L1). A node trusting L2 (held first): trusting
+/// nothing reads the same (L1 voids R anyway), so L2 decides nothing together, and R, taken by
+/// L2's seeds, is no open fork; choosing R keeps B and drops X, so L2 is told by its counter-removal.
+/// Control `-untold`: nothing is shown, and the node silently keeps X (osis-engine
+/// `forks::an_inert_side_whose_counter_removal_changes_the_reading_is_told`).
+#[test]
+fn an_inert_side_is_told_by_its_counter_removal() {
+    let f = Rules::fixed();
+    let (mut w, ..) = paired();
+    let l1 = w.grant(X, 2, &[], A, B, Write, &[]);
+    let l2 = w.grant(X, 4, &[], A, B, Gone, &[]);
+    let r = w.grant(B, 3, &[], A, X, Gone, &[]);
+    let v = View::all(&w).trusting(&[l2]);
+    let rd = judge(&w, &f, &v);
+    assert!(rd.applied.contains(&l1) && rd.role(X, A) == Admin && rd.role(B, A) == Gone, "{rd:?}");
+    assert!(deciding(&w, &f, &v, &v.trust).is_empty() && forks(&w, &f, &v).is_empty());
+    let chose = judge(&w, &f, &choose(&w, &f, &v, r));
+    assert!(chose.role(X, A) == Gone && chose.role(B, A) == Admin, "{chose:?}");
+    assert_eq!(countered(&w, &f, &v), vec![r]);
+    assert!(countered(&w, &Rules { sides: Sides::Untold, ..f }, &v).is_empty());
+}

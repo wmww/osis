@@ -2022,8 +2022,9 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             safety(n, v, rd, "safety N", true, st);
             own_path(n, v, rd, "own path N", st);
         }
-        // the open forks, and the counter-removals of its recorded sides (F5)
-        let all_shown = |v: &View| -> Vec<Id> { forks(w, rules, v).into_iter().chain(countered(w, rules, v)).collect() };
+        // the open forks, the counter-removals of its recorded sides (F5) and the sides deciding
+        // its reading together (spec/validity.md §5.2): what it is told
+        let all_shown = |v: &View| -> Vec<Id> { forks(w, rules, v).into_iter().chain(countered(w, rules, v)).chain(deciding(w, rules, v, &v.trust)).collect() };
         let shown = all_shown(v);
         // an honest history (no move of the hostile party, X removing H neither as X turns hostile nor after)
         // shows none

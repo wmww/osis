@@ -271,23 +271,31 @@ fn tell(core: &mut Core, op: WriteId, holder: Holder) {
 }
 
 /// Tells the recorded sides trusting R, untold, a seed of R held, that decide the reading
-/// together (spec/validity.md §5.2 Sides decide together; `Timeline::deciding`). Judged over
-/// the whole state after every update and choice, never only where a seed of R came, and never
-/// one side against the others still trusted: two sides taking one seed, or each enough alone,
-/// would hide each other. Whether it told any.
+/// together (spec/validity.md §5.2 Sides decide together; `Timeline::deciding`) or whose
+/// counter-removal's choice would change it (§5.2 The counter-removal is a side;
+/// `Timeline::countered`). Judged over the whole state after every update and choice, never
+/// only where a seed of R came, and never one side against the others still trusted: two sides
+/// taking one seed, or each enough alone, would hide each other. Whether it told any.
 ///
-/// Invariant: an untold side is inert (trusting none of them reads the same), so a node's
-/// reading with every told fork on the walk's side is its walk's alone, whatever order brought
-/// its commits (spec/validity.md §5.1). Cost: none while trusting none of the untold seeded sides
-/// reads the same, one switch to learn it; else per round a switch per such side. A side whose
-/// seed never came is not read.
+/// Invariant: an untold side is inert both ways: trusting none of them reads the same, and so
+/// does choosing a counter-removal of one. So a node taking the walk's side in every fork told
+/// reads its walk alone, whatever order brought its commits (spec/validity.md §5.1), and no
+/// counter-removal that would apply chosen is hidden by a side it leaves untold. Cost: one switch
+/// to learn the untold seeded sides decide nothing together, else per round a switch per such
+/// side; and per such side a switch per counter-removal. A side whose seed never came is not read.
 fn tell_untold(core: &mut Core) -> bool {
     let pending: BTreeMap<WriteId, Holder> = core.sides.untold.iter().filter(|(k, seeded)| **seeded && core.sides.get(k.0, k.1).is_some_and(|s| s.trust)).map(|(k, _)| (k.0, k.1)).collect();
     if pending.is_empty() {
         return false;
     }
     let ops: BTreeSet<WriteId> = pending.keys().copied().collect();
-    let told = core.timelines_mut().aside().deciding(&ops);
+    let mut told = core.timelines_mut().aside().deciding(&ops);
+    let rest: Vec<WriteId> = ops.difference(&told).copied().collect();
+    for op in rest {
+        if core.timelines_mut().aside().countered(&op) {
+            told.insert(op);
+        }
+    }
     for (&op, &holder) in pending.iter().filter(|(op, _)| told.contains(op)) {
         tell(core, op, holder);
     }
