@@ -511,3 +511,51 @@ fn an_end_logged_late_lets_nothing_else_through() {
     w.rejoin(1, 2);
     assert!(served_outdated(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
 }
+
+// spec/sync-judgement.md §1 (Unjudged blobs), spec/commits.md §4 (Pending storage): node 0 writes
+// t with its clock a day ahead, cut off from readers 1 and 2, which are handed its entry and pend
+// the write. They show it to each other alone: each drops its entry after a pass, its pending
+// copy carried while the other shows it, so neither fetches it back from the other
+// (Unjudged.tla `UJC_pass`: passed round for good) and both let it go. Node 0 back, its showing
+// carries the copy: fetched once, its entry gone after a pass, and it applies and is logged once
+// the clocks reach it.
+#[test]
+fn readers_pending_an_entry_let_it_go_and_take_it_back_once_it_applies() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, world_of};
+    const DAY: u64 = 86_400_000;
+    let mut w = world_of(0, 3, 3);
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = osis_blob::Unit::thing(t);
+    w.partition(0, 1);
+    w.partition(0, 2);
+    w.skew(0, DAY as i64);
+    let c = w.set_value(0, t, "ahead").expect("written");
+    w.run();
+    let blobs = w.engine(0).commit_blobs(&c).unwrap();
+    let (b, e) = blobs.iter().find_map(|b| Some((*b, w.store(0).entry(&s, b).unwrap()?))).expect("node 0 logged it");
+    let bytes = w.bytes(0, &b).expect("its bytes");
+    for i in [1, 2] {
+        w.store(i).clone().log(&s, osis_sync::types::Entry { own: false, ..e.clone() }, Some(bytes.clone()), false).unwrap();
+        // a start opens what its store holds
+        w.power_off(i);
+        w.power_on(i);
+    }
+    // any blob of it, node 0's or one a reader sealed
+    let logged = |w: &mut World, i: usize| w.engine(i).commit_blobs(&c).unwrap().iter().chain(blobs.iter()).any(|b| w.store(i).entry(&s, b).unwrap().is_some());
+    w.run();
+    for i in [1, 2] {
+        assert!(!w.engine(i).pends(&c) && !logged(&mut w, i), "node {i} let it go");
+    }
+    w.heal();
+    w.run();
+    for i in [1, 2] {
+        assert!(w.engine(i).pends(&c), "node {i}: node 0's showing carries it");
+        assert!(!logged(&mut w, i), "node {i}: its entry left after a pass");
+    }
+    w.jump(DAY);
+    for i in [1, 2] {
+        assert!(w.engine(i).holds_commit(&c) && logged(&mut w, i), "node {i} applied and logged it");
+    }
+}

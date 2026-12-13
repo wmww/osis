@@ -34,6 +34,8 @@ pub struct Feeds {
     /// held (`entries_added`).
     entries: Option<EntryFeeds>,
     syncs: Option<Feed<Unit>>,
+    /// Entries `entries_of` found of a commit pending whole, for `unjudged_added`.
+    unjudged: Vec<(Unit, BlobId)>,
     blobs: BlobsAt,
     stamp_keys: StampKeys,
 }
@@ -139,18 +141,21 @@ impl Live<'_, '_> {
     /// `None`), each with the body `b` is judged as there (`Engine::judged_body`;
     /// `entries_added`).
     fn entries_of(&mut self, b: &BlobId, at: Option<Unit>, out: &mut Vec<(Unit, BodyId)>) -> Result<()> {
-        if self.cx.engine.blob_commit(b).is_none() {
-            return Ok(());
-        }
+        let Some(c) = self.cx.engine.blob_commit(b) else { return Ok(()) };
+        let unjudged = self.cx.engine.pends_unjudged(&c);
         let ids = match at {
             Some(s) if self.cx.store.entry(&s, b)?.is_some() => vec![s],
             Some(_) => Vec::new(),
             None => self.cx.store.naming(b)?,
         };
         for s in ids {
-            if self.cx.store.holding(&s).is_some_and(osis_engine::sync::Holding::opens)
-                && let Some(id) = self.cx.engine.judged_body(&s, b).local()?
-            {
+            if !self.cx.store.holding(&s).is_some_and(osis_engine::sync::Holding::opens) {
+                continue;
+            }
+            if unjudged {
+                self.feeds.unjudged.push((s, *b));
+            }
+            if let Some(id) = self.cx.engine.judged_body(&s, b).local()? {
                 out.push((s, id));
             }
         }
@@ -308,6 +313,15 @@ impl Ground for Live<'_, '_> {
             }
         }
         Ok(out)
+    }
+    fn unjudged_added(&mut self) -> Result<Vec<(Unit, BlobId)>> {
+        Ok(std::mem::take(&mut self.feeds.unjudged))
+    }
+    fn unjudged(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
+        if self.cx.store.entry(s, b)?.is_none() || !self.cx.store.holding(s).is_some_and(osis_engine::sync::Holding::opens) {
+            return Ok(false);
+        }
+        Ok(self.cx.engine.blob_commit(b).is_some_and(|c| self.cx.engine.pends_unjudged(&c)))
     }
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
         self.cx.engine.sync_bodies(c).local()

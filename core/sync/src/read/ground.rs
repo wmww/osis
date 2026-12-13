@@ -60,6 +60,17 @@ pub trait Ground {
     /// outside the required set). An entry of a commit not held (pending, parked) is not judged:
     /// unjudged blobs are kept within the pending bounds (§1 Unjudged blobs).
     fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>>;
+    /// Of the entries `entries_added` went over since the last call, those of a read S in the
+    /// own store whose commit pends whole (`unjudged`).
+    fn unjudged_added(&mut self) -> Result<Vec<(Unit, BlobId)>> {
+        Ok(Vec::new())
+    }
+    /// Whether the own store holds entry `b` of read S and its commit pends whole, not parked
+    /// (`Engine::pends_unjudged`; spec/sync-judgement.md §1 Unjudged blobs).
+    fn unjudged(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
+        let _ = (s, b);
+        Ok(false)
+    }
     /// The pass place now (`Engine::pass_place`): a complete pass of S counts for what happened
     /// here only when begun after it (spec/sync-status.md §1).
     fn place(&mut self) -> u64;

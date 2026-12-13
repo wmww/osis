@@ -138,17 +138,18 @@ impl Parked {
 }
 
 /// The entries carrying a commit that pends here (spec/commits.md §4 Pending storage): the
-/// engine keeps its pending copy only while an entry of it is in the store. A blob no entry names
-/// any more lets its commit's pending entry carrier go once no blob of it is named (`release`).
-/// Nothing kept but the feeds' cursors: a start sweeps every pending commit once.
+/// engine keeps its pending copy only while an entry of it is in the store or a source's stream
+/// shows a blob of it. A blob no entry names any more lets its commit's entry carrier go once no
+/// blob of it is named or shown (`release`). Nothing kept but the feeds' cursors and the blobs
+/// followed while only a showing keeps them: a start sweeps every pending commit once.
 #[derive(Clone)]
 struct Carriers {
     unnamed: Option<Feed<BlobId>>,
     /// Commits wanted redelivered (`Engine::redeliver_feed`).
     redeliver: Option<Feed<CommitId>>,
     /// Per blob row no entry names, whether an entry names it again and whether a source's
-    /// stream shows it (`Engine::unnamed_blob`): judged again as either moves, followed while
-    /// only a showing keeps it.
+    /// stream shows it (`Engine::unnamed_blob`, `release`): judged again as either moves,
+    /// followed while only a showing keeps it.
     unnamed_rows: Effects<BlobId, (bool, bool)>,
 }
 
@@ -208,15 +209,18 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
     }
 }
 
-/// Commit `c`'s entry carrier goes when no entry in the store names a blob of it, pending or
-/// applied (spec/commits.md §4 Pending storage: kept only while something carries it;
-/// `Engine::release_entry`, whose other carriers, reports, the engine follows itself).
+/// Commit `c`'s entry carrier goes when no entry in the store names a blob of it and no
+/// source's stream shows one, pending or applied (spec/commits.md §4 Pending storage: kept only
+/// while something carries it; `Engine::release_entry`, whose other carriers, reports, the
+/// engine follows itself). A showing carries it so an entry of a commit still pending after a
+/// pass leaves (`read`) while what it awaits can still bring it, and is not fetched again
+/// meanwhile: its blob rows stay as it pends, so the want reads them known.
 pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<()> {
     if !engine.entry_carried(c) {
         return Ok(());
     }
     for b in engine.commit_blobs(c).local()?.iter() {
-        if store.named(b)? {
+        if store.named(b)? || store.shown_anywhere(b)? {
             return Ok(());
         }
     }
@@ -233,6 +237,10 @@ impl Carriers {
         for b in fx.due() {
             let Some((_, (named, shown))) = fx.try_settle(&b, || Ok::<_, crate::types::Error>((store.named(&b)?, store.shown_anywhere(&b)?)))? else { continue };
             if !named {
+                // the carrier first: a row of a commit no longer pending goes with it
+                if !shown && let Some(c) = engine.blob_commit(&b) {
+                    release(engine, store, &c)?;
+                }
                 engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty(), shown).local()?;
                 acted = true;
             }
@@ -259,10 +267,14 @@ impl Carriers {
             }
             None => {
                 self.unnamed = Some(store.unnamed_feed());
+                // a copy's row and a pending commit kept while shown: the showing may have gone
+                // while down
                 for c in engine.entry_carried_all() {
                     release(engine, store, &c)?;
+                    for b in engine.commit_blobs(&c).local()?.iter() {
+                        self.unnamed_rows.want(*b);
+                    }
                 }
-                // a copy's row kept while shown: the showing may have gone while down
                 for b in engine.copy_blobs() {
                     self.unnamed_rows.want(b);
                 }

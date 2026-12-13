@@ -8,7 +8,7 @@
 \* A receiver holding e without R pends it ("pend"); once it holds both it has
 \* applied e ("app") and from then on judges e and R as L does (the converged
 \* judgement the other models check), fetching or dropping them by `need`.
-\*   Rule "keep":  a pending entry is kept (today's rule).
+\*   Rule "keep":  a pending entry is kept.
 \*   Rule "shown": dropped once no source shows e (the issue's direction).
 \*   Rule "pass":  dropped once no source shows R (in the code: a complete pass
 \*                 begun after it came ended still pending: every shown entry is

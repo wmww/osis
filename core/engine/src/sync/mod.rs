@@ -1009,6 +1009,12 @@ impl Engine {
         self.core.ix.pending.contains_key(c)
     }
 
+    /// Whether commit `c` pends whole here, not parked: its entries are unjudged
+    /// (spec/sync-judgement.md §1 Unjudged blobs).
+    pub fn pends_unjudged(&mut self, c: &CommitId) -> bool {
+        !self.core.ix.commits.contains_key(c) && self.core.ix.pending.get(c).is_some_and(|r| !matches!(r, crate::apply::Reason::Parked))
+    }
+
     /// The blobs of commit `c` opened or sealed here.
     pub fn commit_blobs(&mut self, c: &CommitId) -> Result<Arc<Vec<BlobId>>> {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))

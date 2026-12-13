@@ -1518,13 +1518,15 @@ impl World {
                         }
                         // held with no part of its body under S missing, held with its entry
                         // and waiting for its epoch (excluded on j's side, spec/validity.md
-                        // §5.4), or an entry of it fetched that waits to open (parked)
+                        // §5.4), an entry of it fetched that waits to open (parked), or pending
+                        // (its entry gone after a pass, the copy carried by a source's showing:
+                        // spec/commits.md §4 Pending storage)
                         let entry = |w: &mut Self| blobs.iter().any(|b| w.store(j).entry(&s, b).unwrap().is_some());
                         let reached = if self.engine(j).holds_commit(&c.commit) {
                             let waits = self.engine(j).pending().iter().any(|(x, why)| *x == c.commit && matches!(why, osis_engine::Reason::Epoch(..)));
                             !self.engine(j).read_facts(&s, &c).unwrap().missing || waits && entry(self)
                         } else {
-                            blobs.iter().any(|b| self.store(j).entry(&s, b).unwrap().is_some())
+                            self.engine(j).pends(&c.commit) || blobs.iter().any(|b| self.store(j).entry(&s, b).unwrap().is_some())
                         };
                         if !reached {
                             lost.push((i, j, s, c));

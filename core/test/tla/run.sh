@@ -125,14 +125,14 @@ instances=(
   "incarnation converge Incarnation INC_unit.cfg fail:temporal"  # negative control: resumed from the stored position, the view keeps what the source no longer shows
   "incarnation converge Incarnation IN_class.cfg pass"           # a stub widening to reader: the class is part of what a position counts against
   "incarnation converge Incarnation INC_class.cfg fail:temporal" # negative control: kept position, the entries a stub was not served are never shown
-  "unjudged converge Unjudged UJC_keep.cfg fail:temporal"     # today: an unjudged entry kept while it cannot judge it: kept for good once its logger withdraws it
+  "unjudged converge Unjudged UJC_keep.cfg fail:temporal"     # negative control: an unjudged entry kept while it cannot judge it: kept for good once its logger withdraws it
   "unjudged converge Unjudged UJC_shown.cfg fail:temporal"    # rejected: dropped once no source shows it: two readers holding it show it to each other for good
   "unjudged converge Unjudged UJ_shown_hide.cfg pass"         # ... a reader showing an entry only once it judged it
   "unjudged converge Unjudged UJC_pass.cfg fail:temporal"     # negative control: dropped after a pass still pending, fetched again at once: readers pass it round
   "unjudged converge Unjudged UJC_pass_memo.cfg fail:temporal" # negative control: ... not fetched again while shown: what it awaits arrives, it is never fetched
   "unjudged converge Unjudged UJ_pass_ground.cfg pass"        # ... not fetched again until what it awaits is shown
   "unjudged converge Unjudged UJ_pass_both.cfg pass"          # ... and that memo ends once no source shows the entry
-  "unjudged converge Unjudged UJ_pass_copy.cfg pass"          # ... or its pending copy kept while a source shows it, what it awaits fetched for it
+  "unjudged converge Unjudged UJ_pass_copy.cfg pass"          # the built rule: its pending copy kept while a source shows it, what it awaits fetched for it
   "routes converge Routes RT_loser.cfg pass"                # routes rule: a frontier drop under an epoch the holder lacks, read through the copy at its certificate epoch
   "routes converge Routes RT_winner.cfg pass"               # ... a write making the holder's void grant stand, under an epoch it takes only after
   "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, logged under the covering rotation's epoch

@@ -1148,6 +1148,17 @@ fn a_former_admin_granted_again_redeems_the_locator() {
 }
 
 // promise: convergence
+// An admin logs a removed writer's node thing minting for a moment and withdraws it with the
+// record it awaits; a reader that fetched the minting in between pends it. Still pending after a
+// pass, its entry leaves and, shown nowhere, the pending commit goes (spec/sync-judgement.md §1
+// Unjudged blobs; gate seed 208062627705, shrunk: node 2 pended it at quiet for good).
+#[test]
+fn an_entry_its_logger_withdrew_with_what_it_awaits_leaves_its_reader() {
+    use crate::world::driver::{Step::*, replay};
+    replay(208062627705, 4, &[Mint(1), Share(1, 0, 3, Role::Write), Share(1, 0, 3, Role::Write), Mint(0), Share(0, 1, 2, Role::Write), Write(3, 0, 0), Remove(1, 0, 3), Device(1, 1, osis::internals::Fault::Fail), Share(1, 0, 2, Role::Admin)]);
+}
+
+// promise: convergence
 // A writer removed, granted write again, writes and is granted write a third time: it keeps
 // syncing with the admin (seed 17740497786, shrunk).
 #[test]
