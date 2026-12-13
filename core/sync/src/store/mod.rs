@@ -180,8 +180,8 @@ impl Total {
 }
 
 /// Whether S moving from `was` to `now` moves the class this node syncs it as while held
-/// (spec/sync-opens.md §6 Incarnations): what its sources showed it counts only under the class
-/// it was shown under, so S is pulled from the start at every source.
+/// (spec/sync-opens.md §6 Incarnations, Of the class): a position counts only under the class it
+/// was read under, so S is pulled from the start at every source.
 fn class_moved(was: Option<&Holding>, now: Option<&Holding>) -> bool {
     matches!((was, now), (Some(a), Some(b)) if a != b)
 }
