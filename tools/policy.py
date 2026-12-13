@@ -644,6 +644,8 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # DEAD_WORDS_OK names them
     "kept unread": r"(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b",
     "keeper": r"(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_",
+    # holders are things, keys and the public (notes/terms.md, Holders); "group" keeps its other senses
+    "group holder": r"(?i)\bgroup'?s[ _-]members\b|\bthrough[ _-]an?[ _-]groups?\b|\bgroups?[ _-](as[ _-](an?[ _-])?(role[ _-])?)?holders?\b|\bgroup[ _-]grants?\b",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
@@ -652,7 +654,7 @@ DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/
                  "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
-                 **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk", "dispute", "fight", "kept unread")},
+                 **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk", "dispute", "fight", "kept unread", "group holder")},
                  "keeper": ("notes/terms.md", "issues/connection-lived-data.md", "issues/ephemeral-signals.md", "notes/accounts.md",
                             "notes/committed-views.md", "core/engine/tests/it/setting.rs")}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.

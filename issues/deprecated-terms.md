@@ -97,7 +97,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **dispute**, **admin dispute**, **fight** for a fork (refused; `Dispute`, `DisputeId`, `DisputeInfo`, `DisputeDetected`, `on_dispute`, `Osis::disputes`, CLI `disputes`, engine `Fight`): a **fork**, an **open fork** (spec/validity.md §5; `Fork`, `ForkId`, `ForkInfo`, the `fork` notification, `Osis::forks`, CLI `forks`). A **disputed** thing, write or lowering: a **forked** thing, a **contested** write.
 - **fork** for epochs of one role none of which supersedes another, made by concurrent rotations (**forks stand**, an epoch's **forks**, a **forked role**, an **ignorant fork**; refused where a pattern tells it apart): **concurrent epochs** (spec/keys.md §1; notes/terms.md, Concurrent epochs); an ignorant one is an **ignorant keyset**. A **fork** is of a thing (spec/validity.md §5).
 - **kept unread**, **keeping** a thing **unread**, **keeper** for a node holding a thing with the sync secret only (refused but `keeper`'s other senses below): keeping it **in a blind store** (spec/sync.md §3; notes/terms.md, Blind store).
-- **group** as a role holder, "a group's members", "through a group": a thing, an actor; holders are things, keys and the public (notes/terms.md, Holders).
+- **group** as a role holder, "a group's members", "through a group" (refused): a thing, an actor; holders are things, keys and the public (notes/terms.md, Holders).
 
 ## Writing rules for any pass
 - Not word replacement: read each use and rewrite what carries the wrong implication or is plain confusing, e.g. wherever "actor" stands for a holder or a thing on a path (an actor is a thing with the actor aspect, notes/terms.md), a mint admin as special to an app, or a team as a kind of thing.
