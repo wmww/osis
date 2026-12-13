@@ -4,7 +4,7 @@
 ## The rule
 A pending copy (a commit pending whole, or the waiting parts of a held one) is a cache of what its carriers would bring again.
 - It is kept exactly while a **carrier** stands: something that, were the copy dropped now, would bring the commit (that part) back. With none, it counts as never received: no tombstone, no memo. The next carrier brings it again.
-- The carriers: the node's own write; the memory lane; an entry in its own store; a showing by a source the node would fetch it from (one serving the unit whole: an outdated member's rows only grow and it serves nothing of them); a current holder's stranded report.
+- The carriers: spec/commits.md §4 Pending storage. A showing counts only from a source serving the unit whole: an outdated member's rows only grow and it serves nothing of them.
 - **Grounded**: support rests on someone's judgement that the commit belongs: a writer standing by its entry, a store keeping what writers stamped, a holder's report, the node's own must-hold verdict on a held commit. A node's holding of what it cannot judge grounds nothing: its own-store entry of such a commit stands only for a grace, and its copy is never shown. Without that, two readers each show the other what neither can judge, for good.
 - **What it awaits does not matter**. Served by sources or local (below), the copy stays while carried and applies when the input arrives. Keeping it only where a showing source could also supply the input fails: a local input has no supplier, so the copy is dropped and fetched again for good (`UJC_supply_local`).
 

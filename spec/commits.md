@@ -114,13 +114,14 @@ A commit is **pending**, not applied and counted as not received, while it canno
 - A node holding a blob it opened before the header's lists resolved opens it again once they do; until then it carries no part of the commit.
 
 ### Pending storage
-A pending commit, or a held part that waits, is kept only while something the node holds carries it.
-- A commit's **carriers** carry each part of it but one that no unit the node syncs may require (Outside the node closure). They are:
-  - an entry under a unit in the node's store whose blob opened as the commit; it goes when it leaves the store;
-  - a blob that opened as the commit, while a source's stream shows an entry of it (spec/sync-judgement.md §4 What a source holds) and serves that entry's unit whole: not one whose showing stands still on a connection up, the unit told outdated there (spec/sync-streams.md §4 Outdated members) or left there and not joined again served whole (spec/sync-opens.md §6 Positions), its deletions untold;
-  - a stranded report taken from a Stranded message (spec/wire.md §11.2), the newest per unit, while the holder it names is a current holder of the unit's thing and the node holds that thing, whose holder keys carry the commit (spec/sync-status.md §4 Stranded). It goes when a newer one on its unit is taken, or its holder or that thing goes.
-- Each carrier is a fact for as long as it holds, whether the commit pends or applied: an entry from when the commit is taken from it until it leaves the store, a showing until no such source shows the blob. A commit the node wrote is carried by that while it holds it, and a memory commit by the memory lane.
-- A pending commit nothing carries at the end of a storage transaction counts as never received, until a carrier brings it again: a copy taken from no carrier, one whose last carrier went, a part that waits again (excluded, or for an epoch an arrival made it need) once its entry left. A waiting part its commit's carriers do not carry counts so once every pass under way as it came to wait, or as the minting that left it uncarried arrived, has ended (spec/history.md §12 Judged at the end of the pass).
+A pending commit, or a held part that waits, is kept exactly while a carrier the node holds would bring it again.
+- A commit's **carriers** carry each of its parts that a unit the node syncs may require (Outside the node closure), whether the commit pends or applied. They are:
+  - an entry under a unit in the node's store whose blob opened as the commit, from when the commit is taken from it until it leaves the store;
+  - a blob that opened as the commit, while a source's stream shows an entry of it (spec/sync-judgement.md §4 What a source holds) and serves that entry's unit whole: not one whose showing stands still on a connection up (the unit told outdated there, spec/sync-streams.md §4 Outdated members, or left there and not joined again served whole, spec/sync-opens.md §6 Positions), its deletions untold;
+  - the newest stranded report per unit taken from a Stranded message (spec/wire.md §11.2) whose holder keys carry the commit (spec/sync-status.md §4 Stranded), while the holder it names is a current holder of the unit's thing and the node holds that thing;
+  - the node's own write, while it holds it; the memory lane, for a memory commit.
+- A pending commit nothing carries at the end of a storage transaction counts as never received until a carrier brings it again: a copy taken from no carrier, one whose last carrier went, a part that waits again (excluded, or for an epoch an arrival made it need) once its entry left.
+- A waiting part its commit's carriers do not carry counts as never received once every pass under way as it came to wait, or as the minting that left it uncarried arrived, has ended (spec/history.md §12 Judged at the end of the pass).
 - **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §4), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
 
 ### Unjudgeable
