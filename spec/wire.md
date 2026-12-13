@@ -50,6 +50,7 @@ Not format constants (§11). Per-message caps: §11.2.
 | `WINDOW` | 16 MiB (16 777 216 bytes) a requester keeps in flight per connection (spec/sync-streams.md §1) |
 | `MAX_SUBS` | 4096 live subscriptions per connection (§11.2) |
 | `MAX_CONNS_PER_CLIENT` | 8 authenticated sessions of one client's thing (§11.2) |
+| `MAX_WRITE_OPS` | 1024 ops in one `write` (§11.2) |
 | `MAX_PROOFS` | 256 proofs in one Prove or Proved (§11.2) |
 | `MAX_PROOF_COPIES` | 256 certificate copies in one Prove or Proved (§11.2) |
 | `MAX_FETCH_IDS` | 1024 IDs in one Fetch (blob IDs) or Want (commit IDs) (§11.2) |
@@ -310,7 +311,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
     | 8 | created | `[tid] -> Opt(stamp)` |
     | 9 | changed | `[tid] -> Opt(stamp)` |
-    | 10 | write | `[nonce, acts_as, [ak*], [op*], Opt(expiry)] -> Opt(commit)`, `acts_as` the thing its paths go through |
+    | 10 | write | `[nonce, acts_as, [ak*], [op*], Opt(expiry)] -> Opt(commit)`, `acts_as` the thing its paths go through, at most `MAX_WRITE_OPS` ops |
     | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
     | 12 | redo | `[nonce, scope] -> Opt(commit)` |
     | 13 | revert | `[nonce, commit id] -> commit` |

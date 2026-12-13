@@ -37,7 +37,7 @@
 - `struct { id field: T, ... }`: fields with explicit non-negative integer IDs, each with an optional constant default.
 - `list<T>`, `map<K, V>`, `set<T>`, of any types.
 - **Encoding wrappers** change only how concurrent writes merge (spec/crdt.md §3.1); reads and writes see the inner type: `counter<int|float>` (sum of contributions), `max<int|float>`, `min<int|float>` (extreme of contributions), `text` (a string merged as a sequence). They are not allowed as set elements or map keys.
-- Named types may take parameters and may be recursive. Standard named types:
+- Named types may take parameters and may be recursive; each expands to a type that is not a name. A schema is local to the node that loads it (spec/versioning.md §3), so a node may refuse one past its own bounds on nesting and expansion. Standard named types:
   - `option<T>` = `enum { none 0, some 1 (T) }`, default `none`.
   - `markdown` = `text`, content not guaranteed valid.
   - `timestamp` = `int`, milliseconds since the Unix epoch, UTC. `duration` = `int`, milliseconds.
