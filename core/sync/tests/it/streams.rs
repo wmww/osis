@@ -1098,15 +1098,20 @@ fn what_a_source_showed_lasts_with_its_stop() {
 }
 
 // spec/sync-opens.md §6 (Positions: a restart included): a stop kept when the node went
-// down (no connection end handled) goes at its start, with what the source showed.
+// down (no connection end handled) goes at its start, with what the source showed and the class
+// it was listed under (row `o`).
 #[test]
 fn a_start_forgets_a_stop_a_crash_left() {
     let (mut p, s, x) = Pair::read_one();
     let src = p.b.src();
+    let Source::Record(rid) = src else { panic!("a record source") };
+    let listed = |side: &Side| side.store.with_read(|t| t.record_get_row(&rid, b'o', &s, b"")).unwrap().is_some();
     p.b.leave_as(p.now, s, Leaving::Kept);
     assert!(knows(&p.b, src, s, x));
+    assert!(listed(&p.b));
     p.b.restart_all(7);
     assert!(!knows(&p.b, src, s, x), "forgotten at the start");
+    assert!(!listed(&p.b), "its listed class too");
 }
 
 // spec/sync-opens.md §3 (A record keeps),
@@ -1171,6 +1176,31 @@ fn a_position_listed_as_a_stub_ends_at_a_rise_to_reader() {
     assert!(!reclass(&mut p, s, SourceClass::Stub), "a stub again: from where it stood");
     assert!(reclass(&mut p, s, SourceClass::Reader), "risen: from the start");
     assert_eq!(p.b.table.opened, [x], "took what the stub listing left out");
+}
+
+// spec/sync-opens.md §6 (Incarnations, Of the class): b reads S, served as a stub at a, and pulls
+// S anew there (`pull_anew`, its copy judged again): that listing too is read as a stub, so a rise
+// to reader lists S from the start. Fails with a pull anew listing under another class than the
+// one S has at the source pulling it.
+#[test]
+fn a_pull_anew_as_a_stub_is_listed_as_one() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    let x = p.a.log(s, 200);
+    p.a.hold(s, Holding::Read);
+    p.b.hold(s, Holding::Read);
+    p.a.join_as(p.now, C, s, Member { class: SourceClass::Stub, ..member() });
+    p.b.join_as(p.now, C, s, Member { own: SourceClass::Stub, ..member() });
+    p.run();
+    p.b.store.set_unheld(&s, true).unwrap();
+    p.run();
+    let pulls = p.sent_by_b(41).len();
+    p.b.store.set_unheld(&s, false).unwrap();
+    p.run();
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "pulled anew");
+    assert!(p.b.table.opened.is_empty(), "served as a stub");
+    assert!(reclass(&mut p, s, SourceClass::Reader), "risen: from the start");
+    assert_eq!(p.b.table.opened, [x]);
 }
 
 // spec/sync-opens.md §6 (Incarnations, Of the class): b's class of S at a falls from reader to a

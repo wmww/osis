@@ -199,7 +199,7 @@ pub(super) fn forget_unkept(mut store: Store) -> crate::types::Result<()> {
     store.with_tx(|t| {
         for rec in t.records_all()? {
             for (s, ..) in t.record_tag_rows(&rec.id, CLOSED)? {
-                for tag in [CLOSED, AT_STREAM, JOIN_FROM] {
+                for tag in [CLOSED, AT_STREAM, JOIN_FROM, LISTED] {
                     t.record_remove_row(&rec.id, tag, &s, b"")?;
                 }
                 known::write(t, Source::Record(rec.id), &Op::Forget(s))?;
