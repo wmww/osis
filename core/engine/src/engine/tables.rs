@@ -41,6 +41,8 @@ macro_rules! tables {
 }
 
 tables! {
+    /// The keeps table (`apply::walks::Keeps`), its subjects the kept blob walks.
+    walk_keeps: crate::apply::walks::Keeps = |st: &State| crate::apply::walks::keeps(&st.ix.walks);
     /// The paths table (`apply::paths`), its subjects the held split commits.
     paths: crate::apply::paths::Table = |st: &State| crate::apply::paths::table(&st.ix.commits);
     /// The retake table (`flows::retake`), its subjects `Indexes::untaken`.

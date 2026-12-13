@@ -1075,14 +1075,15 @@ mod tests {
         const OWN: &[&str] = &["held", "commits", "snapshots"];
         // node-local or re-derived by an open, so they differ from a fresh load by design: a
         // transaction's work queues (`rekeyed`, `cover_waiting`); what an open parks anew (`pending`, `pend_found`, `awaits`,
-        // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each examined again); rows not persisted for ephemeral aspects
+        // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each examined again; the blob waits, `walks`,
+        // `lacked`, `walk_trees`: walked again as examined); rows not persisted for ephemeral aspects
         // (`forgotten`); events, not the held set (`falls`, `passes`, `role_arrivals`,
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // a verdict table's output, judged again at an open (`addenda_gathered`, `freed`,
         // `chained`, `listing_told`); the boxes kept out, listed again by an open's sweep (`untaken`); the needed table's waits, every held thing judged at
         // an open (`needs_wait`); set where a memory part is judged, never by a load (`supersedable`,
         // `supersedable_at`, checked on their own in `Engine::checked_index`).
-        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "redeliver_found", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_gathered", "freed", "chained", "listing_told", "untaken"];
+        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "walks", "lacked", "walk_trees", "falls", "passes", "role_arrivals", "cause_at", "asks", "redeliver_found", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_gathered", "freed", "chained", "listing_told", "untaken"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

@@ -16,21 +16,27 @@
 //! of a commit a node waits for.
 //!
 //! Blob waits (notes/sync-facade.md, Blob waits): each waiting slot keeps its walk's frontier
-//! (`Walks`, memory only): the blobs it lacks, each with where it lies, and the position trees
-//! they lie in; nothing of what it reached and holds (that is the store's). Indexed by the blobs
-//! it lacks; a blob newly held takes on only the walks lacking it, from that blob (`advance`), and
-//! a commit is examined only when a slot of it lacks nothing. A pass (a walk's first, or an
-//! advance) reaches each blob once; one pass does not know what an earlier one reached, which only
-//! a blob linked twice in one delta could reach again: a page linked twice is refused by the
-//! decoders (`osis_crdt` `fetch_page`), and a value's nodes reached again are a held check each.
+//! (`Indexes::walks`, memory only, put back by value with the indexes): the blobs it lacks, each
+//! with where it lies, and the position trees they lie in; nothing of what it reached and holds
+//! (that is the store's). Indexed by the blobs it lacks (`Indexes::lacked`), the walk table's
+//! subjects: a blob's hold is a stamped read, so a blob held takes on only the walks lacking it,
+//! from that blob (`advance`), at the next writer step's end, whatever transaction held it; a
+//! commit is examined only when a slot of it lacks nothing. A walk goes once its commit keeps it
+//! no more (the keeps table, `kept`). A pass (a walk's first, or an advance) reaches each blob
+//! once; one pass does not know what an earlier one reached, which only a blob linked twice in
+//! one delta could reach again: a page linked twice is refused by the decoders (`osis_crdt`
+//! `fetch_page`), and a value's nodes reached again are a held check each.
 //! Invariants: memory is O(the blobs a slot lacks), so W commits over one held tree keep W
 //! frontiers, never W copies of the tree (who writes the input: any writer of commits a node keeps
 //! pending); a fill of P pages, each linked once, costs O(P) walk steps and one checked decode per
 //! part, whatever batching or order the node serving the pages picks (who drives it: any peer
 //! serving them); a pass costs at most the held blobs it reaches, each once.
 
-use crate::engine::{Engine, Tx};
+use crate::engine::judge::Judge;
+use crate::engine::{Core, Engine, State, Tx};
 use crate::error::Result;
+use imbl::OrdMap;
+use osis_base::memo::Verdicts;
 use osis_base::{BlobId, CommitId, Link, LinkSite};
 use osis_crdt::{LinkTree, TreePlace};
 use osis_commit::CommitBlob;
@@ -89,14 +95,15 @@ struct Shape {
 }
 
 /// One walk: where it stopped. Between passes it keeps only its frontier, so its memory follows
-/// what it lacks, never what it reached.
+/// what it lacks, never what it reached. Its maps are persistent: a kept walk is copied whole by
+/// a mark (`Core::mark`) for a pointer each.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Walk {
+pub struct Walk {
     /// Reached and not held: where the walk stopped.
-    missing: BTreeMap<BlobId, (Link, At)>,
+    missing: OrdMap<BlobId, (Link, At)>,
     /// The paged positions' trees by number (numbered as reached, so a nested tree after the
     /// tree holding it): between passes those a lacked blob lies in, and the trees holding them.
-    shapes: BTreeMap<usize, Shape>,
+    shapes: OrdMap<usize, Shape>,
     /// The next tree's number.
     trees_reached: usize,
     /// Trees whose `refs` fell to 0 in the running pass: dropped at its end (`prune`).
@@ -107,7 +114,7 @@ pub(crate) struct Walk {
     /// Whether a large value's root standing alone is lacked (a memory commit's gate needs its
     /// roots; a durable part's decoders need none: spec/sync-streams.md §5, fetched lazily).
     lone: bool,
-    /// Blobs `missing` gained (`true`) or lost since `Walks` indexed it, in order.
+    /// Blobs `missing` gained (`true`) or lost since `Indexes::lacked` took them, in order.
     moved: Vec<(BlobId, bool)>,
 }
 
@@ -154,8 +161,8 @@ impl Walk {
     }
 
     fn lack(&mut self, link: Link, at: At) {
-        if let std::collections::btree_map::Entry::Vacant(e) = self.missing.entry(link.blob) {
-            e.insert((link, at));
+        if !self.missing.contains_key(&link.blob) {
+            self.missing.insert(link.blob, (link, at));
             self.moved.push((link.blob, true));
             if let Some(t) = at.tree() {
                 self.hold_tree(t);
@@ -180,8 +187,8 @@ impl Walk {
 }
 
 /// Where a kept walk lies in its commit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Slot {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Slot {
     /// Its header lists given by link, while they do not resolve.
     Header,
     /// Part `ai`'s pages and value roots, while it waits for them.
@@ -195,185 +202,157 @@ impl Slot {
     fn pending_of(c: CommitId) -> std::ops::Range<(CommitId, Slot)> {
         (c, Slot::Header)..(c, Slot::Trees(0))
     }
+
+    /// Every slot of `c`.
+    fn all_of(c: CommitId) -> std::ops::RangeInclusive<(CommitId, Slot)> {
+        (c, Slot::Header)..=(c, Slot::Trees(usize::MAX))
+    }
 }
 
-/// Slots a blob held since the last round was wanted by, with the blob, by commit.
+/// Slots a held blob was lacked by, with the blob, by commit.
 pub(crate) type Arrived = BTreeMap<CommitId, BTreeSet<(Slot, BlobId)>>;
 
-/// The kept walks of blob waits (notes/sync-facade.md, Blob waits): memory only, a slot kept
-/// only while its walk lacks a blob. A function of the commits and the blobs held; derived again
-/// at open (every pending commit examined), and after a failed step or transaction for the
-/// commits it touched (`rolled_back`, then `lost`).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Walks {
-    kept: BTreeMap<(CommitId, Slot), Walk>,
-    /// Each blob a kept walk lacks, and the slots lacking it: the wake index.
-    wanted: BTreeMap<BlobId, BTreeSet<(CommitId, Slot)>>,
-    /// Blobs that came to be wanted since `Engine::take_wanted` last took them.
-    newly: BTreeSet<BlobId>,
-    /// Slots a blob held since the last round was wanted by, with the blob (`held`).
-    arrived: Arrived,
-    /// Commits whose walks a failed step or transaction dropped: examined at the next round
-    /// (pending), or their trees walked again (an applied memory commit).
-    lost: BTreeSet<CommitId>,
-    /// Memory commits admitted since the last round: their trees are walked once applied.
-    trees_due: BTreeSet<CommitId>,
-    /// Commits whose walks changed in the running transaction (`forget_since`).
-    log: Vec<CommitId>,
-    /// Commits given walks or unpended in the running transaction: their pending slots go at
-    /// its end if they do not pend then (`settle`).
-    unsettled: BTreeSet<CommitId>,
+/// The table's place in the fixed order (`memo::Verdicts`).
+pub(crate) const STRATUM: u8 = 2;
+
+/// The walk table (`Core::walk_table`): whether each blob a kept walk lacks is held here. A
+/// held one disagrees with the walks lacking it until they are taken on from it (`round`), at
+/// each writer step's end (`Engine::settle_outside`), in whatever transaction held it.
+pub(crate) type Table = Verdicts<BlobId, bool>;
+
+/// A new walk table, its subjects the keys of `Indexes::lacked`.
+pub(crate) fn table(lacked: &crate::engine::maps::JSetMap<BlobId, (CommitId, Slot)>) -> Table {
+    Verdicts::new("walks", STRATUM, lacked.feed(), lacked.removals())
 }
 
-impl Walks {
-    /// Memory commit `id` passed its gate: its value trees are fetched once it applies.
-    pub fn trees_of(&mut self, id: CommitId) {
-        self.trees_due.insert(id);
-    }
+/// Whether blob `b` is held here: a stamped read of `b` alone. A read that fails counts as
+/// held, so the walks taking it on meet the failure.
+fn held(j: &mut Judge<'_, '_>, b: &BlobId) -> bool {
+    // scale checks: judged only as its own hold moves
+    osis_base::costs::count("walks: judged", 1);
+    j.held_blob(b).unwrap_or(true)
+}
 
-    /// Takes `w`'s moves into the index under `(c, s)`.
-    fn index(&mut self, c: CommitId, s: Slot, w: &mut Walk) {
-        for (b, add) in w.moved.drain(..) {
-            if add {
-                self.newly.insert(b);
-                self.wanted.entry(b).or_default().insert((c, s));
-            } else if let Some(x) = self.wanted.get_mut(&b) {
-                x.remove(&(c, s));
-                if x.is_empty() {
-                    self.wanted.remove(&b);
-                }
-            }
+/// The held blobs kept walks lack, judged where their holds moved (`memo::Verdicts::due`), with
+/// the slots lacking each. One given and not taken on (a unit taken alone, a rollback) is given
+/// again until no walk lacks it.
+pub(crate) fn due(tx: &mut Tx<'_>) -> Arrived {
+    let Some(mut t) = tx.core.walk_table.take() else { return Arrived::default() };
+    let due = t.due(tx, |tx, b| tx.core.ix.lacked.contains_key(b), |tx, b| held(&mut Judge::of(tx), b), |_, _, held| !*held);
+    tx.core.walk_table = Some(t);
+    let mut out = Arrived::default();
+    for b in due {
+        for (c, s) in tx.core.ix.lacked.get(&b).into_iter().flatten() {
+            out.entry(*c).or_default().insert((*s, b));
         }
     }
+    out
+}
 
-    /// `w` is slot `s` of `c`'s walk from now on: kept while it lacks a blob.
-    fn put(&mut self, c: CommitId, s: Slot, mut w: Walk) {
-        self.unkeep(c, s);
-        self.log.push(c);
-        if !matches!(s, Slot::Trees(_)) {
-            self.unsettled.insert(c);
-        }
-        if w.missing.is_empty() {
-            return;
-        }
-        w.moved = w.missing.keys().map(|b| (*b, true)).collect();
-        self.index(c, s, &mut w);
-        self.kept.insert((c, s), w);
+/// Whether the walk table may give a blob (`memo::Verdicts::may_be_due`).
+pub(crate) fn may_be_due(core: &Core) -> bool {
+    core.walk_table.as_ref().is_some_and(|t| t.may_be_due())
+}
+
+/// The keeps table (`Tables::walk_keeps`): whether each kept walk's commit keeps it.
+pub(crate) type Keeps = Verdicts<(CommitId, Slot), bool>;
+
+/// A new keeps table, its subjects the keys of `Indexes::walks`.
+pub(crate) fn keeps(walks: &crate::engine::maps::JMap<(CommitId, Slot), Walk>) -> Keeps {
+    Verdicts::new("walk keeps", STRATUM, walks.feed(), walks.removals())
+}
+
+/// Whether slot `s` of `c` keeps its walk: a pending slot while `c` pends and is not set aside
+/// (an open examines that again), trees while `c` is an applied memory commit.
+fn kept(st: &State, c: &CommitId, s: Slot) -> bool {
+    match s {
+        Slot::Trees(_) => st.ix.commits.get(c).is_some_and(|m| m.view.memory),
+        _ => st.ix.pending.get(c).is_some_and(|r| *r != super::Reason::Fault),
     }
+}
 
-    /// Slot `s` of `c` keeps no walk, its index entries gone.
-    fn unkeep(&mut self, c: CommitId, s: Slot) -> bool {
-        let Some(mut w) = self.kept.remove(&(c, s)) else { return false };
-        w.moved = w.missing.keys().map(|b| (*b, false)).collect();
-        self.index(c, s, &mut w);
-        true
+/// The transaction's end: the walks whose commit keeps them no more (`kept`) go.
+pub(crate) fn settle(tx: &mut Tx<'_>) {
+    let Some(mut t) = tx.core.tables.walk_keeps.take() else { return };
+    if !t.may_be_due() {
+        tx.core.tables.walk_keeps = Some(t);
+        return;
     }
-
-    /// Slot `s` of `c` waits no more (judged otherwise).
-    pub fn drop_slot(&mut self, c: CommitId, s: Slot) {
-        if self.unkeep(c, s) {
-            self.log.push(c);
-        }
+    let due = t.due(tx, |tx, k| tx.core.ix.walks.contains_key(k), |tx, k| kept(Judge::of(tx).st(), &k.0, k.1), |_, _, keep| *keep);
+    tx.core.tables.walk_keeps = Some(t);
+    for (c, s) in due {
+        unkeep(tx.core, c, s);
     }
+}
 
-    /// `c` pends no more: its pending slots go at the transaction's end unless it pends again.
-    pub fn unpended(&mut self, c: &CommitId) {
-        self.unsettled.insert(*c);
-    }
-
-    /// `c` pends no more: the walks of its pending copy go.
-    fn drop_pending(&mut self, c: &CommitId) {
-        let slots: Vec<Slot> = self.kept.range(Slot::pending_of(*c)).map(|(k, _)| k.1).collect();
-        for s in slots {
-            self.drop_slot(*c, s);
-        }
-    }
-
-    /// `c` is forgotten: all its walks go.
-    pub fn drop_all(&mut self, c: &CommitId) {
-        let slots: Vec<Slot> = self.kept.range((*c, Slot::Header)..=(*c, Slot::Trees(usize::MAX))).map(|(k, _)| k.1).collect();
-        for s in slots {
-            self.drop_slot(*c, s);
-        }
-        self.trees_due.remove(c);
-    }
-
-    /// `c`'s header resolved: its pending slots other than parts `parts` go (parts no longer in
-    /// its pending copy).
-    pub fn keep_parts(&mut self, c: &CommitId, parts: &BTreeSet<usize>) {
-        let gone: Vec<Slot> = self.kept.range(Slot::pending_of(*c)).filter_map(|(k, _)| if let Slot::Part(ai) = k.1 { (!parts.contains(&ai)).then_some(k.1) } else { Some(k.1) }).collect();
-        for s in gone {
-            self.drop_slot(*c, s);
+/// Takes `w`'s moves into `Indexes::lacked` under `(c, s)`.
+fn index(core: &mut Core, c: CommitId, s: Slot, w: &mut Walk) {
+    for (b, add) in w.moved.drain(..) {
+        if add {
+            core.walks_newly.insert(b);
+            core.ix.lacked.insert(b, (c, s));
+        } else {
+            core.ix.lacked.remove(&b, &(c, s));
         }
     }
+}
 
-    /// Whether slot `s` of `c` keeps a walk: it lacks a blob, so judging it now cannot end its wait.
-    pub fn waits(&self, c: &CommitId, s: Slot) -> bool {
-        self.kept.contains_key(&(*c, s))
+/// `w` is slot `s` of `c`'s walk from now on: kept while it lacks a blob.
+fn put(core: &mut Core, c: CommitId, s: Slot, mut w: Walk) {
+    unkeep(core, c, s);
+    if w.missing.is_empty() {
+        return;
     }
+    w.moved = w.missing.keys().map(|b| (*b, true)).collect();
+    index(core, c, s, &mut w);
+    core.ix.walks.insert((c, s), w);
+}
 
-    /// Whether `c`'s pending copy lacks a blob a walk of it reaches.
-    pub fn lacks(&self, c: &CommitId) -> bool {
-        self.kept.range(Slot::pending_of(*c)).next().is_some()
-    }
+/// Slot `s` of `c` keeps no walk (judged otherwise): its lacked blobs go with it. Whether it kept one.
+pub(crate) fn unkeep(core: &mut Core, c: CommitId, s: Slot) -> bool {
+    let Some(mut w) = core.ix.walks.remove(&(c, s)) else { return false };
+    w.moved = w.missing.keys().map(|b| (*b, false)).collect();
+    index(core, c, s, &mut w);
+    true
+}
 
-    /// Blob `b` is held here now (its transaction committed): the slots wanting it are due.
-    pub fn held(&mut self, b: &BlobId) {
-        for (c, s) in self.wanted.get(b).into_iter().flatten() {
-            self.arrived.entry(*c).or_default().insert((*s, *b));
-        }
+/// Every walk of `c` goes, and its trees are asked no more (a fault taking them on).
+pub(crate) fn forget(core: &mut Core, c: &CommitId) {
+    let slots: Vec<Slot> = core.ix.walks.range(Slot::all_of(*c)).map(|(k, _)| k.1).collect();
+    for s in slots {
+        unkeep(core, *c, s);
     }
+    core.ix.walk_trees.remove(c);
+}
 
-    /// Whether any walk is kept.
-    pub fn any(&self) -> bool {
-        !self.kept.is_empty()
+/// `c`'s header resolved: its pending slots other than parts `parts` go (parts no longer in
+/// its pending copy).
+pub(crate) fn keep_parts(core: &mut Core, c: &CommitId, parts: &BTreeSet<usize>) {
+    let gone: Vec<Slot> = core.ix.walks.range(Slot::pending_of(*c)).filter_map(|(k, _)| if let Slot::Part(ai) = k.1 { (!parts.contains(&ai)).then_some(k.1) } else { Some(k.1) }).collect();
+    for s in gone {
+        unkeep(core, *c, s);
     }
+}
 
-    /// Whether a kept walk lacks blob `b`.
-    pub fn wants(&self, b: &BlobId) -> bool {
-        self.wanted.contains_key(b)
-    }
+/// Whether slot `s` of `c` keeps a walk: it lacks a blob, so judging it now cannot end its wait.
+pub(crate) fn waits(st: &State, c: &CommitId, s: Slot) -> bool {
+    st.ix.walks.contains_key(&(*c, s))
+}
 
-    /// Whether a round has work here (`Engine::settle_outside` takes it all: none is left at a
-    /// step's end).
-    pub fn due(&self) -> bool {
-        !self.arrived.is_empty() || !self.lost.is_empty() || !self.trees_due.is_empty()
-    }
+/// Whether `c`'s pending copy lacks a blob a walk of it reaches.
+pub(crate) fn lacks(st: &State, c: &CommitId) -> bool {
+    st.ix.walks.range(Slot::pending_of(*c)).next().is_some()
+}
 
-    /// Takes what is due for a round: the arrivals, the lost commits, the trees to walk.
-    pub fn take_due(&mut self) -> (Arrived, BTreeSet<CommitId>) {
-        let mut lost = std::mem::take(&mut self.lost);
-        lost.append(&mut self.trees_due);
-        (std::mem::take(&mut self.arrived), lost)
-    }
+/// Memory commit `id` passed its gate: its value trees are walked at the next round.
+pub(crate) fn trees_of(core: &mut Core, id: CommitId) {
+    core.ix.walk_trees.insert(id);
+}
 
-    /// `log`'s length (`Core::mark`).
-    pub fn mark(&self) -> usize {
-        self.log.len()
-    }
-
-    /// A step or transaction from `n` failed: the walks of the commits it touched go, those
-    /// commits due again (`lost`) where a round has work for them (`rolled_back`).
-    fn forget_since(&mut self, n: usize) {
-        for c in self.log.split_off(n.min(self.log.len())) {
-            let slots: Vec<Slot> = self.kept.range((c, Slot::Header)..=(c, Slot::Trees(usize::MAX))).map(|(k, _)| k.1).collect();
-            for s in slots {
-                self.unkeep(c, s);
-            }
-            self.lost.insert(c);
-        }
-    }
-
-    /// The running transaction committed.
-    pub fn committed(&mut self) {
-        self.log.clear();
-    }
-
-    /// Entries the kept walks hold (tests: walk memory, in links and trees).
-    #[cfg(test)]
-    pub fn kept_entries(&self) -> usize {
-        self.kept.values().map(Walk::entries).sum()
-    }
+/// Entries the kept walks hold (tests: walk memory, in links and trees).
+#[cfg(test)]
+pub(crate) fn kept_entries(st: &State) -> usize {
+    st.ix.walks.values().map(Walk::entries).sum()
 }
 
 /// Takes `stack` as far as the held blobs go, into `w`: one pass, reaching each blob once (`seen`:
@@ -533,7 +512,7 @@ pub(crate) fn walk_deltas(tx: &mut Tx<'_>, deltas: &[&[u8]], trees: bool, lone: 
 pub(crate) fn wait_header(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> Result<()> {
     let w = header_walk(tx, blob)?;
     debug_assert!(w.missing().next().is_some(), "header lists of {id:?} missing a blob no walk reaches");
-    tx.core.walks.put(*id, Slot::Header, w);
+    put(tx.core, *id, Slot::Header, w);
     Ok(())
 }
 
@@ -541,7 +520,7 @@ pub(crate) fn wait_header(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> 
 /// values' roots): its walk kept until it lacks nothing. One pass over the pages held.
 pub(crate) fn wait_part(tx: &mut Tx<'_>, id: &CommitId, ai: usize, delta: &[u8], memory: bool) -> Result<()> {
     let w = walk_deltas(tx, &[delta], false, memory, &mut |_, _| Ok(()))?;
-    tx.core.walks.put(*id, Slot::Part(ai), w);
+    put(tx.core, *id, Slot::Part(ai), w);
     Ok(())
 }
 
@@ -549,7 +528,7 @@ pub(crate) fn wait_part(tx: &mut Tx<'_>, id: &CommitId, ai: usize, delta: &[u8],
 /// would wake it (the walk and the decoders apply one tree rule, notes/decode-bounds.md).
 pub(crate) fn judged_waiting(tx: &mut Tx<'_>, id: &CommitId, ai: usize, delta: &[u8], memory: bool) -> Result<()> {
     wait_part(tx, id, ai, delta, memory)?;
-    debug_assert!(tx.core.walks.waits(id, Slot::Part(ai)), "part {ai} of {id:?} judged missing a page its walk does not lack");
+    debug_assert!(waits(&tx.core.st, id, Slot::Part(ai)), "part {ai} of {id:?} judged missing a page its walk does not lack");
     Ok(())
 }
 
@@ -559,7 +538,7 @@ pub(crate) fn wait_parts(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> R
     for p in &blob.parts {
         wait_part(tx, id, p.ai, &p.delta, true)?;
     }
-    Ok(tx.core.walks.lacks(id))
+    Ok(lacks(&tx.core.st, id))
 }
 
 /// Applied memory commit `id`'s value trees: walked, each part's kept until held whole.
@@ -570,92 +549,69 @@ fn wait_trees(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     let Some(blob) = tx.get_commit(id)? else { return Ok(()) };
     for p in &blob.parts {
         let w = walk_deltas(tx, &[&p.delta], true, true, &mut |_, _| Ok(()))?;
-        tx.core.walks.put(*id, Slot::Trees(p.ai), w);
+        put(tx.core, *id, Slot::Trees(p.ai), w);
     }
     Ok(())
 }
 
-/// The end of a transaction: the pending slots of commits that do not pend go.
-pub(crate) fn settle(core: &mut crate::engine::Core) {
-    for c in std::mem::take(&mut core.walks.unsettled) {
-        if !core.ix.pending.contains_key(&c) {
-            core.walks.drop_pending(&c);
+/// Takes the walks of `c`'s pending copy on from the held blobs they lack, before it is judged:
+/// a commit judged in the transaction that held what it lacked sees it there, the walk table
+/// taking it on at the step's end only for other commits. O(what its walks lack).
+pub(crate) fn take_on(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
+    let lacked: Vec<(Slot, BlobId)> = tx.core.ix.walks.range(Slot::pending_of(*c)).flat_map(|(k, w)| w.missing.keys().map(move |b| (k.1, *b))).collect();
+    let mut arrived = BTreeSet::new();
+    for (s, b) in lacked {
+        if tx.blobs.held(&b)? {
+            arrived.insert((s, b));
         }
     }
+    if !arrived.is_empty() {
+        advance(tx, c, &arrived)?;
+    }
+    Ok(())
 }
 
-/// Takes `c`'s walks on from the blobs held for them since they last moved (`Walks::held`):
-/// a commit about to be judged sees what the transaction held. Whether a pending slot came to
-/// lack nothing.
-pub(crate) fn take_on(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
-    let Some(a) = tx.core.walks.arrived.remove(c) else { return Ok(false) };
-    advance(tx, c, &a)
-}
-
-/// Takes `c`'s walks on from the blobs that arrived for them (`Walks::held`): O(those blobs'
-/// links and the held blobs below them), never a pass over what each walk held before. Whether a slot of its pending copy
-/// came to lack nothing (it may be judged now). A slot lacking nothing goes.
-pub(crate) fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, BlobId)>) -> Result<bool> {
+/// Takes `c`'s walks on from the held blobs they lacked (`arrived`, the walk table's): O(those
+/// blobs' links and the held blobs below them), never a pass over what each walk held before.
+/// Whether a slot of its pending copy came to lack nothing (it may be judged now). A slot
+/// lacking nothing goes.
+fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, BlobId)>) -> Result<bool> {
     let mut ready = false;
     let slots: BTreeSet<Slot> = arrived.iter().map(|x| x.0).collect();
     for s in slots {
-        let Some(mut w) = tx.core.walks.kept.remove(&(*c, s)) else { continue };
-        tx.core.walks.log.push(*c);
+        let Some(mut w) = tx.core.ix.walks.remove(&(*c, s)) else { continue };
         osis_base::costs::count("reach: walks advanced", 1);
         let mut stack = Vec::new();
         let mut seen = BTreeSet::new();
-        let mut r = Ok(());
         for (_, b) in arrived.range((s, BlobId([0; 32]))..=(s, BlobId([0xff; 32]))) {
             if let Some((link, at)) = w.unlack(b) {
                 seen.insert(*b);
-                r = step(tx, &mut w, link, at, true, &mut stack, &mut |_, _| Ok(()));
-                if r.is_err() {
-                    break;
-                }
+                step(tx, &mut w, link, at, true, &mut stack, &mut |_, _| Ok(()))?;
             }
         }
-        let r = r.and_then(|()| extend(tx, &mut w, stack, seen, &mut |_, _| Ok(())));
-        tx.core.walks.index(*c, s, &mut w);
-        if let Err(e) = r {
-            // a store error: the walk is unknown, the commit examined again (`lost`)
-            tx.core.walks.kept.insert((*c, s), w);
-            tx.core.walks.unkeep(*c, s);
-            tx.core.walks.lost.insert(*c);
-            return Err(e);
-        }
+        extend(tx, &mut w, stack, seen, &mut |_, _| Ok(()))?;
+        index(tx.core, *c, s, &mut w);
         match w.missing.is_empty() {
             true => ready |= !matches!(s, Slot::Trees(_)),
-            false => drop(tx.core.walks.kept.insert((*c, s), w)),
+            false => drop(tx.core.ix.walks.insert((*c, s), w)),
         }
     }
     Ok(ready)
 }
 
-/// A step or transaction from walks' log length `n` failed and `core` is rolled back: the walks
-/// of the commits it touched go, each a round has work for (`round`: pending, or an applied
-/// memory commit) due again; one the failure took away is due nowhere, as are trees asked of it
-/// (`trees_of`). Else a transaction failing every time it is tried leaves a round due that finds
-/// nothing, so the next timer is now and a driver ticking at it tries the transaction again: a
-/// loop.
-pub(crate) fn rolled_back(core: &mut crate::engine::Core, n: usize) {
-    core.walks.forget_since(n);
-    let ix = &core.st.ix;
-    let known = |c: &CommitId| ix.pending.contains_key(c) || ix.commits.get(c).is_some_and(|m| m.view.memory);
-    core.walks.lost.retain(known);
-    core.walks.trees_due.retain(known);
-}
-
-/// The start of a `settle_outside` round: the walks the arrivals reached taken on, the lost commits'
-/// trees walked again. The pending commits to examine: a slot of theirs lacks nothing, or their
-/// walks were lost (examining derives them).
-pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, lost: &BTreeSet<CommitId>) -> Result<BTreeSet<CommitId>> {
+/// A `settle_outside` round's start: the walks the held blobs they lacked reached (`due`)
+/// taken on, the trees of the memory commits admitted (`trees`, `Indexes::walk_trees`) walked.
+/// The pending commits to examine: a slot of theirs lacks nothing, or they are admitted and
+/// pend still.
+pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, trees: &BTreeSet<CommitId>) -> Result<BTreeSet<CommitId>> {
     let mut out = BTreeSet::new();
     for (c, blobs) in arrived {
         if advance(tx, c, blobs)? {
             out.insert(*c);
         }
     }
-    for &c in lost {
+    for &c in trees {
+        tx.core.ix.walk_trees.remove(&c);
         match tx.core.ix.pending.contains_key(&c) {
             true => drop(out.insert(c)),
             false => wait_trees(tx, &c)?,
@@ -678,7 +634,7 @@ impl Engine {
     /// pages and large values' roots; of each memory commit from others applied here, its value
     /// trees (fetched at once: they are held in memory at peers). The whole set: O(its size).
     pub fn blob_wants(&mut self) -> Result<Wants> {
-        Ok(Wants { missing: self.core.walks.wanted.keys().copied().collect() })
+        Ok(Wants { missing: self.core.ix.lacked.keys().copied().collect() })
     }
 
     /// The blobs commits here came to wait for since the last call and still do: what a holder
@@ -686,73 +642,41 @@ impl Engine {
     /// before any walk named it (a chunk arriving ahead of the node above it) is handed over when
     /// the walk reaches it. O(the blobs newly wanted).
     pub fn take_wanted(&mut self) -> Vec<BlobId> {
-        let w = &mut self.core.walks;
-        std::mem::take(&mut w.newly).into_iter().filter(|b| w.wanted.contains_key(b)).collect()
+        let core = &mut self.core;
+        std::mem::take(&mut core.walks_newly).into_iter().filter(|b| core.st.ix.lacked.contains_key(b)).collect()
     }
 
     /// Whether a commit here waits for blob `b` (`blob_wants`, one blob: O(log)).
     pub fn wants_blob(&self, b: &BlobId) -> bool {
-        self.core.walks.wants(b)
+        self.core.ix.lacked.contains_key(b)
     }
+}
 
-    /// Debug builds: the blob waits' index is exactly what the kept walks lack, each kept slot's
-    /// commit pends (or is an applied memory commit, for its trees), and no kept walk lacks a
-    /// blob held here whose arrival is not noted for the next round (a lost wake). With
-    /// `fresh`, each pending slot's walk equals one derived afresh from its stored copy (the
-    /// drop-time check: one pass over every waiting commit's pages).
-    #[cfg(debug_assertions)]
-    pub(crate) fn check_walks(&mut self, fresh: bool) -> Result<()> {
-        let w = &self.core.walks;
-        let mut index: BTreeMap<BlobId, BTreeSet<(CommitId, Slot)>> = BTreeMap::new();
-        for ((c, s), walk) in &w.kept {
-            assert!(!walk.missing.is_empty(), "blob waits: a kept walk of {c:?} {s:?} lacks nothing");
-            // only the frontier: each tree kept holds what a lacked blob lies in
-            assert!(walk.idle.is_empty(), "blob waits: a kept walk of {c:?} {s:?} holds more than its frontier");
-            let mut refs: BTreeMap<usize, usize> = BTreeMap::new();
-            for t in walk.missing.values().filter_map(|x| x.1.tree()).chain(walk.shapes.values().filter_map(|x| x.parent)) {
-                *refs.entry(t).or_default() += 1;
-            }
-            let held: BTreeMap<usize, usize> = walk.shapes.iter().map(|(t, x)| (*t, x.refs)).collect();
-            assert!(refs == held, "blob waits: a kept walk of {c:?} {s:?} keeps trees held {held:?}, lacked in or under {refs:?}");
-            for b in walk.missing.keys() {
-                index.entry(*b).or_default().insert((*c, *s));
-            }
-            match s {
-                Slot::Trees(_) => assert!(self.core.ix.commits.get(c).is_some_and(|m| m.view.memory), "blob waits: trees kept for {c:?}, no applied memory commit"),
-                _ => assert!(self.core.ix.pending.contains_key(c), "blob waits: a walk kept for {c:?} {s:?}, not pending"),
-            }
-        }
-        assert!(index == w.wanted, "blob waits: the index is not what the kept walks lack");
-        let lacking: Vec<((CommitId, Slot), BlobId, bool)> = w.kept.iter().flat_map(|(k, walk)| walk.missing.iter().map(move |(b, (_, at))| (*k, *b, *at == At::Chunk || matches!(at, At::Tree(_))))).collect();
-        let arrived = w.arrived.clone();
-        let pending: Vec<((CommitId, Slot), BTreeSet<BlobId>)> = w.kept.iter().filter(|(k, _)| !matches!(k.1, Slot::Trees(_))).map(|(k, walk)| (*k, walk.missing.keys().copied().collect())).collect();
-        osis_base::costs::paused(|| osis_base::memo::unrecorded(|| self.read(|tx| {
-            for ((c, s), b, chunk) in &lacking {
-                let held = if *chunk { tx.blobs.held(b)? } else { tx.blobs.len(b)?.is_some() };
-                assert!(!held || arrived.get(c).is_some_and(|x| x.contains(&(*s, *b))), "blob waits: {c:?} {s:?} lacks {b:?}, held here, its arrival not noted (a lost wake)");
-            }
-            if !fresh {
-                return Ok(());
-            }
-            for ((c, s), kept) in &pending {
-                let Some(p) = tx.txn.get_pending(c)? else { continue };
-                let Ok(blob) = CommitBlob::decode_stored(&p.bytes) else { continue };
-                let delta = match s {
-                    Slot::Part(ai) => blob.part(*ai).map(|p| p.delta.as_slice()),
-                    _ => None,
-                };
-                assert!(!matches!(s, Slot::Part(_)) || delta.is_some(), "blob waits: {c:?} keeps a walk for {s:?}, not in its pending copy");
-                let again = match delta {
-                    Some(d) => walk_deltas(tx, &[d], false, blob.header.ephemeral.is_some(), &mut |_, _| Ok(()))?,
-                    None => header_walk(tx, &blob)?,
-                };
-                let again: BTreeSet<BlobId> = again.missing.keys().copied().collect();
-                // a slot with a noted arrival is behind until the round takes it on
-                if !arrived.get(c).is_some_and(|x| x.iter().any(|x| x.0 == *s)) {
-                    assert!(again == *kept, "blob waits: {c:?} {s:?} kept {kept:?}, derived afresh {again:?}");
+/// Tests: each kept walk of a pending copy lacks exactly what a walk derived afresh from its
+/// stored copy and the blobs held now lacks, so what a walk lacks is a function of its commit
+/// and the blobs held, whatever order they came in (an open derives it afresh).
+#[cfg(test)]
+pub(crate) fn assert_derived_afresh(e: &mut Engine) {
+    let kept: Vec<((CommitId, Slot), BTreeSet<BlobId>)> = e.core.ix.walks.iter().filter(|(k, _)| !matches!(k.1, Slot::Trees(_))).map(|(k, w)| (*k, w.missing.keys().copied().collect())).collect();
+    osis_base::costs::paused(|| {
+        osis_base::memo::unrecorded(|| {
+            e.read(|tx| {
+                for ((c, s), kept) in &kept {
+                    let p = tx.txn.get_pending(c)?.unwrap_or_else(|| panic!("a walk kept for {c:?} {s:?}, no stored copy"));
+                    let blob = CommitBlob::decode_stored(&p.bytes).unwrap_or_else(|e| panic!("{c:?}: {e}"));
+                    let again = match s {
+                        Slot::Part(ai) => {
+                            let d = blob.part(*ai).unwrap_or_else(|| panic!("{c:?} keeps a walk for {s:?}, not in its pending copy"));
+                            walk_deltas(tx, &[&d.delta], false, blob.header.ephemeral.is_some(), &mut |_, _| Ok(()))?
+                        }
+                        _ => header_walk(tx, &blob)?,
+                    };
+                    let again: BTreeSet<BlobId> = again.missing.keys().copied().collect();
+                    assert_eq!(&again, kept, "{c:?} {s:?}: kept, derived afresh");
                 }
-            }
-            Ok(())
-        })))
-    }
+                Ok(())
+            })
+        })
+    })
+    .unwrap();
 }

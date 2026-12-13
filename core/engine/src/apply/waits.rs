@@ -13,11 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// to `Indexes::pending`: what its last examination found follows it (`pend::found`).
 pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Option<&osis_commit::Header>)>) {
     let core = &mut *tx.core;
-    // pending no more: the blob waits of its pending copy go at the transaction's end, unless
-    // it pends again in it (`walks::settle`)
-    if r.is_none() {
-        core.walks.unpended(id);
-    }
     // what it needs while it pends (`retention::needed`): its authors, as a held commit's, and the
     // thing whose record or chain it awaits
     let awaits = match &r {

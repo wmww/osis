@@ -91,9 +91,7 @@ impl Tx<'_> {
                 self.held_pages.clear();
                 self.blobs.rollback_to(held);
                 self.core.forget_reach_since(m.reached);
-                let walked = m.walked;
                 self.core.rollback_to(m);
-                crate::apply::walks::rolled_back(self.core, walked);
                 stretch.end(true);
                 Err(e)
             }

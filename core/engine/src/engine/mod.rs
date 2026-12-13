@@ -589,6 +589,13 @@ indexes! {
     pub ranges: JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>,
     /// Written only through `apply::waits::set_pending`, with `pend_found`.
     pub pending: JMap<CommitId, Reason>,
+    /// The blob waits (`apply::walks`): each waiting slot's walk, kept while it lacks a blob and
+    /// its commit keeps it (the keeps table). Memory only: an open's examinations walk again.
+    pub walks: JMap<(CommitId, crate::apply::walks::Slot), crate::apply::walks::Walk>,
+    /// The blobs `walks` lack, each with the slots lacking it: the walk table's subjects.
+    pub lacked: JSetMap<BlobId, (CommitId, crate::apply::walks::Slot)>,
+    /// Memory commits admitted, their value trees walked at the next round (`walks::trees_of`).
+    pub walk_trees: JSet<CommitId>,
     /// What each pending commit's last examination found (`apply::pend::found`): the act of the
     /// pend table runs where its verdict differs. Derived from `pending`, never persisted.
     pub pend_found: JMap<CommitId, Arc<crate::apply::pend::Found>>,
@@ -871,8 +878,6 @@ pub(crate) struct CoreMark {
     records: u64,
     /// `reach_log`'s length.
     reached: usize,
-    /// `walks`' log length (`walks::rolled_back`).
-    walked: usize,
 }
 
 /// A held compaction snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
@@ -931,6 +936,9 @@ pub struct Core {
     /// The pend table (`apply::pend`), its subjects the pending set's keys; out only while it
     /// judges (`pend::due`).
     pub(crate) pend: Option<crate::apply::pend::Table>,
+    /// The walk table (`apply::walks`), its subjects the blobs kept walks lack; out only while
+    /// it judges (`walks::due`).
+    pub(crate) walk_table: Option<crate::apply::walks::Table>,
     /// The tables a transaction's end acts on (`tables`).
     pub(crate) tables: tables::Tables,
     /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
@@ -1250,8 +1258,9 @@ pub struct Core {
     pub(crate) decoded: decoded::DecodedCommits,
     /// The running transaction is a memory one (`Tx::set_memory`).
     pub memory_tx: bool,
-    /// The blob waits: kept walks of what waiting commits lack, indexed by blob (`walks::Walks`).
-    pub(crate) walks: crate::apply::walks::Walks,
+    /// Blobs kept walks came to lack since `Engine::take_wanted` last took them (a rolled-back
+    /// one too: taken only while lacked).
+    pub(crate) walks_newly: BTreeSet<BlobId>,
     /// `Engine::unit_head` per thing (`memo`).
     pub(crate) unit_heads: memo::Memo<Tid, Option<crate::sync::UnitHead>>,
     /// The view of every thing's readings (`Engine::readings`, `memo`).
@@ -1798,7 +1807,6 @@ impl Core {
         self.waits.named_committed();
         self.written.clear();
         self.reach_log.clear();
-        self.walks.committed();
         self.dirty = false;
     }
 
@@ -1837,7 +1845,6 @@ impl Core {
             dirty: self.dirty,
             records: self.store_rows.get(),
             reached: self.reach_log.len(),
-            walked: self.walks.mark(),
         }
     }
 
@@ -1949,8 +1956,8 @@ impl Core {
             refetch: _,
             memory_tx: _,
             dirty: _,
-            // drops what a failed step or transaction touched (`walks::rolled_back`)
-            walks: _,
+            // a hint, read only for what is lacked still (`Engine::take_wanted`)
+            walks_newly: _,
             // a failed step or transaction drops the counts it took (`forget_reach_since`)
             reach_log: _,
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
@@ -1975,6 +1982,7 @@ impl Core {
             // a verdict table (`memo::Verdicts`): what a rollback restores moves its reads, and a
             // copy given and not acted on is given again until it agrees
             pend: _,
+            walk_table: _,
             tables: _,
             loose_records: _,
             // taken by the examination that put it, within its step
@@ -2381,7 +2389,7 @@ impl Core {
             rebuilds: 0,
             decoded: Default::default(),
             memory_tx: false,
-            walks: Default::default(),
+            walks_newly: BTreeSet::new(),
             unit_heads: memo::Memo::new("unit heads"),
             readings: memo::Memo::new("readings"),
             sync_rows: Default::default(),
@@ -2396,11 +2404,13 @@ impl Core {
             sourced_elsewhere: Arc::default(),
             kept_scopes: Default::default(),
             pend: None,
+            walk_table: None,
             tables: Default::default(),
             loose_records: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
+        core.walk_table = Some(crate::apply::walks::table(&core.ix.lacked));
         core.tables = tables::Tables::new(&core.st);
         core.loose_records = Some(crate::apply::loose_table(&core.st.loose));
         // a load judges at the time it runs
@@ -3019,7 +3029,7 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     }
     tx.core.learned_due.clear();
     // the blob waits of what pends no more go (`apply::walks::settle`)
-    crate::apply::walks::settle(tx.core);
+    crate::apply::walks::settle(tx);
     // the held writes follow every change of what is held above, so a verdict reads them from
     // the rows (`bounds::settle_changed`); then the history rows
     r = then(r, || crate::retention::bounds::settle_changed(tx));
@@ -3423,8 +3433,8 @@ impl Engine {
     }
 
     /// `step_end`, its failure the node's (`after_commit`). A step whose work failed ends too:
-    /// what its rollback left due (a blob wait lost, `walks::rolled_back`) is taken there, so no
-    /// work waits for a later step. None on a closed node.
+    /// what its rollback left due (a walk taken on in it, put back) is taken there, so no work
+    /// waits for a later step. None on a closed node.
     fn end_step(&mut self) {
         if self.closed() {
             return;
@@ -3460,8 +3470,6 @@ impl Engine {
         let r = self.settle_outside();
         self.core.alone = was;
         self.depth -= 1;
-        // no blob wait is left for a later step: nothing wakes one
-        debug_assert!(r.is_err() || !self.core.walks.due(), "blob waits due at a step's end");
         #[cfg(test)]
         if self.core.end_fault == Some(EndFault::StepEnd) {
             return r.and(Err(Error::Corrupt("a step's end fault (tests)")));
@@ -3516,11 +3524,9 @@ impl Engine {
         // debug builds: how many commits it changed
         #[cfg(debug_assertions)]
         let mut commits_changed = 0u64;
-        // debug builds: whether the transaction was durable (the blob wait check after it)
+        // debug builds: whether the transaction was durable (the index check after it)
         #[cfg(debug_assertions)]
         let mut durable = false;
-        // the blobs it held, once committed
-        let mut newly_held: Vec<BlobId> = Vec::new();
         // the ciphertext store committed, or the engine's store tried to: a failure past here
         // undoes less than the transaction wrote, so it ends the stretch kept
         let mut committing = false;
@@ -3577,7 +3583,6 @@ impl Engine {
                     Ok(v) => {
                         let Tx { mut txn, mut blobs, .. } = tx;
                         committing = true;
-                        let held: Vec<BlobId> = blobs.newly_held().copied().collect();
                         let _s = osis_base::costs::span("tx: store commit");
                         // add before, remove after: the ciphertext store's holds commit first,
                         // the engine's store records this transaction's sequence with its own
@@ -3604,7 +3609,6 @@ impl Engine {
                             if noted {
                                 self.blob_seq += 1;
                             }
-                            newly_held = held;
                             let _ = blobs.after();
                             v
                         });
@@ -3631,10 +3635,6 @@ impl Engine {
                 }
                 #[cfg(debug_assertions)]
                 assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a transaction changed what is set outside transactions (`Core::rollback_classes`)");
-                // the blob waits wanting what it held are due (`apply::walks::Walks`)
-                for b in &newly_held {
-                    self.core.walks.held(b);
-                }
                 self.core.memory_tx = false;
                 self.core.events.flush();
                 #[cfg(debug_assertions)]
@@ -3648,21 +3648,11 @@ impl Engine {
                 if durable && !self.loading && self.check_every_tx && !self.index_poked() {
                     self.check_index();
                 }
-                #[cfg(debug_assertions)]
-                if durable && !self.loading {
-                    // no blob wait wants a blob held here unnoted (a lost wake)
-                    if self.core.walks.any() {
-                        let r = self.check_walks(false);
-                        assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "blob waits after a transaction: {:?}", r.err());
-                    }
-                }
                 Ok(v)
             }
             Err(e) => {
                 self.core.forget_reach_since(start.reached);
-                let walked = start.walked;
                 self.core.rollback_to(start);
-                crate::apply::walks::rolled_back(&mut self.core, walked);
                 // the store's work may have landed in part: only what went back by value is undone
                 if committing {
                     undoable.end_values();
@@ -4068,8 +4058,6 @@ impl Drop for Engine {
         // a store that fails (a crash test's) has nothing to check
         assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "end of history: {:?}", r.err());
         if r.is_ok() {
-            let r = self.check_walks(true);
-            assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "blob waits at the end of history: {:?}", r.err());
             // every held blob with a seal is made again byte for byte (notes/engine-store.md, Blob seals)
             let (_, failed) = self.check_seals();
             assert!(failed.is_empty(), "held blobs not made again from their seals at the end of history:\n{}", failed.join("\n"));

@@ -466,9 +466,6 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
     Ok(n)
 }
 
-/// A round of `Engine::settle_outside`: the blob waits `arrived` and `lost` reach taken on
-/// (`walks::round`), then the pending commits they and `woken` name examined, role commits first.
-/// Whether one applied.
 /// Re-judges, inside the running transaction, every judgement letting a part in that an input moved by it
 /// reads (spec/commits.md §4 Judged again), until none moves: validity and the joined
 /// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
@@ -495,8 +492,11 @@ pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
     }
 }
 
-fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, lost: &BTreeSet<CommitId>) -> Result<bool> {
-    let mut ids = walks::round(tx, arrived, lost)?;
+/// A round of `Engine::settle_outside`: the walks lacking the held blobs `arrived` taken on and
+/// the admitted memory commits' `trees` walked (`walks::round`), then the pending commits they
+/// and `woken` name examined, role commits first. Whether one applied.
+fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, trees: &BTreeSet<CommitId>) -> Result<bool> {
+    let mut ids = walks::round(tx, arrived, trees)?;
     ids.extend(woken);
     if ids.is_empty() {
         return Ok(false);
@@ -564,7 +564,7 @@ pub(crate) fn parked_until(ts: osis_base::Ts) -> u64 {
 /// walk lacking one (notes/sync-facade.md, Blob waits), or a page found missing (noted,
 /// `walks::wait_header`).
 pub(crate) fn resolve_lists(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, dedup: &osis_crypto::Secret32) -> Result<bool> {
-    if tx.core.walks.waits(id, walks::Slot::Header) {
+    if walks::waits(&tx.core.st, id, walks::Slot::Header) {
         return Ok(false);
     }
     match blob.header.resolve(&mut TxBlobs::new(&mut tx.blobs, tx.txn.is_memory()), dedup) {
@@ -615,7 +615,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 /// commit whose every held part turns unjudgeable pends again (`atomic::pend_again`), so what
 /// applies is one result for every order.
 pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, skip: &BTreeSet<usize>, origin: Origin, known: &mut Option<osis_commit::Signed>) -> Result<Exam> {
-    // its blob waits taken on from what arrived for them (this transaction's holds among them)
+    // its blob waits taken on from what is held (this transaction's holds among them)
     walks::take_on(tx, id)?;
     if !blob.header.is_resolved() {
         // a held author's signature first: a false one costs no list. An author's record carried
@@ -708,7 +708,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         return Err(Error::BadInput("delta hash"));
     }
     // the walks of parts no longer in it (junk, expired, stripped) go
-    tx.core.walks.keep_parts(id, &blob.parts.iter().map(|p| p.ai).filter(|ai| !skip.contains(ai)).collect());
+    walks::keep_parts(tx.core, id, &blob.parts.iter().map(|p| p.ai).filter(|ai| !skip.contains(ai)).collect());
     let unjudgeable = unjudged.values().next().cloned().filter(|_| blob.parts.iter().all(|p| skip.contains(&p.ai) || unjudged.contains_key(&p.ai)));
     let vk = commit_key(&blob.header, &author)?;
     let signed = check_signature(tx, blob, id, &vk, *known)?;
@@ -760,7 +760,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // its pages' walk lacks a blob: it waits, not decoded again (notes/sync-facade.md, Blob
         // waits). Invariant: a part is decoded while waiting for pages only when its walk lacks
         // nothing, so filling it costs O(its pages) whatever the batching a server picks
-        if tx.core.walks.waits(id, walks::Slot::Part(p.ai)) {
+        if walks::waits(&tx.core.st, id, walks::Slot::Part(p.ai)) {
             aside.add(Reason::WaitBlobs, [p.ai]);
             continue;
         }
@@ -769,7 +769,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         let judged = tx.step(Step::Part, |tx| judge_part(tx, &h, id, p, a, &dedup, rules, &mut interner));
         match &judged {
             Ok(Judged::Blobs) => walks::judged_waiting(tx, id, p.ai, &p.delta, h.ephemeral.is_some())?,
-            _ => tx.core.walks.drop_slot(*id, walks::Slot::Part(p.ai)),
+            _ => drop(walks::unkeep(tx.core, *id, walks::Slot::Part(p.ai))),
         }
         let wait = match judged {
             Ok(Judged::Whole(part)) => {
@@ -919,7 +919,7 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
     let Some(a) = h.aspects.get(p.ai) else { return Err(Error::BadInput("part index")) };
     let Some(dedup) = record(&a.tid).map(|r| dedup_secret(r.nonce())) else { return Ok(None) };
     // its pages not all held: judged when they are, as a part waiting for pages
-    if tx.core.walks.waits(id, walks::Slot::Part(p.ai)) {
+    if walks::waits(&tx.core.st, id, walks::Slot::Part(p.ai)) {
         return Ok(None);
     }
     match tx.step(Step::Part, |tx| judge_part(tx, h, id, p, a, &dedup, rules, interner)) {
@@ -2114,9 +2114,9 @@ impl Engine {
     /// The acts that run outside a transaction, at each writer step's end (`Engine::step_end`):
     /// loose records something now awaits are learned (`promote_loose`), refused boxes read again
     /// where the reading-only caps have room, and the stored copies whose pend verdict moved
-    /// since the last transaction's end (`pend::due`: an end's drops, the clock, a follow) or a
-    /// blob a slot of theirs lacked last reached, once it lacks nothing (`walks::round`),
-    /// examined again, role commits first, until none applies. What moved inside a transaction
+    /// since the last transaction's end (`pend::due`: an end's drops, the clock, a follow) or
+    /// whose slot came to lack nothing, its walk taken on from the held blobs it lacked
+    /// (`walks::due`, `walks::round`), examined again, role commits first, until none applies. What moved inside a transaction
     /// is examined at its end (`take_due`).
     pub(crate) fn settle_outside(&mut self) -> Result<()> {
         let _s = osis_base::costs::span("settle outside");
@@ -2131,20 +2131,22 @@ impl Engine {
             // judged at the writer's time now (a writer step)
             self.step_to_now();
             // the stored copies whose pend verdict moved off what their last examination found
-            // since the last transaction's end (`pend::due`), judged in a transaction of their
-            // own taking no other work, each then a unit of the round
-            let ids = match self.core.pend.as_ref().is_some_and(|t| t.may_be_due()) {
-                true => self.alone(|e| e.run(|tx| Ok(pend::due(tx))))?,
-                false => BTreeSet::new(),
+            // since the last transaction's end (`pend::due`), and the held blobs kept walks
+            // lack (`walks::due`), judged in a transaction of their own taking no other work,
+            // each commit then a unit of the round
+            let pend_due = self.core.pend.as_ref().is_some_and(|t| t.may_be_due());
+            let (ids, arrived) = match pend_due || walks::may_be_due(&self.core) {
+                true => self.alone(|e| e.run(|tx| Ok((if pend_due { pend::due(tx) } else { BTreeSet::new() }, walks::due(tx)))))?,
+                false => Default::default(),
             };
             // the refused boxes the reading-only caps have room for, read again
             let reread = std::mem::take(&mut self.core.waits.reread_due);
             if !reread.is_empty() {
                 self.run(|tx| keys::read_refused(tx, &reread))?;
             }
-            // the blob waits the arrivals since reached, taken on in the round (`walks::round`)
-            let (arrived, lost) = self.core.walks.take_due();
-            if ids.is_empty() && arrived.is_empty() && lost.is_empty() {
+            // the memory commits admitted, their trees walked in the round (`walks::round`)
+            let trees: BTreeSet<CommitId> = self.core.ix.walk_trees.iter().copied().collect();
+            if ids.is_empty() && arrived.is_empty() && trees.is_empty() {
                 // what was read again may have taken less than the room: the caps looked at again.
                 // The same refused twice running is a room the read disagrees with: no end.
                 if !reread.is_empty() {
@@ -2159,7 +2161,7 @@ impl Engine {
             let _s = osis_base::costs::span("settle outside: round");
             // each commit the round takes is a unit: one whose taking faults, its examination
             // or the transaction's work it brings, is set aside alone
-            let units: Vec<CommitId> = ids.iter().chain(arrived.keys()).chain(&lost).copied().collect::<BTreeSet<_>>().into_iter().collect();
+            let units: Vec<CommitId> = ids.iter().chain(arrived.keys()).chain(&trees).copied().collect::<BTreeSet<_>>().into_iter().collect();
             let all = units.len();
             guard.round(all, || (pending + 2, format!("{pending} pending at the start")));
             let progressed = self.take_units(
@@ -2167,19 +2169,25 @@ impl Engine {
                 true,
                 |tx, take| {
                     if take.len() == all {
-                        return round(tx, &ids, &arrived, &lost);
+                        return round(tx, &ids, &arrived, &trees);
                     }
                     let take: BTreeSet<CommitId> = take.into_iter().collect();
                     let arrived = arrived.iter().filter(|(c, _)| take.contains(c)).map(|(c, b)| (*c, b.clone())).collect();
-                    round(tx, &ids.intersection(&take).copied().collect(), &arrived, &lost.intersection(&take).copied().collect())
+                    round(tx, &ids.intersection(&take).copied().collect(), &arrived, &trees.intersection(&take).copied().collect())
                 },
                 |e, c, err| {
+                    // its walks go, walked again at the next open
                     if !e.core.ix.pending.contains_key(&c) {
-                        // an applied memory commit's walk: walked again at the next open
                         tell_fault(&mut e.core, Some(c), Vec::new(), &err);
-                        return Ok(());
+                        return e.run(|tx| {
+                            walks::forget(tx.core, &c);
+                            Ok(())
+                        });
                     }
-                    e.run(|tx| set_aside(tx, &c, None, &err).map(drop))
+                    e.run(|tx| {
+                        walks::forget(tx.core, &c);
+                        set_aside(tx, &c, None, &err).map(drop)
+                    })
                 },
             )?
             .into_iter()
@@ -2187,7 +2195,7 @@ impl Engine {
             // a commit examined again may now await a record kept loose (`set_pending` named it
             // due): learned at the next round's `promote_loose`, though nothing applied; a blob
             // the round held may be one a walk lacks
-            if !progressed && !waits::loose_may_be_due(&self.core) && !self.core.walks.due() {
+            if !progressed && !waits::loose_may_be_due(&self.core) && !walks::may_be_due(&self.core) && self.core.ix.walk_trees.is_empty() {
                 return Ok(());
             }
         }

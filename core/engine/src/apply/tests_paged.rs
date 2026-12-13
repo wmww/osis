@@ -1747,8 +1747,9 @@ fn paged_package(w: &mut World, a: &Ak, n: u64, g: u64) -> Package {
 }
 
 /// What node 3 did to fill paged commits of `n` entries given as `how`: (blobs delivered, pages
-/// the decoders read, blobs the walks opened, examinations, signature checks).
-fn fill_costs(n: u64, how: Deliver) -> (usize, u64, u64, u64, u64) {
+/// the decoders read, blobs the walks opened, examinations, signature checks). With `fresh`,
+/// each kept walk is checked against one derived afresh after each delivery.
+fn fill_costs(n: u64, how: Deliver, fresh: bool) -> (usize, u64, u64, u64, u64) {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let [_, mix, set, _] = aks();
@@ -1769,6 +1770,9 @@ fn fill_costs(n: u64, how: Deliver) -> (usize, u64, u64, u64, u64) {
     let put = |e: &mut crate::Engine, given: &mut usize, b: Vec<(osis_base::BlobId, Vec<u8>)>| {
         *given += b.len();
         e.put_blobs(b).unwrap();
+        if fresh {
+            crate::apply::walks::assert_derived_afresh(e);
+        }
     };
     match how {
         Deliver::Rounds | Deliver::One | Deliver::Interleaved => {
@@ -1824,7 +1828,7 @@ fn a_trickled_fill_reads_each_page_a_bounded_number_of_times() {
     let mut out = Vec::new();
     for how in [Deliver::Rounds, Deliver::One, Deliver::Reverse, Deliver::Forward, Deliver::Interleaved] {
         for n in [60u64, 600] {
-            let (given, read, opened, examines, sigs) = fill_costs(n, how);
+            let (given, read, opened, examines, sigs) = fill_costs(n, how, false);
             out.push((how, n, given, read, opened, examines, sigs));
         }
     }
@@ -1840,11 +1844,23 @@ fn a_trickled_fill_reads_each_page_a_bounded_number_of_times() {
     }
 }
 
+/// spec/commits.md §4 (delivery-shape independence), notes/sync-facade.md (Blob waits): what a
+/// kept walk lacks is what a walk derived afresh lacks (as an open derives it), after every
+/// delivery of every order `a_trickled_fill_reads_each_page_a_bounded_number_of_times` uses.
+/// Fails with a walk taken on from a held blob not following what that blob links.
+#[test]
+fn a_kept_walk_lacks_what_a_fresh_walk_lacks() {
+    for how in [Deliver::Rounds, Deliver::One, Deliver::Reverse, Deliver::Forward, Deliver::Interleaved] {
+        fill_costs(60, how, true);
+    }
+}
+
 /// spec/commits.md §4, notes/sync-facade.md (Blob waits): a blob arriving costs only the
 /// waits that want it. With 1 and 10 commits waiting on node 3 for disjoint pages: a blob
-/// nothing waits for opens nothing, takes no walk on and examines nothing; a page one of them
-/// wants takes exactly that one's walk on (examining nothing while it still lacks pages). Fails
-/// with every waiting commit examined at each blob stored.
+/// nothing waits for is judged by no walk table key, opens nothing, takes no walk on and
+/// examines nothing; a page one of them wants is judged once, with each blob it links, and
+/// takes exactly that one's walk on (examining nothing while it still lacks pages). Fails with every waiting commit examined
+/// at each blob stored, or every lacked blob judged again at each one held.
 #[test]
 fn a_blob_costs_only_the_waits_that_want_it() {
     let params = small_pages();
@@ -1866,12 +1882,14 @@ fn a_blob_costs_only_the_waits_that_want_it() {
         e.put_blobs(vec![other.blobs[0].clone()]).unwrap();
         let costs = osis_base::costs::take();
         let get = |costs: &[(&str, std::time::Duration, u64)], k: &str| costs.iter().find(|c| c.0 == k).map_or(0, |c| c.2);
-        assert_eq!((e.examined() - examined, get(&costs, "reach: walks advanced"), get(&costs, "reach: blobs opened"), get(&costs, "pages read")), (0, 0, 0, 0), "{k}: an unrelated blob costs nothing");
+        assert_eq!((e.examined() - examined, get(&costs, "walks: judged"), get(&costs, "reach: walks advanced"), get(&costs, "reach: blobs opened"), get(&costs, "pages read")), (0, 0, 0, 0, 0), "{k}: an unrelated blob costs nothing");
         // a page the last commit wants: its walk alone is taken on
         let last = pks.last().unwrap();
         let b = last.blobs.iter().find(|(b, _)| wants.contains(b)).unwrap().clone();
         e.put_blobs(vec![b]).unwrap();
         let costs = osis_base::costs::take();
+        let came = e.blob_wants().unwrap().missing.difference(&wants).count() as u64;
+        assert_eq!(get(&costs, "walks: judged"), 1 + came, "{k}: the blob held judged, and each the page links");
         assert_eq!(get(&costs, "reach: walks advanced"), 1, "{k}: one walk taken on");
         assert_eq!(e.examined() - examined, 0, "{k}: nothing examined while it lacks pages");
         assert_eq!(get(&costs, "pages read"), 0, "{k}: nothing decoded");
@@ -1979,7 +1997,7 @@ fn commits_over_one_held_tree_keep_only_what_they_lack() {
         }
         let e = &w.lp.peers[3].engine;
         assert_eq!(e.pending().len() as u64, n);
-        kept.push(e.core.walks.kept_entries());
+        kept.push(crate::apply::walks::kept_entries(&e.core.st));
     }
     // each walk: the page it lacks and the tree it lies in
     assert_eq!(kept, [2 * 3, 2 * 30], "walk entries kept at 3 and 30 commits over {links} links");
@@ -2018,7 +2036,11 @@ fn a_refusing_page_refuses_as_it_is_held() {
         let waits = |e: &crate::Engine| e.core.ix.pending.contains_key(&pk.id);
         assert!(waits(e), "{order}: waits for its pages");
         osis_base::costs::take();
-        let put = |e: &mut crate::Engine, b: &osis_base::BlobId| e.put_blobs(vec![(*b, held[b].clone())]);
+        let put = |e: &mut crate::Engine, b: &osis_base::BlobId| {
+            let r = e.put_blobs(vec![(*b, held[b].clone())]);
+            crate::apply::walks::assert_derived_afresh(e);
+            r
+        };
         match order {
             "first" => {
                 put(e, &y).unwrap();

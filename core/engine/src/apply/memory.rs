@@ -37,10 +37,10 @@ pub(crate) fn each_page(tx: &mut Tx<'_>, delta: &[u8], f: &mut PageVisit<'_>) ->
 /// What a received memory commit meets before anything of it is decoded (spec/sync-compaction.md §2
 /// Holding), in stages: its header lists resolved, then every page and large value root its parts
 /// link held (its kept walks, `walks::wait_parts`), else it waits for them, nothing decoded
-/// (`Some(Pending)`). Admitted, its value trees are fetched at once (`walks::Walks::trees_of`).
+/// (`Some(Pending)`). Admitted, its value trees are fetched at once (`walks::trees_of`).
 /// `None`: go on. `signed`: its signature's verdict, as reached before (`signature`) and after.
 pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, signed: &mut Option<osis_commit::Signed>) -> Result<Option<crate::Ingested>> {
-    // its blob waits taken on from what arrived for them
+    // its blob waits taken on from what is held
     super::walks::take_on(tx, id)?;
     // only a commit its author signed is kept waiting (as `examine` keeps one): an author not
     // held makes it unjudgeable there, nothing kept
@@ -57,10 +57,10 @@ pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId,
     // a held commit's late parts wait alone for their pages (`examine`); a pending one is walked
     // again only when its kept walks lack nothing
     let held = tx.core.ix.commits.contains_key(id);
-    if !held && (tx.core.walks.lacks(id) || super::walks::wait_parts(tx, id, blob)?) {
+    if !held && (super::walks::lacks(&tx.core.st, id) || super::walks::wait_parts(tx, id, blob)?) {
         return wait(tx, blob, id, *signed).map(Some);
     }
-    tx.core.walks.trees_of(*id);
+    super::walks::trees_of(tx.core, *id);
     Ok(None)
 }
 
