@@ -94,7 +94,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     let syncs = l.node.store().syncs();
     let e = l.engine();
     let mut seen = BTreeSet::new();
-    // held: read (its thing unit read) or kept in a blind store (its kept unit unread)
+    // held: read (its thing unit read) or kept in a blind store (its kept unit held `Unread`)
     let held = per_id.keys().filter(|s| matches!((s.kind, syncs.get(s)), (UnitKind::Thing, Some(Holding::Read)) | (UnitKind::Kept, Some(Holding::Unread))));
     let held: BTreeSet<Tid> = held.map(|s| s.tid).collect();
     for t in held {
