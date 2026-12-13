@@ -1,5 +1,5 @@
 # Priorities
-> Summary: The coordinator's one plan for core: how to use it, the work in order (the builds the design studies settled, then the lines already under way), the test work, what waits for Tess, and what not to build. In-flight agents are not listed here; the coordinator tracks them and git shows what landed.
+> Summary: The coordinator's one plan for core: how to use it, the work left toward the alpha candidate, the test work, the one list of questions waiting on Tess, and what not to build. In-flight agents are not listed here; the coordinator tracks them and git shows what landed.
 
 ## How to use and maintain
 - **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model, so a target one invites shortcuts.
@@ -11,22 +11,23 @@
 - Keep items a few lines with pointers; detail lives in notes and issues.
 
 ## The work
-Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done.
-1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); stores by an epoch's own side (issues/store-sides-found.md); whether a node opens a thing it wants on its own proof (issues/granted-strong-target-unfound.md).
-2. **Epochs and opens**: which epochs take a write in: the backdated face (issues/backdated-rewrite-takes-an-epoch.md); opens judged from the credentials proven (issues/opens-as-a-verdict.md), which the re-grant faces wait on (issues/claimants-moved-while-away.md, its second half).
-3. **Forks** (vision/forks.md): a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
-4. **Verdicts** (notes/engine-verdicts.md, Left): sync's remnants; timers; one driver for the end's tables.
-5. **The peer-fault boundary's rest**: a local sync write's transaction end sets a faulting table key aside (issues/local-engine-calls-without-set-aside.md); large values' chunk reads (issues/store-failures-swallowed.md).
-6. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.
-7. **Secret status** (issues/void-grant-secret-status.md): a void grant keeps nothing; re-enables four tests.
-8. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md): engine views finished, then osis and kit on views.
-9. **No designated node** (issues/waits-on-a-designated-node.md).
-10. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
-11. **Open bugs** (owners: the coordinator assigns; unowned now: issues/honest-runs-notify.md): the hand worlds on issues/differential-classes.md, issues/redeemable-reads-no-keyset.md, issues/rotations-first-or-last-pends.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/carried-logging-unbuilt.md.
-12. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
+Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done. Decisions waiting on Tess: Waiting on Tess, below.
+1. **Keys and epochs**: an epoch's rotation commit taken by a backdated re-write (issues/backdated-rewrite-takes-an-epoch.md, model in `ForkIntake` first); Carried checked against what reaches readers and stated so (issues/carried-logging-unbuilt.md); secret status as a verdict over recorded sources, re-enabling four tests (issues/void-grant-secret-status.md).
+2. **Opens**: the rest of issues/opens-as-a-verdict.md (memo key per record and P, the verdict still written in the record, issues/opens-cost-per-epoch.md); a claimant through a third node's thing opens nothing (issues/claimants-moved-while-away.md, untraced); a node wanting a thing opens it on its own proof (issues/granted-strong-target-unfound.md, recommended fix); issues/record-own-statements.md's rest.
+3. **Forks** (vision/forks.md): a default side by own admin (issues/default-side-by-own-admin.md); the §5.2 sides items and §1.8 the list as one design job (issues/spec-code-gaps.md); once Tess answers, stores by an epoch's own side (issues/store-sides-found.md), which the store readings' cost waits on (issues/store-readings-rejudge-whole-node.md), and a fork's network-wide end (issues/fork-ends-when-a-party-is-removed-everywhere.md).
+4. **Verdicts** (notes/engine-verdicts.md, Left): sync's remnants (`moved_naming`, `relinked`) and inputs first; one driver for the end's tables; plain things' class on demand (issues/plain-class-per-thing.md).
+5. **Convergence faces left** (issues/diverged-while-held.md): a purging setting dropped before a body written under it arrives; the restamped refused entry's test; issues/covered-drop-final.md; the Convergence rows of issues/sync-unbuilt.md.
+6. **The peer-fault boundary's rest**: a local sync write's transaction end sets a faulting table key aside (issues/local-engine-calls-without-set-aside.md); the last store failures read as answers (issues/store-failures-swallowed.md).
+7. **Removal**: a removal's list with no bound, looked up by seeking (issues/removal-list-cost.md); its result names what it dropped (issues/removal-result.md); Removed is never held once Tess answers (issues/removed-holds-what-never-held-lacks.md).
+8. **Spec and code agree**: issues/spec-code-gaps.md (crdt §8 Absence, links Redeem) and issues/stated-path-certificates.md.
+9. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md): engine views finished, then osis and kit on views.
+10. **No designated node** (issues/waits-on-a-designated-node.md).
+11. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting with what is held: issues/many-things-cost.md; issues/record-chain-depth-cost.md; issues/memory-per-commit.md).
+12. **Open bugs**: issues/honest-runs-notify.md, issues/differential-classes.md (two hand worlds), issues/redeemable-reads-no-keyset.md, issues/rotations-first-or-last-pends.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-never-sheds.md, issues/keep-alive-rewrite-after-drop.md, issues/told-grantee-storage.md, issues/public-role-stale-certificate.md, issues/stale-role-entries-while-wants-unanswered.md, issues/superseded-entries-at-blind-stores.md, issues/late-joiner-contact-storm.md, issues/join-through-shared-node-slow.md, issues/batch-removal-check-mid-batch.md.
+13. **Dogfood on main** (notes/dogfood.md: no channel runs; contact add no longer strands), then **the adversarial review** across keys, forks and convergence (begun: issues/leaving-node-trusts-one-reader.md).
 
 ## Tests
-One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; grow the promise board (45 of 74 passing, 3 disabled on issues, 26 untested: `tools/promises.py`) and move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world); planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is CPU-bound, 300-530 s for a change reaching the engine (issues/test-time.md).
+One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; grow the promise board (48 of 75 passing, 1 disabled on an issue, 26 untested: `tools/promises.py`) and move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world); planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is CPU-bound (issues/test-time.md).
 
 Standing beside it:
 - **Debug checks proportional to change**: per transaction the whole index check is not yet (issues/index-check-not-per-transaction.md).
@@ -34,7 +35,23 @@ Standing beside it:
 - **Vestigial or over-complex machinery**: derivation in one hop and the memo extension behind chain costs (issues/record-chain-depth-cost.md), the order gaps (issues/order-gaps.md).
 
 ## Waiting on Tess
-Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off. Not yet tagged as one: a void grant keeping nothing (issues/void-grant-secret-status.md), to mention when its build starts. The privacy session before alpha: issues/blind-store-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
+The one list of questions for Tess, each brought one at a time with its trade-off (the issue's Question for Tess). Keep it in step with the `tess-call` tag (`grep -l tess-call issues/*.md`).
+- **Privacy, one session before alpha** (issues/roster-shown-past-promise.md, Question for Tess): hold or weaken Who sees the roster and What a blind store learns (issues/blind-store-learns-past-promise.md); a hide-readers setting, yes or no (issues/readers-see-readers.md); per-thing headers and two entries for one thing (issues/per-thing-headers.md); the dial-hint and filter defaults (issues/privacy.md); relaying behind NAT (issues/p2p-own.md).
+- **Removed is never held**: may a node derive or claim a thing's secrets before it judged the thing's role entries whole, or wait one pass before reading a newly granted thing (issues/removed-holds-what-never-held-lacks.md, For Tess).
+- **A pending fork keeps secrets**: a node pending on a fork keeps the thing's secrets and syncs it while any side gives it a role, its own reading's removal included, until its user chooses (spec/validity.md §5.2 Pending; notes/forks.md, Pending and ending): accept as built, or drop by the node's own reading, which takes a side for the user.
+- **Writes gone under a cover turned invalid**: allowed (gone at every node alike) and excused by the oracle from the history, or a rule that the drop waits while the cover's writer's role is contested (issues/covered-drop-final.md).
+- **A leaving node trusts one reader**: weaken the promise (lean), or fetch-back on the self-removal path (issues/leaving-node-trusts-one-reader.md).
+- **Stores by an epoch's own side**: accept that a side none of whose writers rotated since cannot open at blind stores (lean: accept; issues/store-sides-found.md).
+- **A fork's network-wide end**: only a party removing itself ends it, or any removal and a fork may reopen (issues/fork-ends-when-a-party-is-removed-everywhere.md).
+- **An idle write deciding a removal** (about one world in a million): accept and restate No gain, or keep looking (issues/walk-open-readings.md, item 4).
+- **Cost goals**: which costs may grow with what is held (issues/work-grows-past-change.md, with issues/start-cost-grows-with-held.md and issues/removal-list-cost.md).
+- **Set and map tombstones**: a causal context, or a weaker finality where history is not kept (issues/zero-growth.md).
+- **Reads on committed views**: a shred completes once reads open at it end; reads during a sync round show the state before it (issues/ui-thread-waits-on-node.md, For Tess).
+- **What ephemeral means** (parked): issues/connection-lived-data.md with issues/ephemeral-signals.md.
+- To mention when its build starts: a void grant keeps nothing (issues/void-grant-secret-status.md).
+- Not before alpha: recovery (issues/recovery-design.md), picked numbers (issues/magic-number-review.md), push (issues/push-wake-ups.md), schema discovery and templates (issues/schema-discovery.md, issues/schema-templates.md), the app items (issues/kit-unused-theme-vocabulary.md, issues/app-accessibility-off.md).
+- **Vision edits**: each entry of issues/vision-inconsistencies.md.
+- Tagged with no question of their own: issues/store-readings-rejudge-whole-node.md (waits on store-sides-found); issues/act-as-several.md and issues/vision-inconsistencies.md recommend dropping the tag (the coordinator confirms).
 
 ## Pending
 - tools/policy.py reads untracked files (a stale untracked generated test map in a reused worktree failed two gates): it should judge tracked files only (`git ls-files`).
