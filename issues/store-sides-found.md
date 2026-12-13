@@ -1,7 +1,7 @@
 # A store's sides are enumerated
-> Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on one claim about blocked epochs not yet tested.
+> Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on a claim about blocked epochs that fails where one side's lowering is no departure (a key party, a lowering to a role): a duty or a store rule must close it first (Tess).
 > Priority: normal
-> Tags: engine, sync, keys, security
+> Tags: engine, sync, keys, security, tess-call
 
 notes/forks-store.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which sides a store serves; A store judging by an epoch's own side).
 
@@ -13,8 +13,20 @@ notes/forks-store.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which
 
 No enumeration and no `SIDES_MAX`: one walk per distinct own side among the held epochs and role commits, per change of the thing's grants, and each side's reading kept and moved by what changed, not tried anew per change (a trial re-judges the whole node: issues/store-readings-rejudge-whole-node.md). `sides::Readings` becomes one reading per distinct own side; spec/sync-store.md §3 Readings becomes "judged by the epoch's own side". "Stores serve every side" (notes/forks-principle.md property 6) becomes "every side whose epochs are not blocked".
 
-## What it rests on
-Every side applies one lowering of each fork, so each fork is a departure on every side, from a holder that every epoch of the roles it holds boxes. So an epoch naming no side of a fork on such a holder is blocked on every side, and an epoch that can be a head anywhere names its side of every fork that matters to it. Read from the spec, not tested; `FN_nolemma` shows the rules fail `Served` without it. Before building: an engine test that a fork on a holder blocks every epoch of that holder's roles from before the fork, on every side. Cases to check there: derived epochs, holders with no box (the public, link keys), and walk shapes where a fork's untrusted side applies no lowering.
+## What it rests on, and where it fails
+The claim: every side applies one lowering of each fork, so each fork is a departure on every side from a holder that every epoch of the roles it holds boxes, and an epoch naming no side of a fork on such a holder is blocked on every side. `FN_nolemma` shows the rules fail `Served` without it.
+
+Tested (engine `rotation::tests_forks::a_fork_blocks_what_boxes_its_thing_on_every_side`, judged by `blocked_epoch` at nodes on each side and in a trial of the other): it holds where both lowerings remove a thing holder outright, for the forked thing's epochs and those boxing it, derived epochs judged at the epoch of their mint admin they derive from. It fails, cause checked, where one side's lowering is no departure for the epoch's role (`a_fork_with_a_key_blocks_what_boxes_its_thing_on_every_side`, `a_fork_lowering_to_a_role_blocks_what_boxes_its_thing_on_every_side`, ignored on this issue):
+- **A key party**: a key's removal is no departure (a key holds nothing sealed, `departures::departure_of`). Where a's removal of the key stands, nothing of t or y is blocked.
+- **A lowering to a role**: a lowers b to write while b removes a. Where a's lowering stands b departs admin alone, so t's sync, read and write epochs, and y's (boxing t), are not blocked.
+
+On such a side nothing is due, so its head stays the epoch from before the fork, which names no side; a store reading that fork its own way may refuse it for good. The public is no case: it signs nothing and nothing rests on its hop, so it is never a fork's party, and its removal is a departure like any. A seed undercutting R's author through another holder A (P holds admin on X through A) departs A, which X's epochs box: blocked through the box, as tested.
+
+Model (`ForkNamed` `OneSided`, core/test/tla/forks/README.md): `FN_onesided` fails `Served`. Two ways out, both pass there; the choice is Tess's:
+- **A duty**: a node holding a fork rotates every role of the forked thing, naming its side (`departures::carried` reads a key's removal and a lowering to write as carried; untested), so every fork blocks on every side and `FN_named` holds as is. Cost: a rotation of the forked thing per side, nodes with no departure due among them.
+- **Read such a fork on its side that blocks nothing** (`namedos`; `FN_onesided_lean`, `FN_onesided_lean_flood` pass): for an epoch naming no side of a fork, the store takes the side whose lowering is no departure for the epoch's role, where there is one. No rotation, but per fork and role the store must know which side departs: one walk per side of each fork, and a rule naming roles and keys in the store's judgement.
+
+Also unchecked: `blocked_epoch` and the head (`heads::derived_write_keys`) do not follow a derived epoch to its epoch of the mint admin, so a derived epoch whose root is blocked counts as unblocked; outside forks a mint admin's departure comes with its rotation, so whether a node ever writes under one is open.
 
 ## Costs (accepted by Tess)
 - A side with no rotation since a fork cannot open at stores until it rotates; it still fetches the entries that catch it up, and its writers are already blocked.

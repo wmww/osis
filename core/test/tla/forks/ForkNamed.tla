@@ -26,9 +26,16 @@
 \*   "enum"      the first B sides, fewest trusted first (today's SIDES_MAX).
 \* Lemma FALSE (control): honest rotations also hold a path literal on an
 \* NB fork, which blocks nothing.
+\* OneSided: forks whose lowering is a departure on their untrusted side alone
+\* (one side's lowering removes a key, which holds nothing sealed, or leaves
+\* its holder a role at or above the epoch's: engine
+\* rotation::tests_forks::a_fork_*_blocks_what_boxes_its_thing_on_every_side).
+\* Their trusted side has no rotation due, and its rotators name the fork or
+\* not. Duty: a node holding a fork rotates every role of the forked thing,
+\* naming its side, so every fork blocks on every side.
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Rule, B, NF, H0, NB, Rotators, Hostile, PreP, Lemma, MaxE
+CONSTANTS Rule, B, NF, H0, NB, OneSided, Duty, Rotators, Hostile, PreP, Lemma, MaxE
 
 VARIABLES ye, live
 vars == <<ye, live>>
@@ -37,22 +44,26 @@ Len(f) == Cardinality(DOMAIN f)
 Ext(f, x) == [i \in 1..Len(f) + 1 |-> IF i <= Len(f) THEN f[i] ELSE x]
 Eps == DOMAIN ye
 
-Blocking == live \ NB
+\* the forks blocking on side s
+Blocks(s) == {f \in live \ NB : f \notin OneSided \/ Duty \/ f \notin s}
 ReqF(e) == {r[1] : r \in ye[e].req}
 Consistent(L) == ~\E a, b \in L : a[1] = b[1] /\ a[2] # b[2]
 
 \* exact reading of side s (a set of trusted live forks)
 Est(s, e) == \A r \in ye[e].req : (r[1] \in s) = r[2]
 Current(s) == {e \in Eps : Est(s, e) /\ ~\E j \in Eps : Est(s, j) /\ e \in ye[j].lists}
-Blocked(e) == \E f \in Blocking : f \notin ReqF(e)
-Head(s) == {e \in Current(s) : ~Blocked(e)}
+Blocked(s, e) == \E f \in Blocks(s) : f \notin ReqF(e)
+Head(s) == {e \in Current(s) : ~Blocked(s, e)}
 AllSides == SUBSET live
 ExactHead == UNION {Head(s) : s \in AllSides}
 
 \* named: each epoch by its own side
 Lits(e) == IF Rule = "namesonly" THEN {r \in ye[e].req : r[3] = "name"} ELSE ye[e].req
 Own(e) == Consistent(Lits(e))
+\* "namedos": a one-sided fork e names no side of read on its trusted side,
+\* where it blocks nothing
 Sig(e) == {r[1] : r \in {x \in Lits(e) : x[2]}}
+          \cup (IF Rule = "namedos" THEN (live \cap OneSided) \ ReqF(e) ELSE {})
 NamedHead == {e \in Eps : Own(e) /\ e \in Head(Sig(e))}
 
 \* enum: the first B sides, fewest trusted first, ties by code
@@ -78,13 +89,14 @@ Init ==
                  [by |-> "P", req |-> {<<1, TRUE, "path">>}, lists |-> {1}]>>
           ELSE <<[by |-> "0", req |-> {}, lists |-> {}]>>
 
-\* an honest rotator of side s names its side of every live blocking fork
-Honest == \E s0 \in Rotators, withPath \in BOOLEAN :
+\* an honest rotator of side s names its side of every live fork blocking
+\* there, and of a one-sided fork not blocking there or not
+Honest == \E s0 \in Rotators, withPath \in BOOLEAN, more \in BOOLEAN :
   LET s == s0 \cap live IN
   /\ (Lemma => ~withPath)
   /\ Len(ye) < MaxE
   /\ ye' = Ext(ye, [by |-> "R",
-                    req |-> {<<f, f \in s, "name">> : f \in Blocking}
+                    req |-> {<<f, f \in s, "name">> : f \in Blocks(s) \cup (IF more THEN live \cap OneSided ELSE {})}
                             \cup (IF withPath THEN {<<f, f \in s, "path">> : f \in NB \cap live} ELSE {}),
                     lists |-> Current(s)])
   /\ UNCHANGED live

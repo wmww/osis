@@ -107,6 +107,8 @@ instances=(
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's forks push an honest side out
   "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
   "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fork that blocks nothing
+  "forknamed forks ForkNamed FN_onesided.cfg fail:Served"             # the premise failing: a fork blocking on one side alone (a key's removal, a lowering to a role), that side's pre-fork head unserved
+  "forknamed forks ForkNamed FN_onesided_lean.cfg pass"               # ... an epoch read on the side of such a fork where it blocks nothing (FN_onesided_lean_flood passes by hand, about 250 CPU-s)
   "forkintake forks ForkIntake FI_built.cfg fail:Live"            # notes/forks-principle.md, The rotation path: the rule before (snapshots judged in the rotation commit's stead): a reader on a side its snapshot's writer never held waits for good
   "forkintake forks ForkIntake FI_built_forge.cfg fail:Safe"      # ... the rotation commit read off the earliest record's dot: Q's admin epoch taken in
   "forkintake forks ForkIntake FI_built_forge_dos.cfg fail:NoStall" # ... an honest epoch made to wait at its own rotator

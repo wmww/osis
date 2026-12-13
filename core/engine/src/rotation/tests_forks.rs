@@ -1002,3 +1002,112 @@ fn lowered_on_one_side_its_write_comes_back_on_the_other() {
     assert!(lp.peers[X].engine.epochs(&t).unwrap().write.get(&newest).is_some_and(|i| i.checked().is_some()), "b's side: it lacks b's write epoch");
     lp.peers[X].engine.check_index();
 }
+
+/// The current epochs peer `i` holds of `x`, in `roles`, a derived one as the epoch it derives
+/// from (spec/keys.md §3 Derived epochs: a departure from it is its mint admin's).
+fn current_of(lp: &LocalPeer, i: usize, x: Tid, roles: &[Role]) -> Vec<(Tid, Role, osis_crypto::Epoch)> {
+    let core = &lp.peers[i].engine.core;
+    let e = lp.peers[i].engine.epochs(&x).unwrap();
+    roles.iter().flat_map(|r| e.role(*r).current().into_iter().map(move |ep| (*r, ep))).map(|(r, ep)| {
+        let (chain, root) = core.derivation(&x, r, &ep, true);
+        (chain.last().copied().unwrap_or(x), r, root)
+    }).collect()
+}
+
+/// Of `pre`, what peer `i` judges not blocked (`blocked_epoch`, encrypting) on each side of the
+/// fork it lists over one of `fork` (its two lowerings): (fork lowering, trusted, thing, role, epoch).
+fn unblocked(lp: &mut LocalPeer, i: usize, fork: [CommitId; 2], pre: &[(Tid, Role, osis_crypto::Epoch)]) -> Vec<(CommitId, bool, Tid, Role, osis_crypto::Epoch)> {
+    let e = &mut lp.peers[i].engine;
+    let listed: Vec<(CommitId, u32, osis_base::Holder)> = fork.iter().filter_map(|c| e.fork_of(*c).map(|(op, h)| (*c, op, h))).collect();
+    assert_eq!(listed.len(), 1, "peer {i} lists the fork once");
+    let mut out = Vec::new();
+    for (c, op, holder) in listed {
+        for trust in [false, true] {
+            let w = osis_perm::WriteId(c, op);
+            let found = e.trial_sides(&[(w, holder, trust)], |tx| {
+                let me = tx.core.tid();
+                let mut v = Vec::new();
+                for (x, r, ep) in pre {
+                    let deps = super::departures(tx, x)?;
+                    if !super::blocked_epoch(tx, &me, x, *r, ep, &deps, super::Walk::Encrypt)? {
+                        v.push((c, trust, *x, *r, *ep));
+                    }
+                }
+                Ok(v)
+            });
+            out.extend(found.unwrap().unwrap());
+        }
+    }
+    out
+}
+
+// The premise of judging a store's epochs by their own side (issues/store-sides-found.md, What
+// it rests on): a fork is a departure on every side from the forked thing, so every epoch from
+// before the fork of the forked thing, and of each thing boxing it, is blocked on every side.
+// t (a and b removing each other) reads y and is the mint admin of y3, whose derived epochs are
+// judged at the epochs of t they derive from (spec/keys.md §3: a departure from them is t's).
+#[test]
+fn a_fork_blocks_what_boxes_its_thing_on_every_side() {
+    let (mut lp, t, y, y2, ps) = world();
+    let mut m = Mutation::new();
+    let y3 = lp.peers[BOB].engine.new_thing(&mut m, t);
+    m.set(y3, &Ak::new(REG).unwrap(), &Value::Int(0)).unwrap();
+    lp.peers[BOB].commit(m).unwrap().unwrap();
+    lp.hold(y3);
+    lp.sync_all().unwrap();
+    let mut pre = current_of(&lp, BOB, t, &osis_keys::ROLES);
+    pre.extend(current_of(&lp, BOB, y, &[Role::Sync, Role::Read]));
+    pre.extend(current_of(&lp, BOB, y3, &osis_keys::ROLES));
+    let (mut lp, .., (w, r)) = sided_from(lp, t, y, y2, ps, true);
+    for i in [BOB, CAROL] {
+        assert_eq!(unblocked(&mut lp, i, [w, r], &pre), vec![], "peer {i}");
+    }
+}
+
+// The same where one party of the fork is a key: observer 4's key holds admin on t; a removes the
+// key while the key, signing as t, removes a. Fails: a key's removal is no departure (it holds
+// nothing sealed, spec/permissions.md §2.4), so where a's lowering stands nothing is blocked.
+#[test]
+#[ignore = "issues/store-sides-found.md: the premise fails for a key party"]
+fn a_fork_with_a_key_blocks_what_boxes_its_thing_on_every_side() {
+    const K: usize = OBSERVERS[0];
+    let (mut lp, t, y, _, ps) = world();
+    let key = osis_base::SignKey(lp.peers[K].engine.identity().signing().verifying_key().to_bytes());
+    lp.peers[BOB].engine.grant_key(&t, &key, Some(&grant(Role::Admin))).unwrap();
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let mut pre = current_of(&lp, BOB, t, &osis_keys::ROLES);
+    pre.extend(current_of(&lp, BOB, y, &[Role::Sync, Role::Read]));
+    let r = lp.peers[A].engine.grant_key(&t, &key, None).unwrap().commits;
+    let w = lp.peers[K].engine.remove_signed(Some(t), &t, &Lowering { holder: ps[A], new: None, retain: None }, &[]).unwrap().commits;
+    let fork = [grant_commit(&lp, A, t, &r), grant_commit(&lp, K, t, &w)];
+    send(&mut lp, K, BOB, &w);
+    send(&mut lp, A, BOB, &r);
+    send(&mut lp, A, CAROL, &r);
+    send(&mut lp, K, CAROL, &w);
+    for i in [BOB, CAROL] {
+        assert_eq!(unblocked(&mut lp, i, fork, &pre), vec![], "peer {i}");
+    }
+}
+
+// The same where one side's lowering leaves its holder a role: a lowers b to write while b
+// removes a. Fails: where a's lowering stands, b departs admin alone, so t's epochs of sync, read
+// and write, and y's, are not blocked there.
+#[test]
+#[ignore = "issues/store-sides-found.md: the premise fails for a lowering to a role"]
+fn a_fork_lowering_to_a_role_blocks_what_boxes_its_thing_on_every_side() {
+    let (mut lp, t, y, _, ps) = world();
+    let mut pre = current_of(&lp, BOB, t, &osis_keys::ROLES);
+    pre.extend(current_of(&lp, BOB, y, &[Role::Sync, Role::Read]));
+    lp.peers[B].clock.advance(5_000);
+    let w = lp.peers[B].engine.lower(&t, &Lowering { holder: ps[A], new: None, retain: None }).unwrap().commits;
+    let r = lp.peers[A].engine.lower(&t, &Lowering { holder: ps[B], new: Some(grant(Role::Write)), retain: None }).unwrap().commits;
+    let fork = [grant_commit(&lp, A, t, &r), grant_commit(&lp, B, t, &w)];
+    send(&mut lp, B, BOB, &w);
+    send(&mut lp, A, BOB, &r);
+    send(&mut lp, A, CAROL, &r);
+    send(&mut lp, B, CAROL, &w);
+    for i in [BOB, CAROL] {
+        assert_eq!(unblocked(&mut lp, i, fork, &pre), vec![], "peer {i}");
+    }
+}
