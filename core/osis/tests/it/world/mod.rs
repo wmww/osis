@@ -458,7 +458,7 @@ impl World {
             for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
                 if self.db(p).keys(self.party(j)).is_err() {
                     let by = osis::internals::core_types::StrandedBy { party: osis::Weak(self.party(p)), did: osis::internals::core_types::StrandAct::LeftOut };
-                    self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && x.by.iter().all(|b| *b == by)));
+                    self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && !x.by.is_empty() && x.by.iter().all(|b| *b == by)));
                 }
             }
             drops.push((p, unheard, unseen));
