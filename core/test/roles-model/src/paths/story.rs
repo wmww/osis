@@ -1468,7 +1468,7 @@ pub fn idle(w: &World, v: &View, rd: &Reading) -> Vec<Vec<Id>> {
     by.into_values().filter(|ps| ps.iter().all(|&i| quiet(i))).collect()
 }
 
-/// What an idle commit may change (notes/write-path.md §1, Each lowering is judged once): for
+/// What an idle commit may change (notes/write-path.md §1, Each lowering applies once): for
 /// each `idle` commit (`id` its first part, `parts` all), whether taking it out of the held set
 /// changes what users observe, whether the reading then shows a fork (`forks`, computed once
 /// and only where some commit has an effect), and whether it changes which writes apply (nobody
@@ -2745,7 +2745,7 @@ fn before_in(w: &World, rd: &Reading, e: Grant, i: Id) -> Role {
 /// Keys K3: a key's grant is written as any grant), read from the reading's own history
 /// (`Reading::hist`), not from the walk's rule: each explicit write whose value gives admin at its
 /// `ts` (a grant or an end: no lowering) has every hop it rests on giving admin just before it.
-/// May-grant grants are `unright_flag_grants`'; a lowering is judged once and keeps its verdict
+/// May-grant grants are `unright_flag_grants`'; an applied lowering keeps its verdict
 /// (W1), so its shape alone is read.
 pub fn unright_key_writes(w: &World, rd: &Reading) -> Vec<Id> {
     rd.applied

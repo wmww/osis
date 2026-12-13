@@ -561,7 +561,7 @@ fn a_removal_whose_drops_take_its_own_standing_is_void() {
 
 /// A removal made under a grant a later removal drops keeps its verdict: N5 (paired by X, the
 /// pairing never received by H) removes B listing nothing; H removes X. Trusting nothing, N5's
-/// removal applied at its key and stands, B's grant dropped by it (each lowering is judged once);
+/// removal applied at its key and stands, B's grant dropped by it (each applied verdict holds);
 /// the node is shown H's removal, whose trust changes the reading. Trusted, its seeds take X's
 /// pairing of N5 before the walk, so N5's removal never holds the role and B's writes stand.
 #[test]
@@ -1104,7 +1104,7 @@ fn a_dead_grant_moves_no_may_grant_grantees_first_point_back() {
     assert!(rd.by_flag.contains(&inv) && rd.role(Z, T1) == Write && !rd.valid.contains(&c), "{rd:?}");
 }
 
-// ---- Each lowering judged once (notes/write-path.md §1; findings 16, 17) ----
+// ---- Each lowering applies once (notes/write-path.md §1; findings 16, 17) ----
 
 /// The reading of `w` is the reading of every relabelling of it keeping the walk's order.
 fn one_reading(w: &World) -> Reading {
