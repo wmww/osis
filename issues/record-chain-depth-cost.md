@@ -7,7 +7,7 @@
 
 ## What is left, by factor
 Counted per actor at d 4, 8, 16 (each about +1 per level unless said):
-- **Role walk** (`perm: roles walked`, about 3 per level): `Graph::roles_to` from the new actor climbs its holders, and each actor's one holder is its mint admin, so the walk reads the whole chain (callers: `State::role_now`, `role_for_keys`, `held_by` under `add_derived`). Lever, not designed: a thing's role kept from its mint admin's, so a new actor reads one hop.
+- **Role walk** (`perm: roles walked`, about 3 per level): `View::roles_to` (osis-perm) from the new actor climbs its holders, and each actor's one holder is its mint admin, so the walk reads the whole chain (callers: `State::role_now`, `role_for_keys`, `held_by` under `add_derived`). Lever, not designed: a thing's role kept from its mint admin's, so a new actor reads one hop.
 - **Derived epochs** (`rotation: keysets walked` about 3.5 per level, `epochs: taken walked`): `rotation::walk_from` and `apply::taken_roots` follow the derived epochs up the chain (spec/keys.md §3 Derived epochs compose without bound).
 - **Records up the chain** (`certificates: records closed`, `certified: commits compared`, `certificate records: judged`, `sync: certificate record carriers`): a unit's certificates carry the records up its thing's record chain (spec/sync-judgement.md §2 Logging certificates), d records each with its witness as a header-only copy (notes/certificates.md, Cost findings).
 
