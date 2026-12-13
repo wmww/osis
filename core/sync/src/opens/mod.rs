@@ -744,9 +744,10 @@ struct Conn {
     /// Testing), each leaving `proven` unless its Hit is accepted on this connection: refused, not
     /// sent, or unanswered when the connection lets the record go.
     again: BTreeSet<(Tid, Credential)>,
-    /// Outdated members streams reported served out (`Reported::Served`), until what they are
-    /// served moves.
-    served: BTreeSet<Unit>,
+    /// Members streams reported served out (`Reported::Served`), each with the mark of the
+    /// service it was served out at: one counts while that is its service now (`served_out`).
+    /// Kept while it is a member here, as streams keeps its own (a join is reported afresh).
+    served: BTreeMap<Unit, [u8; 32]>,
     /// What the peer owes of statements answered so far: a page's answer, its size of a round
     /// this side's size waits on, its list's end (`owed`).
     answered: u64,
@@ -996,8 +997,11 @@ pub struct Opens {
     /// Opens whose `proven` moved outside a step that judges them: judged at the step's end of
     /// opens' part (`settle_pending`).
     rejudge: BTreeSet<(RecordId, Tid)>,
-    /// Outdated members streams reported served out since the last tick.
-    served_q: Vec<(ConnId, Unit)>,
+    /// Members streams reported served out since the last tick, each with its service's mark.
+    served_q: Vec<(ConnId, Unit, [u8; 32])>,
+    /// Opens a member of which, or whose found state, moved this step: whether each is served
+    /// out is judged at the step's end of opens' part (`settle_pending`).
+    serving: BTreeSet<(RecordId, Tid)>,
     /// The memo effects the product's `Holds` settles.
     fx: holds::Fx,
     /// Stamped per connection as its reported positions move (`reported_at`: status follows it).
@@ -1080,6 +1084,7 @@ impl Default for Opens {
             pending: BTreeSet::new(),
             rejudge: BTreeSet::new(),
             served_q: Vec::new(),
+            serving: BTreeSet::new(),
 
             fx: holds::Fx::default(),
             reports: osis_base::memo::Stamps::named("opens: reports"),
@@ -1741,9 +1746,9 @@ impl Opens {
     /// Streams' word: the peer reported a position on `conn`.
     pub fn reported(&mut self, r: Reported) {
         let conn = r.conn();
-        if let Reported::Served(_, s) = r {
+        if let Reported::Served(_, s, mark) = r {
             if self.conns.contains_key(&conn) {
-                self.served_q.push((conn, s));
+                self.served_q.push((conn, s, mark));
             }
             return;
         }
@@ -2099,8 +2104,8 @@ impl Opens {
                 return false;
             }
         }
-        for (conn, s) in std::mem::take(&mut self.served_q) {
-            self.served(ctx, conn, s, moved);
+        for (conn, s, mark) in std::mem::take(&mut self.served_q) {
+            self.served(ctx, conn, s, mark, moved);
         }
         let conns: Vec<ConnId> = self.conns.keys().copied().collect();
         for c in conns {
@@ -2409,7 +2414,7 @@ impl Opens {
             retest: BTreeSet::new(),
             heard_new: BTreeSet::new(),
             again: BTreeSet::new(),
-            served: BTreeSet::new(),
+            served: BTreeMap::new(),
             answered: 0,
             base_missed: false,
         };
@@ -3242,13 +3247,24 @@ impl Opens {
         }
     }
 
-    /// The memberships within the opens whose found state moved this step, computed again.
+    /// What the step left to judge: the opens whose `proven` moved, the memberships within the
+    /// opens whose found state moved, then whether each open a member or the found state of
+    /// which moved is served out; until none is left (an open served out closes, moving its
+    /// members).
     fn settle_pending(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) {
-        while let Some((rid, p)) = self.rejudge.pop_first() {
-            self.judge_open(ctx, rid, p, moved);
-        }
-        while let Some((rid, p)) = self.pending.pop_first() {
-            self.compute_in(ctx, rid, p, moved);
+        loop {
+            if let Some((rid, p)) = self.rejudge.pop_first() {
+                self.judge_open(ctx, rid, p, moved);
+            } else if let Some((rid, p)) = self.pending.pop_first() {
+                self.compute_in(ctx, rid, p, moved);
+                self.serving.insert((rid, p));
+            } else if let Some((rid, p)) = self.serving.pop_first() {
+                if let Some(c) = self.conn_on(rid) {
+                    self.served_out(ctx, c, p, moved);
+                }
+            } else {
+                break;
+            }
         }
     }
 
@@ -3814,9 +3830,10 @@ impl Opens {
             return;
         }
         let kept = r.kept;
-        // what it is served moved: served out again only once streams says so
-        if let Some(k) = conn.and_then(|c| self.conns.get_mut(&c)) {
-            k.served.remove(&s);
+        // served out is judged again wherever a member of the open moved (`settle_pending`)
+        if conn.is_some() {
+            let via = old.iter().chain(&now).flat_map(|m| m.via.iter().copied());
+            self.serving.extend(via.map(|p| (rid, p)));
         }
         let Some(src) = (if kept { Some(Source::Record(rid)) } else { conn.map(Source::Conn) }) else { return };
         osis_base::trace::note(|| format!("opens: member {s:?} of {} on {conn:?}: {:?} -> {:?}", rid_name(&rid), old.as_ref().map(|m| (m.class, m.own, &m.outdated, &m.via)), now.as_ref().map(|m| (m.class, m.own, &m.outdated, &m.via))));
@@ -3882,6 +3899,7 @@ impl Opens {
     fn joined(&mut self, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
         if let Some(c) = self.conns.get_mut(&conn) {
             c.reported.opened(s);
+            c.served.remove(&s);
         }
         self.member_moved(conn, &s, true);
         moved.push(Moved::Joined(conn, s));
@@ -3893,6 +3911,7 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let at = LeftAt { src, reported: c.reported.get(&s).map(|(p, _)| *p), outdated: m.outdated.is_some(), how };
         c.reported.forget(&s);
+        c.served.remove(&s);
         self.reports.wrote(&conn, true);
         self.member_stamps.wrote(&(conn, s), false);
         self.record_members.wrote(&(src, s), false);
@@ -4743,27 +4762,28 @@ impl Opens {
         }
     }
 
-    /// Streams says outdated member S on `conn` was served everything it is served now: each
+    /// Streams says member S on `conn` was served everything its service of `mark` serves: each
     /// outdated open it is shared within may be served out.
-    fn served(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
-        let Some(m) = self.member(conn, &s).filter(|m| m.outdated.is_some()).cloned() else { return };
+    fn served(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, mark: [u8; 32], moved: &mut Vec<Moved>) {
+        let Some(via) = self.member(conn, &s).map(|m| m.via.clone()) else { return };
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        c.served.insert(s);
-        for p in m.via {
+        c.served.insert(s, mark);
+        for p in via {
             self.served_out(ctx, conn, p, moved);
         }
     }
 
     /// `served` of P on `conn`'s record takes the open's service mark once each outdated member
-    /// shared within it was served out at it, with no listing of it under way
+    /// shared within it was served out at the service it has now, with no listing of it under way
     /// (spec/sync-opens.md §6 `served`); the open is then judged (served out where no thing the
-    /// peer proved holds a role on P).
+    /// peer proved holds a role on P). A function of the open, its members and what streams
+    /// reported of each: judged as any of them moves (`judge_open`, `served`, `settle_pending`).
     fn served_out(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get(&conn) else { return };
         let Some(rid) = c.rec else { return };
         let Some(r) = self.records.get(&rid) else { return };
         let Some(o) = r.opens.get(&p).filter(|o| o.found.is_some() && o.whole.is_none()) else { return };
-        if r.served.get(&p) == Some(&o.service.mark) || !r.members.iter().filter(|(_, m)| m.via.contains(&p)).all(|(s, m)| m.outdated.is_none() || c.served.contains(s)) {
+        if r.served.get(&p) == Some(&o.service.mark) || !r.members.iter().filter(|(_, m)| m.via.contains(&p)).all(|(s, m)| m.outdated.as_ref().is_none_or(|o| c.served.get(s) == Some(&o.mark))) {
             return;
         }
         let mark = o.service.mark;

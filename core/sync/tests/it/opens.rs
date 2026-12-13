@@ -589,6 +589,12 @@ fn proof_hit(adv: &Adv, st: &StepKeys) -> OfferItem {
     OfferItem::Hit { hit: adv.hit_on(&st.proof, &K), sig: None, level: osis_proto::Level::Sync }
 }
 
+/// Streams' word that outdated member S on `conn` was served out at the service it has now.
+fn served(h: &mut Side, conn: osis_sync::types::ConnId, s: Unit) {
+    let mark = h.opens.members(conn)[&s].outdated.as_ref().expect("an outdated member").mark;
+    h.opens.reported(osis_sync::opens::Reported::Served(conn, s, mark));
+}
+
 /// Adv Hits nothing K shows, so K indexes the Hits its filter makes possible now: what it shows
 /// later must not take an entry of that index for proof.
 fn hit_once(h: &mut Side, adv: &mut Adv) {
@@ -738,7 +744,7 @@ fn an_outdated_open_served_out_closes_until_its_mark_moves() {
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
         adv.find(&mut k, K.tid, SourceClass::Store);
         assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "outdated at its proof's epoch");
-        k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+        served(&mut k, adv.peer, K);
         k.settle();
         let sent = k.sent();
         if !removed {
@@ -761,6 +767,112 @@ fn an_outdated_open_served_out_closes_until_its_mark_moves() {
     }
 }
 
+
+// spec/sync-opens.md §6 (Served out: every outdated member shared within the open was served out
+// at its service): a unit shared within two outdated opens, served out, counts for both. One
+// open closing moves the opens it is shared within and nothing it is served, so streams is told
+// nothing of it and reports nothing again (failed while any change of a member dropped the
+// report: the second open stayed for good, its removed holder waited for and its connection kept).
+#[test]
+fn a_unit_served_out_within_two_opens_counts_for_each() {
+    let q = Unit::kept(Tid::from_bytes([6; 15]));
+    let z = Unit::kept(Tid::from_bytes([7; 15]));
+    let (s0, s1, t0, t1) = (StepKeys::new(1, 0), StepKeys::new(1, 1), StepKeys::new(2, 0), StepKeys::new(2, 1));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.table.set(q, Some(store_with(&t1, &[&t0])));
+    k.table.set_unit(z, Some((osis_sync::types::Holding::Unread, &[(K.tid, osis_base::Role::Sync), (q.tid, osis_base::Role::Sync)])));
+    for (n, st) in [(0, &s0), (1, &s1), (0, &t0), (1, &t1)] {
+        k.table.epochs.insert(st.pk(), n);
+    }
+    k.table.removed.extend([K.tid, q.tid]);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    assert_eq!(adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&t0.proof, &q), sig: None, level: osis_proto::Level::Sync }])[0].code, Code::OK);
+    adv.find(&mut k, q.tid, SourceClass::Store);
+    let via = |k: &Side, s: &Unit| k.opens.members(adv.peer).get(s).map(|m| (m.outdated.is_some(), m.via.len()));
+    assert_eq!((via(&k, &K), via(&k, &q), via(&k, &z)), (Some((true, 1)), Some((true, 1)), Some((true, 2))), "each outdated, the third shared within both opens");
+    served(&mut k, adv.peer, z);
+    served(&mut k, adv.peer, K);
+    k.moved.clear();
+    k.settle();
+    assert!(!k.open(adv.peer, &K), "the first open, its members served out, closes");
+    assert_eq!(via(&k, &z), Some((true, 1)), "the third is shared within the second alone");
+    assert!(!k.moved.iter().any(|m| matches!(m, Moved::Joined(_, s) | Moved::Left(_, s, _) | Moved::Outdated(_, s) if *s == z)), "what it is served did not move: streams is told nothing of it: {:?}", k.moved);
+    served(&mut k, adv.peer, q);
+    k.settle();
+    assert!(!k.open(adv.peer, &q) && !k.open(adv.peer, &z), "the second open, its members served out, closes too: {:?}", k.opens.members(adv.peer));
+}
+
+// spec/sync-opens.md §6 (Served out: every outdated member shared within the open was served
+// out, no listing under way): served out is judged as the open's members and found state move,
+// not only as a member is reported. The one member not served out leaves, and the open closes;
+// an open found sharing nothing closes as it is found (failed while only a report or a verdict
+// judged it: either open stayed until its mark next moved).
+#[test]
+fn an_open_is_served_out_as_its_last_unserved_member_leaves_or_it_is_found_sharing_nothing() {
+    let z = Unit::kept(Tid::from_bytes([7; 15]));
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let closed = |sent: &[(osis_sync::types::ConnId, Msg)]| sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n: 0, .. } if *tid == K.tid));
+    for shared in [true, false] {
+        let mut k = Side::new(3);
+        k.table.set(K, Some(store_with(&s1, &[&s0])));
+        k.table.set_unit(z, Some((osis_sync::types::Holding::Unread, &[(K.tid, osis_base::Role::Sync)])));
+        k.table.epochs.insert(s0.pk(), 0);
+        k.table.epochs.insert(s1.pk(), 1);
+        k.table.removed.insert(K.tid);
+        k.settle();
+        let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+        hit_once(&mut k, &mut adv);
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+        k.sent();
+        adv.find_naming(&mut k, K.tid, shared.then_some(SourceClass::Store));
+        if !shared {
+            assert!(k.opens.members(adv.peer).is_empty() && closed(&k.sent()), "found sharing nothing: served out");
+            continue;
+        }
+        served(&mut k, adv.peer, K);
+        k.settle();
+        assert!(k.open(adv.peer, &z) && !closed(&k.sent()), "a member not served out holds the open");
+        k.table.set_unit(z, None);
+        k.settle();
+        assert!(!k.open(adv.peer, &K) && closed(&k.sent()), "it left: every member left is served out");
+    }
+}
+
+// spec/sync-opens.md §6 (Served out: `served` is the service mark now): a member reported served
+// out was served the service it had then. Where the service moves before the report is read (a
+// rotation superseding the proven epoch anew, held in the same step), the member is not served
+// out at the new mark (failed while a report read after the move counted for the service of the
+// step that read it: the open closed with what the mark's move added never served).
+#[test]
+fn a_member_served_out_at_a_service_since_moved_is_not_served_out() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.table.epochs.insert(s0.pk(), 0);
+    k.table.epochs.insert(s1.pk(), 1);
+    k.table.removed.insert(K.tid);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    let was = k.opens.members(adv.peer)[&K].outdated.clone().expect("outdated at its proof's epoch");
+    k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K, was.mark));
+    k.table.marks.insert(K.tid, [1; 32]);
+    let mut c = store_with(&s1, &[&s0]);
+    c.superseding = [1; 32];
+    k.set(K, Some(c));
+    let now = k.opens.members(adv.peer).get(&K).and_then(|m| m.outdated.clone());
+    assert!(now.as_ref().is_some_and(|n| n.mark != was.mark), "what it is served moved, and it is not served out at that: {now:?}");
+    k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K, now.unwrap().mark));
+    k.settle();
+    assert!(!k.open(adv.peer, &K), "served out at the service it has now");
+}
 
 // spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
 // spec/sync-streams.md §4 (Outdated members: told outdated again as what it is served grows); Routes
@@ -853,7 +965,7 @@ fn a_proof_of_an_epoch_not_held_opens_again_once_held() {
     hit_once(&mut k, &mut adv);
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
-    k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+    served(&mut k, adv.peer, K);
     k.settle();
     assert!(!k.open(adv.peer, &K), "served out");
     adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
@@ -888,7 +1000,7 @@ fn removed_reconnect(n: u8) -> (osis_sync::opens::Work, usize, usize) {
     p.settle();
     assert!(ks.iter().all(|k| p.a.opens.members(p.ca).get(k).is_some_and(|m| m.outdated.is_some())), "outdated at a");
     for k in &ks {
-        p.a.opens.reported(osis_sync::opens::Reported::Served(p.ca, *k));
+        served(&mut p.a, p.ca, *k);
     }
     p.settle();
     assert!(p.a.opens.members(p.ca).is_empty() && p.b.opens.members(p.cb).is_empty(), "served out: closed both sides");
@@ -3854,7 +3966,7 @@ fn a_second_proof_after_served_out_is_served() {
     hit_once(&mut k, &mut adv);
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
-    k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+    served(&mut k, adv.peer, K);
     k.settle();
     assert!(states_open(&k.sent(), Some(0)), "served out");
     adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
@@ -3931,7 +4043,7 @@ fn a_holder_served_out_then_granted_again_is_told_the_head_and_asks() {
     let outdated = |p: &Pair| p.b.opens.members(p.cb).get(&S).map(|m| m.outdated.is_some());
     assert_eq!(outdated(&p), Some(true), "shared, the source's member outdated");
     assert_eq!(p.a.opens.members(p.ca).get(&S).map(|m| m.outdated.is_some()), Some(false), "the reader judges its open whole");
-    p.b.opens.reported(osis_sync::opens::Reported::Served(p.cb, S));
+    served(&mut p.b, p.cb, S);
     p.b.settle();
     told_and_asked(&mut p);
     assert_eq!(outdated(&p), None, "served out");

@@ -16,15 +16,15 @@ pub enum Reported {
     /// The member's join merged into the stream and the peer stored it: it follows `Stream` (one
     /// opened on the connection and not named by a join yet stays at none).
     Merged(ConnId, Unit),
-    /// An outdated member was served everything it is served now, the peer applied it all
-    /// (spec/sync-opens.md §6 Served out).
-    Served(ConnId, Unit),
+    /// An outdated member was served everything its service of this mark serves, the peer applied
+    /// it all (spec/sync-opens.md §6 Served out).
+    Served(ConnId, Unit, [u8; 32]),
 }
 
 impl Reported {
     pub fn conn(&self) -> ConnId {
         match self {
-            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Served(c, _) => *c,
+            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Served(c, ..) => *c,
         }
     }
 }

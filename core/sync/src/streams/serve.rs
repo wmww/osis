@@ -57,7 +57,7 @@ pub(super) struct Serve {
     /// Invariant: a join answered before the peer told an entry not held clears nothing: the
     /// open stays (a Fetch of that entry is answered) until a join read after it merged.
     rejoin: BTreeMap<Unit, u64>,
-    /// Outdated members reported served out (`Reported::Served`), until what they are served moves.
+    /// Outdated members reported served out (`Reported::Served`, with the service's mark), until what they are served moves.
     served_out: BTreeSet<Unit>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
     applied: Option<Position>,
@@ -865,16 +865,17 @@ impl Streams {
     /// due, and the stream following. O(outdated members told on `conn`).
     pub(super) fn served_out(&mut self, ctx: &mut Ctx, conn: ConnId, busy: &BTreeSet<Unit>) {
         let Some(x) = self.serve.get(&conn).filter(|x| x.follow.is_some()) else { return };
-        let out: Vec<Unit> = x
+        let members = ctx.shared.members(conn);
+        let out: Vec<(Unit, [u8; 32])> = x
             .told_outdated
             .iter()
-            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains_key(*s) && !x.merging.contains_key(*s) && outdated(ctx, conn, s))
-            .copied()
+            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains_key(*s) && !x.merging.contains_key(*s))
+            .filter_map(|s| Some((*s, members.get(s)?.outdated.as_ref()?.mark)))
             .collect();
         let Some(x) = self.serve.get_mut(&conn) else { return };
-        for s in out {
+        for (s, mark) in out {
             x.served_out.insert(s);
-            ctx.reported.push(Reported::Served(conn, s));
+            ctx.reported.push(Reported::Served(conn, s, mark));
         }
     }
 

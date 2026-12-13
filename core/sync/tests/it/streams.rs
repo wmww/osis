@@ -2398,7 +2398,7 @@ fn an_outdated_member_is_served_out_once_applied() {
         }
         p.a.log(s, 100);
         p.run();
-        let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x) if *x == s)).count();
+        let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x, _) if *x == s)).count();
         let rotation = p.a.log(s, 101);
         p.a.table.superseding.insert(rotation);
         set_outdated(&mut p, s, true);
@@ -2441,7 +2441,7 @@ fn a_join_answered_before_an_entry_was_told_not_held_serves_nothing_out() {
     p.a.table.superseding.insert(rotation);
     p.a.log(t, 101);
     p.run();
-    let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x) if *x == s)).count();
+    let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x, _) if *x == s)).count();
     p.a.join(p.now, s);
     set_outdated(&mut p, s, true);
     p.b.join(p.now, s);
