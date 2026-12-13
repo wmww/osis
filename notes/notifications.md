@@ -23,7 +23,7 @@ A new kind is a new enum case in core's schema, noted where the engine, sync or 
 
 Not notifications: what nobody acts on (a commit waiting for what it depends on, a connection up or down, a dial failing) goes to `tracing`, the standard Rust log facade, never into a commit: as commits, connection events would be N's busiest writes.
 
-Not built: `flood` (a resource limit another node reaches, issues/resource-limits.md), `unreachable` (dials to an address keep failing), `sync_stopped` (no code reports the driver's death today: waits fail `Network`), `lost_access`'s remover (issues/api-deferred.md).
+Not built: `flood` (a payer past the node's fair level, notes/resource-limits-design.md), `unreachable` (dials to an address keep failing), `sync_stopped` (no code reports the driver's death today: waits fail `Network`), `lost_access`'s remover (issues/api-deferred.md).
 
 ## Coalescing and the bound
 A hostile peer can provoke reports without end; each report is a commit. `osis_engine::events::notices`:
