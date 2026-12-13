@@ -623,26 +623,31 @@ impl Claimants {
         let holders: Vec<[u8; 32]> = self.keys.iter().map(|k| k.kem().public().x25519()).collect();
         let mut asked = kept.0.remove(s).unwrap_or_default();
         let mut now = BTreeMap::new();
+        // the claim key of holder `h` (none: the public) at step key `sk`, kept or derived by `f`
+        let mut key = |h: Option<[u8; 32]>, sk: &[u8; 32], f: &dyn Fn() -> Option<SigningSecret>| {
+            let x = match asked.now.remove(&(h, *sk)).or_else(|| asked.before.remove(&(h, *sk))).or_else(|| now.get(&(h, *sk)).cloned()) {
+                Some(x) => x,
+                None => f(),
+            };
+            now.insert((h, *sk), x.clone());
+            x
+        };
         let keys = step_keys
             .iter()
             .map(|sk| {
                 let mut at = Vec::new();
                 for (k, h) in self.keys.iter().zip(&holders) {
-                    let x = match asked.now.remove(&(*h, *sk)).or_else(|| asked.before.remove(&(*h, *sk))).or_else(|| now.get(&(*h, *sk)).cloned()) {
-                        Some(x) => x,
-                        None => osis_crypto::claim_key(k.kem().x25519(), sk, &s.tid, sk).ok(),
-                    };
-                    now.insert((*h, *sk), x.clone());
+                    let x = key(Some(*h), sk, &|| osis_crypto::claim_key(k.kem().x25519(), sk, &s.tid, sk).ok());
                     at.extend(x.map(|x| (Some(k), x)));
                 }
                 if self.public || self.public_at_head {
-                    at.push((None, osis_crypto::public_claim_key(&s.tid, sk)));
+                    at.extend(key(None, sk, &|| Some(osis_crypto::public_claim_key(&s.tid, sk))).map(|x| (None, x)));
                 }
                 at
             })
             .collect();
         // a holder not reached now keeps nothing: its secret may be gone
-        asked.now.retain(|(h, _), _| holders.contains(h));
+        asked.now.retain(|(h, _), _| h.is_none_or(|h| holders.contains(&h)));
         if !(now.is_empty() && asked.now.is_empty()) {
             kept.0.insert(*s, Asked { before: asked.now, now });
         }
@@ -651,8 +656,8 @@ impl Claimants {
 }
 
 /// The claim keys derived per unit synced (`Claimants::claim_keys`): those of a unit's last two
-/// asks, by holder (its X25519 key) and step key, so a unit asked again at keys it was asked at
-/// derives none. Bounded by live state: what a unit is asked of now, of the holders it reaches
+/// asks, by holder (its X25519 key; none: the public) and step key, so a unit asked again at keys
+/// it was asked at derives none. Bounded by live state: what a unit is asked of now, of the holders it reaches
 /// now, while it is synced (its keys go when it stops, `Engine::shredding`). In memory only.
 #[derive(Clone, Default)]
 pub(crate) struct ClaimKeys(BTreeMap<Unit, Asked>);
@@ -660,9 +665,12 @@ pub(crate) struct ClaimKeys(BTreeMap<Unit, Asked>);
 /// One unit's claim keys: of its last ask, and of the ask before.
 #[derive(Clone, Default)]
 struct Asked {
-    now: BTreeMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
-    before: BTreeMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
+    now: AskedKeys,
+    before: AskedKeys,
 }
+
+/// Claim keys by holder (none: the public) and step key; none where the DH is non-contributory.
+type AskedKeys = BTreeMap<(Option<[u8; 32]>, [u8; 32]), Option<SigningSecret>>;
 
 impl ClaimKeys {
     /// Units keeping claim keys (tests).

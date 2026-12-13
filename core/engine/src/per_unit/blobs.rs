@@ -208,7 +208,7 @@ fn matching(keys: &BTreeMap<[u8; 32], Epoch>, e: &ThingEpochs, l: RoleKey, pk: &
 pub(crate) fn key_epochs(e: &ThingEpochs, l: RoleKey) -> BTreeMap<[u8; 32], Epoch> {
     let mut out = BTreeMap::new();
     for (ep, s) in e.role(l.role()).held_newest_first() {
-        out.entry(osis_crypto::role_key(l, s).verifying_key().to_bytes()).or_insert(ep);
+        out.entry(s.key(l).verifying_key().to_bytes()).or_insert(ep);
     }
     out
 }
@@ -278,7 +278,7 @@ impl crate::engine::Core {
             let Some(e) = self.epochs(g) else { return Arc::default() };
             let mut write = BTreeMap::new();
             for (ep, s) in e.write.held_newest_first() {
-                if let Some(k) = self.write_key(g, &ep, s.secret()) {
+                if let Some(k) = self.write_key(g, &ep, s) {
                     write.entry(k.verifying_key().to_bytes()).or_insert(ep);
                 }
             }
@@ -304,13 +304,13 @@ impl crate::engine::Core {
     /// The write key of `t`'s write epoch `ep`, `s` its secret (spec/sync-store.md §2): a random
     /// epoch's from its secret; a derived one's additively from its epoch of the mint admin's
     /// (spec/keys.md §3 Derived epochs, Write key), whose secret this node then holds.
-    pub(crate) fn write_key(&self, t: &Tid, ep: &Epoch, s: &Secret32) -> Option<SigningSecret> {
+    pub(crate) fn write_key(&self, t: &Tid, ep: &Epoch, s: &RoleSecret) -> Option<SigningSecret> {
         let (hops, (top, at)) = self.write_hops(t, ep)?;
         if hops.is_empty() {
-            return Some(osis_crypto::role_key(RoleKey::Write, s));
+            return Some(s.key(RoleKey::Write).clone());
         }
         let e = self.epochs(&top)?;
-        let mut k = osis_crypto::role_key(RoleKey::Write, e.write.reading_secret(&at)?.secret());
+        let mut k = e.write.reading_secret(&at)?.key(RoleKey::Write).clone();
         for x in hops.iter().rev() {
             k = k.derive(x).ok()?;
         }
@@ -1109,8 +1109,8 @@ impl Engine {
         if let Some(e) = self.epochs(g) {
             let keys = self.core.role_key_epochs(g);
             if let Some((ep, s)) = head.keys(RoleKey::Sync).into_iter().find_map(|pk| matching(&keys.sync, &e, RoleKey::Sync, pk)) {
-                k.sync = Some(osis_crypto::role_key(RoleKey::Sync, &s));
-                k.deposit = Some(osis_crypto::role_key(RoleKey::Deposit, &s));
+                k.sync = Some(s.key(RoleKey::Sync).clone());
+                k.deposit = Some(s.key(RoleKey::Deposit).clone());
                 k.epochs[0] = Some(ep);
             }
             if let Some((ep, w)) = self.head_write(g, &e, head) {
@@ -1136,7 +1136,7 @@ impl Engine {
         let keys = self.core.role_key_epochs(g);
         let (ep, s, checked) = head.keys(RoleKey::Write).into_iter().find_map(|pk| {
             let ep = *keys.write.get(&pk.to_bytes())?;
-            let s = self.core.write_key(g, &ep, e.write.reading_secret(&ep)?.secret())?;
+            let s = self.core.write_key(g, &ep, e.write.reading_secret(&ep)?)?;
             Some((ep, s, e.write.secret(&ep).is_some()))
         })?;
         Some((ep, (checked && self.established(g, e, Role::Write, &ep)).then_some(s)))

@@ -59,6 +59,7 @@ pub fn claim_key(own: &X25519Secret, their: &[u8; 32], unit_tid: &Tid, step_key:
 /// The public's claim key: seed `kdf("public claim key", unit_tid, step_key)`: anyone holding a step of the
 /// epoch computes it.
 pub fn public_claim_key(unit_tid: &Tid, step_key: &[u8; 32]) -> SigningSecret {
+    osis_base::costs::count("claim: public key", 1);
     SigningSecret::from_seed(&kdf(kdf::PUBLIC_CLAIM_KEY, unit_tid.as_bytes(), step_key))
 }
 

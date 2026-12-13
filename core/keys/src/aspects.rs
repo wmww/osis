@@ -31,7 +31,7 @@ pub fn history_key(role: Role, epoch: &Epoch) -> HistoryKey {
 /// adds them). Of role `r`, a write epoch's write key as `key`
 /// (spec/crypto.md §3).
 pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet<Epoch>, names: &Names, kem: bool) -> Keyset {
-    let key = (r == Role::Write).then(|| ct::SigningKey::Ed25519(osis_crypto::role_key(osis_crypto::RoleKey::Write, secret.secret()).verifying_key().to_bytes().to_vec()));
+    let key = (r == Role::Write).then(|| ct::SigningKey::Ed25519(secret.key(osis_crypto::RoleKey::Write).verifying_key().to_bytes().to_vec()));
     Keyset {
         epoch: to_schema(epoch),
         kem_key: kem.then(|| KemKey::X25519MlKem768(secret.kem().public().as_bytes().to_vec())),

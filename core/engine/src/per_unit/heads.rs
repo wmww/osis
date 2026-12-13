@@ -6,7 +6,7 @@ use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{Tid, Role};
 use crate::sync::UnitHead;
-use osis_crypto::{RoleKey, role_key};
+use osis_crypto::RoleKey;
 use osis_blob::{Head, HeadSync};
 use crate::identity::Identity;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,8 +36,8 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
             }
             match r {
                 Role::Sync => {
-                    let s = re.reading_secret(&ep).map(|s| s.secret().clone());
-                    let vk = |k| s.as_ref().map(|s| role_key(k, s).verifying_key());
+                    let s = re.reading_secret(&ep).cloned();
+                    let vk = |k| s.as_ref().map(|s| s.key(k).verifying_key());
                     sync.push(HeadSync { sync: vk(RoleKey::Sync), deposit: vk(RoleKey::Deposit), step_keys: tx.core.step_keys(t, &ep) });
                 }
                 _ => write.extend(tx.core.keyset(t, r, &ep).and_then(|k| k.key).and_then(|k| osis_crypto::VerifyingKey::from_bytes(&k).ok())),
@@ -58,7 +58,7 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
 pub(crate) fn taken_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<[u8; 32]>> {
     let mut out: BTreeSet<[u8; 32]> = BTreeSet::new();
     if let Some(e) = tx.core.epochs(t) {
-        out.extend(e.sync.epochs().filter(|(_, i)| i.established.is_some()).filter_map(|(ep, _)| e.sync.reading_secret(ep)).map(|s| role_key(RoleKey::Deposit, s.secret()).verifying_key().to_bytes()));
+        out.extend(e.sync.epochs().filter(|(_, i)| i.established.is_some()).filter_map(|(ep, _)| e.sync.reading_secret(ep)).map(|s| s.key(RoleKey::Deposit).verifying_key().to_bytes()));
     }
     let of = |tx: &mut Tx<'_>, m: &Tid| -> Result<Vec<osis_crypto::VerifyingKey>> {
         let held = crate::rotation::members::keysets_of(tx, m, Role::Write, None)?;

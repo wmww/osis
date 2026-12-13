@@ -3,7 +3,7 @@
 
 use crate::epoch::{ThingEpochs, RoleEpochs};
 use osis_base::Role;
-use osis_crypto::{Epoch, RoleKey, Secret32, SigningSecret, VerifyingKey, role_key};
+use osis_crypto::{Epoch, RoleKey, Secret32, SigningSecret, VerifyingKey};
 
 /// The wrap epoch for a fresh encryption: the newest current (established) read epoch whose secret is
 /// held. None: the node is stranded and places nothing (spec/crypto.md §4).
@@ -35,7 +35,7 @@ pub fn registered_epoch(a: &ThingEpochs, l: RoleKey, key: &VerifyingKey) -> Opti
 /// `registered_epoch` with the role key it derives (reading-only secrets included): found by
 /// deriving each held secret's, so the one found is not derived again.
 pub fn registered_key(a: &ThingEpochs, l: RoleKey, key: &VerifyingKey) -> Option<(Epoch, SigningSecret)> {
-    a.role(l.role()).held_newest_first().into_iter().map(|(e, s)| (e, role_key(l, s))).find(|(_, k)| k.verifying_key() == *key)
+    a.role(l.role()).held_newest_first().into_iter().find(|(_, s)| s.key(l).verifying_key() == *key).map(|(e, s)| (e, s.key(l).clone()))
 }
 
 /// Whether a head bears, for some role key, a key of no epoch current at a node holding `a`

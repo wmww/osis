@@ -433,13 +433,13 @@ impl Engine {
         c.head = Some(o.head.clone());
         c.keys = self.head_keys(t, &o.head)?;
         if let Some(e) = self.core.epochs(t) {
-            // each held sync secret's key and proof derived once (a curve multiplication); its
-            // deposit key only where held for its role: one for reading only writes nothing
+            // each held sync secret's key and proof (its keys kept with the secret); its deposit
+            // key only where held for its role: one for reading only writes nothing
             // (spec/keys.md §9 Reading-only secrets)
             for (epoch, x) in e.role(Role::Sync).held_newest_first() {
-                let seed = osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x);
-                let sync = SigningSecret::from_seed(&seed);
-                c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof: osis_crypto::kdf::sync_proof(&seed), deposit: e.sync.secret(&epoch).map(|_| osis_crypto::role_key(osis_crypto::RoleKey::Deposit, x)), sync });
+                let sync = x.key(osis_crypto::RoleKey::Sync).clone();
+                let proof = osis_crypto::kdf::sync_proof(&osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x));
+                c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof, deposit: e.sync.secret(&epoch).map(|_| x.key(osis_crypto::RoleKey::Deposit).clone()), sync });
             }
             let read = e.role(Role::Read);
             let current = read.current();

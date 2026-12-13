@@ -7,7 +7,7 @@ use crate::error::Result;
 use osis_base::{Role, Tid};
 use osis_blob::{Claim, ClaimBlock};
 use osis_commit::{CommitBlob, Header, SectionSeal};
-use osis_crypto::{CryptoRngCore, WPayload, Epoch, KemPublicKey, RoleKey, Secret32, X25519Secret, role_key};
+use osis_crypto::{CryptoRngCore, WPayload, Epoch, KemPublicKey, RoleKey, Secret32, X25519Secret};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What an encryption of a commit holds of one thing its role parts are on: the thing, its sync
@@ -139,7 +139,7 @@ impl Engine {
             for e in epochs.sync.current() {
                 // signed only with a secret held for its role (spec/keys.md §9 Reading-only secrets)
                 let Some(secret) = epochs.sync.secret(&e) else { continue };
-                let sync_key = role_key(RoleKey::Sync, secret.secret());
+                let sync_key = secret.key(RoleKey::Sync);
                 let mut claims = Vec::new();
                 if let Some(ss) = self.core.step_secret(&b.thing, &e)
                     && let Some(section) = &b.section
@@ -155,7 +155,7 @@ impl Engine {
                         }
                     }
                 }
-                out.push(ClaimBlock::sign_paged(&sync_key, &b.unit_tid, salt, claims, self.core.claim_page, frame, rng)?.block);
+                out.push(ClaimBlock::sign_paged(sync_key, &b.unit_tid, salt, claims, self.core.claim_page, frame, rng)?.block);
             }
         }
         Ok(out)
@@ -316,6 +316,28 @@ mod tests {
         e.shredding(&Unit::thing(t), &[]).unwrap();
         assert_eq!(e.core.claim_keys.units(), 1, "a unit synced no more keeps none");
         assert_eq!(derived(e, t, &a), 2 * h);
+    }
+
+    // spec/sync-store.md §3 Claim key: the public's claim keys are kept while asked of, as a
+    // holder's are
+    #[test]
+    fn public_claim_keys_kept_while_asked() {
+        let mut lp = LocalPeer::new(1, 0, osis_base::Time(1_700_000_000_000)).unwrap();
+        let e = &mut lp.peers[0].engine;
+        let me = e.tid();
+        let mut m = Mutation::new();
+        let t = e.new_thing(&mut m, me);
+        e.commit(m).unwrap().unwrap();
+        let sks = [4u8, 5].map(|i| osis_crypto::X25519Secret::from_secret(&osis_crypto::Secret32::from_bytes([i; 32])).public());
+        let mut c = e.claimants(Some(t));
+        c.public = true;
+        let mut derived = || {
+            let _ = osis_base::costs::take();
+            let _ = c.claim_keys(&mut e.core.claim_keys, &Unit::thing(t), &sks);
+            osis_base::costs::take().into_iter().filter(|c| c.0 == "claim: public key").map(|c| c.2).sum::<u64>()
+        };
+        assert_eq!(derived(), 2);
+        assert_eq!(derived(), 0, "kept");
     }
 
     // spec/sync-store.md §3 Claim key: an ask keeps the claim keys of the holders it reaches

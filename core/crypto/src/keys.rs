@@ -1,6 +1,7 @@
 //! Key derivations (spec/crypto.md §3) and keyed content hashes (§5).
 
 use crate::kdf::{self, DEDUP, kdf};
+use crate::unit_keys::{RoleKey, role_key};
 use crate::{KemSecret, Secret32, SigningSecret};
 use osis_base::{Role, Tid};
 use std::fmt;
@@ -28,20 +29,23 @@ pub fn role_kem(role_secret: &Secret32) -> KemSecret {
     KemSecret::derive(role_secret)
 }
 
-/// A role secret of one epoch held with its KEM key pair (`role_kem`), derived at its first use
-/// and kept with it: clones share it, so a secret held is derived from once however often it
-/// opens. Zeroized when the last clone goes; `Debug` redacted; equal by the secret.
+/// A role secret of one epoch held with its KEM key pair (`role_kem`) and its role keys
+/// (`role_key`), each derived at its first use and kept with it: clones share them, so a secret
+/// held is derived from once however often it opens or signs. Zeroized when the last clone goes;
+/// `Debug` redacted; equal by the secret.
 #[derive(Clone)]
 pub struct RoleSecret(Arc<Held>);
 
 struct Held {
     secret: Secret32,
     kem: OnceLock<KemSecret>,
+    /// Sync, write and deposit.
+    keys: [OnceLock<SigningSecret>; 3],
 }
 
 impl RoleSecret {
     pub fn new(secret: Secret32) -> RoleSecret {
-        RoleSecret(Arc::new(Held { secret, kem: OnceLock::new() }))
+        RoleSecret(Arc::new(Held { secret, kem: OnceLock::new(), keys: Default::default() }))
     }
     pub fn secret(&self) -> &Secret32 {
         &self.0.secret
@@ -49,6 +53,16 @@ impl RoleSecret {
     /// Its KEM key pair.
     pub fn kem(&self) -> &KemSecret {
         self.0.kem.get_or_init(|| role_kem(&self.0.secret))
+    }
+    /// Its role key `k` (`role_key`).
+    pub fn key(&self, k: RoleKey) -> &SigningSecret {
+        let [sync, write, deposit] = &self.0.keys;
+        let slot = match k {
+            RoleKey::Sync => sync,
+            RoleKey::Write => write,
+            RoleKey::Deposit => deposit,
+        };
+        slot.get_or_init(|| role_key(k, &self.0.secret))
     }
 }
 
@@ -155,6 +169,23 @@ mod tests {
         assert!(got.iter().all(|p| *p == want));
         assert_eq!(keygens, 1);
         assert_eq!(format!("{s:?}"), "RoleSecret(..)");
+    }
+
+    // spec/crypto.md §3 (role keys): a held role secret's role key of each kind is `role_key` of
+    // it, derived once however many times it is asked, by every clone
+    #[test]
+    fn role_secret_derives_each_role_key_once() {
+        let x = Secret32::from_bytes([3; 32]);
+        let s = RoleSecret::new(x.clone());
+        let c = s.clone();
+        let _ = osis_base::costs::take();
+        for k in RoleKey::ALL {
+            for r in [&s, &c, &s] {
+                assert_eq!(r.key(k).verifying_key(), SigningSecret::from_seed(&crate::role_key_seed(k, &x)).verifying_key());
+            }
+        }
+        let derived: u64 = osis_base::costs::take().into_iter().filter(|c| c.0 == "role key").map(|c| c.2).sum();
+        assert_eq!(derived, RoleKey::ALL.len() as u64);
     }
 
     // spec/wire.md §6: tree-node hashes cover the level and the children's hashes and lengths

@@ -30,6 +30,7 @@ impl RoleKey {
 
 /// `kdf("sync <role>", secret, "")` as an Ed25519 seed.
 pub fn role_key(role: RoleKey, secret: &Secret32) -> SigningSecret {
+    osis_base::costs::count("role key", 1);
     SigningSecret::from_seed(&role_key_seed(role, secret))
 }
 
