@@ -22,3 +22,6 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
   The clause: "a commit the tables do not name left no write in the fragment, and is no commit the writer held with a delta on the aspect".
   - Sources names the own source of a held session-form commit (§8 Sources, header held, however much of the body), but no table names a held commit-form commit that left no write in the fragment and is not in Absorbed: one not applied (its delta missing), or one Absorbed leaves out (a `secrets.0` commit writing a live record the fragment leaves out).
   - The code (`held_sources` in core/engine/src/retention/snapshot.rs) lists a commit's own source only when some part of it is held as a body or leftover, not on its header alone, so it disagrees with §8 Sources too.
+
+## spec/sync-streams.md: ending a listing
+Ending a listing drops the position but keeps what the source showed; the spec says drop both (`pull_anew` drops both). Found by the class-change review (a5551f863b). Decide which and make them agree.
