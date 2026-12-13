@@ -5,7 +5,8 @@ a rebuild while a MUTATE_HEAVY run waits for the lock changes nothing it runs; t
 before the run; an OLD that is not an expression is refused before building; a mutation that does
 not build in a batch is built alone; a file with uncommitted changes is refused; planted files go
 back on a signal mid-build, and edits made during the build are kept without the plants; each
-mutation runs only the tests that reached its sites unmutated. Exit 1 on a mismatch."""
+mutation runs only the tests that reached its sites unmutated; rows come in the order given, each
+naming its sites' lines, as do the logs. Exit 1 on a mismatch."""
 import fcntl, json, os, signal, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
@@ -86,8 +87,8 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     fcntl.flock(lock, fcntl.LOCK_UN)
     out, _ = p.communicate()
     check("rows from the copies", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `a < b` -> `a <= b` | none |" % src, "| `%s`: `c` -> `!c` | t |" % src]))
-    check("cargo's env and args reach the copy", open(os.path.join(d, "out", "mutant-0.log")).read().splitlines()[1], "cases=32 args=--exact t")
+          (0, ["| `%s:1`: `a < b` -> `a <= b` | none |" % src, "| `%s:1`: `c` -> `!c` | t |" % src]))
+    check("cargo's env and args reach the copy", open(os.path.join(d, "out", "mutant-0.log")).read().splitlines()[2], "cases=32 args=--exact t")
     check("no target selected: --tests", json.load(open(env["FAKE_ARGS"])), ["test", "--message-format=json", "--tests", "-p", "x", "--", "--exact", "t"])
     check("copies removed", [x for x in os.listdir(d) if x.startswith(("mutate-bins-", "osis-heavy-"))], [])
 
@@ -116,7 +117,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate(src, "a < b", "a <= b", "+", src, "c", "!c", src, "d", "!d", "--", "-p", "x")
     out, err = p.communicate()
     check("grouped rows", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `a < b` -> `a <= b` + `%s`: `c` -> `!c` | none |" % (src, src), "| `%s`: `d` -> `!d` | t |" % src]))
+          (0, ["| `%s:1`: `a < b` -> `a <= b` + `%s:1`: `c` -> `!c` | none |" % (src, src), "| `%s:1`: `d` -> `!d` | t |" % src]))
     check("grouped: file put back", open(src).read(), "fn f() -> bool { a < b && c || d }\n")
 
     # a plant that hangs a test (waiting, no CPU) is killed past its cap: caught, as a timeout
@@ -125,7 +126,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate(src, "c", "!c", src, "d", "!d", "--", "-p", "x", MUTATE_TIMEOUT="1")
     out, err = p.communicate(timeout=60)
     check("hang: timed out", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `c` -> `!c` | none |" % src, "| `%s`: `d` -> `!d` | it timed out after 1 s |" % src]))
+          (0, ["| `%s:1`: `c` -> `!c` | none |" % src, "| `%s:1`: `d` -> `!d` | it timed out after 1 s |" % src]))
 
     # --sites: plant_sites.py's list, one mutation a site
     with open(exe, "w") as f:
@@ -136,7 +137,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate("--sites", sites, "--", "-p", "x")
     out, _ = p.communicate()
     check("--sites", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `c` -> `!c` | none |" % src, "| `%s`: `d` -> `!d` | t |" % src]))
+          (0, ["| `%s:1`: `c` -> `!c` | none |" % src, "| `%s:1`: `d` -> `!d` | t |" % src]))
 
     # scoping: the unmutated run (REACH, --show-output) says which tests reach each site; a
     # mutation runs only those (`--exact`), and a binary no test of which reaches it not at all
@@ -148,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate(src, "c", "!c", src, "d", "!d", "--", "-p", "x", "--", "--include-ignored", "--skip", "u")
     out, _ = p.communicate()
     check("scoped: rows", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `c` -> `!c` | reached by no test |" % src, "| `%s`: `d` -> `!d` | t |" % src]))
+          (0, ["| `%s:1`: `c` -> `!c` | reached by no test |" % src, "| `%s:1`: `d` -> `!d` | t |" % src]))
     check("scoped: runs", open(calls).read().splitlines(), ["|--include-ignored --skip u --show-output", "1|--include-ignored --exact t"])
     os.remove(calls)
 
@@ -157,7 +158,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
         f.write('#!/bin/sh\necho "running 0 tests"\n')
     p = mutate(src, "d", "!d", "--", "-p", "x")
     out, _ = p.communicate()
-    check("no test ran", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]), (0, ["| `%s`: `d` -> `!d` | no test ran |" % src]))
+    check("no test ran", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]), (0, ["| `%s:1`: `d` -> `!d` | no test ran |" % src]))
     with open(src, "w") as f:
         f.write("fn f() -> bool { a < b && c }\n")
 
@@ -178,7 +179,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate(src, "a < b && c", "false", src, "c", "!c", "--", "-p", "x", FAKE_SRC=src, FAKE_SEEN=seen)
     out, _ = p.communicate()
     check("nested: rows", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `a < b && c` -> `false` | none |" % src, "| `%s`: `c` -> `!c` | t |" % src]))
+          (0, ["| `%s:1`: `a < b && c` -> `false` | none |" % src, "| `%s:1`: `c` -> `!c` | t |" % src]))
     built = open(seen).read()
     outer = built.index('== "0")) } { false } else { ')
     check("nested: inner inside the outer's OLD branch", (built.count("static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new()") == 2, outer < built.index('== "1")) } { !c } else { c })')),
@@ -214,7 +215,14 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate(src, "a < b", "a <= b", src, "BADOLD", "BADNEW", "--", "-p", "x", FAKE_SRC=src)
     out, err = p.communicate()
     check("does not build in a batch: built alone", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, ["| `%s`: `a < b` -> `a <= b` | none |" % src, "| `%s`: `BADOLD` -> `BADNEW` | none |" % src]))
+          (0, ["| `%s:1`: `a < b` -> `a <= b` | none |" % src, "| `%s:2`: `BADOLD` -> `BADNEW` | none |" % src]))
+    # given first, the broken one is built last: its row still comes first, its log is mutant-0
+    p = mutate(src, "BADOLD", "BADNEW", src, "a < b", "a <= b", "--", "-p", "x", FAKE_SRC=src, MUTATE_OUT=os.path.join(d, "out2"))
+    out, err = p.communicate()
+    check("rows in the order given", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, ["| `%s:2`: `BADOLD` -> `BADNEW` | none |" % src, "| `%s:1`: `a < b` -> `a <= b` | none |" % src]))
+    check("logs by the order given", [open(os.path.join(d, "out2", f"mutant-{k}.log")).readline() for k in (0, 1)],
+          ["mutation 0: `%s:2`: `BADOLD` -> `BADNEW`\n" % src, "mutation 1: `%s:1`: `a < b` -> `a <= b`\n" % src])
     check("built alone: file put back", open(src).read(), "fn f() -> bool { a < b }\nfn g() -> u8 { BADOLD }\n")
     # the same, each site named by FILE:N (its OLD on two lines): the rebuilds keep the lines
     text = "fn f() -> bool { a < b }\nfn g() -> u8 { BADOLD }\nfn h() -> bool { a < b }\nfn i() -> u8 { BADOLD }\n"
@@ -223,7 +231,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     p = mutate(f"{src}:3", "a < b", "a <= b", f"{src}:4", "BADOLD", "BADNEW", "--", "-p", "x", FAKE_SRC=src)
     out, err = p.communicate()
     check("FILE:N through the rebuild", (p.returncode, "occurs" in err, [l for l in out.splitlines() if not l.startswith("   limit ")]),
-          (0, False, ["| `%s`: `a < b` -> `a <= b` | none |" % src, "| `%s`: `BADOLD` -> `BADNEW` | none |" % src]))
+          (0, False, ["| `%s:3`: `a < b` -> `a <= b` | none |" % src, "| `%s:4`: `BADOLD` -> `BADNEW` | none |" % src]))
     check("FILE:N rebuilt: file put back", open(src).read(), text)
 
     def strays():

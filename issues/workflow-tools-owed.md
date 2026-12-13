@@ -14,5 +14,5 @@
 2. **Generator census and a no-room knob**: which of a model's generators write a shape took a temporary panic in `World::put`; the sync harness has no knob holding pushes back, so a test cannot tell an at-once lost-access drop from release's pass wait.
 3. **Smaller items**:
    - The engine's rotation flow unit tests live in the lib binary, so each test edit rebuilds it: move them to `tests/it/` (issues/test-time.md, Properties and builds). A test helper reading a holder's boxes from `secrets.0` beside the rotation helpers (grants and re-seals record no box records).
-   - `tools/mutate.py`: per-mutation logs naming their mutation; no credit for a catch by a test failing with or without the mutation.
+   - `tools/mutate.py`: no credit for a catch by a test failing with or without the mutation.
    - `World::view` shows a node's pending commits and what each waits on (`MissingChain`, keys).

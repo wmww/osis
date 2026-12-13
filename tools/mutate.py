@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mutation probes (rows of a module's mutation table): breaks a rule in code, builds the tests
 with it, puts the file back, then runs the built tests and prints one Markdown table row per
-mutation: the mutation and the tests that failed ("none": no test catches it; "no test ran": the
+mutation, in the order given: its sites (FILE:N OLD NEW, N the line OLD starts on) and the tests that failed ("none": no test catches it; "no test ran": the
 filter matched none).
 
 Usage: python3 tools/mutate.py FILE OLD NEW [+ FILE OLD NEW]... [FILE OLD NEW ...]... -- <cargo test args> [-- <test binary args>]
@@ -42,9 +42,8 @@ OSIS_SEED_TIMEOUT_SECS to a few times a seed's normal CPU-s for seeded tests.
 
 Each mutation's test output goes whole to a file (MUTATE_OUT, a directory, or a fresh one under
 TMPDIR), its path printed on stderr for every row (with each failing test's panic message), so a
-failure under a plant is read without rebuilding it. After a mutation that does not build, the
-others are built and numbered again (`mutant-<k>.log` is the k-th of those, not of the mutations
-given): read a row's log by the path printed with it, and recheck a "none" by hand. MUTATE_HEAVY=1 runs the tests in holds of tools/heavy,
+failure under a plant is read without rebuilding it (`mutant-<k>.log`, k the mutation's place in
+the order given). MUTATE_HEAVY=1 runs the tests in holds of tools/heavy,
 MUTATE_PER_HOLD mutations per hold, a hold ending early between mutations when a gate waits for
 the lock (never run mutate.py itself under it: a batch would hold the lock for its whole length). A second run in one worktree while one runs is refused.
 
@@ -189,6 +188,25 @@ def reached(text):
     return out
 
 
+class Rows:
+    """Prints each mutation's row in the order the mutations were given, each as soon as every
+    earlier one is printed (a batch's broken mutations, built after the rest, would come last)."""
+
+    def __init__(self):
+        self.next, self.held = 0, {}
+
+    def add(self, k, row):
+        self.held[k] = row
+        while self.next in self.held:
+            print(self.held.pop(self.next), flush=True)
+            self.next += 1
+
+    def flush(self):
+        """Rows held behind one never added (the run ended early), in order."""
+        for k in sorted(self.held):
+            print(self.held.pop(k), flush=True)
+
+
 _LOCK = []
 
 
@@ -296,7 +314,9 @@ class Planted:
             del self.saved[path]
 
 
-def main(argv):
+def main(argv, ids=None, rows=None):
+    """`ids`: each mutation's index among those first given (a rebuild's are a subset), its row's
+    place in `rows`."""
     if argv[:1] == ["--run-bins"]:
         with open(os.path.join(argv[1], "in.json")) as f:
             bins, mutants, timeouts = json.load(f)
@@ -327,6 +347,7 @@ def main(argv):
         group.append(group[-1] if joined else len(set(group)))
         i += 3
     n = len(set(group))
+    ids = list(range(n)) if ids is None else ids
     rest = argv[k + 1 :]
     cargo_args, test_args = (rest[: rest.index("--")], rest[rest.index("--") + 1 :]) if "--" in rest else (rest, [])
     unclean = dirty(sorted({path for path, _, _ in muts}))
@@ -341,6 +362,7 @@ def main(argv):
             where = f"{path} line {line}" if line else path
             sys.exit(f"mutate: OLD occurs {len(found)} times in {where}; it must occur once (FILE:LINE names the line it starts on): {old!r}")
         starts.append(found[0])
+        lines[len(starts) - 1] = t.count("\n", 0, found[0]) + 1
         if not new or new == old:
             sys.exit("mutate: NEW must be non-empty and differ from OLD")
         for x in (old, new) if n > 1 else ():
@@ -407,17 +429,22 @@ def main(argv):
         mutated[path] = "".join(out)
     rec = tempfile.mkdtemp(prefix="mutate-bins-")
     planted = Planted(texts, mutated, chunks)
+    top = rows is None
+    rows = Rows() if top else rows
     try:
         planted.plant()
-        return built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec)
+        return built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, planted, sites, rec)
     finally:
         planted.put_back()
         shutil.rmtree(rec, ignore_errors=True)
+        if top:
+            rows.flush()
 
 
-def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
+def built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, planted, sites, rec):
     """Build with the mutated texts in place (copies of the binaries into rec), put the files back,
-    then run and report. `given`: each site's FILE OLD NEW as given (FILE:N kept for a rebuild)."""
+    then run and report into `rows` (`ids`: `main`). `lines`: each site's line; `given`: each site's
+    FILE OLD NEW as given (FILE:N kept for a rebuild)."""
     select = [] if any(a.split("=")[0] in SELECT for a in cargo_args) else ["--tests"]
     try:
         with tempfile.TemporaryFile("w+") as f:
@@ -427,8 +454,9 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
     finally:
         planted.put_back()
     n = len(set(group))
-    rows = [" + ".join(f"| `{path}`: `{old}` -> `{new}`"[2 * (k > 0):] for k, (path, old, new) in enumerate(m for m, g in zip(muts, group) if g == j)) + " |"
-            for j in range(n)]
+    # each row names its sites (FILE:N), so none is read by its place
+    names = [" + ".join(f"| `{path}:{line}`: `{old}` -> `{new}`"[2 * (k > 0):] for k, ((path, old, new), line) in enumerate((m, l) for m, l, g in zip(muts, lines, group) if g == j)) + " |"
+             for j in range(n)]
     if rc != 0:
         errors, other = [], []
         for line in build_out.splitlines():
@@ -446,8 +474,8 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
         bad = {group[i] for e in errors for sp in e.get("spans", []) for i, (path, lo, hi) in enumerate(sites)
                if os.path.abspath(sp["file_name"]) == os.path.abspath(path) and sp["line_start"] <= hi and sp["line_end"] >= lo}
         if n == 1 or not bad:
-            for row in rows:
-                print(f"{row} does not build |")
+            for j, name in enumerate(names):
+                rows.add(ids[j], f"{name} does not build |")
             return 0
 
         def args(js):
@@ -461,16 +489,17 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
         kept = [j for j in range(n) if j not in bad]
         print(f"mutate: {len(bad)} mutation(s) do not build in the batch; building the other {len(kept)} again, then each alone", file=sys.stderr)
         for js in ([kept] if kept else []) + [[j] for j in sorted(bad)]:
-            main(args(js) + ["--", *rest])
+            main(args(js) + ["--", *rest], [ids[j] for j in js], rows)
         return 0
-    out_dir = os.environ.get("MUTATE_OUT") or tempfile.mkdtemp(prefix="mutate-")
+    # one directory for every build of the run (a rebuild's `main` finds it set)
+    out_dir = os.environ.setdefault("MUTATE_OUT", tempfile.mkdtemp(prefix="mutate-"))
     os.makedirs(out_dir, exist_ok=True)
     per = max(1, int(os.environ.get("MUTATE_PER_HOLD", "1")))
     # a batch first runs its binaries unmutated, in the first hold: their walls set the caps
     done, timeouts, reach = {}, None if n > 1 else caps(bins, None), [None] * len(bins)
-    for i, row in enumerate(rows):
+    for i, name in enumerate(names):
         if i not in done:
-            ids = list(range(i, min(i + per, len(rows))))
+            now = list(range(i, min(i + per, n)))
             if timeouts is None:
                 base = run_bins(bins, [], None)[0]
                 timeouts = caps(bins, base)
@@ -480,11 +509,11 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
                 # a binary failing unmutated may have failed where its reach would show: unscoped
                 reach = [reached(text) if not rc else None for _, rc, text, *_ in base]
             if n > 1:
-                plan = [(str(k), [scoped(b, None if r is None else r.get(str(k), set())) for b, r in zip(bins, reach)]) for k in ids]
+                plan = [(str(k), [scoped(b, None if r is None else r.get(str(k), set())) for b, r in zip(bins, reach)]) for k in now]
             else:
-                plan = [(None, [b["argv"] for b in bins]) for _ in ids]
+                plan = [(None, [b["argv"] for b in bins]) for _ in now]
             res = run_bins(bins, plan, timeouts)
-            done.update(zip(ids, res))
+            done.update(zip(now, res))
         failed, out, ran = [], [], 0
         for exe, rc, text, wall, killed in done.pop(i):
             ran += sum(int(l.split()[1]) for l in text.splitlines() if l.startswith("running ") and l.rstrip().endswith((" test", " tests")))
@@ -495,15 +524,13 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
                 failed.append(f"{os.path.basename(exe)} timed out after {wall:.0f} s")
             elif rc != 0 and not fails:
                 failed.append(f"{os.path.basename(exe)} exited {rc}")
-        log = os.path.join(out_dir, f"mutant-{i}.log")
+        log = os.path.join(out_dir, f"mutant-{ids[i]}.log")
         with open(log, "w") as f:
-            f.write("".join(out))
+            f.write(f"mutation {ids[i]}: {name.strip('| ')}\n" + "".join(out))
         # a filter matching no test is no catch: say so, never "none"
         idle = 'reached by no test' if out and all(o.endswith("mutate: no test here reaches the plant\n") for o in out) else 'no test ran'
-        print(f"{row} {', '.join(failed) if failed else 'none' if ran else idle} |", flush=True)
-        # every row names its log: after a mutation that does not build the rest are built again
-        # and numbered anew, so mutant-<k> is not the k-th mutation given
-        print(f"mutate: mutation {i}'s output: {log}", file=sys.stderr)
+        rows.add(ids[i], f"{name} {', '.join(failed) if failed else 'none' if ran else idle} |")
+        print(f"mutate: mutation {ids[i]} ({name.strip('| ')}): output in {log}", file=sys.stderr)
         if failed:
             for line in panics("".join(out)):
                 print(f"  {line}", file=sys.stderr)
