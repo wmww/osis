@@ -36,6 +36,7 @@ The rule of notes/never-held.md and the rules it replaces; the module header say
 | NHC_fix_ever | NH_fix, coverage ever | fails `QHeld`: a removed N is served T's entries for good | 1,246,362 |
 | NHC_fix_now | NH_fix, coverage now | fails `QSecrets`: a derived-role reader of M is never served the lowering | 118,752 |
 | NHC_fix_nopass | judged at once | fails `Bound`: derives on the record before the lowering arrives | 4,962 |
+| NHC_first4 | NH_fix4, and once a pass judged since N began following T, a role's growth taken at once (`fixFirst`) | fails `Bound`: removed before it joined, judged none at its first pass, then granted sync: the grant's coverage serves N its old read grant before the removal, and it reads | 181,316 |
 | NHC_main | today | fails `Bound` | 5,012 |
 | NHC_main_quiet | today, quiet only | fails `QHeld`: keeps the stub's entries | 166,878 |
 | NHC_third | the third option, ever | fails `Bound` | 5,012 |

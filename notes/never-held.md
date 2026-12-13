@@ -33,6 +33,7 @@ World: T minted with admin M; holder H; node N reading M and/or H or neither; up
 | (c) without the reach check (rule 3) | keeps secrets where removed under an epoch it missed (`QSecrets`) |
 | (c) proving with taken secrets only | reads after its removal, its pass missing the entry its own old claim would have fetched (`Bound`) |
 | (c) judged at once | `Bound` |
+| (c), taken at once once a pass judged since N began following (`fixFirst`) | `Bound`: removed before it joined and judged none, then granted sync, N is served its old read grant (the new grant's coverage) before the removal, and reads. A pass whose own entries gave a new proof is not one, whatever passes came before |
 | (c) with ever-coverage | a removed node is served the entries for good (`QHeld`) |
 | (c) with coverage by roles now | a reader of a derived role never learns the lowering (`QSecrets`) |
 | (c) without certificate copies | passes: rule 3 covers what they would |

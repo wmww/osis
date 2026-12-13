@@ -25,7 +25,8 @@
 \*   pass begun holding sync; a claim's sync stored at the first); "fix" (option c: open with
 \*   every secret N can compute, for reading only; take what the role over every held entry so
 \*   opened gives; All: and only where every held entry opens and every epoch they name is
-\*   reached); "fixNoPass" (fix, judged at once); "roster" (option b: a roster key any box or
+\*   reached); "fixNoPass" (fix, judged at once); "fixFirst" (fix, and once a pass judged since
+\*   N began following T or last forgot it, a role's growth taken at once, JudgeNow); "roster" (option b: a roster key any box or
 \*   derivation gives opens every role entry; taken as fix, All off).
 \* A pass rule judges at the end of a complete pass that ends with nothing more served (else
 \*   it fetches on). Every rule but main forgets T whole on a loss to none (secrets, content
@@ -234,9 +235,12 @@ PassEnd == on /\ First /\ pact /\ pset \subseteq hd /\ (Lag = "settled" => pv = 
 \* a pass whose source stops serving an entry it began with never completes
 PassLost == on /\ pact /\ ~(pset \subseteq hd) /\ ~(pset \subseteq Served) /\ pact' = FALSE
             /\ UNCHANGED <<world, node, passed, s1, pset, pws, paft, pv, meter>>
-JudgeNow == on /\ First /\ Immediate
+\* fixFirst: once a pass judged since N began following T (or last forgot it), what the role over
+\* the held entries gives more is taken at once; a loss still waits for a pass's end
+JudgeNow == on /\ First /\ (Immediate \/ (Rule = "fixFirst" /\ passed /\ ~dec))
             /\ LET j == Judge(hd, TRUE) IN
                /\ (j.fg \/ j.tk # tk \/ j.ro # ro)
+               /\ (Rule = "fixFirst" => ~j.fg /\ ~j.dn /\ tk \subseteq j.tk)
                /\ Apply(j, wcnt, FALSE)
                /\ IF j.fg THEN TRUE ELSE UNCHANGED <<pact, passed, s1>>
             /\ UNCHANGED <<world, on, pset, pws, paft, pv, wcnt>>
