@@ -1,7 +1,7 @@
 # Spec rules without code or test, and code rules without spec
 > Summary: Per spec file, rules unbuilt, contradicted or untested, and code enforcing what no spec states, each with a line of judgement: a second implementation built from the spec would differ from ours at each.
 > Priority: normal
-> Tags: tests, spec, engine, perm, tess-call
+> Tags: tests, spec, engine, perm
 
 Judgement in brackets. Line numbers drift; grep the quoted words.
 
@@ -13,7 +13,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
   **World**: admins H, X, Y of g. Y removes X; X's backdated removal S of H (seed of H's held removal R of X) arrives at node N after R, void through Y's removal. Later Y's removal goes void (a fork Y loses at N). N: spec trusts R (H stands); code records nothing (S applies, H removed).
   **Fix shape**: judge held first per fresh remote grant-class part over every held frontier-carrying lowering it seeds (the walk's `seeds_alone` inverted), not over the update's forks (roles-model `Sim::stood`, F2).
   **Blocked** on §5.4 Exclusion by an inert side (below): the port (local branch forks-3-held-first, `sides::held_first` per seed with its perm lookups and tests) breaks `rotation::tests_members::a_void_lowering_gives_while_a_keyset_carries_it`.
-- §5.4 Exclusion by an inert side [tess-call]. A recorded side R whose trust changes nothing read still counts its signed seeds as fork lowerings. Ordinary race: h0 removes A (R), A's lowering L of V orders before R, so R drops L whatever the trust set and R is no fork; N holds R, then L comes: held first records R, L is defeated, and D's honest keyset carrying L waits at N alone (the test above). roles-model now models §5.4 (`fork_lowerings`) with `defeat_failures`: `alike` (an inert side changes nothing defeated) and `dropped` (a lowering seed a side's trust drops is defeated). Results (core/test/roles-model/README.md, Paths), `defeat alike` over 3,000 story worlds (16,118 node views) / 30,000 tiny:
+- §5.4 Exclusion by an inert side. Direction: adopt `-decides` (spec and port); `alike` stays a noted, non-gating property, its residue being a side kept by arrival order, as held first already is. A recorded side R whose trust changes nothing read still counts its signed seeds as fork lowerings. Ordinary race: h0 removes A (R), A's lowering L of V orders before R, so R drops L whatever the trust set and R is no fork; N holds R, then L comes: held first records R, L is defeated, and D's honest keyset carrying L waits at N alone (the test above). roles-model now models §5.4 (`fork_lowerings`) with `defeat_failures`: `alike` (an inert side changes nothing defeated) and `dropped` (a lowering seed a side's trust drops is defeated). Results (core/test/roles-model/README.md, Paths), `defeat alike` over 3,000 story worlds (16,118 node views) / 30,000 tiny:
   - (i) held first only where trusting R changes the reading (`-if-changes`): fails the story's alike and liveness outright; out.
   - the spec's §5.4 (every signed seed): 4,008 / 749, honest writers 21.
   - (ii) count only the seeds R's trust drops (`-dropped`): 152 / 1. Its hole: an inert R still hides an open fork S that cannot stand beside it (§5.3, dropped by a trusted write), so the node on R's side takes in S's keys where a node trusting nothing has S waiting. (Its port, an osis-perm hand world and a fork lowerings differential, is on forks-3-held-first.)
