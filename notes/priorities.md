@@ -49,7 +49,7 @@ The one list of questions for Tess, each brought one at a time with its trade-of
 - To mention when its build starts: a void grant keeps nothing (issues/void-grant-secret-status.md).
 - Not before alpha: recovery (issues/recovery-design.md), picked numbers (issues/magic-number-review.md), push (issues/push-wake-ups.md), schema discovery and templates (issues/schema-discovery.md, issues/schema-templates.md), the app items (issues/kit-unused-theme-vocabulary.md, issues/app-accessibility-off.md).
 - **Vision edits**: each entry of issues/vision-inconsistencies.md.
-- Tagged with no question of their own: issues/act-as-several.md and issues/vision-inconsistencies.md recommend dropping the tag (the coordinator confirms).
+- Tagged with no question of their own: issues/vision-inconsistencies.md and issues/p2p-own.md recommend dropping the tag (the coordinator confirms).
 
 ## Pending
 - tools/policy.py reads untracked files (a stale untracked generated test map in a reused worktree failed two gates): it should judge tracked files only (`git ls-files`).

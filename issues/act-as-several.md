@@ -10,5 +10,5 @@
 - To build: a credential names the thing it acts as, the main one included if the node's operator chooses.
 - notes/client-port.md Rejected ("Thin nodes", phrased as a default) argues from one threat model; machine, transport and the account acted as are independent.
 
-## Recommended decision (coordinator to confirm)
-Not Tess's: the vision line the old question quoted ("cryptographically authenticated", vision's Client section) is gone from vision/. A bearer secret inside TLS authenticates whoever the node gave it to, which is all a node can check; signing with a client thing's key adds nothing for a secret the node itself minted. Build credentials naming the thing acted as. Remove `tess-call`.
+## Why a bearer secret suffices
+A bearer secret inside TLS authenticates whoever the node gave it to, which is all a node can check; signing with a client thing's key adds nothing for a secret the node itself minted.
