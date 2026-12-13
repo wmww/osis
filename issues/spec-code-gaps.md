@@ -16,3 +16,6 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - §5.2 "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
 - §1.8 The list (leave out what would shorten R's span, notes/write-path.md L3): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
 - spec/links.md §2 Redeem, a link ended once every route refused L's claim key: unbuilt (issues/waits-on-a-designated-node.md, Ended link every source refuses). [Medium.]
+
+## spec/sync-store.md
+- §6 Delete, Status: an item whose signature verifies under no head write key gets 1 by the spec; `Store::take_delete` answers 9 where it verifies under the write keys of the head served before. [Low: 9 is the code a stamp under a superseded key gets (§6 Taking a stamped entry); state it for Delete too, or answer 1.]

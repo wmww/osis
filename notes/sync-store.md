@@ -42,7 +42,7 @@ The store's form of the one parking rule (notes/sync.md, Arriving early); what a
 The engine keeps a loose record only while a store entry names a blob carrying it, and a pending copy only while carried (notes/node-closure.md, Pending carriers). A blob unnamed also drops the loose records and lists only it carried (`forget_carrier`). A pulled body the store does not keep (its blob ID tombstoned, expired) is released at once (`streams::Ground::unkept`).
 
 ## Time
-`settle_at` expires entries (no tombstone, no event), ends tombstones and aged stand rows after `TOMBSTONE_LIFETIME`, sweeps the log's deletion events, and lets the unread unit using most give way past the total cap.
+`settle_at` expires entries (no tombstone, no event), ends tombstones and aged stand rows after `TOMBSTONE_LIFETIME`, sweeps the log's deletion events, and lets the unit kept in a blind store using most give way past the total cap.
 
 ## Caps and policy
 - `Policy::from_caps` reads each value from `caps^.0`'s `policy` by field name; per-thing caps replace `entries` and `bytes`.
