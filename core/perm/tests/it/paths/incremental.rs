@@ -369,6 +369,37 @@ fn a_trusted_write_takes_self_removals_afresh_each_update() {
     every_order_trusting(&w, &[r]);
 }
 
+// spec/validity.md §5.1 Seeds, the first round kept beside the settled walk (`Walk::plain`): N6's
+// trusted removal of H fails until H's self-removals are seeds, and H's earlier leave makes its
+// later one apply in no round, so that one stops giving where the settled walk never moved it.
+#[test]
+fn a_part_the_first_round_stops_applying_stops_giving() {
+    use m::{account, A, H, N6};
+    use roles_model::Role::{Admin, None as Gone};
+    let mut w = account();
+    let leave = w.grant(H, 7, &[], A, H, Gone, &[]);
+    let n6 = w.grant(H, 8, &[], A, N6, Admin, &[leave]);
+    let r = w.grant(N6, 11, &[], A, H, Gone, &[n6]);
+    w.grant(H, 6, &[], A, H, Gone, &[]);
+    every_order_trusting(&w, &[r]);
+}
+
+// The same on A and A2, each a trusted write needing its hop's self-removals: the second
+// component to press joins the first round kept for the first.
+#[test]
+fn a_second_pressed_component_joins_the_first_round_kept() {
+    use m::{account, A, A2, H, K, N5, N6};
+    use roles_model::Role::{Admin, None as Gone};
+    let mut w = account();
+    let leave = w.grant(H, 7, &[], A, H, Gone, &[]);
+    let n6 = w.grant(H, 8, &[], A, N6, Admin, &[leave]);
+    let r = w.grant(N6, 11, &[], A, H, Gone, &[n6]);
+    let kl = w.grant(K, 7, &[], A2, K, Gone, &[]);
+    let n5 = w.grant(K, 8, &[], A2, N5, Admin, &[kl]);
+    let r2 = w.grant(N5, 11, &[], A2, K, Gone, &[n5]);
+    every_order_trusting(&w, &[r, r2]);
+}
+
 // Switching the trust set reads as evaluating under the new one, and reports what changed: from
 // nothing to each held lowering and back.
 #[test]

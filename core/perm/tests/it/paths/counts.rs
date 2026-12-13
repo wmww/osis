@@ -211,6 +211,41 @@ fn a_trusted_component_takes_an_appended_part_in_its_own_step() {
     }
 }
 
+/// As `write`, listing the commits `list`.
+fn listing(id: u64, author: u32, ts: u64, holder: u32, role: Option<Role>, list: &[u64]) -> Commit {
+    let mut c = write(id, author, ts, &[], A, holder, role);
+    if let PartKind::Grant(w) = &mut c.parts[0].kind {
+        w.frontier = Some(Frontier::new(list.iter().map(|&i| cid(i))));
+    }
+    c
+}
+
+// A trusted write that applies only once it takes its hop's self-removals (spec/validity.md
+// §5.1 Seeds) takes an appended part in its own step too: X lowers H (listing H's grant of X),
+// leaves, then grants H admin; H's trusted lowering of X, listing both, fails until X's leave
+// is a seed; n grants by H follow. The walk without the leaves is kept beside the settled one
+// and each takes the part: 2 steps at n = 100 and 1000. Mutation (each update walking the
+// component again without the leaves, then with them): 2(n + 6).
+#[test]
+fn a_pressed_trusted_component_takes_an_appended_part_in_its_own_step() {
+    for n in [100u32, 1000] {
+        let mut base = vec![write(1, H, 1, &[], A, X, Some(Role::Admin)), listing(2, X, 2, H, Some(Role::Write), &[1])];
+        base.push(write(3, X, 3, &[], A, X, None));
+        base.push(write(4, X, 4, &[], A, H, Some(Role::Admin)));
+        base.push(listing(5, H, 6, X, Some(Role::Write), &[2, 4]));
+        base.extend(history(n));
+        let trust = BTreeSet::from([WriteId(cid(5), 0)]);
+        let mut p = Paths::evaluate(&records(), trust, &base);
+        assert_eq!(p.status(&WriteId(cid(5), 0)), Some(Status::Applied));
+        assert_eq!(p.status(&WriteId(cid(100), 0)), Some(Status::Applied));
+        let before = p.counts();
+        p.add(&[write(9, H, 20 + n as u64, &[], A, holder(7777), Some(Role::Admin))]);
+        let d = delta(before, p.counts());
+        assert_eq!((d.steps, d.scratch), (2, 0), "at n {n}: {d:?}");
+        assert_eq!(p.status(&WriteId(cid(9), 0)), Some(Status::Applied));
+    }
+}
+
 // Forgetting a content commit walks nothing (no verdict of a delta is stored); forgetting a grant
 // part replays its component from its key (notes/perm-paths.md, Forget and update): X's grant,
 // before n grants on A, walks those n beside n on B.

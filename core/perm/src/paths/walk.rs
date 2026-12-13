@@ -235,7 +235,7 @@ struct Item {
     /// whether it gives (`Walk::gives`).
     ran: u32,
     /// Some pass of an earlier round or a void check of its component's last settle applied it
-    /// (`Comp::before`).
+    /// (`Comp::before`); a first round kept in `Walk::plain` is read there.
     before: bool,
     /// Truncated and not yet taken again: how it applied before (`Walk::run` compares).
     was: Option<(How, Entry)>,
@@ -341,6 +341,8 @@ struct Comp {
     /// round's, a void check's (`Item::before`).
     before: Set<Slot>,
     dirty: Option<Key>,
+    /// Its settle's first round (every trusted write, none pressed) is read from `Walk::plain`.
+    plain: bool,
 }
 
 /// What an update changed, as first found: `Walk::changed` compares with what stands.
@@ -377,6 +379,10 @@ pub(super) struct Walk {
     journal: Journal,
     /// Counts the moves (`GrantInfo::moved`).
     tick: u64,
+    /// Where a component's settle presses a trusted write in its first round: that round's walk,
+    /// kept beside this one and given every input, so each settle walks both from what moved
+    /// (`Comp::plain`). Its other components are walked only once one of them presses.
+    plain: Option<Box<Walk>>,
     pub counts: Counts,
 }
 
@@ -401,6 +407,7 @@ impl Walk {
             void: Set::new(),
             journal: Journal::default(),
             tick: 0,
+            plain: None,
             counts: Counts::default(),
         };
         for (t, a) in records {
@@ -434,6 +441,20 @@ impl Walk {
     /// grant in force from the start. A held part
     /// whose shape read `t`'s record chain without it is the caller's to give again.
     pub(super) fn add_record(&mut self, t: Tid, admin: Holder) {
+        self.add_record_here(t, admin);
+        self.mirror(|p| p.add_record_here(t, admin));
+    }
+
+    /// Gives `plain` what this walk was given, adding its work to this one's counts.
+    fn mirror(&mut self, f: impl FnOnce(&mut Walk)) {
+        let Some(p) = self.plain.as_mut() else { return };
+        let before = p.counts;
+        f(p);
+        let d = p.counts.since(&before);
+        self.counts.add(&d);
+    }
+
+    fn add_record_here(&mut self, t: Tid, admin: Holder) {
         self.mint.insert(t, admin);
         match self.grant_ids.get(&(admin, t)).copied() {
             Some(e) if !self.ed(e).record => {
@@ -453,6 +474,11 @@ impl Walk {
 
     /// A record that went: its record grant with it, from the start.
     pub(super) fn remove_record(&mut self, t: &Tid) {
+        self.remove_record_here(t);
+        self.mirror(|p| p.remove_record_here(t));
+    }
+
+    fn remove_record_here(&mut self, t: &Tid) {
         let Some(admin) = self.mint.remove(t) else { return };
         if let Some(e) = self.grant_ids.get(&(admin, *t)).copied().filter(|&e| self.ed(e).record) {
             let fin = self.final_pair(e).0;
@@ -504,6 +530,13 @@ impl Walk {
             return a;
         }
         let len = |c: Option<&Comp>| c.map_or(0, |c| c.order.len());
+        let plain = |c: Option<&Comp>| c.is_some_and(|c| c.plain);
+        let (ca, cb) = (self.comps.get(&a), self.comps.get(&b));
+        if (plain(ca) && len(cb) > 0) || (plain(cb) && len(ca) > 0) {
+            // walked apart in `plain`: the first round is read here again
+            self.unplain(a);
+            self.unplain(b);
+        }
         let (big, small) = if len(self.comps.get(&a)) >= len(self.comps.get(&b)) { (a, b) } else { (b, a) };
         self.grants[small].parent = big;
         if let Some(s) = self.comps.remove(&small) {
@@ -515,6 +548,7 @@ impl Walk {
             c.void.extend(s.void);
             c.before.extend(s.before);
             c.dirty = [c.dirty, s.dirty].into_iter().flatten().min();
+            c.plain |= s.plain;
         }
         big
     }
@@ -626,6 +660,11 @@ impl Walk {
 
     /// Takes in commits not held: their parts join their components, each dirty from its key.
     pub(super) fn take(&mut self, commits: &[Commit]) {
+        self.take_here(commits);
+        self.mirror(|p| p.take_here(commits));
+    }
+
+    fn take_here(&mut self, commits: &[Commit]) {
         for c in commits {
             let mut slots = vec![];
             let mut by_thing: BTreeMap<Tid, E> = BTreeMap::new();
@@ -674,6 +713,11 @@ impl Walk {
 
     /// Forgets held commits: their parts leave their components, each dirty from its key.
     pub(super) fn forget(&mut self, commits: &[CommitId]) {
+        self.forget_here(commits);
+        self.mirror(|p| p.forget_here(commits));
+    }
+
+    fn forget_here(&mut self, commits: &[CommitId]) {
         for c in commits {
             for s in self.commits.remove(c).map(Arc::unwrap_or_clone).unwrap_or_default() {
                 let it = self.it(s).clone();
@@ -710,6 +754,7 @@ impl Walk {
     pub(super) fn begin(&mut self) {
         self.journal = Journal::default();
         self.free.extend(self.freed.drain(..));
+        self.mirror(|p| p.begin());
     }
 
     // ---- the journal ----
@@ -972,69 +1017,177 @@ impl Walk {
     /// Settles every component an update touched, and those holding a write of `switched` (added
     /// to or taken from `trust`), each as from scratch under the trust set (spec/validity.md §5.1
     /// Seeds): its held trusted writes walked as trusted, then the walk, the trusted writes it does
-    /// not apply void (`void_of`), and the walk again without their seeds, until none fails.
+    /// not apply void (`void_of`), and the walk again without their seeds, until none fails. A
+    /// component whose first round presses reads that round from `plain` (`Comp::plain`), so an
+    /// update walks both from what moved.
     pub(super) fn settle(&mut self, trust: &Set<WriteId>, switched: &BTreeSet<WriteId>) {
         for id in switched {
             if let Some(&s) = self.ids.get(id) {
                 self.touch(self.it(s).e, FIRST);
             }
         }
+        self.mirror(|p| {
+            for id in switched {
+                if let Some(&s) = p.ids.get(id) {
+                    p.touch(p.it(s).e, FIRST);
+                }
+            }
+        });
         let dirty: Vec<E> = self.comps.iter().filter(|(_, c)| c.dirty.is_some()).map(|(&e, _)| e).collect();
         let held: Vec<Slot> = trust.iter().filter_map(|id| self.ids.get(id).copied()).collect();
         for c in dirty {
             // read as from scratch: every held trusted write of it counts again
             let all: BTreeSet<Slot> = held.iter().copied().filter(|&s| self.find(self.it(s).e) == c).collect();
             let mut round = 0;
-            while let Some(comp) = self.comps.get_mut(&c) {
-                let active: Set<Slot> = if round == 0 { all.iter().copied().collect() } else { comp.active.iter().filter(|s| !comp.void.contains(*s)).copied().collect() };
-                // a write pressed by an earlier settle seeds its self-removals until reseeded
-                let mut stale = false;
-                if round == 0 {
-                    let before = std::mem::take(&mut comp.before);
-                    for s in std::mem::take(&mut comp.void) {
-                        let id = self.items[s].id;
-                        self.void.remove(&id);
-                    }
-                    for s in before {
-                        self.note(s);
-                        self.items[s].before = false;
-                    }
+            let mut failing = vec![];
+            if self.comps.get(&c).is_some_and(|x| x.plain) {
+                let first = self.plain_round(c, &all, true);
+                if first.is_empty() {
+                    self.unplain(c);
+                } else {
+                    // the second round: the first's failing writes pressed
+                    self.clear_settle(c);
+                    let mut moved = false;
                     for &s in &all {
-                        stale |= std::mem::take(&mut self.items[s].pressed);
+                        let on = first.contains(&s);
+                        if self.it(s).pressed != on {
+                            self.items[s].pressed = on;
+                            moved = true;
+                        }
                     }
+                    if !self.set_active(c, all.iter().copied().collect()) && moved {
+                        self.reseed(c);
+                    }
+                    self.run(c);
+                    failing = self.failing(c);
+                    round = 1;
                 }
-                if !self.set_active(c, active) && stale {
-                    self.reseed(c);
-                }
-                self.run(c);
-                let failing: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
-                if failing.is_empty() {
-                    break;
-                }
+            }
+            if round == 0 {
+                failing = self.round_zero(c, &all);
+            }
+            while !failing.is_empty() {
                 // a failing write first takes every self-removal of its grant it does not name
                 let press: Vec<Slot> = failing.iter().copied().filter(|&s| !self.it(s).pressed).collect();
                 if !press.is_empty() {
+                    if round == 0 {
+                        self.make_plain(c, &all);
+                    } else {
+                        self.mark_before(c);
+                    }
                     for s in press {
                         self.items[s].pressed = true;
                     }
-                    self.mark_before(c);
                     self.reseed(c);
-                    round += 1;
-                    continue;
-                }
-                self.mark_before(c);
-                for s in self.void_of(c, failing) {
-                    self.void.insert(self.it(s).id);
-                    if let Some(comp) = self.comps.get_mut(&c) {
-                        comp.void.insert(s);
+                } else {
+                    self.mark_before(c);
+                    for s in self.void_of(c, failing) {
+                        self.void.insert(self.it(s).id);
+                        if let Some(comp) = self.comps.get_mut(&c) {
+                            comp.void.insert(s);
+                        }
                     }
-                }
-                // which writes fail is read again under the writes left
-                for &s in &all {
-                    self.items[s].pressed = false;
+                    // which writes fail is read again under the writes left
+                    for &s in &all {
+                        self.items[s].pressed = false;
+                    }
+                    let active: Set<Slot> = self.comps.get(&c).into_iter().flat_map(|comp| comp.active.iter().filter(|s| !comp.void.contains(*s)).copied()).collect();
+                    self.set_active(c, active);
                 }
                 round += 1;
+                self.run(c);
+                failing = self.failing(c);
             }
+        }
+    }
+
+    /// Component `c`'s first round (spec/validity.md §5.1 Seeds): every trusted write of `all`
+    /// active, none pressed; its failing writes.
+    fn round_zero(&mut self, c: E, all: &BTreeSet<Slot>) -> Vec<Slot> {
+        self.clear_settle(c);
+        // a write pressed by an earlier settle seeds its self-removals until reseeded
+        let mut stale = false;
+        for &s in all {
+            if self.it(s).pressed {
+                self.items[s].pressed = false;
+                stale = true;
+            }
+        }
+        if !self.set_active(c, all.iter().copied().collect()) && stale {
+            self.reseed(c);
+        }
+        self.run(c);
+        self.failing(c)
+    }
+
+    /// Clears what component `c`'s last settle marked: what earlier rounds applied, the writes void.
+    fn clear_settle(&mut self, c: E) {
+        let Some(comp) = self.comps.get_mut(&c) else { return };
+        let before = std::mem::take(&mut comp.before);
+        for s in std::mem::take(&mut comp.void) {
+            let id = self.items[s].id;
+            self.void.remove(&id);
+        }
+        for s in before {
+            self.note(s);
+            self.items[s].before = false;
+        }
+    }
+
+    /// The active trusted writes of `c` its walk does not apply.
+    fn failing(&self, c: E) -> Vec<Slot> {
+        self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect()
+    }
+
+    /// `c`'s first round, of the trusted writes `all`, walked in `plain`: its failing writes. With
+    /// `note`, what moved there is noted here as it gave before (`gives_of` reads it).
+    fn plain_round(&mut self, c: E, all: &BTreeSet<Slot>, note: bool) -> BTreeSet<Slot> {
+        let ids: Vec<WriteId> = all.iter().map(|&s| self.it(s).id).collect();
+        let Some(p) = self.plain.as_mut() else { return BTreeSet::new() };
+        let before = p.counts;
+        let (pc, pall) = (p.find(c), ids.iter().filter_map(|id| p.ids.get(id).copied()).collect());
+        let failing: Vec<WriteId> = p.round_zero(pc, &pall).into_iter().map(|s| p.it(s).id).collect();
+        let moved: Vec<(WriteId, bool)> = if note { p.journal.status.iter().map(|(id, was)| (*id, was.is_some_and(|w| w.1))).collect() } else { vec![] };
+        let d = p.counts.since(&before);
+        self.counts.add(&d);
+        for (id, gave) in moved {
+            let Some(&s) = self.ids.get(&id) else { continue };
+            if self.find(self.it(s).e) == c && !self.journal.status.contains_key(&id) {
+                let st = self.status_of(s).map(|x| (x, self.own_gives(s) || gave));
+                self.journal.status.insert(id, st);
+            }
+        }
+        failing.iter().filter_map(|id| self.ids.get(id).copied()).collect()
+    }
+
+    /// Keeps `c`'s first round, just walked here, in `plain` from now on.
+    fn make_plain(&mut self, c: E, all: &BTreeSet<Slot>) {
+        if self.plain.is_some() {
+            // its `c` stands as it was last walked there: walked on to this round
+            self.plain_round(c, all, false);
+        } else {
+            let journal = std::mem::take(&mut self.journal);
+            let p = self.clone();
+            self.journal = journal;
+            self.plain = Some(Box::new(p));
+        }
+        if let Some(comp) = self.comps.get_mut(&c) {
+            comp.plain = true;
+        }
+    }
+
+    /// Reads `c`'s first round here again; `plain` goes once no component reads it.
+    fn unplain(&mut self, c: E) {
+        let Some(comp) = self.comps.get(&c).filter(|x| x.plain) else { return };
+        let slots: Vec<Slot> = comp.order.values().copied().collect();
+        for s in slots {
+            self.note(s);
+        }
+        if let Some(comp) = self.comps.get_mut(&c) {
+            comp.plain = false;
+        }
+        if !self.comps.values().any(|x| x.plain) {
+            self.plain = None;
         }
     }
 
@@ -1165,6 +1318,11 @@ impl Walk {
     /// Thing `t`'s record `expires` (`None`: none): it closes there, every grant it holds
     /// changed from the start.
     pub(super) fn set_expires(&mut self, t: Tid, at: Option<Time>) {
+        self.set_expires_here(t, at);
+        self.mirror(|p| p.set_expires_here(t, at));
+    }
+
+    fn set_expires_here(&mut self, t: Tid, at: Option<Time>) {
         if self.expires.get(&t).copied() == at {
             return;
         }
@@ -1518,6 +1676,12 @@ impl Walk {
     }
 
     fn gives_of(&self, s: Slot) -> bool {
+        let it = self.it(s);
+        self.own_gives(s) || (it.live && self.plain.as_ref().is_some_and(|p| self.comps.get(&self.find(it.e)).is_some_and(|c| c.plain) && p.gives(&it.id)))
+    }
+
+    /// `gives_of` short of the first round `plain` walks.
+    fn own_gives(&self, s: Slot) -> bool {
         let it = self.it(s);
         it.live && (it.how.is_some() || it.ran > 0 || it.before)
     }
