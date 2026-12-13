@@ -2018,7 +2018,10 @@ fn commits_over_one_held_tree_keep_only_what_they_lack() {
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let a = aks()[1].clone();
     let mut w = world_under(params);
-    let map = |n: u64| Value::Map((0..n).map(|i| (Value::Int(i as i64), s(i, 0))).collect());
+    // its last value a paged position of its own, nested in a leaf page: a tree held whole, kept
+    // by no walk
+    let nested = Value::Map((0..100).map(|i| (Value::Int(i as i64), s(i, 1))).collect());
+    let map = |n: u64| Value::Map((0..n).map(|i| (Value::Int(i as i64), if i + 1 == n { nested.clone() } else { s(i, 0) })).collect());
     let forge = |w: &mut World, reroot: Option<Reroot<'_>>| {
         w.lp.advance(1_000);
         let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
@@ -2057,7 +2060,8 @@ fn commits_over_one_held_tree_keep_only_what_they_lack() {
         assert_eq!(e.pending().len() as u64, n);
         kept.push(crate::apply::walks::kept_entries(&e.core.st));
     }
-    // each walk: the page it lacks and the tree it lies in
+    // each walk: the page it lacks and the tree it lies in, not the nested tree it holds whole
+    crate::apply::walks::assert_derived_afresh(&mut w.lp.peers[3].engine);
     assert_eq!(kept, [2 * 3, 2 * 30], "walk entries kept at 3 and 30 commits over {links} links");
 }
 

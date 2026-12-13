@@ -654,9 +654,18 @@ impl Engine {
 
 /// Tests: each kept walk of a pending copy lacks exactly what a walk derived afresh from its
 /// stored copy and the blobs held now lacks, so what a walk lacks is a function of its commit
-/// and the blobs held, whatever order they came in (an open derives it afresh).
+/// and the blobs held, whatever order they came in (an open derives it afresh); and every kept
+/// walk keeps only its frontier: the trees a lacked blob lies in, and those holding them.
 #[cfg(test)]
 pub(crate) fn assert_derived_afresh(e: &mut Engine) {
+    for ((c, s), w) in e.core.ix.walks.iter() {
+        let mut refs: BTreeMap<usize, usize> = BTreeMap::new();
+        for t in w.missing.values().filter_map(|x| x.1.tree()).chain(w.shapes.values().filter_map(|x| x.parent)) {
+            *refs.entry(t).or_default() += 1;
+        }
+        let kept: BTreeMap<usize, usize> = w.shapes.iter().map(|(t, x)| (*t, x.refs)).collect();
+        assert_eq!(kept, refs, "{c:?} {s:?}: trees kept, trees a lacked blob lies in or under");
+    }
     let kept: Vec<((CommitId, Slot), BTreeSet<BlobId>)> = e.core.ix.walks.iter().filter(|(k, _)| !matches!(k.1, Slot::Trees(_))).map(|(k, w)| (*k, w.missing.keys().copied().collect())).collect();
     osis_base::costs::paused(|| {
         osis_base::memo::unrecorded(|| {
