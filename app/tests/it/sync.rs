@@ -181,6 +181,7 @@ fn remote_delete_of_the_open_thing() {
     assert_eq!(a.db.at(n, BODY).get().unwrap(), None, "no resurrection");
 }
 
+// promise: app-engages-any-state
 /// A synced thing may hold anything: wrong types, unknown enum cases. Every read the screens
 /// make treats such an aspect as absent instead of failing the whole screen.
 /// (Not core aspects: a commit whose value does not fit a core type is malformed.)

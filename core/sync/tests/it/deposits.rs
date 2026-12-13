@@ -876,6 +876,7 @@ fn a_flood_of_role_commits_no_side_applies_is_held_whole_and_unlogged_at_a_reade
     assert_eq!(own(&w), 0, "no own entry of them left");
 }
 
+// promise: deposits-only
 // spec/sync-judgement.md §4 Giving a body (a reader's entries go as deposits wherever a stamp it
 // holds is not under the source's head): node 0 writes an ephemeral value, read by node 2 and
 // kept in a blind store by node 1; node 0 rotates the mint admin's write secret (S's derived one moves, S steps) and goes off, with node 2

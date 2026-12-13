@@ -485,6 +485,7 @@ fn pump_dispatcher_runs_callbacks_in_settle() {
     assert_eq!(calls.lock().unwrap().last(), Some(&(id, Some(Value::Int(4)))));
 }
 
+// promise: nothing-discarded
 // spec/versioning.md §2: a commit from a newer format version waits here as parked, and the app
 // hears so once (a `parked` notification, naming the commit): an update may read it. Receiving it again
 // tells nothing new.

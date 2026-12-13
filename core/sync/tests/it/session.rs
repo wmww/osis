@@ -396,6 +396,7 @@ fn routing_by_kind() {
     assert_eq!(Incoming::Proved.to(), Some(To::Opens));
 }
 
+// promise: peer-word-bounded
 // spec/sync-streams.md §1 (Unanswered requests): a peer whose requests received and not answered
 // pass `WINDOW + 2 × MAX_MESSAGE + 4` (frames plus allowances) is closed, without running the one
 // that passes it; answering makes room again.

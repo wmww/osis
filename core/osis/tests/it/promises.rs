@@ -364,7 +364,7 @@ fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
     assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
-// promise: offline-operations
+// promise: offline-operations, no-coordinator
 // A node with no peer online mints, grants, writes, clears, makes a locator, removes a reader and
 // lowers a writer to sync; once its peers are reached, each reads what was done.
 #[test]
@@ -708,7 +708,7 @@ fn ephemeral_writes_converge() {
     assert_eq!(reads(&w), vec![Some(Value::Int(3)); 3]);
 }
 
-// promise: join-laws, determinism
+// promise: join-laws, determinism, no-incidental-dependence
 // One history of writes made apart, delivered in three schedules (all at once; pairwise with a
 // lost message and a restart between; the other pair first): every node reads the same in each.
 #[test]
@@ -753,7 +753,7 @@ fn delivery_order_decides_no_read() {
     }
 }
 
-// promise: tids
+// promise: tids, no-coordinator
 // Three nodes, all offline at one instant of one clock, each mint things: every tid is new, and
 // each thing, shared once they meet, reads as the node that minted it wrote it.
 #[test]
@@ -1792,4 +1792,315 @@ fn a_record_blob_let_go_is_fetched_again_once_its_record_is_awaited() {
     w.quiet();
     w.check();
     assert_eq!(w.read(1, t, 0), Some(v));
+}
+
+/// Node `i` commits `v` at aspect `k` of `t` past its own rules, as a hostile node would
+/// (`Engine::commit_hostile`), and sends the commit as made to each node of `to`, which takes it
+/// as from a peer, judging it (`Ingested::Applied`): the forger's own judgement would serve none
+/// of it. The commit.
+fn forge(w: &World, i: usize, t: Tid, k: &osis::DynamicAspectKey, v: Value, to: &[usize]) -> osis::internals::RawCommitId {
+    let (c, bytes) = osis::internals::with_engine(w.db(i), |e| {
+        let mut m = osis::internals::engine::Mutation::new();
+        m.set(t, k, &v).unwrap();
+        let c = e.commit_hostile(m).unwrap().expect("a commit");
+        (c, e.take_forged(&c).expect("its bytes"))
+    });
+    for &j in to {
+        take(w, j, &bytes, Vec::new(), c);
+    }
+    c
+}
+
+/// Node `j` takes commit `c`'s `bytes` as from a peer and judges it.
+fn take(w: &World, j: usize, bytes: &[u8], blobs: Vec<(osis::internals::base::BlobId, Vec<u8>)>, c: osis::internals::RawCommitId) {
+    osis::internals::with_engine(w.db(j), |e| {
+        let r = e.ingest(bytes, blobs).unwrap();
+        assert!(matches!(r, osis::internals::engine::Ingested::Applied(x) if x == c), "node {j} took {r:?}");
+        e.reexamine().unwrap();
+    });
+}
+
+// promise: hostile-readers
+// A reader commits a write past its own rules, as a hostile node would: it reaches the other
+// nodes, which read none of it; the honest writes before and after read as ever.
+#[test]
+fn a_readers_forged_write_is_read_by_no_one() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    let v = w.write(1, t, 0).unwrap();
+    w.quiet();
+    forge(&w, 2, t, &crate::world::key(0), Value::Int(-1), &[0, 1]);
+    w.quiet();
+    for i in 0..3 {
+        assert_eq!(w.read(i, t, 0), Some(v), "node {i}");
+    }
+    let after = w.write(1, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(2, t, 0), Some(after));
+}
+
+// promise: hostile-writers
+// A writer's write to an admin-only aspect is refused by its own node; committed past its
+// rules, no other node reads it. The admin sees the writer's junk and removes it while it is
+// away; what it writes then reaches no one (principles: the floor for a hostile writer).
+#[test]
+fn a_writer_is_bounded_by_its_role_and_its_removal() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    w.quiet();
+    let admin_only = crate::common::untyped("w:c^.0");
+    let r = crate::common::TestWrites::commit_set(w.db(1), t, admin_only.clone(), &Value::Int(7));
+    assert!(matches!(r, Err(osis::Error::Permission { .. })), "{r:?}");
+    forge(&w, 1, t, &admin_only, Value::Int(7), &[0, 2]);
+    let junk = w.write(1, t, 0).unwrap();
+    w.quiet();
+    for i in [0, 2] {
+        assert_eq!(w.db(i).at(t, admin_only.clone()).get().unwrap(), None, "node {i} reads the forged write");
+    }
+    assert_eq!(w.read(0, t, 0), Some(junk), "the admin sees the writer's writes");
+    w.online(1, false);
+    w.remove(0, t, 1).unwrap();
+    w.run();
+    w.write(1, t, 0).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(0, t, 0), w.read(2, t, 1)), (Some(junk), None), "nothing written after its removal");
+}
+
+// promise: own-verification
+// A write node 1 alone brings node 2 reads. Writer 1, away while the admin removes it, writes;
+// node 2, holding the removal, receives the write from node 1 alone: it judges it by what it
+// holds and reads none of it.
+#[test]
+fn a_write_only_its_removed_writer_carries_is_judged_by_the_receiver() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    w.quiet();
+    w.online(0, false);
+    let before = w.write(1, t, 0).unwrap();
+    w.run();
+    assert_eq!(w.read(2, t, 0), Some(before), "brought by node 1 alone");
+    w.quiet();
+    w.online(1, false);
+    w.remove(0, t, 1).unwrap();
+    w.run();
+    w.online(0, false);
+    let c = new_commit(&mut w, 1, |w| {
+        w.write(1, t, 0).unwrap();
+    });
+    // node 1, told its removal, would hold the write back: it is sent as made
+    let pk = osis::internals::with_engine(w.db(1), |e| e.package(&c).unwrap().expect("its package"));
+    take(&w, 2, &pk.bytes, pk.blobs.clone(), c);
+    assert_eq!(w.read(2, t, 0), Some(before), "node 2 reads node 1's write on its word");
+    w.quiet();
+    w.check();
+}
+
+/// The one commit node `i` makes in `f`.
+fn new_commit(w: &mut World, i: usize, f: impl FnOnce(&mut World)) -> osis::internals::RawCommitId {
+    let ids = |w: &World| osis::internals::with_engine(w.db(i), |e| e.commit_ids().into_iter().collect::<BTreeSet<_>>());
+    let known = ids(w);
+    f(w);
+    let new: Vec<_> = ids(w).difference(&known).copied().collect();
+    assert_eq!(new.len(), 1, "{new:?}");
+    new[0]
+}
+
+// promise: no-combining
+// Writer 1, cut off from the admin, writes and syncs with node 2 alone; the admin, not holding
+// the write, removes node 1. A reader holding the write vouches for nothing (spec/validity.md
+// §2.3 Addenda: a writer's), so the removed writer's write and the reader's holding of it do
+// not combine into a write standing: it falls everywhere. Where node 2 is a writer, its
+// addendum keeps the write.
+#[test]
+fn a_cut_write_a_reader_held_falls_where_a_writers_stands() {
+    for role in [Role::Read, Role::Write] {
+        let (mut w, t) = World::sharing(28, 3, &[Role::Write, role]);
+        w.quiet();
+        w.online(0, false);
+        let v = w.write(1, t, 0).unwrap();
+        w.run();
+        assert_eq!(w.read(2, t, 0), Some(v), "{role:?}");
+        w.online(1, false);
+        w.remove(0, t, 1).unwrap();
+        w.online(0, true);
+        w.run();
+        let want = if role == Role::Write { Some(v) } else { None };
+        assert_eq!((w.read(0, t, 0), w.read(2, t, 0)), (want, want), "{role:?}");
+        w.quiet();
+        w.check();
+    }
+}
+
+// promise: units-for-life
+// A thing's thing unit outlives its rotations: the entries of a write node 2 held under it
+// before node 1's removal (a rotation) it holds there still, beside what was written after;
+// node 2, away for the removal, catches up under the same unit.
+#[test]
+fn a_things_unit_outlives_its_rotations() {
+    use osis::internals::engine::sync::Unit;
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    let first = new_commit(&mut w, 0, |w| {
+        w.write(0, t, 0).unwrap();
+    });
+    w.quiet();
+    let held = |w: &World, i: usize| osis::internals::held_entries(w.db(i), &Unit::thing(t)).unwrap().into_iter().map(|e| e.0).collect::<BTreeSet<_>>();
+    let blobs: BTreeSet<_> = osis::internals::with_engine(w.db(2), |e| e.commit_blobs(&first).unwrap().iter().copied().collect());
+    let before = held(&w, 2);
+    assert!(!blobs.is_empty() && blobs.is_subset(&before));
+    let epochs = |w: &World| osis::internals::with_engine(w.db(0), |e| e.epochs(&t).unwrap().read.epochs().count());
+    let n = epochs(&w);
+    w.online(2, false);
+    w.remove(0, t, 1).unwrap();
+    w.run();
+    let v = w.write(0, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    assert!(epochs(&w) > n, "the removal rotated");
+    assert_eq!(w.read(2, t, 1), Some(v));
+    let after = held(&w, 2);
+    assert!(blobs.is_subset(&after), "the write before the rotation is held under the unit still");
+    assert!(after.difference(&before).count() > 0, "beside the write after");
+    assert!(osis::internals::unit_status(w.db(2)).keys().filter(|u| u.tid == t).all(|u| [Unit::thing(t), Unit::kept(t)].contains(u)));
+}
+
+// promise: transport-blind
+// Node 0, away, takes a new transport key and so a new address (`rotate_peer_address`): its
+// peers reach it again by its dial entries, and nothing above the transport moves: its node
+// thing and role, and what is read; writes made apart meanwhile reach every node.
+#[test]
+fn a_node_at_a_new_address_syncs_as_before() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    let party = w.db(0).node();
+    w.online(0, false);
+    w.db(0).rotate_peer_address().unwrap();
+    let (a, b) = (w.write(0, t, 0).unwrap(), w.write(1, t, 1).unwrap());
+    w.quiet();
+    w.check();
+    assert_eq!((w.db(0).node(), w.db(0).role_on(t).unwrap()), (party, Some(Role::Admin)));
+    for i in 0..3 {
+        assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (Some(a), Some(b)), "node {i}");
+    }
+}
+
+// promise: same-thing-other-cost
+// Node 0 mints t and makes node 1 an admin, which removes node 0: t keeps its tid and what it
+// reads, and node 1 does on it what node 0 did: writes, shares read with node 2 and removes it,
+// node 2 then reading nothing written after.
+#[test]
+fn a_thing_handed_to_another_admin_works_as_one_it_minted() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Admin]);
+    let a = w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.remove(1, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), Some(a));
+    w.share(1, t, 2, Role::Read).unwrap();
+    let b = w.write(1, t, 1).unwrap();
+    w.quiet();
+    assert_eq!((w.read(2, t, 0), w.read(2, t, 1)), (Some(a), Some(b)));
+    w.remove(1, t, 2).unwrap();
+    w.quiet();
+    w.write(1, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert!(!w.log.after_removal.is_empty(), "the check judges the write after");
+}
+
+// promise: same-stuff
+// Node 0 mints u with another thing, g, as its mint admin; it then takes admin on u itself and
+// removes g, so nothing of how u came to exist holds a role on it. u works as any thing: node 0
+// writes, shares read with node 1, which reads, and removes it, node 1 then reading nothing
+// written after.
+#[test]
+fn a_thing_whose_mint_admin_is_gone_works_as_any() {
+    let mut w = World::new(28, 2);
+    let g = w.mint(0).unwrap();
+    w.db(0).set_actor(g, true).unwrap();
+    let me = w.party(0);
+    let u = crate::common::TestWrites::commit_with(w.db(0), |x| {
+        let u = x.create(g, None)?;
+        x.hold(me, u)?;
+        Ok(u)
+    })
+    .unwrap();
+    w.db(0).grant(u, me, Role::Admin, GrantOpts::default()).unwrap();
+    w.db(0).set_role(u, g, None, osis::SetRoleOpts::default()).unwrap();
+    w.log.things.push((u, 0));
+    w.log.roles.entry(u).or_default().insert(0, Role::Admin);
+    w.log.held.insert((u, 0));
+    let a = w.write(0, u, 0).unwrap();
+    w.share(0, u, 1, Role::Read).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, u, 0), Some(a));
+    w.remove(0, u, 1).unwrap();
+    w.quiet();
+    w.write(0, u, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert!(!w.log.after_removal.is_empty(), "the check judges the write after");
+}
+
+// promise: same-stuff
+// A node thing, minted with the node's key, is a thing like any other: its node writes there and
+// shares read on it with another node, which reads it; removed, that node reads nothing written
+// after.
+#[test]
+#[ignore = "issues/node-thing-grants-refused.md"]
+fn a_node_thing_is_shared_like_any_thing() {
+    let mut w = World::new(28, 2);
+    let t = w.party(0);
+    w.log.things.push((t, 0));
+    w.log.roles.entry(t).or_default().insert(0, Role::Admin);
+    w.log.held.insert((t, 0));
+    let a = w.write(0, t, 0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), Some(a));
+    w.remove(0, t, 1).unwrap();
+    w.quiet();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert!(!w.log.after_removal.is_empty(), "the check judges the write after");
+}
+
+// promise: options-keep-property
+// t keeps the history of one aspect for good and purges the other on replace. A writer replaces a
+// marked value at each: a reader lists the replaced one kept, and an attacker holding any node's
+// device recovers the one purged on replace from none (spec/history.md §5, notes/principles.md
+// Options keep their property).
+#[test]
+fn each_history_option_keeps_its_property() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
+    let (kept, gone) = (crate::common::untyped("w:k.0"), crate::common::untyped("w:p.0"));
+    let x = crate::common::setting(&[("w:k.0", osis::History::FOREVER), ("w:p.0", osis::History::PurgeOnReplace)]);
+    crate::common::TestWrites::commit_with(w.db(0), |c| c.at(t, osis::core::RETENTION).set(&x)).unwrap();
+    w.quiet();
+    for i in 0..3 {
+        w.record(i);
+    }
+    let mark = |s: &str| format!("{s}{}", "x".repeat(300));
+    let (k0, p0) = (mark("KEPT-OLD-5b1e"), mark("PURGED-OLD-93ac"));
+    let write = |w: &World, k: &str, p: &str| {
+        crate::common::TestWrites::commit_with(w.db(1), |c| {
+            c.at(t, kept.clone()).set(&Value::Str(k.into()))?;
+            c.at(t, gone.clone()).set(&Value::Str(p.into()))
+        })
+        .unwrap()
+    };
+    write(&w, &k0, &p0);
+    w.quiet();
+    write(&w, "new", "new");
+    w.quiet();
+    let scope = osis::Scope::Aspects(vec![(t, kept.name())]);
+    let page = w.db(2).writes(&scope, &osis::CommitQuery::default()).unwrap();
+    assert!(page.commits.iter().any(|c| matches!(c.at(t, kept.clone()).map(|p| p.body), Some(osis::Body::Held(Some(Value::Str(s)))) if s == k0)), "the kept write is listed");
+    for i in 0..3 {
+        let found = w.forensic(i);
+        let found = |m: &str| found.iter().any(|b| b.windows(16).any(|x| x == &m.as_bytes()[..16]));
+        assert!(!found(&p0), "node {i}: the value purged on replace recovered");
+        assert!(found(&k0), "node {i}: the kept value is held");
+    }
 }

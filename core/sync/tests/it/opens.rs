@@ -661,6 +661,7 @@ fn a_round_sized_before_this_side_opens_is_begun_anew_once_it_opens() {
     assert_eq!(sizes_and_lists(&k.sent()).0, vec![(4, 0)], "K begins the next round at its open");
 }
 
+// promise: own-proof-opens
 // spec/sync-opens.md §4: the sync proof of a step off this side's path proves nothing.
 #[test]
 fn an_older_steps_proof_proves_nothing() {
@@ -915,6 +916,7 @@ fn a_removed_store_served_out_reconnects_flat() {
     assert_eq!(flat(&small), flat(&large));
 }
 
+// promise: own-proof-opens
 // spec/sync-opens.md §5 (Opening: a credential below an outdated open's level replaces it, the units
 // needing that level staying ended): a reader lowered to sync Hits
 // its sync proof, of the head, on its read open outdated by the read rotation; the thing unit, which
@@ -1153,6 +1155,7 @@ fn a_credential_change_costs_per_connection_not_per_unit() {
     assert_eq!(change_with_conns(10, 20), 10 * change_with_conns(10, 2));
 }
 
+// promise: own-proof-opens
 // spec/sync-opens.md §5 (opening): an Offer opens only a unit whose Hit the peer answered with a
 // valid tag: an OK with no valid tag (a hostile answer to a filter's false positive) opens nothing.
 #[test]
@@ -1168,6 +1171,7 @@ fn no_open_of_s_without_a_valid_tag() {
     assert!(!r.open(adv.peer, &S));
 }
 
+// promise: peer-word-bounded
 // spec/wire.md §11.2 (Beacons): a whole filter narrower than its entry count needs (one that
 // would make every beacon a Hit), or additions past the whole one's entries, is answered 2 and
 // closes the connection.

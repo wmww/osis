@@ -91,6 +91,7 @@ fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
     st.read_sync(s, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
+// promise: store-verifies, deposits-only
 // spec/sync-store.md §6 (stamp refusals): a node keeping S in a blind store refuses a bad stamp (1), a stamp
 // under a superseded write key (9), an expired blob (7), an oversized blob, and takes a good one
 // with wrap and stamp (a tombstoned blob ID, 6: `tombstones_end_after_their_lifetime`).
@@ -117,6 +118,7 @@ fn stamped_entries_refused_and_taken() {
     assert_eq!(st.kept_bytes(&b).unwrap().unwrap(), bytes);
 }
 
+// promise: store-verifies
 // spec/sync-judgement.md §6 (stops): at a head whose sync key it holds no box for, a node keeping
 // S unread drops its copy (durable and ephemeral entries, with no deletion event: it deleted
 // nothing) and keeps its path; there it takes no stamped entry (1), deposit (4) or Delete (13),
@@ -476,6 +478,7 @@ fn deposit_answers() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::STORAGE_CAP);
 }
 
+// promise: holding-deletes-nothing
 // spec/sync-deposits.md §1 (deposit budget): one budget per unit for durable and ephemeral
 // deposits alike, at least `64 + 4 ×` the head claim keys' count entries; past it, 5. An entry
 // leaves the budget when stamped or deleted.
@@ -497,6 +500,7 @@ fn deposit_budget() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::OK, "a stamp freed one");
 }
 
+// promise: holding-deletes-nothing
 // spec/sync-store.md §6 (delete opened): a Delete is taken at a node keeping S in a blind store only on a
 // connection where S is open by a credential other than the public's claim key at its head
 // (which anyone computes), else refused whole (8).
@@ -516,6 +520,7 @@ fn delete_needs_a_store_credential() {
     assert!(st.kept_bytes(&b).unwrap().is_none(), "its bytes went with the last entry naming them");
 }
 
+// promise: peer-word-bounded
 // spec/sync-store.md §6 (an item whose entry is not held): a Delete of an entry not held changes
 // nothing: 0 where a tombstone of the blob exists (a repeat, an ephemeral entry's too), else 1. So a peer adds no row for a
 // blob this node does not hold.
@@ -538,6 +543,7 @@ fn delete_of_an_entry_not_held_changes_nothing() {
     assert_eq!(st.take_delete(&s.id, &[del(e)], OPEN, &mut |_, _| Ok(true)).unwrap(), [Code::OK], "a repeat of an ephemeral entry's Delete is idempotent");
 }
 
+// promise: holding-deletes-nothing
 // spec/sync-store.md §6 Delete (one side has the signing key at its head and takes the entry):
 // a Delete is judged by what admitted the entry: a stamped entry by its stamp's write key, a
 // deposit by its deposit key (the sync epoch it is of), and an entry with neither by its blob.

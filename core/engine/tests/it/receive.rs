@@ -315,6 +315,7 @@ fn applies_what_is_held_and_late_delta() {
     }
 }
 
+// promise: nothing-discarded
 // spec/versioning.md §2: an unknown encoding or format version parks the commit as bytes; it
 // is relayed and re-examined (after an upgrade), never rejected; others still apply.
 // spec/versioning.md §2 (park unknown)

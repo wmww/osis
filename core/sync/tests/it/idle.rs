@@ -56,6 +56,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
     costs.iter().filter(|(k, _)| named.contains(k)).map(|(_, n)| n).sum()
 }
 
+// promise: work-proportional
 // spec/sync-streams.md §4 (Costs: bytes that do not grow with the number of units shared;
 // Joining: no join for a member at the stream's cursor), spec/sync-opens.md §5 (filter: additions
 // of the units whose `changed_at` is past `acked_pos`): an idle reconnect of the writer and a
@@ -199,6 +200,7 @@ fn probe_counts() {
     }
 }
 
+// promise: work-proportional
 // spec/sync.md §2 (Work in proportion to change): an idle reconnect's wakes (its dials' and
 // sessions' timers) run no engine transaction, nothing of the engines' being due (fails with
 // every wake ticking the engine).

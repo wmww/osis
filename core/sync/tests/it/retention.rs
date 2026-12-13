@@ -48,6 +48,7 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
+// promise: body-leaves-for-a-reason
 // spec/history.md §4 (keep at least): before a body leaves history it leaves a node only by purge
 // request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
 // a snapshot covering it, is still held at the writer, a reader and the node keeping S in a blind store
@@ -78,6 +79,7 @@ fn a_body_out_of_history_stays_at_a_node_keeping_it_in_a_blind_store_for_the_mar
     assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "deleted at node 1 within MAX_DRIFT of leaving history");
 }
 
+// promise: body-leaves-for-a-reason
 // spec/history.md §4 (Keep bounds; Covered), spec/sync-judgement.md §4 (covered and dropped), spec/sync.md §2:
 // a covered body leaves the stores once out of history and past the margin, by time alone: no
 // later write moves it.

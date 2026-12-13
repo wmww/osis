@@ -567,6 +567,17 @@ fn supersedes_as_the_models() {
     }
 }
 
+// promise: byte-identical
+/// `wire` over every mode's histories: each writer's delta, and snapshots of the state after it,
+/// encode to the bytes of the reference model (core/test/crdt-model, spec/crdt.md implemented
+/// apart) and decode back to themselves.
+#[test]
+fn deltas_and_snapshots_encode_as_the_models() {
+    for k in 0..20 {
+        wire(&case(k).1);
+    }
+}
+
 /// `Fragment::writes`, `holds_owned_write` and `write_ranges` against the model's writes
 /// (`crdt_model::writes`, spec/crdt.md §4.1): every stamp by its origin dot and `ts`, and every
 /// element or entry identity whose record holds its creation (spec/history.md §1, live writes),

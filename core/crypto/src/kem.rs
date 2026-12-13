@@ -346,6 +346,30 @@ mod tests {
         assert_eq!(body, b"payload");
     }
 
+    // promise: sealed-secrets
+    // spec/crypto.md §1; Secrets travel sealed: a box's key needs both shared secrets. Knowing
+    // the X25519 one (an attacker who broke X25519) with any other ML-KEM one, or the other way
+    // round, derives a key that opens nothing.
+    #[test]
+    fn a_box_key_needs_both_shared_secrets() {
+        use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+        let k = KemSecret::derive(&Secret32::from_bytes([5; 32]));
+        let (eph, m) = (Secret32::from_bytes([0x0c; 32]), [0x0d; 32]);
+        let sealed = seal_with(k.public(), b"ad", b"payload", &eph, &m).unwrap();
+        let ss_x = X25519Secret::from_secret(&eph).dh(&k.public().x25519()).unwrap();
+        let (ct_m, ss_m) = encapsulate(k.public(), &m);
+        let ct_x = X25519Secret::from_secret(&eph).public();
+        let other = Secret32::from_bytes([0x0e; 32]);
+        let opens = |x: &Secret32, m: &Secret32| {
+            let material = [&x.expose()[..], &m.expose()[..], &ct_x, &ct_m, &k.public().as_bytes()[..]].concat();
+            let key = blake3::derive_key("osis v1 hybrid kem", &material);
+            chacha20poly1305::XChaCha20Poly1305::new(&key.into()).decrypt(&[0u8; 24].into(), Payload { msg: &sealed[32 + MLKEM_CT_LEN..], aad: b"ad" }).is_ok()
+        };
+        assert!(opens(&ss_x, &ss_m), "both: opens");
+        assert!(!opens(&ss_x, &other), "the X25519 secret alone opens nothing");
+        assert!(!opens(&other, &ss_m), "the ML-KEM secret alone opens nothing");
+    }
+
     const MLKEM_PK_HASH: &str ="fa88246c20b3b266f6dd762098c644f8758af78f1214964c87e50ac969082eb3";
 
     // spec/crypto.md §1, §3: keys that fail validation are rejected at parse.
@@ -411,6 +435,7 @@ mod tests {
         assert!(d.starts_with("KemSecret(KemPublicKey(") && d.ends_with("X25519Secret(..)"), "{d}");
     }
 
+    // promise: sealed-secrets
     // spec/crypto.md §1: hybrid sealed box round trip, layout, and AD/tamper rejection.
     #[test]
     fn hybrid_box() {

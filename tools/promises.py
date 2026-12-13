@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The promise board (notes/test-design.md, The board): every promise in notes/promises.md (each
 line `- [id] **Name**`) as passing (a test names it in a `// promise: <id>` line above its
-`#[test]`), disabled (every test naming it is ignored on an issue) or untested, with its tests.
+`#[test]`), disabled (every test naming it is ignored on an issue), not testable (no test names
+it and its line says `Not testable:`, with how it is checked instead) or untested, with its tests.
 
 Usage: python3 tools/promises.py
 tools/policy.py runs `check`: it fails a test naming an id notes/promises.md lacks."""
@@ -15,19 +16,20 @@ IGNORE = re.compile(r'#\[ignore = "(issues/[^"]+)"\]')
 
 
 def promises():
+    """{id: (name, whether its line says `Not testable:`)}, the first line of each id."""
     out = {}
     with open(os.path.join(ROOT, "notes/promises.md")) as f:
         for line in f:
             m = PROMISE.match(line)
             if m:
-                out.setdefault(m.group(1), m.group(2))
+                out.setdefault(m.group(1), (m.group(2), "Not testable:" in line))
     return out
 
 
 def tagged():
-    """{id: [(test, file, issue or None)]} over every .rs file under core/."""
+    """{id: [(test, file, issue or None)]} over every .rs file under core/, app/ and libs/."""
     out = {}
-    for d, _, files in os.walk(os.path.join(ROOT, "core")):
+    for d, _, files in (x for top in ("core", "app", "libs") for x in os.walk(os.path.join(ROOT, top))):
         rel = os.path.relpath(d, ROOT)
         if "/target" in rel or "/." in rel:
             continue
@@ -66,21 +68,21 @@ def check():
 
 def main():
     ps, ts = promises(), tagged()
-    rows = {"passing": [], "disabled": [], "untested": []}
+    rows = {"passing": [], "disabled": [], "not testable": [], "untested": []}
     for pid in ps:
         tests = ts.get(pid, [])
         if not tests:
-            rows["untested"].append(pid)
+            rows["not testable" if ps[pid][1] else "untested"].append(pid)
         elif all(issue for _, _, issue in tests):
             rows["disabled"].append(pid)
         else:
             rows["passing"].append(pid)
-    for kind in ("passing", "disabled", "untested"):
+    for kind in rows:
         print(f"{kind}: {len(rows[kind])}")
         for pid in rows[kind]:
             tests = ts.get(pid, [])
             shown = ", ".join(f"{t}" + (f" ({i})" if i else "") for t, _, i in tests)
-            print(f"  [{pid}] {ps[pid]}" + (f": {shown}" if shown else ""))
+            print(f"  [{pid}] {ps[pid][0]}" + (f": {shown}" if shown else ""))
     for e in check():
         print(e)
 
