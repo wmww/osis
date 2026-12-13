@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, cutepoch, netstream, netshared, opensrestore, openswants
+#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, cutepoch, neverheld, netstream, netshared, opensrestore, openswants
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -109,6 +109,13 @@ instances=(
   "cutepoch keys CutEpoch CE_cut.cfg fail:Kept"             # spec/keys.md §9 Taken in for writes (unbacked; CE_any, the rule, passes by hand): negative control: only a cut's epoch taken in: a removed writer's rotation stamped after its removal loses the write
   "cutepoch keys CutEpoch CE_carryall.cfg fail:Bound"        # negative control: history carrying every unbacked epoch held: a removed writer's rotations alone grow it
   "cutepoch keys CutEpoch CE_probe.cfg fail:Probe"           # probe: an honest write under the removed writer's epoch is read where the removal is held
+  "neverheld keys NeverHeld NH_fix4.cfg pass"               # notes/never-held.md: the rule (4 writes; NH_fix, 5 writes, by hand)
+  "neverheld keys NeverHeld NHC_fix_nopass.cfg fail:Bound"   # negative control: judged at once: a mint admin's reader derives on the record before the lowering opens
+  "neverheld keys NeverHeld NHC_fix_now.cfg fail:QSecrets"   # negative control: coverage by roles now: a derived-role reader of M is never served the lowering
+  "neverheld keys NeverHeld NHC_main.cfg fail:Bound"         # today: takes on what it opened so far
+  "neverheld keys NeverHeld NHC_third.cfg fail:Bound"        # the third option: drop whole, no gate
+  "neverheld keys NeverHeld NHC_gate1.cfg fail:Bound"        # the direction as built: judged on what opened before deriving
+  "neverheld keys NeverHeld NHC_two_narrow.cfg fail:Latency" # option a: read only after a second pass
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
@@ -227,7 +234,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensrestore|openswants [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|cutepoch|neverheld|netstream|netshared|opensrestore|openswants [cfg...]" >&2
   exit 2
 fi
 
