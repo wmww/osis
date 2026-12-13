@@ -4,11 +4,13 @@
 //! computation over the state it reads (the view's copy at the read's time, or the live state at
 //! the writer's). Values are small, so a key often changes and changes back; rows read the time
 //! from a value-set point on, so refreshes narrow them in place; prefixes are first read at random
-//! points, by the writer or a view.
+//! points, by the writer or a view. An `Effects` follows some of the derived values at the writer:
+//! after each `due` and the settles of what it gave, every followed value is what a fresh
+//! computation gives, and a follower saying nothing may be due (`may_be_due`) has nothing stale.
 
 #![allow(clippy::unwrap_used)]
 
-use super::{Clock, Cutoff, Due, Horizon, Memo, Stamped, Stamps};
+use super::{Clock, Cutoff, Due, Effects, Horizon, Memo, Stamped, Stamps};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -79,7 +81,7 @@ struct Live {
     double: Memo<u8, u32>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 enum Q {
     Row(u8),
     Pair(u8),
@@ -201,6 +203,9 @@ fn run(seed: u64, steps: usize) {
     let mut now = 100u64;
     live.clock.set(now);
     let mut views: Vec<(Arc<Horizon>, World)> = Vec::new();
+    let mut fx: Effects<Q, u32> = Effects::new("sim effects");
+    // each followed value as last settled
+    let mut kept: BTreeMap<Q, u32> = BTreeMap::new();
     for step in 0..steps {
         let k = next(u64::from(N)) as u8;
         let q = match next(7) {
@@ -213,6 +218,28 @@ fn run(seed: u64, steps: usize) {
             _ => Q::Double(k),
         };
         let at = format!("seed {seed} step {step}");
+        match next(6) {
+            0 => fx.want(q),
+            1 => {
+                fx.unwant(&q);
+                kept.remove(&q);
+            }
+            2 | 3 => {
+                let quiet = !fx.may_be_due();
+                for k in fx.due() {
+                    assert!(!quiet, "{at}: {k:?} due though nothing may be");
+                    if let Some((_, v)) = fx.settle(&k, || live.ask(k)) {
+                        kept.insert(k, v);
+                    }
+                }
+                let w = live.world();
+                for (k, v) in &kept {
+                    assert_eq!(*v, fresh(&w, now, *k), "{at}: followed {k:?} at {now}");
+                    assert!(fx.current(k).is_none_or(|c| c == *v), "{at}: current {k:?}");
+                }
+            }
+            _ => {}
+        }
         match next(16) {
             0..=2 => {
                 live.m.insert(k, next(3) as u8);

@@ -1910,11 +1910,18 @@ struct ClockCell {
     /// The interval ends ahead of followed keys (`Effects` settles): when the writer's time
     /// next moves something it acts on (`next`).
     wakes: Mutex<std::collections::BTreeSet<u64>>,
+    /// How many times a cutoff row reading it narrowed its start in place (`row_moves`), and the
+    /// latest start one narrowed to: what a follower's `due` checks every key by (`Timed`).
+    narrowed: Mutex<(u64, u64)>,
 }
 
 impl ClockCell {
-    fn new(now: u64, wakes: std::collections::BTreeSet<u64>) -> ClockCell {
-        ClockCell { now: AtomicU64::new(now), wakes: Mutex::new(wakes) }
+    fn new(now: u64, wakes: std::collections::BTreeSet<u64>, narrowed: (u64, u64)) -> ClockCell {
+        ClockCell { now: AtomicU64::new(now), wakes: Mutex::new(wakes), narrowed: Mutex::new(narrowed) }
+    }
+
+    fn copy(&self) -> ClockCell {
+        ClockCell::new(self.now.load(Ordering::Acquire), lock(&self.wakes).clone(), *lock(&self.narrowed))
     }
 }
 
@@ -1933,7 +1940,7 @@ fn judged(c: &Arc<ClockCell>) -> u64 {
 /// A clock of the world being copied (`crate::copying`), as `copied` gives a table.
 fn copied_clock(c: &Arc<ClockCell>) -> Arc<ClockCell> {
     match crate::copying::in_copy() {
-        true => crate::copying::remap(c, |c| ClockCell::new(c.now.load(Ordering::Acquire), lock(&c.wakes).clone())),
+        true => crate::copying::remap(c, |c| c.copy()),
         false => c.clone(),
     }
 }
@@ -1990,6 +1997,16 @@ fn row_moves(old: &[Span], now: &[Span]) -> bool {
     old.len() != now.len() || now.iter().any(|n| !old.iter().any(|o| o.same_clock(n) && o.whole == n.whole && o.end() == n.end() && o.from <= n.from))
 }
 
+/// A row kept in place from spans `old` to `now` (`row_moves` false): each clock it starts later
+/// on counts the narrowing (`ClockCell::narrowed`). A reader copied the old start, so no index
+/// of a follower names the new one: its `due` checks every key while judging before it.
+fn narrowed(old: &[Span], now: &[Span]) {
+    for n in now.iter().filter(|n| old.iter().any(|o| o.same_clock(n) && o.from < n.from)) {
+        let mut x = lock(&n.clock.narrowed);
+        *x = (x.0 + 1, x.1.max(n.from));
+    }
+}
+
 /// The memo computing on this thread, if any, holds only from `from` to `to` on clock `c`
 /// (`whole`: at `from` alone).
 fn record_span(c: &Arc<ClockCell>, from: u64, to: u64, whole: bool) {
@@ -2021,7 +2038,7 @@ fn depend_spans(spans: &[Span]) {
 
 impl Default for Clock {
     fn default() -> Clock {
-        Clock(Arc::new(ClockCell::new(0, Default::default())))
+        Clock(Arc::new(ClockCell::new(0, Default::default(), (0, 0))))
     }
 }
 
@@ -2031,7 +2048,7 @@ impl Clone for Clock {
     fn clone(&self) -> Clock {
         match crate::copying::in_copy() {
             true => Clock(copied_clock(&self.0)),
-            false => Clock(Arc::new(ClockCell::new(self.0.now.load(Ordering::Acquire), lock(&self.0.wakes).clone()))),
+            false => Clock(Arc::new(self.0.copy())),
         }
     }
 }

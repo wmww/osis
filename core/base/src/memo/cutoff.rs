@@ -2,7 +2,7 @@
 //! does, not when what it read moved to the same value.
 
 use super::effects::Moved;
-use super::{Due, Effects, Horizon, Ids, Lazy, Quiet, Span, Stamped, Unrecorded, depend_spans, hash, lock, reading, recorded_frame, row_moves, spans_hold, writes};
+use super::{Due, Effects, Horizon, Ids, Lazy, Quiet, Span, Stamped, Unrecorded, depend_spans, hash, lock, narrowed, reading, recorded_frame, row_moves, spans_hold, writes};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
@@ -232,7 +232,8 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
                 None => return false,
             },
         };
-        let interval = row_moves(all.get(&h).map(|s| &**s).unwrap_or_default(), &spans);
+        let old = all.get(&h).map(|s| &**s).unwrap_or_default();
+        let interval = row_moves(old, &spans);
         let moved = match rows.map.get(k) == Some(&value) {
             false => {
                 rows.insert(k.clone(), value);
@@ -242,7 +243,10 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
                 rows.replace(k.clone(), value);
                 true
             }
-            true => false,
+            true => {
+                narrowed(old, &spans);
+                false
+            }
         };
         match spans.is_empty() {
             true => all.remove(&h),
@@ -454,8 +458,8 @@ mod tests {
 
     // notes/engine.md, Per-key rows. A row refreshed to the
     // same value whose interval only starts later narrows in place: its readers keep their
-    // answers; set back before the new start, a follower over it is due and a memo over it
-    // derives again.
+    // answers; set back before the new start, a follower over it is due (one that judged nothing
+    // while the clock stood ahead too) and a memo over it derives again.
     #[test]
     fn a_row_refreshed_to_a_later_start_narrows_in_place() {
         let mut clock = Clock::default();
@@ -480,6 +484,12 @@ mod tests {
         e.want(1);
         e.due();
         e.settle(&1, || row(&m, &clock));
+        let mut f: Effects<u8, bool> = Effects::new("test follower away");
+        f.want(1);
+        f.due();
+        f.settle(&1, || row(&m, &clock));
+        clock.set(110);
+        assert!(f.due().is_empty());
         assert!(ask(&m, &clock));
         clock.set(150);
         m.insert(1, 11);
@@ -490,6 +500,7 @@ mod tests {
         assert_eq!(runs.get(), 0, "the reader holds");
         clock.set(120);
         assert_eq!(e.due(), [1], "set back before the row's start: the follower is due");
+        assert_eq!(f.due(), [1], "past its last due, before the start narrowed to while it judged nothing");
         assert!(ask(&m, &clock));
         assert_eq!(runs.get(), 1, "before the row's start: the reader derives again");
     }

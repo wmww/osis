@@ -58,9 +58,11 @@ pub struct Effects<K, V> {
 
 /// The followed keys (by `seq`) whose last values hold over an interval of one clock, by its
 /// ends and starts: a key is due once the judging time is at or past its end, or before its
-/// start (settled at a later judging time, or the clock set back). A judging time before the
-/// last one seen (the clock set back) may be due every key: a cutoff row a key read may have
-/// narrowed its start in place since (`Cutoff::refresh_in`), so each is checked again.
+/// start (settled at a later judging time, or the clock set back). A cutoff row a key read may
+/// have narrowed its start in place (`Cutoff::refresh_in`), past the start the key copied, at any
+/// time at or before the judging time then: so a judging time before the last one seen (the
+/// clock set back), or before a start narrowed to since the last `due` (narrowed while the clock
+/// stood ahead, or judged ahead), may be due every key, and each is checked again.
 #[derive(Clone)]
 struct Timed {
     clock: Arc<ClockCell>,
@@ -68,13 +70,28 @@ struct Timed {
     starts: BTreeSet<(u64, u64)>,
     /// The judging time at the last `due` or settle.
     seen: u64,
+    /// The clock's count of narrowings at the last `due` (`ClockCell::narrowed`).
+    narrowed: u64,
 }
 
 impl Timed {
-    /// The keys whose intervals the judging time is out of now, and every key if it went back.
+    fn new(clock: Arc<ClockCell>) -> Timed {
+        let narrowed = lock(&clock.narrowed).0;
+        Timed { clock, ends: BTreeSet::new(), starts: BTreeSet::new(), seen: 0, narrowed }
+    }
+
+    /// Whether a start a key copied may have been narrowed past judging time `t` since the last
+    /// `due`: every key is checked.
+    fn back(&self, t: u64) -> bool {
+        let n = *lock(&self.clock.narrowed);
+        t < self.seen || n.0 != self.narrowed && t < n.1
+    }
+
+    /// The keys whose intervals the judging time is out of now, and every key if it went back
+    /// (`back`).
     fn left(&self) -> Vec<u64> {
         let t = judged(&self.clock);
-        if t < self.seen {
+        if self.back(t) {
             return self.ends.iter().map(|(_, n)| *n).collect();
         }
         let ended = self.ends.range(..=(t, u64::MAX)).map(|(_, n)| *n);
@@ -85,7 +102,7 @@ impl Timed {
     /// Whether some key's interval the judging time is out of, or it went back.
     fn any_left(&self) -> bool {
         let t = judged(&self.clock);
-        t < self.seen || self.ends.first().is_some_and(|(e, _)| *e <= t) || self.starts.last().is_some_and(|(s, _)| *s > t)
+        self.back(t) || self.ends.first().is_some_and(|(e, _)| *e <= t) || self.starts.last().is_some_and(|(s, _)| *s > t)
     }
 }
 
@@ -361,6 +378,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             for t in self.clocks.values_mut() {
                 maybe.extend(t.left());
                 t.seen = judged(&t.clock);
+                t.narrowed = lock(&t.clock.narrowed).0;
             }
         }
         // per container a prune moved buckets of since the marks (and nothing moved whole), the
@@ -629,7 +647,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// writer acts on the key when the time leaves it).
     fn index_spans(&mut self, k: u64, spans: &[Span]) {
         for s in spans {
-            let t = self.clocks.entry(Arc::as_ptr(&s.clock) as usize).or_insert_with(|| Timed { clock: s.clock.clone(), ends: BTreeSet::new(), starts: BTreeSet::new(), seen: 0 });
+            let t = self.clocks.entry(Arc::as_ptr(&s.clock) as usize).or_insert_with(|| Timed::new(s.clock.clone()));
             t.seen = t.seen.max(judged(&s.clock));
             t.ends.insert((s.end(), k));
             if s.from > 0 {
