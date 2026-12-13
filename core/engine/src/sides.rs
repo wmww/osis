@@ -1167,6 +1167,28 @@ mod tests {
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
     }
 
+    // spec/validity.md §5.2 The counter-removal is a side: X's removal of H (L) and H's
+    // counter-removal R, whose seeds take L, are one fork, listed once at every node as R's: at
+    // H (its own, trusted), at X (L its own among R's seeds: the holder's side) and at peer 0
+    // (no order). H choosing the holder's side reads L applied, as X does; still one fork.
+    #[test]
+    fn the_counter_removal_is_the_holder_side_of_one_fork() {
+        let (mut lp, g, tids) = removed_h();
+        lp.advance(1_000);
+        counter_removal(&mut lp, 1, g, tids[2]);
+        lp.sync_all().unwrap();
+        let listed = |lp: &LocalPeer, i: usize| lp.peers[i].engine.forks(64).0.into_iter().map(|d| (d.author, d.holder, d.side.map(|s| s.trust))).collect::<Vec<_>>();
+        let r = |side| vec![(tids[1], Holder::Thing(tids[2]), side)];
+        assert_eq!((listed(&lp, 0), listed(&lp, 1), listed(&lp, 2)), (r(None), r(Some(true)), r(Some(false))));
+        let d = lp.peers[1].engine.forks(64).0.remove(0);
+        lp.peers[1].engine.choose(d.commit, d.op, d.holder, false).unwrap();
+        for i in [1, 2] {
+            let r = lp.peers[i].engine.roster(&g);
+            assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer {i}: L applies: {r:?}");
+        }
+        assert_eq!(listed(&lp, 1), r(Some(false)));
+    }
+
     // spec/validity.md §5.2 Its own: H records its removal of X (R) trusted as it makes it,
     // with no fork yet; it is no fork to list. X's removal of H (L), made earlier without seeing
     // R, then arrives: a seed of R, so H stands, and the fork is told then, trusted. Fails where

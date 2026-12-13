@@ -13,7 +13,8 @@ pub enum Side {
     /// Of a removal: its author, so the removal counts, and what the holder wrote that the
     /// author had not seen does not.
     Author,
-    /// Of a removal: the removed holder, so the removal does not count.
+    /// Of a removal: the removed holder, so the removal does not count, and the holder's own
+    /// removal of the author it left out (a counter-removal) does: one fork, two sides.
     Holder,
 }
 
