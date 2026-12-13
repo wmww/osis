@@ -101,7 +101,10 @@ impl Engine {
         let ts = osis_base::Ts::make(self.core.now(), 0).unwrap_or_default();
         // the target is the link text's word: K's grant on it held first (step 3)
         let on_target = self.roster(&link.target).get(&link.k).is_some_and(|e| e.alive_at(Some(ts)));
-        on_target && self.roster(&link.k).get(&l).is_some_and(|e| e.alive_at(Some(ts)))
+        let Some(role) = self.roster(&link.k).get(&l).filter(|e| on_target && e.alive_at(Some(ts))).map(|e| e.role) else { return false };
+        // the join boxes K's current secret of each role up to L's: read through the memo, so
+        // their arrival makes a waiting redeem due
+        self.epochs(&link.k).is_some_and(|e| roles_up_to(role).into_iter().all(|r| e.role(r).current().iter().any(|x| e.role(r).secret(x).is_some())))
     }
 
     fn redeem_in(&mut self, l: Tid, link: &ShareLink, grantee: Tid, single_use: bool) -> Result<Done> {

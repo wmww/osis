@@ -222,24 +222,53 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
-// spec/links.md §2 (Redeem): the join is written once K's keyset is here, which K's
-// unit brings after L's grant. A sharer whose keyset has not come (here, its blobs refused as
-// they arrive, `Core::open_fault`) leaves the redeem waiting: the join's refusal is that redeem's
-// alone, so the node stays open (else that order of arrival closed it at every step).
-#[test]
-fn a_redeem_whose_keyset_has_not_come_waits_with_the_node_open() {
+/// `redeeming(false)` with K's keyset refused at node 1 as it arrives (`Core::open_fault`), stepped
+/// until L's grant is there and a minute on, without `run`'s checks (a must-hold body is
+/// refused): the world, the link and when the redeem began.
+fn keyset_refused() -> (World, ShareLink, osis_base::Time) {
     use osis_schema::core_types::KEYS;
     let (mut w, link) = redeeming(false);
+    let start = w.now();
     // K's keyset: the commit writing its `keys.0` (its minting)
     let e0 = w.engine(0);
     let cs: Vec<_> = e0.commit_ids().into_iter().filter(|c| e0.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == link.k && a.ak == KEYS.name()))).collect();
     let blobs = cs.iter().flat_map(|c| e0.commit_blobs(c).unwrap().to_vec()).collect();
     w.engine(1).core.open_fault = blobs;
-    // to quiet, without `run`'s checks: a must-hold body is refused here
-    while w.step_or_wake() {}
+    let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
+    while !w.engine(1).roster(&link.k).contains_key(&l) && w.step_or_wake() {}
+    w.advance(60_000);
     assert_eq!(w.closes, 0, "no step failed");
-    assert!(w.engine(1).redeemable(&link), "L's grant is here");
-    assert_eq!(w.redeem(1, &link), Waiting::Pending, "no join without K's keyset");
+    assert!(w.engine(1).roster(&link.k).contains_key(&l), "L's grant is here");
+    (w, link, start)
+}
+
+// spec/links.md §2 (Redeem): the join is written once K's keyset is here, which K's unit brings
+// after L's grant; until then the redeem waits with the node open (a refused join would close it
+// at every step). Once the keyset comes (started again, the node fetches it anew) the redeem
+// joins, within the follow time.
+#[test]
+fn a_redeem_whose_keyset_has_not_come_waits_and_joins_once_it_does() {
+    let (mut w, link, start) = keyset_refused();
+    assert!(!w.engine(1).redeemable(&link), "no join without K's keyset");
+    assert!(w.node(1).node.redeeming(&link.k), "waiting");
+    w.power_off(1);
+    w.power_on(1);
+    let a1 = w.node(1).account.unwrap();
+    while !w.engine(1).roster(&link.k).contains_key(&a1) && w.step_or_wake() {}
+    assert!(w.engine(1).roster(&link.k).contains_key(&a1), "joined once the keyset came");
+    assert!(w.now().0 - start.0 < osis_sync::types::FOLLOW_LINK_MS, "within the follow time");
+    w.run();
+}
+
+// spec/links.md §2 (A redeemer not joined: only it stops at its node's follow time): a redeem
+// whose keyset never comes ends at its follow time (fails with `Engine::redeemable` blind to the
+// keyset: the redeem tries the join, is refused, and waits for good on what it read).
+#[test]
+fn a_redeem_whose_keyset_never_comes_ends_at_its_follow_time() {
+    let (mut w, link, start) = keyset_refused();
+    while w.step_or_wake() {}
+    assert!(!w.node(1).node.redeeming(&link.k), "given up");
+    assert!(w.now().0 - start.0 >= osis_sync::types::FOLLOW_LINK_MS, "not before its follow time");
 }
 
 // spec/links.md §2 (First contact): a sharer that answers within the follow time is joined
