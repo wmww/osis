@@ -2047,7 +2047,6 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
 // shares read on it with another node, which reads it; removed, that node reads nothing written
 // after.
 #[test]
-#[ignore = "issues/node-thing-grants-refused.md"]
 fn a_node_thing_is_shared_like_any_thing() {
     let mut w = World::new(28, 2);
     let t = w.party(0);

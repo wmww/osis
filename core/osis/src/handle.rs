@@ -719,7 +719,7 @@ impl ReadOnly {
     /// This node's own thing, the node thing: what it signs as and holds roles as, and what holds
     /// what this node keeps (`Write::hold(node(), t)`: this node alone syncs and keeps `t` so) and
     /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
-    /// other node reads it: its readers see its roles alone. Its writes beside others in a
+    /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
     /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
     /// in one write with its strong. A thin client: its node's.
     pub fn node(&self) -> Tid {
