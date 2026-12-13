@@ -195,6 +195,52 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
     seeds.iter().any(|s| c.fresh.contains(s) && core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote))
 }
 
+/// The ID a lowering not yet written stands under in a trial walk (`own_spans`).
+const TRIAL: CommitId = CommitId([0xff; 32]);
+
+impl Core {
+    /// The spans of lowering `r`'s writes (`Timeline::span`) in this node's walk over what it
+    /// holds with `r` added (under `TRIAL`, its own ID unread), trusted beside its trust set as
+    /// its own (spec/validity.md §5.2 Its own): what the writers' rule reads before `r` is
+    /// written (`Engine::writers_list`).
+    pub(crate) fn own_spans(&self, mut r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Span> {
+        own_spans(self, {
+            r.id = TRIAL;
+            r
+        })
+    }
+}
+
+fn own_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Span> {
+    struct With<'a> {
+        core: &'a Core,
+        r: osis_perm::Held,
+    }
+    impl osis_perm::HeldSet for With<'_> {
+        fn created(&self, t: &Tid) -> Option<osis_base::CreationRecord> {
+            osis_perm::HeldSet::created(self.core, t)
+        }
+        fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
+            let mut out = osis_perm::HeldSet::signed_as(self.core, author);
+            if *author == self.r.author {
+                out.push(self.r.id);
+            }
+            out
+        }
+        fn commit(&self, id: &CommitId) -> Option<osis_perm::Held> {
+            if *id == self.r.id { Some(self.r.clone()) } else { osis_perm::HeldSet::commit(self.core, id) }
+        }
+    }
+    let writes: Vec<osis_perm::WriteId> = (0..r.ops.len()).map(|k| osis_perm::WriteId(r.id, k as u32)).collect();
+    let held = osis_perm::Held { id: r.id, ts: r.ts, author: r.author, key: r.key, parts: Vec::new(), role: Some(std::sync::Arc::new(r)), carriers: Vec::new() };
+    let mut tl: osis_perm::Timeline = (**core.timelines()).clone();
+    let mut trust = tl.trust();
+    trust.extend(writes.iter().copied());
+    tl.set_trust(&trust);
+    tl.update(&With { core, r: held }, &std::iter::once(TRIAL).collect(), &BTreeSet::new());
+    writes.iter().map(|w| tl.span(w)).collect()
+}
+
 /// Records this node's fork lowerings and what its reading defeats of them (spec/validity.md
 /// §5.4, `Indexes::forks`, `Indexes::defeated`): the commits of the fork lowerings of its forks
 /// (each recorded trusted write with a seed, each fork: `forks`, else found afresh), and

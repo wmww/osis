@@ -133,7 +133,7 @@ impl Engine {
     /// no grant writes all named; those with grant writes all named where, so named, every
     /// lowering of `ops` has an unbounded span; else each, in the order received, named where
     /// no lowering's span with it named is nothing or shorter than without it. Spans are read in
-    /// this node's own walk over what it holds, trusting the lowering (`trial_spans`). Cost: a
+    /// this node's own walk over what it holds, trusting the lowering (`Core::own_spans`). Cost: a
     /// timeline copy and walk per grant-class commit, only where a span is bounded.
     pub(crate) fn writers_list(&self, target: Tid, ops: &[osis_perm::GrantOp], list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
         let core = &self.core;
@@ -151,46 +151,11 @@ impl Engine {
         let (mut classed, base): (Vec<CommitId>, Vec<CommitId>) = list.into_iter().partition(|c| tl.role_commit(c).is_some());
         classed.sort_by_key(|c| (core.ix.commits.get(c).map(|m| m.received), *c));
         let spans = |l: &[CommitId]| {
-            let r = osis_perm::RoleCommit { id: TRIAL, ts, author: who, key, listed: listed.clone(), direct, frontier: Some(std::sync::Arc::new(osis_perm::Frontier::new(l.iter().copied()))), ops: ops.to_vec() };
-            trial_spans(core, r).into_iter().zip(&lowering).filter(|(_, l)| **l).map(|(s, _)| s).collect::<Vec<_>>()
+            let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: who, key, listed: listed.clone(), direct, frontier: Some(std::sync::Arc::new(osis_perm::Frontier::new(l.iter().copied()))), ops: ops.to_vec() };
+            core.own_spans(r).into_iter().zip(&lowering).filter(|(_, l)| **l).map(|(s, _)| s).collect::<Vec<_>>()
         };
         writers_keep(base, &classed, spans).into_iter().collect()
     }
-}
-
-/// The ID a lowering not yet written stands under in a trial walk (`trial_spans`).
-const TRIAL: CommitId = CommitId([0xff; 32]);
-
-/// The spans of lowering `r`'s writes (`Timeline::span`) in this node's walk over what it holds
-/// with `r` added, trusted beside its trust set.
-fn trial_spans(core: &Core, r: osis_perm::RoleCommit) -> Vec<osis_perm::paths::Span> {
-    struct With<'a> {
-        core: &'a Core,
-        r: osis_perm::Held,
-    }
-    impl osis_perm::HeldSet for With<'_> {
-        fn created(&self, t: &Tid) -> Option<osis_base::CreationRecord> {
-            osis_perm::HeldSet::created(self.core, t)
-        }
-        fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
-            let mut out = osis_perm::HeldSet::signed_as(self.core, author);
-            if *author == self.r.author {
-                out.push(self.r.id);
-            }
-            out
-        }
-        fn commit(&self, id: &CommitId) -> Option<osis_perm::Held> {
-            if *id == self.r.id { Some(self.r.clone()) } else { osis_perm::HeldSet::commit(self.core, id) }
-        }
-    }
-    let writes: Vec<osis_perm::WriteId> = (0..r.ops.len()).map(|k| osis_perm::WriteId(r.id, k as u32)).collect();
-    let held = osis_perm::Held { id: r.id, ts: r.ts, author: r.author, key: r.key, parts: Vec::new(), role: Some(std::sync::Arc::new(r)), carriers: Vec::new() };
-    let mut tl: osis_perm::Timeline = (**core.timelines()).clone();
-    let mut trust = tl.trust();
-    trust.extend(writes.iter().copied());
-    tl.set_trust(&trust);
-    tl.update(&With { core, r: held }, &BTreeSet::from([TRIAL]), &BTreeSet::new());
-    writes.iter().map(|w| tl.span(w)).collect()
 }
 
 /// L3's procedure (notes/write-path.md §1) over `base` (named whatever) and `classed` (in the order
