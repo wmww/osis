@@ -48,7 +48,7 @@ fn held(w: &World, s: &Unit, b: &BlobId) -> bool {
 // spec/sync-store.md §6 Delete, spec/history.md §8 At stores: node 2, a writer, holds the head
 // write key node 1's store takes Deletes by. Node 0 lowers node 2 to read: the lowering rotates
 // write and moves node 1's head, so node 2's Delete by its old write key, even of its own write
-// purgeable by its author, answers 9 (an earlier head's key) and the blob stays; node 0's Delete by
+// purgeable by its author, answers 1 (no head write key signs it) and the blob stays; node 0's Delete by
 // the new head write key takes it. Fails with a store taking a write key its head no longer
 // holds.
 #[test]
@@ -63,7 +63,7 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let _ = play(&mut w, &[Lower(0, 0, Holder::Node(2), Gives::Reads), Run], String::new());
     assert_ne!(w.store(1).head_id(&s).unwrap(), head, "the head moved");
     assert!(head_keys(&mut w, 2, t, &s).write.is_none(), "node 2 holds no head write key");
-    assert_eq!(take(&mut w, &s, DeleteItem::sign(&old, &s.name(), b, None)), Code::NOT_HEAD_KEY);
+    assert_eq!(take(&mut w, &s, DeleteItem::sign(&old, &s.name(), b, None)), Code::REFUSED);
     assert!(held(&w, &s, &b), "the blob stays");
     let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
     assert_eq!(take(&mut w, &s, DeleteItem::sign(&admin, &s.name(), b, None)), Code::OK);

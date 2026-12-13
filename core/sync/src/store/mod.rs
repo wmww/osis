@@ -1245,7 +1245,6 @@ impl Store {
         let tomb = || Removal::Tomb(Tombstone { at: now, deleted: true, note: Vec::new() });
         let out = g.write(|t, env| {
             let Some(head) = head::head(t, env, s)?.filter(|_| !unheld) else { return Ok(vec![Code::UNKNOWN_UNIT; items.len()]) };
-            let before = head::kept(t, env, s)?.and_then(|k| k.before.clone());
             let mut out = Vec::with_capacity(items.len());
             for d in items {
                 let b = d.blob;
@@ -1282,8 +1281,6 @@ impl Store {
                     } else {
                         Code::REFUSED
                     }
-                } else if before.as_deref().is_some_and(|h| d.verify(&s.name(), h).is_ok()) {
-                    Code::NOT_HEAD_KEY
                 } else {
                     Code::REFUSED
                 };
