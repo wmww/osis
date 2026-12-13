@@ -4233,3 +4233,23 @@ fn a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again() {
         assert_eq!(forks(&w, &once, &View::all(&w)).is_empty(), contested);
     }
 }
+
+/// The world of `a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again` with X
+/// lowering N5 to write and H's lowering of X naming nothing: it drops X's leave, and the void
+/// lowering with it, so no later pass applies it (spec/validity.md §1.4: a void part is put in
+/// question as any). Where a void verdict shields its part from drops, the pass after the leave
+/// falls judges it again and it applies, though H's list left it out.
+#[test]
+fn a_void_lowering_a_later_lowering_leaves_out_falls() {
+    let mut w = minted_by(M);
+    w.grant(M, 0, &[], A, H, Admin, &[]);
+    w.grant(H, 1, &[], A, X, Admin, &[]);
+    let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let out = w.grant(X, 3, &[], A, N5, Write, &[g5]);
+    let r = w.grant(H, 6, &[], A, X, Write, &[]);
+    let leave = w.grant(X, 1, &[], A, X, Gone, &[]);
+    w.grant(N5, 2, &[], A, X, Admin, &[]);
+    let rd = fixed(&w, &[]);
+    assert!(rd.applied.contains(&r) && rd.dropped.is_superset(&Set::from([leave, out])), "{rd:?}");
+    assert_eq!((rd.role(N5, A), rd.role(X, A)), (Admin, Write));
+}

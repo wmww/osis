@@ -33,22 +33,21 @@ The walk is a run of passes, each taking the parts in key order and skipping the
 - D and the **verdict** (applied or void) of each lowering judged carry from pass to pass; nothing else does. D starts as the trust set gives it (§5.1 Seeds; empty for an empty trust set).
 - A commit's parts take effect one at a time, each judged with the earlier ones in effect.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), applies nowhere.
-- Any other part with no verdict **applies** at its point where, each hop read as it gives at the part's `ts`:
+- Any other part, a lowering with no verdict or a void one, **applies** at its point where, each hop read as it gives at the part's `ts`:
   - **by admin**: every grant of its path, the key hop included, gives admin. A grant write that is no self-removal and no finalize then applies as **explicit**; a self-removal applies where it lowers (spec/permissions.md §2.3 Self-removal); a closing part closes its thing;
   - **as a may-grant grant**: a grant write that does not apply by admin, where spec/permissions.md §2.3 May-grant grant holds;
   - **as a finalize**: where spec/permissions.md §2.3 Finalize holds.
 - A lowering with verdict **applied** applies as an explicit write, whatever its path gives, where it would not raise h as restored in this pass; where it would, only where every grant of its path, the key hop included, gives admin. It is judged no more and puts nothing in question.
-- A lowering with verdict **void** is skipped.
 
 ### 1.4 Judging a lowering
-A lowering L of hop h with no verdict that applies by admin in a pass and takes h down is judged there.
-- L **puts in question** every held grant-class part of another commit, ordered before L, that rests on h, is not in D, is not void, and either is a self-removal of h or has a need at h that the hop as restored met and L's value at L's `ts` does not.
+A lowering L of hop h with no applied verdict that applies by admin in a pass and takes h down is judged there.
+- L **puts in question** every held grant-class part of another commit, ordered before L, that rests on h, is not in D, and either is a self-removal of h or has a need at h that the hop as restored met and L's value at L's `ts` does not.
 - A part's **need** at h is what it applied by in this pass: admin by admin, for a may-grant grant its role as what h lets grant, write for a finalize. A part the pass has not applied needs the least it could apply by: a may-grant grant's need for a grant write adding a grant (no self-removal or finalize, its value giving a role at its `ts`), write for a finalize, admin for any other.
 - A self-removal's need at the grant it lowers is that the grant give more than its value leaves the holder: a higher role, or more that it lets grant (a value with an `until` leaves nothing). It decides only where the self-removal applies (spec/permissions.md §2.3): whatever it needs, L puts it in question, so only L's list keeps one ordered before L, and a leave L does not name undoes nothing L keeps.
-- L's **drops**: the parts it puts in question that its list does not name, each with every other grant-class part on the same thing of the same commit that is not in D and not void (a commit's grant-class parts on a thing fall together).
+- L's **drops**: the parts it puts in question that its list does not name, each with every other grant-class part on the same thing of the same commit that is not in D (a commit's grant-class parts on a thing fall together).
 - L is **void** iff `keeps(L)` fails (§1.5): its drops would take its authority. A void lowering does not apply and drops nothing.
 - Otherwise its verdict is **applied**: L applies and its drops join D at once. Where it has any, the pass ends once L's commit has taken effect, and the next pass replays the parts before the earliest drop unchanged.
-- A lowering that applies without taking h down, applies as a may-grant grant, or does not apply gets no verdict there and puts nothing in question; a later pass that applies it by admin, taking h down, judges it. An applied verdict holds for the rest of the walk; a void lowering is judged again by each later pass that applies it by admin taking h down, so it applies once what voided it is dropped.
+- A lowering that applies without taking h down, applies as a may-grant grant, or does not apply gets no verdict there and puts nothing in question; a later pass that applies it by admin, taking h down, judges it, and judges a void one again. An applied verdict holds for the rest of the walk.
 - An `until` passing, a self-removal, a finalize or a close puts nothing in question. The next explicit write on that hop is judged with its list against the hop as restored.
 
 ### 1.5 Keeps

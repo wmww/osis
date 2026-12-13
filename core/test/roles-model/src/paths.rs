@@ -28,7 +28,7 @@
 //!   admin at its `ts`; a self-removal only lowers. An applied explicit write taking a grant h
 //!   from admin, **as restored** (the highest role since the last explicit write on h, values an
 //!   `until` or a self-removal took included), to below puts in question every earlier held
-//!   grant-class commit whose path holds h, not dropped and not void (`Rules::audit_held`, as the
+//!   grant-class commit whose path holds h, not dropped (`Rules::audit_held`, as the
 //!   seeds); those its list does not name (`listed`) join D, each with its commit's other
 //!   grant-class parts on its thing (`Drops::Commit`), and the walk restarts from the earliest. A
 //!   self-removal audits nothing. D only grows until a pass adds nothing.
@@ -44,8 +44,8 @@
 //!   (`Rules::commit_drops`).
 //!   An applied verdict stands for the rest of the walk: a restart neither re-judges nor
 //!   re-audits it, and it applies in every later pass unless a later lowering drops it. A void
-//!   one is judged again by a later pass (`Rules::void_again`): D only grows, so it can only
-//!   become applied. One without its role, or taking nothing, has no verdict and is judged by a
+//!   one is judged again by a later pass (`Rules::void_again`), and a later lowering puts it in
+//!   question as any part. One without its role, or taking nothing, has no verdict and is judged by a
 //!   later pass. D only grows: nothing is undropped.
 //! - **Content.** A commit on T with path P is valid iff every grant of P gave write just before
 //!   its position (the start of its `ts`) and no applied lowering of a grant of P below write is
@@ -351,10 +351,12 @@ pub struct Rules {
     pub void_alone: bool,
     /// A void verdict is not final: a later pass that applies the lowering by admin, taking its
     /// grant down, judges it again (spec/validity.md §1.4), so one voided by a leave or a grant a
-    /// later lowering drops applies once that drop is made. False (control `-void-once`): it
-    /// stays void, and an honest removal voided by its author's backdated leave and a re-grant
-    /// by the removed party's key, the leave dropped by a later lowering of the author, falls
-    /// silently at a node trusting nothing (story world 66445130069).
+    /// later lowering drops applies once that drop is made; a void lowering is put in question as
+    /// any part (`a_void_lowering_a_later_lowering_leaves_out_falls`). False (control
+    /// `-void-once`): it stays void, shielded from drops, and an honest removal voided by its
+    /// author's backdated leave and a re-grant by the removed party's key, the leave dropped by a
+    /// later lowering of the author, falls silently at a node trusting nothing (story world
+    /// 66445130069).
     pub void_again: bool,
     /// Which held writes are fork candidates.
     pub candidates: Candidates,
@@ -1274,7 +1276,7 @@ pub(crate) fn rests_on(w: &World, rules: &Rules, j: Id, e: Grant) -> bool {
 
 /// The parts lowering `r` of grant `e` drops beside `q` (its drops, each unlisted) under
 /// `Rules::drops`, of `cands` (the held grant-class parts it may drop: ordered before it, not
-/// dropped, not void): under `Commit` (for seeds; the walk's audit reads it in `gone`), every
+/// dropped): under `Commit` (for seeds; the walk's audit reads it in `gone`), every
 /// part on the same thing of a commit it drops a part of; under `Part`, none.
 fn widen(w: &World, rules: &Rules, r: Id, cands: &[Id], q: &Set) -> Set {
     if rules.drops == Drops::Part {
@@ -1526,18 +1528,19 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                     let by_list = rules.leave_by_list && rules.leave_in_question && w.leave(j) && w.sets(j) == Some(e);
                     w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !w.in_frontier(i, j) && (by_list || (n.met(restored, rgrant) && !n.met(a, ag)))
                 };
-                // `Drops::Commit`: with another part of its commit on its thing, not dropped or void
+                // `Drops::Commit`: with another part of its commit on its thing, not dropped (nor void,
+                // under `-void-once`)
                 let gone = |j: Id| {
                     alone(j)
                         || (rules.drops == Drops::Commit
                             && w.cid(j) != c.cid
-                            && w.part_ids(w.cid(j)).any(|x| x != j && w.commits[x].on == w.commits[j].on && !dropped.contains(&x) && verdict.get(&x) != Some(&Verdict::Void) && alone(x)))
+                            && w.part_ids(w.cid(j)).any(|x| x != j && w.commits[x].on == w.commits[j].on && !dropped.contains(&x) && (rules.void_again || verdict.get(&x) != Some(&Verdict::Void)) && alone(x)))
                 };
                 // in question: the applied writes before it (`audit_held`: the held ones not yet
-                // dropped or void) resting on its grant
+                // dropped, nor void under `-void-once`) resting on its grant
                 let before = || -> Vec<Id> {
                     if rules.audit_held {
-                        order[..k].iter().copied().filter(|j| !dropped.contains(j) && verdict.get(j) != Some(&Verdict::Void)).collect()
+                        order[..k].iter().copied().filter(|j| !dropped.contains(j) && (rules.void_again || verdict.get(j) != Some(&Verdict::Void))).collect()
                     } else {
                         p.applied.clone()
                     }

@@ -1342,8 +1342,8 @@ impl Walk {
     }
 
     /// The drops of lowering `l`, taking its grant down from `restored` and `rgrant` (spec/validity.md §1.4
-    /// Judging a lowering): the held parts of other commits ordered before it, resting on its grant, not in D, not
-    /// void, not named, whose need there the grant as restored met and its value does not, and
+    /// Judging a lowering): the held parts of other commits ordered before it, resting on its grant, not in D,
+    /// not named, whose need there the grant as restored met and its value does not, and
     /// every self-removal of its grant whatever it needs (only a list keeps a leave before a
     /// lowering, so none undoes what the list keeps); and with each the other parts of its
     /// commit on its thing.
@@ -1353,7 +1353,7 @@ impl Walk {
         self.counts.audited += before.len() as u64;
         let droppable = |w: &Walk, j: Slot| {
             let jt = w.it(j);
-            jt.dropped.is_none() && !jt.seeded && jt.verdict != Some(Verdict::Void) && jt.id.0 != lt.id.0
+            jt.dropped.is_none() && !jt.seeded && jt.id.0 != lt.id.0
         };
         let alone: Vec<Slot> = before
             .into_iter()

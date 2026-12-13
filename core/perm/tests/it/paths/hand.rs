@@ -104,6 +104,19 @@ fn descent_leaves_and_until() {
         // (control `-void-once`), H's standing contested or not.
         ("a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again", || voided_then_judged_again(false)),
         ("a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again (contested)", || voided_then_judged_again(true)),
+        // spec/validity.md §1.4: a void part is put in question as any, so a later lowering
+        // leaving it out drops it before a later pass could judge it again
+        ("a_void_lowering_a_later_lowering_leaves_out_falls", || {
+            let mut w = minted_by(M);
+            w.grant(M, 0, &[], A, H, Admin, &[]);
+            w.grant(H, 1, &[], A, X, Admin, &[]);
+            let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+            let out = w.grant(X, 3, &[], A, N5, Write, &[g5]);
+            let r = w.grant(H, 6, &[], A, X, Write, &[]);
+            w.grant(X, 1, &[], A, X, Gone, &[]);
+            w.grant(N5, 2, &[], A, X, Admin, &[]);
+            (w, vec![vec![], vec![out], vec![r]])
+        }),
         // spec/validity.md §5.1 Seeds: a failing trusted write takes the self-removals of its
         // grant it does not name.
         ("a_failing_trusted_lowering_takes_the_leaves_it_does_not_name", || {
