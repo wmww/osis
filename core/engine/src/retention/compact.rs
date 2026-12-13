@@ -514,7 +514,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candi
 /// its drop. A live own body under another node's snapshot stays (spec/sync-compaction.md §1 own bodies),
 /// so it counts.
 fn covered_already(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let snaps: Vec<CommitId> = tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).filter(|s| s != c && super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect();
+    let snaps: Vec<CommitId> = tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect();
     for s in snaps {
         if !super::own_kept_under(tx, &s, c, tid, ak)? && super::snapshot::drops_under(tx, &s, c, tid, ak)? {
             return Ok(true);

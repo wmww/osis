@@ -457,7 +457,8 @@ pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> 
     Ok(())
 }
 
-/// Learns `records` in transaction `tx` (`Engine::learn_records`): how many were new.
+/// Learns `records` in transaction `tx` (`Engine::learn_records`): how many were new. What
+/// awaits a record pends on it and is examined when it comes (`pend::due`).
 fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usize> {
     let mut n = 0;
     for r in records {
@@ -466,9 +467,6 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
             tx.core.end_fault_due |= tx.core.end_fault == Some(crate::engine::EndFault::Record(r.tid()));
         }
         n += usize::from(atomic::learn_record(tx, r)?);
-    }
-    if n > 0 {
-        atomic::rejudged(tx, true)?;
     }
     Ok(n)
 }
@@ -1914,8 +1912,7 @@ impl Engine {
     }
 
     /// Receives raw creation records (a record blob, spec/sync-judgement.md §2 Logging certificates):
-    /// a record proves itself by its hash, so it needs no commit. Returns how many were new; what
-    /// awaited them is judged again.
+    /// a record proves itself by its hash, so it needs no commit. Returns how many were new.
     pub fn learn_records(&mut self, records: Vec<CreationRecord>) -> Result<usize> {
         self.run(|tx| learn_records_in(tx, records))
     }
