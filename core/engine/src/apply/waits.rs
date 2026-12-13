@@ -46,6 +46,10 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
     }
     match r {
         Some((r, _)) => {
+            if !core.ix.pending.contains_key(id) {
+                let since = core.st.flights.since_arrival(core.place);
+                core.ix.pend_since.insert(*id, since);
+            }
             if core.ix.pending.get(id) != Some(&r) {
                 core.ix.pending.insert(*id, r);
             }
@@ -53,6 +57,7 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
         None => {
             crate::apply::keys::note_awaits(core, id, Vec::new());
             core.ix.pending.remove(id);
+            core.ix.pend_since.remove(id);
         }
     }
     super::pend::found(tx, id);

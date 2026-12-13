@@ -71,6 +71,12 @@ pub trait Ground {
         let _ = (s, b);
         Ok(false)
     }
+    /// Whether every pass in flight as blob `b`'s commit came to pend has ended
+    /// (`Engine::pend_passes_ended`; a stamped read): an unjudged entry of it leaves then.
+    fn unjudged_over(&mut self, b: &BlobId) -> bool {
+        let _ = b;
+        true
+    }
     /// The pass place now (`Engine::pass_place`): a complete pass of S counts for what happened
     /// here only when begun after it (spec/sync-status.md §1).
     fn place(&mut self) -> u64;

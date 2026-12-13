@@ -72,9 +72,9 @@ pub enum Verdict {
 enum Unjudged {
     /// Its commit is held now, or the entry is gone: judged as any.
     No,
-    /// Kept until a complete pass of S begun after this place ends.
-    Waits(u64),
-    /// Still pending after that pass: it leaves with no tombstone.
+    /// Kept until the passes in flight as its commit came to pend end.
+    Waits,
+    /// Still pending after them: it leaves with no tombstone.
     Leaves,
 }
 
@@ -130,9 +130,7 @@ pub struct Read {
     /// a complete pass after (outside S's required set, an act resting on a verdict; status runs
     /// it: `passes_wanted`).
     arrived: Stamped<(Unit, BodyId), u64>,
-    /// Per own entry of a commit pending whole, the pass place it came at, and what it calls
-    /// for (`Unjudged`).
-    unjudged_since: Stamped<(Unit, BlobId), u64>,
+    /// Per own entry of a commit pending whole, what it calls for (`Unjudged`).
     unjudged: Effects<(Unit, BlobId), Unjudged>,
     moved: Stamped<(Unit, BodyId), u64>,
     decided: Stamped<(Unit, BodyId), u64>,
@@ -173,7 +171,6 @@ impl Default for Read {
             roles: Stamped::default(),
             held_roles: Stamped::default(),
             arrived: Stamped::default(),
-            unjudged_since: Stamped::default(),
             unjudged: Effects::new("read: unjudged entries"),
             moved: Stamped::default(),
             decided: Stamped::default(),
@@ -403,37 +400,32 @@ impl Read {
                 acted = true;
             }
         }
-        // an entry of a commit pending whole leaves the own store with no tombstone once a
-        // complete pass of S begun after it came ends with the commit still pending
+        // an entry of a commit pending whole leaves the own store with no tombstone once the
+        // passes in flight as its commit came to pend end with it still pending
         // (spec/sync-judgement.md §1 Unjudged blobs); the engine keeps the pending copy while a
         // source shows a blob of it (`store::follow`'s `Carriers`), so what it awaits still
         // brings it, and readers holding it pending do not pass it round (Unjudged.tla)
         for k in g.unjudged_added()? {
-            self.unjudged_since.insert(k, place);
             self.unjudged.want(k);
         }
         for k in self.unjudged.due() {
-            let since = &self.unjudged_since;
             let Some((_, now)) = self.unjudged.try_settle(&k, || -> Result<Unjudged> {
                 if !g.unjudged(&k.0, &k.1)? {
                     return Ok(Unjudged::No);
                 }
-                let w = since.get(&k).copied().unwrap_or(0);
-                Ok(if g.passed(&k.0, w) { Unjudged::Leaves } else { Unjudged::Waits(w) })
+                Ok(if g.unjudged_over(&k.1) { Unjudged::Leaves } else { Unjudged::Waits })
             })?
             else {
                 continue;
             };
             match now {
-                Unjudged::Waits(w) => wait_pass(&mut self.waits, k.0, w),
-                _ => {
-                    if now == Unjudged::Leaves {
-                        g.unlog(&k.0, &k.1)?;
-                        acted = true;
-                    }
+                Unjudged::Waits => {}
+                Unjudged::Leaves => {
+                    g.unlog(&k.0, &k.1)?;
+                    acted = true;
                     self.unjudged.unwant(&k);
-                    self.unjudged_since.remove(&k);
                 }
+                Unjudged::No => self.unjudged.unwant(&k),
             }
         }
         // each thing's minting copies by their order, before the bodies that read them (it reads

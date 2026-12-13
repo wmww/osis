@@ -323,6 +323,9 @@ impl Ground for Live<'_, '_> {
         }
         Ok(self.cx.engine.blob_commit(b).is_some_and(|c| self.cx.engine.pends_unjudged(&c)))
     }
+    fn unjudged_over(&mut self, b: &BlobId) -> bool {
+        self.cx.engine.blob_commit(b).is_none_or(|c| self.cx.engine.pend_passes_ended(&c))
+    }
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
         self.cx.engine.sync_bodies(c).local()
     }

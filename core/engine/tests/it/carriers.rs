@@ -261,3 +261,23 @@ fn a_pending_commit_handed_again_once_its_drift_passed_applies() {
     assert_eq!(e1.ingest(&pk.bytes, Vec::new()).unwrap(), osis_engine::Ingested::Applied(d), "examined, not a lookup");
     assert_eq!(e1.get(&x, &ak("t:reg.0")).unwrap(), Some(Value::Str("ahead".into())));
 }
+
+// spec/sync-judgement.md §1 (Unjudged blobs), spec/history.md §12 (Judged at the end of the
+// pass): D pending whole waits as its entries' grace for the passes in flight as it came to pend,
+// and no other: a pass begun after holds it no longer.
+#[test]
+fn a_pending_commits_wait_is_the_passes_in_flight_as_it_came() {
+    let (mut lp, x) = base();
+    let (_, _, b, d) = minted(&mut lp, x, "d");
+    let e1 = &mut lp.peers[1].engine;
+    let p = e1.begin_pass();
+    e1.passes_in_flight(&[p].into()).unwrap();
+    lp.peers[1].receive(&b, Vec::new()).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    assert!(e1.pends_unjudged(&d));
+    let q = e1.begin_pass();
+    e1.passes_in_flight(&[p, q].into()).unwrap();
+    assert!(!e1.pend_passes_ended(&d), "the pass it came in, in flight");
+    e1.passes_in_flight(&[q].into()).unwrap();
+    assert!(e1.pend_passes_ended(&d), "a pass begun after it came holds it no longer");
+}

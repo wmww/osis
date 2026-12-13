@@ -1015,6 +1015,14 @@ impl Engine {
         !self.core.ix.commits.contains_key(c) && self.core.ix.pending.get(c).is_some_and(|r| !matches!(r, crate::apply::Reason::Parked))
     }
 
+    /// Whether every pass in flight as commit `c` came to pend has ended (spec/history.md §12
+    /// Judged at the end of the pass): its unjudged entries leave once it has, still pending
+    /// (spec/sync-judgement.md §1 Unjudged blobs). A stamped read of the passes in flight.
+    pub fn pend_passes_ended(&self, c: &CommitId) -> bool {
+        let since = self.core.ix.pend_since.get(c).copied().unwrap_or(crate::retention::needed::Since::At(0));
+        self.core.flights.over(&since)
+    }
+
     /// The blobs of commit `c` opened or sealed here.
     pub fn commit_blobs(&mut self, c: &CommitId) -> Result<Arc<Vec<BlobId>>> {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))

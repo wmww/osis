@@ -589,6 +589,10 @@ indexes! {
     pub ranges: JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>,
     /// Written only through `apply::waits::set_pending`, with `pend_found`.
     pub pending: JMap<CommitId, Reason>,
+    /// Per pending commit, when it came to pend (`retention::needed::Since`): the passes in
+    /// flight then, whose end ends its unjudged entries' wait (`Engine::pend_passes_ended`).
+    /// Memory only: an open's examinations set it again, under the open's standing pass.
+    pub pend_since: JMap<CommitId, crate::retention::needed::Since>,
     /// The blob waits (`apply::walks`): each waiting slot's walk, kept while it lacks a blob and
     /// its commit keeps it (the keeps table). Memory only: an open's examinations walk again.
     pub walks: JMap<(CommitId, crate::apply::walks::Slot), crate::apply::walks::Walk>,

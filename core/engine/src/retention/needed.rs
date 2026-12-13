@@ -163,7 +163,7 @@ impl Flights {
     }
 
     /// Whether a wait `s` is over.
-    fn over(&self, s: &Since) -> bool {
+    pub(crate) fn over(&self, s: &Since) -> bool {
         match s {
             Since::Now => true,
             Since::At(p) => self.at.iter().next().is_none_or(|b| b > p),
