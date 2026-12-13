@@ -48,7 +48,7 @@ A lowering L of hop h with no verdict that applies by admin in a pass and takes 
 - L's **drops**: the parts it puts in question that its list does not name, each with every other grant-class part on the same thing of the same commit that is not in D and not void (a commit's grant-class parts on a thing fall together).
 - L is **void** iff `keeps(L)` fails (§1.5): its drops would take its authority. A void lowering does not apply and drops nothing.
 - Otherwise its verdict is **applied**: L applies and its drops join D at once. Where it has any, the pass ends once L's commit has taken effect, and the next pass replays the parts before the earliest drop unchanged.
-- A lowering that applies without taking h down, applies as a may-grant grant, or does not apply gets no verdict there and puts nothing in question; a later pass that applies it by admin, taking h down, judges it. A lowering gets a verdict at most once.
+- A lowering that applies without taking h down, applies as a may-grant grant, or does not apply gets no verdict there and puts nothing in question; a later pass that applies it by admin, taking h down, judges it. An applied verdict holds for the rest of the walk; a void lowering is judged again by each later pass that applies it by admin taking h down, so it applies once what voided it is dropped.
 - An `until` passing, a self-removal, a finalize or a close puts nothing in question. The next explicit write on that hop is judged with its list against the hop as restored.
 
 ### 1.5 Keeps

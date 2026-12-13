@@ -32,20 +32,21 @@
 //!   seeds); those its list does not name (`listed`) join D, each with its commit's other
 //!   grant-class parts on its thing (`Drops::Commit`), and the walk restarts from the earliest. A
 //!   self-removal audits nothing. D only grows until a pass adds nothing.
-//! - **Each lowering judged once, at its key** (`Rules::self_void`; finding 16): nothing is
+//! - **Each lowering applied once, at its key** (`Rules::self_void`; finding 16): nothing is
 //!   exempt from a lowering's drops and no entry of its list is read as absent. A lowering (an
-//!   explicit grant write giving below admin at its `ts`) is judged the first time a pass reaches
-//!   it holding its role (its path giving admin) and taking its grant
+//!   explicit grant write giving below admin at its `ts`) is judged where a pass reaches it
+//!   holding its role (its path giving admin) and taking its grant
 //!   from admin: where its own drops would take its authority (`keeps`: its path's grants read back
 //!   along the writes that set them, passing over its own drops) it is **void**; else it applies.
 //!   A commit of several grant writes takes effect part by part, each judged with the earlier
 //!   ones in effect, a lowering's `keeps` passing over its commit's earlier drops too; no part's
 //!   drops or seeds reach its own commit; the pass ends once the commit took effect
 //!   (`Rules::commit_drops`).
-//!   The verdict stands for the rest of the walk: a restart neither re-judges nor re-audits it,
-//!   and an applied lowering applies in every later pass unless a later lowering drops it. One
-//!   without its role, or taking nothing, has no verdict and is judged by a later pass. D only
-//!   grows: nothing is undropped.
+//!   An applied verdict stands for the rest of the walk: a restart neither re-judges nor
+//!   re-audits it, and it applies in every later pass unless a later lowering drops it. A void
+//!   one is judged again by a later pass (`Rules::void_again`): D only grows, so it can only
+//!   become applied. One without its role, or taking nothing, has no verdict and is judged by a
+//!   later pass. D only grows: nothing is undropped.
 //! - **Content.** A commit on T with path P is valid iff every grant of P gave write just before
 //!   its position (the start of its `ts`) and no applied lowering of a grant of P below write is
 //!   ordered after it; else iff such a lowering's list names it, a valid addendum by a writer
@@ -348,6 +349,13 @@ pub struct Rules {
     /// (control `-void-together`): all of them at once, so a write failing only under another's
     /// seeds loses its own, and an honest removal falls to a void write of the removed party.
     pub void_alone: bool,
+    /// A void verdict is not final: a later pass that applies the lowering by admin, taking its
+    /// grant down, judges it again (spec/validity.md §1.4), so one voided by a leave or a grant a
+    /// later lowering drops applies once that drop is made. False (control `-void-once`): it
+    /// stays void, and an honest removal voided by its author's backdated leave and a re-grant
+    /// by the removed party's key, the leave dropped by a later lowering of the author, falls
+    /// silently at a node trusting nothing (story world 66445130069).
+    pub void_again: bool,
     /// Which held writes are fork candidates.
     pub candidates: Candidates,
     /// A candidate whose drops in the reading include another explicit lowering of another
@@ -516,6 +524,7 @@ impl Rules {
             stands: false,
             own_end: false,
             void_alone: false,
+            void_again: false,
             candidates: Candidates::All,
             joint: false,
             seeds_by_need: false,
@@ -550,6 +559,7 @@ impl Rules {
             cover_facts: false,
             commit_drops: true,
             void_alone: true,
+            void_again: true,
             candidates: Candidates::Explicit,
             joint: true,
             key_hop: true,
@@ -1281,11 +1291,11 @@ fn order(w: &World, held: &Set) -> Vec<Id> {
     o
 }
 
-/// A lowering's verdict, given the first time a pass reaches it holding the role (its path
-/// giving admin) and taking its grant from admin, as restored, to
-/// below; kept for the rest of the walk. One that does not hold the role, or takes nothing (its
-/// grant below admin already), has no verdict and is walked like any write: a restart reaching it
-/// judges it again.
+/// A lowering's verdict, given where a pass reaches it holding the role (its path giving admin)
+/// and taking its grant from admin, as restored, to below; an applied one kept for the rest of
+/// the walk, a void one judged again by a later pass (`Rules::void_again`). One that does not
+/// hold the role, or takes nothing (its grant below admin already), has no verdict and is walked
+/// like any write: a restart reaching it judges it again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Verdict {
     Applied,
@@ -1337,8 +1347,8 @@ fn setter_keeps(w: &World, rules: &Rules, p: &Pass, gone: &dyn Fn(Id) -> bool, e
 
 /// The walk from the seeds `d0` (notes/write-path.md §1): grant-class commits in key
 /// order, skipping D. A lowering is judged the first time a pass reaches it holding its role and
-/// taking its grant from admin (`Verdict`), and keeps that verdict: in every later pass an applied
-/// one applies unjudged and unaudited, a void one is skipped. An applied lowering whose audit drops something adds its drops to D and restarts
+/// taking its grant from admin (`Verdict`): in every later pass an applied one applies unjudged
+/// and unaudited, a void one is judged again (`Rules::void_again`; else skipped). An applied lowering whose audit drops something adds its drops to D and restarts
 /// the walk from the earliest of them, once; the commits before that point replay unchanged and
 /// are not counted in `walked`.
 fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
@@ -1403,7 +1413,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             }
             let c = &w.commits[i];
             let lowering = rules.lowering(w, i).is_some() && !w.leave(i);
-            let judged = if lowering { verdict.get(&i).copied() } else { None };
+            let judged = if lowering { verdict.get(&i).copied().filter(|v| !(rules.void_again && *v == Verdict::Void)) } else { None };
             // how it applies: by admin along its path (or its verdict), as a may-grant grant, or
             // as a finalize (spec/permissions.md §2.3, along its stated path)
             let mut by_flag = false;

@@ -2223,6 +2223,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-all-candidates" => Rules { candidates: Candidates::All, ..f },
         "-alone" => Rules { joint: false, ..f },
         "-void-together" => Rules { void_alone: false, ..f },
+        "-void-once" => Rules { void_again: false, ..f },
         "-seeds-all" => Rules { seeds_by_need: false, ..f },
         "-refuse-shapes" => Rules { refuse_shapes: true, ..f },
         "-until-at-key" => Rules { until: Until::AtKey, ..f },

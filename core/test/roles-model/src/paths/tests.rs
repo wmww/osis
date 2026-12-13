@@ -4200,3 +4200,36 @@ fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
         assert_eq!(rd.valid.contains(&c0), ["stood", "leave unlisted"].contains(&how), "{how}: {rd:?}");
     }
 }
+
+/// X removes N5 at 3, listing N5's grant; X's leave backdated to 1 and N5's grant of admin to X
+/// at 2 (by N5's key) void it at first: its drop of that grant takes X's standing back to the
+/// leave. H lowers X to write at 6 listing the removal, which drops the leave; a later pass
+/// judges the removal again, X standing by H's grant, and it applies at a node trusting nothing.
+/// With N5's key also giving H admin at 2 and X ending H's admin at 6 (both backdated), H's
+/// lowering stands only by N5's grant the removal drops: trusting either lowering alone reads
+/// as trusting nothing. Control `-void-once`: the removal stays void, N5 keeps admin, and with
+/// H's standing contested no fork is shown (story world 66445130069).
+#[test]
+fn a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again() {
+    for contested in [false, true] {
+        let mut w = minted_by(M);
+        w.grant(M, 0, &[], A, H, Admin, &[]);
+        w.grant(H, 1, &[], A, X, Admin, &[]);
+        let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+        let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
+        let r = w.grant(H, 6, &[], A, X, Write, &[out]);
+        if contested {
+            w.grant(N5, 2, &[], A, H, Admin, &[]);
+            w.push(X, 1, &[], A, Kind::set(H, Admin).until(6));
+        }
+        let leave = w.grant(X, 1, &[], A, X, Gone, &[]);
+        let back = w.grant(N5, 2, &[], A, X, Admin, &[]);
+        let rd = fixed(&w, &[]);
+        assert!(rd.applied.contains(&out) && rd.applied.contains(&r) && rd.dropped.is_superset(&Set::from([leave, back])), "{contested} {rd:?}");
+        assert_eq!((rd.role(N5, A), rd.role(X, A)), (Gone, Write), "{contested}");
+        let once = Rules { void_again: false, ..Rules::fixed() };
+        let rd = judge(&w, &once, &View::all(&w));
+        assert!(rd.voided.contains(&out) && rd.role(N5, A) == Admin, "{contested}");
+        assert_eq!(forks(&w, &once, &View::all(&w)).is_empty(), contested);
+    }
+}

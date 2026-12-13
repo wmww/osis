@@ -1261,12 +1261,12 @@ impl Walk {
         let (cur, cur_grant) = (alive(old.as_ref(), it.ts), grantable(alive(old.as_ref(), it.ts), flag(old.as_ref())));
         let (restored, rgrant) = (stored.max(cur), stored_grant.max(cur_grant));
         let (after, after_grant) = (it.after(), it.after_grant());
-        let verdict = it.verdict.filter(|_| it.lowering());
+        // an applied verdict is final; a void one is judged again by a later pass (spec/validity.md §1.4)
+        let verdict = it.verdict.filter(|v| it.lowering() && *v == Verdict::Applied);
         let how = match verdict {
-            Some(Verdict::Void) => return,
             // applied for good where it lowers; where it would raise the grant as restored it
             // applies only as any write does
-            Some(Verdict::Applied) => {
+            Some(_) => {
                 if (after > restored || after_grant > rgrant) && !self.admin(&it) {
                     return;
                 }
@@ -1309,6 +1309,9 @@ impl Walk {
             let q = self.audit(s, restored, rgrant);
             let gone: BTreeSet<Slot> = q.iter().chain(cdrops.iter()).copied().collect();
             let kept = self.keeps(s, &gone);
+            if !kept && it.verdict == Some(Verdict::Void) {
+                return;
+            }
             self.note(s);
             self.items[s].verdict = Some(if kept { Verdict::Applied } else { Verdict::Void });
             if kept {

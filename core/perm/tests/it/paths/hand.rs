@@ -99,6 +99,11 @@ fn descent_leaves_and_until() {
             w.grant(X, 2, &[], A, X, Read, &[]);
             (w, vec![vec![], vec![r]])
         }),
+        // spec/validity.md §1.4: a void verdict is judged again by a later pass; the removal
+        // its author's backdated leave voided applies once a later lowering drops the leave
+        // (control `-void-once`), H's standing contested or not.
+        ("a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again", || voided_then_judged_again(false)),
+        ("a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again (contested)", || voided_then_judged_again(true)),
         // spec/validity.md §5.1 Seeds: a failing trusted write takes the self-removals of its
         // grant it does not name.
         ("a_failing_trusted_lowering_takes_the_leaves_it_does_not_name", || {
@@ -1129,4 +1134,21 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
     w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(list(&[gn])));
     w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(list(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(list(&[gb]))]);
     agree_all(&w, &[]);
+}
+
+/// roles-model `a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again`.
+fn voided_then_judged_again(contested: bool) -> (World, Vec<Vec<Id>>) {
+    let mut w = minted_by(M);
+    w.grant(M, 0, &[], A, H, Admin, &[]);
+    w.grant(H, 1, &[], A, X, Admin, &[]);
+    let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
+    let r = w.grant(H, 6, &[], A, X, Write, &[out]);
+    if contested {
+        w.grant(N5, 2, &[], A, H, Admin, &[]);
+        w.push(X, 1, &[], A, Kind::set(H, Admin).until(6));
+    }
+    w.grant(X, 1, &[], A, X, Gone, &[]);
+    w.grant(N5, 2, &[], A, X, Admin, &[]);
+    (w, vec![vec![], vec![out], vec![r]])
 }
