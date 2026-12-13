@@ -245,7 +245,7 @@ A node encrypts only under an epoch not blocked at it: one that covers every dep
 - A node MUST NOT **encrypt under** an epoch e of role r of thing A that is **blocked** at it; one that may rotate r rotates first (§13), another waits for a rotation. e is blocked at a node holding its secret when:
   - e does not cover a departure from A the node knows of, other than its node thing's (spec/sync-set.md §1; a link key's counts: its other redeemers hold its keys);
   - e is derived (§3) and its epoch of M is blocked at the node (a departure from a derived role is M's);
-  - r is a boxed role of A and e does not name (§5 Stale) a fork lowering on A (spec/validity.md §5.4) that the node's reading applies and that a rotation of A it made would carry (§5 Carried lowerings);
+  - r is a boxed role of A and e does not name (§5 Stale) a fork lowering (spec/validity.md §5.4), on A or on a thing below it, that the node's reading applies and that a rotation of A it made would carry (§5 Carried lowerings);
   - e has a box to a holder M naming an epoch of M blocked at the node, whatever the node's role on A or M; through a joint box only when every epoch it names is, or one is by a box;
   - e has a stale box (§5), whatever the node's role on A;
   - the node may rotate r, and e has a box to a holder past its key access to A;

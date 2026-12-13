@@ -164,25 +164,28 @@ fn carried_on(tl: &Timeline, a: &Tid, now: &BTreeMap<Tid, Role>, on: &BTreeSet<T
     out
 }
 
-/// The fork lowerings on `a` this node's reading applies that a rotation of `a` made here carries
-/// (`carried`; `Indexes::forks`, less what the reading defeats): the rotation duty of a fork
-/// (notes/forks-principle.md, The rotation duty). Every epoch of every role of `a` names each of
-/// them, or is blocked (`members::fork_unnamed`), so a fork blocks what boxes its thing on every
-/// side, whichever lowering stands there (a key's removal, a lowering to a role, which depart
-/// nothing). Empty while no fork is held.
+/// The fork lowerings this node's reading applies that a rotation of `a` made here carries
+/// (`carried`: on `a` and on the things below it; `Indexes::forks`, less what the reading
+/// defeats): the rotation duty of a fork (notes/forks-principle.md, The rotation duty). Every
+/// epoch of every role of `a` names each of them, or is blocked (`members::fork_unnamed`), so a
+/// fork blocks on every side what boxes its thing (a key's removal, a lowering to a role depart
+/// nothing) and every role of each thing whose rotations carry it: an honest epoch then names only
+/// forks that block it, so each side's rotation supersedes on that side alone what came before,
+/// which a store judging by each epoch's own side needs (model `ForkNamed`: `FN_nb_carry` fails
+/// with the duty on `a`'s own lowerings alone). Empty while no fork is held.
 ///
 /// Invariant (cost): a rotation of `a` here carries every commit this returns, so the duty is
-/// met by one rotation per side per fork; a party adding forks forces at most one rotation per
-/// fork lowering it signs that stands here. Who writes the inputs: the fork's lowerings, by
-/// admins of `a` (a removed one's only as a backdated lowering, a fork it starts), and this
-/// node's trust set.
+/// met by one rotation per side per fork per thing carrying it; a party adding forks forces at
+/// most one rotation of each such thing per fork lowering it signs that stands here. Who writes
+/// the inputs: the fork's lowerings, by admins (a removed one's only as a backdated lowering, a
+/// fork it starts), and this node's trust set.
 pub(crate) fn fork_duty(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     if core.ix.forks.is_empty() {
         return BTreeSet::new();
     }
-    let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
-    let now = tl.roles_on(a, At::END);
-    carried_on(tl, a, &now, &BTreeSet::from([*a]), |c| core.ix.forks.contains(c) && !core.ix.defeated.contains(c))
+    let mut out = carried(core, a);
+    out.retain(|c| core.ix.forks.contains(c) && !core.ix.defeated.contains(c));
+    out
 }
 
 /// Departures from `a` itself (spec/keys.md §10 Departures and covering): each holder whose grant (`grant_logs`) gave it

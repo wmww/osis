@@ -31,13 +31,16 @@ pub(crate) struct Owed {
 }
 
 impl Core {
-    /// The forked things whose rotation duty this node owes now (`Engine::write_duty`): a role
-    /// it may rotate has a current epoch naming no side of a fork on the thing as its reading
-    /// takes it. O(the forks held, and per forked thing its current epochs' lists).
+    /// The things whose rotation duty this node owes now (`Engine::write_duty`): of the forked
+    /// things and those they reach (whose rotations carry a fork lowering), each where a role it
+    /// may rotate has a current epoch naming no side of a fork its rotation carries, as its
+    /// reading takes it. O(the forks held, and per thing reached its current epochs' lists).
     pub(crate) fn duty_due(&self) -> Vec<Tid> {
         let me = self.tid();
-        let things: BTreeSet<Tid> = self.forks_held().iter().map(|f| f.2).collect();
-        things
+        let forked: BTreeSet<Tid> = self.forks_held().iter().map(|f| f.2).collect();
+        self.ix
+            .held
+            .reach(&forked)
             .into_iter()
             .filter(|t| {
                 let may = crate::rotation::may_rotate(self, &me, t);

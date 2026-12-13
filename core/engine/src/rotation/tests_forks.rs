@@ -333,12 +333,12 @@ fn a_grant_holding_the_fork_rotates_in_its_commit() {
     assert!(!v.read.is_established(&e), "the grant's epoch waits at Carol");
 }
 
-// spec/keys.md §5 Stale (a box put later); notes/forks-principle.md, A box put later: Bob holds
-// b's removal alone, no fork, and grants t read on y2, boxing t at his keyset of t (which carries
-// that removal) into y2's epoch from before the fork. Once he holds a's removal too, that box
-// names a fork lowering its epoch does not, and is stale: the epoch is blocked at Bob, as at
-// Carol, where his keyset is not taken in. Fails at Bob with the rule off: his keyset is held,
-// taken in and listed by none.
+// spec/keys.md §5 Stale (a box put later), §13 A fork's rotation; notes/forks-principle.md, A
+// box put later: Bob holds b's removal alone, no fork, and grants t read on y2, boxing t at his
+// keyset of t (which carries that removal) into y2's epoch from before the fork. Once he holds
+// a's removal too, that epoch is blocked at Bob, as at Carol: its box names a fork lowering the
+// epoch does not (stale), and a rotation of y2 carries that lowering (the rotation duty, which
+// rotates past it at once). The stale rule alone: `a_grant_holding_the_fork_rotates_in_its_commit`.
 #[test]
 fn a_box_put_before_the_fork_was_held_is_stale_once_it_is() {
     let (mut lp, t, _, y2, _, (_, r)) = sided(false);
@@ -346,10 +346,21 @@ fn a_box_put_before_the_fork_was_held_is_stale_once_it_is() {
     let ids = lp.peers[BOB].engine.grant(&y2, &t, &grant(Role::Read)).unwrap().commits;
     assert_eq!(read_keysets(&lp, BOB, y2), before, "holding no fork, the grant rotates nothing");
     assert!(!super::tests::blocked_at(&mut lp, BOB, y2).contains(&Role::Read));
+    let boxed = lp.peers[BOB].engine.epochs(&y2).unwrap().read.current();
+    let blocked = |lp: &mut LocalPeer, i: usize| {
+        lp.peers[i].engine.run(|tx| {
+            let (me, deps) = (tx.core.tid(), super::departures(tx, &y2)?);
+            let mut all = true;
+            for ep in &boxed {
+                all &= super::blocked_epoch(tx, &me, &y2, Role::Read, ep, &deps, super::Walk::Encrypt)?;
+            }
+            Ok(all)
+        }).unwrap()
+    };
     send(&mut lp, A, BOB, &[r]);
-    assert!(super::tests::blocked_at(&mut lp, BOB, y2).contains(&Role::Read), "stale at Bob once he holds the fork");
+    assert!(blocked(&mut lp, BOB), "blocked at Bob once he holds the fork");
     send(&mut lp, BOB, CAROL, &ids);
-    assert!(super::tests::blocked_at(&mut lp, CAROL, y2).contains(&Role::Read), "stale at Carol");
+    assert!(blocked(&mut lp, CAROL), "blocked at Carol");
 }
 
 // spec/keys.md §11 Blocked, §12 Taken in for keys; notes/
@@ -716,7 +727,7 @@ fn a_writers_own_epoch_establishes_nothing() {
 }
 
 /// The world with t admin of y2, and a admin of y2 directly where `a_direct`, past the fork
-/// (`sided(true)`); then b rotates y2's read through t, and Bob, on b's side, takes it in. Returns
+/// (`sided(false)`); then b rotates y2's read through t, and Bob, on b's side, takes it in. Returns
 /// the peers, y2, the fork, b's rotation and its epoch.
 fn b_rotates_y2(a_direct: bool) -> (LocalPeer, Tid, (CommitId, CommitId), CommitId, osis_crypto::Epoch) {
     let (mut lp, t, y, y2, ps) = world();
@@ -726,7 +737,8 @@ fn b_rotates_y2(a_direct: bool) -> (LocalPeer, Tid, (CommitId, CommitId), Commit
     }
     lp.sync_all().unwrap();
     lp.advance(1_000);
-    let (mut lp, _, _, y2, _, fork) = sided_from(lp, t, y, y2, ps, true);
+    // Bob holds b's removal alone: holding the fork, his duty would rotate y2 first
+    let (mut lp, _, _, y2, _, fork) = sided_from(lp, t, y, y2, ps, false);
     let rot = lp.peers[B].engine.rotate_leaving_out(&y2, &[Role::Read], &[]).unwrap().unwrap();
     let e = lp.peers[B].engine.epochs(&y2).unwrap().read.newest_held().unwrap().0;
     send(&mut lp, B, BOB, &[rot]);
@@ -1064,6 +1076,27 @@ fn a_fork_blocks_what_boxes_its_thing_on_every_side() {
     pre.extend(current_of(&lp, BOB, y3, &osis_keys::ROLES));
     let (mut lp, .., (w, r)) = sided_from(lp, t, y, y2, ps, true);
     assert_eq!(unblocked(&mut lp, BOB, [w, r], &pre), vec![]);
+}
+
+// The rotation duty covers every fork lowering a rotation carries (notes/forks-principle.md,
+// The rotation duty; model ForkNamed `FN_nb_carry`): t reads y, so a rotation of y carries the
+// fork on t, and each of y's roles is blocked on every side until rotated, write and admin too,
+// which box no holder the fork departs. Bob, y's admin, rotates y once, every role naming his
+// side. Fails with the duty on t's own lowerings alone (`departures::fork_duty` `on` = {t}).
+#[test]
+fn a_fork_blocks_every_role_of_a_thing_carrying_it() {
+    let (lp, t, y, y2, ps) = world();
+    let pre = current_of(&lp, BOB, y, &[Role::Write, Role::Admin]);
+    let (mut lp, .., (w, r)) = sided_from(lp, t, y, y2, ps, true);
+    for i in [BOB, CAROL] {
+        assert_eq!(unblocked(&mut lp, i, [w, r], &pre), vec![], "peer {i}");
+    }
+    let e = &mut lp.peers[BOB].engine;
+    for role in osis_keys::ROLES {
+        for ep in e.epochs(&y).unwrap().role(role).current() {
+            assert!(e.core.ix.keysets.get(&(y, role, ep)).is_some_and(|v| v.lowerings.contains(&w)), "{role:?} of y names Bob's side");
+        }
+    }
 }
 
 /// Peer `i`, on the side of its own lowering `own` of t, handed the other lowering `other` of
