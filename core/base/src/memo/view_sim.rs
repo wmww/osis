@@ -6,7 +6,8 @@
 //! from a value-set point on, so refreshes narrow them in place; prefixes are first read at random
 //! points, by the writer or a view. An `Effects` follows some of the derived values at the writer:
 //! after each `due` and the settles of what it gave, every followed value is what a fresh
-//! computation gives, and a follower saying nothing may be due (`may_be_due`) has nothing stale.
+//! computation gives, a value it calls current (`current`) is too, and a follower saying nothing
+//! may be due (`may_be_due`) has nothing stale.
 
 #![allow(clippy::unwrap_used)]
 
@@ -225,6 +226,10 @@ fn run(seed: u64, steps: usize) {
                 kept.remove(&q);
             }
             2 | 3 => {
+                let w = live.world();
+                for k in kept.keys() {
+                    assert!(fx.current(k).is_none_or(|c| c == fresh(&w, now, *k)), "{at}: current {k:?} at {now}");
+                }
                 let quiet = !fx.may_be_due();
                 for k in fx.due() {
                     assert!(!quiet, "{at}: {k:?} due though nothing may be");
@@ -232,10 +237,8 @@ fn run(seed: u64, steps: usize) {
                         kept.insert(k, v);
                     }
                 }
-                let w = live.world();
                 for (k, v) in &kept {
                     assert_eq!(*v, fresh(&w, now, *k), "{at}: followed {k:?} at {now}");
-                    assert!(fx.current(k).is_none_or(|c| c == *v), "{at}: current {k:?}");
                 }
             }
             _ => {}
