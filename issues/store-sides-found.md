@@ -1,7 +1,7 @@
 # A store's sides are enumerated
 > Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on one claim about blocked epochs not yet tested.
 > Priority: normal
-> Tags: engine, sync, keys, security, tess-call
+> Tags: engine, sync, keys, security
 
 notes/forks-store.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which sides a store serves; A store judging by an epoch's own side).
 
@@ -16,7 +16,7 @@ No enumeration and no `SIDES_MAX`: one walk per distinct own side among the held
 ## What it rests on
 Every side applies one lowering of each fork, so each fork is a departure on every side, from a holder that every epoch of the roles it holds boxes. So an epoch naming no side of a fork on such a holder is blocked on every side, and an epoch that can be a head anywhere names its side of every fork that matters to it. Read from the spec, not tested; `FN_nolemma` shows the rules fail `Served` without it. Before building: an engine test that a fork on a holder blocks every epoch of that holder's roles from before the fork, on every side. Cases to check there: derived epochs, holders with no box (the public, link keys), and walk shapes where a fork's untrusted side applies no lowering.
 
-## Costs
+## Costs (accepted by Tess)
 - A side with no rotation since a fork cannot open at stores until it rotates; it still fetches the entries that catch it up, and its writers are already blocked.
 - A writer that has not heard of a fork has its stamps under the old epoch refused, as at any departure.
 - A removed party with k rotations naming distinct sides costs k walks per change of the grants: work in proportion to what it delivers, not to the change; a shared or incremental walk is left.
@@ -28,6 +28,3 @@ Every side applies one lowering of each fork, so each fork is a departure on eve
 - Enumerating only coherent sides: a removed party's own forks collapse where the honest removal is trusted, but parties it grants removing each other give 2^k distinct sides.
 
 Model it with the pending state (notes/forks.md, Pending and ending) first: both change what an epoch's side means at a node and both walk per side.
-
-## Question for Tess
-After a fork, a side none of whose writers has rotated since cannot open at blind stores until one does (its readers still catch up there; its writers are blocked anyway). Accept that, so stores need no cap on forks an attacker can push past? Today stores try every combination of sides up to a cap, and a side past the cap goes unserved. Lean: accept.
