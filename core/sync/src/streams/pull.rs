@@ -13,7 +13,7 @@ use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, LIST
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
 use osis_store::Transaction;
-use osis_base::memo::{Stamped, StampedSet};
+use osis_base::memo::{Stamped, StampedSet, Stamps};
 use osis_base::{BlobId, Mono};
 use osis_engine::sync::Holding;
 use osis_blob::{Class, Prefix};
@@ -306,8 +306,10 @@ pub(super) struct Pulling {
     /// them may have changed (spec/sync-streams.md §4 Bodies: announced again, an event 5 of
     /// their member, the member's rejoin): per unit (the same blob announced under another unit
     /// is another entry).
-    /// Bound: the rows the source shows.
+    /// Bound: the rows the source shows. Written per unit to `failed_at` (`Streams::shows_wanted`
+    /// reads them).
     failed: BTreeSet<(Unit, BlobId)>,
+    failed_at: Stamps,
     retry_at: Option<Mono>,
     inline: u64,
     pub(super) inline_check: bool,
@@ -357,7 +359,7 @@ impl Pulling {
         self.eph_next = true;
     }
 
-    fn new(src: Source, cursor: Option<Cursor>) -> Pulling {
+    fn new(src: Source, cursor: Option<Cursor>, failed_at: Stamps) -> Pulling {
         Pulling {
             src,
             out: None,
@@ -378,6 +380,7 @@ impl Pulling {
             queue: BTreeMap::new(),
             arrivals: 0,
             failed: BTreeSet::new(),
+            failed_at,
             retry_at: None,
             inline: INLINE_LIMIT,
             inline_check: false,
@@ -499,12 +502,33 @@ impl Pulling {
         self.failed.contains(&(*s, *b))
     }
 
+    /// This source answered entry `b` of S none (or wrong or bad bytes).
+    fn fail(&mut self, s: Unit, b: BlobId) {
+        if self.failed.insert((s, b)) {
+            self.failed_at.wrote(&s, true);
+        }
+    }
+
+    /// What this source serves of entry `b` of S may have changed: asked there again.
+    fn lift(&mut self, s: Unit, b: BlobId) {
+        if self.failed.remove(&(s, b)) {
+            self.failed_at.wrote(&s, true);
+        }
+    }
+
+    /// This source's marks go with it (its connection ended).
+    pub(super) fn forget_failed(&mut self) {
+        for (s, _) in std::mem::take(&mut self.failed) {
+            self.failed_at.wrote(&s, true);
+        }
+    }
+
     /// Lifts S's marks of what this source answered with nothing (what it serves S changed):
     /// O(log + the marks lifted). Returns them, to be placed again.
     fn unfail(&mut self, s: Unit) -> Vec<(Unit, BlobId)> {
         let of: Vec<(Unit, BlobId)> = self.failed.range((s, BlobId([0; 32]))..=(s, BlobId([0xff; 32]))).copied().collect();
         for x in &of {
-            self.failed.remove(x);
+            self.lift(x.0, x.1);
         }
         of
     }
@@ -672,7 +696,7 @@ impl Streams {
     pub(super) fn joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let src = self.source(ctx.shared, conn);
         let cursor = self.place(ctx.store, src).cursor.clone();
-        self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor));
+        self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor, self.wants.failed_at()));
         // whether it keeps S in a blind store, as it opened: the record's, kept with what its stream shows
         // (read judges what is owed there by it while the source is away); it moves only with an
         // open, and the same class again writes nothing
@@ -690,7 +714,7 @@ impl Streams {
     pub(super) fn taken(&mut self, ctx: &mut Ctx, conn: ConnId, rid: RecordId) {
         let src = Source::Record(rid);
         let cursor = self.place(ctx.store, src).cursor.clone();
-        self.pull.insert(conn, Pulling::new(src, cursor));
+        self.pull.insert(conn, Pulling::new(src, cursor, self.wants.failed_at()));
         let members: Vec<Unit> = ctx.shared.members(conn).keys().copied().collect();
         for s in members {
             self.holders.entry(s).or_default().insert(conn);
@@ -1145,7 +1169,7 @@ impl Streams {
                 continue;
             }
             if let Some(p) = self.pull.get_mut(&conn) {
-                p.failed.remove(&(*s, *b));
+                p.lift(*s, *b);
             }
             let holding = ctx.store.holding(s);
             let entry = ctx.or_fail(ctx.store.entry(s, b)).flatten();
@@ -1217,7 +1241,7 @@ impl Streams {
             return;
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
-        p.failed.remove(&(s, b));
+        p.lift(s, b);
         p.enqueue((2, u64::MAX), s, b, None);
         self.fetch(ctx, conn);
         self.track(ctx, conn);
@@ -1327,7 +1351,7 @@ impl Streams {
     pub(super) fn take_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
         if osis_blob::blob_id(bytes) != b {
             if let Some(p) = self.pull.get_mut(&conn) {
-                p.failed.insert((s, b));
+                p.fail(s, b);
             }
             return;
         }
@@ -1341,7 +1365,7 @@ impl Streams {
             Some(Holding::Unread) => match ctx.ground.take_unread(ctx.store, &s, &e, bytes) {
                 Ok(Opening::Bad) => {
                     if let Some(p) = self.pull.get_mut(&conn) {
-                        p.failed.insert((s, b));
+                        p.fail(s, b);
                     }
                     return;
                 }
@@ -1368,7 +1392,7 @@ impl Streams {
             Some(Holding::Read | Holding::Stub) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => {
                     if let Some(p) = self.pull.get_mut(&conn) {
-                        p.failed.insert((s, b));
+                        p.fail(s, b);
                     }
                     return;
                 }
@@ -1621,7 +1645,9 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         if items.is_empty() {
-            p.failed.extend(ids.iter().copied());
+            for (s, b) in &ids {
+                p.fail(*s, *b);
+            }
             for (s, b) in &ids {
                 self.wants.again(*s, *b);
             }
@@ -1637,7 +1663,7 @@ impl Streams {
                 Some((bytes, wrap, stamp)) => self.take_body(ctx, conn, s, f.blob_id, wrap, stamp, &bytes),
                 None => {
                     if let Some(p) = self.pull.get_mut(&conn) {
-                        p.failed.insert((s, f.blob_id));
+                        p.fail(s, f.blob_id);
                     }
                     self.wants.again(s, f.blob_id);
                 }
@@ -2053,7 +2079,7 @@ mod tests {
     // wake goes with its hold. Failed with every unanswered ask holding its delivery.
     #[test]
     fn an_unanswered_ask_holds_its_delivery_for_the_stall_time_at_most() {
-        let mut p = Pulling::new(Source::Conn(crate::types::ConnId(1)), None);
+        let mut p = Pulling::new(Source::Conn(crate::types::ConnId(1)), None, Stamps::default());
         let t0 = Mono(1_000);
         p.fetches.insert(1, (Vec::new(), 0, Some((7, t0))));
         p.wants.insert(2, (Vec::new(), Some((8, t0.after(10)))));

@@ -697,6 +697,25 @@ fn a_source_shows_an_entry_wanted_until_it_is_held() {
     assert!(!p.b.streams.shows_wanted(p.b.src(), &s), "held: wanted no more");
 }
 
+// spec/sync-judgement.md §4 (Inputs first: waits while the source shows an entry it gives),
+// hostile source: one showing a body it answers with none stalls no delete or logging again
+// toward it; its rejoin shows the body again until answered again.
+#[test]
+fn a_source_answering_an_entry_none_shows_it_wanted_no_more() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    let big = p.a.log(s, 40_000);
+    p.shared_read(s);
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(p.b.streams.shows_wanted(p.b.src(), &s), "a body to fetch is wanted");
+    let answers = std::mem::take(&mut p.held);
+    let [(_, Frame::Ans(id, _))] = answers.as_slice() else { panic!("one Fetch answered, held: {answers:?}") };
+    let items = vec![osis_proto::Fetched { blob_id: big, entry: None }];
+    p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, *id, Msg::FetchReply { id: *id, items })));
+    assert!(knows(&p.b, p.b.src(), s, big), "still shown");
+    assert!(!p.b.streams.shows_wanted(p.b.src(), &s), "answered none: no wait on it");
+}
+
 // spec/sync-streams.md §5 (First sync: it ends when nothing is left to fetch; a node that stopped
 // part way goes on from what it listed, without listing again): b's listing of S from the start is
 // read to its end with a body's fetch held back, and b restarts. The stored place means no listing

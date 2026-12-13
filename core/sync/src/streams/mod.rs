@@ -661,7 +661,8 @@ impl Streams {
     /// its members' places stay with the record.
     pub fn closed(&mut self, conn: ConnId) {
         self.serve.remove(&conn);
-        if let Some(p) = self.pull.remove(&conn) {
+        if let Some(mut p) = self.pull.remove(&conn) {
+            p.forget_failed();
             // what was to be fetched here is placed again where another source shows it
             for (s, b) in p.under_way() {
                 self.wants.again(s, b);

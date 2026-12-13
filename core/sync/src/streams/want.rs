@@ -43,9 +43,10 @@ pub(super) struct Wants {
     /// Keys wanting a fetch that no connection up shows: placed again as S joins a connection.
     /// Bound: as `fx`.
     unplaced: BTreeMap<Unit, BTreeSet<BlobId>>,
-    /// Per S, the keys whose want is not `No`, stamped per S: what a delete or a logging again
-    /// at a source waits for while that source shows one (`Streams::shows_wanted`). Bound: as
-    /// `fx`.
+    /// Per S, the keys whose want is not `No`, stamped per S (as are the sources' marks of what
+    /// they answered none, `Pulling::failed`): what a delete or a logging again at a source waits
+    /// for while that source shows one it has not answered none (`Streams::shows_wanted`). Bound:
+    /// as `fx`.
     wanted: BTreeMap<Unit, BTreeSet<BlobId>>,
     wanted_at: Stamps,
 }
@@ -71,6 +72,11 @@ impl Wants {
         if let Some(bs) = self.unplaced.remove(s) {
             self.retry.extend(bs.into_iter().map(|b| (*s, b)));
         }
+    }
+
+    /// The stamps a source's marks of what it answered none are written to, per S.
+    pub(super) fn failed_at(&self) -> Stamps {
+        self.wanted_at.clone()
     }
 
     /// Entry `b` of S is to be placed again (failed at a source, or its connection went).
@@ -182,11 +188,15 @@ impl Streams {
         }
     }
 
-    /// Whether `at` shows an entry of S this node wants and lacks (spec/sync-judgement.md §4
-    /// Inputs first). Reads S's wanted keys (stamped per S) and their rows at `at`.
+    /// Whether `at` shows an entry of S this node wants and lacks and `at` has not answered none
+    /// (spec/sync-judgement.md §4 Inputs first). Reads S's wanted keys and the sources' failed
+    /// marks (stamped per S) and their rows at `at`.
+    /// Invariant: no source holds a delete or a logging again toward it by showing an entry it
+    /// does not give (answered none, wrong or bad bytes): the wait lasts one fetch from it.
     pub fn shows_wanted(&self, at: crate::store::Source, s: &Unit) -> bool {
         self.wants.wanted_at.read(s);
-        self.wants.wanted.get(s).is_some_and(|bs| bs.iter().any(|b| self.known.knows(at, s, b)))
+        let failed = |b: &BlobId| self.pull.iter().any(|(c, p)| (p.src == at || crate::store::Source::Conn(*c) == at) && p.failed(s, b));
+        self.wants.wanted.get(s).is_some_and(|bs| bs.iter().any(|b| self.known.knows(at, s, b) && !failed(b)))
     }
 
     /// `k`'s want as it holds now.
