@@ -357,7 +357,7 @@ fn every_order_and_forget_of_a_purge_world_reads_as_from_scratch() {
         every_forget(&trust, &c);
     }
     let scratch = reading(&Paths::evaluate(&recs(), BTreeSet::new(), &c));
-    in_every_order(&recs(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
+    in_every_order(&recs(), &BTreeSet::new(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
 /// A destruction racing cuts of its path on a grant on another thing (spec/history.md §11 Destruction:
@@ -395,7 +395,7 @@ fn every_order_and_forget_of_a_destruction_racing_a_cut_reads_as_from_scratch() 
         every_forget(&trust, &c);
     }
     let scratch = reading(&Paths::evaluate(&recs(), BTreeSet::new(), &c));
-    in_every_order(&recs(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
+    in_every_order(&recs(), &BTreeSet::new(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
 // A held lowering given again (`Paths::sync`) with a list naming what it dropped, and back again:
@@ -437,7 +437,7 @@ fn liveness_reads_alike_in_every_arrival_order() {
     assert!((1..=6).all(|k| scratch.status(&WriteId(cid(k), 0)) == Some(Status::Applied)));
     let pair = Paths::evaluate(&recs(), BTreeSet::new(), &c[3..5]);
     assert!(pair.statuses().values().all(|s| *s == Status::Unapplied));
-    in_every_order(&recs(), &c, |t, order| assert_eq!(differs(&mut t.p, &mut scratch, false), None, "order {order:?}"));
+    in_every_order(&recs(), &BTreeSet::new(), &c, |t, order| assert_eq!(differs(&mut t.p, &mut scratch, false), None, "order {order:?}"));
     assert_eq!(alike(&recs(), &BTreeSet::new(), &c, 3, true), None);
 }
 

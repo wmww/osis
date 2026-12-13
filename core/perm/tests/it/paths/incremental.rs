@@ -272,20 +272,27 @@ fn paths_incremental_agrees_large() {
 /// end as from scratch; from scratch as the model reads it.
 #[track_caller]
 pub(super) fn every_order(w: &m::World) {
-    super::agree_all(w, &[]);
-    let inp = input(w, &m::View::all(w));
-    let scratch = reading(&Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
-    in_every_order(&inp.records, &inp.commits, |t, order| assert!(t.r == scratch, "order {order:?}"));
+    every_order_trusting(w, &[]);
 }
 
-/// Every arrival order of `commits`, from nothing held and trusting nothing (prefixes shared):
+/// `every_order` with the parts `trust` trusted.
+#[track_caller]
+fn every_order_trusting(w: &m::World, trust: &[m::Id]) {
+    let v = m::View::all(w).trusting(trust);
+    super::agree_all(w, trust);
+    let inp = input(w, &v);
+    let scratch = reading(&Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits));
+    in_every_order(&inp.records, &inp.trust, &inp.commits, |t, order| assert!(t.r == scratch, "order {order:?}"));
+}
+
+/// Every arrival order of `commits`, from nothing held and trusting `trust` (prefixes shared):
 /// each `Changed` exact; `end` reads each whole order.
 #[track_caller]
-pub(super) fn in_every_order(records: &BTreeMap<Tid, Holder>, commits: &[Commit], mut end: impl FnMut(&mut Tracked, &[usize])) {
+pub(super) fn in_every_order(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], mut end: impl FnMut(&mut Tracked, &[usize])) {
     let mut add = |t: &mut Tracked, order: &[usize], k: usize| {
         assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "order {order:?}, adding {k}");
     };
-    crate::common::every_order(commits.len(), Tracked::new(Paths::new(records, BTreeSet::new())), &mut add, &mut end);
+    crate::common::every_order(commits.len(), Tracked::new(Paths::new(records, trust.clone())), &mut add, &mut end);
 }
 
 // A commit arriving before a lowering's verdict undoes it: H removes B at 5, so B's removal of X
@@ -344,6 +351,22 @@ fn a_late_leave_before_a_second_cut_reaches_what_it_answered() {
     w.grant(H, 6, &[], A, Z, Gone, &[c0]);
     w.grant(Z, 5, &[], A, Z, Gone, &[]);
     every_order(&w);
+}
+
+// spec/validity.md §5.1 Seeds: each update reads as from scratch, so a trusted write that took its
+// hop's self-removals as seeds in an earlier update (it failed then) takes them again only if it
+// fails again: N6's trusted removal of H fails until H's self-removal is dropped, so a pass applies
+// that self-removal (it gives), whichever update brought Z's commit.
+#[test]
+fn a_trusted_write_takes_self_removals_afresh_each_update() {
+    use m::{account, A, H, N6, Z};
+    use roles_model::Role::{Admin, None as Gone};
+    let mut w = account();
+    let leave = w.grant(H, 7, &[], A, H, Gone, &[]);
+    let n6 = w.grant(H, 8, &[], A, N6, Admin, &[leave]);
+    let r = w.grant(N6, 11, &[], A, H, Gone, &[n6]);
+    w.grant(H, 5, &[], A, Z, Gone, &[]);
+    every_order_trusting(&w, &[r]);
 }
 
 // Switching the trust set reads as evaluating under the new one, and reports what changed: from
@@ -546,4 +569,3 @@ fn two_lowerings_on_one_thing_fall_together_in_every_order_and_forget() {
         }
     }
 }
-

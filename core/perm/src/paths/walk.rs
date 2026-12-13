@@ -952,6 +952,8 @@ impl Walk {
             let mut round = 0;
             while let Some(comp) = self.comps.get_mut(&c) {
                 let active: Set<Slot> = if round == 0 { all.iter().copied().collect() } else { comp.active.iter().filter(|s| !comp.void.contains(*s)).copied().collect() };
+                // a write pressed by an earlier settle seeds its self-removals until reseeded
+                let mut stale = false;
                 if round == 0 {
                     let before = std::mem::take(&mut comp.before);
                     for s in std::mem::take(&mut comp.void) {
@@ -963,10 +965,12 @@ impl Walk {
                         self.items[s].before = false;
                     }
                     for &s in &all {
-                        self.items[s].pressed = false;
+                        stale |= std::mem::take(&mut self.items[s].pressed);
                     }
                 }
-                self.set_active(c, active);
+                if !self.set_active(c, active) && stale {
+                    self.reseed(c);
+                }
                 self.run(c);
                 let failing: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
                 if failing.is_empty() {
@@ -1031,13 +1035,14 @@ impl Walk {
         }
     }
 
-    /// Walks component `c` under the trusted writes `active` from its next run.
-    fn set_active(&mut self, c: E, active: Set<Slot>) {
-        if let Some(comp) = self.comps.get_mut(&c).filter(|comp| comp.active != active) {
-            comp.active = active;
-            self.counts.scratch += 1;
-            self.reseed(c);
-        }
+    /// Walks component `c` under the trusted writes `active` from its next run; whether they
+    /// changed (and so it reseeded).
+    fn set_active(&mut self, c: E, active: Set<Slot>) -> bool {
+        let Some(comp) = self.comps.get_mut(&c).filter(|comp| comp.active != active) else { return false };
+        comp.active = active;
+        self.counts.scratch += 1;
+        self.reseed(c);
+        true
     }
 
     pub(super) fn void_trusted(&self) -> &Set<WriteId> {
