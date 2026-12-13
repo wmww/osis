@@ -21,7 +21,7 @@ Gate cost: CPU-s per gate that selects it (properties, `~/.cache/osis/prop-costs
 | osis-sync `it` modules on `LocalPeer`-free product nodes (notes/sync-test-harness.md) | each sync rule end to end | 1,662 G | engine sync facade tests |
 | reference check (`history::check`) over hand worlds (`reference::`, a few `flows::`) | a node reads a thing only as its account's twin, handed every commit, reads it | in osis-sync `it` | sync `it` |
 | forks property (osis-sync) | stores serve every side of a fork | about 125 CPU-s | sync `it` forks |
-| the world (osis `it`, `world/`): promise tests and the driver `promises_hold_of_any_history_plain` | promises of any history on real nodes through the API | default tests about 1 s each; driver about 60 CPU-s a seed, 16 seeds a gate (about 1,000 CPU-s over seeds 0-15), most of it the fork histories' store view (issues/store-readings-rejudge-whole-node.md) | the end checks |
+| the world (osis `it`, `world/`): promise tests and the driver `promises_hold_of_any_history_plain` | promises of any history on real nodes through the API | default tests about 1 s each; driver about 35 CPU-s a seed, 16 seeds a gate (about 560 CPU-s over seeds 0-15, scaled from seeds 0-3), most of it the fork histories' store view (issues/store-readings-rejudge-whole-node.md) | the end checks |
 | TLA (`converge`, `forks`, `net`) | design questions still open | by hand only | nothing in production |
 | conformance vectors, fuzz | wire bytes; peer bytes never panic | 7 G; fuzz check build only | codec tests |
 
