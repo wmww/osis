@@ -100,6 +100,7 @@ instances=(
   "forkpass forks ForkPass FP_section_hostile_gen.cfg fail:NoContent" # negative control: ... a forged section counting as an opening
   "forkpass forks ForkPass FP_open_hostile.cfg fail:NoContent" # negative control: ... reading-only openings counting
   "forkpass forks ForkPass FP_two_drop.cfg pass"             # a commit on two things, its blob under T2 carrying T2's section alone: the header clause judged per wrap (an opening under an epoch of the wrap's thing): no header reaches P2, sides read alike
+  "forkpass forks ForkPass FP_two_hostile.cfg pass"          # ... with the party side 3 removed forging sections of g (c left out: it shares only side and cov)
   "forkpass forks ForkPass FP_two_any.cfg fail:NoHeader"     # negative control: an opening under any thing's epoch counts (the rule before): R, pending, wraps k under E2 (an epoch P2 holds) by its opening under F
   "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two forks, every side rotating (FN_named_flood passes by hand, about 4 min)
   "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved

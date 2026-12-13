@@ -4,7 +4,8 @@
 \* other side's wrap (spec/keys.md §17 Passing on, its header clause; spec/
 \* history.md §5 Covered). Thing T1 (epochs E2, E6, E7), one content part
 \* per commit on it; with Two, thing T2 too (epoch F, unforked: W and R hold
-\* it, P2 does not).
+\* it, P2 does not). Commits share only side and cov: a run of a subset of
+\* them (Cs) checks every invariant of those commits.
 \* Party P2 (side "2"; its counterpart's nodes behave as W does); W, a writer
 \* valid on both sides, on side 3; R, a reader valid on both sides, pending
 \* ("none") until it takes a side. Epochs: E2 from before the fork (every
@@ -38,19 +39,21 @@
 \*            Passing on, departures), so a content leak is reachable.
 \*   Gen: TRUE (as built): a forged section is no opening; FALSE
 \*        (negative control): it counts as one under its epoch.
-\*   Two: commit k too, W's write on side 3 with a part on T1 (section under
-\*        E6) and one on T2 (F); its blob wrapped under F carries T2's
-\*        section alone (s "none": the node holds no content of the T1 part,
-\*        so only the header clause binds a wrap of k under T1). P2 must
+\*   Cs: the commits modelled, of c, g and k. Two ("k" in Cs): commit k,
+\*        W's write on side 3 with a part on T1 (section under E6) and one
+\*        on T2 (F); its blob wrapped under F carries T2's section alone
+\*        (s "none": the node holds no content of the T1 part, so only the
+\*        header clause binds a wrap of k under T1). P2 must
 \*        never hold an entry of k (NoHeader). The header clause is judged
 \*        per wrap: an opening counts only under an epoch of the wrap's thing
 \*        (Hdr "any", negative control: of any thing, the rule before).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Hdr, Keep, Fresh, Hostile, Gen, Two
+CONSTANTS Hdr, Keep, Fresh, Hostile, Gen, Cs
 
 Nodes == {"W", "P2", "R"}
-X == IF Two THEN {"c", "g", "k"} ELSE {"c", "g"}
+X == Cs
+Two == "k" \in X
 Sec(n) == CASE n = "W" -> {"E2", "E6", "E7", "F"}
             [] n = "P2" -> {"E2", "E7"}
             [] n = "R" -> {"E2", "E6", "E7", "F"}
@@ -111,7 +114,7 @@ Relog(m, x) ==
        /\ has' = [has EXCEPT ![m][x] = keep \cup {e}]
   /\ UNCHANGED <<side, unw, opn, cov>>
 
-Cover == ~cov /\ cov' = TRUE /\ UNCHANGED <<side, has, unw, opn>>
+Cover == "c" \in X /\ ~cov /\ cov' = TRUE /\ UNCHANGED <<side, has, unw, opn>>
 Drop(n) == /\ Keep = "drop" /\ cov /\ Side(n) = "3" /\ has[n]["c"] # {}
            /\ has' = [has EXCEPT ![n]["c"] = {}] /\ UNCHANGED <<side, unw, opn, cov>>
 Choose == side = "none" /\ side' \in {"2", "3"} /\ UNCHANGED <<has, unw, opn, cov>>
