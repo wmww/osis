@@ -156,6 +156,11 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
         if !tx.core.addenda_on || out.is_err() {
             break;
         }
+        // inside a delivery's batch the decides wait for its end (`Engine::begin_batch`)
+        if tx.core.batch {
+            tx.core.owed_after_batch |= ds.fx.may_be_due();
+            break;
+        }
         // a decide reads its roles as rows: brought up to date before asking what moved
         refresh_roles(tx.core);
         out = decide_due(tx, &mut ds);

@@ -276,9 +276,12 @@ impl Node {
         // cover is judged by the settle after it
         // one delivery, one batch: what it brings is first held after the same reading
         // (spec/validity.md §5.2 No order, no side)
-        self.engine.batch(true);
-        let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).local()).and_then(|()| self.settle(&mut out)).and_then(|()| self.flush());
-        self.engine.batch(false);
+        self.engine.begin_batch();
+        let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).local()).and_then(|()| self.settle(&mut out));
+        // the delivery taken in whole: what this node owes of its own is written on its one
+        // reading (`Engine::end_batch`), and settled
+        let ended = self.engine.end_batch().local();
+        let r = r.and(ended).and_then(|wrote| if wrote { self.settle(&mut out) } else { Ok(()) }).and_then(|()| self.flush());
         // a failed step leaves what the modules hold in memory unknown beside the store: the
         // node closes. Only a local fault fails one (`Error`): a store failure, or a broken
         // invariant of this node's, which debug builds stop at

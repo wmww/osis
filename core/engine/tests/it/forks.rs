@@ -134,18 +134,62 @@ fn backdated_removal_loses_where_the_honest_one_was_first() {
 
 // spec/validity.md §5.2 No order, no side: what one delivery brings is first held after the same
 // reading, however many writer steps take it in. Peer 2 takes b's removal and then a's in one
-// batch (`Engine::batch`): no side, so pending. Fails where each step of the batch is a reading
+// batch (`Engine::begin_batch`): no side, so pending. Fails where each step of the batch is a reading
 // of its own: b's removal, held first, is trusted (as above, apart).
 #[test]
 fn one_delivery_orders_nothing() {
     let mut f = fork(3);
     let (w, r) = (f.w.clone(), f.r.clone());
-    f.lp.peers[2].engine.batch(true);
+    f.lp.peers[2].engine.begin_batch();
     send_carried(&mut f.lp, 1, 2, &w);
     send_carried(&mut f.lp, 0, 2, &r);
-    f.lp.peers[2].engine.batch(false);
+    f.lp.peers[2].engine.end_batch().unwrap();
     assert_eq!(the_fork(&f, 2).side, None, "both held after the same reading: no side");
     assert!(f.lp.peers[2].engine.core.fork_pending(&f.t), "so pending");
+}
+
+// spec/validity.md §5.2 No order, no side: the node writes nothing of its own on a reading
+// partway through a batch. c (peer 2) and d (peer 3) received a's write `x`, which b did not,
+// so b's removal of a owes each an addendum vouching for it (§2.3 Addenda): d, taking that
+// removal alone in a batch, writes one at the batch's end. c takes it and a's removal of b in one batch: pending at its end,
+// it writes nothing. Fails where a step of the batch writes on b's removal alone (an addendum
+// and the rotation it needs, excluded on a's side, so waiting for good once c takes it; world
+// seed 759113532425).
+#[test]
+fn one_delivery_writes_nothing_partway_through() {
+    use crate::common::{REG, put, s};
+    let (mut lp, ps) = people(4);
+    let (a, b, c, d) = (ps[0], ps[1], ps[2], ps[3]);
+    let t = crate::flows::actor_of(&mut lp, 2, c);
+    lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&t, &d, &grant_of(Role::Write)).unwrap();
+    spread(&mut lp);
+    let x = put(&mut lp, 0, t, &REG, &s("x"));
+    for i in [2, 3] {
+        send_carried(&mut lp, 0, i, &[x]);
+    }
+    lp.advance(1000);
+    lp.peers[1].clock.advance(5000);
+    let before = ids(&lp, 1);
+    lp.peers[1].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap();
+    let w = new_ids(&lp, 1, &before);
+    let before = ids(&lp, 0);
+    lp.peers[0].engine.lower(&t, &Lowering { holder: b, new: None, retain: None }).unwrap();
+    let r = new_ids(&lp, 0, &before);
+    let own = |lp: &LocalPeer, i: usize| lp.peers[i].engine.own_commit_count();
+    let was = own(&lp, 3);
+    lp.peers[3].engine.begin_batch();
+    send_carried(&mut lp, 1, 3, &w);
+    assert_eq!(own(&lp, 3), was, "nothing written partway through the batch");
+    assert!(lp.peers[3].engine.end_batch().unwrap() && own(&lp, 3) > was, "b's removal alone owes an addendum, written at the batch's end");
+    let was = own(&lp, 2);
+    lp.peers[2].engine.begin_batch();
+    send_carried(&mut lp, 1, 2, &w);
+    send_carried(&mut lp, 0, 2, &r);
+    lp.peers[2].engine.end_batch().unwrap();
+    assert!(lp.peers[2].engine.core.fork_pending(&t), "both held after the same reading: pending");
+    assert_eq!(own(&lp, 2), was, "nothing written partway through the batch");
 }
 
 // notes/forks.md, Detection and sides (choices): the default side is durable: after a restart the

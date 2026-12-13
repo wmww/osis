@@ -1073,10 +1073,12 @@ pub struct Core {
     pub(crate) died: Vec<(Tid, Ak)>,
     /// The commits the walk took fresh in the running batch (`Changed::fresh`): first held after
     /// the same reading, in whatever turn the walk took them (spec/validity.md §5.2 No order, no
-    /// side). A batch is a delivery (`Engine::batch`), else a writer step.
+    /// side). A batch is a delivery (`Engine::begin_batch`), else a writer step.
     pub(crate) took: Vec<CommitId>,
-    /// A delivery's batch runs (`Engine::batch`): its writer steps end no batch.
+    /// A delivery's batch runs (`Engine::begin_batch`): its writer steps end no batch.
     pub(crate) batch: bool,
+    /// Addenda a transaction's end left for the batch's end (`Engine::begin_batch`).
+    pub(crate) owed_after_batch: bool,
     /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`), ever:
     /// a caller compares it before and after a change (an expiry stripping the state in place).
     pub(crate) revivals: u64,
@@ -2085,6 +2087,7 @@ impl Core {
             sourced_elsewhere,
             kept_scopes: _,
             batch,
+            owed_after_batch: _,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2322,6 +2325,7 @@ impl Core {
             died: Vec::new(),
             took: Vec::new(),
             batch: false,
+            owed_after_batch: false,
             revivals: 0,
             redeliver: memo::Stamped::named("engine: redeliver"),
             forge_bad: BTreeSet::new(),
@@ -3425,12 +3429,25 @@ impl Engine {
         r
     }
 
-    /// Sets whether a delivery's batch runs: what the writer steps take from `batch(true)` to
-    /// `batch(false)` is first held after the same reading (`Core::took`; spec/validity.md §5.2
-    /// No order, no side).
-    pub fn batch(&mut self, on: bool) {
-        self.core.batch = on;
+    /// Begins a delivery's batch: what the writer steps take until `end_batch` is first held
+    /// after the same reading (`Core::took`; spec/validity.md §5.2 No order, no side). Its writer
+    /// steps write no addenda at their ends (`flows::addenda::write_owed`): one would read a
+    /// reading the batch never stood on, such as one lowering of a fork the batch brings both of.
+    pub fn begin_batch(&mut self) {
+        self.core.batch = true;
         self.core.took.clear();
+    }
+
+    /// Ends a delivery's batch (`begin_batch`): the addenda its steps left are written, in a
+    /// transaction of its own. Whether it ran.
+    pub fn end_batch(&mut self) -> Result<bool> {
+        self.core.batch = false;
+        self.core.took.clear();
+        if !std::mem::take(&mut self.core.owed_after_batch) {
+            return Ok(false);
+        }
+        self.run(|_| Ok(()))?;
+        Ok(true)
     }
 
     /// `f` as one writer step: its transactions end no step of their own, the step ends once
