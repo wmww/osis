@@ -2229,6 +2229,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-if-changes" => Rules { sides: Sides::IfChanges, ..f },
         "-dropped" => Rules { exclusion: Exclusion::Dropped, ..f },
         "-all-seeds" => Rules { exclusion: Exclusion::AllSeeds, ..f },
+        "-decides-bare" => Rules { exclusion: Exclusion::DecidesBare, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },

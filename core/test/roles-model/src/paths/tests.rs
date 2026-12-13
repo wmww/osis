@@ -287,6 +287,25 @@ fn an_inert_side_and_exclusion() {
     }
 }
 
+/// The forks a trusted lowering decides are read beside the rest of the trust set (spec/
+/// validity.md §5.4 Fork lowerings). Random world 809211220892 (found by the gate's sample):
+/// node 1 trusts H's removal of X and B's removal of A2 from T1 (R). Beside H's removal, R
+/// applies and drops X's lowering of A on T1 through A2, a seed of R signed with authority; with
+/// nothing trusted R applies in no reading, so it is no open fork there. Control
+/// `-decides-bare` (the open forks of the node trusting nothing) leaves the lowering undefeated,
+/// failing `defeat dropped`.
+#[test]
+fn a_lowering_decides_the_forks_it_makes_beside_the_rest_of_the_trust_set() {
+    let f = Rules::fixed();
+    for (rules, fails) in [(f, false), (Rules { exclusion: Exclusion::DecidesBare, ..f }, true)] {
+        let m = random_world(809_211_220_892, &rules);
+        let mut st = Stats::default();
+        check(&m, &rules, &mut st);
+        assert_eq!(st.fails.contains_key("defeat dropped"), fails, "{:?}: {:?}", rules.exclusion, st.fails);
+        assert_eq!(st.failures(), u64::from(fails) * st.fails.get("defeat dropped").copied().unwrap_or(0), "{:?}", st.fails);
+    }
+}
+
 #[test]
 fn a_switch_takes() {
     let (mut w, rx, r) = fork();
