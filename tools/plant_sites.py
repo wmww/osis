@@ -230,7 +230,7 @@ def sites(path):
                     if depth == 0:
                         break
                     depth -= 1
-                elif depth == 0 and not (c.isalnum() or c in "_.:&*"):
+                elif depth == 0 and not (c.isalnum() or c in "_.:&*") or lm[j - 1 : j + 1] == "..":
                     break
                 j -= 1
             a = j + 1
@@ -253,7 +253,8 @@ def sites(path):
             after = lm[mo.end():mo.end() + 2].strip()
             if after[:1] in ("*", "/", "%"):
                 continue
-            a = scan_left(lm, mo.start(), lo, ["&&", "||", " < ", " <= ", " > ", " >= ", " == ", " != ", " + ", " - ", " & ", " ^ ", " << ", " >> ", ".."])
+            # `+`/`-` bind left to right: the operand is the whole sum before it (`n - k + 1`, not `k + 1`)
+            a = scan_left(lm, mo.start(), lo, ["&&", "||", " < ", " <= ", " > ", " >= ", " == ", " != ", " & ", " ^ ", " << ", " >> ", ".."])
             if a is None:
                 continue
             old = lt[a:mo.end()]

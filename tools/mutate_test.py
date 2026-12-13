@@ -234,6 +234,24 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
           (0, False, ["| `%s:3`: `a < b` -> `a <= b` | none |" % src, "| `%s:4`: `BADOLD` -> `BADNEW` | none |" % src]))
     check("FILE:N rebuilt: file put back", open(src).read(), text)
 
+    # an OLD a batch's parentheses would regroup (`a && b` read `(a && b) == c`) is built alone, as given
+    with open(src, "w") as f:
+        f.write("fn f() -> bool { a && b == c && d || e }\n")
+    p = mutate(src, "a && b", "b", src, "d", "!d", src, "e", "!e", "--", "-p", "x", FAKE_SRC=src, FAKE_SEEN=seen)
+    out, err = p.communicate()
+    check("regrouped: rows", (p.returncode, "group otherwise" in err, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, True, ["| `%s:1`: `a && b` -> `b` | none |" % src, "| `%s:1`: `d` -> `!d` | none |" % src, "| `%s:1`: `e` -> `!e` | t |" % src]))
+    check("regrouped: planted alone, last", open(seen).read(), "fn f() -> bool { b == c && d || e }\n")
+
+    # a test failing unmutated is named so in every row: no plant's catch
+    with open(exe, "w") as f:
+        f.write('#!/bin/sh\necho "running 2 tests"\necho "test u ... FAILED"\n'
+                'if [ "$OSIS_MUTANT" = 1 ]; then echo "test t ... FAILED"; exit 101; fi\necho "test t ... ok"\nexit 101\n')
+    p = mutate(src, "d", "!d", src, "e", "!e", "--", "-p", "x")
+    out, err = p.communicate()
+    check("fails unmutated", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, ["| `%s:1`: `d` -> `!d` | u (fails unmutated) |" % src, "| `%s:1`: `e` -> `!e` | u (fails unmutated), t |" % src]))
+
     def strays():
         return [x for x in os.listdir(d) if x.endswith(".orig")]
 

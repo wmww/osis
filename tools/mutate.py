@@ -19,11 +19,13 @@ one's OLD branch; two crossing without one inside the other are refused, as are 
 `+` mutation that overlap), and the built binaries run once per mutation
 with OSIS_MUTANT=i (a build per mutation of a crate low in the tree costs minutes). An OLD or NEW
 that starts with `.` (a method-call suffix) or ends with `;` (a statement) is refused before
-building: include the receiver, drop the `;`, or give it alone. A mutation whose build fails in a
-batch (a pattern, or a value the `if` cannot hold both ways: a closure is its own type, a `const`
-takes no `if`) is built alone after the others are built again without it (each site as given, FILE:N
-kept); one that fails alone
-prints its compiler errors and its row says "does not build". A FILE with uncommitted changes is
+building: include the receiver, drop the `;`, or give it alone. The parentheses must not regroup
+the text: an OLD or NEW binding looser than an operator beside it (`a && b` in `a && b == c`, read
+`(a && b) == c` in a batch even with no mutation on) is built alone, after the others, as given. A
+mutation whose build fails in a batch (a pattern, or a value the `if` cannot hold both ways: a
+closure is its own type, a `const` takes no `if`) is built alone after the others are built again
+without it (each site as given, FILE:N kept); one that fails alone prints its compiler errors and
+its row says "does not build". A FILE with uncommitted changes is
 refused before anything is planted (a plant must never mix with work in progress). Files are put
 back as soon as the build ends, before any test runs, and on any exit before that (an error,
 SIGINT, SIGTERM, SIGHUP, SIGQUIT: the build's processes are stopped too); a file changed during the
@@ -35,7 +37,8 @@ with tools/heavy's recording runner (`tools/heavy`, module doc): each test binar
 with cargo's args, cwd and env (`.cargo/config.toml`'s `[env]` included), and the tests run from the
 copies: neither the mutated tree nor a later rebuild in this worktree reaches them. Without a target
 selection the build adds `--tests` (doctests would run while building, not from copies). A batch
-first runs its binaries unmutated (a failure there is printed: rows may then not be the plants'),
+first runs its binaries unmutated (a failure there is printed, and a row names a test failing
+there "(fails unmutated)": no plant's catch),
 and a binary running past a cap derived from that run (TIMEOUT_FACTOR, MUTATE_TIMEOUT) is killed:
 its row names it as timed out, a catch. A mutation that storms runs each seed to its timeout: set
 OSIS_SEED_TIMEOUT_SECS to a few times a seed's normal CPU-s for seeded tests.
@@ -170,6 +173,111 @@ def run_one(bins, i, timeouts):
                 res.append((exe, p.returncode, f.read() + (f"\nmutate: killed after {wall:.0f} s (cap {cap:.0f} s)\n" if killed else ""), wall, killed))
             f.close()
     return res
+
+
+# Rust's operator binding, tightest first (the Reference's expression precedence): a batch plants
+# `(if .. { NEW } else { OLD })`, one operand, so an OLD or NEW binding looser than an operator
+# beside it would be regrouped: `a && b == c` with OLD `a && b` reads `(a && b) == c` in the batch
+# even with no mutation on (`regroups`)
+POSTFIX, PREFIX, RANGE, LOOSEST = 1, 2, 13, 15
+BINARY = {"as": 3, "*": 4, "/": 4, "%": 4, "+": 5, "-": 5, "<<": 6, ">>": 6, "&": 7, "^": 8, "|": 9,
+          **dict.fromkeys(("==", "!=", "<", ">", "<=", ">="), 10), "&&": 11, "||": 12, "..": RANGE, "..=": RANGE,
+          **dict.fromkeys(("=", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "<<=", ">>="), 14)}
+TOKEN = re.compile(r"""\s+|//[^\n]*|/\*.*?\*/|b?r(\#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?'(?:\\.|[^'\\])'|'[A-Za-z_]\w*|[A-Za-z_]\w*|\d\w*(?:\.\d\w*)?"""
+                   r"""|\.\.=|<<=|>>=|::|->|=>|==|!=|<=|>=|&&|\|\||\.\.|[-+*/%^&|]=|<<|>>|\S""", re.S)
+NOT_OPERAND = {"return", "in", "if", "while", "match", "else", "let", "mut", "move", "break", "as", "for", "loop", "unsafe", "ref", "box", "yield"}
+
+
+def tokens(s):
+    return [m.group(0) for m in TOKEN.finditer(s) if not m.group(0).isspace() and not m.group(0).startswith(("//", "/*"))]
+
+
+def ends_operand(t):
+    """Whether token `t` can end an operand (an operator after it is binary)."""
+    return t in (")", "]", "?") or (t[0].isalnum() or t[0] in "_\"'") and t not in NOT_OPERAND and not re.fullmatch(r"'[A-Za-z_]\w*", t)
+
+
+def loosest(expr):
+    """The binding of the loosest operator outside brackets in `expr` (0: none, an atom)."""
+    lv, depth, expect, ts, i = 0, 0, True, tokens(expr), 0
+    while i < len(ts):
+        t = ts[i]
+        if t in "([{":
+            if not depth and not expect and t != "{":
+                lv = max(lv, POSTFIX)  # a call or an index
+            depth += 1
+        elif t in ")]}":
+            depth -= 1
+            expect = False
+        elif depth:
+            pass
+        elif expect and t in ("|", "||", "move", "return", "break"):
+            return LOOSEST  # a closure or a jump takes everything after it
+        elif t in (".", "?"):
+            lv, expect = max(lv, POSTFIX), t == "."
+        elif t == "::":
+            if i + 1 < len(ts) and ts[i + 1] == "<":  # a turbofish: skip its arguments
+                k = 0
+                while i + 1 < len(ts):
+                    i += 1
+                    k += {"<": 1, ">": -1, ">>": -2}.get(ts[i], 0)
+                    if k <= 0:
+                        break
+            expect = True
+        elif expect and t in ("-", "!", "*", "&", "&&", "..", "..="):
+            lv = max(lv, RANGE if t.startswith("..") else PREFIX)
+        elif not expect and t in BINARY:
+            lv, expect = max(lv, BINARY[t]), True
+        elif not (expect and t == "mut"):
+            expect = False
+        i += 1
+    return lv
+
+
+def closes_params(ts):
+    """Whether the `|` ending tokens `ts` closes a closure's parameters: its opening `|` (outside
+    brackets) stands where an operand is expected."""
+    depth = 0
+    for k in range(len(ts) - 2, -1, -1):
+        t = ts[k]
+        depth += (t in ")]}") - (t in "([{")
+        if depth < 0:
+            return False
+        if not depth and t == "|":
+            return k == 0 or not ends_operand(ts[k - 1])
+    return False
+
+
+def regroups(text, a, b, expr):
+    """Whether `expr`, put in parentheses in place of text[a:b], would group otherwise than in place
+    (an operator beside it binding tighter, or as tight and taking it from the left)."""
+    lv = loosest(expr)
+    if not lv:
+        return False
+    before = tokens(text[max(0, text.rfind("\n", 0, max(0, a - 300))) : a])
+    after = tokens(text[b : b + 40])
+    if before:
+        p = before[-1]
+        if p == "|" and closes_params(before):
+            pass  # a closure's body runs to the end of the expression
+        elif p in BINARY and len(before) > 1 and ends_operand(before[-2]):
+            # left-associative: as tight on the left regroups too, but for the associative && and ||
+            if lv > BINARY[p] or lv == BINARY[p] and p not in ("&&", "||"):
+                return True
+        elif p in ("-", "!", "*", "&", "&&", "..", "..=") and lv > (RANGE if p.startswith("..") else PREFIX):
+            return True
+    if after:
+        q = after[0]
+        if q in (".", "?", "(", "["):
+            return lv > POSTFIX
+        if q in BINARY:
+            return lv > BINARY[q]
+    return False
+
+
+def failing(text):
+    """The tests libtest's output says failed."""
+    return [l.split()[1] for l in text.splitlines() if l.startswith("test ") and l.rstrip().endswith("FAILED")]
 
 
 def reached(text):
@@ -427,10 +535,20 @@ def main(argv, ids=None, rows=None):
         out = []
         emit(path, texts[path], 0, len(texts[path]), ss, out, chunks.setdefault(path, []))
         mutated[path] = "".join(out)
-    rec = tempfile.mkdtemp(prefix="mutate-bins-")
-    planted = Planted(texts, mutated, chunks)
     top = rows is None
     rows = Rows() if top else rows
+    # an OLD or NEW a batch's parentheses would regroup is planted alone, as given (`regroups`)
+    apart = sorted({group[i] for i, (path, old, new) in enumerate(muts) if n > 1 and any(regroups(texts[path], starts[i], starts[i] + len(old), x) for x in (old, new))})
+    if apart:
+        print(f"mutate: {len(apart)} mutation(s) would group otherwise in a batch's parentheses; each built alone", file=sys.stderr)
+        try:
+            run_apart(given, group, ids, rest, rows, apart)
+        finally:
+            if top:
+                rows.flush()
+        return 0
+    rec = tempfile.mkdtemp(prefix="mutate-bins-")
+    planted = Planted(texts, mutated, chunks)
     try:
         planted.plant()
         return built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, planted, sites, rec)
@@ -439,6 +557,20 @@ def main(argv, ids=None, rows=None):
         shutil.rmtree(rec, ignore_errors=True)
         if top:
             rows.flush()
+
+
+def run_apart(given, group, ids, rest, rows, apart):
+    """The mutations not in `apart` as one batch, then each in `apart` alone (a plain edit), each
+    site as given (FILE:N kept)."""
+    def args(js):
+        a = []
+        for j in js:
+            for k, m in enumerate(m for m, g in zip(given, group) if g == j):
+                a += (["+"] if k else []) + list(m)
+        return a
+    kept = [j for j in range(len(set(group))) if j not in apart]
+    for js in ([kept] if kept else []) + [[j] for j in apart]:
+        main(args(js) + ["--", *rest], [ids[j] for j in js], rows)
 
 
 def built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, planted, sites, rec):
@@ -477,26 +609,17 @@ def built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, pla
             for j, name in enumerate(names):
                 rows.add(ids[j], f"{name} does not build |")
             return 0
-
-        def args(js):
-            a = []
-            for j in js:
-                for k, m in enumerate(m for m, g in zip(given, group) if g == j):
-                    a += (["+"] if k else []) + list(m)
-            return a
         # the others built again without the broken ones (one more build, not a lost batch), then
         # each broken one alone: a plain edit, which builds where the batch's `if` could not
-        kept = [j for j in range(n) if j not in bad]
-        print(f"mutate: {len(bad)} mutation(s) do not build in the batch; building the other {len(kept)} again, then each alone", file=sys.stderr)
-        for js in ([kept] if kept else []) + [[j] for j in sorted(bad)]:
-            main(args(js) + ["--", *rest], [ids[j] for j in js], rows)
+        print(f"mutate: {len(bad)} mutation(s) do not build in the batch; building the others again, then each alone", file=sys.stderr)
+        run_apart(given, group, ids, rest, rows, sorted(bad))
         return 0
     # one directory for every build of the run (a rebuild's `main` finds it set)
     out_dir = os.environ.setdefault("MUTATE_OUT", tempfile.mkdtemp(prefix="mutate-"))
     os.makedirs(out_dir, exist_ok=True)
     per = max(1, int(os.environ.get("MUTATE_PER_HOLD", "1")))
     # a batch first runs its binaries unmutated, in the first hold: their walls set the caps
-    done, timeouts, reach = {}, None if n > 1 else caps(bins, None), [None] * len(bins)
+    done, timeouts, reach, unmut = {}, None if n > 1 else caps(bins, None), [None] * len(bins), [set()] * len(bins)
     for i, name in enumerate(names):
         if i not in done:
             now = list(range(i, min(i + per, n)))
@@ -508,6 +631,7 @@ def built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, pla
                     print(f"mutate: unmutated, {', '.join(bad)}: a failure below may not be the plant's (its binary runs unscoped)", file=sys.stderr)
                 # a binary failing unmutated may have failed where its reach would show: unscoped
                 reach = [reached(text) if not rc else None for _, rc, text, *_ in base]
+                unmut = [set(failing(text)) for _, _, text, *_ in base]
             if n > 1:
                 plan = [(str(k), [scoped(b, None if r is None else r.get(str(k), set())) for b, r in zip(bins, reach)]) for k in now]
             else:
@@ -515,11 +639,12 @@ def built(muts, lines, group, given, ids, rows, rest, cargo_args, test_args, pla
             res = run_bins(bins, plan, timeouts)
             done.update(zip(now, res))
         failed, out, ran = [], [], 0
-        for exe, rc, text, wall, killed in done.pop(i):
+        for (exe, rc, text, wall, killed), was in zip(done.pop(i), unmut):
             ran += sum(int(l.split()[1]) for l in text.splitlines() if l.startswith("running ") and l.rstrip().endswith((" test", " tests")))
             out.append(f"==== {exe} (exit {rc})\n{text}")
-            fails = [l.split()[1] for l in text.splitlines() if l.startswith("test ") and l.rstrip().endswith("FAILED")]
-            failed += fails
+            fails = failing(text)
+            # failing unmutated too, it is no plant's
+            failed += [f"{t} (fails unmutated)" if t in was else t for t in fails]
             if killed:
                 failed.append(f"{os.path.basename(exe)} timed out after {wall:.0f} s")
             elif rc != 0 and not fails:
