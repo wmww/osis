@@ -902,6 +902,8 @@ mod tests {
         assert_eq!(host_port("quic://example.org").unwrap(), "example.org:4040");
         assert_eq!(host_port("quic://[::1]").unwrap(), "[::1]:4040");
         assert!(host_port("quic://example.org:").is_err());
+        assert!(host_port("quic://").is_err() && host_port("quic://:4433").is_err(), "no host");
+        assert!(host_port("quic://example.org/x").is_err() && host_port("quic://example.org/x:4433").is_err(), "a path");
         assert!(host_port("quic://example.org:x").is_err());
         assert!(host_port("quic://example.org:4433/x").is_err());
         assert!(host_port(&format!("quic://{}:1", "a".repeat(300))).is_err());

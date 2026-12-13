@@ -1136,11 +1136,10 @@ fn judge_class(tx: &mut Tx<'_>, f: &mut Follow, t: Tid) {
     };
     let was = tx.core.ix.closure.class.get(&t).copied();
     tx.core.ix.closure.set_class(t, c);
-    // held as a stub alone from now on: it left the node closure (lowering read to kept in a blind store is
-    // no leaving)
-    if let Some(w @ (Class::Read | Class::Kept)) = was
-        && c == Class::Stub
-    {
+    // noted with the class it was held at, a leaving only once it is out of the node closure: one
+    // still held (lowered read to kept in a blind store) is no leaving, as `settle_with` and `refetch`
+    // read `gone` only where not held
+    if let Some(w @ (Class::Read | Class::Kept)) = was {
         let e = f.gone.entry(t).or_insert(w);
         *e = (*e).min(w);
     }

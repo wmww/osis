@@ -141,6 +141,43 @@ fn a_reference_in_a_chunked_element_counts_as_one_inline() {
     }
 }
 
+// spec/data-model.md §6, §8 What counts: a large value read twice, once by a link whose chunks
+// are not held and once by another link of the same content whose chunks are, counts its
+// references for both reads as soon as one link is whole. The reader holds node 0's write at key
+// a (a set of one chunked element) without its chunks, then writes the same set at key b itself:
+// X is named twice.
+#[test]
+fn a_large_value_turned_whole_counts_its_earlier_reads() {
+    let a = ak("x:a.0");
+    let mut lp = net(2, 0);
+    let s = crate::common::new_actor_thing(&mut lp, 0);
+    let reader = lp.peers[1].engine.tid();
+    lp.peers[0].engine.grant(&s, &reader, &grant(osis_base::Role::Write)).unwrap();
+    lp.hold(s);
+    lp.sync_all().unwrap();
+    let had = lp.commit_ids(0);
+    let mut m = Mutation::new();
+    let x = m.create(lp.peers[0].engine.thing_record(s, None));
+    m.set(x, &REG, &Value::Str("x".into())).unwrap();
+    let elem = Value::List(vec![Value::Strong(x), Value::Str("p".repeat(osis_base::format::CHUNK_THRESHOLD))]);
+    let big = Value::Set([elem].into_iter().collect());
+    let key = |k: &str| Value::Map([(Value::Str(k.into()), big.clone())].into_iter().collect());
+    m.set(s, &a, &key("a")).unwrap();
+    let w = lp.peers[0].commit(m).unwrap().unwrap();
+    for c in lp.commit_ids(0).difference(&had) {
+        let Some(mut pk) = lp.package_carried(0, 1, c).unwrap() else { continue };
+        if *c == w {
+            assert!(!std::mem::take(&mut pk.blobs).is_empty(), "the write's chunks held back");
+        }
+        lp.deliver(1, &pk).unwrap();
+    }
+    assert_eq!(rows(&mut lp, 1, &x), vec![], "chunks not held");
+    let mut m = Mutation::new();
+    m.op(s, &a, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str("b".into()))], op: osis_crdt::Op::Set(big.clone()) }).unwrap();
+    lp.peers[1].commit(m).unwrap().unwrap();
+    assert_eq!(rows(&mut lp, 1, &x), vec![(s, "x:a.0".to_string(), RefKind::Strong, 2)], "both reads count");
+}
+
 // spec/data-model.md §8 Held history, §6: a strong in a chunked set element of a held body holds
 // its target as one inline: once the element is removed, history holding its targets keeps X at
 // the writer; a reader given both commits without the element's chunks holds it once they

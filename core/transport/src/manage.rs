@@ -24,7 +24,7 @@ impl Backoff {
     pub fn next_delay_ms(&mut self) -> u64 {
         let d = self.base_ms.saturating_mul(1u64.checked_shl(self.attempt).unwrap_or(u64::MAX)).min(self.max_ms);
         self.attempt = self.attempt.saturating_add(1);
-        d - self.rng.below(d / 2 + 1).min(d / 2)
+        d - self.rng.below(d / 2 + 1)
     }
 
     /// After a connection that worked.

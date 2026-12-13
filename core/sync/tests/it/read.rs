@@ -195,8 +195,8 @@ struct Fake {
     gone: Stamped<BlobId, Strip>,
     /// Entries whose wrap is no wrap for their unit here (`Ground::wrap_for`).
     unlike: Stamped<BlobId, ()>,
-    /// (b, o): blob b loses as spare to blob o (`Ground::loses`).
-    spare: Stamped<(BlobId, BlobId), ()>,
+    /// (b, o): how blob b loses to blob o (`Ground::loses`).
+    loss: Stamped<(BlobId, BlobId), Loss>,
     /// Per blob compared (`Ground::loses`), whether read held it as one that may stand as the
     /// body's log.
     stood: BTreeMap<BlobId, bool>,
@@ -444,12 +444,12 @@ impl Ground for Fake {
     fn wrap_for(&mut self, _s: &Unit, e: &Entry) -> Result<bool> {
         Ok(!self.unlike.contains_key(&e.blob))
     }
-    // every entry of a commit carries its whole body here: none loses to another but as `spare`
+    // every entry of a commit carries its whole body here: none loses to another but as `loss`
     // says (the engine's own judgement: core/engine/src/sync/tests_facts.rs)
     fn loses(&mut self, _s: &Unit, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>> {
         self.stood.insert(*b, stands.0);
         self.stood.insert(*o, stands.1);
-        Ok(self.spare.get(&(*b, *o)).map(|_| Loss::Spare))
+        Ok(self.loss.get(&(*b, *o)).copied())
     }
     fn gives_missing(&mut self, b: &BlobId) -> bool {
         self.gives.get(b).is_some()
@@ -1474,7 +1474,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
             drop(w.g.gone.insert(b, Strip { live: Default::default(), covers: Vec::new(), from: 0 }));
         }
         if case.starts_with("spare") {
-            w.g.spare.insert((b, held), ());
+            w.g.loss.insert((b, held), Loss::Spare);
         }
         if case.ends_with("gives") {
             w.g.gives.insert(b, ());
@@ -1507,7 +1507,7 @@ fn an_entry_giving_a_missing_part_stays_beside_the_one_it_loses_to() {
     let mut w = W::new();
     w.source(S, Source::Conn(RC), RC, false);
     w.g.own.insert((S, cid(1)), vec![e(65, true), e(66, false)]);
-    w.g.spare.insert((b, held), ());
+    w.g.loss.insert((b, held), Loss::Spare);
     w.g.gives.insert(b, ());
     w.g.put_seen((Source::Conn(RC), S, cid(1)), Seen { present: [b].into(), deleted: BTreeSet::new() });
     let mut f = uncovered();
@@ -1922,6 +1922,25 @@ fn duplicates_compare_unopened_sections_by_bytes() {
     w.settle();
     let deleted: BTreeSet<BlobId> = w.g.sent.iter().filter_map(|m| if let Sent::Delete(_, b) = m { Some(*b) } else { None }).collect();
     assert_eq!(deleted, own.into_iter().collect(), "the same bytes: the higher ID goes");
+}
+
+// spec/sync-compaction.md §1 Duplicates, spec/commits.md §4 Acts on a verdict: a duplicate's
+// delete rests on no verdict, so it goes at once though it also loses as needed and no pass of
+// S since the verdict has ended. Fails with a blob the duplicates took judged for the loss too.
+#[test]
+fn a_duplicate_losing_as_needed_too_goes_at_once() {
+    let mut w = at_k_must_hold();
+    let own: Vec<BlobId> = w.g.k.held.keys().map(|(_, b)| *b).collect();
+    let lo = BlobId([0; 32]);
+    w.g.k.held.insert((S, lo), cid(1));
+    for b in &own {
+        w.g.loss.insert((*b, lo), Loss::Needed);
+    }
+    w.g.done.insert(S, 0);
+    w.stream();
+    w.settle();
+    let deleted: BTreeSet<BlobId> = w.g.sent.iter().filter_map(|m| if let Sent::Delete(_, b) = m { Some(*b) } else { None }).collect();
+    assert_eq!(deleted, own.into_iter().collect(), "the higher ID goes, no pass waited for");
 }
 
 // spec/sync-judgement.md §4 (driven by events): work follows change: a fact of one body, or K's
@@ -2870,7 +2889,8 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
 // waits for a pass begun after its bodies last moved; its bodies read again unchanged move
 // nothing, so a pass begun before that read still ends the wait. Fails with every read of the
 // bodies counted as a move: a node cut off from S's other holders, whose wait ends only at
-// `PASS_WAIT_MS`, then waits a pass more each time its bodies are read again.
+// `PASS_WAIT_MS`, then waits a pass more each time its bodies are read again; and with no pass
+// wanted for the wait.
 #[test]
 fn a_body_read_again_unchanged_holds_back_no_log() {
     let mut w = W::new();
@@ -2883,6 +2903,7 @@ fn a_body_read_again_unchanged_holds_back_no_log() {
     w.hold(c, &[S], f);
     assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Must));
     assert_eq!(w.logs(S, c), 0, "held back until a pass begun after place 5");
+    assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass after place 5 wanted");
     // the bodies read again, the same: something they read was written
     w.g.place = 7;
     w.g.bodies_read.insert(c, 1);

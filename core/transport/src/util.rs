@@ -123,6 +123,8 @@ mod tests {
         let b = Bounded::new(2);
         let started: Vec<_> = (0..3).map(|_| b.start()).collect();
         assert_eq!(started.iter().map(|(_, g)| g.is_closed()).collect::<Vec<_>>(), [true, false, false]);
+        b.end(started[1].0);
+        assert_eq!(lock(&b.q).iter().map(|x| x.0).collect::<Vec<_>>(), [started[2].0], "only the one ended goes");
         started.iter().for_each(|(id, _)| b.end(*id));
         assert!(lock(&b.q).is_empty());
     }

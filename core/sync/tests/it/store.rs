@@ -91,6 +91,26 @@ fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
     st.read_sync(s, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
+// spec/sync-store.md §6 (Stamp: stamped in place on a head move): a peer's stamp under a head
+// write key replaces a held stamp under a write key the head no longer bears; a stamp already
+// under that key is kept.
+#[test]
+fn a_stamp_under_the_head_key_replaces_an_older_one() {
+    let (_dev, mut s, mut st) = one_unread();
+    let (b, bytes) = blob(100, Class::Durable, None);
+    let old = stamped(&s, b, false);
+    assert_eq!(st.take_stamped(&s.id, &old, bytes, &[]).unwrap(), Code::OK);
+    let c1 = s.rotate(60);
+    st.serve(&c1);
+    let new = stamped(&s, b, false);
+    let head = s.write_key().verifying_key();
+    st.take_stamp(&s.id, &b, &new.wrap, &new.stamp.unwrap(), Some(head)).unwrap();
+    assert_eq!(st.entry(&s.id, &b).unwrap().unwrap().stamp, new.stamp, "stamped under the head key");
+    let again = osis_blob::sign_stamp(&s.write_key(), &s.id.name(), &b, &wrap(1), true);
+    st.take_stamp(&s.id, &b, &new.wrap, &again, Some(head)).unwrap();
+    assert_eq!(st.entry(&s.id, &b).unwrap().unwrap().stamp, new.stamp, "a stamp under the head key stays");
+}
+
 // promise: store-verifies, deposits-only
 // spec/sync-store.md §6 (stamp refusals): a node keeping S in a blind store refuses a bad stamp (1), a stamp
 // under a superseded write key (9), an expired blob (7), an oversized blob, and takes a good one

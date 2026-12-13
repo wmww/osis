@@ -275,9 +275,6 @@ impl Engine {
     /// (`take_holder_keys`) and the re-seal asked for is made at once (`reseal_asked`); one
     /// refused stays asked, tried again at the thing's next upkeep. Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
-        if self.read_head(s)?.is_none() {
-            return Ok(false);
-        }
         self.take_stranded_from(s, holder, keys, Carrier::Report { thing: s.tid, holder: *holder })
     }
 

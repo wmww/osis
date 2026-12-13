@@ -18,6 +18,9 @@ fn backoff_grows_and_is_seeded() {
     assert_eq!(d, (0..8).map(|_| b2.next_delay_ms()).collect::<Vec<_>>());
     b.reset();
     assert!(b.next_delay_ms() <= 100);
+    // both ends of [d/2, d] are drawn
+    let firsts: std::collections::BTreeSet<u64> = (0..2000).map(|s| Backoff::with(100, 3000, s).next_delay_ms()).collect();
+    assert_eq!((firsts.first(), firsts.last()), (Some(&50), Some(&100)));
 }
 
 // spec/wire.md §11.1: framed requests and replies on one stream over a `peer://` connection,

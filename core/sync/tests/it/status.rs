@@ -676,6 +676,24 @@ fn a_leave_waits_for_the_connected_sources_only() {
     assert!(!t.st.passed_since(&S, 150));
 }
 
+// spec/sync-set.md §3 (Release), spec/sync-status.md §1: a hearing counts for a leave only when
+// begun above the leave's place; one begun at that very place (the leave took the place a pass
+// had just begun at) began before it, so the leave gets a fresh Pull of its own.
+#[test]
+fn a_hearing_begun_at_a_leaves_place_does_not_count_for_it() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    t.at(150);
+    t.g.leave.insert((), Arc::new(BTreeMap::from([(S, 100)])));
+    t.settle();
+    assert_eq!(t.pulls, vec![A], "a hearing for the first leave, begun at 150");
+    t.pulls.clear();
+    t.g.leave.insert((), Arc::new(BTreeMap::from([(S, 150)])));
+    t.settle();
+    assert_eq!(t.pulls, vec![A], "a fresh Pull for the leave at 150");
+}
+
 // spec/sync-status.md §1 (complete pass): with no source and no peer to be waited for on S, a pass ends at once.
 #[test]
 fn complete_pass_with_nobody_ends_at_once() {
