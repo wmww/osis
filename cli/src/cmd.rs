@@ -211,7 +211,7 @@ fn stays_up(c: &Cmd) -> bool {
             | Cmd::Fired { list: ListArgs { follow: true, .. }, .. }
             | Cmd::Grants { watch: true, .. }
             | Cmd::Backlinks { watch: true, .. }
-            | Cmd::Diag { follow: true }
+            | Cmd::Notifications { follow: true }
     )
 }
 
@@ -263,7 +263,7 @@ pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &m
     };
     // -v on a command that syncs: notifications to stderr while it runs, best effort (not for
     // those that already print them on stdout)
-    let streams = matches!(cli.cmd, Cmd::Serve { .. } | Cmd::Diag { follow: true });
+    let streams = matches!(cli.cmd, Cmd::Serve { .. } | Cmd::Notifications { follow: true });
     let verbose = (g.verbose > 0 && needs_net(&cli.cmd) && !streams).then(|| Verbose::start(&db, g.json)).transpose()?;
     std::thread::scope(|s| {
         let verbose = verbose.map(|(v, rx)| {
@@ -595,7 +595,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             Ok(within(ctx.timeout()?, db.set_source(g, to))?)
         }
         Cmd::Inspect(i) => inspect(ctx, i),
-        Cmd::Diag { follow } => diag(ctx, follow, false),
+        Cmd::Notifications { follow } => notifications(ctx, follow, false),
     }
 }
 
@@ -1116,7 +1116,7 @@ fn status_out(s: &osis::Status) -> (Vec<String>, J) {
     (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("units", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
 }
 
-/// A notification kind's name, as `diag` prints it.
+/// A notification kind's name, as `notifications` prints it.
 fn kind_name(k: Option<&osis::core::NotificationKind>) -> &'static str {
     use osis::core::NotificationKind as K;
     match k {
@@ -1137,9 +1137,9 @@ fn kind_name(k: Option<&osis::core::NotificationKind>) -> &'static str {
     }
 }
 
-/// One notification as `diag` prints it (text or a JSON line): its kind, count, message, details
+/// One notification as `notifications` prints it (text or a JSON line): its kind, count, message, details
 /// and what its kind names (`about`), at the type `key` (the node's `notification~0` key) gives it.
-fn diag_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey>, json: bool) -> String {
+fn notification_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey>, json: bool) -> String {
     use osis::Codec as _;
     let kind = kind_name(n.kind.as_ref());
     let about = match n.kind.as_ref().map(|k| k.to_value()) {
@@ -1184,7 +1184,7 @@ fn notification_of(node: Tid, e: &osis::CommitEvent) -> Option<osis::core::Notif
 /// Prints the node's notifications kept so far, oldest first, or with `follow` then each one
 /// fired or edited until `--timeout`. `best_effort` (`serve`): a failed write (a closed stdout)
 /// is ignored, the command goes on.
-fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()> {
+fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     let json_out = ctx.g.json;
     let node = db.node();
@@ -1195,7 +1195,7 @@ fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()
         let key = key.clone();
         Some(db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
             if let Some(n) = notification_of(node, &e) {
-                let _ = tx.send(diag_line(&n, key.as_ref(), json_out));
+                let _ = tx.send(notification_line(&n, key.as_ref(), json_out));
             }
         })?)
     } else {
@@ -1206,7 +1206,7 @@ fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()
         let page = db.at(node, osis::core::NOTIFICATION).fired(&q)?;
         for c in &page.commits {
             if let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body) {
-                let l = diag_line(&n, key.as_ref(), json_out);
+                let l = notification_line(&n, key.as_ref(), json_out);
                 match ctx.line(&l) {
                     Err(_) if best_effort => {}
                     r => r?,
@@ -1242,7 +1242,7 @@ impl Verbose {
             if let Some(n) = notification_of(node, &e)
                 && let Some(tx) = t.lock().ok().as_ref().and_then(|g| g.as_ref())
             {
-                let _ = tx.send(diag_line(&n, key.as_ref(), json));
+                let _ = tx.send(notification_line(&n, key.as_ref(), json));
             }
         })?;
         Ok((Verbose { tx, _sub: sub }, rx))
@@ -1320,7 +1320,7 @@ fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
     ctx.out.flush()?;
     // the address lines above are a hard failure; the notifications after them are best effort (a
     // caller that read only the addresses and closed the pipe does not end it)
-    diag(ctx, true, true)
+    notifications(ctx, true, true)
 }
 
 /// `clients add|ls|rm|rotate` (notes/cli.md): `clients^.0` of this node.
@@ -1436,12 +1436,12 @@ mod tests {
     #[test]
     fn a_notification_prints_peer_text_as_one_plain_line() {
         let n = osis::core::Notification { kind: None, message: "m".into(), details: "x: \x1b[2J\nFAKE line".into(), count: 1, first: osis::Time(0), last: osis::Time(0) };
-        let line = super::diag_line(&n, None, false);
+        let line = super::notification_line(&n, None, false);
         assert!(!line.chars().any(char::is_control), "{line:?}");
         assert!(line.contains("FAKE line"), "{line:?}");
     }
 
-    // `diag` prints what a notification's kind names, by its field names, as text and JSON
+    // `notifications` prints what a notification's kind names, by its field names, as text and JSON
     #[test]
     fn a_notification_prints_what_its_kind_names() {
         use osis::core::NotificationKind as K;
@@ -1450,9 +1450,9 @@ mod tests {
         let (a, b) = (db.node(), osis::Tid::from_bytes([7; 15]));
         let kind = K::NotHeld(osis::core::NotHeld { thing: osis::Weak(a), target: osis::Weak(b) });
         let n = osis::core::Notification { kind: Some(kind), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0) };
-        let line = super::diag_line(&n, key.as_ref(), false);
+        let line = super::notification_line(&n, key.as_ref(), false);
         assert!(line.starts_with("not_held: m {") && line.contains(&format!("target: weak({})", b.to_uri())), "{line}");
-        let line = super::diag_line(&n, key.as_ref(), true);
+        let line = super::notification_line(&n, key.as_ref(), true);
         assert!(line.contains("\"about\":{") && line.contains(&b.to_uri()), "{line}");
     }
 
@@ -1466,10 +1466,10 @@ mod tests {
         for (args, want) in [
             (&["osis", "serve"][..], Node),
             (&["osis", "pair", "join", "x"], Node),
-            (&["osis", "diag", "--follow"], Node),
+            (&["osis", "notifications", "--follow"], Node),
             (&["osis", "status", "--watch"], Node),
             (&["osis", "status"], Sync),
-            (&["osis", "diag"], None),
+            (&["osis", "notifications"], None),
             (&["osis", "link", "make", "t", "read"], Sync),
             (&["osis", "grant", "t", "h", "read"], Sync),
             (&["osis", "set-role", "t", "h", "none"], Sync),

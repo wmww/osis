@@ -58,7 +58,7 @@ impl Store {
 
     /// The `store` notifications told at an open now: the last session's end, if unclean.
     fn unclosed(&self) -> bool {
-        self.ok(&["diag"]).lines().any(|l| l.starts_with("store") && l.contains("without closing"))
+        self.ok(&["notifications"]).lines().any(|l| l.starts_with("store") && l.contains("without closing"))
     }
 }
 

@@ -211,7 +211,7 @@ fn store_dir_init_lock_plan_cli_2() {
 // Through the daemon: beside a node serving the store's socket, every command the dogfood runs
 // works there as on the store itself (none refused, as `Unsupported` would be): reads, writes,
 // holds, chat read and watch (listings and a commit listener), contact link, profile and add
-// (a row that waits), sync, diag, sharing (grant, set-role, chat add, kick, link, relay (a wait
+// (a row that waits), sync, notifications, sharing (grant, set-role, chat add, kick, link, relay (a wait
 // timing out) and join, link ls), clients, pairing and nodes.
 #[test]
 fn commands_run_through_the_daemon_plan_cli() {
@@ -259,7 +259,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     assert!(link.starts_with("osis://link/"), "{link}");
     assert_eq!(ok(&["contact", "profile"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
     assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.thing().to_uri());
-    ok(&["diag"]);
+    ok(&["notifications"]);
     // sharing, to a holder no other node holds, so a grant waits for nothing: this node's thing
     let x = s.node();
     ok(&["grant", &t, &x, "read"]);
@@ -661,7 +661,7 @@ fn inspect_and_diag_plan_cli_4() {
     assert!(s.ok(&["inspect", "thing", "me"]).out.contains("\nepochs Some("));
     let id = id_of(&s.ok(&["writes", "--thing", &t]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));
-    s.ok(&["diag"]);
+    s.ok(&["notifications"]);
 }
 
 // CLI `chat`, notes/chat.md: a local chat through the commands: post and read, the JSON, a cursor, edit (the id stays; kept history in `earlier`), delete, editing off, bad arguments

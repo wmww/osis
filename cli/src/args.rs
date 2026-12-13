@@ -36,7 +36,7 @@ pub struct Global {
     /// Only errors
     #[arg(short, long, global = true)]
     pub quiet: bool,
-    /// Notifications on stderr while a command that syncs runs (as `diag --follow`)
+    /// Notifications on stderr while a command that syncs runs (as `notifications --follow`)
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
     /// Do not announce this node on the local network or look for others there
@@ -297,7 +297,7 @@ pub enum Cmd {
     Holders { t: String },
     /// This node's clock
     Now,
-    /// Grant HOLDER ROLE (read, write, admin) on T, or change the grant's --until and --may-grant (no
+    /// Grant HOLDER ROLE (sync, read, write, admin) on T, or change the grant's --until and --may-grant (no
     /// ROLE: as it is). Never lowers. Waits until T's other holders hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {
         t: String,
@@ -317,7 +317,7 @@ pub enum Cmd {
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
     },
-    /// Make HOLDER's role on T this one: read, write, admin, or none to remove. A role waits as
+    /// Make HOLDER's role on T this one: sync, read, write, admin, or none to remove. A role waits as
     /// `grant` does; a removal waits for nothing
     SetRole {
         t: String,
@@ -375,7 +375,7 @@ pub enum Cmd {
     #[command(subcommand)]
     Inspect(InspectCmd),
     /// The node's notifications: errors and warnings it tells its user
-    Diag {
+    Notifications {
         #[arg(long)]
         follow: bool,
     },

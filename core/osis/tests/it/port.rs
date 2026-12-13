@@ -440,7 +440,7 @@ fn a_login_matches_its_scheme() {
     addr.replace_range(..addr.find('#').unwrap(), sock.to_string().as_str());
     let bad = [NodeLogin::Socket(w.addr.url()), NodeLogin::Client { addr: addr.parse().unwrap(), secret: w.secret.clone() }];
     for l in bad {
-        assert!(matches!(ready(Osis::connect(&[l.clone()], app(net, c))), Err(Error::Invalid(_))), "{l:?}");
+        assert!(matches!(ready(Osis::connect(std::slice::from_ref(&l), app(net, c))), Err(Error::Invalid(_))), "{l:?}");
     }
     assert!(matches!(ready(w.a.connect_node(&NodeLogin::Socket(sock))), Err(Error::Invalid(_))));
 }
