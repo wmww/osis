@@ -2,7 +2,7 @@
 //! does, not when what it read moved to the same value.
 
 use super::effects::Moved;
-use super::{Due, Effects, Horizon, Ids, Lazy, Quiet, Span, Stamped, Unrecorded, depend_spans, hash, lock, narrowed, reading, recorded_frame, row_moves, spans_hold, writes};
+use super::{Due, Effects, Horizon, Ids, Lazy, Quiet, Span, Stamped, Unrecorded, depend_spans, hash, lock, reading, recorded_frame, row_moves, spans_hold, starts_later, writes};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
@@ -244,7 +244,9 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
                 true
             }
             true => {
-                narrowed(old, &spans);
+                if starts_later(old, &spans) {
+                    lock(&rows.stamps.0).narrowed(h);
+                }
                 false
             }
         };
@@ -503,6 +505,77 @@ mod tests {
         assert_eq!(f.due(), [1], "past its last due, before the start narrowed to while it judged nothing");
         assert!(ask(&m, &clock));
         assert_eq!(runs.get(), 1, "before the row's start: the reader derives again");
+    }
+
+    // notes/engine.md, Per-key rows. A narrowing checks the followers of the row it narrowed
+    // alone: after a set-back below an older narrowing's start, a row narrowed again makes the
+    // same candidates at n and 10n keys followed.
+    #[test]
+    fn a_narrowing_checks_its_rows_readers_alone() {
+        let candidates = |n: u8| {
+            let mut clock = Clock::default();
+            clock.set(100);
+            let mut m: Stamped<u8, u8> = Stamped::default();
+            (0..n).for_each(|k| { m.insert(k, 10); });
+            let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
+            let from_now = |(m, clock): &mut (&Stamped<u8, u8>, &Clock), k: &u8| -> Result<bool, ()> {
+                clock.until(None);
+                Ok(*m.get(k).ok_or(())? > 5)
+            };
+            let row = |m: &Stamped<u8, u8>, clock: &Clock, k: u8| Cutoff::get_in(&mut (m, clock), |_| &c, &k, from_now).unwrap();
+            let mut e: Effects<u8, bool> = Effects::new("test follower");
+            (0..n).for_each(|k| e.want(k));
+            e.due();
+            (0..n).for_each(|k| { e.settle(&k, || row(&m, &clock, k)); });
+            clock.set(150);
+            m.insert(0, 11);
+            assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "row 0 narrows to 150");
+            assert!(e.due().is_empty());
+            clock.set(120);
+            assert_eq!(e.due(), [0], "set back before row 0's start");
+            e.settle(&0, || row(&m, &clock, 0));
+            m.insert(1, 11);
+            assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "row 1 narrows to 120");
+            crate::costs::take();
+            assert!(e.due().is_empty());
+            crate::costs::take().iter().filter(|x| x.0 == "effects: candidates").map(|x| x.2).sum::<u64>()
+        };
+        let few = candidates(4);
+        assert_eq!(few, candidates(40), "candidates");
+    }
+
+    // notes/engine.md, Per-key rows. A prune of a cutoff's removed rows in the same log moves
+    // absent keys alone: a follower of a present row narrowed past the judging time, and of an
+    // absent row whose key the cutoff follows since and has not derived, is due beside it.
+    #[test]
+    fn a_rows_prune_hides_no_narrowed_or_stale_row() {
+        let mut clock = Clock::default();
+        clock.set(100);
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        (0..=66).for_each(|k| { m.insert(k, 10); });
+        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
+        let from_now = |(m, clock): &mut (&Stamped<u8, u8>, &Clock), k: &u8| -> Result<bool, ()> {
+            clock.until(None);
+            Ok(*m.get(k).ok_or(())? > 5)
+        };
+        let row = |m: &Stamped<u8, u8>, clock: &Clock, k: u8| Cutoff::get_in(&mut (m, clock), |_| &c, &k, from_now).unwrap_or(false);
+        (1..=66).for_each(|k| { row(&m, &clock, k); });
+        let mut e: Effects<u8, bool> = Effects::new("test follower");
+        e.want(0);
+        e.want(99);
+        e.due();
+        e.settle(&0, || row(&m, &clock, 0));
+        // no row, and not followed by the cutoff
+        e.settle(&99, || c.row_of(&99).unwrap_or(false));
+        clock.set(150);
+        m.insert(0, 11);
+        assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "row 0 narrows to 150");
+        // followed now, its derivation failing: still no row, and stale
+        assert!(!row(&m, &clock, 99));
+        // more removals than rows kept: the removal stamps are pruned into their buckets
+        (1..=66).for_each(|k| c.unfollow(&k));
+        clock.set(120);
+        assert_eq!(e.due(), [0, 99], "row 0 starts after the judging time; row 99 is stale");
     }
 
     // notes/engine.md, Derived values. A reader of a key moves only when

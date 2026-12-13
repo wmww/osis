@@ -121,6 +121,9 @@ enum Logged {
     Whole,
     /// The container changed in a way no key names (`Stamps::wrote_all`, a drop).
     All,
+    /// Key `h`'s cutoff row narrowed its start in place, its stamp unmoved (`Cutoff::write_row`):
+    /// a follower that read it checks its interval again.
+    Narrowed(u64),
 }
 
 impl std::fmt::Debug for Logged {
@@ -130,6 +133,7 @@ impl std::fmt::Debug for Logged {
             Logged::Bucket(h) => write!(f, "Bucket({h:x})"),
             Logged::Whole => write!(f, "Whole"),
             Logged::All => write!(f, "All"),
+            Logged::Narrowed(h) => write!(f, "Narrowed({h:x})"),
         }
     }
 }
@@ -184,6 +188,12 @@ impl Table {
         }
     }
 
+    /// Key `h`'s cutoff row narrowed in place: logged for followers, no stamp moved.
+    fn narrowed(&mut self, h: u64) {
+        self.seq = STAMPS.fetch_add(1, Ordering::AcqRel) + 1;
+        self.log(Logged::Narrowed(h));
+    }
+
     /// Logs change `e` at `ver`, while some reader holds a mark; counts it in `writes`.
     fn log(&mut self, e: Logged) {
         WRITES.fetch_add(1, Ordering::Relaxed);
@@ -197,6 +207,7 @@ impl Table {
                     Logged::Bucket(h) => format!("bucket of {h:x}"),
                     Logged::Whole => "whole".to_string(),
                     Logged::All => "all".to_string(),
+                    Logged::Narrowed(h) => format!("narrowed {h:x}"),
                 };
                 format!("stamp write {} {what}", self.cause(false))
             });
@@ -1519,7 +1530,7 @@ fn at_power(n: u64, step: u32) -> bool {
 /// `u64::MAX`).
 #[cfg(debug_assertions)]
 fn moves(deps: &[Dep], groups: &[Group]) -> u128 {
-    groups.iter().filter_map(|g| deps.get(g.start)).map(|d| u128::from(lock(&d.table).seq)).sum()
+    groups.iter().filter_map(|g| deps.get(g.start)).map(|d| u128::from(lock(&d.table).ver)).sum()
 }
 
 /// A function of `K` and of what it reads through stamped containers, computed again only when
@@ -1910,18 +1921,15 @@ struct ClockCell {
     /// The interval ends ahead of followed keys (`Effects` settles): when the writer's time
     /// next moves something it acts on (`next`).
     wakes: Mutex<std::collections::BTreeSet<u64>>,
-    /// How many times a cutoff row reading it narrowed its start in place (`row_moves`), and the
-    /// latest start one narrowed to: what a follower's `due` checks every key by (`Timed`).
-    narrowed: Mutex<(u64, u64)>,
 }
 
 impl ClockCell {
-    fn new(now: u64, wakes: std::collections::BTreeSet<u64>, narrowed: (u64, u64)) -> ClockCell {
-        ClockCell { now: AtomicU64::new(now), wakes: Mutex::new(wakes), narrowed: Mutex::new(narrowed) }
+    fn new(now: u64, wakes: std::collections::BTreeSet<u64>) -> ClockCell {
+        ClockCell { now: AtomicU64::new(now), wakes: Mutex::new(wakes) }
     }
 
     fn copy(&self) -> ClockCell {
-        ClockCell::new(self.now.load(Ordering::Acquire), lock(&self.wakes).clone(), *lock(&self.narrowed))
+        ClockCell::new(self.now.load(Ordering::Acquire), lock(&self.wakes).clone())
     }
 }
 
@@ -1997,14 +2005,10 @@ fn row_moves(old: &[Span], now: &[Span]) -> bool {
     old.len() != now.len() || now.iter().any(|n| !old.iter().any(|o| o.same_clock(n) && o.whole == n.whole && o.end() == n.end() && o.from <= n.from))
 }
 
-/// A row kept in place from spans `old` to `now` (`row_moves` false): each clock it starts later
-/// on counts the narrowing (`ClockCell::narrowed`). A reader copied the old start, so no index
-/// of a follower names the new one: its `due` checks every key while judging before it.
-fn narrowed(old: &[Span], now: &[Span]) {
-    for n in now.iter().filter(|n| old.iter().any(|o| o.same_clock(n) && o.from < n.from)) {
-        let mut x = lock(&n.clock.narrowed);
-        *x = (x.0 + 1, x.1.max(n.from));
-    }
+/// Whether a row kept in place from spans `old` to `now` (`row_moves` false) starts later on
+/// some clock: it narrowed, and a reader copied the old start (`Logged::Narrowed`).
+fn starts_later(old: &[Span], now: &[Span]) -> bool {
+    now.iter().any(|n| old.iter().any(|o| o.same_clock(n) && o.from < n.from))
 }
 
 /// The memo computing on this thread, if any, holds only from `from` to `to` on clock `c`
@@ -2038,7 +2042,7 @@ fn depend_spans(spans: &[Span]) {
 
 impl Default for Clock {
     fn default() -> Clock {
-        Clock(Arc::new(ClockCell::new(0, Default::default(), (0, 0))))
+        Clock(Arc::new(ClockCell::new(0, Default::default())))
     }
 }
 
@@ -2907,6 +2911,7 @@ mod tests {
         assert!(!row_moves(&[s(&a, 10, 50, false)], &[s(&a, 20, 50, false)]), "a later start");
         assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 10, 50, false)], &[s(&a, 10, 50, false)]), "a clock dropped");
         assert!(row_moves(&[s(&a, 10, 11, false)], &[s(&a, 10, 11, true)]), "read whole");
+        assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 20, 60, false)], &[s(&a, 20, 60, false), s(&b, 20, 60, false)]), "a span matched only by another clock's");
     }
 
     // notes/committed-views.md, Derived values at a view. A prefix
