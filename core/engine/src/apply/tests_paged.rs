@@ -1896,6 +1896,64 @@ fn a_blob_costs_only_the_waits_that_want_it() {
     }
 }
 
+/// spec/commits.md §4 (Apply: a transaction that fails leaves the node as it was, waits
+/// included), notes/sync-facade.md (Blob waits): a walk taken on from a page and then rolled
+/// back lacks that page again, exactly as before. Rolled back with the page's hold (a failed
+/// transaction), the page held later takes the walk on; rolled back alone (a failed step in a
+/// transaction that holds the page), the walk table takes it on at the step's end. Either way
+/// the commit applies once every page is held. Fails with a walk's frontier left advanced by a
+/// rollback (the page wanted no more, never held), or a held page's walk not taken on again.
+#[test]
+fn a_walk_rolled_back_lacks_its_page_again() {
+    let params = small_pages();
+    let _pages = osis_crdt::PageParams::set_test(Some(params));
+    let [_, mix, _, _] = aks();
+    for alone in [false, true] {
+        let mut w = world_under(params);
+        let pk = paged_package(&mut w, &mix, 60, 0);
+        let e = &mut w.lp.peers[3].engine;
+        e.ingest(&pk.bytes, Vec::new()).unwrap();
+        let wants = e.blob_wants().unwrap().missing;
+        let b = pk.blobs.iter().find(|(b, _)| wants.contains(b)).unwrap().clone();
+        let id = pk.id;
+        let take = |tx: &mut crate::engine::Tx<'_>, b: &(osis_base::BlobId, Vec<u8>)| -> crate::Result<()> {
+            if !alone {
+                tx.store_blobs(vec![b.clone()])?;
+            }
+            crate::apply::walks::take_on(tx, &id)?;
+            assert!(!tx.core.ix.lacked.contains_key(&b.0), "taken on");
+            Err(crate::Error::Misuse("fails"))
+        };
+        match alone {
+            false => assert!(e.run(|tx| take(tx, &b)).is_err()),
+            true => e
+                .run(|tx| {
+                    tx.store_blobs(vec![b.clone()])?;
+                    assert!(tx.step(crate::engine::Step::Commit, |tx| take(tx, &b)).is_err());
+                    assert!(tx.core.ix.lacked.contains_key(&b.0), "{alone}: put back");
+                    Ok(())
+                })
+                .unwrap(),
+        }
+        let now = e.blob_wants().unwrap().missing;
+        match alone {
+            false => assert_eq!(now, wants, "{alone}: the walk lacks what it lacked"),
+            true => assert!(!now.contains(&b.0), "{alone}: taken on at the step's end"),
+        }
+        crate::apply::walks::assert_derived_afresh(e);
+        let held: BTreeMap<osis_base::BlobId, Vec<u8>> = pk.blobs.iter().cloned().collect();
+        loop {
+            let wants = e.blob_wants().unwrap().missing;
+            let give: Vec<_> = wants.iter().filter_map(|b| held.get(b).map(|x| (*b, x.clone()))).collect();
+            if give.is_empty() {
+                break;
+            }
+            e.put_blobs(give).unwrap();
+        }
+        assert!(e.pending().is_empty(), "{alone}: applied, no wait stalled: {:?}", e.pending());
+    }
+}
+
 /// spec/commits.md §4: two waiting commits linking the same pages (a forger reusing another
 /// commit's links) are both woken by each page, each walk placing it once; both apply. The
 /// same page delivered twice brings nothing the second time.
