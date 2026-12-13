@@ -1,12 +1,12 @@
 # Spec rules without code or test, and code rules without spec
 > Summary: Per spec file, rules unbuilt, contradicted or untested, and code enforcing what no spec states, each with a line of judgement: a second implementation built from the spec would differ from ours at each.
 > Priority: normal
-> Tags: tests, spec, engine, crdt, perm
+> Tags: tests, spec, engine, perm
 
 Judgement in brackets. Line numbers drift; grep the quoted words.
 
 ## spec/validity.md, spec/links.md
-- The four §5.2 Sides and §1.8 The list items below are one design job (sides, held first, the told counter-removal, the list leaving out what shortens R's span), left for its own task.
+- The four §5.2 Sides and §1.8 The list items below are settled in roles-model, each rule with a control failing (`Sides::Received`: held first by arrival, `choose` dropping `against`, `countered`; L3: `stands`, `writers_keep`, `end_of`); left is the port, L3 first: until the writer names by L3, core never writes a counter-removal, so the told and "cannot stand beside" rules are reachable only through `skip_writer_rules`. One choice before porting held first: the spec's rule per fresh seed (the model's) or the simpler one at fork detection (its Fix shape); run the simpler one as a roles-model control first, and port the spec's if it fails a property.
 - §5.2 Held first records R trusted at the update that brings another party's seed of R, fork or not; `sides::after_update` judges only the update's forks, so a lowering that becomes a fork later (its seed void then, applying after some other change) gets no side where the spec trusts it. [Low.]
   **Rule**: Held first fires when the commits taken in between two readings bring a seed S of held lowering R and the reading before applied R; nothing requires R's trust to change the reading at that update.
   **Code**: `sides::after_update` walks `Timeline::forks()` only and `held_first` needs S in that update's `fresh`. If S is void when it arrives (its author's authority ended by another lowering), R is no fork then and nothing is recorded; when a later update makes S apply (that other lowering voided, or a user choice), R becomes a fork with no fresh seed: no side, the walk's.
@@ -16,12 +16,3 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - §5.2 "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
 - §1.8 The list (leave out what would shorten R's span, notes/write-path.md L3): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
 - spec/links.md §2 Redeem, a link ended once every route refused L's claim key: unbuilt (issues/waits-on-a-designated-node.md, Ended link every source refuses). [Medium.]
-
-## spec/crdt.md
-- §8 Absence claims a snapshot's tables name every commit its writer held with a delta on the aspect; neither Sources as specified nor the code's tables do. [Normal: settle what Absence must promise, then make Sources, Absorbed and the code agree.]
-  The clause: "a commit the tables do not name left no write in the fragment, and is no commit the writer held with a delta on the aspect".
-  - Sources names the own source of a held session-form commit (§8 Sources, header held, however much of the body), but no table names a held commit-form commit that left no write in the fragment and is not in Absorbed: one not applied (its delta missing), or one Absorbed leaves out (a `secrets.0` commit writing a live record the fragment leaves out).
-  - The code (`held_sources` in core/engine/src/retention/snapshot.rs) lists a commit's own source only when some part of it is held as a body or leftover, not on its header alone, so it disagrees with §8 Sources too.
-
-## spec/sync-streams.md: ending a listing
-Ending a listing drops the position but keeps what the source showed; the spec says drop both (`pull_anew` drops both). Found by the class-change review (a5551f863b). Decide which and make them agree.
