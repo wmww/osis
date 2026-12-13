@@ -2186,12 +2186,14 @@ fn gave(w: &World, rd: &Reading, e: Grant, i: Id) -> Role {
 }
 
 /// Seed `j` of `r` is signed with authority in `rd` (spec/validity.md §5.4): its least need at
-/// `r`'s hop that hop met just before it (what the hop lets grant read as its role with the
-/// flag: a reading keeps no flag history).
+/// `r`'s hop that hop met just before it (what the hop lets grant: its role where the value
+/// applied last before it carries the flag).
 fn signed_seed(w: &World, rules: &Rules, rd: &Reading, r: Id, j: Id) -> bool {
     w.sets(r).is_some_and(|h| {
         let at = gave(w, rd, h, j);
-        need(w, rules, j, h, flag_grant(w, j).is_some()).met(at, grantable(at, true))
+        let last = rd.hist.get(&h).and_then(|v| v.iter().rev().find(|(k, _)| *k < w.key(j)));
+        let flag = last.is_some_and(|(k, _)| matches!(w.commits[k.2].kind, Kind::Grant { may_grant: true, .. }));
+        need(w, rules, j, h, flag_grant(w, j).is_some()).met(at, grantable(at, flag))
     })
 }
 

@@ -427,6 +427,17 @@ fn a_part_beside_an_unsigned_seed_is_signed_by_itself() {
     assert_eq!(diff(&t.w, &t.v, true), None);
 }
 
+// spec/validity.md §5.4 Signed with authority, a may-grant need met only where the hop carries the
+// flag: story world 366741358811 (seed 357515133605 of `paths_story_agree_large`), node 7 trusts
+// H's lowering of X (41), a fork X's grant of read (22) seeds. X's own backdated lowering to write,
+// no flag, stands before 22: X could not grant read there, so 22 is no fork lowering. Failed where
+// roles-model read every hop as carrying the flag.
+#[test]
+fn a_seed_needing_the_flag_is_signed_only_where_the_hop_carries_it() {
+    let f = story_run(366_741_358_811, 1, true);
+    assert!(f.is_empty(), "{}", f.join("\n"));
+}
+
 // spec/validity.md §1: the walk reads small worlds of admins, of may-grant grants and of a detached
 // thing written by marked direct hops as the model does, at every honesty, forks included.
 #[test]
