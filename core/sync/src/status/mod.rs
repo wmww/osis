@@ -1210,12 +1210,16 @@ fn carriers(g: &mut impl Ground, s: &Unit, c: &CommitId) -> Result<Vec<(BlobId, 
 /// (`known`), or reported by a reader at or past `first` that is not outdated (an outdated member is
 /// served part of S alone, so its position says nothing of the rest: spec/sync-status.md §2).
 fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position>, conn: ConnId, src: &Src, left: Option<LeftAt>) -> bool {
-    let shown = g.knows(src.at, conn, s, b);
+    // the position is read only where it can decide: a judgement it cannot move does not read it
+    if g.knows(src.at, conn, s, b) {
+        return true;
+    }
+    let Some(first) = first.filter(|_| src.class == SourceClass::Reader) else { return false };
     let (at, ended) = match left {
         Some(l) => (l.reported, l.outdated),
         None => (g.reported(conn, s), g.outdated(conn, s)),
     };
-    shown || src.class == SourceClass::Reader && !ended && first.is_some_and(|f| at.is_some_and(|p| p >= f))
+    !ended && at.is_some_and(|p| p >= first)
 }
 
 /// Whether self-removal `c` is out (spec/keys.md §15 Own self-removal): under

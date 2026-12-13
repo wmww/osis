@@ -921,6 +921,25 @@ fn work_follows_change() {
     assert!((1..=2).contains(&c1), "{c1}");
 }
 
+// spec/sync-status.md §2, spec/sync.md §2 (work in proportion to change): a source whose stream
+// shows a commit's entry holds it there whatever it reports, so a report judges no commit it shows
+// again (failed with each report on a connection judging again every commit shown there).
+#[test]
+fn a_report_judges_no_commit_its_source_shows() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.join(S, A, reader(RA, 1));
+    t.g.verdicts.insert((S, cid(1)), Verdict::Must);
+    t.g.others.insert((S, cid(1)), vec![blob(1)]);
+    t.g.knows.insert((Source::Record(RA), S, blob(1)));
+    t.g.own.insert((S, cid(1)));
+    t.settle();
+    assert!(t.st.held(&cid(1)), "shown at A");
+    let before = t.st.work().commits;
+    t.g.reported.insert((A, S), 9);
+    t.settle();
+    assert_eq!(t.st.work().commits, before, "own commits judged for a report");
+}
+
 /// Own commits judged for held elsewhere when a second source of S joins and leaves, with `n`
 /// own commits under S held elsewhere and one not.
 fn work_for_a_source_flip(n: u8) -> u64 {
