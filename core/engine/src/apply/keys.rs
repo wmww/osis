@@ -417,6 +417,25 @@ fn note_sealed(core: &mut Core, thing: &Tid, body: &Fragment) {
     }
 }
 
+/// Notes the holders' keysets the boxes an invalid `secrets.0` body of `thing` (commit `id`) puts
+/// name, at each epoch whose keyset `id`'s invalid `keys.0` body writes (`Indexes::sealed_invalid`;
+/// noted after `note_invalid`).
+fn note_sealed_invalid(core: &mut Core, id: &CommitId, thing: &Tid, body: &Fragment) {
+    for (_, _, k, f) in map(field(body, 0)).into_iter().flat_map(|m| m.entries()) {
+        let (Some(k), Some(f)) = (k.and_then(|k| typed(k, "box_key")).and_then(|k| BoxKey::from_value(&k).ok()), f) else { continue };
+        let (Ok(epoch), Some(b)) = (osis_keys::aspects::from_schema(&k.epoch), f.read().and_then(|v| typed(&v, "box")).and_then(|b| SecretBox::from_value(&b).ok())) else { continue };
+        let key = (*thing, k.role, epoch);
+        if !core.ix.keysets_invalid.get(&key).is_some_and(|cs| cs.contains(id)) {
+            continue;
+        }
+        for x in osis_keys::box_keysets(&b) {
+            if core.ix.sealed_invalid.insert(key, (k.holder.0, x)) {
+                core.touch();
+            }
+        }
+    }
+}
+
 /// Notes the keysets an invalid `keys.0` body of `thing` (commit `id`) writes
 /// (`Indexes::keysets_invalid`), and what each names (`Indexes::keysets_invalid_names`).
 fn note_invalid(core: &mut Core, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
@@ -460,6 +479,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
         for (r, e) in invalid {
             tx.core.ix.keysets_invalid.set(&(*a, r, e), &Default::default());
             tx.core.ix.keysets_invalid_names.set(&(*a, r, e), &Default::default());
+            tx.core.ix.sealed_invalid.set(&(*a, r, e), &Default::default());
         }
         let outs: Vec<(CommitId, Tid)> = tx.core.out_noted(a).collect();
         for (c, m) in outs {
@@ -495,15 +515,20 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
         refresh_boxed(tx, a)?;
         // its records' own writers are noted above
         refresh_intro(tx, &std::collections::BTreeSet::from([*a]))?;
-        // the boxes of every valid `secrets.0` part held (a delta or a snapshot)
+        // the boxes of every `secrets.0` part held (a delta or a snapshot): a valid one's, and an
+        // invalid one's at the keysets its commit writes invalid
         let sk = crate::flows::ak("secrets.0")?;
         let ids: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*a, sk.clone())).into_iter().flatten().map(|x| x.1).collect();
         for id in ids {
             let Some(m) = tx.core.ix.commits.get(&id).cloned().filter(|m| m.header.kind.is_role()) else { continue };
-            if let Some(ai) = m.aspect(a, &sk).filter(|ai| m.valid_at(*ai))
+            if let Some(ai) = m.aspect(a, &sk)
                 && let Some(d) = super::held_part(tx, &id, ai)?
             {
-                note_sealed(tx.core, a, d.fragment());
+                if m.valid_at(ai) {
+                    note_sealed(tx.core, a, d.fragment());
+                } else {
+                    note_sealed_invalid(tx.core, &id, a, d.fragment());
+                }
             }
         }
     }
@@ -809,13 +834,17 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
     // was: its records' rotation commit is read again here
     refresh_intro(tx, &own)?;
     tx.core.judge_names();
-    // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::sealed`)
+    // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::sealed`), and
+    // those an invalid one puts at the keysets its commit writes invalid (`Indexes::sealed_invalid`)
     for (ai, d) in parts.all() {
         if let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "secrets.0")
             && h.kind.is_role()
-            && valid.get(*ai).copied().unwrap_or(false)
         {
-            note_sealed(tx.core, &a.tid, d.fragment());
+            if valid.get(*ai).copied().unwrap_or(false) {
+                note_sealed(tx.core, &a.tid, d.fragment());
+            } else {
+                note_sealed_invalid(tx.core, id, &a.tid, d.fragment());
+            }
         }
     }
     if h.kind != Kind::Role {

@@ -99,6 +99,8 @@ instances=(
   "forkintake forks ForkIntake FI_canonhdr.cfg fail:Safe"         # negative control: the epoch's own rotation commit, the record's dot trusted
   "forkintake forks ForkIntake FI_rc_hadd.cfg pass"               # spec/keys.md §9 Taken in for writes, one door: a reader's history add naming the other side's epoch takes nothing in, before its rotation commit arrives or after
   "forkintake forks ForkIntake FI_rc_hadd_inv.cfg pass"           # ... its rotation commit invalid here
+  "forkintake forks ForkIntake FI_ub_inv.cfg pass"               # spec/keys.md §9 Taken in for writes (unbacked): the other side's epoch, its rotation invalid here and naming its side by its box to X alone, takes no write in (FI_ub_hostile passes by hand)
+  "forkintake forks ForkIntake FI_ub_own.cfg fail:TakenSide"     # negative control: unbacked judged by its keyset's own names alone: the other side's write taken in
   "forkintake forks ForkIntake FI_rc_drop.cfg fail:TakenLive"     # negative control: one door, rotation commits dropped once superseded and covered: a write two rotations back waits for good
   "forkintake forks ForkIntake FD_own.cfg fail:TakenLive"        # negative control: a write naming its own derived epoch: a reader outside M cannot tell which epoch of M it derives from (its nonce comes from its secret), so takes none from before the freeze in
   "forkintake forks ForkIntake FD_skip.cfg fail:TakenSafe"        # negative control: a write named by an epoch of the mint admin not known let in unjudged: a made-up one passes

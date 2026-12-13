@@ -164,6 +164,9 @@ spec/keys.md §1 (rotation commit of an epoch), §9 Established (the path condit
 | `FI_rc_hostile` | `rc`, `Forge`, `Hostile`, `Adder`, `MaxH` 2, `MaxQ` 2, reader `Rz`, every invariant (by hand, about 4 min at 14 workers) | pass | 511,128 |
 | `FI_rc_hostile_o`, `FI_rc_hostile_u` | ... reader `Ro`, `Du` (by hand, about 6 min at 14 workers each) | pass | 511,128, 511,128 |
 | `FI_rc_hadd`, `FI_rc_hadd_inv` | `rc`, `Adder`, `Rotators` Carol and Olga, or Carol and P (the other side's epoch, its rotation commit invalid here), every invariant but `NoGain` | pass (what `hist`, the rule before, failed: H adds Olga's epoch to Carol's history box and Rz took it in until Olga's rotation commit arrived) | 1,123, 1,123 |
+| `FI_ub_inv` | `ub` (spec/keys.md §9 unbacked: an epoch whose only held rotation commit is invalid here takes writes in where nothing it names, by its keyset or its boxes' keysets, is defeated), `Adder`, `Rotators` Carol and P (P's epochs invalid at `Rz`), every invariant but `NoGain`, and `TakenSide` | pass: an epoch made after the raise names its side by its box to X, so the other side's never takes a write in | 1,123 |
+| `FI_ub_own` | ... `ub_own` (the keyset's own names alone) | **fails** `TakenSide`: P's epoch, leaving no one out, is taken in on Q's side | 31 |
+| `FI_ub_hostile` | `ub`, `Forge`, `Hostile` (Q's keyset naming its side or not), `Adder`, `MaxH` 2, `MaxQ` 1, reader `Rp`, every invariant and `TakenSide` (by hand) | pass | 15,754 |
 | `FD_rc`, `FD_rc_nohist` | `derive`, `rc`, reader `RF`, Mb rotating M, `MaxH` 3 (by hand, about 7 min at 14 workers) | pass | 375,567, 907,903 |
 | `FD_rc_m` | ... reader `RM` (through M) | pass | 375,567 |
 | `FD_own` | ... `Named` `own` | **fails** `TakenLive`: RF cannot tell which epoch of M a write naming Y's own derived epoch derives from (its nonce comes from its secret), so takes none from before the freeze in | 7,296 |

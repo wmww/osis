@@ -731,15 +731,16 @@ fn b_rotates_y2(a_direct: bool) -> (LocalPeer, Tid, (CommitId, CommitId), Commit
 }
 
 // spec/keys.md §9 Taken in for writes (unbacked); spec/validity.md §5.4 Exclusion;
-// notes/forks-principle.md (Shared epochs): the other side's epoch. t administers y2; b rotates
-// y2's read through t after the fork, and Bob, on b's side, writes y2 under b's epoch. At Carol,
-// on a's side, b's rotation is invalid (b removed there): its epoch is unbacked, never current.
-// Where a administers y2 directly too, b's removal of a takes nothing from a on y2, b's keyset
-// names no lowering, and Bob's write is shared: taken in at Carol (fails with unbacked epochs
-// taking nothing in). Where not, b's keyset carries b's removal of a, which Carol's side defeats:
-// Bob's write waits there (fails with the defeated name not read).
+// notes/forks-principle.md (Names of an epoch): the other side's epoch. t administers y2; b
+// rotates y2's read through t after the fork, and Bob, on b's side, writes y2 under b's epoch. At
+// Carol, on a's side, b's rotation is invalid (b removed there): its epoch is never current, and
+// it names b's removal of a, which Carol's side defeats: where a holds y2 through t alone, in its
+// keyset (fails with the keyset's names not read); where a administers y2 directly too, its
+// keyset names nothing, but its box to t seals at t's keyset on b's side, which carries the
+// removal (fails with the boxes' keysets not read: Carol reads b's side's write). Bob's write
+// waits at Carol either way.
 #[test]
-fn the_other_sides_epoch_takes_in_a_write_unless_it_names_a_defeated_lowering() {
+fn the_other_sides_epoch_takes_in_no_write() {
     for a_direct in [true, false] {
         let (mut lp, y2, _, rot, e) = b_rotates_y2(a_direct);
         let (c, named) = write(&mut lp, BOB, y2, 7);
@@ -749,17 +750,14 @@ fn the_other_sides_epoch_takes_in_a_write_unless_it_names_a_defeated_lowering() 
         let names = lp.peers[CAROL].engine.core.ix.keysets_invalid_names.get(&(y2, Role::Read, e)).is_some_and(|n| !n.is_empty());
         assert_eq!(names, !a_direct, "b's keyset names b's removal of a only where a holds y2 through t alone");
         assert!(!lp.peers[CAROL].engine.epochs(&y2).unwrap().read.is_current(&e), "b's epoch is not current at Carol");
-        let read = lp.peers[CAROL].engine.get(&y2, &Ak::new(REG).unwrap()).unwrap() == Some(Value::Int(7));
-        assert_eq!(read, a_direct, "Carol takes Bob's write in only where b's keyset names nothing her side defeats");
-        if !a_direct {
-            assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
-        }
+        assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "a_direct {a_direct}: Bob's write waits at Carol");
     }
 }
 
 // spec/keys.md §9 Taken in for writes (one door: a history entry takes nothing in), §4 Validity of
-// key writes (a reader's history add is valid): as `the_other_sides_epoch_takes_in_a_write_unless_it_names_a_defeated_lowering`
-// where b's keyset names b's removal of a (so its epoch, unbacked at Carol, takes nothing in), Carol rotates y2's read twice on a's side (n past b's epoch), and observer 4, a reader valid on
+// key writes (a reader's history add is valid): as `the_other_sides_epoch_takes_in_no_write`
+// where a administers y2 directly, Carol rotates y2's read twice on a's side (n past b's epoch),
+// and observer 4, a reader valid on
 // both sides, adds to her newest epoch's history box an entry carrying b's epoch's secret. Carol
 // holds b's rotation commit, invalid there, or not yet. Fails with a history entry taking an epoch
 // in (model `ForkIntake` `FI_rc_hadd*` pass where the rule before failed): Bob's write, b's side's,
@@ -767,7 +765,7 @@ fn the_other_sides_epoch_takes_in_a_write_unless_it_names_a_defeated_lowering() 
 #[test]
 fn a_reader_naming_the_other_sides_epoch_in_a_history_box_takes_nothing_in() {
     for held in [true, false] {
-    let (mut lp, y2, _, rot, e) = b_rotates_y2(false);
+    let (mut lp, y2, _, rot, e) = b_rotates_y2(true);
     let (c, _) = write(&mut lp, BOB, y2, 7);
     if held {
         send(&mut lp, B, CAROL, &[rot]);

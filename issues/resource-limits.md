@@ -22,6 +22,7 @@ Nothing bounds per peer:
 - **Entries that give nothing**: a reader keeps every pulled entry that does not open yet (`Rank::Never` aside), carries a pending commit, or duplicates a held commit (read's judgement prunes the duplicate from the own store: spec/sync-judgement.md §3 Per blob, as spare), and a store keeps every role entry it opens on its own signature, valid or not. A peer reaching S can fill a node with junk that never opens or pends for good.
 - **Loose records** (`waits::Loose`, held in RAM): bounded only by the carriers above.
 - **Rows of entries not held** (spec/sync-judgement.md §4 Rows): a source listing made-up IDs grows a node's rows of it without bound, durably for a peer with a record.
+- **History entries naming unbacked epochs**: an unbacked epoch is carried in honest history adds while a held write names it (spec/keys.md §7), a pending one included (`Indexes::writes_at`), so a party that makes invalid rotations and pending writes naming them adds about 40 B per epoch to each history entry its holders write while those writes are held.
 - **Role commits**: every role commit brought is held whole (spec/history.md §12 Kept), whatever it gives (spec/validity.md §4 What gives). A party able to write role commits that no pass applies (a lowered writer, another side's writes beyond the contested one) grows every holder's storage.
 
 ## A removed admin's backdated role commits, and its forks cap the listing

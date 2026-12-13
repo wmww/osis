@@ -299,7 +299,9 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
 
 /// Whether epoch `e` of role `r` of `a`, with no valid rotation commit held, takes writes in
 /// (spec/keys.md §9 Taken in for writes): an invalid rotation commit writing its keyset is held,
-/// and every lowering and cause that keyset names is held and not defeated. Its rotator's
+/// every lowering and cause that keyset names is held and not defeated, and each holder's keyset
+/// its boxes at `e` name is taken in (`Core::named_held`: one the other side's rotation made is
+/// not, as for an established epoch, `waiting`). Its rotator's
 /// authority is not read: whatever it was, the epoch is never current here, so no node knowing
 /// that encrypts under it, and a write made under it was made by a writer that judged it current
 /// (its rotation valid then: a lowering it had not received invalidated it since) or that could
@@ -307,7 +309,9 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
 /// the other side's: its writes wait (spec/validity.md §5.4). Model: core/test/tla/keys
 /// `CutEpoch.tla`.
 fn unbacked_taken(core: &crate::engine::State, a: &Tid, r: Role, e: &Epoch) -> bool {
-    core.keyset_invalid(a, r, e) && core.ix.keysets_invalid_names.get(&(*a, r, *e)).is_none_or(|cs| cs.iter().all(|c| core.cause_held(c)))
+    core.keyset_invalid(a, r, e)
+        && core.ix.keysets_invalid_names.get(&(*a, r, *e)).is_none_or(|cs| cs.iter().all(|c| core.cause_held(c)))
+        && core.ix.sealed_invalid.get(&(*a, r, *e)).is_none_or(|ks| ks.iter().all(|(m, k)| core.named_held(m, r, k)))
 }
 
 /// Whether epoch `e` of role `r` of `a` waits for what its own keyset names (`set_waiting`).

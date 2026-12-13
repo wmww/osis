@@ -756,6 +756,11 @@ indexes! {
     /// carry and the causes they record. One naming a defeated lowering is not taken in
     /// (`Core::named_held`, spec/validity.md §5.4).
     pub keysets_invalid_names: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
+    /// The holders' keysets the boxes of each keyset in `keysets_invalid` name, as its invalid
+    /// writers' `secrets.0` bodies put them at its epoch: (thing, role, epoch) -> (holder,
+    /// keyset). An unbacked epoch takes writes in only where each is taken in
+    /// (`rotation::members::set_waiting`, spec/keys.md §9 Taken in for writes).
+    pub sealed_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Tid, osis_crypto::Epoch)>,
     /// The causes of the left-out records each held valid `keys.0` part of a thing puts (a
     /// grant's, spec/keys.md §12 Left out): (thing, commit, holder) -> causes. A part not held
     /// names nothing (`rotation::members::write_taken`).
@@ -2225,6 +2230,7 @@ impl Core {
                     keysets: JMap::by_run(|k| thing_run(&k.0)),
                     keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
                     keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
+                    sealed_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
                     out_causes: JSetMap::by_run(|k| thing_run(&k.0)),
                     sealed: JMap::by_run(|k| thing_run(&k.0)),
                     boxed: JMap::by_run(|k| thing_run(&k.0)),

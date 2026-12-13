@@ -15,7 +15,7 @@ Thing T, read alone. A (admin) removes W (writer) once (R: a rotation boxing the
 | `CE_rc` | `rc` (by hand, 3 min at one worker) | **fails** `Kept`: R, then W's rotation stamped before it reaches Z first; Z writes under it; nobody takes the write in | 36,941 |
 | `CE_cut` | `cut` | **fails** `Kept`: W's rotation stamped after R reaches Z first; Z writes under it; it is no cut, and the write is lost | 38,155 |
 | `CE_nocarry` | `nocarry` (by hand, under 2 min at one worker) | **fails** `Kept`: A grants G after R; Z's write under W's epoch is kept, but G never gets the epoch's secret | 69,309 |
-| `CE_carryall` | `carryall` | **fails** `Bound`: W's rotation, boxed to A with no write under it, goes into A's history add | 1,032 |
+| `CE_carryall` | `carryall` | **fails** `Bound`: W's rotation, boxed to A with no write under it, goes into A's history add (engine: `rotation::tests_reseal::an_unbacked_epoch_no_write_names_is_carried_in_no_history`) | 1,032 |
 | `CE_probe` | probe | **fails**, as meant | 21,940 |
 
 Not modelled: several roles, forks (the keyset's names: spec/validity.md §5.4, `ForkIntake`), floors, stores and deposits, W's lists and history boxes, snapshots.

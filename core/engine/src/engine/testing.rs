@@ -747,6 +747,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("keysets", &*ix.keysets),
         ("keysets_invalid", ix.keysets_invalid.entries()),
         ("keysets_invalid_names", ix.keysets_invalid_names.entries()),
+        ("sealed_invalid", ix.sealed_invalid.entries()),
         ("out_causes", ix.out_causes.entries()),
         ("defeated", &*ix.defeated),
         ("forks", &*ix.forks),

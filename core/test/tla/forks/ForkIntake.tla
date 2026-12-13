@@ -62,7 +62,13 @@
 \*   snapshots take nothing in; liveness by retention, spec/history.md §4 Kept
 \*   for keys: a rotation commit is never covered nor dropped while a write
 \*   names its epoch, here every epoch), "rc_drop" ("rc" with rotation commits
-\*   covered and dropped once superseded, as before that retention).
+\*   covered and dropped once superseded, as before that retention), "ub"
+\*   ("rc", and an epoch unbacked: no valid rotation commit of it held but an
+\*   invalid one, every name of it held and none defeated: its keyset's and
+\*   those of the keysets its boxes seal at, spec/keys.md §9 Taken in for
+\*   writes), "ub_own" ("ub" reading its keyset's own names alone).
+\* An epoch's name `nm` comes from its box to X at its side's keyset; its
+\* keyset names the side itself (`kn`) only where it leaves X out.
 \* Named (spec/wire.md §4 field 7: what a write under a derived epoch names):
 \*   "skip" (its epoch of M; one the node does not know is not judged),
 \*   "root" (the rule: its epoch of M; one not known waits), "own" (the epoch
@@ -91,7 +97,8 @@ KnowsM(n) == ~Fork /\ n \in {"Bob", "RM"}
 \* ep: epochs [th: "Y" or "M", kind: "rand", "der" (derived) or "froz",
 \* by, rc: true rotation commit (0: none), lists, hist and carry: the epochs
 \* its rotation commit's history box names and those whose secrets it
-\* carries, nm: own name, root: a derived or frozen epoch's epoch of M]
+\* carries, nm: own name, kn: its keyset's own name, root: a derived or
+\* frozen epoch's epoch of M]
 \* cm: commits [k, by, e (rot, rew), recs (k0: [e, dot]), keys (s0), hists
 \* (s0: the epochs whose history box it copies), abs]
 \* h: what each reader holds; nh, nq, nmr: honest, hostile and M acts; made:
@@ -190,8 +197,13 @@ Sec(n, e) == \/ Fork \/ KnowsM(n)
 \* that one is.
 MKnown(n, m) == KnowsM(n) \/ ep[m].rc \in HeldBy(n)
 MTaken(n, m) == MKnown(n, m) /\ ~TWait(ViewOf(n), m)
+Invalid(H, v, e) == {c \in H : ~Valid(v, cm[c].by) /\ Writes(c, e)}
+OkAt(v) == IF v = "u" THEN {"s"} ELSE {"s", v}
+Unbacked(n, e) == LET H == HeldBy(n) v == ViewOf(n) IN
+                  /\ Take \in {"ub", "ub_own"} /\ Own(H, v, e) = {} /\ Invalid(H, v, e) # {}
+                  /\ IF Take = "ub" THEN ep[e].nm \in OkAt(v) ELSE ep[e].kn \in OkAt(v)
 Taken(n, e) == IF ep[e].kind = "der" THEN KnowsM(n) /\ ~TWait(ViewOf(n), ep[e].root)
-                 ELSE Own(HeldBy(n), ViewOf(n), e) # {} /\ ~Wait(HeldBy(n), ViewOf(n), e)
+                 ELSE (Own(HeldBy(n), ViewOf(n), e) # {} /\ ~Wait(HeldBy(n), ViewOf(n), e)) \/ Unbacked(n, e)
 
 \* ---- a write: the epoch of Y it is sealed under, named as itself, or (r) by
 \* its epoch of M (a derived one, or a frozen one written before the freeze);
@@ -209,7 +221,7 @@ LegitW(v, w) == w # X /\ ~TWait(v, IF w.r THEN ep[w.e].root ELSE w.e)
 \* absorb it; canon: only once an epoch established here supersedes its epoch
 Absorbed(H, v, c) == \E a, b \in VH(H, v) : cm[a].k = "k0" /\ cm[b].k = "s0" /\ c \in cm[a].abs /\ c \in cm[b].abs
 \* an epoch's rotation commit is kept while a write names it (every epoch)
-Kept(c) == Take = "rc" /\ cm[c].k = "rot"
+Kept(c) == Take \in {"rc", "ub", "ub_own"} /\ cm[c].k = "rot"
 Covered(n, c) == /\ ~Kept(c)
                  /\ Absorbed(h[n], ViewOf(n), c)
                  /\ Canon /\ cm[c].k \in {"rot", "rew"} => \E f \in YE : cm[c].e \in ep[f].lists /\ Est(n, f)
@@ -224,7 +236,7 @@ YC == DOMAIN cm
 HistOf(n) == {e \in YE : Est(n, e) /\ Sec(n, e)}
 Carries(n) == {HistOf(n)} \cup (IF NoHist THEN {{}} ELSE {})
 NewE(n, hs, cs) == [th |-> "Y", kind |-> "rand", by |-> n, rc |-> Len(cm) + 1, lists |-> Cur(n), hist |-> hs, carry |-> cs,
-                    nm |-> IF Fork THEN ViewOf(n) ELSE "s", root |-> 0]
+                    nm |-> IF Fork THEN ViewOf(n) ELSE "s", kn |-> "s", root |-> 0]
 Commit(k, n, e) == [k |-> k, by |-> n, e |-> e, recs |-> {}, keys |-> {}, hists |-> {}, abs |-> {}]
 HRot(n) ==
   /\ n \in Rotators /\ nh < MaxH /\ (Fork \/ Boxed)
@@ -241,8 +253,8 @@ Freeze ==
 \* derive: a rotation of M, by Ma (honest) or Mb (its commit invalid), and
 \* the epoch of Y derived from it
 MEpoch(a) ==
-  /\ ep' = Ext(Ext(ep, [th |-> "M", kind |-> "rand", by |-> a, rc |-> Len(cm) + 1, lists |-> CurM, hist |-> {}, carry |-> {}, nm |-> "s", root |-> 0]),
-               [th |-> "Y", kind |-> "der", by |-> a, rc |-> 0, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", root |-> Len(ep) + 1])
+  /\ ep' = Ext(Ext(ep, [th |-> "M", kind |-> "rand", by |-> a, rc |-> Len(cm) + 1, lists |-> CurM, hist |-> {}, carry |-> {}, nm |-> "s", kn |-> "s", root |-> 0]),
+               [th |-> "Y", kind |-> "der", by |-> a, rc |-> 0, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", kn |-> "s", root |-> Len(ep) + 1])
   /\ cm' = Ext(cm, Commit("rot", a, Len(ep) + 1))
 MRot == ~Fork /\ nmr < MaxM /\ MEpoch("Ma") /\ ~made /\ nmr' = nmr + 1 /\ UNCHANGED <<h, nh, nq, made>>
 MBad == ~Fork /\ Hostile /\ nq < MaxQ /\ MEpoch("Mb") /\ ~made /\ nq' = nq + 1 /\ UNCHANGED <<h, nh, nmr, made>>
@@ -279,7 +291,7 @@ QHolds == {e \in YE : ep[e].nm \in {"s", "z"}}
 QAct ==
   /\ Fork /\ Hostile /\ nq < MaxQ
   /\ \/ \E hs \in SUBSET QHolds :
-          /\ ep' = Ext(ep, [NewE("Carol", hs, hs) EXCEPT !.by = "Q"])
+          /\ \E kn \in {"s", "z"} : ep' = Ext(ep, [NewE("Carol", hs, hs) EXCEPT !.by = "Q", !.kn = kn])
           /\ cm' = Ext(cm, Commit("rot", "Q", Len(ep) + 1))
      \/ \E e \in QE : /\ cm' = Ext(cm, Commit("rew", "Q", e))
                       /\ UNCHANGED ep
@@ -301,9 +313,9 @@ Deliver(n) == made /\ \E c \in YC \ h[n] :
   /\ h' = [h EXCEPT ![n] = @ \cup {c}]
   /\ UNCHANGED <<ep, cm, nh, nq, nmr, made>>
 
-Init == /\ ep = IF Fork THEN <<[th |-> "Y", kind |-> "rand", by |-> "Bob", rc |-> 1, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", root |-> 0]>>
-                ELSE <<[th |-> "M", kind |-> "rand", by |-> "Ma", rc |-> 1, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", root |-> 0],
-                       [th |-> "Y", kind |-> "der", by |-> "Ma", rc |-> 0, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", root |-> 1]>>
+Init == /\ ep = IF Fork THEN <<[th |-> "Y", kind |-> "rand", by |-> "Bob", rc |-> 1, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", kn |-> "s", root |-> 0]>>
+                ELSE <<[th |-> "M", kind |-> "rand", by |-> "Ma", rc |-> 1, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", kn |-> "s", root |-> 0],
+                       [th |-> "Y", kind |-> "der", by |-> "Ma", rc |-> 0, lists |-> {}, hist |-> {}, carry |-> {}, nm |-> "s", kn |-> "s", root |-> 1]>>
         /\ cm = <<Commit("rot", IF Fork THEN "Bob" ELSE "Ma", 1)>>
         /\ h = [n \in Readers |-> {}] /\ nh = 0 /\ nq = 0 /\ nmr = 0 /\ made = FALSE
 Next == \/ \E n \in Writers : HRot(n) \/ HSnap(n) \/ HAdd(n)
@@ -334,6 +346,9 @@ NoStall == \A n \in Writers : \A e \in YE : ~TWait(ViewOf(n), e) => Est(n, e)
 \* epoch by its own rotation commit (a derived one by its epoch of M) with
 \* every commit held, makes wait, nor under one made up
 TakenSafe == \A n \in Nodes : \A w \in Forms : TakenW(n, w) => LegitW(ViewOf(n), w)
+\* TakenSide (the unbacked rules): no node takes in a write under an epoch of
+\* Y naming a lowering its side defeats, nor under one made up
+TakenSide == \A n \in Nodes : \A w \in Forms : TakenW(n, w) => w # X /\ (w.r \/ NamesOK(ViewOf(n), w.e))
 \* probes (each must fail): a settled reader takes in a write under a
 \* derived epoch from before the freeze, or from after it
 Frozen == CHOOSE e \in YE : ep[e].kind = "froz"
