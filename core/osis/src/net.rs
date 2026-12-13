@@ -611,6 +611,11 @@ impl ManualNet {
         lock(&self.0).lose = Some(i);
     }
 
+    /// Whether a loss `lose_next_bytes_to` armed has not happened yet.
+    pub fn loss_armed(&self) -> bool {
+        lock(&self.0).lose.is_some()
+    }
+
     /// Holds back each connection's traffic from the first message sent on it that `f` takes on:
     /// that message and every one after it in that direction wait, as on a slow link (a
     /// connection still delivers in order, spec/sync-transport.md §1), until `release`, while

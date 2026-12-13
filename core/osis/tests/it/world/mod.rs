@@ -161,17 +161,16 @@ pub struct World {
     joined: usize,
     /// Nodes back online or started again since the last quiet (`quiet`, `BACK_MS`).
     back: BTreeSet<usize>,
-    /// Bytes were lost since the last quiet (`lose`): a join or a catch-up may wait a redial more.
+    /// Bytes were lost since the last quiet, or a loss is armed still (`lose`): a join or a
+    /// catch-up may wait a redial more.
     lossy: bool,
     /// Holds armed (`hold`) until `release`.
     holds: Vec<osis::internals::Hold>,
 }
 
 /// How long a join (`redeem`) may take, in simulated time (`ManualNet::drive`): deliveries take
-/// none, so it is all waits on timers, and a join to a sharer it reaches waits on none. Interim
-/// (issues/join-through-shared-node-slow.md: world seed 670149062725 waits one redial pause on a
-/// sharer just started again): one redial pause.
-const JOIN_MS: u64 = osis::internals::REDIAL_MS;
+/// none, so it is all waits on timers, and a join to a sharer it reaches waits on none.
+const JOIN_MS: u64 = 0;
 /// How long a node back (online again, or started again) may take to catch up on what it reads
 /// (`wait_synced`): its peers that dial it, or it them, find each other at the next redial,
 /// `REDIAL_MS` after the last.
@@ -389,7 +388,8 @@ impl World {
                 assert!(ms <= bound, "node {i}, back, caught up on {t} in {ms} ms, past {bound}");
             }
         }
-        self.lossy = false;
+        // a loss armed and not yet met (nothing went to the node) still cuts its next bytes
+        self.lossy = self.net.loss_armed();
         self.run();
         // a second round: what one node's settle wrote reaches the others
         self.run();

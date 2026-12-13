@@ -42,7 +42,7 @@ What failed before, and why (both on local branches, not landed):
 - **Presence rows**: a removed node keeps its sources' presence rows of the thing's units from its reader days (Fairlead, after 931f18c162); the forget takes them (in the model's `QSecrets`). The branch adds them to the twin check.
 
 ## Check harness
-Turning the check on in the driver showed twin bugs, fixed: a twin redeemed a locator of a thing it was never granted (no admin but the node itself) and waited `FOLLOW_LINK_MS`; its grants must reach every holder (quiet) before it redeems; holders swap the node's and twin's names. The twin's `contact` storms at `OSIS_FULL` seeds 59 and 97 with main's engine (issues/late-joiner-contact-storm.md). Lowered-to-sync and still-reading nodes differ from a newcomer in store entries and covered headers (seeds 7, 10, 11, 20, 63): history a reader keeps for having read early, so a twin joined now is the wrong comparison there.
+Turning the check on in the driver showed twin bugs, fixed: a twin redeemed a locator of a thing it was never granted (no admin but the node itself) and waited `FOLLOW_LINK_MS`; its grants must reach every holder (quiet) before it redeems; holders swap the node's and twin's names. At `OSIS_FULL` seeds 59 and 97 the twin now joins without a storm and the check fails on the differences above. Lowered-to-sync and still-reading nodes differ from a newcomer in store entries and covered headers (seeds 7, 10, 11, 20, 63): history a reader keeps for having read early, so a twin joined now is the wrong comparison there.
 
 ## Interim
 `driver::NEVER_HELD` off; the four tests named above ignored on this issue.
