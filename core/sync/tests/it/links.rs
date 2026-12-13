@@ -549,7 +549,12 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 
 fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
-    // Interim (issues/honest-runs-notify.md): the race's loser by the finalization is told stranded
+    // node 2 is told stranded on K and the target (spec/sync-status.md §4), true while node 0 is
+    // cut off: node 0's rotation after node 1's join reached node 2 through node 1 and boxes
+    // node 2 nothing (node 0 never held its join), and node 1, counting node 2 the winner, holds
+    // K's new epochs only for reading (a void grant's), so nobody reachable re-seals it. The
+    // target's names nobody: its box is at a keyset of K node 2 lacks (spec/sync-status.md §3).
+    // Once the finalization arrives node 2's join is void, which ends nothing (spec/keys.md §15)
     w.expect_stranded(2);
     w.pair(0);
     w.run();

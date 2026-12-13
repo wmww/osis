@@ -1261,6 +1261,27 @@ fn a_later_default_changes_no_timed_ending() {
     assert_eq!(fin.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>(), [(tids[1], true)], "A's finalize says retain");
 }
 
+// spec/permissions.md §2.2 (a removal saying retain), §2.3 (Finalize), spec/validity.md §1.4: a
+// finalize saying retain (its value `until` 0) is a finalize, no lowering: it puts nothing in
+// question, so the content its holder wrote while the grant gave write stays valid.
+#[test]
+fn a_finalize_saying_retain_keeps_what_its_holder_wrote() {
+    let (mut lp, g, tids) = granted(2, &[]);
+    let until = Time(lp.peers[0].engine.core.now().0 + 100);
+    lp.peers[0].engine.grant(&g, &tids[1], &ct::Grant { until: Some(until), retain: true, ..grant(Role::Write) }).unwrap();
+    lp.sync_all().unwrap();
+    let ak = osis_base::Ak::new("t:reg.0").unwrap();
+    let mut m = Mutation::new();
+    m.set(g, &ak, &osis_base::Value::Int(1)).unwrap();
+    let w = lp.peers[1].commit(m).unwrap().unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[0].clock.advance(1_000);
+    let fin = lp.peers[0].engine.ensure_rotated(&g).unwrap().0.commits;
+    assert!(!fin.is_empty(), "A finalizes D");
+    assert!(lp.peers[0].engine.core.key_holders(&g).iter().all(|h| h.0 != tids[1]), "D finalized at A");
+    assert_eq!(lp.peers[0].engine.body_valid(&w, &g, &ak), Some(true), "D's write before its `until` stands");
+}
+
 /// The rotations every peer of `lp` makes on `g` per round (`ensure_rotated` at each, then a
 /// sync), until a round makes none.
 pub(super) fn rounds_to_settle(lp: &mut LocalPeer, g: Tid) -> Vec<usize> {

@@ -637,8 +637,8 @@ impl Walk {
                 hops,
                 well,
                 leave: sh.leave,
-                // a removal of another holder's grant carrying no frontier, no self-removal (spec/permissions.md §2.3 Finalize)
-                finalize: w.value.is_none() && w.frontier.is_none() && !sh.leave && holder != Holder::Thing(c.author),
+                // a removal (or its saying-retain form, `until` 0) of another holder's grant carrying no frontier, no self-removal (spec/permissions.md §2.2, §2.3 Finalize)
+                finalize: w.value.is_none_or(|v| v.says_retain()) && w.frontier.is_none() && !sh.leave && holder != Holder::Thing(c.author),
                 close: false,
                 under,
                 live: true,

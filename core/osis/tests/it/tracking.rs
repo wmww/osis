@@ -205,8 +205,8 @@ fn role_on_hears_roles_and_compares() {
 fn an_until_passing_tells_tracked_role_reads() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
-    // the role gone at its `until`: the node lost access, and its strong holds what it no
-    // longer holds
+    // the hold is written before bob holds g's record: told not held at once (spec/sync-set.md
+    // §2 Not held); the role gone at its `until`: the node lost access
     net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.dispatch = Dispatcher::Pump(Arc::new(|| {}));

@@ -1137,11 +1137,20 @@ fn kind_name(k: Option<&osis::core::NotificationKind>) -> &'static str {
     }
 }
 
-/// One notification as `diag` prints it (text or a JSON line): its kind, count, message and
-/// details.
-fn diag_line(n: &osis::core::Notification, json: bool) -> String {
+/// One notification as `diag` prints it (text or a JSON line): its kind, count, message, details
+/// and what its kind names (`about`), at the type `key` (the node's `notification~0` key) gives it.
+fn diag_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey>, json: bool) -> String {
+    use osis::Codec as _;
     let kind = kind_name(n.kind.as_ref());
+    let about = match n.kind.as_ref().map(|k| k.to_value()) {
+        Some(Value::Enum(c, Some(p))) => {
+            let at = osis::Path(vec![osis::Step::Field(0), osis::Step::Case(c)]);
+            Some((p, key.and_then(DynamicAspectKey::value_type).and_then(|t| t.at(&at)).map(|t| t.get())))
+        }
+        _ => None,
+    };
     if json {
+        let about = about.map_or(J::Null, |(p, ty)| json::value(&p, ty.as_ref()));
         J::obj([
             ("kind", J::str(kind)),
             ("count", J::int(n.count)),
@@ -1149,6 +1158,7 @@ fn diag_line(n: &osis::core::Notification, json: bool) -> String {
             ("last", J::int(n.last.0)),
             ("message", J::str(&n.message)),
             ("details", J::str(&n.details)),
+            ("about", about),
         ])
         .text()
     } else {
@@ -1157,7 +1167,8 @@ fn diag_line(n: &osis::core::Notification, json: bool) -> String {
         let plain = |s: &str| -> String { s.chars().flat_map(|c| if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }).collect() };
         let count = if n.count > 1 { format!(" (x{})", n.count) } else { String::new() };
         let details = if n.details.is_empty() { String::new() } else { format!(" [{}]", plain(&n.details)) };
-        format!("{kind}{count}: {}{details}", plain(&n.message))
+        let about = about.map(|(p, ty)| format!(" {}", plain(&text::print(&p, ty.as_ref())))).unwrap_or_default();
+        format!("{kind}{count}: {}{details}{about}", plain(&n.message))
     }
 }
 
@@ -1177,12 +1188,14 @@ fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()
     let db = ctx.db.clone();
     let json_out = ctx.g.json;
     let node = db.node();
+    let key = db.aspect_key(osis::core::NOTIFICATION.name().as_str()).ok();
     let (tx, rx) = mpsc::channel::<String>();
     // first, so nothing fired meanwhile is missed (one may show twice)
     let _sub = if follow {
+        let key = key.clone();
         Some(db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
             if let Some(n) = notification_of(node, &e) {
-                let _ = tx.send(diag_line(&n, json_out));
+                let _ = tx.send(diag_line(&n, key.as_ref(), json_out));
             }
         })?)
     } else {
@@ -1193,7 +1206,7 @@ fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()
         let page = db.at(node, osis::core::NOTIFICATION).fired(&q)?;
         for c in &page.commits {
             if let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body) {
-                let l = diag_line(&n, json_out);
+                let l = diag_line(&n, key.as_ref(), json_out);
                 match ctx.line(&l) {
                     Err(_) if best_effort => {}
                     r => r?,
@@ -1224,11 +1237,12 @@ impl Verbose {
         let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
         let t = tx.clone();
         let node = db.node();
+        let key = db.aspect_key(osis::core::NOTIFICATION.name().as_str()).ok();
         let sub = db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
             if let Some(n) = notification_of(node, &e)
                 && let Some(tx) = t.lock().ok().as_ref().and_then(|g| g.as_ref())
             {
-                let _ = tx.send(diag_line(&n, json));
+                let _ = tx.send(diag_line(&n, key.as_ref(), json));
             }
         })?;
         Ok((Verbose { tx, _sub: sub }, rx))
@@ -1419,9 +1433,24 @@ mod tests {
     #[test]
     fn a_notification_prints_peer_text_as_one_plain_line() {
         let n = osis::core::Notification { kind: None, message: "m".into(), details: "x: \x1b[2J\nFAKE line".into(), count: 1, first: osis::Time(0), last: osis::Time(0) };
-        let line = super::diag_line(&n, false);
+        let line = super::diag_line(&n, None, false);
         assert!(!line.chars().any(char::is_control), "{line:?}");
         assert!(line.contains("FAKE line"), "{line:?}");
+    }
+
+    // `diag` prints what a notification's kind names, by its field names, as text and JSON
+    #[test]
+    fn a_notification_prints_what_its_kind_names() {
+        use osis::core::NotificationKind as K;
+        let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
+        let key = db.aspect_key("notification~0").ok();
+        let (a, b) = (db.node(), osis::Tid::from_bytes([7; 15]));
+        let kind = K::NotHeld(osis::core::NotHeld { thing: osis::Weak(a), target: osis::Weak(b) });
+        let n = osis::core::Notification { kind: Some(kind), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0) };
+        let line = super::diag_line(&n, key.as_ref(), false);
+        assert!(line.starts_with("not_held: m {") && line.contains(&format!("target: weak({})", b.to_uri())), "{line}");
+        let line = super::diag_line(&n, key.as_ref(), true);
+        assert!(line.contains("\"about\":{") && line.contains(&b.to_uri()), "{line}");
     }
 
     // notes/cli.md Network: only a command that stays up is on the LAN; a short one never

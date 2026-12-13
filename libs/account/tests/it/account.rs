@@ -319,9 +319,10 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     assert_eq!(b.grants(a.thing()).unwrap().get(&b.node()).and_then(|g| g.until), Some(until), "b holds the timed grant");
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "before its end");
-    // its role ends: it loses access, and its dial entries there fall (issues/honest-runs-notify.md)
+    // its role ends: it loses access; what it wrote meanwhile stands (the finalize puts nothing in
+    // question)
     let bn = b.node();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_)));
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     net.advance(until.0 - b.now().unwrap().0);
     assert_eq!(Account::of(&b).unwrap(), None, "its end passed, nothing written");
     assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
