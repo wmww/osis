@@ -254,6 +254,12 @@ pub enum Sides {
     KeyOwn,
     /// Control `-untold`: no counter-removal is reported (F5).
     Untold,
+    /// Control `-sides-alone`: a side decides only where its trust alone beside the undecided ones
+    /// changes the reading (`deciding` without its fallback).
+    Alone,
+    /// Control `-sides-rest`: a side decides where trusting the rest of the trust set without it
+    /// changes the reading (each judged against the others still trusted).
+    Rest,
     /// Control `-told-all`: every explicit lowering a recorded lowering's seeds take is reported,
     /// whether or not choosing it would change the reading.
     ToldAll,
@@ -270,11 +276,16 @@ pub enum Sides {
 /// README.md, Paths).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Exclusion {
-    /// The spec's: per trusted lowering R, the forks R decides, those open forks (§5.3) of the
-    /// node holding what it holds and trusting the rest of its trust set that are R or that R
-    /// cannot stand beside, each read as an open fork. Its residue: an inert side still decides
-    /// a fork its trust no longer changes.
+    /// The spec's: the forks the trusted lowerings deciding the reading together (`deciding`)
+    /// decide, the open forks (§5.3) of the node trusting none of them that are one or that one
+    /// cannot stand beside; and per trusted lowering R, those of the node trusting the rest of
+    /// its trust set that are R or that R cannot stand beside. Its residue: an inert side still
+    /// decides a fork its trust no longer changes.
     Decides,
+    /// Control `-decides-rest`: the second half alone (per trusted lowering, beside the rest). Two
+    /// sides taking one seed, or each enough alone, hide each other, leaving their seeds
+    /// undefeated.
+    DecidesRest,
     /// Control `-decides-bare`: the open forks of the node trusting nothing that are trusted or
     /// that a trusted lowering cannot stand beside. A trusted lowering that is a fork only beside
     /// the rest of the trust set leaves a seed it drops undefeated.
@@ -2206,9 +2217,9 @@ fn with_authority(w: &World, rd: &Reading, l: Id) -> bool {
 /// Exclusion follows the reading (spec/validity.md §5: keys and content come from what the
 /// reading defeats), against view `v`: `alike`, a trusted lowering whose trust changes nothing of
 /// the reading (`Reading::observed`'s roles and content, and which grant writes apply) changes
-/// nothing defeated; `dropped`, each lowering seed (no self-removal) signed with authority that a trusted
-/// lowering's trust drops (the reading with it untrusted applies it, the node's does not) is
-/// defeated. Each failure described.
+/// nothing defeated; `dropped`, each lowering seed (no self-removal) signed with authority that the
+/// trust set drops (the reading with its lowering untrusted, with every trusted lowering taking it
+/// untrusted, or with nothing trusted applies it; the node's does not) is defeated. Each failure described.
 pub fn defeat_failures(w: &World, rules: &Rules, v: &View) -> (Option<String>, Option<String>) {
     let (mut alike, mut dropped) = (None, None);
     if v.trust.is_empty() {
@@ -2217,6 +2228,7 @@ pub fn defeat_failures(w: &World, rules: &Rules, v: &View) -> (Option<String>, O
     let rd = judge(w, rules, v);
     let (_, d) = fork_lowerings(w, rules, v);
     let seeds_of = seeds_once(w, rules, v);
+    let bare = judge(w, rules, &View { held: v.held.clone(), trust: Set::new() });
     for &r in &v.trust {
         let less = View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|&x| x != r).collect() };
         let without = judge(w, rules, &less);
@@ -2227,7 +2239,14 @@ pub fn defeat_failures(w: &World, rules: &Rules, v: &View) -> (Option<String>, O
                 alike = Some(format!("trusting {r} changes nothing read, yet defeats {d:?}, without it {d2:?}"));
             }
         }
-        let lost: Vec<Id> = seeds_of(r).into_iter().filter(|&j| rules.lowering(w, j).is_some() && !w.leave(j) && signed_seed(w, rules, &rd, r, j) && without.applied.contains(&j) && !rd.applied.contains(&j) && !d.contains(&j)).collect();
+        // applying where `r` is untrusted beside the rest, where every trusted lowering taking it
+        // is, or where nothing is trusted: so two sides taking one seed, or each enough alone,
+        // are not each judged against the other still trusted
+        let applies = |j: Id| {
+            let takers = View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|&x| !seeds_of(x).contains(&j)).collect() };
+            without.applied.contains(&j) || bare.applied.contains(&j) || judge(w, rules, &takers).applied.contains(&j)
+        };
+        let lost: Vec<Id> = seeds_of(r).into_iter().filter(|&j| rules.lowering(w, j).is_some() && !w.leave(j) && signed_seed(w, rules, &rd, r, j) && !rd.applied.contains(&j) && !d.contains(&j) && applies(j)).collect();
         if !lost.is_empty() && dropped.is_none() {
             dropped = Some(format!("trusting {r} drops lowerings {lost:?}, signed with authority, undefeated"));
         }
@@ -2258,7 +2277,18 @@ pub fn fork_lowerings(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
             found.entry(f).or_insert(s);
         }
     }
+    // the forks the trusted lowerings deciding the reading decide together: the open forks of
+    // the walk trusting none of them that are one or that one cannot stand beside
     if rules.exclusion == Exclusion::Decides {
+        let dset = deciding(w, rules, v, &trusted.iter().copied().collect());
+        let rest = View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|x| !dset.contains(x)).collect() };
+        for f in forks(w, rules, &rest).into_iter().filter(|&f| dset.iter().any(|&r| f == r || against_by(w, rules, r, f, &seeds_of))) {
+            let s = signed(f);
+            found.entry(f).or_insert(s);
+        }
+    }
+    // and those each trusted lowering decides beside the rest
+    if matches!(rules.exclusion, Exclusion::Decides | Exclusion::DecidesRest) {
         for &r in &trusted {
             let rest = View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|&x| x != r).collect() };
             for f in forks(w, rules, &rest).into_iter().filter(|&f| f == r || against_by(w, rules, r, f, &seeds_of)) {
@@ -2348,6 +2378,59 @@ pub fn countered(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
             t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys
         })
         .collect()
+}
+
+/// The members of `among` (trusted lowerings) that decide view `v`'s reading together (spec/
+/// validity.md §5.2 Sides decide together): while trusting none of the undecided changes the
+/// reading, each undecided one whose trust alone beside the rest changes it decides, or, where
+/// none does, every one of them. Never one judged against the others still trusted: two sides
+/// taking one seed, or each enough alone, hide each other there.
+pub fn deciding(w: &World, rules: &Rules, v: &View, among: &Set) -> Set {
+    let same = |a: &Reading, b: &Reading| a.applied == b.applied && a.valid == b.valid && a.roles == b.roles && a.keys == b.keys;
+    let rd = judge(w, rules, v);
+    let mut left: Set = among.iter().copied().filter(|x| v.trust.contains(x)).collect();
+    if rules.sides == Sides::Rest {
+        return left.into_iter().filter(|&u| !same(&judge(w, rules, &View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|&x| x != u).collect() }), &rd)).collect();
+    }
+    let mut out = Set::new();
+    while !left.is_empty() {
+        let base = View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|x| !left.contains(x)).collect() };
+        let bare = judge(w, rules, &base);
+        if same(&bare, &rd) {
+            break;
+        }
+        let mut found: Set = left
+            .iter()
+            .copied()
+            .filter(|&u| {
+                let mut t = base.clone();
+                t.trust.insert(u);
+                !same(&judge(w, rules, &t), &bare)
+            })
+            .collect();
+        if found.is_empty() {
+            if rules.sides == Sides::Alone {
+                break;
+            }
+            found = left.clone();
+        }
+        left.retain(|x| !found.contains(x));
+        out.extend(found);
+    }
+    out
+}
+
+/// View `v` once its node takes the walk's side in every side told (`deciding`), again while
+/// that makes another decide.
+pub fn walk_side(w: &World, rules: &Rules, v: &View) -> View {
+    let mut out = v.clone();
+    loop {
+        let told = deciding(w, rules, &out, &out.trust);
+        if told.is_empty() {
+            return out;
+        }
+        out.trust.retain(|x| !told.contains(x));
+    }
 }
 
 /// When a lowering's own path ends in a reading (notes/write-path.md §1, L3), ordered:

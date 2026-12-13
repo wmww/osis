@@ -4319,3 +4319,57 @@ fn a_void_lowering_a_later_lowering_leaves_out_falls() {
     assert!(rd.applied.contains(&r) && rd.dropped.is_superset(&Set::from([leave, out])), "{rd:?}");
     assert_eq!((rd.role(N5, A), rd.role(X, A)), (Admin, Write));
 }
+
+/// Sides decide together (spec/validity.md §5.2). H grants Z write on T1; X grants itself admin
+/// on T1 through A (G) and removes Z there along it (L); H, holding neither, lowers X on A to
+/// read and then removes it (R1, R2): each takes G, a grant, so neither has a counter-removal.
+/// With nothing trusted L applies by the verdict it got while G stood; trusting R1, R2 or both,
+/// G never stands and L does not apply. A node trusting both (held first) is told both. Control
+/// `-sides-rest` (each judged against the other still trusted): neither is told, and the sides decide
+/// untold (`walk side`), as in osis-engine `forks::orders_read_alike_large` seed 129050663671.
+#[test]
+fn two_sides_taking_one_grant_decide_together() {
+    let f = Rules::fixed();
+    let (mut w, ..) = paired();
+    w.grant(H, 1, &[A], T1, Z, Write, &[]);
+    w.grant(X, 2, &[A], T1, X, Admin, &[]);
+    let l = w.grant(X, 3, &[], T1, Z, Gone, &[]);
+    let r1 = w.grant(H, 4, &[], A, X, Role::Read, &[]);
+    let r2 = w.grant(H, 5, &[], A, X, Gone, &[]);
+    assert!(judge(&w, &f, &View::all(&w)).applied.contains(&l));
+    for t in [vec![r1], vec![r2], vec![r1, r2]] {
+        assert!(!judge(&w, &f, &View::all(&w).trusting(&t)).applied.contains(&l), "{t:?}");
+    }
+    let v = View::all(&w).trusting(&[r1, r2]);
+    assert!(forks(&w, &f, &v).is_empty());
+    for (rules, told) in [(f, Set::from([r1, r2])), (Rules { sides: Sides::Rest, ..f }, Set::new())] {
+        assert_eq!(deciding(&w, &rules, &v, &v.trust), told, "{:?}", rules.sides);
+        assert_eq!(walk_side(&w, &rules, &v).trust.is_empty(), !told.is_empty(), "{:?}", rules.sides);
+    }
+}
+
+/// Exclusion reads the forks a trusted lowering decides with every trusted lowering taking one of
+/// its seeds untrusted too (spec/validity.md §5.4 Fork lowerings). Admins H, B and N5: B removes
+/// H and N5 (BH, BN); H and N5, holding neither, each remove B (HB, NB), so each takes both of
+/// B's removals. The walk keeps B; a node trusting HB and NB keeps H and N5 admin. Trusting either alone does that
+/// too, so beside the other neither is a fork; read with both untrusted, both are, and B's
+/// removals, signed with authority, are defeated. Control `-decides-rest` (each beside the rest
+/// of the trust set): nothing is defeated, failing `defeat dropped`.
+#[test]
+fn two_sides_taking_one_seed_both_decide_exclusion() {
+    let f = Rules::fixed();
+    let (mut w, gx, gb) = paired();
+    let gn = w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let bh = w.grant(B, 2, &[], A, H, Gone, &[gx, gb, gn]);
+    let bn = w.grant(B, 3, &[], A, N5, Gone, &[]);
+    let hb = w.grant(H, 4, &[], A, B, Gone, &[]);
+    let nb = w.grant(N5, 5, &[], A, B, Gone, &[]);
+    let v = View::all(&w).trusting(&[hb, nb]);
+    let rd = judge(&w, &f, &v);
+    assert!(rd.role(H, A) == Admin && rd.role(N5, A) == Admin && rd.role(B, A) == Gone, "{rd:?}");
+    for (rules, defeated) in [(f, true), (Rules { exclusion: Exclusion::DecidesRest, ..f }, false)] {
+        let d = fork_lowerings(&w, &rules, &v).1;
+        assert_eq!(d.contains(&bh) && d.contains(&bn), defeated, "{:?}: {d:?}", rules.exclusion);
+        assert_eq!(defeat_failures(&w, &rules, &v).1.is_some(), !defeated, "{:?}", rules.exclusion);
+    }
+}

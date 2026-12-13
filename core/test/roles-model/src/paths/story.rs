@@ -1670,6 +1670,20 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
 /// (`Sim::view_unchosen`): each honest lowering it does not apply is an open fork or a
 /// counter-removal told (`forks`, `countered`), and choosing those shown reads as choosing
 /// them all. Content only a witness keeps is wanted wherever a witness received it.
+/// `walk side`: view `v` of node `n`, once it takes the walk's side in every side told
+/// (`walk_side`), reads as its held set trusting nothing.
+fn walk_side_check(w: &World, rules: &Rules, v: &View, n: Thing, m: &Sim, st: &mut Stats) {
+    if v.trust.is_empty() {
+        return;
+    }
+    st.count("walk side");
+    let sided = walk_side(w, rules, v);
+    let (a, b) = (judge(w, rules, &sided), judge(w, rules, &View { held: v.held.clone(), trust: Set::new() }));
+    if a.applied != b.applied || a.valid != b.valid || a.roles != b.roles || a.keys != b.keys {
+        st.fail("walk side", m, format!("node {n}: taking the walk's side in every side told leaves {:?} trusted, reading otherwise than its walk", sided.trust));
+    }
+}
+
 pub fn check(m: &Sim, rules: &Rules, st: &mut Stats) {
     judging_once(&m.w, || check_world(m, rules, st))
 }
@@ -1710,6 +1724,11 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         if let Some(x) = dropped {
             st.fail("defeat dropped", m, format!("node {n}: {x}"));
         }
+    }
+    // a node taking the walk's side in every side told, and in those then told, reads its walk
+    // alone: no side decides the reading untold
+    for (&n, (v, _, _)) in &own {
+        walk_side_check(w, rules, v, n, m, st);
     }
     // a witness of removal `r` (it received `i` by the removal and holds `r`) answers it once its
     // walk applies `r`: held first, or once its user chose at `AFTER`
@@ -1989,6 +2008,9 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             (n, (v, rd))
         })
         .collect();
+    for (&n, (v, _)) in &unchosen {
+        walk_side_check(w, rules, v, n, m, st);
+    }
     for (&n, (v, rd)) in plain.iter().chain(&unchosen) {
         let no_sides = m.untrusting().contains(&n);
         st.count("untrusted");
@@ -2223,6 +2245,8 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-key-own" => Rules { sides: Sides::KeyOwn, ..f },
         "-untold" => Rules { sides: Sides::Untold, ..f },
         "-told-all" => Rules { sides: Sides::ToldAll, ..f },
+        "-sides-alone" => Rules { sides: Sides::Alone, ..f },
+        "-sides-rest" => Rules { sides: Sides::Rest, ..f },
         "-lowered" => Rules { sides: Sides::Lowered, ..f },
         "-both" => Rules { sides: Sides::Both, ..f },
         "-at-fork" => Rules { sides: Sides::AtFork, ..f },
@@ -2230,6 +2254,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-dropped" => Rules { exclusion: Exclusion::Dropped, ..f },
         "-all-seeds" => Rules { exclusion: Exclusion::AllSeeds, ..f },
         "-decides-bare" => Rules { exclusion: Exclusion::DecidesBare, ..f },
+        "-decides-rest" => Rules { exclusion: Exclusion::DecidesRest, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
