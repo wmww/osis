@@ -244,6 +244,7 @@ A node encrypts only under an epoch not blocked at it: one that covers every dep
   - A writer of A may record any keyset of M with any cause it holds: M is left out at it wherever a cause is in force, until M rotates (§13 Re-key), or M leaves A and A rotates without it.
 - A node MUST NOT **encrypt under** an epoch e of role r of thing A that is **blocked** at it; one that may rotate r rotates first (§13), another waits for a rotation. e is blocked at a node holding its secret when:
   - e does not cover a departure from A the node knows of, other than its node thing's (spec/sync-set.md §1; a link key's counts: its other redeemers hold its keys);
+  - e is derived (§3) and its epoch of M is blocked at the node (a departure from a derived role is M's);
   - e has a box to a holder M naming an epoch of M blocked at the node, whatever the node's role on A or M; through a joint box only when every epoch it names is, or one is by a box;
   - e has a stale box (§5), whatever the node's role on A;
   - the node may rotate r, and e has a box to a holder past its key access to A;

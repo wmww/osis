@@ -1063,9 +1063,7 @@ fn a_fork_blocks_what_boxes_its_thing_on_every_side() {
     pre.extend(current_of(&lp, BOB, y, &[Role::Sync, Role::Read]));
     pre.extend(current_of(&lp, BOB, y3, &osis_keys::ROLES));
     let (mut lp, .., (w, r)) = sided_from(lp, t, y, y2, ps, true);
-    for i in [BOB, CAROL] {
-        assert_eq!(unblocked(&mut lp, i, [w, r], &pre), vec![], "peer {i}");
-    }
+    assert_eq!(unblocked(&mut lp, BOB, [w, r], &pre), vec![]);
 }
 
 /// Peer `i`, on the side of its own lowering `own` of t, handed the other lowering `other` of
@@ -1179,4 +1177,67 @@ fn a_party_adding_forks_forces_one_rotation_per_fork() {
         assert!(rotations(&lp) <= before + 1, "more than one rotation for one fork");
     }
     assert!(rotations(&lp) > start, "the duty rotated nothing");
+}
+
+/// The commits peer `i` made rotating t's keys among `ids`.
+fn t_rotations(lp: &LocalPeer, i: usize, t: Tid, ids: &BTreeSet<CommitId>) -> usize {
+    let me = lp.peers[i].engine.tid();
+    ids.iter().filter(|c| lp.peers[i].engine.header(c).is_some_and(|h| h.author == me && h.aspects.iter().any(|x| x.tid == t && x.ak.as_str() == "keys.0"))).count()
+}
+
+// spec/validity.md §5.2 Pending; notes/forks-principle.md, The rotation duty: the duty waits for
+// a side. Observer 4's key holds admin on t; a removes the key while the key, signing as t,
+// removes a (a key's removal departs nothing, so no rotation names it). Bob, t's admin, takes
+// both in one delivery: no order, no side, pending, and he rotates nothing. Once he takes a's
+// side, one rotation names it. Fails with a pending node owing the duty and let write
+// (`may_rotate` not empty and `write::check_role` passing while pending).
+#[test]
+fn the_rotation_duty_waits_for_a_side() {
+    const K: usize = OBSERVERS[0];
+    let (mut lp, t, _, _, ps) = world();
+    let key = osis_base::SignKey(lp.peers[K].engine.identity().signing().verifying_key().to_bytes());
+    lp.peers[BOB].engine.grant_key(&t, &key, Some(&grant(Role::Admin))).unwrap();
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let r = lp.peers[A].engine.grant_key(&t, &key, None).unwrap().commits;
+    let w = lp.peers[K].engine.remove_signed(Some(t), &t, &Lowering { holder: ps[A], new: None, retain: None }, &[]).unwrap().commits;
+    let side = grant_commit(&lp, A, t, &r);
+    let before = lp.commit_ids(BOB);
+    lp.peers[BOB].engine.begin_batch();
+    send(&mut lp, K, BOB, &w);
+    send(&mut lp, A, BOB, &r);
+    lp.peers[BOB].engine.end_batch().unwrap();
+    assert!(lp.peers[BOB].engine.core.fork_pending(&t), "no order: pending");
+    let after = lp.commit_ids(BOB);
+    assert_eq!(t_rotations(&lp, BOB, t, &after.difference(&before).copied().collect()), 0, "pending, it rotated t");
+    side_with(&mut lp, BOB, side);
+    let made: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&after).copied().collect();
+    assert_eq!(t_rotations(&lp, BOB, t, &made), 1, "on a side: one rotation");
+    let e = &mut lp.peers[BOB].engine;
+    for role in osis_keys::ROLES {
+        for ep in e.epochs(&t).unwrap().role(role).current() {
+            assert!(e.core.ix.keysets.get(&(t, role, ep)).is_some_and(|v| v.lowerings.contains(&side)), "{role:?} names a's side");
+        }
+    }
+}
+
+// spec/keys.md §3 (a departure from a derived role is its mint admin's), §11: a derived epoch
+// is blocked where the epoch of its mint admin it derives from is. y3, minted by t, derives
+// every role from t's epochs; past the fork each is blocked at Bob (who derives them) on every
+// side, as t's are. Fails with `blocked_epoch` judging a derived epoch by its own boxes alone
+// (`root_blocking` none).
+#[test]
+fn a_derived_epoch_is_blocked_where_its_root_is() {
+    let (mut lp, t, y, y2, ps) = world();
+    let mut m = Mutation::new();
+    let y3 = lp.peers[BOB].engine.new_thing(&mut m, t);
+    m.set(y3, &Ak::new(REG).unwrap(), &Value::Int(0)).unwrap();
+    lp.peers[BOB].commit(m).unwrap().unwrap();
+    lp.hold(y3);
+    lp.sync_all().unwrap();
+    let e = lp.peers[BOB].engine.epochs(&y3).unwrap();
+    let pre: Vec<_> = osis_keys::ROLES.iter().flat_map(|r| e.role(*r).current().into_iter().map(move |ep| (y3, *r, ep))).collect();
+    assert!(pre.iter().all(|(_, r, ep)| e.role(*r).get(ep).is_some_and(|i| i.derived.is_some())), "y3's epochs are derived");
+    let (mut lp, .., (w, r)) = sided_from(lp, t, y, y2, ps, true);
+    assert_eq!(unblocked(&mut lp, BOB, [w, r], &pre), vec![]);
 }

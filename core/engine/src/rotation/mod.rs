@@ -109,7 +109,19 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
 /// NoLeakAbove). Walked over the boxes without recursion (chains have no depth bound) but
 /// at a joint box, each (thing, epoch) once per walk (boxes may cycle).
 pub(crate) fn blocked_epoch(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch, deps: &[Departure], walk: Walk) -> Result<bool> {
-    Ok(walk_from(tx, who, a, r, (*a, *e), deps, walk, false, BTreeSet::new(), &mut BTreeSet::new())?.is_some())
+    Ok(walk_from(tx, who, a, r, (*a, *e), deps, walk, false, BTreeSet::new(), &mut BTreeSet::new())?.is_some() || root_blocking(tx, who, a, r, e, walk, false, &mut BTreeSet::new())?.is_some())
+}
+
+/// Where epoch `e` of role `r` of `a` is derived (spec/keys.md §3), `blocking` of the epoch of
+/// the mint admin it derives from, at the end of its chain: a departure from a derived role is
+/// its mint admin's, so a derived epoch is blocked where that epoch is (spec/keys.md §11). None
+/// where `e` is not derived.
+#[allow(clippy::too_many_arguments)]
+fn root_blocking(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch, walk: Walk, full: bool, causes: &mut BTreeSet<osis_base::CommitId>) -> Result<Option<Block>> {
+    let (chain, root) = tx.core.derivation(a, r, e, true);
+    let Some(m) = chain.last().copied() else { return Ok(None) };
+    let deps = departures(tx, &m)?;
+    walk_from(tx, who, &m, r, (m, root), &deps, walk, full, BTreeSet::new(), causes)
 }
 
 /// Why `who` may not encrypt under an epoch (`blocking`).
@@ -132,7 +144,14 @@ pub(crate) enum Block {
 /// block has one.
 pub(crate) fn blocking(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch, deps: &[Departure], walk: Walk) -> Result<Option<(Block, BTreeSet<osis_base::CommitId>)>> {
     let mut causes = BTreeSet::new();
-    Ok(walk_from(tx, who, a, r, (*a, *e), deps, walk, true, BTreeSet::new(), &mut causes)?.map(|b| (b, causes)))
+    let own = walk_from(tx, who, a, r, (*a, *e), deps, walk, true, BTreeSet::new(), &mut causes)?;
+    let root = root_blocking(tx, who, a, r, e, walk, true, &mut causes)?;
+    // a box reason wins (`Block`)
+    let b = match (own, root) {
+        (Some(Block::Box), _) | (_, Some(Block::Box)) => Some(Block::Box),
+        (x, y) => x.or(y),
+    };
+    Ok(b.map(|b| (b, causes)))
 }
 
 /// Whether the keysets `why` judged (`blocking`) block a box naming `n` of them, one or jointly:
