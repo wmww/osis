@@ -29,5 +29,10 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
   - Sources names the own source of a held session-form commit (§8 Sources, header held, however much of the body), but no table names a held commit-form commit that left no write in the fragment and is not in Absorbed: one not applied (its delta missing), or one Absorbed leaves out (a `secrets.0` commit writing a live record the fragment leaves out).
   - The code (`held_sources` in core/engine/src/retention/snapshot.rs) lists a commit's own source only when some part of it is held as a body or leftover, not on its header alone, so it disagrees with §8 Sources too.
 
+## spec/sync-status.md
+- §4 When: two of its three triggers have no code. Checked: `Engine::stranded` (core/engine/src/sync/stranded.rs) and status's `judge_strandings` judge only "heard out holding no current read epoch of a known one" (and a blind store's head past its keys). [Normal: settle the rule, then build it or cut it.]
+  - "every source refused every open it had to try": opens are verdicts over `proven` (spec/sync-opens.md §4 One open rule); no open is refused, only a Hit. The clause predates that and names no current input.
+  - "stranded **at a source** that shows no credential it holds (its sync proofs and its claim keys at the source's head)": `SourceStatus` has no such state, though §3 lists `stranded` among a source's states.
+
 ## spec/wire.md
 - Code only: `MAX_WRITE_OPS` (1024 ops in one client write), stated in notes/client-port.md alone. [Low while the client port's ops are a note.]

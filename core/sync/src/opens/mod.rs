@@ -2709,8 +2709,8 @@ impl Opens {
         self.hearing = Some(table);
     }
 
-    /// Whether both sides state P open on `conn` (spec/sync-opens.md §4 The rule: P is shared
-    /// while both state it open; an open at one side answers nothing).
+    /// Whether both sides state P open on `conn` (spec/sync-opens.md §4 Open: open at both
+    /// sides; an open at one side answers nothing).
     fn is_open(&self, conn: ConnId, p: &Tid) -> bool {
         self.record_on(conn).is_some_and(|r| r.opens.contains_key(p) && r.peer_opens.contains_key(p))
     }

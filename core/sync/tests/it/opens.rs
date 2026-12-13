@@ -3963,7 +3963,7 @@ fn a_head_moved_lost_with_its_connection_is_told_again() {
     assert_eq!(told_and_asked(&mut p), (0, 0), "acknowledged: told no more");
 }
 
-// spec/sync-opens.md §4 (The rule: each side opens on its own proof judged on what it holds
+// spec/sync-opens.md §4 (One open rule: each side opens on its own proof judged on what it holds
 // now), §3 (Statements: a statement is its sender's verdict): a reader Hits by its s0 proofs
 // and holds s0 no more when the answer comes: the answer opens nothing there, and the open the
 // peer made on the Hit shares nothing; holding s0 again, the reader Hits again and S is shared
