@@ -238,3 +238,34 @@ fn a_resnapshot_owed_partway_through_a_batch_is_judged_at_its_end() {
     lp.peers[1].engine.end_batch().unwrap();
     assert_eq!(own_snapshots(&lp, t), 0, "0's re-snapshot covers what the request dropped");
 }
+
+// spec/history.md §8 Re-snapshot (a fitting snapshot is not held as a leftover): writer 1 holds
+// admin 0's snapshot carrying the secret, then 0's purge of it, which leaves that snapshot a
+// leftover: 1 still owes and writes its own (`bounds::valid_snapshot_held`).
+#[test]
+fn a_snapshot_held_as_a_leftover_does_not_end_the_duty() {
+    let (mut lp, t) = world();
+    let send = |lp: &mut LocalPeer, id: &CommitId| {
+        let pk = lp.peers[0].engine.package(id).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+    };
+    let mut c = None;
+    for v in ["old", "SECRET"] {
+        let mut m = Mutation::new();
+        m.purge_by(t, &reg(), PurgeBy::Writer).unwrap();
+        m.set(t, &reg(), &Value::Str(v.into())).unwrap();
+        let id = lp.peers[0].commit(m).unwrap().unwrap();
+        send(&mut lp, &id);
+        c = Some(id);
+        lp.advance(1_000);
+    }
+    let s = lp.peers[0].engine.snapshot(&t, &reg()).unwrap().unwrap();
+    send(&mut lp, &s);
+    lp.advance(1_000);
+    let mut m = Mutation::new();
+    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
+    m.purge(lp.peers[0].engine.purge_item(&c.unwrap(), t, reg()).unwrap());
+    let p = lp.peers[0].commit(m).unwrap().unwrap();
+    send(&mut lp, &p);
+    assert_eq!(own_snapshots(&lp, t), 1, "the leftover fits not: 1 writes its own");
+}
