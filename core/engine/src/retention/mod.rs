@@ -451,8 +451,9 @@ pub(crate) fn kept_invalid(m: &crate::engine::Meta) -> bool {
 }
 
 /// Whether content commit `c` holds no part but those dropped for a purge request, one at least
-/// (each gone for a standing request, `held_purged`), no permanent delta (a lasting header stays,
-/// spec/history.md §8) and no `created.0` delta (a thing's first commit stays): kept only so that
+/// (each gone for a standing request, `held_purged`), is not lasting (`lasting_part`: no
+/// permanent delta dropped, spec/history.md §8; one not held, invalid or never received, keeps
+/// nothing, §12 Purged) and has no `created.0` delta (a thing's first commit stays): kept only so that
 /// a fall of the request fetches a copy (`purge::rejudge_purges`), as one `kept_invalid` is.
 /// Either class: node-sync forgets it once none of its purged parts is listed
 /// (`Engine::forgettable`, `purged_unlisted`); a memory one is charged its own bytes until then.
@@ -465,8 +466,8 @@ pub(crate) fn kept_purged(core: &Core, c: &CommitId, m: &crate::engine::Meta) ->
     let purged = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Other) && m.header.aspects.get(ai).is_some_and(|a| held_purged(core, c, &a.tid, &a.ak, ai, now));
     let n = m.view.aspects.len();
     // a thing's first commit stays (its `created.0` part never drops)
-    let kept = |a: &osis_commit::AspectEntry| a.ak.as_str() == osis_commit::retention::CREATED || history::permanent(core, &m.header, a);
-    (0..n).any(purged) && (0..n).all(|ai| !m.holds(ai) || purged(ai)) && !m.header.aspects.iter().any(kept)
+    let created = m.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::CREATED);
+    (0..n).any(purged) && (0..n).all(|ai| !m.holds(ai) || purged(ai)) && !created && !purge::lasting_part(core, m, &|_, _| true)
 }
 
 /// Whether no part of `m` dropped for a purge is listed (`listing::purged_keep` passed, spec/history.md
@@ -3066,6 +3067,36 @@ mod tests {
         assert!(!e.forgettable(&q_u).unwrap(), "a lowering whose frontier lists it leaves the purge standing: still kept");
         e.forget_commits(&[q_t]).unwrap();
         assert_eq!(e.get(&u, &y).unwrap(), None, "forgetting the request that dropped nothing changes no read");
+        e.check_index();
+    }
+
+    // spec/history.md §12 (Forgetting, Purged: none of the purged parts permanent), §8 (Lasting:
+    // a permanent delta dropped other than as invalid): the lowered writer's commit writes `t`'s
+    // permanent `x`, invalid at peer 0, and `u`; peer 0 purges its part on `u`. Nothing of it reads
+    // or lasts, so it goes: kept, every such commit would stay for good.
+    #[test]
+    fn a_purged_commit_whose_permanent_part_is_invalid_goes() {
+        let (mut lp, t, u, _) = lowered_writer();
+        let (x, y) = (Ak::new("x:m.0").unwrap(), Ak::new("x:y.0").unwrap());
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::FOREVER)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let mut m = Mutation::new();
+        m.set(t, &x, &Value::Int(1)).unwrap();
+        m.set(u, &y, &Value::Int(1)).unwrap();
+        let c = from_1(&mut lp, m);
+        lp.advance(10);
+        let mut m = Mutation::new();
+        m.purge_commit(c, u, y.clone());
+        m.set(u, &Ak::new("x:z.0").unwrap(), &Value::Int(2)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let e = &mut lp.peers[0].engine;
+        let n = e.commit_ids().len();
+        assert!(e.kept_purged(&c) && e.forgettable(&c).unwrap(), "only purged and invalid parts: forgettable");
+        let before = (e.get(&t, &x).unwrap(), e.get(&u, &y).unwrap());
+        e.forget_commits(&[c]).unwrap();
+        assert_eq!(e.commit_ids().len(), n - 1, "nothing of it stays");
+        assert_eq!((e.get(&t, &x).unwrap(), e.get(&u, &y).unwrap()), before, "no read changed");
         e.check_index();
     }
 

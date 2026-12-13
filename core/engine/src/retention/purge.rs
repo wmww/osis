@@ -313,8 +313,7 @@ pub(crate) fn snapshot_right(core: &State, s: &CommitId, c: &CommitId, tid: &Tid
 /// would walk the aspect on every pass.
 pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -> bool) -> Result<bool> {
     let Some(m) = tx.core.ix.commits.get(id).cloned() else { return Ok(false) };
-    // a drop as invalid lasts not (an invalid delta shows nothing, spec/validity.md §4 A delta's writes count while it is valid)
-    if m.header.aspects.iter().enumerate().any(|(ai, a)| (m.stripped(ai) || (m.is_dropped(ai) && !m.dropped_invalid(ai))) && on(tx.core, &a.tid) && super::history::permanent(tx.core, &m.header, a)) {
+    if lasting_part(tx.core, &m, on) {
         return Ok(true);
     }
     if !m.view.purges {
@@ -326,6 +325,13 @@ pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -
         }
     }
     Ok(false)
+}
+
+/// Whether a permanent delta of `m` on a thing `on` says is dropped, or stripped, other than as
+/// invalid (an invalid delta shows nothing, spec/validity.md §4 A delta's writes count while it
+/// is valid): `lasting` but for its request.
+pub(crate) fn lasting_part(core: &Core, m: &crate::engine::Meta, on: &dyn Fn(&Core, &Tid) -> bool) -> bool {
+    m.header.aspects.iter().enumerate().any(|(ai, a)| (m.stripped(ai) || (m.is_dropped(ai) && !m.dropped_invalid(ai))) && on(core, &a.tid) && super::history::permanent(core, &m.header, a))
 }
 
 /// Whether request `pc` (header `p`) holds the right over no delta it could name, by the role
