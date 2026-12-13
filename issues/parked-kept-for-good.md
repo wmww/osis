@@ -5,4 +5,4 @@
 
 Cause checked by reading: `read/ground.rs` judges no entry of a commit not held; `pends_unjudged` excludes `Reason::Parked`. Model: core/test/tla/converge `UJC_keep_local` fails `Grounded` (an input that never comes, kept until judged).
 
-spec/versioning.md §2 asks a node to store and relay what it cannot read. Direction: relay it while a source standing by it shows it, as any pending commit (notes/pending.md, Build plan step 2): the parked carve-outs in `pends_unjudged`, `read/ground.rs` and the quiet oracles go. Needs Tess: whether an older build owes a longer relay than the writers' own.
+spec/versioning.md §2 asks a node to store and relay what it cannot read. Direction: relay it while a source standing by it shows it, as any pending commit (notes/pending.md, Left to build): the parked carve-outs in `pends_unjudged`, `read/ground.rs` and the quiet oracles go. Needs Tess: whether an older build owes a longer relay than the writers' own.
