@@ -400,6 +400,46 @@ fn a_second_pressed_component_joins_the_first_round_kept() {
     every_order_trusting(&w, &[r, r2]);
 }
 
+// The first round kept beside the settled walk (`Walk::plain`) follows forgets and trust: in the
+// two worlds above, every subset forgotten from all held and added back, and the trust switched
+// off and on again, reads as from scratch, each `Changed` exact.
+#[test]
+fn a_pressed_component_forgotten_from_or_switched_reads_as_from_scratch() {
+    use m::{account, A, A2, H, K, N5, N6};
+    use roles_model::Role::{Admin, None as Gone};
+    for two in [false, true] {
+        let mut w = account();
+        let leave = w.grant(H, 7, &[], A, H, Gone, &[]);
+        let n6 = w.grant(H, 8, &[], A, N6, Admin, &[leave]);
+        let mut trust = vec![w.grant(N6, 11, &[], A, H, Gone, &[n6])];
+        w.grant(H, 6, &[], A, H, Gone, &[]);
+        if two {
+            let kl = w.grant(K, 7, &[], A2, K, Gone, &[]);
+            let n5 = w.grant(K, 8, &[], A2, N5, Admin, &[kl]);
+            trust.push(w.grant(N5, 11, &[], A2, K, Gone, &[n5]));
+        }
+        let inp = input(&w, &m::View::all(&w).trusting(&trust));
+        let scratch = |cs: &[Commit], trust: &BTreeSet<WriteId>| reading(&Paths::evaluate(&inp.records, trust.clone(), cs));
+        let full = Tracked::new(Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits));
+        let n = inp.commits.len();
+        for mask in 1u32..1 << n {
+            let gone: Vec<CommitId> = (0..n).filter(|k| mask >> k & 1 == 1).map(|k| inp.commits[k].id).collect();
+            let rest: Vec<Commit> = inp.commits.iter().filter(|c| !gone.contains(&c.id)).cloned().collect();
+            let back: Vec<Commit> = inp.commits.iter().filter(|c| gone.contains(&c.id)).cloned().collect();
+            let mut t = full.clone();
+            assert_eq!(t.step(|p| p.forget(&gone)), None, "two {two} forgetting {mask:b}");
+            assert!(t.r == scratch(&rest, &inp.trust), "two {two} forgetting {mask:b}");
+            assert_eq!(t.step(|p| p.add(&back)), None, "two {two} adding back {mask:b}");
+            assert!(t.r == full.r, "two {two} adding back {mask:b}");
+        }
+        let mut t = full.clone();
+        for tr in [BTreeSet::new(), inp.trust.clone()] {
+            assert_eq!(t.step(|p| p.set_trust(tr.clone())), None, "two {two} trust {tr:?}");
+            assert!(t.r == scratch(&inp.commits, &tr), "two {two} trust {tr:?}");
+        }
+    }
+}
+
 // Switching the trust set reads as evaluating under the new one, and reports what changed: from
 // nothing to each held lowering and back.
 #[test]
@@ -557,6 +597,29 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
             assert!(t.r == reading(&Paths::evaluate(&inp.records, BTreeSet::new(), &rest)), "variant {variant} forgetting {gone:?}");
         }
     }
+}
+
+// spec/validity.md §1.4, a void verdict judged again where a part on a grant it read comes to
+// apply, no part resting on that grant entering or leaving D: X (admin by N5's grant) removes N5
+// at 6, void (it would drop N5's grant of X). B's lowering of N5 to write at 4, listing that
+// grant, applies only once H's removal of Z at 7 drops Z's lowering of B: the restart's pass
+// reads N5 as restored to write, so X's removal drops nothing and applies, as the model reads it.
+// Mutation (no stamp where a part applies otherwise than in the pass before): X's removal void.
+#[test]
+fn a_void_lowering_is_judged_again_where_a_part_on_its_grant_comes_to_apply() {
+    use m::{account, A, B, H, N5, X, Z};
+    use roles_model::Role::{Admin, None as Gone, Write};
+    let mut w = account();
+    w.grant(H, 1, &[], A, B, Admin, &[]);
+    w.grant(H, 1, &[], A, Z, Admin, &[]);
+    w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let nx = w.grant(N5, 2, &[], A, X, Admin, &[]);
+    w.grant(Z, 3, &[], A, B, Write, &[]);
+    w.grant(B, 4, &[], A, N5, Write, &[nx]);
+    let r = w.grant(X, 6, &[], A, N5, Gone, &[]);
+    w.grant(H, 7, &[], A, Z, Gone, &[]);
+    assert!(m::judge(&w, &rules(), &m::View::all(&w)).applied.contains(&r));
+    super::agree_all(&w, &[]);
 }
 
 // spec/validity.md §1.4 (a commit's grant-class parts on a thing fall together), §1.6 (nothing is

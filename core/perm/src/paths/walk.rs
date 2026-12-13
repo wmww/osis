@@ -570,9 +570,11 @@ impl Walk {
     }
 
     /// Part `s` moved within a run (applied otherwise than before, in D or out): its grant's
-    /// history, and what an audit of each grant it rests on reads. An input moving between runs
-    /// (a part come or gone, seeds, records, `expires`) undoes every event at or after its key,
-    /// so no void verdict reading it stands.
+    /// history, and what an audit of each grant it rests on reads. Applying otherwise is seen as
+    /// the pass takes it again; a drop at once, since a later part of the dropping commit reads
+    /// the histories with it in them as passed over (`keeps`, `gone`) before the pass restarts.
+    /// An input moving between runs (a part come or gone, seeds, records, `expires`) undoes
+    /// every event at or after its key, so no void verdict reading it stands.
     fn moved(&mut self, s: Slot) {
         self.tick += 1;
         let es: Vec<E> = self.it(s).rests().chain([self.it(s).e]).collect();
@@ -1026,13 +1028,6 @@ impl Walk {
                 self.touch(self.it(s).e, FIRST);
             }
         }
-        self.mirror(|p| {
-            for id in switched {
-                if let Some(&s) = p.ids.get(id) {
-                    p.touch(p.it(s).e, FIRST);
-                }
-            }
-        });
         let dirty: Vec<E> = self.comps.iter().filter(|(_, c)| c.dirty.is_some()).map(|(&e, _)| e).collect();
         let held: Vec<Slot> = trust.iter().filter_map(|id| self.ids.get(id).copied()).collect();
         for c in dirty {
