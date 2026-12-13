@@ -27,6 +27,7 @@ imbl.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+mimalloc.workspace = true
 # Judgment vectors (tests/it/judgment.rs): the `.vec` format and the vectors directory.
 osis-vectors.workspace = true
 # crdt-model's wire decoding (src/apply/tests_paged.rs, src/retention/tests_forged.rs).

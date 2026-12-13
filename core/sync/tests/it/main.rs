@@ -37,3 +37,7 @@ mod destruction;
 mod driver;
 mod duties;
 mod reach;
+
+/// Test binaries only (notes/architecture.md §5, `mimalloc`).
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;

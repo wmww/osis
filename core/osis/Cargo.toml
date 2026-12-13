@@ -33,4 +33,5 @@ blake3.workspace = true
 osis-schema.workspace = true
 
 [dev-dependencies]
+mimalloc.workspace = true
 osis-perm.workspace = true

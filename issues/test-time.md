@@ -27,14 +27,12 @@ Each binary's budget is its line in tools/test_cost.txt; each new default test n
 4. **Debug end checks with super-linear cost**: `checked_verdicts` and `check_seals` at every drop with changes are O(held). Check what a transaction touched, the whole where the engine's work covers it (`whole_check_due`, which copies now follow too: a copy shares its original's whole check only where the original's own work owes it).
 5. **Held-writes dating** (`leaving::date_due`, about 18% of a random rotation history's instructions; `bounds::settle_index` most of it). A page is written once per transaction in 98% of writes, so keeping changes across a transaction's flushes saves nothing. Of `date_due`: the debug `check_rows` (joining each row's part into the state again, O(part) each) about a quarter, page navigation (`page_of`) about a sixth, encode and decode about a sixth, `built_fresh` 8%. Measured not to help: pages of 256 B, bodies' own-writes rows in pages of their own, no `pack` at all. What would cut it: pages kept decoded across transactions, a decoded page as one buffer, or `check_rows` comparing instead of joining again (a check weakened: Tess).
 6. **`LocalPeer::packages_hashed`** (3.5-12% of rotation runs): a sender's package list rebuilt at every engine move; an `Effects` per commit, sound only once every read there is stamped (check under `memo::check_effects(true)`).
-7. **Allocation**: glibc's malloc family is 10-21% of self samples; ours to cut: `Value` trees for epochs and schema reads, fragment clones, `kdf_key` formatting per call.
+7. **Allocation**: the four costliest test binaries run on mimalloc (notes/architecture.md §5); ours to cut: `Value` trees for epochs and schema reads, fragment clones, `kdf_key` formatting per call.
 8. **Each CLI call opens the store** and judges every held body (issues/start-cost-grows-with-held.md), so a CLI test of k calls is O(k²).
 9. **Fixed-seed loops in default tests** (engine lib `engine::pages` `seq_placement_differential_*`, 10-20 G each): a pinned sample of a property; plant its rule's code with `tools/mutate.py`, keep a hand test for what it alone catches, delete it.
 10. **Properties whose controls default tests catch** go (notes/test-design.md, Target, step 1): plant each named control with `tools/mutate.py` against the crate's default tests, narrowest module first. Left: the three that alone catch a control, each waiting on a hand test or the world driver's forks.
 
 11. **osis's named world tests** (`promises`, built on tests/it/world): 64 tests, 305 G of osis/it's 610 G, each starting from a copied world (`World::new`, `World::sharing`), so what is left is their own steps. Of the module: deliveries 69% (lever 1), redeems (`World::hand`, every `share`) 33%, the copies' debug end checks at drop 6% (lever 4).
-
-12. **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured.
 
 Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or memoized crypto in tests (debug and release differ; every forgery test must opt out).
 
@@ -44,6 +42,3 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 
 ## Method
 Per test or module: `tools/pertest.py` (`top`, `compare`, `run --modules`). Whole binaries: `tools/icount <bin> -q` under `tools/heavy`. Profile: `tools/cpuprof OUT <bin> -q`. Why a judgement re-ran: `osis_base::costs::take()` (notes/engine.md, Why a key went due). Compare instructions, not CPU seconds (they move 20-40% with load). A slow test is fixed, never turned down (notes/principles.md, Slow tests are fixed, never turned down). Test-writing patterns that keep cost down: notes/testing.md, notes/test-harnesses.md.
-
-## Direction
-Lever 11 is not Tess's (a build dependency, not the model): measure first (`tools/icount` on the three largest binaries); if it saves 5% or more, use it for test binaries only, product builds keeping the system allocator.
