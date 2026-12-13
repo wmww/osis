@@ -240,6 +240,53 @@ fn fork() -> (World, Id, Id) {
     (w, rx, r)
 }
 
+/// An inert recorded side and exclusion (spec/validity.md §5.4 Fork lowerings; issues/
+/// spec-code-gaps.md, §5.4 Exclusion by an inert side). X lowers B at 4 (L); H, not having
+/// received it, removes X at 5 listing nothing (R). R drops L whatever the trust set, so R is no
+/// fork, yet a node that held R first trusts it (L is a seed of R). Counting every signed seed
+/// (the spec's), it defeats L, an honest lowering the node trusting nothing, reading alike, does
+/// not; variants `-dropped` and `-decides` defeat nothing. Second world: Z grants H admin until 4,
+/// H makes Z then B admins; H removes B at 10 (R2); B removes H at 9 (S), a seed of R2. Trusting
+/// R2 changes nothing read, yet S is an open fork without it, defeated there; `-dropped` leaves S
+/// undefeated at the node trusting R2. In the fork, H's removal of X trusted against X's
+/// backdated removal of H drops that one, defeated under each.
+#[test]
+fn an_inert_side_and_exclusion() {
+    let f = Rules::fixed();
+    let [dropped, decides] = [Exclusion::Dropped, Exclusion::Decides].map(|exclusion| Rules { exclusion, ..f });
+    let (mut w, ..) = paired();
+    let l = w.grant(X, 4, &[], A, B, Gone, &[]);
+    let r = w.grant(H, 5, &[], A, X, Gone, &[]);
+    let v = View::all(&w).trusting(&[r]);
+    let rd = judge(&w, &f, &v);
+    assert!(rd.applied.contains(&r) && !rd.applied.contains(&l), "{rd:?}");
+    assert_eq!(judge(&w, &f, &View::all(&w)).applied, rd.applied);
+    assert!(forks(&w, &f, &View::all(&w)).is_empty());
+    assert_eq!(fork_lowerings(&w, &f, &v).1, Set::from([l]));
+    assert!(defeat_failures(&w, &f, &v).0.is_some());
+    for rules in [dropped, decides] {
+        assert_eq!((fork_lowerings(&w, &rules, &v).1, defeat_failures(&w, &rules, &v)), (Set::new(), (None, None)), "{:?}", rules.exclusion);
+    }
+    let mut w = account();
+    let z = w.push(Z, 2, &[], A, Kind::set(H, Admin).until(4));
+    let hz = w.grant(H, 2, &[], A, Z, Admin, &[]);
+    let hb = w.grant(H, 4, &[], A, B, Admin, &[z, hz]);
+    let r2 = w.grant(H, 10, &[], A, B, Gone, &[z, hb]);
+    let s = w.grant(B, 9, &[], A, H, Gone, &[hb]);
+    let v = View::all(&w).trusting(&[r2]);
+    assert_eq!(judge(&w, &f, &v).applied, judge(&w, &f, &View::all(&w)).applied);
+    assert_eq!(forks(&w, &f, &View::all(&w)), vec![s]);
+    assert!(fork_lowerings(&w, &f, &View::all(&w)).1.contains(&s));
+    assert!(!fork_lowerings(&w, &dropped, &v).1.contains(&s) && defeat_failures(&w, &dropped, &v).0.is_some());
+    assert!(fork_lowerings(&w, &decides, &v).1.contains(&s));
+    let (w, rx, r) = fork();
+    for rules in [f, dropped, decides] {
+        let v = View::all(&w).trusting(&[r]);
+        assert_eq!(fork_lowerings(&w, &rules, &v).1, Set::from([rx]), "{:?}", rules.exclusion);
+        assert_eq!(defeat_failures(&w, &rules, &v), (None, None));
+    }
+}
+
 #[test]
 fn a_switch_takes() {
     let (mut w, rx, r) = fork();

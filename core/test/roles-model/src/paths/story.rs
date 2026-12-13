@@ -1072,6 +1072,13 @@ impl Sim {
                 // control `AtFork`: only what is an open fork once the update is held
                 let open: Option<Vec<Id>> = (rules.sides == Sides::AtFork && !cands.is_empty()).then(|| forks(w, rules, &View { held: now.clone(), trust: trust.clone() }));
                 let cands: Vec<(Id, Vec<Id>)> = cands.into_iter().filter(|(r, _)| open.as_ref().is_none_or(|o| o.contains(r))).collect();
+                // control `IfChanges`: only where trusting it changes the reading once the update is held
+                let base: Option<Reading> = (rules.sides == Sides::IfChanges && !cands.is_empty()).then(|| judge(w, rules, &View { held: now.clone(), trust: trust.clone() }));
+                let changes = |r: Id, b: &Reading| {
+                    let t = judge(w, rules, &View { held: now.clone(), trust: trust.clone() }.trusting_also(r));
+                    t.applied != b.applied || t.valid != b.valid || t.roles != b.roles || t.keys != b.keys
+                };
+                let cands: Vec<(Id, Vec<Id>)> = cands.into_iter().filter(|(r, _)| base.as_ref().is_none_or(|b| changes(*r, b))).collect();
                 if !cands.is_empty() {
                     let rd = (!tie).then(|| judge(w, rules, &View { held: before.clone(), trust: trust.clone() }));
                     for (r, late) in cands {
@@ -1690,6 +1697,20 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             (n, (v, rd, first))
         })
         .collect();
+    // exclusion follows the reading (`defeat_failures`)
+    for (&n, (v, _, _)) in &own {
+        if v.trust.is_empty() {
+            continue;
+        }
+        st.count("defeat");
+        let (alike, dropped) = defeat_failures(w, rules, v);
+        if let Some(x) = alike {
+            st.note("defeat alike", m, format!("node {n}: {x}"));
+        }
+        if let Some(x) = dropped {
+            st.fail("defeat dropped", m, format!("node {n}: {x}"));
+        }
+    }
     // a witness of removal `r` (it received `i` by the removal and holds `r`) answers it once its
     // walk applies `r`: held first, or once its user chose at `AFTER`
     let witness = |a: Thing, r: Id, i: Id| m.sync.get(&a).is_some_and(|u| u.contains(&w.commits[i].on)) && m.got(i, a, REMOVAL) && m.recv[r].contains_key(&a);
@@ -2178,7 +2199,8 @@ pub fn family_run(rules: &Rules, stride: usize) -> Stats {
 /// (a cut answers itself alone); `-no-end` (the
 /// remover keeps a role write wherever its removal applies with it, L3's end clause off); how a
 /// node records its sides (`Sides`): `-no-own`, `-no-receipt`, `-unapplied`, `-tie`, `-lowered`, `-both`,
-/// `-choice-adds`, `-choice-seeds`, `-key-own`, `-untold`, `-told-all`, `-at-fork`; keys: `-no-key-hop`
+/// `-choice-adds`, `-choice-seeds`, `-key-own`, `-untold`, `-told-all`, `-at-fork`, `-if-changes`;
+/// what a side counts for exclusion (`Exclusion`): `-dropped`, `-decides`; keys: `-no-key-hop`
 /// (the key hop unread).
 /// `-exh` runs the small family in place of random worlds.
 pub fn mode_rules(mode: &str) -> Option<Rules> {
@@ -2204,6 +2226,9 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-lowered" => Rules { sides: Sides::Lowered, ..f },
         "-both" => Rules { sides: Sides::Both, ..f },
         "-at-fork" => Rules { sides: Sides::AtFork, ..f },
+        "-if-changes" => Rules { sides: Sides::IfChanges, ..f },
+        "-dropped" => Rules { exclusion: Exclusion::Dropped, ..f },
+        "-decides" => Rules { exclusion: Exclusion::Decides, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
@@ -2912,6 +2937,9 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     let (told, kept): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(_, l)| shown.contains(l));
     st.hit("key audited", true, !kept.is_empty(), i, w, || format!("(commit, lowering) {kept:?}: commits show past a lowering of their key's grant, unlisted, no fork shown"));
     st.hit("key unaudited, shown", false, !told.is_empty(), i, w, || format!("(commit, lowering) {told:?}: commits show past a lowering of their key's grant shown as a fork"));
+    let (alike, dropped) = defeat_failures(w, rules, v);
+    st.hit("defeat alike", false, alike.is_some(), i, w, || alike.clone().unwrap_or_default());
+    st.hit("defeat dropped", true, dropped.is_some(), i, w, || dropped.clone().unwrap_or_default());
 }
 
 /// `t` less one commit at a time while `fails` holds of it (receipts follow the relabelling).

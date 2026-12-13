@@ -260,6 +260,26 @@ pub enum Sides {
     /// Control `-at-fork`: held first judged at fork detection, recording only a lowering that is
     /// an open fork (`forks`) once the update is held.
     AtFork,
+    /// Control `-if-changes`: held first records a lowering only where trusting it changes the
+    /// reading once the update is held (the reading before applying it, as the rule asks).
+    IfChanges,
+}
+
+/// What a recorded side counts as its fork for exclusion (spec/validity.md §5.4 Fork lowerings;
+/// issues/spec-code-gaps.md, §5.4 Exclusion by an inert side). None passes `defeat_failures`'
+/// `alike` in the story (noted, not failed: counts in README.md, Paths).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Exclusion {
+    /// The spec's: every seed signed with authority, whatever its trust changes. An inert side
+    /// (held first, its seed dropped whatever the trust set) defeats an honest lowering.
+    AllSeeds,
+    /// Variant `-dropped`: its seeds signed with authority that apply with it untrusted and not
+    /// in the node's reading. A seed an inert side hides as an open fork goes undefeated there.
+    Dropped,
+    /// Variant `-decides`: the forks the trust set decides, those open forks (§5.3) of the node
+    /// holding what it holds and trusting nothing that are trusted or that a trusted lowering
+    /// cannot stand beside, each read as an open fork.
+    Decides,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -412,6 +432,8 @@ pub struct Rules {
     /// What a cut's list (and an addendum against it) keeps of a delta it names (notes/
     /// reference-models.md, evidence 26).
     pub answers: Answers,
+    /// What a recorded side counts as its fork for exclusion.
+    pub exclusion: Exclusion,
 }
 
 /// What a self-removal needs of the grant it lowers, where `leave_in_question` puts it in question
@@ -576,6 +598,7 @@ impl Rules {
             drops: Drops::Commit,
             close: Close::Rule,
             answers: Answers::PerGrant,
+            exclusion: Exclusion::AllSeeds,
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own
@@ -2144,6 +2167,110 @@ pub fn forks_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &
     out
 }
 
+
+/// The role grant `e` gives just before commit `i` in `rd`, read from its history.
+fn gave(w: &World, rd: &Reading, e: Grant, i: Id) -> Role {
+    let rec = if w.is_record(e) { (Role::Admin, None) } else { (Role::None, None) };
+    let last = rd.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < w.key(i)));
+    if shut(&rd.closed, rd.close, e, w.commits[i].ts, last.map(|x| x.0)) {
+        return Role::None;
+    }
+    alive(last.map_or(rec, |x| x.1), w.commits[i].ts)
+}
+
+/// Seed `j` of `r` is signed with authority in `rd` (spec/validity.md §5.4): its least need at
+/// `r`'s hop that hop met just before it (what the hop lets grant read as its role with the
+/// flag: a reading keeps no flag history).
+fn signed_seed(w: &World, rules: &Rules, rd: &Reading, r: Id, j: Id) -> bool {
+    w.sets(r).is_some_and(|h| {
+        let at = gave(w, rd, h, j);
+        need(w, rules, j, h, flag_grant(w, j).is_some()).met(at, grantable(at, true))
+    })
+}
+
+/// Lowering `l`'s path gave admin just before it in `rd` (spec/validity.md §5.4 Signed with
+/// authority).
+fn with_authority(w: &World, rd: &Reading, l: Id) -> bool {
+    w.rests(l).iter().all(|&e| gave(w, rd, e, l) >= Role::Admin)
+}
+
+/// Exclusion follows the reading (spec/validity.md §5: keys and content come from what the
+/// reading defeats), against view `v`: `alike`, a trusted lowering whose trust changes nothing of
+/// the reading (`Reading::observed`'s roles and content, and which grant writes apply) changes
+/// nothing defeated; `dropped`, each lowering seed signed with authority that a trusted
+/// lowering's trust drops (the reading with it untrusted applies it, the node's does not) is
+/// defeated. Each failure described.
+pub fn defeat_failures(w: &World, rules: &Rules, v: &View) -> (Option<String>, Option<String>) {
+    let (mut alike, mut dropped) = (None, None);
+    if v.trust.is_empty() {
+        return (None, None);
+    }
+    let rd = judge(w, rules, v);
+    let (_, d) = fork_lowerings(w, rules, v);
+    let seeds_of = seeds_once(w, rules, v);
+    for &r in &v.trust {
+        let less = View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|&x| x != r).collect() };
+        let without = judge(w, rules, &less);
+        let same = without.applied == rd.applied && without.valid == rd.valid && without.roles == rd.roles && without.keys == rd.keys;
+        if same && alike.is_none() {
+            let (_, d2) = fork_lowerings(w, rules, &less);
+            if d2 != d {
+                alike = Some(format!("trusting {r} changes nothing read, yet defeats {d:?}, without it {d2:?}"));
+            }
+        }
+        let lost: Vec<Id> = seeds_of(r).into_iter().filter(|&j| rules.lowering(w, j).is_some() && signed_seed(w, rules, &rd, r, j) && without.applied.contains(&j) && !rd.applied.contains(&j) && !d.contains(&j)).collect();
+        if !lost.is_empty() && dropped.is_none() {
+            dropped = Some(format!("trusting {r} drops lowerings {lost:?}, signed with authority, undefeated"));
+        }
+    }
+    (alike, dropped)
+}
+
+/// The fork lowerings of view `v` and, of them, the defeated (spec/validity.md §5.4): each fork
+/// (each trusted lowering counting the seeds `Rules::exclusion` gives it, where there is one, and
+/// each open fork with its seeds signed with authority), each such seed that is a lowering, and
+/// every held lowering signed with authority that cannot stand beside a fork; defeated, those the
+/// node's reading does not apply. Read from the reading, never fed back into it.
+pub fn fork_lowerings(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
+    let rd = judge(w, rules, v);
+    let seeds_of = seeds_once(w, rules, v);
+    let signed_seed = |r: Id, j: Id| signed_seed(w, rules, &rd, r, j);
+    let authority = |l: Id| with_authority(w, &rd, l);
+    let lowering = |j: Id| rules.lowering(w, j).is_some();
+    let signed = |r: Id| -> Set { seeds_of(r).into_iter().filter(|&j| signed_seed(r, j)).collect() };
+    let mut found: BTreeMap<Id, Set> = forks(w, rules, v).into_iter().map(|r| (r, signed(r))).collect();
+    // the forks the trust set decides: those open with nothing trusted that are trusted or that
+    // a trusted lowering cannot stand beside
+    let trusted: Vec<Id> = v.trust.iter().copied().filter(|r| v.held.contains(r) && candidate(w, rules, *r)).collect();
+    if rules.exclusion == Exclusion::Decides && !trusted.is_empty() {
+        let bare = View { held: v.held.clone(), trust: Set::new() };
+        for f in forks(w, rules, &bare).into_iter().filter(|&f| trusted.iter().any(|&r| f == r || against_by(w, rules, r, f, &seeds_of))) {
+            let s = signed(f);
+            found.entry(f).or_insert(s);
+        }
+    }
+    for &r in trusted.iter().filter(|_| rules.exclusion != Exclusion::Decides) {
+        let s = signed(r);
+        let s: Set = if rules.exclusion == Exclusion::Dropped && !s.is_empty() {
+            let without = judge(w, rules, &View { held: v.held.clone(), trust: v.trust.iter().copied().filter(|&x| x != r).collect() });
+            s.into_iter().filter(|j| without.applied.contains(j) && !rd.applied.contains(j)).collect()
+        } else {
+            s
+        };
+        if !s.is_empty() {
+            found.entry(r).or_insert(s);
+        }
+    }
+    let mut out = Set::new();
+    for (r, s) in found {
+        out.insert(r);
+        out.extend(s.into_iter().filter(|&j| lowering(j)));
+        let beside = |l: Id| (w.key(l) < w.key(r) && rules.lowering(w, l).is_some_and(|h| w.rests(r).contains(&h))) || seeds_of(l).contains(&r);
+        out.extend(v.held.iter().copied().filter(|&l| l != r && lowering(l) && authority(l) && beside(l)));
+    }
+    let defeated = out.iter().copied().filter(|j| !rd.applied.contains(j)).collect();
+    (out, defeated)
+}
 
 /// A fork candidate: an explicit lowering of another holder's grant (no self-removal).
 fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
