@@ -2839,6 +2839,9 @@ pub struct Engine {
     shut: bool,
     /// Writer steps under way (`run`, `step_end`): the outermost ends the step.
     depth: u32,
+    /// The rotation duty's rotations are under way (`own::write_duty`): the steps they run
+    /// end with no duty of their own.
+    pub(crate) in_duty: bool,
     pub(crate) rng: Box<dyn osis_crypto::NodeRng>,
     #[doc(hidden)]
     pub core: Core,
@@ -3222,7 +3225,7 @@ impl Engine {
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, shut: false, depth: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, shut: false, depth: 0, in_duty: false, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
     }
 
     /// A new node over an empty backend: a fresh signing key and its node thing (`bootstrap`).

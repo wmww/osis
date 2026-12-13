@@ -1,6 +1,7 @@
 //! The node's own writes (spec/validity.md §5.2 No order, no side): what it writes unasked
 //! (addenda and the rotations they need, purge-on-replace covers, owed re-snapshots, a complete
-//! pass's upkeep, the re-seals a stranded report asks for, repairs of lost blobs) it writes on the reading after an
+//! pass's upkeep, the re-seals a stranded report asks for, repairs of lost blobs, the rotation
+//! duty of the forks it holds) it writes on the reading after an
 //! input, never on one partway through it. An input is a delivery's batch (`Engine::begin_batch`
 //! to `Engine::end_batch`), else a writer step: an API call, a tick or an ingest, its
 //! transactions past the outermost one (`Engine::in_step`, `step_end`) partway through it.
@@ -30,6 +31,22 @@ pub(crate) struct Owed {
 }
 
 impl Core {
+    /// The forked things whose rotation duty this node owes now (`Engine::write_duty`): a role
+    /// it may rotate has a current epoch naming no side of a fork on the thing as its reading
+    /// takes it. O(the forks held, and per forked thing its current epochs' lists).
+    pub(crate) fn duty_due(&self) -> Vec<Tid> {
+        let me = self.tid();
+        let things: BTreeSet<Tid> = self.forks_held().iter().map(|f| f.2).collect();
+        things
+            .into_iter()
+            .filter(|t| {
+                let may = crate::rotation::may_rotate(self, &me, t);
+                let Some(ep) = self.epochs(t).filter(|_| !may.is_empty()) else { return false };
+                may.iter().any(|r| ep.role(*r).current().iter().any(|e| !crate::rotation::members::fork_unnamed(self, t, *r, e).is_empty()))
+            })
+            .collect()
+    }
+
     /// Whether the running transaction's end may write what this node owes of its own: not
     /// partway through an input (`own_wait`). Where it may not and `owed`, the input's end
     /// runs a transaction for it.
@@ -75,7 +92,40 @@ impl Engine {
         if owed.ends {
             self.run(|_| Ok(()))?;
         }
-        Ok(owed.ends || !owed.upkeep.is_empty() || !owed.reseals.is_empty() || !owed.relinks.is_empty())
+        let duty = self.write_duty()?;
+        Ok(owed.ends || duty || !owed.upkeep.is_empty() || !owed.reseals.is_empty() || !owed.relinks.is_empty())
+    }
+
+    /// The rotation duty (`rotation::departures::fork_duty`), due from held state: each forked
+    /// thing on which this node may rotate a role whose current epoch names no side of a fork as
+    /// its reading takes it (`rotation::members::fork_unnamed`) is rotated (`ensure_rotated`).
+    /// A refusal is that thing's alone and is tried again at the next input's end; the steps the
+    /// rotations run end with no duty of their own, so a rotation that cannot be made (no read
+    /// secret to wrap under) loops nowhere. Whether a rotation was made. Nothing while no fork
+    /// is held.
+    fn write_duty(&mut self) -> Result<bool> {
+        if self.in_duty || self.core.forks_held().is_empty() {
+            return Ok(false);
+        }
+        let due = self.core.duty_due();
+        if due.is_empty() {
+            return Ok(false);
+        }
+        self.in_duty = true;
+        let mut wrote = false;
+        let mut out = Ok(());
+        for t in due {
+            match self.ensure_rotated(&t) {
+                Ok((done, _)) => wrote |= !done.commits.is_empty(),
+                Err(e) if e.is_store() => {
+                    out = Err(e);
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        self.in_duty = false;
+        out.map(|()| wrote)
     }
 
     /// Own commits made partway through an input, ever: none unless a write goes around `own`

@@ -83,6 +83,7 @@ impl Engine {
                 blob_stamps: self.blob_stamps.clone(),
                 blob_seq: self.blob_seq,
                 depth: 0,
+                in_duty: false,
                 shut: self.shut,
                 store_rng: self.store_rng.test_copy(),
                 rng: self.rng.test_copy(),

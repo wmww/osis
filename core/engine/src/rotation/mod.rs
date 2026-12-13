@@ -164,6 +164,16 @@ fn walk_from(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, root: (Tid, osis_cryp
                     causes.extend(departures::departure_causes(tx, &x, r, d, &deps)?);
                 }
             }
+            // a fork on `x` this epoch names no side of, as this reading takes it: due as a
+            // departure is (the rotation duty, `departures::fork_duty`)
+            let unnamed = members::fork_unnamed(tx.core, &x, r, &k);
+            if !unnamed.is_empty() {
+                missed = true;
+                if !full {
+                    return Ok(Some(Block::Departure));
+                }
+                causes.extend(unnamed);
+            }
         }
         // encrypting under an epoch that boxes, at any depth, a superseded keyset hands the secret
         // to what that keyset's departed party opens; the box and keysets are state, so judged
@@ -377,7 +387,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         let stranded = current.iter().all(|(_, held)| held.is_none());
         let mut unread = false;
         for (e, uncovered_held) in current {
-            due = due || members::keyless_at(tx, a, r, &e)?.is_some() || members::box_blocked(tx, a, r, &e)?.is_some();
+            due = due || members::keyless_at(tx, a, r, &e)?.is_some() || members::box_blocked(tx, a, r, &e)?.is_some() || !members::fork_unnamed(tx.core, a, r, &e).is_empty();
             match uncovered_held {
                 Some(u) => due = due || u,
                 None => unread = unread || uncovered(tx, a, r, &e, &deps)? || orphaned(tx, a, r, &e)?,

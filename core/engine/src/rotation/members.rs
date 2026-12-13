@@ -178,6 +178,19 @@ fn named_fork_lowerings(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<Co
     out
 }
 
+/// The fork lowerings of the rotation duty on `a` (`departures::fork_duty`) that epoch `e` of
+/// role `r` of `a` does not name (`named_fork_lowerings`): `e` is blocked where there is one,
+/// they its causes. A derived role is due nothing (it never rotates; its epochs move with its
+/// mint admin's, `role_boxed`).
+pub(crate) fn fork_unnamed(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
+    let due = super::departures::fork_duty(core, a);
+    if due.is_empty() || super::role_boxed(core, a, r).is_none() {
+        return BTreeSet::new();
+    }
+    let named = named_fork_lowerings(core, a, r, e);
+    due.difference(&named).copied().collect()
+}
+
 /// The fork lowerings keyset `k` of `m` names that epoch `e` of role `r` of `a` does not
 /// (spec/keys.md §5 Stale): a box put later at `e` naming `k` is stale where there is one, and
 /// they are its causes (Left out). None while this node holds no fork.

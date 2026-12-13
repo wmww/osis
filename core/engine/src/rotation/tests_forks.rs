@@ -250,7 +250,8 @@ fn a_box_at_the_other_sides_keyset_makes_its_epoch_stale() {
 // spec/keys.md §1 (the rotation commit of an epoch: its record, live or removed), §10 (rotator
 // departure); notes/forks-principle.md: a keyset another side's rotation removed still names its
 // rotator at a node keying from snapshots. Bob (valid on both sides) makes peer 4 an admin of t;
-// 4, holding neither removal, rotates t's read (kP); Bob, holding b's removal first, rotates t, his keyset listing kP: at a's
+// 4, holding neither removal, rotates t's read (kP); Bob, holding b's removal first, rotates t
+// as kP arrives (it names no side: the rotation duty), his keyset listing kP: at a's
 // side that keyset waits, so kP stays current there though its record is removed. a snapshots
 // t's `keys.0` and `secrets.0`; observer 5, on a's side, keys from them without 4's rotation and
 // finds kP's rotation commit and rotator, taking kP in only once it holds that commit (spec/keys.md
@@ -265,9 +266,12 @@ fn a_rotator_seen_from_a_snapshot_past_another_sides_removal() {
     lp.advance(1_000);
     let p_rot = lp.peers[p].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
     let kp = lp.peers[p].engine.epochs(&t).unwrap().read.newest_held().unwrap().0;
+    // Bob, holding the fork, rotates t's read at once: kP names no side (the rotation duty)
+    let before = lp.commit_ids(BOB);
     send(&mut lp, p, BOB, &[p_rot]);
-    lp.advance(1_000);
-    let bobs = lp.peers[BOB].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
+    let of_t = |c: &&CommitId| lp.peers[BOB].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "keys.0"));
+    let bobs: Vec<CommitId> = lp.commit_ids(BOB).difference(&before).filter(|c| **c != p_rot).filter(of_t).copied().collect();
+    let [bobs] = bobs[..] else { panic!("Bob rotates t once: {bobs:?}") };
     send(&mut lp, BOB, A, &pg);
     send(&mut lp, p, A, &[p_rot]);
     send(&mut lp, BOB, A, &[bobs]);
@@ -1064,11 +1068,29 @@ fn a_fork_blocks_what_boxes_its_thing_on_every_side() {
     }
 }
 
+/// Peer `i`, on the side of its own lowering `own` of t, handed the other lowering `other` of
+/// peer `from`, meets the rotation duty (`departures::fork_duty`) at the input's end, unasked
+/// (`Engine::write_duty`): one commit rotating each role of t whose current epochs do not name
+/// `own`, each keyset carrying it (spec/keys.md §5 Carried lowerings), and nothing due again.
+fn duty_rotates_once(lp: &mut LocalPeer, i: usize, from: usize, other: &[CommitId], t: Tid, own: CommitId) {
+    let before: BTreeSet<CommitId> = lp.peers[i].engine.commit_ids().into_iter().chain(other.iter().copied()).collect();
+    send(lp, from, i, other);
+    let e = &mut lp.peers[i].engine;
+    let made: Vec<CommitId> = e.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
+    assert_eq!(made.len(), 1, "peer {i}: one rotation");
+    for r in osis_keys::ROLES {
+        for ep in e.epochs(&t).unwrap().role(r).current() {
+            assert!(e.core.ix.keysets.get(&(t, r, ep)).is_some_and(|v| v.lowerings.contains(&own)), "peer {i}: {r:?} names its side");
+        }
+    }
+    assert_eq!(e.ensure_rotated(&t).unwrap(), (Default::default(), BTreeSet::new()), "peer {i}: due again, or blocked");
+}
+
 // The same where one party of the fork is a key: observer 4's key holds admin on t; a removes the
-// key while the key, signing as t, removes a. Fails: a key's removal is no departure (it holds
-// nothing sealed, spec/permissions.md §2.4), so where a's lowering stands nothing is blocked.
+// key while the key, signing as t, removes a. A key's removal is no departure (it holds nothing
+// sealed, spec/permissions.md §2.4): fails without the rotation duty, as where a's lowering stands
+// nothing is blocked. a, holding the fork, rotates every role of t once, carrying the key's removal.
 #[test]
-#[ignore = "issues/store-sides-found.md: the premise fails for a key party"]
 fn a_fork_with_a_key_blocks_what_boxes_its_thing_on_every_side() {
     const K: usize = OBSERVERS[0];
     let (mut lp, t, y, _, ps) = world();
@@ -1088,13 +1110,14 @@ fn a_fork_with_a_key_blocks_what_boxes_its_thing_on_every_side() {
     for i in [BOB, CAROL] {
         assert_eq!(unblocked(&mut lp, i, fork, &pre), vec![], "peer {i}");
     }
+    duty_rotates_once(&mut lp, A, K, &w, t, fork[0]);
 }
 
 // The same where one side's lowering leaves its holder a role: a lowers b to write while b
-// removes a. Fails: where a's lowering stands, b departs admin alone, so t's epochs of sync, read
-// and write, and y's, are not blocked there.
+// removes a. Where a's lowering stands b departs admin alone: fails without the rotation duty, as
+// t's epochs of sync, read and write, and y's, are not blocked there. a, holding the fork,
+// rotates them once, carrying its lowering (its admin rotation, in the lowering's commit, does).
 #[test]
-#[ignore = "issues/store-sides-found.md: the premise fails for a lowering to a role"]
 fn a_fork_lowering_to_a_role_blocks_what_boxes_its_thing_on_every_side() {
     let (mut lp, t, y, _, ps) = world();
     let mut pre = current_of(&lp, BOB, t, &osis_keys::ROLES);
@@ -1110,4 +1133,50 @@ fn a_fork_lowering_to_a_role_blocks_what_boxes_its_thing_on_every_side() {
     for i in [BOB, CAROL] {
         assert_eq!(unblocked(&mut lp, i, fork, &pre), vec![], "peer {i}");
     }
+    duty_rotates_once(&mut lp, A, B, &w, t, fork[0]);
+}
+
+// spec/keys.md §5 Carried lowerings, for a key: Bob's removal of a key holding admin on t is
+// carried until the key holds admin on t again. Fails with a key read as never holding a role
+// again (its removal carried for good, a fork's duty with it).
+#[test]
+fn a_keys_removal_is_carried_until_it_is_granted_again() {
+    let (mut lp, t, ..) = world();
+    let key = osis_base::SignKey(lp.peers[OBSERVERS[0]].engine.identity().signing().verifying_key().to_bytes());
+    let e = &mut lp.peers[BOB].engine;
+    e.grant_key(&t, &key, Some(&grant(Role::Admin))).unwrap();
+    let gone = e.grant_key(&t, &key, None).unwrap().commits;
+    let c = *gone.iter().find(|c| super::departures::carried(&e.core, &t).contains(c)).expect("the removal is carried");
+    e.grant_key(&t, &key, Some(&grant(Role::Admin))).unwrap();
+    assert!(!super::departures::carried(&e.core, &t).contains(&c), "carried after the key holds admin again");
+}
+
+// The rotation duty's cost (notes/forks-principle.md, The rotation duty; the hostile writer
+// floor, notes/principles.md): the keys of observers 4 and 5 hold admin on t; a removes both,
+// and each key, signing as t, removes a: two forks a hostile party signs, neither departing
+// anything at a. Each, delivered alone, costs a at most one rotation of t, after which nothing
+// is due. Fails with the duty asking what a rotation does not carry (one every input).
+#[test]
+fn a_party_adding_forks_forces_one_rotation_per_fork() {
+    let (mut lp, t, ..) = world();
+    let ks: Vec<(usize, osis_base::SignKey)> = [OBSERVERS[0], OBSERVERS[1]].into_iter().map(|k| (k, osis_base::SignKey(lp.peers[k].engine.identity().signing().verifying_key().to_bytes()))).collect();
+    for (_, key) in &ks {
+        lp.peers[BOB].engine.grant_key(&t, key, Some(&grant(Role::Admin))).unwrap();
+    }
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let a = lp.peers[A].engine.tid();
+    for (_, key) in &ks {
+        lp.peers[A].engine.grant_key(&t, key, None).unwrap();
+    }
+    let rotations = |lp: &LocalPeer| lp.commit_ids(A).into_iter().filter(|c| lp.peers[A].engine.header(c).is_some_and(|h| h.author == a && h.aspects.iter().any(|x| x.tid == t && x.ak.as_str() == "keys.0"))).count();
+    let start = rotations(&lp);
+    for (k, _) in &ks {
+        let w = lp.peers[*k].engine.remove_signed(Some(t), &t, &Lowering { holder: a, new: None, retain: None }, &[]).unwrap().commits;
+        let before = rotations(&lp);
+        send(&mut lp, *k, A, &w);
+        lp.peers[A].engine.ensure_rotated(&t).unwrap();
+        assert!(rotations(&lp) <= before + 1, "more than one rotation for one fork");
+    }
+    assert!(rotations(&lp) > start, "the duty rotated nothing");
 }

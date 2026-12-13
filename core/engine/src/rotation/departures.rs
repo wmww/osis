@@ -131,20 +131,58 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
 /// regained. A reader's removal records none: it stays hidden from what holds `a`.
 pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
-    // the cuts (spec/validity.md §2.1) of the grants on `a` and into what reaches it, whose
-    // holder holds less on `a` at the end than the cut took
     let now = tl.roles_on(a, At::END);
+    let on: BTreeSet<Tid> = now.keys().copied().chain([*a]).collect();
+    carried_on(tl, a, &now, &on, |_| true)
+}
+
+/// The cuts (spec/validity.md §2.1) of the grants on each of `on` (`a` and what reaches it, its
+/// roles there `now`) whose holder holds less on `a` at the end than the cut took, of the commits
+/// `of` takes. A key holds on `a` what its grant on the cut's thing gives, capped by that thing's
+/// role on `a`.
+fn carried_on(tl: &Timeline, a: &Tid, now: &BTreeMap<Tid, Role>, on: &BTreeSet<Tid>, of: impl Fn(&osis_base::CommitId) -> bool) -> BTreeSet<osis_base::CommitId> {
     let mut out = BTreeSet::new();
-    for t in now.keys().chain([a]).collect::<BTreeSet<_>>() {
+    for t in on {
         for (w, mc, op) in tl.held_on(t) {
+            if !of(&mc.id) {
+                continue;
+            }
             let Some(x) = tl.applied(&w) else { continue };
             let below = if x.cuts(Role::Write) { Role::Write } else if x.cuts(Role::Admin) { Role::Admin } else { continue };
-            if op.holder.thing().and_then(|h| now.get(&h).copied()) < Some(below) {
+            let holds = match op.holder {
+                osis_base::Holder::Thing(h) => now.get(&h).copied(),
+                osis_base::Holder::Key(k) => {
+                    let via = if t == a { Some(Role::Admin) } else { now.get(t).copied() };
+                    tl.key_grant(&k, t).map(|g| g.role).min(via)
+                }
+            };
+            if holds < Some(below) {
                 out.insert(mc.id);
             }
         }
     }
     out
+}
+
+/// The fork lowerings on `a` this node's reading applies that a rotation of `a` made here carries
+/// (`carried`; `Indexes::forks`, less what the reading defeats): the rotation duty of a fork
+/// (notes/forks-principle.md, The rotation duty). Every epoch of every role of `a` names each of
+/// them, or is blocked (`members::fork_unnamed`), so a fork blocks what boxes its thing on every
+/// side, whichever lowering stands there (a key's removal, a lowering to a role, which depart
+/// nothing). Empty while no fork is held.
+///
+/// Invariant (cost): a rotation of `a` here carries every commit this returns, so the duty is
+/// met by one rotation per side per fork; a party adding forks forces at most one rotation per
+/// fork lowering it signs that stands here. Who writes the inputs: the fork's lowerings, by
+/// admins of `a` (a removed one's only as a backdated lowering, a fork it starts), and this
+/// node's trust set.
+pub(crate) fn fork_duty(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
+    if core.ix.forks.is_empty() {
+        return BTreeSet::new();
+    }
+    let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
+    let now = tl.roles_on(a, At::END);
+    carried_on(tl, a, &now, &BTreeSet::from([*a]), |c| core.ix.forks.contains(c) && !core.ix.defeated.contains(c))
 }
 
 /// Departures from `a` itself (spec/keys.md §10 Departures and covering): each holder whose grant (`grant_logs`) gave it
