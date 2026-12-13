@@ -170,7 +170,8 @@ pub trait Ground {
         let _ = (s, b, wrap);
         None
     }
-    /// An entry that opened to a pending commit was not kept (`store::release`).
+    /// An entry that opened to a pending commit was not kept: the records it carried loose go
+    /// (its entry carrier is the store follow's verdict).
     fn unkept(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<()> {
         let _ = (store, b);
         Ok(())
@@ -863,10 +864,8 @@ impl Ground for EngineGround<'_> {
     }
 
     fn unkept(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<()> {
+        let _ = store;
         self.engine.forget_carrier(b);
-        if let Some(c) = self.engine.blob_commit(b) {
-            crate::store::release(self.engine, store, &c)?;
-        }
         Ok(())
     }
 

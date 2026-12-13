@@ -2071,8 +2071,9 @@ impl Engine {
         r
     }
 
-    /// No entry in the sync store names a blob of commit `id` any more (sync's
-    /// `store::follow::release`, or a test standing in for it), pending or applied: that carrier
+    /// No entry in the sync store names a blob of commit `id` any more and no source serving its
+    /// unit whole shows one (sync's `store::follow` entry carriers, or a test standing in for
+    /// it), pending or applied: that carrier
     /// goes, and with its last carrier a pending copy (`carriers`). Whether it went and nothing
     /// pends of `id`.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
@@ -2093,6 +2094,12 @@ impl Engine {
     /// The commits an entry carries (`entry_carried`).
     pub fn entry_carried_all(&self) -> Vec<CommitId> {
         self.core.ix.carriers.iter().filter(|(_, ks)| ks.contains(&carriers::Carrier::Entry)).map(|(c, _)| *c).collect()
+    }
+
+    /// Cursors over the commits whose carriers move from now on: one gaining its first, one
+    /// losing its last (sync follows the entry carriers by them, `entry_carried`).
+    pub fn carrier_feeds(&self) -> (osis_base::memo::Feed<CommitId>, osis_base::memo::Removals<CommitId>) {
+        (self.core.ix.carriers.feed(), self.core.ix.carriers.removals())
     }
 
     /// The carriers of pending commit `id` (`carriers`).

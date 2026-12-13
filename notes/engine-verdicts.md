@@ -75,6 +75,6 @@ Faults a wake list kept by hand allows; a table makes each impossible or reduces
 ## Open
 - issues/verdict-remnants.md: read's `relinked`, one driver for the end's tables, may-write's n/10n count.
 - issues/untested-rules.md (osis-engine): rules with no focused test (needed's `minted_here(core, t)` as `true` in `rooted`; leaving's `undated`).
-- issues/entry-carrier-unreleased.md; plain things' class pulled on demand (issues/plain-class-per-thing.md).
+- Plain things' class pulled on demand (issues/plain-class-per-thing.md).
 - **A purging setting dropped before a body written under it arrives** (issues/diverged-while-held.md): the settings-kept clause reads the headers held at the drop. A drop table key for settings reading the bodies held removes it once the spec says which way (wait or keep).
 - **Order faces a table removes**, each its own issue (determinism or keeping too much, not data missing while held): a secret's status fixed when taken (issues/void-grant-secret-status.md: a status verdict over recorded sources); a drop out of history not judged again as its epoch turns waiting (issues/rotations-first-or-last-pends.md: the drop verdict reading the epoch wait, once the spec says whether a part past its history waits); a page linked twice walked by arrival order (issues/reach-page-linked-twice.md). Not a verdicts face: issues/public-role-stale-certificate.md (an input never received: a rule change).

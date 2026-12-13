@@ -133,9 +133,10 @@ pub(crate) mod tag {
     pub(crate) const ANCHOR: u8 = b'g';
     // streams: the class a member's position was listed under (`Place::listed`)
     pub(crate) const LISTED: u8 = b'o';
-    // streams: a member the source told outdated on the connection up (spec/sync-streams.md §4
-    // Outdated members), keyed by the source whose rows of it stand still: a connection's row
-    pub(crate) const OUTDATED: u8 = b't';
+    // streams: a member whose rows of a source stand still while the connection up lasts (told
+    // outdated there, spec/sync-streams.md §4 Outdated members, or left, spec/sync-opens.md §6
+    // Positions), keyed by that source, until it joins there served whole: a connection's row
+    pub(crate) const STILL: u8 = b't';
 }
 
 pub(crate) fn head_key(s: &Unit) -> Vec<u8> {

@@ -282,6 +282,10 @@ pub(super) struct Pulling {
     /// Members the source told outdated on this connection (spec/sync-streams.md §4 Outdated members):
     /// stopped where they stood, joined again once told whole.
     stood: BTreeSet<Unit>,
+    /// Units whose rows of the source stand still while this connection lasts: told outdated,
+    /// or left (a member that left keeps what the source showed and is told nothing), until
+    /// joined again served whole (`Op::Still`).
+    still: BTreeSet<Unit>,
     generation: u64,
     /// Streams with a cursor taken since the last PullReply.
     seq: u64,
@@ -368,6 +372,7 @@ impl Pulling {
             recv: cursor,
             joins: BTreeMap::new(),
             stood: BTreeSet::new(),
+            still: BTreeSet::new(),
             generation: 0,
             seq: 0,
             gap: false,
@@ -413,10 +418,26 @@ impl Pulling {
     }
 
     /// Member S told outdated on this connection (`on`), or whole again or gone: the
-    /// connection's row to write where that moved (`Op::Outdated`).
+    /// connection's row to write where its rows came to stand still (`Op::Still`; they move
+    /// again only once it joins served whole, `join_member`).
     fn stand(&mut self, s: Unit, on: bool) -> Option<Op> {
-        let moved = if on { self.stood.insert(s) } else { self.stood.remove(&s) };
-        moved.then_some(Op::Outdated(s, self.src, on))
+        match on {
+            true => {
+                self.stood.insert(s);
+                self.still(s, true)
+            }
+            false => {
+                self.stood.remove(&s);
+                None
+            }
+        }
+    }
+
+    /// Whether S's rows of the source stand still while this connection lasts: the connection's
+    /// row to write where that moved (`Op::Still`).
+    fn still(&mut self, s: Unit, on: bool) -> Option<Op> {
+        let moved = if on { self.still.insert(s) } else { self.still.remove(&s) };
+        moved.then_some(Op::Still(s, self.src, on))
     }
 
     /// The members whose listing from the start (a whole one, or a join's) is under way.
@@ -741,6 +762,11 @@ impl Streams {
     /// connection, else no join.
     fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, opened: bool) {
         let src = self.source(ctx.shared, conn);
+        // joined served whole: its rows follow the source again
+        if let Some(op) = self.pull.get_mut(&conn).filter(|p| !p.stood.contains(&s)).and_then(|p| p.still(s, false)) {
+            let r = self.known.remember(&[(Source::Conn(conn), op)]);
+            self.failed(r);
+        }
         // full for S: told on each connection S joins, by a node keeping S in a blind store
         if ctx.store.waits_room(&s) && ctx.store.holding(&s) == Some(Holding::Unread) {
             self.tell_full(conn, s, true);
@@ -820,7 +846,10 @@ impl Streams {
     pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, how: Leaving) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
-        let stood = p.stand(s, false);
+        // what it keeps of the source's showing stands still, told nothing (spec/sync-opens.md
+        // §6 Positions)
+        p.stand(s, false);
+        let stood = p.still(s, true);
         // what the source serves S is judged again at its rejoin: what it answered with nothing
         // is asked again then (spec/sync-streams.md §4 Bodies)
         for (s, b) in p.unfail(s) {

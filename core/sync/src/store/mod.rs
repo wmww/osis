@@ -30,7 +30,7 @@ mod follow;
 
 pub use follow::Follow;
 pub use follow::{blob_bytes, page_bytes};
-pub(crate) use follow::{open_entry, pends, release};
+pub(crate) use follow::{open_entry, pends};
 pub use rows::{Source, Tombstone, Usage};
 
 /// The members a log read serves.
@@ -784,15 +784,15 @@ impl Store {
     }
 
     /// Whether some source's stream shows blob `b` present under a unit synced here (its
-    /// presence rows, `streams::known`) and serves that unit whole: not one that told it
-    /// outdated on a connection up, whose rows of it stand still, its deletions untold
-    /// (spec/sync-streams.md §4 Outdated members). O(the units synced, and the sources showing
-    /// it).
+    /// presence rows, `streams::known`) and serves that unit whole: not one whose rows of it
+    /// stand still on a connection up, its deletions untold (told outdated there,
+    /// spec/sync-streams.md §4 Outdated members; or S left it there and never joined again,
+    /// spec/sync-opens.md §6 Positions). O(the units synced, and the sources showing it).
     pub fn shown_whole(&self, b: &BlobId) -> Result<bool> {
         for s in self.syncs().keys() {
             for m in [true, false] {
                 for src in self.with_read_in(m, |t| source::with_row(t, s, rows::tag::PRESENT, &b.0, usize::MAX))? {
-                    if !self.with_read_in(true, |t| source::any_row(t, s, rows::tag::OUTDATED, &rows::source_bytes(src)))? {
+                    if !self.with_read_in(true, |t| source::any_row(t, s, rows::tag::STILL, &rows::source_bytes(src)))? {
                         return Ok(true);
                     }
                 }

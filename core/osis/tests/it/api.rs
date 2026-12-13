@@ -394,6 +394,10 @@ fn tree_in_one_commit() {
     crate::common::grant_shown(&a, x, b.author(), Role::Read, Default::default()).unwrap();
     commit_with(&b, |w| [x, y, z].into_iter().try_for_each(|t| w.hold(crate::common::home(&b), t)));
     deliver(&a, &b);
+    // a hand delivery carries nothing (no entry in b's store, spec/commits.md §4 Pending
+    // storage): content that waited on a thing outside then went as never received, and a
+    // delivery again brings it
+    deliver(&a, &b);
     for (i, t) in [x, y, z].into_iter().enumerate() {
         assert_eq!(b.engine(|e| e.roster(&t)).get(&[crate::common::home(&a), x, y][i]).map(|e| e.role), Some(Role::Admin), "its mint admin");
         assert!(b.created(t).unwrap().is_some());

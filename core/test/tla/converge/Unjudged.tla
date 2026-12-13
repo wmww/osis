@@ -43,7 +43,7 @@
 \*   its rows then the sources' (a join from where it stood brings the
 \*   deletions since).
 \* Restarts: how often r1 may restart. Its rows and copies are durable; the
-\* stance a source told it on a connection is not (store `OUTDATED` rows are
+\* stance a source told it on a connection is not (store `STILL` rows are
 \* in memory), so until a connection up tells it again (`Tell`) its rows
 \* read as a whole source's.
 \* Carry: what carries a copy (Memo "copy"):
