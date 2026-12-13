@@ -249,7 +249,7 @@ Applied   [44, 0, cursor, stored, Opt(anchor)]
 Head      [49, id, tid]                     -> HeadReply [50, id, head] | Error
 HeadMoved [51, 0, tid]
 Units     [52, 0, tid, kind, n, round, [[unit, class]*], more, Opt(at)]
-Wants     [53, id, [[address, wanted]*]]      -> Ok | Error
+Wants     [53, id, whole, [[address, wanted]*]] -> Ok | Error
 Found     [54, id, [[address, tid, [tid*]]*]] -> Ok
 Want      [47, id, max_reply, [[unit, [commit_id+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
 
@@ -283,7 +283,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
   - `class` the sender's class for that unit (0 reader, 1 store, 2 stub; for a kept unit 0 or 1, for a thing unit 0 or 2; 255 gone, in a name page only).
   - `more`: in a listing, true on every list or name page of the sender's but its last; false otherwise.
   - `at`, in an open, list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §3 Record position), none from a side keeping no record for the connection.
-- **Wants** (spec/sync-opens.md §4 Wanted): addresses the sender wants (`wanted` true) or no longer wants (false), at most 4096 a message. **Found**: per wanted address answered, the sharing point and the thing's record chain, its mint admin first. Each is answered Ok once taken (a Wants with no record kept on the connection: Error 14).
+- **Wants** (spec/sync-opens.md §4 Wanted): addresses the sender wants (`wanted` true) or no longer wants (false), at most 4096 a message. `whole` true: the sender wants no address it named before this message but those the message names; each `wanted` in it is true. **Found**: per wanted address answered, the sharing point and the thing's record chain, its mint admin first. Each is answered Ok once taken (a Wants with no record kept on the connection: Error 14).
 - **HeadMoved** (spec/sync-opens.md §5 HeadMoved): not answered.
 - **Head** (spec/sync-store.md §6 Head): any time after the peer's Hello. HeadReply: the answerer's `head`; else Error 13.
 - **Resume** (spec/sync-opens.md §3): `nonce` 32 random bytes; each `tag` 32 bytes, with `at` the latest record position of that record the listener gave (none: none given), at most `MAX_RESUME_TAGS` items, as many as fit one message. **Resumed**: the listener's own `nonce`, and `tag` when it holds a listed record, with `at` the latest record position of the dialer's it was given. An `at`'s `incarnation` is 16 bytes (spec/sync-opens.md §3 Record position).

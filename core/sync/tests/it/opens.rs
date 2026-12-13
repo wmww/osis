@@ -170,8 +170,9 @@ fn a_reader_opens_a_store_at_its_step() {
 
 // spec/sync-opens.md §3 (The peer's statements: of the units a side syncs no more its record
 // keeps only asks) and §4 (Held-set log: a side that stops naming a unit while no connection
-// holds the record lists that open again): a node stops syncing K in a step lost at any point
-// after its sync set moved. Its record still holds K's member and the peer's statement of K,
+// holds the record lists that open again): a node stops syncing K (its store shredded, as the
+// product's leave does it) in a step lost at any point after. Its record still holds K's member
+// (the shred leaves that row to opens) and the peer's statement of K,
 // so the next start judges K left: the open lists again at the next take and the peer drops
 // this node as a source of K. `lost`: the whole of opens' step (it never ran), or only its
 // end (the held-set log's entry went, the record's write did not).
@@ -217,6 +218,28 @@ fn a_unit_a_store_left_in_a_step_cut_short_is_stated_gone() {
 #[test]
 fn a_unit_a_reader_left_in_a_step_cut_short_is_stated_gone() {
     a_unit_left_in_a_lost_step_is_stated_gone(true, Side::crash_settling);
+}
+
+// spec/sync-opens.md §6 (Judging: a unit leaving the sync set is judged so in every record;
+// Incarnations, Of S's log at the source): S shredded while it stays synced, in a step lost
+// before its end, left no sync set, so the record owes its peer nothing: S's member row and the
+// peer's statement of it stand (the store's shred leaves both to opens), and both sides still
+// share S at the next take. That S's log here began again is the stream's to tell (its began
+// event), and this side's own positions went with the shred.
+#[test]
+fn s_shredded_while_synced_in_a_step_cut_short_stays_shared() {
+    let mut p = readers();
+    let rid = osis_sync::store::Source::Record(p.a.opens.record(p.ca).unwrap());
+    p.close();
+    p.a.settle();
+    p.a.store.shred(&S).unwrap();
+    p.a.crash_settling();
+    assert!(p.a.opens.member_at(rid, &S).is_some(), "a member of the record still");
+    let from = p.log.len();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "shared at both");
+    assert_eq!(units_named(&p.log[from..]), 0, "nothing was owed");
 }
 
 // spec/sync-opens.md §4 (Admissible: keeping S in a blind store with no head, its step is the newest sync
@@ -3275,6 +3298,100 @@ fn a_found_lost_with_its_connection_is_sent_on_the_next() {
     p.connect(2, account(1), account(2));
     p.run();
     assert!(p.a.table.found.contains_key(&t), "found on the next connection");
+}
+
+/// The Wants `a` sent in `log` from `from` on: whether each is whole, and its addresses.
+fn wants_sent(log: &[(bool, Msg)], from: usize) -> Vec<(bool, usize)> {
+    log[from..].iter().filter_map(|(by_a, m)| match m {
+        Msg::Wants { whole, items, .. } if *by_a => Some((*whole, items.len())),
+        _ => None,
+    }).collect()
+}
+
+// spec/sync-opens.md §4 (Wanted: a record told only up to a position below the one a wanted
+// thing last left the log at is named every wanted thing whole, and the peer keeps no other
+// ask): `a` wants T and U, `b` holding both and answering neither yet, then wants T no more
+// in a way its record's peer is not told: `lost`. On the record's next connection `a` names U
+// alone, whole; `b`, coming to answer both, finds U and sends nothing of T. Without the whole
+// naming `b` keeps the ask of T and sends a Found of it. A reconnect after that names nothing.
+fn a_thing_wanted_no_more_untold_is_asked_no_more(lost: fn(&mut Pair)) {
+    let mut p = met_asking(false);
+    p.b.table.set_unit(nth(6), Some((osis_sync::types::Holding::Read, &[(Tid::from_bytes([0xdd; 15]), osis_base::Role::Read)])));
+    p.b.settle();
+    let (t, u) = (nth(5).tid, nth(6).tid);
+    p.a.table.wanted.extend([t, u]);
+    p.settle();
+    assert!(p.a.table.found.is_empty(), "nothing finds either yet");
+    p.a.table.wanted.remove(&t);
+    lost(&mut p);
+    let from = p.log.len();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert_eq!(wants_sent(&p.log, from), [(true, 1)], "what is wanted now, whole");
+    for s in [nth(5), nth(6)] {
+        p.b.table.answer_head(s);
+    }
+    let from = p.log.len();
+    p.settle();
+    let found: Vec<usize> = p.log[from..].iter().filter_map(|(_, m)| if let Msg::Found { items, .. } = m { Some(items.len()) } else { None }).collect();
+    assert_eq!(found, [1], "b answers the ask of U alone");
+    assert!(p.a.table.found.contains_key(&u) && !p.a.table.found.contains_key(&t));
+    let from = p.log.len();
+    p.close();
+    p.connect(3, account(1), account(2));
+    p.run();
+    assert_eq!(wants_sent(&p.log, from), [], "told: a reconnect names nothing");
+}
+
+// wanted no more while no connection holds the record
+#[test]
+fn a_thing_wanted_no_more_while_away_is_asked_no_more() {
+    a_thing_wanted_no_more_untold_is_asked_no_more(|p| {
+        p.close();
+        p.a.settle();
+    });
+}
+
+// named wanted no more on a connection lost before the peer read it
+#[test]
+fn a_thing_named_wanted_no_more_on_a_lost_connection_is_asked_no_more() {
+    a_thing_wanted_no_more_untold_is_asked_no_more(|p| {
+        p.a.settle();
+        assert!(!of_kind(&p.a.pipe.sent, 53).is_empty(), "a Wants went");
+        p.close();
+    });
+}
+
+// wanted no more in a step that never ran: the next start finds the log's entry of it
+#[test]
+fn a_thing_wanted_no_more_in_a_lost_step_is_asked_no_more() {
+    a_thing_wanted_no_more_untold_is_asked_no_more(|p| {
+        p.close();
+        p.a.restart();
+    });
+}
+
+// spec/sync-opens.md §4 (Wanted): a thing named wanted no more on a connection, the Wants
+// answered, is told: the record's next connection names nothing (fails with the answer to a
+// Wants naming a thing wanted no more telling the record nothing: every reconnect after one
+// names the wanted things whole).
+#[test]
+fn a_thing_named_wanted_no_more_and_answered_is_told() {
+    let mut p = met_asking(false);
+    let t = nth(5).tid;
+    p.a.table.wanted.insert(t);
+    p.settle();
+    p.a.table.wanted.remove(&t);
+    p.settle();
+    let from = p.log.len();
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert_eq!(wants_sent(&p.log, from), [], "nothing to name");
+    p.b.table.answer_head(nth(5));
+    let from = p.log.len();
+    p.settle();
+    assert!(!p.log[from..].iter().any(|(_, m)| matches!(m, Msg::Found { .. })), "the ask ended on the connection");
 }
 
 /// `a` follows H (`nth(9)`) as a stub, P covering it in the stub class, and names H's thing

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, cutepoch, netstream, netshared, opensrestore
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, cutepoch, netstream, netshared, opensrestore, openswants
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -193,6 +193,10 @@ instances=(
   "opensrestore opens OpensRestore ORC_wholeowes.cfg fail:Good"   # negative control: ... though a side behind its peer's position tests everything again: no position moved
   "opensrestore opens OpensRestore ORC_drop.cfg fail:Stable"      # rejected: a side behind its peer's position restates and the peer drops its statement: a lost answer unshares what was right
   "opensrestore opens OpensRestore ORC_replace.cfg fail:Cheap"    # rejected: ... the peer keeping it until restated: a lost Hit answer restates an open acknowledged and unchanged
+  "openswants opens OpensWants OW_pos.cfg pass"                   # spec/sync-opens.md §4 Wanted: a thing wanted no more moves the log's end, and a record told only below it is named the wanted things whole: connections lost, answers read and not written
+  "openswants opens OpensWants OWC_none.cfg fail:Good"            # negative control: named wanted no more on the connection up alone: lost with it, or never named while away, the peer keeps the ask
+  "openswants opens OpensWants OWC_away.cfg fail:Good"            # negative control: the whole naming owed only for a thing that went with no connection: one named wanted no more on a connection lost keeps its ask
+  "openswants opens OpensWants OWC_always.cfg fail:Cheap"         # rejected: every take names the wanted things whole: a reconnect names what the peer acknowledged
 )
 
 module=${1:-}
@@ -203,7 +207,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensrestore [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensrestore|openswants [cfg...]" >&2
   exit 2
 fi
 

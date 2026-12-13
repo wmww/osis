@@ -340,9 +340,7 @@ impl Side {
         let want = self.table.holdings();
         let have: BTreeMap<Unit, Holding> = self.store.syncs();
         let moved: Vec<(Unit, Option<Holding>)> = have.keys().chain(want.keys()).filter(|s| have.get(s) != want.get(s)).map(|s| (*s, want.get(s).copied())).collect();
-        if !moved.is_empty() {
-            self.store.set_holdings(&moved).unwrap();
-        }
+        self.stop(&moved);
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.tick(&mut ctx, &mut self.moved);
         self.flush();
@@ -400,10 +398,21 @@ impl Side {
             let (want, have) = (self.table.holdings(), self.store.syncs());
             have.keys().chain(want.keys()).filter(|s| have.get(s) != want.get(s)).map(|s| (*s, want.get(s).copied())).collect()
         };
-        self.store.set_holdings(&moved).unwrap();
+        self.stop(&moved);
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.tick(&mut ctx, &mut self.moved);
         self.restart();
+    }
+
+    /// The store syncs what `moved` says, as the product's leave does it (`Leave::step`): a unit
+    /// that stops is shredded, then listed synced no more.
+    fn stop(&mut self, moved: &[(Unit, Option<Holding>)]) {
+        for (s, _) in moved.iter().filter(|(_, h)| h.is_none()) {
+            self.store.shred(s).unwrap();
+        }
+        if !moved.is_empty() {
+            self.store.set_holdings(moved).unwrap();
+        }
     }
 
     /// Takes one message, then settles.

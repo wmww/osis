@@ -7,7 +7,7 @@
 //! else is rows the modules of osis-sync keep in it (`record_put_row`), each module under its
 //! own tags and each row written by the transaction that makes it true. A record and every row
 //! of it go together (`records_evict`), and a unit leaving the node leaves every record
-//! (`records_forget_unit`).
+//! (`records_forget_unit`), but for the rows a module removes itself.
 //!
 //! Rows, all catalog rows under `kind::RECORD`, keyed by a random ID so no row key holds r:
 //! `m` meta (total bytes, LRU sequence); `c id` the record; `a thing id` the index of the things its claims were signed as;
@@ -397,13 +397,17 @@ impl Transaction<'_> {
     }
 
     /// The node stopped holding `l`: every module row about it leaves every record, in this one
-    /// transaction. O(rows about it).
-    pub fn records_forget_unit(&mut self, l: &Unit) -> Result<(), Error> {
+    /// transaction, but those under the tags `but`: rows their module removes itself, in the
+    /// write that says what their going owes the record's peer. O(rows about it).
+    pub fn records_forget_unit(&mut self, l: &Unit, but: &[u8]) -> Result<(), Error> {
         let prefix = [ROW_INDEX, &l.to_bytes()].concat();
         self.cat_each(&prefix, |t, k, _| {
             let rest = k.get(prefix.len()..).ok_or(Error::Corrupt("peer record row index"))?;
             let (tag, rest) = rest.split_first().ok_or(Error::Corrupt("peer record row index"))?;
             let (key, id) = rest.split_last_chunk::<16>().ok_or(Error::Corrupt("peer record row index"))?;
+            if but.contains(tag) {
+                return Ok(());
+            }
             t.record_remove_row(id, *tag, l, key).map(drop)
         })
     }

@@ -348,7 +348,7 @@ pub enum Msg {
     /// size or a list; `at`, the sender's record position, never in a size.
     Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt> },
     /// Addresses the sender wants (true) or no longer wants (spec/sync-opens.md §4 Wanted).
-    Wants { id: Id, items: Vec<([u8; 32], bool)> },
+    Wants { id: Id, whole: bool, items: Vec<([u8; 32], bool)> },
     /// Per wanted address answered: the sharing point whose open covers the thing, and its record
     /// chain up to its first sharing point, its mint admin first.
     Found { id: Id, items: Vec<([u8; 32], Tid, Vec<Tid>)> },
@@ -577,7 +577,7 @@ impl Msg {
                 let us = units.iter().map(|(x, c)| Value::List(vec![u(x), c.map_or(Value::uint(255), SourceClass::value)])).collect();
                 vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
             }
-            M::Wants { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, w)| Value::List(vec![Value::bytes(a), Value::Bool(*w)])).collect())],
+            M::Wants { whole, items, .. } => vec![k, id, Value::Bool(*whole), Value::List(items.iter().map(|(a, w)| Value::List(vec![Value::bytes(a), Value::Bool(*w)])).collect())],
             M::Found { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, p, c)| Value::List(vec![Value::bytes(a), s(p), Value::List(c.iter().map(s).collect())])).collect())],
         };
         Value::List(items)
@@ -719,9 +719,9 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(&mut f)? },
         51 => Msg::HeadMoved { unit_tid: unit_tid(&mut f)? },
         52 => units_msg(&mut f)?,
-        53 => Msg::Wants {
-            id,
-            items: f
+        53 => {
+            let whole = f.bool()?;
+            let items: Vec<([u8; 32], bool)> = f
                 .list(0, MAX_UNITS, "wants")?
                 .into_iter()
                 .map(|v| {
@@ -730,8 +730,13 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
                     g.end()?;
                     Ok(r)
                 })
-                .collect::<Result<_, Error>>()?,
-        },
+                .collect::<Result<_, Error>>()?;
+            // a whole Wants names what is wanted, nothing else
+            if whole && items.iter().any(|(_, wanted)| !wanted) {
+                return Err(Error::Malformed("wants"));
+            }
+            Msg::Wants { id, whole, items }
+        }
         54 => Msg::Found {
             id,
             items: f

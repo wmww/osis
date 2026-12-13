@@ -23,7 +23,9 @@
 //!
 //! Wanted things (spec/sync-opens.md §4 Wanted): each is a held-set log entry, named by address
 //! once per record outside any open (Wants, `wants_at` the position told, risen once a Wants is
-//! answered); a peer keeps what it was asked in the record (`asks`) and answers each once an open
+//! answered); one wanted no more leaves the log at a new position (`unwanted_at`), and a record
+//! told only up to a position below it is named every wanted thing anew, in place of what its
+//! peer holds (`tell_wants`); a peer keeps what it was asked in the record (`asks`) and answers each once an open
 //! on the connection covers the thing or the public holds a role on it (Found), the ask going
 //! once its Found is answered (both answers lost with a connection are made on the record's
 //! next), and the asker follows the thing and the chain named until its record arrives
@@ -392,7 +394,8 @@ struct Record {
     /// Its members were told to the modules (an open, a take's `Moved::Taken`); a record the
     /// start read to follow its members is told at its first take.
     told: bool,
-    /// The held-set log position up to which this side's wanted things were named to the peer.
+    /// The held-set log position up to which the peer was told what this side wants: each
+    /// thing that came to be wanted, and each that is wanted no more.
     wants_at: u64,
     /// The addresses the peer wants that this side has not answered (spec/sync-opens.md §4
     /// Wanted).
@@ -579,8 +582,8 @@ enum Req {
     Offer,
     /// A Head of P.
     Head { p: Tid },
-    /// A Wants; answered, the record was told every wanted thing up to `upto` (none: it names
-    /// none newly wanted, or not the last page).
+    /// A Wants; answered, the record was told what this side wants up to `upto` (none: not the
+    /// last page).
     Wants { upto: Option<u64> },
     /// A Found of these asks: answered, they go from the record.
     Found { asks: Vec<[u8; 32]> },
@@ -943,10 +946,6 @@ pub struct Opens {
     shreds: Option<osis_base::memo::Feed<Unit>>,
     /// What changed of each kept record since `flush`.
     dirty: BTreeMap<RecordId, records::Dirty>,
-    /// The units that left the sync set since `flush`: their record rows go in its write, with
-    /// the statements gone their leaving owes, so a step lost before it leaves the rows for the
-    /// next start to judge (`judge_left`).
-    forgets: BTreeSet<Unit>,
     /// A local fault this step met: `settle` and `flush` fail the step with it.
     fault: Option<crate::types::Error>,
     /// `RECORD_BUDGET`, as this node keeps it (tests set it).
@@ -1042,6 +1041,9 @@ pub struct Opens {
     wanted: BTreeMap<Tid, u64>,
     wanted_by: BTreeMap<[u8; 32], Tid>,
     wanted_log: BTreeSet<(u64, Tid)>,
+    /// The held-set log position at which a wanted thing last left the log (the store's
+    /// `held_unwanted`), read at the first look.
+    unwanted_at: u64,
     /// The wanted things a peer found, each with the chain it was found with (none before the
     /// store's rows are read).
     found: Option<BTreeMap<Tid, Vec<Tid>>>,
@@ -1056,7 +1058,6 @@ impl Default for Opens {
             records: BTreeMap::new(),
             shreds: None,
             dirty: BTreeMap::new(),
-            forgets: BTreeSet::new(),
             fault: None,
             budget: osis_store::RECORD_BUDGET,
             conns: BTreeMap::new(),
@@ -1097,6 +1098,7 @@ impl Default for Opens {
             wanted: BTreeMap::new(),
             wanted_by: BTreeMap::new(),
             wanted_log: BTreeSet::new(),
+            unwanted_at: 0,
             found: None,
             work: Work::default(),
         }
@@ -1211,7 +1213,6 @@ impl Opens {
     pub fn flush(&mut self, store: &mut Store) -> Result<Vec<RecordId>> {
         if let Some(e) = self.fault.take() {
             self.dirty.clear();
-            self.forgets.clear();
             return Err(e);
         }
         // in use: held by a connection, or listed in a Resume whose answer may name it
@@ -1221,7 +1222,6 @@ impl Opens {
         });
         let in_use: BTreeSet<RecordId> = self.conns.values().filter_map(|c| c.rec).filter(|r| self.records.get(r).is_some_and(|r| r.kept)).chain(listed).collect();
         let dirty = std::mem::take(&mut self.dirty);
-        let forgets = std::mem::take(&mut self.forgets);
         let records = &self.records;
         let budget = self.budget;
         let dropped: BTreeSet<RecordId> = self.dropped.iter().filter(|id| !in_use.contains(*id)).copied().collect();
@@ -1231,7 +1231,7 @@ impl Opens {
                     records::write(t, &id, r, d)?;
                 }
             }
-            forgets.iter().try_for_each(|s| t.records_forget_unit(s))
+            Ok(())
         })?;
         for id in evicted.iter().chain(&dropped) {
             self.forget_record(*id, Source::Record(*id));
@@ -2125,8 +2125,9 @@ impl Opens {
     /// sync set, or its rows went with a shred. Its naming ends in this step: on each connection
     /// it is stated gone within each open the peer names it in or a page out there states it
     /// in; a record no connection holds lists that open again at its next take; the peer's
-    /// statements of S go but an ask; and S's record rows go in the step's write (`flush`),
-    /// with what its leaving owes each record.
+    /// statements of S go but an ask; and S's member row goes in the step's write (`flush`),
+    /// with what its leaving owes each record: the store's shred leaves that row to this write
+    /// (`Store::shred`), every other row of S in a record going with the shred.
     fn left(&mut self, ctx: &mut Ctx, s: Unit, moved: &mut Vec<Moved>) {
         self.unnamed(ctx, s.name());
         let ids = self.held.get(&s).cloned().unwrap_or_default();
@@ -2140,15 +2141,18 @@ impl Opens {
                 self.record_members.wrote(&(src, s), false);
             }
         }
-        self.forgets.insert(s);
     }
 
     /// What record `id` holds of units this node syncs no more leaves it (spec/sync-opens.md §3
     /// The peer's statements): a member, or a statement of the peer's that is no ask, is there
     /// only while this side's statement gone is not owed by the record, so each such unit
     /// leaves here as in the step it left the sync set (`left`). That step's work may be lost
-    /// (a store failure, a crash after the sync set moved), so this is judged of every record
-    /// read from its rows. O(its members and the peer's statements).
+    /// (a store failure, a crash after the unit's shred), or the unit stopped before this
+    /// start's first settle, so this is judged of every record read from its rows.
+    /// Invariant (convergence): a member row, and a statement of the peer's that is no ask, go
+    /// only in the write that makes the record owe the leaving, so whatever step is lost the
+    /// peer is told; nothing a peer writes makes or keeps either for a unit this node never
+    /// synced (a member needs this side's naming). O(its members and the peer's statements).
     fn judge_left(&mut self, ctx: &mut Ctx, id: RecordId, moved: &mut Vec<Moved>) {
         let Some(r) = self.records.get(&id) else { return };
         let units: Vec<Unit> = r.members.keys().filter(|s| ctx.store.unit_named(&s.name()).is_none()).copied().collect();
@@ -2209,14 +2213,6 @@ impl Opens {
         let old = if shredded { None } else { self.naming.get(&s).cloned() };
         if shredded || now.is_none() {
             self.left(ctx, s, moved);
-        }
-        // synced again before the step's end: its rows go before anything of it is kept anew
-        if now.is_some() && self.forgets.remove(&s) {
-            for d in self.dirty.values_mut() {
-                d.members.remove(&s);
-            }
-            let r = ctx.store.with_tx(|t| t.records_forget_unit(&s));
-            self.ok(r);
         }
         self.set_naming(ctx, s, now.clone());
         self.peers.wrote(&s, true);
@@ -2599,7 +2595,7 @@ impl Opens {
             Msg::Beacons { generation, base, f, lo, hi, gcs, more, .. } => self.beacons(ctx, conn, id, generation, base, f, (lo, hi), &gcs, more),
             Msg::Offer { items, .. } => self.offered(ctx, conn, id, items, moved),
             Msg::Head { unit_tid, .. } => self.head_answer(ctx, conn, id, &unit_tid),
-            Msg::Wants { items, .. } => self.wants(ctx, conn, id, items),
+            Msg::Wants { whole, items, .. } => self.wants(ctx, conn, id, whole, items),
             Msg::Found { items, .. } => {
                 self.found(ctx, items);
                 ctx.wire.answer(conn, id, Msg::Ok { id });
@@ -2851,52 +2847,74 @@ impl Opens {
 
     /// Follows what this node wants (spec/sync-opens.md §4 Wanted): a thing coming to be wanted
     /// takes a held-set log entry and is named on each connection up; one wanted no more leaves
-    /// the log, is named so, and what a peer found of it goes. The store's found rows are read
-    /// at the first look, and those of things not wanted go.
+    /// the log, is named so, and what a peer found of it goes. At the first look the store's
+    /// found rows are read, those of things not wanted go, and so does each log entry of a
+    /// thing wanted no more (the step that saw it go was lost).
+    /// Invariant (convergence): a wanted thing's entry leaves the log only in the write that
+    /// moves `unwanted_at` past every record's `wants_at`, so whatever is lost after it (the
+    /// Wants naming it wanted no more, its answer, the step itself) each record told of it is
+    /// named the wanted things whole at its next take (`tell_wants`). Both are this node's own.
     fn follow_wanted(&mut self, ctx: &mut Ctx) {
         let first = self.found.is_none();
+        let mut gone: Vec<[u8; 32]> = Vec::new();
         if first {
-            let rows = ctx.store.with_read(|t| t.found_rows());
+            let rows = ctx.store.with_read(|t| Ok((t.found_rows()?, t.held_unwanted()?, t.held_keys()?)));
+            let (rows, unwanted_at, keys) = self.ok(rows).unwrap_or_default();
             let mut found = BTreeMap::new();
-            for (t, v) in self.ok(rows).unwrap_or_default() {
+            for (t, v) in rows {
                 let chain: Vec<Tid> = v.as_chunks::<15>().0.iter().copied().map(Tid::from_bytes).collect();
                 ctx.holds.set_found(t, Some(chain.clone()));
                 found.insert(t, chain);
             }
             self.found = Some(found);
+            self.unwanted_at = unwanted_at;
+            self.log.end = self.log.end.max(unwanted_at);
+            gone = keys.iter().filter_map(|k| wanted_address(k)).collect();
         }
         for (t, on) in ctx.holds.wanted_moved() {
             let addr = address_of(&t);
-            let key = wanted_key(&addr);
-            if on {
-                if self.wanted.contains_key(&t) {
-                    continue;
-                }
-                let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&key, &[0; 32]))) else { continue };
-                self.wanted.insert(t, pos);
-                self.wanted_by.insert(addr, t);
-                self.wanted_log.insert((pos, t));
-                self.log.end = self.log.end.max(pos);
-            } else {
+            if !on {
                 let Some(pos) = self.wanted.remove(&t) else { continue };
                 self.wanted_by.remove(&addr);
                 self.wanted_log.remove(&(pos, t));
-                let r = ctx.store.with_tx(|x| x.held_forget(&key));
-                self.ok(r);
                 self.unfind_wanted(ctx, t);
+                gone.push(addr);
+                continue;
             }
+            gone.retain(|a| *a != addr);
+            if self.wanted.contains_key(&t) {
+                continue;
+            }
+            let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&wanted_key(&addr), &[0; 32]))) else { continue };
+            self.wanted.insert(t, pos);
+            self.wanted_by.insert(addr, t);
+            self.wanted_log.insert((pos, t));
+            self.log.end = self.log.end.max(pos);
             // each agreed connection was told every earlier entry (`tell_wants`)
-            let upto = on.then_some(self.log.end);
-            let conns: Vec<ConnId> = self.conns.keys().copied().filter(|c| self.agreed(*c)).collect();
-            for c in conns {
-                self.request_wants(ctx, c, vec![(addr, on)], upto);
-            }
+            self.name_wanted(ctx, addr, true);
+        }
+        for addr in gone {
+            let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_unwant(&wanted_key(&addr)))) else { continue };
+            self.unwanted_at = pos;
+            self.log.end = self.log.end.max(pos);
+            self.name_wanted(ctx, addr, false);
         }
         if first {
             let gone: Vec<Tid> = self.found.iter().flatten().map(|(t, _)| *t).filter(|t| !self.wanted.contains_key(t)).collect();
             for t in gone {
                 self.unfind_wanted(ctx, t);
             }
+        }
+    }
+
+    /// Names `addr` wanted, or wanted no more, on each agreed connection: its answer tells the
+    /// record what this side wants up to the log's end now (answers come in order, so every
+    /// Wants before it on the connection was answered).
+    fn name_wanted(&mut self, ctx: &mut Ctx, addr: [u8; 32], on: bool) {
+        let upto = Some(self.log.end);
+        let conns: Vec<ConnId> = self.conns.keys().copied().filter(|c| self.agreed(*c)).collect();
+        for c in conns {
+            self.request_wants(ctx, c, false, vec![(addr, on)], upto);
         }
     }
 
@@ -2909,16 +2927,17 @@ impl Opens {
         }
     }
 
-    /// A Wants of `items` on `conn`, its answer telling the record every wanted thing up to `upto`.
-    fn request_wants(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<([u8; 32], bool)>, upto: Option<u64>) {
-        let id = ctx.wire.request(conn, Msg::Wants { id: 0, items });
+    /// A Wants of `items` on `conn` (`whole`: in place of every address named before it), its
+    /// answer telling the record what this side wants up to `upto`.
+    fn request_wants(&mut self, ctx: &mut Ctx, conn: ConnId, whole: bool, items: Vec<([u8; 32], bool)>, upto: Option<u64>) {
+        let id = ctx.wire.request(conn, Msg::Wants { id: 0, whole, items });
         if let Some(c) = self.conns.get_mut(&conn) {
             c.reqs.insert(id, Req::Wants { upto });
         }
     }
 
-    /// The record on `conn` was told every wanted thing up to `end` (a Wants naming them
-    /// answered: one lost with its connection is told again on the record's next).
+    /// The record on `conn` was told what this side wants up to `end` (a Wants answered: one
+    /// lost with its connection is told again on the record's next).
     fn told_wants(&mut self, conn: ConnId, end: u64) {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let Some(r) = self.records.get_mut(&rid) else { return };
@@ -2931,28 +2950,48 @@ impl Opens {
         }
     }
 
-    /// Names on `conn` the things this node wants that its record was not told of (spec/sync-opens.md
-    /// §4 Wanted: once per record, a Wants answered): those logged past its `wants_at`. O(those).
+    /// Tells `conn`'s record, as it is taken, what this node wants that it was not told
+    /// (spec/sync-opens.md §4 Wanted), judged from the record's `wants_at` and the log: the things
+    /// logged past it; or, where a wanted thing left the log past it (`unwanted_at`), every
+    /// wanted thing, whole: the log keeps no entry of what left, so the peer may hold an ask of
+    /// a thing wanted no more, and the whole naming is what ends it. O(those named).
     fn tell_wants(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some(from) = self.record_on(conn).map(|r| r.wants_at) else { return };
+        let Some(told) = self.record_on(conn).map(|r| r.wants_at) else { return };
+        let whole = told < self.unwanted_at;
+        let from = if whole { 0 } else { told };
         let items: Vec<([u8; 32], bool)> = self.wanted_log.range((from + 1, Tid::from_bytes([0; 15]))..).map(|(_, t)| (address_of(t), true)).collect();
-        let pages: Vec<Vec<([u8; 32], bool)>> = items.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
+        let mut pages: Vec<Vec<([u8; 32], bool)>> = items.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
+        if whole && pages.is_empty() {
+            pages.push(Vec::new());
+        }
         let last = pages.len().saturating_sub(1);
         for (i, page) in pages.into_iter().enumerate() {
             let upto = (i == last).then_some(self.log.end);
-            self.request_wants(ctx, conn, page, upto);
+            // the first page stands in place of what was named before; the rest add to it
+            self.request_wants(ctx, conn, whole && i == 0, page, upto);
         }
     }
 
     /// The peer's Wants: each address wanted is an ask kept in the record and answered once an
-    /// open covers its thing (spec/sync-opens.md §4 Asks); one wanted no more ends its ask. The
-    /// Wants is answered once its asks are kept; with no record, Error 14 (nothing kept).
-    fn wants(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<([u8; 32], bool)>) {
+    /// open covers its thing (spec/sync-opens.md §4 Asks); one wanted no more ends its ask, and
+    /// a whole Wants ends every ask it does not name. The Wants is answered once its asks are
+    /// kept; with no record, Error 14 (nothing kept).
+    fn wants(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, whole: bool, items: Vec<([u8; 32], bool)>) {
         let Some(r) = self.conns.get(&conn).and_then(|c| c.rec).and_then(|rid| self.records.get_mut(&rid).map(|r| (rid, r))) else {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
         };
         let (rid, r) = r;
+        if whole {
+            let named: BTreeSet<[u8; 32]> = items.iter().filter(|(_, on)| *on).map(|(a, _)| *a).collect();
+            let ended: Vec<[u8; 32]> = r.asks.iter().filter(|a| !named.contains(*a)).copied().collect();
+            for a in &ended {
+                r.asks.remove(a);
+            }
+            if r.kept {
+                self.dirty.entry(rid).or_default().asks.extend(ended);
+            }
+        }
         let mut asked = Vec::new();
         for (a, on) in items {
             let moved = if on { r.asks.insert(a) } else { r.asks.remove(&a) };
@@ -4879,6 +4918,14 @@ fn wanted_key(addr: &[u8; 32]) -> [u8; 33] {
     let mut k = [2; 33];
     k[1..].copy_from_slice(addr);
     k
+}
+
+/// The address of a held-set log row that is a wanted thing's (`wanted_key`).
+fn wanted_address(key: &[u8]) -> Option<[u8; 32]> {
+    match key.split_first() {
+        Some((2, addr)) => addr.try_into().ok(),
+        _ => None,
+    }
 }
 
 fn random<const N: usize>(rng: &mut dyn NodeRng) -> [u8; N] {

@@ -1393,8 +1393,11 @@ impl Store {
             head::erase(t, env, s)?;
             empty(t, env)?;
             t.log_forget(*s)?;
-            // S's rows in every record go with it (spec/sync-opens.md §3)
-            t.records_forget_unit(s)?;
+            // S's rows in every record go with it (spec/sync-opens.md §3), but opens' member row:
+            // it is what shows the record owes its peer S's leaving, and goes in opens' write
+            // that makes the record owe it (`Opens::judge_left`), which a crash after this
+            // transaction would otherwise never make
+            t.records_forget_unit(s, &[rows::tag::MEMBER])?;
             t.remove_local(&rows::anew_key(s), Shred::No)?;
             t.remove_local(&rows::first_key(s), Shred::No)?;
             remove_room_rows(t, s)

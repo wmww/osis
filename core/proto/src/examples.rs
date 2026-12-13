@@ -162,7 +162,8 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("units list", Msg::Units { tid: l, kind: UnitsKind::List, n: 0, round: 1, units: vec![(u, Some(SourceClass::Reader)), (other, Some(SourceClass::Store))], more: false, at: None }),
         ("units answer", Msg::Units { tid: l, kind: UnitsKind::Answer, n: 0, round: 0, units: vec![(u, Some(SourceClass::Stub))], more: false, at: Some(RecordAt { inc: [0x3a; 16], count: 3 }) }),
         ("units open", Msg::Units { tid: l, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: false, at: Some(RecordAt { inc: [0x3b; 16], count: 4 }) }),
-        ("wants", Msg::Wants { id: 3, items: vec![([3; 32], true), ([4; 32], false)] }),
+        ("wants", Msg::Wants { id: 3, whole: false, items: vec![([3; 32], true), ([4; 32], false)] }),
+        ("wants whole", Msg::Wants { id: 3, whole: true, items: vec![([3; 32], true)] }),
         ("found", Msg::Found { id: 4, items: vec![([3; 32], l, vec![l])] }),
         ("head moved", Msg::HeadMoved { unit_tid: l }),
     ]
@@ -261,7 +262,8 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("units size with a record position", "layout", with(&m("units size"), 8, Some(list(vec![list(vec![bytes(16, 0), int(4)])])))),
         ("units answer naming a unit gone", "shape", with(&m("units answer"), 6, Some(list(vec![list(vec![bytes(33, 0), int(255)])])))),
         ("stream with no cursor carrying an ended event", "shape", event_in("stream with no cursor", 2, list(vec![int(5), Value::Bool(true)]))),
-        ("wants with an address of 31 bytes", "size", with(&m("wants"), 2, Some(list(vec![list(vec![bytes(31, 0), Value::Bool(true)])])))),
+        ("wants with an address of 31 bytes", "size", with(&m("wants"), 3, Some(list(vec![list(vec![bytes(31, 0), Value::Bool(true)])])))),
+        ("wants whole naming an address no longer wanted", "layout", with(&m("wants"), 2, Some(Value::Bool(true)))),
         ("found with a chain tid of 16 bytes", "size", with(&m("found"), 2, Some(list(vec![list(vec![bytes(32, 0), bytes(15, 0), list(vec![bytes(16, 0)])])])))),
         ("head moved with a unit of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
     ]

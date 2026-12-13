@@ -8,7 +8,8 @@
 //!
 //! Rows, catalog rows under `kind::CHANGED`: `n` the sequence's end; `c tid` a sharing point's
 //! `changed_at` and the fingerprint it was computed from; `h` the held-set log's end; `u unit`
-//! a unit's log position and fingerprint, by its wire name; `f tid` a wanted thing a peer found
+//! a unit's log position and fingerprint, by its wire name; `w` the log position at which a
+//! wanted thing last left the log; `f tid` a wanted thing a peer found
 //! (spec/sync-opens.md §4 Wanted), what the peer named. A fingerprint is a keyed hash: it shows nothing to whoever lacks the node's
 //! credentials, so overwrites shred nothing.
 
@@ -22,6 +23,7 @@ const SLOT: &[u8] = &[kind::CHANGED, b'c'];
 const HELD_END: &[u8] = &[kind::CHANGED, b'h'];
 const HELD: &[u8] = &[kind::CHANGED, b'u'];
 const FOUND: &[u8] = &[kind::CHANGED, b'f'];
+const UNWANTED: &[u8] = &[kind::CHANGED, b'w'];
 
 fn slot_pos(v: &[u8]) -> Result<u64, Error> {
     R::new(v.get(..8).ok_or(Error::Corrupt("changed_at slot"))?).u64()
@@ -91,6 +93,23 @@ impl Transaction<'_> {
     /// it left).
     pub fn held_forget(&mut self, unit: &[u8]) -> Result<(), Error> {
         self.cat_remove(&[HELD, unit].concat(), Shred::Yes).map(drop)
+    }
+
+    /// A thing is wanted no more: its log entry (`unit`, its key) goes as `held_forget` has it,
+    /// and the log's end moves to a new position, noted as where a wanted thing last left
+    /// (`held_unwanted`): a peer told the log's wanted things only up to a position below it
+    /// may hold one wanted no more (spec/sync-opens.md §4 Wanted). The new position.
+    pub fn held_unwant(&mut self, unit: &[u8]) -> Result<u64, Error> {
+        self.held_forget(unit)?;
+        let pos = self.held_end()? + 1;
+        self.cat_put_to(HELD_END, W::new().u64(pos).take(), Shred::No, false)?;
+        self.cat_put_to(UNWANTED, W::new().u64(pos).take(), Shred::No, false)?;
+        Ok(pos)
+    }
+
+    /// The position at which a wanted thing last left the log (`held_unwant`), 0 before any.
+    pub fn held_unwanted(&mut self) -> Result<u64, Error> {
+        self.cat_get(UNWANTED)?.map_or(Ok(0), |v| R::new(&v).u64())
     }
 
     /// Wanted thing `t` a peer found, with what it named (`v`): shredded when it goes.

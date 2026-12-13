@@ -403,10 +403,12 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         51 => n(1).and_then(|_| b(&a[0], UNIT_TID)),
         // Wants: addresses with a bool, 4096 a message; Found: an address, a sharing point and a
         // chain of tids
-        53 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| {
+        53 => n(2).and_then(|_| boolean(&a[0])).and_then(|_| list(&a[1], 0, 4096, |x| {
             let x = tuple(x, 2)?;
             b(&x[0], 32)?;
-            boolean(&x[1])
+            boolean(&x[1])?;
+            // a whole Wants names what is wanted, nothing else
+            ok(a[0] != Value::Bool(true) || x[1] == Value::Bool(true), "wants whole")
         })),
         54 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| {
             let x = tuple(x, 3)?;
