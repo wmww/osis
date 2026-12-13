@@ -1530,6 +1530,23 @@ mod tests {
         });
         s.end(true);
         assert_eq!(e.due(), [7], "the undo put its bucket back");
+        e.settle(&7, || {
+            t.read(&7u8);
+            7
+        });
+        // one read absent after a prune inside the stretch moved its bucket
+        e.want(9);
+        e.due();
+        let s = Undoable::start();
+        for k in 100u16..300 {
+            t.wrote(&k, false);
+        }
+        e.settle(&9, || {
+            t.read(&9u8);
+            9
+        });
+        s.end(true);
+        assert_eq!(e.due(), [9], "the undo put the pruned buckets back");
     }
 
     // `may_be_due` and `moved` say whether a `due` may give a key: a key wanted and never
