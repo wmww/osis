@@ -711,12 +711,12 @@ fn a_link_followed_enters_alone() {
 }
 
 // spec/sync-judgement.md §2 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`
-// alone): a commit's bodies are a row refreshed by `Engine::follow`. A follower of a rotation's
-// bodies settled before D exists is due once D's grant makes it a copy under D's unit and
-// `follow` runs, with nothing asking the bodies meanwhile, and reads them as a fresh engine over
-// the same state does.
+// alone): a commit's bodies are followed per (unit, commit). A rotation's certificates come to be
+// named under D's unit by D's grant: the certificates' feed gives the pair once `follow` runs,
+// a follower of the rotation's bodies under G's unit does not move, and its bodies under D's unit
+// read as a fresh engine over the same state reads them.
 #[test]
-fn a_follower_of_a_commits_bodies_moves_after_follow_alone() {
+fn a_unit_coming_to_carry_a_commit_is_fed_alone() {
     let (mut lp, ps) = people(2);
     let g = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.set_actor(&g, true).unwrap();
@@ -724,23 +724,24 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone() {
     lp.advance(1000);
     // a rotation of admin and write places the keys D's writes list
     let step = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().expect("rotated");
-    let ids = |e: &mut osis_engine::Engine| e.sync_bodies(&step).unwrap().keys().map(|k| k.0).collect::<BTreeSet<_>>();
-    let mut fx: osis_base::memo::Effects<(), BTreeSet<Unit>> = osis_base::memo::Effects::new("the rotation's bodies");
+    let mut fx: osis_base::memo::Effects<(), std::sync::Arc<osis_engine::sync::UnitBodies>> = osis_base::memo::Effects::new("the rotation's bodies under G");
     fx.want(());
     let e = &mut lp.peers[0].engine;
-    let Some((None, was)) = fx.settle(&(), || ids(e)) else { panic!("settled once") };
-    assert!(was.contains(&gs), "a body under G's unit: {was:?}");
-    lp.peers[0].engine.follow().unwrap();
+    let mut feed = e.certified_feed().unwrap();
+    let Some((None, was)) = fx.settle(&(), || e.unit_bodies(&gs, &step).unwrap()) else { panic!("settled once") };
+    assert!(!was.is_empty(), "a body under G's unit");
+    e.follow().unwrap();
     assert!(fx.due().is_empty(), "nothing moved");
     let d = thing_of(&mut lp, 0, g);
     lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Write)).unwrap();
     let e = &mut lp.peers[0].engine;
     let ds = Unit::thing(d);
     e.follow().unwrap();
-    assert_eq!(fx.due(), vec![()], "due after follow alone");
-    let Some((Some(_), now)) = fx.settle(&(), || ids(e)) else { panic!("moved") };
-    assert!(now.contains(&ds), "a copy under D's unit: {now:?}");
-    let fresh = ids(&mut lp.peers[0].fork(9).unwrap().engine);
+    assert!(e.certified_added(&mut feed).unwrap().contains(&(step, ds)), "D's unit comes to carry it");
+    assert!(fx.due().is_empty(), "its bodies under G's unit did not move");
+    let now = e.unit_bodies(&ds, &step).unwrap();
+    assert!(!now.is_empty(), "a copy under D's unit");
+    let fresh = lp.peers[0].fork(9).unwrap().engine.unit_bodies(&ds, &step).unwrap();
     assert_eq!(now, fresh, "as a fresh engine over the same state reads them");
 }
 

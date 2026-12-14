@@ -424,15 +424,18 @@ impl Engine {
         Ok(v.aspects.iter().map(|a| a.tid).collect())
     }
 
-    /// The bodies of commit `c` under the units this node reads (spec/sync-judgement.md §1,
-    /// spec/sync-judgement.md §2 Copies): per (unit, thing), its sync unit body (no thing: parts,
-    /// expiry, fetch order, a per-unit copy or the shared blob, or a header alone) and its
-    /// certificate copy on each thing outside the sync unit (`bodies_at`). Kept per commit from
-    /// its first ask (`Core::sync_bodies`, a `memo::Cutoff`, refreshed by `follow`): a reader moves
-    /// only when the bodies do; `unfollow_fate` lets a commit go.
-    pub fn sync_bodies(&mut self, c: &CommitId) -> Result<Arc<super::Bodies>> {
-        self.follow_bodies()?;
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.sync_bodies, c, |e, c| e.sync_bodies_read(c))
+    /// The bodies of commit `c` under every unit this node reads (spec/sync-judgement.md §1,
+    /// spec/sync-judgement.md §2 Copies), per (unit, copy): `unit_bodies` at each unit whose
+    /// things decide them (`body_units`) or whose certificates name `c`, read whole. O(those
+    /// units): for tests and probes; readers follow (unit, commit) pairs.
+    pub fn sync_bodies(&mut self, c: &CommitId) -> Result<super::Bodies> {
+        let mut ids: BTreeSet<Unit> = self.certified_units(c)?.into_iter().collect();
+        ids.extend(self.body_units(c)?.iter().copied());
+        let mut out = Vec::new();
+        for s in ids {
+            out.extend(self.unit_bodies(&s, c)?.iter().map(|(on, m)| ((s, *on), m.clone())));
+        }
+        Ok(out.into_iter().collect())
     }
 
     /// Brings the per-entry values a body reads (the read things, `certified`) up to date before
@@ -444,12 +447,20 @@ impl Engine {
         self.follow_kept_scopes()
     }
 
-    /// `sync_bodies` read anew: `bodies_at` each read unit of a thing the commit touches, each
-    /// kept unit read here whose scope holds such a thing (`kept_over`), and each unit whose
-    /// certificates name it (`certified`).
-    pub(super) fn sync_bodies_read(&mut self, c: &CommitId) -> Result<Arc<super::Bodies>> {
+    /// The units whose bodies of commit `c` its own things decide: each read unit of a thing it
+    /// touches, and each kept unit read here whose scope holds such a thing (`kept_over`). Kept
+    /// per commit (`Core::body_units`, a `memo::Cutoff`, refreshed by `follow`). The units
+    /// whose certificates name `c` (`certified_units`) are followed per pair, never as a set,
+    /// so a unit coming to certify a commit many units certify costs its own pair alone.
+    pub fn body_units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
+        self.follow_bodies()?;
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.body_units, c, |e, c| e.body_units_read(c))
+    }
+
+    /// `body_units` read anew.
+    pub(super) fn body_units_read(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         let touched = self.body_things(c)?;
-        let mut ids: BTreeSet<Unit> = self.certified(c)?.iter().copied().collect();
+        let mut ids = BTreeSet::new();
         for g in &touched {
             ids.extend(self.thing_sync(g)?.opened());
         }
@@ -460,27 +471,32 @@ impl Engine {
                 }
             }
         }
-        let mut out = BTreeMap::new();
-        for s in ids {
-            for (on, meta) in self.bodies_at(&s, c)? {
-                out.insert((s, on), meta);
-            }
-        }
-        Ok(Arc::new(out.into_iter().collect()))
+        Ok(Arc::new(ids))
     }
 
-    /// Body `b` at read unit `s`: its entry in `sync_bodies`, a read of its own row
-    /// (`Core::sync_body_rows`), unfollowed with the commit's (`unfollow_fate`).
-    pub fn sync_body(&mut self, s: &Unit, b: &BodyId) -> Result<Option<BodyMeta>> {
+    /// The bodies of commit `c` under read unit `s` (spec/sync-judgement.md §1,
+    /// spec/sync-judgement.md §2 Copies): its sync unit body (no thing: parts, expiry, fetch
+    /// order, a per-unit copy or the shared blob, or a header alone) and its certificate copy on
+    /// each thing outside the sync unit (`bodies_at`), where `s` is one of `body_units` or its
+    /// certificates name `c`; else none. Kept per (commit, unit) from its first ask
+    /// (`Core::unit_bodies`, a `memo::Cutoff`, refreshed by `follow`): a reader moves only when
+    /// these bodies do; `unfollow_fate` lets a commit's go.
+    pub fn unit_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<super::UnitBodies>> {
         self.follow_bodies()?;
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.sync_body_rows, &(b.commit, *s, b.on), |e, k| e.sync_body_read(k))
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.unit_bodies, &(*c, *s), |e, (c, s)| e.unit_bodies_read(s, c))
     }
 
-    /// `sync_body` read anew: `bodies_at` S alone, so a commit carried under many units (an
-    /// account's chain, certified in each unit it holds a role in) costs a row what its own S
-    /// holds, never every S of the commit.
-    pub(super) fn sync_body_read(&mut self, (c, s, on): &(CommitId, Unit, Option<CopyOf>)) -> Result<Option<BodyMeta>> {
-        Ok(self.bodies_at(s, c)?.remove(on))
+    /// `unit_bodies` read anew.
+    pub(super) fn unit_bodies_read(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<super::UnitBodies>> {
+        if self.certified_of(c, s)?.is_none() && !self.body_units(c)?.contains(s) {
+            return Ok(Arc::default());
+        }
+        Ok(Arc::new(self.bodies_at(s, c)?.into()))
+    }
+
+    /// Body `b` at read unit `s`: its entry in `unit_bodies`.
+    pub fn sync_body(&mut self, s: &Unit, b: &BodyId) -> Result<Option<BodyMeta>> {
+        Ok(self.unit_bodies(s, &b.commit)?.get(&b.on).cloned())
     }
 
     /// The context thing `t` reading `s` judges bodies under: `s`'s own where it is a kept unit
@@ -512,6 +528,7 @@ impl Engine {
     /// certificates name (spec/sync-judgement.md §2 Copies), and in a thing unit its readable excerpt
     /// on the thing itself (`readable_excerpt`).
     fn bodies_at(&mut self, s: &Unit, c: &CommitId) -> Result<BTreeMap<Option<CopyOf>, BodyMeta>> {
+        osis_base::costs::count("sync: bodies judged", 1);
         let mut out: BTreeMap<Option<CopyOf>, BodyMeta> = BTreeMap::new();
         let mut put = |on: Option<CopyOf>, meta: BodyMeta| {
             let was = out.remove(&on);

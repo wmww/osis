@@ -968,8 +968,8 @@ pub struct Core {
     /// What a record's going brings per record (`Engine::record_certificates`): every
     /// certificate's records closure merges these, so a change derives the records it moved.
     pub(crate) record_certs: memo::Memo<Tid, Arc<crate::per_unit::Certs>>,
-    /// What each read thing's certificates name, per commit (`sync::certified`): `sync_bodies`
-    /// reads one commit's row.
+    /// What each read thing's certificates name, per (commit, unit) (`sync::certified`):
+    /// `unit_bodies` reads one pair's row.
     pub(crate) certified: crate::sync::certified::Certified,
     /// The evidence derivation over the held set (`evidence::kept`), which `certified` reads.
     pub(crate) evidence: crate::evidence::kept::Kept,
@@ -1002,15 +1002,13 @@ pub struct Core {
     /// `Engine::follow`: a body's judgement moves only when its facts do, not with every write on
     /// its aspects.
     pub(crate) read_facts: memo::Cutoff<(crate::sync::Unit, crate::sync::BodyId), crate::sync::ReadFacts>,
-    /// `Engine::sync_bodies` per commit (`memo::Cutoff`), refreshed by `Engine::follow`: each
-    /// reader of a commit's bodies (sync read's, `read_facts`) reads one row, not the ~13 reads
-    /// of a derivation.
-    pub(crate) sync_bodies: memo::Cutoff<CommitId, Arc<crate::sync::Bodies>>,
-    /// `Engine::sync_body` per (commit, unit, thing) (`memo::Cutoff`), each of `sync_bodies`'
-    /// row, refreshed by `Engine::follow`: a body's reader moves only when that body does, not
-    /// when the commit comes to have a body under another unit (an account's certificates,
-    /// copied under each unit).
-    pub(crate) sync_body_rows: memo::Cutoff<(CommitId, crate::sync::Unit, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
+    /// `Engine::body_units` per commit (`memo::Cutoff`), refreshed by `Engine::follow`.
+    pub(crate) body_units: memo::Cutoff<CommitId, Arc<BTreeSet<crate::sync::Unit>>>,
+    /// `Engine::unit_bodies` per (commit, unit) (`memo::Cutoff`), refreshed by `Engine::follow`:
+    /// a reader of a commit's bodies under a unit (sync read's, `read_facts`) reads one row, not
+    /// the reads of a derivation, and moves only when those bodies do, not when the commit comes
+    /// to have a body under another unit (an account's certificates, copied under each unit).
+    pub(crate) unit_bodies: memo::Cutoff<(CommitId, crate::sync::Unit), Arc<crate::sync::UnitBodies>>,
     /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
     /// first by `Engine::follow_thing_rows`), beside `State::thing_syncs`: whether a thing's keys
     /// open it (`opens_row`) and a thing's read floor (`read_floor_row`). Each body reads one row
@@ -2021,8 +2019,8 @@ impl Core {
             wrap_blocks: _,
             own_roles: _,
             read_facts: _,
-            sync_bodies: _,
-            sync_body_rows: _,
+            body_units: _,
+            unit_bodies: _,
             keys_opens: _,
             read_floors: _,
             // which `keys_opens` rows there are, true of them whatever a rollback undoes
@@ -2312,8 +2310,8 @@ impl Core {
             place: 0,
             wrap_blocks: memo::Cutoff::new("wrap blocked"),
             read_facts: memo::Cutoff::new("sync: read facts"),
-            sync_bodies: memo::Cutoff::new("sync: bodies"),
-            sync_body_rows: memo::Cutoff::new("sync: body"),
+            body_units: memo::Cutoff::new("sync: body units"),
+            unit_bodies: memo::Cutoff::new("sync: unit bodies"),
             keys_opens: memo::Cutoff::new("sync: keys open"),
             read_floors: memo::Cutoff::new("sync: read floor"),
             opens_on: BTreeSet::new(),

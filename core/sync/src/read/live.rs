@@ -34,6 +34,8 @@ pub struct Feeds {
     /// held (`entries_added`).
     entries: Option<EntryFeeds>,
     syncs: Option<Feed<Unit>>,
+    /// The (commit, unit) pairs certificates came to name (`certified_added`).
+    certified: Option<Feed<(CommitId, Unit)>>,
     /// Entries `entries_of` found of a commit pending whole, for `unjudged_added`.
     unjudged: Vec<(Unit, BlobId)>,
     blobs: BlobsAt,
@@ -326,8 +328,25 @@ impl Ground for Live<'_, '_> {
     fn unjudged_over(&mut self, b: &BlobId) -> bool {
         self.cx.engine.blob_commit(b).is_none_or(|c| self.cx.engine.pend_passes_ended(&c))
     }
-    fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
-        self.cx.engine.sync_bodies(c).local()
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<osis_engine::sync::UnitBodies>> {
+        self.cx.engine.unit_bodies(s, c).local()
+    }
+    fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
+        self.cx.engine.body_units(c).local()
+    }
+    fn certified_units(&mut self, c: &CommitId) -> Result<Vec<Unit>> {
+        self.cx.engine.certified_units(c).local()
+    }
+    fn certified_added(&mut self) -> Result<Vec<(CommitId, Unit)>> {
+        // a feed's start reads what it covers before: the commits then held, at their arrival
+        if self.feeds.certified.is_none() {
+            self.feeds.certified = Some(self.cx.engine.certified_feed().local()?);
+            return Ok(Vec::new());
+        }
+        match self.feeds.certified.as_mut() {
+            Some(f) => self.cx.engine.certified_added(f).local(),
+            None => Ok(Vec::new()),
+        }
     }
     fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
         self.cx.engine.read_facts(s, c).local()

@@ -481,30 +481,31 @@ impl Engine {
     }
 
     /// The parts of held commit `id` this node sends a node syncing `synced` (`LocalPeer::
-    /// packages_under`): those its bodies under those units hold (`sync_bodies`: closure bodies
+    /// packages_under`): those its bodies under those units hold (`unit_bodies`: closure bodies
     /// and certificate copies, a header-only copy holding none), under a unit held as a stub only
     /// its role entries and its walk's copies (spec/sync-set.md §2 Stubs); `None` with none.
     pub fn sent_parts(&mut self, id: &CommitId, synced: &Synced) -> Result<Option<BTreeSet<usize>>> {
-        let bodies = self.sync_bodies(id)?;
         let role = self.header(id).is_some_and(|h| h.kind.is_role()) || self.core.ix.commits.get(id).is_some_and(|m| m.view.purges);
         let mut parts: Option<BTreeSet<usize>> = None;
-        for ((s, on), b) in bodies.iter() {
-            let Some(held) = synced.get(s) else { continue };
-            if *held != crate::sync::Holding::Stub {
-                parts.get_or_insert_default().extend(b.parts.iter().copied());
-                continue;
-            }
-            match on {
-                Some(copy) if copy.walk => parts.get_or_insert_default().extend(b.parts.iter().copied()),
-                Some(_) => {}
-                // a role entry, or the role parts and creation records of another: what a stub
-                // holder counts (`read_facts_now`)
-                None => {
-                    let h = self.header(id);
-                    let counts = |ai: &usize| role || h.as_ref().and_then(|h| h.aspects.get(*ai)).is_some_and(|a| osis_schema::core_types::under_roles(a.ak.as_str()) || a.ak.as_str() == osis_schema::core_types::CREATED.as_str());
-                    let p: BTreeSet<usize> = b.parts.iter().copied().filter(counts).collect();
-                    if !p.is_empty() {
-                        parts.get_or_insert_default().extend(p);
+        for (s, held) in synced {
+            let bodies = self.unit_bodies(s, id)?;
+            for (on, b) in bodies.iter() {
+                if *held != crate::sync::Holding::Stub {
+                    parts.get_or_insert_default().extend(b.parts.iter().copied());
+                    continue;
+                }
+                match on {
+                    Some(copy) if copy.walk => parts.get_or_insert_default().extend(b.parts.iter().copied()),
+                    Some(_) => {}
+                    // a role entry, or the role parts and creation records of another: what a stub
+                    // holder counts (`read_facts_now`)
+                    None => {
+                        let h = self.header(id);
+                        let counts = |ai: &usize| role || h.as_ref().and_then(|h| h.aspects.get(*ai)).is_some_and(|a| osis_schema::core_types::under_roles(a.ak.as_str()) || a.ak.as_str() == osis_schema::core_types::CREATED.as_str());
+                        let p: BTreeSet<usize> = b.parts.iter().copied().filter(counts).collect();
+                        if !p.is_empty() {
+                            parts.get_or_insert_default().extend(p);
+                        }
                     }
                 }
             }

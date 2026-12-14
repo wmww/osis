@@ -181,10 +181,32 @@ impl BodyId {
     }
 }
 
-/// A commit's bodies under the read units (`Engine::sync_bodies`): per unit, its sync unit
-/// body (no copy) or a certificate copy (`CopyOf`). Sorted by key, one entry per
-/// key: a commit has a body or two, which a `BTreeMap` keeps in a node of eleven, and every held
-/// commit keeps its bodies.
+/// A commit's bodies under one read unit (`Engine::unit_bodies`): its sync unit body (no copy)
+/// and its certificate copies (`CopyOf`). Sorted by key, one entry per key: a commit has a body
+/// or two under a unit, which a `BTreeMap` keeps in a node of eleven.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnitBodies(Box<[(Option<CopyOf>, BodyMeta)]>);
+
+impl UnitBodies {
+    pub fn get(&self, on: &Option<CopyOf>) -> Option<&BodyMeta> {
+        self.0.binary_search_by(|e| e.0.cmp(on)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&Option<CopyOf>, &BodyMeta)> {
+        self.0.iter().map(|e| (&e.0, &e.1))
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<BTreeMap<Option<CopyOf>, BodyMeta>> for UnitBodies {
+    fn from(m: BTreeMap<Option<CopyOf>, BodyMeta>) -> UnitBodies {
+        UnitBodies(m.into_iter().collect())
+    }
+}
+
+/// A commit's bodies under every read unit (`Engine::sync_bodies`), per (unit, copy): what
+/// `UnitBodies` holds per unit, whole.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bodies(Box<[BodyEntry]>);
 
@@ -732,7 +754,7 @@ impl Engine {
     /// Brings the facade values kept per entry (`Core::read_things` per unit;
     /// `Core::wrap_blocks`, per thing and walk; each read
     /// thing's certificates per piece and commit, `certified`; its thing lists per rotation,
-    /// `listed`; `Core::sync_bodies` and `Core::held_fates`, per commit; `Core::read_facts`, per unit and commit) up to date with what moved since
+    /// `listed`; `Core::body_units` and `Core::held_fates`, per commit; `Core::unit_bodies`, per commit and unit; `Core::read_facts`, per unit and commit) up to date with what moved since
     /// the last call: whether any entry moved. Each refreshes itself when asked, and a reader of an
     /// entry not yet refreshed counts it moved (`memo::Cutoff`), so this keeps the cutoff: run
     /// before the modules' `due()` (the driver, once per settle round, and until it moves
@@ -748,8 +770,8 @@ impl Engine {
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.wrap_blocks, |e, (a, walk, role)| e.wrap_blocked_read(a, *walk, *role))? | moved;
         let moved = self.follow_cert_records()? | moved;
         self.follow_kept_scopes()?;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.sync_bodies, |e, c| e.sync_bodies_read(c))? | moved;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.sync_body_rows, |e, k| e.sync_body_read(k))? | moved;
+        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.body_units, |e, c| e.body_units_read(c))? | moved;
+        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.unit_bodies, |e, (c, s)| e.unit_bodies_read(s, c))? | moved;
         // a body's facts read every value above
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_facts, |e, (s, c)| e.read_facts_now(s, c))? | moved;
         Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.held_fates, |e, c| e.held_fate_now(c))? | moved)
@@ -764,19 +786,19 @@ impl Engine {
         Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_things, |e, s| e.read_thing_now(s))? | moved)
     }
 
-    /// The reads the per-commit and per-body rows (`Core::sync_bodies`, `sync_body_rows`,
+    /// The reads the per-commit and per-body rows (`Core::body_units`, `unit_bodies`,
     /// `read_facts`, `held_fates`) hold, for counts of what following a held commit costs
     /// (issues/memory-per-commit.md).
     pub fn sync_reads_held(&self) -> usize {
         let c = &self.core;
-        c.sync_bodies.reads_held() + c.sync_body_rows.reads_held() + c.read_facts.reads_held() + c.held_fates.reads_held()
+        c.body_units.reads_held() + c.unit_bodies.reads_held() + c.read_facts.reads_held() + c.held_fates.reads_held()
     }
 
     /// `sync_reads_held`'s reads per followed key, by container (`Effects::held_reads`), for
     /// by-hand probes of what a held commit keeps.
     pub fn sync_held_reads(&self) -> Vec<osis_base::memo::HeldReads> {
         let c = &self.core;
-        [c.sync_bodies.held_reads(), c.sync_body_rows.held_reads(), c.read_facts.held_reads(), c.held_fates.held_reads()].into_iter().flatten().collect()
+        [c.body_units.held_reads(), c.unit_bodies.held_reads(), c.read_facts.held_reads(), c.held_fates.held_reads()].into_iter().flatten().collect()
     }
 
     /// What `read` judges `c`'s body under `s` on beside `BodyFacts` (`ReadFacts`). Kept per
@@ -798,11 +820,12 @@ impl Engine {
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.held_fates, c, |e, c| e.held_fate_now(c))
     }
 
-    /// Stops keeping `c`'s fate (`held_fate`) and bodies (`sync_bodies`): it left read.
+    /// Stops keeping `c`'s fate (`held_fate`) and bodies (`body_units`, `unit_bodies`): it left
+    /// read.
     pub fn unfollow_fate(&mut self, c: &CommitId) {
         self.core.held_fates.unfollow(c);
-        self.core.sync_bodies.unfollow(c);
-        self.core.sync_body_rows.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 15])), None), |k| k.0 == *c);
+        self.core.body_units.unfollow(c);
+        self.core.unit_bodies.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 15]))), |k| k.0 == *c);
     }
 
     /// `held_fate` derived anew.

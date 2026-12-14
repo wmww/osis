@@ -371,9 +371,18 @@ impl Ground for Fake {
     fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>> {
         Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::unit(c))).collect())
     }
-    fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<osis_engine::sync::UnitBodies>> {
         let _ = self.bodies_read.get(c);
-        Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.iter()).map(|(s, m)| ((*s, None), m.clone())).collect()))
+        Ok(Arc::new(self.bodies.get(c).and_then(|m| m.get(s)).map(|m| BTreeMap::from([(None, m.clone())])).unwrap_or_default().into()))
+    }
+    fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
+        Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.keys().copied()).collect()))
+    }
+    fn certified_units(&mut self, _c: &CommitId) -> Result<Vec<Unit>> {
+        Ok(Vec::new())
+    }
+    fn certified_added(&mut self) -> Result<Vec<(CommitId, Unit)>> {
+        Ok(Vec::new())
     }
     fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
         let c = &c.commit;

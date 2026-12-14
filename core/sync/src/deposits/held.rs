@@ -227,7 +227,7 @@ pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, c: &CommitId, b: 
         Promote::NotYet => return Ok(Promotion::Wait),
         Promote::Yes { evidence } => evidence,
     };
-    let need = engine.sync_bodies(c).local()?.get(&(*s, None)).map(|m| m.parts.clone()).unwrap_or_default();
+    let need = engine.sync_body(s, &osis_engine::sync::BodyId::unit(*c)).local()?.map(|m| m.parts).unwrap_or_default();
     let judged = |o: Arc<osis_engine::sync::BlobOf>| Judged { parts: o.parts.clone(), sealed: o.sealed.clone() };
     let mine = engine.blob_of(b).map(judged).unwrap_or_default();
     let mut others = Vec::new();
@@ -255,11 +255,11 @@ fn evidence_under(engine: &mut Engine, store: &Store, s: &Unit, ev: &osis_engine
     let commits = ev.commits.iter().map(|(c, p)| (*c, Some(p))).chain(ev.headers.iter().map(|c| (*c, None)));
     for (c, parts) in commits {
         // what S carries of it, over its sync unit body and its certificate copies
-        let bodies = engine.sync_bodies(&c).local()?;
-        let carried: PartSet = bodies.iter().filter(|((x, _), _)| x == s).flat_map(|(_, m)| m.parts.iter().copied()).collect();
-        if !bodies.keys().any(|(x, _)| x == s) {
+        let bodies = engine.unit_bodies(s, &c).local()?;
+        if bodies.is_empty() {
             continue;
         }
+        let carried: PartSet = bodies.iter().flat_map(|(_, m)| m.parts.iter().copied()).collect();
         let mut held = PartSet::new();
         let mut any = false;
         for x in engine.commit_blobs(&c).local()?.iter() {

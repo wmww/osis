@@ -86,9 +86,17 @@ pub trait Ground {
     /// Entry `b` of S leaves the own store with no tombstone (judged outside S's required set
     /// here: judged so wrongly, it is logged or pulled again once required).
     fn unlog(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
-    /// Per unit of the sync set, `c`'s bodies there (`Engine::sync_bodies`): its sync unit
-    /// body (no thing) and its certificate copies (each excerpted) on each thing outside the sync unit.
-    fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>>;
+    /// `c`'s bodies under S (`Engine::unit_bodies`): its sync unit body (no thing) and its
+    /// certificate copies (each excerpted) on each thing outside the sync unit.
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<osis_engine::sync::UnitBodies>>;
+    /// The units whose bodies of `c` its own things decide (`Engine::body_units`).
+    fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>>;
+    /// The units whose certificates name `c` now (`Engine::certified_units`), unrecorded: read as
+    /// `c` comes to be held, then followed by `certified_added`.
+    fn certified_units(&mut self, c: &CommitId) -> Result<Vec<Unit>>;
+    /// The (commit, unit) pairs whose certificates came to name the commit since the last call
+    /// (none at the first: a start reads `certified_units` of every commit).
+    fn certified_added(&mut self) -> Result<Vec<(CommitId, Unit)>>;
     fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts>;
     /// `c`'s body under S taken as covered: per delta needing a carrier (holding a live write,
     /// kept, or dropped as covered and not purged), the commits whose entries under S would

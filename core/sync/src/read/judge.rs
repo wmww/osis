@@ -1099,7 +1099,7 @@ pub(crate) enum Local {
 /// any other body an entry or tombstone of one is held as (`Ground::known_under`: a body whose
 /// units moved): none in the own store, no own tombstone (it ends `TOMBSTONE_LIFETIME` after the
 /// delete), none a source's stream shows.
-pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(Unit, Option<CopyOf>)]) -> Result<Local> {
+pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: impl FnOnce() -> Vec<(Unit, Option<CopyOf>)>) -> Result<Local> {
     osis_base::costs::count("read: local judged", 1);
     match g.forgettable(c)? {
         None => return Ok(Local::Gone),
@@ -1109,6 +1109,7 @@ pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(Unit, Option<CopyO
             return Ok(if drops.is_empty() { Local::Kept } else { Local::Drop(Arc::new(drops)) });
         }
     }
+    let at = at();
     let mut under: BTreeSet<(Unit, BodyId)> = at.iter().map(|(s, on)| (*s, BodyId { commit: *c, on: *on })).collect();
     let ids: BTreeSet<Unit> = at.iter().map(|x| x.0).collect();
     under.extend(g.known_under(c, &ids)?);

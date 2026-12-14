@@ -90,11 +90,17 @@ pub enum Why {
 pub struct Read {
     /// The time as judgements read it: an answer valid until `t` moves when the clock reaches it.
     clock: Clock,
-    bodies: Effects<CommitId, Arc<osis_engine::sync::Bodies>>,
-    /// Each commit's bodies as `bodies` last settled them, and the same per (S, body): what a
-    /// judgement reads (`Mine::meta`), so a body coming or going at one unit moves the
-    /// judgements of that pair alone.
-    settled: BTreeMap<CommitId, Arc<osis_engine::sync::Bodies>>,
+    /// Per held commit, the units its own things decide its bodies under (`Ground::units`).
+    units: Effects<CommitId, Arc<BTreeSet<Unit>>>,
+    /// Per (S, commit) followed, the commit's bodies under S (`Ground::bodies`): S one of the
+    /// commit's `units`, or a unit whose certificates name it (`Ground::certified_units` as it
+    /// comes to be held, then `certified_added`). Followed per pair, so a unit coming to certify
+    /// a commit many units certify costs its own pair alone.
+    bodies: Effects<(Unit, CommitId), Arc<osis_engine::sync::UnitBodies>>,
+    /// Per held commit, the units of its pairs `bodies` follows.
+    pairs: BTreeMap<CommitId, BTreeSet<Unit>>,
+    /// Each (S, body)'s meta as `bodies` last settled it: what a judgement reads (`Mine::meta`),
+    /// so a body coming or going at one unit moves the judgements of that pair alone.
     metas: Stamped<(Unit, BodyId), BodyMeta>,
     judged: Effects<(Unit, BodyId), Judged>,
     /// Per (S, thing) whose minting copies are in S's required set (`BodyMeta::mints`), each
@@ -155,8 +161,9 @@ impl Default for Read {
     fn default() -> Self {
         Read {
             clock: Clock::default(),
+            units: Effects::new("read: units"),
             bodies: Effects::new("read: bodies"),
-            settled: BTreeMap::new(),
+            pairs: BTreeMap::new(),
             metas: Stamped::default(),
             judged: Effects::new("read: judged"),
             mintings: Effects::new("read: mintings"),
@@ -207,13 +214,13 @@ impl Read {
     /// The reads its per-commit and per-body followers hold (`Effects::reads_held`), for counts
     /// of what following a held commit costs (issues/memory-per-commit.md).
     pub fn reads_held(&self) -> usize {
-        self.bodies.reads_held() + self.judged.reads_held() + self.toward.reads_held() + self.freed.reads_held() + self.local.reads_held()
+        self.units.reads_held() + self.bodies.reads_held() + self.judged.reads_held() + self.toward.reads_held() + self.freed.reads_held() + self.local.reads_held()
     }
 
     /// `reads_held`'s reads per followed key, by container (`Effects::held_reads`), for by-hand
     /// probes of what a held commit keeps.
     pub fn held_reads(&self) -> Vec<osis_base::memo::HeldReads> {
-        [self.bodies.held_reads(), self.judged.held_reads(), self.toward.held_reads(), self.freed.held_reads(), self.local.held_reads()].into_iter().flatten().collect()
+        [self.units.held_reads(), self.bodies.held_reads(), self.judged.held_reads(), self.toward.held_reads(), self.freed.held_reads(), self.local.held_reads()].into_iter().flatten().collect()
     }
 
     /// The product's step: over the engine, store, opens' members and streams' `known`. Entries
@@ -254,10 +261,23 @@ impl Read {
     /// keys come in (a start judges every one) never lets an act skip a rule.
     pub fn settle_on(&mut self, g: &mut impl Ground) -> Result<bool> {
         g.refresh()?;
+        // the certificates' feed before the commits': a pair named as its commit arrives is in both
+        for (c, s) in g.certified_added()? {
+            if let Some(p) = self.pairs.get_mut(&c) {
+                p.insert(s);
+                self.bodies.want((s, c));
+            }
+        }
         let added = g.commits_added();
         self.clock.set(g.now().0);
         for c in added {
-            self.bodies.want(c);
+            self.units.want(c);
+            self.local.want(c);
+            let p = self.pairs.entry(c).or_default();
+            for s in g.certified_units(&c)? {
+                p.insert(s);
+                self.bodies.want((s, c));
+            }
         }
         let place = g.place();
         // a wait a complete pass ended is over (the judgements waiting read the pass themselves)
@@ -267,34 +287,41 @@ impl Read {
                 self.waits.remove(&s);
             }
         }
-        for c in self.bodies.due() {
-            let Some((_, now)) = self.bodies.try_settle(&c, || g.bodies(&c))? else { continue };
-            let was = self.settled.insert(c, now.clone()).unwrap_or_default();
+        for c in self.units.due() {
+            let Some((_, now)) = self.units.try_settle(&c, || g.units(&c))? else { continue };
+            let p = self.pairs.entry(c).or_default();
+            for s in now.iter() {
+                p.insert(*s);
+                self.bodies.want((*s, c));
+            }
+        }
+        for (s, c) in self.bodies.due() {
+            let Some((was, now)) = self.bodies.try_settle(&(s, c), || g.bodies(&s, &c))? else { continue };
+            let was = was.unwrap_or_default();
             let id = |on: &Option<CopyOf>| BodyId { commit: c, on: *on };
             // what a body under S reads moved: its judgement there waits a pass begun after now (a
             // body read again unchanged moves nothing, so a commit on k things moving one body
             // judges that one again, not k)
-            let changed: Vec<(Unit, Option<CopyOf>)> = was.keys().filter(|k| !now.contains_key(k)).chain(now.iter().filter(|(k, m)| was.get(k) != Some(*m)).map(|(k, _)| k)).copied().collect();
-            for (s, on) in &changed {
-                self.moved.insert((*s, id(on)), place);
+            let changed: Vec<Option<CopyOf>> = was.iter().filter(|(on, _)| now.get(on).is_none()).chain(now.iter().filter(|(on, m)| was.get(on) != Some(*m))).map(|(on, _)| *on).collect();
+            for on in &changed {
+                self.moved.insert((s, id(on)), place);
             }
-            for (s, on) in was.keys().filter(|k| !now.contains_key(k)) {
-                self.metas.remove(&(*s, id(on)));
+            for (on, _) in was.iter().filter(|(on, _)| now.get(on).is_none()) {
+                self.metas.remove(&(s, id(on)));
             }
-            for ((s, on), m) in now.iter().filter(|(k, m)| was.get(k) != Some(*m)) {
-                self.metas.insert((*s, id(on)), m.clone());
+            for (on, m) in now.iter().filter(|(on, m)| was.get(on) != Some(*m)) {
+                self.metas.insert((s, id(on)), m.clone());
             }
-            for ((s, _), m) in now.iter() {
+            for (_, m) in now.iter() {
                 for t in &m.mints {
-                    self.mintings.want((*s, *t));
+                    self.mintings.want((s, *t));
                 }
             }
-            self.local.want(c);
-            for (s, on) in &changed {
-                self.judged.want((*s, id(on)));
-                if now.contains_key(&(*s, *on)) {
-                    self.follow_cert_blobs(g, s);
-                }
+            for on in &changed {
+                self.judged.want((s, id(on)));
+            }
+            if !now.is_empty() && !changed.is_empty() {
+                self.follow_cert_blobs(g, &s);
             }
             // a unit no longer carrying it stays followed until nothing of it is left there
         }
@@ -617,16 +644,22 @@ impl Read {
         // engine transaction; a commit no longer held leaves read
         let mut forget = Vec::new();
         for c in self.local.due() {
-            let at: Vec<(Unit, Option<CopyOf>)> = self.settled.get(&c).map(|m| m.keys().copied().collect()).unwrap_or_default();
-            let Some((_, now)) = self.local.try_settle(&c, || judge::local(g, &c, &at))? else { continue };
+            let (pairs, bodies) = (&self.pairs, &self.bodies);
+            // its bodies as last settled, read only where it may be forgotten
+            let at = || -> Vec<(Unit, Option<CopyOf>)> { pairs.get(&c).into_iter().flatten().flat_map(|s| bodies.value(&(*s, c)).into_iter().flat_map(move |b| b.iter().map(move |(on, _)| (*s, *on)).collect::<Vec<_>>())).collect() };
+            let Some((_, now)) = self.local.try_settle(&c, || judge::local(g, &c, at))? else { continue };
             match now {
                 judge::Local::Gone => {
                     self.local.unwant(&c);
+                    self.units.unwant(&c);
                     g.unfollow_fate(&c);
-                    self.bodies.unwant(&c);
-                    for (s, on) in self.settled.remove(&c).into_iter().flat_map(|m| m.keys().copied().collect::<Vec<_>>()) {
-                        self.metas.remove(&(s, BodyId { commit: c, on }));
-                        self.moved.remove(&(s, BodyId { commit: c, on }));
+                    for s in self.pairs.remove(&c).unwrap_or_default() {
+                        let was = self.bodies.value(&(s, c)).unwrap_or_default();
+                        self.bodies.unwant(&(s, c));
+                        for (on, _) in was.iter() {
+                            self.metas.remove(&(s, BodyId { commit: c, on: *on }));
+                            self.moved.remove(&(s, BodyId { commit: c, on: *on }));
+                        }
                     }
                 }
                 judge::Local::Drop(parts) => {

@@ -1,6 +1,6 @@
 //! The certificates of the units this node opens (`Engine::sync_certificates`), indexed per
-//! commit (`Certified`): `sync_bodies` reads one commit's row, the record module one unit's
-//! records.
+//! (commit, unit) (`Certified`): a unit's bodies of a commit read that pair's row, the record
+//! module one unit's records.
 //!
 //! Each opened unit's certificates are followed by what deriving them read (`memo::Effects`: the
 //! kept evidence derivation's rows, `evidence::kept`, and the engine's indexes), so a follow
@@ -79,10 +79,9 @@ pub(crate) struct Certified {
     pub(crate) derived: u64,
     /// The opened units.
     pub(crate) read: StampedSet<Unit>,
-    /// Per (commit, opened unit) whose certificates name it, what they name.
+    /// Per (commit, opened unit) whose certificates name it, what they name; a pair coming to
+    /// be named goes to the feed (`Engine::certified_feed`).
     of: Stamped<(CommitId, Unit), Named>,
-    /// Per commit, the opened units whose certificates name it.
-    naming: Stamped<CommitId, Arc<BTreeSet<Unit>>>,
     /// Per opened unit, the records its certificates name.
     records: Stamped<Unit, Arc<BTreeSet<Tid>>>,
     /// Per record, the opened units whose certificates name it (`records` the other way).
@@ -95,9 +94,9 @@ pub(crate) struct Certified {
     pub(crate) walk: Stamped<Unit, Arc<crate::per_unit::Walk>>,
 }
 
-/// Adds `t` to the set at `k` (`add`) or takes it out, an emptied set leaving; `fed`: a key new
-/// to the map goes to its feed.
-fn member<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(m: &mut Stamped<K, Arc<BTreeSet<Unit>>>, k: &K, t: &Unit, add: bool, fed: bool) {
+/// Adds `t` to the set at `k` (`add`) or takes it out, an emptied set leaving; a key new to the
+/// map goes to its feed.
+fn member<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(m: &mut Stamped<K, Arc<BTreeSet<Unit>>>, k: &K, t: &Unit, add: bool) {
     let f = |v: Option<Arc<BTreeSet<Unit>>>| {
         let mut v = v.unwrap_or_default();
         let s = Arc::make_mut(&mut v);
@@ -108,10 +107,7 @@ fn member<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(m: &mut Stam
         }
         (!v.is_empty()).then_some(v)
     };
-    match fed {
-        true => m.update_fed(k.clone(), f),
-        false => m.update(k.clone(), f),
-    }
+    m.update_fed(k.clone(), f)
 }
 
 impl Certified {
@@ -132,10 +128,7 @@ impl Certified {
             if a == b {
                 continue;
             }
-            if a.is_some() != b.is_some() {
-                member(&mut self.naming, id, g, b.is_some(), false);
-            }
-            self.of.update((*id, *g), |_| b);
+            self.of.update_fed((*id, *g), |_| b);
         }
         // its records, and per record its namers
         if was.records != now.records {
@@ -147,10 +140,10 @@ impl Certified {
             self.role_records.update(*g, |_| v);
         }
         for r in was.records.difference(&now.records) {
-            member(&mut self.namers, r, g, false, true);
+            member(&mut self.namers, r, g, false);
         }
         for r in now.records.difference(&was.records) {
-            member(&mut self.namers, r, g, true, true);
+            member(&mut self.namers, r, g, true);
         }
         if was.walk != now.walk {
             let v = (now.walk != Default::default()).then(|| Arc::new(now.walk.clone()));
@@ -276,7 +269,7 @@ impl Engine {
         if !c.read.iter().eq(read.iter()) {
             return Ok(Some(format!("the rows' read things {:?}, read {read:?}", c.read.iter().collect::<Vec<_>>())));
         }
-        Ok((!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string()))
+        Ok((!c.of.iter().eq(anew.of.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string()))
     }
 
     /// `certified_differs` of the state as followed (tests: `check_evidence`).
@@ -289,11 +282,27 @@ impl Engine {
         out
     }
 
-    /// The opened units whose certificates name commit `c` (spec/sync-judgement.md §2 Evidence of a unit): a read of
-    /// `c`'s row alone.
-    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
+    /// The opened units whose certificates name commit `c` (spec/sync-judgement.md §2 Evidence
+    /// of a unit), as they stand: recorded by no memo, as the set grows with every unit naming
+    /// `c`. What follows it reads the pairs added since (`certified_feed`).
+    pub fn certified_units(&mut self, c: &CommitId) -> Result<Vec<Unit>> {
         self.follow_certificates()?;
-        Ok(self.core.certified.naming.get(c).cloned().unwrap_or_default())
+        let _u = Unrecorded::start();
+        let from = (*c, Unit::thing(Tid::from_bytes([0; 15])));
+        Ok(self.core.certified.of.range(from..).take_while(|(k, _)| k.0 == *c).map(|(k, _)| k.1).collect())
+    }
+
+    /// A cursor over the (commit, opened unit) pairs whose certificates come to name the commit
+    /// from now on (`certified_added`).
+    pub fn certified_feed(&mut self) -> Result<osis_base::memo::Feed<(CommitId, Unit)>> {
+        self.follow_certificates()?;
+        Ok(self.core.certified.of.feed())
+    }
+
+    /// The pairs `f` (`certified_feed`) came to cover since its last read.
+    pub fn certified_added(&mut self, f: &mut osis_base::memo::Feed<(CommitId, Unit)>) -> Result<Vec<(CommitId, Unit)>> {
+        self.follow_certificates()?;
+        Ok(f.added())
     }
 
     /// What opened unit `s`'s certificates name of commit `c`: a read of that pair alone.
