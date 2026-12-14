@@ -27,5 +27,8 @@
 - Model first for keys, forks, removal and convergence; several of the coordinator's own picked rules were wrong and the model said so.
 - Decided without Tess (all recorded in their issues): held-first exclusion rule, store-sides rotation duty, the pending copy carried while shown, rejoin once per connection, fork-side header by section, one fork per conflict, snapshot work order, and seven recommended directions untagged.
 
-## In flight at handoff
-See the end of this session's report; the next coordinator checks `wt list` and git log for what landed after this note.
+## State at handoff
+- **No agents running.** Every job landed through the gate; none of the last jobs (store-sides model and duty widening 1dde6efc94, bodies-cost 9a635dabdb/e6ada6383f, paths fix 14157cd494, bugs-sync, api-trim-2) got its own reviewer: review them first.
+- **Failing on main, no owner** (landed over with `--fixed`): issues/roles-model-defeat-dropped.md, issues/honest-run-stranded-left-out.md, issues/daemon-pair-join-unanswered.md (seen once under load, not shown on main).
+- **Worktrees kept claimed**: wt23 `never-held-2` (the paused removal build, 11 commits not on main); wt20 `never-held` (its superseded earlier wip); wt2 `forks-model` (an old branch whose rule landed another way). Every other worktree is released. Local branch `forks-3-held-first` is superseded by the landed port.
+- **Next work, by size of payoff**: owners for the three failures; Tess's answers (notes/priorities.md, Waiting on Tess), the removal one first; the store-sides build (issues/store-sides-found.md, Left); the cover judgment's page decoding and `freed`/`tree_refs` settles (issues/many-things-cost.md).
