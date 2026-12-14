@@ -2756,8 +2756,10 @@ pub(crate) struct PartAt {
 enum PartHow {
     /// No part held.
     None,
-    /// A part with no pages, or a stripped part's leftover: decoded whole.
-    Whole(osis_crdt::Fragment),
+    /// A part with no pages, decoded whole once per write of its record (`Core::decoded`).
+    Whole(Arc<Decoded>),
+    /// A stripped part's leftover.
+    Leftover(osis_crdt::Fragment),
     /// A paged part: its root, and its page index.
     Paged { opened: Box<osis_crdt::Opened>, index: Arc<osis_crdt::PageIndex>, dedup: osis_crypto::Secret32 },
 }
@@ -2769,7 +2771,7 @@ impl PartAt {
         let Some(a) = h.aspects.get(ai) else { return Ok(none) };
         if stripped {
             let Some(l) = crate::retention::leftover::get(tx, &a.tid, &a.ak, id, ai)? else { return Err(Error::Corrupt("leftover missing")) };
-            return Ok(PartAt { gives: Some(l.gives), how: PartHow::Whole(l.fragment) });
+            return Ok(PartAt { gives: Some(l.gives), how: PartHow::Leftover(l.fragment) });
         }
         let Some(p) = tx.get_commit(id)?.and_then(|b| b.part(ai).cloned()) else { return Ok(none) };
         let stamp = tx.commit_stamp(id);
@@ -2801,7 +2803,7 @@ impl PartAt {
                 Decoded::Snapshot(x) => Some((x.frontiers.clone(), x.absorbed.iter().map(|(c, t)| (*c, *t)).collect(), x.facts.clone())),
                 Decoded::Delta(_) => None,
             };
-            return Ok(PartAt { gives: Some(gives), how: PartHow::Whole(d.fragment().clone()) });
+            return Ok(PartAt { gives: Some(gives), how: PartHow::Whole(d) });
         }
         let dedup = tx.st().dedup(&a.tid).ok_or(Error::Corrupt("dedup"))?;
         // counted with its pages (`atomic::TxPages`)
@@ -2814,7 +2816,8 @@ impl PartAt {
     pub(crate) fn at<R: Reads + ?Sized>(&mut self, tx: &mut R, at: &osis_crdt::Fragment) -> Result<osis_crdt::Fragment> {
         match &mut self.how {
             PartHow::None => Ok(osis_crdt::Fragment::default()),
-            PartHow::Whole(f) => Ok(f.positions_at(at)),
+            PartHow::Whole(d) => Ok(d.fragment().positions_at(at)),
+            PartHow::Leftover(f) => Ok(f.positions_at(at)),
             PartHow::Paged { opened, index, dedup } => {
                 let mut part = opened.skeleton().positions_at(at);
                 let wanted = index.wanted(at);
