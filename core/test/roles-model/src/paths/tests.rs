@@ -4397,3 +4397,22 @@ fn an_inert_side_is_told_by_its_counter_removal() {
     assert_eq!(countered(&w, &f, &v), vec![r]);
     assert!(countered(&w, &Rules { sides: Sides::Untold, ..f }, &v).is_empty());
 }
+
+/// spec/validity.md §5.2 A fork, §5.4 Fork lowerings: a fork's seeds never take what a walk failing
+/// R takes. H, in one commit, gives N6 write and lowers itself to read, then grants Z admin
+/// listing it; Z lowers H to write may-grant (R), naming only that grant. Trusted, R fails, takes
+/// H's self-removal and N6's grant with it, and applies: a fork with no seed, N6's grant (which R's
+/// value lets sign) dropped where R is trusted yet no fork lowering (perm hand
+/// `a_forks_seeds_never_take_what_failing_it_takes`).
+#[test]
+fn a_forks_seeds_never_take_what_failing_it_takes() {
+    let f = Rules::purging();
+    let mut w = account();
+    let c = w.commit(H, 3, &[], A, vec![Kind::set(N6, Write), Kind::set(H, Role::Read)]);
+    let z = w.grant(H, 3, &[], A, Z, Admin, &[c[0]]);
+    let r = w.push(Z, 12, &[], A, Kind::set(H, Write).may_grant().listing(list(&[z])));
+    assert_eq!(forks(&w, &f, &View::all(&w)), vec![r]);
+    let v = View::all(&w).trusting(&[r]);
+    assert!(judge(&w, &f, &v).applied.contains(&r) && !judge(&w, &f, &v).applied.contains(&c[0]));
+    assert_eq!(fork_lowerings(&w, &f, &v), (Set::from([r]), Set::new()));
+}

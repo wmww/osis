@@ -227,7 +227,8 @@ struct Item {
     /// In D as a trusted write's seed.
     seeded: bool,
     /// A trusted write a walk of its component's settle failed: its seeds also take every
-    /// self-removal of its grant it does not name (spec/validity.md §5.1 Seeds).
+    /// self-removal of its grant it does not name (spec/validity.md §5.1 Seeds). Read only
+    /// while it is trusted (an earlier settle's may linger once it is not).
     pressed: bool,
     /// How the pass applied it, where it did.
     how: Option<How>,
@@ -927,10 +928,11 @@ impl Walk {
 
     /// Whether `j` is a seed of trusted write `r` by itself (spec/validity.md §5.1 Seeds): of another commit,
     /// ordered before it, resting on its hop, not named, its least need there not met; a
-    /// self-removal of its grant only where `r` is pressed (a walk failed it).
-    fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
+    /// self-removal of its grant only where `pressed` (a walk failed `r`: the settle's D alone,
+    /// never a fork's seeds, §5.2).
+    fn seeds_alone(&self, r: Slot, j: Slot, pressed: bool) -> bool {
         let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && if self.leave_of(j, rt.e) { rt.pressed } else { !self.need(j, rt.e, true).met(rt.after(), rt.after_grant()) }
+        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && if self.leave_of(j, rt.e) { pressed } else { !self.need(j, rt.e, true).met(rt.after(), rt.after_grant()) }
     }
 
     /// Whether `j` is a self-removal of grant `e`.
@@ -946,10 +948,11 @@ impl Walk {
         self.ed(rt.e).resting.range(..(rt.key, 0)).any(|&(_, j)| self.leave_of(j, rt.e) && self.it(j).id.0 != rt.id.0 && !self.listed(r, j))
     }
 
-    /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
-    /// thing ordered before `r`.
+    /// The seeds of `r` as a fork's (spec/validity.md §5.2): those by themselves, and with each
+    /// the other parts of its commit on its thing ordered before `r`; never what a walk failing
+    /// `r` adds, so a reading of them is the same whatever trust sets the walk went through.
     fn seeds_of(&mut self, r: Slot) -> BTreeSet<Slot> {
-        self.seeds(r, false)
+        self.seeds(r, false, false)
     }
 
     /// `seeds_of`, or with `signed` only the seeds its holder's grant let sign, each judged by
@@ -961,11 +964,11 @@ impl Walk {
     /// Invariant: what applies in no pass moves no exclusion. The hop's value before a seed is
     /// set by the hop's setters, which never rest on it, so trusting `r` leaves it as is. Who
     /// writes the inputs: the seed's author (any holder below the hop) and the hop's setters.
-    fn seeds(&mut self, r: Slot, signed: bool) -> BTreeSet<Slot> {
+    fn seeds(&mut self, r: Slot, signed: bool, pressed: bool) -> BTreeSet<Slot> {
         let rt = self.it(r).clone();
         let before: Vec<Slot> = self.ed(rt.e).resting.range(..(rt.key, 0)).map(|x| x.1).collect();
         self.counts.audited += before.len() as u64;
-        let alone: Vec<Slot> = before.into_iter().filter(|&j| self.seeds_alone(r, j)).collect();
+        let alone: Vec<Slot> = before.into_iter().filter(|&j| self.seeds_alone(r, j, pressed)).collect();
         let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
         for j in alone {
             let jt = self.it(j);
@@ -987,7 +990,7 @@ impl Walk {
         let (all, active): (Vec<Slot>, Vec<Slot>) = (comp.order.values().copied().collect(), comp.active.iter().copied().collect());
         let mut seeds = BTreeSet::new();
         for r in active {
-            seeds.extend(self.seeds_of(r));
+            seeds.extend(self.seeds(r, false, self.it(r).pressed));
         }
         for s in all {
             let on = seeds.contains(&s);
@@ -1006,7 +1009,7 @@ impl Walk {
             let active: Vec<Slot> = self.comps.get(&self.find(self.it(j).e)).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&r| self.it(r).live).collect();
             self.counts.audited += active.len() as u64;
             for r in active {
-                if !self.seeds_alone(r, j) {
+                if !self.seeds_alone(r, j, self.it(r).pressed) {
                     continue;
                 }
                 let (on, rk) = (self.it(j).on, self.it(r).key);
@@ -1931,7 +1934,7 @@ impl Walk {
                 let jt = self.it(j);
                 for h in jt.rests() {
                     for &(_, r) in self.ed(h).setters.range((jt.key, 0)..) {
-                        if self.it(r).live && self.contested(r) && self.seeds_alone(r, j) {
+                        if self.it(r).live && self.contested(r) && self.seeds_alone(r, j, false) {
                             out.insert(self.it(r).id);
                         }
                     }
@@ -1982,7 +1985,9 @@ impl Walk {
     /// but for what the trust set drops).
     pub(super) fn may_fork(&mut self, id: &WriteId) -> bool {
         let Some(&s) = self.ids.get(id) else { return false };
-        self.contested(s) && ((self.it(s).how.is_none() && self.presses(s)) || !self.seeds_of(s).is_empty())
+        // failing were it trusted: not applied, or trusted and applied only once pressed
+        let fails = self.it(s).how.is_none() || self.it(s).pressed;
+        self.contested(s) && ((fails && self.presses(s)) || !self.seeds_of(s).is_empty())
     }
 
     /// Trusting held write `id` may change the walk (spec/validity.md §5.1): it has a seed, or
@@ -2028,7 +2033,7 @@ impl Walk {
                 continue;
             }
             out.insert(*id);
-            for j in self.seeds(r, true) {
+            for j in self.seeds(r, true, false) {
                 if self.it(j).lowering() {
                     out.insert(self.it(j).id);
                 }

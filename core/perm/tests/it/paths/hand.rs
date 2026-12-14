@@ -1197,3 +1197,20 @@ fn a_trust_set_counts_the_forks_it_decides() {
     assert!(p.forks().is_empty());
     assert!(p.fork_lowerings(&BTreeSet::new()).1.contains(&inp.ids[&s]));
 }
+
+// spec/validity.md §5.2 A fork, §5.4 Fork lowerings: a fork's seeds never take what a walk failing
+// R takes. H, in one commit, gives N6 write and lowers itself to read, then grants Z admin listing
+// that commit (applying nowhere: H is down to read). Z lowers H to write may-grant (R), naming only
+// that grant. Trusted, R fails, so takes H's self-removal and with it N6's grant, and then applies:
+// an open fork, its own fork where trusted, with no seed. N6's grant, which R's value lets sign, is
+// no fork lowering. Failed where the walk read R's seeds as its last settle left them: trusted, or
+// untrusted after a probe trusting it (world 847263059139 of `paths_tiny_agree_large`).
+#[test]
+fn a_forks_seeds_never_take_what_failing_it_takes() {
+    let mut w = account();
+    let c = w.commit(H, 3, &[], A, vec![Kind::set(N6, Write), Kind::set(H, Read)]);
+    let z = w.grant(H, 3, &[], A, Z, Admin, &[c[0]]);
+    let r = w.push(Z, 12, &[], A, Kind::set(H, Write).may_grant().listing(list(&[z])));
+    agree_all(&w, &[]);
+    agree_all(&w, &[r]);
+}
