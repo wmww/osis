@@ -1456,6 +1456,27 @@ fn internal_reads_hold_a_piece_at_a_time() {
     assert!(big[2] * 3 < big[3], "a body group, far below the body: {says}");
 }
 
+// spec/history.md §5 Covered, notes/principles.md (fast by construction): a cover judgment of a
+// paged body judged in many groups decodes the snapshot's root and tables once, each group
+// reading only its pages: the roots streamed are the body's two reads and the snapshot's one.
+// Fails with each group streaming the snapshot's root again.
+#[test]
+fn a_cover_judgment_decodes_the_snapshot_root_once() {
+    let a = aks()[0].clone();
+    let mut w = world(false);
+    let t = w.t;
+    let fill = w.commit(0, |m| { m.set(t, &a, &fat_map(4 * ENTRIES, 0)).unwrap(); });
+    let snap = w.lp.peers[0].engine.snapshot(&t, &a).unwrap().unwrap();
+    let e = &mut w.lp.peers[0].engine;
+    e.core.covers = osis_base::memo::Memo::new("covered");
+    osis_base::costs::take();
+    assert_eq!(e.covered(&snap, &fill, &t, &a).unwrap(), Some(true));
+    let c: BTreeMap<_, _> = osis_base::costs::take().into_iter().map(|x| (x.0, x.2)).collect();
+    let (groups, roots) = (c.get("covered: groups judged").copied().unwrap_or(0), c.get("stream: roots").copied().unwrap_or(0));
+    assert!(groups >= 3, "judged in groups: {c:?}");
+    assert_eq!(roots, 3, "the body's two reads and the snapshot's root once, over {groups} groups");
+}
+
 /// spec/crdt.md §4.1, §4.8, §8: a paged set of references nested in a map entry (`mix`, history
 /// kept); node 1 forges snapshots carrying copies of the set's lowest and highest elements'
 /// writes, each holding one new, greater reference (copy order picks it: two elements then read

@@ -230,6 +230,52 @@ impl<R: Reads + ?Sized> osis_crdt::PageSource for SharedPages<'_, '_, R> {
     }
 }
 
+/// The pages of a part read through a transaction nothing else borrows meanwhile
+/// (`stream_opened`).
+struct TxPages<'t, R: ?Sized> {
+    tx: &'t mut R,
+    dedup: &'t osis_crypto::Secret32,
+}
+
+impl<R: Reads + ?Sized> osis_crdt::PageSource for TxPages<'_, R> {
+    fn get(&mut self, link: &osis_base::Link) -> std::result::Result<Vec<u8>, osis_crdt::PageError> {
+        let mut blobs = crate::engine::reads::Fetch(&mut *self.tx);
+        let page = osis_blob::BlobReader::new(self.dedup, &mut blobs).get(link)?;
+        // counted: tests read how many stored bytes a stream decoded
+        osis_base::costs::count("stream: bytes", page.len() as u64);
+        Ok(page)
+    }
+}
+
+/// Opens the checked delta of commit `id`'s part on aspect `ai` (header `h`, its thing's `dedup`
+/// secret) decode-only, its root decoded once (`osis_crdt::open_checked`): with a snapshot's
+/// frontiers and `Absorbed`.
+pub(super) fn open_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &CommitId, ai: usize, delta: osis_crdt::Checked<'_>, dedup: &osis_crypto::Secret32) -> Result<(osis_crdt::Opened, Option<Gives>)> {
+    let bad = |_| Error::Corrupt("a verified delta failed to decode again");
+    // counted: tests read how many roots a judgment decodes
+    osis_base::costs::count("stream: roots", 1);
+    let mut interner = osis_crdt::Interner::new();
+    let cx = osis_commit::delta_ctx(h, id, ai, &mut interner).map_err(|_| Error::Corrupt("a verified delta failed to decode again"))?;
+    let mut pages = TxPages { tx, dedup };
+    let opened = osis_crdt::open_checked(delta, &cx, &mut interner, Some(&mut pages)).map_err(bad)?;
+    let gives = (cx.kind == osis_crdt::DeltaKind::Snapshot).then(|| {
+        let x = opened.head();
+        (x.frontiers.clone(), x.absorbed.iter().map(|(c, t)| (*c, *t)).collect(), x.facts.clone())
+    });
+    Ok((opened, gives))
+}
+
+/// Hands `f` the pages of an opened part (`open_stored`) that `want` names.
+pub(super) fn stream_opened<R: Reads + ?Sized>(tx: &mut R, opened: &mut osis_crdt::Opened, dedup: &osis_crypto::Secret32, want: osis_crdt::Want<'_>, f: &mut dyn FnMut(osis_crdt::Piece)) -> Result<()> {
+    let mut pages = TxPages { tx, dedup };
+    opened.pages(&mut osis_crdt::Interner::new(), Some(&mut pages), want, &mut |p| {
+        // counted: tests read how many pieces streamed
+        let _s = osis_base::costs::span("apply: piece");
+        f(p);
+        Ok(())
+    }).map_err(|_| Error::Corrupt("a verified delta failed to decode again"))
+}
+
 /// A streamed piece's fragment.
 pub(super) fn piece_fragment(p: osis_crdt::Piece) -> Fragment {
     match p {
@@ -276,6 +322,7 @@ pub(super) fn each_piece(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &Comm
 /// frontiers and `Absorbed`. `want`: only the pages it names (the skeleton always).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stream_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &CommitId, ai: usize, delta: osis_crdt::Checked<'_>, dedup: &osis_crypto::Secret32, want: Option<osis_crdt::Want<'_>>, f: &mut dyn FnMut(&mut R, osis_crdt::Piece) -> Result<()>) -> Result<Option<Gives>> {
+    osis_base::costs::count("stream: roots", 1);
     let cell = RefCell::new(tx);
     let mut failed = None;
     let mut pages = SharedPages { tx: &cell, dedup };

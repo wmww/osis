@@ -141,39 +141,17 @@ const NOT_CANONICAL: Error = Error::Malformed("not canonical");
 /// so a decode-only read of bytes that changed fails, bounded, rather than trusting them.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stream<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, snapshot: bool, check: bool, want: Option<Want<'_>>, each: &mut dyn FnMut(Raw) -> Result<(), Error>) -> Result<Head, Error> {
-    check_root(bytes, pages.as_deref())?;
-    let top = as_array(Item::parse(bytes, &LIMITS)?)?;
-    let (n, sources, commits, frag, tail) = match (snapshot, top.tuple(), top.tuple()) {
-        (false, Some([n, s, c, f]), _) => (n, s, c, f, None),
-        (true, _, Some([n, s, c, f, fr, ab, fa])) => (n, s, c, f, Some((fr, ab, fa))),
-        (false, _, _) => return Err(Error::Malformed("delta arity")),
-        (true, _, _) => return Err(Error::Malformed("snapshot arity")),
-    };
-    let mut dec = Dec::new(cx, interner, pages);
-    dec.checking = check;
-    root_tables(&mut dec, sources, commits)?;
-    dec.streaming = Some((Track::new(), BTreeMap::new()));
-    let skeleton = decode_fragment(&mut dec, frag, true);
-    let mut found = dec.streaming.take().map(|x| x.1).unwrap_or_default();
-    let skeleton = skeleton?;
-    let (frontiers, absorbed, facts) = match tail {
-        Some((fr, ab, fa)) => snapshot_tail(&mut dec, fr, ab, fa)?,
-        None => Default::default(),
-    };
-    let nonce = nonce(n)?;
-    let wraps: BTreeMap<Vec<Step>, (WrapPath, Option<Stamp>)> = found.keys().map(|p| (p.clone(), (wrap_path(&skeleton, p), reset_at(&skeleton, p)))).collect();
+    let Root { mut dec, skeleton, mut found, head } = decode_root(bytes, cx, interner, pages, snapshot, check)?;
+    let wraps = wraps_of(&skeleton, &found);
 
     if !check {
         dec.fetched.clear();
-        let mut order: Vec<(Vec<Step>, Deferred)> = found.into_iter().collect();
-        order.sort_by_key(|(_, d)| d.order);
+        let order = in_order(found);
         each(Raw::Skeleton(skeleton))?;
-        for (path, d) in order {
-            let (w, e) = wraps.get(&path).ok_or(NOT_CANONICAL)?;
-            position(&mut dec, None, &d, (&path, want), w, e.as_ref(), each)?;
-        }
-        return Ok(Head { nonce, frontiers, absorbed, facts });
+        positions(&mut dec, &order, &wraps, want, each)?;
+        return Ok(head);
     }
+    let Head { nonce, frontiers, absorbed, facts } = head;
 
     // the root with the input's tables, streamed positions as written
     let mut enc = dec.checker(cx, found.iter().map(|(p, d)| (p.clone(), d.top.clone())).collect());
@@ -216,6 +194,105 @@ pub(crate) fn stream<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner
         return Err(NOT_CANONICAL);
     }
     Ok(Head { nonce, frontiers, absorbed, facts })
+}
+
+/// A root decoded (`decode_root`): the decoder holding its tables, the skeleton, the paged
+/// positions it left for streaming, and its tail.
+struct Root<'a> {
+    dec: Dec<'a>,
+    skeleton: Fragment,
+    found: BTreeMap<Vec<Step>, Deferred>,
+    head: Head,
+}
+
+/// Decodes the root of the delta at `bytes`: its tables, its skeleton and (a snapshot) its tail.
+fn decode_root<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, snapshot: bool, check: bool) -> Result<Root<'a>, Error> {
+    check_root(bytes, pages.as_deref())?;
+    let top = as_array(Item::parse(bytes, &LIMITS)?)?;
+    let (n, sources, commits, frag, tail) = match (snapshot, top.tuple(), top.tuple()) {
+        (false, Some([n, s, c, f]), _) => (n, s, c, f, None),
+        (true, _, Some([n, s, c, f, fr, ab, fa])) => (n, s, c, f, Some((fr, ab, fa))),
+        (false, _, _) => return Err(Error::Malformed("delta arity")),
+        (true, _, _) => return Err(Error::Malformed("snapshot arity")),
+    };
+    let mut dec = Dec::new(cx, interner, pages);
+    dec.checking = check;
+    root_tables(&mut dec, sources, commits)?;
+    dec.streaming = Some((Track::new(), BTreeMap::new()));
+    let skeleton = decode_fragment(&mut dec, frag, true);
+    let found = dec.streaming.take().map(|x| x.1).unwrap_or_default();
+    let skeleton = skeleton?;
+    let (frontiers, absorbed, facts) = match tail {
+        Some((fr, ab, fa)) => snapshot_tail(&mut dec, fr, ab, fa)?,
+        None => Default::default(),
+    };
+    let nonce = nonce(n)?;
+    Ok(Root { dec, skeleton, found, head: Head { nonce, frontiers, absorbed, facts } })
+}
+
+/// Per paged position, its wrap path and effective reset.
+type Wraps = BTreeMap<Vec<Step>, (WrapPath, Option<Stamp>)>;
+
+fn wraps_of(skeleton: &Fragment, found: &BTreeMap<Vec<Step>, Deferred>) -> Wraps {
+    found.keys().map(|p| (p.clone(), (wrap_path(skeleton, p), reset_at(skeleton, p)))).collect()
+}
+
+/// The paged positions in wire order.
+fn in_order(found: BTreeMap<Vec<Step>, Deferred>) -> Vec<(Vec<Step>, Deferred)> {
+    let mut order: Vec<(Vec<Step>, Deferred)> = found.into_iter().collect();
+    order.sort_by_key(|(_, d)| d.order);
+    order
+}
+
+/// Streams the paged positions decode-only, in wire order, the pages `want` names.
+fn positions(dec: &mut Dec, order: &[(Vec<Step>, Deferred)], wraps: &Wraps, want: Option<Want<'_>>, each: &mut dyn FnMut(Raw) -> Result<(), Error>) -> Result<(), Error> {
+    for (path, d) in order {
+        let (w, e) = wraps.get(path).ok_or(NOT_CANONICAL)?;
+        position(dec, None, d, (path, want), w, e.as_ref(), each)?;
+    }
+    Ok(())
+}
+
+/// Checked delta bytes with their root decoded once (`open_checked`): the skeleton, the tables
+/// and the paged positions, whose pages are read after at any positions (`Opened::pages`), as
+/// often as asked, the root never decoded again.
+pub struct Opened {
+    cx: DeltaCtx,
+    skeleton: Fragment,
+    head: Head,
+    tables: crate::wire::Tables,
+    order: Vec<(Vec<Step>, Deferred)>,
+    wraps: Wraps,
+}
+
+/// Opens checked delta bytes decode-only (`stream_checked`'s root): `pages` gives the page
+/// parameters.
+pub fn open_checked<'a>(bytes: Checked<'_>, cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Result<Opened, Error> {
+    let Root { mut dec, skeleton, found, head } = decode_root(bytes.0, cx, interner, pages, cx.kind == DeltaKind::Snapshot, false)?;
+    let wraps = wraps_of(&skeleton, &found);
+    Ok(Opened { cx: cx.clone(), skeleton, head, tables: dec.take_tables(), order: in_order(found), wraps })
+}
+
+impl Opened {
+    /// The root fragment with every streamed collection empty (`Piece::Skeleton`).
+    pub fn skeleton(&self) -> &Fragment {
+        &self.skeleton
+    }
+
+    /// The root's tail (a delta's: its nonce alone).
+    pub fn head(&self) -> &Head {
+        &self.head
+    }
+
+    /// Hands `each` the pages `want` names (`stream_checked_some`'s, the skeleton not again).
+    pub fn pages<'a>(&mut self, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, want: Want<'_>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<(), Error> {
+        let mut dec = Dec::new(&self.cx, interner, pages);
+        dec.checking = false;
+        dec.put_tables(std::mem::take(&mut self.tables));
+        let r = positions(&mut dec, &self.order, &self.wraps, Some(want), &mut |r| each(r.wrapped()));
+        self.tables = dec.take_tables();
+        r
+    }
 }
 
 /// Entry steps with their keys and the skeleton's creations (`Fragment::wrap`).

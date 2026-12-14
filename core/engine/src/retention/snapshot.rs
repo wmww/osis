@@ -1105,13 +1105,17 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
     })?;
     out.held = body_gives.is_some();
     out.facts = body_gives.flatten().map(|(_, abs, facts)| (facts, abs.into_iter().collect()));
-    let judge = |tx: &mut R, out: &mut CoveredBody, group: Fragment| -> Result<()> {
-        let (mut part, gives) = crate::apply::held_part_at(tx, s, sai, &group)?;
+    // the snapshot's root and tables decoded once, each group reading its own pages
+    let mut snap = crate::apply::PartAt::open(tx, s, sai)?;
+    let gives = snap.gives.clone();
+    let mut judge = |tx: &mut R, out: &mut CoveredBody, group: Fragment| -> Result<()> {
+        osis_base::costs::count("covered: groups judged", 1);
+        let mut part = snap.at(tx, &group)?;
         osis_base::costs::peak("covered: body group held", group.approx_bytes() as u64);
         out.part_bytes = out.part_bytes.saturating_add(part.approx_bytes() as u64);
         out.part_stamps.extend(stamps_of(&part));
         if !std::mem::replace(&mut out.judged, true) {
-            out.gives = gives;
+            out.gives = gives.clone();
         }
         let before = crate::engine::state::encode(&part)?;
         part.remove_writes(&|d| ix.holds(d));

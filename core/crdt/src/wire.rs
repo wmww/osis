@@ -143,7 +143,7 @@ pub(crate) fn as_array(v: Item) -> Result<List, Error> {
 }
 
 #[derive(Clone, Debug)]
-struct CommitEntry {
+pub(crate) struct CommitEntry {
     ts: Ts,
     src: Source,
     base: u64,
@@ -731,7 +731,25 @@ pub struct Dec<'a> {
     pub(crate) checking: bool,
 }
 
+/// A root's tables as a decoder holds them (`Dec::take_tables`).
+#[derive(Default)]
+pub(crate) struct Tables {
+    sources: Vec<Source>,
+    commits: Vec<CommitEntry>,
+}
+
 impl<'a> Dec<'a> {
+    /// Its tables, taken out.
+    pub(crate) fn take_tables(&mut self) -> Tables {
+        Tables { sources: std::mem::take(&mut self.sources), commits: std::mem::take(&mut self.commits) }
+    }
+
+    /// Reads against `t`, the tables of a root decoded before.
+    pub(crate) fn put_tables(&mut self, t: Tables) {
+        self.sources = t.sources;
+        self.commits = t.commits;
+    }
+
     pub(crate) fn new(cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Dec<'a> {
         let own = interner.intern(&cx.own);
         Dec { ts: cx.ts, own, range: cx.range, kind: cx.kind, sources: Vec::new(), commits: Vec::new(), interner, pages, fetched: Vec::new(), links_seen: Default::default(), depth: 0, streaming: None, checking: true }

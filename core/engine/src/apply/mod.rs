@@ -2733,51 +2733,98 @@ pub(crate) fn each_held_page<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: u
 }
 
 /// The held part of commit `id` on aspect `ai` at `at`'s positions (`Fragment::positions_at`), with
-/// what `each_held_piece` returns: its skeleton and the pages holding them (`PageIndex`, found
-/// by the first read of the part and kept per write of its record, `Core::decoded`), so a read
-/// costs the root and `at`'s pages, flat in the part's size.
+/// what `each_held_piece` returns: one read of `PartAt`.
 pub(crate) fn held_part_at<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize, at: &osis_crdt::Fragment) -> Result<(osis_crdt::Fragment, Option<Option<crate::engine::Gives>>)> {
-    let stored = if tx.st().ix.commits.get(id).is_some_and(|m| m.stripped(ai)) { None } else { tx.get_commit(id)?.and_then(|b| b.part(ai).cloned()) };
-    let stamp = tx.commit_stamp(id);
-    let mut kept = stored.as_ref().and_then(|p| tx.decoded().page_index(id, stamp, p));
-    // a paged part's index is stored beside it since its apply: a session streams no page to
-    // find the pages of a position
-    if kept.is_none()
-        && let Some(p) = &stored
-        && let Some(x) = stored_page_index(tx, id, ai)?
-    {
-        let x = Arc::new(x);
-        tx.decoded().keep_page_index(*id, stamp, p, x.clone());
-        kept = Some(x);
-    }
-    // a part with no pages is its skeleton: read decoded once per write of its record, not
-    // streamed whole at each read
-    if let Some(p) = &stored
-        && kept.as_ref().is_some_and(|k| k.unpaged())
-        && let Some(h) = tx.st().ix.commits.get(id).map(|m| m.header.clone())
-    {
-        let d = decoded_part(tx, &h, id, stamp, p)?;
-        let gives = match &*d {
-            Decoded::Snapshot(x) => Some((x.frontiers.clone(), x.absorbed.iter().map(|(c, t)| (*c, *t)).collect(), x.facts.clone())),
-            Decoded::Delta(_) => None,
-        };
-        return Ok((d.fragment().positions_at(at), Some(gives)));
-    }
-    let wanted = kept.as_ref().map(|k| k.wanted(at));
-    let want = wanted.as_ref().map(|w| move |path: &[osis_crdt::Step], x: &[usize]| w.wants(path, x));
-    let mut part = osis_crdt::Fragment::default();
-    let mut index = (stored.is_some() && kept.is_none()).then(osis_crdt::PageIndex::default);
-    let gives = each_held_page(tx, id, ai, want.as_ref().map(|w| w as osis_crdt::Want<'_>), &mut |_, p| {
-        if let Some(x) = &mut index {
-            x.add(&p);
+    let mut p = PartAt::open(tx, id, ai)?;
+    let f = p.at(tx, at)?;
+    Ok((f, p.gives))
+}
+
+/// The held part of commit `id` on aspect `ai`, open to be read at positions (`at`): its root
+/// and tables decoded once (`osis_crdt::Opened`), and each read fetching the pages holding its
+/// positions alone (`PageIndex`, found by the first read of the part and kept per write of its
+/// record, `Core::decoded`). A read costs its positions' pages, flat in the part's size, and a
+/// judgement reading many groups of positions decodes the root once
+/// (`retention::snapshot::covered_body`).
+pub(crate) struct PartAt {
+    /// What `each_held_piece` returns: `None` when no part is held, else a snapshot's frontiers
+    /// and `Absorbed`.
+    pub gives: Option<Option<crate::engine::Gives>>,
+    how: PartHow,
+}
+
+enum PartHow {
+    /// No part held.
+    None,
+    /// A part with no pages, or a stripped part's leftover: decoded whole.
+    Whole(osis_crdt::Fragment),
+    /// A paged part: its root, and its page index.
+    Paged { opened: Box<osis_crdt::Opened>, index: Arc<osis_crdt::PageIndex>, dedup: osis_crypto::Secret32 },
+}
+
+impl PartAt {
+    pub(crate) fn open<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<PartAt> {
+        let none = PartAt { gives: None, how: PartHow::None };
+        let Some((h, stripped)) = tx.st().ix.commits.get(id).map(|m| (m.header.clone(), m.stripped(ai))) else { return Ok(none) };
+        let Some(a) = h.aspects.get(ai) else { return Ok(none) };
+        if stripped {
+            let Some(l) = crate::retention::leftover::get(tx, &a.tid, &a.ak, id, ai)? else { return Err(Error::Corrupt("leftover missing")) };
+            return Ok(PartAt { gives: Some(l.gives), how: PartHow::Whole(l.fragment) });
         }
-        part.join(atomic::piece_fragment(p).positions_at(at));
-        Ok(())
-    })?;
-    if let (Some(p), Some(x), Some(_)) = (&stored, index, &gives) {
-        tx.decoded().keep_page_index(*id, stamp, p, Arc::new(x));
+        let Some(p) = tx.get_commit(id)?.and_then(|b| b.part(ai).cloned()) else { return Ok(none) };
+        let stamp = tx.commit_stamp(id);
+        let mut kept = tx.decoded().page_index(id, stamp, &p);
+        // a paged part's index is stored beside it since its apply: a session streams no page to
+        // find the pages of a position
+        if kept.is_none() {
+            let x = match stored_page_index(tx, id, ai)? {
+                Some(x) => x,
+                None => {
+                    let mut x = osis_crdt::PageIndex::default();
+                    each_held_page(tx, id, ai, None, &mut |_, piece| {
+                        x.add(&piece);
+                        Ok(())
+                    })?;
+                    x
+                }
+            };
+            let x = Arc::new(x);
+            tx.decoded().keep_page_index(*id, stamp, &p, x.clone());
+            kept = Some(x);
+        }
+        let index = kept.ok_or(Error::Corrupt("page index"))?;
+        // a part with no pages is its skeleton: read decoded once per write of its record, not
+        // streamed whole at each read
+        if index.unpaged() {
+            let d = decoded_part(tx, &h, id, stamp, &p)?;
+            let gives = match &*d {
+                Decoded::Snapshot(x) => Some((x.frontiers.clone(), x.absorbed.iter().map(|(c, t)| (*c, *t)).collect(), x.facts.clone())),
+                Decoded::Delta(_) => None,
+            };
+            return Ok(PartAt { gives: Some(gives), how: PartHow::Whole(d.fragment().clone()) });
+        }
+        let dedup = tx.st().dedup(&a.tid).ok_or(Error::Corrupt("dedup"))?;
+        // counted with its pages (`atomic::TxPages`)
+        osis_base::costs::count("stream: bytes", p.delta.len() as u64);
+        let (opened, gives) = atomic::open_stored(tx, &h, id, ai, checked(&p.delta), &dedup)?;
+        Ok(PartAt { gives: Some(gives), how: PartHow::Paged { opened: Box::new(opened), index, dedup } })
     }
-    Ok((part, gives))
+
+    /// The part at `at`'s positions.
+    pub(crate) fn at<R: Reads + ?Sized>(&mut self, tx: &mut R, at: &osis_crdt::Fragment) -> Result<osis_crdt::Fragment> {
+        match &mut self.how {
+            PartHow::None => Ok(osis_crdt::Fragment::default()),
+            PartHow::Whole(f) => Ok(f.positions_at(at)),
+            PartHow::Paged { opened, index, dedup } => {
+                let mut part = opened.skeleton().positions_at(at);
+                let wanted = index.wanted(at);
+                atomic::stream_opened(tx, opened, dedup, &|path: &[osis_crdt::Step], x: &[usize]| wanted.wants(path, x), &mut |p| {
+                    part.join(atomic::piece_fragment(p).positions_at(at));
+                })?;
+                Ok(part)
+            }
+        }
+    }
 }
 
 /// The root of the held part of commit `id` on aspect `ai`: its skeleton, no page read (a
