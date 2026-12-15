@@ -5,7 +5,7 @@
 The engine is the node's local state, and every read and judgement in it is a function of what it holds (commits, local records, the clock), never of arrival order or of who asked first. So every mutating call is one atomic transaction that undoes cleanly, and every derived value depends on exactly what it read: nothing is invalidated, queued or kept up to date by hand.
 
 ## Layering
-- osis-engine is the node's local state: identity, clock, writing and reads, receiving and applying, validity, retention, undo, events, role flows and rotation. Sync reads it only through `osis_engine::sync` (notes/sync-facade.md); osis, the sim and tests use it directly (notes/architecture.md).
+- osis-engine is the node's local state: identity, clock, writing and reads, receiving and applying, validity, retention, undo, events, role flows and rotation. Sync reads it through `Engine` methods, most of them the facade's (`osis_engine::sync`, notes/sync-facade.md; the count: notes/architecture.md §1); osis and tests use it directly.
 - The engine calls nothing of sync's: no hook, callback or queue. What sync needs the engine keeps in its own transactions, and sync follows the facade's values by `Effects`.
 
 ## Transactions and rollback
