@@ -5,11 +5,8 @@
 
 accesskit_android  third-party: accesskit's Android adapter
 ACTION_PROCESS_TEXT  third-party: Android
-ANativeWindow_fromSurface  third-party: Android NDK
-CursorAnchorInfo  third-party: Android
 EXTRA_PROCESS_TEXT  third-party: Android
 EXTRA_PROCESS_TEXT_READONLY  third-party: Android
-google_apis  third-party: Android emulator image
 Intent  third-party: Android
 OnBackInvokedCallback  third-party: Android
 PackageManager  third-party: Android

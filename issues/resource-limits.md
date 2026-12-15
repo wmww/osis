@@ -1,39 +1,30 @@
-# Resource limits unbuilt
-> Summary: Nothing bounds what a party can make a node hold: per-author volume (writes, role commits, a removed admin's backdated role commits, forks, amplified history entries) has a design (notes/resource-limits-design.md) waiting on Tess; node-wide holdings (connections, records, units, entries a peer brings) are charged to no payer, and where a fixed cap exists the cheapest party wins it: past `RECORD_BUDGET` a party proving fresh node things evicts every honest peer's record (repro below). What a peer-side design must give, what a parked design taught, and what a bound must not do.
+# Nothing bounds what a party can make a node hold
+> Summary: No bound on storage or memory that others force on a node. What authors sign has a design waiting on Tess (notes/resource-limits-design.md). What peers bring has none, and where a fixed cap exists strangers win it: fresh node things past `RECORD_BUDGET` evict honest peers' records.
 > Priority: low
 > Tags: security, sync, engine, tess-call
 
-Inputs are validated (`MAX_*` wire and decode bounds, notes/decode-bounds.md) and storage rules of the model stand (deposit budgets, the unread caps, `RECORD_BUDGET`); nothing bounds a node's total memory or storage. The places that grow with connections, units or held state are the per-connection state of transport and sessions, peer filters, streams' per-source rows, deposits and opens maps, loose records, blob waits, memos, and ephemeral commits a node reads.
-
-**Design for what authors force**: notes/resource-limits-design.md (each held byte charged to the party an admin would remove to stop it, one node total, a max-min level, deferral as never received). Open for Tess there (Questions): convergence when a node declines a payer above its level for good, deferral on things the user chose, whether a removed party's unlisted commits give, admins uncharged. The faces below are its cases; the peer side is not designed.
-
-**What a peer-side design must give.** A node operator sets one budget per resource (node configuration data); every holding is charged to some payer at a place in one structure, and past the budget the node sheds by one fair rule (which connection, source or entry goes, and how it is told), the same everywhere, with defaults derived from the configured total, never picked per place (notes/arbitrary-values.md). An honest peer on a slow link, and an honest group sharing with many peers, must keep making progress however many strangers connect.
-
-**A bound must leave every verdict a function of the held set.** The deleted peer budget charged what a peer brought that gave nothing held (unopened entries, carriers of pending commits, duplicates, stamps not under the head, role commits no pass applies) and its rows of entries not held, refused past a per-peer bound, and marked the source to pull again once a charged row went or an input moved. The mark was a guess at when the refused thing would matter: a lowering forgotten so could later become a fork's contested write with no input moving at the node lacking it, so nodes holding the same commits listed different forks (a forks property, deleted with it). A design that sheds must shed only what no verdict can come to read, or shed whole units (a source, a connection) whose loss reads as never having met them.
-
-**Lessons from the parked design** (fair shares over a payer tree, plus step slots for progress; reviewed three times, broke each time):
-- Slow honest links: slots held by slow links starve fast ones, and timing them out drops honest peers.
-- Share cost: computing max-min shares over a changing graph costs more than the change.
-- Capture: whoever can mint payers cheaply under a place (records, joiners, grantees) captures its share.
+Single inputs are bounded (notes/decode-bounds.md), totals are not. Tess's questions are at the end of the design note.
 
 ## Stranger records evict honest ones
-Past `RECORD_BUDGET` the least recently used record no connection holds goes, whoever it belongs to, so a party proving fresh node things evicts every honest peer's record: honest peers become first contacts (a reconnect costs O(shared) work, not O(change)), and what was waited for on them (spec/sync-set.md §3) or owed to them goes. Cause checked by a repro: `opens::repro_a_stranger_record_evicts_an_honest_one` (osis-sync `it`, ignored): "a stranger's record evicted the honest one". A 20 000-entry filter makes a 26 KB stranger record; at the format's largest filter (2^22 entries, about 10 MB) a few dozen such connections pass the 256 MiB default. spec/sync-opens.md Records states this as a limit, but nothing in the model wants it: a record that shares nothing competes with one holding opens. The eviction drops the record's members (sources of S, waits, complete passes and own self-removal "out" judged on them), owed acts, `acked_pos` and its spent credentials. Fix: records charged to who pays for them, so a record holding no open competes only with other strangers.
+Cause checked by a test (`opens::repro_a_stranger_record_evicts_an_honest_one`, osis-sync, ignored). Past `RECORD_BUDGET` the least recently used record with no connection goes, whoever it belongs to. A few dozen strangers with the largest filters fill the default. Honest peers then become first contacts, and what was waited for on them, or owed to them, is gone.
+
+Fix: charge a record to who pays for it, so that one sharing nothing competes only with other strangers.
 
 ## What a peer can make a node hold
-Nothing bounds per peer:
-- **Entries that give nothing**: a reader keeps every pulled entry that does not open yet (`Rank::Never` aside), carries a pending commit (its entry leaves after a pass, but a source still showing it keeps the pending copy: spec/commits.md §4 Pending storage; a bound must count that copy as the entry it was, or a source cycles entries through it, each pass freeing the entry's charge while the copy stays), or duplicates a held commit (read's judgement prunes the duplicate from the own store: spec/sync-judgement.md §3 Per blob, as spare), and a store keeps every role entry it opens on its own signature, valid or not. A peer reaching S can fill a node with junk that never opens or pends for good.
-- **Loose records** (`waits::Loose`, held in RAM): bounded only by the carriers above.
-- **Rows of entries not held** (spec/sync-judgement.md §4 Rows): a source listing made-up IDs grows a node's rows of it without bound, durably for a peer with a record.
-- **History entries naming unbacked epochs**: an unbacked epoch is carried in honest history adds while a held write names it (spec/keys.md §7), a pending one included (`Indexes::writes_at`), so a party that makes invalid rotations and pending writes naming them adds about 40 B per epoch to each history entry its holders write while those writes are held.
-- **Role commits**: every role commit brought is held whole (spec/history.md §12 Kept), whatever it gives (spec/validity.md §4 What gives). A party able to write role commits that no pass applies (a lowered writer, another side's writes beyond the contested one) grows every holder's storage.
+- Entries that never open, or that carry commits pending for good.
+- Records nobody needs, in memory (`waits::Loose`).
+- A row for every id a source lists, made up or not.
+- Unbacked epochs, carried in honest history adds.
+- Role commits no pass applies, held whole.
 
-## A removed admin's backdated role commits, and its forks cap the listing
-A removed admin can sign any number of role commits backdated before its removal. Each its remover did not list applies in the first pass and is dropped (some pass applies it), and each lowering of its remover is a fork (R, holder): both give (`Walk::gives`, `Sides::names`), so every node reading the thing logs each whole. `Osis::forks` lists at most `LIST_MAX` (64) open ones in commit ID order, so the flood pushes an open fork with no recorded side past the cap (counted, not listed).
+## A removed admin's backdated role commits
+It can sign any number dated before its removal. Every one the remover did not list is applied by some pass, so each reader logs it whole, and nothing after the removal stops the flood. Each lowering of the remover among them is also a fork.
+- **Storage**: what some pass applied is kept, though leaving all of it out would mostly read the same. Keeping only what the final passes applied is wrong (roles-model `what_some_pass_applied_gives`, `what_an_earlier_round_or_a_void_check_applied_gives`). The exact rule, "the reading without it differs", costs a walk per commit.
+- **Listing**: `Osis::forks` lists at most `LIST_MAX` open forks in id order, so a flood pushes real ones off the list. They are counted, not shown. Recorded sides always show. Direction: list those that flipped recently first.
+- **Work**: finding forks costs a walk per contestable removal, and telling k recorded sides up to k² switches per update.
 
-Storage: what gives over-keeps for logging: a part some pass applies matters only where a drop or verdict that stands read it. In the roles-model, B (admin) writes n grant writes backdated before Z's removal of B, which lists none: all n give, though leaving all n out reads alike. Narrower: the least set holding the settled walk's applied parts and each dropped lowering that the reading of a drop that stands needs, closed under the hops read by a kept part's verdict that stands. In random `tiny` worlds the excess grows with the history. Giving by the settled walk alone is wrong: roles-model `what_some_pass_applied_gives` (admins removing each other in a chain; B's removal of X applies in the first pass, drops X's removal of Z, and is then dropped by M's removal of B; without it Z is gone), nor by the settled walk's passes alone: a pass of an earlier round or a void check decides which trusted writes are void (roles-model `what_an_earlier_round_or_a_void_check_applied_gives`). No cheap rule between was found ("a lowering whose drops stand is free" lets a chain of lowerings ride on one part); exact is "the reading without it differs", a walk per commit.
-
-Forks: each R is held whole with whatever else its commit carries. A bound must not depend on arrival order (which R is kept) and must leave each node able to list and choose a side.
-
-For fork exclusion: F reads only parts signed with authority (spec/validity.md §5.4 Signed with authority), so a part no pass applies makes no fork and joins none (`sides::tests::junk_signed_with_no_authority_joins_no_fork`).
-
-Listing and detection, a face of issues/work-grows-past-change.md: finding forks walks once per contestable removal (no exact filter exists: notes/forks.md, Scan bound); detection (engine `sides::after_update`) reads every open fork. Telling recorded sides (`Paths::deciding`) costs a switch per untold side per round, and a round may tell only one (sides each needing the one before), so k sides cost up to k² switches per update; `fork_lowerings` runs it over every trusted lowering a fork may decide. `Engine::forks(max)` lists the first `LIST_MAX` in commit ID order and counts the rest; every recorded side is listed whatever the cap, so nothing hides silently. The cap is no parameter of the `osis` API or CLI. Options: the bound as a parameter of `Osis::forks`, or listing the recently flipped candidates first as detection does.
+## What a design for peers must give
+- One budget per resource, set by the operator, with every holding charged to someone and one rule for what goes first.
+- Slow honest links and large honest groups keep making progress however many strangers connect.
+- **Every verdict stays a function of what is held.** A deleted peer budget broke this: it refused entries and guessed when to ask again, so nodes holding the same commits listed different forks. Shed only what no verdict can come to read, or a whole connection.
+- A design with fair shares over a tree of payers was parked after three reviews. Slow links starved fast ones, the shares cost more than the change, and whoever could make payers cheaply took the share.
