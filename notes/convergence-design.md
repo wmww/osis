@@ -47,4 +47,4 @@ A part excluded by a fork side is pending, never invalid, so its entries and row
 Faces still diverging: issues/diverged-while-held.md, issues/covered-drop-final.md, issues/sync-unbuilt.md.
 
 ## Models
-core/test/tla/converge (its README): `Converge` (rows and judging again, against the old final refusals, each of which diverges), `Incarnation`, `Routes`, and `Unjudged` (notes/pending.md). Not modelled: several bodies or stores, asks by ID, forks.
+Retired but for `Unjudged` (notes/testing.md, Retired models): `Converge` (rows and judging again, against the old final refusals, each of which diverges), `Incarnation`, `Routes`, and `Unjudged` (notes/pending.md). Not modelled: several bodies or stores, asks by ID, forks.

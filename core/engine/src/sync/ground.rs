@@ -7,7 +7,7 @@
 //! holds nothing passes to its thing's). Durable, so a stand of "logged again once" compares the mark it was taken
 //! at with the mark now and a restart is no change of ground.
 //! Invariant (convergence): an input of a body's verdict arriving or falling here after this node
-//! logged it again lets it log once more (the Converge model's `GroundInputs`).
+//! logged it again lets it log once more.
 
 use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;

@@ -4,8 +4,8 @@
 //! **Principle:** every node pulls each member of a connection's shared set from its peer by one
 //! stream over that peer's node log; a push only continues a pull, and a gap is repaired by
 //! reading again, never by trusting order. A position is stored only once what it covers is
-//! applied, so a lost or replayed message costs a re-read, never a wrong view (model:
-//! core/test/tla/net/NetStream.tla; each `SN_*` rule names its function here).
+//! applied, so a lost or replayed message costs a re-read, never a wrong view (retired
+//! model: NetStream, notes/testing.md, Retired models).
 //!
 //! Both sides of a connection serve (`serve`: answering Pulls and Fetches, pushing under
 //! `follow`) and pull (`pull`: Pulls, joins, applying in order, fetching bodies one source at a
@@ -462,7 +462,7 @@ impl Streams {
     /// Whether the source on `conn` is caught up on S (spec/sync-status.md §1): this side's
     /// stream of S there at the stream or outdated (the source serves it nothing more than
     /// it pushes), its last reply the end, no gap, no reply or push of S in hand and no Pull out
-    /// (spec/sync-streams.md §4; `SN_rearm`), and the peer followed this side's stream with
+    /// (spec/sync-streams.md §4), and the peer followed this side's stream with
     /// every event of S logged here pushed and reported applied.
     pub fn caught_up(&self, conn: ConnId, s: &Unit) -> bool {
         self.caught.contains(&conn) && !self.busy.set.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| (p.stands(s) && !p.joining(s)) || self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))

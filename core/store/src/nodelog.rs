@@ -13,7 +13,7 @@
 //!   nothing costs nothing. A store restored from a backup, or a copy running beside the
 //!   original, is told apart by exactly this: its next append ends the old incarnation at the
 //!   position it holds, so a cursor past that from the lost store, or naming a sibling's
-//!   incarnation, is on no history this store has (`Valid` of core/test/tla/net/NetStream.tla).
+//!   incarnation, is on no history this store has.
 //!
 //! Rows, all catalog rows under `kind::LOG`:
 //! `m` meta (cursor key, current incarnation, end position); `n` the ended incarnations;

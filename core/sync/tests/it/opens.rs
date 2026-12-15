@@ -902,7 +902,7 @@ fn a_served_out_report_taken_back_does_not_count() {
 
 // spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
 // spec/sync-streams.md §4 (Outdated members: told outdated again as what it is served grows); Routes
-// RT_grows: the superseding entries of an open outdated at s0 grow (a concurrent rotation superseding s0,
+// the superseding entries of an open outdated at s0 grow (a concurrent rotation superseding s0,
 // logged before it could be judged one), its credential and the head as they were: the member is
 // told outdated again, so its peer joins again from where it stands and takes the entry its stream
 // passed (failed while an outdated open's service was judged once, from its credential alone).
@@ -930,7 +930,7 @@ fn an_outdated_member_whose_superseding_entries_grow_is_told_outdated_again() {
     assert!(k.moved.iter().any(|m| matches!(m, Moved::Outdated(c, s) if *c == adv.peer && *s == K)), "told outdated again: {:?}", k.moved);
 }
 
-// spec/sync-opens.md §6 (outdated); Routes RT_grows (randomized differential): over random moves of what
+// spec/sync-opens.md §6 (outdated) (randomized differential): over random moves of what
 // decides the superseding entries, of the head and of which epochs are held, an outdated member's service
 // is always the one its credential's epoch and the superseding entries held now give, and every move of
 // it is told (failed while an outdated open kept the service it was first judged at).
@@ -3701,7 +3701,7 @@ fn changes_named_on_a_lost_connection_are_named_again() {
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
 }
 
-// spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now); Routes RT_grows,
+// spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
 // the engine's half of `Creds::superseding`: node 2 reads t; node 0 rotates t while node 2 is away.
 // When the rotation reaches node 2, the superseding entries of each epoch it supersedes grow there
 // (`Engine::superseding_mark`), and `Engine::superseding_marks`, which makes t due so outdated opens are judged

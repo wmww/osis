@@ -61,7 +61,7 @@ Independent oracles in core/test/, written from spec/ and never from code; the i
 - **crdt-model**: the reference CRDT (notes/crdt.md, Reference model), oracle of osis-crdt's default tests.
 - **roles-model**: the role rules along stated paths (its README; findings: notes/reference-models.md), oracle of osis-perm's `paths::` differentials. Its own searches run when it changes.
 - **TLA+** (core/test/tla/): built to settle a design question, and kept only while that question is open. Each module's README gives its instances, assumptions and results, and each keeps a negative control that must fail. Run `core/test/tla/run.sh <module> [cfg...]` when a model or its spec sections change; more than one worker goes through `tools/heavy`.
-- **Retired models** that notes cite by name are in git: held-model at `a3678cccca`, the TLA modules rotation, depcarry, depjoint and others at `c4f50a4a23^`, OpensVerdict and OpensLevels at `5ddcce8e71`.
+- **Retired models** that notes cite by name are in git: held-model at `a3678cccca`, the TLA modules rotation, depcarry, depjoint and others at `c4f50a4a23^`, OpensVerdict and OpensLevels at `5ddcce8e71`, NetStream, NetShared, OpensRestore, OpensWants, Converge, Incarnation and Routes at `296dcb546f`.
 
 A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, departures inside a holder, `until` in rotation, link keys, `secrets.0` compaction.
 

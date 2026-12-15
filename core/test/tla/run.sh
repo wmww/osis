@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved, netstream1, netstream2, netstream3, netstream4, netshared, opensrestore, openswants
+#   <module>: unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved
 #   no cfg: the module's instances listed below (each module under 3 min at
-#   one worker, but netstream1-4: the stream model's instances in four parts,
-#   each one tools/heavy hold, S_restore alone in the first at about 550 s);
+#   one worker);
 #   with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
 #   below. Modules of one directory run one after another: two at once there
@@ -164,22 +163,6 @@ instances=(
   "rosterserved keys RosterServed RSC_saw.cfg fail:NoLaterSaw"   # open finding: an admin told of an end it cannot hand on writes a grant a node not told serves to the removed one
   "rosterserved keys RosterServed RSC_key.cfg fail:NoLater"      # negative control: served by possession of the roster's key
   "rosterserved keys RosterServed RSC_silent.cfg fail:Learns"    # negative control: an ended holder is told nothing
-  "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
-  "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
-  "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
-  "converge converge Converge CVC_letgo.cfg fail:temporal"    # negative control: a role commit let go as giving nothing is forgotten, never fetched once it gives
-  "converge converge Converge CVC_record.cfg fail:temporal"   # today: a drop under a cover stays while the cover is held, purged replacer or not
-  "converge converge Converge CVC_relog.cfg fail:temporal"    # adversary: logging again bounded, a Delete on stale inputs: the deleter turns take with no row and no route
-  "converge converge Converge CVC_relog_first.cfg fail:temporal" # ... even with every input a Delete reads first at the source: the holder spent its logging before the input reached it
-  "converge converge Converge CV_relog_ground.cfg pass"       # ... with that, and any input moving at the holder a change of ground
-  "converge converge Converge CVC_relog_groundonly.cfg fail:temporal" # ... the ground rule without inputs first
-  "incarnation converge Incarnation IN_record.cfg pass"          # incarnation rule: an acknowledged statement counts only against the record incarnation it was taken under; a restore with no cursor in play states again; a restart never does (Cheap)
-  "incarnation converge Incarnation INC_record.cfg fail:temporal" # today: detection by cursor alone, none in play: the lost statement is never sent again
-  "incarnation converge Incarnation INC_counter.cfg fail:temporal" # negative control: a plain record write counter: a write after the restore reaches the lost position
-  "incarnation converge Incarnation IN_unit.cfg pass"            # a source that drops S and keeps it again: a position of another unit-log incarnation lists from the start
-  "incarnation converge Incarnation INC_unit.cfg fail:temporal"  # negative control: resumed from the stored position, the view keeps what the source no longer shows
-  "incarnation converge Incarnation IN_class.cfg pass"           # a stub widening to reader: the class is part of what a position counts against
-  "incarnation converge Incarnation INC_class.cfg fail:temporal" # negative control: kept position, the entries a stub was not served are never shown
   "unjudged converge Unjudged UJC_keep.cfg fail:temporal"     # negative control: an unjudged entry kept while it cannot judge it: kept for good once its logger withdraws it
   "unjudged converge Unjudged UJC_shown.cfg fail:temporal"    # rejected: dropped once no source shows it: two readers holding it show it to each other for good
   "unjudged converge Unjudged UJ_shown_hide.cfg pass"         # ... a reader showing an entry only once it judged it
@@ -203,82 +186,6 @@ instances=(
   "unjudged converge Unjudged UJ_part_now_src.cfg pass"       # ... an unjudged entry leaving at once (any grace)
   "unjudged converge Unjudged UJ_part_now_local.cfg pass"     # ... a local input
   "unjudged converge Unjudged UJC_part_only.cfg fail:temporal" # premise: a blob whose every part the reader holds lies outside its closure is fetched and dropped for good
-  "routes converge Routes RT_loser.cfg pass"                # routes rule: a frontier drop under an epoch the holder lacks, read through the copy at its certificate epoch
-  "routes converge Routes RT_winner.cfg pass"               # ... a write making the holder's void grant stand, under an epoch it takes only after
-  "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, logged under the covering rotation's epoch
-  "routes converge Routes RT_grows.cfg pass"                # ... an entry that becomes ending after it was logged
-  "routes converge Routes RTC_unread.cfg fail:temporal"     # today: no copy on the unit's own thing
-  "routes converge Routes RTC_alone.cfg fail:temporal"      # today: no copy; the removal's body is under an epoch the holder lacks
-  "routes converge Routes RTC_newest.cfg fail:temporal"     # negative control: the copy at the newest epoch boxed to the holder, which the winner takes only after
-  "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential keyed on the rotations alone: a copy logged after the close never reopens
-  "routes converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
-  "netstream1 net MCStream S_restore.cfg pass"
-  "netstream2 net MCStream S_loss.cfg pass"
-  "netstream2 net MCStream S_oneway.cfg pass"
-  "netstream2 net MCStream S_live.cfg pass"
-  "netstream2 net MCStream S_lostans.cfg pass"     # a server lacking the requester's statement (an answer lost with a drop): the refused join named again settles
-  "netstream2 net MCStream SN_lostans.cfg fail:temporal" # negative control: a join refused while l is a member left unjoined
-  "netstream3 net MCStream S_join.cfg pass"
-  "netstream3 net MCStream SN_inc.cfg fail"
-  "netstream3 net MCStream SN_copies.cfg fail"
-  "netstream3 net MCStream SN_infer_lit.cfg fail"
-  "netstream3 net MCStream SN_infer_knew.cfg fail"
-  "netstream3 net MCStream SN_joindur.cfg fail"
-  "netstream3 net MCStream SN_cursor.cfg fail"
-  "netstream3 net MCStream SN_gate.cfg fail"
-  "netstream3 net MCStream SN_bothpull.cfg fail"
-  "netstream3 net MCStream SN_rearm.cfg fail"
-  "netstream3 net MCStream SN_stmtkept.cfg fail:CaughtUpHolds" # negative control: a close lost with a drop is never stated again
-  "netstream3 net MCStream SN_naming.cfg fail:CaughtUpHolds" # finding (issues/record-own-statements.md): a record restored from before its own acknowledged open, the spec as written
-  "netstream4 net MCStream S_copies.cfg pass"
-  "netstream4 net MCStream SN_leftvoid.cfg fail:PresenceSound" # control: a member that left keeps its position past a reply from the start (LeftVoid off)
-  "netstream4 net MCStream SN_history.cfg fail"
-  "netstream4 net MCStream SN_listdels.cfg fail"
-  "netstream4 net MCStream SN_servehalf.cfg fail"   # negative control: caught up from the pulling half alone (CaughtUpServed)
-  "netstream4 net MCStream SN_applied.cfg fail"     # negative control: served to the end counted before the peer's Applied
-  "netstream4 net MCStream SN_pres.cfg fail"        # finding: only a trimmed listing replaces presence (the spec as written)
-  "netstream4 net MCStream SN_trim.cfg fail"        # negative control: no trimmed reply below the deletion horizon (PresenceSound)
-  "netstream4 net MCStream SN_echotold.cfg fail:PresenceSound" # negative control: an applied send counts though the requester took it not and told nothing (PresenceSound)
-  "netstream4 net MCStream SN_echocount.cfg fail:PresenceComplete" # negative control: the filter without counting applied sends (PresenceComplete)
-  "netstream4 net MCStream SN_echodurable.cfg fail:PresenceComplete" # negative control: the peer's count kept across connections (PresenceComplete)
-  "netstream4 net MCStream SN_echoanchor.cfg fail:PresenceSound" # negative control: no anchor, b restored from before it took the entry is counted holding it (PresenceSound)
-  "netstream4 net MCStream SN_echocheck.cfg fail:PresenceSound" # negative control: the held anchor replaced before a reply checked it (PresenceSound)
-  "netstream4 net MCStream SN_echowait.cfg fail:PresenceSound" # negative control: a waiting anchor carried across connections, its counts taken at once (PresenceSound)
-  "netstream4 net MCStream S_reportwin.cfg pass"      # every applied page reports, a listing's too
-  "netstream4 net MCStream SN_reportwin.cfg fail:PresenceComplete" # negative control: a listing reports at its end and the server counts its newest page alone (PresenceComplete)
-  "netshared net MCShared T_cred.cfg pass"
-  "netshared net MCShared T_gain.cfg pass"
-  "netshared net MCShared T_remove.cfg pass"
-  "netshared net MCShared T_recloss.cfg pass"
-  "netshared net MCShared T_copies.cfg pass"
-  "netshared net MCShared T_hostile.cfg pass"
-  "netshared net MCShared T_until.cfg pass"
-  "netshared net MCShared T_follow.cfg pass"
-  "netshared net MCShared T_followdrop.cfg pass"
-  "netshared net MCShared T_followrem.cfg pass"
-  "netshared net MCShared T_live.cfg pass"
-  "netshared net MCShared TN_untilack.cfg fail"
-  "netshared net MCShared TN_tag.cfg fail"
-  "netshared net MCShared TN_until.cfg fail"
-  "netshared net MCShared TN_genbase.cfg fail"
-  "netshared net MCShared TN_report.cfg fail"
-  "netshared net MCShared TN_cursorrep.cfg fail"
-  "netshared net MCShared TN_stmtkept.cfg fail:RuleHolds" # negative control: a close lost with a drop is never stated again
-  "netshared net MCShared TN_fresh.cfg fail:RuleHolds"    # negative control: a filter arrival's new entries untested
-  "netshared net MCShared TN_naming.cfg fail:RuleHolds"   # finding (issues/record-own-statements.md): an acknowledgement lost with a drop, the open stated again, the spec as written
-  "opensrestore opens OpensRestore OR_tester.cfg pass"            # spec/sync-opens.md §3: a statement unacknowledged from the step that makes it, a statement made and a Hit accepted counted in the position, a whole filter on a base not held tested whole: the tester's record restored, a connection lost
-  "opensrestore opens OpensRestore OR_shower.cfg pass"            # ... the shower's record restored
-  "opensrestore opens OpensRestore ORC_unacked.cfg fail:Good"     # negative control: only a verdict that is not the acknowledged one is stated: an answer lost leaves the peer holding the open
-  "opensrestore opens OpensRestore ORC_owncount.cfg fail:Good"    # negative control: a statement made moves no position: the tester restored from before one resumes its record
-  "opensrestore opens OpensRestore ORC_count.cfg fail:Good"       # negative control: a proof added moves no position: the shower restored from before it, the tester's proof one-sided
-  "opensrestore opens OpensRestore ORC_whole.cfg fail:Good"       # negative control: a whole filter tests nothing anew: the tester restored from before an addition never tests its credential
-  "opensrestore opens OpensRestore ORC_wholeowes.cfg fail:Good"   # negative control: ... though a side behind its peer's position tests everything again: no position moved
-  "opensrestore opens OpensRestore ORC_drop.cfg fail:Stable"      # rejected: a side behind its peer's position restates and the peer drops its statement: a lost answer unshares what was right
-  "opensrestore opens OpensRestore ORC_replace.cfg fail:Cheap"    # rejected: ... the peer keeping it until restated: a lost Hit answer restates an open acknowledged and unchanged
-  "openswants opens OpensWants OW_pos.cfg pass"                   # spec/sync-opens.md §4 Wanted: a thing wanted no more moves the log's end, and a record told only below it is named the wanted things whole: connections lost, answers read and not written
-  "openswants opens OpensWants OWC_none.cfg fail:Good"            # negative control: named wanted no more on the connection up alone: lost with it, or never named while away, the peer keeps the ask
-  "openswants opens OpensWants OWC_away.cfg fail:Good"            # negative control: the whole naming owed only for a thing that went with no connection: one named wanted no more on a connection lost keeps its ask
-  "openswants opens OpensWants OWC_always.cfg fail:Cheap"         # rejected: every take names the wanted things whole: a reconnect names what the peer acknowledged
 )
 
 module=${1:-}
@@ -289,7 +196,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|netstream1|netstream2|netstream3|netstream4|netshared|opensrestore|openswants [cfg...]" >&2
+  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved [cfg...]" >&2
   exit 2
 fi
 

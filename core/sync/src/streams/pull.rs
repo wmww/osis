@@ -343,7 +343,7 @@ pub(super) struct Pulling {
     wants: BTreeMap<Id, WantOut>,
     /// A reply on this connection checked the source's anchor (`Place::anchor`).
     checked: bool,
-    /// SN_echowait: a newer anchor an Applied of the source gave before that check, with the
+    /// A newer anchor an Applied of the source gave before that check, with the
     /// entries the Applieds since counted it holding. They stand once the check comes on this
     /// connection, and end with it: a count stands only on an anchor checked on the connection
     /// that counts it.
@@ -409,7 +409,7 @@ impl Pulling {
         }
     }
 
-    /// SN_rearm, the connection's part: the last reply at the end, no Pull out (a change
+    /// The connection's part: the last reply at the end, no Pull out (a change
     /// announced during one denies it), no gap and no reply in hand. A push in hand keeps only
     /// the members it carries from caught up (`in_hand`).
     pub(super) fn caught_up(&self) -> bool {
@@ -936,7 +936,7 @@ impl Streams {
     /// Refusals told and the Applied owed sent: whether an Applied went.
     fn report(&mut self, ctx: &mut Ctx, conn: ConnId) -> bool {
         // the Applied reports every message before it: each entry their `Added` events carried
-        // that this node no longer holds is told first (SN_echotold), as 14 unless a refusal of
+        // that this node no longer holds is told first, as 14 unless a refusal of
         // it was told since the last Applied
         let Some(p) = self.pull.get(&conn) else { return false };
         let untold: Vec<(Unit, BlobId)> = match p.applied_owed {
@@ -1106,7 +1106,7 @@ impl Streams {
         for (s, generation) in &asked {
             let Some(j) = p.joins.get_mut(s).filter(|j| j.generation == *generation) else { continue };
             match joins.get(s) {
-                // still in pages: name it again from its own cursor (SN_joindur)
+                // still in pages: name it again from its own cursor
                 Some(Some(c)) if !r.whole => j.cursor = Some(c.clone()),
                 // not shared there, S still a member here: the source had not read this side's
                 // statement naming S (its own ending S would have come first). Only a statement
@@ -1745,7 +1745,7 @@ impl Streams {
 
     /// Applies one message: what each source holds (`known`: a row per entry shown, keeping its
     /// announcement where this node neither holds nor tombstoned it; a deletion only says the source no longer holds it, a head names its
-    /// step), then the cursor stored (SN_cursor: only now), joins moved, and an Applied when asked
+    /// step), then the cursor stored (only now), joins moved, and an Applied when asked
     /// (spec/sync-streams.md §4 Applying, Reports); for a record source all in one transaction.
     fn apply(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = ctx.shared.members(conn).keys().copied().collect();
@@ -1860,7 +1860,7 @@ impl Streams {
         // S from the start lists the incarnation whole: its began event moves nothing.
         let began: BTreeSet<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Began) && members.contains(s) && !listing.as_ref().is_some_and(|l| l.contains_key(s)) && !join_listing.contains_key(s)).map(|(s, _)| *s).collect();
         // where this node stands once the message applied: each entry it carried held is counted
-        // by the source from the Applied reporting it (SN_echocount), held as sent with where
+        // by the source from the Applied reporting it, held as sent with where
         // this node stood; one not held is told now (a message asking no report reports nothing)
         let (end, _) = match ctx.store.log_bounds() {
             Ok(b) => b,
@@ -2015,7 +2015,7 @@ impl Streams {
                 Err(e) => return self.failed(Err(e.into())),
             }
         }
-        // SN_echowait: the counts that waited for the check stand, but what this reply shows of
+        // the counts that waited for the check stand, but what this reply shows of
         // the source since (a deletion, a listing's end) overrides them
         if let Some((_, counts)) = waiting {
             let deleted: BTreeSet<(Unit, BlobId)> = batch.events.iter().filter_map(|(s, e)| if let Event::Deleted(b) = e { Some((*s, *b)) } else { None }).collect();
@@ -2094,7 +2094,7 @@ impl Streams {
     /// or tombstoned here under members, each counted present there as its stream showing it
     /// would be. A record source's counts stand on the anchor its Applied gave (none: no count
     /// there), in one transaction with it: held at once where a reply on the connection checked
-    /// the one held or none is, else waiting with it for that check (SN_echowait).
+    /// the one held or none is, else waiting with it for that check.
     pub(super) fn count_now(&mut self, ctx: &mut Ctx, conn: ConnId, sent: Vec<(Unit, BlobId)>, anchor: Option<Cursor>) {
         let src = self.source(ctx.shared, conn);
         let mut ops = Vec::new();

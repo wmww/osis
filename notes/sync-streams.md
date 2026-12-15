@@ -1,7 +1,7 @@
 # Sync: streams
 > Summary: osis-sync's `streams` module: what is kept per source, when entries are wanted and fetched, reports and caught up, no entry sent twice, refusals and full stores, reading a unit from the start.
 
-Spec: spec/sync-streams.md §3-§5. Model: core/test/tla/net/NetStream.tla, whose rules name their functions. Principle and state: the module doc of core/sync/src/streams/mod.rs.
+Spec: spec/sync-streams.md §3-§5. Retired model: NetStream (notes/testing.md, Retired models). Principle and state: the module doc of core/sync/src/streams/mod.rs.
 
 **One rule for state**: what a connection is doing goes with the connection. What the peer has, and where this node stands in its log, is the peer record's. So a reconnect touches nothing per unit.
 

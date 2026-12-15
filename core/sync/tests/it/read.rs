@@ -1394,7 +1394,7 @@ fn a_logging_again_waits_for_every_role_commit_held() {
 
 // spec/sync-judgement.md §4 (Inputs first): a delete toward K waits while K's stream shows an
 // entry of S this node wants and lacks (a purge of the cover's replacer, say), and goes once it
-// holds it (Converge `InputsFirst`, against CVC_relog_groundonly).
+// holds it.
 #[test]
 fn a_delete_waits_while_its_source_shows_an_entry_wanted() {
     let mut w = W::new();

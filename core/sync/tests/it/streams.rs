@@ -1,8 +1,7 @@
 //! Streams alone (osis_sync::streams): two sides over real stores, each serving and pulling
 //! over one connection whose frames go through the real codec; the shared set, the engine's
 //! opening and the fabric scripted. One test per rule of spec/sync-streams.md §3-§5 it implements,
-//! each `SN_*` control of core/test/tla/net/NetStream.tla named on its test, and costs at n and
-//! 10n.
+//! and costs at n and 10n.
 
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{BlobId, Tid, Time};
@@ -630,7 +629,7 @@ fn listed_then_pushed() {
     assert!(p.b.streams.known().present(&s, &y));
 }
 
-// spec/sync-streams.md §4 (Stream: both sides pull), SN_bothpull: whoever dialed, each side pulls
+// spec/sync-streams.md §4 (Stream: both sides pull): whoever dialed, each side pulls
 // the other.
 #[test]
 fn both_sides_pull() {
@@ -646,7 +645,7 @@ fn both_sides_pull() {
 }
 
 // spec/sync-streams.md §4 (Applying: a message applies as its rows, Reports), spec/sync-judgement.md
-// §4 (What a source holds: a row per entry shown, its body fetched by its want), SN_cursor: a body
+// §4 (What a source holds: a row per entry shown, its body fetched by its want): a body
 // announced without bytes is a row once its message applies, the cursor stored and reported with
 // it; S is not caught up there until the body is fetched.
 #[test]
@@ -799,7 +798,7 @@ fn a_first_sync_judges_each_unit_a_bounded_number_of_times() {
     assert!(small > 0 && large * 3 <= small * 30, "{small} at n, {large} at 10n");
 }
 
-// spec/sync-streams.md §4 (Pushes: seq), the storm-489005 scenario, SN_rearm: a lost push is
+// spec/sync-streams.md §4 (Pushes: seq), the storm-489005 scenario: a lost push is
 // noticed by the next Stream's seq; the requester applies none after it, is not caught up, and
 // reads again from its stored cursor, ephemeral entries listed again.
 #[test]
@@ -835,7 +834,7 @@ fn lost_push_read_again_by_seq() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
-// spec/sync-streams.md §4 (Reading: filtered by the connection's shared set), SN_gate: a member the
+// spec/sync-streams.md §4 (Reading: filtered by the connection's shared set): a member the
 // server no longer shares gets no later event.
 #[test]
 fn served_by_the_shared_set_now() {
@@ -851,7 +850,7 @@ fn served_by_the_shared_set_now() {
     assert!(p.sent_by_a(43).iter().all(|m| matches!(m, Msg::Stream(st) if st.events.iter().all(|(x, _)| *x != s.name()))));
 }
 
-// spec/sync-streams.md §3 (Cursor: one naming no position of this history), SN_inc, SN_copies:
+// spec/sync-streams.md §3 (Cursor: one naming no position of this history):
 // a cursor from another store's log is no cursor: every member from the start, whole.
 #[test]
 fn a_cursor_of_another_history_lists_whole() {
@@ -872,7 +871,7 @@ fn a_cursor_of_another_history_lists_whole() {
     assert!(!r.whole && r.events.is_empty());
 }
 
-// spec/sync-streams.md §3 (Cursor: a restart keeps the incarnations before it), SN_history: after
+// spec/sync-streams.md §3 (Cursor: a restart keeps the incarnations before it): after
 // a store restart, a cursor from before it resumes; no listing from the start.
 #[test]
 fn a_restart_honours_earlier_cursors() {
@@ -890,7 +889,7 @@ fn a_restart_honours_earlier_cursors() {
 }
 
 // spec/wire.md §11.2 (Pull: whole), spec/sync-streams.md §3 (Node log: a listing from the start is
-// the live set and recent deletions), SN_listdels: a whole reply carries the deletion events the
+// the live set and recent deletions): a whole reply carries the deletion events the
 // log holds, so a requester that knew the entry learns it left.
 #[test]
 fn a_whole_listing_carries_deletions() {
@@ -906,7 +905,7 @@ fn a_whole_listing_carries_deletions() {
 }
 
 // spec/sync-streams.md §4 (Applying: a listing never treats an absent entry as deleted, except
-// one from the start read to its end), SN_infer_lit, SN_infer_knew: a trimmed whole listing
+// one from the start read to its end): a trimmed whole listing
 // replaces what the source holds as present, and leaves the requester's own store alone.
 #[test]
 fn absence_is_no_deletion_but_from_the_start() {
@@ -970,9 +969,9 @@ fn a_first_pull_crossing_an_open_names_no_position_for_it() {
     assert!(Shared::reported(&p.a.open, C2, &s).is_some(), "S's position, its join named");
 }
 
-// spec/sync-streams.md §4 (Joining: a join in pages keeps its own position), SN_joindur, and
+// spec/sync-streams.md §4 (Joining: a join in pages keeps its own position), and
 // spec/sync-streams.md §4 (Reports: a join's own until the message merging it is
-// covered), SN_lostolder.
+// covered).
 #[test]
 fn a_join_in_pages_keeps_its_position() {
     let mut a = Side::new(1);
@@ -3296,7 +3295,7 @@ fn deliver(to: &mut Side, now: u64, f: Frame) {
 }
 
 // spec/sync-streams.md §4 (Applying: a listing from the start replaces what the source holds as
-// present, trimmed or not, once read to its end), NetStream S_pres/SN_pres: a source restored
+// present, trimmed or not, once read to its end): a source restored
 // from before an entry answers the stored cursor (naming no position of its history) from the
 // start, a whole listing not marked trimmed, in pages; a connection
 // lost after the first page stores no cursor of the listing, so the next connection lists from
@@ -3377,7 +3376,7 @@ fn a_join_from_the_start_replaces_presence() {
 }
 
 // spec/sync-streams.md §4 (Reports: a server counts what it sent held once an Applied reports it
-// and nothing told it not held, and is served no Added of it back), NetStream S_echo: an entry b takes from a is counted held at a from b's Applied, and b's
+// and nothing told it not held, and is served no Added of it back): an entry b takes from a is counted held at a from b's Applied, and b's
 // stream never carries it back, at n and 10n; what b does not keep it tells, and a counts it not.
 #[test]
 fn an_entry_taken_is_counted_held_and_never_streamed_back() {
@@ -3406,7 +3405,7 @@ fn an_entry_taken_is_counted_held_and_never_streamed_back() {
 }
 
 // spec/sync-streams.md §4 (Reports: an Applied's anchor, a Pull naming one of no position of the
-// server's history answered from the start), NetStream S_echorestore / SN_echoanchor: b takes x
+// server's history answered from the start): b takes x
 // from a, and a counts it held there from b's Applied; b's store is restored from a backup taken
 // before, its record kept, a's cursor of b's log still naming a position there (b's stream
 // carried nothing since). a's first Pull names the anchor b gave, which the restored history
@@ -3434,7 +3433,7 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
 }
 
 // spec/sync-opens.md §6 (Positions: a position kept only against the history it was taken in),
-// NetStream SN_leftvoid: as above, with a second unit L whose y b took; on the reconnect L leaves
+// as above, with a second unit L whose y b took; on the reconnect L leaves
 // a's stream before the reply from the start comes, which covers no L. L keeps nothing of where it
 // stood at b: a counts b holding y no more and, shared again, L joins from the start (failed:
 // L rejoined from its kept position, a position of b's restored log too, listing nothing and
@@ -3467,7 +3466,7 @@ fn a_member_that_left_keeps_nothing_past_a_reply_from_the_start() {
 }
 
 // spec/sync-streams.md §4 (Reports: a newer anchor waits until a reply on the connection checked
-// the one held), NetStream SN_echocheck: b takes x and y from a, a drops y, and b is restored
+// the one held): b takes x and y from a, a drops y, and b is restored
 // from before both. The restored b pulls first and takes x again, and z new (inline, held as its
 // message applies): its Applied's anchor, a position of the restored history, comes before any
 // reply checked the one a holds, so it waits; a's Pull names the held one, b answers from the
@@ -3500,7 +3499,7 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
     assert!(p.sent_by_b(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.whole)), "a's Pull named the held anchor: answered from the start");
     assert!(knows(&p.a, p.a.src(), s, x), "x held there again");
     assert!(!knows(&p.a, p.a.src(), s, y), "y counted held at the restored store no more");
-    // the check made the waiting anchor the held one (SN_history: a reconnect lists nothing again)
+    // the check made the waiting anchor the held one (a reconnect lists nothing again)
     p.a.streams.closed(C);
     p.b.streams.closed(C);
     p.take_again();
@@ -3510,8 +3509,8 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
 }
 
 // spec/sync-streams.md §4 (Anchor: a newer anchor waits, with the counts its Applieds make, for a
-// reply on its connection to check the one held, and ends with that connection), NetStream
-// SN_echowait: b takes x from a (the anchor a holds). On the next connection b takes y with a's
+// reply on its connection to check the one held, and ends with that connection):
+// b takes x from a (the anchor a holds). On the next connection b takes y with a's
 // replies lost, so y's count waits with b's newer anchor; that connection drops and b is restored
 // from between the two. The next Pull names x's anchor, which the restored store has: a counts b
 // holding x and not y, which it lacks (failed: the waiting anchor was kept and promoted there).
@@ -3633,7 +3632,7 @@ fn a_gap_is_counted_from_the_reply_that_reads_it_again() {
 }
 
 // spec/sync-streams.md §4 (Reports: a server keeps every message an Applied may name, and a
-// listing's pages are reported applied as they apply), NetStream SN_reportwin: b's first sync of
+// listing's pages are reported applied as they apply): b's first sync of
 // S is a listing from the start of far more pages than `REPORT_WINDOW`; a counts b holding every
 // entry b took (failed: a kept only the newest pages' cursors and counted their sends alone,
 // while b counted them all and never streamed them back).
@@ -4006,7 +4005,7 @@ fn a_rejoin_from_where_it_stood_writes_no_place() {
     assert_eq!(p.b.store.committed(), before + 1, "commits for a release and a take from where S stood");
 }
 
-// spec/sync-streams.md §4 (Joining), SN_cursor: a member that left at the stream's cursor, still
+// spec/sync-streams.md §4 (Joining): a member that left at the stream's cursor, still
 // stored as at it, is stored at that cursor once the stream moves on without it: after a restart
 // it rejoins from there and takes what came since.
 #[test]

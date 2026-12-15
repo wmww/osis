@@ -1,5 +1,5 @@
 //! The record's layout is the store's own; spec/sync-opens.md §3 and
-//! core/test/tla/net/ASSUMPTIONS.md: a record and the log are one durable unit.
+//! A record and the log are one durable unit.
 
 use crate::common::*;
 use osis_base::Tid;

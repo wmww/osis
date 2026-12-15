@@ -1,5 +1,5 @@
-//! The node log's layout is the store's own; spec/sync-streams.md §3 and
-//! core/test/tla/net/README.md (`SN_inc`, `SN_copies`, `SN_history`) state its properties.
+//! The node log's layout is the store's own; spec/sync-streams.md §3
+//! states its properties.
 
 use crate::common::*;
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
@@ -106,7 +106,7 @@ fn a_rolled_back_append_leaves_the_draw_for_the_next() {
     assert_eq!(position(&mut s, &mut rng, &c), Some(1), "the incarnation before is recorded by the append that committed");
 }
 
-// SN_history: the first append after a start records the incarnation before it, so a restart honours earlier cursors
+// the first append after a start records the incarnation before it, so a restart honours earlier cursors
 #[test]
 fn restart_with_appends_honours_earlier_cursors() {
     let (d, mut rng, mut s) = fresh(cfg());
@@ -153,7 +153,7 @@ fn restart_without_appends_writes_nothing() {
     assert_eq!(position(&mut s, &mut rng, &c2), Some(1), "a cursor issued by an appendless start names the incarnation that ended at 1");
 }
 
-// SN_inc: a cursor is honoured only on this store's own history. The restored store's positions pass its lost
+// a cursor is honoured only on this store's own history. The restored store's positions pass its lost
 // sibling's: only the ended incarnation's recorded end tells the lost cursor from one it holds.
 #[test]
 fn restored_store_refuses_cursors_from_the_lost_history() {
@@ -179,7 +179,7 @@ fn restored_store_refuses_cursors_from_the_lost_history() {
     assert!(rd.whole, "no cursor reads from the start");
 }
 
-// SN_copies: a copy running beside the original
+// a copy running beside the original
 #[test]
 fn live_copy_cursors_are_no_cursor_at_the_other() {
     let (d, mut rng, mut orig) = fresh(cfg());

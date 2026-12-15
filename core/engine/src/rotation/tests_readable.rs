@@ -39,7 +39,7 @@ fn reaches(lp: &mut LocalPeer, i: usize, g: Tid, c: &CommitId, x: usize) -> bool
 }
 
 // spec/sync-opens.md §6 (Served out: a spent credential stands while what decides its ending
-// entries is as it was), model `RTC_spent`: peer 1, granted read with may-grant on `g`, grants
+// entries is as it was): peer 1, granted read with may-grant on `g`, grants
 // peer 2 read, which peer 0 never hears of; peer 0 rotates, leaving peer 2 out, so peer 2's epoch
 // is outdated. Peer 0 then lowers peer 1 to plain read: its frontier drops peer 2's grant, no
 // rotation follows (peer 0 knows no departure), and the lowering lies under an epoch peer 2

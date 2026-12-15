@@ -3,7 +3,7 @@
 //!
 //! **Principle:** status says only what is true now, per unit, of the sources connected now;
 //! nothing is synced with nobody connected, and no word of a peer counts until its stream showed
-//! it (model: core/test/tla/net/NetStream.tla, `Synced` and `CaughtUpHolds`: a source is caught
+//! it: a source is caught
 //! up once this side applied its stream to the end and it applied everything served to it).
 //!
 //! What a source is caught up on, full or refusing is streams' (stamped per connection and per

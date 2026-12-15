@@ -388,9 +388,9 @@ impl Streams {
             };
             joins.push((*s, c.as_ref().map(|c| c.as_bytes().to_vec()), pos));
         }
-        // SN_inc, SN_copies: a cursor not of this history (or past its end) names no position:
+        // a cursor not of this history (or past its end) names no position:
         // every member from the start. A cursor below the deletion horizon: the same, trimmed.
-        // SN_echoanchor: an anchor naming no position of this history (a store restored from
+        // an anchor naming no position of this history (a store restored from
         // before it) the same, whatever the horizon: what the requester counts this node holding
         // stands on a history it lacks (spec/sync-streams.md §4 Reports)
         let lost = match &p.anchor {
@@ -441,14 +441,14 @@ impl Streams {
             }
         }
         let mut page = Page::new(p.max_reply, joins.len() * JOIN_LEN);
-        // the stream part: every member not joining, after the stream's cursor (SN_gate: the
+        // the stream part: every member not joining, after the stream's cursor (the
         // shared set now)
         let joining: BTreeSet<Unit> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
         let stream: BTreeSet<Unit> = members.iter().filter(|s| !joining.contains(*s)).copied().collect();
         let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
         // a listing from the start is served whole until its end: its members' and each join's
-        // from the start (SN_echocount: the requester's listing replaces presence by what it lists)
+        // from the start (the requester's listing replaces presence by what it lists)
         let serve = self.serve.entry(conn).or_default();
         if whole {
             serve.listing = members.iter().copied().collect();
