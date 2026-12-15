@@ -1,22 +1,14 @@
-# Standardize ephemeral signals
-> Summary: Consider removing the relay-only special case for ephemeral signals (`+~`) so `+` and `~` are orthogonal: ephemeral signals behave like durable signals held in memory instead of on disk. Wait for Tess to discuss before implementing.
+# Ephemeral signals are a special case
+> Summary: A `+~` signal is relay-only: pushed to connected peers, held by nobody, never listed. Every other use of `+` means "in memory instead of on disk". Should it mean that here too?
 > Priority: normal
 > Tags: tess-call, spec, engine, sync, api
 
-## Current asymmetry
-The AK markers `+` (ephemeral) and `~` (signal) are not orthogonal today (spec/data-model.md §2, notes/ephemeral.md):
-- **Ephemeral value aspects (`+`)** behave like durable value aspects, held in memory instead of on disk: they sync and merge among running holders, catch up late joiners, and follow the thing's `retention^.0` setting while in memory.
-- **Ephemeral signals (`+~`)** are special-cased as **relay-only** commits (spec/commits.md §2, spec/sync-compaction.md §2): pushed directly to currently connected peers, held by no one, never listed, never replaceable, and ignoring `retention^.0`.
+Asked of Tess in issues/connection-lived-data.md.
 
-## Proposed change
-Make `+` mean "held in memory instead of on disk" for signals as well as values:
-- Ephemeral signals go through the ordinary ephemeral (memory) commit path, with the same rules as durable signals (spec/history.md §7): governed by `retention^.0`, listed in `fired()` and replaceable while kept in memory, and synced to late joiners only while a running holder still keeps them in memory (before restart, expiry, or the keep window passing).
-- Removes the entire `relay-only` commit/storage class from spec, wire, engine, and sync: no `RelayGate`, `MAX_RELAY_BLOB`, delivered/seen dedup tables and floors, relay push path, or 3-way durable/ephemeral/relay-only commit clash rules.
+**The change**: an ephemeral signal takes the ordinary path for ephemeral data. It follows the thing's retention setting, is listed and replaceable while in memory, and reaches late joiners while a node still holds it. The whole relay-only class goes: `RelayGate`, `MAX_RELAY_BLOB`, the tables of what was delivered and seen, the relay push, and a kind of clash between commits.
 
-## Trade-offs to discuss before implementing
-- **No fire-and-forget primitive:** under spec/history.md §7, a signal under the default "no history promised" refuses fires because nothing keeps them. Without relay-only, live events (call rings, pings, rapid UI events) either need a short `keep` window and `expires` on the thing (so late joiners within that window still see them, and an admin must configure retention unless expiry alone suffices) or must be modeled as an ephemeral value aspect (which coalesces rapid back-to-back writes).
-- **Latency and blind store caps:** going through normal memory commits uses the store-log + fetch path rather than direct push, and held fires count against blind stores' ephemeral caps until their keep bound or expiry passes.
-- **Middle ground to consider:** whether a signal under "no history promised" (or an explicit option) should ever deliver to live listeners without storing, or whether dropping fire-and-forget entirely is the cleaner model.
+**What it costs**:
+- Nothing is fire and forget any more. Under the default of no history a fire is refused, as nothing would keep it. A ring or a ping then needs a short time to live, set by an admin, or an ephemeral value, which merges rapid writes into one.
+- It is slower: logged and fetched instead of pushed. Held fires count against a blind store's limit.
 
-## Question for Tess
-Asked once with connection-lived data: issues/connection-lived-data.md (Question for Tess).
+Middle way: let a signal with no history reach whoever listens now without being stored.

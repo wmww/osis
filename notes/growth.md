@@ -12,7 +12,7 @@ Each has an issue, or should be raised when touched.
 - **Map and set removals** leave a tombstone each (10 to 40 B) until the collection is replaced. A path `put` over a live key is a removal: 27 B in one session, 72 B when each is a new session. issues/zero-growth.md.
 - **Deleted text and list elements** leave 3 to 4 B each in the snapshot until a reset, since placing an element needs its ancestors. Each session with surviving text leaves about 36 B. issues/zero-growth.md, Sequence dead records.
 - **A removal's list** names every commit of the removed party its writer still held, at 32 B each, and outlives those commits. Addenda repeat it per writer. They travel with every unit that needs them as evidence. issues/zero-growth.md, issues/removal-list-cost.md.
-- **Names in history boxes**: about 80 B per departure ever, repeated in every history box. issues/rotation-names-grow.md.
+- **History boxes**: one per rotation, each holding every earlier secret (about 40 B) and every departure ever (about 80 B), so quadratic in rotations. issues/history-boxes-grow.md.
 - **Hostile role commits**: every reader keeps and logs a removed admin's backdated ones whole, and no cap applies. issues/resource-limits.md.
 - **Sealed invalid boxes** (`bs/` rows): about 70 B per invalid role part seen when a node loses a role, kept while the thing is held. A never-held node has none. issues/removed-holds-what-never-held-lacks.md.
 - **Pending copies** that a source keeps showing. issues/resource-limits.md.
@@ -20,7 +20,6 @@ Each has an issue, or should be raised when touched.
 ## Grows with role history
 Inherent while the roster's history must be judged from scratch (spec/commits.md §2).
 - **Grant writes** in `roles.0` are never compacted: about 370 B each, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
-- **History boxes**: one per rotation, holding every earlier secret (about 40 B each), so quadratic in rotations. Could be closed: let a rotation remove older ones, at the cost that a holder that missed rotations waits for a re-seal.
 - **Keyset records**: each names the commits it rests on and pins them. Honest names stay below the thing in the holder graph. A hostile writer of a thing's keys can pin commits without bound, each costing it a commit.
 - **Epoch records** (`k/`): 150 to 250 B per epoch learned, while old content is readable.
 - **Role commits that give nothing** (written beside a lowering, or on a fork's losing side) are held whole, since a later arrival may make them count.

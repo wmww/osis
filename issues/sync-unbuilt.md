@@ -1,32 +1,28 @@
-# Parts of the rebuilt sync not built yet
-> Summary: osis-sync's and its engine facade's missing rules and known wrong shapes, by risk (convergence, cost, status/API), each with the spec rule it leaves unmet and what it costs now. Built but untested: issues/sync-tests-owed.md; spec and code disagreeing: issues/spec-code-gaps.md.
+# Parts of sync not built yet
+> Summary: Rules of the sync spec that osis-sync and its engine facade lack, by what they cost now: convergence, work, what status says.
 > Priority: normal
 > Tags: sync, engine
 
-Its Convergence rows are faces of issues/diverged-while-held.md, and its Cost rows of issues/work-grows-past-change.md.
-
-The module notes (notes/sync-*.md) point here.
+Built but untested: issues/sync-tests-owed.md. Spec and code disagreeing: issues/spec-code-gaps.md. The modules: notes/sync.md.
 
 ## Convergence
-- **Stale copies** (spec/keys.md §15 Copies: `open_entry` takes none, `Opened::NotOpen`) are opened again only when S's read secrets move, not when this node gets secrets of the part's thing.
-- **Freed links** (spec/sync-compaction.md §1): a judgment waiting on a node blob not held asks nobody for it (it is judged again once held); freed deletes wait neither on Role entries first (spec/sync-judgement.md §4) nor for a complete pass after the freed judgment last turned (spec/commits.md §4 Acts on a verdict: a body still linking it may not have arrived).
-- **Pieces** (Retag, spec/sync-judgement.md §1): a thing leaving a sync unit leaves its pieces under the old unit; a non-writer's pieces reach a store source only as deposits, never relayed under the writer's stamp.
-- **Two stamps on one entry**: a reader shown an entry it holds under another stamp that also verifies under its head keeps its own (spec/sync-store.md §6 Role entries: the lower, as bytes), so two writers stamping under either domain need not settle on one.
-- **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-store.md §6 Wraps).
-- **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
-- **Deposits**: clearing at sources keeping S in a blind store needs streams' `known` to carry each entry's deposited flag and blob size.
-
-- **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Acts on a verdict (a role commit or purge request under another unit). spec/sync-judgement.md §4 says S alone: settle which, then build or respec.
+- **Stale copies** (spec/keys.md §15) are opened again only when the unit's read secrets move, not when the node gets secrets of the part's own thing.
+- **Freed links** (spec/sync-compaction.md §1): a judgement waiting on a node blob asks nobody for it, and freed deletes wait neither for role entries nor for a complete pass.
+- **Pieces** (spec/sync-judgement.md §1): a thing leaving a unit leaves its pieces there, and a non-writer's pieces reach a store only as deposits.
+- **Two stamps on one entry**: a reader keeps its own where the lower one should win (spec/sync-store.md §6), so two writers need not settle.
+- **Wraps** (spec/sync-store.md §6): a peer's entry does not count as lacking for its wrap.
+- **Fill order** (spec/sync-streams.md §4): a body queued as not opening keeps its place when a read secret arrives.
+- **Deposits**: clearing them at a blind store needs streams to carry each entry's deposited flag and size.
+- **Acts resting on a verdict** wait for a complete pass of the unit alone. spec/sync-judgement.md §4 says so, spec/commits.md §4 wants also the unit of the role commit or purge. Settle which.
 
 ## Cost
-- **Coarse reads of the pend verdict**: a stored copy waiting on a path's grants reads the timelines a whole component at a time, so a role move in that component judges each such copy again (an examination only where its verdict changed): issues/derived-state-recomputed.md, notes/engine-verdicts.md, Cost: timelines at finer grain).
-- **Loose records in memory**: `waits::Loose` holds every loose record in RAM, bounded only by the carriers (unbounded per peer: issues/resource-limits.md): disk-bounded input becomes RAM of the same order. Fix: a durable record-to-carrier map in the store, the engine naming awaited records as a feed, sync reopening the carriers it names.
-- **A write inside the loss check**: `Engine::lost_due` forgets the loss's cause place (`Cause::Lost`) and `lost_passed` records it, both inside the value `Life` settles (`lost_now`): a check that should only read writes a local row. Moving them out needs the cause place read as a stamped value the key follows.
-- **Unjudgeable bodies fetched again** (spec/commits.md §4, spec/sync-judgement.md §4 Dropped bodies): needs byte-less entries (`Streams::ask`, notes/sync-read.md); until then an awaiting entry keeps its bytes.
-- `Rank::Never` (a keyset without history) has no facade call; when built, an entry ranked never is never fetched and still counts present (spec/sync-judgement.md §4 `known`).
+- A stored copy waiting on a path's grants reads whole components of the timeline (issues/derived-state-recomputed.md).
+- Records nobody claimed yet are all in memory (`waits::Loose`). Better: the engine names the records it awaits, and the store finds their carriers.
+- `Engine::lost_due` writes a local row inside a check that should only read.
+- Bodies that cannot be judged keep their bytes, or would have to be fetched again (notes/sync-read.md).
+- An entry never to be opened (a keyset without history) is fetched all the same.
 
 ## Status and API
-- Covered by a snapshot at a source (spec/sync-status.md §2): needs the engine's covering snapshots of a commit; a body a source dropped under a snapshot before showing it never counts (an under-claim).
-- Notifications: an open refused (unit, code) is not reported.
-- Nothing calls `history_complete` (spec/sync-status.md §3) from the API (`CommitPage::complete` is always true, core/osis/src/commits.rs `listing_here`); the osis API sets caps by a plain write of `core::CAPS` (the node's entry on its account), with no typed reader beyond it.
-
+- A body a source dropped under a snapshot before showing it never counts as held there (spec/sync-status.md §2).
+- A refused open is not reported to the user.
+- `CommitPage::complete` is always true: nothing asks `history_complete` (spec/sync-status.md §3).

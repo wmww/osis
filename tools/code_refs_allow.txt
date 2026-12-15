@@ -5,18 +5,7 @@
 
 accesskit_android  third-party: accesskit's Android adapter
 ACTION_PROCESS_TEXT  third-party: Android
-EXTRA_PROCESS_TEXT  third-party: Android
-EXTRA_PROCESS_TEXT_READONLY  third-party: Android
-Intent  third-party: Android
 OnBackInvokedCallback  third-party: Android
-PackageManager  third-party: Android
-PROCESS_TEXT  third-party: Android
-queryIntentActivities  third-party: Android
-setType  third-party: Android
-SHOW_AS_ACTION_IF_ROOM  third-party: Android
-set_surrounding_text  third-party: winit IME (text-input protocol)
-delete_surrounding_text  third-party: winit IME (text-input protocol)
-set_content_type  third-party: winit IME (text-input protocol)
 set_receive_window  third-party: quinn
 GLIBC_TUNABLES  third-party: glibc
 trim_threshold  third-party: glibc tunable
@@ -30,8 +19,6 @@ do_z  placeholder
 actually_do_y  placeholder
 x_or_y  placeholder
 
-QUERY_PAGE  planned: issues/cli-proxy.md, notes/client-port.md
-MAX_QUERY_SUBS  planned: issues/cli-proxy.md, notes/client-port.md
 
 HostAddr  rejected: notes/api-design.md
 

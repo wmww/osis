@@ -16,7 +16,7 @@ Which costs may grow with what is held rather than with what changed (notes/test
 
 ## Faces
 With history:
-- issues/perm-eval-cost.md, issues/cert-epoch-walks-per-change.md, issues/rotation-names-grow.md, issues/long-aspect-cost.md, issues/memory-per-commit.md.
+- issues/perm-eval-cost.md, issues/cert-epoch-walks-per-change.md, issues/history-boxes-grow.md, issues/long-aspect-cost.md, issues/memory-per-commit.md.
 - A removal loads more pages of state the more rotations the thing had (seen, not confirmed).
 
 With units and things:

@@ -1,17 +1,15 @@
 # Per-thing commit headers
-> Summary: Proposal (not built): the signed header holds commit-wide fields plus one salted hash per thing written; each thing's entry (tid, aspects, purge items, path, frontier) travels sealed with that thing's copy, so a copy holder sees only its thing's entry and roughly how many things a commit wrote. Deletes `Split`, path keys and the one-path rule. Open for Tess: two entries for one thing.
+> Summary: Proposal, not built: the signed header keeps only commit-wide fields and one salted hash per thing written. Each thing's own part travels sealed with that thing's copy, so a holder of one thing learns nothing of the others a commit wrote. Open: a commit with two entries for one thing.
 > Priority: normal
 > Tags: crypto, data-model, sync, tess-call
 
-Today the signed header lists every thing written (`aspects`, `purge`, `keys`, the path), and every copy and blob carries it whole.
-- The signed header holds the commit-wide fields (version, author, kind, ts, form, expires, undoes, blind, ephemeral, flags) and, per thing written, the hash BLAKE3(salt ‖ canonical entry) of its **entry**, sorted by value (not by tid), padded with dummy hashes to a power of two so the count leaks only coarsely.
-- A thing's entry: T's tid, its aspect group, its purge items, its path (with marks and purge-author index), its frontier (a lowering is on one thing), and a random 16-byte salt (random, not derived from `blind`, or anyone holding one copy could test guessed tids against the others).
-- Every encryption carries the entry sealed under T's roles secret (sync for a role commit, read otherwise, as the path key does today) for each thing it carries a section of; a copy excerpted to T carries T's entry and the others' hashes only. Commit ID = BLAKE3(commit-wide fields ‖ the sorted hashes); the signature is unchanged over it.
-- Deletes: the `Split` form, path keys and commitments, the "one path" rule (Confidentiality between readers), and the commit-wide `keys` and `purge` lists.
-- Where it meets forks (notes/forks-principle.md): the write epoch already sits in each thing's aspect group (spec/wire.md §4 `WriteEpoch`), and grant keysets would be named inside each thing's own entry; carried lowerings and frontiers name commit IDs, which still cover every entry; evidence already takes a commit's parts on one thing (spec/sync-judgement.md §2 Copies).
-- Check at build: every rule that reads another thing's part of the same commit (atomic grant writes across things, wraps gating headers, a rotation of things above riding in the removal's commit); each must be per thing or name what it reads. Open: a hostile writer can put two entries for one thing; a node holding the body sees both (bad input), a copy holder sees only the one its copy carries, and two readers handed copies with different entries read different deltas. No rule over salted hashes closes it, since a copy holder cannot tell another salted hash from its thing's. The candidate: list per entry a tag BLAKE3(tid ‖ commit-wide random) beside its hash, the entry checked against its tag on opening; two equal tags make the commit bad by itself, visible to every node. Its cost is the salt's reason: anyone holding a copy and knowing tid G can test whether the commit also wrote G. A tag keyed by a secret every holder of T has at every epoch would avoid it, but no such secret exists (epoch secrets let a writer tag the two entries under different epochs, and a holder without history holds only the newer). A tradeoff for Tess.
+Asked of Tess in issues/roster-shown-past-promise.md.
 
-What users observe: A sync holder of T sees, of a commit, only T's entry and how many things it wrote, roughly.
+Today the header lists every thing and aspect written, with purges and paths, and every copy carries it whole.
+- **Header**: version, author, kind, `ts`, expiry and the like, and per thing the hash of its **entry** with a random salt. The hashes are sorted by value and padded to a power of two, so only a rough count shows.
+- **Entry**: the thing's tid, aspects, purge items, path, list, and the salt. It is sealed under the thing's roles secret (sync for a role commit, else read). A copy for T carries T's entry and the other hashes.
+- The salt must be random, not derived from a header field, or a holder of one copy could test guessed tids.
+- It would remove the `Split` form, path keys and the rule of one path.
+- To check when building: every rule that reads another thing's part of the same commit.
 
-## Question for Tess
-Asked once with the privacy group: issues/roster-shown-past-promise.md (Question for Tess). Its own trade-off (two entries for one thing, above) matters only if the promise is held.
+**Open**: a hostile writer can put in two entries for one thing. Readers given different copies then read different writes, and no one sees it, since salted hashes cannot be told apart. A tag per entry from the tid and a commit-wide random value would show equal tags to all. But then anyone with a copy who knows a tid can test whether the commit wrote it. No secret that every holder of a thing has at every epoch exists to key the tag.

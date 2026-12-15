@@ -23,7 +23,7 @@ XChaCha20-Poly1305 does not bind a ciphertext to one key: whoever picks both key
 
 ## Costs
 - A sealed box is about 1.2 KB per holder, role and epoch. Four admins removing a node rotate four roles: 16 boxes.
-- A history box grows by 32 bytes per earlier epoch and about 75 per departure, and every rotation writes one (issues/rotation-names-grow.md).
+- A history box grows by 32 bytes per earlier epoch and about 75 per departure, and every rotation writes one (issues/history-boxes-grow.md).
 - A keyset is about 1.2 KB per role: too big for a QR code, so a contact by QR code is a link.
 
 ## Traps in osis-crypto

@@ -1,17 +1,14 @@
-# A claim pays a second encapsulation beside its holder's box
-> Summary: each claim's W is its own hybrid seal (about 1.1 KB) to the KEM key the holder's box in the same commit is sealed to; sharing the box's encapsulation does not fit as boxes are built, since the box sits inside the encrypted role section and boxes travel where no claim does; options below.
+# A claim pays a second key encapsulation beside its holder's box
+> Summary: Each claim is sealed to the holder's key by itself, about 1.1 KB, though the box in the same commit is sealed to the same key. Sharing the encapsulation does not fit as boxes are built; the options.
 > Priority: low
 > Tags: sync, keys, performance
 
-A read holder's read and sync claims are two hybrid seals (spec/wire.md §5 Claim blocks), 1,233 B each, beside its boxes (spec/keys.md §4 Boxes). Deriving W's key from the box's encapsulated secret needs the holder to reach that encapsulation before it opens the commit, and it cannot:
-- **The box is in the encrypted body**: the `secrets.0` delta sits in the role section, under a roles secret of the epoch the commit is wrapped under, which a new grantee lacks (the read claim exists to give it that section's key).
-- **The box cannot take the claim's encapsulation instead**: a claim belongs to one encryption, a box to the delta. Boxes travel without claims: certificate copies to a stub's readers (b = 0), role compaction snapshots carrying boxes as state, sections copied verbatim into another node's fresh encryption. And claims are written at every fresh encryption by any reader (core/engine/src/per_unit/blobs.rs `seal`), who never knows the box's KEM secret, so it cannot key a W from it.
-- **Making a thing independent has nothing to share**: its writer boxes its own admin symmetrically (no encapsulation), so its two claims' 2.4 KB are W's own seals.
+A read holder pays two claims of 1.2 KB beside its boxes. To share, the holder would have to reach the box's encapsulation before it opens the commit. But the box is inside the encrypted part that the claim gives the key to. And claims are written anew at every fresh encryption, by readers who never knew the box's secret, while boxes travel where no claim does.
 
-Options:
-- **Hoisted encapsulations**: every blob carrying a sealed box (body, copy, snapshot, verbatim section) carries its encapsulation in a clear table, the box in the delta keeping only its AEAD part bound to it by hash; encapsulation coins derived from the boxed secret (with a read roles secret, so a store holding sync secrets cannot recompute them) so a re-encrypting reader can recompute the KEM secret and key W from it. Joint boxes need their outer layers hoisted too. A redesign of box and blob formats.
-- **One claim per holder**: one encapsulation to the holder's sync KEM key carries the sync payload, and the read payload is keyed from it and DH(step secret, the holder's read X25519 key). Saves one seal per read holder (the claims of a grant to a reader 4.9 to 2.6 KB), but the line between a node holding the holder's read secrets and one holding its sync secrets alone is then classical only: a quantum sync-only holder of M reads the roster.
-- **Symmetric W where the writer holds the holder's secret** (the writer's own admin): no encapsulation and still post-quantum, but claims then come in two lengths, telling a store how many boxed holders the writer holds secrets of; padding each length apart only shrinks that leak.
-- Keep two seals per read holder (as built).
+Options, for when speed matters:
+- **Encapsulations in a clear table** beside the blob, with coins derived from the boxed secret, so that a reader encrypting again can compute them. A redesign of box and blob formats.
+- **One claim per holder**: one encapsulation for sync, and the read part keyed from it and a classical exchange. Saves half for a reader, but a quantum attacker holding only sync could then read the roster.
+- **A symmetric claim** where the writer holds the holder's secret. Two lengths of claim would tell a store how many holders the writer holds secrets of.
+- As built.
 
-Perf, after behaviour is right; then whichever is simplest and best, regardless of churn.
+The keys rethink may remove claims altogether.
