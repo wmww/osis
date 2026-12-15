@@ -26,13 +26,13 @@ Only **admin lowerings** (writes lowering a hop that gave `admin`) go on-chain. 
 ### On-chain payload
 One tiny, immutable, ownerless logging contract (or tagged blob/calldata format) on an existing low-fee chain (e.g. an Ethereum L2 using blob space, or Solana). Each admin lowering publishes ~200–400 bytes:
 - **Thing tag:** `hash(tid)` so indexers can look up lowerings for a thing without exposing plain `tid`s to outsiders who do not already know them.
-- **Lowering header and signature:** the lowered hop, new role, author signature, and the hash of the full content frontier (the bulk content frontier stays off-chain in osis).
+- **Lowering header and signature:** the lowered hop, new role, author signature, and the hash of its list of received commits (the list itself stays off-chain, in osis).
 - **Authorizing grant path:** the small chain of signed grants authorizing the lowering's author (typically 1–3 grants).
-- **Kept grant IDs:** the commit IDs of the grant-class commits the lowering's frontier keeps (usually a handful of IDs, never plain content).
+- **Kept grant IDs:** the commit IDs of the grant writes the lowering's list names (usually a handful of IDs, never plain content).
 
 Why the last two fields are required:
 - **Outsider spam rejection:** Anyone can post junk tagged with `hash(tid)`, so readers must distinguish real lowerings from spam without trusting anyone. With the authorizing grant path included on-chain, a reader verifies the path from the thing's mint admin and discards invalid payloads immediately.
-- **No hidden co-admins:** Every thing begins with one mint admin, and an explicit lowering drops every unlisted grant resting on the lowered hop (spec/validity.md §1.4). Including the kept grant-class commit IDs on-chain lets a buyer trace every surviving admin by induction: any unlisted admin granted by a removed holder is dropped, and any surviving admin must either be still active (so the buyer lowers it too) or appear in a prior lowering's kept-grants list (so withholding its grant commit is immediately visible). Per spec/validity.md §1.4, an explicit lowering on a hop that self-removed or expired still drops unlisted grants from it, closing self-removal and `until` loopholes.
+- **No hidden co-admins:** Every thing begins with one mint admin, and an explicit lowering drops every unlisted grant resting on the lowered hop (spec/validity.md §1.4). Including the kept grant IDs on-chain lets a buyer trace every surviving admin by induction: any unlisted admin granted by a removed holder is dropped, and any surviving admin must either be still active (so the buyer lowers it too) or appear in a prior lowering's kept-grants list (so withholding its grant commit is immediately visible). Per spec/validity.md §1.4, an explicit lowering on a hop that self-removed or expired still drops unlisted grants from it, closing self-removal and `until` loopholes.
 - **Re-grants after a lowering:** An off-chain grant re-adding a previously lowered holder names the on-chain lowering it follows, so the earlier lowering does not drop it.
 
 ### Canonical order

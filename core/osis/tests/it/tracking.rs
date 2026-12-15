@@ -57,7 +57,7 @@ fn fired(db: &Osis, n: &AtomicUsize) -> usize {
     n.swap(0, Ordering::SeqCst)
 }
 
-// notes/fast.md, Scale: a commit reaches the listeners at its address, whatever else is registered.
+// notes/fast.md, Core: a commit reaches the listeners at its address, whatever else is registered.
 #[test]
 fn dispatch_counts_matched_listeners_at_n_and_10n() {
     let dispatched = |others: usize| {
