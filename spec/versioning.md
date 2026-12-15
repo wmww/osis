@@ -5,8 +5,8 @@
 
 ## Properties
 - Data stays readable forever: nothing on the wire is reused, removed or given a new meaning in place.
-- A node with one unknown item still reads everything else, and stores and relays what it cannot read.
-- No update changes stored data by itself: there are no migrations and no agreement on who has upgraded.
+- A node reads everything but the items unknown to it, and stores and relays those.
+- There are no migrations and no agreement on who has upgraded.
 - These rules bind released formats only (spec/overview.md, Reading the spec: Pre-release).
 
 ## 1. Extension points

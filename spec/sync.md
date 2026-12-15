@@ -1,5 +1,5 @@
 # Sync
-> Summary: Overview of sync: its words (addresses, thing units and kept units, sharing points and opens), the one-node model and what a peer can and cannot do, how a node holds a thing (read, kept in a blind store, stub), and how the sync files are divided.
+> Summary: Overview of sync: its words (addresses, thing units and kept units, sharing points and opens), the one-node model and what a peer can and cannot do, how a node holds a thing (read, kept in a blind store, stub).
 
 ## 1. Words
 - **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8), the same for X's life.
@@ -16,7 +16,7 @@
 - Every node holding unit S keeps one store of S's ciphertext (spec/sync-store.md §5), serves it to every peer sharing S, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deposit items and Deletes it takes (spec/sync-store.md §6, spec/sync-deposits.md §1); nothing else writes into another node's store.
 - What a node syncs is decided by its node closure alone (spec/sync-set.md §2); which peer it syncs S with is decided by each side alone (the open rule, spec/sync-opens.md §4). No list of peers or of units to serve exists.
 - **Every reader of a thing syncs it with every other**: two nodes reading X share X's thing unit wherever they share an open covering X, whatever brought X to each and whatever else either holds. No unit carries X for another reader to depend on.
-- Every feature works with no server, relay or internet: on a LAN, on a mesh, through any willing node.
+- Sync works with no server, relay or internet.
 - **Unread data**: a node keeping T in a blind store may hold the only copy of T's kept unit, and never waits on T's holders being online. Holding a unit never lets a party delete its entries at a node, make it send them again, or store content there without a writer's stamp, beyond the deposit budget (spec/sync-deposits.md §1), which is best effort: it can be used up, and what needs it then waits. A node keeping T in a blind store learns of T's readable closure only what spec/sync-store.md §2 What a sync holder learns says: no thing's tid, structure or roles beyond T's role parts and those of its record chain. A node limits the storage and rate of what it keeps in a blind store knowing at most the accounts it keeps data for.
 - **A peer's word** changes only what that peer holds: identity and authorization come only from proofs on the connection (spec/sync-opens.md §2) and from verified data, and nothing a peer says is taken as identity, authorization or deletion (a stream's `Deleted`, a refusal, a head it names: spec/sync-streams.md §4 Applying).
 - **Bounded input**: bad bytes are ignored, and every message costs bounded work (spec/wire.md §12).
@@ -37,8 +37,5 @@ A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 The
 - **Held sync secrets** of T: those its boxes in T's role parts gave it (opened directly, or by a claim, spec/sync-store.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), those it derives (spec/crypto.md §3, spec/keys.md §3 Derived epochs), and those it held of T when it stopped reading it.
 - It syncs only the units it keeps; the node keeps this state as its own, and shares none of it with other nodes.
 
-## 4. Areas
-Each sync file is one area and opens with its principle (spec/overview.md File map); every rule in it follows from that principle, and a rule whose reason does not follow from it is a defect of the rule, not an exception to the principle. spec/sync-judgement.md and spec/sync-compaction.md share one principle.
-
-## 5. Constants and policy
-Constants are spec/wire.md §2. A node's own timing values (`resync_ms`, `REDIAL_MS`, `DIAL_TIMEOUT_MS` and the like) are local policy unless spec/wire.md §2 fixes them; each passes the zero-and-infinity test of its class (the rule that uses it states what happens at each end).
+## 4. Constants and policy
+Constants are spec/wire.md §2. A node's own timing values (`resync_ms`, `REDIAL_MS`, `DIAL_TIMEOUT_MS` and the like) are local policy unless spec/wire.md §2 fixes them.

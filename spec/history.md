@@ -13,12 +13,24 @@
 ## 1. Bodies and deaths
 A node may drop each delta of a commit alone.
 - A **body** is a commit's blob as a node holds it (spec/sync-judgement.md §1): the held deltas, each in its thing's section. A delta dropping rewrites the body without it; the body leaves once every delta has.
-- A delta drops only: as covered (§5, §6), by expiry (§9), by purge (§8), as invalid (§10), as a fire out of history (§7), with its destroyed thing (§11), with its thing at release (§12), or, of an ephemeral commit, as superseded (spec/sync-compaction.md §2). A node drops nothing else on its own.
-- **A drop stands while its reason does**: a dropped delta is judged again whenever an input of its drop moves, by what the node holds then. It stays dropped as covered while a cover carries it (§5, §6) and it is out of history (§4 Fetched back), as invalid while invalid (§10), by purge while a held request drops it (§8), with its destroyed thing while the thing stays destroyed (§11), a fire while out of history (§7), as superseded until a held part on its aspect falls (spec/sync-compaction.md §2), and for good once expired; neither a drop as covered nor one as invalid stands while its part waits (spec/commits.md §4 Apply). A delta whose drop no longer stands counts as never received (§10): it is fetched from any holder and judged on arrival; with none it stays gone, at every node alike.
+- **A drop stands while its reason does**: a delta drops only for a reason below, and a node drops nothing else on its own. Whenever an input of the drop moves it is judged again, by what the node holds then.
+
+  | a delta drops | and stays dropped |
+  |---|---|
+  | as covered (§5, §6) | while a cover carries it and it is out of history (§4 Fetched back) |
+  | by purge (§8) | while a held request drops it |
+  | by expiry (§9) | for good |
+  | as invalid (§10) | while invalid |
+  | as a fire out of history (§7) | while out of history |
+  | with its destroyed thing (§11) | while the thing is destroyed |
+  | with its thing at release (§12) | not at all: it counts as never received |
+  | of an ephemeral commit, as superseded (spec/sync-compaction.md §2) | until a held part on its aspect falls |
+
+  A part that waits (spec/commits.md §4 Apply) is dropped neither as covered nor as invalid. A delta whose drop no longer stands counts as never received (§10): it is fetched from any holder and judged on arrival; with none it stays gone, at every node alike.
 - The **live writes** of a body are the writes of its deltas that the node's state holds by dot, resets included. A record (an element or entry) is one of its creator's only while the state holds its creation: not as a tombstone, a record holding only others' writes, or a sequence record whose creation a reset pruned.
 - A held valid body is **replaced** when it holds a write dead in the node's state (spec/crdt.md §4.8 Which write), judged against the state a snapshot ending with it would carry (spec/crdt.md §8), so only writes lasting as long count. The state joins every held valid body (spec/crdt.md §4.6), so joining such a body into it leaves its canonical bytes unchanged (spec/crdt.md §3.3).
 - **Replaced at** (when a body was replaced): a delta's body is replaced at the latest death (spec/crdt.md §4.8 When) of its dead writes. A snapshot's body is replaced at the latest death among its dead writes that no held valid snapshot after it in cover order (stamped later, or at its stamp with a lower ID: spec/sync-compaction.md §1) carries as a winning write; that one keeps their history. A fire is replaced at its own `ts` (§7).
-- Replaced-at is judged when asked, from the bodies held: nodes holding the same bodies judge alike, and one holding more judges no later. A drop as covered moves no replaced-at.
+- Replaced-at is judged from the bodies held when asked; a node holding more judges it no later. A drop as covered moves no replaced-at.
 - An expiry or a purge dates nothing: the delta's writes are gone (spec/crdt.md §4.7). A write of a delta invalid here does not die (spec/crdt.md §4.6).
 
 ## 2. Purge-by
@@ -70,7 +82,7 @@ A body in history leaves a node only by purge, expiry or as invalid.
 - **Fetched back**: a delta dropped as covered stays dropped only while out of history by its replaced-at and oldest dead write as judged when it dropped (§1 A drop stands while its reason does). Where no setting kept history for its aspect then, it counts as replaced when it dropped, or as live (§3 Kept while live), whichever keeps it longer. A setting held later that puts it back in history (one stamped before it left) makes it missing: fetched from any holder and judged on arrival.
 - **Purge on replace**: for a body under purge on replace (§3):
   - A node that may write the aspect and holds such a body that no held valid snapshot that may purge it covers MUST write a snapshot of the aspect from its whole state ending with the body, in the transaction in which it comes to hold one. That is when it applies the replacing write or the body, a validity changes, the setting changes, or it comes to may write (a role change, or the thing's minting arriving last). The snapshot has no expiry where the body's commit has none, else that commit's `expires` T, written as its state reads just before T (spec/crdt.md §8); none is written once its stamp would reach T.
-  - It writes none where it may not purge the body either and a held valid snapshot covers it. Duplicates from several writers are harmless (spec/sync-compaction.md §1). No writer is invalid for not knowing the setting.
+  - It writes none where it may not purge the body either and a held valid snapshot covers it. No write is invalid for its writer not knowing the setting.
   - Every node MUST drop a held purge-on-replace body that a held valid snapshot covers as soon as it holds both and, where the body is dated, its clock reaches the replaced-at.
   - The snapshots' copies of it are judged by the setting as any body. If the replacing write later turns invalid, the valid snapshots carrying it vouch for it (spec/validity.md §2): the replaced body does not come back.
 
@@ -103,9 +115,7 @@ An author's later whole replaces cover its earlier commit as a snapshot would.
 A durable fire is history from the moment it is written.
 - A delta on a signal without `+` (spec/data-model.md §2) is never joined into a state, and no snapshot carries or covers it. It is replaced at its own `ts`; a setting's purge on replace reads as no history for it.
 - A writer MUST NOT write a fire the setting it holds would not keep; one written anyway is out of history at once.
-- Keep bounds apply unchanged (§4), D counting from its own `ts`; a T of forever keeps it for good.
-- Out of history a node may drop it. It takes no copy, fetches none and holds none as must-hold (spec/sync-judgement.md §3), and its drop stands while it is out of history (§1): a setting held later that puts it back makes it missing, as §4 Fetched back.
-- Expiry and purge apply to it per delta.
+- Keep bounds apply unchanged (§4), D counting from its own `ts`. Out of history a node may drop it, takes no copy, fetches none and holds none as must-hold (spec/sync-judgement.md §3).
 - **`replaces`**: a delta may name a fire it replaces (spec/commits.md §1), with that fire's floor as its writer reads it (spec/keys.md §8 Floors: the floor of the epoch it opened or wrote that fire under; 0 where none is known).
 - It is **honored**, judged from headers alone, when the named commit O is listed on the same `(t, ak)` and valid (a purge tombstone counts), carries no `replaces` on that aspect, has the same verified purge author on `t`, and sorts before the delta by `(ts, ID)`. Otherwise the delta is a fire of its own.
 - A node whose own floor on the thing (spec/keys.md §8 Floors) is above the stated floor lists the delta nowhere, honored or not, unless it holds O's part opened or written under an epoch of floor at least its own.
@@ -118,7 +128,7 @@ A purge request drops the deltas it names that its author may purge, at every no
   - **by commit**: that one delta, by its stamp (`ts` and own source), stamped before the request;
   - **by author** P: the deltas on the aspect stamped before it whose purge author is exactly P;
   - **by whole aspect**: every delta on the aspect stamped before it.
-- **Edits, not values**: a purge drops single edits of an aspect, so part of a value's history can go; what stays visible is the fact, time, author and aspect of each edit where a header stays (Lasting).
+- **Edits, not values**: a purge drops single edits. Where one's header stays (Lasting), its time, author and aspect stay visible.
 - It names only deltas with writes of their own, never a snapshot's. It MUST NOT name role parts. An item on `created.0` is a destruction (§11).
 - A request is judged on each thing it names as a content part is, along the path its commit states for that thing. Its commit has a delta on each thing it names; where no reset is wanted, that is a write of `purge.0` (spec/data-model.md §9), which carries no `expires`.
 - A request **drops** a named delta iff it may purge it (§2). Each named delta is judged alone, so one's purge-by never widens another's. A node judges a named delta once it holds the request and that delta's header.
@@ -138,11 +148,7 @@ A purge request drops the deltas it names that its author may purge, at every no
   - A snapshot held as a leftover for carrying a purged write stays a leftover without the write. The write comes back wherever its own body joins.
   - A copy of that snapshot arriving replaces the leftover, stripped of what is still gone. Until then the leftover counts as never received for fetching (spec/sync-judgement.md §4 Dropped bodies).
   - A body no node holds stays gone.
-- **Re-snapshot**: a writer of an aspect named by a request that may bring something back there owes a snapshot of the aspect.
-  - A request **may bring something back** at a node where its author may purge a named delta that the node holds in either form:
-    - with its header, the node's state holding a write of it or the node not having received its part;
-    - without its header, the node's state holding copies of it.
-  - A request that drops nothing here, or names only dead writes, asks for no snapshot.
+- **Re-snapshot**: a purge may let older content read again, so a writer of an aspect owes a snapshot of it when a request may purge a delta it names there of which the writer's state holds a write, or whose header the writer holds and part it has not received. A request that drops nothing here, or names only dead writes, asks for none.
   - The duty is met by a held valid snapshot of the aspect, not held as a leftover, with floor at least the writer's seal floor (spec/keys.md §17 Granted without history; 0 on a thing never granted without history), covering every named delta the writer had applied. A writer holding none writes one from its whole state, under each unit it writes there, once it may write there.
   - The duty outlives a restart. It ends when met, when the writer may no longer write there and, on an ephemeral aspect, with the aspect's held data.
 - **Dropping a body** destroys every local copy, its delta nonce and every local index entry derived from it. A leftover destroys every copy of the gone writes the same way; it is a local body, never logged, deleted at peers as a dropped one. A leftover is a body like a whole one for keep bounds and covering, and goes for a copy whose writes are no longer gone.
@@ -194,7 +200,7 @@ A thing is destroyed once every minting of it is gone; nothing is written on it 
 - In the transaction it becomes destroyed, the node drops its states and every part on it as a body (spec/sync-store.md §6 deletes them at peers that keep them in a blind store), keeping only its gone `created.0` headers, its grant writes and, written before the destruction, its other role parts and the requests' `purge.0` parts. A part on it arriving later is a part on an unknown thing, but one of those.
 - What stays is held by the ordinary rules: while the thing is in the node closure or a held thing needs it (§12 What a held thing needs), and it goes as any released thing. A request destroying it is a commit carrying a purge request, kept and logged as any (§8 Lasting).
 - A destroyed thing is closed (spec/permissions.md §1 Close): it holds no role and no keys from its destruction, and nobody stands in its place (spec/keys.md §2 Closed).
-- It reads as absent to every read and write, its held record and request included. Nothing is kept per destroyed thing beyond what the ordinary rules keep.
+- It reads as absent to every read and write, its held record and request included.
 - **A thing's mintings travel with its record**: wherever a thing's record goes as evidence (spec/validity.md §3 Evidence of a commit), so do its witness and, once destroyed, each held request dropping a minting, all as header-only copies with their evidence.
   - A node logs a witness under a unit only where no entry there holds a minting tied with it in that order. A witness or request logged before that went is logged again while the unit needs the thing. Only a node that may purge adds a request.
   - What a thing needing a destroyed thing needs of it travels with it: its units carry the record, the held `roles.0` history and the destruction (spec/sync-judgement.md §2 Logging certificates), and its parts whose read secret derives from the destroyed thing's as per-unit copies (spec/sync-judgement.md §1). A node not holding the destroyed thing takes them as any released thing's evidence.
@@ -242,12 +248,10 @@ A node forgets a commit, header and ID included, only where forgetting changes n
     - One that lost a need is judged once the passes under way then end, at once with none under way.
     - A released thing, and what it is named holder on, is judged in the transaction that releases it.
     - What nothing needs then goes, its commits as at a release; what something needs keeps its evidence and keys alone.
-    - So what a node holds outside its closure at quiet is a function of the commits it holds and its node closure.
-  - Core keeps no list of known things: a node keeps a thing by holding something of it, such as a strong to its profile.
 
 ## 13. Listing
 A node shows of an aspect's commits only its accessible history and its own invalid parts.
-- A **commit listing** of an aspect shows its **listed** parts: those in accessible history (§3), and this node's own invalid parts, marked invalid. A commit is listed at an aspect while it has a listed part there.
+- A listing of an aspect's commits shows its **listed** parts: those in accessible history (§3), and this node's own invalid parts, marked invalid. A commit is listed at an aspect while it has a listed part there.
 - A purged part is listed, as purged, while a body of it replaced at its own `ts` would be in history and it is not past its expiry (nor, a fire, its keep bound), judged from its header and the setting alone. Where no history is kept it is listed nowhere.
 - Nothing else is listed, held or not: a body out of history, expired, dropped, or another node's invalid part.
 - **Listeners** hear a write only as a listed commit: at the end of each storage transaction, of every commit whose listed part reads otherwise after it (applied, joined late, turned valid or invalid, purged, dropped). A commit leaving the listing and showing again is told again. An honored version (§7) is told as its original's change, and as itself only when listed of its own before or after.

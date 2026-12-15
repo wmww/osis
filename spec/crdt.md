@@ -19,8 +19,7 @@
 - A write is never changed, only beaten by a later stamp or pruned by a reset.
 - A **delta** is a fragment of the same grammar as a state. Applying it is join (§4.1).
 - A **reset** is a stamp on a fragment or element. It prunes every write under it with a smaller stamp (§4.2).
-- A reset is the only way anything is removed. A record left with no write goes.
-- **Removal is final**:
+- A reset is the only way anything is removed, for good:
   - a map entry or list element is **live** while its creation is held and no reset reaches it (§5.6, §5.7);
   - a write into an entry or element a reset reached stays in the state, hidden, until a reset prunes it, and never shows the entry or element again;
   - an enum payload shows only while its case is current (§5.4);
@@ -300,7 +299,6 @@ A write with stamp `s` survives iff `s >= E`, its fragment's effective reset.
 - **Emptiness**: a fragment is empty iff it holds no surviving write at any depth.
 - A `Slots` position has one effective reset, `max(E_parent, greatest slot reset)`. It prunes every slot, a slot's own reset below it included.
 - A slot's `W` below another slot's goes (§7).
-- A delta pruned against the state it joins may contribute nothing.
 
 ### 4.3 Presence
 A register is present iff it holds a surviving write, and a composite iff its **presence stamp** survives.
@@ -333,7 +331,6 @@ A commit carries what its ops come to, each resolved against local state when wr
 
 ### 4.6 Un-merge
 A node's state of an aspect is the join of every body it holds for it, each without the writes of deltas it judges invalid (spec/validity.md §2) and without gone writes (§4.7).
-- The state is a function of the held set, never of the order in which commits, lowerings (spec/validity.md §1) and judgements arrived.
 - **Un-merge** is recomputing it.
 - **Removed**: exactly the writes of invalid deltas are removed, their record creations included. Writes are attributed by dot (§2.3).
   - Others' writes nested in a record an invalid delta created stay.
@@ -351,7 +348,6 @@ A node's state of an aspect is the join of every body it holds for it, each with
 A gone write has no effect on any read.
 - **Gone writes**: a delta's writes are **gone** at a node once its wall clock reaches the delta's `expires` (**expiry**, spec/history.md §9), and once it applies a valid purge request naming the delta (spec/history.md §8 Purge).
   - Every write attributed to the delta (§2.3) is gone, resets, flags, position writes and creations included.
-  - Ephemeral data is alike.
 - The node removes gone writes from every body it holds, the delta's own and each snapshot's copy, and from every copy arriving later, as it removes an invalid delta's (§4.6).
   - What a gone write superseded reads again where a body holding that is held.
   - Others' writes in a record a gone write created read as at a node that never held it.
@@ -376,7 +372,6 @@ Retention dates a replaced body by the deaths of its writes (spec/history.md §1
   - A gone write is not dead: it is not held.
 - **When**: a write dies at the earliest ts among the valid writes the node holds, lasting at least as long, that supersede it.
   - A write that only writes ending sooner supersede has no death: once they end, it reads again.
-  - Each superseder is judged against the write alone, so the order of arrival does not matter.
   - A write is held while any held body holds a copy of it. A register write is also held by a copy of its embedding (§7), which supersedes as the write does.
   - A write's ts is its own commit's, also when a snapshot carries it.
   - A valid snapshot's copy of a write whose own delta is invalid counts as the write.
@@ -607,7 +602,7 @@ The order of a sequence is a deterministic function of state.
 2. While the anchor graph over elements and virtual anchors has a cycle, the cycle's element whose current edge has the least stamp moves to its next candidate. An edge's stamp is its write's stamp, not its sibling key; ties go to the lowest dot.
 3. An element on `END` anchors at HEAD below every real stamp, so it comes after every real top-level subtree, with its subtree. `END` elements order by dot ascending. Virtual anchors are on `END` from the start.
 
-The result does not depend on which cycle is found first. An incremental implementation gives the same.
+The result does not depend on which cycle is found first.
 
 ## 7. Encoding slots
 A position that sees several encodings holds a **`Slots`**: an optional **register slot** and one slot per non-register encoding seen.
@@ -701,7 +696,6 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
     - the writes of a delta with an expiry, expired or not;
     - the writes it holds only from snapshots with an expiry. A write whose delta's header it holds is judged by that delta, and one a body without an expiry carries does not end;
     - the writes gone at it (§4.7).
-  - So such a snapshot carries every write that only those superseded.
   - It covers no delta with an expiry holding a write live (spec/history.md §5). A node holding it but not such a delta reads as without the delta, like any partial receipt.
   - It carries the live content of every other delta, whatever its purge-by.
   - The fragment of a snapshot that expires at T (spec/history.md §9) draws on the writer's state as it reads just before T: the join of its bodies, each without the writes ending before T.

@@ -1,7 +1,7 @@
 # osis specification
 > Summary: Entry point of the spec: what every node guarantees (threat model, no coordinator, own verification, determinism, convergence, commits, clocks), how to read the spec, the file map in reading order, and the glossary index (each term, a few words, where it is defined).
 
-osis (Open Structured Information System) is a decentralized, reactive data layer: typed data on things, merged by CRDTs, synced as encrypted blobs between nodes, including nodes that cannot read them. The spec holds what a compatible implementation needs; reasons, rejected options and open questions live in notes/. Its concepts are the abstract model's (vision/abstract-model.md).
+osis (Open Structured Information System) is a decentralized, reactive data layer: typed data on things, merged by CRDTs, synced as encrypted blobs between nodes, including nodes that cannot read them. Its concepts are the abstract model's (vision/abstract-model.md); reasons and open questions live in notes/.
 
 ## Properties
 Every compatible node has these; the files below give the rules that make them hold.
@@ -15,7 +15,7 @@ Every compatible node has these; the files below give the rules that make them h
 
 ## Reading the spec
 - Each file opens with its **Principle** (one sentence: what the file owns) and its **Properties** (what a user, an app or another node relies on), then its rules. Within a file, rules judged from held data come before what a node does and when.
-- Each term is defined once, in bold, in the section whose rule it belongs to; the Glossary below names that section. The files depend on one another both ways (permissions and keys, history and sync), so a rule may use a term defined later in its file or in a later file. Read a section with the Glossary at hand: a term not yet met is one line away. The file map's order is the order in which the principles build, not one in which every term comes before its use.
+- Each term is defined once, in bold, in the section whose rule it belongs to. A rule may use a term defined later, in its file or another: the Glossary says where.
 - A rule lives in one place; other files cite it by file, section and name (`spec/commits.md §4 Pending`). A bare `§N` is a section of the same file.
 - MUST, MUST NOT, SHOULD are normative; so is everything not marked otherwise. A check only the writer makes, which no reader judges, says so.
 - **Pre-release**: until a stable release, formats change in place; the compatibility rules (spec/versioning.md) bind released formats only, and data written by an earlier pre-release build need not load.
@@ -24,7 +24,7 @@ Every compatible node has these; the files below give the rules that make them h
 - Domain strings such as `"osis v1 commit"` are fixed byte strings; their `v1` is not a protocol version.
 
 ## File map
-In reading order.
+In the order in which the principles build.
 
 | file | principle (owns) |
 |---|---|

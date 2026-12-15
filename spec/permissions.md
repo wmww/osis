@@ -32,7 +32,6 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 - A commit naming k beside S where k is the key S's record holds, or naming S alone where S's record holds no key, is invalid whole, at every reader alike.
 - **Key hop**: the grant (k, S): k's grant on S, or the record's key's admin (§1.3). It is a grant like any: granted, changed, lowered and removed by grant writes, walked and judged as any (spec/validity.md §1), giving what its value gives.
 - A node's **own things** are the things its keys hold grants on: its **node thing** (spec/sync-set.md §1) and any other (a link key it redeems by, spec/links.md §2). It signs only as them. Every role and authority this spec gives "a node" is its own things' (their effective roles, §1.7).
-- Organizations, bots, shared identities and accounts (notes/accounts.md) are ordinary things with rosters; a thing holding a role on one acts through it by listing it on its path.
 - **The public**: a holder that is no thing, standing for every party: its grant on a thing gives every party that role there.
   - It is named by the **zero tid**, 15 zero bytes, wherever a holder is named, such as in `roles.0` and box keys. No creation record hashes to the zero tid.
   - It has no record, aspects, roster, key or unit. Nothing signs as it, no path lists it and nothing holds a role on it.
@@ -41,7 +40,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
   - Anyone computes its claim keys, and their W is in clear (spec/sync-store.md §3).
   - While the public is boxed at the head, whoever names the target's unit opens it by the public's claim key at the head (spec/sync-opens.md §6).
   - Once the public is removed, whoever names the target's unit opens it by the sync proof of an epoch the public held, and is served the superseding entries of that epoch (spec/sync-opens.md §6).
-  - Every other rule reads its grant as any grant: grant writes on it, its departures and the rotations they force are ordinary.
+  - Every other rule reads its grant as any grant.
 
 ### 1.3 Mint admin
 - **Mint admin**: a creation record names the thing's mint admin, fixed by the tid (spec/wire.md §3), and the thing is **minted with admin** that one; or the record holds a key and names none.
@@ -61,7 +60,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 - **Direct mark** (spec/wire.md §4 `marks`): a mark says a hop uses p's direct grant on q where p is on q's record chain two or more record grants above q. A mark on any other hop, or on a hop T's path does not have, makes the part invalid at every reader alike, so each list of grants has one statement. A marked hop where p holds no direct grant on q gives nothing.
 - The path's **grants** are its hops' grants in order, the key hop first; its **last grant** is the last of them (the key hop where S acts as itself).
 - A path **gives** role r at a point where every one of its grants gives at least r there (its value in the role timeline, spec/validity.md §1, each `until` judged at the part's `ts`). A path with no member gives admin.
-- Nothing but the stated path judges a part (spec/validity.md §1): another path that would also give the role does not.
+- Nothing but the stated path judges a part (spec/validity.md §1).
 
 ### 1.5 Close
 A thing holds no role from its close on, and nothing gives it one again.

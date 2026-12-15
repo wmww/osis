@@ -28,7 +28,6 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
 - The **header lists** (the aspect list, the purge list and a lowering's list) are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). A writer refuses a commit whose aspect list would go by link while it carries a `created.0` delta on its author.
 - **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID (spec/crypto.md §2).
 - **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §5).
-- A commit may touch any things, of any reader sets.
 - **Size**: a commit is one blob (spec/sync-judgement.md §1). A delta pages (spec/crdt.md §8; a relay-only commit's never do, §2); each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
 
 ## 2. Kinds
@@ -99,7 +98,6 @@ A commit is **pending**, not applied and counted as not received, while it canno
   - a header list given by link is not resolved;
   - it is unjudgeable (Unjudgeable);
   - it is set aside (Set aside).
-- What its parts wait for never holds its header (Apply).
 - It is judged again exactly when an input of what keeps it pending moves (Apply, Judged again): what it awaits arriving or becoming known, the clock reaching its `ts` less `MAX_DRIFT` or its expiry, what is gone on a thing it writes, or the node's store being opened (an upgrade may read a parked one; one set aside is judged again only then).
 - A pending commit is as if it had not arrived: a deletion decided meanwhile stands, and the deleted body counts as never received (spec/history.md §10) until fetched again. Each part of it past its expiry goes as a waiting part past its expiry (spec/history.md §9).
 - A node's own commit never pends once applied: a part of it that turns unjudgeable there counts as its own invalid part (spec/history.md §10).
@@ -140,7 +138,7 @@ A node applies in one storage transaction every part it holds that does not wait
 - A commit with no part held, or whose every held part waits, applies as its header alone, counting as a commit on each aspect its header lists; one whose every held part is unjudgeable pends.
 - A delta of an applied commit arriving later (a blob holding more parts than the node applied) is joined on arrival; a blob holding fewer changes nothing.
 - Role commits are applied before content.
-- **Order independence**: which parts apply is a function of the parts and other data held, never of arrival order or of which parts came together.
+- **Order independence**: which parts apply is a function of the data held, never of arrival order.
 - **Judged again**: every judgement letting a part in (Unjudgeable, Outside the node closure, its waits, its validity) is judged again whenever an input it reads moves, an input becoming known included: a part let in leaves once its judgement turns, as it would wait or be refused arriving then. An unknown input reads as absent (an epoch not known is not taken in; a record not known leaves what needs it unjudgeable) until it is known. No part counts toward letting itself in: what an epoch's wait reads (role parts and records, spec/keys.md §9) never waits for an epoch, so which parts apply is the least set closed under these rules, whatever came first.
 - A transaction that fails or is refused leaves the node as it was, waits included: nothing comes due for what only it brought.
 - **No local error from peer bytes**: whatever bytes a peer sends, a node applies them by these rules or judges them bad input or invalid (each a function of the held set), and goes on.
