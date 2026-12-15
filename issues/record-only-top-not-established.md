@@ -1,8 +1,6 @@
-# A record-only top's read epochs never establish at the order harness's node
-> Summary: In `order::a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things` the node under test holds a top thing's record, its three valid role commits (`keys.0`, `roles.0`, `secrets.0`), two read secrets and a node thing's strong to it, yet records no rotation for either read epoch, so the thing counts as having only derived epochs and outside its node closure, where `held::Walk` counts it in. Which is right needs spec/keys.md §9 Established and current read against those commits.
+# A top thing's epochs are not established in one order test
+> Summary: In one `order::` world the node holds a thing's rotation commits and two read secrets, yet records no rotation for them and counts the thing outside its closure, where the model counts it in. One of them is wrong; no test fails.
 > Priority: low
 > Tags: engine, keys, tests
 
-No test fails either way: the model judges the thing's content absent. Seen by a probe (since removed) printing, per thing, the model's closure against the engine's, the held commits and the epochs (`rotations` empty at both read epochs).
-
-To do: find whether the role commits are the rotations of the held epochs (then the engine misses establishment, perhaps because the trimmed delivery's `secrets.0` part lacks the keyset epoch's history box), or whether the held secrets came from another commit's box (then `Walk` must model establishment, or skip such things). Re-probe before working on it.
+World: `order::a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things`. Seen by a probe. Either the engine misses that the epochs are established (spec/keys.md §9; perhaps the trimmed delivery lacks a history box), or the secrets came from another commit's box and the model's `Walk` is too simple. Probe again first.

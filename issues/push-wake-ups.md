@@ -1,15 +1,10 @@
-# Push wake-ups from peers
-> Summary: Mobile notifications need a peer holding the unit to wake a device with no live connection, without a push token linking the device's units at that peer; a proposed design (sealed wake handles via a push proxy, or UnifiedPush) with its open choices.
+# Waking a phone for a new message
+> Summary: A phone with no live connection needs a peer to wake it through its platform's push service, without that peer learning that all its units belong to one phone. A proposal, and what Tess would decide.
 > Priority: low
 > Tags: transport, sync, tess-call
 
-Pushes go only on a live connection's stream (spec/sync-streams.md §2). A push token (APNs, FCM) is a stable device identifier, so registering one token for several units would link them at that peer beyond the accepted overlap leak. Nothing is needed before the initial implementation.
+A push token names a device, so registering one token for several units links them at the peer.
 
-Proposal:
-- **Wake handles**: per unit the node registers a sealed box to a push proxy's public key holding the push token plus fresh randomness, so the peer sees unrelated handles. On a new log event the peer hands the handle to the proxy, which opens it and sends an empty push; the node syncs. The peer learns handle counts per unit and wake timing; the proxy learns tokens and timing, never units; both together can link units by timing.
-- **UnifiedPush**: the peer posts to per-unit endpoint URLs directly, no proxy; an osis node can itself be a distributor. iOS needs APNs through the official proxy.
-- Rate limits: at most one wake per handle per interval; events batch into one wake.
-- Constraints: per-entry attributes set when logged stay outside the hashed blob prefix (as the deposit flag does), so a wake bit never touches blob IDs; local-store root keys must be readable after first unlock while the device is locked, or a woken app cannot prove its sync key.
+**Proposal**: per unit the node registers a handle, its token sealed with fresh randomness to a push proxy. On a new entry the peer gives the handle to the proxy, which sends an empty push, and the node syncs. The peer sees unrelated handles and the proxy sees tokens, never units; together they can link units by timing. With UnifiedPush no proxy is needed, but iOS needs one. At most one wake per handle and interval. The store's root key must be readable while the phone is locked.
 
-## Question for Tess
-Not before alpha. When push comes up: who runs the push proxy iOS needs for APNs; which writes wake a device (a per-entry wake bit shows the peer which entries matter, a wake unit per chat shows its pairing, waking on everything costs battery); who pays (accounts are deferred).
+**For Tess**, not before alpha: who runs the proxy iOS needs; which writes wake a device (a mark per entry shows the peer which matter, waking on all costs battery); who pays.

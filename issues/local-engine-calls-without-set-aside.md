@@ -1,8 +1,8 @@
-# A local sync write's transaction end runs peer data with no set-aside
-> Summary: The `local` engine writes sync makes (`close_pass`, `note_complete_pass`, `shredding`, `released`, `removal_done`, `tick`) run a whole transaction end, whose table acts but the drop table's work over what peers wrote with no set-aside; a fault there closes the node.
+# A fault in peer data at the end of a local sync write closes the node
+> Summary: Sync's own engine writes run a whole transaction end over data peers wrote. Most acts there do not set a faulting item aside, so one fault closes the node. No trigger is known.
 > Priority: normal
 > Tags: security, engine, sync
 
-A `local` engine call (`types::FromEngine`, notes/sync-driver.md, Failures) that errs for anything but the store fails the step and closes the node. The reads are bounded: a trial switch refuses as a value (`Engine::trial_sides`, `Readings::refused`), reads run as reads (`bodies_under`'s `lasting`, `delta_live`), and `forget_commits` and `held_fate`'s cover judgement take each item's refusal as its own. The drop table's acts (expiries and a fire's purge floor among them) set a faulting subject aside alone (`drops::act_steps`). Left: the rest of a sync write's transaction end (`Engine::run`: `end_flows`, `end_drops`, `end_settle`) acts on every table due, over held peer data. Its examinations are steps (`retry_pending` sets a commit aside), but the other tables' acts (leaving, listing ends, needed, resnapshots, compaction's `Trigger::counts`, `resnapshots::write_owed`'s reads) are not: one faulting fails the write, `tick`'s included.
+`close_pass`, `note_complete_pass`, `shredding`, `released`, `removal_done` and `tick` are `local` calls: an error fails the step (notes/sync-driver.md, Failures). Reads and the drop table already take a refusal as the item's own (`drops::act_steps`). The other tables' acts at the end (`end_flows`, `end_drops`, `end_settle`) do not.
 
-No concrete trigger is known. Direction: a write whose own work succeeded and whose end faults takes the end's fault as the faulting table key's (set aside, told), as `take_units` does for units and `drops::act_steps` for the drop table, so the end never fails the call that ran it.
+Direction: the end takes a fault as the faulting key's, set aside and told, as `take_units` does, so it never fails the call that ran it.

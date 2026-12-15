@@ -854,7 +854,7 @@ fn waits(tx: &mut Tx<'_>, who: Tid, creates: &Creates, t: &Tid, top: &Tid) -> Re
 }
 
 /// Whether `ready_to_write` refuses `who`'s write on `t` for want of an epoch (`waits`), `who`
-/// not able to rotate read there to make one (issues/keyless-writer-refused-while-blocked.md).
+/// not able to rotate read there to make one (issues/mutual-holders-read-one-way.md).
 pub(crate) fn write_refused(tx: &mut Tx<'_>, who: Tid, t: &Tid) -> Result<bool> {
     let creates = Creates::new();
     let Some((top, ..)) = epochs_root(tx.core, &creates, t) else { return Ok(false) };

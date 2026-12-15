@@ -1,13 +1,10 @@
-# spec/keys.md §12 Carried has no production path of its own
-> Summary: §12 Carried says a rotation, grant or re-seal of A logs, under A's units, the rotation commits of the keysets its boxes and left-out records name and the causes those records name. Production logs no such list with the commit; what reaches A's readers is the public key records of A's holders and the evidence of A's role entries. Check that these cover every case Carried names, then state Carried as what they give, or build it.
+# spec/keys.md §12 Carried is not what the code does
+> Summary: The spec says a rotation, grant or re-seal logs, under the same units, the rotation commits of the keysets its boxes name, and their causes. The code logs no such list; what it sends instead probably covers most cases.
 > Priority: normal
 > Tags: keys, engine, spec
 
-The only code computing the Carried list was a test-only engine method, logged_with, which read the role commit's own `secrets.0` and `keys.0` parts; tests asserted on it, not on what a peer receives. It is deleted.
+Instead, readers get each holder's public key record (spec/sync-judgement.md §2) and the evidence of the thing's role entries, which takes the lowerings and causes a commit's keysets carry (`Engine::carried_lowerings`).
 
-What production gives instead (untraced whether it is all):
-- M's current key commits, as the public key record of each holder M on A's roster (spec/sync-judgement.md §2 Public key record): covers a box at M's current keyset.
-- The evidence of A's role entries, which takes, for a `keys.0` part, the lowerings and left-out causes of the keysets that commit introduces (`Engine::carried_lowerings`).
-- Not obviously covered: the causes of a grant's left-out records (`keys.0` `out`), and a box naming a keyset of M that is no longer current at the logging node (stale there, but maybe not at the reader).
+Not obviously covered: the causes of a grant's left-out records, and a box naming a keyset that is no longer current at the logging node but may be at the reader.
 
-Tests to retarget: `rotation::tests_members::lacking_carried_keyset` and `left_out_waits_for_a_withheld_cause` withhold the carried commit by hand; a test should check what A's unit carries (`Engine::certificates`).
+To do: check these, then state Carried as what is sent, or build it. Two tests withhold the carried commit by hand and should check what the unit carries instead: `rotation::tests_members::lacking_carried_keyset`, `left_out_waits_for_a_withheld_cause`.

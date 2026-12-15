@@ -1,12 +1,8 @@
-# Sync faults the retired random sync tests found
-> Summary: Untraced sync faults from the retired random differential and sims: a storm under loss beside a peer holding every request (a script), and an engine Corrupt once seen at the end of a history.
+# Sync faults the retired random tests found, untraced
+> Summary: A storm under message loss beside a peer that answers nothing (with its script), and an engine "Corrupt" seen once at the end of a history.
 > Priority: normal
 > Tags: sync, engine, tests
 
-They are faces of issues/diverged-while-held.md.
+**Storm.** Three accounts, loss with duplicates and delay, node 2 holding every request open: node 0 made about 14,800 deliveries in one run. On `oracle_world(seed, 3, 3)` with `w.cap = STORM_CAP`: `New(0)`, `Grant(0, 0, 1, Gives::Writes)`, `Grant(0, 0, 2, Gives::Syncs)`, `Run`, `w.lie(2, Some(Lie::Hold))`, `Lossy(Loss { drop: 100, dup: 100, delay: 300, delay_ms: 5000 })`, `Write(0, 0)`, `Run`, `Write(1, 0)`, `Run`. Seed 29 stormed last, but any change of bytes moves the seed: try several. Then find the two rules undoing each other at node 0 (notes/test-harnesses.md), and write a test of the trigger.
 
-## A storm under loss beside a peer holding every request
-A sync `World` of three accounts storms under loss with dup and delay while node 2 holds every request open: node 0 made about 14,800 deliveries in one run. Found by the sync sims (now gone). The script, on an `oracle_world(seed, 3, 3)` with `w.cap = STORM_CAP`: `New(0)`, `Grant(0, 0, 1, Gives::Writes)`, `Grant(0, 0, 2, Gives::Syncs)`, `Run`, then `w.lie(2, Some(Lie::Hold))`, `Lossy(Loss { drop: 100, dup: 100, delay: 300, delay_ms: 5000 })`, `Write(0, 0)`, `Run`, `Write(1, 0)`, `Run`. It stormed at seed 29 in the last run, node 0 stepping most with no wake set and nothing in flight at the panic (`storm: past the cap of 15000 deliveries`, harness/mod.rs). Whether a seed storms moves with any byte change: play the script in a scratch test over several `oracle_world` seeds (notes/sync-test-harness.md, Scripts, shrinking, replay), then trace the loop by hand (notes/test-harnesses.md, Storms and oracle fixes): print the two rules undoing each other at node 0. The fix gets a hand-written test of the trigger.
-
-## An engine Corrupt at the end of a history
-"end of history: Some(Corrupt(\"a verified delta failed to decode again\"))": the end-of-history check decoding a stored streamed delta again (`apply::atomic::stream_stored`) failed, at a full-size seed of the differential at 78d1462a33 (store faults `Disk(3, 23, Crash)`, `Disk(4, 18, Fail)`, `Disk(2, 6, Fail)`); not reached since. An engine invariant break until shown otherwise; `tools/bin-at 78d1462a33` builds the binary that reached it.
+**Corrupt.** "a verified delta failed to decode again" at the end-of-history check, decoding a stored streamed delta (`apply::atomic::stream_stored`), with store faults on all three nodes. Not seen since 78d1462a33; `tools/bin-at 78d1462a33` builds it.

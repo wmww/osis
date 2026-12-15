@@ -1,8 +1,8 @@
-# A record's plain certificate epoch is each node's own newest sync epoch
-> Summary: spec/crypto.md §4 gives a record no giver's evidence names the newest current sync epoch as its certificate epoch. That is a node's own judgement (names condition, own floor, what it has established), yet record blobs (spec/sync-judgement.md §2 Logging certificates) converge only if every node on the unit ranks each record at the same epoch. Two nodes that disagree each keep the record blob the other drops, and a wait on the unit never ends. Unmodelled.
+# A record's certificate epoch is each node's own newest sync epoch
+> Summary: A record that no evidence names is filed under the newest sync epoch the node knows (spec/crypto.md §4). Two nodes that disagree on it each keep the record blob the other drops, and waits on the unit never end. Whether honest nodes holding the same commits can disagree is open.
 > Priority: low
 > Tags: sync, security
 
-**Seen**: world seed 738743883591: a node keeping t in a blind store judged t's newest sync epoch 1, its peer 2, so they ranked one record at different epochs. The cause there was a missing rotation commit part (fixed: a blind store takes again the role parts a loss forgot, `sync::redeliver` `Ground::Role`); with the same commits held, the two agree.
+Seen once, with a role part missing at a blind store (fixed). With the same commits held, the two nodes agreed.
 
-**Open**: whether, with the same commits held at quiet, two honest nodes can still differ. Sync has no floors (spec/keys.md §8), so its current epochs are the established ones no established rotation superseded, read from held role commits; the names condition is met from held commits too, and every named commit is logged under each unit the rotation commit is (§6). No honest history found where nodes on one unit hold different role commits of the thing at quiet. Inputs still read from beyond the thing's role commits: the path condition (grants on other things, §9) and holders' keysets taken in (§5), which a blind store holds only as its walk carries them. If those can differ, the plain certificate epoch needs a rule read from the thing's held role commits alone, modelled before it is adopted.
+Sync's current epochs come from the thing's held role commits, which every node on the unit has at quiet. But two inputs come from elsewhere: whether the rotator's path counts (§9), and its holders' keysets (§5). If those can differ, the epoch needs a rule that reads the thing's own role commits only, modelled first.

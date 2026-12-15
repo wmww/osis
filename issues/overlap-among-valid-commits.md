@@ -1,8 +1,10 @@
-# A holder of an author's key can void that author's honest writes
-> Summary: spec/commits.md §4 voids both commits of one session whose counter ranges on an aspect overlap, counting every held commit, so a holder of a key with no standing (a removed key) voids that key's honest writes whose session it knows. Counting only otherwise valid commits was tried and fails (the retired held-model's `overlap`); the hole stays.
+# Whoever holds an author's key can void that author's honest writes
+> Summary: Two commits of one session that claim the same counters are both void (spec/commits.md §4), whatever their roles. So a removed key can void the writes it made honestly before its removal. Counting only valid commits was tried and fails.
 > Priority: low
 > Tags: engine, perm
 
-- **The rule**: judged from headers at apply (`apply/atomic.rs` `overlaps`), kept in `records::VOID`; a void commit's addenda vouch for nothing, its purge requests drop nothing. Role commits and snapshots are commit form, so never void. A stranger cannot do it (the session names the author and the signature binds it). Seen with a removed node: its unlisted write on counters its earlier write used voids the listed write too.
-- **Rejected: overlap among otherwise valid commits only** (the retired held-model's `overlap`, tests/it/props_overlap.rs: `git show a3678cccca:core/test/held-model/README.md`). Validity then reads validity: a void commit's addenda, setting and purge requests are inputs of other rules, and held sets exist with no consistent verdict (liar_addenda); it is well-founded only as a last layer no rule reads (a carve-out) or with every rule input moved to commit form. And a shared dot has no owner: a valid and a junk write claiming one dot make un-merge attribute by the order of the ranges (shared_dot_has_no_owner).
-- **A direction, not designed**: make reuse impossible rather than judged (a removal ends the removed author's named sessions at their last counters, or session counters bound to a signed chain), so no dot is claimed twice by a commit any reader keeps.
+A stranger cannot do it: the session names the author. Seen with a removed node whose later, unlisted write reuses counters of a write the removal listed. Judged at `apply/atomic.rs` `overlaps`. Role commits and snapshots are never void.
+
+Rejected: overlap among otherwise valid commits only (modelled; `git show a3678cccca:core/test/held-model/README.md`). Validity then reads itself: a void commit's addenda and purges are inputs of other rules, and some held sets have no consistent answer. And where a valid and a junk write claim one counter, un-merging cannot tell whose it is.
+
+Direction, not designed: make reuse impossible, by a removal that ends the author's sessions at their last counters, or counters bound to a signed chain.

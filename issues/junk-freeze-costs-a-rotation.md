@@ -1,12 +1,8 @@
-# A junk freeze costs a rotation a random thing never pays
-> Summary: A hostile reader of M with may-grant can freeze a derived role of D at a secret of its choosing (spec/keys.md §3 Derived epochs, Freezing). Nodes through M tell it apart and rotate it away, so each such grant (one per fresh grantee) costs a writer through M one random rotation of read and sync, stranding a grantee boxed concurrently until a re-seal. On a random thing a reader's grant makes no epoch and costs no rotation.
+# A junk grant can cost a rotation
+> Summary: A hostile reader with may-grant can freeze a derived role at a secret of its choosing. Nodes tell it apart and rotate it away, so each such grant costs a writer a rotation of read and sync. On a thing with random epochs it would cost nothing.
 > Priority: low
 > Tags: keys, crypto
 
-## Where
-- The junk keyset's derivation (unkeyed) and its own epoch (`EpochInfo::junk`) are each due a rotation through M (spec/keys.md §11 Encrypting under). Left current instead, the junk epoch would stand at every node, a reader-made epoch a random thing never has.
-- Seen in `rotation::tests_derived::a_junk_freezes_derivation_is_rotated_away` and `a_junk_freeze_after_an_honest_one_is_rotated_away`.
-- A store cannot check a frozen keyset (notes/epoch-derivation.md, What cannot be had), so removing the difference needs either no reader-written freeze or a frozen keyset checkable outside M.
+See spec/keys.md §3 and the tests `rotation::tests_derived::a_junk_freezes_derivation_is_rotated_away` and its neighbour. Until a re-seal, someone granted at the same moment may be left out.
 
-## Why low
-A cost, not a behaviour difference: the rule is that representation changes cost, never behaviour (spec/permissions.md, Properties), and a hostile reader making a writer rotate once per junk grant is bounded by its grants, which are already its power. Kept low. Related bound still owed: junk `steps` entries are unbounded per epoch, so a reader can add claim-check cost: issues/resource-limits.md.
+A store cannot check a frozen keyset (notes/epoch-derivation.md), so ending it takes no freezing by readers, or a keyset that can be checked from outside. Low, since it is bounded by the reader's own grants. A reader can also add any number of junk `steps` entries per epoch, which cost others checks (issues/resource-limits.md).

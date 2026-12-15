@@ -1,15 +1,11 @@
-# A node that stops fetching old history
-> Summary: A new node fills newest first and whole (spec/sync-streams.md §4 Fill order, §5), so a long chat opens in seconds to minutes; what is left is a node that never fetches old messages, on-demand pages, the cost of listing, and a node short on storage evicting bodies. Tess: "a holder that cannot read old content and one that chose not to fetch it may be the same state" (issues/history-less-grant.md).
+# A node that stops short of old history
+> Summary: A new node fetches newest first, but always everything. Not built: a limit on how far back a node goes, pages on demand, cheaper listing, and a node short of storage letting go of bodies. Each needs a reason from use first.
 > Priority: low
 > Tags: sync, api, performance
 
-Built: priority, not partiality. Numbers: notes/test-scale.md, Scale checks.
+Tess: a holder that cannot read old content and one that chose not to fetch it may be the same state (issues/history-less-grant.md).
 
-Not built, each needing a reason from use first:
-- **A cap**: a node-local "no older than". The fill stops at it. `complete` stays false for good, so `wait_synced` and a lowering's pre-sync need another answer than a caught-up source (spec/sync-status.md §1); deletions stay held (`unopened`), so a capped node would need not to count what it chose not to fetch, or it never deletes. Must-hold stays judged on held bodies only.
-- **On-demand pages**: move a page's range to the front of the queue. Small once a cap exists; pointless before, as the fill reaches them.
-- **Listing cost**: every entry is listed before the first body (about 160 B each, most of the time verifying its stamp). A batch signature check, or checking stamps only on arrival, would cut the time; a filter at a peer that cannot read cannot, as such peers cannot tell blobs apart.
-- **Accepted costs**: a writer marking a flood order 0 delays the newest page, passes and a redeem by its size. Wraps under many epochs try each secret, as all reads do.
-
-## Evicting held bodies
-A node drops only covered, expired or purged bodies, so a node short on storage (a phone in a busy shared space, a reader without write) holds every body until a writer compacts. The state is the join of the held bodies (spec/crdt.md §4.6), so evicting a body loses its live writes from reads. Shapes, none designed: a node-local snapshot that is not a body (a second state); evict-and-refetch of bodies whose writes are dead in the join (only dead bodies of kept history qualify); a reader asking a writer to compact (a request, not a right). Not promised by the spec.
+- **A limit** ("nothing older than"): such a node never counts as complete. So waits need another answer than a caught-up source, and its deletions must not wait for what it chose not to fetch.
+- **Pages on demand** move a range to the front of the queue. Pointless until there is a limit.
+- **Listing** shows every entry before the first body, 160 bytes each, most of the time spent checking stamps. Checking in batches would help.
+- **Letting go of bodies**: a node short of storage keeps every body until a writer compacts. The state is the join of the bodies held, so dropping one loses its live writes. Ideas, none designed: a local snapshot that is no body, dropping only bodies whose writes are all dead, asking a writer to compact.

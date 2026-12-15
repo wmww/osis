@@ -164,7 +164,7 @@ The model has one thing, one holder H taken as readable, no away peers, links, f
 
 The second-admin leak under `today` is this model's, not osis's: y leaves X out, and v, not told, re-seals it at an old keyset. osis stops that with left-out records, which are not modelled.
 Control `edge` (members box each other, no rule) leaks with two departures at once. The shared leak: y grants X on Y at X's old keyset, not knowing x removed d. Runs in the last row hit the epoch bound (557,003 times for comp), so settling there is not shown. Not modelled: other roles, derived epochs, names not arrived, reader boxes, floors, forks, stores, left-out records, rotators through holders.
-**Would go:** tenure order and key access (spec/keys.md §2), taint (§5), blocking by a box past key access (§11), their left-out causes (§12), issues/keyless-writer-refused-while-blocked.md. **Would come:** groups per role, names and coverage over group members, boxes to holders with no grant on the thing, one rotation per member when a group forms or splits.
+**Would go:** tenure order and key access (spec/keys.md §2), taint (§5), blocking by a box past key access (§11), their left-out causes (§12), issues/mutual-holders-read-one-way.md. **Would come:** groups per role, names and coverage over group members, boxes to holders with no grant on the thing, one rotation per member when a group forms or splits.
 
 ## E. Weakenings checked against the notes
 - Read on until the holder's knowing rotation: notes/keys.md (What forces the key machinery) says it removes left-out records, the re-key and most of blocked through holders, and keeps names, covers, carried lowerings and key access. notes/priorities.md lists it under Not to build.

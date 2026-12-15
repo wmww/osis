@@ -1,12 +1,8 @@
-# A node keeps a thing's secrets for good on a stale public grant
-> Summary: `rotation::lost::role_here` counts the public's role wherever the node holds the public's grant, synced or not, and the lost-access drop judges by it. A node that stops syncing A while holding a public grant of A only as another commit's certificate never receives the public's removal, so it keeps every secret of A for good, its own sealed history epochs included, against "unsync all → zero".
+# A node keeps a thing's secrets for good on an old public grant
+> Summary: The public's role counts wherever a node holds the public's grant, even as a mere certificate. A node that stops syncing such a thing never hears that the public was removed, and keeps all its secrets.
 > Priority: normal
 > Tags: engine, keys, retention
 
-`role_here`'s comment ("an outdated grant held gives only the open boxes") holds for boxes taken, not for secrets kept. No read results (A's content goes with the unsync), but secrets of A stay with nothing synced to attribute them to. The exception (spec/sync-set.md §2 The node's role: "but for the public's") exists so a node enters a public thing a strong reaches without a stub.
+`rotation::lost::role_here` gives the role, and the drop after a loss judges by it. Nothing more is readable, as the content is gone.
 
-Options:
-1. **The public counts where A's grants count**, like any holder: drop the exception, and enter a public thing reached by a strong through its stub in the carrying unit, as for any granted thing. Removes a carve-out; check every route into a public thing still brings its stub.
-2. Keep the exception for entry and the closure walk, but judge the lost-access drop without it. Two roles where there was one.
-
-Direction: option 1 (notes/principles.md, A carve-out is a design smell). The exception patches entry, and a stub brings entry the way it does for every granted thing.
+Direction: let the public count only where the thing's grants count, like any holder, and enter a public thing through its stub like any granted one (spec/sync-set.md §2 has the exception). Check that every way into a public thing brings its stub. The alternative, judging the drop without the public, makes two roles where there was one.

@@ -24,7 +24,7 @@ Other key notes: holders (learning their keys, depth 0, left-out records, key ac
   - no read secret at all: its keys have not arrived, so it does not read the thing and cannot write it (`NotHeld`);
   - secrets but none established: it does not write until the names one carries arrive;
   - stranded (no current epoch held): it rotates first, at its upkeep if not before, wrapping the rotation under an older secret it holds (a party departed since opens that wrap, but the new secret travels only in boxes; Lockouts);
-  - every current epoch blocked: a node that may rotate rotates; only a writer that may not, its write role through a keyless grant, is refused (issues/keyless-writer-refused-while-blocked.md).
+  - every current epoch blocked: a node that may rotate rotates; only a writer that may not, its write role through a keyless grant, is refused (issues/mutual-holders-read-one-way.md).
   - Rejected: naming at the write and sealing at logging (header and parts could differ); holding a write local and unsigned until an epoch is sealable (a new concept, its order and loss subtle, for one rare topology).
 - **A removal and its rotation of the target are one role commit**, so the departure travels with the rotation: a node receiving the rotation before the removal would otherwise re-seal the removed holder (TLC R1). Cascade rotations of other things stay lazy.
 - **Any rotation moves the head** (spec/sync-store.md §3; notes/write-authority.md): a store's head is the thing's current epochs covering every lowering it holds, as it judges them from the role parts, so a writer's rotation reaches stores with no admin act and a removed writer cannot move a head past a lowering the store holds.
