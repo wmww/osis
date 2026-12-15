@@ -61,8 +61,8 @@ tables! {
     listing_ends: super::listing::Ends = |st: &State| super::listing::ends(&st.ix.drops);
     /// The handed table (`retention::handed`), its subjects `Indexes::handed`.
     handed: crate::retention::handed::Table = |st: &State| crate::retention::handed::table(&st.ix.handed);
-    /// The reach table (`tree_refs::settle`), its subjects `Indexes::freed_on`.
-    reach: super::tree_refs::Table = |st: &State| super::tree_refs::table(&st.ix.freed_on);
+    /// The reach table (`tree_refs::settle`), its subjects `Indexes::freed_rows` by thing.
+    reach: super::tree_refs::Table = |st: &State| super::tree_refs::table(st.ix.freed_rows.by());
     /// The freed table (`retention::freed`), its subjects `Indexes::freed_rows`.
     freed: crate::retention::freed::Table = |st: &State| crate::retention::freed::table(&st.ix.freed_rows);
     /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`.

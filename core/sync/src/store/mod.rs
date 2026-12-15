@@ -59,7 +59,8 @@ use osis_engine::sync::{Admitted, Caps, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Head, HeadId, Prefix};
 use osis_proto::{Code, DepositItem};
 use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
-use rows::{EntryRow, R, Vouch, W};
+use rows::{EntryRow, Vouch};
+use osis_store::{R, W};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -143,7 +144,7 @@ pub struct Stand {
 
 impl Stand {
     fn encode(&self) -> Vec<u8> {
-        W::default().u64(self.at.0).raw(&self.logged.0).raw(&self.head.0).u64(self.ground).take()
+        W::new().u64(self.at.0).raw(&self.logged.0).raw(&self.head.0).u64(self.ground).take()
     }
     fn decode(v: &[u8]) -> Result<Stand> {
         let mut r = R::new(v);
@@ -1694,7 +1695,7 @@ impl Store {
                 let mut r = R::new(k.get(rows::AGING.len() + 8..).unwrap_or_default());
                 let s = Unit::from_bytes(&r.array::<{ osis_blob::UNIT_LEN }>()?).ok_or(crate::types::Error::Store(osis_store::Error::Corrupt("sync store aging row")))?;
                 let (tag, key) = (r.u8()?, r.bytes()?.to_vec());
-                let src = r.source()?.ok_or(crate::types::Error::Store(osis_store::Error::Corrupt("sync store aging row")))?;
+                let src = rows::read_source(&mut r)?;
                 t.remove_local(&k, Shred::No)?;
                 // a row written again since ages from its new time
                 if source::get(t, src, tag, &s, &key)?.is_some_and(|v| v.get(..8) == Some(&at.to_be_bytes()[..])) {
@@ -1752,7 +1753,7 @@ fn due(t: &mut Transaction<'_>, prefix: &[u8], through: Option<u64>) -> Result<V
 /// The time a time-keyed sweep row starts with.
 fn time_of(k: &[u8]) -> Result<u64> {
     let mut r = R::new(k.get(2..).unwrap_or_default());
-    r.u64()
+    Ok(r.u64()?)
 }
 
 /// The verdict on `stamp` of entry `b` of S under `wrap` by a head write key of S, in either

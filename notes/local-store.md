@@ -56,7 +56,7 @@ The engine's blobs live in the node's store of ciphertext (`cipher.rs`), beside 
 Rows carry stamps for the memo system (notes/engine.md, Derived values; families: the doc of `Stamping`). Writing a row's own bytes again stamps nothing. Read "does any row under this prefix exist" through `cat_any`, which depends only on the first such row.
 
 ## Memory overlay
-Rows of ephemeral aspects, and every new row of a memory commit, live in memory (`overlay.rs`). A row already in memory stays there, and one over a durable row is a bug. The node log and peer records are durable whatever the mode, so osis-sync keeps its memory part in a second store.
+Rows of ephemeral aspects and of memory commits live in memory (`overlay.rs`); the engine says each row's class (notes/engine-store.md, Local records). A row already in memory stays there, and one over a durable row is a bug. The node log and peer records are durable whatever the mode, so osis-sync keeps its memory part in a second store.
 
 ## Node log
 `nodelog.rs` implements spec/sync-streams.md §3. An entry is logged when it can be served, its row and bytes both held, not when it is merely known. One added and removed within one flush logs nothing.

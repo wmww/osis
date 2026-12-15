@@ -4,6 +4,7 @@
 //! invalid no longer counts, valid again is recorded again. `Core::epochs` establishes from
 //! these and the held commits (the names).
 
+use crate::engine::facts::Fact;
 use crate::engine::{Core, KeysetRec, Tx};
 use crate::error::Result;
 use osis_commit::{Decoded, Header, Kind};
@@ -30,6 +31,21 @@ pub(crate) fn map(f: Option<&Fragment>) -> Option<&osis_crdt::Map> {
         SlotRef::Frag(Fragment::Map(m)) => Some(m),
         _ => None,
     }
+}
+
+/// (commit, thing): the role commits whose `actor.0` part on a thing writes false in its body, a
+/// closing part; kept while the commit is held, whatever becomes of the body.
+pub struct Unmakings(());
+
+impl Fact for Unmakings {
+    const PREFIX: &'static [u8] = b"um/";
+    type Map = crate::engine::maps::JSet<(CommitId, Tid)>;
+    type By = ();
+}
+
+/// Commit `c` is forgotten: its closing part on `t` goes. Whether it had one.
+pub(super) fn unmaking_gone(core: &mut Core, c: &CommitId, t: &Tid) -> bool {
+    core.ix.unmakings.take(Unmakings(()), &(*c, *t)).is_some()
 }
 
 /// Notes `boxes_to` for a `secrets.0` delta of any validity (the boxes keyed to each holder, for
@@ -574,11 +590,10 @@ pub(crate) fn note_unmakings(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: 
     let mut any = false;
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "actor.0") else { continue };
-        if d.fragment().read() != Some(Value::Bool(false)) || !tx.core.ix.unmakings.insert((*id, a.tid)) {
+        if d.fragment().read() != Some(Value::Bool(false)) || !tx.core.ix.unmakings.put(Unmakings(()), (*id, a.tid), ()) {
             continue;
         }
         any = true;
-        tx.txn.put_local(&crate::engine::records::unmaking_key(id, &a.tid), &[], Shred::No)?;
     }
     if any {
         tx.core.touch();

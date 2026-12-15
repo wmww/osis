@@ -39,20 +39,16 @@ impl Tx<'_> {
     /// Makes this a memory transaction: every new row in the store's memory overlay.
     pub fn set_memory(&mut self) {
         self.txn.set_memory(true);
-        self.core.memory_tx = true;
     }
 
-    /// Runs `f` as work on data of class `memory`: rows it creates for a
-    /// memory commit or aspect inside a durable transaction go to memory, and it marks none of
-    /// node-sync's changes. A memory transaction stays memory.
+    /// Runs `f` as work on data of class `memory`, as a memory transaction of its own would: the
+    /// blobs it holds and the commits it writes are memory. A memory transaction stays memory. A
+    /// row's class needs none of this: it is its owner's (`facts::Owner`).
     pub fn in_class<T>(&mut self, memory: bool, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-        let was = self.core.memory_tx;
-        let on = was || memory;
-        self.txn.set_memory(on);
-        self.core.memory_tx = on;
+        let was = self.txn.is_memory();
+        self.txn.set_memory(was || memory);
         let r = f(self);
         self.txn.set_memory(was);
-        self.core.memory_tx = was;
         r
     }
 
@@ -101,13 +97,6 @@ impl Tx<'_> {
     /// Whether commit `c` is a memory commit.
     pub fn is_memory_commit(&self, c: &CommitId) -> bool {
         self.core.ix.commits.get(c).is_some_and(|m| m.view.memory)
-    }
-
-    /// Writes the local record `records::aspect_key(prefix, tid, ak)`: memory for a memory
-    /// aspect (as the store routes the aspect's own rows), whichever transaction writes it.
-    pub(crate) fn put_aspect_local(&mut self, prefix: &[u8], tid: &Tid, ak: &Ak, val: &[u8]) -> Result<()> {
-        let memory = ak.ephemeral();
-        self.in_class(memory, |tx| Ok(tx.txn.put_local(&records::aspect_key(prefix, tid, ak), val, Shred::No)?))
     }
 
     /// The stored state row of `(tid, ak)` (`state::stored` reads it), empty where none is.
@@ -566,7 +555,7 @@ impl Tx<'_> {
         // a blob made again from what the record carries is made a last time first
         crate::sync::bodies::unseal_record(self, id, Some(blob))?;
         let v = [index::record_head(meta), blob.encode()].concat();
-        self.txn.put_local(&records::commit_key(id), &v, shred)?;
+        self.txn.put_local_in(&records::commit_key(id), &v, shred, meta.view.memory)?;
         crate::per_unit::opened::prune(self, id, meta)?;
         if meta.header.kind.is_role() {
             // perm's reading of it, persisted beside the record (an open decodes no body)
@@ -681,12 +670,6 @@ impl Tx<'_> {
             Ok(())
         })?;
         Ok(out)
-    }
-
-    /// The keys under `prefix`, each `N` bytes made a `T` by `of`; a key of another length is a
-    /// corrupt `what` row.
-    pub(crate) fn scan_keys<const N: usize, T>(&mut self, prefix: &[u8], what: &'static str, of: impl Fn([u8; N]) -> T) -> Result<Vec<T>> {
-        self.scan_rows(prefix, |k, _| Ok(of(k.try_into().map_err(|_| Error::Corrupt(what))?)))
     }
 
     pub fn now(&self) -> Time {

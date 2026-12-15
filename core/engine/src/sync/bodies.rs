@@ -7,149 +7,34 @@
 
 use crate::sync::Unit;
 use super::{BlobOf, BodyFacts, BodyId, BodyMeta, CopyOf, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
-use crate::engine::{DropFor, Engine, Tx};
+use crate::engine::facts::{Fact, Owner};
+use crate::engine::maps::{JMap, JSetMap};
+use crate::engine::rec::rec;
+use crate::engine::{DropFor, Engine, Indexes, Tx};
 use crate::per_unit::Cert;
 use crate::error::{Error, Result};
 use osis_base::{BlobId, CommitId, Role, Tid, Time};
 use osis_crypto::NodeRng;
-use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// `bp/` + commit ID + blob ID: flags (one byte: 1 a per-unit copy, 2 unchecked), its prefix
-/// salt (16 bytes), the aspects its sections list and the parts it holds (each a count, u32, then
-/// u32 each), the digests of the sections it holds that this node did not open (a count, then 32
-/// bytes each; `BlobOf`), the things of its parts (a count, then 15 bytes each), then its seal (`BlobSeal`): absent, or the blob's length (u64), key (32
-/// bytes) and each section (`seal_bytes`).
-pub(crate) const BLOB_PARTS: &[u8] = b"bp/";
+/// Each blob of a commit as opened or sealed here; by commit. A seal's keys open the blob's bytes
+/// wherever they still are, so they go shredded.
+pub struct BlobRows(());
 
-/// Loads the blob parts (an open or reload).
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let bad = || Error::Corrupt("blob parts");
-    let mut parts = Vec::new();
-    tx.scan(BLOB_PARTS, |k, v| {
-        let c = CommitId(k.get(..32).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        let b = BlobId(k.get(32..).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        parts.push((b, decode_row(c, &v).ok_or_else(bad)?));
-        Ok(())
-    })?;
-    for (b, row) in parts {
-        tx.core.ix.commit_blobs.insert(row.commit, b);
-        tx.core.ix.blob_parts.insert(b, Arc::new(row));
+impl Fact for BlobRows {
+    const PREFIX: &'static [u8] = b"bp/";
+    type Map = JMap<BlobId, Arc<BlobOf>>;
+    type By = JSetMap<CommitId, BlobId>;
+    const SHRED: bool = true;
+    fn by(b: &BlobId, row: &Arc<BlobOf>) -> Vec<(CommitId, BlobId)> {
+        vec![(row.commit, *b)]
     }
-    Ok(())
-}
-
-/// A `bp/` row's value.
-fn encode_row(row: &BlobOf) -> Vec<u8> {
-    let mut v = vec![u8::from(row.copy) | u8::from(row.unchecked) << 1];
-    v.extend(row.salt);
-    put_indices(&mut v, row.ais.iter().copied());
-    put_indices(&mut v, row.parts.iter().copied());
-    v.extend((row.sealed.len() as u32).to_be_bytes());
-    v.extend(row.sealed.iter().flatten());
-    v.extend((row.things.len() as u32).to_be_bytes());
-    row.things.iter().for_each(|t| v.extend(t.as_bytes()));
-    if let Some(seal) = &row.seal {
-        v.extend(seal.len.to_be_bytes());
-        v.extend(seal.key.expose());
-        v.extend((seal.blocks.len() as u32).to_be_bytes());
-        for b in &seal.blocks {
-            b.write(&mut v);
-        }
-        for s in &seal.sections {
-            seal_bytes(&mut v, s);
-        }
-    }
-    v
-}
-
-/// One section of a seal: 0, its aspect list, its chain (a count byte, then tids), its nonce and
-/// key; or 1, the section's canonical bytes (length u32 first).
-fn seal_bytes(v: &mut Vec<u8>, s: &osis_commit::SectionSeal) {
-    match s {
-        osis_commit::SectionSeal::Keyed { ais, chain, nonce, key } => {
-            v.push(0);
-            put_indices(v, ais.iter().copied());
-            v.push(chain.len() as u8);
-            chain.iter().for_each(|t| v.extend(t.as_bytes()));
-            v.extend(nonce);
-            v.extend(key.expose());
-        }
-        osis_commit::SectionSeal::Verbatim(sec) => {
-            v.push(1);
-            let b = sec.to_bytes();
-            v.extend((b.len() as u32).to_be_bytes());
-            v.extend(b);
-        }
+    fn memory(ix: &Indexes, _: &BlobId, row: &Arc<BlobOf>) -> Option<bool> {
+        row.commit.memory(ix)
     }
 }
-
-/// `encode_row` read back.
-fn decode_row(commit: CommitId, v: &[u8]) -> Option<BlobOf> {
-    let (flags, rest) = v.split_first()?;
-    let (salt, rest) = rest.split_first_chunk::<16>()?;
-    let (ais, rest) = indices(rest)?;
-    let (parts, rest) = indices(rest)?;
-    let (n, rest) = rest.split_first_chunk::<4>()?;
-    let (sealed, rest) = rest.split_at_checked(u32::from_be_bytes(*n) as usize * 32)?;
-    let sealed: SealedSet = sealed.as_chunks::<32>().0.iter().copied().collect();
-    let (n, rest) = rest.split_first_chunk::<4>()?;
-    let (things, mut rest) = rest.split_at_checked(u32::from_be_bytes(*n) as usize * 15)?;
-    let things: BTreeSet<Tid> = things.as_chunks::<15>().0.iter().map(|t| Tid::from_bytes(*t)).collect();
-    let seal = match rest.split_first_chunk::<8>() {
-        None if rest.is_empty() => None,
-        None => return None,
-        Some((len, r)) => {
-            let (key, r) = r.split_first_chunk::<32>()?;
-            let (n, mut r) = r.split_first_chunk::<4>()?;
-            let mut blocks = Vec::new();
-            for _ in 0..u32::from_be_bytes(*n) {
-                let (b, len) = osis_blob::ClaimBlock::parse(r).ok()?;
-                blocks.push(b);
-                r = r.get(len..)?;
-            }
-            rest = r;
-            let mut sections = Vec::new();
-            while let Some((tag, r)) = rest.split_first() {
-                let (s, r) = match tag {
-                    0 => {
-                        let (ais, r) = indices(r)?;
-                        let (n, r) = r.split_first()?;
-                        let (chain, r) = r.split_at_checked(*n as usize * 15)?;
-                        let chain = chain.as_chunks::<15>().0.iter().map(|h| Tid::from_bytes(*h)).collect();
-                        let (nonce, r) = r.split_first_chunk::<{ osis_crypto::SECTION_NONCE_LEN }>()?;
-                        let (k, r) = r.split_first_chunk::<32>()?;
-                        (osis_commit::SectionSeal::Keyed { ais: ais.into_iter().collect(), chain, nonce: *nonce, key: osis_crypto::Secret32::from_bytes(*k) }, r)
-                    }
-                    1 => {
-                        let (n, r) = r.split_first_chunk::<4>()?;
-                        let (b, r) = r.split_at_checked(u32::from_be_bytes(*n) as usize)?;
-                        (osis_commit::SectionSeal::Verbatim(osis_commit::Section::from_bytes(b).ok()?), r)
-                    }
-                    _ => return None,
-                };
-                sections.push(s);
-                rest = r;
-            }
-            Some(Arc::new(super::BlobSeal { len: u64::from_be_bytes(*len), key: osis_crypto::Secret32::from_bytes(*key), sections, blocks }))
-        }
-    };
-    Some(BlobOf { commit, parts, sealed, copy: flags & 1 != 0, unchecked: flags & 2 != 0, salt: *salt, ais, things, seal })
-}
-
-/// A count (u32) then each index (u32).
-fn put_indices(v: &mut Vec<u8>, xs: impl ExactSizeIterator<Item = usize>) {
-    v.extend((xs.len() as u32).to_be_bytes());
-    xs.for_each(|p| v.extend((p as u32).to_be_bytes()));
-}
-
-/// A count (u32) of indices (u32 each) at the start of `rest`, and what follows.
-fn indices(rest: &[u8]) -> Option<(PartSet, &[u8])> {
-    let (n, rest) = rest.split_first_chunk::<4>()?;
-    let (xs, rest) = rest.split_at_checked(u32::from_be_bytes(*n) as usize * 4)?;
-    Some((xs.as_chunks::<4>().0.iter().map(|x| u32::from_be_bytes(*x) as usize).collect(), rest))
-}
+rec!(BlobOf { commit, parts, sealed, copy, unchecked, salt, ais, things, seal });
 
 /// Notes blob `b` as this node opened or sealed it (`row`), in place of what an earlier opening
 /// noted (opened again once more is checked, `BlobOf::unchecked`). A blob with a seal is the
@@ -176,28 +61,22 @@ fn put_row(tx: &mut Tx<'_>, b: &BlobId, mut row: BlobOf, named: bool) -> Result<
     if old.as_deref() == Some(&row) {
         return Ok(());
     }
-    if let Some(old) = &old {
-        if old.seal.is_some() && row.seal.is_none() {
-            match named {
-                true => hand_back(tx, b, old)?,
-                false => tx.blobs.unmade(b, None, old.seal.as_ref().map_or(0, |s| s.len), tx.is_memory_commit(&old.commit)),
-            }
+    if let Some(old) = &old
+        && let Some(s) = &old.seal
+        && row.seal.is_none()
+    {
+        match named {
+            true => hand_back(tx, b, old)?,
+            false => tx.blobs.unmade(b, None, s.len, tx.is_memory_commit(&old.commit)),
         }
-        remove_row(tx, b, old)?;
     }
-    // a memory commit's rows are memory, gone with it at a restart
-    let v = encode_row(&row);
-    let c = row.commit;
-    let k = [BLOB_PARTS, &c.0, &b.0].concat();
-    let memory = tx.is_memory_commit(&c);
-    tx.in_class(memory, |tx| Ok(tx.txn.put_local(&k, &v, Shred::No)?))?;
+    let memory = tx.is_memory_commit(&row.commit);
     if let Some(s) = &row.seal
         && !old.is_some_and(|o| o.seal.is_some())
     {
         tx.blobs.made(b, s.len, memory);
     }
-    tx.core.ix.blob_parts.insert(*b, Arc::new(row));
-    tx.core.ix.commit_blobs.insert(c, *b);
+    tx.core.ix.blob_parts.put(BlobRows(()), *b, Arc::new(row));
     Ok(())
 }
 
@@ -235,7 +114,7 @@ pub(crate) fn unseal_pending(tx: &mut Tx<'_>, c: &CommitId, pending: Option<&osi
 
 /// Whether a blob of `c` has a seal.
 fn sealed_any(tx: &Tx<'_>, c: &CommitId) -> bool {
-    tx.core.ix.commit_blobs.get(c).into_iter().flatten().any(|b| tx.core.ix.blob_parts.get(b).is_some_and(|r| r.seal.is_some()))
+    tx.core.ix.blob_parts.by().get(c).into_iter().flatten().any(|b| tx.core.ix.blob_parts.get(b).is_some_and(|r| r.seal.is_some()))
 }
 
 /// Commit `c` is about to be held as `future` (`None`: neither its record nor a pending copy
@@ -248,7 +127,7 @@ fn sealed_any(tx: &Tx<'_>, c: &CommitId) -> bool {
 /// the record or pending copy is written.
 fn unseal(tx: &mut Tx<'_>, c: &CommitId, future: Option<&osis_commit::CommitBlob>) -> Result<()> {
     let now = held_commit_whole(tx, c)?;
-    let blobs: Vec<BlobId> = tx.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect();
+    let blobs: Vec<BlobId> = tx.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect();
     for b in blobs {
         let Some(row) = tx.core.ix.blob_parts.get(&b).cloned() else { continue };
         let Some(s) = &row.seal else { continue };
@@ -292,19 +171,7 @@ fn pending_copy(tx: &mut Tx<'_>, c: &CommitId) -> Result<Option<osis_commit::Com
 fn unnote_blob(tx: &mut Tx<'_>, b: &BlobId) -> Result<()> {
     let Some(row) = tx.core.ix.blob_parts.get(b).cloned() else { return Ok(()) };
     hand_back(tx, b, &row)?;
-    remove_row(tx, b, &row)
-}
-
-/// Blob `b`'s row `row` goes, from the index and from either class: a row noted while its commit
-/// was pending went durable, one noted once a memory commit was held went to memory.
-fn remove_row(tx: &mut Tx<'_>, b: &BlobId, row: &BlobOf) -> Result<()> {
-    let c = row.commit;
-    tx.core.ix.blob_parts.remove(b);
-    tx.core.ix.commit_blobs.remove(&c, b);
-    let k = [BLOB_PARTS, &c.0, &b.0].concat();
-    for memory in [false, true] {
-        tx.in_class(memory, |tx| Ok(tx.txn.remove_local(&k, Shred::Yes)?))?;
-    }
+    tx.core.ix.blob_parts.take(BlobRows(()), b);
     Ok(())
 }
 
@@ -369,7 +236,7 @@ fn whole(record: Option<osis_commit::CommitBlob>, pending: Option<osis_commit::C
 /// engine's store committed (`CipherStore::forgot`): an own entry logs a commit held here. Losing
 /// access keeps the rows, so its own entries wait for it to open again.
 pub(crate) fn forget(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
-    let blobs: Vec<BlobId> = tx.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect();
+    let blobs: Vec<BlobId> = tx.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect();
     let memory = tx.is_memory_commit(c);
     for b in blobs {
         unnote_blob(tx, &b)?;
@@ -1202,7 +1069,7 @@ impl Engine {
         }
         // every shared blob of it this node opened lists its sections, its bytes held or not (one
         // that left as stripped still shows what a strip left out)
-        let listed: Vec<PartSet> = self.core.ix.commit_blobs.get(c).into_iter().flatten().filter_map(|b| self.core.ix.blob_parts.get(b)).filter(|x| !x.copy).map(|x| x.ais.clone()).collect();
+        let listed: Vec<PartSet> = self.core.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| self.core.ix.blob_parts.get(b)).filter(|x| !x.copy).map(|x| x.ais.clone()).collect();
         all.retain(|(d, sec)| opened.contains(d) || listed.iter().all(|ais| sec.ais.iter().all(|ai| ais.contains(ai))));
         all.sort_by_key(|(d, sec)| (!opened.contains(d), std::cmp::Reverse(sec.ais.len())));
         let mut seen = BTreeSet::new();

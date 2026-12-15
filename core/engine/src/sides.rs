@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_schema::core_types::{ForkFound, ForkSide};
 use osis_base::{CommitId, Holder, Tid, Value, Weak};
-use crate::engine::index::Rec;
+use crate::engine::rec::Rec;
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

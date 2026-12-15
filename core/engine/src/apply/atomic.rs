@@ -2,6 +2,7 @@
 //! after its role records reach perm, marks the bodies its joins may have replaced, applies expiry and purges, and
 //! re-judges held deltas when the held set changed; events go out after it is durable.
 
+use crate::engine::facts::Fact;
 use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
 use crate::engine::{Core, Hold, Meta, Missing, Owned, Tx, records};
@@ -18,6 +19,20 @@ use std::sync::Arc;
 
 use crate::engine::Gives;
 use crate::retention::snapshot::Carried;
+
+/// The commits voided by overlapping session ranges.
+pub struct Void(());
+
+impl Fact for Void {
+    const PREFIX: &'static [u8] = b"o/";
+    type Map = crate::engine::maps::JSet<CommitId>;
+    type By = ();
+}
+
+/// Commit `c` is forgotten: void no more.
+pub(super) fn unvoid(core: &mut Core, c: &CommitId) {
+    core.ix.void.take(Void(()), c);
+}
 
 /// Notes a held snapshot of `(tid, ak)` with the frontiers and `Absorbed` its part
 /// gives; what its body carries is noted once read (`note_carried`).
@@ -643,9 +658,8 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         held_changed = true;
         // the walk reads nothing of a void commit (`validity::reading`)
         for c in ov.iter().chain(std::iter::once(&id)) {
-            tx.core.ix.void.insert(*c);
+            tx.core.ix.void.put(Void(()), *c, ());
             tx.core.ix.held.touch_commit(*c);
-            tx.txn.put_local(&[records::VOID, &c.0[..]].concat(), &[], Shred::No)?;
         }
         tx.core.update_timelines();
         tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author), Vec::new(), Some(id), ""), tx.core.mono);
@@ -686,7 +700,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // a roster change may end this node's read access (spec/keys.md §15 Lost access): the drop is a
     // value of the state (`Engine::lost_due`); an own self-removal, made here or at a sibling,
     // drops what it lost once sync is done waiting
-    crate::sync::held::wait_if_own(tx, &id, &rosters)?;
+    crate::sync::held::wait_if_own(tx, &id, &rosters);
     if origin == Origin::Remote && h.kind.is_role() {
         crate::sync::held::note_arrival(tx, &h)?;
     }
@@ -923,7 +937,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     }
     if grants {
         let rosters: BTreeSet<Tid> = h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect();
-        crate::sync::held::wait_if_own(tx, id, &rosters)?;
+        crate::sync::held::wait_if_own(tx, id, &rosters);
         for thing in rosters {
             tx.core.events.queue(Event::Roster { thing });
         }
@@ -1279,7 +1293,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     // a signal has no state: a validity change or a drop only changes which bodies count
     // (spec/history.md §7 Signals), and so which fires' references are known
     if ak.signal() {
-        let memory = tx.core.memory_tx;
+        let memory = tx.txn.is_memory();
         if let Some(b) = &mut tx.core.batched {
             b.entry((*tid, ak.clone())).or_default().memory |= memory;
             return Ok(());
@@ -1288,7 +1302,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     }
     tx.core.rebuilds += 1;
     let k = (*tid, ak.clone());
-    let memory = tx.core.memory_tx;
+    let memory = tx.txn.is_memory();
     if let Some(b) = &mut tx.core.batched {
         let e = b.entry(k).or_default();
         e.memory |= memory;

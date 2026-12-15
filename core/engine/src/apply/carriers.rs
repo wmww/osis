@@ -23,12 +23,24 @@
 //! carriers is bounded by the entries and reports held.
 
 use crate::engine::Tx;
-use crate::error::{Error, Result};
-use osis_base::{CommitId, Tid};
-use osis_store::Shred;
+use crate::engine::facts::{Fact, durable};
+use crate::engine::maps::JSetMap;
+use crate::engine::rec::Rec;
+use crate::error::Result;
+use osis_base::{CommitId, Tid, Value};
 
-/// `pc/` + commit ID + carrier (`Carrier::encode`): a carrier of a pending commit.
-const CARRIERS: &[u8] = b"pc/";
+/// Per pending commit, its carriers: an event, not derived from the commits held. A commit in the
+/// memory lane has none. By each report, what it carries.
+pub struct Carriers(());
+
+impl Fact for Carriers {
+    const PREFIX: &'static [u8] = b"pc/";
+    type Map = JSetMap<CommitId, Carrier>;
+    type By = JSetMap<Carrier, CommitId>;
+    fn by((c, k): &(CommitId, Carrier), (): &()) -> Vec<(Carrier, CommitId)> {
+        if matches!(k, Carrier::Report { .. }) { vec![(*k, *c)] } else { Vec::new() }
+    }
+}
 
 /// One carrier of a pending commit (spec/commits.md §4 Pending storage).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -43,113 +55,76 @@ pub enum Carrier {
     Own,
 }
 
-impl Carrier {
-    fn encode(&self) -> Vec<u8> {
+/// `[0]`, `[1, thing, holder]` or `[2]`, in the order above.
+impl Rec for Carrier {
+    fn to(&self) -> Value {
         match self {
-            Carrier::Entry => vec![0],
-            Carrier::Report { thing, holder } => [&[1u8][..], thing.as_bytes(), holder.as_bytes()].concat(),
-            Carrier::Own => vec![2],
+            Carrier::Entry => vec![0u32.to()],
+            Carrier::Report { thing, holder } => vec![1u32.to(), thing.to(), holder.to()],
+            Carrier::Own => vec![2u32.to()],
         }
+        .to()
     }
-    fn decode(v: &[u8]) -> Option<Carrier> {
-        match v.split_first()? {
-            (0, []) => Some(Carrier::Entry),
-            (2, []) => Some(Carrier::Own),
-            (1, r) if r.len() == 30 => Some(Carrier::Report { thing: Tid::from_bytes(r.get(..15)?.try_into().ok()?), holder: Tid::from_bytes(r.get(15..)?.try_into().ok()?) }),
+    fn from(v: &Value) -> Option<Carrier> {
+        let Value::List(x) = v else { return None };
+        match x.as_slice() {
+            [Value::Int(0)] => Some(Carrier::Entry),
+            [Value::Int(1), thing, holder] => Some(Carrier::Report { thing: Rec::from(thing)?, holder: Rec::from(holder)? }),
+            [Value::Int(2)] => Some(Carrier::Own),
             _ => None,
         }
     }
-    /// Whether it is followed by what it is (`Indexes::carrying`): a report.
-    fn followed(&self) -> bool {
-        matches!(self, Carrier::Report { .. })
-    }
 }
-
-fn key(c: &CommitId, k: &Carrier) -> Vec<u8> {
-    [CARRIERS, &c.0, &k.encode()].concat()
-}
-
-/// Loads the carriers (an open or reload).
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let bad = || Error::Corrupt("pending carrier");
-    let rows = tx.scan_rows(CARRIERS, |k, _| {
-        let c = CommitId(k.get(..32).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        Ok((c, Carrier::decode(k.get(32..).ok_or_else(bad)?).ok_or_else(bad)?))
-    })?;
-    for (c, k) in rows {
-        insert(tx, c, k);
-    }
-    Ok(())
-}
-
-fn insert(tx: &mut Tx<'_>, c: CommitId, k: Carrier) {
-    tx.core.ix.carriers.insert(c, k);
-    if k.followed() {
-        tx.core.ix.carrying.insert(k, c);
-    }
-}
+durable!(Carrier);
 
 /// Commit `c` was taken from `from` (`None`: from nothing): a carrier of it until that goes.
-pub(crate) fn taken(tx: &mut Tx<'_>, c: &CommitId, from: Option<Carrier>) -> Result<()> {
-    let Some(k) = from else { return Ok(()) };
-    if tx.core.ix.carriers.contains(c, &k) {
-        return Ok(());
+pub(crate) fn taken(tx: &mut Tx<'_>, c: &CommitId, from: Option<Carrier>) {
+    if let Some(k) = from {
+        tx.core.ix.carriers.put(Carriers(()), (*c, k), ());
     }
-    insert(tx, *c, k);
-    tx.txn.put_local(&key(c, &k), &[], Shred::No)?;
-    Ok(())
 }
 
 /// Carrier `k` of `c` goes.
-fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) -> Result<()> {
-    if !tx.core.ix.carriers.remove(c, k) {
-        return Ok(());
-    }
-    if k.followed() {
-        tx.core.ix.carrying.remove(k, c);
-    }
-    tx.txn.remove_local(&key(c, k), Shred::No)?;
-    Ok(())
+fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) {
+    tx.core.ix.carriers.take(Carriers(()), &(*c, *k));
 }
 
 /// `thing`'s reports and what each carries, in order.
 fn reports_of(tx: &Tx<'_>, thing: &Tid) -> Vec<(Carrier, CommitId)> {
     let lo = Carrier::Report { thing: *thing, holder: Tid::from_bytes([0; 15]) };
     let hi = Carrier::Report { thing: *thing, holder: Tid::from_bytes([0xff; 15]) };
-    tx.core.ix.carrying.range(lo..=hi).flat_map(|(k, cs)| cs.iter().map(|c| (*k, *c))).collect()
+    tx.core.ix.carriers.by().range(lo..=hi).flat_map(|(k, cs)| cs.iter().map(|c| (*k, *c))).collect()
 }
 
 /// Report `k` was taken, carrying `ids`: it replaces every earlier report on its thing's units
 /// (spec/commits.md §4 Pending storage: the newest per unit), and what `k` itself carried before
 /// that it does not carry now.
-pub(crate) fn report_taken(tx: &mut Tx<'_>, k: &Carrier, ids: &std::collections::BTreeSet<CommitId>) -> Result<()> {
-    let Carrier::Report { thing, .. } = k else { return Ok(()) };
+pub(crate) fn report_taken(tx: &mut Tx<'_>, k: &Carrier, ids: &std::collections::BTreeSet<CommitId>) {
+    let Carrier::Report { thing, .. } = k else { return };
     for (x, c) in reports_of(tx, thing) {
         if x != *k || !ids.contains(&c) {
-            remove(tx, &c, &x)?;
+            remove(tx, &c, &x);
         }
     }
-    Ok(())
 }
 
 /// `thing`'s reports naming a holder `keep` refuses go (beside its re-seal asks,
 /// `sync::stranded::drop_asks`: a holder no longer current, every one once this node loses the
 /// thing).
-pub(crate) fn reports_gone(tx: &mut Tx<'_>, thing: &Tid, keep: &impl Fn(&Tid) -> bool) -> Result<()> {
+pub(crate) fn reports_gone(tx: &mut Tx<'_>, thing: &Tid, keep: &impl Fn(&Tid) -> bool) {
     for (x, c) in reports_of(tx, thing) {
         if let Carrier::Report { holder, .. } = x
             && !keep(&holder)
         {
-            remove(tx, &c, &x)?;
+            remove(tx, &c, &x);
         }
     }
-    Ok(())
 }
 
 /// Carrier `Entry` of `c` goes (no entry in the store names a blob of it any more), whether it
 /// pends or applied.
-pub(crate) fn entry_gone(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
-    remove(tx, c, &Carrier::Entry)
+pub(crate) fn entry_gone(tx: &mut Tx<'_>, c: &CommitId) {
+    remove(tx, c, &Carrier::Entry);
 }
 
 /// The table's place in the fixed order (`memo::Verdicts`).
@@ -258,7 +233,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
                 Carried::Strip => {
                     let ks: Vec<Carrier> = tx.core.ix.carriers.get(&c).into_iter().flatten().copied().collect();
                     for k in ks {
-                        remove(tx, &c, &k)?;
+                        remove(tx, &c, &k);
                     }
                 }
                 Carried::Stands => {}

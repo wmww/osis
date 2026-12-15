@@ -413,7 +413,7 @@ pub(crate) const STRATUM: u8 = 5;
 /// The reach table (`Tables::reach`): what each thing a freed link names is counted from.
 pub(crate) type Table = Verdicts<Tid, std::result::Result<From, String>>;
 
-/// A new table, its subjects the things with freed links (`Indexes::freed_on`).
+/// A new table, its subjects the things with freed links (`Indexes::freed_rows` by thing).
 pub(crate) fn table(on: &super::maps::JSetMap<Tid, BlobId>) -> Table {
     Verdicts::new("tree reach", STRATUM, on.feed(), on.removals())
 }
@@ -429,7 +429,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     }
     let due = table.due(
         tx,
-        |tx, t| tx.core.ix.freed_on.contains_key(t),
+        |tx, t| tx.core.ix.freed_rows.by().contains_key(t),
         |tx, t| from(tx, t).map_err(|e| e.to_string()),
         |tx, t, v| v.as_ref().is_ok_and(|v| v.came.is_empty() && tx.core.reach.things.get(t).and_then(|r| r.from.as_ref()) == Some(v)),
     );

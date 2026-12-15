@@ -575,7 +575,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
         crate::engine::index::put_perm(tx, &id, &parts, Shred::Yes)?;
     }
     for t in &gone {
-        super::destroy::note(tx, t, false)?;
+        super::destroy::note(tx, t, false);
         crate::per_unit::opened::forget_thing(tx, t)?;
         crate::apply::keys::unseal_thing(tx, t)?;
         // its keyset notes go with it, though a held commit keeps its other parts
@@ -587,7 +587,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
         tx.core.ix.actors.remove(t);
         tx.core.ix.secrets.remove(t);
         tx.core.ix.needs_wait.remove(t);
-        crate::sync::stranded::drop_asks(tx, t, |_| false)?;
+        crate::sync::stranded::drop_asks(tx, t, |_| false);
         crate::sync::held::forget_thing(tx, t)?;
         if tx.core.created(t).is_some() {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;

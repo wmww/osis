@@ -957,9 +957,13 @@ impl Transaction<'_> {
     /// Inserts or replaces; true if the key was new. Keys are at most a quarter page. A row goes
     /// to memory in a memory table, in memory mode or when held there already.
     pub fn table_put(&mut self, t: Table, key: &[u8], val: Vec<u8>, shred: Shred) -> Result<bool, Error> {
+        self.table_put_in(t, key, val, shred, self.memory)
+    }
+    /// `table_put` of a row whose class its caller knows (`memory`), whatever the mode.
+    pub fn table_put_in(&mut self, t: Table, key: &[u8], val: Vec<u8>, shred: Shred, memory: bool) -> Result<bool, Error> {
         self.writable()?;
         self.st.s.table_row(t.1, key, true);
-        if t.0 & MEM_TABLE != 0 || self.memory || self.mem.row_get(t.0, key).is_some() {
+        if t.0 & MEM_TABLE != 0 || memory || self.mem.row_get(t.0, key).is_some() {
             debug_assert!(t.0 & MEM_TABLE != 0 || btree::get(self, t.0, key)?.is_none(), "a memory row over a durable one");
             return Ok(self.mem.row_put(t.0, key, val));
         }
@@ -1080,13 +1084,14 @@ impl Transaction<'_> {
 
     /// Stores a commit not yet applied, as bytes (header and blob), with its signature's
     /// verdict if one was reached (`Pending`).
-    pub fn put_pending(&mut self, id: &CommitId, k: PendingKind, verdict: Option<[u8; 32]>, received: u64, bytes: &[u8]) -> Result<(), Error> {
+    /// Keeps the pending copy of `id`, a memory row if it is a memory commit's (`memory`).
+    pub fn put_pending(&mut self, id: &CommitId, k: PendingKind, verdict: Option<[u8; 32]>, received: u64, bytes: &[u8], memory: bool) -> Result<(), Error> {
         let tag = match k {
             PendingKind::Pending => 0,
             PendingKind::Parked => 1,
         } | u8::from(verdict.is_some()) << 1;
         let v = W::new().u8(tag).raw(verdict.as_ref().map_or(&[][..], |v| &v[..])).raw(&received.to_be_bytes()).raw(bytes).take();
-        self.cat_put_to(&W::new().u8(kind::PENDING).raw(&id.0).take(), v, Shred::No, self.memory)
+        self.cat_put_to(&W::new().u8(kind::PENDING).raw(&id.0).take(), v, Shred::No, memory || self.memory)
     }
     pub fn get_pending(&mut self, id: &CommitId) -> Result<Option<Pending>, Error> {
         self.cat_get(&W::new().u8(kind::PENDING).raw(&id.0).take())?.map(|v| decode_pending(&v)).transpose()
@@ -1152,7 +1157,15 @@ impl Transaction<'_> {
     // Node-local records with no dedicated kind.
 
     pub fn put_local(&mut self, key: &[u8], val: &[u8], shred: Shred) -> Result<(), Error> {
-        self.cat_put_to(&[&[kind::LOCAL], key].concat(), val.to_vec(), shred, self.memory)
+        self.put_local_in(key, val, shred, self.memory)
+    }
+    /// `put_local` of a row whose class its caller knows (`memory`), whatever the mode.
+    pub fn put_local_in(&mut self, key: &[u8], val: &[u8], shred: Shred, memory: bool) -> Result<(), Error> {
+        self.cat_put_to(&[&[kind::LOCAL], key].concat(), val.to_vec(), shred, memory)
+    }
+    /// Whether local record `key` is a memory row.
+    pub fn local_in_memory(&self, key: &[u8]) -> bool {
+        self.mem.o.cat.contains_key(&[&[kind::LOCAL], key].concat())
     }
     pub fn get_local(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         self.cat_get(&[&[kind::LOCAL], key].concat())

@@ -9,7 +9,8 @@
 
 use super::rows::tag::{SEEN, STAND};
 use crate::types::Unit;
-use super::rows::{self, R, Source};
+use super::rows::{self, Source};
+use osis_store::R;
 use osis_base::Time;
 use osis_store::{Error, KeyValue, Shred, Transaction};
 
@@ -103,7 +104,7 @@ pub(crate) fn with_row(t: &mut Transaction<'_>, s: &Unit, tag: u8, key: &[u8], l
         return Ok(t.records_with_row(s, tag, key, limit)?.into_iter().map(Source::Record).collect());
     }
     let p = index_prefix(s, tag, key);
-    t.scan_local(&p, b"", limit)?.into_iter().map(|(k, _)| R::new(k.get(p.len()..).unwrap_or_default()).source().ok().flatten().ok_or(Error::Corrupt("sync source row index"))).collect()
+    t.scan_local(&p, b"", limit)?.into_iter().map(|(k, _)| rows::read_source(&mut R::new(k.get(p.len()..).unwrap_or_default()))).collect()
 }
 
 /// Whether some source keeps row `key` under `tag` of S in `t`'s part.
@@ -136,7 +137,7 @@ pub(crate) fn tag_rows(t: &mut Transaction<'_>, tag: u8) -> Result<Vec<(Source, 
 fn parse(k: &[u8]) -> Result<(Source, Unit, u8, &[u8]), Error> {
     let bad = || Error::Corrupt("sync source row");
     let mut r = R::new(k.get(ROW.len()..).unwrap_or_default());
-    let src = r.source().ok().flatten().ok_or_else(bad)?;
+    let src = rows::read_source(&mut r)?;
     let s = Unit::from_bytes(&r.array::<{ osis_blob::UNIT_LEN }>().map_err(|_| bad())?).ok_or_else(bad)?;
     let tag = r.u8().map_err(|_| bad())?;
     Ok((src, s, tag, r.rest()))
@@ -203,7 +204,7 @@ pub(crate) fn forget_sync(t: &mut Transaction<'_>, s: &Unit) -> Result<(), Error
         let mut r = R::new(k.get(p.len()..).unwrap_or_default());
         let tag = r.u8().map_err(|_| bad())?;
         let key = r.bytes().map_err(|_| bad())?.to_vec();
-        let src = r.source().ok().flatten().ok_or_else(bad)?;
+        let src = rows::read_source(&mut r)?;
         drop_row(t, src, tag, s, &key)?;
     }
     Ok(())

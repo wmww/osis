@@ -1,9 +1,11 @@
-//! Byte layouts of the store's own records: fixed-width big-endian integers, u32-length-prefixed
-//! byte strings. Local format only (never on the wire).
+//! Byte layouts of the store's own records and of sync's rows in it: fixed-width big-endian
+//! integers, u32-length-prefixed byte strings. Local format only (never on the wire).
 
 use crate::Error;
 
-pub(crate) struct W(pub Vec<u8>);
+/// A byte writer.
+#[derive(Default)]
+pub struct W(pub Vec<u8>);
 
 impl W {
     pub fn new() -> W {
@@ -37,7 +39,8 @@ impl W {
     }
 }
 
-pub(crate) struct R<'a>(&'a [u8]);
+/// A byte reader; every short read is a corrupt row.
+pub struct R<'a>(&'a [u8]);
 
 const BAD: Error = Error::Corrupt("layout");
 
@@ -68,6 +71,9 @@ impl<'a> R<'a> {
     pub fn bytes(&mut self) -> Result<&'a [u8], Error> {
         let n = self.u32()?;
         self.raw(usize::try_from(n).map_err(|_| BAD)?)
+    }
+    pub fn rest(&mut self) -> &'a [u8] {
+        std::mem::take(&mut self.0)
     }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()

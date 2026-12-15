@@ -26,23 +26,31 @@
 //! ingested at most once per pass of the chain loop, and the loop runs at most once per thing
 //! the chain gains.
 
+use crate::engine::facts::Fact;
+use crate::engine::maps::JMap;
+use crate::engine::rec::rec;
 use crate::sync::Unit;
 use crate::apply::carriers::Carrier;
 use crate::apply::Ingested;
 use crate::engine::{Engine, Tx};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::per_unit::Certs;
 use osis_base::{CommitId, CreationRecord, Role, Tid, Value, Weak};
 use osis_schema::Codec;
 use osis_schema::core_types::{SecretBox, StrandAct, StrandedBy};
 use osis_commit::CommitBlob;
 use osis_blob::Certificates;
-use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// `rs/` + thing + holder: a re-seal a stranded report asked for (`Ask`).
-const ASKS: &[u8] = b"rs/";
+/// Per (thing, holder), the re-seal a stranded report asked for.
+pub struct Asks(());
+
+impl Fact for Asks {
+    const PREFIX: &'static [u8] = b"rs/";
+    type Map = JMap<(Tid, Tid), Ask>;
+    type By = ();
+}
 
 /// A re-seal asked for by a stranded report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,14 +64,7 @@ pub struct Ask {
     pub met: bool,
 }
 
-impl Ask {
-    fn encode(&self) -> Vec<u8> {
-        [&self.at.to_be_bytes()[..], &self.keys, &[u8::from(self.met)]].concat()
-    }
-    fn decode(v: &[u8]) -> Option<Ask> {
-        Some(Ask { at: u64::from_be_bytes(v.get(..8)?.try_into().ok()?), keys: v.get(8..40)?.try_into().ok()?, met: *v.get(40)? == 1 })
-    }
-}
+rec!(Ask { at, keys, met });
 
 /// This node stranded on a unit it reads (spec/sync-status.md §4 Stranded): what its report names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,25 +138,6 @@ fn stranded_by(tx: &mut Tx<'_>, a: &Tid, holder: &Tid, lacks: &[osis_crypto::Epo
     Ok(out)
 }
 
-fn ask_key(a: &Tid, m: &Tid) -> Vec<u8> {
-    [ASKS, a.as_bytes(), m.as_bytes()].concat()
-}
-
-/// Loads the asks (an open or reload).
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let bad = || Error::Corrupt("re-seal ask");
-    let rows = tx.scan_rows(ASKS, |k, v| {
-        let a = Tid::from_bytes(k.get(..15).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        let m = Tid::from_bytes(k.get(15..).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        Ok(((a, m), Ask::decode(&v).ok_or_else(bad)?))
-    })?;
-    // the pass place goes on from the highest stored (`sync::held::load`)
-    let top = rows.iter().map(|(_, k)| k.at).max().unwrap_or(0);
-    tx.core.place = tx.core.place.max(top);
-    tx.core.ix.reseal_asks.extend(rows);
-    Ok(())
-}
-
 /// The holders of `a` with an unmet ask.
 pub(crate) fn asked(tx: &Tx<'_>, a: &Tid) -> Vec<Tid> {
     of_thing(tx, a).filter(|(_, k)| !k.met).map(|(m, _)| m).collect()
@@ -168,25 +150,21 @@ fn of_thing<'a>(tx: &'a Tx<'_>, a: &Tid) -> impl Iterator<Item = (Tid, Ask)> + '
 }
 
 /// The ask for (`a`, `m`) met: kept, so the same report asks nothing more.
-pub(crate) fn meet(tx: &mut Tx<'_>, a: &Tid, m: &Tid) -> Result<()> {
-    let Some(k) = tx.core.ix.reseal_asks.get(&(*a, *m)).copied() else { return Ok(()) };
-    let k = Ask { met: true, ..k };
-    tx.txn.put_local(&ask_key(a, m), &k.encode(), Shred::No)?;
-    tx.core.ix.reseal_asks.insert((*a, *m), k);
-    Ok(())
+pub(crate) fn meet(tx: &mut Tx<'_>, a: &Tid, m: &Tid) {
+    if let Some(k) = tx.core.ix.reseal_asks.get(&(*a, *m)).copied() {
+        tx.core.ix.reseal_asks.put(Asks(()), (*a, *m), Ask { met: true, ..k });
+    }
 }
 
 /// Drops `a`'s asks, met or not, and its reports, of holders `keep` refuses (a holder no longer
 /// current at a pass's end; every one when this node loses the thing).
-pub(crate) fn drop_asks(tx: &mut Tx<'_>, a: &Tid, keep: impl Fn(&Tid) -> bool) -> Result<()> {
+pub(crate) fn drop_asks(tx: &mut Tx<'_>, a: &Tid, keep: impl Fn(&Tid) -> bool) {
     // the reports naming them carry nothing more (spec/commits.md §4 Pending storage)
-    crate::apply::carriers::reports_gone(tx, a, &keep)?;
+    crate::apply::carriers::reports_gone(tx, a, &keep);
     let gone: Vec<Tid> = of_thing(tx, a).map(|(m, _)| m).filter(|m| !keep(m)).collect();
     for m in gone {
-        tx.txn.remove_local(&ask_key(a, &m), Shred::No)?;
-        tx.core.ix.reseal_asks.remove(&(*a, m));
+        tx.core.ix.reseal_asks.take(Asks(()), &(*a, m));
     }
-    Ok(())
 }
 
 /// What an ask is keyed by: the holder's current key commits and `a`'s current epochs here. A
@@ -292,7 +270,10 @@ impl Engine {
         self.take_holder_keys(holder, keys, Some(from))?;
         if matches!(from, Carrier::Report { .. }) {
             let ids: BTreeSet<CommitId> = keys.commits.iter().filter_map(|v| CommitBlob::decode(&osis_base::encode(v)).ok()).map(|b| b.id()).collect();
-            self.run(|tx| crate::apply::carriers::report_taken(tx, &from, &ids))?;
+            self.run(|tx| {
+                crate::apply::carriers::report_taken(tx, &from, &ids);
+                Ok(())
+            })?;
         }
         let m = *holder;
         if !self.may_reseal(&a, &m) {
@@ -307,8 +288,7 @@ impl Engine {
         self.core.place += 1;
         let k = Ask { at: self.core.place, keys: digest, met: false };
         self.run(|tx| {
-            tx.txn.put_local(&ask_key(&a, &m), &k.encode(), Shred::No)?;
-            tx.core.ix.reseal_asks.insert((a, m), k);
+            tx.core.ix.reseal_asks.put(Asks(()), (a, m), k);
             Ok(())
         })?;
         // answered at once (spec/keys.md §14 Re-seal), at the input's end where partway through

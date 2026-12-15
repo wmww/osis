@@ -9,37 +9,34 @@
 //! Invariant (convergence): an input of a body's verdict arriving or falling here after this node
 //! logged it again lets it log once more (the Converge model's `GroundInputs`).
 
-use crate::engine::{Engine, Tx, records};
-use crate::error::{Error, Result};
+use crate::engine::facts::Fact;
+use crate::engine::maps::JMap;
+use crate::engine::{Engine, Tx};
 use osis_base::{Ak, Tid};
-use osis_store::Shred;
 use std::collections::BTreeMap;
 
-/// `gm/` + aspect key: the aspect's ground mark (u64, big-endian).
-pub(crate) const ASPECT_MARKS: &[u8] = b"gm/";
-/// `gt/` + thing: the thing's ground mark.
-pub(crate) const THING_MARKS: &[u8] = b"gt/";
+/// Per aspect, its ground mark.
+pub struct AspectMarks(());
 
-fn mark(v: &[u8]) -> Result<u64> {
-    Ok(u64::from_be_bytes(v.try_into().map_err(|_| Error::Corrupt("ground mark"))?))
+impl Fact for AspectMarks {
+    const PREFIX: &'static [u8] = b"gm/";
+    type Map = JMap<(Tid, Ak), u64>;
+    type By = ();
 }
 
-/// Loads the ground marks (an open or reload).
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let aspects = tx.scan_rows(ASPECT_MARKS, |k, v| {
-        let mut r = records::Rd::new(k);
-        Ok(((r.tid()?, r.ak()?), mark(&v)?))
-    })?;
-    tx.core.ix.aspect_marks.extend(aspects);
-    let things = tx.scan_rows(THING_MARKS, |k, v| Ok((records::Rd::new(k).tid()?, mark(&v)?)))?;
-    tx.core.ix.thing_marks.extend(things);
-    Ok(())
+/// Per thing, its ground mark.
+pub struct ThingMarks(());
+
+impl Fact for ThingMarks {
+    const PREFIX: &'static [u8] = b"gt/";
+    type Map = JMap<Tid, u64>;
+    type By = ();
 }
 
 /// The running durable transaction's end: each durable aspect a changed commit has a part on
 /// moves its mark once, and its thing's where it is no content, while a part there is held; one
 /// holding none loses its mark. O(those aspects and the commits scanned to a held one).
-pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+pub(crate) fn settle(tx: &mut Tx<'_>) {
     // an ephemeral aspect's bodies are memory, never logged again, and no durable body's verdict
     // reads them
     let on: Vec<(Tid, Ak)> = tx.core.ix.commits.changed_aspects().filter(|(_, ak)| !ak.ephemeral()).cloned().collect();
@@ -52,41 +49,32 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         let holds = |c: &osis_base::CommitId| core.ix.commits.get(c).is_some_and(|m| m.aspect(&t, &ak).is_some_and(|ai| m.holds(ai)));
         if !core.ix.by_aspect.get(&(t, ak.clone())).into_iter().flatten().rev().any(|(_, c)| holds(c)) {
             if let Some(n) = tx.core.ix.aspect_marks.get(&(t, ak.clone())).copied() {
-                forget(tx, &t, &ak)?;
+                forget(tx, &t, &ak);
                 *things.entry(t).or_default() += n + 1;
             }
             continue;
         }
         let n = tx.core.ix.aspect_marks.get(&(t, ak.clone())).copied().unwrap_or(0) + 1;
-        tx.txn.put_local(&records::aspect_key(ASPECT_MARKS, &t, &ak), &n.to_be_bytes(), Shred::No)?;
-        tx.core.ix.aspect_marks.insert((t, ak.clone()), n);
+        tx.core.ix.aspect_marks.put(AspectMarks(()), (t, ak.clone()), n);
         if !osis_schema::core_types::counts_as_content(ak.as_str()) {
             *things.entry(t).or_default() = things.get(&t).copied().unwrap_or(0).max(1);
         }
     }
     for (t, by) in things {
         let n = tx.core.ix.thing_marks.get(&t).copied().unwrap_or(0) + by;
-        tx.txn.put_local(&[THING_MARKS, t.as_bytes()].concat(), &n.to_be_bytes(), Shred::No)?;
-        tx.core.ix.thing_marks.insert(t, n);
+        tx.core.ix.thing_marks.put(ThingMarks(()), t, n);
     }
-    Ok(())
 }
 
 /// `(t, ak)` is forgotten as on a node that never held a part of it: its mark goes
 /// (`retention::destroy::forget_aspect_rows`).
-pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()> {
-    if tx.core.ix.aspect_marks.remove(&(*t, ak.clone())).is_some() {
-        tx.txn.remove_local(&records::aspect_key(ASPECT_MARKS, t, ak), Shred::No)?;
-    }
-    Ok(())
+pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) {
+    tx.core.ix.aspect_marks.take(AspectMarks(()), &(*t, ak.clone()));
 }
 
 /// Thing `t` is forgotten whole: its mark goes (`sync::held::forget_thing`).
-pub(crate) fn forget_thing(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    if tx.core.ix.thing_marks.remove(t).is_some() {
-        tx.txn.remove_local(&[THING_MARKS, t.as_bytes()].concat(), Shred::No)?;
-    }
-    Ok(())
+pub(crate) fn forget_thing(tx: &mut Tx<'_>, t: &Tid) {
+    tx.core.ix.thing_marks.take(ThingMarks(()), t);
 }
 
 impl Engine {

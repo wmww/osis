@@ -17,7 +17,8 @@
 //! whether it is live by its own writes (`replace::replaced`, `bounds::live_keep`); a part drops alone, and the blob is
 //! rewritten without it (`drop_part_for`).
 
-use crate::engine::records::{self, Rd, Wr};
+use crate::engine::rec::enc;
+use crate::engine::records;
 use crate::engine::{Core, State, DropFor, Dropped, Engine, Hold, Missing, Owned, Tx};
 use crate::error::{Error, Result};
 use crate::events::{Cause, Event};
@@ -77,68 +78,6 @@ pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntr
 /// fetched back (the drop table).
 pub(crate) fn past_signal_bound(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
     h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(core, h, a)).is_some_and(|t| t <= now)
-}
-
-/// A non-`Derived` source's bytes (its length tells the kind).
-fn source_bytes(src: &osis_crdt::Source) -> Vec<u8> {
-    match src.kind() {
-        osis_crdt::SourceKind::Session(s) => s.to_bytes().to_vec(),
-        osis_crdt::SourceKind::Commit(c) => c.0.to_vec(),
-        osis_crdt::SourceKind::Derived(_) => Vec::new(),
-    }
-}
-
-pub(crate) fn read_source(r: &mut Rd<'_>) -> Result<osis_crdt::Source> {
-    Ok(match r.u8()? {
-        31 => osis_crdt::Source::session(osis_crdt::Session::from_bytes(&r.arr()?)),
-        32 => osis_crdt::Source::commit(CommitId(r.arr()?)),
-        _ => return Err(crate::error::Error::Corrupt("owned source")),
-    })
-}
-
-/// `src` (non-`Derived`) as its length and bytes.
-pub(crate) fn write_source(w: Wr, src: &osis_crdt::Source) -> Wr {
-    let b = source_bytes(src);
-    w.u8(b.len() as u8).raw(&b)
-}
-
-pub(crate) fn encode_owned(v: &[Owned]) -> Vec<u8> {
-    let mut w = Wr::new().u32(v.len() as u32);
-    for o in v {
-        w = match o {
-            Owned::Range { src, lo, hi } => write_source(w.u8(0), src).u64(*lo).u64(*hi),
-            Owned::Commit(c) => w.u8(1).raw(&c.0),
-            Owned::Dots { src, ctrs } => {
-                let mut w = write_source(w.u8(2), src).u32(ctrs.len() as u32);
-                for c in ctrs {
-                    w = w.u64(*c);
-                }
-                w
-            }
-        };
-    }
-    w.take()
-}
-
-pub(crate) fn decode_owned(b: &[u8]) -> Result<Vec<Owned>> {
-    let mut r = Rd::new(b);
-    let mut out = Vec::new();
-    for _ in 0..r.u32()? {
-        out.push(match r.u8()? {
-            0 => Owned::Range { src: read_source(&mut r)?, lo: r.u64()?, hi: r.u64()? },
-            1 => Owned::Commit(CommitId(r.arr()?)),
-            _ => {
-                let src = read_source(&mut r)?;
-                let mut ctrs = Vec::new();
-                for _ in 0..r.u32()? {
-                    ctrs.push(r.u64()?);
-                }
-                Owned::Dots { src, ctrs }
-            }
-        });
-    }
-    r.end()?;
-    Ok(out)
 }
 
 /// The part index of `(tid, ak)` in known commit `c`.
@@ -489,7 +428,7 @@ fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
 pub(super) fn reopen(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<crate::engine::Meta>> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
     reopen_in(tx, c, &mut m, ai);
-    tx.in_class(m.view.memory, |tx| tx.put_meta_record(c, m.clone()))?;
+    tx.put_meta_record(c, m.clone())?;
     Ok(Some(m))
 }
 
@@ -519,18 +458,17 @@ pub(super) fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> 
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     tx.core.touch();
     m.set_hold(ai, Hold::Dropped(Dropped { why: DropFor::Invalid, ..Dropped::default() }));
-    tx.in_class(m.view.memory, |tx| tx.put_meta_record(c, m))
+    tx.put_meta_record(c, m)
 }
 
 /// Dropped part `ai` of `c` is dropped for `why` in place, keeping the judgments its body made
 /// (`Dropped::role`).
 pub(crate) fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
-    let view = m.view.clone();
     let Some(d) = m.dropped_mut(ai).filter(|d| d.why != why) else { return Ok(()) };
     tx.core.touch();
     *d = Dropped { why, role: d.role, keysets: std::mem::take(&mut d.keysets), ..Dropped::default() };
-    tx.in_class(view.memory, |tx| tx.put_meta_record(c, m))
+    tx.put_meta_record(c, m)
 }
 
 /// Whether a late copy of part `ai` of `c`, dropped or stripped, joins (`reopen_late` makes
@@ -986,9 +924,10 @@ fn stripped_cover(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<(
             d.covered_by.remove(s);
         }
         tx.core.touch();
-        tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m))?;
+        tx.put_meta_record(&c, m)?;
     }
-    handed::unname(tx, s, tid, ak)
+    handed::unname(tx, s, tid, ak);
+    Ok(())
 }
 
 /// Takes delta `ai` of `c`'s writes off its body (`make_leftover`): at expiry, or `purged`. A snapshot has
@@ -1060,8 +999,8 @@ pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
     for (tid, ak) in std::mem::take(&mut tx.core.gone_dirty) {
         match tx.core.ix.gone.get(&(tid, ak.clone())) {
             Some(list) => {
-                let enc = encode_owned(&list.iter().cloned().collect::<Vec<_>>());
-                tx.put_aspect_local(records::GONE, &tid, &ak, &enc)?;
+                let list: Vec<Owned> = list.iter().cloned().collect();
+                tx.txn.put_local_in(&records::aspect_key(records::GONE, &tid, &ak), &enc(&list), Shred::No, ak.ephemeral())?;
             }
             None => {
                 tx.txn.remove_local(&records::aspect_key(records::GONE, &tid, &ak), Shred::No)?;
@@ -1118,7 +1057,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         // drop table, `drops::judge`)
         if a.ak.signal() {
             if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts) > tx.now().0 {
-                leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id))?;
+                leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id));
             } else if past_signal_bound(tx.core, h, ai, tx.now().0) {
                 drop_part(tx, id, ai)?;
             }
@@ -2577,7 +2516,7 @@ mod tests {
         let e = &mut lp.peers[2].engine;
         let at = e.header(&c2).unwrap().ts;
         assert_eq!(e.replaced_at(&c1, &t, &reg).unwrap(), Some(at), "C2 replaced C1");
-        assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), Some(&at), "its row");
+        assert_eq!(e.core.ix.leaving.by().get(&(c1, t, reg.clone())), Some(&at), "its row");
         for d in &ds {
             lp.deliver(2, d).unwrap();
         }
@@ -2585,7 +2524,7 @@ mod tests {
         assert!(!e.core.ix.commits.get(&c2).unwrap().valid_at(0), "C2 fell with W's removal");
         assert_eq!(e.get(&t, &reg).unwrap(), Some(Value::Int(1)));
         assert_eq!(e.replaced_at(&c1, &t, &reg).unwrap(), None, "C1 live again");
-        assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), None, "its row gone");
+        assert_eq!(e.core.ix.leaving.by().get(&(c1, t, reg.clone())), None, "its row gone");
     }
 
     // spec/history.md §3 (The setting: only held valid settings make the timeline), notes/engine-verdicts.md
@@ -2628,7 +2567,7 @@ mod tests {
         let k = (t, reg.clone());
         let e = &mut lp.peers[3].engine;
         assert_eq!(e.core.ix.leave_from.get(&k), Some(&None), "dated: a cursor, nothing out");
-        assert!(e.core.ix.dated.contains_key(&(c1, t, reg.clone())), "C1 replaced: its row");
+        assert!(e.core.ix.leaving.by().contains_key(&(c1, t, reg.clone())), "C1 replaced: its row");
         e.listen_commits(std::sync::Arc::new(move |y: &osis_base::Tid| *y == t));
         lp.peers[3].drain_events();
         for d in &ds {
@@ -2638,7 +2577,7 @@ mod tests {
         let e = &mut lp.peers[3].engine;
         assert!(!e.core.ix.commits.get(&s).unwrap().valid_at(0), "the setting fell with W's removal");
         assert_eq!(e.core.ix.leave_from.get(&k), None, "undated: no cursor");
-        assert!(e.core.ix.leaving.get(&k).is_none_or(|s| s.is_empty()) && !e.core.ix.dated.contains_key(&(c1, t, reg.clone())), "no row");
+        assert!(e.core.ix.leaving.get(&k).is_none_or(|s| s.is_empty()) && !e.core.ix.leaving.by().contains_key(&(c1, t, reg.clone())), "no row");
         assert!(told, "C1 told leaving history");
         e.check_index();
     }

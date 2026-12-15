@@ -2,7 +2,7 @@
 //! spec/sync-compaction.md §2): a writer of an aspect owes a snapshot from its whole state after a
 //! purge dropped something there, where it holds a body below its seal floor, or where a held
 //! valid memory snapshot fell, with the bodies the snapshot must cover
-//! (`Indexes::resnapshots_owed`, rows `records::RESNAPSHOTS_OWED`). Each owed aspect is a verdict
+//! (`Indexes::resnapshots_owed`). Each owed aspect is a verdict
 //! (`judge`, a table of stratum 5): due once this node may write a snapshot of it as the held
 //! inputs say (`snapshot::may_snapshot_now`) and, for one owed for a body that arrived late
 //! below a floor, once a complete pass of its thing's units began after it arrived (the pass
@@ -10,14 +10,15 @@
 //! end (`settle`): written in a step of its own, unless a held valid snapshot covers every body
 //! it names, or dropped where this node may not write it.
 
+use crate::engine::facts::Fact;
 use crate::engine::judge::Judge;
-use crate::engine::records::{self, Rd};
+use crate::engine::maps::JMap;
+use crate::engine::rec::rec;
 use crate::engine::write::MayWrite;
 use crate::engine::Tx;
 use crate::error::{Error, Result};
 use osis_base::memo::Verdicts;
 use osis_base::{Ak, CommitId, Tid};
-use osis_store::Shred;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -31,22 +32,15 @@ pub struct Owed {
     pub after: Option<u64>,
 }
 
-impl Owed {
-    fn encode(&self) -> Vec<u8> {
-        let after = self.after.map_or(0, |p| p.saturating_add(1));
-        after.to_be_bytes().into_iter().chain(self.held.iter().flat_map(|c| c.0)).collect()
-    }
+rec!(Owed { held, after });
 
-    fn decode(v: &[u8]) -> Result<Owed> {
-        let bad = || Error::Corrupt("owed re-snapshot");
-        let (a, rest) = v.split_at_checked(8).ok_or_else(bad)?;
-        let after = u64::from_be_bytes(a.try_into().map_err(|_| bad())?).checked_sub(1);
-        if rest.len() % 32 != 0 {
-            return Err(bad());
-        }
-        let held = rest.chunks(32).map(|c| c.try_into().map(CommitId).map_err(|_| bad())).collect::<Result<_>>()?;
-        Ok(Owed { held, after })
-    }
+/// Per aspect, the re-snapshot owed.
+pub struct Resnapshots(());
+
+impl Fact for Resnapshots {
+    const PREFIX: &'static [u8] = b"ro/";
+    type Map = JMap<(Tid, Ak), Arc<Owed>>;
+    type By = ();
 }
 
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
@@ -55,7 +49,7 @@ impl Owed {
 /// Purge); after a grant without history, those written below the floor its newest epoch reads
 /// (spec/keys.md §17, Granted without history). Either way a node that never held those bodies
 /// reads as this one once it holds the snapshot. Durable, so a stop keeps the duty; an ephemeral
-/// aspect's in memory, as its data. Nothing on an aspect never compacted, or where this node
+/// aspect's in memory, as its data (it goes with it at a stop). Nothing on an aspect never compacted, or where this node
 /// does not write. `late`: owed for a body that arrived late below a floor, due once a complete
 /// pass begun after now ends (one owed already for something else stays due now).
 pub(crate) fn owe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>, late: bool) -> Result<()> {
@@ -75,35 +69,13 @@ pub(crate) fn owe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>,
     if had.as_deref() == Some(&now) {
         return Ok(());
     }
-    // of the aspect's class whatever the transaction's: an ephemeral aspect's duty goes with its
-    // data at a stop
-    tx.in_class(ak.ephemeral(), |tx| Ok(tx.txn.put_local(&records::aspect_key(records::RESNAPSHOTS_OWED, tid, ak), &now.encode(), Shred::No)?))?;
-    tx.core.ix.resnapshots_owed.insert(k, Arc::new(now));
-    Ok(())
-}
-
-/// The re-snapshots owed at the last stop (`Indexes::resnapshots_owed`): the table judges each.
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let rows = tx.scan_rows(records::RESNAPSHOTS_OWED, |k, v| Ok((k.to_vec(), v)))?;
-    for (k, v) in rows {
-        let mut r = Rd::new(&k);
-        let (tid, ak) = (r.tid()?, r.ak()?);
-        let owed = Owed::decode(&v)?;
-        if let Some(p) = owed.after {
-            // pass places run on from those stored
-            tx.core.place = tx.core.place.max(p);
-        }
-        tx.core.ix.resnapshots_owed.insert((tid, ak), Arc::new(owed));
-    }
+    tx.core.ix.resnapshots_owed.put(Resnapshots(()), k, Arc::new(now));
     Ok(())
 }
 
 /// `(tid, ak)` owes no re-snapshot any more.
-pub(crate) fn unowe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    if tx.core.ix.resnapshots_owed.remove(&(*tid, ak.clone())).is_some() {
-        tx.in_class(ak.ephemeral(), |tx| Ok(tx.txn.remove_local(&records::aspect_key(records::RESNAPSHOTS_OWED, tid, ak), Shred::No).map(|_| ())?))?;
-    }
-    Ok(())
+pub(crate) fn unowe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
+    tx.core.ix.resnapshots_owed.take(Resnapshots(()), &(*tid, ak.clone()));
 }
 
 /// The table's place in the fixed order (`memo::Verdicts`).
@@ -170,7 +142,7 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
         return Ok(None);
     }
     if may == MayWrite::No {
-        unowe(tx, tid, ak)?;
+        unowe(tx, tid, ak);
         return Ok(None);
     }
     // a snapshot the purge stripped goes at sources (`snapshot_first`): only a whole, valid one
@@ -195,7 +167,7 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
                 continue 'snaps;
             }
         }
-        unowe(tx, tid, ak)?;
+        unowe(tx, tid, ak);
         return Ok(None);
     }
     // a holder granted without history holds none of the expiring bodies below its floor: their
@@ -209,7 +181,8 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
                 }
                 Ok(())
             })?;
-            unowe(tx, tid, ak)
+            unowe(tx, tid, ak);
+            Ok(())
         })
         .err())
 }

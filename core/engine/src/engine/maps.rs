@@ -6,7 +6,9 @@
 //! `Memo` computing depends on what it read here. Each collection keeps what the running
 //! transaction changed (since the last `commit`), which the persisted index is written from.
 
+use crate::error::Result;
 use osis_base::memo::Stamps;
+use osis_store::Transaction;
 use imbl::{OrdMap, OrdSet};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -16,13 +18,43 @@ pub use osis_base::flat::{Groups, Inner, Members, SetGroups};
 use osis_base::flat::{NestMap, SetMap};
 
 /// What an index does at the end of a transaction.
-pub(crate) trait Indexed {
+pub trait Indexed {
     /// Forgets what the running transaction changed (it committed).
     fn commit(&mut self);
     /// Names its stamps (`Effects` causes name an index by its field).
     fn name(&mut self, _name: &'static str) {}
     /// Its count of writes: equal at two points of its history, nothing was written between.
     fn writes(&self) -> u64;
+    /// Writes the rows of what the running transaction changed, or of everything (`all`: after a
+    /// rebuild); any index but a stored fact (`facts::Facts`) has none here.
+    fn store(&self, _ix: &super::Indexes, _txn: &mut Transaction<'_>, _all: bool) -> Result<()> {
+        Ok(())
+    }
+    /// Whether it is a stored fact (`facts::Facts`): `store` writes it, `load` reads it.
+    #[cfg(test)]
+    fn stored(&self) -> bool {
+        false
+    }
+    /// Whether `store` has rows to write.
+    fn unstored(&self) -> bool {
+        false
+    }
+    /// Reads the rows back (an open or reload).
+    fn load(&mut self, _txn: &mut Transaction<'_>) -> Result<()> {
+        Ok(())
+    }
+    /// Panics unless the store's rows are these, each in its class.
+    fn checked(&self, _ix: &super::Indexes, _txn: &mut Transaction<'_>) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// No index.
+impl Indexed for () {
+    fn commit(&mut self) {}
+    fn writes(&self) -> u64 {
+        0
+    }
 }
 
 /// Stamps of an index put back by value (`Stamps::restored`).
@@ -81,6 +113,10 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     /// A map noting the keys each committed transaction changed, for `take_written`.
     pub fn noting_writes() -> Self {
         JMap { written: Some(OrdSet::new()), ..JMap::default() }
+    }
+    /// What it holds, read by no memo.
+    pub(super) fn unread(&self) -> &OrdMap<K, V> {
+        &self.map
     }
     /// The keys committed transactions changed since the last call (`noting_writes`).
     pub fn take_written(&mut self) -> Vec<K> {
@@ -234,6 +270,14 @@ impl<T: Ord + Clone> Deref for JSet<T> {
 }
 
 impl<T: Ord + Clone + Hash + Send + Sync + 'static> JSet<T> {
+    /// What it holds, read by no memo.
+    pub(super) fn unread(&self) -> &OrdSet<T> {
+        &self.set
+    }
+    /// The items the running transaction changed.
+    pub(super) fn logged(&self) -> Vec<T> {
+        self.touched.iter().cloned().collect()
+    }
     /// A reader's cursor over the items added from now on (`memo::Feed`), an undo restoring one
     /// included.
     pub fn feed(&self) -> osis_base::memo::Feed<T> {
@@ -356,6 +400,10 @@ impl<K: Ord + Clone, T: Ord + Clone> JSetMap<K, T> {
 }
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync + 'static> JSetMap<K, T> {
+    /// What it holds, read by no memo.
+    pub(super) fn unread(&self) -> &SetMap<K, T> {
+        &self.set
+    }
     /// Whether `k`'s set holds `t`: a read of `k`'s set.
     pub fn contains(&self, k: &K, t: &T) -> bool {
         self.stamps.read(k);
@@ -481,8 +529,8 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
 #[derive(Clone)]
 pub struct JNested<K: Ord + Clone, K2: Ord + Clone, V: Clone> {
     map: NestMap<K, K2, V>,
-    /// The keys the running transaction changed an entry of.
-    touched: OrdSet<K>,
+    /// The entries the running transaction changed.
+    touched: OrdSet<(K, K2)>,
     stamps: Stamps,
     writes: u64,
 }
@@ -500,6 +548,10 @@ impl<K: Ord + Clone + std::fmt::Debug, K2: Ord + Clone + std::fmt::Debug, V: Clo
 }
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
+    /// What it holds, read by no memo.
+    pub(super) fn unread(&self) -> &NestMap<K, K2, V> {
+        &self.map
+    }
     /// The entries of `k`, if any (a read of that key: any change of its entries moves it).
     pub fn get(&self, k: &K) -> Option<Inner<'_, K, K2, V>> {
         self.stamps.read(k);
@@ -520,36 +572,40 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, K2: Ord + Clone, V: Clone> J
         self.stamps.read_all();
         self.map.entries()
     }
-    /// Stamps `k` after a change of its entries; `had`: it had entries before (a `Feed`'s key
+    /// Stamps `k` after a change of its entry `k2`; `had`: it had entries before (a `Feed`'s key
     /// when it had none, a `Removals`' when it has none now).
-    fn stamp(&mut self, k: &K, had: bool) {
+    fn stamp(&mut self, k: &K, k2: &K2, had: bool) {
         if self.map.contains_key(k) {
             self.stamps.wrote_added(k, true, !had);
         } else {
             self.stamps.wrote_removed(k);
         }
-        self.touched.insert(k.clone());
+        self.touched.insert((k.clone(), k2.clone()));
         self.writes += 1;
     }
     /// The keys the running transaction changed an entry of.
     pub fn logged(&self) -> Vec<K> {
+        self.touched.iter().map(|e| e.0.clone()).collect::<OrdSet<K>>().into_iter().collect()
+    }
+    /// The entries the running transaction changed.
+    pub(super) fn logged_entries(&self) -> Vec<(K, K2)> {
         self.touched.iter().cloned().collect()
     }
     /// The value of `(k, k2)` to change in place.
     pub fn get_mut(&mut self, k: &K, k2: &K2) -> Option<&mut V> {
         self.map.get2(k, k2)?;
-        self.stamp(k, true);
+        self.stamp(k, k2, true);
         self.map.get_mut(k, k2)
     }
     pub fn insert(&mut self, k: K, k2: K2, v: V) -> Option<V> {
         let had = self.map.contains_key(&k);
-        let old = self.map.insert(k.clone(), k2, v);
-        self.stamp(&k, had);
+        let old = self.map.insert(k.clone(), k2.clone(), v);
+        self.stamp(&k, &k2, had);
         old
     }
     pub fn remove(&mut self, k: &K, k2: &K2) -> Option<V> {
         let old = self.map.remove(k, k2)?;
-        self.stamp(k, true);
+        self.stamp(k, k2, true);
         Some(old)
     }
 }

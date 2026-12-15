@@ -358,14 +358,14 @@ fn request_ids(b: &[u8]) -> Result<Vec<CommitId>> {
     Ok(out)
 }
 
-/// Adds request `pc` to the list at `key`.
+/// Adds request `pc` to the list at `key`: a durable row, as every request is.
 fn note_request(tx: &mut Tx<'_>, key: &[u8], pc: &CommitId) -> Result<()> {
     let mut b = tx.txn.get_local(key)?.unwrap_or_default();
     if b.chunks(32).any(|x| x == pc.0) {
         return Ok(());
     }
     b.extend_from_slice(&pc.0);
-    tx.txn.put_local(key, &b, Shred::No)?;
+    tx.txn.put_local_in(key, &b, Shred::No, false)?;
     Ok(())
 }
 
@@ -780,7 +780,7 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
     tx.core.commits_named(a.tid, a.ak.clone(), *c);
     // a lasting header from now on (`lasting`), whichever came first (spec/history.md §8)
     if super::history::permanent(tx.core, &m.header, &a) {
-        tx.txn.put_local(&records::named_permanent_key(pc, &a.tid), &[], Shred::No)?;
+        tx.txn.put_local_in(&records::named_permanent_key(pc, &a.tid), &[], Shred::No, false)?;
     }
     // every held body carrying the purged values, snapshots included, is stripped of them by the
     // rebuild this runs (`apply::rebuild`, spec/history.md §8)
@@ -793,7 +793,7 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
             d.strips = true;
         }
         tx.core.touch();
-        tx.in_class(m.view.memory, |tx| tx.put_meta_record(c, m))?;
+        tx.put_meta_record(c, m)?;
     }
     Ok(true)
 }

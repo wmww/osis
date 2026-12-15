@@ -858,18 +858,15 @@ fn count_passed(tx: &mut Tx<'_>, k: &(Tid, Ak), after: u64, now: u64) -> Result<
     let (tid, ak) = (&k.0, &k.1);
     let passed: Vec<CommitId> = tx.core.ix.by_aspect.get(k).into_iter().flat_map(|s| s.range((first_live(after), CommitId([0; 32]))..(first_live(now), CommitId([0; 32])))).map(|x| x.1).collect();
     let any = !passed.is_empty();
-    tx.in_class(ak.ephemeral(), |tx| {
-        for c in passed {
-            let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)) else { continue };
-            if super::leaving::out_of_history(tx.core, &c, tid, ak) || super::is_gone(tx.core, &c, ai) {
-                continue;
-            }
-            if let Some(b) = tx.get_commit(&c)? {
-                Trigger::counts(tx, &c, tid, ak, &b, ai)?;
-            }
+    for c in passed {
+        let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)) else { continue };
+        if super::leaving::out_of_history(tx.core, &c, tid, ak) || super::is_gone(tx.core, &c, ai) {
+            continue;
         }
-        Ok(())
-    })?;
+        if let Some(b) = tx.get_commit(&c)? {
+            Trigger::counts(tx, &c, tid, ak, &b, ai)?;
+        }
+    }
     Ok(any)
 }
 

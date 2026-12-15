@@ -15,6 +15,7 @@ pub(crate) mod edits;
 pub(crate) mod held;
 pub(crate) use held::On;
 pub mod listing;
+pub mod facts;
 pub(crate) mod index;
 pub(crate) mod judge;
 pub(crate) mod maps;
@@ -26,6 +27,7 @@ pub(crate) mod large;
 pub(crate) mod read;
 pub(crate) mod reads;
 pub mod refs;
+pub mod rec;
 pub mod records;
 pub(crate) mod secrets;
 pub(crate) mod stamped;
@@ -58,6 +60,7 @@ use crate::events::{Event, Events};
 use crate::identity::Identity;
 use crate::sync::units::Written;
 use clock::Hlc;
+use facts::Facts;
 use osis_commit::{CommitBlob, Form, Header};
 use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
@@ -65,7 +68,7 @@ use osis_crypto::{CryptoRngCore, SeededRng};
 use osis_keys::ThingEpochs;
 use maps::{Indexed, JMap, JNested, JSet, JSetMap};
 use osis_perm::Point;
-use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
+use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig, Transaction};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -476,10 +479,6 @@ macro_rules! indexes {
             $($(#[$a])* pub $f: $t,)*
         }
 
-        /// Every index's name, in declaration order (the index check's coverage test).
-        #[cfg(test)]
-        pub(crate) const INDEX_NAMES: &[&str] = &[$(stringify!($f),)*];
-
         impl Indexes {
             /// Each index's stamps named by its field.
             fn named(mut self) -> Self {
@@ -489,6 +488,11 @@ macro_rules! indexes {
         }
 
         impl Indexes {
+            /// Each index's name and whether it is a stored fact (the index check's coverage test).
+            #[cfg(test)]
+            pub(crate) fn names(&self) -> Vec<(&'static str, bool)> {
+                vec![$((stringify!($f), self.$f.stored()),)*]
+            }
             /// Every index's contents (tests: a rollback puts them back).
             #[cfg(test)]
             pub(crate) fn contents(&self) -> String {
@@ -502,6 +506,21 @@ macro_rules! indexes {
             }
             fn writes(&self) -> u64 {
                 0 $(+ self.$f.writes())*
+            }
+            fn store(&self, ix: &Indexes, txn: &mut Transaction<'_>, all: bool) -> Result<()> {
+                $(self.$f.store(ix, txn, all)?;)*
+                Ok(())
+            }
+            fn unstored(&self) -> bool {
+                false $(|| self.$f.unstored())*
+            }
+            fn load(&mut self, txn: &mut Transaction<'_>) -> Result<()> {
+                $(self.$f.load(txn)?;)*
+                Ok(())
+            }
+            fn checked(&self, ix: &Indexes, txn: &mut Transaction<'_>) -> Result<()> {
+                $(self.$f.checked(ix, txn)?;)*
+                Ok(())
             }
         }
     };
@@ -542,18 +561,15 @@ indexes! {
     /// down to (`apply::unindex_commit`).
     pub covered_under: JSetMap<CommitId, CommitId>,
     /// Per forgotten coverer a held part still names, the covers its parts dropped under
-    /// (`retention::handed`, `records::HANDED`): the chain of covers runs past it.
-    pub handed: JMap<CommitId, Arc<crate::retention::handed::Handed>>,
-    /// Per coverer, the forgotten coverers whose kept covers name it (derived from `handed`).
-    pub handed_under: JSetMap<CommitId, CommitId>,
+    /// (`retention::handed`): the chain of covers runs past it.
+    pub handed: Facts<crate::retention::handed::Hands>,
     /// Per aspect the newest `ts` of a commit forgotten here with a valid part on it
     /// (`apply::unindex_commit`): what stands for the forgotten parts an undo may have replaced
-    /// (`undo::replaced_kept`). A durable commit's row persists (`records::FORGOTTEN`).
-    pub forgotten: JMap<(Tid, Ak), Ts>,
+    /// (`undo::replaced_kept`).
+    pub forgotten: Facts<crate::apply::unindex::Forgotten>,
     /// Per aspect, the commits forgotten here whose writes a held snapshot of it still carries,
-    /// each with its stamp and purge facts from its header (`retention::names`,
-    /// `records::FORGOTTEN_NAMES`): what a purge names it by and judges it by.
-    pub forgotten_names: JNested<(Tid, Ak), CommitId, crate::retention::names::Name>,
+    /// each with its stamp and purge facts from its header (`retention::names`): what a purge names it by and judges it by.
+    pub forgotten_names: Facts<crate::retention::names::Names>,
     /// Per (thing, aspect, author) the held parts of plain commits of a coverable aspect (`retention::snapshot::own_aspect`): what an own replace may cover, without
     /// walking the aspect (derived, as `Core::put_meta` keeps it).
     pub own_held: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
@@ -629,12 +645,10 @@ indexes! {
     pub pend_awaits: JSetMap<Tid, (osis_keys::Need, CommitId)>,
     /// `pend_awaits`' entries per pending commit.
     pub pend_awaited: JMap<CommitId, Arc<Vec<osis_keys::Need>>>,
-    pub void: JSet<CommitId>,
-    /// Freed links, by (blob, thing) (`retention::freed`, rows `records::FREED`): the freed
+    pub void: Facts<crate::apply::atomic::Void>,
+    /// Freed links, by (blob, thing) (`retention::freed`): the freed
     /// table's subjects.
-    pub freed_rows: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
-    /// `freed_rows` by thing: the reach table's subjects (`tree_refs::settle`).
-    pub freed_on: JSetMap<Tid, osis_base::BlobId>,
+    pub freed_rows: Facts<crate::retention::freed::FreedRows>,
     /// Freed links walked, while their verdict says they are freed (`retention::freed`): what
     /// sync deletes. Kept by the freed table, loaded as the rows were left.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
@@ -643,54 +657,50 @@ indexes! {
     /// needed table and the arrivals; memory only (an open judges every held thing).
     pub needs_wait: JMap<Tid, crate::retention::needed::Since>,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
-    pub blob_parts: JMap<osis_base::BlobId, Arc<crate::sync::BlobOf>>,
-    /// `blob_parts`' blobs per commit: they go with it (`sync::bodies::forget`).
-    pub commit_blobs: JSetMap<CommitId, osis_base::BlobId>,
+    pub blob_parts: Facts<crate::sync::bodies::BlobRows>,
     /// The certificate blobs sealed or opened here, by unit and blob, each with what it carries
     /// (`sync::certblobs`): a unit's blobs a run, so a read of one blob moves with that blob
     /// alone (an entry's parking) and a read of the unit's with its blobs alone.
-    pub cert_blobs: JMap<(crate::sync::Unit, osis_base::BlobId), crate::sync::CertBlob>,
+    pub cert_blobs: Facts<crate::sync::certblobs::CertBlobRows>,
     /// Ground marks per aspect and per thing (`sync::ground`, spec/sync-judgement.md §5): counts
     /// of events, not derived from the commits held, so no rebuild compares them.
-    pub aspect_marks: JMap<(Tid, Ak), u64>,
-    pub thing_marks: JMap<Tid, u64>,
+    pub aspect_marks: Facts<crate::sync::ground::AspectMarks>,
+    pub thing_marks: Facts<crate::sync::ground::ThingMarks>,
     /// Self-removals waiting to be held elsewhere (`sync::held`).
-    pub held_wait: JSet<CommitId>,
+    pub held_wait: Facts<crate::sync::held::Waiting>,
     /// Per pending commit, its carriers (`apply::carriers`, rows `pc/`): an event, not derived
     /// from the commits held, so no rebuild compares it.
-    pub carriers: JSetMap<CommitId, crate::apply::carriers::Carrier>,
-    /// `carriers` by fire and report: what each carries.
-    pub carrying: JSetMap<crate::apply::carriers::Carrier, CommitId>,
+    pub carriers: Facts<crate::apply::carriers::Carriers>,
     /// Per thing, the commits with an opening written under an epoch of it (`per_unit::opened`,
     /// `records::OPENED_UNDER`): what goes with the thing.
     pub opened_under: JSetMap<Tid, CommitId>,
     /// Per unit, the place (`Core::place`) the last complete pass sync noted of it began at
     /// (`sync::held`): an event, not derived from the commits held, so no rebuild compares it.
-    pub passes: JMap<crate::sync::Unit, u64>,
+    pub passes: Facts<crate::sync::held::Passes>,
     /// Per thing, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
     /// `keys.0`) applied from elsewhere arrived at (`sync::held`): an event, as `passes`.
-    pub role_arrivals: JMap<Tid, u64>,
+    pub role_arrivals: Facts<crate::sync::held::Arrivals>,
     /// Per cause a rule waits a complete pass after (`sync::held::Cause`), the place (`Core::place`)
     /// this node first judged it at (`sync::held`): an event, as `passes`.
-    pub cause_at: JMap<crate::sync::held::Cause, u64>,
+    pub cause_at: Facts<crate::sync::held::Causes>,
     /// Per held commit with a missing part, its ask (`sync::missing`): memory only, an event,
     /// as `passes`.
-    pub asks: JMap<CommitId, crate::sync::missing::Ask>,
+    pub asks: Facts<crate::sync::missing::Asks>,
     /// Per commit owed redelivery, what it was owed for when last named (`sync::redeliver`):
     /// memory only, an open names every owed commit again.
     pub redeliver_found: JMap<CommitId, Arc<crate::sync::redeliver::Owed>>,
     /// Per (thing, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
     /// an event, so no rebuild compares it.
-    pub reseal_asks: JMap<(Tid, Tid), crate::sync::stranded::Ask>,
+    pub reseal_asks: Facts<crate::sync::stranded::Asks>,
     /// Deltas whose value-carrying writes are gone (expired, purged).
     pub gone: JSetMap<(Tid, Ak), Owned>,
     /// The epochs this node holds per thing, as recorded (derived epochs aside: `Core::epochs`).
     pub secrets: JMap<Tid, ThingEpochs>,
-    /// Things held destroyed (`Core::destroyed`), rows `records::DESTROYED`: kept where a
+    /// Things held destroyed (`Core::destroyed`): kept where a
     /// destruction lands or falls (`retention::destroy::apply_destructions`) and where a thing is
     /// released, derived from the mintings when the index is rebuilt. What
     /// `Engine::destroyed_upstream` walks.
-    pub destroyed: JSet<Tid>,
+    pub destroyed: Facts<crate::retention::destroy::Destroyed>,
     /// Per thing whose `actor.0` is held, whether it is an actor (spec/keys.md §1 Actors;
     /// `apply::keys::refresh_actor`).
     pub actors: JMap<Tid, bool>,
@@ -698,9 +708,9 @@ indexes! {
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,
     /// Held role commits whose `actor.0` part on a thing writes false in its body, any validity
-    /// (`records::UNMAKINGS`): (commit, thing). The walk reads each as a closing part
+    /// (`apply::keys::Unmakings`): (commit, thing). The walk reads each as a closing part
     /// (spec/permissions.md §1.5 Close; `validity::read`).
-    pub unmakings: JSet<(CommitId, Tid)>,
+    pub unmakings: Facts<crate::apply::keys::Unmakings>,
     /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
     /// it).
     pub holder_keys: JMap<(Tid, Dot), (osis_base::Holder, CommitId)>,
@@ -720,14 +730,11 @@ indexes! {
     /// Roles `secrets.0` and `keys.0` deltas need (by commit and part index).
     pub rotation_role: JMap<(CommitId, usize), osis_base::Role>,
     /// Per value aspect whose bodies leave history in order (`retention::leaving`): each held
-    /// valid part replaced there, by (replaced-at, commit), in history or not. Persisted
-    /// (`records::LEAVING`).
-    pub leaving: JSetMap<(Tid, Ak), (Ts, CommitId)>,
-    /// `leaving` by part: (commit, thing, aspect) to its row's replaced-at (derived).
-    pub dated: JMap<(CommitId, Tid, Ak), Ts>,
+    /// valid part replaced there, by (replaced-at, commit), in history or not.
+    pub leaving: Facts<crate::retention::leaving::Leaving>,
     /// Per aspect whose bodies leave history in order, the last place out of history (its
-    /// cursor, moved by `retention::leaving`'s verdict). Persisted (`records::LEAVE_FROM`).
-    pub leave_from: JMap<(Tid, Ak), crate::retention::leaving::From>,
+    /// cursor, moved by `retention::leaving`'s verdict).
+    pub leave_from: Facts<crate::retention::leaving::LeaveFrom>,
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
     /// valid or not (spec/history.md §3 The setting; `validity::setting_now` reads the current one).
     pub retention: JNested<Tid, Point, Arc<osis_schema::core_types::RetentionSetting>>,
@@ -818,9 +825,8 @@ indexes! {
     /// persisted: an open judges every held purge-on-replace aspect again, and the trigger owes
     /// a weighing of every aspect it may not write (`compact::act`).
     pub cover_waiting: JSet<(Tid, Ak)>,
-    /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`,
-    /// rows `records::RESNAPSHOTS_OWED`): the re-snapshot table's subjects.
-    pub resnapshots_owed: JMap<(Tid, Ak), Arc<crate::retention::resnapshots::Owed>>,
+    /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`): the re-snapshot table's subjects.
+    pub resnapshots_owed: Facts<crate::retention::resnapshots::Resnapshots>,
     /// The node closure (`sync::units`): derived, built again by an open.
     pub closure: crate::sync::units::Closure,
 }
@@ -879,7 +885,6 @@ pub(crate) struct CoreMark {
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// `refetch`: things a rolled-back fall named are named no more.
     refetch: BTreeSet<Tid>,
-    memory_tx: bool,
     dirty: bool,
     /// `store_rows`: a row written alone (a commit record, a leftover) changes no index.
     records: u64,
@@ -1272,8 +1277,6 @@ pub struct Core {
     /// Stored commit records and their parts, decoded once per write of the record
     /// (`decoded::DecodedCommits`).
     pub(crate) decoded: decoded::DecodedCommits,
-    /// The running transaction is a memory one (`Tx::set_memory`).
-    pub memory_tx: bool,
     /// Blobs kept walks came to lack since `Engine::take_wanted` last took them (a rolled-back
     /// one too: taken only while lacked).
     pub(crate) walks_newly: BTreeSet<BlobId>,
@@ -1858,7 +1861,6 @@ impl Core {
             wrote_on: self.wrote_on.len(),
             batched: self.batched.clone(),
             refetch: self.refetch.clone(),
-            memory_tx: self.memory_tx,
             dirty: self.dirty,
             records: self.store_rows.get(),
             reached: self.reach_log.len(),
@@ -1890,7 +1892,6 @@ impl Core {
             ("died", self.died.len() != m.died),
             ("wrote_on", self.wrote_on.len() != m.wrote_on),
             ("batched", self.batched != m.batched),
-            ("memory_tx", self.memory_tx != m.memory_tx),
             ("dirty", self.dirty != m.dirty),
             ("records", self.store_rows.get() != m.records),
         ]
@@ -1944,7 +1945,6 @@ impl Core {
         self.wrote_on.truncate(m.wrote_on);
         self.batched = m.batched;
         self.refetch = m.refetch;
-        self.memory_tx = m.memory_tx;
     }
 
     /// What `rollback_to` does with each field: fails to compile when a field is added, so every
@@ -1973,7 +1973,6 @@ impl Core {
             written: _,
             batched: _,
             refetch: _,
-            memory_tx: _,
             dirty: _,
             // a hint, read only for what is lacked still (`Engine::take_wanted`)
             walks_newly: _,
@@ -2269,7 +2268,6 @@ impl Core {
                     steps: JSetMap::by_run(|k| thing_run(&k.0)),
                     by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
                     by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
-                    cert_blobs: JMap::by_run(|k| crate::sync::certblobs::unit_run(&k.0)),
                     // what a write frees of a reading-only cap is read again (`waits::wake`)
                     secrets: JMap::noting_writes(),
                     ..Indexes::default()
@@ -2417,7 +2415,6 @@ impl Core {
             piece_roots: memo::Memo::new("pieces: roots"),
             rebuilds: 0,
             decoded: Default::default(),
-            memory_tx: false,
             walks_newly: BTreeSet::new(),
             unit_heads: memo::Memo::new("unit heads"),
             readings: memo::Memo::new("readings"),
@@ -3080,7 +3077,10 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // each aspect a changed commit has a part on moves its ground mark (`sync::ground`)
     if !tx.txn.is_memory() {
-        r = then(r, || crate::sync::ground::settle(tx));
+        r = then(r, || {
+            crate::sync::ground::settle(tx);
+            Ok(())
+        });
     }
     // every state written above stored in its form (`Tx::settle_states`)
     r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
@@ -3547,13 +3547,13 @@ impl Engine {
         self.open_check()?;
         let now = self.step_to_now();
         let _after;
+        debug_assert!(!self.core.ix.unstored(), "a stored fact changed outside a transaction: its row is never written");
         // changes made outside a transaction are not this one's to undo
         self.core.committed();
         #[cfg(test)]
         {
             self.core.end_fault_due = false;
         }
-        self.core.memory_tx = false;
         // partway through an input past a writer step's outermost transaction (`own`)
         self.core.own_wait = self.core.batch || self.depth > 1;
         self.core.own_in_tx = 0;
@@ -3688,7 +3688,6 @@ impl Engine {
                 }
                 #[cfg(debug_assertions)]
                 assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a transaction changed what is set outside transactions (`Core::rollback_classes`)");
-                self.core.memory_tx = false;
                 self.core.events.flush();
                 #[cfg(debug_assertions)]
                 {
@@ -3878,6 +3877,13 @@ impl Engine {
         let at = self.last_tx_wall.unwrap_or(self.core.time.now());
         #[cfg(not(debug_assertions))]
         let at = self.core.time.now();
+        // every stored fact as held, each row in its owner's class
+        memo::unrecorded(|| {
+            self.read(|Tx { core, txn, .. }| {
+                core.ix.checked(&core.ix, txn)?;
+                facts::check_records(&core.ix, txn)
+            })
+        })?;
         for rebuild in [false, true] {
             let mut fresh = self.blank_core((at, self.core.mono));
             // the store's records decoded as this node keeps them: a decode is a function of

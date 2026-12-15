@@ -876,7 +876,10 @@ impl Engine {
     /// Certificate blob `b` sealed here under `s` is in the own store no more: its row goes.
     pub fn forget_cert_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let (s, b) = (*s, *b);
-        self.run(|tx| certblobs::forget_blob(tx, &s, &b))
+        self.run(|tx| {
+            certblobs::forget_blob(tx, &s, &b);
+            Ok(())
+        })
     }
 
     /// Takes a piece's bytes (a blob a held body links, `pieces`' missing) from a store entry:
@@ -1047,7 +1050,7 @@ impl Engine {
 
     /// The blobs of commit `c` opened or sealed here.
     pub fn commit_blobs(&mut self, c: &CommitId) -> Result<Arc<Vec<BlobId>>> {
-        Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))
+        Ok(Arc::new(self.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect()))
     }
 
     /// Begins a complete pass: the next pass place, one count with the role commits' arrivals

@@ -15,6 +15,8 @@
 //! whatever its stamp, so a destruction's right is judged as any request's (`kept_whole`).
 
 use crate::engine::State;
+use crate::engine::facts::Fact;
+use crate::engine::maps::JSet;
 use crate::engine::records;
 use crate::engine::{Core, DropFor, Tx};
 use crate::error::Result;
@@ -181,10 +183,10 @@ pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
     let dirty: BTreeSet<Tid> = tx.core.gone_dirty.iter().filter(|(_, ak)| ak.as_str() == CREATED).map(|(t, _)| *t).collect();
     let (due, fell): (BTreeSet<Tid>, BTreeSet<Tid>) = dirty.into_iter().partition(|t| tx.core.destroyed(t));
     for t in &due {
-        note(tx, t, true)?;
+        note(tx, t, true);
     }
     for t in &fell {
-        note(tx, t, false)?;
+        note(tx, t, false);
     }
     if due.is_empty() && fell.is_empty() {
         return Ok(());
@@ -208,35 +210,30 @@ pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Notes `t` held destroyed or not (`Indexes::destroyed`, rows `records::DESTROYED`).
-pub(crate) fn note(tx: &mut Tx<'_>, t: &Tid, destroyed: bool) -> Result<()> {
-    let key = [records::DESTROYED, t.as_bytes()].concat();
-    if destroyed {
-        if tx.core.ix.destroyed.insert(*t) {
-            tx.txn.put_local(&key, &[], Shred::No)?;
-        }
-    } else if tx.core.ix.destroyed.remove(t) {
-        tx.txn.remove_local(&key, Shred::Yes)?;
-    }
-    Ok(())
+/// Things held destroyed (`Core::destroyed`): kept where a thing's `destroyed^.0` commits are gone.
+pub struct Destroyed(());
+
+impl Fact for Destroyed {
+    const PREFIX: &'static [u8] = b"dt/";
+    type Map = JSet<Tid>;
+    type By = ();
+    const SHRED: bool = true;
 }
 
-/// The things held destroyed at open: from their rows, or rebuilding, from their mintings (the
-/// rows written again).
-pub(crate) fn load(tx: &mut Tx<'_>, fast: bool) -> Result<()> {
-    let rows = tx.scan_keys(records::DESTROYED, "destroyed", Tid::from_bytes)?;
-    if fast {
-        tx.core.ix.destroyed.extend(rows);
-        return Ok(());
+/// Notes `t` held destroyed or not (`Indexes::destroyed`).
+pub(crate) fn note(tx: &mut Tx<'_>, t: &Tid, destroyed: bool) {
+    match destroyed {
+        true => drop(tx.core.ix.destroyed.put(Destroyed(()), *t, ())),
+        false => drop(tx.core.ix.destroyed.take(Destroyed(()), t)),
     }
-    let things: Vec<Tid> = tx.core.ix.held.things().copied().collect();
-    for t in rows {
-        tx.txn.remove_local(&[records::DESTROYED, t.as_bytes()].concat(), Shred::Yes)?;
+}
+
+/// After a rebuild: the things held destroyed, from their mintings.
+pub(crate) fn rebuilt(tx: &mut Tx<'_>) {
+    let now: BTreeSet<Tid> = tx.core.ix.held.things().filter(|t| tx.core.destroyed(t)).copied().collect();
+    for t in now.union(&tx.core.ix.destroyed.iter().copied().collect()) {
+        note(tx, t, now.contains(t));
     }
-    for t in things.iter().filter(|t| tx.core.destroyed(t)).copied().collect::<Vec<_>>() {
-        note(tx, &t, true)?;
-    }
-    Ok(())
 }
 
 /// What reads differently once `t` reads as gone or back while its record stays held.
@@ -277,13 +274,10 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         tx.txn.drop_aspect(t, ak)?;
         // what the state gave goes with it
         crate::apply::observe_state(tx, t, ak)?;
-        for p in [records::FORGOTTEN, records::RESNAPSHOTS_OWED] {
-            tx.txn.remove_local(&records::aspect_key(p, t, ak), Shred::Yes)?;
-        }
         // as a node that never held it (spec/history.md §12 Forgetting); no write on it is owed
-        super::names::forget_aspect(tx, t, ak)?;
-        tx.core.ix.forgotten.remove(&k);
-        tx.core.ix.resnapshots_owed.remove(&k);
+        super::names::forget_aspect(tx, t, ak);
+        crate::apply::unindex::unforgotten(tx, &k);
+        super::resnapshots::unowe(tx, t, ak);
         if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
             tx.core.touch();
         }
@@ -297,17 +291,17 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
 
 /// Every per-aspect row of `(t, ak)` goes, as on a node that never held a part of it.
 pub(super) fn forget_aspect_rows(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()> {
-    super::names::forget_aspect(tx, t, ak)?;
+    super::names::forget_aspect(tx, t, ak);
     let k = (*t, ak.clone());
-    tx.core.ix.forgotten.remove(&k);
-    tx.core.ix.resnapshots_owed.remove(&k);
+    crate::apply::unindex::unforgotten(tx, &k);
+    super::resnapshots::unowe(tx, t, ak);
     if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
         tx.core.touch();
     }
-    for p in [records::GONE, records::PURGES, records::FORGOTTEN, records::RESNAPSHOTS_OWED] {
+    for p in [records::GONE, records::PURGES] {
         tx.txn.remove_local(&records::aspect_key(p, t, ak), Shred::Yes)?;
     }
-    crate::sync::ground::forget(tx, t, ak)?;
+    crate::sync::ground::forget(tx, t, ak);
     for p in [records::LEFTOVER, records::PURGES_NAMED] {
         tx.remove_scanned(&records::aspect_key(p, t, ak), |_| Ok(true))?;
     }

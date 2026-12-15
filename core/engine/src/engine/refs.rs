@@ -264,7 +264,7 @@ fn wait_key(blob: &BlobId, lk: &[u8]) -> Vec<u8> {
 }
 
 /// Writes row `row` at `lk` (`None`: removes it), with the wait it names, `was` the wait before.
-fn put_link(tx: &mut Tx<'_>, lk: &[u8], row: Option<&LinkRow>, was: Option<BlobId>) -> Result<()> {
+fn put_link(tx: &mut Tx<'_>, ak: &Ak, lk: &[u8], row: Option<&LinkRow>, was: Option<BlobId>) -> Result<()> {
     let (links, waits) = (tx.txn.index(LINKS)?, tx.txn.index(WAITS)?);
     let now = row.and_then(|r| r.refs.as_ref().err().copied());
     if was != now {
@@ -272,11 +272,11 @@ fn put_link(tx: &mut Tx<'_>, lk: &[u8], row: Option<&LinkRow>, was: Option<BlobI
             tx.txn.table_remove(waits, &wait_key(&b, lk), Shred::Yes)?;
         }
         if let Some(b) = now {
-            tx.txn.table_put(waits, &wait_key(&b, lk), Vec::new(), Shred::No)?;
+            tx.txn.table_put_in(waits, &wait_key(&b, lk), Vec::new(), Shred::No, ak.ephemeral())?;
         }
     }
     match row {
-        Some(r) => drop(tx.txn.table_put(links, lk, r.encode(), Shred::No)?),
+        Some(r) => drop(tx.txn.table_put_in(links, lk, r.encode(), Shred::No, ak.ephemeral())?),
         None => drop(tx.txn.table_remove(links, lk, Shred::Yes)?),
     }
     Ok(())
@@ -290,35 +290,31 @@ fn put_link(tx: &mut Tx<'_>, lk: &[u8], row: Option<&LinkRow>, was: Option<BlobI
 /// reads of the same side they count for first now; the other side's earlier reads are counted
 /// here (`count_earlier`).
 pub(super) fn move_link(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, h: &[u8; 32], l: Option<&Link>, n: i64, kept: bool) -> Result<(Vec<Value>, u64)> {
-    let moved = tx.in_class(ak.ephemeral(), |tx| {
-        let lk = link_key(source, ak, h);
-        let links = tx.txn.index(LINKS)?;
-        let old = tx.txn.table_get(links, &lk)?.map(|v| LinkRow::decode(&v)).transpose()?;
-        let was = old.as_ref().and_then(|r| r.refs.as_ref().err().copied());
-        let mut row = match (old, l) {
-            (Some(r), _) => r,
-            (None, Some(l)) if n > 0 => LinkRow { link: *l, count: 0, kept: 0, refs: Err(l.blob) },
-            // read nowhere: nothing counted
-            _ => return Ok(None),
-        };
-        let mut earlier = None;
-        if let Some(l) = l.filter(|l| n > 0 && row.refs.is_err() && (was.is_none() || row.link != **l)) {
-            match crate::engine::large::link_references(tx, source, l)? {
-                Ok(refs) => {
-                    earlier = Some((row.count, row.kept));
-                    (row.link, row.refs) = (*l, Ok(refs));
-                }
-                Err(b) if was.is_none() => row.refs = Err(b),
-                Err(_) => {}
+    let lk = link_key(source, ak, h);
+    let links = tx.txn.index(LINKS)?;
+    let old = tx.txn.table_get(links, &lk)?.map(|v| LinkRow::decode(&v)).transpose()?;
+    let was = old.as_ref().and_then(|r| r.refs.as_ref().err().copied());
+    let mut row = match (old, l) {
+        (Some(r), _) => r,
+        (None, Some(l)) if n > 0 => LinkRow { link: *l, count: 0, kept: 0, refs: Err(l.blob) },
+        // read nowhere: nothing counted
+        _ => return Ok((Vec::new(), 0)),
+    };
+    let mut earlier = None;
+    if let Some(l) = l.filter(|l| n > 0 && row.refs.is_err() && (was.is_none() || row.link != **l)) {
+        match crate::engine::large::link_references(tx, source, l)? {
+            Ok(refs) => {
+                earlier = Some((row.count, row.kept));
+                (row.link, row.refs) = (*l, Ok(refs));
             }
+            Err(b) if was.is_none() => row.refs = Err(b),
+            Err(_) => {}
         }
-        let side = if kept { &mut row.kept } else { &mut row.count };
-        *side = u64::try_from(*side as i64 + n).map_err(|_| Error::Corrupt("large value count below zero"))?;
-        let refs = row.refs.clone().unwrap_or_default();
-        put_link(tx, &lk, (row.count + row.kept > 0).then_some(&row), was)?;
-        Ok(Some((refs, earlier)))
-    })?;
-    let Some((refs, earlier)) = moved else { return Ok((Vec::new(), 0)) };
+    }
+    let side = if kept { &mut row.kept } else { &mut row.count };
+    *side = u64::try_from(*side as i64 + n).map_err(|_| Error::Corrupt("large value count below zero"))?;
+    let refs = row.refs.clone().unwrap_or_default();
+    put_link(tx, ak, &lk, (row.count + row.kept > 0).then_some(&row), was)?;
     let Some((count, held)) = earlier else { return Ok((refs, 0)) };
     if kept {
         count_earlier(tx, source, ak, &refs, count, 0)?;
@@ -391,15 +387,14 @@ pub(crate) fn fetched(tx: &mut Tx<'_>, ids: &[BlobId]) -> Result<()> {
         let lk = k.get(32..).ok_or(Error::Corrupt("large value wait"))?.to_vec();
         let mut r = records::Rd::new(&lk);
         let (source, ak) = (r.tid()?, r.ak()?);
-        tx.in_class(ak.ephemeral(), |tx| {
-            let links = tx.txn.index(LINKS)?;
-            let Some(mut row) = tx.txn.table_get(links, &lk)?.map(|v| LinkRow::decode(&v)).transpose()? else { return Ok(()) };
-            let Err(was) = row.refs else { return Ok(()) };
-            row.refs = crate::engine::large::link_references(tx, &source, &row.link)?;
-            put_link(tx, &lk, Some(&row), Some(was))?;
-            let Ok(refs) = &row.refs else { return Ok(()) };
-            count_earlier(tx, &source, &ak, refs, row.count, row.kept)
-        })?;
+        let links = tx.txn.index(LINKS)?;
+        let Some(mut row) = tx.txn.table_get(links, &lk)?.map(|v| LinkRow::decode(&v)).transpose()? else { continue };
+        let Err(was) = row.refs else { continue };
+        row.refs = crate::engine::large::link_references(tx, &source, &row.link)?;
+        put_link(tx, &ak, &lk, Some(&row), Some(was))?;
+        if let Ok(refs) = &row.refs {
+            count_earlier(tx, &source, &ak, refs, row.count, row.kept)?;
+        }
     }
     Ok(())
 }
@@ -411,33 +406,31 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
     }
     // the rows that appeared or went, for backlinks listeners
     let mut moved = Vec::new();
-    tx.in_class(ak.ephemeral(), |tx| {
-        let (to, from) = (tx.txn.index(TO)?, tx.txn.index(FROM)?);
-        let pre = from_prefix(source, ak);
-        for ((target, kind), n) in d.0.into_iter().filter(|x| x.1 != 0) {
-            drop(osis_base::costs::span("refs: row written"));
-            let fk = [pre.as_slice(), target.as_bytes(), &[kind.id()]].concat();
-            let tk = to_key(&target, source, ak, kind);
-            let old = tx.txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.unwrap_or(0);
-            let new = u64::try_from(old as i64 + n).map_err(|_| Error::Corrupt("reference count below zero"))?;
-            if new == 0 {
-                // the data it came from went: no local copy of the row stays
-                tx.txn.table_remove(from, &fk, Shred::Yes)?;
-                tx.txn.table_remove(to, &tk, Shred::Yes)?;
+    let memory = ak.ephemeral();
+    let (to, from) = (tx.txn.index(TO)?, tx.txn.index(FROM)?);
+    let pre = from_prefix(source, ak);
+    for ((target, kind), n) in d.0.into_iter().filter(|x| x.1 != 0) {
+        drop(osis_base::costs::span("refs: row written"));
+        let fk = [pre.as_slice(), target.as_bytes(), &[kind.id()]].concat();
+        let tk = to_key(&target, source, ak, kind);
+        let old = tx.txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.unwrap_or(0);
+        let new = u64::try_from(old as i64 + n).map_err(|_| Error::Corrupt("reference count below zero"))?;
+        if new == 0 {
+            // the data it came from went: no local copy of the row stays
+            tx.txn.table_remove(from, &fk, Shred::Yes)?;
+            tx.txn.table_remove(to, &tk, Shred::Yes)?;
+            moved.push((target, ak.clone()));
+            tx.core.ix.closure.note_row(*source, target);
+        } else {
+            tx.txn.table_put_in(from, &fk, new.to_be_bytes().to_vec(), Shred::No, memory)?;
+            if old == 0 {
+                tx.txn.table_put_in(to, &tk, Vec::new(), Shred::No, memory)?;
                 moved.push((target, ak.clone()));
+                // the node closure follows a reference appearing or going (`sync::units`)
                 tx.core.ix.closure.note_row(*source, target);
-            } else {
-                tx.txn.table_put(from, &fk, new.to_be_bytes().to_vec(), Shred::No)?;
-                if old == 0 {
-                    tx.txn.table_put(to, &tk, Vec::new(), Shred::No)?;
-                    moved.push((target, ak.clone()));
-                    // the node closure follows a reference appearing or going (`sync::units`)
-                    tx.core.ix.closure.note_row(*source, target);
-                }
             }
         }
-        Ok(())
-    })?;
+    }
     if tx.core.refs_watched && !moved.is_empty() {
         moved.dedup();
         tx.core.events.queue(Event::References(std::sync::Arc::new(moved)));

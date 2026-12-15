@@ -50,7 +50,7 @@ use osis_blob::UNIT_LEN;
 use osis_base::{BlobId, Time};
 use osis_crypto::{Signature, WRAP_LEN};
 use osis_blob::Class;
-use osis_store::RecordId;
+use osis_store::{R, RecordId, W};
 
 pub(crate) const ENTRY: &[u8] = b"E/";
 pub(crate) const BY_BLOB: &[u8] = b"X/";
@@ -158,7 +158,7 @@ pub(crate) fn engine_key(b: &BlobId) -> Vec<u8> {
 pub(crate) fn blob_key(b: &BlobId) -> Vec<u8> {
     [BLOB, &b.0].concat()
 }
-/// A source as a key or row part (`R::source` reads it): 1 and a record, or `CONN` and a
+/// A source as a key or row part (`read_source` reads it): 1 and a record, or `CONN` and a
 /// connection.
 pub(crate) fn source_bytes(src: Source) -> Vec<u8> {
     match src {
@@ -212,78 +212,16 @@ pub(crate) fn aging_key(at: Time, s: &Unit, tag: u8, key: &[u8], src: Source) ->
     [AGING, &at.0.to_be_bytes(), &s.to_bytes(), &[tag], &(key.len() as u32).to_be_bytes(), key, &source_bytes(src)].concat()
 }
 
-/// A plain byte writer.
-#[derive(Default)]
-pub(crate) struct W(Vec<u8>);
-
-impl W {
-    pub(crate) fn u8(mut self, v: u8) -> W {
-        self.0.push(v);
-        self
-    }
-    pub(crate) fn u32(mut self, v: u32) -> W {
-        self.0.extend_from_slice(&v.to_be_bytes());
-        self
-    }
-    pub(crate) fn u64(mut self, v: u64) -> W {
-        self.0.extend_from_slice(&v.to_be_bytes());
-        self
-    }
-    pub(crate) fn raw(mut self, v: &[u8]) -> W {
-        self.0.extend_from_slice(v);
-        self
-    }
-    pub(crate) fn take(self) -> Vec<u8> {
-        self.0
-    }
-}
-
-/// A plain byte reader; every short read is a corrupt row.
-pub(crate) struct R<'a>(&'a [u8]);
-
 fn corrupt() -> Error {
     Error::Store(osis_store::Error::Corrupt("sync store row"))
 }
 
-impl<'a> R<'a> {
-    pub(crate) fn new(b: &'a [u8]) -> R<'a> {
-        R(b)
-    }
-    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let (a, b) = self.0.split_at_checked(n).ok_or_else(corrupt)?;
-        self.0 = b;
-        Ok(a)
-    }
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
-        self.take(N)?.try_into().map_err(|_| corrupt())
-    }
-    pub(crate) fn u8(&mut self) -> Result<u8> {
-        Ok(self.array::<1>()?[0])
-    }
-    pub(crate) fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_be_bytes(self.array()?))
-    }
-    pub(crate) fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_be_bytes(self.array()?))
-    }
-    pub(crate) fn bytes(&mut self) -> Result<&'a [u8]> {
-        let n = self.u32()? as usize;
-        self.take(n)
-    }
-    /// A source (`source_bytes`), or none (0).
-    pub(crate) fn source(&mut self) -> Result<Option<Source>> {
-        Ok(match self.u8()? {
-            0 => None,
-            1 => Some(Source::Record(self.array()?)),
-            CONN => Some(Source::Conn(crate::types::ConnId(self.u64()?))),
-            _ => return Err(corrupt()),
-        })
-    }
-    pub(crate) fn rest(&mut self) -> &'a [u8] {
-        std::mem::take(&mut self.0)
-    }
-    pub(crate) fn end(&self) -> Result<()> {
-        if self.0.is_empty() { Ok(()) } else { Err(corrupt()) }
+/// The source `r` reads (`source_bytes`).
+pub(crate) fn read_source(r: &mut R<'_>) -> std::result::Result<Source, osis_store::Error> {
+    match r.u8()? {
+        1 => Ok(Source::Record(r.array()?)),
+        CONN => Ok(Source::Conn(crate::types::ConnId(r.u64()?))),
+        _ => Err(osis_store::Error::Corrupt("sync source")),
     }
 }
 
@@ -374,15 +312,16 @@ impl EntryRow {
             | bit(self.elsewhere, ELSEWHERE_FLAG)
             | bit(self.expires.is_some(), EXPIRES)
             | bit(self.vouch.is_some(), VOUCHED);
-        let mut w = W::default().u8(flags).raw(&self.wrap);
+        let mut w = W::new();
+        w.u8(flags).raw(&self.wrap);
         if let Some(st) = &self.stamp {
-            w = w.raw(&st.0);
+            w.raw(&st.0);
         }
         if let Some(t) = self.expires {
-            w = w.u64(t.0);
+            w.u64(t.0);
         }
         if let Some(v) = self.vouch {
-            w = w.raw(&v.0);
+            w.raw(&v.0);
         }
         w.take()
     }
@@ -422,19 +361,19 @@ pub(crate) struct BlobRow {
 
 impl BlobRow {
     pub(crate) fn encode(&self) -> Vec<u8> {
-        let mut w = W::default();
+        let mut w = W::new();
         if let Some(s) = &self.first {
-            w = w.raw(&s.to_bytes());
+            w.raw(&s.to_bytes());
         }
         if let Some(n) = self.made {
-            w = w.u64(n);
+            w.u64(n);
         }
         w.take()
     }
     pub(crate) fn decode(v: &[u8]) -> Result<BlobRow> {
         let mut r = R::new(v);
         let first = if v.len() == UNIT_LEN || v.len() == UNIT_LEN + 8 { Some(Unit::from_bytes(&r.array::<UNIT_LEN>()?).ok_or_else(corrupt)?) } else { None };
-        let made = if r.0.is_empty() { None } else { Some(r.u64()?) };
+        let made = if r.is_empty() { None } else { Some(r.u64()?) };
         r.end()?;
         Ok(BlobRow { first, made })
     }
@@ -452,7 +391,7 @@ pub struct Tombstone {
 
 impl Tombstone {
     pub(crate) fn encode(&self) -> Vec<u8> {
-        W::default().u64(self.at.0).u8(u8::from(self.deleted)).raw(&self.note).take()
+        W::new().u64(self.at.0).u8(u8::from(self.deleted)).raw(&self.note).take()
     }
     pub(crate) fn decode(v: &[u8]) -> Result<Tombstone> {
         let mut r = R::new(v);
@@ -479,7 +418,7 @@ impl Usage {
         self.bytes.saturating_sub(self.entry_bytes)
     }
     pub(crate) fn encode(&self) -> Vec<u8> {
-        W::default().u64(self.entries).u64(self.bytes).u64(self.entry_bytes).u64(self.deposits).u64(self.deposit_bytes).take()
+        W::new().u64(self.entries).u64(self.bytes).u64(self.entry_bytes).u64(self.deposits).u64(self.deposit_bytes).take()
     }
     pub(crate) fn decode(v: &[u8]) -> Result<Usage> {
         let mut r = R::new(v);

@@ -326,7 +326,7 @@ fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
             }
         }
         tx.core.touch();
-        tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m))?;
+        tx.put_meta_record(&c, m)?;
     }
     Ok(())
 }

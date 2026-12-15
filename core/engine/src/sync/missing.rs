@@ -18,28 +18,22 @@
 //! with its last missing part. Rows `mw/` keep each ask across a restart, so a quiet start asks
 //! nothing again.
 
+use crate::engine::facts::Fact;
+use crate::engine::maps::JMap;
 use crate::engine::{Core, Missing, State, Tx};
+use crate::engine::rec::rec;
 use osis_base::memo::Verdicts;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use osis_base::{CommitId, Tid};
-use osis_store::Shred;
 use std::collections::BTreeSet;
 
-/// `mw/` + commit: an ask's place (u64 BE), its state (one byte: 0 open, 1 ended, 2 carried by
-/// no read unit), and the parts it asks for (u32 BE each).
-const ROWS: &[u8] = b"mw/";
+/// Per held commit asked for, its ask.
+pub struct Asks(());
 
-fn key(c: &CommitId) -> Vec<u8> {
-    [ROWS, &c.0].concat()
-}
-
-fn put(tx: &mut Tx<'_>, c: CommitId, a: Ask) -> Result<()> {
-    let state = if a.ended { 1 } else if a.unread { 2 } else { 0 };
-    let mut v = [&a.at.to_be_bytes()[..], &[state]].concat();
-    v.extend(a.parts.iter().flat_map(|p| p.to_be_bytes()));
-    tx.txn.put_local(&key(&c), &v, Shred::No)?;
-    tx.core.ix.asks.insert(c, a);
-    Ok(())
+impl Fact for Asks {
+    const PREFIX: &'static [u8] = b"mw/";
+    type Map = JMap<CommitId, Ask>;
+    type By = ();
 }
 
 /// A held commit's ask for its missing parts (`Indexes::asks`).
@@ -56,6 +50,7 @@ pub struct Ask {
     /// The parts missing when it was placed, by part index: one more missing places it anew.
     pub parts: BTreeSet<u32>,
 }
+rec!(Ask { at, ended, unread, parts });
 
 /// Whether held commit `c` was asked for through a complete pass and is still missing a part.
 pub(crate) fn unanswered(core: &Core, c: &CommitId) -> bool {
@@ -168,33 +163,17 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         for (c, v) in out {
             match v {
                 Asked::None => {
-                    tx.txn.remove_local(&key(&c), Shred::No)?;
-                    tx.core.ix.asks.remove(&c);
+                    tx.core.ix.asks.take(Asks(()), &c);
+                },
+                Asked::Place(parts) => {
+                    let at = tx.core.place;
+                    tx.core.ix.asks.put(Asks(()), c, Ask { at, ended: false, unread: false, parts });
                 }
-                Asked::Place(parts) => put(tx, c, Ask { at: tx.core.place, ended: false, unread: false, parts })?,
                 Asked::Stands { ended, unread } => {
                     let Some(a) = tx.core.ix.asks.get(&c).cloned() else { continue };
-                    put(tx, c, Ask { ended, unread, ..a })?;
+                    tx.core.ix.asks.put(Asks(()), c, Ask { ended, unread, ..a });
                 }
             }
         }
     }
-}
-
-/// Loads the asks (an open or reload); the pass place goes on from the highest stored.
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let bad = || Error::Corrupt("ask");
-    let rows = tx.scan_rows(ROWS, |k, v| {
-        let c = CommitId(k.try_into().map_err(|_| bad())?);
-        let (at, rest) = v.split_at_checked(8).ok_or_else(bad)?;
-        let at = u64::from_be_bytes(at.try_into().map_err(|_| bad())?);
-        let (state, parts) = rest.split_first().ok_or_else(bad)?;
-        let parts = parts.chunks(4).map(|p| p.try_into().map(u32::from_be_bytes).map_err(|_| bad())).collect::<Result<_>>()?;
-        Ok((c, Ask { at, ended: *state == 1, unread: *state == 2, parts }))
-    })?;
-    tx.core.place = tx.core.place.max(rows.iter().map(|(_, a)| a.at).max().unwrap_or(0));
-    for (c, a) in rows {
-        tx.core.ix.asks.insert(c, a);
-    }
-    Ok(())
 }

@@ -671,7 +671,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
                 tx.core.ix.secrets.remove(a);
             }
         }
-        crate::sync::stranded::drop_asks(tx, a, |_| false)?;
+        crate::sync::stranded::drop_asks(tx, a, |_| false);
         crate::sync::held::forget_thing(tx, a)?;
         // lost by its own leave: the user's act, told nothing
         if !crate::rotation::departures::left_itself(tx.core, a) {
@@ -853,8 +853,8 @@ fn drop_scope(tx: &mut Tx<'_>, scope: LostScope<'_>) -> Result<Vec<Tid>> {
     // and waits its own complete pass (spec/keys.md §15 When it learns it)
     for a in &things {
         let c = crate::sync::held::Cause::Lost(*a);
-        if !tx.core.ix.secrets.contains_key(a) && tx.core.ix.cause_at.remove(&c).is_some() {
-            tx.txn.remove_local(&c.key(), osis_store::Shred::No)?;
+        if !tx.core.ix.secrets.contains_key(a) {
+            crate::sync::held::forget_cause(tx, &c);
         }
     }
     prune_timed(tx)?;

@@ -1006,13 +1006,13 @@ fn trigger_secrets(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<std::sync::Arc
 fn reseal_asked(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<()> {
     let me = tx.core.tid();
     let holders: BTreeMap<Tid, Role> = tx.core.key_holders(&a).into_iter().collect();
-    crate::sync::stranded::drop_asks(tx, &a, |m| holders.contains_key(m))?;
+    crate::sync::stranded::drop_asks(tx, &a, |m| holders.contains_key(m));
     for m in crate::sync::stranded::asked(tx, &a) {
         let Some(role) = holders.get(&m).copied() else { continue };
         let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= role && reseals(tx.core, &me, &a).contains(r)).collect();
         // a rotation it makes before a refusal stays in `done`
         match reseal_one_into(tx, a, m, &roles, Reseal::Asked, done) {
-            Ok(()) => crate::sync::stranded::meet(tx, &a, &m)?,
+            Ok(()) => crate::sync::stranded::meet(tx, &a, &m),
             Err(Error::Misuse(_) | Error::Permission { .. }) => {}
             Err(e) => return Err(e),
         }

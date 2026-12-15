@@ -5,7 +5,8 @@
 
 use super::entries::add_usage;
 use crate::types::Unit;
-use super::rows::{self, R, W};
+use super::rows;
+use osis_store::{R, W};
 use super::Env;
 use crate::types::Result;
 use osis_blob::Head;
@@ -61,16 +62,16 @@ impl Heads {
 fn encode(k: &Kept) -> Vec<u8> {
     let head = k.head.to_bytes();
     let before = k.before.as_ref().map(|h| h.to_bytes()).unwrap_or_default();
-    W::default().u32(head.len() as u32).raw(&head).u32(before.len() as u32).raw(&before).take()
+    W::new().u32(head.len() as u32).raw(&head).u32(before.len() as u32).raw(&before).take()
 }
 
 fn decode(v: &[u8]) -> Result<Kept> {
     let bad = || osis_store::Error::Corrupt("head row");
     let mut r = R::new(v);
     let n = r.u32()? as usize;
-    let head = Head::parse(r.take(n)?).map_err(|_| bad())?;
+    let head = Head::parse(r.raw(n)?).map_err(|_| bad())?;
     let n = r.u32()? as usize;
-    let before = if n == 0 { None } else { Some(Arc::new(Head::parse(r.take(n)?).map_err(|_| bad())?)) };
+    let before = if n == 0 { None } else { Some(Arc::new(Head::parse(r.raw(n)?).map_err(|_| bad())?)) };
     r.end()?;
     Ok(Kept { head: Arc::new(head), before })
 }

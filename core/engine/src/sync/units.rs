@@ -1218,7 +1218,7 @@ fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
         return Ok(());
     }
     // a held commit minting `y` whose part on it was never taken: nothing keeps its blobs out
-    let minting: Vec<osis_base::BlobId> = tx.core.mintings(&y).flat_map(|(c, _)| tx.core.ix.commit_blobs.get(&c).into_iter().flatten().copied().collect::<Vec<_>>()).collect();
+    let minting: Vec<osis_base::BlobId> = tx.core.mintings(&y).flat_map(|(c, _)| tx.core.ix.blob_parts.by().get(&c).into_iter().flatten().copied().collect::<Vec<_>>()).collect();
     for b in minting {
         tx.blobs.unreceived(&b);
     }

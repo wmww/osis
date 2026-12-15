@@ -23,16 +23,17 @@
 //! so a store deletes only a blob bearing it, and bytes held later that do not bear it end the
 //! row (`Engine::freed_link`).
 //!
-//! Rows: `fl/` + blob ID + tid, in the class of the body that freed them (a memory commit's are
-//! memory rows, gone at a restart as the pieces are).
+//! Rows are in the class of the body that freed them (a memory commit's are memory rows, gone at a
+//! restart as the pieces are).
 
+use crate::engine::facts::Fact;
 use crate::engine::judge::Judge;
-use crate::engine::records::{self, Rd, Wr};
-use crate::engine::{Engine, State, Tx};
-use crate::error::{Error, Result};
+use crate::engine::maps::{JMap, JSetMap};
+use crate::engine::rec::rec;
+use crate::engine::{Core, Engine, Indexes, State, Tx};
+use crate::error::Result;
 use osis_base::memo::Verdicts;
-use osis_base::{Ak, BlobId, CommitId, Link, Tid, Value};
-use osis_store::Shred;
+use osis_base::{Ak, BlobId, CommitId, Link, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -70,58 +71,41 @@ impl Freed {
         (self.link.blob, self.tid)
     }
 
-    fn encode(&self) -> Vec<u8> {
-        let flags = u8::from(self.leaf) | u8::from(self.judged) << 1 | u8::from(self.memory) << 2;
-        Wr::new().u8(flags).raw(&osis_base::encode(&Value::Link(Box::new(self.link)))).take()
+}
+rec!(Freed { tid, link, leaf, judged, memory });
+
+/// The freed links, by (blob, thing). By thing: the reach table's subjects (`tree_refs::settle`).
+/// A link's blob key goes shredded with its row (spec/history.md §8: a dropped body's keys go).
+pub struct FreedRows(());
+
+impl Fact for FreedRows {
+    const PREFIX: &'static [u8] = b"fl/";
+    type Map = JMap<(BlobId, Tid), Arc<Freed>>;
+    type By = JSetMap<Tid, BlobId>;
+    const SHRED: bool = true;
+    fn by((b, t): &(BlobId, Tid), _: &Arc<Freed>) -> Vec<(Tid, BlobId)> {
+        vec![(*t, *b)]
     }
-
-    fn decode(k: &[u8], v: &[u8]) -> Result<Freed> {
-        let mut r = Rd::new(k);
-        let _blob: [u8; 32] = r.arr()?;
-        let tid = r.tid()?;
-        let mut r = Rd::new(v);
-        let flags = r.u8()?;
-        let rest = r.rest();
-        let Ok(Value::Link(link)) = osis_base::decode(rest, &osis_base::Limits::new(8, rest.len())) else { return Err(Error::Corrupt("freed link")) };
-        Ok(Freed { tid, link: *link, leaf: flags & 1 != 0, judged: flags & 2 != 0, memory: flags & 4 != 0 })
+    fn memory(_: &Indexes, _: &(BlobId, Tid), f: &Arc<Freed>) -> Option<bool> {
+        Some(f.memory)
     }
 }
 
-fn key(b: &BlobId, t: &Tid) -> Vec<u8> {
-    [records::FREED, &b.0, t.as_bytes()].concat()
-}
-
-/// Removes row `(b, t)`, shredded, with its index entries.
-fn remove_row(tx: &mut Tx<'_>, b: &BlobId, t: &Tid) -> Result<()> {
-    let Some(f) = tx.core.ix.freed_rows.remove(&(*b, *t)) else { return Ok(()) };
-    tx.in_class(f.memory, |tx| Ok(tx.txn.remove_local(&key(b, t), Shred::Yes)?))?;
-    tx.core.ix.freed_on.remove(t, b);
-    tx.core.ix.freed.remove(&(*b, *t));
-    Ok(())
-}
-
-/// Writes row `f`: a row a link's blob key may have been committed in (one waiting for a node
-/// blob) is overwritten and removed shredded (spec/history.md §8: a dropped body's keys go).
-fn put(tx: &mut Tx<'_>, f: Freed) -> Result<()> {
-    tx.in_class(f.memory, |tx| Ok(tx.txn.put_local(&key(&f.link.blob, &f.tid), &f.encode(), Shred::Yes)?))?;
-    tx.core.ix.freed_on.insert(f.tid, f.link.blob);
-    tx.core.ix.freed_rows.insert(f.row(), Arc::new(f));
-    Ok(())
-}
-
-/// Loads the rows into `Indexes::freed_rows` (an open or reload), each walked one into
-/// `Indexes::freed` as it was left: the table judges each again.
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let rows = tx.scan_rows(records::FREED, |k, v| Freed::decode(k, &v))?;
-    for f in rows {
-        let f = Arc::new(f);
-        if f.judged {
-            tx.core.ix.freed.insert(f.row(), f.clone());
-        }
-        tx.core.ix.freed_on.insert(f.tid, f.link.blob);
-        tx.core.ix.freed_rows.insert(f.row(), f);
+/// Removes row `k`, and from the set as sync deletes it.
+fn remove_row(tx: &mut Tx<'_>, k: &(BlobId, Tid)) {
+    if tx.core.ix.freed_rows.take(FreedRows(()), k).is_some() {
+        tx.core.ix.freed.remove(k);
     }
-    Ok(())
+}
+
+fn put(tx: &mut Tx<'_>, f: Freed) {
+    tx.core.ix.freed_rows.put(FreedRows(()), f.row(), Arc::new(f));
+}
+
+/// At an open: each walked row is in `Indexes::freed` as it was left; the table judges it again.
+pub(crate) fn loaded(core: &mut Core) {
+    let judged: Vec<_> = core.ix.freed_rows.iter().filter(|(_, f)| f.judged).map(|(k, f)| (*k, f.clone())).collect();
+    core.ix.freed.extend(judged);
 }
 
 /// The links part `ai` of held commit `c` holds: its delta's tree roots and pages, or, held as its
@@ -162,7 +146,8 @@ fn add(tx: &mut Tx<'_>, f: Freed) -> Result<()> {
     if tx.core.ix.freed_rows.contains_key(&f.row()) {
         return Ok(());
     }
-    put(tx, f)
+    put(tx, f);
+    Ok(())
 }
 
 /// What a freed link's verdict says of it.
@@ -188,7 +173,7 @@ pub(crate) const STRATUM: u8 = 5;
 pub(crate) type Table = Verdicts<(BlobId, Tid), Fate>;
 
 /// A new table, its subjects the keys of `Indexes::freed_rows`.
-pub(crate) fn table(rows: &crate::engine::maps::JMap<(BlobId, Tid), Arc<Freed>>) -> Table {
+pub(crate) fn table(rows: &JMap<(BlobId, Tid), Arc<Freed>>) -> Table {
     Verdicts::new("freed", STRATUM, rows.feed(), rows.removals())
 }
 
@@ -268,7 +253,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 fn act(tx: &mut Tx<'_>, k: &(BlobId, Tid), v: Fate) -> Result<()> {
     let Some(f) = tx.core.ix.freed_rows.get(k).cloned() else { return Ok(()) };
     match v {
-        Fate::Leaves => remove_row(tx, &k.0, &k.1),
+        Fate::Leaves => {
+            remove_row(tx, k);
+            Ok(())
+        }
         Fate::Waits => {
             tx.core.ix.freed.remove(k);
             Ok(())
@@ -303,7 +291,7 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
     f.link.key = [0; 32];
     let k = f.row();
     let f = Arc::new(f);
-    put(tx, (*f).clone())?;
+    put(tx, (*f).clone());
     tx.core.ix.freed.insert(k, f);
     Ok(())
 }
@@ -315,9 +303,9 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
 /// `aspects`, `parts`: those forgotten, sources no more though still indexed meanwhile.
 pub(crate) fn lost(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, roots: BTreeMap<Tid, Vec<Link>>, aspects: &BTreeSet<(Tid, Ak)>, parts: &BTreeMap<CommitId, BTreeSet<usize>>) -> Result<BTreeSet<BlobId>> {
     for t in things {
-        let blobs: Vec<BlobId> = tx.core.ix.freed_on.of(t).into_iter().copied().collect();
+        let blobs: Vec<BlobId> = tx.core.ix.freed_rows.by().of(t).into_iter().copied().collect();
         for b in blobs {
-            remove_row(tx, &b, t)?;
+            remove_row(tx, &(b, *t));
         }
     }
     let mut out = BTreeSet::new();
@@ -375,7 +363,7 @@ impl Engine {
         }
         self.run(|tx| {
             for (t, b) in done {
-                remove_row(tx, b, t)?;
+                remove_row(tx, &(*b, *t));
             }
             Ok(())
         })
@@ -400,7 +388,7 @@ mod tests {
     use super::*;
     use crate::Mutation;
     use crate::local_peer::LocalPeer;
-    use osis_base::Ak;
+    use osis_base::{Ak, Value};
 
     /// A peer holding thing `t`'s 1 MiB value written by three own replaces, each an edit
     /// reusing most of the last tree, so the first is covered by the two after it (droppable).

@@ -1,5 +1,6 @@
 //! Local record keys and byte layouts of what the engine keeps in the store
-//! (notes/engine-store.md). Everything lives in `Transaction::*_local` records except aspect
+//! (notes/engine-store.md), but for the stored facts, whose modules declare them
+//! (`super::facts`). Everything lives in `Transaction::*_local` records except aspect
 //! units, counters, pending commits and blob ciphertexts, which have their own kinds.
 
 use crate::error::{Error, Result};
@@ -36,42 +37,13 @@ pub const PURGES: &[u8] = b"p/";
 pub const NAMED_PERMANENT: &[u8] = b"z/";
 /// Purge requests naming a commit's deltas: `pn/` + aspect key + commit ID, the requests.
 pub const PURGES_NAMED: &[u8] = b"pn/";
-/// Re-snapshots owed after purge requests (`Indexes::resnapshots_owed`): `ro/` + aspect key, the
-/// named bodies applied here (commit IDs, 32 bytes each); in memory for an ephemeral aspect.
-pub const RESNAPSHOTS_OWED: &[u8] = b"ro/";
-/// Per aspect, the newest `ts` of a durable commit forgotten on it (`Indexes::forgotten`):
-/// `f/` + aspect key (`aspect_key`), gone with the thing.
-pub const FORGOTTEN: &[u8] = b"f/";
-/// A forgotten commit's name while a held snapshot carries its writes (`retention::names`):
-/// `fn/` + aspect key + commit ID, its stamp and purge facts.
-pub const FORGOTTEN_NAMES: &[u8] = b"fn/";
-/// A forgotten coverer's covers while something names it (`retention::handed`): `cv/` + commit ID,
-/// per aspect the covers its part dropped under; a memory coverer's in memory.
-pub const HANDED: &[u8] = b"cv/";
-/// Freed links (`retention::freed`): `fl/` + blob ID + tid, flags and the link, in the class of
-/// the body that freed them.
-pub const FREED: &[u8] = b"fl/";
-/// History rows (`Indexes::leaving`): `hr/` + aspect key + replaced-at (`Ts`, 8 bytes) +
-/// commit ID, empty.
-pub const LEAVING: &[u8] = b"hr/";
-/// History cursors (`Indexes::leave_from`): `hf/` + aspect key, then 0, or 1 + the last place
-/// out (`Ts`, commit ID).
-pub const LEAVE_FROM: &[u8] = b"hf/";
 /// A paged part's page index (`osis_crdt::PageIndex::to_bytes`, `apply::held_part_at`): `pi/` +
 /// commit ID + part index (4 bytes), in its commit's class; written when the part is applied,
 /// gone with the part.
 pub const PAGE_INDEX: &[u8] = b"pi/";
-/// Things held destroyed (`Indexes::destroyed`): `dt/` + tid, empty.
-pub const DESTROYED: &[u8] = b"dt/";
-/// Commits voided by overlapping session ranges: `o/` + commit ID.
-pub const VOID: &[u8] = b"o/";
 /// Commits whose `keys.0` part on a thing wrote a keyset in its body (`Indexes::keyset_parts`;
 /// kept while the commit is held, whatever becomes of the body): `g/` + tid + commit ID.
 pub const OWN_SECRETS: &[u8] = b"g/";
-/// Role commits whose `actor.0` part on a thing writes false in its body, a closing part
-/// (`Indexes::unmakings`; kept while the commit is held, whatever becomes of the body): `um/` +
-/// commit ID + tid.
-pub const UNMAKINGS: &[u8] = b"um/";
 /// The epochs sections of commits another wrote opened under, per part, and those this node's own
 /// content parts were made under where their floor is above 0 (`per_unit::opened`):
 /// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)
@@ -153,11 +125,6 @@ pub fn named_permanent_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
 
 pub fn own_secrets_key(tid: &Tid, id: &CommitId) -> Vec<u8> {
     [OWN_SECRETS, tid.as_bytes(), &id.0[..]].concat()
-}
-
-/// The `UNMAKINGS` row of commit `id`'s un-making of `tid`.
-pub fn unmaking_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
-    [UNMAKINGS, &id.0[..], tid.as_bytes()].concat()
 }
 
 pub fn commit_key(id: &CommitId) -> Vec<u8> {

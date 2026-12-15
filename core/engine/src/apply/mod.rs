@@ -1298,7 +1298,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
             return Ok(Ingested::Duplicate(id));
         }
     }
-    if tx.core.memory_tx
+    if tx.txn.is_memory()
         && origin == Origin::Remote
         && tx.core.ix.commits.contains_key(&id)
         && let Some(out) = memory::memory_gate(tx, &mut blob, &id, &mut None)?
@@ -1310,7 +1310,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     }
     let (merged, mut known) = with_pending(tx, &id, blob)?;
     blob = merged;
-    if tx.core.memory_tx
+    if tx.txn.is_memory()
         && origin == Origin::Remote
         && let Some(out) = memory::memory_gate(tx, &mut blob, &id, &mut known)?
     {
@@ -1378,7 +1378,7 @@ fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Opti
         _ => osis_commit::CommitBlob::decode_stored(bytes).ok(),
     };
     crate::sync::bodies::unseal_pending(tx, id, copy.as_ref())?;
-    tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes)?;
+    tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes, h.is_some_and(|h| h.ephemeral.is_some()))?;
     // unchanged at a look that keeps it waiting: what read it holds (`Core::waiting_carried`)
     set_pending(tx, id, Some((reason, h)));
     Ok(copy)
@@ -1682,7 +1682,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             apply_verified(tx, &b, parts, Origin::Local, received)?;
             // its own write carries it (`carriers`): a part of it waiting again stays
             if !tx.txn.is_memory() {
-                carriers::taken(tx, &id, Some(carriers::Carrier::Own))?;
+                carriers::taken(tx, &id, Some(carriers::Carrier::Own));
             }
             // never emit a delta others would un-merge
             if !tx.core.skip_writer_rules && tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
@@ -1882,7 +1882,7 @@ impl Engine {
                     return Err(Error::Misuse("refused"));
                 }
                 crate::per_unit::opened::persist(tx, &id)?;
-                carriers::taken(tx, &id, from)?;
+                carriers::taken(tx, &id, from);
                 Ok(out)
             })
         };
@@ -1965,7 +1965,7 @@ impl Engine {
                 let fresh = !memory && !tx.store_blobs(blobs.clone())?.is_empty();
                 let out = set_aside(tx, id, Some(bytes), e)?;
                 crate::per_unit::opened::persist(tx, id)?;
-                carriers::taken(tx, id, carrier)?;
+                carriers::taken(tx, id, carrier);
                 Ok(Some((out, fresh)))
             },
             |eng, unit, err| match unit {
@@ -2028,7 +2028,7 @@ impl Engine {
                     crate::per_unit::opened::persist(tx, &id)?;
                     // an entry carries it (a memory commit's copy is the memory lane's)
                     if !memory {
-                        carriers::taken(tx, &id, Some(carriers::Carrier::Entry))?;
+                        carriers::taken(tx, &id, Some(carriers::Carrier::Entry));
                     }
                     Ok(out)
                 }
@@ -2039,7 +2039,7 @@ impl Engine {
                         park(tx, &id, bytes, Vec::new(), peer, None)?;
                     }
                     if !memory {
-                        carriers::taken(tx, &id, Some(carriers::Carrier::Entry))?;
+                        carriers::taken(tx, &id, Some(carriers::Carrier::Entry));
                     }
                     Ok(Ingested::Parked(id))
                 }
@@ -2085,7 +2085,10 @@ impl Engine {
             return Ok(false);
         }
         let id = *id;
-        self.run(|tx| carriers::entry_gone(tx, &id))?;
+        self.run(|tx| {
+            carriers::entry_gone(tx, &id);
+            Ok(())
+        })?;
         Ok(!self.core.ix.pending.contains_key(&id))
     }
 
@@ -2339,6 +2342,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     {
         tx.core.hlc.observe(ts);
     }
+    let Tx { core, txn, .. } = tx;
+    crate::engine::maps::Indexed::load(&mut core.ix, txn)?;
     crate::sides::load(tx)?;
     let created = tx.scan_rows(records::CREATED, |_, v| {
         let lim = osis_base::Limits::new(8, v.len());
@@ -2349,23 +2354,14 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         tx.core.ix.held.create(r);
         tx.core.note_record(t);
     }
-    let void = tx.scan_keys(records::VOID, "void", CommitId)?;
-    tx.core.ix.void.extend(void);
-    crate::retention::freed::load(tx)?;
-    crate::sync::held::load(tx)?;
-    crate::sync::missing::load(tx)?;
-    crate::sync::stranded::load(tx)?;
-    crate::sync::ground::load(tx)?;
-    crate::sync::bodies::load(tx)?;
-    carriers::load(tx)?;
-    crate::sync::certblobs::load(tx)?;
+    crate::retention::freed::loaded(tx.core);
+    tx.core.place = tx.core.place.max(crate::sync::held::last_place(&tx.core.ix));
     crate::per_unit::opened::load(tx)?;
-    crate::retention::resnapshots::load(tx)?;
     let vl = tx.scan_rows(records::GONE, |k, v| Ok((k.to_vec(), v)))?;
     for (k, v) in vl {
         let mut r = records::Rd::new(&k);
         let (tid, ak) = (r.tid()?, r.ak()?);
-        for o in crate::retention::decode_owned(&v)? {
+        for o in crate::engine::rec::dec::<Vec<crate::engine::Owned>>(&v)? {
             tx.core.ix.gone.insert((tid, ak.clone()), o);
         }
     }
@@ -2382,14 +2378,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     })?;
     for (t, c) in parts {
         tx.core.ix.keyset_parts.insert(t, c);
-    }
-    let unmakings = tx.scan_rows(records::UNMAKINGS, |k, _| {
-        let bad = || Error::Corrupt("unmakings");
-        let (c, t) = k.split_at_checked(32).ok_or_else(bad)?;
-        Ok((CommitId(c.try_into().map_err(|_| bad())?), Tid::from_bytes(t.try_into().map_err(|_| bad())?)))
-    })?;
-    for x in unmakings {
-        tx.core.ix.unmakings.insert(x);
     }
     // one record per AK; a schema's AKs share one `Arc`
     let mut schemas = BTreeMap::new();
@@ -2410,18 +2398,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         Ok(())
     })?;
     tx.core.schemas.extend(schemas);
-    let forgotten = tx.scan_rows(records::FORGOTTEN, |k, v| {
-        let bad = || Error::Corrupt("forgotten row");
-        let mut r = records::Rd::new(k);
-        let (tid, ak) = (r.tid()?, r.ak()?);
-        let ts = v.try_into().map_err(|_| bad()).and_then(|b: [u8; 8]| osis_base::Ts::from_u64(u64::from_be_bytes(b)).ok_or_else(bad))?;
-        Ok(((tid, ak), ts))
-    })?;
-    for (k, ts) in forgotten {
-        tx.core.ix.forgotten.insert(k, ts);
-    }
-    crate::retention::names::load(tx)?;
-    crate::retention::handed::load(tx)?;
     // a rebuild's `index::write_all` drops the rows and fills them again
     crate::engine::refs::kept::load(tx)?;
     let fast = !rebuild && crate::engine::index::current(tx)?;
@@ -2582,14 +2558,17 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     crate::rotation::load_lost(tx)?;
     crate::rotation::claimed::load(tx)?;
     crate::rotation::load_kept(tx)?;
-    crate::retention::leaving::load(tx)?;
     let mut pend = Vec::new();
     tx.each_pending(|id, p| pend.push((id, p.kind)))?;
     for (id, k) in pend {
         set_pending(tx, &id, Some((if k == PendingKind::Parked { Reason::Parked } else { Reason::Unexamined }, None)));
     }
     // each examined once by the open's `settle_outside`
-    crate::retention::destroy::load(tx, fast)?;
+    if !fast {
+        // rows of facts that follow the commits held, as a rebuild finds them (`index::write_all`)
+        crate::retention::leaving::rebuilt(tx);
+        crate::retention::destroy::rebuilt(tx);
+    }
     // derived indexes from states (secrets: persisted, read again on a rebuild once its
     // re-judge settled the node's roles they are judged by, below)
     let aspects = tx.txn.all_aspects()?;
@@ -2859,9 +2838,7 @@ pub(crate) fn stored_page_index<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai
 
 /// Keeps the page index of paged part `ai` of commit `id`, in the commit's class.
 pub(crate) fn put_page_index(tx: &mut Tx<'_>, id: &CommitId, ai: usize, x: &osis_crdt::PageIndex) -> Result<()> {
-    let memory = tx.is_memory_commit(id);
-    let (k, v) = (page_index_key(id, ai), x.to_bytes());
-    tx.in_class(memory, |tx| Ok(tx.txn.put_local(&k, &v, osis_store::Shred::No)?))
+    Ok(tx.txn.put_local_in(&page_index_key(id, ai), &x.to_bytes(), osis_store::Shred::No, tx.is_memory_commit(id))?)
 }
 
 /// Forgets the page index of part `ai` of commit `id` (its body goes), every part's with `None`.

@@ -2,12 +2,24 @@
 //! `Engine::forgettable`): `unindex_commit`, the mirror of
 //! what applying a commit indexes (`tests::forget_equals_never_indexed`).
 
+use crate::engine::facts::Fact;
+use crate::engine::maps::JMap;
 use crate::engine::records;
 use crate::engine::Tx;
 use crate::error::Result;
 use osis_base::{CommitId, Tid};
 use osis_store::Shred;
 use std::collections::BTreeSet;
+
+/// Per aspect, the newest `ts` of a commit forgotten on it, gone with the thing.
+pub struct Forgotten(());
+
+impl Fact for Forgotten {
+    const PREFIX: &'static [u8] = b"f/";
+    type Map = JMap<(Tid, osis_base::Ak), osis_base::Ts>;
+    type By = ();
+    const SHRED: bool = true;
+}
 
 /// Removes commit `id` from every index applying it added to and its records from the store:
 /// the mirror of `index_commit` and the rest of `apply_verified`.
@@ -32,7 +44,7 @@ pub(crate) fn unindex_unreceived(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
         tx.core.unreceived_on(&t);
     }
     // never received, nothing keeps it out: fetched again where present once needed
-    let blobs: Vec<osis_base::BlobId> = tx.core.ix.commit_blobs.get(id).into_iter().flatten().copied().collect();
+    let blobs: Vec<osis_base::BlobId> = tx.core.ix.blob_parts.by().get(id).into_iter().flatten().copied().collect();
     for b in blobs {
         tx.blobs.unreceived(&b);
     }
@@ -51,7 +63,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     tx.pin_states(id, &held)?;
     // what it dropped under stays its covers while something names it
     if marks {
-        crate::retention::handed::note(tx, id)?;
+        crate::retention::handed::note(tx, id);
     }
     // the holders its `roles.0` entries keyed
     super::validity::unkey_holders(tx, id, &|_| true)?;
@@ -75,7 +87,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     // a held snapshot carrying its writes keeps its name (`retention::names`)
     if marks {
-        crate::retention::names::note(tx, id)?;
+        crate::retention::names::note(tx, id);
     }
     let core = &mut *tx.core;
     let Some(m) = core.take_meta(id) else { return Ok(()) };
@@ -108,10 +120,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         // nor a part on a thing whose record is not held (a release forgot it): the row goes with
         // the thing, so none is written for one gone
         if marks && m.valid_at(ai) && !a.ak.signal() && core.created(&a.tid).is_some() && core.ix.forgotten.get(&k).is_none_or(|t| *t < v.ts) {
-            if !v.memory {
-                tx.txn.put_local(&records::aspect_key(records::FORGOTTEN, &a.tid, &a.ak), &v.ts.to_u64().to_be_bytes(), Shred::No)?;
-            }
-            core.ix.forgotten.insert(k, v.ts);
+            core.ix.forgotten.put(Forgotten(()), k, v.ts);
         }
     }
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
@@ -128,21 +137,17 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         tx.txn.remove_local(&records::own_secrets_key(t, id), Shred::No)?;
     }
     for a in v.aspects.iter().filter(|a| a.ak.as_str() == "actor.0") {
-        if core.ix.unmakings.remove(&(*id, a.tid)) {
+        if super::keys::unmaking_gone(core, id, &a.tid) {
             core.touch();
-            tx.txn.remove_local(&records::unmaking_key(id, &a.tid), Shred::No)?;
         }
     }
-    let void = core.ix.void.remove(id);
+    super::atomic::unvoid(core, id);
     super::set_pending(tx, id, None);
     let core = &mut *tx.core;
     core.ix.unresolved.remove(id);
     super::validity::forget_reads(core, id);
     // perm reads nothing of a commit not held: its grant writes
     core.ix.held.remove(id);
-    if void {
-        tx.txn.remove_local(&[records::VOID, &id.0[..]].concat(), Shred::No)?;
-    }
     // its writes off the gone list: a copy arriving again applies as new (a batched
     // rebuild still to run strips their values first, `apply::run_batched`)
     for (ai, a) in m.header.aspects.iter().enumerate() {
@@ -173,7 +178,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     // a signal with no fire left held keeps no cursor (`retention::leaving`)
     for a in m.header.aspects.iter().filter(|a| a.ak.signal()) {
-        crate::retention::leaving::unplaced(tx, &a.tid, &a.ak)?;
+        crate::retention::leaving::unplaced(tx, &a.tid, &a.ak);
     }
     tx.remove_commit(id)?;
     for (ai, bodies) in boxes {
@@ -225,14 +230,14 @@ pub(crate) fn settle_forgotten(tx: &mut Tx<'_>) -> Result<()> {
     let due = t.due(tx, |tx, k| tx.core.ix.forgotten.contains_key(k), |tx, k| forgotten_stays(crate::engine::judge::Judge::of(tx).st(), k), |_, _, stays| *stays);
     tx.core.tables.forgotten = Some(t);
     for k in due {
-        let (tid, ak) = k.clone();
-        if !tx.core.ix.forgotten.contains_key(&k) {
-            continue;
-        }
-        tx.core.ix.forgotten.remove(&k);
-        tx.in_class(ak.ephemeral(), |tx| Ok(tx.txn.remove_local(&records::aspect_key(records::FORGOTTEN, &tid, &ak), Shred::No).map(|_| ())?))?;
+        tx.core.ix.forgotten.take(Forgotten(()), &k);
     }
     Ok(())
+}
+
+/// Nothing of `(tid, ak)` is held any more: what was forgotten on it stands for nothing.
+pub(crate) fn unforgotten(tx: &mut Tx<'_>, k: &(Tid, osis_base::Ak)) {
+    tx.core.ix.forgotten.take(Forgotten(()), k);
 }
 
 /// Whether a commit on `(tid, ak)` holds its part there with own writes (newest first: a live

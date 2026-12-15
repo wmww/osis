@@ -21,6 +21,7 @@ mod store;
 
 pub use backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, prefix_end, restrict_to_owner};
 pub use file::RedbBackend;
+pub use codec::{R, W};
 pub use cipher::{BlobArea, BlobView, CipherStore, CipherTx, Ciphertext, Note, test_copy_shared};
 pub use error::Error;
 pub use nodelog::{CURSOR_LEN, INCARNATIONS_KEPT, LogRead, LoggedEvent, NodeEvent};

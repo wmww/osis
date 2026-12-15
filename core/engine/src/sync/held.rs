@@ -15,24 +15,50 @@
 
 use crate::sync::Unit;
 use super::ThingSync;
-use crate::engine::{Engine, Tx};
-use crate::error::{Error, Result};
-use osis_base::{CommitId, Tid};
-use std::collections::BTreeMap;
-use osis_store::Shred;
-use std::collections::BTreeSet;
+use crate::engine::facts::{Fact, durable};
+use crate::engine::maps::{JMap, JSet};
+use crate::engine::rec::Rec;
+use crate::engine::{Engine, Indexes, Tx};
+use crate::error::Result;
+use osis_base::{CommitId, Tid, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// `hw/` + commit ID: a self-removal sync waits on.
-pub(crate) const WAITING: &[u8] = b"hw/";
-/// `cp/` + unit: the place the last complete pass of it noted began at (u64 BE).
-const PASSES: &[u8] = b"cp/";
-/// `ra/` + thing: the place the newest role commit on it applied from elsewhere arrived at (u64
-/// BE).
-const ARRIVALS: &[u8] = b"ra/";
+/// The self-removals sync waits on.
+pub struct Waiting(());
 
-/// `jc/` + cause: the place this node first judged it at (u64 BE).
-const CAUSES: &[u8] = b"jc/";
+impl Fact for Waiting {
+    const PREFIX: &'static [u8] = b"hw/";
+    type Map = JSet<CommitId>;
+    type By = ();
+}
+
+/// Per unit, the place the last complete pass of it noted began at.
+pub struct Passes(());
+
+impl Fact for Passes {
+    const PREFIX: &'static [u8] = b"cp/";
+    type Map = JMap<Unit, u64>;
+    type By = ();
+}
+
+/// Per thing, the place the newest role commit on it applied from elsewhere arrived at.
+pub struct Arrivals(());
+
+impl Fact for Arrivals {
+    const PREFIX: &'static [u8] = b"ra/";
+    type Map = JMap<Tid, u64>;
+    type By = ();
+}
+
+/// Per cause, the place this node first judged it at.
+pub struct Causes(());
+
+impl Fact for Causes {
+    const PREFIX: &'static [u8] = b"jc/";
+    type Map = JMap<Cause, u64>;
+    type By = ();
+}
 
 /// A cause a rule waits a complete pass after (spec/keys.md §15 Lost access, spec/links.md §4 Finalized).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -43,43 +69,37 @@ pub enum Cause {
     Finalize(Tid),
 }
 
-impl Cause {
-    pub(crate) fn key(&self) -> Vec<u8> {
+impl Rec for Cause {
+    fn to(&self) -> Value {
         match self {
-            Cause::Lost(a) => [CAUSES, b"l", a.as_bytes()].concat(),
-            Cause::Finalize(k) => [CAUSES, b"f", k.as_bytes()].concat(),
+            Cause::Lost(a) => (0u32, *a),
+            Cause::Finalize(k) => (1, *k),
         }
+        .to()
     }
-
-    fn from_key(k: &[u8]) -> Option<Cause> {
-        let tid = |b: &[u8]| Some(Tid::from_bytes(b.try_into().ok()?));
-        match k.split_first()? {
-            (b'l', a) => Some(Cause::Lost(tid(a)?)),
-            (b'f', k) => Some(Cause::Finalize(tid(k)?)),
+    fn from(v: &Value) -> Option<Cause> {
+        match Rec::from(v)? {
+            (0u32, a) => Some(Cause::Lost(a)),
+            (1, k) => Some(Cause::Finalize(k)),
             _ => None,
         }
     }
 }
+durable!(Cause);
 
 /// The role aspects whose commits from elsewhere a complete pass must follow.
 const ROLE_ASPECTS: [&str; 3] = ["roles.0", "secrets.0", "keys.0"];
 
-/// Loads the waiting self-removals, the complete passes noted, the role arrivals and the causes
-/// judged (an open or reload); the pass place goes on from the highest stored.
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let ids = tx.scan_keys(WAITING, "held elsewhere wait", CommitId)?;
-    tx.core.ix.held_wait.extend(ids);
-    let bad = || Error::Corrupt("complete pass");
-    let place = |v: &[u8]| v.try_into().map(u64::from_be_bytes).map_err(|_| bad());
-    let rows = tx.scan_rows(PASSES, |k, v| Ok((Unit::from_bytes(k).ok_or_else(bad)?, place(v.get(..).ok_or_else(bad)?)?)))?;
-    let arrivals = tx.scan_rows(ARRIVALS, |k, v| Ok((Tid::from_bytes(k.get(..).ok_or_else(bad)?.try_into().map_err(|_| bad())?), place(v.get(..).ok_or_else(bad)?)?)))?;
-    let causes = tx.scan_rows(CAUSES, |k, v| Ok((Cause::from_key(k).ok_or_else(bad)?, place(v.get(..).ok_or_else(bad)?)?)))?;
-    let top = rows.iter().map(|x| x.1).chain(arrivals.iter().map(|x| x.1)).chain(causes.iter().map(|x| x.1)).max().unwrap_or(0);
-    tx.core.place = tx.core.place.max(top);
-    tx.core.ix.passes.extend(rows);
-    tx.core.ix.role_arrivals.extend(arrivals);
-    tx.core.ix.cause_at.extend(causes);
-    Ok(())
+/// The highest pass place stored: places go on from it (an open or reload).
+pub(crate) fn last_place(ix: &Indexes) -> u64 {
+    let places = ix.passes.values().chain(ix.role_arrivals.values()).chain(ix.cause_at.values()).copied();
+    let asked = ix.asks.values().map(|a| a.at).chain(ix.reseal_asks.values().map(|a| a.at));
+    places.chain(asked).chain(ix.resnapshots_owed.values().filter_map(|o| o.after)).max().unwrap_or(0)
+}
+
+/// Cause `c` holds no more.
+pub(crate) fn forget_cause(tx: &mut Tx<'_>, c: &Cause) {
+    tx.core.ix.cause_at.take(Causes(()), c);
 }
 
 /// A role commit with header `h`, applied from elsewhere in this transaction (or late parts of it), arrived:
@@ -121,8 +141,7 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
     tx.core.place += 1;
     let at = tx.core.place;
     for a in things {
-        tx.txn.put_local(&[ARRIVALS, a.as_bytes()].concat(), &at.to_be_bytes(), Shred::No)?;
-        tx.core.ix.role_arrivals.insert(a, at);
+        tx.core.ix.role_arrivals.put(Arrivals(()), a, at);
         undecided_moved(tx, &a)?;
     }
     Ok(())
@@ -147,14 +166,9 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     crate::rotation::forget_timed(tx, a)?;
     crate::rotation::claimed::forget(tx, a)?;
     tx.core.unfollow_thing_rows(a);
-    crate::sync::ground::forget_thing(tx, a)?;
-    if tx.core.ix.role_arrivals.remove(a).is_some() {
-        tx.txn.remove_local(&[ARRIVALS, a.as_bytes()].concat(), Shred::No)?;
-    }
-    let c = Cause::Lost(*a);
-    if tx.core.ix.cause_at.remove(&c).is_some() {
-        tx.txn.remove_local(&c.key(), Shred::No)?;
-    }
+    crate::sync::ground::forget_thing(tx, a);
+    tx.core.ix.role_arrivals.take(Arrivals(()), a);
+    forget_cause(tx, &Cause::Lost(*a));
     Ok(())
 }
 
@@ -164,13 +178,10 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
 /// the siblings that apply it (spec/keys.md §15 Lost access: whichever node of the account
 /// made it). The secrets it lost stay meanwhile: the node must still seal it under the units
 /// it leaves.
-pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId, rosters: &BTreeSet<Tid>) -> Result<()> {
-    if rosters.is_empty() || tx.core.ix.held_wait.contains(c) || !crate::rotation::own_self_removal(tx.core, c, rosters) {
-        return Ok(());
+pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId, rosters: &BTreeSet<Tid>) {
+    if !rosters.is_empty() && !tx.core.ix.held_wait.contains(c) && crate::rotation::own_self_removal(tx.core, c, rosters) {
+        tx.core.ix.held_wait.put(Waiting(()), *c, ());
     }
-    tx.core.ix.held_wait.insert(*c);
-    tx.txn.put_local(&[WAITING, &c.0].concat(), &[], Shred::No)?;
-    Ok(())
 }
 
 impl Engine {
@@ -217,9 +228,7 @@ impl Engine {
         }
         let c = *c;
         self.run(|tx| {
-            if tx.core.ix.held_wait.remove(&c) {
-                tx.txn.remove_local(&[WAITING, &c.0].concat(), Shred::No)?;
-            }
+            tx.core.ix.held_wait.take(Waiting(()), &c);
             Ok(())
         })
     }
@@ -232,8 +241,7 @@ impl Engine {
         }
         let s = *s;
         self.run(|tx| {
-            tx.txn.put_local(&[PASSES, &s.to_bytes()[..]].concat(), &began.to_be_bytes(), Shred::No)?;
-            tx.core.ix.passes.insert(s, began);
+            tx.core.ix.passes.put(Passes(()), s, began);
             if !s.is_kept() {
                 undecided_moved(tx, &s.tid)?;
             }
@@ -262,13 +270,12 @@ impl Engine {
         }
         let s = *s;
         self.run(|tx| {
-            tx.txn.remove_local(&[PASSES, &s.to_bytes()[..]].concat(), Shred::No)?;
-            tx.core.ix.passes.remove(&s);
+            tx.core.ix.passes.take(Passes(()), &s);
             if !s.is_kept() {
                 undecided_moved(tx, &s.tid)?;
             }
             if certs {
-                super::certblobs::forget(tx, &s)?;
+                super::certblobs::forget(tx, &s);
             }
             Ok(())
         })
@@ -353,14 +360,12 @@ impl Engine {
             (_, true) => {
                 let at = self.core.place;
                 self.run(|tx| {
-                    tx.txn.put_local(&c.key(), &at.to_be_bytes(), Shred::No)?;
-                    tx.core.ix.cause_at.insert(c, at);
+                    tx.core.ix.cause_at.put(Causes(()), c, at);
                     Ok(at)
                 })
             }
             (Some(_), false) => self.run(|tx| {
-                tx.txn.remove_local(&c.key(), Shred::No)?;
-                tx.core.ix.cause_at.remove(&c);
+                forget_cause(tx, &c);
                 Ok(0)
             }),
         }

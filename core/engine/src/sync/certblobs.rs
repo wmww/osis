@@ -1,24 +1,23 @@
 //! Certificate blobs under a unit (spec/sync-judgement.md §1): record blobs (spec/wire.md
 //! §3), the raw creation records a unit's certificates name that no body there
 //! carries, each sealed as one blob of all the unit carries, and taken when one opens. Each one
-//! sealed here or opened from a peer is kept per unit with what it carries (`CERT_BLOBS` rows: one
+//! sealed here or opened from a peer is kept per unit with what it carries (a row
 //! per blob), so read knows what its own store and its sources carry across
 //! a restart, whoever logged it (spec/sync-judgement.md §2 Logging certificates: a record blob logged by any node counts).
 
 use crate::sync::Unit;
 use super::Wrap;
 use crate::per_unit::Cert;
+use crate::engine::facts::Fact;
+use crate::engine::maps::JMap;
+use crate::engine::rec::rec;
 use crate::engine::{Engine, Tx};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, Unrecorded};
 use osis_base::{BlobId, CreationRecord, Tid};
 use osis_crypto::NodeRng;
-use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-/// `cb/` + unit + blob ID: what the certificate blob carries (`encode`).
-pub(crate) const CERT_BLOBS: &[u8] = b"cb/";
 
 /// One certificate blob: what it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,25 +37,18 @@ impl CertBlob {
     }
 }
 
-/// Row bytes: the wrap's epoch (a byte, 1 if known, then n as le64 and the nonce; zeros if
-/// not); tids (15 bytes each).
-fn encode(c: &CertBlob) -> Vec<u8> {
-    let under = match &c.under {
-        Some(e) => [vec![1], e.n().to_le_bytes().to_vec(), e.nonce().to_vec()].concat(),
-        None => vec![0; 41],
-    };
-    [under, c.tids.iter().flat_map(|t| *t.as_bytes()).collect()].concat()
-}
+rec!(CertBlob { tids, under });
 
-fn decode(v: &[u8]) -> Option<CertBlob> {
-    let (under, tids) = v.split_at_checked(41)?;
-    let under = match under.split_first()? {
-        (0, _) => None,
-        (1, e) => Some(osis_crypto::Epoch::new(u64::from_le_bytes(e.get(..8)?.try_into().ok()?), e.get(8..)?.try_into().ok()?).ok()?),
-        _ => return None,
-    };
-    let tids = tids.len().is_multiple_of(15).then(|| tids.chunks(15).filter_map(|x| x.try_into().ok().map(Tid::from_bytes)).collect::<BTreeSet<Tid>>())?;
-    Some(CertBlob { tids, under })
+/// What each certificate blob carries, by (unit, blob).
+pub struct CertBlobRows(());
+
+impl Fact for CertBlobRows {
+    const PREFIX: &'static [u8] = b"cb/";
+    type Map = JMap<(Unit, BlobId), CertBlob>;
+    type By = ();
+    fn map() -> Self::Map {
+        JMap::by_run(|k| unit_run(&k.0))
+    }
 }
 
 /// The certificate blobs noted here under one unit.
@@ -72,38 +64,17 @@ fn of_unit(s: &Unit) -> std::ops::RangeInclusive<(Unit, BlobId)> {
     (*s, BlobId([0; 32]))..=(*s, BlobId([0xff; 32]))
 }
 
-/// Loads the certificate blobs kept (an open or reload).
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let bad = || Error::Corrupt("certificate blob row");
-    let mut rows: Vec<((Unit, BlobId), CertBlob)> = Vec::new();
-    tx.scan(CERT_BLOBS, |k, v| {
-        let (s, b) = k.split_at_checked(osis_blob::UNIT_LEN).ok_or_else(bad)?;
-        let s = Unit::from_bytes(s).ok_or_else(bad)?;
-        let b = BlobId(b.try_into().map_err(|_| bad())?);
-        rows.push(((s, b), decode(&v).ok_or_else(bad)?));
-        Ok(())
-    })?;
-    tx.core.ix.cert_blobs.extend(rows);
-    Ok(())
-}
-
-fn note(tx: &mut Tx<'_>, s: &Unit, b: &BlobId, c: CertBlob) -> Result<()> {
-    if tx.core.ix.cert_blobs.get(&(*s, *b)) == Some(&c) {
-        return Ok(());
-    }
-    tx.txn.put_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), &encode(&c), Shred::No)?;
-    tx.core.ix.cert_blobs.insert((*s, *b), c);
-    Ok(())
-}
-
 impl Engine {
     /// Certificate blob `b`, opened under `s`, is `c` (`certblobs`).
     pub(crate) fn note_cert_blob(&mut self, s: &Unit, b: &BlobId, c: CertBlob) -> Result<()> {
-        if self.core.ix.cert_blobs.get(&(*s, *b)) == Some(&c) {
+        let k = (*s, *b);
+        if self.core.ix.cert_blobs.get(&k) == Some(&c) {
             return Ok(());
         }
-        let (s, b) = (*s, *b);
-        self.run(|tx| note(tx, &s, &b, c))
+        self.run(|tx| {
+            tx.core.ix.cert_blobs.put(CertBlobRows(()), k, c);
+            Ok(())
+        })
     }
 }
 
@@ -113,22 +84,17 @@ pub(crate) fn any(core: &crate::engine::Core, s: &Unit) -> bool {
 }
 
 /// The rows of every certificate blob sealed under `s` go (`s` is read here no more).
-pub(crate) fn forget(tx: &mut Tx<'_>, s: &Unit) -> Result<()> {
+pub(crate) fn forget(tx: &mut Tx<'_>, s: &Unit) {
     let keys: Vec<(Unit, BlobId)> = tx.core.ix.cert_blobs.run(unit_run(s), of_unit(s)).map(|(k, _)| *k).collect();
     for k in keys {
-        tx.txn.remove_local(&[CERT_BLOBS, &k.0.to_bytes()[..], &k.1.0].concat(), Shred::No)?;
-        tx.core.ix.cert_blobs.remove(&k);
+        tx.core.ix.cert_blobs.take(CertBlobRows(()), &k);
     }
-    Ok(())
 }
 
 /// The row of certificate blob `b` under `s` goes (neither the own store nor a source holds it
 /// any more).
-pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Unit, b: &BlobId) -> Result<()> {
-    if tx.core.ix.cert_blobs.remove(&(*s, *b)).is_some() {
-        tx.txn.remove_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), Shred::No)?;
-    }
-    Ok(())
+pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Unit, b: &BlobId) {
+    tx.core.ix.cert_blobs.take(CertBlobRows(()), &(*s, *b));
 }
 
 /// A fresh durable blob of `plain`, and its wrap under read secret `w` (spec/wire.md §3: no
@@ -377,7 +343,7 @@ impl Engine {
         let (id, blob, wrap, mut c) = seal_cert_blob(&w, &plain, tids, rng)?;
         c.under = Some(under);
         let s = *s;
-        self.run(|tx| note(tx, &s, &id, c))?;
+        self.note_cert_blob(&s, &id, c)?;
         Ok(Some((id, blob, wrap)))
     }
 

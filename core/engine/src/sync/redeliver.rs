@@ -55,14 +55,14 @@ pub(crate) type Table = Verdicts<CommitId, Owed>;
 
 /// A new table, its subjects the commits with blob rows and those named.
 pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
-    Verdicts::new("redeliver", STRATUM, ix.commit_blobs.feed(), ix.commit_blobs.removals()).also(ix.redeliver_found.feed(), ix.redeliver_found.removals())
+    Verdicts::new("redeliver", STRATUM, ix.blob_parts.by().feed(), ix.blob_parts.by().removals()).also(ix.redeliver_found.feed(), ix.redeliver_found.removals())
 }
 
 /// What commit `c`'s entries may bring (the module doc).
 pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("redeliver: judged", 1);
-    let rows: Vec<(BlobId, Arc<super::BlobOf>)> = st.ix.commit_blobs.get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
+    let rows: Vec<(BlobId, Arc<super::BlobOf>)> = st.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
     let pending = st.ix.pending.contains_key(c);
     let whole = |t: &Tid| crate::retention::needed::whole(st, t);
     // a role part on a thing followed by its role entries alone (a stub, a blind store): what a
@@ -107,7 +107,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.tables.redeliver = Some(t);
         return Ok(());
     }
-    let due = t.due(tx, |tx, c| tx.core.ix.commit_blobs.contains_key(c) || tx.core.ix.redeliver_found.contains_key(c), |tx, c| judge(tx.core, c), agrees);
+    let due = t.due(tx, |tx, c| tx.core.ix.blob_parts.by().contains_key(c) || tx.core.ix.redeliver_found.contains_key(c), |tx, c| judge(tx.core, c), agrees);
     let out: Vec<(CommitId, Owed)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
     tx.core.tables.redeliver = Some(t);
     for (c, v) in out {
@@ -231,7 +231,7 @@ mod tests {
                 crate::retention::drop_part(tx, &c, ai)?;
                 let mut m = tx.core.ix.commits.get(&c).cloned().unwrap();
                 crate::retention::reopen_in(tx, &c, &mut m, ai);
-                tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m.clone()))
+                tx.put_meta_record(&c, m.clone())
             })
             .unwrap();
             assert!(e.core.ix.commits.get(&c).unwrap().missing(ai));

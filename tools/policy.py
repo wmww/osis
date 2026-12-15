@@ -337,7 +337,7 @@ def engine_swallowed():
     call = rf"(?:\b(?:self|tx|j|engine)\.(?:{names})|\bself\.(?:read|run)|\b(?:txn|rows|blobs)\.\w+){ARGS}"
     pat = re.compile(call + SWALLOW + rf"|\blet _ = [^;]*\b(?:self|tx|j|engine)\.(?:{names})\(")
     for rel in files:
-        if not rel.startswith("core/engine/src/") or rel in ENGINE_SKIP or os.path.basename(rel).startswith("tests_"):
+        if not rel.startswith("core/engine/src/") or rel in ENGINE_SKIP or os.path.basename(rel).startswith("tests"):
             continue
         for n, line in enumerate(product_code(rel).split("\n"), 1):
             if pat.search(line):
@@ -478,7 +478,7 @@ def find_all(text, sub):
 # a prefix of another (a scan of one would read the other's rows). The engine's `node/` names are
 # index tables, a namespace of their own.
 ROW_STORES = {"engine": ("core/engine/src/",), "sync": ("core/sync/src/",)}
-ROW_CONST = re.compile(r'const (\w+): &\[u8\] = b"([^"]*)";')
+ROW_CONST = re.compile(r'const (\w+): &(?:\'static )?\[u8\] = b"([^"]*)";')
 ROW_INLINE = re.compile(r'b"[A-Za-z]{1,3}/')
 
 def row_prefixes():

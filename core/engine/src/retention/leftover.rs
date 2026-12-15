@@ -4,7 +4,7 @@
 //! (`records::LEFTOVER`), and read as the held body (`apply::each_held_piece`). Nothing else of
 //! it is kept: a leftover holds stamps, dots, resets, flags and positions, never a value.
 
-use crate::engine::index::Rec;
+use crate::engine::rec::{Rec, dec};
 use crate::engine::records;
 use crate::engine::{Gives, Tx};
 use crate::error::{Error, Result};
@@ -24,24 +24,12 @@ pub(crate) struct Leftover {
 impl Leftover {
     fn encode(&self) -> Result<Vec<u8>> {
         let body = Value::Bytes(crate::engine::state::encode(&self.fragment)?);
-        let taken = Value::Bytes(super::encode_owned(&self.taken));
-        let v = match &self.gives {
-            None => Value::List(vec![Value::Int(0), body, taken]),
-            Some((fr, abs, facts)) => Value::List(vec![Value::Int(1), fr.to(), abs.to(), facts.to(), body, taken]),
-        };
-        Ok(osis_base::encode(&v))
+        Ok(osis_base::encode(&Value::List(vec![body, self.gives.to(), self.taken.to()])))
     }
 
     fn decode(b: &[u8]) -> Result<Leftover> {
-        let bad = || Error::Corrupt("leftover");
-        let v = osis_base::decode(b, &osis_base::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, osis_base::format::MAX_BLOB)).map_err(|_| bad())?;
-        let Value::List(items) = &v else { return Err(bad()) };
-        let (gives, body, taken) = match items.as_slice() {
-            [Value::Int(0), Value::Bytes(b), Value::Bytes(t)] => (None, b, t),
-            [Value::Int(1), fr, abs, facts, Value::Bytes(b), Value::Bytes(t)] => (Some((Rec::from(fr).ok_or_else(bad)?, Rec::from(abs).ok_or_else(bad)?, Rec::from(facts).ok_or_else(bad)?)), b, t),
-            _ => return Err(bad()),
-        };
-        Ok(Leftover { fragment: crate::engine::state::decode(body)?, gives, taken: super::decode_owned(taken)? })
+        let (Value::Bytes(body), gives, taken) = dec(b)? else { return Err(Error::Corrupt("leftover")) };
+        Ok(Leftover { fragment: crate::engine::state::decode(&body)?, gives, taken })
     }
 
     /// Whether a snapshot's leftover lacks a write that is no longer gone (an entry it was
@@ -63,8 +51,7 @@ pub(crate) fn put(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize, 
     let key = records::leftover_key(tid, ak, c, ai);
     let enc = l.encode()?;
     tx.core.bodies_rewritten.push((*tid, ak.clone(), *c));
-    let memory = ak.ephemeral();
-    tx.in_class(memory, |tx| Ok(tx.txn.put_local(&key, &enc, Shred::Yes)?))
+    Ok(tx.txn.put_local_in(&key, &enc, Shred::Yes, ak.ephemeral())?)
 }
 
 /// Forgets the leftover of part `ai` of `c`, shredded.

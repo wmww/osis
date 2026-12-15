@@ -95,7 +95,7 @@ impl Reads for Tx<'_> {
         if crate::retention::leaving::dating_due(self.core, tid, ak) {
             return crate::retention::bounds::held_date(self, c, tid, ak);
         }
-        Ok(self.core.ix.dated.get(&(*c, *tid, ak.clone())).copied())
+        Ok(self.core.ix.leaving.by().get(&(*c, *tid, ak.clone())).copied())
     }
     fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
         crate::retention::bounds::settle_index(self, tid, ak)?;

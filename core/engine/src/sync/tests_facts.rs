@@ -384,7 +384,7 @@ fn a_stripping_blob_carrying_a_missing_part_gives_it() {
         crate::retention::drop_part(tx, &c, p0)?;
         let mut m = tx.core.ix.commits.get(&c).cloned().unwrap();
         crate::retention::reopen_in(tx, &c, &mut m, p0);
-        tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m.clone()))
+        tx.put_meta_record(&c, m.clone())
     })
     .unwrap();
     assert!(e.blob_gives_missing(&both).unwrap(), "it carries the missing part");

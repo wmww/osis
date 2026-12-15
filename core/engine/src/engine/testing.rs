@@ -780,10 +780,9 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("defeated", &*ix.defeated),
         ("forks", &*ix.forks),
         ("actors", &*ix.actors),
-        ("destroyed", &*ix.destroyed),
+        ("destroyed", &**ix.destroyed),
         ("drops", &*ix.drops),
         ("keyset_parts", ix.keyset_parts.entries()),
-        ("unmakings", &*ix.unmakings),
         ("holder_keys", &*ix.holder_keys),
         ("reads_from", ix.reads_from.entries()),
         ("read_by", ix.read_by.entries()),
@@ -791,29 +790,15 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("named_on", ix.named_on.entries()),
         ("unresolved", &*ix.unresolved),
         ("secrets", &*ix.secrets),
-        ("void", &*ix.void),
-        ("held_wait", &*ix.held_wait),
         ("opened_under", ix.opened_under.entries()),
-        ("blob_parts", &*ix.blob_parts),
-        ("commit_blobs", ix.commit_blobs.entries()),
-        ("cert_blobs", &*ix.cert_blobs),
         ("gone", ix.gone.entries()),
         ("covered_under", ix.covered_under.entries()),
-        ("handed", &*ix.handed),
-        ("handed_under", ix.handed_under.entries()),
-        ("forgotten_names", ix.forgotten_names.entries()),
         ("own_held", ix.own_held.entries()),
         ("writes_at", ix.writes_at.entries()),
         ("own_replaces", ix.own_replaces.entries()),
         ("sealed", &*ix.sealed),
         ("boxed", &*ix.boxed),
         ("steps", ix.steps.entries()),
-        ("leaving", ix.leaving.entries()),
-        ("dated", &*ix.dated),
-        ("leave_from", &*ix.leave_from),
-        ("resnapshots_owed", &*ix.resnapshots_owed),
-        ("freed_rows", &*ix.freed_rows),
-        ("freed_on", ix.freed_on.entries()),
         ("kept", ix.kept.entries()),
         ("kept_parts", ix.kept_parts.entries()),
         ("timed_lost", &*ix.timed_lost),
@@ -1106,19 +1091,23 @@ mod tests {
         // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each judged again; the blob waits, `walks`,
         // `lacked`, `walk_trees`: walked again as examined); rows not persisted for ephemeral aspects
         // (`forgotten`); events, not the held set (`aspect_marks`, `thing_marks`, `passes`, `role_arrivals`,
-        // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
+        // `cause_at`, `reseal_asks`); the node closure, built again after an open (`closure`);
         // a verdict table's output, judged again at an open (`addenda_gathered`, `freed`,
         // `chained`, `listing_told`); the boxes kept out, listed again by an open's sweep (`untaken`); the needed table's waits, every held thing judged at
         // an open (`needs_wait`); set where a memory part is judged, never by a load (`supersedable`,
         // `supersedable_at`, checked on their own in `Engine::checked_index`).
-        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "forgotten", "pending", "pend_since", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "walks", "lacked", "walk_trees", "aspect_marks", "thing_marks", "passes", "role_arrivals", "cause_at", "asks", "redeliver_found", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_gathered", "freed", "chained", "listing_told", "untaken"];
+        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "pending", "pend_since", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "walks", "lacked", "walk_trees", "redeliver_found", "cover_waiting", "closure", "addenda_gathered", "freed", "chained", "listing_told", "untaken"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
-        for n in super::super::INDEX_NAMES {
+        // a stored fact is compared with the store's rows themselves (`facts::Facts::checked`)
+        let (facts, derived): (Vec<_>, Vec<_>) = ix.names().into_iter().partition(|x| x.1);
+        for (n, _) in &derived {
             let places = [compared.contains(n), OWN.contains(n), LEFT_OUT.contains(n)].into_iter().filter(|x| *x).count();
             assert_eq!(places, 1, "index {n}: in tables, compared on its own, or left out: exactly one");
         }
-        assert_eq!(compared.len() + OWN.len() + LEFT_OUT.len(), super::super::INDEX_NAMES.len(), "a listed name that is no index");
+        // and here too where a rebuild finds it afresh
+        assert!(facts.iter().all(|x| !compared.contains(x.0) || x.0 == "destroyed"));
+        assert_eq!(compared.len() - 1 + OWN.len() + LEFT_OUT.len(), derived.len(), "a listed name that is no index");
     }
 
     // A section key planted on the device opens its section

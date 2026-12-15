@@ -8,8 +8,7 @@
 //! the transaction's end (`settle`). Only a
 //! value-carrying write or a write in a keyed map record (it holds the key) not past its expiry
 //! keeps one: a purge acts on values alone, so a removal's tombstone keeps none, nor an expired write gone. So names are bounded by the live values held snapshots carry; a dead write's goes with
-//! the last snapshot holding it. Durable rows `records::FORGOTTEN_NAMES`; an ephemeral aspect's in memory, as its
-//! data.
+//! the last snapshot holding it. An ephemeral aspect's are in memory, as its data.
 //!
 //! Only the header binds an ID to a stamp: a node that never held it (a late joiner) has no name
 //! and resolves no ID, though the request, naming the stamp, still reaches its copies there.
@@ -17,13 +16,14 @@
 //! purge by ID onto another's write wherever the header is gone).
 
 use super::purge::Target;
-use crate::engine::records::{self, Rd, Wr};
+use crate::engine::facts::Fact;
 use crate::engine::judge::Judge;
+use crate::engine::maps::JNested;
+use crate::engine::rec::rec;
 use crate::engine::{Core, Tx};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use osis_base::{Ak, CommitId, PurgeBy, Tid, Ts};
-use osis_crdt::{Source, SourceKind};
-use osis_store::Shred;
+use osis_crdt::Source;
 use std::collections::BTreeSet;
 
 /// A forgotten commit's stamp and purge facts on one aspect, from its header.
@@ -43,53 +43,26 @@ impl Name {
         Target { tid, ak, ts: self.ts, src: self.src.clone(), purge_author: self.purge_author, by: self.by, expires: self.expires, own_writes: true }
     }
 
-    fn encode(&self) -> Vec<u8> {
-        let w = Wr::new().u64(self.ts.to_u64()).u8(self.by as u8).raw(self.purge_author.as_bytes());
-        let w = match self.expires {
-            Some(e) => w.u8(1).u64(e),
-            None => w.u8(0),
-        };
-        match self.src.kind() {
-            SourceKind::Session(s) => w.u8(0).raw(&s.to_bytes()),
-            SourceKind::Commit(c) => w.u8(1).raw(&c.0),
-            // an own source is never derived
-            SourceKind::Derived(_) => w.u8(2),
-        }
-        .take()
-    }
-
-    fn decode(b: &[u8]) -> Result<Name> {
-        let bad = || Error::Corrupt("forgotten name");
-        let mut r = Rd::new(b);
-        let ts = Ts::from_u64(r.u64()?).ok_or_else(bad)?;
-        let by = PurgeBy::from_id(r.u8()?.into()).ok_or_else(bad)?;
-        let purge_author = r.tid()?;
-        let expires = match r.u8()? {
-            0 => None,
-            1 => Some(r.u64()?),
-            _ => return Err(bad()),
-        };
-        let src = match r.u8()? {
-            0 => Source::session(osis_crdt::Session::from_bytes(&r.arr()?)),
-            1 => Source::commit(CommitId(r.arr()?)),
-            _ => return Err(bad()),
-        };
-        r.end()?;
-        Ok(Name { ts, src, purge_author, by, expires })
-    }
 }
+rec!(Name { ts, src, purge_author, by, expires });
 
-fn key(tid: &Tid, ak: &Ak, c: &CommitId) -> Vec<u8> {
-    [records::aspect_key(records::FORGOTTEN_NAMES, tid, ak).as_slice(), &c.0].concat()
+/// Per aspect, the names of forgotten commits held snapshots carry.
+pub struct Names(());
+
+impl Fact for Names {
+    const PREFIX: &'static [u8] = b"fn/";
+    type Map = JNested<(Tid, Ak), CommitId, Name>;
+    type By = ();
+    const SHRED: bool = true;
 }
 
 /// Commit `id`, being forgotten: a name on each aspect it has writes of its own on where a
 /// snapshot is held (one may carry them; the names table keeps it only if one does, `judge`).
-pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
-    let Some((h, purge_author)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.view.purge_author)) else { return Ok(()) };
+pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) {
+    let Some((h, purge_author)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.view.purge_author)) else { return };
     // past its expiry a write has no value for a purge to act on
     if !h.kind.has_own_writes() || h.expires.is_some_and(|t| t <= tx.now().0) {
-        return Ok(());
+        return;
     }
     let src = h.form.own_source(h.author, *id);
     for a in &h.aspects {
@@ -98,11 +71,8 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
             continue;
         }
         let n = Name { ts: h.ts, src: src.clone(), purge_author, by: a.purge_by, expires: h.expires };
-        let row = n.encode();
-        tx.in_class(a.ak.ephemeral(), |tx| Ok(tx.txn.put_local(&key(&a.tid, &a.ak, id), &row, Shred::No)?))?;
-        tx.core.ix.forgotten_names.insert(k.clone(), *id, n);
+        tx.core.ix.forgotten_names.put(Names(()), (k, *id), n);
     }
-    Ok(())
 }
 
 /// The table's place in the fixed order (`memo::Verdicts`).
@@ -112,7 +82,7 @@ pub(crate) const STRATUM: u8 = 5;
 pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), BTreeSet<CommitId>>;
 
 /// A new table, its subjects the aspects of `Indexes::forgotten_names`.
-pub(crate) fn table(names: &crate::engine::maps::JNested<(Tid, Ak), CommitId, Name>) -> Table {
+pub(crate) fn table(names: &JNested<(Tid, Ak), CommitId, Name>) -> Table {
     osis_base::memo::Verdicts::new("names", STRATUM, names.feed(), names.removals())
 }
 
@@ -161,39 +131,23 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     for ((tid, ak), go) in out {
         for c in go {
             if tx.core.ix.forgotten_names.get(&(tid, ak.clone())).is_some_and(|m| m.contains_key(&c)) {
-                drop_name(tx, &tid, &ak, &c)?;
+                drop_name(tx, &tid, &ak, &c);
             }
         }
     }
     Ok(())
 }
 
-fn drop_name(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<()> {
-    tx.core.ix.forgotten_names.remove(&(*tid, ak.clone()), c);
-    tx.in_class(ak.ephemeral(), |tx| Ok(tx.txn.remove_local(&key(tid, ak, c), Shred::Yes).map(|_| ())?))
+fn drop_name(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) {
+    tx.core.ix.forgotten_names.take(Names(()), &((*tid, ak.clone()), *c));
 }
 
 /// Every name on `(tid, ak)` goes, as on a node that never held a part of it.
-pub(crate) fn forget_aspect(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
+pub(crate) fn forget_aspect(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
     let cs: Vec<CommitId> = tx.core.ix.forgotten_names.get(&(*tid, ak.clone())).map(|m| m.keys().copied().collect()).unwrap_or_default();
     for c in cs {
-        drop_name(tx, tid, ak, &c)?;
+        drop_name(tx, tid, ak, &c);
     }
-    Ok(())
-}
-
-/// The names kept at the last stop.
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let rows = tx.scan_rows(records::FORGOTTEN_NAMES, |k, v| {
-        let mut r = Rd::new(k);
-        let (tid, ak, c) = (r.tid()?, r.ak()?, CommitId(r.arr()?));
-        r.end()?;
-        Ok(((tid, ak), c, Name::decode(&v)?))
-    })?;
-    for (k, c, n) in rows {
-        tx.core.ix.forgotten_names.insert(k, c, n);
-    }
-    Ok(())
 }
 
 impl Core {
