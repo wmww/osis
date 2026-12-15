@@ -1,68 +1,76 @@
 # Chat
-> Summary: Chat over the `osis` API (`osis chat`, libs/chat): one thing per chat, a message is one signed fire, the chat's history is the chat; why, what is built, realms, rejected designs.
+> Summary: Chat over the `osis` API (`osis chat`, libs/chat): one thing per chat, a message is one signed fire, the fires are the chat. Why, what is built, where its answers fall short of what people expect, costs, realms, rejected designs.
 
-## Design E
-- A chat C is one thing and unit, minted with admin its holder (the app's home, the CLI's account, so the creating account admins it through it, spec/permissions.md §1.3 Mint admin); its epochs derive from its holder's, so its holder's readers read it, until a rotation makes them random (spec/keys.md §3 Derived epochs); it syncs under its own unit, its tid (spec/sync-store.md §2); participants are its roster. No thing per member, no thing per message.
-- A message is a fire of `chat:msg~0` (schema/chat.osis, with `chat:settings^.0`), a signal (spec/history.md §7 Signals): no current value; author, time and purge-by come from the signed header; the fires are the chat. Purge-by `author_or_admin` by default, kept for good unless the chat disappears messages: a body is must-hold, compaction may not drop it, only purge rights decide, so at honest nodes no non-admin can destroy or hide another's message (a hostile current writer can delete entries at stores: availability only, notes/representation.md Limits).
-- The chat's history setting (`retention^.0`, spec/history.md §3 The setting) is written at creation, before anyone is granted: messages kept for good, the disappearing expiry and edits-off as writer defaults. No validity rule follows from it: a writer ignoring it can only give its own messages another expiry or purge-by.
-- The sender is the commit's purge author (`Stamp::author`), a member of every thing's stated path, so validity checks it (notes/path-form.md, Whom a write is by): nobody can speak as another.
-- Why the message is the write, not a register holding a message thing's strong: a message thing would need a thing per sender that only the sender writes and a place in C's `holds.0` again, which every writer of C may edit.
-- Cost of the shape: a lowering's frontier lists every surviving message of the removed author (about 34 B each, capping a kick near 1.9×10^6 messages of one participant) (frontiers list IDs: notes/removal.md, Frontier encoding); no compaction; open is O(all commits) (issues/long-aspect-cost.md).
+## Design
+- A chat is one thing, with the creating account's home (or whatever the caller names) as mint admin. Participants are its roster. There is no thing per member or per message.
+- **A message is a fire of `chat:msg~0`**, a signal (schema/chat.osis). Its author and time come from the signed header. A thing is named on every path a commit states, so the sender is checked: nobody can speak as another.
+- **History is kept for good**, and each message may be purged by its author or an admin. So compaction never drops one, and no participant who is not an admin can destroy another's. An admin always can: no setting makes a message undeletable.
+- The chat's history setting is written at creation, before anyone is granted.
+- A message as its own thing would need a thing per sender that only the sender writes, and a list every participant may edit.
 
 ## Product choices
-- The creating account's home or account as mint admin is the default app's default, not a rule: a chat's mint admin may be a realm or anyone. A chat keeps all messages, so it keeps its member history and needs no roster compaction. Recovery from a vandal writer needs only an admin able to lower.
-- Not promised: a copy of a node's keys and store shows history; no deniability; deletion binds only honest clients; a node keeping a chat in a blind store sees its metadata. Removal is eventual throughout osis.
-- Member forward secrecy is probably undesirable (it would need erasable per-node KEM keys, MLS-sized; against spec/crypto.md §3).
-- An edit is a whole new message replacing the old one (osis `replace`, honored only from the same verified sender), not ordinary osis editing of a value.
-- Defaults: moderator delete; lasting tombstones; a removed participant keeps its copy (`retain`, erasing is a setting) and others keep its messages; block is local; disappearing timer per chat; add with history; edits purge the old text. Settings: add without history (core: `Reads::FromNow`, the newcomer reads the chat's settings and name as they stand and every later message, no past one nor a later edit of one (an edit carries its original's floor, spec/history.md §7 Signals), spec/keys.md §17 Granted without history; not yet offered by `osis chat`); admin-only delete (admins may always delete: no permanent chat, notes/engine-retention.md, The setting, 2); edit history kept or editing off; private read position; participants may invite. Target realm size 10,000 members.
+Defaults; most are settings.
+- A removed participant keeps its copy, and others keep its messages.
+- New participants see the history. Without it (`Reads::FromNow`) is possible in core and not offered by `osis chat`.
+- An edit is a whole new message replacing the old in place, and purges the old text.
+- A deletion leaves a visible "message deleted".
+- Blocking is local. Disappearing is a timer per chat, and changing it reaches only later messages.
+- **Not promised**: forward secrecy for members, deniability, or that a hostile client forgets.
 
 ## As built
-- **Create** (`create`): one commit, minted with admin the holder the caller names (the app's home, the CLI the account): its record, `retention^.0` (the message entry: kept forever, the disappearing expiry, replacements refused when editing is off; `retain_copies`), `chat:settings^.0` (name, edit mode, who deletes) and the holder's strong to it, before any grant, so a reader gets the settings with the chat. It syncs under its own unit to the account's nodes, which read it by the holder's epochs (spec/sync-store.md §2). A joiner's app writes a strong to it from home on redeem. A node of another account keeps it in a blind store once granted sync on it and on its link's K (`relay`) and holding both (notes/dogfood.md).
-- **Participants**: adding is `grant`; a link is `make_link`, joining `redeem` (a link to a chat already reached returns it: notes/api.md Links; a kept copy is no role, so its link rejoins). A link joiner holds through K: a share view is `holders`' `Thing` entries with `through` empty or a single `Link`; a working link is a `Link` with a `Key` through it (notes/api.md). A joiner holding the chat's record before its setting (the creating commit as a certificate's header only) posts nothing until the setting arrives, or a complete pass of the chat's units begun after it started waiting brings none (then it posts under the defaults; the setting applies once it arrives): `Permission` meanwhile, `role_on` reads `Read` (spec/history.md §3 The setting, Waiting for it). A direct participant learns a joiner at its first post; a joiner and the link's sharer know all. Only the account that made a link can kick one joiner (`held_links`); any admin can kick K, ending everyone behind it, and kicking one joiner ends the link for those who have not redeemed it: make a new one. Moderator: `Role::Admin`; all admins equal. A kick is `set_role(.., None, ..)`, keep filled from the default, `Some(false)` erases; erasing what a participant sent is `purge(Purge::Author)`. `Osis::leave` removes the account's grant and its join of a link, not a holder it holds through; the admin removal that audits backdated posts is not automated. A leave ends nothing: the link goes on working, and a leaver who kept the text can rejoin by it (notes/links.md).
-- **Message**: a `fire` of the whole `message` struct (`schema::MSG`, a `Signal<Message>`). An id is the fire's `CommitId` (an edited message's original's, which listings show it under), so a reference is one `commit(id)`. Another writer's write that does not read as a message reads `Body::Held(None)` (the CLI's state `odd`, the app's `<unreadable>`); a reply id that does not parse is no reply (`schema::Message::reply`), one naming nothing here quotes the id. Purge-by comes from `chat:settings^.0` (`message_purge_by`), expiry from the setting's entry, filled by the node.
-- **Name**: in the signed body, per message: the sender's own word; nobody can name another's messages; no registry. The tid beside it is what is verified. CLI: `--from` or `OSIS_CHAT_NAME`.
-- **Read**: a page is a `fired` page: each message once, under its id, its newest text, `Part::edited` its newest version's place ("(edited)"); history on demand (`versions`). A quote is `commit(id)`, one commit however far back (the app's quote is a memo per message). `since(after)` goes by arrival at this node (`received`, then place) with a `Cursor` (text `RECEIVED/PLACE`), not by stamp: a post made offline, stamped before what the reader has seen, still comes after the cursor; an edit arrives as its message again. It reads the whole history each call (no arrival index), so it is for a reader that comes and goes; a timeline watches `chat:msg~0` (`on_fire`, which hears an edit once, as its message). A deletion moves no cursor (watch it). Missed: an entry arriving in the cursor's millisecond with a lesser place, or after the clock jumped back past the cursor. A cursor is this node's own. Others' invalid writes are not listed (a watch hears `commit: None` when one turns invalid, expires or is dropped); one's own show `valid: false` with the text.
-- **Edit** (`osis_chat::edit`): `replace` of one's own message, keeping its name and reply; osis refuses another's message, a version and a chat with editing off (the entry's `final`, `RetentionEntry::refuse_replace`; a writer default, so another writer's edit is honored). Under `EditMode::Purge` the same commit purges the old text (`Purge::Commit` of every version held but the new one, under the fire, so it takes the disappearing expiry too); where the purge set does not let the author, the edit goes alone and the old text stays. Newest by `(ts, ID)` wins. The message keeps its id, place and time.
-- **Delete**: `purge(Purge::Commit(id))`: the message and every version held here. `Body::Purged { author }` is the request's verified author. Refused locally without the right. Tombstones of permanent deltas reach new nodes; in a disappearing chat a tombstone goes at the message's expiry. Purge sets from `Options::purge_by`.
-- **Disappearing**: the setting entry's expiry, filled by the writer (history still kept forever; the expiry erases each message, kept copies too); changing it rewrites `retention^.0` and reaches later messages only.
-- **Told, re-sent**: a write after its own kick (stamped past it) is an `own_write_invalid` notification. Re-sending fires its message again (`osis chat resend`); the old one stays, shown to its sender alone. An undelivered edit is not honored: the message shows its previous text.
-- **Client with a thing of its own**: reads and watches over the port; with its own write grant it is its own sender, so it cannot edit what its account's nodes sent.
+### Create
+One commit: the record, the setting, name and options, and the holder's reference to it.
+### Participants
+Adding is a grant, or a link. Joiners of a link hold through the link's thing, so a kick of one ends the link for those who have not used it: make a new one. Giving joiners grants of their own would not help, as a joiner may keep the secret.
+### Message
+An id is the fire's `CommitId`; an edited one keeps its original's. A write that does not read as a message shows as unreadable.
+### Name
+The sender's own word, in each message. What is verified is the tid beside it.
+### Read
+A timeline watches `on_fire`. `since(cursor)` goes by arrival at this node, so a post made offline still comes after what was already read. It reads the whole history each call.
+### Edit
+`replace` of one's own message. Under the purge setting the same commit purges the older versions.
+### Delete
+`purge` of the message, with every version held here.
+### After a kick
+A message written after its author was removed is told to its author alone, who may send it again (`osis chat resend`).
 
 ## The osis-chat crate
-osis-chat holds only what every chat reader or writer must do alike for chat to be correct, where a mistake would show forged or wrong messages or leave a chat open to erasure. Everything else is a plain `osis` call at the caller (app `facets/log.rs`, CLI `chat.rs`) on the keys in `osis_chat::schema`.
-- `schema` (keys of schema/chat.osis): the one generated copy every chat user goes through.
-- `Options`, `create`: the creation rules are chat's security: `retention^.0` set before anyone is granted.
-- `edit`: a writer skipping the settings' purge would leave old text a chat promised gone. The edit rule itself is osis's (notes/listeners.md): a forged edit is refused at its writer and honored nowhere.
-- `since`/`cursor`, `Cursor`: reading by arrival, which no osis listing orders by (the CLI's `read --after`, `watch --after`). A cursor is its reader's own, so this is a helper, not a shared rule, kept beside its sim tests.
-- `send`, `message_purge_by`: a message is purgeable as `chat:settings^.0` says; a writer skipping it would let others erase what the chat keeps, or keep what it lets them erase.
-- `schema::Message::reply`: a reply id another writer chose is no reply unless it names a commit.
-- `relay`: a node of another account carries a chat only with sync on the chat and on each working link's K together (a joiner redeems where K syncs, spec/links.md §2 Redeem); one grant without the other leaves joiners unable to reach the chat. A link made later needs `relay` again.
-Not here, on purpose: wrappers over one osis call (grant, `set_role`, `make_link`, `fire`, `on_fire`, notifications, delete, purge by author, `commit(id)`, `versions`, the timer, resend), chat copies of osis types, a list of chats (the query API, issues/api-deferred.md). Ids stay `string` in the schema, parsed as `CommitId` (a schema type for a commit id is a core change for one use); the name stays in `chat:settings^.0`, not `name.0`, as only admins rename.
+It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, the arrival cursor, and `relay` (a node of another account keeps a chat only with sync on both the chat and each link's thing). Everything else is a plain `osis` call. Do not add wrappers over one call.
 
-## Left out
-- Rejected: segments, adding without history as a chain of chats (C1 pointing at C2 in an admin-only set, every roster change re-applied per segment, links dying at each): the core's `Reads::FromNow` does it with one chat.
-- Unbuilt core: stopping a fetch short of old messages (issues/partial-history-fetch.md; a unit fills newest first, so old messages reach a new node late, each past a cursor), kicks past the frontier cap (frontier heads), realms (below).
-- Not done: reactions, read marker, typing, hidden set, attachments, the leave audit.
-- Known and small: an edit not held here when a delete is written still shows, as a new message could. Re-adding a participant revives posts it made while kicked. A kicked account's new node gets nothing, its own messages included.
+## Where the answer is not what people want
+Check a new arrangement against these.
+- **Kick**: a message sent before it that the remover had not received is lost, unless another writer had. If the participant is added again, what it posted meanwhile appears.
+- **Leave**: a modified client can backdate a post before its own leave, until an admin removes it explicitly.
+- **Fake authors**: a hostile participant can make content under made-up accounts. It costs everyone storage until an admin removes it.
+- **Backdating**: a sender can place a message in the past.
+- **New node of a kicked participant**: gets nothing, not even its own messages.
+- **A blind store** learns the participants (the roster; spec/sync-store.md §2), sizes, times and expiries. It never learns what is said or who wrote it.
+- **Deletion**: a modified client can tell that a purged message existed, from whom and when, as its header stays. A disappeared one leaves a header until it is forgotten.
+- **Forward secrecy**: someone who recorded a store and later copies one node's keys reads what was deleted. A remedy needs erasable keys per node, against spec/crypto.md §3.
+- **Read-only participants** cannot react: use a second chat they may write.
+- **1:1 chats**: either side may remove the other. Two made at once are two chats, which the app may show as one.
+- **A new node** cannot stop short of old messages (issues/partial-history-fetch.md).
+- **Closed apps** are not woken (issues/push-wake-ups.md).
 
 ## Costs
-Counted (notes/test-scale.md Scale checks):
-- A kick rebuilds no state for the messages (a signal has none): it re-judges which bodies count (held-model spec_signals::signal_kick_rejudges_history).
-- A post sends 762 B after 10 and after 100 messages; a post reads nothing per member and an add judges nothing per message (measured; their tests await the sync scale tests, notes/test-scale.md); a write to a long kept aspect and its arrival are flat in its length, a writer's removal linear. What still grows: issues/long-aspect-cost.md, issues/holder-key-churn.md (A chat's join and add); each participant stores about 52 KB at every node.
-- Per message: about 0.5 KB on the wire, about 1.2 KB stored at every node for good; expired or purged about 33 B residue; a purged permanent delta keeps its 300 B header and its purge commit's. A hostile 10^7-message flood costs every participant about 5 GB until an admin purges by author (about 11 purge commits, 750 MB, kept 90 days); admins may always purge, so no purge set keeps a flood.
-- A read+write rotation costs 2.87 KB per remaining holder, linear in holders (osis-engine `scale::roster_removal_is_linear`, budget 3000 B); downloads multiply by the holder count, only on removals. The format stays simple: cheaper only by wire-format changes, both rejected: the header once per commit (a second fetch per message); one KEM key per thing and one box per holder for all roles (done plainly gives read-only holders write and admin secrets; the safe variants make role separation classical-only, or delay reads after a lower-role grant). Simplicity and the post-quantum promise win over removal cost.
+- A message is about 0.5 KB sent and 1.2 KB stored at every node, for good.
+- **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the removed one ever sent. Past about 2 million messages from one participant it cannot be written (issues/removal-list-cost.md). It rebuilds nothing.
+- Opening reads every commit (issues/long-aspect-cost.md).
+- A flood of ten million messages costs everyone about 5 GB until an admin purges by author.
 
-## Links: why joiners stay on K
-A joiner's own grant on C would need L to grant on C (K with `may_grant` on C, a spec change) and would not end shared fate: the joiner may keep the seed, so a kick that leaves the link lets it rejoin. A kick ends the link either way; a share view reads through K.
+## Left out
+Reactions, read markers, typing, attachments, a list of chats. Rejected: a chat as a chain of chats to leave out history.
 
-## Realms: servers, channels, roles
-Realms are built as schema (notes/tags.md); chat's use of them is not designed. A sketch of chat under the proposal: a server or organization is a realm R (members hold write on R, admins admin); a channel is a chat with a grant for R at write, or R its mint admin (members post at the path minimum; read-only announcements: R holds read); a mod role is a realm M holding admin on R or on some channels (its members hold admin on M, since admin passes only through admin); realms nest by grants at the path minimum. An ordinary chat is no realm. A chat app's sidebar (categories, order, names of unsynced channels) is a layout aspect on R, admin-written. Chat must not preclude a realm's grant on a chat, a realm as a chat's mint admin, or a role realm holding admin on a chat; nothing does.
-- Removal: one commit protects new content everywhere; cutting the removed member's sync and write keys at peers keeping a channel in a blind store needs each channel's rotation at each such peer, where it moves the head; any holder giving it does (spec/sync-store.md §6 A store moves); until then it reads ciphertext and can log entries.
-- Fits about 1000 to a few thousand members. Core asks for big realms: default-off sync of a realm's things (a node syncs its node closure, spec/sync-set.md); a settle rule for cascade rotations (any writer's next pass re-keys a channel, eagerly, and online writers may make concurrent epochs); pure readers placing no evidence (11.5 KB per account) or keys (1.5 KB) under big units (about 13 MB once per node at 1000 members); frontier heads by commit ID, so private channels' tids do not leak in kick certificates.
-- Not traced: per-channel mute and timeouts (client-honored; roles cannot deny), delete-only mods (messages on a thing minted with admin the chat, with an admin grant), unread counts (a latest-time register per channel on R), mentions in unsynced channels, the audit log (a realm's role history), read-only channels filling deposit budgets.
+## Realms
+Not designed; a sketch. An organization is a realm (notes/tags.md), a channel is a chat the realm holds write on, and a moderator role is a realm holding admin. Nothing in chat or core prevents that. What it would meet:
+- One removal protects all new content, and each channel changes its keys when next synced. Until that reaches a store, the removed member can still write junk there.
+- Roles only add up, so a mute or a ban from one channel is the app's to honour.
+- A member's node takes every other member's evidence and keys once: about 13 MB at 1000 members, over 1 GB at 100,000. Larger realms need readers that place nothing under big units.
+- A purge across channels shows private channels' tids.
 
 ## Rejected designs
-- **A** messages as things minted with admin a per-member thing M and held by it, C granted read on M: any member can edit C's member list (remove another's M, deleting their history at peers; kicking the vandal does not undo it), and a kicked member's writes on M stay valid, stopped only by the stamp check.
-- **B** as A with every message added to C's list: a one-commit send leaves a removed message's body at peers, pre-kick messages the kicker had not received vanish, any member can unlist any message, every message is a thing.
-- **C** messages as map entries on M, an add-only member list (a core change): no admin erase of one message, a kicked member's late writes stopped only by stamps, a sender bound by M's admins. Better than E only on compaction and kick cost while frontiers list commits.
-- **D** C plus an hourly content key chain for forward secrecy against a peer recording: refuted: the seed's box is in the recording and opens under keys the node keeps, so whoever holds a node's keys rebuilds every hour key. Real member forward secrecy needs erasable per-node keys.
+- **Messages held by a thing per member**: any member can edit the list of those things and so remove another's history, and a removed member's writes there stay valid.
+- **Every message added to the chat's list as well**: any member can take any message off it.
+- **Messages as map entries on a member's thing**: no admin can erase one message.
+- **An hourly chain of content keys**: it gives no forward secrecy, as the first key's box is in the recording and opens under keys the node keeps.

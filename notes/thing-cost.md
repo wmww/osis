@@ -1,133 +1,65 @@
 # What one thing costs
-> Summary: Measured cost of a thing, an actor, a reader's grant and a small commit (rows, bytes, signatures, KEM work); accounts at n and 10n nodes; what each overhead is for, floors, why the big lines are what they are, open and rejected, states stored as their body, the record in the rotation.
+> Summary: What a thing, an actor, a grant and a small commit cost in bytes, signatures and key work, what each overhead is for, how low it could go, how states and records avoid second copies, what is open and rejected.
 
-Principle: **a thing costs its record, its content and what its readers need to open it, once each**. A second copy of the same bytes in the store, or a commit whose only job is ordering inside one transaction, is a defect; key material is paid per role a holder can be boxed at (notes/keys.md, Structure).
+**Principle**: a thing costs its record, its content and what its readers need to open it, once each. A second copy of the same bytes in the store, or a commit whose only job is ordering, is a defect. Key material is paid per role a holder can hold.
 
 ## Measured
-Tests print the tables with `THING_COST=1`: engine `thing_cost::what_a_thing_costs`, `thing_cost::what_a_reader_costs`, `thing_cost::what_a_small_commit_costs` (default tests, their bounds hold the engine figures below); osis `thing_cost::what_a_thing_costs_as_the_app_mints_it` (its bounds hold the API figures below). Stored bytes are logical engine rows (key plus value, `Engine::census` over `Transaction::census`); the osis test also gives both stores' physical bytes. These tests hand commits over in their opened form: "downloaded" there is that form, not the wire, and they count neither the sealed blob nor the sync store's entry rows, about half of what a node really sends and keeps for a small commit (Survey, below, measured over real sync). KEM and signature counts are `osis_base::costs` counts in osis-crypto (`kem: keygen`, `kem: encapsulate`, `kem: decapsulate`, `sign`, `verify: *`).
-
-Engine, the minting node (the node minting A) and its account's second node (`account_two_nodes`), each kind made once first:
-
-| | a thing (mint admin A) | an actor (`Engine::mint_actors` with admin A, held by A's `holds.0`) |
-|---|---|---|
-| commits | 1 (content: record, value, A's `holds.0`; its epochs derive from A's, nothing of its keys written) | 2 (minting, a role commit: `created.0`, `actor.0`, `keys.0` with a KEM key per role, `secrets.0`; content: value, A's `holds.0`) |
-| commit as stored, opened (`Engine::package`) | 488 B (header 246 B; `created.0` 88, A's `holds.0` 52, the value 28) | 8522 B (8172 + 350; `keys.0` 6315 B, `secrets.0` 1409 B) |
-| stored, minting node | 1140 B | 14.0 KB |
-| stored, second node | 1164 B (128 B of it `ou/`, the epochs its parts opened under, what passing them on needs) | 14.2 KB |
-| minting node work | 1 sign | 2 signs, 4 KEM keygens |
-| second node work | 1 commit verify | 2 commit verifies, no KEM |
-
-The thing: `c/` 574, states 171 (`created.0` 69, the value 67, A's `holds.0` 35), refs 178, `node/metas` 39, counters 104, `t/` 74 (the record again). Beyond its content (the value's 28 B delta) an unshared thing costs about 1.1 KB at rest in the engine alone; the design's target is about 50 B (notes/representation.md, The requirement). Each is its own thing unit at sync (spec/sync.md §1); the sync store's entry rows, the sealed blob and a record blob per unit (about 290 B) are not counted here (osis-sync `growth::a_make_keeps_no_commit_blob_bytes_*`).
-
-**A public thing with n referrers** (engine `thing_cost::a_commit_on_a_public_thing_costs_one_entry_whatever_refers_to_it`, a public profile P strongly referenced by n things; n = 2 and 20): every commit on P is one body, under P's thing unit alone: 1 entry at n and 10n, 235 B for a small value whatever the referrers.
-
-Through the API, as the app mints them (osis `thing_cost::what_a_thing_costs_as_the_app_mints_it`), per thing over 10: minted with home, 1.4 commits (the content commit, 554 B opened: record, `retention^.0`, home's `holds.0`; a compaction of home's `holds.0` every few makes, 364 B), minting node rows 1.6 KB (2.2 KB physical), download 0.8 KB, 1.4 signs; minted with the account and held by home, 1.3 commits (608 B opened), rows 1.6 KB, download 0.9 KB, 1.3 signs. A thing minted with the account derives its epochs from the account's, so it costs no rotation here. Either way no KEM work at either node (asserted): claims are tried only with actors' keys (`Engine::claimants`), so a derived thing's KEM keys are never computed.
-
-Another account granted read on a thing (engine `what_a_reader_costs`): one role commit of 3425 B (`secrets.0` 3093 B: sealed boxes at read and sync, about 1.2 KB each, and the history boxes; `roles.0` 95 B), 2 KEM encapsulations at the granter, 2 decapsulations at the reader; the granter stores 14.1 KB of rows, the reader 27.7 KB (the thing's commits included).
-- **Held writes at the first death** (notes/engine-retention.md Rows): a replaced role-class body is kept `ROLE_KEEP` after replaced (spec/history.md §2 Fixed retention; evidence and the required set say where a role commit is held, not when a replaced one may go), so a role aspect's bodies are dated like any kept aspect's. An aspect on which nothing was replaced keeps no row (a thing's creation costs none); the grant is the first death on the thing's `secrets.0`. Every later write on it adds its own rows.
-
-A small commit (one value on a thing minted with A, `what_a_small_commit_costs`; no epoch, no inner signature): opened 231 B (header 135 B), sealed blob 331 B. By the node minting A it states the empty path (2 B); by a paired node `[0, A]` (18 B), 16 B more. Signed by a key granted on the thing, the header's `author` takes its second form `[tid, signing_key]` (40 B more) in place of the node's session form: 22 B more in all.
-
-**The design's cost promises, by count** (probes, not kept; counts, not time):
-- **A removal upstream** costs nothing per unshared thing minted with A: no commit, byte or work per thing at the remover or a sibling taking it (Accounts at n and 10n nodes, Removal beside unshared things).
-- **A commit** costs O(things touched): osis `commits::one_commit_on_n_things_costs_linear_work`; osis-sync `idle::a_commit_judges_one_stranding_*` (strandings, duties, parkings judged flat at n and 10n held things).
-- **A reconnect** costs O(change): osis-sync `idle::an_idle_reconnect_*` (bytes, judgements and rows flat at n and 10n shared units, with a reader, with a store, and between those two; no unit's naming re-derived: covering reads the clock only up to the next `until`, `Core::roles_held_now`). The first reconnect after first contact re-tests every credential (proven things moved), so it costs per open: the fixture (`history::shared`) reconnects each pair once first.
-- **A node thing's stub covering** (`Core::stub_covering_now`, spec/sync-opens.md §4 Covers) walks only things that are no leaf (`Held::reach_branching`, `branches_of`): what its account shares, not what it holds (engine `scale::a_node_things_stub_covering_is_flat_in_unshared_things`: 3 at both; 15 to 105 before). Still O(the account's shared things) per change there (issues/derived-state-recomputed.md (Serving holder stubs)).
-
-## Accounts at n and 10n nodes
-Measured before every thing had an address of its own: lines naming `sync.0` or delete keys are owed a re-measure.
-Engine `scale::pairing_a_node`, `removing_a_node`, `evidence_per_unit`, over `account_nodes` (peer 0 mints A and pairs the others in), n = 2 and 20 nodes besides peer 0. Counts, not time.
-- **Removal beside unshared things** (`scale::removing_a_node_is_flat_in_unshared_things`: 10 and 100 things minted with A, shared with nobody; the remover's removal and role duties, a sibling taking them): disabled, because each such thing's class is re-judged (issues/plain-class-per-thing.md). A removal changes A's epochs and roster only. A thing with no grants of its own judges its chain stub (A) by whether it is itself a sharing point. It gives no roster holders of its own: A's stub gives them (`units::gives_holders`). Keyless grants are judged only on things holding a grant (`Timeline::tenure_on_holders`: no cycle passes a thing holding none). A rotation's `keys.0` judges no such thing for a re-seal trigger naming A (`held::note_arrival`: the things a grant write names A on, `Held::granted_on`, and those below A holding boxes, `Indexes::boxes_below`), and A's new secrets re-read none (`flows::derived_below`, the same index). A's rows go with A (`Core::unfollow_thing_rows`).
-- **Pairing** (peer 0 pairs a fresh node): one grant commit of 6572 B (header, `secrets.0`: A's boxes to the node, four roles; `roles.0`; no `keys.0`), 4 KEM encapsulations, 1 sign, flat. The offer is 8.6 KB, flat: the grant's copy excerpted for the node (its `roles.0`, no `keys.0`: spec/sync-judgement.md §2 Copies), its evidence (A's minting and the pairer's node thing's minting, each excerpted to its grant-class parts and the `sync.0` placing listed keys) and two records; A's `sync.0` copies only where that evidence lacks them (none: A's minting is its one `sync.0` write). The new node taking it: 8 decapsulations, 8 keygens (its boxes' roles), flat in everything. The pairer's grant and a sibling taking it judge A's roster, linear in its holders (pairer: roles walked 41 to 167, keysets walked 36 to 180, state pages loaded 9 to 51). The new node's first sync from the pairer is linear in A's history (applies 12 to 48) but for the counts that judge each role commit against its whole component, quadratic: grants judged for key access 13 to 310, roles walked 49 to 886, held-writes pages 18 to 250 (issues/perm-eval-cost.md).
-- **Removal** (peer 0 removes a node, erase): one commit, A's rotation, 15.7 KB at 2 nodes left, 128 KB at 20: about 6.3 KB per node left (four boxes), 4 encapsulations per node but the remover (it boxes itself symmetrically). A sibling decapsulates 4, flat; it judges A's roster, linear. A's profile, whose boxes to A went stale, is re-keyed by the remover's next role duty, one rotation whatever the size; the sibling taking it re-keys nothing.
-- **A claim per boxed role per holder per boxing commit** (spec/sync-store.md §3, spec/wire.md §5 Claim blocks): 1,233 bytes in the blob's prefix per claim (a read holder two, a sync holder one), padded to a power of two with at least one dummy, so a rotation of a thing with n read holders adds 2.4 to 4.9 KB × n and a grant to a reader 4.9 KB; a role commit boxing nobody carries two dummies (2.5 KB). Above 32 claims (16 read holders) they go as claim pages of 32 (39.5 KB each, 32 B each in the prefix; spec/wire.md §5 Claim pages), so the count is unbounded. Kept for as long as the commit's entry is.
-- **Evidence per unit** (an independent thing T minted with admin A; certificates at the node that minted it, each copy excerpted, spec/sync-judgement.md §2 Copies): with one paired node writing, 4 copies, 4 records, 10.7 KB at n and at 10n: A's public key record is its minting commit alone, pairing adds nothing. With every node writing, 12.0 KB at n, 35.6 KB at 10n (42 copies, 23 records): each writer's node thing's minting rides as a `sync.0` copy (the step placing the delete key its writes list) with its record, and its grant on A as its path's evidence, about 1.3 KB a writing node.
-- **A's key record per unit** (engine `scale::an_accounts_key_record_per_unit`, by hand `an_accounts_key_record_table`: k things minted with admin A, A's copies under each at the minting node): after the pairings one copy of 8,480 B (A's minting commit excerpted to `keys.0` and `sync.0`) at 3 and 21 nodes; after a removal three, 16,554 B at 3 nodes, 26,024 B at 21 (the minting commit; the removal's rotation excerpted to `keys.0` with its own `roles.0`, 7,646 to 17,116 B: its box records, about 526 B a node; the removed node's grant `roles.0`, 428 B). Every unit carries the same excerpts, so over 1, 10 and 100 units the distinct blobs stay those of one (spec/sync-judgement.md §2 Copies: one blob per distinct excerpt). On the wire (osis-sync `growth::a_holders_key_record_crosses_the_wire_once`, by hand): a reader of 1 and 4 things another account holds read on fetches 2 and 5 blobs more than without that holder, each once: the key record once, and one per thing for the holder's own grant.
-
-## Survey: fixed overhead per unit
-Every figure is marked: **[M]** measured, **[C]** computed from spec/wire.md, **[E]** estimated. The [M] figures are from a sync-harness world (`World::new(0)`, `add_node`, `pair(0)`: node 0 the minting node, node 1 its account's second node; a throwaway probe, not kept): `net.between` bytes per direction, `net.frames` by kind, both nodes' engine census and sync store rows (`scan_local`), `disk_use`, `osis_base::costs` counts around each step, frames by `OSIS_SYNC_TRACE`. The thing is minted with A and held by A's `holds.0`, its value `u:v.0`.
-
-The byte-by-byte layout of a commit: spec/wire.md §4-§5.
+The tests print today's numbers and bound them: engine `thing_cost::`, osis `thing_cost::`, with `THING_COST=1`. They hand commits over opened, so they count neither sealed blobs nor the sync store's rows, which are about half of what a small commit really costs.
 
 ### Over real sync
-By hand, osis-sync `growth::today_table` (debug, a few seconds): `cargo test -p osis-sync --test it growth::today_table -- --ignored --nocapture`. At a base (a job's merge base), the probe taken from this tree: `tools/bin-at BASE OUT -p osis-sync --take core/sync/tests/it/growth.rs`, then `OUT growth::today_table --ignored --nocapture` from `core/sync`. Per unit a world of its own (`World::new(0)`, `add_node`, `pair(0)`), node 0 mints, node 1 is its account's second node: three warm-up mintings, then per minting over 10, A's `holds.0` compactions included. Wire is `net.frames` bytes each way (by kind in the output); stored is logical bytes of the engine's local rows (`local_census`: index rows and states not counted) plus the sync store's rows (`scan_local`), by family in the output; blobs are bytes the sync store's disk keeps.
+By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --nocapture`. Between a node and its account's second node:
 
-| unit | wire 0→1 | wire 1→0 | stored, minting node | stored, second | blobs, each node |
-|---|---|---|---|---|---|
-| one thing, one small value, alone | 3.5 KB | 2.1 KB | 3.2 KB | 3.7 KB | 251 B |
-| a 1-byte change on one thing | 713 | 230 | 774 | 840 | 0 |
-| one actor (`Engine::mint_actors`, held by A's `holds.0`) | 16.3 KB | 1.9 KB | 16.2 KB | 17.1 KB | 302 B |
+| | sent | sent back | stored, each node |
+|---|---|---|---|
+| a thing with one small value | 3.5 KB | 2.1 KB | 3.2-3.7 KB |
+| a 1-byte change on it | 713 B | 230 B | about 800 B |
+| an actor | 16.3 KB | 1.9 KB | 16-17 KB |
 
-A thing alone is a unit of its own: about half its wire is the new unit's opening and pull (`PullReply`, `Units`, `Applied`, `Pull`), and its largest stored families are the sync store's entry rows (`E/` about 850 B) and the commit record (`c/` 702). An actor's bulk is its commits (`c/` 8.8 KB), their seals (`bp/` 3.2 KB) and key rows (`k/` 1.4 KB): Open, Actors.
+- A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs.
+- A first grant of read to another account: a commit of about 3.4 KB, mostly two sealed boxes and history boxes.
+- A small commit is two signatures (its own and the stamp) and one check of each at a reader.
+- Memory grows by about 60 KB per small commit over two nodes: issues/memory-per-commit.md.
 
+## Accounts at n and 10n nodes
+Engine `scale::pairing_a_node` and `removing_a_node`.
+- **Pairing** is one grant of about 6.6 KB, whatever the account's size. The new node and its pairer walk the roster.
+- **Removing a node** is one rotation of about 6.3 KB per node left. It should cost nothing per unshared thing, but each such thing's class is judged again (issues/plain-class-per-thing.md).
+- **Claims**: 1.2 KB per box in the blob's prefix, padded to a power of two, so a rotation adds 2.4 to 4.9 KB per reader.
+- **Evidence per unit** grows with the nodes that write: about 1.3 KB a writing node.
 
-### CPU and memory
-- **Signatures [M]**: a small commit is 2 signs (commit at the minting node, its stamp), 1 commit verify at the second node and 1 stamp verification (the second node's of the minting node's entry); no KEM. A thing minted at another node adds none: its unit is not pulled anew.
-- **Decodes**: each part decoded once per node in the engine (`part decode` equals the parts).
-- **Hashes [C]** (not counted by `costs`): at the minting node, a delta hash per part, the commit ID, the blob ID, the stamp's entry digest; at a receiver, the blob ID, the entry digest per stamp check, the commit ID, a delta hash per part.
-- **Memory [M]** (`tools/memprof`, sync `memory::memory_per_commit_probe`): live heap grows 60.2 KB per small commit over both nodes, 20 times their disks; about 19.3 KB of it the followers of every held commit for its life, 18.5 KB caches bounded at 16 MB each, 12 KB engine per-commit structures (perm's delta facts in memory 4.1 KB, evidence, the `Meta`'s header; its `View` 200 B). By owner and the changes: issues/memory-per-commit.md.
+## What each cost is for
+Load-bearing, though it looks removable:
+- **Hash per aspect** in the header: a part can be purged alone and the header still verifies.
+- **The stamp beside the commit's signature**: the signature is for readers, who must learn the author; the stamp is for stores, who must not.
+- **The wrap**: one ciphertext serves several units. **The salt, the nonces and the padding**: they stop a guess from being confirmed. **The record's 32-byte nonce**: the only secret all keyed hashes of the thing rest on.
 
-### What each cost is
-(a) a job nothing else does, (b) a second copy or a pointer bigger than its data, (c) a job something present could do, (d) removed by a decided change.
-- (a) Load-bearing, keep: `blind` (names and path keys, spec/keys.md §6 Names, spec/crypto.md §4 Path entry: Rejected); the record's 32 B nonce (the dedup secret's only entropy: Rejected); the delta hash per aspect (a part dropped or purged alone leaves a header that still verifies, spec/history.md §8); the delta nonce of a sealed part (readers of the commit's other sections must not confirm a guessed small value from its hash); padding (size leakage); the stamp (a node keeping the unit in a blind store checks a write came from a writer without learning who); the blob wrap (one ciphertext serves several units); the section's derivation list (derivation without the record); the prefix salt; signatures; `t/` and `refs from` (each the only fast way to answer its reads: notes/engine-store.md, Rows that repeat no stored fact).
-- (b) `ou/`'s delta hash; `bp/`'s salt; a state row naming a body smaller than itself; the blob ID beside an inline blob.
-- (c) the `created.0` delta nonce (the record carries its own).
-- (d) Stated paths cost 2 B (`[0]`) plus 16 B per listed thing for a commit whose things are all written along one path, whatever their number (none for what the node minting A writes on things minted with A, its record grants descending to them; `[0, A]` for a paired node's, 16 B more), and in the split form (notes/path-form.md, Bytes) 3 B plus 115 B per thing in the header (32 B of it the entry's key commitment) and 38 B per section (its thing's path key) only where one path does not serve; their evidence is not counted here.
+Not load-bearing: the delta hash in `ou/` rows, the salt in `bp/`, and the nonce of a `created.0` part.
 
-### Floors
-- **Empty thing minted with A [E]**, from the format. Batched, its record (about 52 B: admin 15, nonce 32) embedded as `created.0` with its aspect entry (about 20 B) and an element of its holder's `holds.0` (about 20 B): about 80 B on the wire, about 320 B stored per node (record and entry in the stored commit, state rows, `t/`, both reference orders). Alone in a commit, add the commit floor below: about 550 B on the wire, 800 B stored per node. Today, with one value and its own unit: 3.5 KB (2.1 KB back), 3.2-3.7 KB stored (Over real sync).
-- **Small commit [E]**: blob about 320 B (prefix 62, tag 16, header about 170 with the value embedded, signature 66, padding); on the wire about 470 B with its entry (wrap 57, stamp 64, unit and heads 30) and no echo; stored per node about 600 B (blob, entry row about 150, record head and meta about 100). Today: 713 B (230 back) on the wire, sealed blob 331 B (Over real sync). Below that, each further byte is the author's signature, the stamp or the wrap: jobs nothing else does.
-
-## Why the big lines are what they are
-- **The keyset index names its body, not its KEM key** (`HeldKeyset::kem_in`, the earliest body carrying one; `apply::keys::keyset_kem` reads the key from that body or its dropped record when sealing, a rare path): a copy would cost 4.9 KB stored per actor at every node, and the same in memory (`Indexes::keysets` is in memory). The key sealed to is still one a valid noted body of the keyset carries. Earliest by body order, so two bodies of one epoch naming different keys (a writer re-publishing a keyset with junk) give every node the same key in any arrival order (`parts::` index checks compare a rebuild with the live index).
-- **A state is stored as its body** (States stored as their body, below): a second copy would cost 8.4 KB per actor and 0.16 KB per thing with derived epochs, at every node.
-- **The record rides in the own-secrets rotation** (The record in the rotation, below): one commit and two signatures fewer per actor. Content cannot join it: a commit is of one kind (spec/commits.md §2), and role commits travel as certificates under other units, where content would leak. So an actor minted with content is two commits (one minted without, a minted actor, is one).
-- **A thing with derived epochs**, engine rows only: 1.1 KB, mostly the commit record (`c/` 574 B, of which the header is 246 B), reference rows (178 B), states (171 B) and `t/` (74 B). The sync store's rows add about twice as much again (Over real sync).
-
-## Open
-- **Fewer KEM keys held** (Tess: each is fine to do where a worker finds it works and is worth it; she doubts keys are where most bytes go, so measure first). A holder's four KEM keys (one per keyset) are about half of what a reader of it downloads and, after its first grant, stored twice (the commit record, and a `keys.0` state holding two bodies whole).
-  - **Store them once** after the first grant: about 6.7 KB per holder, no design change.
-  - **Keep them from those who never seal to the thing**: only a granter sealing a box to a thing needs its KEM keys; judging its writes needs none. Matters more if a sync unit carries the evidence for every thing that could write in it.
-  - **Only things something seals to publish them**: built (spec/keys.md §1 Published KEM keys; Measured, above). A grant to a holder whose current keys the granter does not hold is refused (`UnknownKeys`, notes/keys-holders.md).
-  - **Roles sharing a key while their holders coincide**: up to 3.6 KB for a thing with one level of holder; a split when a lower holder first appears. The likeliest to add states.
-  - Not wanted: one ML-KEM key per thing with an X25519 key per role. It saves about 3.5 KB and leaves the separation of roles inside the thing resting on the classical key alone: a wrinkle in the security posture for bytes.
-
-- **Per entry, per unit a blob is under** (spec/wire.md §5, §11.2): blob ID, wrap and stamp travel and are stored beside every blob in every stream (entry rows, `E/`, about 850 B for a thing alone: Over real sync). Entry rows keep only what nothing else gives (notes/sync-store.md); one stamp over many entries does not pay (Rejected).
-
-- **Actors** (things with random epochs):
-  - **Cost** (Over real sync): about 16-17 KB stored per node and 16 KB to a reader; the rotation is sealed twice when a role part sits on a thing other than the unit's thing (a copy, `Body::to_unit`), plus `k/` 1.4 KB and five per-role key index families (`node/keysets`, `boxed`, `sealed`, `boxes to`, `epoch intro`).
-  - **Changes**:
-    - **The copy only where a section does not open** (spec/sync-judgement.md §1 already says so: the shared blob where S's readers can open every section). A newborn's rotation is wrapped under its mint admin's derived epoch (spec/crypto.md §4), which A's readers hold; so is every later rotation under the epoch it supersedes, which A's readers hold through A's boxes. The copy is needed for readers without that history (history-less grants, notes/history-less-grant.md) and for role parts on things outside the derivation: decide it by the section's epoch against what S's readers can hold, not by the part's class. Saves a rotation's copy (about 4 KB) stored per node and on the wire per actor in a unit. Model first: held-model's copy rules with a history-less reader of A.
-    - **One row per (thing, epoch)** for the key indexes and `k/`, each role's secret, keyset body and boxes in it, in place of five families keyed per role: to measure what each family holds first (a cut of about 2-3 KB is the aim). Store only.
-  - Rejected for now: roles sharing a keyset while their holders coincide (Fewer KEM keys held, above: the likeliest to add states; a grant would become a split rotation); role secrets derived down the role order (a holder's own role holders differ, so a box per role stays); dropping a newborn's history boxes (notes/thing-cost.md Rejected).
-- **`ou/` folded into `bp/`**: openings outlive seals, so they would fold into the row, not the seal (notes/engine-store.md, Blob seals, Not done). Its own job, reviewed against spec/keys.md §17 Passing on.
-- **Empty optional header fields** (about 5 B): a trailing optional map would save them at the cost of a second header shape; not worth it alone.
-
-- **Principles for slimming**:
-  - A small commit should be one signed chunk of bytes per sync unit. Today it is one blob (header, the commit's signature, sections) plus an entry with a second signature, the stamp. The two serve different readers: the commit's signature is inside the ciphertext for readers; the stamp is for nodes keeping the unit in a blind store, which must not learn who wrote. Neither one signature for both nor one stamp a batch works (Rejected).
-  - **Where the data is smaller than what points at it, embed the data**: a copy in every place beats the pointer however many places there are. Seen so far: a state row of 66-70 B naming the commit that holds a 28 B value (States stored as their body, below, wins only above that size); a 32 B delta hash in the header for a delta shorter than a hash; two reference rows of about 89 B for a 15 B tid; a 57 B wrap for a 32 B key.
-
-
-## Rejected
-- **The commit blob's blind derived from its blob key**, as linked blobs' is (16 B a commit): the blind is the header's, shared by every encryption of the commit, and the split form's path keys and names take it (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
-- **The record's nonce at 16 B**: it is the dedup secret's only entropy (`dedup_secret(creation nonce)`, spec/crypto.md §3), so every keyed hash of a thing (delta hashes, link hashes) would rest on a 128-bit secret, 64-bit against a quantum search; 16 B a thing.
-- **One stamp over a batch**: entries are stored and served one by one, so each keeps a proof, a Merkle path of 32 B per level, at least the 64 B saved from a batch of two up.
-- **One signature for commit and stamp**: the two serve readers who must learn the author (the commit's, inside the ciphertext) and stores that must not (the stamp, by the unit's write key); one signature would tell the stores who wrote or the readers nothing. Stays two.
-- **A lone small delta embedded in the header** (no hash, no section, about 160 B): needs the commit to have one section whose audience is the blob's and no per-part purge: a special case. Low.
-- **A state stored whole when smaller than its body reference**: a few bytes per aspect, beside `t/` (notes/engine-store.md, Rows that repeat no stored fact), which is the case that matters.
-- **No history boxes in a newborn's own-secrets rotation** (about 800 B). They are not empty of use: keysets never list derived epochs (spec/keys.md §1 Lists), so the history box is what supersedes them; every later holder boxed at the first own epoch opens the rotation commit itself (wrapped under the derived epoch, spec/crypto.md §4 Who wraps under what: its keysets, boxes and record) by the derived roles secret that history carries, and a grant writes again only what live entries list or the writer holds as superseded; and a node that wrote under the derived secret before the rotation reached it (TLA Depth0 `Derived`, `dhist`) is read through it. Dropping them needs a "first rotation supersedes its derived epochs" rule and grants carrying the derived secrets anyway, so the bytes move into every grant. The roles-model has no first-rotation notion, so no search applies.
-
-## The record in the rotation
-- **Rule** (spec/keys.md §1 Epochs and keysets): `Engine::mint_actors`'s things carry their record in the rotation making them actors. `rotation::mint_actor` judges the creation as its commit would, holds the record ahead of the commit (`apply::atomic::learn_record`, timelines updated) so the rotation is built exactly as for any held thing reading by derived epochs (holders by the record grant, the mint admin's own secrets first), then the rotation mutation `create`s it. `commit_mutation` refuses a create only where a minting is held or the held record differs, so a record held ahead passes once. A thing minted with its keys never expires (`Write::create_actor` takes no expiry): a role commit never expires, and the minting commit expires with its record.
-- **Not for a link's K, nor a thing minted without content** (`Engine::create_with_admin`): their record goes alone, the rotation after. K's readers are its redeemers, who read K's unit by their claims (spec/sync-store.md §3) and never hold the derived one the rotation is wrapped under; a node paired later reads K by the account's holder piece under D (notes/sync-facade.md), untried with K's record moved into the rotation.
-- **Who reads it**: the rotation is wrapped under the derived epoch it supersedes (spec/crypto.md §4), so the record section opens for the mint admin's holders and holders granted with history, not for a link key reading by its claims, a holder granted without history or a sync-only holder. They take the record as a record blob: `record_epochs` counts a closure body as carrying a record only where a minting of it gives no epochs (`minted_unrotated`), as spec/sync-judgement.md §2 Logging certificates counts a rotation's blob only where it opens under the newest read epoch.
-- **Rejected**: the record riding with the first content commit instead (the rotation would pend unjudgeable at every receiver until it came, making the rare pending path the common one, and a thing without content would need the record commit anyway).
+**Floors**, estimated from the format: an empty thing about 80 B sent when made beside others and about 550 B alone; a small commit about 470 B sent and 600 B stored.
 
 ## States stored as their body
-An aspect unit's state is one of: empty, whole (`state::encode`), paged (`pages::open`), or `[2, commit ID]` (`state::Stored::Body`): the state is that commit's part on the aspect, as its record holds it. An actor's `keys.0` and `secrets.0` states and most `created.0` and content states are one body each, so they cost a 66-70 B row instead of a second copy.
-- **Rule**: at each transaction's end (`Tx::settle_states`, before the index persists), every unpaged state written in it (`Core::written`) is stored as a body equal to it that is held whole (not a leftover) and valid: the one it names already, else the aspect's newest (`by_aspect`); otherwise whole. Equality, not reasoning about which writes could make them differ: whatever normalised the state (gone writes removed, a snapshot's copies, a dropped char), a reference reads exactly what was cached. Writers (joins, rebuilds, covered drops, strips, purges) write whole as before; one decision point, so no writer has a special case. Cost: the body's decode (`Core::decoded`, per record write) and a compare per written state, O(state) as the write's encode already is. Paged states stay paged: their point is reading a page, and a reference reads the body whole.
-- **One reader**: `Tx::load_lazy` resolves it (`apply::stored_fragment`: the record's part, decoded once per record write). Every state read (cache misses, the index check) goes through it.
-- **A body leaving its record** (`Tx::put_commit` without a part the index holds whole, `unindex`): `Tx::pin_states` first reads each state naming it into the cache and notes it written, so the transaction reads it as before and `settle_states` re-decides it. A valid body's drop rebuilds or rewrites its state anyway (shredded); where it does not (forgetting keeps role-class states, a part set missing again), the state is stored whole from the cache. So no stored reference names a body not held.
-- **Shred**: a reference holds no content, so dropping or purging its body leaves no copy in the state; the drop's rebuild writes the unit shredded as before (path rotation covers earlier whole versions). `drop_aspect` (destroy, forget) removes the unit. The covered-drop page rewrite touches paged states only; an unpaged covered drop rewrites whole, then settles.
-- **Index**: a reference names a record, not an index row, so a rebuild of the index leaves it valid (rejoined states settle like any write). `apply::check_states` (debug) reads each checked state from the store through the reader, not the cache, against a rebuild from the held bodies.
-- **Rejected**: deciding in each writer (the apply joins before its record is stored, so the body is not there yet); a second store of states; references for paged states.
+A state that equals one held body is stored as that commit's ID, so it costs about 70 B and not a second copy (8.4 KB per actor).
+- Decided once per transaction, at its end (`Tx::settle_states`), by equality. So no writer has a case of its own, and a reference reads exactly what was cached.
+- Before a body leaves its record, a state naming it is read back and stored whole (`Tx::pin_states`). So no reference names a body not held.
+- Paged states are never references.
+
+## The record in the rotation
+An actor's record travels in the rotation that gives it keys (`Engine::mint_actors`), which saves a commit and two signatures.
+- Not for a link's thing: its joiners read by claims and cannot open what the rotation is wrapped under.
+- Holders who cannot open it (granted without history, or sync only) get the record in a record blob.
+- Putting the record with the first content instead was rejected: the rotation would wait for it at every receiver.
+
+## Open
+- **Key sets**: a holder's public keys are about half of what a reader of it downloads, and are stored twice after its first grant. Storing them once saves about 6.7 KB a holder with no design change. Only those who grant to a thing need them. Tess: each is fine where it works and is worth it; measure first.
+- **An actor's rotation is sealed twice** where a copy is made for a unit whose readers could open the shared blob. Deciding by what they can hold saves about 4 KB an actor.
+- **Five key indexes per role** could be one row per epoch.
+- **Entry rows in the sync store** take about 850 B for a thing alone.
+- **Embed small data** rather than point at it: a 28 B value is named by a 32 B hash.
+
+## Rejected
+- One stamp for many entries: each then needs a proof as large as the stamp.
+- One signature for commit and stamp (above).
+- A 16-byte record nonce.
+- Leaving history boxes out of a new actor's first rotation: every later grant would carry those secrets instead.
+- One post-quantum key per thing with a classical key per role: it saves 3.5 KB and leaves the separation between roles resting on the classical key.
+- Roles sharing a keyset while their holders are the same: a grant would become a split.

@@ -33,7 +33,7 @@ A realm is a thing marked `realm:realm^.0`: user-managed membership, not tied to
 
 Built: schema/realm.osis and osis-account's `Realm`, with profiles and contacts (notes/accounts.md, The account library).
 
-**Open**: the management screen (members, invite links, contents, sub-realms, who sees a thing through which realm). A writer referring to its own profile from a thing it writes in. Large realms with many pure readers (notes/chat-cases.md).
+**Open**: the management screen (members, invite links, contents, sub-realms, who sees a thing through which realm). A writer referring to its own profile from a thing it writes in. Large realms with many pure readers (notes/chat.md).
 
 ## Conventions
 - A document made of parts (slides) is the mint admin of its parts and references them. Share the whole; do not depend on sharing parts.

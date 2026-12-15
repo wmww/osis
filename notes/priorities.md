@@ -4,7 +4,7 @@
 ## Now: getting into shape
 Tess is rethinking keys and permissions and writing the result into vision/ (issues/keys-permissions-rethink.md). Until that lands the job is not features or bugs. It is to leave code, spec and notes small, clear and easy to change, whatever design comes:
 1. **Understand**: how the pieces fit, where faults come from (notes/studies/bug-causes.md), written where a reader will look.
-2. **Cut**: code, tests, rules and notes nothing needs. `tools/loc.py` at the start: core 120,839 lines and 142,140 of tests. Total volume goes down, never up.
+2. **Cut**: code, tests, rules and notes nothing needs. Notes not yet cut: app, accounts, chat, client-port, cli, networking, and the keys, permissions, forks, stubs and opens notes; then issues/. `tools/loc.py` at the start: core 120,839 lines and 142,140 of tests. Total volume goes down, never up.
 3. **Fewer concepts**: vision's words first; a named concept that is undefined, redundant or used once goes.
 4. **Structure**: crates and abstractions that make sense under any keys design; shared systems in place of hand-kept state (the memo system is the example).
 
@@ -42,12 +42,10 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 13. **Dogfood on main** (notes/dogfood.md: no channel runs; contact add no longer strands), then **the adversarial review** across keys, forks and convergence (begun: issues/leaving-node-trusts-one-reader.md).
 
 ## Tests
-One line of work, owned end to end, beside the work above (notes/test-design.md): measure the properties step 1 left; grow the promise board (70 of 75 passing, 1 disabled on an issue, 4 not testable: `tools/promises.py`) and move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world); planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is CPU-bound (issues/test-time.md).
-
-Standing beside it:
-- **Debug checks proportional to change**: per transaction the whole index check is not yet (issues/index-check-not-per-transaction.md).
-- **Models earn their keep** (notes/principles.md, Model before building): the fork TLA models go as their designs are built; crdt-model and roles-model stay.
-- **Vestigial or over-complex machinery**: derivation in one hop and the memo extension behind chain costs (issues/record-chain-depth-cost.md), the order gaps (issues/order-gaps.md).
+Beside the work above: move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world), and plant faults as an audit of a rewritten module. Ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down; the gate is CPU-bound (issues/test-time.md).
+- **Debug checks proportional to change**: the whole index check is not yet (issues/index-check-not-per-transaction.md).
+- **Models earn their keep**: the fork TLA models go as their designs are built; crdt-model and roles-model stay.
+- **Over-complex machinery**: the memo extension behind chain costs (issues/record-chain-depth-cost.md), the order gaps (issues/order-gaps.md).
 
 ## Waiting on Tess
 The one list of questions for Tess, most important first, each framed as the choice and its cost. Keep it in step with the `tess-call` tag (`grep -l tess-call issues/*.md`).
