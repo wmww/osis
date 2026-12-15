@@ -1,16 +1,12 @@
-# One aspect with very many kept writes: what is left
-> Summary: On one long kept aspect (a chat, 10^6 messages) a write and its arrival are flat, but open is O(commits) (and its first re-judge judges every commit), an aspect written in parts reads every body on a rise, a purge by author is one unbounded transaction, and store writes per message grow with the aspect.
+# One aspect with very many kept writes
+> Summary: On a chat of a million messages a write and its arrival are flat, but a purge by author is one huge transaction, some changes read every body, and opening reads every commit.
 > Priority: low
 > Tags: engine, perm, performance
 
-A face of issues/work-grows-past-change.md. A removal's list over such an aspect: issues/removal-list-cost.md.
-
-Counted in default tests: osis-engine `scale::long_aspect_writes_are_flat`, `scale::purge_rejudge_is_linear_in_requests`, `scale::grant_is_flat_in_content_commits`, `scale::validity_flip_is_linear_and_invalid_arrival_flat`. Release figures by hand, at 10^6.
+A face of issues/work-grows-past-change.md. Flat and tested: engine `scale::long_aspect_writes_are_flat` and its neighbours. A removal's list over such an aspect: issues/removal-list-cost.md. Opening: issues/start-cost-grows-with-held.md.
 
 In order of damage:
-1. **Purge by author is one store transaction under the engine lock**: tens of KB of memory per delta dropped, so 10^5 deltas take minutes on every node and the hostile flood of notes/chat.md does not fit in memory. Chunking needs a persistent cursor per request run from the tick, resuming after a restart and after every later delta, reads and the watch seeing it part done, and `lasting` and re-snapshots at its end. A request by any writer also walks the aspect before any right is judged: judge `holds_right` once per (purge-by, thing on the path) per walk.
-2. **An aspect written in parts reads every body on a rise or a fallen winner** (a map's entries, a list's inserts; a whole-value write stops it at `Fragment::settled_above`): needs an index of which bodies hold writes superseded by each delta.
-3. **Open is O(commits)**: it scans every commit record, adapts every role commit and restores the walk over its whole input, and its first re-judge judges every held commit once (the validity table, a perm point query each). Steps toward O(changed): fetch a header and its view from the store on first use (an open decodes every header today; blocked on borrowing: store reads need `&mut Store`, while about 180 readers are `&self`, e.g. `Engine::header`; shape: `Tx::header(id)` in a transaction, a read-only handle on the last committed root otherwise); load `by_aspect`, `ranges`, `invalid` per aspect on first touch; restore a held set and perm timeline per component. Rejected: a walk tag over a persisted hash of its inputs (saves little); persisting perm's adapted records (risks runtime and open adaptation disagreeing).
-4. **A hostile admin's flips**: each role change making R named purge requests rise costs every peer O(R) in one transaction; bounded per role commit but repeatable. No narrower scope helps.
-5. **Store writes per message grow** with the aspect (key-tree nodes rewritten), though store size per message stays flat: disk wear.
-6. **Ingest CPU per message grows during a fill**, while a write after reopening stays flat. Unexplained.
+1. **A purge by author is one transaction under the engine's lock**, at tens of KB of memory per delta. A flood of ten million messages cannot be purged so. Doing it in pieces needs a cursor per request that survives a restart, and reads and watches that see it half done.
+2. **An aspect written in parts** (a map, a list) reads every body when a role change brings writes back or a winner falls. It needs an index from a write to the bodies it superseded.
+3. **A hostile admin's changes** that bring R named purge requests back cost every node R in one transaction, again and again.
+4. Store writes per message grow with the aspect, though stored size does not. CPU per message grows while filling and is flat after a reopen: unexplained.

@@ -1,40 +1,28 @@
 # Data that lives while its keepers are connected
-> Summary: Parked by Tess until she works through the design (open: whether keeper lifetime is orthogonal to memory/disk storage; four questions below). Tess's model for ephemeral data: a thing naming keeper accounts is in a node's closure only while the node's connected set holds a keeper, so release is the ordinary release; it would replace keep-alive, superseded parts and `+` aspects. Modelled (the retired held-model's `connlived`, `git show a3678cccca:core/test/held-model/README.md`), not built; changes three promised properties (proposal below).
+> Summary: Parked by Tess. What ephemeral should mean: today's split, or Tess's model in which a thing names keeper accounts and a node holds it only while connected to one of them. The design, what a model of it showed, and the open questions.
 > Priority: low
 > Tags: sync, ephemeral, engine, transport, spec, tess-call
 
-## Tess's model
-A thing may carry an aspect naming its keeper accounts (by default its creator's). A node holds the thing (creation and all content) only while it is connected, directly or through other nodes, to at least one node of a keeper account, and drops it locally otherwise. Thing-level: no wire field, one rule. Ephemeral state on a durable thing lives on a separate keeper-held thing. No periodic writes: a keeper leaving drops the data at once; a reconnecting keeper's node re-sends what it holds by ordinary sync. Nodes may briefly disagree on who is connected (partitions), so such data shows at some nodes and not others until it settles. Listing other accounts as keepers only keeps one's own data alive while they are online; it grants nothing.
-
-## Design
-**Principle**: a node holds what its node thing reaches by strongs; a strong into a connection-lived thing counts only while the node's connected set holds one of the thing's keepers. Everything else is the ordinary rule.
-
-- **Keepers**: a core aspect `keepers.0`, a set of account weaks, written by the creating commit (default: the creator's account) and by writers like any content aspect. A thing is connection-lived iff its creation carries `keepers.0`; the class is fixed at creation.
-- **Held in memory, whole**: a connection-lived thing's commits (creation and record included) are memory commits; a durable thing is never connection-lived. So "ephemeral" moves from the aspect (`+` keys) to the thing, and `+` aspects on durable things go: state that should outlive its author lists other keepers (a document's collaborators). The rejection of drafts (notes/ephemeral.md New things are durable) does not apply: the class never changes, so there is no persistence fixpoint, promotion or draft undo; records in memory parts are the cost. Relay-only signals (`+~`) are unaffected (spelled as a signal on a connection-lived thing).
-- **In the closure** (notes/node-closure.md): `given_by` gives an edge into a connection-lived target only while the node's connected set holds one of the target's keepers, recorded in the edge's `Effects` like a thing's epochs and its roles. An edge whose condition stops is removed as any edge is (`detach`), the thing lands in `left` and is released at the settle's end; what it alone held goes with it (ordinary). A strong to a thing not held, a keeper reachable, wants it: fetched by ordinary sync from a peer holding it (a holder reaches a keeper, so a node connected to it does too). The keepers aspect must be held to judge the edge: a node takes the thing on arrival and judges it then, like a tid whose record comes later.
-- **Own account**: a node's own account is always in its connected set, so a keeper's nodes hold its things while they run (the minting rule holds), and lose them on restart (memory).
-- **Who references it**: a reader reaches a keeper-held thing only by a strong from its closure. From a durable thing that is a durable write per creation; the app keeps it bounded by overwriting (`cursors.0: map<account, strong>` on the document), so durable state grows a few bytes per session, within notes/test-scale.md Scale.
-- **The connected set** (osis-sync, per node): the accounts proven on its connections (spec/sync-opens.md §2), plus what neighbours report reaching, by path-vector: each route is the path of nodes (the sender first); a route through the receiver is ignored, so a loop cannot keep a departed account alive. Event-driven: a node tells a neighbour its table only when it changed. Each neighbour is told the best route avoiding it (model finding 1). An abrupt drop is seen within the transport's idle timeout. A change of the set re-judges the edges into connection-lived things kept by an account that came or went: an index keeper set → held edges, so a change costs the classes naming that account plus the things that flip, never the closure.
-- **Costs** (model a_connect_at_a_hub_costs_n_squared_route_entries): a connect at a node with n peers of n accounts sends n + 2 route messages and about n² route entries (every peer hears the newcomer, the newcomer every account); a disconnect alike. Things judged: those kept by an account that came or went. A thing released or fetched again costs what it holds (inherent).
-
-## What goes once built
-`osis::KeepAlive`; superseded expiring writes (spec/sync-compaction.md §2 Superseded parts and the memory retention code behind it: a cursor becomes a register on its keeper's thing); `+` as an aspect marker (spec/data-model.md §2) and `Clash`. Orthogonal, not moot: issues/many-units-cost.md (ephemeral presence).
-
-## Model (the retired held-model's `connlived`, tests spec_connlived: `git show a3678cccca:core/test/held-model/README.md`)
-An oracle applies the rule to the connection graph after every event; the protocol (path-vector plus copy sync, messages in random order) is compared at quiescence. Findings: one table sent to every neighbour drops copies the rule keeps, so each neighbour is told the best route avoiding it (path-vector gives no general guarantee against transient unreachability, hence "generally" in the proposal); loops keep nothing alive; a node keeping the thing in a blind store cannot judge keepers (question 1: keeping copies brings departed data back, relaying without holding starves late readers).
-
-## Open under the keeper model
-1. **Nodes keeping S in a blind store** (finding 2). Options: (a) they never take connection-lived entries: such data flows only between readers, so two readers meeting only through a node keeping S in a blind store share none (the requirement says so); (b) the blob prefix names its keepers as tokens per unit and routes carry tokens per S: the unread node judges like a reader, but learns which entries share a keeper (linking writes by author within S, against spec/sync-store.md §2 What a sync holder learns) and routes cost per unit; (c) they keep copies until restart: departed data can come back (finding 2). Lean: (a).
-2. **Presence leak**: every node in a component learns which accounts are online in it and the node paths to them, strangers included. Scoping routes per unit (only S's keepers, only to peers reading S) closes it at a cost per shared unit. Accept, or scope?
-3. **Hub cost**: n² route entries per connect at a node with n peers (question 2's scoping divides it by unit, not away).
-4. **Dishonest nodes**: a route claim is unverifiable, so a connected dishonest node can keep a departed keeper's data alive (a stale cursor shown) at every node it reaches, for as long as it stays. Signed presence would need periodic writes. Accept, with the requirement weakened to say so?
-
-## Requirements proposal (not applied)
-Ephemeral data, replacing its first two lines:
-- Ephemeral data is a thing held in memory while connected to its keepers: accounts it names, by default its creator's. A node holds it only while it is connected, directly or through other nodes, to a node of a keeper account, and drops it otherwise, at once once the departure is seen; a keeper's node reconnecting brings back what it holds. Nodes generally agree on who is connected; while they disagree such data shows at some nodes and not others. It converges among the nodes holding it like any state, and may be lost when no node holds it.
-- Naming other accounts as keepers keeps a thing while any of them is connected; it grants nothing.
-
-Generality: "Presence and selections use expiring ephemeral writes, not durable add and remove (state growth)" becomes "Presence and selections live on things their author keeps, not in durable add and remove (state growth)". Plus whatever weakening questions 1-4 settle.
-
 ## Question for Tess
-What ephemeral means (with issues/ephemeral-signals.md; vision/abstract-model.md has its own TODO on durable vs ephemeral). Parked by Tess. (1) Keep `+` per aspect and drop relay-only signals, so a `+~` fire is held in memory like a `+` value: no fire-and-forget, so a ring or ping needs a short keep window. (2) The keeper model above: a thing lives while a keeper account is connected, replacing `+`, keep-alive and superseded parts, at the cost of every node seeing who is online in its component and a dishonest node keeping departed data alive (then questions 1-4 above). (3) Today's split.
+Together with issues/ephemeral-signals.md; vision marks durable versus ephemeral as a TODO.
+1. **Keep `+` per aspect and drop relay-only signals**: a `+~` fire is held in memory like a value. Nothing is fire and forget, so a ring or a ping needs a short time to live.
+2. **The keeper model** below, replacing `+`, keep-alive and superseded parts.
+3. **Today's split.**
+
+## The keeper model
+A thing may name keeper accounts, by default its creator's, fixed as a class when it is made. A node holds the thing, in memory, only while it is connected, directly or through others, to a node of a keeper. A keeper leaving drops the data at once, with no periodic writes; one returning sends it again by ordinary sync. Naming others as keepers grants them nothing.
+
+**Principle**: a strong reference into such a thing counts only while a keeper is connected. All else is the ordinary closure and release.
+- Ephemeral state of a durable thing lives on a separate thing, held by a reference from it. The app keeps those bounded by overwriting (a map from account to its cursor thing).
+- Each node learns which accounts are reachable by routes told between neighbours. Each neighbour is told the best route that avoids it, and a route through the receiver is ignored, so a loop keeps nobody alive.
+- It would remove `KeepAlive`, superseded expiring writes and their memory code, and `+` as a marker.
+
+**The model** (`git show a3678cccca:core/test/held-model/README.md`): one table sent to every neighbour drops copies it should keep, hence a route per neighbour. A connect at a node with n peers sends about n² route entries. A node keeping the thing in a blind store cannot judge keepers.
+
+**Open under it**
+1. Blind stores: never take such entries, so two readers meeting only there share none (lean); name keepers by tokens, which tells the store which entries share an author; or keep copies until restart, so that departed data comes back.
+2. Everyone in a connected network learns which accounts are online there. Routes per unit would close that, at a cost per shared unit.
+3. The n² at a hub.
+4. A dishonest node can keep a departed keeper's data alive everywhere it reaches.
+
+Promises that would weaken: such data shows at some nodes and not others while they disagree on who is connected, and is lost when nobody holds it.
