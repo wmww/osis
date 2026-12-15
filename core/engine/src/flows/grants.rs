@@ -1,4 +1,4 @@
-//! Grant writes (spec/permissions.md §2, spec/keys.md §12 Sealing, spec/validity.md §1.7 Frontier, §1.8 The list): grants with the grantee's boxes, changes,
+//! Grant writes (spec/permissions.md §2, spec/keys.md §12 Sealing, spec/validity.md §1.7 List, §1.8 The list): grants with the grantee's boxes, changes,
 //! removals and lowerings carrying the target's rotation, may-grant grants and self-removals,
 //! the frontier (spec/crypto.md §4).
 
@@ -762,7 +762,7 @@ impl Engine {
     }
 
     /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7
-    /// Frontier): what this node received of the commits resting on the grants they lower
+    /// List): what this node received of the commits resting on the grants they lower
     /// (`receipt::scope_of`), and its own cover of what it no longer holds the ID of
     /// (`own_cover`). Returns the frontier and the own covers, which the caller's `Done` carries
     /// before the lowering. `None`: an unknown target.

@@ -1,5 +1,5 @@
 //! Retention (spec/history.md §1-§12; spec/crdt.md §4.7, §4.8, §8). Principle: every drop that
-//! is not expiry or purge is a right holder's valid covering compaction snapshot; a node without
+//! is not expiry or purge is a right holder's valid covering snapshot; a node without
 //! write drops nothing on its own but expired content. Here: when a body was replaced, judged from
 //! the held set when asked (for keep-for-D, `bounds`), purge on replace (`replace`: the replacing writer's cover, covered
 //! bodies dropped at every node), expiry at T (the body kept as its leftover), purge requests
@@ -299,7 +299,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     // what its drop as covered rests on: when it was replaced (spec/history.md §4 Fetched back)
     let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { crate::engine::Dating::Live };
     // a setting dropped as covered stays in its thing's timeline, its entries kept with the drop
-    // (spec/history.md §3 Timeline); dropped otherwise, it is none
+    // (spec/history.md §3 In force); dropped otherwise, it is none
     let mut setting = None;
     if a.ak.as_str() == osis_commit::retention::RETENTION {
         match why {

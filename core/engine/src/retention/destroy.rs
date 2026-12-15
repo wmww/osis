@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 const CREATED: &str = osis_commit::retention::CREATED;
 
 /// Aspects whose parts a destroyed thing keeps and still takes (`thing_wait`), so its destruction is
-/// judged alike: its mintings, its role-class aspects (no content: its frozen grants, its keys and
+/// judged alike: its mintings, its role aspects (no content: its frozen grants, its keys and
 /// units, as role history always stays) and the destroying requests' parts on it.
 pub(crate) fn judges_destruction(ak: &str) -> bool {
     ak == CREATED || osis_schema::core_types::is_role_class(ak) || osis_commit::retention::destroying_request(ak)

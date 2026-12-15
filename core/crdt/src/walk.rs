@@ -504,7 +504,7 @@ impl Fragment {
     }
 
     /// Whether a keyed map entry record carries a reset: a removal or tombstone naming its key,
-    /// allowed only in role-class aspects (spec/crdt.md §5.6).
+    /// allowed only in role aspects (spec/crdt.md §5.6).
     pub fn keyed_resets(&self) -> bool {
         walk(self, &mut KeyedResets)
     }

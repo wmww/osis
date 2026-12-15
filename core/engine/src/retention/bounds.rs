@@ -71,7 +71,7 @@ pub(crate) fn valid_snapshot_held(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak)
 }
 
 /// The wall ms from which peers may delete a part's entries, its keep bound `keep` judged while
-/// held (spec/history.md §4 Keep at least): `MAX_DRIFT` past it, at once for none (0).
+/// held (spec/history.md §4 Keep bound): `MAX_DRIFT` past it, at once for none (0).
 pub(crate) fn peer_delete_from(keep: u64) -> u64 {
     if keep == 0 { 0 } else { keep.saturating_add(osis_base::format::MAX_DRIFT_MS) }
 }
@@ -110,7 +110,7 @@ pub(crate) fn drop_date(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Dati
     Ok(Dating::Replaced(r, written_of(tx, &h, c, ai)?))
 }
 
-/// Whether part `ai` of `c` is in kept history by its thing's setting alone at wall ms `now`
+/// Whether part `ai` of `c` is in accessible history by its thing's setting alone at wall ms `now`
 /// (spec/history.md §14 Undo): replaced, while in history (`Kept::leaves_at`); live, while kept
 /// while live (`live_keep`). Neither the purge floor nor the clock counts, nor whether the body
 /// is still held: what undo may take back is the setting's alone.
@@ -972,7 +972,7 @@ pub(super) fn live<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Re
     }))
 }
 
-/// Whether a compaction snapshot carries a write still live in this node's state (`delta_live`;
+/// Whether a snapshot carries a write still live in this node's state (`delta_live`;
 /// live writes as for deltas, `Fragment::writes`: no element or entry tombstone): held, a
 /// write it carries (by dot) is there, judged a piece of it at a time against the state's part
 /// it meets. Not held (dropped or never received), which writes it carried are not known here: it

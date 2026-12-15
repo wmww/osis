@@ -1,4 +1,4 @@
-//! Retention across nodes (spec/history.md §4 Keep at least): a body in history leaves no node by
+//! Retention across nodes (spec/history.md §4 Keep bound): a body in history leaves no node by
 //! compaction, and right holders delete it at a node keeping S in a blind store only `MAX_DRIFT` after it
 //! left history. Node 0 (admin) keeps thing 0's value an hour after replaced; node 1's account
 //! syncs it (kept in a blind store), node 2's reads.

@@ -19,10 +19,10 @@ Each is parked separately (§2):
 Local storage, indexes, the node-to-node protocol (which negotiates its own version, spec/sync-streams.md §1) and the API are not formats and change freely.
 
 ## 2. Parking rule
-- A node MUST NOT discard, reject or crash on data it cannot interpret: an unknown format version, encoding ID, tag, field ID, enum case, AK, algorithm case or suite. It stores and relays the data, joins what it can, treats the rest as not yet received, and examines it again after an upgrade.
-- A parked delta is kept as bytes with its header entry and waits as a part (spec/commits.md §4; its body's keeping: spec/history.md §4 Keep bounds); it is never covered for this node. A parked commit is pending (spec/commits.md §4). The node relays others' snapshots and deletions of such blobs as a node keeping them in a blind store does.
+- A node MUST NOT discard, reject or crash on data it cannot interpret: an unknown format version, encoding ID, tag, field ID, enum case, AK, algorithm case or suite. It stores and relays the data and joins what it can. The rest is **parked**: treated as not yet received, and judged again after an upgrade.
+- A parked delta is kept as bytes with its header entry and waits as a part (spec/commits.md §4; its body's keeping: spec/history.md §4 Keep bounds); it is never covered for this node. A commit it cannot interpret is parked whole, and pending (spec/commits.md §4). The node relays others' snapshots and deletions of such blobs as a node keeping them in a blind store does.
 - A blob of a framing version the node does not know (spec/wire.md §5) is stored and relayed as a durable blob with no expiry.
-- A role-class value the node cannot type (an unknown role case) counts as not received; what depends on it stays pending.
+- A role aspect's value the node cannot type (an unknown role case) counts as not received; what depends on it stays pending.
 - Malformed data (non-canonical bytes, out-of-range indices, a violated grammar rule) is bad input and MUST be rejected, never parked.
 
 ## 3. Schemas and AKs
@@ -37,7 +37,7 @@ A published schema revision MUST be an additive superset of every earlier one. R
 - change or remove a default, or add one to a formerly required field unless explicitly marked;
 - publish without bumping the revision.
 
-Enum cases are never removed. An aspect's wire type never changes: a different type is a new AK, normally the successor version (spec/data-model.md §2).
+Enum cases are never removed. An aspect's wire type never changes: a different type is a new AK, normally the next version (spec/data-model.md §2).
 
 ## 5. Reads and writes across schema revisions
 - **Open structs**: state may hold field IDs a schema does not know; they are kept, joined and ignored by typed reads.

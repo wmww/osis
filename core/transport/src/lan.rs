@@ -192,7 +192,7 @@ impl Default for LanConfig {
 }
 
 /// What discovery hands up (spec/sync-transport.md §1): a dial candidate, or a connection its
-/// own listener accepted, with that listener's key (this join's transport key: the static key
+/// own listener accepted, with that listener's key (this join's transport key: the transport key
 /// of the connection's sessions, spec/wire.md §11.1).
 pub enum Found<C> {
     Dial(Address),

@@ -12,7 +12,7 @@ pub trait Secrets {
     /// the one the writer's encryptions of them seal under.
     fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch>;
     /// The sync epoch a role commit writing a thing's `keys.0` or `secrets.0` seals its
-    /// role-class parts there under, at every node (spec/crypto.md §4 Who wraps under what),
+    /// role parts there under, at every node (spec/crypto.md §4 Who wraps under what),
     /// named in the thing's group.
     fn role_epoch(&self, tid: &Tid) -> Option<WriteEpoch>;
 }

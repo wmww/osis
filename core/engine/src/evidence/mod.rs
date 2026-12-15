@@ -52,7 +52,7 @@ pub struct Write<H> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind<H> {
-    /// A part with no grant write: content, a purge request, a compaction snapshot, a `keys.0` write.
+    /// A part with no grant write: content, a purge request, a snapshot, a `keys.0` write.
     Content,
     Write(Write<H>),
     /// A closing part of its copy's thing (spec/permissions.md §1.5 Close): indexed on the thing's

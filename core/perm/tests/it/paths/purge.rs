@@ -3,7 +3,7 @@
 //! node holding only what was made after it, and an own cover whose writer is removed later,
 //! each read at every node's view by the walk and by the model under `Rules::purging`.
 //! spec/history.md §2, spec/validity.md §2.6 Own cover;
-//! spec/history.md §2 Could hold the right, spec/history.md §3.
+//! spec/history.md §2 Could ever purge, spec/history.md §3.
 
 use super::{diff, rules};
 use crate::common::{seeded, sharded};

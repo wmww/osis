@@ -605,7 +605,7 @@ fn a_loose_author_record_is_learned_when_its_commit_comes() {
     assert_eq!(lp.peers[0].engine.core.created(&b), Some(&rec), "the author's record, awaited");
 }
 
-// spec/commits.md §4 (Records: learned once something awaits it; Examined again): a pending
+// spec/commits.md §4 (Records: learned once something awaits it; Judged again): a pending
 // commit that, examined again for one record arriving, comes to await a second record kept
 // loose learns that one too, in the same `reexamine`, whichever record it awaits first.
 #[test]

@@ -1,6 +1,6 @@
 //! The reference index (notes/engine-refs.md): per (target, source thing, AK, kind) how many
 //! times the source's held state on that aspect holds a reference of that kind to the target
-//! (spec/data-model.md §8 Known references). Local and rebuildable (`write_all`), in two store
+//! (spec/data-model.md §8 Backlinks). Local and rebuildable (`write_all`), in two store
 //! index tables, kept in the transaction that changes a state: a join counts the references at its
 //! reach before and after (`Delta::reach`), a whole write (a rebuild: validity, expiry, purge,
 //! destruction) the whole state against the stored rows (`resync`), a dropped aspect clears them.
@@ -38,7 +38,7 @@ pub(crate) fn holds_target(kind: RefKind, ak: &Ak) -> bool {
 }
 
 /// Whether a `kind` row on `ak` brings its target's stub as a weak in a current value does
-/// (spec/sync-set.md §2 Stubs): a role-class aspect's weaks (its holders) bring none.
+/// (spec/sync-set.md §2 Stubs): a role aspect's weaks (its holders) bring none.
 pub(crate) fn holds_stub(kind: RefKind, ak: &Ak) -> bool {
     kind == RefKind::Weak && !ak.signal() && !osis_schema::core_types::is_role_class(ak.as_str())
 }

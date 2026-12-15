@@ -689,13 +689,13 @@ impl Engine {
 
     /// The parts of copy `c`, opened under a unit of `g`, that the unit carries no more
     /// (spec/sync-judgement.md §1: a unit carries the parts its thing may read, and certificate
-    /// copies of role-class parts on any thing): content (`is_content`) on a thing `g` may not
+    /// copies of role parts on any thing): content (`is_content`) on a thing `g` may not
     /// read now, left by a
     /// removal since the per-unit copy was logged (spec/keys.md §15 Lost access). With any,
     /// `open_entry` takes none of the copy (`Opened::NotOpen`): those parts come from a body under
     /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of a thing it cannot read now.
-    /// Content is left out here; a role-class part is taken because each is judged as it is used:
+    /// Content is left out here; a role part is taken because each is judged as it is used:
     /// `secrets.0` boxes by `rotation::may_take_role` as they open; `roles.0`, `keys.0`
     /// and `actor.0` are certificate material.
     pub fn copy_stale(&self, g: &Tid, c: &CommitBlob) -> BTreeSet<usize> {

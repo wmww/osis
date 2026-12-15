@@ -367,7 +367,7 @@ fn every_entry_of_an_addenda_delta_vouches() {
 
 // spec/validity.md §2.3 (Addenda): a removed writer's compaction snapshot is no plain content
 // commit: no addendum lists it, and it falls with the removal while its delta, vouched for,
-// stays (what it covered is fetched again, spec/validity.md §2.6 Compaction snapshot).
+// stays (what it covered is fetched again, spec/validity.md §2.6 Snapshot).
 #[test]
 fn a_removed_writers_snapshot_is_not_vouched_for() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
@@ -1456,7 +1456,7 @@ fn a_late_removal_of_a_members_other_holder_makes_an_addendum_owed() {
     }
 }
 
-// spec/validity.md §1.7 Frontier: a lowering's scope holds every thing a commit resting on the
+// spec/validity.md §1.7 List: a lowering's scope holds every thing a commit resting on the
 // lowered grant writes. Bob writes `t` and `u` (both granted him directly) in one commit; read in
 // the transaction that applies it at Alice, the scope of lowering Bob on `t` holds `u`, which
 // no other route reaches (the walk is read only once it holds what the transaction applied).

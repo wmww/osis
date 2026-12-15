@@ -56,7 +56,7 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     assert_eq!(keys, vec![k.to_value()]);
 }
 
-// spec/permissions.md §2.4 Key grants, spec/validity.md §1.7 Frontier: removing a key's grant is the ordinary lowering, its
+// spec/permissions.md §2.4 Key grants, spec/validity.md §1.7 List: removing a key's grant is the ordinary lowering, its
 // frontier naming what its writer received; a commit the key signed as T that the removal did not
 // list falls, one it listed stands
 #[test]

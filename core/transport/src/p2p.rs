@@ -83,7 +83,7 @@ pub const PORT: u16 = 47381;
 
 /// What a connection's dialer lets the other side do at once: open streams, and send per stream
 /// and per connection without our reading. A relay forwards dials over a registration (a relay
-/// connection dialed with a static key: `REG_STREAMS`, each with its own `RELAY_STREAM_WINDOW`);
+/// connection dialed with a transport key: `REG_STREAMS`, each with its own `RELAY_STREAM_WINDOW`);
 /// one dialed ephemerally (a dial through the relay, which opens its one stream itself) lets
 /// the relay open none; otherwise as `quic://`.
 pub(crate) fn dialer_limits(alpn: Alpn, registers: bool) -> (u32, u32, u64) {

@@ -135,7 +135,7 @@ fn setting_entry_no_write_follows_refused() {
     }
 }
 
-// spec/history.md §3 Timeline: the timeline (`ix.retention`) survives an open and a rebuild
+// spec/history.md §3 In force: the timeline (`ix.retention`) survives an open and a rebuild
 #[test]
 fn setting_after_reopen() {
     let (mut lp, d) = setup();
@@ -751,7 +751,7 @@ fn purge_on_replace_part_goes_whatever_its_commit_keeps() {
     }
 }
 
-// spec/history.md §3 Timeline: two admins' settings at one wall ms are ordered by key, whatever
+// spec/history.md §3 In force: two admins' settings at one wall ms are ordered by key, whatever
 // order they arrive in: the later by key is in force, the other for no time at all
 #[test]
 fn two_admins_at_one_stamp_ordered_by_key() {
@@ -1331,7 +1331,7 @@ fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
     assert!(listed(&mut p, &lo, d));
 }
 
-// spec/history.md §3 Timeline: a setting dropped as covered stays in its thing's timeline by
+// spec/history.md §3 In force: a setting dropped as covered stays in its thing's timeline by
 // the entries its drop keeps (`Dropped::setting`), also as the store is loaded afresh, so a
 // setting heard later finds the interval it ends as at a node that held the dropped one.
 #[test]

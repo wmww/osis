@@ -1,5 +1,5 @@
 # Validity
-> Summary: How a node judges which held parts are valid: the walk over grant-class parts with frontiers and lists, content along its stated path (cuts, addenda, re-grant, snapshots), the evidence of a commit, invalid deltas and what a node keeps; forks apart in §5.
+> Summary: How a node judges which held parts are valid: the walk over grant-class parts and lowerings' lists, content along its stated path (cuts, addenda, re-grant, snapshots), the evidence of a commit, invalid deltas and what a node keeps; forks apart in §5.
 
 **Principle:** validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names.
 
@@ -14,14 +14,14 @@
 The walk orders every held grant-class part, applies each where its path allows it, and lets a lowering drop the earlier parts resting on its hop that its list does not name.
 
 ### 1.1 Terms
-- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role-class part (`secrets.0`, `keys.0`) is judged as content (§2), by the role its aspect needs (spec/permissions.md §1.1, spec/keys.md §4 Boxes).
+- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role part (`secrets.0`, `keys.0`) is judged as content (§2), by the role its aspect needs (spec/permissions.md §1.1, spec/keys.md §4 Boxes).
 - A grant write is **on** the grant (holder, target) it writes, a thing's or a key's: its **hop**.
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.
 - **Lowering**: a grant write, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
 - **Grant as restored**, of hop h at a point of a pass: what h gives and lets grant there, each raised to the highest that the values h took in the pass since the last explicit write on it give and let grant (that write's value and the may-grant grants' since), each read with its `until` disregarded. A self-removal or a finalize leaves it as it was. A record grant or record's key (spec/permissions.md §1.3) that no explicit write in the pass has set is admin in both.
 - A write **takes h down** where what its value gives or lets grant at its `ts` is below what h as restored gives or lets grant; it **would raise** h where either is above.
-- A lowering's **list** is its frontier (§1.7); it **names** a part whose commit's ID is in it. Nothing else speaks for a grant-class part a list does not name.
+- A lowering's **list** (§1.7) **names** a part whose commit's ID is in it. Nothing else speaks for a grant-class part a list does not name.
 
 ### 1.2 Order
 Every held grant-class part, over every thing, is ordered by (`ts`, thing signed as, commit ID); its position is its **key**.
@@ -64,18 +64,18 @@ Each step reads only parts ordered before the one it checks, in the pass as it s
 - **Settling**: a pass that adds nothing to D ends the walk: the **settled walk**. Nothing is ever undropped. D and the verdicts hold within one walk only.
 - The **role timeline** is the settled walk. Every rule that reads whether a grant-class part applies, or the roles and the keys' grants at a point, reads it. The roster and the keys' grants are its final state.
 
-### 1.7 Frontier
-A role commit with lowerings made as explicit writes carries one **frontier**, the list of each of them: the commits resting on any hop they lower that its writer's node A had received as of the commit's `ts` T, as commit IDs, never counters. Below, R is such a lowering and h its hop.
-- A commit **rests on h** when a part of it does: content, purge requests, addenda and compaction snapshots among them. For a key hop (k, S): every commit k signed as S.
+### 1.7 List
+A role commit with lowerings made as explicit writes carries one list for all of them: the commits resting on any hop they lower that its writer's node A had received as of the commit's `ts` T, as commit IDs, never counters. Below, R is such a lowering and h its hop.
+- A commit **rests on h** when a part of it does: content, purge requests, addenda and snapshots among them. For a key hop (k, S): every commit k signed as S.
 - A commit is listed whether A still holds its body, dropped it or compacted it. A received commit with a `Split` entry A cannot open (spec/wire.md §4) is listed.
 - Left out: the commits with grant-class parts the list leaves out (§1.8), and those the bound leaves out (below).
-- A commit making no such lowering carries no frontier (the writer's rule: a receiver checks only that a frontier sits on a role commit, spec/commits.md §4 Header faults); a write beside one that is no such lowering reads none.
+- A commit making no such lowering carries no list (the writer's rule: a receiver checks only that a list sits on a role commit, spec/commits.md §4 Header faults); a write beside one that is no such lowering reads none.
 - Nothing is exempt and nothing is read as absent: besides R's own commit, R's list alone decides which parts resting on h before R are kept, whatever R's own path rests on.
 - **Received**: A decrypted the commit's header and verified its signature, whether or not it holds, applies or stores its deltas; relaying is not receiving. A commit forgotten at A (spec/history.md §12 Forgetting) is not received, nor an ephemeral commit A restarted since receiving or forgot (spec/sync-compaction.md §2); other ephemeral commits are listed as durable ones (spec/commits.md §2).
-- A frontier MUST NOT list a commit A had not received as of T.
-- **Own cover**: a commit A no longer holds cannot be listed. Before R, for each aspect where a live write of such a commit stands in A's state only through a cover (its commit forgotten at A, or never received there), A writes a compaction snapshot of the aspect from its whole state, marked as its **own cover** (spec/wire.md §4 field 13, bit 0) and stamped before R, and R's frontier names it. An aspect A may not snapshot gets none. Only the node that wrote an own cover drops a held body as covered under it (spec/history.md §5 Covered), whether or not R is held.
-- **Bound**: where a frontier would pass `MAX_LIST_BYTES`, A leaves out as few as fit: first the plain content commits (§2.3) it received last, which its own addenda list instead (§2.4); then the purge-request commits it received last, each losing its right. A frontier over the bound without them is refused, so a lowering whose commits with grant-class parts alone pass the bound cannot be written.
-- A frontier above `CHUNK_THRESHOLD` is a chunked large value referenced by link (spec/commits.md §1). It is part of R's commit: every copy of R carries it whole.
+- The list MUST NOT hold a commit A had not received as of T.
+- **Own cover**: a commit A no longer holds cannot be listed. Before R, for each aspect where a live write of such a commit stands in A's state only through a cover (its commit forgotten at A, or never received there), A writes a snapshot of the aspect from its whole state, marked as its **own cover** (spec/wire.md §4 field 13, bit 0) and stamped before R, and R's list names it. An aspect A may not snapshot gets none. Only the node that wrote an own cover drops a held body as covered under it (spec/history.md §5 Covered), whether or not R is held.
+- **Bound**: where the list would pass `MAX_LIST_BYTES`, A leaves out as few as fit: first the plain content commits (§2.3) it received last, which its own addenda name instead (§2.4); then the purge-request commits it received last, each then purging nothing. A list over the bound without them is refused, so a lowering whose commits with grant-class parts alone pass the bound cannot be written.
+- A list above `CHUNK_THRESHOLD` is a chunked large value referenced by link (spec/commits.md §1). It is part of R's commit: every copy of R carries it whole.
 
 ### 1.8 The list
 Every node reads a list as written; what it names is its writer's choice, which no reader checks.
@@ -101,8 +101,8 @@ A delta is valid where every hop of its stated path gave the role it needs at it
 
 ### 2.3 Addenda
 An addendum vouches, against a cut, for plain content its writer had received.
-- An **addendum** is an entry of `addenda.0` on N (spec/data-model.md §9) that its delta creates (each entry of a delta creating several is one, spec/crdt.md §5.6 `put_new`; a write into an entry it did not create says nothing), keyed by a removal's commit ID and holding a `frontier` of commit IDs. An addendum written by a role commit is no addendum.
-- **Plain content**: a delta of a commit that is no compaction snapshot and carries no purge request, on an aspect that is neither role-class nor `addenda.0`.
+- An **addendum** is an entry of `addenda.0` on N (spec/data-model.md §9) that its delta creates (each entry of a delta creating several is one, spec/crdt.md §5.6 `put_new`; a write into an entry it did not create says nothing), keyed by a removal's commit ID and holding a list of commit IDs. An addendum written by a role commit is no addendum.
+- **Plain content**: a delta of a commit that is no snapshot and carries no purge request, on an aspect that is neither role-class nor `addenda.0`.
 - An addendum A, its commit signed as W, keyed by commit R, **vouches for** a delta on N stated along path P **against** R when all hold:
   - R (any of its parts) is a cut of P below the role the delta needs, ordered after the delta's commit and before A, and A lists the delta's commit;
   - every hop of the path A states for N gives write just before A's key, and admin where the delta needs admin;
@@ -119,31 +119,31 @@ A node writes addenda unasked, for what it had received before a cut that the cu
 - For each cut R of a hop h applied in its view, taking h below write or below admin, and each thing N in its node closure (spec/sync-set.md §2 Writing), a **candidate** is a commit not made by the node with a plain-content delta on N (§2.3) stated along a path with hop h, ordered before R, received in R's **window** (by R's `ts`, and at an earlier millisecond than the node received R, both by its wall clock; Received, §1.7), and not named by R's list.
 - Whenever its current view shows a candidate that an addendum it wrote now would vouch for and that no counting addendum of its own vouches for, the node writes one addendum on N keyed by R's commit, listing every candidate, whether or not it would vouch for it now.
 - It writes them whatever brought the candidate into view: applying R, holding the role again, a switched side. A node that cannot write on N yet writes once it can.
-- One addendum per thing. R's writer writes them too, for what its frontier left out (§1.7 Bound).
+- One addendum per thing. R's writer writes them too, for what its list left out (§1.7 Bound).
 
 ### 2.5 Re-grant
 - A path P is **re-granted** for r when every hop of P gives at least r in the timeline's final state, every grant with an `until` counted as removed, and every hop has a first point. Each delta stated along P needing r and ordered after P's **first point** is then valid again, those in the gap and those a cut's list left out included. Grant-class parts in the gap stay dropped.
 - P's first point is the latest of its hops' first points. A hop's first point is the key of the first part the settled walk applies setting it at r or above (its role read with its `until` disregarded); a record grant's and a record's key's is the start.
 
-### 2.6 Compaction snapshots
-- A compaction snapshot S's delta of an aspect is judged as a delta of that aspect along S's stated path (§2.1), at S's key, needing the strictest role a write it could carry needs: admin for `keys.0`, `secrets.0` and admin-only aspects, else write. `created.0` is always valid.
+### 2.6 Snapshots
+- A snapshot S's delta of an aspect is judged as a delta of that aspect along S's stated path (§2.1), at S's key, needing the strictest role a write it could carry needs: admin for `keys.0`, `secrets.0` and admin-only aspects, else write. `created.0` is always valid.
 - **Own cover**: S marked as an own cover (§1.7) is also valid when every hop of its path gave the role S needs just before S's key, and a lowering R the timeline applies as an explicit write (whatever it takes from its hop at the reading node), signed as the thing S is signed as and ordered at or after S, has a list naming S's commit. It then stands while R applies, whatever cuts its path later.
 - A valid S vouches for every write it carries: no carried write is judged along its own commit's path. An invalid S gives nothing: its body joins nothing and covers nothing (spec/history.md §5).
 - **A write's own commit** is the one holding it on that aspect: for a session-form write, the commit whose range holds its dot; for a commit-form one (source `Commit(C)`), C.
-- **Copies**: a valid snapshot speaks for current state alone. A list (a frontier or an addendum's) naming a snapshot names the commits it carries, for the deltas of the snapshot's thing and aspect it carries copies of: those with a write it holds, judged as live writes are (spec/history.md §1). A snapshot never carries a role commit, so no list names one through a snapshot; a snapshot the node does not hold names nothing.
+- **Copies**: a valid snapshot speaks for current state alone. A list (a lowering's or an addendum's) naming a snapshot names the commits it carries, for the deltas of the snapshot's thing and aspect it carries copies of: those with a write it holds, judged as live writes are (spec/history.md §1). A snapshot never carries a role commit, so no list names one through a snapshot; a snapshot the node does not hold names nothing.
 - Its writes join like any write (spec/crdt.md §4.1), wherever held, also where the receiver holds the write's own delta: a copy differing from the delta is never compared with it, and copies join by the copy order. A node attributes a write's author and time only to a commit it holds and verified.
 - **A snapshot that turns invalid, or whose body drops**, gives nothing and vouches no more: the state is the join of the bodies held (spec/crdt.md §4.6).
   - Each body of that aspect dropped as covered (spec/history.md §5, spec/sync-compaction.md §1) whose covers (the held valid snapshots that covered it when it dropped) none carries any more counts as never received from then on (spec/history.md §10 Never received) and joins as a late part (spec/commits.md §4) when it arrives again. A coverer carries it if it is held with its body and valid and has lost no copy to a strip since it covered it (spec/history.md §8 Effect), or dropped as covered under covers one of which carries it; a forgotten one (spec/history.md §12) as the covers it dropped under do.
 - **A cover is its writer's edit**: a cut of its path whose list does not name it makes it invalid (no addendum vouches for a snapshot, §2.3), and the live writes only it carried are lost wherever no node still holds their bodies; a re-grant brings them back only from a node holding them (spec/history.md §10 Invalid deltas).
 
 ### 2.7 Ephemeral parts
-- A part of an ephemeral commit (spec/commits.md §2) is judged as the durable part of its kind, at the commit's key, along its stated path, needing the aspect's role: a session-form part as content, a snapshot part as a compaction snapshot's delta.
-- Frontiers and addenda name ephemeral commits as durable ones. An ephemeral snapshot vouches, turns invalid and leaves the bodies it covered never received as a durable one does (§2.6).
+- A part of an ephemeral commit (spec/commits.md §2) is judged as the durable part of its kind, at the commit's key, along its stated path, needing the aspect's role: a session-form part as content, a snapshot part as a snapshot's delta.
+- Lists and addenda name ephemeral commits as durable ones. An ephemeral snapshot vouches, turns invalid and leaves the bodies it covered never received as a durable one does (§2.6).
 
 ## 3. Evidence of a commit
 A commit's evidence is what a node needs to judge its paths: the grant writes and records they rest on, a function of what the node holds now.
 - **Evidence of a commit** for a thing T it writes, at a node: the least set of what the node holds containing
-  - every grant write on the commit's key hop, on each grant of the path it states for T (a descent's record grants included) and on each grant its own grant writes on T set (the creations a removal's resets name among them, spec/permissions.md §2.1): every kind, whatever its validity or order, each whole (its frontier inside it), each with the other grant writes of its commit on the same thing;
+  - every grant write on the commit's key hop, on each grant of the path it states for T (a descent's record grants included) and on each grant its own grant writes on T set (the creations a removal's resets name among them, spec/permissions.md §2.1): every kind, whatever its validity or order, each whole (its list inside it), each with the other grant writes of its commit on the same thing;
   - every closing part of the holder of each grant above, each with the other grant-class parts of its commit on that thing;
   - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
@@ -168,7 +168,7 @@ An invalid delta influences nothing; a node keeps of invalid content only what t
 A fork is two lowerings each cutting the other off, neither author having seen the other. Nothing signed orders them, so each node reads by its own **trust set**: roles come from the walk with the trust set (§5.1), keys and content from what that reading defeats (§5.4), and nothing below the walk feeds back into it. Sides are never merged and no side is picked for everyone: each node reports its forks (§5.3) and its user may choose a side (§5.2).
 
 ### 5.1 Trust set
-- A **contested lowering** is a held lowering carrying a frontier, of a hop whose holder is not the thing it is signed as (a key holder never is).
+- A **contested lowering** is a held lowering carrying a list, of a hop whose holder is not the thing it is signed as (a key holder never is).
 - **Trust set**: the contested lowerings a node records as trusted (§5.2), an input of its walk. It is the node's own: kept across restarts, carried by nothing on the wire, and shared with no other node, one of the same account included.
 - **Seeds** of a trusted write R on hop h: each held grant-class part of another commit, ordered before R, that rests on h, that R's list does not name, that is no self-removal of h, and whose least need at h (§1.4) R's value at R's `ts` does not meet; each with every other held grant-class part on the same thing of its commit ordered before R.
 - D (§1.4) starts, before the first pass, at the seeds of every trusted write. A trusted write the settled walk does not apply **fails**: its seeds then also take each held self-removal of its hop ordered before it that its list does not name, with its commit's other parts on that thing, and the walk is redone. Of the writes still failing, each that the walk does not apply with the other failing ones untrusted is **void**; where none is, every one is. Void writes lose their seeds and the walk is redone from scratch, which writes fail read again, until none fails.

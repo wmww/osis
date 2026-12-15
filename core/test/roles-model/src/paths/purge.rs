@@ -435,7 +435,7 @@ fn reaches(w: &World, q: Id, d: Id, admin: bool, write: bool) -> bool {
 }
 
 /// A store that cannot judge acts on a request that could hold the right (spec/history.md §2
-/// Could hold the right): each grant of its path a record grant or set at `r` or above by some held
+/// Could ever purge): each grant of its path a record grant or set at `r` or above by some held
 /// grant write, whatever its validity.
 pub fn could_hold(w: &World, held: &Set, q: Id, r: Role) -> bool {
     w.well(q) && w.hops(q).iter().all(|e| w.records.contains(e) || held.iter().any(|&j| w.sets(j) == Some(*e) && matches!(w.commits[j].kind, Kind::Grant { role, .. } if role >= r)))

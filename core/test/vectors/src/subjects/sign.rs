@@ -34,7 +34,7 @@ pub fn signatures() -> VecFile {
                 .with("side", if by_listener { "1" } else { "0" })
                 .with("unit", hex(l.as_bytes()))
                 .with("challenge", hex(&c))
-                .with("static-key", hex(&s))
+                .with("transport-key", hex(&s))
                 .with("digest", hex(&open_digest(by_listener, &l, &c, &s)))
                 .with("signature", hex(&sign_open(&sk, by_listener, &l, &c, &s).0)),
         );

@@ -1848,7 +1848,7 @@ fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), Str
     node_checks(&mut p, played, o)
 }
 
-/// A node holding what peers keep once covered bodies go (spec/validity.md §1.7 Frontier: a frontier
+/// A node holding what peers keep once covered bodies go (spec/validity.md §1.7 List: a frontier
 /// lists commit IDs; §2.6: a valid snapshot vouches for what it carries): every role commit and
 /// snapshot whole, each other commit without the parts a held snapshot covers at the node keeping
 /// every body, on the walk's side of each fork as every node checked (none of it when that leaves

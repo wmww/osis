@@ -130,7 +130,7 @@ impl Engine {
         let at = h.ts.wall_ms().0;
         let ended = |t: u64| osis_commit::relay_end(t) <= now;
         let r = &self.eph.relays;
-        if r.parts.get(&id).is_some_and(|d| blob.parts.iter().all(|p| d.contains(&p.ai))) || r.floor.get(&h.author).is_some_and(|f| at <= *f) || ended(at) || crate::apply::parked(crate::events::Origin::Remote, h.ts, osis_base::Time(now)) {
+        if r.parts.get(&id).is_some_and(|d| blob.parts.iter().all(|p| d.contains(&p.ai))) || r.floor.get(&h.author).is_some_and(|f| at <= *f) || ended(at) || crate::apply::ahead(crate::events::Origin::Remote, h.ts, osis_base::Time(now)) {
             return Ok(false);
         }
         // its author's record must be held here (a relay never waits)

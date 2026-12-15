@@ -1,7 +1,7 @@
 //! Connection proofs (spec/sync-opens.md §2, spec/wire.md §11.2 Prove): each proof is a signature
 //! by a signing key over this connection, standing for a thing (its creation record) and the path
 //! it claims through other things. The signature covers the prover's side, the verifier's Hello
-//! challenge and the listener's static key (the one key both sides authenticated for the
+//! challenge and the listener's transport key (the one key both sides authenticated for the
 //! connection, whichever of them proves). Invariant: a proof made as one side cannot be accepted
 //! in the other, and is bound to one challenge and one listener. Whether the key holds a grant on
 //! the thing, and what the path gives, is the verifier's judgement (osis-engine), not this layer's.

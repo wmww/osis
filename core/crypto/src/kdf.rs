@@ -137,7 +137,7 @@ pub fn pair_key(a: &[u8; 32], b: &[u8; 32]) -> Secret32 {
 }
 
 /// The tag a dialer sends for a record it holds with pair key `r` on this connection
-/// (`dialer` and `listener` its Hello challenges, `key` the static key it dialed): only a holder
+/// (`dialer` and `listener` its Hello challenges, `key` the transport key it dialed): only a holder
 /// of r computes it, and a tag sent to one listener is no tag at another.
 pub fn resume_tag(r: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
     resume_hash(r, b"resume", key, dialer, listener)

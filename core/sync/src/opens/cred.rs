@@ -10,14 +10,14 @@ use osis_crypto::{Signature, SigningSecret, VerifyingKey};
 use osis_proto::Level;
 
 /// One connection as opens binds to it (spec/wire.md §11.1-§11.2): this side's role, both Hello
-/// challenges and the listener's static key.
+/// challenges and the listener's transport key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bind {
     /// This side dialed.
     pub dialer: bool,
     pub own_challenge: [u8; 32],
     pub peer_challenge: [u8; 32],
-    /// The listener's static key (spec/wire.md §11.1 Static key).
+    /// The listener's transport key (spec/wire.md §11.1 Transport key).
     pub listener_key: [u8; 32],
     /// The route rank, the same at both ends (spec/sync-transport.md §1).
     pub rank: u8,

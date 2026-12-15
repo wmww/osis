@@ -245,8 +245,8 @@
 //! # Commits, undo, redo, revert
 //! `writes` lists the commits in a scope, anyone's, each with its parts: those still in the read or
 //! kept by history (`fired` lists a signal's). `undo` and `redo` revert this handle's own newest
-//! commit or undo in a scope; `revert` reverts any commit. Only a commit in kept history is undone
-//! (the thing's setting, `core::RETENTION`, set by its admins), and only from kept history is
+//! commit or undo in a scope; `revert` reverts any commit. Only a commit in accessible history is undone
+//! (the thing's setting, `core::RETENTION`, set by its admins), and only from accessible history is
 //! anything written back: without a setting keeping it, any undo is `NotUndoable`, on every node.
 //! ```
 //! # use osis::{Config, MemStore, Osis, Store, Value, Scope, CommitQuery, CommitKind, History, Time};

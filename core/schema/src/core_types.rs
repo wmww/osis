@@ -10,7 +10,7 @@ use crate::statics::CORE;
 use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Role-class aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
+/// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
 pub const ROLE_CLASS: [&str; 4] = ["roles.0", "secrets.0", "keys.0", "actor.0"];
 
 pub fn is_role_class(ak: &str) -> bool {
@@ -18,7 +18,7 @@ pub fn is_role_class(ak: &str) -> bool {
 }
 
 /// Whether a part on aspect `ak` is sealed, and its blob wrapped, under the roles secret of the
-/// sync epoch its writer chose (spec/keys.md §7, Roles secrets): every role-class part, what a
+/// sync epoch its writer chose (spec/keys.md §7, Roles secrets): every role part, what a
 /// holder judges role commits and establishes epochs by. Every holder of the thing opens them, a
 /// sync holder and one with a floor included; their contents are public keys, sealed boxes and
 /// entries, grants and the actor mark. Nothing else goes there.
@@ -26,7 +26,7 @@ pub fn under_roles(ak: &str) -> bool {
     is_role_class(ak)
 }
 
-/// Whether `ak` is never compaction-snapshotted (spec/commits.md §2): the role timeline walks
+/// Whether `ak` is never snapshotted (spec/commits.md §2): the role timeline walks
 /// every grant write.
 pub fn never_compacted(ak: &str) -> bool {
     ak == "roles.0"
@@ -40,14 +40,14 @@ pub fn is_addenda(ak: &str) -> bool {
     ak == ADDENDA_AK
 }
 
-/// Whether `ak` is written by the engine's flows alone, never by an app's op: a role-class aspect,
+/// Whether `ak` is written by the engine's flows alone, never by an app's op: a role aspect,
 /// the addenda or the creation record, each decoded whole and judged by its own rule.
 pub fn engine_written(ak: &str) -> bool {
     is_role_class(ak) || is_addenda(ak) || ak == "created.0"
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
-/// creation record, no role-class aspects, no retention rule (spec/history.md §3) and no addenda.
+/// creation record, no role aspects, no retention rule (spec/history.md §3) and no addenda.
 pub fn is_content(ak: &str) -> bool {
     !is_role_class(ak) && !is_addenda(ak) && ak != "created.0" && ak != "retention^.0"
 }
@@ -199,7 +199,7 @@ codec_struct! {
     pub struct HistoryKey { 0 role: Role, 1 epoch: Epoch }
 }
 codec_struct! {
-    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Frontier).
+    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 List).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }

@@ -391,7 +391,7 @@ pub fn history_twins(r: &mut Rng, types: &[Ty], sources: Vec<crdt_model::stamp::
     crdt_model::r#gen::history(r, types, sources, rounds, false, false, true)
 }
 
-/// `history` as honest nodes of a non-role-class aspect write it: a clock past every commit seen
+/// `history` as honest nodes of a non-role aspect write it: a clock past every commit seen
 /// (a removal is newer than what it removes), keyless removals (spec/crdt.md §5.6).
 pub fn history_honest(r: &mut Rng, types: &[Ty], n: usize, rounds: usize) -> Vec<MCommit> {
     let sources = (0..n).map(|i| crdt_model::stamp::Source::session(i as u8 + 1, 0)).collect();

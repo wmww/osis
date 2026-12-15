@@ -599,7 +599,7 @@ impl osis_keys::Held for NamesHeld<'_> {
         self.holder(node, r)
     }
     /// A held valid keyset of `e` (`Indexes::keysets`, from valid `keys.0` bodies, rotation
-    /// commits and compaction snapshots alike) publishes `digest` by an author holding `r` now.
+    /// commits and snapshots alike) publishes `digest` by an author holding `r` now.
     fn publishes(&self, r: Role, e: &Epoch, digest: &osis_keys::NamesDigest) -> bool {
         self.core.ix.keysets.get(&(self.thing, r, *e)).is_some_and(|k| k.names.iter().any(|(d, author)| d == digest && self.holder(author, r)))
     }

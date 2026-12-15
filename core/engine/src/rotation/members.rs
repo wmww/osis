@@ -683,7 +683,7 @@ fn hops(author: Tid, listed: &[Tid], t: &Tid) -> Vec<Tid> {
 
 /// Whether commit `c`'s grant write on holder `m` of `a` is taken in for keys here
 /// (`seal_role`): each box to `m` it wrote on `a` (`Indexes::sealed`: its held valid `secrets.0`
-/// part, or a compaction snapshot's copy) names keysets of `m` taken in (`Core::named_held`), and
+/// part, or a snapshot's copy) names keysets of `m` taken in (`Core::named_held`), and
 /// each left-out record for `m` its held valid `keys.0` part puts is taken in
 /// (`Indexes::out_causes`, `record_taken`). A part not held names nothing here: one with a box
 /// naming a keyset not taken in is kept (`retention::role_keeps`).

@@ -151,8 +151,8 @@ impl Proven {
     }
 }
 
-/// What binds a signature or tag to this connection (spec/wire.md §11.1 Static key,
-/// spec/sync-opens.md §3-§5): both Hello challenges and the listener's static key.
+/// What binds a signature or tag to this connection (spec/wire.md §11.1 Transport key,
+/// spec/sync-opens.md §3-§5): both Hello challenges and the listener's transport key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub dialer_challenge: [u8; 32],
@@ -252,7 +252,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// A session on a connection just up, with the listener's static key (the key dialed, or the
+    /// A session on a connection just up, with the listener's transport key (the key dialed, or the
     /// key of this node's listener that took it); queues Hello.
     pub fn new(conn: ConnId, peer: NodeKey, dialer: bool, rank: u8, listener_key: NodeKey, cx: &mut Cx) -> Session {
         let mut challenge = [0u8; 32];

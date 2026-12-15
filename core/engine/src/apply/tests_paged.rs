@@ -2149,7 +2149,7 @@ fn a_refusing_page_refuses_as_it_is_held() {
     }
 }
 
-/// spec/commits.md §4 (Examined again), every path
+/// spec/commits.md §4 (Judged again), every path
 /// a blob wait goes through: a page held in a transaction that fails at each store write in
 /// turn (the node closes and opens again), and a reload midway (the walks derived again from
 /// what is held): the fill goes on, one
@@ -2235,7 +2235,7 @@ fn a_fill_goes_on_past_failed_writes_and_reloads() {
     }
 }
 
-/// spec/commits.md §4 (Examined again), notes/sync-facade.md (Blob waits): every hold of a blob a
+/// spec/commits.md §4 (Judged again), notes/sync-facade.md (Blob waits): every hold of a blob a
 /// wait lacks wakes it, whatever path holds it. A commit waiting at node 3 for pages node 3 then
 /// holds by a write of its own (a forger's commit linking the pages that write makes: its root
 /// list taken from the same write in a copy of the world, spec/commits.md §4) is woken by that
@@ -2284,7 +2284,7 @@ fn an_own_write_holding_a_wanted_page_ends_the_wait() {
     assert!(!p.engine.pending().iter().any(|x| x.0 == y.id), "ended, nothing delivered: {:?}", p.engine.pending());
 }
 
-/// spec/commits.md §4 (Examined again), notes/sync-facade.md (Blob waits): a page a waiting
+/// spec/commits.md §4 (Judged again), notes/sync-facade.md (Blob waits): a page a waiting
 /// commit's walk already placed, then released here (any release: a purge, a rollback's undo),
 /// is wanted again once the walk's other pages are held (the judging finds it missing and walks
 /// the part afresh), and the commit applies when it comes. Fails with the walk taking the page as

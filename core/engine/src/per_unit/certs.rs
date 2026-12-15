@@ -207,7 +207,7 @@ impl Engine {
     /// chains), as `out`'s `role_records` and among its records. The evidence itself, records
     /// closed.
     fn role_records_into(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) -> Certs {
-        // a read of each role-class aspect's key alone, so a write elsewhere moves nothing here
+        // a read of each role aspect's key alone, so a write elsewhere moves nothing here
         let aks = osis_schema::core_types::ROLE_CLASS.into_iter().filter_map(|ak| Ak::new(ak).ok());
         let seeds: BTreeSet<(CommitId, Tid)> = aks.flat_map(|ak| self.core.ix.by_aspect.get(&(*g, ak)).into_iter().flatten().map(|(_, c)| (*c, *g)).collect::<Vec<_>>()).collect();
         let mut of = Certs::default();
@@ -421,7 +421,7 @@ impl Engine {
     }
 
     /// `t`'s current key commits (spec/sync-judgement.md §2 Current key commits): every held commit whose `keys.0` or
-    /// `actor.0` body on `t` has a write live in `t`'s state, a compaction snapshot among them. So
+    /// `actor.0` body on `t` has a write live in `t`'s state, a snapshot among them. So
     /// they rebuild both states whole: the newest keyset per role (concurrent ones included) with its box
     /// records, and whichever commits last wrote the other fields and `actor.0`.
     pub fn current_keys(&mut self, t: &Tid) -> Result<BTreeSet<CommitId>> {
@@ -537,7 +537,7 @@ fn current_in(tx: &mut crate::engine::Tx<'_>, t: &Tid, ak: &str) -> Result<BTree
     }).collect();
     let held: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*t, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
     let mut out: BTreeSet<CommitId> = held.iter().copied().filter(|c| live.contains(c) && tx.core.ix.commits.contains_key(c)).collect();
-    // a compaction snapshot holds its writes by their own stamps: current where its body holds one
+    // a snapshot holds its writes by their own stamps: current where its body holds one
     for c in held {
         let Some(m) = tx.core.ix.commits.get(&c).cloned() else { continue };
         if m.header.kind != osis_commit::Kind::RoleSnapshot {

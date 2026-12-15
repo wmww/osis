@@ -19,7 +19,7 @@ use std::sync::Arc;
 use crate::engine::Gives;
 use crate::retention::snapshot::Carried;
 
-/// Notes a held compaction snapshot of `(tid, ak)` with the frontiers and `Absorbed` its part
+/// Notes a held snapshot of `(tid, ak)` with the frontiers and `Absorbed` its part
 /// gives; what its body carries is noted once read (`note_carried`).
 pub(crate) fn note_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, ts: osis_base::Ts, id: &CommitId, (fr, abs, _): Gives) {
     // keyed by (`ts`, ID), so arrival order (a rebuild's is the store's) does not show
@@ -665,7 +665,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let mut j = joins(tx, &h, &id, blob, &parts, &valid)?;
     {
         let _s = osis_base::costs::span("apply: put_commit");
-        // role-class parts join whole: the record holds the parts read
+        // role parts join whole: the record holds the parts read
         tx.put_commit(&id, blob, &meta, Shred::No, h.kind.is_role().then(|| read.perm()))?;
     }
     note_held_rules(tx, &h, &id, &parts)?;
@@ -887,7 +887,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let late = parts.ais();
     let mut held_changed = note_created(tx, &h, &parts.whole)?;
     let grants = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str())));
-    // a late role-class part may change what perm reads of the commit: its grant writes or the
+    // a late role part may change what perm reads of the commit: its grant writes or the
     // role another part needs (`validity::add_role_commit`)
     let perm = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| osis_schema::core_types::is_role_class(a.ak.as_str())));
     validity::note_addenda(tx.core, &h, id, &parts.whole);

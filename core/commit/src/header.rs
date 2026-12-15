@@ -34,15 +34,15 @@ impl Kind {
     pub fn from_id(id: u64) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
     }
-    /// Deltas only on role-class aspects.
+    /// Deltas only on role aspects.
     pub fn is_role(self) -> bool {
         matches!(self, Kind::Role | Kind::RoleSnapshot)
     }
-    /// Carries own writes (a counter range); compaction snapshots do not.
+    /// Carries own writes (a counter range); snapshots do not.
     pub fn has_own_writes(self) -> bool {
         !self.is_compaction()
     }
-    /// Compaction snapshot.
+    /// Snapshot.
     pub fn is_compaction(self) -> bool {
         matches!(self, Kind::ContentSnapshot | Kind::RoleSnapshot)
     }
@@ -135,7 +135,7 @@ pub struct AspectEntry {
 
 /// The epoch a commit's section of its parts on a thing is sealed under (spec/wire.md §4
 /// `WriteEpoch`, in the thing's aspect group): a content commit's read write epoch, the sync
-/// epoch of a role commit writing the thing's `keys.0` or `secrets.0`, which its role-class parts
+/// epoch of a role commit writing the thing's `keys.0` or `secrets.0`, which its role parts
 /// there go under at every node. Named as the random epoch it derives from, of the
 /// last thing of `chain` (the thing itself where `chain` is empty), and its derivation list, per
 /// hop up the record chain the mint admin, nearest first.

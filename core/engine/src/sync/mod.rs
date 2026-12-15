@@ -281,7 +281,7 @@ pub struct BodyFacts {
     pub kept: bool,
     /// Wall ms from which a right holder may delete it at peers keeping S in a blind store once covered
     /// and dropped: `MAX_DRIFT` past the latest keep-at-least bound of its parts (0: at once;
-    /// spec/history.md §4 Keep at least, spec/sync-compaction.md §1).
+    /// spec/history.md §4 Keep bound, spec/sync-compaction.md §1).
     pub peer_delete_from: u64,
     /// Covered by a held valid snapshot under S; `None` while that cannot be judged yet. Not
     /// judged where `kept`, which decides first (`Some(false)`).

@@ -1,7 +1,7 @@
 //! Undo (spec/crdt.md §5 per encoding, spec/history.md §14 the rules): an undo commit's delta is ordinary writes chosen per write of the
 //! original delta, cancel per dot, so the aspect reads as before the commit where nothing but
 //! undos changed it since. Content removed or reset by the original comes from `before`, the
-//! state just before it as the node's kept history gives it; `restores` tells, by the writes'
+//! state just before it as the node's accessible history gives it; `restores` tells, by the writes'
 //! kinds, whether it needs any.
 
 use crate::error::Error;

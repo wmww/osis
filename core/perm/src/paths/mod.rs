@@ -92,7 +92,7 @@ pub struct GrantWrite {
 pub struct Delta {
     pub aspect: Ak,
     /// The role its aspect needs: write; admin for an admin-only aspect, `keys.0`,
-    /// `secrets.0` and a snapshot carrying one (spec/validity.md §2.6, Compaction snapshot).
+    /// `secrets.0` and a snapshot carrying one (spec/validity.md §2.6, Snapshot).
     pub needs: Role,
     /// Its purge author: an index into its members [author, A1..Ak, the thing] (spec/history.md
     /// §2 Purge author); past them, bad input.
@@ -104,9 +104,9 @@ pub struct Delta {
 pub enum DeltaClass {
     /// A content commit's delta.
     Plain,
-    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1.1).
+    /// A role part judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1.1).
     RoleClass,
-    /// A compaction snapshot's delta, carrying copies of these commits' writes on its thing and
+    /// A snapshot's delta, carrying copies of these commits' writes on its thing and
     /// aspect; a list naming the snapshot names them (spec/validity.md §2.6 Copies). `own`: marked
     /// as its author's own cover (spec/validity.md §2.6 Own cover).
     Snapshot { carries: Frontier, own: bool },
@@ -614,7 +614,7 @@ impl<S: Store> Paths<S> {
         self.facts.reached(ch)
     }
 
-    /// The held commits resting on (holder, target) (spec/validity.md §1.7 Frontier): those
+    /// The held commits resting on (holder, target) (spec/validity.md §1.7 List): those
     /// with a grant-class part resting on it or a delta stated along it.
     pub fn resting(&self, holder: &Holder, target: &Tid) -> BTreeSet<CommitId> {
         let mut out = self.timeline.resting(holder, target);

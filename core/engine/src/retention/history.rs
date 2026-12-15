@@ -9,7 +9,7 @@
 //! setting in force since its oldest dead write purged on replace; so leaving history is final,
 //! whatever is set later. Replaced settings are kept while the timeline needs them
 //! (`setting_kept_until`). A fixed-retention aspect has no setting: `ROLE_KEEP` after replaced for a
-//! role-class aspect or `addenda.0` (compactor policy), no history for `purge.0`.
+//! role aspect or `addenda.0` (compactor policy), no history for `purge.0`.
 
 use crate::engine::State;
 use crate::engine::Core;

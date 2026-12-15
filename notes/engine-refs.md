@@ -8,7 +8,7 @@ A row says exactly what the source's held state on that aspect holds: it changes
 - Store index tables, rebuildable: `node/refs to` (target-first, so one aspect's rows naming a target are one range, and whether a source holds a strong to a target is one seek per aspect referencing it) and `node/refs from` with counts. A strong and a weak from one source are two rows. No in-memory copy: an open loads nothing; a read is a prefix scan. An ephemeral aspect's rows are memory rows, as its state is.
 - Indexed: every aspect with a state, core aspects included (their references are weaks: backlinks that hold nothing, spec/data-model.md §9).
 - **Counted**: every strong and weak at any depth of a value as the state reads it (`Fragment::each_read_value`): a set's equal values once, visible list items, map keys, an enum's live case, at a position written in several encodings the slot the read chooses. A write the read hides holds none. Not counted: resets, flags, invalid writes, tids spelled in strings.
-- A durable signal's rows are what its held valid fires hold (spec/data-model.md §8 Known references); ephemeral fires are not indexed.
+- A durable signal's rows are what its held valid fires hold (spec/data-model.md §8 Backlinks); ephemeral fires are not indexed.
 
 ## Large values
 A link counts as the references of the value it reads as, once the node holds its chunks (spec/data-model.md §8 What counts). They are read when the link is first read by `(source, AK)` and kept in its `node/refs links` row with read counts (the state's and held history's), never read again; the row goes when both are 0. A missing blob leaves a wait row; storing that blob reads the link again. Equal large values are one value.

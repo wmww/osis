@@ -45,18 +45,18 @@ pub fn role_key_seed(role: RoleKey, secret: &Secret32) -> Secret32 {
     kdf(purpose, secret.expose(), &[])
 }
 
-/// Digest of an open: BLAKE3(canonical `[side, unit_tid, challenge, static_key]`) (spec/wire.md
+/// Digest of an open: BLAKE3(canonical `[side, unit_tid, challenge, transport_key]`) (spec/wire.md
 /// §11.2), `side` the signing side's (`by_listener`: 0 the dialer, 1 the listener), `challenge` the
 /// other side's Hello challenge. Invariant, as for `proof_digest`: an open signature made as one
 /// side verifies as no other, so a peer that copies this side's challenge into its own Hello
 /// cannot offer a signature it was sent back as its own (model ON_side).
-pub fn open_digest(by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32]) -> [u8; 32] {
-    let v = Value::List(vec![Value::uint(u64::from(by_listener)), Value::Bytes(unit_tid.as_bytes().to_vec()), Value::Bytes(challenge.to_vec()), Value::Bytes(static_key.to_vec())]);
+pub fn open_digest(by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], transport_key: &[u8; 32]) -> [u8; 32] {
+    let v = Value::List(vec![Value::uint(u64::from(by_listener)), Value::Bytes(unit_tid.as_bytes().to_vec()), Value::Bytes(challenge.to_vec()), Value::Bytes(transport_key.to_vec())]);
     *blake3::hash(&encode(&v)).as_bytes()
 }
 
 /// Digest of a connection proof (spec/wire.md §11.2): the prover's role, the verifier's Hello
-/// challenge and the listener's static key. Invariant: a proof made as one role cannot be accepted
+/// challenge and the listener's transport key. Invariant: a proof made as one role cannot be accepted
 /// in the other, and is bound to one challenge and one listener; so a peer that chooses or echoes
 /// a challenge gets no proof it can present as anyone but the prover, on any other connection.
 pub fn proof_digest(by_listener: bool, challenge: &[u8; 32], listener_key: &[u8; 32]) -> [u8; 32] {
@@ -65,14 +65,14 @@ pub fn proof_digest(by_listener: bool, challenge: &[u8; 32], listener_key: &[u8;
 }
 
 /// Open signature under `"osis v1 sync open"` by the side `by_listener`, over the other side's
-/// Hello challenge and the listener's static key.
-pub fn sign_open(key: &SigningSecret, by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32]) -> Signature {
-    key.sign(Domain::SyncOpen, &open_digest(by_listener, unit_tid, challenge, static_key))
+/// Hello challenge and the listener's transport key.
+pub fn sign_open(key: &SigningSecret, by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], transport_key: &[u8; 32]) -> Signature {
+    key.sign(Domain::SyncOpen, &open_digest(by_listener, unit_tid, challenge, transport_key))
 }
 
 /// Verifies an open signature as made by the side `by_listener` (the peer's, at the verifier).
-pub fn verify_open(key: &VerifyingKey, by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32], sig: &Signature) -> Result<(), Error> {
-    key.verify(Domain::SyncOpen, &open_digest(by_listener, unit_tid, challenge, static_key), sig)
+pub fn verify_open(key: &VerifyingKey, by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], transport_key: &[u8; 32], sig: &Signature) -> Result<(), Error> {
+    key.verify(Domain::SyncOpen, &open_digest(by_listener, unit_tid, challenge, transport_key), sig)
 }
 
 #[cfg(test)]
@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(pk(RoleKey::Write), expect.verifying_key());
     }
 
-    // spec/wire.md §11.2: an open signature binds unit, challenge and static key.
+    // spec/wire.md §11.2: an open signature binds unit, challenge and transport key.
     #[test]
     fn open_signature() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));

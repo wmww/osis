@@ -155,7 +155,7 @@ fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
 
 
 /// A keyed map removal or tombstone (a keyed entry record with a reset) outside the
-/// role-class aspects is malformed: an app map's key must not outlive its entry
+/// role aspects is malformed: an app map's key must not outlive its entry
 /// (spec/crdt.md §5.6).
 fn check_entry_keys(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
     if !osis_schema::core_types::is_role_class(ak) && f.keyed_resets() {

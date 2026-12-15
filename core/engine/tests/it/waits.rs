@@ -1068,7 +1068,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     (r, x, lp.peers[2].engine.get(&y, &ak("t:reg.0")).unwrap())
 }
 
-// spec/commits.md §4 (Unjudgeable; Examined again): a commit thrown out whole, one part awaiting
+// spec/commits.md §4 (Unjudgeable; Judged again): a commit thrown out whole, one part awaiting
 // its thing's record and another a reach, is examined again when the reach comes, whichever its
 // first reason names: the reachable part applies, the other waits for its record.
 #[test]
@@ -1082,7 +1082,7 @@ fn a_reach_wakes_a_commit_awaiting_a_record_too() {
     assert!(firsts.contains(&true), "a first reason naming x's record was reached: {firsts:?}");
 }
 
-// spec/commits.md §4 (Examined again: the clock reaching its expiry): a commit awaiting a record
+// spec/commits.md §4 (Judged again: the clock reaching its expiry): a commit awaiting a record
 // whose expiry passes is examined then, once; past it the clock wakes it no more, so no timer is
 // due for good.
 #[test]
@@ -1155,7 +1155,7 @@ fn an_applied_commits_part_joins_when_its_record_comes() {
     assert!(e.pending().is_empty(), "{:?}", e.pending());
 }
 
-// spec/commits.md §4 (Unjudgeable; Examined again): an applied commit with parts on two things
+// spec/commits.md §4 (Unjudgeable; Judged again): an applied commit with parts on two things
 // whose records are away: each part joins when its own record comes, whichever comes first.
 #[test]
 fn each_waiting_part_joins_at_its_own_record() {
@@ -1184,7 +1184,7 @@ fn each_waiting_part_joins_at_its_own_record() {
     }
 }
 
-// spec/commits.md §4 (Unjudgeable; Examined again), notes/sync-facade.md Blob waits: a
+// spec/commits.md §4 (Unjudgeable; Judged again), notes/sync-facade.md Blob waits: a
 // commit with a paged part whose pages are away and a part whose thing's record is away: the
 // record coming joins its part without decoding the paged part again (its walk still lacks
 // pages: none of its held pages read), and the pages coming join theirs. Fails with the paged

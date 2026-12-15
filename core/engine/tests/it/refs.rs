@@ -384,7 +384,7 @@ fn a_value_of_another_shape_leaves_no_references() {
     }
 }
 
-// spec/data-model.md §8 Known references: a fire's references go when it expires (held as its
+// spec/data-model.md §8 Backlinks: a fire's references go when it expires (held as its
 // own-gone leftover, with no state to strip)
 #[test]
 fn an_expired_fires_references_go() {

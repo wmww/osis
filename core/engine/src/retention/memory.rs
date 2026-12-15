@@ -240,7 +240,7 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
                     if !super::snapshot::drops_under(tx, s, &c, tid, ak)? {
                         continue;
                     }
-                    // kept history stays to its keep bound (spec/history.md §4), a waiting part
+                    // accessible history stays to its keep bound (spec/history.md §4), a waiting part
                     // to its wait's end (`bounds::cover_due`)
                     let keep = super::bounds::part_keep(tx, &c, tid, ak)?;
                     if !tx.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(tx.core, &c, m, ai, keep)) {

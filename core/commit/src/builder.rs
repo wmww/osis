@@ -56,7 +56,7 @@ pub struct CommitBuilder {
     pub aspects: Vec<AspectWrite>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 Frontier).
+    /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 List).
     pub frontier: Option<std::sync::Arc<[CommitId]>>,
     /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry): given when taken before the build (a rotation's
     /// departs mark names it), else drawn at build.

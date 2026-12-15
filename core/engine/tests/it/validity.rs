@@ -293,7 +293,7 @@ fn equivocation_under_snapshot_dot_reads_snapshot_copy() {
     }
 }
 
-// spec/validity.md §1.7 Frontier, §2.6: Alice removes Bob holding his compacted tag and his
+// spec/validity.md §1.7 List, §2.6: Alice removes Bob holding his compacted tag and his
 // uncompacted register write: her frontier lists both, compacted or not; both stay, at Alice
 // and at a fresh node that never gets the compacted commit (the snapshot vouches for it).
 #[test]
@@ -4283,7 +4283,7 @@ fn a_split_commit_with_its_aspect_list_by_link_waits_for_it() {
     lp.peers[0].engine.check_index();
 }
 
-// spec/history.md §2 (The right); notes/path-form.md, Whom a write is by (the one purge author, in the clear),
+// spec/history.md §2 (Who may purge); notes/path-form.md, Whom a write is by (the one purge author, in the clear),
 // notes/path-form.md Per consumer: a purge request is judged alike in both path forms: Bob purges
 // his own write on D (through H, purgeable by its author) alone (one path, `[H]`) and beside a write
 // of P (split). At every node the outcome is the same in either form: his write goes; Alice's

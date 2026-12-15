@@ -7,7 +7,7 @@ use osis_base::Ts;
 use osis_schema::core_types::{is_addenda, is_role_class, RetentionEntry};
 use osis_schema::{AspectDefaults, History, PurgeBy};
 
-/// The fixed purge-by of role-class deltas: `admin` (each node keeps a replaced one
+/// The fixed purge-by of role parts: `admin` (each node keeps a replaced one
 /// `ROLE_KEEP`, `role_kept`).
 pub const ROLE_PURGE_BY: PurgeBy = PurgeBy::Admin;
 
@@ -29,13 +29,13 @@ pub fn destroying_request(ak: &str) -> bool {
     ak == PURGE
 }
 
-/// Role-class aspects and `addenda.0`: fixed `ROLE_PURGE_BY`, each replaced delta kept
+/// Role aspects and `addenda.0`: fixed `ROLE_PURGE_BY`, each replaced delta kept
 /// `ROLE_KEEP` after replaced.
 pub fn role_kept(ak: &str) -> bool {
     is_role_class(ak) || is_addenda(ak)
 }
 
-/// Fixed purge-by of an AK, if it has one (role-class aspects, `addenda.0`, `purge.0`): no
+/// Fixed purge-by of an AK, if it has one (role aspects, `addenda.0`, `purge.0`): no
 /// setting governs it.
 pub fn fixed_purge_by(ak: &str) -> Option<PurgeBy> {
     if destroying_request(ak) {
@@ -72,7 +72,7 @@ pub fn entry_fits(e: &RetentionEntry) -> bool {
     history && e.expires.is_none_or(|d| d > 0 && d < FOREVER)
 }
 
-/// Purge-by of a compaction-snapshot delta (spec/history.md §2): an aspect of fixed retention
+/// Purge-by of a snapshot delta (spec/history.md §2): an aspect of fixed retention
 /// keeps its fixed one; any other is `writer` (its history is the thing's setting).
 pub fn snapshot_purge_by(ak: &str) -> PurgeBy {
     fixed_purge_by(ak).unwrap_or(PurgeBy::Writer)

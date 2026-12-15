@@ -1237,7 +1237,7 @@ fn dropped_frontier(k: usize) -> (usize, usize, u64) {
     (f.commits.len(), osis_base::encode(&f.to_value()).len(), links)
 }
 
-// spec/validity.md §1.7 Frontier (a commit is listed whether A still holds its body, dropped it
+// spec/validity.md §1.7 List (a commit is listed whether A still holds its body, dropped it
 // or compacted it): a node holding a writer's work only through k and 10k dropped snapshots lists each in its
 // lowering frontier by ID: linear, at most 40 B per snapshot. Writing them reads cover chain
 // links linearly in k (spec/validity.md §2.6: a drop as covered stands while its chain carries

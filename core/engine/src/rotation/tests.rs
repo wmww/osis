@@ -1030,7 +1030,7 @@ fn snapshot_keyed_without_removal() {
     withheld_then_arrives(&mut lp, 3, g, e, &all, &r_s);
 }
 
-// spec/keys.md §9 (Established: a held valid rotation commit or compaction snapshot keying e):
+// spec/keys.md §9 (Established: a held valid rotation commit or snapshot keying e):
 // admin B (1), removed by A (0) unaware, removes reader C (2), rotating to e, and compacts
 // `secrets.0`. Both turn invalid once A's removal arrives; e was established at B by them alone,
 // so it is not any more, as at a rebuild (one valid base gone takes its keying with it).
@@ -2098,7 +2098,7 @@ fn withdrawn_epoch_content_reaches_its_box_holders_only() {
     }
 }
 
-// spec/keys.md §9 (A `secrets.0` compaction snapshot leaves out every live box: at epochs not
+// spec/keys.md §9 (A `secrets.0` snapshot leaves out every live box: at epochs not
 // established, names aside), spec/history.md §5: a withdrawn epoch (names unmet at every holder of
 // its secret) keeps its boxes in `secrets.0` for good, and they are carried (names aside), so its
 // holders cover and drop them. Invariant: a holder compacts, drops the covered bodies and still reads what

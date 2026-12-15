@@ -139,11 +139,11 @@ fn part_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize) -> Result<
     })
 }
 
-/// Whether part `ai` of `c` on `(tid, ak)` is in kept history at wall ms `now`: a write of it in
+/// Whether part `ai` of `c` on `(tid, ak)` is in accessible history at wall ms `now`: a write of it in
 /// the aspect's read (`delta_live`: its own writes, never another part's of its body, which keeps
 /// the bytes, not this part's listing) or kept by its own aspect's history
 /// (`body_history_keep`). By headers and the state alone.
-pub(crate) fn in_kept_history(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
+pub(crate) fn in_accessible_history(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
     let Some(written) = tx.core.ix.commits.get(c).filter(|m| m.aspect(tid, ak).is_some()).map(|m| m.view.ts) else { return Ok(false) };
     if crate::retention::history::of(tx.core, tid, ak).kept_whenever_replaced(written, now) {
         return Ok(true);
@@ -205,7 +205,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
         Here::Dropped => false,
         _ if !valid => true,
         Here::Purged(_) => now < purged_keep(tx.core, c, ai),
-        _ => in_kept_history(tx, c, &tid, &ak, now)?,
+        _ => in_accessible_history(tx, c, &tid, &ak, now)?,
     };
     Ok(kept.then_some((valid, here)))
 }

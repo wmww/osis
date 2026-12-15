@@ -92,7 +92,7 @@ fn shared_by_x() -> (World, Id, Id, Id, Id) {
     (w, gs, kc, r, later)
 }
 
-// spec/validity.md §1.7 (Frontier: nothing but the frontier decides what X's writes before T
+// spec/validity.md §1.7 (List: nothing but the frontier decides what X's writes before T
 // survive): X's grant H's removal does not list falls, with K's writes resting on it, whoever else
 // received it; listed, it stands.
 #[test]

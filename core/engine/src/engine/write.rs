@@ -261,7 +261,7 @@ pub(crate) fn required_role(ak: &str) -> Role {
     }
 }
 
-/// The role a compaction snapshot of `ak` needs (spec/validity.md §2.6): the strictest any
+/// The role a snapshot of `ak` needs (spec/validity.md §2.6): the strictest any
 /// write it carries could need, so admin for `keys.0` and `secrets.0` (admin keysets,
 /// admin boxes and tombstones), else the aspect's role.
 pub(crate) fn snapshot_role(ak: &str) -> Role {
@@ -710,7 +710,7 @@ fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::
 
 /// What a role commit gives of a thing's sync epochs (spec/crypto.md §4 Who wraps under what):
 /// the epochs its `secrets.0` part boxes and its `keys.0` part writes a keyset of, and the epochs
-/// those keysets list. A compaction snapshot gives the thing's current sync epochs, whose boxes
+/// those keysets list. A snapshot gives the thing's current sync epochs, whose boxes
 /// and keysets it carries.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Gives {
@@ -744,7 +744,7 @@ impl Gives {
     }
 }
 
-/// The sync epoch a role commit's role-class parts on thing `t` are sealed under, named in its
+/// The sync epoch a role commit's role parts on thing `t` are sealed under, named in its
 /// group (spec/wire.md §4 `Group`, spec/crypto.md §4 Who wraps under what): where it gives sync
 /// epochs (`gives`), of the epochs they supersede the newest whose roles secret this node holds
 /// (else the newest), so a recipient opens it with what it held before; where they supersede
@@ -996,7 +996,7 @@ pub(crate) fn settle(core: &Core, memory: bool, kind: Kind, ts: Ts, tid: &Tid, a
         osis_commit::retention::EPHEMERAL_PURGE_BY
     } else {
         match kind {
-            // a compaction snapshot's own (`Engine::snapshot`), never from schema defaults
+            // a snapshot's own (`Engine::snapshot`), never from schema defaults
             Kind::ContentSnapshot | Kind::RoleSnapshot => r.unwrap_or_else(|| osis_commit::retention::snapshot_purge_by(ak.as_str())),
             // a hostile test writer writes the purge-by it is told
             _ => match r.filter(|_| core.skip_writer_rules) {

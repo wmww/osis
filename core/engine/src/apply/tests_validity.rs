@@ -349,7 +349,7 @@ mod tests {
             assert_eq!(lp.peers[0].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{what}");
         }
     }
-    // spec/permissions.md §1.1 (The role-class aspects of a thing), spec/keys.md
+    // spec/permissions.md §1.1 (The role aspects of a thing), spec/keys.md
     // §1 Actors: an `actor.0` write by a writer is invalid and makes nothing an actor; an
     // admin's is valid. Failed when `actor.0` needed write, as other aspects do.
     #[test]

@@ -5,7 +5,7 @@
 //!
 //! A thing is forgotten when it is one of the things just lost and neither the
 //! node nor a held link key may read it now. Of a forgotten thing only what a blind store opens
-//! stays: the role-class aspects but `secrets.0` (grants, public keysets, units). Everything
+//! stays: the role aspects but `secrets.0` (grants, public keysets, units). Everything
 //! else goes, shredded, headers alone included:
 //! aspect units (state, tables), the deltas in commit
 //! records (a commit left with no part is deleted, so a re-grant fetches it again; the others
@@ -16,7 +16,7 @@
 //! ciphertexts.
 //!
 //! Forgetting a local copy (spec/sync-set.md §3) goes the same
-//! way for the things named, whose secrets stay: `secrets.0` stays with the role-class aspects,
+//! way for the things named, whose secrets stay: `secrets.0` stays with the role aspects,
 //! so the thing reads again once synced, and what arrives again counts as never received.
 //!
 //! A kept copy (spec/keys.md §16, Retain) goes the same way but for its content, which stays
@@ -33,7 +33,7 @@ use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether a part on `ak` is a certificate (spec/history.md §12 What a held thing needs): the
-/// record or a role-class part, `secrets.0` included.
+/// record or a role part, `secrets.0` included.
 pub(crate) fn certificate(ak: &Ak) -> bool {
     ak.as_str() == "created.0" || osis_schema::core_types::is_role_class(ak.as_str())
 }
@@ -45,7 +45,7 @@ pub(crate) enum Scope<'a> {
     Lost(&'a BTreeSet<Tid>),
     /// These things' local copies, their secrets kept.
     Local(&'a BTreeSet<Tid>),
-    /// These things whole, role-class aspects and secrets included: nothing held needs them
+    /// These things whole, role aspects and secrets included: nothing held needs them
     /// (`retention::needed`).
     Whole(&'a BTreeSet<Tid>),
 }

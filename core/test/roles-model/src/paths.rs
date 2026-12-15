@@ -1887,7 +1887,7 @@ pub struct Right {
 
 impl Right {
     /// Whether part `q`, holding these roles, holds a right over delta `d` (spec/history.md §2
-    /// The right): `admin` over any; `write` over one purgeable by `writer`, or by
+    /// Who may purge): `admin` over any; `write` over one purgeable by `writer`, or by
     /// `author_or_admin` where `q`'s chain holds `d`'s purge author.
     fn over(self, w: &World, rules: &Rules, q: Id, d: Id) -> bool {
         let on_chain = || !rules.purge_chain || w.chain(q).contains(&w.purge_author(d));

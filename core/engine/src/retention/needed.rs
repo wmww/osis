@@ -1,6 +1,6 @@
 //! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
 //! needs, spec/sync-judgement.md §2 Evidence of a unit; `Holding`, the one rule a pass end and a release both judge
-//! by): its certificates alone (its record, its role-class parts, its secrets)
+//! by): its certificates alone (its record, its role parts, its secrets)
 //! while something held needs it, never its content, whether or not it was ever in the
 //! node closure; nothing once nothing does. So another account's chain (its record, its `keys.0`
 //! commits) and a released thing's record and role-class state stay only while needed. Its certificates stay while a thing that needs it is kept: one in the node closure whose
@@ -299,7 +299,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<Vec<(Tid, Fate)>> {
 pub(crate) enum Holding {
     /// All of it: in the node closure or leaving it and not released yet, or a retained copy.
     Whole,
-    /// Its certificates alone (its record, role-class parts and secrets, `forget::content`
+    /// Its certificates alone (its record, role parts and secrets, `forget::content`
     /// not): a held thing needs it, or an own self-removal from it waits to be sealed.
     Certificates,
     /// Nothing: it goes whole, with `reached`, every thing needing it (`search`).

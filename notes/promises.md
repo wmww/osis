@@ -24,7 +24,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - [least-role] **A role through a chain is the least role of the chain** (Permissions): holds for judging (roles-model `paths`, osis-perm differentials); broken for reading where things hold roles on each other (mutual-holders-read-one-way).
 - [common-synced] **Connected nodes sync what they have in common; a thing comes with the part of its closure it reads** (Sync): holds (every thing synced under its own thing unit by all its readers, spec/sync-set.md §2).
 - [edits-merge] **Edits merge with no user intervention, recursively** (Data merging; spec/crdt.md §1): holds (crdt-model differential).
-- [commit-any-parts] **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/validity.md §1.7 Frontier, Bound: such a removal "cannot be written"; removal-list-cost).
+- [commit-any-parts] **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/validity.md §1.7 List, Bound: such a removal "cannot be written"; removal-list-cost).
 
 ## Forks (vision/forks.md)
 - [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; reads and writes of a pending thing, and of what it holds roles on, fail** (The fork concept; User interaction; Indirect effects): holds, except that choosing R does not yet decide the lowerings that cannot stand beside it (notes/forks.md, Pending and ending).

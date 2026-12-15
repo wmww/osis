@@ -170,7 +170,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
 /// (`pins`). Boxes decide nothing: an epoch is relied on only for what its rotator held.
 ///
 /// Invariant: what covers a departure is unforgeable by the departed party. A history entry
-/// counts only as the keyset body (a rotation commit's, or a compaction snapshot's) that
+/// counts only as the keyset body (a rotation commit's, or a snapshot's) that
 /// publishes its names' digest, and only while that body's author, and for the entry's own
 /// departure its rotation commit's author, holds the role: a leaver holding the secret can write
 /// entries, backdate a rotation naming its own self-removal, or rotate in the self-removal

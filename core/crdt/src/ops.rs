@@ -33,7 +33,7 @@ impl Writer {
         let lo = lo.max(1);
         Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new(), seen: Vec::new() }
     }
-    /// Whether map removals carry the removed record's key (role-class aspects only,
+    /// Whether map removals carry the removed record's key (role aspects only,
     /// §5.6); else a removal is the dot's key-erased record.
     pub fn keyed_removals(mut self, on: bool) -> Writer {
         self.keyed = on;

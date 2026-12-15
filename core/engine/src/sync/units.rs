@@ -1437,7 +1437,7 @@ impl Engine {
     }
 
     /// Whether unit `u`'s scope is known whole here: no thing in it holds a part that may hold a
-    /// strong as a header only (spec/sync-judgement.md §3). A role-class part holds none
+    /// strong as a header only (spec/sync-judgement.md §3). A role part holds none
     /// (spec/data-model.md §9): a stub's `secrets.0`, unopened with no sync secret, settles it.
     pub fn unit_settled(&mut self, u: &crate::sync::Unit) -> Result<bool> {
         let unit = self.scope(u)?;

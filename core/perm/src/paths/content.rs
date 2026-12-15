@@ -237,7 +237,7 @@ pub(super) struct CommitFacts {
 #[derive(Clone)]
 pub(super) struct Facts<S> {
     mint: Map<Tid, Holder>,
-    /// The held role commits (a commit with a role-class part).
+    /// The held role commits (a commit with a role part).
     commits: Map<CommitId, Arc<CommitFacts>>,
     /// Per commit, the frontiers (grant writes) naming it.
     named: SetMap<CommitId, WriteId>,

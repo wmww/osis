@@ -215,7 +215,7 @@ impl Fragment {
     /// it: a reset pruned it. A record lacking its creation otherwise may still show (the creation
     /// may arrive, or turn valid), and one holding it does not hold it dead. Below a record it resets nothing more (that reset
     /// takes it all). An enum's payloads of a case not current are no such thing: any case write
-    /// stamped between the enum's reset and theirs shows them. Not for role-class aspects (a
+    /// stamped between the enum's reset and theirs shows them. Not for role aspects (a
     /// removal there names its key).
     pub fn sweep(&self, r: &Stamp, reflected: &dyn Fn(&Dot) -> bool) -> Option<Fragment> {
         let mut cx = SweepCx { r, reflected, view: None, path: Vec::new() };

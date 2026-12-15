@@ -209,7 +209,7 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
             let (mut stands, on) = osis_base::memo::unrecorded(|| judged(&mut Judge::of(tx), id));
             // an examination decided on its verdict as it began: what it left stored is recorded
             // as judged then, so an input its own acts moved since (a part applying, a role
-            // moving) differs from it and the copy is examined again
+            // moving) differs from it and the copy is judged again
             if let (Some(Stands::Waits { expired, head, parts }), Stands::Waits { parts: stored, .. }, false) = (seen, &stands, fault) {
                 let kept: BTreeSet<usize> = stored.iter().map(|(ai, _)| *ai).collect();
                 stands = Stands::Waits { expired, head, parts: parts.into_iter().filter(|(ai, _)| kept.contains(ai)).collect() };

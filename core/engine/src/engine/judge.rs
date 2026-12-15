@@ -273,7 +273,7 @@ impl<'j, 'a> Judge<'j, 'a> {
         self.st.time.reached(t)
     }
 
-    /// Whether a received commit at `ts` is parked for drift (`apply::drifts`).
+    /// Whether a received commit at `ts` is ahead of the clock (`apply::drifts`).
     pub(crate) fn drifts(&self, ts: osis_base::Ts) -> bool {
         crate::apply::drifts(self.st, ts)
     }

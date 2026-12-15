@@ -118,7 +118,7 @@ osis-perm holds one walk, `paths`; `Grant` carries `may_grant: bool`.
 What the engine reads short of spec/permissions.md, each to finish against the model:
 - a snapshot's `stated` is empty in the reading, and a copy (`Content::Copied`) is held invalid: no copy verdicts (Snapshot carries, below, gives what a list naming it names);
 - the engine places a grant write among its own commit's by the grants of its own thing's stated path alone, where the walk reads those of every thing the commit writes (a record grant down to another thing written: issues/stated-path-certificates.md, Wait order by one thing's path);
-- could hold (spec/history.md §2 Could hold the right) is read by `retention::purge::authors_could` from roles of any validity at any time, not along the request's stated path;
+- could hold (spec/history.md §2 Could ever purge) is read by `retention::purge::authors_could` from roles of any validity at any time, not along the request's stated path;
 - a lowering by an admin its own reading has lowered (a counter-removal) makes no cascade first (`Engine::trusting` reads its rotation in a trial): its boxes to holders whose own rotation is due go at their old keysets, stale until re-sealed;
 - sides: `Engine::forks` clones the timeline per call;
 - `rotation::members::keyless_in` runs over the whole timeline at every grant change;

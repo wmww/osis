@@ -782,7 +782,7 @@ fn may_grant_power() {
     assert_eq!(rot.commits.len(), 1);
 }
 
-// notes/removal.md; spec/validity.md §1.7 Frontier, §2.1: the lowerer's frontier,
+// notes/removal.md; spec/validity.md §1.7 List, §2.1: the lowerer's frontier,
 // from its receipt record, keeps the edits it received and drops the lowered holder's edits
 // it never saw (made before) and those made after.
 // spec/validity.md §1.7 (frontier received)
@@ -834,7 +834,7 @@ fn mutual_removal() {
     assert!(!r.contains_key(&pa) && r.contains_key(&pb), "peer 1: {r:?}");
 }
 
-// spec/validity.md §1.7 Frontier: the remover's frontier lists the writes on its own path by
+// spec/validity.md §1.7 List: the remover's frontier lists the writes on its own path by
 // commit ID. C grants D (Bob never gets it), then grants Bob admin (Bob gets only that, so C's
 // counters are not contiguous at Bob); Bob removes C: his own grant stays covered, so the
 // removal stands, while C's grant of D drops.
@@ -879,7 +879,7 @@ fn frontier_ids(lp: &mut LocalPeer, i: usize, c: &CommitId) -> BTreeSet<CommitId
     h.frontier.as_deref().expect("a frontier").iter().copied().collect()
 }
 
-// spec/validity.md §1.7 Frontier (forging a write on the remover's path): C granted Bob admin; Bob removes C
+// spec/validity.md §1.7 List (forging a write on the remover's path): C granted Bob admin; Bob removes C
 // without having received anything else of C's; C, with a lagging clock, then writes Bob's
 // grant with an `until` stamped before the removal. Bob's frontier lists his grant but not the
 // forgery: it drops, Bob keeps admin and C stays removed.
@@ -914,7 +914,7 @@ fn grantor_cannot_backdate_removers_grant() {
     }
 }
 
-// spec/validity.md §1.7 Frontier (at R's point): C rewrites Bob's admin grant with a ts
+// spec/validity.md §1.7 List (at R's point): C rewrites Bob's admin grant with a ts
 // ahead of everyone's clock (within MAX_DRIFT) after granting it; Bob then removes C. His
 // frontier lists both writes on his chain, so the removal stands either way.
 #[test]
@@ -950,7 +950,7 @@ fn future_stamped_setter() {
     }
 }
 
-// spec/validity.md §1.7 Frontier: the frontier lists the received commits resting on the
+// spec/validity.md §1.7 List: the frontier lists the received commits resting on the
 // lowered hop, the grant the remover's own authority comes through among them. C grants Y admin
 // (W1, resting on C's grant), Y grants Bob admin (resting on Y's, not listed: the lowering puts
 // nothing of it in question); Bob holds W1 only as a certificate and never got C's earlier grant
@@ -1792,7 +1792,7 @@ fn link_key_writes_commit_form() {
     }
 }
 
-// spec/validity.md §1.7 Frontier; spec/data-model.md §6: a lowering's frontier above `CHUNK_THRESHOLD`
+// spec/validity.md §1.7 List; spec/data-model.md §6: a lowering's frontier above `CHUNK_THRESHOLD`
 // goes by link; a node holding the lowering waits for the frontier's blobs, then judges the
 // lowered writer's covered writes by it (valid, not dropped as by an empty frontier), holding
 // one copy of its IDs.
@@ -1949,7 +1949,7 @@ fn a_reading_only_sync_secret_proves_an_open() {
     assert_eq!(lp.peers[0].engine.credential_epoch(&osis_engine::sync::Unit::thing(d), Some(&held.sync_pk), None).unwrap(), Some((Role::Sync, e)), "an open by it is outdated at its epoch");
 }
 
-// spec/validity.md §1.7 Frontier (commit IDs only, never counters): a lowerer lists C's held
+// spec/validity.md §1.7 List (commit IDs only, never counters): a lowerer lists C's held
 // edit by its commit ID, whatever thing it is under.
 #[test]
 fn frontier_lists_commit_ids() {
@@ -2482,7 +2482,7 @@ fn rekey_reaches_thing_below() {
     assert_eq!(sealed_write(&mut lp, 2, t, "member"), BTreeSet::from([0]));
 }
 
-// spec/validity.md §1.7 Frontier, spec/history.md §2: an admin lowerer lists every received commit of the lowered
+// spec/validity.md §1.7 List, spec/history.md §2: an admin lowerer lists every received commit of the lowered
 // writer, whatever its purge-by and whoever's snapshot covers it; each stays valid.
 #[test]
 fn frontier_lists_covered_deltas_of_every_purge_by() {

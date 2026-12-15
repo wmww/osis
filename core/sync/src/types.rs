@@ -53,7 +53,7 @@ impl ConnId {
     }
 }
 
-/// A peer's authenticated static key (spec/sync-transport.md §1): the dialed node's dialable
+/// A peer's authenticated transport key (spec/sync-transport.md §1): the dialed node's dialable
 /// key, or a dialer's ephemeral one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeKey(pub [u8; 32]);

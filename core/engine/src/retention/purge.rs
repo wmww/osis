@@ -2,7 +2,7 @@
 //! to two: does it name a delta (`names`), and does it have the right? The right has two readings:
 //! `holds_right` by the role timeline, which what a request drops follows (`stands`,
 //! `rejudge_purges`), and `authors_could`, by roles of any validity at any time, for what must not
-//! turn on arrival (`could_stand`). A header never names role-class deltas (`Header::validate`).
+//! turn on arrival (`could_stand`). A header never names role parts (`Header::validate`).
 
 use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, unstrip, writes_of};
 use crate::engine::Owned;
@@ -99,7 +99,7 @@ pub(crate) fn destroys(item: &PurgeItem) -> bool {
     matches!(item, PurgeItem::Aspect { ak, .. } if ak.as_str() == osis_commit::retention::CREATED)
 }
 
-/// Whether commit `pc` (header `p`: a purge request or a compaction snapshot) holds the right over
+/// Whether commit `pc` (header `p`: a purge request or a snapshot) holds the right over
 /// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its right as the
 /// walk judges it along the path it states for the thing (admin; write where the delta's
 /// purge-by is `writer`, or `author_or_admin` with the delta's purge author on its path), a
@@ -124,7 +124,7 @@ struct Right {
     purge_author: Tid,
 }
 
-/// The role a request (or a compaction snapshot) holds on one `(thing, aspect)` it may drop
+/// The role a request (or a snapshot) holds on one `(thing, aspect)` it may drop
 /// deltas of, whatever the delta (spec/history.md §2): admin, write or none. Which deltas it
 /// gives the right over follows from the delta's purge-by and purge author alone (`gives`), so a
 /// right moves only as this does: what the rights table follows (`Rights`).
@@ -185,7 +185,7 @@ fn view_of(core: &State, p: &Header, pc: &CommitId) -> Arc<crate::engine::View> 
 }
 
 /// The grade commit `pc` (header `p`) holds on `(tid, ak)` (spec/history.md §2): none while void;
-/// a compaction snapshot its author's role on `tid` just before its key while its part there is
+/// a snapshot its author's role on `tid` just before its key while its part there is
 /// valid; a request its right as the walk judges its item there along the path it states for
 /// the thing (`judge_right`: a point query over what is held, the request held yet or not; a
 /// writer checks its own before it applies, its split paths opened by the roles secrets it

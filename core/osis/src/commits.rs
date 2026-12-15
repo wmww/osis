@@ -357,7 +357,7 @@ impl ReadOnly {
     }
 
     /// The commit `undo` of `scope` would revert now: none or one. Fails as `undo` would
-    /// (`NotUndoable`: it needs content not in kept history, or it would write nothing;
+    /// (`NotUndoable`: it needs content not in accessible history, or it would write nothing;
     /// nothing older instead), so a UI can disable its Undo by it.
     pub fn undo_target(&self, scope: &Scope) -> Result<Option<Commit>> {
         self.target(scope, false)
@@ -556,7 +556,7 @@ pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: Ti
 /// Why a commit cannot be reverted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotUndoableReason {
-    /// Reverting it needs content not in kept history (the thing's `retention^.0` setting): what
+    /// Reverting it needs content not in accessible history (the thing's `retention^.0` setting): what
     /// it wrote itself, or what it replaced (a register or value set), with no history kept or
     /// past its keep bound, or purged. Alike on every node, whatever is still held.
     NotKept,

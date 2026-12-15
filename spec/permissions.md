@@ -21,8 +21,8 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 - **Role grant** (**grant**): a record (holder, target, value), stored on the target in `roles.0`, keyed by the holder (spec/data-model.md §9). What it reaches beyond its target follows from paths (§1.4).
 - A grant write whose holder is its target is not applied (spec/validity.md §1).
 - A strong (spec/data-model.md §8) grants no role on its target, and removing one removes none.
-- A **role commit** (spec/commits.md §2) carries writes of **role-class aspects** (spec/data-model.md §9).
-- The role-class aspects of a thing are written only by its admins, whatever other role a node holds, except may-grant grants, self-removals and finalizes (§2.3), and what rotations and re-seals write into `secrets.0` and `keys.0` (spec/keys.md §4 Boxes).
+- A **role commit** (spec/commits.md §2) carries writes of **role aspects** (spec/data-model.md §9).
+- The role aspects of a thing are written only by its admins, whatever other role a node holds, except may-grant grants, self-removals and finalizes (§2.3), and what rotations and re-seals write into `secrets.0` and `keys.0` (spec/keys.md §4 Boxes).
 - The **role timeline** (spec/validity.md §1) orders grant writes. The **roster** apps read from `roles.0` is the timeline's final state, not the CRDT join of the stored deltas.
 
 ### 1.2 Signing keys and the public
@@ -66,7 +66,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 ### 1.5 Close
 A thing holds no role from its close on, and nothing gives it one again.
 - A thing G **closes** at its destruction (spec/history.md §11) or its un-making (spec/keys.md §1 Actors), whichever is first: its record's `expires`, or the earliest **closing part** of G the timeline applies (spec/validity.md §1).
-- A **closing part** is a part on G writing `actor.0` false, or a request on `created.0` (spec/history.md §11 Destruction). It is grant-class (spec/validity.md §1): it rests on its path, applies where every grant of its path gives admin, and is put in question and dropped as any grant-class part; it carries no frontier and puts nothing in question. A closing part the settled walk drops closes nothing.
+- A **closing part** is a part on G writing `actor.0` false, or a request on `created.0` (spec/history.md §11 Destruction). It is grant-class (spec/validity.md §1): it rests on its path, applies where every grant of its path gives admin, and is put in question and dropped as any grant-class part; it carries no list and puts nothing in question. A closing part the settled walk drops closes nothing.
 - From its close G holds no role: every grant G holds, the record grants naming it mint admin among them, gives nothing at a `ts` after the close (`wall_ms(ts) >= expires`, or a `ts` greater than the closing part's), whatever is written on it later. Every rule reads a grant so: paths, the roster and the keys' grants (spec/validity.md §1.6 Settling), effective roles.
 - A close changes no grant's value: the next explicit write on such a grant is judged against the grant as restored (spec/validity.md §1), as after an `until` passing, so its list decides which writes stamped before the close stand.
 
@@ -86,13 +86,13 @@ A grant write sets one holder's grant on a thing; an explicit write needs admin 
 - Every grant write resets the holder's **current entry**: the entry created by the grant write in force on that grant in its writer's walk (spec/validity.md §1: the last applied write on it, where that put an entry), whatever the `roles.0` state holds of it.
 - A grant or change also writes a new entry holding the whole grant (spec/crdt.md §5.6 `put_new`).
 - A removal of a holder with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the holder at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). Its creation is that delta, so it is never waited for. A removal of an absent grant is a grant write too.
-- A `roles.0` delta writing inside an entry it does not create is bad input (judged from the delta and its header: the entry's dot is outside the delta's own dots). One putting a value that reads as no grant is bad by itself (spec/commits.md §4), and so applies nothing, its entry resets included.
+- A `roles.0` delta writing inside an entry it does not create is bad input (judged from the delta and its header: the entry's dot is outside the delta's own dots). One putting a value that reads as no grant is bad input too (spec/commits.md §4 Judged alone): it applies nothing, its entry resets included.
 - A reset names the write it ends: its entry's creation. A reset carrying another key than its entry's creation removes no grant (spec/crdt.md §5.6).
 - **Waiting**: a role commit with a removal (a write leaving the holder no grant for keys: none, or `until` 0) resetting an entry whose creation the reader does not hold applies none of its grant writes until that creation is held; where the creation never arrives, it never applies there. A reset beside a put of a live grant for its key decides nothing (the put sets the grant) and is not waited for. A commit's grant writes apply together or not at all.
 
 ### 2.2 Values
 - A grant's value is a role and the fields below; the timeline reads them (spec/validity.md §1).
-- **`until`**: the grant counts as removed from `wall_ms(t) >= until`. A grant with an `until` carries **`retain`**: whether its `until` passing says retain (spec/keys.md §16 Retain), as its writer wants, else as the thing's **default** when written: `retain` of its current `retention^.0` setting (spec/history.md §3 Timeline). A reader reads `retain` only beside an `until`.
+- **`until`**: the grant counts as removed from `wall_ms(t) >= until`. A grant with an `until` carries **`retain`**: whether its `until` passing says retain (spec/keys.md §16 Retain), as its writer wants, else as the thing's **default** when written: `retain` of its current `retention^.0` setting (spec/history.md §3 In force). A reader reads `retain` only beside an `until`.
 - **May-grant flag** (`may_grant`): whether its holder may add new holders up to the grant's role (§2.3 May-grant grant).
 - **`floor`**: a grant **without history** carries the n of the read rotation its commit makes (spec/keys.md §8 Without history); its holder reads the current state (snapshots, spec/keys.md §17 Granted without history) and is handed no commit written before it. A change of the grant keeps its `floor` unless its writer shows history (a grant with history, at its author's floor). A grant without history is written by an admin of the target, to a holder holding no role on it.
 - A removal says **retain or erase** (spec/keys.md §16 Retain):
@@ -102,11 +102,11 @@ A grant write sets one holder's grant on a thing; an explicit write needs admin 
 
 ### 2.3 Kinds
 Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes): explicit, self-removal, finalize, may-grant grant.
-- **Explicit**: a grant write that is none of the other three, along a path giving admin on the target (§1.4). A lowering of another holder's grant whose path ends at the target is explicit. An explicit lowering carries a frontier (spec/validity.md §1.7 Frontier).
+- **Explicit**: a grant write that is none of the other three, along a path giving admin on the target (§1.4). A lowering of another holder's grant whose path ends at the target is explicit. An explicit lowering carries a list (spec/validity.md §1.7 List).
 - **Self-removal**: a grant write on grant (X, T) whose path ends at X: X is its last listed thing, or the thing it is signed as where it lists none. A write on key k's grant on S, in a commit signed by k as S that states no thing for S, is a self-removal too, its path empty.
   - It applies iff its path gives admin on X (a thing leaving by itself: by its key hop alone; a key: whatever its grant gives), it **lowers** (removes the grant, or sets no component of role, may-grant flag and `until` above the grant's value and no `floor` below it) and the grant just before it meets its need there (spec/validity.md §1.4): gives more than its value leaves. A write that does not, an unchanged rewrite or a removal of an absent grant among them, applies nothing.
-  - It needs no authority on the target, carries no rotation (spec/keys.md §13 Rotation duties) and no frontier, and puts nothing in question (spec/validity.md §1); it rests on the grant it lowers as on its path, and a lowering of that grant ordered after it keeps it only by naming it (spec/validity.md §1.4).
-- **Finalize**: a removal of another holder's grant, in a commit carrying no frontier, that is no self-removal. A writer writes one only of a grant past its `until` by its own clock (the writer's check).
+  - It needs no authority on the target, carries no rotation (spec/keys.md §13 Rotation duties) and no list, and puts nothing in question (spec/validity.md §1); it rests on the grant it lowers as on its path, and a lowering of that grant ordered after it keeps it only by naming it (spec/validity.md §1.4).
+- **Finalize**: a removal of another holder's grant, in a commit carrying no list, that is no self-removal. A writer writes one only of a grant past its `until` by its own clock (the writer's check).
   - It applies (spec/validity.md §1) iff the grant is past its `until` at the removal's `ts`, as the timeline orders it, and its path gives write on the target and a role there at least the grant's (a timed admin grant needs admin); else it applies nothing, whoever wrote it. A renewal ordered before it counts: the finalize then ends a superseded write and applies nothing.
   - It puts nothing in question, gets no verdict and leaves the hop as restored as it was (spec/validity.md §1), so the removed holder's own timestamps still decide its writes (spec/validity.md §1, §2).
   - It is the grant's departure for keys (spec/keys.md §10 Departures and covering) and carries its rotation (spec/keys.md §13 Rotation duties) like any removal. It says retain or erase as the grant's `retain` says.
@@ -119,7 +119,7 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
   - its value gives a role at its `ts`;
   - its path gives may-grant at that role.
 - The new grant may carry the flag.
-- A may-grant grant carries no frontier, puts nothing in question and gets no verdict. It is never trusted (spec/validity.md §5.1 Trust set).
+- A may-grant grant carries no list, puts nothing in question and gets no verdict. It is never trusted (spec/validity.md §5.1 Trust set).
 - Holders by may-grant cannot change or remove any other grant.
 - A may-grant grant carries the grantee's boxes for the roles it gives, as reader boxes for a role its author may not rotate (spec/keys.md §12 What boxes), and what a grant making a role boxed needs (spec/keys.md §3 Derived epochs, Freezing): frozen keysets and boxes to the mint admin, or rotations. A grant to a key carries none. Each is judged as any key write (spec/keys.md §4 Validity of key writes).
 - A may-grant grant over an expired grant still in the state at a higher role is that grant's departure for keys, and carries its rotation (spec/keys.md §13 Rotation duties). A client writes it only once the expired grant is finalized.

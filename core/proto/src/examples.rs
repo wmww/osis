@@ -10,8 +10,8 @@ use osis_base::{BlobId, CreationRecord, Tid, Value, cbor};
 use osis_crypto::{RoleKey, SeededRng, Secret32, SigningSecret, X25519Secret, role_key};
 use osis_blob::{Head, HeadSync, Prefix, sign_stamp};
 
-/// The listener's static key and the Hello challenge the examples sign opens and proofs for.
-pub const STATIC_KEY: [u8; 32] = [0x5e; 32];
+/// The listener's transport key and the Hello challenge the examples sign opens and proofs for.
+pub const TRANSPORT_KEY: [u8; 32] = [0x5e; 32];
 pub const CHALLENGE: [u8; 32] = [0x40; 32];
 
 fn s32(b: u8) -> Secret32 {
@@ -73,12 +73,12 @@ fn cursor(b: u8) -> Cursor {
     Cursor::new(vec![b; 72]).expect("a short cursor")
 }
 
-/// A node thing's connection proof over the examples' challenge and static key, claiming the
+/// A node thing's connection proof over the examples' challenge and transport key, claiming the
 /// path [account] (`b`'s account).
 pub fn proof(b: u8) -> Proof {
     let key = SigningSecret::from_seed(&s32(b));
     let record = CreationRecord::with_key(osis_base::SignKey(key.verifying_key().to_bytes()), [b; 32]);
-    Prover { key, record, path: vec![Tid::from_bytes([b; 15])] }.sign(false, &CHALLENGE, &STATIC_KEY)
+    Prover { key, record, path: vec![Tid::from_bytes([b; 15])] }.sign(false, &CHALLENGE, &TRANSPORT_KEY)
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.
@@ -94,7 +94,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
     let deposited = Fixture::blob(2);
     let dep_wrap = [0x78; WRAP_LEN];
     let dep_sig = osis_blob::sign_deposit(&f.deposit, &u, &osis_blob::blob_id(&deposited), &dep_wrap, false);
-    let open = |k: &SigningSecret| osis_crypto::sign_open(k, false, &l, &CHALLENGE, &STATIC_KEY);
+    let open = |k: &SigningSecret| osis_crypto::sign_open(k, false, &l, &CHALLENGE, &TRANSPORT_KEY);
     let gcs = crate::filter::encode_gcs(&[3, 200, 201, 511], 0);
     vec![
         ("error", Msg::Error { id: 1, code: Code::NOT_OPEN }),

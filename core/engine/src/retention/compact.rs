@@ -431,7 +431,7 @@ fn held_bytes<'b>(tx: &mut Tx<'_>, blobs: impl Iterator<Item = &'b BlobId>) -> R
 /// (`Est::stops`). Whether each is past its keep bound is the caller's (`Load::of`). Where
 /// the setting keeps live bodies, only bodies out of history are looked at
 /// (`droppable`): kept ones are neither read nor walked past, so a weighing costs what it may
-/// drop, not the kept history.
+/// drop, not the accessible history.
 fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candidate>, Stops)> {
     let memory = ak.ephemeral();
     let now = tx.now().0;
@@ -539,7 +539,7 @@ struct Candidate {
 /// The held bodies of `(tid, ak)` a snapshot may drop now. Where its setting keeps live bodies
 /// (spec/history.md §3 Kept while live), a body is kept while live or in history, so only the
 /// replaced ones out of history (`leaving` rows up to the cursor) may go; elsewhere, and on a
-/// role-class aspect (each body kept `ROLE_KEEP` from its own `ts`), every held body (history
+/// role aspect (each body kept `ROLE_KEEP` from its own `ts`), every held body (history
 /// then keeps only under a setting that changed, or a purge floor: `Load::of` reads the keep
 /// bounds).
 fn droppable(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {
@@ -699,7 +699,7 @@ pub(crate) fn table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, Com
 
 /// The trigger verdict of aspect `k` (`Judged`; `None`: not compactable), `skip` the writer-rule
 /// test switch (`Core::skip_writer_rules`). Reads no body: the role and the thing's state, the
-/// setting timeline and, for a role-class aspect, where the clock stands among its bodies by
+/// setting timeline and, for a role aspect, where the clock stands among its bodies by
 /// `ts` (`Indexes::by_aspect`, read per aspect).
 fn judge(st: &crate::engine::State, k: &(Tid, Ak), skip: bool) -> Option<Judged> {
     let (tid, ak) = (&k.0, &k.1);
@@ -807,7 +807,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 /// the trigger last acted on a bound passing) one it may write counts the bounds that passed
 /// since, which no process saw pass; come to may write, it is due (through its estimate: weighed
 /// only if owed one or grown past it); a live bound passed, what it kept counts: a setting's
-/// (one bound for every body) by a weighing, a role-class aspect's (one per body) by each body
+/// (one bound for every body) by a weighing, a role aspect's (one per body) by each body
 /// whose bound passed (`count_passed`, O(those bodies)). Whether a bound passed.
 fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>, resumed: Option<u64>) -> Result<bool> {
     let Some(v) = v else {
@@ -852,7 +852,7 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>, resumed: Option<u64>) 
     count_passed(tx, k, f.live - 1, now)
 }
 
-/// Counts each body of role-class aspect `k` whose live bound lies after `after` and at or before
+/// Counts each body of role aspect `k` whose live bound lies after `after` and at or before
 /// `now` (`Trigger::counts`), unless out of history or gone; whether any bound passed.
 fn count_passed(tx: &mut Tx<'_>, k: &(Tid, Ak), after: u64, now: u64) -> Result<bool> {
     let (tid, ak) = (&k.0, &k.1);
@@ -1449,7 +1449,7 @@ mod tests {
 
     /// An admin granting three readers `ROLE_KEEP / 4` apart, then the clock moved to each
     /// granted body's live bound in turn, the node ticking there (or, `down` at the last,
-    /// restarting instead): the trigger's estimate of the role-class aspect each moved, before
+    /// restarting instead): the trigger's estimate of the role aspect each moved, before
     /// the first and after each.
     fn role_bounds_passed(down: bool) -> Vec<usize> {
         use osis_base::format::ROLE_KEEP_MS;
@@ -1489,7 +1489,7 @@ mod tests {
         was
     }
 
-    // spec/history.md §3 (Kept while live: a live role-class delta is kept `ROLE_KEEP` from its own `ts`),
+    // spec/history.md §3 (Kept while live: a live role part is kept `ROLE_KEEP` from its own `ts`),
     // spec/sync-compaction.md §1 (trigger): a body counts once its own bound passes, with no
     // write between (the trigger table's earliest bound, `settle`), and once (the first, the
     // minting's, the keys keep: it counts for nothing); a bound passed while the node was down

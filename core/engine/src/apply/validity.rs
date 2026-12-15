@@ -398,7 +398,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
 }
 
 /// Sets what perm's held set reads of a held role commit (its grant writes) from
-/// `parts`, its held role-class parts, replacing whatever it read of the commit before: a late part, a drop or a forget calls it again with what stays
+/// `parts`, its held role parts, replacing whatever it read of the commit before: a late part, a drop or a forget calls it again with what stays
 /// held, so it is a function of the parts held. A commit's grant writes apply together or
 /// not at all (spec/permissions.md §2.1): one whose removal resets an entry of unknown creation
 /// names a write this node lacks, so it applies none of them and stays in `unresolved` until keys
@@ -814,7 +814,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
 }
 
 /// A `retention^.0` part of commit `id` on `t` no longer held (dropped, forgotten, unindexed):
-/// a setting not held is in force nowhere (spec/history.md §3 Timeline).
+/// a setting not held is in force nowhere (spec/history.md §3 In force).
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     let Some(gone) = core.ix.retention.get(t).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect::<Vec<_>>()) else { return };
     for p in &gone {
@@ -860,7 +860,7 @@ pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
 
 /// The valid `retention^.0` bodies held on `tid`, ordered by the setting write each carries (a
 /// snapshot's by its own: `note_settings`): the timeline, the last the current setting
-/// (spec/history.md §3 Timeline; `retention::history`).
+/// (spec/history.md §3 In force; `retention::history`).
 /// Judged by the parts' validity flags (`Meta::valid`, set by every re-judge), from the views
 /// alone: no header is decoded.
 pub(crate) fn settings(core: &crate::engine::State, tid: &Tid) -> Arc<Settings> {
@@ -876,7 +876,7 @@ pub(crate) fn setting_body_held(core: &crate::engine::State, tid: &Tid, c: &Comm
     core.ix.commits.get(c).is_some_and(|m| m.view.aspect(tid, osis_commit::retention::RETENTION).is_some_and(|ai| m.holds(ai)))
 }
 
-/// The current setting of `tid`: the newest held valid one (spec/history.md §3 Timeline), what
+/// The current setting of `tid`: the newest held valid one (spec/history.md §3 In force), what
 /// history keeps and what this node writes under (the writer fills expiry and refuses a replace
 /// by it).
 pub(crate) fn setting_now(core: &crate::engine::State, tid: &Tid) -> Option<Arc<ct::RetentionSetting>> {

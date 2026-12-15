@@ -5,7 +5,7 @@ use super::{case, generated_header};
 use crate::file::{Record, VecFile};
 use crate::hex;
 use osis_base::{Value, cbor};
-use osis_proto::examples::{CHALLENGE, Fixture, STATIC_KEY};
+use osis_proto::examples::{CHALLENGE, Fixture, TRANSPORT_KEY};
 use osis_proto::{Hello, Msg, encode_frame, examples};
 
 const SPEC: &str = "spec/wire.md §11.2";
@@ -52,7 +52,7 @@ pub fn messages() -> VecFile {
             .with("unit", hex(&f.unit.0))
             .with("head", hex(&osis_base::cbor::encode(&osis_blob::wire_head_value(&f.head.wire()))))
             .with("challenge", hex(&CHALLENGE))
-            .with("static-key", hex(&STATIC_KEY)),
+            .with("transport-key", hex(&TRANSPORT_KEY)),
     );
     for (name, m) in examples::messages() {
         let enc = m.encode();

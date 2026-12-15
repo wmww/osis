@@ -64,7 +64,7 @@ pub struct EpochInfo {
     /// its keyset lists: a holder may re-write an epoch's keyset in a later
     /// commit, and one found invalid leaves the others.
     pub rotations: BTreeMap<CommitId, Listed>,
-    /// The held valid `secrets.0` compaction snapshots keying it; one found invalid leaves the
+    /// The held valid `secrets.0` snapshots keying it; one found invalid leaves the
     /// others.
     pub snapshots: BTreeSet<CommitId>,
     /// The names of each live entry of its history box opened under its secret (spec/keys.md
@@ -115,7 +115,7 @@ pub struct EpochInfo {
     /// every rotation supersedes every one). Set on the view, never stored.
     pub supersedes_derived: BTreeSet<Epoch>,
     /// What its held keyset lists (spec/keys.md §1 Supersedes: read from its rotation commit's
-    /// keyset, a compaction snapshot's copy of it included), so what it supersedes outlasts its
+    /// keyset, a snapshot's copy of it included), so what it supersedes outlasts its
     /// commit's parts. Set on the view (`RoleEpochs::set_listed`), never stored.
     pub listed: BTreeSet<Epoch>,
     /// A derived epoch that is not current for want of the record grant at its role, or one of a
@@ -616,7 +616,7 @@ impl RoleEpochs {
         }
     }
 
-    /// Rotation commit or compaction snapshot `commit` was found invalid: it no longer counts for
+    /// Rotation commit or snapshot `commit` was found invalid: it no longer counts for
     /// the epochs it rotated to or keys; their other commits stay.
     pub fn invalidate(&mut self, commit: &CommitId) {
         for i in self.map.values_mut() {
@@ -625,7 +625,7 @@ impl RoleEpochs {
         }
     }
 
-    /// Records that held valid `secrets.0` compaction snapshot `commit` keys `e`; whether that is
+    /// Records that held valid `secrets.0` snapshot `commit` keys `e`; whether that is
     /// new.
     pub fn set_snapshot(&mut self, e: Epoch, commit: CommitId) -> bool {
         self.observe(e).snapshots.insert(commit)

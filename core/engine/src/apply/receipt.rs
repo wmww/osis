@@ -1,4 +1,4 @@
-//! Receipts (spec/validity.md §1.7 Frontier, notes/removal.md): what a lowering's
+//! Receipts (spec/validity.md §1.7 List, notes/removal.md): what a lowering's
 //! frontier lists, by commit ID only. A held commit counts as received at its meta's receipt
 //! time. Pending and parked commits are not received; snapshot frontiers and `Absorbed` are no
 //! receipts (spec/crdt.md §8).
@@ -10,7 +10,7 @@ use osis_schema::core_types::{Frontier, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    /// The frontier a lowering stamped now must embed (spec/validity.md §1.7 Frontier), by commit ID:
+    /// The frontier a lowering stamped now must embed (spec/validity.md §1.7 List), by commit ID:
     /// per aspect the scope puts in question and per lowered node, that node's commits this
     /// node received by `as_of` (at their meta's receipt time; bodies held, dropped or compacted
     /// alike; memory commits as durable ones, a forgotten one not received); and, where it falls
@@ -57,7 +57,7 @@ impl Engine {
     /// holds the ID of needs another word. For each aspect `scope` puts in question whose state
     /// holds a live write of a lowered node that stands only through a cover (a session write
     /// of the node, or a commit-form write, whose commit is not held here: forgotten under a
-    /// cover, or never received), this node writes a fresh compaction snapshot from its whole
+    /// cover, or never received), this node writes a fresh snapshot from its whole
     /// state, which the frontier names. An aspect this node may not snapshot writes none.
     pub(crate) fn own_cover(&mut self, scope: &LoweringScope) -> Result<BTreeSet<CommitId>> {
         let mut by_aspect: BTreeMap<(Tid, Ak), BTreeSet<Tid>> = BTreeMap::new();
@@ -188,7 +188,7 @@ fn writers_keep(base: Vec<CommitId>, classed: &[CommitId], mut spans: impl FnMut
 }
 
 /// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
-/// (spec/validity.md §1.7 Frontier): first the plain-content commits received last, which the
+/// (spec/validity.md §1.7 List): first the plain-content commits received last, which the
 /// lowerer's own addenda list instead (`flows::addenda`), then the purge requests received last,
 /// each losing its right, so that requests never make a role holder impossible to lower (a
 /// hostile holder's flood is what it received last). What is over `max` without them stays over:
@@ -212,7 +212,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    // spec/validity.md §1.7 Frontier: over the bound the requests received last go first, never another
+    // spec/validity.md §1.7 List: over the bound the requests received last go first, never another
     // listed commit; with none left it stays over, for `build` to refuse.
     #[test]
     fn frontier_over_the_bound_leaves_out_requests() {
@@ -247,7 +247,7 @@ pub struct LoweringScope {
 }
 
 /// What lowering the grants `grants` (holder, target) puts in question (spec/validity.md §1.7
-/// Frontier): every commit with a part resting on one of them. Of those held, their authors and
+/// List): every commit with a part resting on one of them. Of those held, their authors and
 /// the things they write (a grant-class part by its path, a delta along it:
 /// `osis_perm::paths::Paths::resting`). Of those not held (forgotten under a cover, or never
 /// received: Own cover), who could have signed one and where: whatever reaches the holder by held

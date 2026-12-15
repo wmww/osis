@@ -892,8 +892,8 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         Verdict::MustNot(Why::Expired) => return Ok(()),
         Verdict::MustNot(_) => true,
         // a carrier it lacks counts as held at a full source: it takes it with the delete
-        // and it waits `MAX_DRIFT` past its keep-at-least bound (spec/history.md §4 Keep at
-        // least: every node's clock agrees it left history)
+        // and it waits `MAX_DRIFT` past its keep bound (spec/history.md §4 Keep
+        // bound: every node's clock agrees it left history)
         _ => match f {
             Some(f) => covered_dropped(g, s, c, verdict, f, |g, x| Ok(full || !g.seen(&src.at, s, &BodyId::unit(*x))?.present.is_empty()))? && mine.reached(f.body.peer_delete_from),
             None => false,

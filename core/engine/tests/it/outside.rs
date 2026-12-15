@@ -156,7 +156,7 @@ fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does() {
     assert_eq!(e1.get(&w, &crate::common::ak("t:tags.0")).unwrap(), Some(Value::Set([Value::Str("d".into())].into_iter().collect())), "D's content");
 }
 
-// spec/commits.md §4 Examined again (the thing a part waits on entering): a grant making a strong
+// spec/commits.md §4 Judged again (the thing a part waits on entering): a grant making a strong
 // valid wakes content waiting on the thing it brings in. Peer 0
 // makes W (its own, content) and grants peer 1 read on it; writer peer 2 (granted on X by peer 0)
 // writes S, X's strong to W. Peer 1 takes W's commits and S before peer 2's grant (S waits for a
@@ -347,7 +347,7 @@ fn a_part_waiting_aside_is_purged_where_it_waits() {
     assert!(!crate::common::recoverable(&mut lp.peers[1], b"SECRET-W8a3"));
 }
 
-// spec/commits.md §4 (Examined again: the thing a part waits on entering the node closure),
+// spec/commits.md §4 (Judged again: the thing a part waits on entering the node closure),
 // spec/history.md §8 Waiting parts: commit `c` pends whole on W (`waiting_on_w`) when peer 0's
 // request purging both its parts comes. A part both purged and waiting still waits: once W
 // enters, with nothing sent again, `c` is examined and applies, its parts gone, as a node
@@ -376,7 +376,7 @@ fn a_purged_part_waiting_outside_joins_once_its_thing_enters() {
     assert_eq!((e1.get(&w, &reg).unwrap(), e1.get(&w, &list).unwrap()), live, "as reopened");
 }
 
-// spec/commits.md §4 (Examined again: the thing a part waits on entering the node closure), spec/history.md §9 (A
+// spec/commits.md §4 (Judged again: the thing a part waits on entering the node closure), spec/history.md §9 (A
 // waiting part past its expiry: goes at T, counts as never received: its writes have no
 // effect anywhere, spec/crdt.md §4.7): commit `c`'s parts on W wait (`waiting_on_w`), aside or with
 // `c` pending whole, every part expiring at T. Ticked past T or not, W then enters: the value is

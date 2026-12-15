@@ -209,7 +209,7 @@ pub trait Listener: Send + 'static {
 pub trait Connection: Clone + Send + Sync + 'static {
     type Send: SendStream;
     type Recv: RecvStream;
-    /// The key the transport authenticated for the peer: a listener's static key, a dialer's
+    /// The key the transport authenticated for the peer: a listener's transport key, a dialer's
     /// per-connection ephemeral key (spec/wire.md §11.1).
     fn peer_key(&self) -> PublicKey;
     /// The peer as the transport type tells it: `Peer::Key(peer_key)` unless overridden.

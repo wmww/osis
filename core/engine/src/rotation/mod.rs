@@ -611,7 +611,7 @@ pub(crate) fn role_boxed(core: &State, a: &Tid, r: Role) -> Option<BTreeSet<osis
 /// Whether a box at an epoch of `r` of `a`, or a rotation of `r`, applies at this node
 /// (spec/keys.md §3 Derived and boxed roles): a box of the `secrets.0` state (`Indexes::boxed`,
 /// the open form's included), or a held valid
-/// rotation commit writing `r`'s keyset (a frozen keyset is none) or compaction snapshot keying
+/// rotation commit writing `r`'s keyset (a frozen keyset is none) or snapshot keying
 /// an epoch of `r`.
 fn given(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
     core.boxes_role(a, r) || core.ix.secrets.get(a).is_some_and(|e| e.role(r).epochs().any(|(_, i)| i.rotations.values().any(|l| l.frozen.is_none()) || !i.snapshots.is_empty()))

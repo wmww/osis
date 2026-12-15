@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, perm, performance, spec, tess-call
 
-spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7. Counted from code and read from spec; nothing run.
+spec/validity.md §1.7 List, Bound; issues/spec-rewrite.md item 7. Counted from code and read from spec; nothing run.
 
 ## Today
 - **Writer**: `frontier_and_requests` walks every held commit by any author, on every aspect of every thing the target reaches, once per author in scope: the whole reach's history times its authors. Removing a key lists every commit that key signed on everything the thing reaches.

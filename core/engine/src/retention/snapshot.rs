@@ -1,4 +1,4 @@
-//! Compaction snapshots (spec/commits.md §2, spec/history.md §5, spec/crdt.md §8): writing one, the bounds it
+//! Snapshots (spec/commits.md §2, spec/history.md §5, spec/crdt.md §8): writing one, the bounds it
 //! carries, and the covered test.
 
 use crate::engine::reads::Reads;
@@ -812,7 +812,7 @@ pub(crate) fn expiry_covers(core: &crate::engine::State, s: &CommitId, c: &Commi
     ends(s).is_none_or(|t| ends(c).is_some_and(|e| e <= t))
 }
 
-/// Whether `c` is a compaction snapshot stamped later than `s`.
+/// Whether `c` is a snapshot stamped later than `s`.
 pub(super) fn stamped_later(core: &crate::engine::State, c: &CommitId, s: &CommitId) -> bool {
     let ts = |x: &CommitId| core.ix.commits.get(x).map(|m| m.view.ts);
     core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction()) && ts(c) > ts(s)
@@ -1375,7 +1375,7 @@ pub(crate) fn compacted(ak: &Ak) -> bool {
 }
 
 impl Engine {
-    /// Writes a compaction snapshot of `(tid, ak)` from this node's whole state (spec/commits.md
+    /// Writes a snapshot of `(tid, ak)` from this node's whole state (spec/commits.md
     /// §2, spec/crdt.md §8): no write of a delta with an expiry nor a gone one; frontiers from what this node applied (`frontiers_now`). On a `+` aspect a memory commit. `None`: no state to snapshot (a signal
     /// has none).
     pub fn snapshot(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<CommitId>> {

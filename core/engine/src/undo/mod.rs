@@ -1,7 +1,7 @@
 //! Revert, an undo commit (spec/history.md §14), of a durable or an ephemeral
 //! commit alike: stacks, scopes and redo live in the `osis` crate (`held_commits`). An undo
 //! commit's deltas come from osis-crdt's `undo` against the current state and the state before
-//! the undone commit as kept history gives it (`kept_before`): never from a body held but not
+//! the undone commit as accessible history gives it (`kept_before`): never from a body held but not
 //! kept, so whether an undo works and what it writes is alike at every node holding the same
 //! commits. It reverts every part of the commit or none: a part it inverts that is not in kept
 //! history by its thing's setting (`bounds::setting_keeps`, held or not) or whose body is not
@@ -28,7 +28,7 @@ pub enum Reverted {
     Written(Written),
     /// Nothing to write: everything it wrote was superseded since.
     Superseded,
-    /// A part is not in kept history, or its inverse writes back content no kept history holds
+    /// A part is not in accessible history, or its inverse writes back content no accessible history holds
     /// (`Error::NotKept`).
     NotKept,
 }
@@ -47,14 +47,14 @@ fn parts_before(core: &Core, tid: &Tid, ak: &Ak, at: (Ts, CommitId)) -> Vec<(Ts,
     ids.filter_map(|(ts, c)| core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak).filter(|ci| m.valid_at(*ci))).map(|ci| (*ts, *c, ci))).collect()
 }
 
-/// Whether part `ci` of `c` on `(tid, ak)` is in kept history at wall ms `now`: held, and in
+/// Whether part `ci` of `c` on `(tid, ak)` is in accessible history at wall ms `now`: held, and in
 /// the aspect's read (a write of its own live, `delta_live`) or kept by its history until its
 /// bound (`body_history_keep`), so listed (notes/listeners.md).
 fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
     if !tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) {
         return Ok(false);
     }
-    crate::engine::listing::in_kept_history(tx, c, tid, ak, now)
+    crate::engine::listing::in_accessible_history(tx, c, tid, ak, now)
 }
 
 /// Strips what an undo must not write back from a state before (`undo_writes`).
@@ -107,7 +107,7 @@ impl Before {
 }
 
 /// The state of `(tid, ak)` just before the commit at `at` where an undo of `delta` reads it, as
-/// kept history gives it, stripped by `strip`: the join of the kept parts ordered before it
+/// accessible history gives it, stripped by `strip`: the join of the kept parts ordered before it
 /// writing `delta`'s positions or the composites above them (`touch::candidates`), down to the
 /// newest kept whole reset, plus, at each composite above them that this leaves absent, kept parts
 /// writing inside it, newest first, until it is present (its presence is all an undo reads there,
@@ -220,7 +220,7 @@ fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Stri
 /// keep it now had this write replaced it (then, not kept, it was replaced earlier). A part not
 /// fetched yet counts (notes/listeners.md), and so does a commit forgotten here
 /// (`Indexes::forgotten`: memory, or durable once covered) unless a reset
-/// stamped after it is kept: its header is gone, so no snapshot can be shown to reach it. By headers and kept history
+/// stamped after it is kept: its header is gone, so no snapshot can be shown to reach it. By headers and accessible history
 /// alone, never by a body held but not kept.
 fn replaced_kept(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, now: u64) -> Result<bool> {
     let k = (a.tid, a.ak.clone());
@@ -339,7 +339,7 @@ pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Opti
 /// when it writes nothing (everything it wrote was superseded since). It expires with the writes
 /// it copies back, refused while those expire differently (`copy_expiry`); an ephemeral one
 /// copying back an expiring value is under the open's expiring session (spec/crdt.md §2.1).
-/// `NotKept` when a part is not in kept history or its inverse writes back replaced content not
+/// `NotKept` when a part is not in accessible history or its inverse writes back replaced content not
 /// kept (`undone_parts`).
 fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<Resolved>, [u8; osis_crdt::SESSION_NONCE_LEN])>> {
     let m = tx.core.ix.commits.get(&target).cloned().ok_or(Error::UnknownCommit(target))?;
@@ -348,7 +348,7 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
         return Err(Error::Misuse("only content commits are undone here"));
     }
     let memory = m.view.memory;
-    // the parts it undoes, each with the state before it as kept history gives it, without what
+    // the parts it undoes, each with the state before it as accessible history gives it, without what
     // the node holds gone or what has expired by the undo's `ts`
     let wall = ts.wall_ms().0;
     let mut parts = Vec::new();
@@ -390,7 +390,7 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
 /// on a thing the commit mints, its creation record included: the undo writes nothing on those
 /// (spec/history.md §14), so the thing leaves the closure once the strong to it is reverted. Every
 /// other part is reverted, or there is no undo (`NotKept`): it is not
-/// received yet; or it is not in kept history by its thing's setting at the undo's `ts`
+/// received yet; or it is not in accessible history by its thing's setting at the undo's `ts`
 /// (spec/history.md §14: `bounds::setting_keeps`, whatever is held, so an undo is the same on
 /// every node whatever compaction did) or its body is gone (purged, expired); or it writes back
 /// replaced content (`osis_crdt::restores`) not kept (`replaced_kept`).
@@ -441,7 +441,7 @@ struct Undoing {
     pre: Fragment,
     /// The values held from expiring snapshots, with their expiries (`copied_expiry`).
     carried: Vec<(u64, Owned)>,
-    /// Debug builds, when `compared`: the whole join of kept history before it, which must give
+    /// Debug builds, when `compared`: the whole join of accessible history before it, which must give
     /// the same undo.
     #[cfg(debug_assertions)]
     whole: Option<Fragment>,
@@ -517,8 +517,8 @@ pub struct HeldCommit {
 
 impl Engine {
     /// Reverts `target` (any held content commit; spec/history.md §14: an undo commit). `None` if
-    /// there is nothing to write; `NotKept` (`Error`) when a part is not in kept history or
-    /// its inverse needs content no kept history holds; `Clash` if its writes cannot share a commit.
+    /// there is nothing to write; `NotKept` (`Error`) when a part is not in accessible history or
+    /// its inverse needs content no accessible history holds; `Clash` if its writes cannot share a commit.
     pub fn revert(&mut self, target: &CommitId) -> Result<Option<CommitId>> {
         let me = self.core.tid();
         match self.revert_commit(*target, me)? {
@@ -530,7 +530,7 @@ impl Engine {
 
     /// Whether reverting held content commit `c` now writes anything (`revert_commit` would
     /// answer `Superseded` when not), failing as it would before writing (`NotKept` when a
-    /// part is not in kept history or its inverse writes back content no kept history holds). Computes
+    /// part is not in accessible history or its inverse writes back content no accessible history holds). Computes
     /// the revert's writes in a transaction rolled back after.
     pub fn check_revertible(&mut self, c: &CommitId) -> Result<bool> {
         self.core.tid();
@@ -941,7 +941,7 @@ mod tests {
     }
 
     // spec/history.md §14: a part out of history is excused by a snapshot reaching it only
-    // while the snapshot is in kept history itself, alike whether or not the node holds the part.
+    // while the snapshot is in accessible history itself, alike whether or not the node holds the part.
     // C puts `k` (after writing `j` in its own delta, when `live`) and snapshots; A, holding C's
     // put or only the snapshot, removes `k`, and a setting comes after, so the put is out of
     // history: the undo writes `k` back from the snapshot while `j` keeps it live (with the put's

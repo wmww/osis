@@ -13,6 +13,10 @@ Everything below is **deprecated**: never build on it, never add a use. Where a 
 | **grant signal**, grant fires and signal stubs | a grantee learns of a grant by being told (a locator) or by what it already syncs | notes/dogfood.md (the pinned build) | the running deployment | the dogfood rebuild (it owns the host's entry), then drop `DEAD_WORDS_OK` for it in `tools/policy.py` |
 | **`holds.0`** (a thing's strong and weak references) beside role **holders**: one word for two unrelated concepts | none yet (Tess: a possible refactor; no alternative proposed) | schema/core.osis, spec/data-model.md, code and notes throughout | the clash with "holder" | Tess's call on a name |
 | **`sync.0`** and its steps, **delete keys** | heads by current covering epochs (spec/sync-store.md §3); Deletes by a head write key | notes naming the old build on purpose: thing-cost (figures measured on it, labelled), write-authority (rejected options), representation (the audit of the earlier design); ignore labels naming when a test broke (sync `flows.rs`, `holding.rs`) | labelled history | re-measure thing-cost |
+| **frontier** for a lowering's list (`frontier` in schema/core.osis, `Header::frontier`, the `frontier` modules and identifiers); a snapshot's `Frontiers` (spec/crdt.md §8) is another thing | a lowering's **list** (spec/validity.md §1.7) | schema/core.osis, code, notes | one word for two things | rename type, fields and identifiers of the lowering's sense only |
+| **purge right**, **right holder**, "holds the right" | a request or node that **may purge** a delta (spec/history.md §2 Who may purge) | code comments and identifiers (`holds_right`, `judge_right`), roles-model, notes | a noun for a verb, with three kinds where two roles say it | rewrite each comment; rename the identifiers |
+| **kept history**, **keep at least**, **compaction snapshot**, **role-class**, **examined again**, **whole replace** | **accessible history**, **keep bound**, **snapshot**, **role aspect** and **role part**, **judged again**, **own replace** | tests, notes, error strings | two names for one thing | reword where met; then refuse them in `tools/policy.py` |
+| **parked** for a commit stamped ahead of the clock | **pending**; parked is what this build cannot interpret (spec/versioning.md §2) | engine tests | one word for two things | reword |
 
 ## Gone
 Each line: the retired sense, what stands in its place, where it lives. A word may come back with a new, legitimate sense, so the list names senses, not words. A word with no other sense is refused by `tools/policy.py` (`DEAD_WORDS`, `ROLE_WORDS`, `STUB_DEAD_WORDS`; "refused" below); tools/code_refs.py skips this list.
@@ -39,7 +43,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **grant signal** (`grant@~0`), a **grant from outside** (refused but as Still in the repo names): a grantee learns of a grant by being told (a locator) or by what it already syncs.
 - **public profile** by default: a profile is an ordinary thing the account admins, public only where an app grants the public on it (notes/stubs.md).
 - **node card** and `reach.0` (refused), `node.0`: a node's entries in `dial.0` (spec/sync-transport.md §3).
-- **chain write** (refused): a write on the writer's own path (spec/validity.md §1.7 Frontier).
+- **chain write** (refused): a write on the writer's own path (spec/validity.md §1.7 List).
 - **signing chain**, account **epochs** and **sides** (refused): a node signs as its node thing (spec/sync-set.md §1).
 - `Engine::me`: `Engine::tid`.
 - **device** for a node: a **node** (notes/terms.md).

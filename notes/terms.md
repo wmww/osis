@@ -6,7 +6,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 ## Usage
 - **Thing**: say "thing" wherever any thing will do. A role is **on a thing**.
 - **Holder** is relative to what the role is on: no thing is "a holder" by nature.
-- **Right**: only the purge right (and its right holder). Where a role is meant, name the role ("holds write", "the role to rotate"), never "rights" or "the right to" an act.
+- **Right**: none. Where a role is meant, name the role ("holds write", "the role to rotate"), never "rights" or "the right to" an act; for purging, say who **may purge** (spec/history.md §2).
 - **Mint admin**: a thing is **minted with admin X**; say that. Never *made under X*, *created under X*, *under X*, "parent" or "child": the positional picture holds nowhere else, and what holds a thing (strong references) is another matter. Nothing *makes* a thing; an account **admins** a thing. The mint admin is an ordinary admin: nothing an app can observe treats it specially.
 - **Who did it**, each by its own word, never one word for all: an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer**.
 - **Derived epoch**, **random epoch**: internal, never in the `osis` API or its docs: which one a thing has changes cost, never behaviour. Never "dependent" or "independent" thing, or "promotion".
@@ -27,6 +27,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Accept**: a protocol step taking what is offered. A commit is **valid** or **applied**, never "accepted". A known gap kept because fixing it costs too much is **a violation of the strict model**, filed as a low issue: never an "accepted" leak, limit or loss.
 - No **team**: for an example say "an organization" or "a shared space"; for the concept, a holder or a realm.
 - **Chain**: grants by which one thing reads another through holders. Never a chain of mint admins (say "record chain") nor a commit's path.
+- **List** of a lowering: the commits it names as received. Never "frontier": a snapshot has `Frontiers`.
 - **Entry** is a store's alone: never for a claim; no "claim set".
 - **Fork**: two lowerings each cutting the other off (spec/validity.md §5); a node is on a **side** of it. An **open fork** is one whose side would change the node's reading. Never "dispute" or "fight".
 - **Blind store**: a node holding a thing with the sync secret only keeps it **in a blind store** (spec/sync.md §3); a node doing so is, by that, a blind store of it. Never "kept unread" or "keeper". "Unread" alone keeps its plain sense (an unread unit, `Unread`).

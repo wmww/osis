@@ -152,7 +152,7 @@ pub struct Dropped {
     pub dated: Dating,
     /// A `retention^.0` part dropped as covered: the setting it read as and its timeline stamp
     /// (`validity::note_settings`), so it stays in its thing's timeline (spec/history.md §3
-    /// Timeline). Goes with the header.
+    /// In force). Goes with the header.
     pub setting: Option<(osis_base::Ts, Arc<osis_schema::core_types::RetentionSetting>)>,
     /// Its `rotation_role` note when it dropped: a judgment the body made, kept so re-judging
     /// the part (and a rebuild) needs no body.
@@ -191,7 +191,7 @@ pub enum Dating {
     Live,
     /// Replaced at the first `ts`, its oldest dead write at the second.
     Replaced(osis_base::Ts, osis_base::Ts),
-    /// Dropped at the clock `.0` where no setting kept history for its aspect, so no date was judged:
+    /// Dropped at the clock `.0` where no setting accessible history for its aspect, so no date was judged:
     /// replaced no later than that, if at all (`retention::bounds::cover_bounds`).
     Undated(osis_base::Ts),
 }
@@ -534,7 +534,7 @@ indexes! {
     /// A durable signal's valid parts claiming `replaces`, per (thing, aspect, named commit, purge author):
     /// (`ts`, version). Forged claims are keyed under another purge author and are never read (`edits`).
     pub versions: JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>,
-    /// Compaction snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
+    /// Snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
     /// carrying a write besides its own (spec/history.md §5).
     pub snapshots: JNested<(Tid, Ak), (Ts, CommitId), HeldSnapshot>,
     /// Per coverer, the commits with a dropped part naming it (`Dropped::covered_by`;
@@ -758,7 +758,7 @@ indexes! {
     /// departure reads (§10).
     pub epoch_intro: EpochIntro,
     /// The held valid keysets (spec/keys.md §5, held keyset): (thing, role, epoch) for each
-    /// keyset a held valid `keys.0` body (a role commit's delta or a compaction snapshot; kept
+    /// keyset a held valid `keys.0` body (a role commit's delta or a snapshot; kept
     /// once dropped, `Dropped::keysets`) writes. `Core::keysets_of` reads one thing's.
     pub keysets: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), HeldKeyset>,
     /// The keysets invalid `keys.0` bodies write (held, or their records once dropped,
@@ -788,7 +788,7 @@ indexes! {
     pub forks: JSet<CommitId>,
     /// The boxes each commit wrote at each epoch (spec/keys.md §9 Established: an epoch waits
     /// for the keysets its rotation commit's boxes name): (thing, commit, role, epoch) for each
-    /// box a held valid `secrets.0` body (a role commit's piece or a compaction snapshot) puts,
+    /// box a held valid `secrets.0` body (a role commit's piece or a snapshot) puts,
     /// by the commits its write names, whatever later writes do at its key (a rotation whose
     /// epoch waits here may remove it from the state). By commit, so one commit's boxes are a
     /// range (`retention::role_keeps`).
@@ -887,7 +887,7 @@ pub(crate) struct CoreMark {
     reached: usize,
 }
 
-/// A held compaction snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
+/// A held snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
 /// and the bounds of what its held part carries (`retention::snapshot::Carried`).
 /// A step entry: its step key and claim epoch (`Indexes::steps`).
 pub(crate) type StepEntry = ([u8; 32], osis_crypto::Epoch);
@@ -1433,7 +1433,7 @@ impl crate::engine::State {
         self.keysets_noted(m).filter(|(_, _, v)| self.keyset_names_held(v))
     }
 
-    /// The compaction snapshots held of aspect `k`, by (`ts`, ID) (`Indexes::snapshots`).
+    /// The snapshots held of aspect `k`, by (`ts`, ID) (`Indexes::snapshots`).
     pub fn held_snapshots<'a>(&'a self, k: &(Tid, Ak)) -> impl DoubleEndedIterator<Item = &'a HeldSnapshot> + use<'a> {
         self.ix.snapshots.get(k).into_iter().flat_map(|i| i.values())
     }
@@ -1459,7 +1459,7 @@ impl crate::engine::State {
     }
 
     /// The author of commit `c` that wrote on `(a, ak)`: by its header where held, else as a held
-    /// compaction snapshot of `(a, ak)` names it in its `Absorbed`.
+    /// snapshot of `(a, ak)` names it in its `Absorbed`.
     pub(crate) fn author_on(&self, a: &Tid, ak: &Ak, c: &CommitId) -> Option<Tid> {
         if let Some(m) = self.ix.commits.get(c) {
             return Some(m.view.author);
@@ -2724,7 +2724,7 @@ impl Core {
 
     /// A `retention^.0` part of commit `id` dropped as covered stays in `Indexes::retention` by
     /// the setting its drop kept (`Dropped::setting`); one neither held nor so dropped is no
-    /// setting (spec/history.md §3 Timeline). A held one is `validity::note_settings`'.
+    /// setting (spec/history.md §3 In force). A held one is `validity::note_settings`'.
     fn index_kept_settings(&mut self, id: &CommitId) {
         let Some(m) = self.st.ix.commits.get(id) else { return };
         let mut moved = Vec::new();

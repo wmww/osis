@@ -96,7 +96,7 @@ pub fn blocking<R>(f: impl FnOnce() -> R) -> R {
     }
 }
 
-/// One session: the peer's authenticated static key (spec/wire.md §11.1) and its byte stream.
+/// One session: the peer's authenticated transport key (spec/wire.md §11.1) and its byte stream.
 #[derive(Debug)]
 pub struct Link {
     pub peer_key: PublicKey,

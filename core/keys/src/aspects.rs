@@ -173,7 +173,7 @@ pub fn observe_secrets(s: &Secrets, epochs: &mut ThingEpochs) -> Result<(), Erro
     Ok(())
 }
 
-/// Held valid compaction snapshot `commit` of `secrets.0` (`s`, its pages joined) keys these
+/// Held valid snapshot `commit` of `secrets.0` (`s`, its pages joined) keys these
 /// epochs (spec/keys.md §9 Established and current: a base of establishment). Returns whether anything changed: what
 /// the caller persists.
 pub fn snapshot_keyed(s: &Secrets, commit: CommitId, epochs: &mut ThingEpochs) -> Result<bool, Error> {
@@ -184,7 +184,7 @@ pub fn snapshot_keyed(s: &Secrets, commit: CommitId, epochs: &mut ThingEpochs) -
     Ok(changed)
 }
 
-/// The entries of the `secrets.0` state `s` a compaction snapshot leaves out (spec/keys.md §9 Established and current):
+/// The entries of the `secrets.0` state `s` a snapshot leaves out (spec/keys.md §9 Established and current):
 /// those at an epoch not established here, names aside. A snapshot keying an epoch bases it at
 /// every receiver, so it vouches only for what this node verified: a reader's history add or a
 /// writer's box at an epoch no valid rotation made is left out, and the commit writing it stays

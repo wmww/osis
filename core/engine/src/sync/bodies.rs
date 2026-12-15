@@ -559,7 +559,7 @@ impl Engine {
     /// the header-only copy its certificates name (a rotation, a request, a minting), which goes
     /// where no other body of the commit does (in a kept unit, where the walk names none); in a
     /// thing unit, its readable excerpt on `t` (`readable_excerpt`). Only a commit with a part
-    /// certificates are made of (a role-class part or a record) or a request has copies, so
+    /// certificates are made of (a role part or a record) or a request has copies, so
     /// content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
         let kept = s.kind == crate::sync::UnitKind::Kept;

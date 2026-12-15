@@ -453,7 +453,7 @@ fn purge_by_author_any_order() {
             lp.sync_all().unwrap();
             let rq = purge(&mut lp, who, PurgeItem::Author { tid: d, ak: reg(), author: ids[1] });
             let prq = pack(&mut lp, who, &rq);
-            // an honest lowering: it lists the delta and the request (spec/validity.md §1.7 Frontier)
+            // an honest lowering: it lists the delta and the request (spec/validity.md §1.7 List)
             let f = ct::Frontier { commits: [c, rq].into_iter().collect() };
             let dm = set_grant(&mut lp.peers[0].engine, d, ids[1], Some(grant(Role::Read)), Some(f.clone()));
             let pd = pack(&mut lp, 0, &dm);

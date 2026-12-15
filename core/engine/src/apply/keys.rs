@@ -1,6 +1,6 @@
 //! What establishment (spec/keys.md §9 Established and current) is computed from: a held valid role commit's
 //! `secrets.0` write is recorded with its `keys.0` write (`SecretsWrite::rotated`); a held
-//! `secrets.0` compaction snapshot keys its epochs (`snapshot_keyed`); a commit later found
+//! `secrets.0` snapshot keys its epochs (`snapshot_keyed`); a commit later found
 //! invalid no longer counts, valid again is recorded again. `Core::epochs` establishes from
 //! these and the held commits (the names).
 
@@ -874,7 +874,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
     Ok(out)
 }
 
-/// After the joins: the applied rotations, `secrets.0` compaction snapshots held, and the boxes
+/// After the joins: the applied rotations, `secrets.0` snapshots held, and the boxes
 /// of invalid `secrets.0` deltas (`read_invalid`).
 pub(crate) fn after_join(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)], valid: &[bool], pending: Vec<Pending>) -> Result<()> {
     tx.core.touch();
@@ -1018,7 +1018,7 @@ fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_ke
     false
 }
 
-/// What `thing`'s `secrets.0` compaction snapshot carries (spec/keys.md §9 Established and
+/// What `thing`'s `secrets.0` snapshot carries (spec/keys.md §9 Established and
 /// current): `state` less every entry at an epoch not established here, names aside
 /// (`osis_keys::unvouched`), so the snapshot bases only what this node verified; the commits
 /// writing those stay beside it, uncovered. Those commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8:

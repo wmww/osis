@@ -562,7 +562,7 @@ fn planted_removal_counts_from_when_it_applies() {
     assert_eq!(adm(&lp), (false, true), "b's removal was first and is earlier: kept");
 }
 
-// spec/validity.md §1.7 (Frontier): nothing but a removal's frontier decides which of the
+// spec/validity.md §1.7 (List): nothing but a removal's frontier decides which of the
 // removed party's role writes before it survive, whoever received them. H (peer 0) makes `t`
 // with X (peer 1) and W (peer 2) its admins; X grants K (peer 3) write, which H and W receive,
 // then L (peer 4) write, which W alone receives; H removes X. At W, which held both grants before

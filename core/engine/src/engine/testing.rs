@@ -936,7 +936,7 @@ pub struct IndexDigest {
     /// Per thing perm's held set reads: its grant commits, sorted, and whether its creation record
     /// is held.
     pub held: BTreeMap<Tid, (Vec<CommitId>, bool)>,
-    /// Per compaction snapshot: its `snapshots` entries, with their aspect.
+    /// Per snapshot: its `snapshots` entries, with their aspect.
     pub snapshots: BTreeMap<CommitId, Vec<(Tid, Ak, String)>>,
     pub tables: BTreeMap<&'static str, Vec<(String, String)>>,
 }
@@ -1103,7 +1103,7 @@ mod tests {
         const OWN: &[&str] = &["held", "commits", "snapshots"];
         // node-local or re-derived by an open, so they differ from a fresh load by design: a
         // transaction's work queues (`rekeyed`, `cover_waiting`); what an open parks anew (`pending`, `pend_found`, `awaits`,
-        // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each examined again; the blob waits, `walks`,
+        // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each judged again; the blob waits, `walks`,
         // `lacked`, `walk_trees`: walked again as examined); rows not persisted for ephemeral aspects
         // (`forgotten`); events, not the held set (`aspect_marks`, `thing_marks`, `passes`, `role_arrivals`,
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);

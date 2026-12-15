@@ -19,25 +19,25 @@
 
 ## 2. Aspects
 - An aspect is identified by (tid, AK). An **AK** (aspect key) is text of the grammar `ak = [":" tid ":"] name *(":" name) ["+"] ["^"] ("." / "~") version`, `name = [a-z_][a-z0-9_]*`, `tid` in text form (§1), `version` a decimal u64 without leading zeros. Anything else, or longer than `MAX_AK_BYTES` (spec/wire.md §2), is not an AK.
-- The tid and name segments name the aspect; the **version** is its major version. An AK with the same tid and name segments and a higher version is a **successor** of the lower, the form of a breaking change (spec/versioning.md §4). The relation needs no schema and implies no conversion.
+- The tid and name segments name the aspect; the **version** is its major version. A breaking change to an aspect is a new AK with a higher version (spec/versioning.md §4); nothing converts between the two.
 - One name segment and no tid segment: the core schema (§9), which alone declares such AKs. Every other AK has two or more name segments.
-- **Markers** mean the same for every AK, declared by a schema or not, each independent of the others:
+- **Markers** are independent of each other and mean the same for every AK, declared by a schema or not:
   - `+` **ephemeral**: writes of it go in ephemeral commits (spec/commits.md §2), held in memory only (spec/sync-compaction.md §2). Without it, **durable**: writes go in durable commits.
   - `^` **admin-only**: a write of it needs admin on the thing (spec/validity.md §2).
-  - `~` in place of `.`, **signal**: the aspect has no current value and always reads absent. A write of it, a **fire**, is one whole value never joined into state. An ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear its fire once where it is fired and once where it is delivered, and no listing shows it. A durable one is history from the moment it is written (spec/history.md §7 Signals).
-- An API keeps signals and value aspects apart: a signal is only fired and a value aspect only written. Where a key's kind is known only at run time, a write of the other kind is refused before anything applies, and a read of the other kind finds nothing.
+  - `~` in place of `.`, **signal**: the aspect has no current value and always reads absent; any other aspect is a **value aspect**. A write of a signal, a **fire**, is one whole value never joined into state. A fire of an ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear it once where it is fired and once where it is delivered, and no listing shows it. A durable fire is history from the moment it is written (spec/history.md §7 Signals).
+- A signal is only fired and a value aspect only written: a write of the other kind is refused before anything applies, and a read of the other kind finds nothing.
 - An aspect is present iff its root fragment is present (spec/crdt.md §4.3).
 - A schema (§10) declares per AK its type, its default purge-by (`admin`, `author_or_admin` or `writer`, spec/history.md §2; `admin` unless declared) and an optional default expiry duration from the write (spec/history.md §9), and the local flags `synthetic` and `guaranteed`, which nothing on the wire enforces. An ephemeral AK declares no purge-by; an ephemeral signal neither purge-by nor expiry.
 - A schema declares at most one AK per tid segment, name segments and version: changing an aspect's markers takes a new version.
 
 ## 3. Types
 - Scalars: `string` (UTF-8), `blob` (bytes), `bool`, `int` (i64), `float` (f64).
-- References (§8): `strong`, `weak`, and `ref`, either one, chosen by the writer per value. No reference has a default kind.
+- References (§8): `strong`, `weak`, and `ref`, either one, the writer choosing per value.
 - `enum { id case, id case(T), ... }`: cases with explicit non-negative integer IDs, each with an optional payload type.
 - `struct { id field: T, ... }`: fields with explicit non-negative integer IDs, each with an optional constant default.
 - `list<T>`, `map<K, V>`, `set<T>`, of any types.
 - **Encoding wrappers** change only how concurrent writes merge (spec/crdt.md §3.1); reads and writes see the inner type: `counter<int|float>` (sum of contributions), `max<int|float>`, `min<int|float>` (extreme of contributions), `text` (a string merged as a sequence). They are not allowed as set elements or map keys.
-- Named types may take parameters and may be recursive; each expands to a type that is not a name. A schema is local to the node that loads it (spec/versioning.md §3), so a node may refuse one past its own bounds on nesting and expansion. Standard named types:
+- Named types may take parameters and may be recursive; each expands to a type that is not a name. A node may refuse a schema past its own bounds on nesting and expansion. Standard named types:
   - `option<T>` = `enum { none 0, some 1 (T) }`, default `none`.
   - `markdown` = `text`, content not guaranteed valid.
   - `timestamp` = `int`, milliseconds since the Unix epoch, UTC. `duration` = `int`, milliseconds.
@@ -80,39 +80,37 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - Names never go on the wire: struct fields and enum cases are integer IDs. A struct and a `map<int, T>` share an encoding; the schema decides.
 
 ## 6. Large atomic values
-- A blob, a string in register encoding, or a set element or map key whose canonical encoding exceeds `CHUNK_THRESHOLD` (spec/wire.md §2) MUST be chunked; one at or below it MUST NOT be. This holds for ephemeral content too (its chunks are ephemeral blobs, spec/wire.md §5), but a role-class aspect's values (§9) stay inline whatever their size.
-- A delta on any other aspect holding such a value unchunked is bad by itself (spec/commits.md §4), judged without its type: a `Str` or `Bytes` in a register value, a set or bag element's whole value, a map key.
+- A blob, a string in register encoding, or a set element or map key whose canonical encoding exceeds `CHUNK_THRESHOLD` (spec/wire.md §2) MUST be chunked; one at or below it MUST NOT be. This holds for ephemeral content too (its chunks are ephemeral blobs, spec/wire.md §5), but a role aspect's values (§9) stay inline whatever their size.
+- A delta on any other aspect holding such a value unchunked is bad input, judged without its type: a `Str` or `Bytes` in a register value, a set or bag element's whole value, a map key.
 - **Chunking**: content-defined boundaries over the canonical bytes give a tree whose leaves are chunks and whose interior nodes hold links with the plaintext length under each; the value's place holds the root link. Chunker, tree shape and node layout: spec/wire.md §6.
 - Each chunk and interior node is a blob encrypted under a fresh random key (spec/sync-store.md §1). A **link** is (keyed content hash of the subtree, blob ID, suite byte || 32-byte blob key, the blob's 16-byte prefix salt) (spec/crypto.md §5); a decoder rejects any other shape. The root's content hash is a function of the value's canonical bytes alone (spec/wire.md §6); a link's salt is its writer's claim, unchecked when reading.
 - Two large values are equal iff their keyed content hashes are, whatever their link bytes.
-- A link stands only where the type takes one: a blob, string or `any` position, or a set element or map key (or a position inside one) whose type is not **small**. Small types cannot exceed `CHUNK_THRESHOLD`: `bool`, `int`, `float`, `strong`, `weak`, `ref`, counter, max, min, and an enum none of whose cases has a payload. A link anywhere else is a type mismatch (spec/versioning.md §5), reported by a typed read without fetching it; in a core aspect it is bad input (spec/crdt.md §3.3 rule 7).
+- A link stands only where the type takes one: a blob, string or `any` position, or a set element or map key (or a position inside one) whose type can exceed `CHUNK_THRESHOLD` (every type but `bool`, `int`, `float`, `strong`, `weak`, `ref`, counter, max, min, and an enum none of whose cases has a payload). A link anywhere else is a type mismatch (spec/versioning.md §5), reported by a typed read without fetching it; in a core aspect it is bad input (spec/crdt.md §3.3 rule 7).
 - A read that materializes a link it cannot read (a blob of its tree not held, a blob ID nothing holds, a blob failing to decrypt or verify under the thing's dedup secret, spec/crypto.md §5, or a value nesting deeper than its position leaves room for, §5) MUST fail only that position, reporting a notification (spec/sync-set.md §1 Notifications):
   - the link reads as absent, and so do its list or set element, its map entry or struct field, and an enum whose payload it is; at the aspect root the aspect reads absent; the rest of the value reads;
   - every read applies this alike: typed, untyped, per path and watches;
   - a read of one commit's body (a listed part) holding such a link reads that body whole as not fetched;
   - when a missing blob arrives, the node delivers the aspect, or that commit, to its watches again.
-- Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's frontier (spec/validity.md §1.7 Frontier) above `CHUNK_THRESHOLD` is chunked the same way.
+- Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's list (spec/validity.md §1.7 List) above `CHUNK_THRESHOLD` is chunked the same way.
 
 ## 7. Hashing
 - **Keyed content hashes** (delta hashes, link content hashes) are keyed BLAKE3 under the thing's **dedup secret** (spec/crypto.md §5), so only its readers can compute or confirm them.
 - Unkeyed BLAKE3: tids (over creation records), commit IDs (over headers), blob IDs (over prefix and ciphertext).
-- There is no thing hash and no state hash.
 
 ## 8. References
 - A **reference** (ref) is a strong or a weak inside a value. A **strong** makes its target part of the closure of the thing holding it (spec/sync-set.md §2); a **weak** only points. A strong and a weak to one tid are different values.
 - A reference grants nothing (spec/permissions.md §1): whoever may write a value may put any tid in it.
-- A reference counts by the kind written, whatever type its position has or whether any schema types it.
-- **What counts**: a thing's references are those at any depth (map keys, set elements, unknown tags' content, chunked values once their chunks are held) of the current value of each of its aspects as an untyped read returns it, `roles.0` as its roster (§9), an ephemeral aspect's while the node holds its value. A gone write (spec/crdt.md §4.7) never counts; history counts only as Held history says.
-- **Held history**: on a thing whose current setting has `history_holds_targets` (spec/history.md §3 The setting), a reference in a held valid body (spec/history.md §1 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs counts as one in a current value does, while the node holds that body (a strong makes its target part of the closure, a weak brings its stub, spec/sync-set.md §2 Stubs).
-- **Known references**: a node knows every reference in the current values and in the held fires of the things it holds and may read, each with its kind, thing and AK; Held history adds none. A thing's backlinks are the known references to it.
+- **What counts**: a thing's references are those, by the kind written and whether or not any schema types them, at any depth (map keys, set elements, unknown tags' content, chunked values once their chunks are held) of the current value of each of its aspects as an untyped read returns it, `roles.0` as its roster (§9), an ephemeral aspect's while the node holds its value. A gone write (spec/crdt.md §4.7) never counts.
+- **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3 The setting): each reference in a held valid body (spec/history.md §1 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs, while the node holds that body (a strong makes its target part of the closure, a weak brings its stub, spec/sync-set.md §2 Stubs).
+- **Backlinks** of a thing are the references to it in the current values and held fires of the things the node holds and may read, each with its kind, thing and AK; held history adds none.
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references; `tag.0` marks it as one users see.
 
 ## 9. Core schema
 The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types, flags and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable; `notification~0` is the one signal among them.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
-- **Role-class aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role-class aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
-- A **well-formed grant** in `roles.0` is keyed by its holder, a weak naming a thing (the zero tid, the public) or a `signing_key` value naming a key, and holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain` and `floor` (spec/permissions.md §2); a key's holds no `retain`, no `floor` and no `until` 0.
+- **Role aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
+- A grant in `roles.0` is keyed by its holder, a weak naming a thing (the zero tid, the public) or a `signing_key` value naming a key, and holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain` and `floor` (spec/permissions.md §2); a key's holds no `retain`, no `floor` and no `until` 0.
 
 | aspect | owner |
 |---|---|

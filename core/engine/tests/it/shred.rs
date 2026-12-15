@@ -1427,8 +1427,7 @@ fn copy_of_a_purged_part_beside_an_unjudgeable_one_is_spent() {
     assert!(!recoverable(&mut lp.peers[1], b"SECRET-C7d2"));
 }
 
-// spec/history.md §9 (A waiting part past its expiry: goes at T, counts as never received), spec/commits.md §4 (Examined
-// again: the clock reaching its expiry): commit `c` overwrites `t`'s register, pending for its `ts`, its
+// spec/history.md §9 (A waiting part past its expiry: goes at T, counts as never received), spec/commits.md §4 (Judged again: the clock reaching its expiry): commit `c` overwrites `t`'s register, pending for its `ts`, its
 // expiry T past that `ts`. Past T, ticked at T or not, the node examines it again: the part went at
 // T, so the register reads its older value, as at a node that applied it before T (spec/crdt.md
 // §4.7); nothing waits and the node reads alike either way.

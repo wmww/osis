@@ -83,7 +83,7 @@ pub enum Reason {
     /// Stored pending; not examined since the node opened.
     Unexamined,
     /// Set aside: applying it failed for a fault of this node (`Error::is_fault`: a broken
-    /// invariant of this build), never a judgment of the commit; examined again at the next open
+    /// invariant of this build), never a judgment of the commit; judged again at the next open
     /// (`set_aside`).
     Fault,
 }
@@ -196,7 +196,7 @@ impl<'a> PartsRead<'a> {
     }
 }
 
-/// A commit's examined parts. Those of role-class aspects, `created.0` and `addenda.0` are
+/// A commit's examined parts. Those of role aspects, `created.0` and `addenda.0` are
 /// decoded whole: their readers (perm's grants, rotations, creation records, the addenda index)
 /// read them whole, and they hold rosters of thousands, or a frontier's worth of commit IDs, not
 /// millions of elements; the rest are streamed.
@@ -398,7 +398,7 @@ fn take_entered(tx: &mut Tx<'_>) {
 }
 
 /// The pend table's acts in this transaction (`pend`): each stored copy whose verdict differs
-/// from what its last examination found is examined again, each as one step, so what waits for
+/// from what its last examination found is judged again, each as one step, so what waits for
 /// a thing entering the node closure joins as it enters (spec/commits.md §4 Outside the node
 /// closure), and what a clock bound, a record or a drop moved joins in the transaction that
 /// moved it. How many were examined. None in a transaction taking one unit alone
@@ -437,7 +437,7 @@ pub(crate) fn unreceive_outside(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
 /// The waiting parts of commit `id` on the things `on` takes count as never received (nothing
 /// carries them, spec/commits.md §4 Pending storage, or their thing went whole). Each leaves the
 /// commit's stored copy; a copy left with no part goes, as does a commit nothing of which
-/// applied; one with other parts waiting is examined again.
+/// applied; one with other parts waiting is judged again.
 pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> bool) -> Result<()> {
     let Some(mut b) = read_pending(tx, id)? else { return Ok(()) };
     let things: Vec<Tid> = match tx.core.ix.commits.get(id).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()) {
@@ -475,7 +475,7 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 /// reads (spec/commits.md §4 Judged again), until none moves: validity and the joined
 /// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
 /// validity may move an epoch's wait), then the stored copies whose pend verdict moved
-/// (`pend::due`, as `settle_outside` takes them), each examined again as one step. A side chosen is such an input
+/// (`pend::due`, as `settle_outside` takes them), each judged again as one step. A side chosen is such an input
 /// (`sides::choose_in`), so one transaction leaves the node reading the side it chose.
 pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
     rejudged(tx, true)?;
@@ -541,27 +541,27 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
             Ok(None)
         }
         // a fault, or what this build cannot read: one commit never rolls back the round beside
-        // it (`set_aside`), examined again at the next open
+        // it (`set_aside`), judged again at the next open
         Err(e) => Ok(Some(set_aside(tx, &id, None, &e)?)),
     }
 }
 
-/// Whether a commit at `ts` from `origin` is parked at wall time `now` (spec/crdt.md §2.2): one
-/// received (a sibling node's too) more than `MAX_DRIFT` ahead of it, until `parked_until`. One
+/// Whether a commit at `ts` from `origin` is ahead of the clock at wall time `now` (spec/crdt.md §2.2): one
+/// received (a sibling node's too) more than `MAX_DRIFT` ahead of it, until `ahead_until`. One
 /// this node makes never is: it is as far ahead as its HLC, which a wall clock set back must not
 /// turn against it. A pending commit, or one relayed, is one received.
-pub(crate) fn parked(origin: Origin, ts: osis_base::Ts, now: Time) -> bool {
+pub(crate) fn ahead(origin: Origin, ts: osis_base::Ts, now: Time) -> bool {
     origin == Origin::Remote && ts.wall_ms().0 > now.0.saturating_add(MAX_DRIFT_MS)
 }
 
-/// Whether a received commit at `ts` is parked for drift (`parked`), the time read through the
+/// Whether a received commit at `ts` is ahead of the clock (`ahead`), the time read through the
 /// memo clock up to when it joins: read alike by `examine` and the pend verdict (`pend::judge`).
 pub(crate) fn drifts(core: &crate::engine::State, ts: osis_base::Ts) -> bool {
-    !core.time.reached(parked_until(ts))
+    !core.time.reached(ahead_until(ts))
 }
 
-/// The wall time a commit parked at `ts` joins at (`parked`).
-pub(crate) fn parked_until(ts: osis_base::Ts) -> u64 {
+/// The wall time a commit ahead at `ts` joins at (`ahead`).
+pub(crate) fn ahead_until(ts: osis_base::Ts) -> u64 {
     ts.wall_ms().0.saturating_sub(MAX_DRIFT_MS)
 }
 
@@ -608,7 +608,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 ///   read and the pending blob keeps the first copy of each slot, junk or not, and an unverified
 ///   signature likewise; the commit is named when one proves junk (`Core::redeliver`), and sync ingests the commit's other
 ///   entries again. So this holds at the node, not at one `Engine::ingest`.
-/// - it hashes but is bad by itself (`judge_part`): the author signed garbage, and those bytes are
+/// - it hashes but is bad input (`judge_part`): the author signed garbage, and those bytes are
 ///   the only ones that can ever hash there, so no later copy can differ and no mark is needed. It
 ///   never applies and is dropped alone, judged so while its write epoch waits too (`bad_alone`).
 /// - it waits (its pages, parked): alone. The commit's other parts apply, and its header with
@@ -730,7 +730,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     let rules = !(tx.core.skip_writer_rules && h.author == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
     let mut fault: Option<Error> = None;
-    // a part waiting for its write epoch is judged bad by itself now (`bad_alone`)
+    // a part waiting for its write epoch is judged bad input now (`bad_alone`)
     for p in blob.parts.iter().filter(|p| !skip.contains(&p.ai) && named.contains_key(&p.ai)) {
         if let Some(e) = bad_alone(tx, &h, id, p, &record, rules, &mut interner)? {
             bad.push(p.ai);
@@ -912,7 +912,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     Ok(judged)
 }
 
-/// The fault of part `p`, waiting for its write epoch, where it is bad by itself (`judge_part`)
+/// The fault of part `p`, waiting for its write epoch, where it is bad input (`judge_part`)
 /// with its pages held: that verdict reads its bytes alone, never what it waits for, so it is
 /// judged on arrival. Else it waits, its decoding not kept (judged again when the wait ends).
 ///
@@ -954,7 +954,7 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 /// so waits again once its epoch is not taken in (`atomic::wait_again`). No part counts toward
 /// letting itself in: what takes an epoch in reads role parts and records, which wait for no
 /// epoch, and validity reads grant writes alone. Who writes the inputs: any writer names any
-/// epoch (the header is its claim); a `created.0` part is exactly one minting or bad by itself,
+/// epoch (the header is its claim); a `created.0` part is exactly one minting or bad input,
 /// so nothing but a record passes the wait so. A role commit's parts wait on no epoch: rotating
 /// needs no secret (spec/commits.md §4 Apply). The named epoch, with its thing, where it waits.
 pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
@@ -1218,7 +1218,7 @@ pub(crate) fn tell_fault(core: &mut crate::engine::Core, id: Option<CommitId>, t
 /// Received commit `id` failed to apply for a fault of this node (`e`), never a judgment of it
 /// (spec/commits.md §4 No local error from peer bytes): it pends set aside (`Reason::Fault`),
 /// counted as not received like any pending commit, so nothing this node holds, writes or
-/// claims reads it, and examined again only at the next open (an upgrade may apply it); the
+/// claims reads it, and judged again only at the next open (an upgrade may apply it); the
 /// app is told. Its stored copy stays if it had one, else `bytes` (as it came) are kept.
 ///
 /// Where: a round's examination runs as a step (`retry_pending`), so its own fault sets it aside
@@ -1335,7 +1335,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
         }
         Exam::Pending(r) | Exam::Awaits(r) => {
             // parts past their expiry (or purged ones that cannot be stripped) count as never
-            // received: examined again without them. One that awaits stays pending as any commit
+            // received: judged again without them. One that awaits stays pending as any commit
             // that waits, its signature's verdict with it, while a carrier holds it
             // (spec/commits.md §4 Unjudgeable, Pending storage): every arrival that applies
             // examines it again (`settle_outside`)
@@ -2127,7 +2127,7 @@ impl Engine {
     /// where the reading-only caps have room, and the stored copies whose pend verdict moved
     /// since the last transaction's end (`pend::due`: an end's drops, the clock, a follow) or
     /// whose slot came to lack nothing, its walk taken on from the held blobs it lacked
-    /// (`walks::due`, `walks::round`), examined again, role commits first, until none applies. What moved inside a transaction
+    /// (`walks::due`, `walks::round`), judged again, role commits first, until none applies. What moved inside a transaction
     /// is examined at its end (`take_due`).
     pub(crate) fn settle_outside(&mut self) -> Result<()> {
         let _s = osis_base::costs::span("settle outside");
@@ -2203,7 +2203,7 @@ impl Engine {
             )?
             .into_iter()
             .any(|p| p);
-            // a commit examined again may now await a record kept loose (`set_pending` named it
+            // a commit judged again may now await a record kept loose (`set_pending` named it
             // due): learned at the next round's `promote_loose`, though nothing applied; a blob
             // the round held may be one a walk lacks
             if !progressed && !waits::loose_may_be_due(&self.core) && !walks::may_be_due(&self.core) && self.core.ix.walk_trees.is_empty() {

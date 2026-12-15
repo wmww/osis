@@ -388,7 +388,7 @@ fn keyed(c: quinn::Connection) -> Option<QuicConn> {
 }
 
 /// A client handshake on `ep` to `to`, which must present `key` (ends at `IDLE_TIMEOUT` of
-/// silence): as `own`'s static key, else a fresh one, offering `offer`; the server may open
+/// silence): as `own`'s transport key, else a fresh one, offering `offer`; the server may open
 /// streams and send within `dialer_limits`. The connection and the protocol the server chose.
 async fn connect(ep: &quinn::Endpoint, to: SocketAddr, key: PublicKey, own: Option<&crate::StaticSecret>, alpn: crate::p2p::Alpn, offer: &[&[u8]]) -> Result<(QuicConn, Vec<u8>), Error> {
     let limits = crate::p2p::dialer_limits(alpn, own.is_some());
