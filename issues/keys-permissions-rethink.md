@@ -21,10 +21,7 @@ Agents filled these in with rules in the spec. About half of a sample of past pr
 - A commit's path never names a thing twice. Things may hold roles on each other.
 
 ## Open
-1. **The roster is locked by a secret it controls.** A node may need a secret to learn that it lost the right to that secret. Claims, outdated opens, certificate epochs and lasting stubs exist to get round this. The study's alternative: a node serves a roster by looking the asker up in it (notes/studies/served-roster.md).
-   - It gives a removed party the roster key for good. Not studied: the same check with a key that changes at each removal, handed over by whoever serves the roster.
-   - Not modelled: things holding things, though every account is one.
-   - Two nodes, each removed and granted again by different admins, can refuse each other until they meet a third.
+1. **The roster is locked by a secret it controls.** A node may need a secret to learn that it lost the right to that secret. Claims, outdated opens, certificate epochs and lasting stubs exist to get round this. The candidate design: a node serves a roster by looking the asker up in it (issues/roster-design.md).
 2. **How a removed node forgets.** If it forgets its removal too, a peer that has not heard can serve it the old grant again, over and over (notes/never-held.md, notes/studies/joint-promises.md).
 3. **Rings of removals.** Alice removes Mallory, Mallory removes Carol, Carol removes Alice: no outcome fits the list rule, dates decide, no fork is shown. Nothing found argues against every ring being a fork, a pair being a ring of two. What the sides are is open (issues/walk-open-readings.md, 4).
 4. **Two removals of one admin with different lists** also turn on dates, sometimes with no fork shown (notes/studies/joint-promises.md).
