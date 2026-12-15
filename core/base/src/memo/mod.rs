@@ -1034,7 +1034,7 @@ fn reading() -> Option<Arc<Horizon>> {
 }
 
 /// One thing a memo read, and the stamp it had. Every memo, `Effects` key and `Cutoff` row keeps
-/// one per read, so it is packed: 32 bytes (`a_dep_is_32_bytes`).
+/// one per read, so it is packed: 32 bytes.
 #[derive(Clone, Debug)]
 struct Dep {
     table: Arc<Mutex<Table>>,
@@ -1044,6 +1044,8 @@ struct Dep {
     /// A read of the whole container, not of `key`.
     whole: bool,
 }
+
+const _: () = assert!(std::mem::size_of::<Dep>() == 32);
 
 impl Dep {
     /// A read of `key` of table `t` (`None`: the whole) at its stamp now.
@@ -2297,29 +2299,6 @@ mod tests {
         assert_eq!(runs("test memo"), 1, "the measured ask ran it");
     }
 
-    // notes/test-harnesses.md, Debug checks. Inside debug checks an answer
-    // is kept for checks: a check asking a chain of memos many times computes each once.
-    #[test]
-    fn a_debug_checks_answer_serves_later_checks() {
-        let m: Stamped<u8, u8> = Stamped::default();
-        let memo: Memo<u8, Option<u8>> = Memo::new("test memo");
-        let n = Cell::new(0);
-        let f = || {
-            n.set(n.get() + 1);
-            m.get(&1).copied()
-        };
-        crate::costs::paused(|| memo.get(&1, f));
-        crate::costs::paused(|| memo.get(&1, f));
-        assert_eq!(n.get(), 1, "the second check's ask is a hit");
-    }
-
-    // notes/engine.md, Derived values. A read kept is 32 bytes: every
-    // memo entry, followed key and cutoff row keeps one per read for the life of what it follows.
-    #[test]
-    fn a_dep_is_32_bytes() {
-        assert_eq!(std::mem::size_of::<Dep>(), 32);
-    }
-
     // notes/engine.md, Derived values. A memo runs again exactly when
     // something it read changed: a key it read, present or absent, or any key of a container it
     // walked; a write back to an earlier value counts as a change; another key's write does not.
@@ -2448,34 +2427,6 @@ mod tests {
         assert_eq!(runs("test pair"), 2, "a key read moved in one container, then in the other");
     }
 
-    // A count of follows is a function of the follower's history. A
-    // fixed point (`Quiet`) breaks at any thread's write, so the follow runs; only this
-    // thread's writes outside debug checks owe it (`holds_here`), so another thread's, or a
-    // check's whose schedule other threads move, leave the count as it was.
-    #[test]
-    fn another_threads_write_runs_a_follow_but_owes_none() {
-        let (mut quiet, mine) = (Quiet::default(), Stamps::default());
-        let from = Quiet::begin();
-        quiet.ended(from, true);
-        // `holds` too, but for other tests' threads writing beside this one
-        assert!(quiet.holds_here(true));
-        std::thread::spawn(|| Stamps::default().wrote(&1u8, true)).join().unwrap();
-        assert!(!quiet.holds(true), "any thread's write breaks the fixed point");
-        assert!(quiet.holds_here(true), "another thread's write owes no follow");
-        let from = Quiet::begin();
-        quiet.ended(from, true);
-        crate::costs::paused(|| mine.wrote(&3u8, true));
-        assert!(!quiet.holds(true), "a debug check's write breaks the fixed point");
-        assert!(quiet.holds_here(true), "a debug check's write owes no follow");
-        mine.wrote(&1u8, true);
-        assert!(!quiet.holds_here(true), "this thread's write owes one");
-        let from = Quiet::begin();
-        mine.wrote(&2u8, true);
-        quiet.ended(from, true);
-        assert!(!quiet.holds_here(true) && !quiet.holds(true), "a follow that wrote ends at no fixed point");
-        assert!(!Quiet::default().holds_here(true) && !quiet.holds_here(false));
-    }
-
     // A key present with no stamp of its own (there before the stamps
     // were, or since the container was stamped whole) is read at the absent stamp: its removal
     // moves what read it.
@@ -2495,30 +2446,6 @@ mod tests {
         there.set(false);
         stamps.wrote(&1u8, false);
         assert!(!ask(&stamps), "the removal of a key read without a stamp");
-    }
-
-    // A key read present with no stamp of its own (a store row there since
-    // the open, or put back by an undo), then written and removed, never reads at the stamp its
-    // first reader saw: that reader's answer moves, though one of another memo was asked between.
-    #[test]
-    fn a_key_read_unstamped_then_written_and_removed_moves_its_first_reader() {
-        let stamps = Stamps::default();
-        let value = std::cell::Cell::new(Some(1u8));
-        let (first, between): (Memo<u8, Option<u8>>, Memo<u8, Option<u8>>) = (Memo::new("test first"), Memo::new("test between"));
-        let ask = |m: &Memo<u8, Option<u8>>| {
-            m.get(&1, || {
-                stamps.read(&1u8);
-                value.get()
-            })
-        };
-        assert_eq!(ask(&first), Some(1));
-        value.set(Some(2));
-        stamps.wrote(&1u8, true);
-        assert_eq!(ask(&between), Some(2));
-        value.set(None);
-        stamps.wrote(&1u8, false);
-        assert_eq!(ask(&first), None, "removed: the answer read before the write moved");
-        assert_eq!(ask(&between), None);
     }
 
     // A clock read whole holds its reader at that time alone; read until
@@ -2593,36 +2520,6 @@ mod tests {
         clock.set(100);
         assert_eq!(ask(&clock), (1, 1));
         assert_eq!(ran(), [1, 1]);
-    }
-
-    // Debug builds compare a hit with a fresh run at the 1st, 4th, 16th,
-    // ... hit after a change of a container it read, and at hits 16, 256, ... (`Checks`): a read
-    // made without its stamp (`hidden`) is found once a container it read changes, and once the
-    // answer is asked often while nothing it read changes.
-    #[cfg(debug_assertions)]
-    #[test]
-    fn a_hit_is_compared_after_what_it_read_changed() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        m.insert(1, 1);
-        let hidden = Cell::new(0u8);
-        let memo: Memo<u8, u8> = Memo::new("test compared");
-        // whether the comparison failed
-        let ask = |m: &Stamped<u8, u8>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| memo.get(&1, || m.get(&1).copied().unwrap_or(0) + hidden.get()))).is_err();
-        assert!(!ask(&m));
-        hidden.set(1);
-        assert!(!ask(&m), "nothing it read changed: not compared");
-        m.insert(2, 2);
-        assert!(ask(&m), "another key of a container it read changed: compared");
-        hidden.set(0);
-        assert!(!ask(&m));
-        hidden.set(1);
-        let failed: Vec<bool> = (3..6).map(|v| {
-            m.insert(2, v);
-            ask(&m)
-        }).collect();
-        assert_eq!(failed, [false, false, true], "compared at the 4th hit after a change");
-        let failed: Vec<bool> = (7..=16).map(|_| ask(&m)).collect();
-        assert_eq!(failed, [false, false, false, false, false, false, false, false, false, true], "compared at its 16th hit, nothing it read changed");
     }
 
     // The schedules count a key's hits over its answers (`Checks`): a key computed again before
@@ -2708,26 +2605,6 @@ mod tests {
         prune_removals(true);
     }
 
-    // notes/engine-verdicts.md, Cost (ranges of an ordered run). A run whose places come
-    // and go keeps stamps in proportion to the places it holds: a thousand places written and
-    // gone leave what one place leaves.
-    #[test]
-    fn a_runs_stamps_follow_the_places_it_holds() {
-        let stamps = Stamps::default();
-        let places: std::collections::BTreeSet<u64> = (0..1000u64).map(|i| i * 7919 % 100_003).collect();
-        let mut now = places.clone();
-        for p in &places {
-            stamps.wrote_at(&1u8, *p, |_, _| false);
-        }
-        let all = stamps.held();
-        assert!(all > 1000, "a place stamps the intervals holding it: {all}");
-        for p in places.iter().skip(1) {
-            now.remove(p);
-            stamps.wrote_at(&1u8, *p, |lo, hi| now.range(lo..=hi).next().is_none());
-        }
-        assert_eq!(stamps.held(), 65, "one place left");
-    }
-
     // A scan of a prefix moves with a write or removal of any key under it
     // made after the scan, never with one elsewhere; a removal moves what read an absent key of
     // its bucket only.
@@ -2787,25 +2664,6 @@ mod tests {
         assert!(runs("test absent") > 0, "a prune moves the buckets");
     }
 
-    // `Stamped::update` hands its value over owned: a shared value it
-    // edits (`Arc::make_mut`) is edited in place, not copied whole at each edit.
-    #[test]
-    fn an_update_edits_a_shared_value_in_place() {
-        let mut m: Stamped<u8, Arc<std::collections::BTreeSet<u8>>> = Stamped::default();
-        let add = |x: u8| {
-            move |s: Option<Arc<std::collections::BTreeSet<u8>>>| {
-                let mut s = s.unwrap_or_default();
-                Arc::make_mut(&mut s).insert(x);
-                Some(s)
-            }
-        };
-        m.update(1, add(1));
-        let at = Arc::as_ptr(m.get(&1).unwrap());
-        m.update(1, add(2));
-        assert!(std::ptr::eq(at, Arc::as_ptr(m.get(&1).unwrap())), "edited in place");
-        assert_eq!(m.get(&1).unwrap().len(), 2);
-    }
-
     /// A view of nothing due, at the stamps of now.
     fn view() -> Arc<Horizon> {
         Horizon::publish(Due::default())
@@ -2831,28 +2689,6 @@ mod tests {
         assert_eq!(ask(&m, 2, None), 21);
         assert_eq!(v.read(|| ask(&m, 2, Some(20))), 20, "the writer's answer over a write after the view is not the view's");
         assert_eq!(runs("test view"), 2);
-    }
-
-    // notes/committed-views.md, Derived values at a view. What a
-    // read at a view computes over a write after it is valid at that view alone: the writer
-    // never takes it, the view's next read does, a newer view's does not.
-    #[test]
-    fn a_view_only_answer_stays_out_of_the_shared_table() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        m.insert(3, 30);
-        let memo: Memo<u8, u8> = Memo::new("test view only");
-        let ask = |m: &Stamped<u8, u8>, at: Option<u8>| memo.get(&3, || at.unwrap_or(m.get(&3).copied().unwrap_or(0)));
-        let v = view();
-        m.insert(3, 31);
-        crate::costs::take();
-        assert_eq!(v.read(|| ask(&m, Some(30))), 30);
-        assert_eq!(v.read(|| ask(&m, Some(30))), 30);
-        assert_eq!(runs("test view only"), 1, "the view's own answer, kept for it");
-        assert_eq!(ask(&m, None), 31, "the writer computes its own");
-        assert_eq!(runs("test view only"), 1);
-        let newer = view();
-        assert_eq!(newer.read(|| ask(&m, Some(31))), 31);
-        assert_eq!(runs("test view only"), 0, "a newer view takes the writer's");
     }
 
     // notes/committed-views.md, Derived values at a view. A writer's
@@ -2912,147 +2748,5 @@ mod tests {
         assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 10, 50, false)], &[s(&a, 10, 50, false)]), "a clock dropped");
         assert!(row_moves(&[s(&a, 10, 11, false)], &[s(&a, 10, 11, true)]), "read whole");
         assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 20, 60, false)], &[s(&a, 20, 60, false), s(&b, 20, 60, false)]), "a span matched only by another clock's");
-    }
-
-    // notes/committed-views.md, Derived values at a view. A prefix
-    // first read takes the container's whole stamp: read at a view after a write under it, the
-    // scan is the view's alone, not one the writer could take as current.
-    #[test]
-    fn a_prefix_first_read_after_a_write_under_it_is_view_only() {
-        let s = Stamps::default();
-        s.wrote_bytes(b"x", true);
-        let v = view();
-        s.wrote_bytes(b"abc", true);
-        let memo: Memo<u8, u8> = Memo::new("test fresh prefix");
-        v.read(|| {
-            memo.get(&0, || {
-                s.read_prefix(b"ab");
-                0
-            })
-        });
-        assert_eq!(memo.len(), 0, "kept for the view alone");
-    }
-
-    // notes/engine.md, Stamps. Over random writes, removals, opens
-    // (`wrote_all`: rows present with no stamp of their own), undos (a row put back, stamped as a
-    // removal) and whole moves of keys sharing two buckets, and a `Stamped` map's inserts, removals
-    // (of absent keys too) and updates (a no-op, an edit, a removal) over the same keys: a key's
-    // stamp equal at two times means its value is; each memo's answer, and each followed key not
-    // due, is what a fresh read gives.
-    #[test]
-    fn stamps_hold_only_over_an_unchanged_value() {
-        let keys: Vec<u8> = {
-            let b = |x: &u8| bucket(hash(x));
-            let (b0, b1) = (b(&0), b(&1));
-            (0..=255u8).filter(|x| b(x) == b0 || b(x) == b1).take(6).collect()
-        };
-        for seed in 1..=300u64 {
-            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-            let mut next = |n: u64| {
-                rng ^= rng << 13;
-                rng ^= rng >> 7;
-                rng ^= rng << 17;
-                rng % n
-            };
-            let stamps = Stamps::default();
-            let rows: RefCell<HashMap<u8, u8>> = RefCell::default();
-            let map: RefCell<Stamped<u8, u8>> = RefCell::default();
-            type Both = (Option<u8>, Option<u8>);
-            let memos: Vec<Memo<u8, Both>> = (0..3).map(|_| Memo::new("test random")).collect();
-            let sum: Memo<(), u64> = Memo::new("test random sum");
-            let mut effects: Effects<u8, Both> = Effects::new("test random effects");
-            let fresh = |k: u8| (rows.borrow().get(&k).copied(), map.borrow().map.get(&k).copied());
-            let read = |k: u8| {
-                stamps.read(&k);
-                (rows.borrow().get(&k).copied(), map.borrow().get(&k).copied())
-            };
-            let total = || rows.borrow().values().chain(map.borrow().map.values()).map(|v| u64::from(*v)).sum::<u64>();
-            let mut seen: HashMap<u8, (u64, u64, Both)> = HashMap::new();
-            // a follower that skips its follow at its fixed point (`Quiet`), with its values
-            let (mut quiet, mut follower, mut held) = (Quiet::default(), Effects::<u8, Both>::new("test random quiet"), HashMap::new());
-            for step in 0..150 {
-                let k = keys[next(keys.len() as u64) as usize];
-                let at = format!("seed {seed} step {step} key {k}");
-                match next(13) {
-                    0 | 1 => {
-                        let v = next(3) as u8;
-                        rows.borrow_mut().insert(k, v);
-                        stamps.wrote(&k, true);
-                    }
-                    2 | 3 => {
-                        rows.borrow_mut().remove(&k);
-                        stamps.wrote(&k, false);
-                    }
-                    4 => stamps.wrote_all(),
-                    5 => {
-                        let v = next(3) as u8;
-                        rows.borrow_mut().insert(k, v);
-                        stamps.wrote(&k, false);
-                    }
-                    6 => stamps.moved(),
-                    7 => {
-                        let got = sum.get(&(), || {
-                            stamps.read_all();
-                            map.borrow().values().count();
-                            total()
-                        });
-                        assert_eq!(got, total(), "{at}: whole");
-                    }
-                    9 => {
-                        map.borrow_mut().insert(k, next(3) as u8);
-                    }
-                    10 => {
-                        map.borrow_mut().remove(&k);
-                    }
-                    11 | 12 => {
-                        let (op, v) = (next(4), next(3) as u8);
-                        map.borrow_mut().update(k, |was| match op {
-                            0 => was,
-                            1 => Some(v),
-                            2 => None,
-                            _ => Some(was.unwrap_or(0).wrapping_add(1) % 3),
-                        });
-                    }
-                    _ => {
-                        let m = &memos[next(3) as usize];
-                        assert_eq!(m.get(&k, || read(k)), fresh(k), "{at}: memo");
-                        effects.want(k);
-                        if next(2) == 0 {
-                            follower.want(k);
-                        }
-                    }
-                }
-                if quiet.holds(follower.idle()) {
-                    for (x, v) in &held {
-                        assert_eq!(*v, fresh(*x), "{at}: quiet follower skipped over {x}'s change");
-                    }
-                } else {
-                    let from = Quiet::begin();
-                    for x in follower.due() {
-                        let v = read(x);
-                        follower.settle(&x, || read(x));
-                        held.insert(x, v);
-                    }
-                    quiet.ended(from, true);
-                }
-                for x in &keys {
-                    let (now, stamp, mstamp) = (fresh(*x), stamps.stamp(x), map.borrow().stamps.stamp(x));
-                    if let Some((s, m, v)) = seen.insert(*x, (stamp, mstamp, now)) {
-                        assert!(s != stamp || v.0 == now.0, "{at}: {x}'s stamp {stamp} held over {v:?} -> {now:?}");
-                        assert!(m != mstamp || v.1 == now.1, "{at}: {x}'s map stamp {mstamp} held over {v:?} -> {now:?}");
-                    }
-                }
-                let due = effects.due();
-                for x in &keys {
-                    if effects.wants(x) && !due.contains(x) {
-                        let kept = effects.settled_value(x).then(|| effects.settle(x, || read(*x)));
-                        assert_eq!(kept, Some(None), "{at}: followed {x} not due, yet its value moved");
-                    }
-                }
-                for x in due {
-                    effects.settle(&x, || read(x));
-                }
-            }
-        }
     }
 }

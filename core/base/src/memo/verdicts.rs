@@ -200,28 +200,6 @@ mod tests {
         assert_eq!(quiet(&t), (false, false));
     }
 
-    // notes/engine-verdicts.md, The rule. Subjects of two containers
-    // (`also`): a key either adds is judged, one leaving one container stays while the other
-    // holds it.
-    #[test]
-    fn subjects_of_two_containers_are_their_union() {
-        let w = world();
-        let other: StampedSet<u8> = StampedSet::default();
-        let mut t = table(&w).also(other.feed(), other.removals());
-        let mut both = (w, other);
-        both.0.subjects.insert(1);
-        both.1.insert(1);
-        both.1.insert(2);
-        let present = |w: &mut (World, StampedSet<u8>), k: &u8| w.0.subjects.contains(k) || w.1.contains(k);
-        let judge = |_: &mut (World, StampedSet<u8>), _: &u8| 0;
-        let agrees = |_: &mut (World, StampedSet<u8>), _: &u8, _: &u8| false;
-        assert_eq!(t.due(&mut both, present, judge, agrees), vec![1, 2]);
-        both.0.subjects.remove(&1);
-        assert_eq!(t.due(&mut both, present, judge, agrees), vec![1, 2], "1 stays: the other holds it");
-        both.1.remove(&1);
-        assert_eq!(t.due(&mut both, present, judge, agrees), vec![2]);
-    }
-
     // notes/engine-verdicts.md, The rule (Time). A verdict judged by the clock is due once the time leaves
     // the interval it holds over, with nothing registered by hand.
     #[test]

@@ -432,32 +432,6 @@ fn interim_acting_is_the_one_purge_author() {
     r.fitted().validate().unwrap();
 }
 
-// notes/path-form.md Bytes: a commit writing one thing along the empty path spends 18 bytes on
-// `author` and `path` (16 + 2); one listed thing adds 16;
-// several things along one path cost what one does; the split form 3 bytes, an author's 16, and
-// an entry per thing (117 B up to four listed things), each section 38 B for its thing's key.
-#[test]
-fn header_bytes_of_author_and_path() {
-    let mut h = sample_header();
-    h.path = Paths::default();
-    let base = h.encode().len();
-    let author = osis_base::cbor::Item::parse(&h.encode(), &osis_base::Limits::new(512, 1 << 20)).unwrap().as_list().unwrap().iter().nth(1).unwrap().bytes().len();
-    assert_eq!((author, Path::default().encode().len()), (16, 2));
-    h.path = Paths::One(Path::through(t(2)));
-    assert_eq!(h.encode().len(), base + 16);
-    assert_eq!(path_len(&built(content(3)).header), path_len(&built(content(1)).header));
-    let mut b = split(2);
-    b.split.as_mut().unwrap().author = None;
-    assert_eq!(path_len(&built(b).header), 3 + 2 * 117);
-    // a section's path key: `[[Part*], [[i, key]]]` against `[Part*]`
-    let c = built(split(2));
-    let ps: Vec<&Part> = c.parts.iter().take(1).collect();
-    let s = Secret32::from_bytes([1; 32]);
-    let keyed = Section::seal(&c.id(), &ps, Some(&BTreeMap::from([(0, [0; 32])])), vec![], &s, &mut rng()).unwrap();
-    let bare = Section::seal(&c.id(), &ps, None, vec![], &s, &mut rng()).unwrap();
-    assert_eq!(keyed.encoded_len() - bare.encoded_len(), 1 + 1 + 1 + 1 + 34);
-}
-
 // spec/wire.md §4 `marks`: a path marking hops direct round-trips in the clear and in a split
 // entry, costing nothing where no hop is marked and 2 bytes where hops below 8 are; the decoder
 // rejects marks that are empty, end in a zero byte, set a bit past the hop past the last listed

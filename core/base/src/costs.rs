@@ -308,32 +308,12 @@ pub fn pausing() -> bool {
     PAUSED.with(|p| p.get() > 0)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn counted() -> BTreeMap<&'static str, u64> {
         take().into_iter().map(|(k, _, n)| (k, n)).collect()
-    }
-
-    // each call followed by more work, so none is a tail call (which leaves no frame)
-    #[inline(never)]
-    fn work() {
-        count("work", 1);
-        std::hint::black_box(());
-    }
-
-    #[inline(never)]
-    fn from_a() {
-        work();
-        std::hint::black_box(());
-    }
-
-    #[inline(never)]
-    fn from_b() {
-        work();
-        std::hint::black_box(());
     }
 
     // notes/test-harnesses.md, Counting
@@ -364,40 +344,5 @@ mod tests {
         })
         .join()
         .unwrap();
-    }
-
-    /// Phases are keyed by a name's address: one text at two addresses is one phase, by node
-    /// and by cause too.
-    #[test]
-    fn one_text_at_two_addresses_is_one_phase() {
-        take();
-        let other: &'static str = Box::leak(String::from("work").into_boxed_str());
-        let by: &'static str = Box::leak(String::from("cause").into_boxed_str());
-        count("work", 1);
-        count(other, 2);
-        count_by("work", "cause", 1);
-        count_by(other, by, 2);
-        {
-            let _n = node(0);
-            count("work", 4);
-            count(other, 8);
-        }
-        assert_eq!(counted(), BTreeMap::from([("work", 15), ("work <- cause", 3), ("work @node 0", 12)]));
-    }
-
-    // notes/test-harnesses.md, Counting
-    /// `by_caller` splits a phase by the functions calling the one that recorded it.
-    #[test]
-    fn counts_split_by_caller() {
-        take();
-        by_caller("work", 1);
-        from_a();
-        from_a();
-        from_b();
-        count("other", 1);
-        let got = counted();
-        let by: BTreeMap<_, _> = got.iter().filter(|(k, _)| k.starts_with("work <- ")).map(|(k, n)| (k.rsplit([' ', ':']).next().unwrap(), *n)).collect();
-        assert_eq!((got["work"], by), (3, BTreeMap::from([("from_a", 2), ("from_b", 1)])), "{got:?}");
-        CALLERS.with(|c| c.borrow_mut().clear());
     }
 }

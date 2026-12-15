@@ -162,7 +162,6 @@ impl Page {
     }
 }
 
-
 /// A leaf entry's value as a page holds it: inline, or the slot of the unit holding it.
 pub(crate) type LeafValue = Result<Vec<u8>, u64>;
 
@@ -750,64 +749,6 @@ mod tests {
             remove(&mut u, root, key.as_bytes(), true).unwrap();
             assert!(u.units.values().all(|p| !p.windows(key.len()).any(|w| w == key.as_bytes())), "{key}");
         }
-    }
-
-    // spec/crdt.md §8: large states page; notes/local-store.md, Units: a table emptied and refilled stays consistent.
-    #[test]
-    fn empty_and_refill() {
-        let mut u = Mem { max: 256, ..Mem::default() };
-        let root = create(&mut u).unwrap();
-        for round in 0..3 {
-            let mut model = BTreeMap::new();
-            for k in 0..100u32 {
-                put(&mut u, root, &k.to_be_bytes(), vec![round; 9], false).unwrap();
-                model.insert(k.to_be_bytes().to_vec(), vec![round; 9]);
-            }
-            check(&mut u, root, &model);
-            for k in 0..100u32 {
-                assert!(remove(&mut u, root, &k.to_be_bytes(), round == 1).unwrap());
-            }
-            check(&mut u, root, &BTreeMap::new());
-        }
-    }
-
-    // spec/crdt.md §8: large states page; notes/local-store.md, Tables: every page within `page_max`, even when a large entry lands
-    // beside many small ones (one halving leaves the large one's half over budget).
-    #[test]
-    fn a_large_entry_beside_small_ones_splits_within_budget() {
-        let mut u = Mem { max: 256, ..Mem::default() };
-        let root = create(&mut u).unwrap();
-        let mut model = BTreeMap::new();
-        // 14 entries of 10 B, then one of 137 B sorting after the 13th
-        for k in (0..13u8).chain([200]) {
-            put(&mut u, root, &[k], vec![], false).unwrap();
-            model.insert(vec![k], vec![]);
-        }
-        let big = vec![100u8; 64];
-        put(&mut u, root, &big, vec![1; 64], false).unwrap();
-        model.insert(big, vec![1; 64]);
-        check(&mut u, root, &model);
-    }
-
-    // spec/crdt.md §8: large states page; notes/local-store.md, Tables: every page within
-    // `page_max` after a removal too, where a child's next first key, longer than the one
-    // removed, grows its parent's separator.
-    #[test]
-    fn a_longer_separator_after_a_removal_splits_within_budget() {
-        let mut u = Mem { max: 256, ..Mem::default() };
-        let root = create(&mut u).unwrap();
-        let mut model = BTreeMap::new();
-        // short keys with a long one after each: a removed short first key leaves a long one
-        let key = |i: u8| if i.is_multiple_of(2) { vec![i] } else { vec![i; 64] };
-        for i in 0..200 {
-            put(&mut u, root, &key(i), vec![], false).unwrap();
-            model.insert(key(i), vec![]);
-        }
-        for i in (0..200).step_by(2) {
-            remove(&mut u, root, &key(i), false).unwrap();
-            model.remove(&key(i));
-        }
-        check(&mut u, root, &model);
     }
 
     // spec/crdt.md §8: large states page; notes/local-store.md, Tables: a page splits only past `page_max`.

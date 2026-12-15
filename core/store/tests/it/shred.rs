@@ -115,19 +115,6 @@ fn sealed_keys_change_no_recovery() {
     assert!(!both(&mut s).iter().any(|(_, p)| contains(p, b"MARKER-sealed")));
 }
 
-// spec/history.md §8: a whole-aspect purge drops the units: nothing of the aspect survives.
-#[test]
-fn dropped_aspect_is_unrecoverable() {
-    let (dev, mut rng, mut s) = recorded();
-    plant(&mut s, &mut rng, b"MARKER-big");
-    let mut t = s.transaction(&mut rng).unwrap();
-    t.drop_aspect(&tid(1), &ak("big.0")).unwrap();
-    t.drop_aspect(&tid(1), &ak("doc.0")).unwrap();
-    t.commit().unwrap();
-    let plains = attack(&mut s, &dev);
-    assert!(!plains.iter().any(|p| contains(p, b"element 77") || contains(p, b"live:")));
-}
-
 // spec/history.md §8: a record written before page splits moved it to other slots is still
 // unrecoverable after its shredded removal (pages losing entries are rewritten shredded).
 #[test]

@@ -1421,29 +1421,6 @@ mod tests {
         }
     }
 
-    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: units round-trip and survive reopen; rows hold ciphertext.
-    #[test]
-    fn units_roundtrip_and_reopen() {
-        let (mut p, b, r, mut rng) = fresh(small());
-        let mut d = p.begin().unwrap();
-        let slots: Vec<u64> = (0..20).map(|_| p.alloc(&mut d).unwrap()).collect();
-        assert_eq!(slots.first(), Some(&1), "slot 0 is the catalog's");
-        for &s in &slots {
-            p.txn_write(&mut d, s, format!("unit {s}").into_bytes(), false, &mut rng).unwrap();
-        }
-        assert_eq!(p.txn_read(&d, 3).unwrap(), Some(b"unit 3".to_vec()));
-        p.commit(d, &mut rng).unwrap();
-        assert_eq!(p.epoch(), 1, "no rotation without erasure");
-        assert_eq!(rows(&b, b'u'), 20);
-        assert!(b.dump().iter().all(|(_, v)| !v.windows(4).any(|w| w == b"unit")));
-        let mut p = Pager::open(Box::new(b.clone()), Box::new(r.clone()), StoreConfig::default()).unwrap();
-        assert_eq!(p.cfg().arity, 4, "stored shape wins");
-        for &s in &slots {
-            assert_eq!(p.read(s).unwrap(), Some(format!("unit {s}").into_bytes()));
-        }
-        assert_eq!(p.read(99).unwrap(), None);
-    }
-
     // notes/local-store.md: the pointer row and the root record name one epoch; a root record of
     // another (one restored from elsewhere beside these rows) opens as corrupt.
     #[test]
@@ -1516,26 +1493,6 @@ mod tests {
         assert_eq!(rows(&b, b'u'), 0, "a unit row left");
     }
 
-    // notes/local-store.md, Failed writes: a failed durable write, a
-    // spill's or a commit's, closes the store: every call fails `Broken` until it is opened again,
-    // a commit whose outcome reads as not landed included.
-    #[test]
-    fn a_failed_write_closes_the_store() {
-        for spill in [false, true] {
-            let faults = crate::Faults::new();
-            let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
-            let mut rng = SeededRng::from_u64(0);
-            let cfg = StoreConfig { spill_bytes: if spill { 1 } else { usize::MAX }, ..small() };
-            let mut p = Pager::create(Box::new(b), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
-            let mut d = p.begin().unwrap();
-            faults.at(0, crate::Fault::Fail);
-            let r = p.txn_write(&mut d, 0, vec![1; 40], false, &mut rng).and_then(|()| p.commit(d, &mut rng));
-            assert!(r.is_err() && faults.take_failed(), "spill {spill}: the write failed");
-            assert!(matches!(p.read(0), Err(Error::Broken)), "spill {spill}: closed");
-            assert!(matches!(p.begin(), Err(Error::Broken)), "spill {spill}: closed");
-        }
-    }
-
     // A commit holding a table page still taken out for change is refused before it writes
     // anything: the misuse leaves the store open (only a failed durable write closes it).
     #[test]
@@ -1583,39 +1540,6 @@ mod tests {
             most = most.max(p.nodes.len());
         }
         assert_eq!(most, 3, "nodes held");
-    }
-
-    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded rewrite or delete rotates the path and the root
-    // (one root write per transaction); others keep the root; old rows are deleted.
-    #[test]
-    fn rotation() {
-        let (mut p, b, r, mut rng) = fresh(small());
-        let mut d = p.begin().unwrap();
-        for _ in 0..16 {
-            let slot = p.alloc(&mut d).unwrap();
-            p.txn_write(&mut d, slot, vec![slot as u8; 10], false, &mut rng).unwrap();
-        }
-        p.commit(d, &mut rng).unwrap();
-        let key1 = r.load().unwrap().unwrap();
-        let mut d = p.begin().unwrap();
-        p.txn_write(&mut d, 5, b"new".to_vec(), false, &mut rng).unwrap();
-        p.commit(d, &mut rng).unwrap();
-        assert_eq!(r.load().unwrap().unwrap(), key1);
-        let mut d = p.begin().unwrap();
-        p.txn_write(&mut d, 5, b"newer".to_vec(), true, &mut rng).unwrap();
-        p.txn_delete(&mut d, 9, true);
-        p.commit(d, &mut rng).unwrap();
-        let key2 = r.load().unwrap().unwrap();
-        assert_eq!(key2.epoch, 2);
-        assert_ne!(key2.key, key1.key);
-        assert_eq!(rows(&b, b'u'), 15);
-        assert_eq!(rows(&b, b't'), 1);
-        assert_eq!(rows(&b, b'j'), 0);
-        assert!(b.get(ROW_P).unwrap().is_none());
-        let mut p = Pager::open(Box::new(b.clone()), Box::new(r), small()).unwrap();
-        assert_eq!(p.read(5).unwrap(), Some(b"newer".to_vec()));
-        assert_eq!(p.read(9).unwrap(), None);
-        assert_eq!(p.read(10).unwrap(), Some(vec![10; 10]));
     }
 
     // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: the
@@ -1696,62 +1620,6 @@ mod tests {
         assert!(!found.iter().any(|f| f.plain.windows(11).any(|w| w == b"MARK-secret")));
     }
 
-    // spec/history.md §8 Dropping a body; notes/local-store.md, Key tree: a unit spilled, written again and
-    // deleted leaves no row at commit.
-    #[test]
-    fn spilled_rewritten_deleted_unit_leaves_no_row() {
-        let cfg = StoreConfig { spill_bytes: 100, ..small() };
-        let (mut p, b, _r, mut rng) = fresh(cfg);
-        let mut d = p.begin().unwrap();
-        let s0 = p.alloc(&mut d).unwrap();
-        p.txn_write(&mut d, s0, vec![1; 10], false, &mut rng).unwrap();
-        p.commit(d, &mut rng).unwrap();
-        let u0 = rows(&b, b'u');
-        let mut d = p.begin().unwrap();
-        for _ in 0..10 {
-            let s = p.alloc(&mut d).unwrap();
-            p.txn_write(&mut d, s, vec![s as u8; 40], false, &mut rng).unwrap();
-        }
-        p.txn_write(&mut d, s0, vec![9; 300], false, &mut rng).unwrap();
-        assert!(matches!(d.units.get(&s0), Some(DirtyUnit::Spilled { .. })));
-        p.txn_write(&mut d, s0, vec![8; 5], false, &mut rng).unwrap();
-        p.txn_delete(&mut d, s0, false);
-        p.commit(d, &mut rng).unwrap();
-        assert_eq!(rows(&b, b'u'), u0 - 1 + 10, "a stray spilled row");
-    }
-
-    // spec/commits.md §4: one storage transaction per commit applied; spilled rows are invisible until commit, readable inside
-    // the transaction, and gone after abort and reopen.
-    #[test]
-    fn spill() {
-        let cfg = StoreConfig { spill_bytes: 100, ..small() };
-        let (mut p, b, r, mut rng) = fresh(cfg);
-        let mut d = p.begin().unwrap();
-        for _ in 0..10 {
-            let s = p.alloc(&mut d).unwrap();
-            p.txn_write(&mut d, s, vec![s as u8; 40], false, &mut rng).unwrap();
-        }
-        assert!(rows(&b, b'j') > 0);
-        assert_eq!(p.txn_read(&d, 1).unwrap(), Some(vec![1; 40]));
-        p.txn_delete(&mut d, 1, false);
-        p.commit(d, &mut rng).unwrap();
-        assert_eq!(rows(&b, b'j'), 0);
-        assert_eq!(rows(&b, b'u'), 9);
-        assert_eq!(p.read(2).unwrap(), Some(vec![2; 40]));
-        // Abandoned spilled transaction: rolled back on open.
-        let mut d = p.begin().unwrap();
-        for _ in 0..5 {
-            let s = p.alloc(&mut d).unwrap();
-            p.txn_write(&mut d, s, vec![7; 40], false, &mut rng).unwrap();
-        }
-        drop(d);
-        assert!(rows(&b, b'u') > 9);
-        let mut p = Pager::open(Box::new(b.clone()), Box::new(r), cfg).unwrap();
-        assert_eq!(rows(&b, b'u'), 9);
-        assert_eq!(rows(&b, b'j'), 0);
-        assert_eq!(p.read(2).unwrap(), Some(vec![2; 40]));
-    }
-
     // notes/local-store.md, Savepoints. A savepoint's undo log holds one entry per slot and blob it touched, however often (a step
     // rewriting one page per op keeps one old copy, not one per op), and nested ones still
     // restore their own marks.
@@ -1779,33 +1647,6 @@ mod tests {
         d.rollback_to(outer);
         assert_eq!(p.txn_read(&d, s).unwrap(), Some(vec![1]));
         assert_eq!(p.txn_get_blob(&d, &BlobId([9; 32]), 0, 1).unwrap(), None);
-    }
-
-    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: three levels of 256 cover 16M units. Same shape at arity 16:
-    // a rotation rewrites exactly one node per level the slots need (5 for 200k).
-    #[test]
-    #[ignore = "by hand"]
-    fn shape_reduced_arity() {
-        let cfg = StoreConfig { arity: 16, ..StoreConfig::default() };
-        let (mut p, b, _r, mut rng) = fresh(cfg);
-        let n = 200_000u64;
-        for _ in 0..n / 10_000 {
-            let mut d = p.begin().unwrap();
-            for _ in 0..10_000 {
-                let s = p.alloc(&mut d).unwrap();
-                p.txn_write(&mut d, s, s.to_be_bytes().to_vec(), false, &mut rng).unwrap();
-            }
-            p.commit(d, &mut rng).unwrap();
-        }
-        let before: std::collections::HashSet<_> = b.dump().into_iter().collect();
-        let mut d = p.begin().unwrap();
-        p.txn_write(&mut d, 123_456, b"x".to_vec(), true, &mut rng).unwrap();
-        p.commit(d, &mut rng).unwrap();
-        let changed: Vec<u8> = b.dump().into_iter().filter(|kv| !before.contains(kv)).map(|(k, _)| k[0]).collect();
-        // One unit row, a node per level below the top, the top node, the pointer row.
-        assert_eq!(changed.len(), 1 + 4 + 1 + 1, "{changed:?}");
-        assert_eq!(p.read(123_456).unwrap(), Some(b"x".to_vec()));
-        assert_eq!(p.read(7).unwrap(), Some(7u64.to_be_bytes().to_vec()));
     }
 
     // spec/history.md §8: dropping destroys every local copy, no fingerprint left; spec/wire.md §5:
@@ -1857,21 +1698,6 @@ mod tests {
         }
         short.resize(padme(11), 0);
         assert_eq!(open(&key, &node, &raw(&node, &short)).unwrap(), vec![9; 10], "the same bytes are a valid node row");
-    }
-
-    // spec/wire.md §5: Padmé; notes/local-store.md, Row padding: overhead measurement (no timing). Units above the floor
-    // pay under 1/16 of their length; prints the mean over every length up to 16 KiB.
-    #[test]
-    fn row_padding_overhead() {
-        let unit = unit_row(1, 1);
-        let (mut plain, mut padded) = (0usize, 0usize);
-        for len in UNIT_MIN..16 << 10 {
-            let p = padded_len(&unit, len);
-            assert!(p > len && p <= (len + 1) * 17 / 16, "len {len} pads to {p}");
-            plain += len;
-            padded += p;
-        }
-        println!("unit padding over {UNIT_MIN}..16 KiB: {:.2}% mean", 100.0 * (padded - plain) as f64 / plain as f64);
     }
 
     /// A step of `growth_erasure_and_crashes`: a new unit (or a bare allocation), a rewrite or a

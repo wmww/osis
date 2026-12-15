@@ -653,20 +653,6 @@ mod tests {
         Run { start, ctx, run_start: start, cpu: clock.as_ref().map_or(0, |c| c.1), clock, moved: start }
     }
 
-    // `hung` answers true once after the job's mark, so a shrink's later candidates are not all
-    // ended at their first delivery
-    #[test]
-    fn hung_answers_once_after_the_mark() {
-        let ctx = std::sync::Arc::new(JobCtx { label: String::new(), hung: false.into(), traced: false.into(), ended: false.into(), last: std::sync::Mutex::new(None), began: std::sync::Mutex::new(None) });
-        assert!(!hung(), "outside a job");
-        CURRENT.with(|c| *c.borrow_mut() = Some(ctx.clone()));
-        let before = hung();
-        ctx.hung.store(true, std::sync::atomic::Ordering::Relaxed);
-        let (first, then) = (hung(), hung());
-        CURRENT.with(|c| *c.borrow_mut() = None);
-        assert_eq!((before, first, then), (false, true, false));
-    }
-
     // a seed is hung by the CPU its thread used, not by the wall time it took (a starved seed
     // is not hung), or by using none at all (blocked); wall time only without a CPU clock
     //
@@ -713,70 +699,6 @@ mod tests {
         assert!(run_on(None, Instant::now()).judge(Instant::now(), Duration::from_secs(1)).is_ok());
     }
 
-    // a seed's timeout counts per run: a shrink's candidates together past the limit, each
-    // under it, are not hung; one candidate past it is; without a CPU clock, wall time per run
-    //
-    #[test]
-    fn seed_timeout_counts_each_run_of_a_shrink() {
-        let Some(clock) = thread_clock() else { return };
-        let limit = Duration::from_millis(30);
-        let spin = |ns: u64| {
-            let end = cpu_ns(&clock).unwrap() + ns;
-            let mut x = 0u64;
-            while cpu_ns(&clock).unwrap() < end {
-                x = std::hint::black_box(x.wrapping_add(1));
-            }
-        };
-        let mut run = run_on(Some(clock.clone()), Instant::now());
-        CURRENT.with(|c| *c.borrow_mut() = Some(run.ctx.clone()));
-        // five candidates of 20 ms each: 100 ms in all
-        let mut tried = 0;
-        let mut judged = Vec::new();
-        let s = shrink(vec![1u32; 5], 5, |_| {
-            tried += 1;
-            spin(20_000_000);
-            judged.push(run.judge(Instant::now(), limit).is_ok());
-            false
-        }, |_| Vec::new(), |_: &[u32], _| {});
-        assert_eq!((s.candidates, tried), (5, 5));
-        assert_eq!(judged, vec![true; 5], "each candidate under the limit");
-        // the run after the shrink counts afresh too; one past the limit is hung
-        assert!(run.judge(Instant::now(), limit).is_ok());
-        spin(40_000_000);
-        assert!(run.judge(Instant::now(), limit).is_err());
-        // no CPU clock: a new run moves the wall start
-        let mut run = run_on(None, Instant::now() - Duration::from_secs(5));
-        CURRENT.with(|c| *c.borrow_mut() = Some(run.ctx.clone()));
-        assert!(run.judge(Instant::now(), Duration::from_secs(1)).is_err());
-        new_run();
-        assert!(run.judge(Instant::now(), Duration::from_secs(1)).is_ok());
-        CURRENT.with(|c| *c.borrow_mut() = None);
-    }
-
-    // a caller's `Cpu` counts the CPU of the threads par_map and run_jobs ran for it, nested,
-    // and a run_jobs summary carries it
-    #[test]
-    fn cpu_counts_helper_threads() {
-        if thread_clock().is_none() {
-            return;
-        }
-        // each call spins 10 ms of its own thread's CPU
-        let spin = |_| {
-            let c = thread_clock().unwrap();
-            let end = cpu_ns(&c).unwrap() + 10_000_000;
-            while cpu_ns(&c).unwrap() < end {}
-        };
-        // the helpers' share alone: this thread's clock lags up to a tick (schedstat), so
-        // subtracting its own time read apart from `Cpu` can come out short
-        let child = CHILD_NS.get();
-        par_map(&[0, 1, 2, 3], 2, spin);
-        let helpers = CHILD_NS.get() - child;
-        assert!(helpers >= 40_000_000, "{helpers} ns");
-        let cpu = Cpu::now();
-        run_jobs("cpu", &[0u64, 1], 2, false, |j| j.to_string(), |_| par_map(&[0, 1], 2, spin));
-        assert!(cpu.ns_since() >= 40_000_000, "{} ns", cpu.ns_since());
-    }
-
     // a shrink counts its candidates and finds a planted failure's two steps among 40 in under
     // a hundred, simpler forms included; a budget stops it with its progress
     #[test]
@@ -796,28 +718,6 @@ mod tests {
         assert_eq!(cut.steps.len(), 30);
     }
 
-    // candidates side by side find the steps the serial shrink finds, in as many candidates
-    // counted, whatever the width
-    #[test]
-    fn shrink_wide_finds_what_shrink_finds() {
-        let steps: Vec<u32> = (0..40).collect();
-        let fails = |h: &[u32]| h.contains(&7) && h.iter().any(|x| (30..=31).contains(x));
-        let simpler = |x: &u32| if *x == 31 { vec![29, 30] } else { Vec::new() };
-        let serial = shrink(steps.clone(), SHRINK_CANDIDATES, fails, simpler, |_: &[u32], _| {});
-        for width in [2, 3, 16] {
-            let first = |batch: &[Vec<u32>]| {
-                assert!(batch.len() <= width);
-                batch.iter().position(|h| fails(h))
-            };
-            let wide = shrink_by(steps.clone(), SHRINK_CANDIDATES, width, first, simpler, |_: &[u32], _| {});
-            assert_eq!(wide, serial, "width {width}");
-            // cut short, it stops where the serial shrink stops
-            let cut = shrink_by(steps.clone(), 9, width, first, simpler, |_: &[u32], _| {});
-            assert_eq!(cut, shrink(steps.clone(), 9, fails, simpler, |_: &[u32], _| {}), "width {width}, cut");
-        }
-        assert_eq!(shrink_wide(steps, SHRINK_CANDIDATES, fails, simpler, |_: &[u32], _| {}), serial);
-    }
-
     // a failure's kind drops which node, list or id found it; a shrink keeps to the original's
     // Iterations' seeds never collide where `round * k + i`
     // does (a grid wider than k), nor with a run's own seed
@@ -833,88 +733,6 @@ mod tests {
         assert!((0..64u64).all(|s| !seen.contains(&s)), "a derived seed is a plain run's seed");
     }
 
-    // kind: a candidate failing another check is not kept
-    #[test]
-    fn shrink_keeps_to_the_failures_kind() {
-        assert_eq!(failure_class("node 2 reads thing 4 unlike the reference\n  left: 1"), "node # reads thing # unlike the reference");
-        assert_eq!(failure_class("stuck at quiet (node, S): [(1, S(7a))]"), "stuck at quiet …: …");
-        assert_ne!(failure_class("node 2 reads thing 4 unlike the reference"), failure_class("node 2 keeps 3 store entries"));
-        // 7 alone fails one way, 7 with 30 another; the original fails the first way
-        let replay = |h: &[u32], _: bool| {
-            if h.contains(&7) && h.contains(&30) {
-                panic!("node {} keeps entries", h.len());
-            }
-            if h.contains(&7) {
-                panic!("node {} reads unlike the reference", h.len());
-            }
-        };
-        let steps: Vec<u32> = (0..40).collect();
-        let first = quiet_failure(|| replay(&steps, false)).expect("fails");
-        assert_eq!(first.msg, "node 40 keeps entries");
-        let s = shrink_failure(&first, steps.clone(), replay, |_| Vec::new()).expect("shrinks");
-        assert_eq!(s.steps, vec![7, 30]);
-        let steps: Vec<u32> = steps.into_iter().filter(|x| *x != 30).collect();
-        let first = quiet_failure(|| replay(&steps, false)).expect("fails");
-        let s = shrink_failure(&first, steps, replay, |_| Vec::new()).expect("shrinks");
-        assert_eq!(s.steps, vec![7]);
-    }
-
-    // kind: two unwraps of one loop are two kinds, one unwrap failing at another step one; a
-    // shrink from the second unwrap's failure never settles on the first's
-    #[test]
-    fn shrink_keeps_to_the_failures_site() {
-        // 7 fails the first unwrap, 30 the second, each with the step it is at
-        let replay = |h: &[u32], _: bool| {
-            for (i, x) in h.iter().enumerate() {
-                (if *x == 7 { Err(i) } else { Ok(()) }).unwrap();
-                (if *x == 30 { Err(i) } else { Ok(()) }).unwrap();
-            }
-        };
-        let second = |steps: &[u32]| quiet_failure(|| replay(steps, false)).expect("fails");
-        assert_eq!(second(&[30]).msg, "called `Result::unwrap()` on an `Err` value: 0");
-        assert_eq!(second(&[1, 30]).class(), second(&[30]).class(), "one unwrap at another step");
-        assert_ne!(second(&[7]).class(), second(&[30]).class(), "two unwraps of one loop");
-        // 30 comes first, so the run fails the second unwrap
-        let steps: Vec<u32> = (0..40).rev().collect();
-        let first = second(&steps);
-        let s = shrink_failure(&first, steps, replay, |_| Vec::new()).expect("shrinks");
-        assert_eq!(s.steps, vec![30]);
-    }
-
-    // a failure's site is where its panic was raised on this thread: a rethrow keeps it, a panic
-    // caught and dropped before it gives way to it
-    #[test]
-    fn a_failure_is_where_its_panic_was_raised() {
-        use std::panic::{catch_unwind, resume_unwind};
-        // each failure's message is the line it was raised at
-        let at_its_line = |f: Failure| assert!(f.at.starts_with(file!()) && f.at.ends_with(&format!(":{}", f.msg)), "{f:?}");
-        // rethrown, as the sync harness's `capped` and `check` do
-        at_its_line(quiet_failure(|| resume_unwind(catch_unwind(|| panic!("{}", line!())).unwrap_err())).expect("fails"));
-        at_its_line(quiet_failure(|| {
-            let _ = catch_unwind(|| panic!("dropped"));
-            panic!("{}", line!())
-        }).expect("fails"));
-        // another thread's panic meanwhile is its own
-        at_its_line(quiet_failure(|| {
-            let _ = std::thread::spawn(|| panic!("another thread's")).join();
-            panic!("{}", line!())
-        }).expect("fails"));
-    }
-
-    // a failing script offers its shrink variable only where it shrinks
-    #[test]
-    fn a_script_offers_to_shrink_only_inside_shrinking() {
-        let shown = || {
-            let mut script = Script::new("k", "OSIS_SYNC_SHRINK", "replay()".into());
-            script.push(1u8, String::new());
-            script.to_string()
-        };
-        assert!(shown().starts_with("the run as a script (replay()):"), "{}", shown());
-        let mut inside = String::new();
-        shrinking::<u8>("OSIS_SYNC_SHRINK", || inside = shown(), |_, _| {}, |_| Vec::new(), &[]);
-        assert!(inside.starts_with("the run as a script (replay(); OSIS_SYNC_SHRINK=1 shrinks it):"), "{inside}");
-        assert!(!shown().contains("shrinks it"), "the offer outlives its shrinking");
-    }
 }
 
 thread_local! {

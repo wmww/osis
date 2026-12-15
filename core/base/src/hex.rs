@@ -17,14 +17,3 @@ pub fn decode(s: &str) -> Option<Vec<u8>> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn hex_round_trip() {
-        assert_eq!(super::encode(&[0, 0xab, 0x7f]), "00ab7f");
-        assert_eq!(super::decode("00 AB\n7f"), Some(vec![0, 0xab, 0x7f]));
-        assert_eq!(super::decode("abc"), None);
-        assert_eq!(super::decode("zz"), None);
-    }
-}

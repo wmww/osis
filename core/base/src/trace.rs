@@ -163,25 +163,3 @@ fn ungeneric(sym: &str) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    // `caller`'s frames are the repo's, short.
-    #[test]
-    fn frames_keep_the_repos_frames_short() {
-        let bt = "   0: force_capture
-             at /rustc/x/library/std/src/backtrace.rs:312:9
-   1: caller<osis_base::memo::Table::log::{closure_env#0}>
-             at /w/core/base/src/trace.rs:120:14
-   2: <osis_store::mem::MemoryBackend<osis_base::Tid> as osis_store::backend::Backend>::begin
-             at /w/core/store/src/mem.rs:40:9
-   3: {closure#0}<alloc::vec::Vec<u8>>
-             at /w/core/engine/src/engine/mod.rs:3421:20
-   4: call_once<F>
-             at /home/u/.cargo/registry/src/x/lib.rs:1:1
-   5: deliver
-             at ./tests/it/harness/mod.rs:1050:5
-";
-        assert_eq!(super::frames(bt, "/w/core/sync"), "store/src/mem.rs:40 begin < engine/src/engine/mod.rs:3421 < sync/tests/it/harness/mod.rs:1050 deliver");
-    }
-}

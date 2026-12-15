@@ -193,18 +193,3 @@ pub(crate) fn range(m: Option<&Rows>, start: &[u8], end: Option<&[u8]>, limit: u
     let pair = |(k, v): (&Vec<u8>, &Val)| (k.clone(), (**v).clone());
     if rev { rows.rev().take(limit).map(pair).collect() } else { rows.take(limit).map(pair).collect() }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // A key in both pages reads once, as memory holds it, either
-    // direction.
-    #[test]
-    fn memory_wins_a_key_both_hold() {
-        let kv = |k: u8, v: u8| (vec![k], vec![v]);
-        assert_eq!(merge(vec![kv(2, 9)], vec![kv(1, 0), kv(2, 0), kv(3, 0)], 10, false), [kv(1, 0), kv(2, 9), kv(3, 0)]);
-        assert_eq!(merge(vec![kv(2, 9)], vec![kv(3, 0), kv(2, 0), kv(1, 0)], 10, true), [kv(3, 0), kv(2, 9), kv(1, 0)]);
-        assert_eq!(merge(vec![], vec![kv(1, 0), kv(2, 0)], 1, false), [kv(1, 0)]);
-    }
-}

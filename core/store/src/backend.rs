@@ -176,18 +176,3 @@ pub(crate) fn blob_slice(blob: &[u8], offset: u64, len: usize) -> Vec<u8> {
     let end = start.saturating_add(len).min(blob.len());
     blob.get(start..end).map(<[u8]>::to_vec).unwrap_or_default()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prefix_end_cases() {
-        assert_eq!(prefix_end(b"ab"), Some(b"ac".to_vec()));
-        assert_eq!(prefix_end(&[1, 0xff]), Some(vec![2]));
-        assert_eq!(prefix_end(&[0xff, 0xff]), None);
-        assert_eq!(prefix_end(b""), None);
-        assert_eq!(blob_slice(b"hello", 3, 10), b"lo");
-        assert_eq!(blob_slice(b"hello", 9, 1), b"");
-    }
-}

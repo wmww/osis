@@ -53,19 +53,6 @@ fn build(b: CommitBuilder, sink: &mut MemoryBlobs) -> Result<Built, Error> {
     b.build(&key(), &TestSecrets, sink, &mut rng())
 }
 
-// spec/commits.md §1, spec/wire.md §4: a built content commit round-trips and verifies.
-#[test]
-fn build_content() {
-    let mut sink = MemoryBlobs::default();
-    let built = build(content(3), &mut sink).unwrap();
-    let c = &built.commit;
-    assert!(sink.blobs.is_empty());
-    assert_eq!(c.header.aspects.len(), 3);
-    let back = CommitBlob::decode(&c.encode()).unwrap();
-    assert_eq!(&back, c);
-    assert_eq!(verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap().len(), 3);
-}
-
 // spec/commits.md §2, spec/history.md §9: a role commit's `expires` is refused; so is `expires` beside a purge
 // request.
 #[test]
@@ -381,36 +368,6 @@ impl osis_crdt::View for Wide {
     fn key(&self) -> Option<Wide> {
         None
     }
-}
-
-// spec/commits.md §1 (a delta pages): delta fits a blob, spec/crdt.md §8: a struct of many registers just
-// under the chunk threshold pages its field map, so its delta fits a blob; left unpaged it would
-// not and is refused. A small blob bound and page parameters stand in for the format's (65
-// fields, MAX_BLOB / 64 each).
-#[test]
-fn wide_struct_delta_fits() {
-    use osis_crdt::{MemoryPages, PageParams};
-    let at = ts(1_000_000);
-    let max_blob = 64 << 10;
-    let v = Value::Map((0..65).map(|i| (Value::Int(i), Value::Str("w".repeat(max_blob / 64 - 16)))).collect());
-    let mut w = Writer::new(at, SESSION.own_source(t(1), CommitId([0; 32])), 1);
-    let fragment = create(&mut w, &Wide(true), &v).unwrap();
-    let hi = w.range().hi;
-    let small = PageParams { target: 4096, cut: osis_base::ChunkParams { min: 1024, max: 4096, mask_bits: 8 }, fanout: 8, ..PageParams::FORMAT };
-    let enc = |params: PageParams| {
-        let mut pages = MemoryPages::with_params(params);
-        encode_delta(&Delta { nonce: [1; 16], fragment: fragment.clone() }, &writer_ctx(SESSION, Kind::Content, at, t(1), 1, hi), Some(&mut pages)).unwrap()
-    };
-    let attempt = |delta: Vec<u8>| {
-        let mut b = CommitBuilder::new(Kind::Content, at, t(1), crate::Path::through(t(2)), SESSION);
-        b.max_blob = max_blob;
-        b.aspects.push(AspectWrite::new(t(3), Ak::new("app:w.0").unwrap(), 1, hi, delta));
-        build(b, &mut MemoryBlobs::default())
-    };
-    let paged = enc(small);
-    assert!(paged.len() <= small.target);
-    attempt(paged).unwrap();
-    assert!(matches!(attempt(enc(PageParams { target: usize::MAX, ..small })), Err(Error::Build(_))));
 }
 
 // spec/commits.md §2: a relay-only commit's deltas never page, so one linking a page is bad

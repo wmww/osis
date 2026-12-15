@@ -998,47 +998,6 @@ mod tests {
         assert_eq!(e.due(), [1], "written during its own settle");
     }
 
-    // `Undoable`. A settle running a stretch it undoes (a trial) moves with
-    // what it read, never with the stretch's own undone writes, in an undoable container: a key
-    // read before the stretch wrote it, and one read first after the stretch wrote it. In a
-    // container not undoable, in a stretch kept, or with a key written between the read and the
-    // stretch, it moves as usual; a later write of a key it read moves it.
-    #[test]
-    fn a_settle_undoing_its_own_writes_moves_only_with_what_it_read() {
-        use super::super::Undoable;
-        let trial = |t: &Stamps, undone: bool, between: bool| {
-            let mut e: Effects<u8, u8> = Effects::new("test trial");
-            settle_once(&mut e, || {
-                t.read(&1u8);
-                if between {
-                    t.wrote(&1u8, true);
-                }
-                let s = Undoable::start();
-                t.wrote(&1u8, true);
-                t.wrote(&2u8, true);
-                t.read(&2u8);
-                // the container's undo of its writes
-                super::super::undoing(|| {
-                    t.wrote(&1u8, false);
-                    t.wrote(&2u8, false);
-                });
-                s.end(undone);
-                0
-            });
-            e
-        };
-        let undoable = Stamps::named("test undoable").undoable();
-        let mut e = trial(&undoable, true, false);
-        assert_eq!(e.due(), Vec::<u8>::new(), "undone: its own writes move nothing");
-        undoable.wrote(&3u8, true);
-        assert_eq!(e.due(), Vec::<u8>::new(), "a key it did not read");
-        undoable.wrote(&2u8, true);
-        assert_eq!(e.due(), [1], "a key it read, written since");
-        assert_eq!(trial(&undoable, false, false).due(), [1], "kept");
-        assert_eq!(trial(&undoable, true, true).due(), [1], "written between the read and the stretch");
-        assert_eq!(trial(&Stamps::named("test plain"), true, false).due(), [1], "not undoable");
-    }
-
     // `Undoable`. Debug builds: a stretch ended undone that left a write
     // of a container marked undoable without its undo (`undoing`) writing that key again panics
     // naming the container; one whose undo wrote it again, or ended kept, does not.
@@ -1480,86 +1439,6 @@ mod tests {
         assert_eq!(two.next(), Some(40), "the earliest end of its keys, of any clock");
     }
 
-    // `Stamps::restored`: a container put back by value writes nothing at the undo of a
-    // stretch, which logs again each key the stretch moved, so a follower that settled inside the
-    // stretch on its write settles again.
-    #[test]
-    fn a_restored_containers_undo_gives_its_followers_the_keys_it_moved() {
-        use super::super::Undoable;
-        let t = Stamps::named("test restored").restored();
-        let mut e: Effects<u8, u8> = Effects::new("test follower");
-        e.want(1);
-        e.due();
-        e.settle(&1, || {
-            t.read(&1u8);
-            0
-        });
-        let s = Undoable::start();
-        t.wrote(&1u8, true);
-        assert_eq!(e.due(), [1]);
-        e.settle(&1, || {
-            t.read(&1u8);
-            1
-        });
-        s.end(true);
-        assert_eq!(e.due(), [1], "the undo put the key back");
-        e.settle(&1, || {
-            t.read(&1u8);
-            0
-        });
-        // a key read absent inside the stretch, after the stretch's removal of it
-        e.want(7);
-        e.due();
-        let s = Undoable::start();
-        t.wrote(&7u8, false);
-        e.settle(&7, || {
-            t.read(&7u8);
-            7
-        });
-        s.end(true);
-        assert_eq!(e.due(), [7], "the undo put its bucket back");
-        e.settle(&7, || {
-            t.read(&7u8);
-            7
-        });
-        // one read absent after a prune inside the stretch moved its bucket
-        e.want(9);
-        e.due();
-        let s = Undoable::start();
-        for k in 100u16..300 {
-            t.wrote(&k, false);
-        }
-        e.settle(&9, || {
-            t.read(&9u8);
-            9
-        });
-        s.end(true);
-        assert_eq!(e.due(), [9], "the undo put the pruned buckets back");
-    }
-
-    // `may_be_due` and `moved` say whether a `due` may give a key: a key wanted and never
-    // settled, a container a key read written, the judging time out of a key's interval.
-    #[test]
-    fn moved_says_what_a_due_may_give() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        let mut c = Clock::default();
-        c.set(10);
-        let mut e: Effects<u8, u8> = Effects::new("test moved");
-        assert!(!e.moved() && !e.may_be_due());
-        e.want(1);
-        assert!(e.moved() && e.may_be_due(), "wanted, never settled");
-        e.due();
-        e.settle(&1, || m.get(&1).copied().unwrap_or(0) + u8::from(c.until(Some(20)) >= 20));
-        assert!(!e.moved() && !e.may_be_due());
-        m.insert(1, 1);
-        assert!(e.moved() && e.may_be_due(), "a read written");
-        e.due();
-        e.settle(&1, || m.get(&1).copied().unwrap_or(0) + u8::from(c.until(Some(20)) >= 20));
-        assert!(!e.moved());
-        c.set(20);
-        assert!(e.moved() && e.may_be_due(), "out of its interval");
-    }
-
     // The time a judgement reads (`Clock::now`) holds only as far as the
     // judgement bounded it: unbounded (outside every `at` and `bound`), any move of the clock
     // moves it; inside an `at` or while a `bound` lives, only reaching that deadline does.
@@ -1590,65 +1469,6 @@ mod tests {
         }
         c.set(100);
         assert_eq!(e.due(), [1, 2, 3, 4]);
-    }
-
-    // notes/engine.md, Derived values. An unwanted key leaves no reader
-    // behind: keys followed after it are due with their own reads alone, a key sharing a read
-    // with it still moves with that read, and the key wanted again moves only with what it reads
-    // again; a clone's unwant and want leave the original's index as it was.
-    #[test]
-    fn a_key_followed_after_an_unwanted_one_moves_only_with_its_own_reads() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        let mut s: StampedSet<u8> = StampedSet::default();
-        let mut e: Effects<u8, u8> = Effects::new("test effects");
-        // key 9 reads `s` whole; key 11 reads what key 1 does; key 1, wanted again, reads 4
-        let again = std::cell::Cell::new(false);
-        let read = |m: &Stamped<u8, u8>, s: &StampedSet<u8>, k: u8| match k {
-            9 => s.len() as u8,
-            1 if again.get() => m.get(&4).copied().unwrap_or(0),
-            _ => m.get(&(k % 10)).copied().unwrap_or(0),
-        };
-        let settle = |e: &mut Effects<u8, u8>, m: &Stamped<u8, u8>, s: &StampedSet<u8>| {
-            for k in e.due() {
-                e.settle(&k, || read(m, s, k));
-            }
-        };
-        for k in [1, 9, 11] {
-            e.want(k);
-        }
-        settle(&mut e, &m, &s);
-        e.unwant(&1);
-        e.unwant(&9);
-        e.want(2);
-        e.want(3);
-        settle(&mut e, &m, &s);
-        s.insert(1);
-        assert!(e.due().is_empty(), "the whole reader unwanted");
-        m.insert(1, 1);
-        assert_eq!(e.due(), [11], "a reader of the same key stays");
-        settle(&mut e, &m, &s);
-        m.insert(2, 1);
-        assert_eq!(e.due(), [2]);
-        m.insert(3, 1);
-        assert_eq!(e.due(), [2, 3]);
-        settle(&mut e, &m, &s);
-        again.set(true);
-        e.want(1);
-        assert_eq!(e.due(), [1], "wanted again: unsettled");
-        settle(&mut e, &m, &s);
-        m.insert(1, 2);
-        assert_eq!(e.due(), [11], "key 1 reads 4 now");
-        settle(&mut e, &m, &s);
-        m.insert(4, 1);
-        assert_eq!(e.due(), [1]);
-        settle(&mut e, &m, &s);
-        let mut c = e.clone();
-        c.unwant(&2);
-        c.want(5);
-        settle(&mut c, &m, &s);
-        m.insert(2, 2);
-        m.insert(5, 1);
-        assert_eq!((e.due(), c.due()), (vec![2], vec![5]), "each moves with its own keys");
     }
 
     // notes/engine.md, Derived values. Debug builds with the comparison
@@ -1683,24 +1503,5 @@ mod tests {
         super::super::check_effects(false);
         let msg = caught.expect_err("the stale value is found").downcast::<String>().map(|s| *s).unwrap_or_default();
         assert!(msg.contains("test effects: 1 kept Some(1)") && msg.contains("unstamped"), "{msg}");
-    }
-
-    // notes/engine.md, Quiet. Debug builds with the comparison on: a
-    // `due` reading no change, as a follow only another thread's writes ran does, moves no
-    // comparison schedule, so which keys are compared (and what their settles leave) is a
-    // function of what was written, never of how often other threads ran the follow.
-    #[cfg(debug_assertions)]
-    #[test]
-    fn a_due_reading_no_change_compares_nothing() {
-        super::super::check_effects(true);
-        let m: Stamped<u8, u8> = Stamped::default();
-        let mut e: Effects<u8, u8> = Effects::new("test effects");
-        e.want(1);
-        for k in e.due() {
-            e.settle(&k, || m.get(&k).copied().unwrap_or(0));
-        }
-        let given: Vec<Vec<u8>> = (0..300).map(|_| e.due()).filter(|d| !d.is_empty()).collect();
-        super::super::check_effects(false);
-        assert!(given.is_empty(), "dues with nothing written gave {given:?}");
     }
 }

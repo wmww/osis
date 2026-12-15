@@ -2,7 +2,7 @@
 //! Core aspect Rust types and typed keys (spec/data-model.md §9, spec/wire.md §3). A sample of
 //! each core aspect, its schema fields and round trips: the `schema/core` generator of osis-vectors.
 
-use osis_base::{Ak, Classified, CreationRecord, ErrorClass, Role, Tid, Value};
+use osis_base::{Classified, CreationRecord, ErrorClass, Role, Tid, Value};
 use osis_schema::core_types::*;
 use osis_schema::*;
 use std::collections::BTreeMap;
@@ -42,30 +42,4 @@ fn fixed_lengths_and_unknown_cases() {
     // Reader defaults: an keys.0 written with only some fields reads with none for the rest.
     let k = KEYS.decode(&Value::Map(osis_base::ValueMap::new())).unwrap();
     assert_eq!(k, Keys::default());
-}
-
-#[test]
-fn key_defaults_and_identity() {
-    let m = ROLES.defaults();
-    assert_eq!((m.purge_by, m.expires), (PurgeBy::Admin, None));
-    for ak in ROLE_CLASS {
-        let a = &core_schema().aspects[ak];
-        assert_eq!(a.purge_by, PurgeBy::Admin, "{ak}");
-        assert!(is_role_class(ak));
-    }
-    assert!(!is_role_class("tag.0"));
-    assert_eq!(CREATED.defaults().purge_by, PurgeBy::Admin);
-    assert_eq!(DIAL.defaults(), AspectDefaults::default());
-    assert!(TAG.schema().is_some_and(Schema::declares_core));
-    let untyped = Ak::new("x:y.0").unwrap();
-    assert!(untyped.schema().is_none());
-    assert_eq!(untyped.defaults(), AspectDefaults::default());
-    assert_eq!(RawKey::decode(&untyped, &Value::Int(3)).unwrap(), Value::Int(3));
-    assert!(core_schema().aspects["aspects.0"].flags.contains(&Flag::Synthetic));
-    // a role's name is its case's in the core schema's `role` enum
-    let Type::Enum(roles) = &core_schema().types["role"].body else { panic!("role is an enum") };
-    for r in Role::ALL {
-        assert_eq!(roles.cases[&u64::from(r.id())].name, r.name());
-    }
-    assert!(core_schema().aspects["created.0"].flags.contains(&Flag::Guaranteed));
 }

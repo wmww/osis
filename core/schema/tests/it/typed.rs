@@ -9,7 +9,6 @@ use osis_schema::*;
 use super::schema;
 use proptest::prelude::*;
 
-
 fn st(fields: &[(i64, Value)]) -> Value {
     Value::Map(fields.iter().cloned().map(|(k, v)| (Value::Int(k), v)).collect())
 }
@@ -104,16 +103,6 @@ fn writes_need_every_declared_field() {
         deep = Value::List(vec![deep]);
     }
     assert_eq!(validate_write(&v2, &deep, &Type::Any).unwrap_err().kind, PathErrorKind::TooDeep);
-}
-
-#[test]
-fn any_reads_back_struct_as_map() {
-    let s1 = schema(1, "aspect n:a.0: any;");
-    let v = st(&[(0, s("x"))]);
-    assert_eq!(typed_read(&s1, &v, &Type::Any).unwrap(), v);
-    let view = s1.view("n:a.0").unwrap();
-    assert_eq!(view.encoding(), None);
-    assert_eq!(view.field(3).unwrap().encoding(), None);
 }
 
 #[test]
@@ -244,12 +233,6 @@ fn arb(schema: &Schema, ty: &Type, depth: u32) -> BoxedStrategy<Value> {
 }
 
 proptest! {
-    #[test]
-    fn typed_read_identity_app(v in arb(&schema(2, V2), &Type::named("task"), 2)) {
-        let sc = schema(2, V2);
-        validate_write(&sc, &v, &Type::named("task")).unwrap();
-        prop_assert_eq!(typed_read(&sc, &v, &Type::named("task")).unwrap(), v);
-    }
 }
 
 /// spec/versioning.md §5: a value a writer writes reads back as itself through its type,

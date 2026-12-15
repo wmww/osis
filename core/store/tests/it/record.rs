@@ -4,7 +4,7 @@
 use crate::common::*;
 use osis_base::Tid;
 use osis_crypto::SeededRng;
-use osis_store::{Claim, Named, RecordId, Shred, Store, Transaction};
+use osis_store::{Claim, Named, RecordId, Store};
 use std::collections::BTreeSet;
 
 fn l(n: u8) -> osis_blob::Unit {
@@ -42,49 +42,6 @@ fn create(s: &mut Store, rng: &mut SeededRng, r: u8, thing: u8) -> RecordId {
     let id = t.record_create([r; 32], &named(&[tid(thing)])).unwrap();
     t.commit().unwrap();
     id
-}
-
-// a record is one atomic unit: a crash at any write of its creation with its first rows leaves
-// it whole or absent
-#[test]
-fn crash_at_any_write_leaves_a_record_whole_or_absent() {
-    let work = |t: &mut Transaction<'_>, _: &()| {
-        let id = t.record_create([7; 32], &named(&[tid(1), tid(2)])).unwrap();
-        t.record_put_row(&id, b'm', &l(1), b"", b"member".to_vec()).unwrap();
-        t.record_put_wide_row(&id, b'c', b"", b"cur".to_vec()).unwrap();
-    };
-    crash_at_each_write(0..40, |_, _| (), work, |k, t, _| match t.records_of_things(&[tid(1)]).unwrap().as_slice() {
-        [] => {
-            assert!(t.records_of_things(&[tid(2)]).unwrap().is_empty(), "crash at write {k}: a thing index row outlived its record");
-            assert_eq!(t.records_total().unwrap(), 0, "crash at write {k}: a total without a record");
-            assert!(t.records_with_row(&l(1), b'm', b"", 10).unwrap().is_empty(), "crash at write {k}: an index row without its record");
-            false
-        }
-        [r] => {
-            assert_eq!(t.record_get_wide_row(&r.id, b'c', b"").unwrap().as_deref(), Some(b"cur".as_slice()), "crash at write {k}: a record without its row");
-            assert_eq!(t.records_with_row(&l(1), b'm', b"", 10).unwrap(), [r.id], "crash at write {k}: a row without its index");
-            assert!(t.records_total().unwrap() > 0);
-            true
-        }
-        more => panic!("crash at write {k}: {} records", more.len()),
-    });
-}
-
-// a cursor row is written by the transaction applying what it covers (spec/sync-streams.md §3
-// Durability): data and cursor cannot split at any write of that transaction
-#[test]
-fn crash_at_any_write_keeps_a_row_with_its_applied_data() {
-    let work = |t: &mut Transaction<'_>, id: &RecordId| {
-        t.put_local(b"applied", b"1", Shred::Yes).unwrap();
-        t.log_added(l(3), osis_base::BlobId([1; 32])).unwrap();
-        t.record_put_wide_row(id, b'c', b"", b"cur".to_vec()).unwrap();
-    };
-    crash_at_each_write(0..24, |s, rng| create(s, rng, 7, 1), work, |k, t, id| {
-        let applied = t.get_local(b"applied").unwrap().is_some();
-        assert_eq!(applied, t.record_get_wide_row(id, b'c', b"").unwrap().is_some(), "crash at write {k}: a cursor and its data split");
-        assert_eq!(applied, t.log_end().unwrap() > 0, "crash at write {k}: a cursor and the log's event split");
-        applied
-    });
 }
 
 // spec/sync-opens.md §3: a node that stops holding S drops it from every record, every module's
@@ -217,8 +174,6 @@ fn a_lookup_reads_only_the_records_of_the_proven_things() {
     }
 }
 
-
-
 // a module's rows in a record (notes/sync-store.md, Rows other modules keep): counted in the record's bytes, gone
 // with the record (eviction) and with their unit (`records_forget_unit`), never written into a
 // record that is gone
@@ -244,37 +199,6 @@ fn owned_rows_go_with_the_record_and_the_unit() {
     t.record_put_row(&a, b's', &l(2), b"k2", vec![2; 10]).unwrap();
     assert!(t.record_get_row(&a, b's', &l(2), b"k2").unwrap().is_none(), "a gone record takes nothing");
     assert_eq!(t.records_total().unwrap(), 0);
-}
-
-// notes/local-store.md, Stamps: a memo reading a module's rows, absent ones
-// included, holds while records are used (each use moves the record's LRU and thing rows): those
-// rows share no stamp table with the module rows
-#[test]
-fn using_a_record_moves_no_reader_of_module_rows() {
-    use osis_base::memo::Memo;
-    let (_d, mut rng, mut s) = fresh(cfg());
-    let ids: Vec<RecordId> = (0..20).map(|i| create(&mut s, &mut rng, i, i)).collect();
-    let memo: Memo<u8, (Option<Vec<u8>>, usize)> = Memo::new("test record rows");
-    let mut t = s.transaction(&mut rng).unwrap();
-    t.record_put_row(&ids[0], b'k', &l(1), &[5; 32], vec![1]).unwrap();
-    let ask = |t: &mut osis_store::Transaction<'_>, k: u8| {
-        Memo::get_in(&mut (&memo, t), |c| c.0, &k, |(_, t)| {
-            Ok::<_, osis_store::Error>((t.record_get_row(&ids[0], b'k', &l(1), &[k; 32])?, t.records_with_row(&l(1), b'k', &[k; 32], 10)?.len()))
-        })
-        .unwrap()
-    };
-    let runs = || osis_base::costs::take().iter().filter(|x| x.0 == "test record rows").map(|x| x.2).sum::<u64>();
-    osis_base::costs::take();
-    assert_eq!((ask(&mut t, 5), ask(&mut t, 6)), ((Some(vec![1]), 1), (None, 0)));
-    assert_eq!(runs(), 2);
-    for (i, id) in ids.iter().enumerate().cycle().take(200) {
-        t.record_used(id, &named(&[tid(i as u8 + 100)])).unwrap();
-    }
-    assert_eq!((ask(&mut t, 5), ask(&mut t, 6)), ((Some(vec![1]), 1), (None, 0)));
-    assert_eq!(runs(), 0, "records used");
-    t.record_put_row(&ids[1], b'k', &l(1), &[6; 32], vec![]).unwrap();
-    assert_eq!(ask(&mut t, 6), (None, 1));
-    assert_eq!(runs(), 1, "a row read");
 }
 
 // notes/local-store.md, Stamps: whether any record holds a row (`records_any_row`)

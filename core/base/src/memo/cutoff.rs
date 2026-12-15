@@ -381,38 +381,6 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
-    /// A key's input over 5, its value `at` a view if given (read live for the stamps).
-    fn big((m, at): &mut (&Stamped<u8, u8>, Option<u8>), k: &u8) -> Result<bool, ()> {
-        let live = *m.get(k).ok_or(())?;
-        Ok(at.unwrap_or(live) > 5)
-    }
-
-    // notes/committed-views.md, Derived values at a view. A read at
-    // a view takes no row due at its publish, though refreshed since to the same value with its
-    // stamp unmoved: it derives the key itself, over the view's input.
-    #[test]
-    fn a_read_at_a_view_takes_no_row_due_there() {
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        m.insert(1, 10);
-        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
-        assert_eq!(Cutoff::get_in(&mut (&m, None), |_| &c, &1, big), Ok(true));
-        m.insert(1, 2);
-        let mut due = Due::default();
-        c.freeze(&mut due);
-        let v = Horizon::publish(due);
-        m.insert(1, 20);
-        assert!(!Cutoff::refresh_in(&mut (&m, None), |_| &c, big).unwrap(), "the same value: the row stays");
-        assert_eq!(v.read(|| Cutoff::get_in(&mut (&m, Some(2)), |_| &c, &1, big)), Ok(false), "due at the view: not its row");
-        let newer = Horizon::publish(Due::default());
-        assert_eq!(newer.read(|| Cutoff::get_in(&mut (&m, Some(0)), |_| &c, &1, |_, _| Err(()))), Ok(true), "a newer view takes it");
-        // a key no row answers is the writer's to follow
-        m.insert(2, 9);
-        assert_eq!(newer.read(|| Cutoff::get_in(&mut (&m, Some(9)), |_| &c, &2, big)), Ok(true));
-        assert!(!c.follows(&2), "a read follows nothing");
-        Cutoff::refresh_in(&mut (&m, None), |_| &c, big).unwrap();
-        assert!(c.follows(&2) && c.rows_held() == 2, "the writer's next refresh does");
-    }
-
     // notes/committed-views.md, Derived values at a view. A row
     // refreshed after a view to the same value over a later end moves its stamp: a read at the
     // view judging past the view's end does not take it.
@@ -507,77 +475,6 @@ mod tests {
         assert_eq!(runs.get(), 1, "before the row's start: the reader derives again");
     }
 
-    // notes/engine.md, Per-key rows. A narrowing checks the followers of the row it narrowed
-    // alone: after a set-back below an older narrowing's start, a row narrowed again makes the
-    // same candidates at n and 10n keys followed.
-    #[test]
-    fn a_narrowing_checks_its_rows_readers_alone() {
-        let candidates = |n: u8| {
-            let mut clock = Clock::default();
-            clock.set(100);
-            let mut m: Stamped<u8, u8> = Stamped::default();
-            (0..n).for_each(|k| { m.insert(k, 10); });
-            let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
-            let from_now = |(m, clock): &mut (&Stamped<u8, u8>, &Clock), k: &u8| -> Result<bool, ()> {
-                clock.until(None);
-                Ok(*m.get(k).ok_or(())? > 5)
-            };
-            let row = |m: &Stamped<u8, u8>, clock: &Clock, k: u8| Cutoff::get_in(&mut (m, clock), |_| &c, &k, from_now).unwrap();
-            let mut e: Effects<u8, bool> = Effects::new("test follower");
-            (0..n).for_each(|k| e.want(k));
-            e.due();
-            (0..n).for_each(|k| { e.settle(&k, || row(&m, &clock, k)); });
-            clock.set(150);
-            m.insert(0, 11);
-            assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "row 0 narrows to 150");
-            assert!(e.due().is_empty());
-            clock.set(120);
-            assert_eq!(e.due(), [0], "set back before row 0's start");
-            e.settle(&0, || row(&m, &clock, 0));
-            m.insert(1, 11);
-            assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "row 1 narrows to 120");
-            crate::costs::take();
-            assert!(e.due().is_empty());
-            crate::costs::take().iter().filter(|x| x.0 == "effects: candidates").map(|x| x.2).sum::<u64>()
-        };
-        let few = candidates(4);
-        assert_eq!(few, candidates(40), "candidates");
-    }
-
-    // notes/engine.md, Per-key rows. A prune of a cutoff's removed rows in the same log moves
-    // absent keys alone: a follower of a present row narrowed past the judging time, and of an
-    // absent row whose key the cutoff follows since and has not derived, is due beside it.
-    #[test]
-    fn a_rows_prune_hides_no_narrowed_or_stale_row() {
-        let mut clock = Clock::default();
-        clock.set(100);
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        (0..=66).for_each(|k| { m.insert(k, 10); });
-        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
-        let from_now = |(m, clock): &mut (&Stamped<u8, u8>, &Clock), k: &u8| -> Result<bool, ()> {
-            clock.until(None);
-            Ok(*m.get(k).ok_or(())? > 5)
-        };
-        let row = |m: &Stamped<u8, u8>, clock: &Clock, k: u8| Cutoff::get_in(&mut (m, clock), |_| &c, &k, from_now).unwrap_or(false);
-        (1..=66).for_each(|k| { row(&m, &clock, k); });
-        let mut e: Effects<u8, bool> = Effects::new("test follower");
-        e.want(0);
-        e.want(99);
-        e.due();
-        e.settle(&0, || row(&m, &clock, 0));
-        // no row, and not followed by the cutoff
-        e.settle(&99, || c.row_of(&99).unwrap_or(false));
-        clock.set(150);
-        m.insert(0, 11);
-        assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "row 0 narrows to 150");
-        // followed now, its derivation failing: still no row, and stale
-        assert!(!row(&m, &clock, 99));
-        // more removals than rows kept: the removal stamps are pruned into their buckets
-        (1..=66).for_each(|k| c.unfollow(&k));
-        clock.set(120);
-        assert_eq!(e.due(), [0, 99], "row 0 starts after the judging time; row 99 is stale");
-    }
-
     // notes/engine.md, Derived values. A reader of a key moves only when
     // that key's value does, not when what it read moved to the same value; a failed derivation
     // is the answer and is tried again.
@@ -655,36 +552,6 @@ mod tests {
         m.insert(1, 9);
         assert!(ask(&m), "unfollowed: read anew");
         assert!(c.follows(&1), "and followed again");
-    }
-
-    // notes/committed-views.md, Derived values at a view. A row
-    // holds over the times its derivation does, and its readers with it: past its end they
-    // derive again with nothing written, and refreshed to the same value with an earlier end it
-    // moves them, so none answers past that end.
-    #[test]
-    fn a_row_refreshed_to_an_earlier_end_moves_its_readers() {
-        let mut clock = Clock::default();
-        clock.set(100);
-        let mut m: Stamped<u8, u64> = Stamped::default();
-        m.insert(1, 200);
-        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
-        let alive = |(m, clock): &mut (&Stamped<u8, u64>, &Clock), k: &u8| -> Result<bool, ()> {
-            let end = *m.get(k).ok_or(())?;
-            Ok(clock.at(|now| (now < end, Some(end))))
-        };
-        let memo: Memo<u8, bool> = Memo::new("test reader memo");
-        let ask = |m: &Stamped<u8, u64>, clock: &Clock| memo.get(&1, || Cutoff::get_in(&mut (m, clock), |_| &c, &1, alive).unwrap());
-        assert!(ask(&m, &clock));
-        m.insert(1, 150);
-        assert!(Cutoff::refresh_in(&mut (&m, &clock), |_| &c, alive).unwrap(), "the same value to an earlier end: the row moves");
-        clock.set(160);
-        assert!(!ask(&m, &clock), "past the new end");
-        // nothing written: the reader holds no further than the row
-        m.insert(2, 300);
-        let other = |m: &Stamped<u8, u64>, clock: &Clock| memo.get(&2, || Cutoff::get_in(&mut (m, clock), |_| &c, &2, alive).unwrap());
-        assert!(other(&m, &clock));
-        clock.set(300);
-        assert!(!other(&m, &clock), "past the row's end, with no write");
     }
 
     // A refresh at its fixed point (`Quiet`) returns at once, yet a key

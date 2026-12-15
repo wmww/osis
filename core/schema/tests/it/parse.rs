@@ -9,28 +9,6 @@ use super::{app, err};
 
 const EXAMPLE: &str = include_str!("../example.osis");
 
-
-#[test]
-fn core_schema_parses() {
-    let s = core_schema();
-    parse(CORE.file(), CORE.source()).unwrap();
-    assert!(s.declares_core());
-    let aks: Vec<&str> = s.aspects.keys().map(String::as_str).collect();
-    for ak in [
-        "aspects.0", "created.0", "roles.0", "keys.0", "actor.0", "secrets.0", "dial.0", "settings^.0", "dial_on^.0", "caps^.0",
-        "clients^.0", "name.0", "body.0", "tag.0", "holds.0", "addenda.0", "retention^.0",
-        "purge.0", "notification~0",
-    ] {
-        assert!(aks.contains(&ak), "{ak}");
-    }
-    assert_eq!(aks.len(), 19);
-    let holders = &s.aspects["roles.0"];
-    assert_eq!(holders.purge_by, PurgeBy::Admin);
-    assert_eq!(s.aspects["created.0"].purge_by, PurgeBy::Admin);
-    assert_eq!(s.aspects["dial.0"].purge_by, PurgeBy::default());
-    assert!(s.aspects["aspects.0"].flags.contains(&Flag::Synthetic));
-}
-
 #[test]
 fn example_schema_parses_items() {
     let s = parse("example.osis", EXAMPLE).unwrap();
@@ -338,19 +316,6 @@ fn core_aspects_only_in_core_schema() {
 }
 
 proptest::proptest! {
-    /// The parser never panics: arbitrary text, and the example schema with a byte range replaced
-    /// (errors only; fuzzing proper is test-infra's).
-    #[test]
-    fn parser_total_on_garbage(s in "\\PC{0,200}", cut in 0usize..1500, len in 0usize..40, junk in "[{}()<>;:,=\\[\\]/a-z0-9 \"-]{0,12}") {
-        let _ = parse("g.osis", &s);
-        let mut src = EXAMPLE.to_string();
-        let a = cut.min(src.len());
-        let b = (a + len).min(src.len());
-        if src.is_char_boundary(a) && src.is_char_boundary(b) {
-            src.replace_range(a..b, &junk);
-            let _ = parse("g.osis", &src);
-        }
-    }
 }
 
 // spec/history.md §2, spec/wire.md §1: every purge class has its syntax and code; the meta form

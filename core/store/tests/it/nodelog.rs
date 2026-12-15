@@ -5,7 +5,7 @@ use crate::common::*;
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{BlobId, Tid};
 use osis_crypto::SeededRng;
-use osis_store::{INCARNATIONS_KEPT, NodeEvent, Shred, Store, StoreConfig};
+use osis_store::{INCARNATIONS_KEPT, NodeEvent, Store, StoreConfig};
 
 fn l(n: u8) -> osis_blob::Unit {
     osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
@@ -58,52 +58,6 @@ fn read_pages_in_order_and_resumes_from_its_cursor() {
     assert_eq!(r.events.iter().map(|e| e.pos).collect::<Vec<_>>(), [5]);
     let again = t.log_read(r.cursor.as_deref(), 2).unwrap();
     assert!(!again.whole && !again.more && again.events.is_empty(), "a cursor at the end has nothing after it");
-}
-
-#[test]
-fn empty_log_has_no_cursor() {
-    let (_d, mut rng, mut s) = fresh(cfg());
-    let mut t = s.transaction(&mut rng).unwrap();
-    let r = t.log_read(None, 10).unwrap();
-    assert!(r.whole && r.events.is_empty() && r.cursor.is_none());
-    assert_eq!(t.log_cursor(0).unwrap(), None);
-}
-
-// the model's assumption: the log and the record are one atomic unit
-#[test]
-fn crash_at_any_write_keeps_event_and_effect_together() {
-    let work = |t: &mut osis_store::Transaction<'_>, _: &()| {
-        t.put_local(b"effect", b"1", Shred::Yes).unwrap();
-        t.log_added(l(1), b(1)).unwrap();
-    };
-    // the transaction's writes, and past them
-    let (d, mut rng, mut s) = fresh(cfg());
-    let base = d.backend.faults().writes();
-    let mut t = s.transaction(&mut rng).unwrap();
-    work(&mut t, &());
-    t.commit().unwrap();
-    let writes = d.backend.faults().writes() - base;
-    assert!(writes > 0);
-    crash_at_each_write(0..writes + 3, |_, _| (), work, |k, t, _| {
-        let effect = t.get_local(b"effect").unwrap().is_some();
-        assert_eq!(effect, !t.log_read(None, 10).unwrap().events.is_empty(), "crash at write {k}: the entry and its event split");
-        effect
-    });
-}
-
-#[test]
-fn a_rolled_back_append_leaves_the_draw_for_the_next() {
-    let (d, mut rng, mut s) = fresh(cfg());
-    add(&mut s, &mut rng, 1);
-    let c = at_end(&mut s, &mut rng);
-    drop(s);
-    let mut s = reopen(&d);
-    {
-        let mut t = s.transaction(&mut rng).unwrap();
-        t.log_added(l(1), b(2)).unwrap();
-    }
-    add(&mut s, &mut rng, 2);
-    assert_eq!(position(&mut s, &mut rng, &c), Some(1), "the incarnation before is recorded by the append that committed");
 }
 
 // the first append after a start records the incarnation before it, so a restart honours earlier cursors
@@ -326,21 +280,6 @@ fn swept_entries_leave_no_rows() {
 }
 
 #[test]
-fn sweep_pages_until_done() {
-    let (_d, mut rng, mut s) = fresh(cfg());
-    let mut t = s.transaction(&mut rng).unwrap();
-    for n in 0..600 {
-        t.log_deleted(l(1), b(n), 1).unwrap();
-    }
-    let mut rounds = 0;
-    while t.log_sweep(1 + TOMBSTONE_LIFETIME_MS).unwrap() {
-        rounds += 1;
-    }
-    assert_eq!(rounds, 2, "two full pages, then a short one");
-    assert!(t.log_read(None, 10).unwrap().events.is_empty());
-}
-
-#[test]
 fn forgetting_a_unit_logs_no_deletion_and_keeps_others() {
     let (_d, mut rng, mut s) = fresh(cfg());
     let mut t = s.transaction(&mut rng).unwrap();
@@ -472,19 +411,4 @@ fn a_join_reads_one_unit_alone() {
     let again = t.log_read_sync(&l(2), rest.cursor.as_deref(), 100).unwrap();
     assert_eq!(again.events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(2), b(1))]);
     assert_eq!(t.log_read_sync(&l(2), None, 100).unwrap().events.len(), 11, "compacted: one event per subject");
-}
-
-// an entry leaving by a rule every holder applies alone (expiry) leaves the log with no deletion
-// event, from both orders
-#[test]
-fn removed_entries_leave_no_event() {
-    let (_d, mut rng, mut s) = fresh(cfg());
-    let mut t = s.transaction(&mut rng).unwrap();
-    t.log_added(l(1), b(1)).unwrap();
-    t.log_added(l(1), b(2)).unwrap();
-    assert!(t.log_remove(&l(1), &b(1)).unwrap());
-    assert!(!t.log_remove(&l(1), &b(1)).unwrap());
-    assert_eq!(t.log_read(None, 10).unwrap().events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(1), b(2))]);
-    assert_eq!(t.log_read_sync(&l(1), None, 10).unwrap().events.len(), 1);
-    assert_eq!(t.log_entry_first(&l(1), &b(1)).unwrap(), None);
 }

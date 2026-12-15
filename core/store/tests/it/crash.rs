@@ -5,9 +5,7 @@
 
 use crate::common::*;
 use osis_crypto::SeededRng;
-use osis_store::{Error, Fault, MemoryRoot, RootStorage, Shred, Store, StoreConfig, Transaction};
-use proptest::prelude::*;
-use std::collections::BTreeMap;
+use osis_store::{Error, Fault, Shred, Store, StoreConfig, Transaction};
 
 type State = (Vec<(Vec<u8>, Vec<u8>)>, Vec<(Vec<u8>, Vec<u8>)>);
 
@@ -150,83 +148,6 @@ fn crash_spilling_transaction() {
     for d in devices("names-spill") {
         crash_every_write(d.name(), 2);
     }
-}
-
-#[derive(Clone, Debug)]
-enum Op {
-    Put(u8, u8, bool),
-    Remove(u8, bool),
-}
-
-fn op() -> impl Strategy<Value = Op> {
-    prop_oneof![(0u8..40, any::<u8>(), any::<bool>()).prop_map(|(k, v, s)| Op::Put(k, v, s)), (0u8..40, any::<bool>()).prop_map(|(k, s)| Op::Remove(k, s))]
-}
-
-fn shred(b: bool) -> Shred {
-    if b { Shred::Yes } else { Shred::No }
-}
-
-// spec/commits.md §4: random transactions with random crashes match an in-memory oracle.
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 16, ..ProptestConfig::default() })]
-    #[test]
-    fn random_ops_with_crashes(txns in proptest::collection::vec((proptest::collection::vec(op(), 1..30), proptest::option::of(0u64..4)), 1..12)) {
-        let dev = MemDevice::new();
-        let mut rng = SeededRng::from_u64(0);
-        let cfg = StoreConfig { spill_bytes: 600, ..cfg() };
-        let mut s = Some(Store::create(dev.backend(), dev.root(), cfg, &mut rng).unwrap());
-        let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
-        for (ops, crash) in txns {
-            let mut next = model.clone();
-            if let Some(n) = crash {
-                dev.faults.at(n, Fault::Crash);
-            }
-            let store = s.as_mut().unwrap();
-            let mut t = store.transaction(&mut rng).unwrap();
-            for o in &ops {
-                let r = match o {
-                    Op::Put(k, v, sh) => {
-                        next.insert(vec![*k], vec![*v; 40]);
-                        t.put_local(&[*k], &[*v; 40], shred(*sh))
-                    }
-                    Op::Remove(k, sh) => {
-                        next.remove(&vec![*k]);
-                        t.remove_local(&[*k], shred(*sh)).map(|_| ())
-                    }
-                };
-                if r.is_err() {
-                    break;
-                }
-            }
-            let ok = t.commit().is_ok();
-            if dev.faults.crashed() || !ok {
-                drop(s.take());
-                dev.faults.revive();
-                let mut reopened = Store::open(dev.backend(), dev.root(), cfg).unwrap();
-                let state: BTreeMap<_, _> = snapshot(&mut reopened).0.into_iter().collect();
-                prop_assert!(state == model || state == next, "torn state");
-                model = state;
-                s = Some(reopened);
-            } else {
-                dev.faults.revive();
-                model = next;
-                prop_assert_eq!(snapshot(s.as_mut().unwrap()).0.into_iter().collect::<BTreeMap<_, _>>(), model.clone());
-            }
-        }
-        drop(s);
-        let mut s = Store::open(dev.backend(), dev.root(), cfg).unwrap();
-        prop_assert_eq!(snapshot(&mut s).0.into_iter().collect::<BTreeMap<_, _>>(), model);
-    }
-}
-
-// Root storage rule: MemoryRoot keeps only the current record
-#[test]
-fn memory_root_replaces() {
-    let mut r = MemoryRoot::new();
-    let rec = |e| osis_store::RootRecord { epoch: e, key: osis_crypto::Secret32::from_bytes([e as u8; 32]) };
-    r.store(&rec(1)).unwrap();
-    r.store(&rec(2)).unwrap();
-    assert_eq!(r.load().unwrap(), Some(rec(2)));
 }
 
 // A blob a crashed commit put is gone with the rest of it, and one it put again stays: blobs

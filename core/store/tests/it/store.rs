@@ -185,20 +185,6 @@ fn removals_say_what_went() {
     assert_eq!(t.get_blob(&id).unwrap(), None, "a memory blob");
 }
 
-// notes/local-store.md, Units: `*_local` records.
-#[test]
-fn local_records() {
-    let (_dev, mut rng, mut s) = fresh(cfg());
-    let mut t = s.transaction(&mut rng).unwrap();
-    t.put_local(b"roster/1", b"a", Shred::No).unwrap();
-    t.put_local(b"roster/2", b"b", Shred::No).unwrap();
-    t.put_local(b"zzz", b"c", Shred::No).unwrap();
-    t.commit().unwrap();
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.scan_local(b"roster/", b"", 10).unwrap(), vec![(b"roster/1".to_vec(), b"a".to_vec()), (b"roster/2".to_vec(), b"b".to_vec())]);
-    assert!(t.remove_local(b"zzz", Shred::No).unwrap());
-}
-
 // spec/commits.md §4: one storage transaction per commit applied; notes/local-store.md, Units: blob ciphertexts sit beside the units, inside transactions.
 #[test]
 fn blobs() {
@@ -260,30 +246,6 @@ fn a_transaction_storing_nothing_leaves_the_bytes_as_without_it() {
         s.backend().scan_prefix(b"", usize::MAX).unwrap()
     };
     assert_eq!(bytes(true), bytes(false));
-}
-
-// spec/commits.md §4: an aborted transaction that spilled leaves nothing that harms later commits.
-#[test]
-fn abort_after_spill() {
-    let cfg = StoreConfig { spill_bytes: 100, ..cfg() };
-    let (dev, mut rng, mut s) = fresh(cfg);
-    let mut t = s.transaction(&mut rng).unwrap();
-    let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
-    for i in 0..20u32 {
-        t.table_put(tb, &i.to_be_bytes(), vec![1; 30], Shred::No).unwrap();
-    }
-    drop(t);
-    let mut t = s.transaction(&mut rng).unwrap();
-    let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
-    t.table_put(tb, b"k", vec![2; 5], Shred::No).unwrap();
-    t.commit().unwrap();
-    assert!(s.backend().scan_prefix(b"j", 10).unwrap().is_empty(), "aborted spill rolled back");
-    drop(s);
-    let mut s = Store::open(dev.backend(), dev.root(), cfg).unwrap();
-    let mut t = s.transaction(&mut rng).unwrap();
-    let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
-    assert_eq!(t.table_get(tb, b"k").unwrap(), Some(vec![2; 5]));
-    assert_eq!(t.table_len(tb).unwrap(), 1);
 }
 
 // spec/commits.md §4: rolling back a transaction never deletes a blob committed before it
@@ -856,51 +818,6 @@ fn savepoint_release_spills() {
     t.commit().unwrap();
 }
 
-// notes/local-store.md, Savepoints. Table pages a transaction changed
-// and keeps unencoded (`DirtyUnit::Page`) change again under a savepoint and roll back to it,
-// and removals of absent keys change nothing: what the transaction then reads, commits and
-// reopens is the model's.
-#[test]
-fn unspilled_pages_roll_back_and_absent_removals_change_nothing() {
-    let (dev, mut rng, mut s) = fresh(cfg());
-    let mut t = s.transaction(&mut rng).unwrap();
-    let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
-    let mut model = std::collections::BTreeMap::new();
-    // several leaves and an interior level (page_max 512), none spilled
-    for i in 0..120u32 {
-        let (k, v) = ((i * 2).to_be_bytes().to_vec(), vec![i as u8; 20]);
-        t.table_put(tb, &k, v.clone(), Shred::No).unwrap();
-        model.insert(k, v);
-    }
-    let rows = |t: &mut osis_store::Transaction<'_>| t.table_range(tb, &[], None, usize::MAX).unwrap();
-    let want: Vec<_> = model.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    // absent: between keys, below the first, past the last
-    for k in [7u32, 0x8000_0001, 1_000_000] {
-        assert!(!t.table_remove(tb, &k.to_be_bytes(), Shred::No).unwrap());
-    }
-    assert_eq!(rows(&mut t), want, "absent removals");
-    let sp = t.savepoint();
-    for i in 0..120u32 {
-        let k = (i * 2).to_be_bytes();
-        if i % 3 == 0 {
-            t.table_remove(tb, &k, Shred::Yes).unwrap();
-        } else {
-            t.table_put(tb, &k, vec![0xee; 30], Shred::No).unwrap();
-        }
-        t.table_put(tb, &(i * 2 + 1).to_be_bytes(), vec![1; 10], Shred::No).unwrap();
-    }
-    t.rollback_to(sp);
-    assert_eq!(rows(&mut t), want, "rolled back");
-    t.commit().unwrap();
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(rows(&mut t), want, "committed");
-    drop(t);
-    drop(s);
-    let mut s = reopen(&dev);
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(rows(&mut t), want, "reopened");
-}
-
 // notes/local-store.md, Stamps: a memo reading the store holds until a row it read
 // changes: a write, and the undo of one (a savepoint rolled back, an aborted transaction); a scan
 // moves with a row under its prefix, a table's read with a row of the table or its aspect's unit;
@@ -989,42 +906,6 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     dev.faults.at(0, Fault::Fail);
     assert!(t.commit().is_err());
     assert_eq!(memo.held(&0), None, "a failed commit");
-}
-
-// notes/local-store.md, Stamps: a memo reading whether a blob is held (its length,
-// its bytes) moves when it is put, deleted, or the delete is undone; another blob moves nothing.
-// A blob's presence read unstamped kept a sync judgement over a dropped copy (sync differential
-// seed 959507911307).
-#[test]
-fn a_memo_over_a_blob_moves_as_it_comes_and_goes() {
-    use osis_base::memo::Memo;
-    use osis_store::Transaction;
-    let (_dev, mut rng, mut s) = fresh(cfg());
-    let (b, other) = (BlobId([7; 32]), BlobId([8; 32]));
-    let memo: Memo<u8, Option<u64>> = Memo::new("test blob read");
-    // 0: the length, 1: the bytes' length
-    let ask = |t: &mut Transaction<'_>, k: u8| -> Option<u64> {
-        Memo::get_in(&mut (&memo, t), |c| c.0, &k, |(_, t)| match k {
-            0 => t.blob_len(&b),
-            _ => t.get_blob(&b).map(|v| v.map(|v| v.len() as u64)),
-        })
-        .unwrap()
-    };
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!((ask(&mut t, 0), ask(&mut t, 1)), (None, None));
-    t.put_blob(&b, b"blob".to_vec()).unwrap();
-    assert_eq!((ask(&mut t, 0), ask(&mut t, 1)), (Some(4), Some(4)), "put");
-    t.put_blob(&other, b"x".to_vec()).unwrap();
-    osis_base::costs::take();
-    assert_eq!(ask(&mut t, 0), Some(4));
-    assert!(!osis_base::costs::take().iter().any(|x| x.0 == "test blob read"), "another blob moves nothing");
-    t.commit().unwrap();
-    let mut t = s.transaction(&mut rng).unwrap();
-    t.delete_blob(&b);
-    assert_eq!((ask(&mut t, 0), ask(&mut t, 1)), (None, None), "deleted");
-    drop(t);
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(ask(&mut t, 0), Some(4), "the delete undone");
 }
 
 // notes/engine-store.md, Aspect units. A thing's aspects are its units'

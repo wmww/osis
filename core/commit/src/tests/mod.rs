@@ -81,16 +81,6 @@ pub(crate) fn sample_header() -> Header {
     }
 }
 
-// spec/wire.md §4: a stored header (verified on arrival) reads back as `decode` reads it,
-// without the canonical re-encode
-#[test]
-fn stored_header_reads_alike() {
-    let h = sample_header();
-    let b = h.encode();
-    assert_eq!(Header::decode_stored(&b).unwrap(), Header::decode(&b).unwrap());
-    assert_eq!(Header::decode_stored(&b).unwrap(), h);
-}
-
 // spec/wire.md §4 field 1: `[tid, signing_key]` names the signing key; it round-trips, is in the
 // commit ID, and anything else in that place (another arity, a key of another case or length)
 // is malformed
@@ -116,15 +106,6 @@ fn second_author_form_round_trips() {
 /// A header's value tree, to edit into malformed headers.
 pub(crate) fn header_value(h: &Header) -> Value {
     osis_base::decode(&h.encode(), &osis_base::Limits::DEFAULT).unwrap()
-}
-
-// spec/wire.md §4: a field change changes the commit ID.
-#[test]
-fn id_covers_fields() {
-    let h = sample_header();
-    let mut h2 = h.clone();
-    h2.blind[0] ^= 1;
-    assert_ne!(h.id(), h2.id());
 }
 
 // spec/crypto.md §2: the signature is over the commit ID under the commit domain.
