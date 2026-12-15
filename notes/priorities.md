@@ -1,5 +1,20 @@
 # Priorities
-> Summary: The coordinator's one plan for core: how to use it, the work left toward the alpha candidate, the test work, the one list of questions waiting on Tess, and what not to build. In-flight agents are not listed here; the coordinator tracks them and git shows what landed.
+> Summary: The coordinator's plan: the work now (getting the project into shape for a new attempt at alpha), then the list that attempt starts from, the questions waiting on Tess, and what not to build.
+
+## Now: getting into shape
+Tess is rethinking keys and permissions and writing the result into vision/ (issues/keys-permissions-rethink.md). Until that lands the job is not features or bugs. It is to leave code, spec and notes small, clear and easy to change, whatever design comes:
+1. **Understand**: how the pieces fit, where faults come from (notes/studies/bug-causes.md), written where a reader will look.
+2. **Cut**: code, tests, rules and notes nothing needs. `tools/loc.py` at the start: core 120,839 lines and 142,140 of tests. Total volume goes down, never up.
+3. **Fewer concepts**: vision's words first; a named concept that is undefined, redundant or used once goes.
+4. **Structure**: crates and abstractions that make sense under any keys design; shared systems in place of hand-kept state (the memo system is the example).
+
+Rules for this phase:
+- Behaviour stays much the same. A small change is fine where the code gets better; a new problem is recorded.
+- Leave what the rethink will replace: claims, step keys, opens by credential, certificate epochs, stubs, lost access, fork sides. Cut around it, polish nothing inside it.
+- A large refactor gets a design first; Tess sees it only where it is dramatic and not plainly better.
+- Nothing is built at *Removed is never held*. Branches `never-held-2` (wt23), `never-held` (wt20), `forks-model` (wt2) and `joint-properties` (wt3) are kept, local to this machine.
+
+Everything below is the list the next attempt starts from; nobody works on it now.
 
 ## How to use and maintain
 - **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model, so a target one invites shortcuts.
