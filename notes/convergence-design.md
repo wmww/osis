@@ -21,7 +21,7 @@ A drop whose reason cannot be checked again without the body (a stripped cover, 
 
 ## Drops
 - Expiry is final everywhere. Every other drop is final while its inputs stand, and in effect once nobody shows the body. No marker records that.
-- A purge is exactly as final as its author's right to it. When it falls, the body comes back from any holder.
+- A purge is exactly as final as its author's role at the time. When it falls, the body comes back from any holder.
 - Purge on replace reclaims storage, so it may come back (notes/deletion.md).
 
 ## Incarnations

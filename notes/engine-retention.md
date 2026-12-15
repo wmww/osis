@@ -32,14 +32,14 @@ A cover drops a body when it carries every live write of it and the body is past
 A node drops its own live write only under its own cover. Another writer's snapshot may later count for nothing, and once every holder dropped the write nothing brings it back.
 
 ### Own replaces
-A plain whole replace is its own cover. It takes two later ones, so one that later counts for nothing loses nothing. So a single writer's aspect stays flat without the right to purge.
+A plain whole replace is its own cover. It takes two later ones, so one that later counts for nothing loses nothing. So a single writer's aspect stays flat though its writer may not purge.
 
 ### Purge on replace
-A node that may write a snapshot writes one whenever a held body under purge on replace is replaced and no snapshot with the right covers it (`retention/replace.rs`).
+A node that may write a snapshot writes one whenever a held body under purge on replace is replaced and no snapshot of someone who may purge it covers it (`retention/replace.rs`).
 - The edit's own body goes under it too, so the aspect holds one snapshot after each transaction.
 - A cover ends when what it covers does. A stream of renewed expiring writes keeps one expiring cover.
-- A writer whose snapshot would have no right over the body writes none, or every writer would write one per replacement.
-- Replaced content lasts at a writer for no transaction, at a reader until a writer's snapshot arrives, and at a blind store until a right holder next syncs.
+- A writer who may not purge the body writes none, or every writer would write one per replacement.
+- Replaced content lasts at a writer for no transaction, at a reader until a writer's snapshot arrives, and at a blind store until someone who may purge it next syncs.
 
 ### Forgetting covered commits
 A node forgets a content commit once every part was dropped as covered and nothing names its blob, or each compacted write would leave a header for good. To a removal it then reads as never received, so the remover's own cover must carry its live writes.
@@ -80,7 +80,7 @@ An expired or purged write has no effect on the read. It is removed from every h
 - Expiry is the one removal done in place, when no snapshot may carry the write and nothing it had replaced comes back. Everything else rebuilds the aspect.
 
 ## Purge requests
-- A request needs its right along the path it states, judged at its own time (notes/deletion.md). Requests are listed before their commit joins, so a later delta is purged on arrival.
+- Its author must be one who may purge, along the path the request states, at its own time (notes/deletion.md). Requests are listed before their commit joins, so a later delta is purged on arrival.
 - **After a purge of a replacing write, a node that had dropped the old value may owe a snapshot**, as it takes no copy of that body again. Hence spec/overview.md's "once a writer of that data has synced".
 - Items name a commit by time and source, so a node that forgot its header still finds the copies. Who may purge comes from each snapshot's word, read at its narrowest: a lie can block a purge, never widen one.
 - A part that is pending loses its purged writes too, once its thing's record is held.

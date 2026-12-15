@@ -33,7 +33,7 @@ A node's own store holds one blob per unit and commit: the parts whose bodies it
 A section opens only where the node holds its thing, or where it is a role section (spec/sync-judgement.md §1). Having the secret is not enough. Opening a thing merely readable let purged content be kept for good, as the purge request never reaches a unit the node does not sync.
 - The record of a thing not yet held is taken alone from its section, since the thing cannot be entered without it.
 - An entry with a sealed section is opened again when the thing is held or its secrets grow.
-- A right holder that cannot write a unit cannot strip its stored copies. They wait for a writer of that unit.
+- Someone who may purge a part but cannot write a unit cannot strip its stored copies. They wait for a writer of that unit.
 
 ## Sizes
 A value may be of any size, as nothing lists its blobs. One commit's own blob (8 MiB) holds about 150,000 changes on one thing, or about 6,500 things. Tess judged that ample: do not split commits across blobs. Work is linear in the things a commit touches.

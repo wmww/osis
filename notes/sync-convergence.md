@@ -36,7 +36,7 @@ A store refuses an identical blob for `TOMBSTONE_LIFETIME` after a delete, so a 
 ## Limits
 - A removed writer can delete at a store until the rotation reaches it. Any holder's next pass heals that.
 - A hostile current writer can wipe what writers may purge. Write access already allows that.
-- Superseded bodies stay at stores until someone with the right to purge them syncs. A departed author's may stay for good.
+- Superseded bodies stay at stores until someone who may purge them syncs. A departed author's may stay for good.
 - Two nodes either side of a bound may delete and log one body again while their clocks differ: once per change of ground.
 - A writer that backdates a replacement shortens the history kept of what it replaced. No receiver can tell that from an honest offline edit.
 - **Never judged**: entries a node cannot open, and anything as outside the unit while a thing of it holds a part as a header only.
