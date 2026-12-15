@@ -4,7 +4,7 @@
 ## Principle
 The engine is the node's local state. Every read and judgement in it is a function of what it holds (commits, local records, the clock), never of arrival order or of who asked first. So every mutating call is one atomic transaction that undoes cleanly, and every derived value depends on exactly what it read. Nothing is invalidated, queued or kept up to date by hand.
 
-The engine calls nothing of sync's: no hook, callback or queue. Sync reads it through `Engine` methods, most of them the facade's (`osis_engine::sync`, notes/sync-facade.md), and follows the values they give.
+The engine calls nothing of sync's: no hook or callback. Sync reads it through `Engine` methods, most of them the facade's (`osis_engine::sync`, notes/sync-facade.md), and follows the values they give.
 
 ## The engine notes
 - Holding data: notes/engine-store.md (records, index), notes/engine-paged.md (large states and values), notes/engine-refs.md (references).

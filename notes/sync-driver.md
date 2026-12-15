@@ -9,7 +9,7 @@
 - `Engine::follow` runs once per round, before the modules.
 - **It ends** because "acted" means only that a value another module reads has moved. Two modules undoing each other would loop for ever: debug builds panic (`Node::settle_bound`).
 - A step gives one wake, the earliest of all, replacing the one before.
-- After the app writes, the handle calls `handle(Wrote)`. There is no queue from the engine to sync: two parts would write one state.
+- After the app writes, the handle calls `handle(Wrote)`. Sync should drain no queue of the engine's, as two parts would then write one state. Three such lists remain (`take_relays`, `take_refetch`, `take_wanted`: issues/core-structure.md).
 
 ## Two clocks
 Every wait kept in memory runs on the monotonic clock. The wall clock only stamps, judges stamped values, and dates what a restart keeps. A wall clock that jumps therefore fires nothing.
