@@ -1,5 +1,5 @@
 # Key models (TLA+)
-> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md).
+> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md); a design study of a roster served by the roster (`RosterServed.tla`).
 
 Run: `../run.sh cutepoch`, `../run.sh neverheld`. A model goes once the design it checks is built and default tests carry its controls (notes/principles.md, Model before building).
 
@@ -48,3 +48,6 @@ The rule of notes/never-held.md and the rules it replaces; the module header say
 | NHC_two_loop | option a, ever, `NoLoop` only | fails `NoLoop`: a claim's stored sync secret, dropped, served again | 5,780,768 |
 | NHC_roster | option b, narrow | fails `QSecrets`: overlooked then removed, the removal never served | 1,965,699 |
 | NHC_roster_ever | option b, ever | fails `QHeld` | 1,170,423 |
+
+## Served roster (design study, not adopted)
+A thing's role entries open to whoever holds them, and a source judges by its own roster whom it serves. `NeverHeld.tla` rules `served`, `servedEager`, `servedNow` (`../run.sh neverserved`): one source. `RosterServed.tla` (`../run.sh rosterserved`): four nodes, each holding part of the roster. Settings and controls: the module headers and the comments in `../run.sh`. Open findings: `RS_line_given`, `RSC_saw`.

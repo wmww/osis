@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, netstream1, netstream2, netstream3, netstream4, netshared, opensrestore, openswants
+#   <module>: converge, incarnation, routes, unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved, netstream1, netstream2, netstream3, netstream4, netshared, opensrestore, openswants
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but netstream1-4: the stream model's instances in four parts,
 #   each one tools/heavy hold, S_restore alone in the first at about 550 s);
@@ -142,6 +142,28 @@ instances=(
   "neverheld keys NeverHeld NHC_third.cfg fail:Bound"        # the third option: drop whole, no gate
   "neverheld keys NeverHeld NHC_gate1.cfg fail:Bound"        # the direction as built: judged on what opened before deriving
   "neverheld keys NeverHeld NHC_two_narrow.cfg fail:Latency" # option a: read only after a second pass
+  "neverserved keys NeverHeld NS_served4.cfg pass"             # design study: the roster served by the roster (NS_served, 5 entries, by hand)
+  "neverserved keys NeverHeld NS_eager4.cfg pass"              # the same, reading at once and waiting only to forget (NS_eager, 5 entries, by hand)
+  "neverserved keys NeverHeld NSC_eager_none.cfg fail:QSecrets" # negative control: that, an ended holder told nothing
+  "neverserved keys NeverHeld NSC_now_forget.cfg fail:Live"    # negative control: forgets at once, on half an answer: never settles
+  "neverserved keys NeverHeld NSC_now.cfg fail:Bound"          # negative control: judged at once, not at the pass's end
+  "neverserved keys NeverHeld NSC_none.cfg fail:QSecrets"      # negative control: an ended holder is told nothing
+  "neverserved keys NeverHeld NSC_ask.cfg fail:NoLoop"        # negative control: told whatever it holds
+  "neverserved keys NeverHeld NSC_key.cfg fail:NoLater"        # negative control: whoever has the roster's key is served whole
+  "rosterserved keys RosterServed RS_full.cfg pass"
+  "rosterserved keys RosterServed RS_line.cfg pass"
+  "rosterserved keys RosterServed RS_star.cfg pass"
+  "rosterserved keys RosterServed RS_fork.cfg pass"
+  "rosterserved keys RosterServed RS_founder.cfg pass"
+  "rosterserved keys RosterServed RS_hostile.cfg pass"
+  "rosterserved keys RosterServed RS_line_given.cfg fail:Converge" # open finding: two holders, each removed and granted again by the other's admin, meet only each other: neither serves the other
+  "rosterserved keys RosterServed RSC_nointro.cfg fail:Converge" # negative control: two holders who each lack the other's grant
+  "rosterserved keys RosterServed RSC_nopass.cfg fail:NoLoop"    # negative control: a removed node forgets without telling a linked node behind
+  "rosterserved keys RosterServed RSC_causal.cfg fail:NoLater"   # negative control: a write handed on without what its author held: a removed node reads a later end
+  "rosterserved keys RosterServed RSC_side.cfg fail:NoLoop"      # negative control: forgetting T forgets the side of a fork: the other side lets it in again
+  "rosterserved keys RosterServed RSC_saw.cfg fail:NoLaterSaw"   # open finding: an admin told of an end it cannot hand on writes a grant a node not told serves to the removed one
+  "rosterserved keys RosterServed RSC_key.cfg fail:NoLater"      # negative control: served by possession of the roster's key
+  "rosterserved keys RosterServed RSC_silent.cfg fail:Learns"    # negative control: an ended holder is told nothing
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
@@ -267,7 +289,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|netstream1|netstream2|netstream3|netstream4|netshared|opensrestore|openswants [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|netstream1|netstream2|netstream3|netstream4|netshared|opensrestore|openswants [cfg...]" >&2
   exit 2
 fi
 

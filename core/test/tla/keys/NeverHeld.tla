@@ -33,6 +33,16 @@
 \*   units with their presence rows, held entries); what is served again is held again. A pass
 \*   rule judging none keeps only the entries served by what it took and its coverage, and
 \*   neither proves with reading-only secrets nor judges again until a new entry arrives (dec).
+\* "served" (the roster served by the roster, design study): role entries open to whoever holds
+\*   them; a source judges by its roster the holders N acts for (N proves each by the holder's own
+\*   key): while one holds a role N is served every entry; none does, and N holds anything of T,
+\*   the write ending each of them (its notice); else nothing. Judged at a pass's end over the
+\*   held entries, forgetting all on none. Cover is then "served"; controls: "servedNone" (an
+\*   ended holder is told nothing), "servedAsk" (its notice goes to N whatever N holds),
+\*   "servedKey" (whoever ever had the roster's key is served every entry), rule "servedNow"
+\*   (judged at once, not at a pass's end; forgets at once too). "servedEager": secrets taken and
+\*   lost at once by the held entries, with no pass (so read offline); only forgetting T waits for
+\*   a pass's end.
 \* Lag (a pass that ends with nothing more served, as N can tell it): "none", a source serves
 \*   by N's proofs as they are now; otherwise by the proofs it took (pv: N's proofs at its last
 \*   Settle, an exchange of filters and Hits), and a pass ends once N holds what the sources
@@ -63,7 +73,8 @@ Secrets == {1, 2} \X Ep
 Sync(S) == {s \in S : s[1] = 1}
 HasRead(S) == \E s \in S : s[1] = 2
 Gives(r, S) == {s \in S : s[1] <= r}
-Immediate == Rule \in {"main", "third", "fixNoPass"}
+Immediate == Rule \in {"main", "third", "fixNoPass", "servedNow"}
+Open == Rule \in {"served", "servedNow", "servedEager"}
 
 \* ---- what a node opens ----
 \* me: "N", or "Z" (the twin, holding no box of N's)
@@ -72,7 +83,7 @@ Lv(b, me) == CASE b[1] = "N" -> (IF me = "N" THEN b[2] ELSE 0)
                [] OTHER      -> (IF rH THEN b[2] ELSE 0)
 BoxS(H, me) == UNION {UNION {{<<r, ents[i].at>> : r \in 1..Lv(b, me)} : b \in ents[i].box} : i \in H}
 Der(H) == IF rM /\ 1 \in H THEN {<<1, 0>>, <<2, 0>>} ELSE {}
-Opn(H, S, me, cl) == {i \in H : i = 1 \/ <<1, ents[i].w>> \in S
+Opn(H, S, me, cl) == {i \in H : Open \/ i = 1 \/ <<1, ents[i].w>> \in S
                          \/ (Copies /\ <<1, ents[i].cw>> \in S)
                          \/ (cl /\ \E b \in ents[i].box : Lv(b, me) >= 1)}
 Hist(H, S, me) == S \cup UNION {UNION {IF <<r, ents[i].at>> \in S
@@ -107,8 +118,20 @@ ServedAs(P, head, dever) ==
          [] Cover = "narrow" -> Outdated(P) \cup (IF rM THEN 1..LastIdx("lowerM") ELSE {})
                                 \cup (IF rH /\ HEver THEN 1..LastIdx("removeH") ELSE {})
          [] OTHER -> Outdated(P)
+\* Cover "served..": by the sources' roster; holds: the asker holds something of T
+Ended(who) == CASE who = "N" -> LET i == LastIdx("removeN") IN IF i > LastIdx("grantN") THEN {i} ELSE {}
+                [] who = "M" -> IF rM /\ LastIdx("lowerM") > 0 THEN {LastIdx("lowerM")} ELSE {}
+                [] OTHER -> LET i == LastIdx("removeH") IN IF rH /\ i > LastIdx("grantH") THEN {i} ELSE {}
+Notices == Ended("N") \cup Ended("M") \cup Ended("H")
+EverHeld == rM \/ LastIdx("grantN") > 0 \/ (rH /\ HEver)
+ServedBy(holds) ==
+  IF dl >= 1 \/ (rM /\ mStand) \/ (rH /\ hl >= 1) THEN Idx
+  ELSE CASE Cover = "served" -> IF holds THEN Notices ELSE {}
+         [] Cover = "servedAsk" -> Notices
+         [] Cover = "servedKey" -> IF holds /\ EverHeld THEN Idx ELSE {}
+         [] OTHER -> {}
 NProofs(p) == Proofs(hd, tk \cup ro, "N", p)
-ServedP(p) == IF on THEN ServedAs(NProofs(p), AtHead, LastIdx("grantN") > 0) ELSE {}
+ServedP(p) == IF on /\ Open THEN ServedBy(hd # {}) ELSE IF on THEN ServedAs(NProofs(p), AtHead, LastIdx("grantN") > 0) ELSE {}
 \* undecided, N proves with every secret it can compute; once a pass judged it no role, only
 \* with what it took
 ProofsNow == NProofs(ProveRO /\ ~dec)
@@ -119,7 +142,7 @@ Served == IF Lag = "none" THEN ServedP(ProveRO /\ ~dec)
 IdealTk == {s \in Secrets : s[1] <= RoleFull /\ s[2] <= cur}
 RECURSIVE TwinIt(_, _)
 TwinIt(k, H) == IF k = 0 THEN H ELSE TwinIt(k - 1, ServedAs(Proofs(H, IdealTk, "Z", FALSE), dl >= 1, dl >= 1))
-TwinHeld == TwinIt(MaxE, {})
+TwinHeld == IF Open THEN ServedBy(FALSE) ELSE TwinIt(MaxE, {})
 TwinOpens == Opn(TwinHeld, Clo(TwinHeld, IdealTk, "Z"), "Z", TRUE)
 NOpens == Opn(hd, Clo(hd, tk \cup ro, "N"), "N", TRUE)
 
@@ -145,6 +168,7 @@ Judge(H, ws) ==
          LET S == SN(H, tk)
              roster == BoxS(H, "N") # {} \/ Der(H) # {}
          IN J(RoleOf(IF roster THEN H ELSE Opn(H, S, "N", TRUE)), S, tk)
+    [] Open -> J(RoleOf(H), SN(H, tk), H)
     [] OTHER ->  \* fix, fixNoPass
          LET S == SN(H, tk) IN
          J(IF ~All \/ AllReached(H, S) THEN RoleOf(Opn(H, S, "N", TRUE)) ELSE 0, S, tk)
@@ -220,7 +244,12 @@ Settle == on /\ Lag # "none" /\ pv # ProofsNow /\ pv' = ProofsNow
 PassBegin == on /\ First /\ ~pact /\ pact' = TRUE /\ pset' = Served
              /\ pws' = s1 /\ paft' = waiting
              /\ UNCHANGED <<world, node, passed, s1, pv, meter>>
-PassEnd == on /\ First /\ pact /\ pset \subseteq hd /\ (Lag = "settled" => pv = ProofsNow)
+\* servedEager: the secrets the role over the held entries gives now
+EagerTk == Gives(RoleOf(hd), SN(hd, tk))
+EagerNow == /\ on /\ Rule = "servedEager" /\ EagerTk # tk
+            /\ Apply([tk |-> EagerTk, ro |-> {}, fg |-> FALSE, dn |-> FALSE], wcnt, FALSE)
+            /\ UNCHANGED <<world, on, passed, s1, pact, pset, pws, paft, pv, wcnt>>
+PassEnd == on /\ (Rule = "servedEager" => EagerTk = tk) /\ First /\ pact /\ pset \subseteq hd /\ (Lag = "settled" => pv = ProofsNow)
            /\ LET wc == IF waiting /\ paft /\ ~lo THEN Min2(wcnt + 1, 3) ELSE wcnt IN
               /\ wcnt' = wc
               \* a pass ending with more to fetch (its own entries gave N a new proof) judges nothing
@@ -249,7 +278,7 @@ JudgeNow == on /\ First /\ (Immediate \/ (Rule = "fixFirst" /\ passed /\ ~dec))
 Trim == on /\ Lag # "none" /\ dec /\ pv = ProofsNow /\ ~(hd \subseteq ServedP(FALSE))
         /\ hd' = hd \cap ServedP(FALSE)
         /\ UNCHANGED <<world, on, tk, ro, units, rows, dec, pass, meter>>
-Node == Join \/ Serve \/ Settle \/ Trim \/ PassBegin \/ PassEnd \/ PassLost \/ JudgeNow
+Node == Join \/ Serve \/ Settle \/ Trim \/ PassBegin \/ PassEnd \/ PassLost \/ JudgeNow \/ EagerNow
 
 Init == /\ ents = <<[k |-> "mint", lv |-> 0, w |-> 0, at |-> 0, cw |-> 0, box |-> {}]>>
         /\ cur = 0 /\ dl = 0 /\ hl = 0 /\ mStand = TRUE /\ lo = FALSE /\ done = FALSE
@@ -286,6 +315,11 @@ Bound == HasRead(tk) => \E n \in fol..Len(ents) : n >= 1 /\ RoleAt(n) >= 2
 \* Latency: passes begun after the last write while N's role gives read, ended while N is left
 \* out nowhere, before N reads.
 Latency == lat <= LMax /\ (waiting => wcnt <= LMax)
+\* Old (in place of Bound where N reads at once): every read secret N holds is of an epoch no later
+\* than one at which some role of N stood.
+Old == \A s \in tk : s[1] = 2 => \E n \in Idx : RoleAt(n) >= 2 /\ s[2] <= ents[n].at
+\* NoLater: N holds no role write made after its last role here ended (the ending write aside).
+NoLater == \A i \in hd : \E n \in Max2(i - 1, 1)..Len(ents) : RoleAt(n) >= 1
 \* Live: Steps node steps after Done (fetching first), N has settled; a loop never does.
 Live == Steps > 0 /\ post >= Steps => Settled
 ====
