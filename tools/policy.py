@@ -649,7 +649,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
-DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",),
+DEAD_WORDS_OK = {"actor chain": ("issues/vision-inconsistencies.md",),
                  "node root": ("issues/vision-inconsistencies.md",),
                  "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",

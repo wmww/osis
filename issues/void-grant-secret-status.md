@@ -55,8 +55,6 @@ spec/keys.md §15 says today that a void grant's grantee keeps its boxes' secret
 
 What it costs: a grant void at its grantee that later stands (a single-use race the sharer's finalization turns) is learned only once a holder boxes the grantee again. A removal that a later write voids already works so.
 
-Tess was told this follows from keeping the strict keys promise and raised no objection; mention it when the build starts.
-
 ## Checks
 - **Determinism**: status is a function of the sources, their verdicts and the roles. Nodes holding the same commits record the same sources for a secret both hold. The pass before a drop is the one thing timed.
 - **Lost is dropped**: a secret outlives its role only by a commit still to be judged, within the caps.
@@ -72,27 +70,15 @@ Tess was told this follows from keeping the strict keys promise and raised no ob
 - spec/keys.md §9 and §15 rewritten to the rule; issues/keys-strict-model-leaks.md's first shape says an honest grantee drops.
 
 ## What the build deletes
-- Status fixed at take time (`RoleEpochs::set_secret` clearing the sources) and every action that changes it afterwards.
-- Local branch `role-inputs-void-wip` (provenance from a tombstone-aware box index; 81 engine lib tests failed): superseded, delete it.
-- `may_take_role` as an ingest gate: ingest records sources; the view derives.
-- spec/keys.md §15: "a void grant ends nothing ... keeps the secrets"; the two history-entry clauses; "reading-only secrets outliving their source commit" as its own trigger (the one trigger is a secret no rule keeps); and, to confirm in the build, the two sub-clauses of When it learns it about pending commits, which the pends rule should give.
-- spec/keys.md §9 "applied in full and valid" for what a box gives: counting is by part, pending by commit.
+- The status fixed when a secret is taken (`RoleEpochs::set_secret` clearing its sources), every action that changes it later, and `may_take_role` as a gate.
+- spec/keys.md §15: "a void grant ends nothing"; the two history-entry clauses; "reading-only secrets outliving their source commit" as a trigger of its own. §9: "applied in full and valid" for what a box gives. To confirm in the build: the two clauses of When it learns it about pending commits.
 
 ## Tests disabled on this issue
-osis-engine; `--lib` unless marked. Re-enable each with its intent corrected:
-- `rotation::tests_property::a_void_grantee_reads_nothing_of_the_thing_in_either_order`: A lowered to reader. Today X reached by the grant first reads `[Some(1), Some(1)]` and holds M's read epoch for its role; reached by the lowering first it reads `[None, None]` and holds it for opening. To expect: `[None, None]` and no secret, both orders.
-- `rotation::tests_property::a_lowered_writers_void_grantee_reads_nothing_in_either_order`: A lowered to writer; the box part stays valid, the grant write is void. Same expectation.
-- `rotation::tests_property::a_void_grants_secrets_are_opening_only_once_the_lowering_arrives`: to expect no role and no encrypting, then nothing held of M or G once the pass ends.
-- `flows::single_use_loser_reads_again_once_finalized` (`--test it`): to expect the loser dropping K's and the target's secrets, and reading again once the finalization makes its redemption stand.
-
-Then delete this issue.
-
-What each of those tests gets right and wrong today:
-- `a_void_grantee_reads_nothing_of_the_thing_in_either_order`, `a_lowered_writers_void_grantee_reads_nothing_in_either_order`: right that X reads nothing and ends alike in both orders. Wrong that it ends holding the epoch: it holds none.
-- `a_void_grants_secrets_are_opening_only_once_the_lowering_arrives`: right that X holds neither M nor G for a role and encrypts under nothing. Wrong that it still opens them once the pass ends.
-- `single_use_loser_reads_again_once_finalized`: right that the loser reads again once its redemption stands, and that the audited redeemer drops. Wrong that the loser drops nothing meanwhile; it reads again by its redemption's boxes counting once more and the finalization's box.
-- `a_grant_by_a_lowered_admin_leaves_its_grantee_opening_only` (enabled): its "X opens by M's read epoch" holds only until the pass ends.
+osis-engine. Enable each with its expectation corrected:
+- `a_void_grantee_reads_nothing_of_the_thing_in_either_order`, `a_lowered_writers_void_grantee_reads_nothing_in_either_order`: no value read and no secret held, in both orders.
+- `a_void_grants_secrets_are_opening_only_once_the_lowering_arrives`: no role and no encrypting, then nothing held once the pass ends.
+- `flows::single_use_loser_reads_again_once_finalized`: the loser drops its secrets, and reads again once the finalization makes its redemption stand.
 
 ## Open
-- Whether §15 From a claim folds into opening (the claimant's box pends) was not studied; it stays as a way the roles give.
-- Narrowing "through a holder": judging a grant on M needs nothing of G. Kept uniform with history entries for one rule; costs an unjudged grantee G's bytes while the grant is unjudged.
+- Whether a claim's secret could count as held for opening (its box pends) was not studied.
+- A grant on M judged through holder G needs nothing of G. Keeping one rule gives an unjudged grantee G's bytes meanwhile.

@@ -118,7 +118,7 @@ PLANTS = [
     ("core/base/src/format.rs", None, "\nstruct Edge" "Write;\n"),
     # a dead word in a file its DEAD_WORDS_OK entry does not name; one it names (a near miss)
     ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
-    ("notes/dogfood.md", None, "\nBy a grant sig" "nal.\n"),
+    ("notes/terms.md", None, "\nA kio" "sk.\n"),
     # role words: a CamelCase compound; crdt keeps its cycle-break sense; Tess's files are not read
     ("core/base/src/format.rs", None, "\nenum Rev" "okeLink {}\n"),
     ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
