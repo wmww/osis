@@ -1,111 +1,105 @@
 # Architecture
-> Summary: The implementation's shape: crate map and layer DAG, fixed abstractions, error classes, pervasive rules, build and test performance rules, the dependency allowlist, conventions.
+> Summary: How the code is divided: the crates and their layers, the boundaries nothing reaches around, error classes, rules every crate keeps, the list of allowed dependencies and why each is there, conventions.
+
+What shape core should be brought to: issues/core-structure.md.
 
 ## 1. Crate map
-One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed directories: `core/base` is osis-base), `libs/chat`, `libs/account`, `core/test/{vectors,crdt-model,roles-model}`, `cli` (the default members, core) and the GUI `libs/kit`, `app`, `app/android` (below); `core/test` is excluded otherwise: `core/test/fuzz/` (cargo-fuzz, own workspace), `core/test/tla` (TLA+ specs, no crate). Internal crates are `[workspace.dependencies]`; members write `osis-base.workspace = true`. A new crate needs a line here.
+One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends only on crates of lower layers. A new crate needs a line here.
 
 | layer | crate | contents |
 |---|---|---|
-| 0 | `osis-base` | Value, canonical CBOR, Tid, Ak, Link, ids, time, `format` constants, chunker, hashing, hex, base64url, `Clock`, `impl_error!`, `memo` (stamps, memos), `costs` |
-| 1 | `osis-crypto` | suite 1 primitives, kdf, sealed boxes, wraps, additively derived signing keys; `OsRng` for drivers |
-| 1 | `osis-crdt` | merge encodings, delta grammar, join/read/diff, paging; `View`, `PageSink`, `PageSource` |
-| 1 | `osis-perm` | role validity rules over an abstract held set |
-| 1 | `osis-transport` | `Transport`; QUIC, P2P (`p2p`), LAN discovery (`lan`), the in-process test net (`Net`, `MemUdp`); `link` sessions (channel pairs with tokio pump tasks) for the node driver |
-| 2 | `osis-schema` | DSL, types, core aspect types, implements `View` |
-| 3 | `osis-commit` | commit header and blob, kinds, retention, signatures, builder, verification, sections and prefix inputs, chunk trees (the one writer and reader; osis-blob re-exports it) and header lists (notes/crdt.md) |
-| 3 | `osis-keys` | keysets, epochs, boxes, history boxes, role keys |
-| 4 | `osis-blob` | blob prefix and wraps, heads, stamps and deposit signatures, holder keys, links, blob-backed tree and page sinks/sources, large values |
-| 5 | `osis-store` | `Backend`, `MemoryBackend`, `RedbBackend` and `FileRoot`, `RootStorage`, `Store`, `Transaction` (the pager and B+tree tables under them); the ciphertext door (`CipherStore`); and tables only osis-sync uses, as `Transaction` methods: the node log, per-peer records, `changed_at` and the held-set log (they bring the osis-blob dependency, for `Unit`; issues/core-structure.md) |
-| 5 | `osis-proto` | the node-to-node protocol's bytes: frames, Hello, messages, proofs, the shared-set filter, the relay gate; no session |
-| 7 | `osis-engine` | engine, apply, retention, undo, events, identity, ephemeral, flows, rotation, `sides` (forks), `sync` (the facade, and the node closure in `sync/units.rs`), per_unit and evidence (what a unit carries), `local_peer` (a test harness, public for other crates' tests) (notes/engine.md); the persisted index tag (`build.rs`: a hash of the engine's and its osis dependencies' sources) |
-| 8 | `osis-sync` | sync as one sans-I/O step (`Node::handle`, outputs carried out by `apply` through `Links`): modules session, opens, store (the store per unit, the engine's ciphertext door), read, unread, leave, streams, deposits, redeem, stranded, status, life, driver (notes/sync.md); default feature `driver` (tokio driver) |
-| 9 | `osis` | public API over osis-engine and osis-sync |
-| 10 | `osis-cli` | binary `osis` |
-| 10 | `osis-vectors` (`core/test/vectors/`) | conformance vector format, checkers, in-memory generators, fuzz seeds |
-| 10 | `osis-bench` | bench harness (no deps) and benches; size budgets (by hand) |
-| - | `crdt-model` (`core/test/crdt-model`) | reference model of spec/crdt.md (notes/crdt.md) |
-| - | `roles-model` (`core/test/roles-model`) | model of the role rules (notes/permissions.md) |
+| 0 | `osis-base` | values, canonical CBOR, ids, time, limits, chunking, hashing, `memo` (stamps and memos), `costs` |
+| 1 | `osis-crypto` | primitives, key derivation, sealed boxes, wraps, derived signing keys |
+| 1 | `osis-crdt` | merge encodings, deltas, join, read, diff, paging |
+| 1 | `osis-perm` | the role rules over an abstract held set |
+| 1 | `osis-transport` | `Transport`: QUIC, P2P, LAN discovery, the unix socket, the in-process test net |
+| 2 | `osis-schema` | the schema language, types, core's own aspects |
+| 3 | `osis-commit` | commit header and blob, signatures, builder, verification, chunk trees |
+| 3 | `osis-keys` | keysets, epochs, boxes, history boxes |
+| 4 | `osis-blob` | blob wraps, heads, deposit signatures, holder keys, links, large values |
+| 5 | `osis-store` | storage backends, the encrypted store, its tables; some tables only sync uses |
+| 5 | `osis-proto` | the bytes of the protocol between nodes; no session |
+| 7 | `osis-engine` | the node's local state (notes/engine.md); `local_peer`, a test harness |
+| 8 | `osis-sync` | sync as one step from inputs to outputs (notes/sync.md), and its tokio driver |
+| 9 | `osis` | the public API |
+| 10 | `osis-cli` | the binary `osis` |
+| 10 | `osis-vectors`, `osis-bench` | conformance vectors; benches and size budgets |
+| - | `crdt-model`, `roles-model` | reference models, only ever dev-dependencies |
 
-**GUI** (workspace members outside default-members, notes/app.md): `osis-kit` (`libs/kit/`, UI toolkit over Masonry), `osis-app` (`app/`, the first-party app) and `osis-android` (`app/android`, notes/android.md), reaching core only through `osis`, `osis-account` and `osis-chat` (`osis-schema` as a build-dependency). A bare cargo command never builds them (notes/build.md).
+Over the API sit `osis-account` and `osis-chat` (`libs/`), and the GUI: `osis-kit`, `osis-app`, `osis-android`. They reach core only through `osis`. `core/test/fuzz` is a workspace of its own, and `core/test/tla` holds TLA+ models.
 
-**Layer DAG** (each crate depends only on crates in earlier layers, not necessarily all): base; crypto, crdt, perm, transport (base only); schema (base, crdt); commit (base, crypto, crdt, schema); keys (base, crypto, schema); blob (base, crypto, crdt, commit: re-exports commit's chunk trees, implements crdt's `PageSink`/`PageSource`); store (base, crypto, blob); proto (base, crypto, blob); engine (base, crypto, crdt, schema, commit, perm, keys, blob, store); sync (base, crypto, schema, engine, blob, proto, store, transport); osis (engine, sync, plus base, crypto (`OsRng`), crdt, schema, commit, blob, store, transport, proto for types it re-exports or passes through and its driver); cli (osis, chat, account, schema); bench (base, crypto, crdt, commit); vectors (base, crypto, crdt, schema, commit, blob, proto, transport). perm consumes abstract grant-write records, not commit headers. No core crate depends on `osis` but cli; above it sit chat, account and the GUI; osis-sync reaches the engine through `Engine` methods, about two thirds of them the facade's (`osis_engine::sync`; of the 205 it calls, 133 are defined there, the rest in flows, rotation, apply, retention and engine: links, lost access, passes, redelivery, batches), and the engine calls nothing of sync's. Models are dev-dependencies of the crates they check only, and use no workspace lints. osis-sync's tests (notes/sync-test-harness.md) carry the network map (`tests/it/harness/netmap.rs`).
+`osis-perm` takes abstract grant-write records, never commit headers. The engine calls nothing of sync's.
 
-**Over the API**: `osis-chat` (`libs/chat`, osis only): chat's shared rules (creation, the edit model) for the CLI and apps; `osis-account` (`libs/account`; osis, base, crypto): accounts and realms as ordinary things (notes/tags.md). `osis-cli` depends on both.
-
-**Per-crate notes** (module map, decisions): core and schema notes/data-model.md (schema evolution notes/versioning.md); crypto notes/crypto.md, Traps in osis-crypto, keys notes/keys.md; crdt and commit notes/crdt.md (Implementation); perm notes/perm-paths.md; store notes/local-store.md (Implementation); blob and proto notes/sync-reasons.md (Wire); transport notes/networking.md (Implementation); engine notes/engine.md (and the engine-* notes it lists); sync notes/sync.md (and one note per module); osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md (Prototype); vectors, bench and test tooling notes/testing.md.
+**The note for each crate**: schema notes/data-model.md and notes/versioning.md; crypto notes/crypto.md; keys notes/keys.md; crdt and commit notes/crdt.md; perm notes/perm-paths.md; store notes/local-store.md; blob and proto notes/sync-reasons.md; transport notes/networking.md; engine notes/engine.md; sync notes/sync.md; osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md.
 
 ## 2. Fixed abstractions
-Each is a trait (or small trait family) in the named crate with an in-memory or no-op implementation in the same crate for tests. Layers above never reach around them.
-- **Sync vs async**: core, crypto, crdt, schema, commit, blob, perm, keys, proto, store are synchronous, do no I/O of their own, spawn no threads, and take randomness (`&mut dyn CryptoRngCore`, rand_core) and time (`Clock`) as parameters: deterministic under the simulator, wasm-friendly. tokio appears only in transport, sync (its `driver` feature) and osis.
-- **`Backend`** (osis-store): transactional KV of opaque bytes: ordered keys, get/put/delete, prefix scan, atomic write batches, durable commit, plus a large-blob area (ciphertext files by BlobId). Never sees plaintext (notes/local-store.md). `MemoryBackend` (tests, sim; crash simulation) and one file backend (redb, always built; notes/local-store.md, Implementation). Everything above talks to `Store`, the encrypted-unit layer on `Backend`; `Backend`s are named above only where a `Store` is built (the engine's, and the hub's beside it). osis-sync keeps its store per unit in its own `Store`, never the engine's (no thing's secrets there): every removal there shreds, so a node keeping a unit it also reads keeps no deleted wrap it could open (spec/crypto.md, Deleted stays deleted); the store's key is the node's own and opens none of the ciphertext it holds.
-- **`Transport`** (osis-transport): `dial(&Address) -> Connection`, `listen(ListenConfig) -> Listener` (`accept`, `address`, `close`); a `Connection` (`Clone`; `peer_key`, `open_stream`/`accept_stream` -> (`SendStream`, `RecvStream`), `close`) yields ordered, bidirectional, confidential byte streams with the authenticated peer's static public key. `dial` uses a fresh ephemeral key per connection. Methods return `impl Future + Send`, no runtime types in signatures; drivers are generic over `T: Transport` (no `dyn`). Nothing in proto or sync names QUIC or TCP. QUIC with a pinned listener key and P2P over QUIC (always built); P2P also over the in-process NAT model (`MemUdp`, deterministic, on its own `Sched` without tokio). Framing messages onto a stream is proto's job.
-- **Sync is sans-I/O** (notes/sync-driver.md): everything reacting to messages, timers or engine events is one step from inputs to outputs, with exactly two drivers: a tokio driver and the deterministic test harness (seeded scheduler, virtual clocks; never tokio, never the async transport). The in-process net tests the transport's own code. Determinism rests on this split.
-- **`Clock`** (osis-base): `now_wall_ms()`, `mono()`; the engine builds the HLC on it. **Rng**: `rand_core::CryptoRngCore` passed in, never a global.
-- **`View`** (crdt defines, schema implements): projection of read values onto what the writer's schema can type, for the structural diff (spec/crdt.md §9).
-- **`PageSink` / `PageSource`, `BlobFetch`** (crdt defines the first two, blob implements them with the engine): write pages of a paged fragment (any delta or snapshot) as blobs and return links; fetch pages (all before the commit applies), chunks and tree nodes (lazily) by link. Chunk trees: osis-commit's `tree` (`TreeSink` / `LinkSource`, one implementation); its `BlobSink` / `BlobSource` (prefix inputs in, plaintext out; content hashes checked by commit) carry header lists, blob's `BlobWriter` / `BlobReader` large values and pages.
-- **Engine events** (osis-engine): typed events (commit applied with its changed `(tid, ak)` set, origin, author, `ts`, receipt time; roster change; ephemeral change; history change, fired ephemeral signals among them) on a channel after durability and outside locks; the `osis` API builds watches on them and never reaches into engine internals. The data API is synchronous (notes/api.md): blocking reads and writes, async only where another node is waited on.
-- **Held-set queries for perm** (osis-engine implements perm's trait `HeldSet`): "grant writes held for thing N", "created.0 of N"; perm holds no state (notes/perm-paths.md).
+Each is a trait with an in-memory version in the same crate for tests. Nothing above reaches around them.
+- **Sync vs async**: every crate but transport, sync's driver and osis is synchronous, does no I/O of its own, starts no threads, and takes randomness and time as parameters. That is what makes tests deterministic and a browser build possible.
+- **`Backend`** (store): a transactional map of opaque bytes and a blob area. It never sees plaintext. All else talks to `Store`, the encrypted layer above it.
+  - Sync keeps the ciphertext it serves in a `Store` of its own with a key of its own. So a node serving a unit it also reads keeps no deleted wrap it could open.
+- **`Transport`**: dials and listens, giving confidential streams with the peer's authenticated key. Nothing in proto or sync names QUIC.
+- **Sync is sans-I/O**: one step from inputs to outputs, run by exactly two drivers, tokio's and the test harness's (notes/sync-driver.md).
+- **`Clock`** and the random generator are passed in, never global.
+- **`View`**: what a writer's schema can type of a value, for the diff (spec/crdt.md §9).
+- **`PageSink`, `PageSource`, `BlobFetch`**: pages and chunks of large values, written and read by link.
+- **`HeldSet`**: the questions perm asks of the engine. Perm holds no state.
+- **Engine events** go out after a transaction is durable, outside its locks. The API builds its watches on them.
 
 ## 3. Errors and pervasive rules
-- Three error classes, distinct in every crate's `Error` enum: **BadInput** (peer or stored data violates the format or a rule: reject, notify, never panic, never store), **Parked** (data this build cannot interpret: unknown version, encoding, tag, field, case, suite; store and relay as bytes, re-examine after upgrade; spec/versioning.md §2), **Local** (storage, I/O, bug class: surfaced to the app, never attributed to a peer). Every error reports its class (`osis_base::ErrorClass` via a `class()` method); the node maps classes to behaviour mechanically. Note: an unknown CBOR tag is not an error at all (it decodes to `Value::Unknown`); parking happens where a typed read fails.
-- No panics on data: workspace lints deny `unwrap_used`, `expect_used`, `panic`, `indexing_slicing` (clippy.toml allows them in tests; cli and osis-vectors allow them crate-wide; build scripts allow `panic`). `debug_assert!` only for internal invariants. Every decoder takes limits (`format` constants) and is fuzzed. Arithmetic on peer-supplied numbers is checked or saturating.
-- Hand-written `Error` enums with `Display` and `std::error::Error` via `osis_base::impl_error!`; no proc-macro dependencies in core-layer crates; `anyhow` only in cli. `osis` exposes one `Error` with the stable categories of notes/api.md (Errors), mapping the inner ones.
-- Notifications (notes/notifications.md): informational, typed, fires on the node thing coalesced per kind and subject; correctness never depends on them. Log material (connections) goes to `tracing`.
-- Determinism: seeded randomness, injected clocks, in-process transport in tests; a failure is a seed.
-- Secrets: zeroizing newtypes, redacted `Debug`, never in logs or errors (errors name tids and blob IDs, never keys).
-- `#![forbid(unsafe_code)]` in every crate (also the workspace lint); `cargo deny` for licences and duplicates (test-infra).
+Three error classes, in every crate's `Error` (`osis_base::ErrorClass`):
+- **BadInput**: bytes from a peer or the store break the format or a rule. Reject them, never store them.
+- **Parked**: this build cannot read it (an unknown version, field or suite). Keep and pass on the bytes, and look again after an upgrade (spec/versioning.md §2). An unknown CBOR tag is no error: parking happens where a typed read fails.
+- **Local**: storage, I/O or a bug. Tell the app, never blame a peer.
 
-## 4. Build and test performance
-Compile and test time are the bottleneck of agent-driven work.
-- **Narrow crates, narrow deps**: heavy deps sit in the crate that needs them, not lower: quinn and tokio in osis-transport, redb in osis-store, ML-KEM in osis-crypto; osis-crdt's tree (`cargo tree -p osis-crdt -e normal,dev`) has no tokio, quinn, redb or ML-KEM. Features are few (osis-sync's default `driver`; the GUI's `accessibility`, off by default): a feature any member turns on is on in every build of that crate, so feature unification stays selection-invariant (notes/build.md, Feature unification).
-- **Profiles** (root Cargo.toml): dev `opt-level = 1`, `debug = "line-tables-only"`, `lto = "off"`, incremental (no `split-debuginfo`: its per-build `.dwo` files only accumulate) (test uses it; no `[profile.test]`); all dependencies (no debuginfo, debug assertions or overflow checks) and osis-crypto at `opt-level = 2` (generic AEAD, hash and curve code is compiled where it is instantiated: osis-crypto at opt-level 0 made trial decryption 5x slower, the forensic tests 10-50 s); release (benches only) `codegen-units = 16`, `lto = "thin"`. Linking: rustc's bundled lld (notes/build.md).
-- **When tests run** (notes/testing.md): the gate runs the default tests (unit and small property tests, `PROPTEST_CASES=32` by default via `.cargo/config.toml`, an explicit env value wins; a crate's under ~10 s) and the properties (`#[ignore = "property"]`, named with a size word) of the crates its changes reach, properties at small size; release checks take the same properties at large size; fuzz, TLA+, benches, size budgets and real-socket tests run by hand (`#[ignore = "by hand: ..."]`). The default tests never sleep or touch the network; disk only through a temp directory in osis-store's own backend tests (everything else uses `MemoryBackend`).
-- **One artifact set per build kind** (notes/build.md): bare (core), `--workspace` (GUI too) or `-p <crate>` (same artifacts: the gate checks it), narrowed with `--test` and name filters; no per-command env or `--features`; each checkout its own in-tree `target/`; tasks work in reusable worktrees (`wt`, notes/build.md).
-- `cargo nextest` when installed; plain `cargo test` must work. Nothing may require nextest, deny or fuzz.
-- First-party schemas are files in `schema/` (notes/std.md), no crate; core/osis's build.rs generates their keys for its scenario tests (osis-schema build-dependency).
-- The integration crate (cli) sits at the top so no library build pulls it.
+Rules:
+- **No panics on data.** The lints deny `unwrap`, `expect`, `panic` and indexing outside tests. Every decoder takes limits and is fuzzed. Arithmetic on a peer's numbers is checked.
+- **Errors are written by hand** through `osis_base::impl_error!`. Only the CLI uses `anyhow`.
+- **Nothing correct depends on a notification.**
+- **Secrets** wipe themselves, print redacted and never go into logs or errors.
+- **No unsafe code**, but one call on Android.
+
+## 4. Build cost
+Compile and test time hold agents up most. So crates are narrow, and a heavy dependency sits only in the crate that needs it: quinn and tokio in transport, redb in store, ML-KEM in crypto. There are almost no features, since one turned on anywhere is on everywhere (notes/build.md, Feature unification). When tests run: notes/testing.md.
 
 ## 5. Dependency allowlist
-One line per external crate; adding a dependency means adding its line. No serde, no CBOR crates, no parser generators, no proc-macro crates in core-layer crates.
-- `blake3` (base, crypto; `default-features = false, features = ["std", "zeroize"]`; `zeroize` wipes crypto's kdf hasher state): the only hash (spec/crypto.md §1); crypto uses it directly for the kdf XOF and `SeededRng`.
-- `ed25519-dalek` 2.2 (crypto, transport; `std`, `zeroize`, `fast` (curve25519-dalek `precomputed-tables`); `hazmat` and `digest` for crypto's blinded delete signing (`raw_sign` with an `ExpandedSecretKey`); no `rand_core`/`batch`): Ed25519 with `verify_strict`, plus our canonical-encoding check on keys. Transport derives listener keys with it (Ed25519 like every transport's).
-- `curve25519-dalek` 4.1 (crypto; no default features, `zeroize`, `precomputed-tables`; already ed25519-dalek's): scalar arithmetic for derived write keys (spec/keys.md §3 Derived epochs).
-- `x25519-dalek` 2.0 (crypto; `static_secrets`, `zeroize`, `precomputed-tables`): X25519 with the contributory check.
-- `libcrux-ml-kem` 0.0.11 (crypto; `mlkem768` only, no `rand` feature): ML-KEM-768. Chosen over RustCrypto `ml-kem` 0.3: keygen from the 64-byte `d || z` seed and encapsulation from 32 explicit bytes are plain array functions, and it is formally verified. Its `libcrux-traits` dependency still compiles `rand` 0.10 and `rand_core` 0.10 (no OS randomness, unused by us). Checked against NIST ACVP FIPS 203 answers (test `mlkem_fips203_acvp`).
-- `chacha20poly1305` 0.10 (crypto; `alloc`): XChaCha20-Poly1305.
-- `chacha20` 0.9 (crypto; no default features, `zeroize`; already chacha20poly1305's, same version): the bare XChaCha20 keystream for `aead::Keystream`, the forensic attack's unauthenticated pre-check (shredding tests only). Its vector backend computes four blocks for the one a byte needs; a hand-written single-block ChaCha20 saves about a tenth of the node `shred` tests' instructions, not worth owning a cipher.
-- `zeroize` 1.8 (crypto, transport; default features, `std`, `zeroize_derive` as x25519-dalek enables them; a pin in base): secret wipe on drop.
-- `subtle` 2.6 (crypto; no default features; already in the tree via the dalek crates): `ConstantTimeEq` for `Secret32`.
-- `rand_core` 0.6 (crypto; no default features, `getrandom`; re-exported as `osis_crypto::{CryptoRngCore, RngCore, CryptoRng}`; other crates use the re-export): the injected-rng trait, the version the dalek 2.x crates use. `getrandom` (`osis_crypto::OsRng`) is for drivers only; libraries take an injected rng.
-- `proptest` (dev: base, crypto, crdt, schema, store, commit, keys, blob, proto, cli; crdt-model): property tests. 1.12 brings `rand` 0.10 and `getrandom` 0.4 into test builds only.
-- `mimalloc` 0.1 (dev: engine, sync, osis; no default features; MIT, compiles its C with `cc`): the global allocator of the four costliest default-test binaries (engine lib and `it`, sync `it`, osis `it`), never of a product build. Fewer instructions than glibc's malloc: engine `it` 8.4%, engine lib 8.8%, sync `it` 4.2%, osis `it` 3.9% (`tools/icount`, whole binaries).
-- `rand` 0.10, `libc` 0.2 (base, crdt-model dev; default features; unused): feature pins only. Already in the tree (proptest, libcrux, quinn-proto; getrandom, libcrux-platform), at the features quinn-proto and libcrux-platform enable, so a `-p` build of a crate below them unifies as the workspace does (notes/build.md, Feature unification).
-- `bitflags` 2.13 (`serde`, `std`), `num-traits` 0.2 (`libm`), `tracing` 0.1 and `tracing-core` 0.1 (default features) (base; `tracing` also engine, sync and osis, for log material: connections, a notification not written; bitflags and num-traits also crdt-model dev; the rest unused): feature pins, at what the GUI stack enables (wgpu-types, half under naga, masonry), so core builds and GUI builds share core's artifacts. Already in the tree (proptest, quinn); they bring `serde_core`, `libm` and the `tracing-attributes` proc macro into core builds, unused.
-- `bytemuck` 1 (base; `aarch64_simd`, `derive`, `extern_crate_alloc`, `min_const_generics`; unused) and `syn` 3 (base build; `full`; unused): feature pins at what the GUI stack enables on bytemuck (fontique, winit, wgpu), which imbl (`wide`) brings into core, and what tokio-macros enables on the syn 3 its derive brings. They add the `bytemuck_derive` proc macro to core builds, unused.
-- `regex-syntax` 0.8 (kit; default features; unused): the reverse pin, at proptest's features (tracing-subscriber's `env-filter` under masonry asks for fewer).
-- `libfuzzer-sys` 0.4 (`core/test/fuzz/` only, outside the workspace): cargo-fuzz harness.
-- `imbl` 7 (base, perm, engine; no default features; MPL-2.0): persistent ordered maps and sets (`OrdMap`, `OrdSet`, and `Vector` for perm's walk tables) for the engine's index state and perm's timeline, so a mark is a clone (notes/committed-views.md, The engine's state: measured against `rpds`, `immutable-chunkmap` and a hand-written tree). Brings `archery`, `imbl-sized-chunks`, `wide` and `rand_xoshiro` with `rand_core` 0.9 (its vector sort; unused by the ordered maps).
-- `equivalent` 1.0 (base; already imbl's): the probe trait imbl's lookups and ranges take, so `osis_base::flat`'s flattened maps find a key's run of `(key, inner key)` entries without a least or greatest inner key.
-- `redb` 2.6 (store; `default-features = false`): the file backend. Pure Rust, no C toolchain (rusqlite bundles SQLite: slower build, C), MSRV within ours; holds only ciphertext, so its engine never needs to erase (notes/local-store.md).
-- `rustix` 1.1 (store, Linux and Android only; safe bindings, no `unsafe` of ours): `fadvise(DONTNEED)` drops the redb file's cached pages before an open (notes/local-store.md, Failed writes). Its features are the GUI stack's (x11rb, winit), so core and GUI builds share it (notes/build.md, Feature unification).
-- `quinn` 0.11 (transport; no default features, `runtime-tokio`, `rustls-ring`): QUIC for connections to a known address (spec/sync-opens.md §4). Chosen over Noise-over-TCP: native streams, flow control, keep-alive and connection migration; the cost is build time.
-- `rustls` 0.23 (transport; no default features, `ring`, `std`): TLS 1.3 with RFC 7250 raw Ed25519 public keys (no certificates, no rcgen/webpki roots); custom verifiers pin the listener's key.
-- `ring` 0.17 (transport; already rustls's provider): Ed25519 key pairs from the static seed, OS randomness for ephemeral client keys. Chosen over `aws-lc-rs` (needs cmake, slower build); ring compiles some C/asm with `cc` (not pure Rust; acceptable in the transport). It brings getrandom 0.2 and, on Windows, windows-sys 0.52.
-- `tokio` 1.53 (transport, osis; kit: the timeout around a link redeem; no default features; one set in the workspace table for every member: `rt`, `rt-multi-thread` (the driver's `block_in_place`), `sync`, `time`, `macros` (`select!`), `net`): the drivers' runtime, never in store or engine paths.
-- `clap` 4.5 (cli only; no default features: `std`, `derive`, `help`, `usage`, `error-context`, `suggestions`, `env`; no colour): the command tree and help of `osis`. Derive pulls proc-macro crates (syn, quote) into the cli build only.
-- `anyhow` 1.0 (cli): command errors; the API's `Error` and the CLI's `Exit` are downcast for exit codes.
-- `signal-hook` 0.3 (cli; `iterator` only): SIGINT/SIGTERM end a streaming command by closing its store (notes/cli.md Streaming), without unsafe code; its registry is already in the GUI stack.
-- `socket2` 0.6 (transport; default features; already in tokio's `net` tree): the LAN sockets, with `SO_REUSEADDR` so nodes on one machine share the port and the IPv6-only one beside the IPv4 one at the same port (`set_only_v6` before bind, which std cannot do).
-- `masonry` 0.4.0 (GUI only: kit, app; pinned `=`, re-exported as `osis_kit::masonry`, notes/app.md Toolkit): the retained widget tree, with Vello, Parley, AccessKit and wgpu under it. Pulls the GUI stack (~300 crates); never in a core build.
-- `masonry_winit` 0.4.0 (GUI only: kit; pinned `=`; carried patched in libs/kit/patches/masonry_winit, notes/app.md Patches): the winit event loop and windows for Masonry. The patch makes `accesskit_winit` optional (kit and app feature `accessibility`, off) and pins `smithay-clipboard` `=0.7.2` (copypasta's Wayland clipboard, on winit's smithay-client-toolkit).
-- `jiff` 0.2 (GUI only: kit and app; default features): civil time and the system time zone (tzdb from the OS) for showing event times in the viewer's zone (libs/kit/src/time.rs, app/src/time.rs).
-- Android packaging (GUI only: app/android, Android target only, notes/android.md): `jni` 0.22 (both ways: java/'s natives through `native_method!`, calls into the view), `ndk` 0.9 with `rwh_06` (the view's Surface as a native window, a wgpu surface target), `pollster` 0.4 (blocks on wgpu's surface and device futures, as masonry_winit does), `log` 0.4 with `android_logger` 0.15 (logcat), `tracing` 0.1 and `tracing-subscriber` 0.3 (`fmt`; masonry's tracing to logcat). No winit or android-activity there: the app runs in a View of its own (java/).
-- Fonts (GUI only: libs/kit/assets/fonts/<family>/{font.ttf, OFL.txt}, compiled in with `include_bytes!`; notes/theming.md): Inter, DM Sans, Figtree, Lexend, Atkinson Hyperlegible Next, Nunito, Literata, JetBrains Mono, variable TTFs from google/fonts, SIL OFL 1.1 each.
-- `arbitrary` (fuzz only, through libfuzzer-sys `arbitrary-derive`): structured fuzz inputs (`seq_ops`).
-- The cli needs no tokio of its own (it polls the API's futures on its thread and syncs on `Runtime::Own`, `serve` included).
+Each external crate has a line here; `tools/policy.py` checks it. No serde, no CBOR crate, no parser generator and no proc macros of our choosing in core. Features are in Cargo.toml.
+
+Crypto:
+- `blake3`: the only hash.
+- `ed25519-dalek`: signatures (`verify_strict` and our own check that keys are canonical). `curve25519-dalek`: the arithmetic of derived write keys. `x25519-dalek`: key agreement.
+- `libcrux-ml-kem`: ML-KEM-768. Formally verified, and its key generation and encapsulation take plain bytes, unlike RustCrypto's.
+- `chacha20poly1305`: encryption. `chacha20`: the bare stream, used only by the shredding tests.
+- `zeroize`, `subtle`: wiping and constant-time comparison.
+- `rand_core` 0.6: the injected random generator, at the version the dalek crates use.
+
+Storage and state:
+- `redb`: the file backend. Pure Rust, where SQLite would bring C. It holds only ciphertext, so it never has to erase.
+- `rustix`: drops a file's cached pages before an open (notes/local-store.md).
+- `imbl`: persistent maps, so a mark is a clone (notes/committed-views.md). `equivalent`: lookups in them without building a key.
+
+Network:
+- `quinn`: QUIC (why: notes/networking.md). `rustls`: TLS with raw public keys. `ring`: its provider; it compiles some C, but `aws-lc-rs` needs cmake.
+- `tokio`: the drivers' runtime, never in store or engine paths.
+- `socket2`: LAN sockets, for options std cannot set before binding.
+
+Command line:
+- `clap`: parsing and help. `anyhow`: errors. `signal-hook`: a clean stop without unsafe code.
+
+GUI only:
+- `masonry`, `masonry_winit`: widgets and windows, pinned and patched (notes/app.md, Toolkit).
+- `jiff`: civil time and time zones.
+- `jni`, `ndk`, `pollster`, `log`, `android_logger`, `tracing-subscriber`: Android (notes/android.md).
+
+Tests:
+- `proptest`: property tests.
+- `mimalloc`: the allocator of the costliest test binaries, 4 to 9% fewer instructions. Never in a product build.
+- `libfuzzer-sys`, `arbitrary`: fuzzing, outside the workspace.
+
+Feature pins, so that core builds and GUI builds share compiled code (notes/build.md). Already in the tree, and unused unless said:
+- `rand`, `libc`, `bitflags`, `num-traits`, `tracing-core`, `bytemuck`, `syn`, `regex-syntax`.
+- `tracing` is also used for logs about connections.
 
 ## 6. Conventions
-- Every crate root: a doc comment naming its contents, layer and notes, then `#![forbid(unsafe_code)]`, and `[lints] workspace = true` in its Cargo.toml. Exception: app/android, whose one unsafe call (the NDK makes a native window of a Surface only through raw JNI) needs `unsafe_code = "deny"` (notes/gate.md, Policy checks).
-- Wire choices the spec leaves open sit behind one constant or one function marked `provisional` (grep `provisional`). spec/wire.md fixes everything core holds; `format` constants are marked `fixed` with their spec section.
-- Prose, comments, errors and commit messages compact; no formatting tools.
-- Integration tests: one binary per crate, `tests/it/main.rs` declaring a module per area (`tests/it/<area>.rs`; helpers in `tests/it/common/`), never a new top-level `tests/*.rs` (each is its own ~60 MB executable linking every dependency). main.rs and each module start with `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]`: clippy.toml's test exemptions cover only `#[test]` functions and `#[cfg(test)]` modules. A module needing a feature gets `#[cfg(feature = "...")]` on its `mod` line.
+- A crate's root has a doc comment naming its layer and notes, `#![forbid(unsafe_code)]`, and `[lints] workspace = true` in its Cargo.toml.
+- `format` constants are marked `fixed`, with their spec section. A wire choice the spec leaves open sits behind one constant or function marked `provisional`.
+- One integration test binary per crate: `tests/it/main.rs` with a module per area. A second one costs a whole link. Each module starts with the `allow` line its neighbours have, since clippy's exemption for tests covers only test functions.

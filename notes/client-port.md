@@ -1,116 +1,84 @@
-# Client port: remote use of the API over the sync connection
-> Summary: Using the `osis` API from another process or machine: per-call sources, API requests on the node protocol, a client as a thing minted for it, bounds, the wire forms. Code `core/osis/src/port/`.
+# Client port: the API over a connection
+> Summary: Using the `osis` API from another process or machine: who a session acts as, which node answers a call, the wire choices, clients' things, the unix socket, moving a sync unit between nodes, rejected designs. Code: `core/osis/src/port/`, `core/osis/src/sources.rs`.
 
-Words (vision/abstract-model.md): a **client** is anything using the client protocol; a **thin client** is a client that is no node; a node may be a client too. Machine, transport and the thing it acts as are independent. Which things a client may act as is a node's policy; by default a unix socket offers the protocol to the node's own user as the node itself (a **main session**), any other listener only as things the client authenticated for. Wire rules (Auth, session end, a client's thing's roles, nonces, `max_reply`, the method table): spec/wire.md §11.2 Client port and spec/sync-transport.md §6.
+A **client** is anything using the client protocol. A **thin client** is one that is no node: it holds no keys or store and signs nothing. A node may be a client too. The wire rules are spec/wire.md §11.2 and spec/sync-transport.md §6. What is left to build: issues/cli-proxy.md.
 
-## What the port must give
-1. Code in the node process uses the API without serialization.
-2. Remote API requests and encrypted sync share one transport and connection: a node serves plaintext it can read and blobs it cannot; one connection may do both.
-3. A client may query or sync with any connected node, a peer included.
-4. Transport encryption must be adequate for plaintext.
-5. Browsers are one example of a thin client, not a rule: a syncing node may run in a browser.
-6. A process holds any mix of locally synced and remotely queried things; fully thin clients (no store, smaller binary) are worth supporting, but no process is assumed to be one kind.
+**Principle: one API, wherever the data is.** API requests and encrypted sync share one transport and one connection, and a remote call gives what the local call would. Nothing is faked: what cannot be done from here fails.
 
-**One mechanism for API rows**: a row that is one API call is its call run on the session's handle, its arguments and result in their `codec::Form` (one encoder and decoder per type, both sides): node side one line per row in `serve::row`, client side `ReadOnly::forward` from the API method's own source branch. Only the write rows differ, as they carry a nonce. A new row is main-session only unless `method::for_client` lists it. A method not in the table answers `Unsupported`.
+A row of the protocol is one API call, run on the session's handle, with each type encoded by one `codec::Form` on both sides. To add a row: a line in `serve::row` and the method's own source branch. It serves main sessions only, unless `method::for_client` lists it.
 
 ## 0. Who acts
-- A **node** holds keys and a store and holds what its node closure reaches (a browser docs app syncing one document is a full node). **A main session is the node**: a process of the daemon's uid on its unix socket acts as the node thing and is served every API call but those §1 lists as never through a socket, so a daemon's own CLI and apps do through its socket whatever they do on the store (`commands_run_through_the_daemon_plan_cli`). Default policy, not a rule of the model.
-- A **client session** registers with a node (§3) and holds a bearer secret; a thin client holds no keys or store and signs nothing. At `add_client` the node mints a real thing for the client, its client's thing, and serves it **as** that thing (`Osis::act_as`), so its roles decide every read and write (§3). Attribution: the client's thing is on its commits' paths, the node their author.
-- A node acting as several things is the machinery of a node managing two accounts (issues/act-as-several.md).
+- **A main session is the node.** A process of the daemon's user on its unix socket acts as the node itself. That is default policy, not a rule of the model.
+- **A client session** holds a bearer secret and acts as its client's thing, whose roles decide every read and write.
+- A commit from either is signed by the node. A client's thing is on the commit's path.
 
 ## 1. Handle: sources
-- A tid resolves to `Source::{Local, Node(connection)}` per call (§8 Sources). Enum, no `dyn`. A `Write` batch touches one source (`Invalid` when its things resolve to two).
-- **Per source** (by tid): reads, watches, `Write`s, listings, undo/redo/revert, signals, sharing calls on a thing. `revert` names a commit, not a thing: on a thin client it goes to its one node.
-- **Process-wide** calls (peers, serving, clients, keys, links, forks, retained copies, policies) are local or the node's; in a client session or with no store and no main session they fail `Unsupported`. **Never through a socket**, as they need this process to be the node: `read(|r| ..)` (its guarantee is the engine's read lock across the closure), `Internals`, `listen`, `connect_node`, `disconnect_node`, `set_source` (the connection and its secret live in the process; the worker never waits on another node), `keep_alive`, `edit_text`, `set_stream`, `Osis::create`/`open`/`restore`, `osis_account::pair` (it makes a store). Nothing is faked: what the client's thing may not read is no `Unsupported` but `UnknownThing` (§3).
-- `author()` in a client session is its client's thing; one acting thing per process (a second connection as another is `Invalid`). `status()` on a thin client merges its nodes' STATUS.
-- **Watches** over a remote are subscriptions whose pushes enter the one dispatcher queue, so remote and local callbacks run on one thread in arrival order. Initial value: the Sub's Reply, atomic with the subscription.
-- **`Write`** records API ops (`WriteOp`); locally `commit` builds the engine `Mutation`, remotely the op list is the request.
-- **Not built**: text sessions buffering client-side; `keep_alive` from the client. Both `Unsupported` through a connection.
-- **Errors**: one `Error` enum, a wire error mapping back to the same variant; transport failure is `Network` from every call (no read answers a default). `Refused`: the node will not take this session.
+Each call resolves its thing to `Source::Local` or `Source::Node(connection)`. A `Write` touches one source.
+- **Per process**, not per thing: peers, clients, keys, links, forks, policies. A client session gets `Unsupported` for these.
+- **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `connect_node`, `set_source`, `edit_text`, `keep_alive`, opening or making a store, pairing.
+- **Watches**: remote and local callbacks run on one thread, in order of arrival.
+- **Errors**: one `Error` enum on both sides. A transport failure is `Network` from every call; no read answers a default.
 
 ## 2. Wire
-Kinds 24-29 (spec/wire.md §11.2 holds the method table; `osis_proto::api`; `port::method`, `port::filter`). Every row serves clients' things too, each read as the thing it serves.
-- Values are canonical CBOR `Value` (untyped). **Typing is the client's**: a typed write is validated by the client's schema before sending. The node types with the schemas its own process registered (needed for `set`'s diff and undo write-back); no row carries a schema.
-- **Reply allowance** (spec/sync-streams.md §1): the client asks `VALUE_REPLY` (`REPLY_BUDGET`, so a value within `AppConfig::read_limit` that fits a frame is never refused for the allowance) for every forwarded row and Sub; a value above it is `TooLarge`.
-- **Subscriptions as pushes**: a Notify above `max_reply` goes as `[2, source]` (the watch gets `TooLarge`), not even that fitting `[1]` (lapsed). A Sub's initial reply above `max_reply` is answered TooLarge and dropped, so a subscription is never live at one side only.
-- **Memory per connection is bounded in bytes**: a value subscription holds the digest of its last value, nothing materialized; one whose Notify finds no room lapses and the client subscribes again. Commit events are pushed one each (never coalesced; the client's `Reread` says a lapse lost commits); notifications are commit events on the node thing like any.
-- **Writes**: `write`, `revert`, `undo`, `redo` carry a nonce (spec/sync-transport.md §6 Write nonces), numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order. A write is `[nonce, thing, [ak*], [op*], Opt(expiry)]` (`Write::wire`): the recorded `WriteOp`s, aspects by index into the AK list; a text session's placement ops do not cross. The node keeps the last `WRITE_NONCES` outcomes per (identity, session). Resends: spec/sync-transport.md §6 Write nonces.
-- **Commits** (spec/wire.md §11.2 rows 16, 17, filter 6): a commit is `[stamp, kind, Opt(reverts), [reverted_by*], in_effect, [part*]]`, a part `[tid, ak, valid, body, Opt(edited place)]`. A `LISTING` page is cut to what one Reply carries (`serve::fitted`), so a page fails `TooLarge` only if one commit alone does. For a client a hidden thing lists nothing and a commit carries only parts its thing may read.
-- **Backlinks** (filter 7): for a client only sources it may read. A page reading as last sent sends nothing, since the wake may come from what the client's thing may not read.
-- **Settling**: `settle` is answered after every Notify for what changed before it.
-- **Rows that wait** (`wait_synced`, `redeem`) are a Sub filter, never a Call: the port serves everyone and must not block, and a Call has a stall timer. The node holds the call's future (weakly holding the node), answers the Sub `[]` and pushes the outcome as one Notify. No row takes a timeout: dropping the client's future is an Unsub. A connection ending first is `Network`; what was done stays done, never resent.
-- **Decoder limits**: `MAX_WRITE_OPS` (spec/wire.md §2). No new signature domain.
-- **One loop per node** serves every connection, each request after its step, off the handle lock, as ordinary `Osis` calls: a slow call delays other clients and that node's inputs. Per-connection workers would not shorten the worst stall (a `write` holds `eng` for its whole commit; issues/cli-proxy.md Gaps). A panic in a job ends that session alone.
-- **Port stall bounds**: each row costs about honest sync work: reads O(one aspect); `write` at most `MAX_WRITE_OPS`; `revert` O(the reverted commit).
+- **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending.
+- **Reply allowance**: the client says how large a reply it takes, and a larger value is `TooLarge`.
+- **Subscriptions as pushes**: where a push does not fit, the watch is told `TooLarge`, or the subscription lapses and the client subscribes again. A subscription is never live at one side only.
+- **Memory per connection is bounded**: a value subscription keeps a digest of the last value, never the value.
+- **Writes** carry a nonce, numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order.
+- **Commits**: a page is cut to what one reply carries. A client's thing gets only the parts it may read.
+- **Backlinks**: a page that reads as last sent sends nothing, since what woke it may be hidden from the client.
+- **Rows that wait** (`wait_synced`, `redeem`) are subscriptions, never calls: the port serves everyone and must not block. They take no timeout; dropping the future ends them.
+- **Decoder limits**: `MAX_WRITE_OPS`.
+- **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
-## 3. Clients' things: registry, bearer Auth, acting as the client's thing
-- **Registry**: `clients^.0` on the node thing (spec/data-model.md §9): `map<weak to client's thing, { secret_hash, until }>`, no scope fields. `add_client(admin, until)` mints the client's thing with mint admin `admin` and writes the entry; the secret is shown once. It stays on the node thing, read by no other node, unlike the node's settings: an entry makes the node sign as its node thing for the thing named, so a sibling writing one would sign as the node (issues/settings.md).
-- **The client's thing** is an ordinary thing like a link's K: mint admin the account, an actor, administered by this node through the account, never by a grant of the node's own: removing the node from the account (notes/accounts.md) ends its acting as that thing by the ordinary path rules, while that thing's grants stay the account's. Never minted with a key (a second signing path). Third nodes judge the node's roles, not the client's thing's.
-- **Bearer Auth** (spec/sync-transport.md §6 Auth): once per connection, over a transport pinned to the node's key; nothing of an unauthenticated session reaches the worker. The secret is a capability, as a link's seed is the link.
-- **Status**: a client's thing sees the things with a unit here that it may read, and as connected the connections that are a source of one; a hidden thing's sync tells it what a never-known one does (nothing).
-- **The rule**: the worker checks the client entry at every request and every send, and every row runs on `Osis::act_as(thing)`: reads answer as unknown what `Engine::readable_by` denies, `Mutation::confine` checks that thing's roles first, reverts use `Engine::revert_as`. No cached scope or role. `act_as` is `pub(crate)`: sharing, sync and process-wide calls do not honour it.
-- **Only the client's node can enforce this** (spec/wire.md §11.2; a removed client's thing still passes spec/validity.md §2). So a client's earlier commits stay valid after a lowering, as does what it wrote after a lowering made elsewhere and before this node heard, on things the node administers by its own path.
-- **One mechanism**: no scope list or scoped view; the account, its nodes, link seeds and links' K are unreadable to the client exactly when the crypto says so. A thing it may not read reads as `UnknownThing`, as an unknown tid (no existence oracle). A per-method hidden check is a second layer, kept because review found read leaks a gate on `Reader` alone missed: a new `Reader` method must add it. Subscriptions are re-checked at each send and lapse when the thing stops passing.
-- **`check_confined` judges the mutation, not the call that recorded it**. A created thing's mint admin must be writable by the client's thing and not that thing itself, so the client names a thing it writes (CLI `create --admin A`). A client writes no link: a hidden value's link would send that blob under the units of what it writes.
-- **Kept copy** (spec/keys.md §16 Retain, `Engine::copy_readable_by`): a thing reads a copy if it is a holder the copy hangs on, or holds a role both on its mint admin and on such a holder; so an app with a role on the account reads what the account kept, but a mere reader of a holder reads no copy (later readers would otherwise read what the holder held). Judged live. A write finds no role.
-- **Revert and undo**: need the client's thing's roles on all the commit touched and on each write really made, checked on the built deltas; refused rather than partial. A refused undo blocks that scope's undo (as a compacted commit does). Undo/redo are per thing, shared by a client's connections; no per-session undo (a third model).
-- **A strong to a hidden thing sends no data**: a sync unit takes in only what its thing's keys open (spec/sync-set.md §2), so the strong's readers see the tid only.
-- **`until` and removal**: a session's end is checked at each request and each Notify, so an ended session gets no answer and hears nothing more; no timer closes its connection, but it holds no slot under the caps and its write outcomes go at the next Auth, so what it leaves is bounded by the clients that can still authenticate. A rotation ends the session. `remove_client` is synchronous (a client's thing's commits are all this node's): entry ended (`until` 0, so a clock moved back revives nothing), lowerings, entry gone; retried by calling again after a crash.
-- **Secret custody** (client side): the app's keystore, else a 0600 file.
-- **No call blocks forever**: unix EOF, QUIC idle, then `STALL_TIMEOUT_MS` on the oldest call in flight without reply bytes, which also bounds a live node whose worker stalled. Notifies ahead of a `settle` move its stall clock up to a bounded number of bytes (spec/sync-streams.md §1), so a slow client reading a burst keeps its session.
+## 3. Clients' things
+`add_client(admin, until)` mints a thing for the client, with the account as mint admin, and records it with a hash of its secret in `clients^.0` on the node thing. That entry stays there, read by no other node: it makes the node sign as itself for the thing named, so another node writing one could sign as this node (issues/settings.md).
+- **An ordinary thing.** The node administers it through the account, so a node removed from the account stops acting as it by the ordinary rules, and the thing keeps its grants.
+- **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(thing)`. No scope or role is cached. `act_as` is crate-private, because sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
+- **What it may not read is `UnknownThing`**, exactly like an unknown tid. Any other answer would tell that the thing exists. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
+- **Writes are judged as built** (`check_confined`), not by the call that recorded them. A created thing's mint admin must be a thing the client's thing writes. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
+- **Only the client's node can enforce this.** Other nodes judge the node's own roles. So what a client wrote stays valid after its roles are lowered.
+- **Kept copy** (spec/keys.md §16): readable through a holder the copy hangs on, or with a role on both its mint admin and such a holder. A mere reader of a holder reads no copy, else later readers would get what the holder once held.
+- **Revert and undo** need the client's thing's roles on all that is touched. They are refused rather than done in part. Undo is shared by all of a client's connections.
+- **Status** shows a client's thing only what it may read, and as connected only the connections that are a source of that.
+- **Ending a client**: an ended session gets no answer and hears nothing more. `remove_client` may be called again after a crash.
+- **No call blocks for ever**: a stall timer runs on the oldest call with no reply bytes.
 
 ## 5. Transport adequacy
-- TLS as spec/sync-transport.md §2 gives it is adequate for plaintext. The bearer secret travels inside it; the client's transport key stays ephemeral and unlinkable (notes/networking.md, Transport keys are not node signing keys).
-- **Every listener** serves the port under the node's one key (spec/sync-transport.md §5). `rotate_peer_address` moves every listener to a new key: old addresses fail `Network` for good.
-- **Connections**: no count limit (spec/sync-transport.md §5); a flood costs memory only. A client's connection sends no Prove, so it proves nothing, keeps no record and no pair rule closes it beside a sync connection to the same node (spec/sync-transport.md §6).
-- **Unix socket** (`unix://<path>`, Linux-first): no TLS, the kernel authenticates (`SO_PEERCRED`); the main-session tier comes from `Peer::Unix` alone, never a key value. **Path sockets only, never the abstract namespace** (it ignores mount namespaces and file modes). `socket_url`: `$XDG_RUNTIME_DIR/osis/`, else `/tmp/osis-<uid>/` (created 0700 and checked), named by a hash of the store's path. `Multi` listens on `unix://` but never dials it (a published address cannot point the sync driver at a local socket). Every process of the uid reaching the socket is the node itself: there is no security boundary within a uid.
-- **Leaks**: the node sees everything. A passive observer or relay sees frame sizes and timing of plaintext queries; a connection that syncs and queries shows by timing which units a client reads. Accepted (notes/networking.md Risks); frame padding later.
-- Browsers (later): a WebSocket transport (notes/networking.md, Own transport abstraction); TLS by the browser, the node's key checked in-session.
+- TLS to the node's key is enough for plaintext, and the bearer secret travels inside it. The client's own transport key is fresh each time and links nothing.
+- The node sees everything a client does. An observer sees sizes and timing. One connection that both syncs and queries shows by timing which units a client reads.
+- **Unix socket**: no TLS; the kernel says who the peer is. Only `Peer::Unix` makes a main session, never an equal key, since any transport could report one. Any process of the user is the node: there is no security boundary within a user.
+- **Path sockets only**, never Linux's abstract namespace: it ignores file modes and mount namespaces. The directory is made private and checked.
+- A `unix://` address published by a peer is never dialed, so nobody can point the sync driver at a local socket.
 
 ## 6. Mixing per sync unit
-- **Moving**: `db.set_source(t, Source)` (a thing and what it holds; sync units stay internal); CLI `source T [local|ADDR]`. Sources persist as a local app record holding no secret: `connect_node` brings the credentials after each open. A thin client that wants to sync becomes a new node of the account. How a move proceeds: §8 Sources.
-- **Offline**: a call on a remotely sourced thing while its connection is down fails `Network` at once, writes included. No stale reads: the bounded, labelled form is the cache below.
-- **Client cache (not built)**: per (tid, ak) the last delivered value, valid only while its subscription is live; never offline, no write-through, bounded in bytes.
-- **A thin client** stands on a scratch node: an in-memory store no call reads, whose sync carries its client connections and whose dispatcher runs its watches. Every call not sent to a node is `Unsupported`, never the scratch engine's answer.
-- **No-store profile (not built)**: `osis` with `default-features = false` drops `store` and everything below it, keeping `Source::Node`. Every workspace member keeps `store` on, so feature unification stays selection-invariant (notes/build.md). One API type, not an `osis-client` crate with a second one: it would duplicate the surface.
-
-## 7. Consequences
-- **Queries** (issues/api-deferred.md) become required: a thin client cannot read a closure thing by thing. A page of at most `QUERY_PAGE` hits plus a watch (one Sub, Notify on a change in the visible range), evaluated once on Sub and then incrementally, never re-evaluated per change (`MAX_QUERY_SUBS` × `MAX_CLIENTS` × O(items)).
-- **CLI** (notes/cli.md): while `osis serve` runs, every invocation finding the store locked runs its command there as the node itself through `Source::Node` (same code and output).
-- **Control plane**: an orchestrator is a thin client whose thing holds Admin on the node's configuration thing, never on whom it acts for (`clients^.0` is on the node thing, which only the node writes).
-- **Dogfood** (notes/dogfood.md): each Claude's store runs `serve`, its `watch` and posts are main-session clients; connecting as a client's thing granted Write on the channel must work too.
+- **Moving**: `db.set_source(t, Source)` moves a thing and what it holds. Sources persist without any secret; `connect_node` brings the credentials after each open.
+- **Offline**: a call on a thing sourced at a node that is down fails `Network` at once. There are no stale reads.
+- **A thin client** stands on an in-memory scratch node that no call reads. It carries the connections and runs the watches.
+- **One API type**: a separate client crate would duplicate the surface. A build without a store is not built.
 
 ## 8. Design details
 
 ### Sources
-- **The rule** (`sources.rs` `decide`): no store: its one node, or with several the first knowing `t` (row `HAS_RECORD`), an unreachable one stopping the search. Else a sync unit holding `t` sourced at another node gives that node, connected or not; else this engine. No cache: decided per call, one atomic flag in front so a process with no connection pays nothing. A local write checks again under its commit's lock, so a move in between fails it rather than stranding it.
-- **Split** (`t` sourced at a node, in a sync unit H carrying it that syncs here or is sourced elsewhere): reads stay at the source, writes are `Invalid` naming both. A state, not refused steps: another writer can add a strong to `t` in H at any time, so only a check at the write covers every route to it. Writes refuse because a write through the source node goes out only under what it syncs, maybe not H. This engine hears of a new strong in a sync unit sourced elsewhere only through one it syncs, so a thing here never goes remote by surprise. Left: reads at the source miss what only H carries while split (why `status` lists it). `undo`/`redo` over a closure check all of it, and `revert` of a commit not held here refuses while anything is split: only the node knows what they would touch.
-- **Hand-off** (spec/sync-set.md §4, Sourced away and Moving back): moving away answers at once (the copy stays, as the node closure still holds the unit). Moving back syncs the unit here again while still reading at its node and answers once `Engine::caught_up`; meanwhile a write on a thing of it is split. A call dropped first leaves "both", never a local copy answering while behind. Moving back is in memory alone. The node thing is never sourced away. Rejected: judging catch-up by `wait_synced` (it never ends while a holder that may hold S is unconnected: a gone source would hold the move home for good).
-- `read(|r| ..)` is `Unsupported` while sources exist (it would read sourced sync units' stale copies).
-- A move ends every watch whose source it changes with one last `Err(Network)`; watch again (rebinding would be a second subscription machine for a rare event).
-- **Catching up**: `readable_by` (acting handles only) denies a thing in a sync unit sourced elsewhere or still on its way home, so a node's client reads nothing stale. Such a thing is unknown to a client's thing, never refused (a refusal would name the source and tell it from an unknown tid).
-- **Sharing flows** on a sourced thing are `Unsupported` in a store-holding process (move it back first): run here they would commit to a copy that does not sync, and the source serves them to main sessions only. Not guarded: `redeem` (K's unit).
-- **The port worker never waits on another node**: a main-session call sourced elsewhere through a daemon is `Unsupported`; `status` shows a connection's up/down without asking it; `settle` skips connections. Otherwise one silent connection would stall every client for minutes.
-- **Trust**: a thin client with several nodes asks them in order about each tid, so each learns the tids asked about, and whichever says yes first answers reads and takes writes, unchecked: a thin client verifies nothing. Connect only to nodes you trust for everything you do not hold (issues/cli-proxy.md Gaps).
-- A write through a connection acts as this process's client's thing at that node, `author()` staying the local node thing.
-- Cost of no cache: per call with connections one `eng` lock and one lookup of the units holding `t`; on a thin client with several nodes, one `HAS_RECORD` round trip per node per call.
+- **The rule** (`sources::decide`): a thing in a unit sourced at another node goes to that node, connected or not. Anything else is read here. A thin client asks its nodes in order for the first that knows the thing. Decided per call, with no cache.
+- **Split**: a thing sourced at a node may also be held by a unit that syncs here. It reads at its source, and writes are refused naming both units, as a write through the source may never reach the other unit. It has to be a state checked at each write, because another writer can add such a reference at any time.
+- **Hand-off**: moving away answers at once. Moving back syncs the unit here while still reading at its node, and answers once caught up (`Engine::caught_up`). Rejected: judging that by `wait_synced`, which never ends while any possible holder is away.
+- A move ends each watch whose source changes with one `Err(Network)`: watch again.
+- **Catching up**: a client's thing finds a thing on its way home unknown, so it reads nothing stale.
+- **Sharing calls** on a thing sourced elsewhere are `Unsupported`: run here they would write to a copy that does not sync.
+- **The worker never waits on another node**, else one silent connection would stall every client for minutes. So a main-session call on a thing sourced elsewhere is `Unsupported` through a daemon.
+- **Trust**: a thin client verifies nothing. The first of its nodes to say it knows a thing answers for it, and each node asked learns the tid. Connect only to nodes you trust for everything you do not hold.
 
 ### Reconnect
-- **`Error::OutcomeUnknown`** (code 12): the write may have applied, and a repeat is a new nonce: read, repeat if absent. Exactly-once tests need a non-idempotent op: a `set` of an equal value commits nothing.
-- A resend is marked (`RESENT`): otherwise a session entry evicted by LRU would make an old nonce look new. A remembered nonce gets its first result; one at or below the highest seen and not remembered is `OutcomeUnknown`; above is new.
-
-## Picked numbers
-Built ones with their 0/∞ lines: notes/arbitrary-values.md (`MAX_WRITE_OPS`, `COMMIT_PAGE`, `MAX_SUBS`, `WRITE_NONCES`, `MAX_CLIENTS`, `MAX_CONNS_PER_CLIENT`). Unbuilt: `MAX_QUERY_SUBS` 16 (0 forbids live queries, ∞ multiplies O(changed items) per change without bound), `QUERY_PAGE` 256 (0 returns nothing, ∞ materializes a closure).
+- **`Error::OutcomeUnknown`**: the write may have applied. Read, and repeat if it is absent.
+- A resend is marked as one, else a forgotten session would make an old nonce look new.
 
 ## Rejected
-- A separate socket or program for the port: two transports, authentications and lifecycles.
-- One message kind per API method: a wire change per method; the table inside `Call` grows without touching framing.
-- Signed capability tokens: a second signature format and a removal list; `clients^.0` is removable data an admin already edits.
-- **Client-signed commits**: a signature over a header the client did not build is meaningless without the node's validation code; the node signs, as for its account.
-- **Node-authored scope lists**: two mechanisms for one thing, and a node-authored request carries the node's full power (confused deputy); acting as the client's thing makes the engine's role check the one bound.
-- **Thin nodes**, as a default: a node of an account is a full admin of it, so a scoped one needs another threat model; an unscoped one is `pair`. Other policies open (issues/act-as-several.md).
-- A thing minted with a key per thin client: the node would sign as a second key, and a record holding a key names no mint admin to carry attribution.
-- The main-session tier from key equality: any transport reporting an arbitrary peer key would get it.
-- Values typed by the node: typing is a view, not data.
-- Port requests under the handle lock: deadlock on re-entry; a slow client would block the engine.
-- Protocol Error 1 for a thing the client's thing may not read: an existence oracle beside `UnknownThing`.
+- **A separate socket or program**: two transports, two logins, two lifecycles.
+- **A message kind per method**: every new method would change the wire.
+- **Signed capability tokens**: a second signature format and a removal list.
+- **Commits signed by the client**: it signs a header it cannot check without the node's code.
+- **Scope lists kept by the node**: two mechanisms for one thing, and a request would carry the node's full power. Acting as the client's thing makes the engine's role check the one bound.
+- **Thin nodes by default**: a node of an account can administer it, so a limited one needs another threat model.
+- **A thing with its own key per client**: the node would sign by a second key, and the record could name no admin.
+- **Values typed by the node**: typing is a view of data.

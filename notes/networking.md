@@ -1,65 +1,51 @@
-# Networking: transport, discovery, reachability
-> Summary: Network design and osis-transport: QUIC to known addresses, our own P2P with relaying and hole punching, reachability as osis data, transport keys, first contact by link.
+# Networking
+> Summary: How nodes reach each other: why our own peer-to-peer over QUIC, how addresses are found and who learns them, transport keys, links as first contact, and the reasons behind osis-transport's limits.
 
-## What osis needs from the network
-- Long-lived connections with push from the serving side (the stream, relay-only signals, client-port Notifies), several units per connection, one round trip for the common case.
-- No always-on node, public IP or internet connection is assumed (spec/sync.md §2): nodes that share data sync directly by default, between different users too, with address privacy handled without turning that off (IP consent, below), and any node may also keep and serve data it cannot read (a unit kept in a blind store). P2P (`p2p`) is on in every build; LAN announcements (`lan`, `Config::lan`) are on in every build (spec/sync-transport.md).
-- No required coordinator: any helper is replaceable and self-hostable; osis works without it (LAN, any peer, a known address).
-- For data it cannot read a node must not learn authorship or role grants. It learns client IPs (accepted), not node identities.
-- Authorization is application-level (node signatures, units' role keys), so the transport only needs confidentiality and a stable peer key to dial.
+The rules are in spec/sync-transport.md. What is left to build, and the known faults: issues/p2p-own.md.
+
+## What osis needs
+- Long-lived connections where either side can push.
+- No node that has to be always on, no public address and no internet connection is assumed. Nodes that share data sync directly.
+- No helper that cannot be replaced or run by oneself. osis works without any: on a LAN, through any peer, or by a known address.
+- A node keeping data it cannot read must not learn who wrote it. It does learn its clients' IP addresses.
+- The transport gives only privacy and a stable key to dial. Who may do what is decided above it.
 
 ## Design
-- **Own transport abstraction.** Sync is framed messages over ordered streams; nothing depends on QUIC. Implementations: connections to a known address (QUIC or TLS/TCP, WebSocket for browsers); our P2P (Our own P2P on quinn); in-process for tests.
-- **Our own P2P on quinn, not iroh.** iroh would give us only a relay client and server, hole punching and moving a live connection to a direct path, for ~190 crates, n0's quinn fork, a second dalek and Rust 1.91, from one vendor whose model is dedicated relay servers. Ours: `p2p` (relay protocol as a node setting, observed addresses, hole punching, switching, NAT model; Implementation below).
-- **No central server.** There are only nodes (spec/sync.md §2); some keep data they cannot read for others. Fully P2P when peers are reachable; otherwise just enough bridging, which any willing node provides (relay and hole-punch meeting point, opt-in with limits). A machine with a public IP is not assumed to be a node, nor any node to have one. No standalone relay program until one is needed. Peers are found through osis data (the `dial.0` lists of things a node reads), LAN and links; a DHT (a shared key-to-address lookup run by its participants, as BitTorrent's) is a later option for two nodes that changed networks and share no relay.
-- **Reachability is osis data.** A node's dialable key, global addresses and relays live as one `peer://` URL in its own entry of `dial.0` lists, which their things' readers read (spec/sync-set.md §1, spec/sync-transport.md §3); a link carries its key and relays (dial hints while it is redeemed). No other account's data names addresses. **IP consent**: any positive action (sharing a thing, making, sending or following a link, adding a contact, choosing a relay) is consent to show this node's IP to the nodes it concerns. So both sides of every relayed connection exchange addresses: whoever dials a node holds its key by the node's own act (its profile, a link, a relay registration), and a node dials only nodes it chose. A node that is reachable lists its direct addresses in its dial entry; others exchange them while hole punching. Reachable means a global address on a route out (Implementation, `peer://` URL items). Settings for who learns the IP (relay-only to strangers, one tunnel relay) are deferred: issues/privacy.md. LAN discovery uses our own announcement (a transport key fresh per network join and a port, nothing else, spec/sync-transport.md §4), not mDNS-style discovery announcing a stable key on every network, which lets anyone track the device; the announced address is dialed as a `peer://` socket address (no discovery service). A contact removed, or a holder of an ended direct link, still knows the dialable key until `Osis::rotate_peer_address`; nothing rotates it by itself.
-- **Transport keys are not node signing keys**, or every node keeping data in a blind store and every relay learns which node logged what. Dialers use an ephemeral key per connection (a node proves the things it acts for inside the session). A node listens with one key (spec/sync-transport.md §5), its dialable key, rotatable at will: the key in `dial.0` entries and links, the key clients dial and the key it is known by as a peer keeping a thing in a blind store are the same, so a reader may learn that a co-reader's node keeps a thing in a blind store.
-- **Serving addresses pin a key**: a transport URL plus the node's static public key (its dialable key, `Osis::listen`), so serving needs no certificate authority and a middlebox cannot pose as the node.
+- **Sync needs only framed messages over ordered streams.** Nothing above the transport knows QUIC. The one boundary is `Transport`, `Listener` and `Connection`, so QUIC, `peer://`, LAN and the unix socket are interchangeable, and Bluetooth or a WebSocket would fit the same.
+- **There are only nodes.** Any willing node can relay or help two others meet. There is no relay program and no default relay.
+- **Reachability is osis data.** A node's key, addresses and relays are its own entry in the `dial.0` of things others read. No other data names addresses.
+- **Consent to show an IP**: any positive act toward a node (sharing, a link, adding a contact, choosing a relay) is consent to show it this node's address. Settings that narrow this: issues/privacy.md.
+- **A transport key is not a signing key.** Else every blind store and relay would learn which node wrote what. A dialer uses a new key each time, and proves what it acts for inside the session.
+- **One listening key**, which can be changed at will (`Osis::rotate_peer_address`). A removed contact keeps knowing it until then: nothing rotates it by itself. Since it is the same key everywhere, a reader may learn that another reader's node also keeps some thing in a blind store.
+- **An address pins a key**, so no certificate authority is needed and nobody in the middle can pose as the node.
+- **LAN discovery is our own**: a key made fresh for each network joined, and a port. Ordinary discovery would announce one stable key on every network, which lets anyone track the device.
 
 ## First contact
-A link's peers (spec/wire.md §10, `osis_blob::link_peers`) are dial hints: the sharer node (its dialable key, one `peer://` URL of its relays) and the nodes it dials by configured address (`Config::dial`, at most 3, `URL#KEY` as configured). A redeemer sharing no other peer with the sharer dials them; any that holds K opens it by the link key's claim (spec/links.md §2 First contact). So a sharer reachable by nobody (no listener, no relay) still makes working links when it syncs through a configured node keeping K in a blind store (the dogfood shared node): the redeemer joins there with no address of its own. Without a configured node, redemption needs the sharer online, as any P2P exchange does. Relay defaulting to an official osis node is client policy. As built the osis handle names no relays in its links (`Osis::link_peers` passes none): the sharer's peer is its dialable key with an empty `peer://` URL.
-- The sharer's own socket addresses never go in a link (only its relays); a configured node's address does: the sharer chose to dial it, and a link already names whom to contact.
+A link names where to look: its sharer's key with its relays, and up to three nodes the sharer dials by a configured address. So a sharer nobody can reach still makes links that work, if it syncs through a configured node that keeps the link's thing. Otherwise the sharer has to be online. A link never holds the sharer's own addresses. Today no node relays, so a link names its sharer by a key alone (issues/p2p-own.md).
 
-## Local and offline transports
-Sync should just work across LAN, Bluetooth and similar. LAN is our own announcement plus direct QUIC. BLE, WiFi Aware and mixnets are further transports under the own transport abstraction. Not MVP. Low-bandwidth links suit small commits and signals; large bodies wait for a fast path (chunk fetch may be lazy, spec/sync-streams.md §5).
+## Why not something ready made
+- **iroh** would give relaying, hole punching and moving a live connection, for about 190 crates, its own fork of quinn, and a design around dedicated relay servers.
+- **rust-libp2p** is the most decentralized, and the model for our relaying and hole punching. Most of it is not needed, since peers come from osis data.
+- **Veilid** brings its own storage model.
+- **Syncthing** shows that plain volunteer relays and devices that cannot read work. Its discovery servers are the central part we avoid.
+- **Noise over TCP** in place of QUIC: no C code, but we would need our own multiplexing, flow control and keep-alive.
+- **Tor** would hide addresses from peers and relays. It could be one more transport.
 
-## Future option: Tor
-Hides IPs from relays and peers. Not needed now. Path: a transport over Arti (onion services were not production-ready at last check).
+## Implementation
+- **Rank** (how good a route is) comes from the protocol the listener chose, so both ends agree and an announcement cannot claim a better one.
+- **Closing**: the dialer finishes, reads to the end, then closes. The other side waits for that, since closing first can cut off the last bytes.
+- **Handshakes** have no deadline, so any link speed connects, and they run beside each other, so a silent client blocks nobody.
+- **Each dial binds its own UDP socket**, else a listener could link a dialer's connections by port.
+- **Punching starts inside the relayed TLS session**, so a relay never passes on an address. Every connection that gets through therefore starts relayed and switches once, by reconnecting.
+- **Only a global address is punched or dialed** on a peer's word (`punchable`), so nobody can aim a node at its own LAN or loopback.
+- **A relay never waits on a target**: it opens a forwarded stream at once or answers busy. Each forwarded stream has its own window, so one nobody reads holds up no other in that direction. The other direction shares one window (issues/p2p-own.md).
+- **A node lists an address only if it is global**, on a route out, as of when the listener started. Nothing checks it from outside, as that would need a relay. So a node behind NAT lists none.
+- **Two nodes behind one NAT** meet by LAN discovery: local addresses are never offered for punching. A target behind a symmetric NAT stays relayed.
+- **A LAN join** announces a few times and stops: everyone dials a newcomer. Network changes are seen by polling local addresses, so a move to another network with the same addresses goes unseen.
+- **In tests** the in-process net runs on model time, so a seed gives the same interleaving, and real relay and punching code runs over a model of NATs. It has no loss or delay.
 
-## Risks
-- **NAT long tail.** Our hole punching is simpler than iroh's or Tailscale's; relaying covers what it misses. The in-process net can model NAT types, so behaviour is testable in the default tests.
-- **Browsers** can't do UDP hole punching: relayed only, over a WebSocket transport.
-- **Relays see metadata** (IPs, timing, volume, endpoint IDs). Same class as a node keeping data it cannot read; ephemeral dialer keys limit linkability.
-- Mobile background limits: sync through always-on peers in background, P2P in foreground.
-
-## Alternatives considered
-- **iroh**: see Our own P2P on quinn.
-- **rust-libp2p**: most decentralized (spec'd, many implementations, DHT, circuit relays by any reachable peer, hole punching over a relayed connection (DCUtR)). Large surface, mostly unneeded since peers come from osis data; its relay and DCUtR are the model for ours.
-- **Veilid**: private routing plus its own storage model, overlaps osis's data layer. Not a base.
-- **Willow/WGPS, Syncthing BEP, Hyperswarm**: sync protocols or JS-only stacks, not transports. Syncthing's dumb volunteer relays and its untrusted (encrypted-only) devices are precedents for No central server; its discovery servers are the semi-central part we avoid.
-
-## Implementation (osis-transport)
-Module docs (`//!`) describe each file; only reasons and limits they do not give are here.
-- **One boundary**: `Transport`/`Listener`/`Connection` and streams (notes/architecture.md §2) are all sync's driver (`TransportLinks`, notes/sync-driver.md) runs over, so QUIC, `peer://`, LAN and unix are interchangeable. `discover()` takes no arguments (how a transport discovers is set when it is made), so a Bluetooth or mesh transport fits the same call. `Rank` (spec/sync-transport.md §1) is all sync learns of a route; it comes from the session ALPN the listener chose (a LAN listener serves only `osis-lan`), so both ends rank alike and an announcement cannot claim rank 0 for a key that is not a LAN listener's, with no record of what was heard. `listen_all` keeps a socket bound at an unchanged URL and closes the others first, so a key change (`rotate_peer_address`) never waits for a held port.
-- **Stream contract**: graceful end is the dialer finishing, reading the peer to its end and closing; the accepting side finishes and waits for that close, since closing first can cut the dialer's read.
-- **In-process net** (`mem.rs`, `sched.rs`): a seeded scheduler over model time, no tokio, so the same seed gives the same interleaving. No latency or loss: what a lossy network does to sync is the sync harness's (notes/sync-test-harness.md).
-- **`Quic`**: why QUIC over Noise-over-TCP: native multiplexed streams, flow control, migration and keep-alive without our own mux; cost, ring's C/asm. Each dial binds its own UDP socket, so a listener cannot link a dialer's connections by source port. Handshakes have no deadline (any link speed connects; QUIC's idle timeout ends a silent one) and run concurrently, at most 1024, the oldest ended past that, so a silent client blocks nobody. Per-connection memory is bounded (`link::CONN_MEMORY`); one session is one stream, and a connection's streams share its window, so one unread session holds its connection's others. One connection serves many units through proto's message ids on one session stream. Numbers are provisional.
-- **`P2p`** (`p2p.rs`, spec/sync-transport.md §3): generic over its sockets, so the default tests run the real relay, punch and TLS code through the NAT model (`nat.rs`).
-  - Punching starts only after the relayed TLS handshake and the address exchange, inside TLS, so the relay never passes an address; so the relayed connection always comes first and every connection that punches through switches once, by reconnecting. A direct connection completing after the relayed one's stream opened is parked for `PARK_MS` and taken by the driver's redial (`REDIAL_MS`, within it); one completing before is closed (a close there would read as a failed dial).
-  - Relay (`RelayServer`, served only when built `.relaying`; no node does yet, issues/p2p-own.md): connections capped with eviction by source (an IPv4 address, an IPv6 /64), forwarding charged to the sender's source. A registration grants its relay `REG_STREAMS` streams each with its own window (`dialer_limits`), so relayed sessions the target does not read hold only their own stream, never the others' (worst case a relay makes a target buffer 128 MiB per registration); a relay opens a forwarded stream only if it can at once, else answers busy, so it never waits on a target; a target ends the oldest unaccepted forwarded streams past `MAX_FORWARDED`, so silent dials cannot fill the grant.
-  - A punch or relay-told dial goes only to an address `punchable` allows (unicast, global unless the relay is not), so no punch or dial turns on the node's own LAN or loopback through a global relay.
-  - Limits as built: a dial's socket has the address family of the URL's first item; the target never dials back, so a public dialer and a target behind a symmetric NAT stay relayed; no local-address candidates (LAN discovery covers same-network peers); the target→relay direction has `quic://` windows, so a few dialers that stop reading can stall the target's sending through that relay (issues/p2p-own.md).
-- **`peer://` URL items** (`p2p::peer_url_items`): the listener's global addresses (an unspecified IP standing for the routes' local addresses), then its relays. Reachable means a global address on a route out; no dial-back or observed-address check, since that needs a relay, while a reachable node is what lets nodes without one meet. As built: a node behind any NAT lists no address; a firewall dropping inbound costs the dialer one failed direct attempt; addresses are read only when the listener starts, so a network change leaves a stale one until then.
-- **LAN** (`lan.rs`, spec/sync-transport.md §4): the announcement has no tag, secret or signature, so nothing ties a join to the node or to an earlier join. A join announces a few times then stops: every node dials every announcer, so a later joiner's own announcement brings them together. Network changes are found by polling the routes' local addresses (IPv6 by /64, as temporary addresses rotate within a network); OS network events are not watched (no dependency for them), so another network with the same addressing goes unseen. Rejoin has no rate limit: only the local node calls it.
-- **`Unix`** (`unix.rs`, notes/client-port.md §5): `SO_PEERCRED` both ways, each side accepting only its own uid; `peer_key` is the uid's derived key, so the dialer's pinned-key check is the usual one.
-- Not yet: a WebSocket transport for browsers.
-
-## Transport caveats (unverified)
-- Android: the LAN permissions and the Wi-Fi multicast lock LAN discovery needs are unverified.
-- Wi-Fi client isolation (common on guest and public networks) blocks LAN discovery: peers there meet only by `dial.0` entries or relays.
-- A second node on one BSD or macOS machine fails to bind the announcement port: the socket sets `SO_REUSEADDR` only, which shares a UDP port on Linux alone (`SO_REUSEPORT` untested).
-- IPv6 LAN announcements on BSD stacks: they deliver ff02::1 only on interfaces that joined the group; the dev VM drops looped-back multicast, so the per-interface join is untested.
-- Outside the default tests: real sockets beyond localhost (by hand, network namespaces), Android, real broadcast reach.
-
-## Open
-- Co-readers as relays, relaying for strangers, `peer://` URL items judged by address class: issues/p2p-own.md.
+## Not checked
+- Android's LAN permissions and multicast lock.
+- Two nodes on one BSD or macOS machine: the announcement port is shared by `SO_REUSEADDR`, which is enough only on Linux.
+- IPv6 LAN announcements on BSD systems.
+- Networks that keep their Wi-Fi clients apart block LAN discovery. Browsers cannot punch, so they would always be relayed, over a WebSocket transport that is not built.

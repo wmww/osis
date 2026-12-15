@@ -20,7 +20,7 @@ Principle: a node seals to holder H only by reading a thing H holds a role on, w
 A grantee learns of a grant only by being told or by what it already syncs; core sends nothing, and a notice may be absent. A notice is the target's locator (spec/wire.md §10), handed over by hand or written into a thing both read; redeeming it holds the target and opens it by the grantee's own claim keys. No core rule reads it. A weak reference to the target alone does not work: stubs bring X only where the referring thing's holder has a role on X.
 
 ### Contacts
-Built by the account library from links (notes/accounts.md, The account library). A profile is not public; being a contact means reading the other's profile, so it is one-way. Any thing A holds a role on gives A's keys; the profile is just the conventional link target. Granting a thing read on a profile (a chat) gives its members the owner's keys until they leave it.
+Built by the account library from links (notes/accounts.md, Contacts). A profile is not public; being a contact means reading the other's profile, so it is one-way. Any thing A holds a role on gives A's keys; the profile is just the conventional link target. Granting a thing read on a profile (a chat) gives its members the owner's keys until they leave it.
 
 ### What readers see
 - A reader of a thing sees its roster and its holders' keys: a reader of an account's profile sees one link thing per contact and each chat that reads the profile, when each was added, and each holder's re-keys. A reader of a multi-use link thing sees every other joiner the same way, and so does anyone holding the link text; the library's single-use default keeps a link thing to one joiner.

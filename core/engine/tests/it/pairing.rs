@@ -123,7 +123,7 @@ fn removing_a_node_rotates_the_account_and_drops_its_entries() {
     assert!(!e1.closure_holds(&a), "the removed node drops A");
 }
 
-// notes/accounts.md Removing a node, steps 1, 2 and 6: H removes X. X's
+// notes/accounts.md Removing a node, What the removed node X can still do, 1, 2 and 5: H removes X. X's
 // writes after, on A and on a thing A writes, and its rotation of A boxing itself, are invalid
 // wherever the removal is held; X opens no epoch of A made after it.
 #[test]

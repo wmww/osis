@@ -31,7 +31,7 @@ A realm is a thing marked `realm:realm^.0`: user-managed membership, not tied to
 
 **Realm and tag are two markers** because apps do different things with them. A thing minted in a realm has it as mint admin and is shared through it. A thing put in a tag is only referenced. One thing may carry both.
 
-Built: schema/realm.osis and osis-account's `Realm`, with profiles and contacts (notes/accounts.md, The account library).
+Built: schema/realm.osis and osis-account's `Realm`, with profiles and contacts (notes/accounts.md, Contacts).
 
 **Open**: the management screen (members, invite links, contents, sub-realms, who sees a thing through which realm). A writer referring to its own profile from a thing it writes in. Large realms with many pure readers (notes/chat.md).
 
