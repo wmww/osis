@@ -83,7 +83,7 @@ def panics(text):
 
 # A binary is killed past TIMEOUT_FACTOR times its wall in the batch's unmutated run, at least
 # TIMEOUT_FLOOR s (a hung test stalls a batch; ulimit -t misses one waiting without CPU). Minor
-# consequence: 0 kills every run, infinity lets a hang stall the batch (notes/arbitrary-values-table.md).
+# consequence: 0 kills every run, infinity lets a hang stall the batch (notes/arbitrary-values.md).
 TIMEOUT_FACTOR = 5
 TIMEOUT_FLOOR = 60
 

@@ -1,4 +1,4 @@
-//! Hand worlds of the purge rules (notes/purge-model.md): the smallest world of each property,
+//! Hand worlds of the purge rules (notes/deletion.md): the smallest world of each property,
 //! each beside the rule set that fails it. Then the purge worlds at small size.
 
 use super::*;
@@ -201,7 +201,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     assert!(rd.applied.contains(&r) && !rd.valid.contains(&s));
 }
 
-/// The pair (notes/purge-model.md, Indistinguishable pairs): an honest X purging at 4, witnessed by
+/// The pair (notes/deletion.md, A purge follows the role timeline): an honest X purging at 4, witnessed by
 /// B, before H removes it, and a hostile party with X's key making the same request in the window before the
 /// removal, witnessed by B. The held sets are one, so every rule reads them alike: keeping a witnessed
 /// request keeps the hostile party's window request too, as with content (accepted: the window), and a hostile party

@@ -1,5 +1,5 @@
 # Review of the picked tradeoff values
-> Summary: Three picked durations trade one real thing against another and wait on Tess's review: `MAX_DRIFT` 1 h, `ROLE_KEEP` 90 days, `TOMBSTONE_LIFETIME` 30 days. Keep, change, or make each configurable? Every picked number with its justification: notes/arbitrary-values-table.md.
+> Summary: Three picked durations trade one real thing against another and wait on Tess's review: `MAX_DRIFT` 1 h, `ROLE_KEEP` 90 days, `TOMBSTONE_LIFETIME` 30 days. Keep, change, or make each configurable? Every picked number with its justification: notes/arbitrary-values.md.
 > Priority: low
 > Tags: tess-call, spec
 

@@ -1,79 +1,89 @@
 # Engine: retention
-> Summary: How bodies drop in the engine (`core/engine/src/retention/`): the four ways, each part's hold state, invalid bodies, bodies coming back, the cover rule and purge on replace, the compaction trigger. Dating: notes/engine-retention-dating.md; the setting, purge and undo: notes/engine-retention-history.md.
+> Summary: How bodies leave the engine (`core/engine/src/retention/`): the four ways, covers, own replaces, purge on replace, the compaction trigger, when a body was replaced, the history setting, purge and leftovers, undo.
 
-Elsewhere: what each deletion promises users (notes/deletion.md), validity and uncovering (notes/engine-validity.md), deletion at sources (notes/sync-read.md), memory class (notes/ephemeral.md), freed links (notes/engine-paged.md).
+What each deletion promises users: notes/deletion.md. Deleting at other nodes: notes/sync-read.md.
 
-## Principle (spec/history.md §1 Bodies and deaths)
-A body drops in one of four ways: as covered once past its keep bound (live bodies included), by expiry, by purge, or as invalid. A node without write drops only expired and invalid content and what writers' covers cover. Outside the four: a thing's bodies go whole when the node loses read access (notes/engine-lost-access.md), a thing nothing held needs goes whole with its record and secrets (notes/certificates.md Kept while needed), and memory-class bodies vanish when superseded (notes/ephemeral.md).
-- The setting only limits when a covered drop may happen, at every node alike; it never decides who may drop a body (purge-by, per write) nor deletes anything promptly. Out of history any held valid writer's cover drops a body, purge right or not: nothing promised to keep it.
-- Fixed bounds are keep-at-least too: `ROLE_KEEP` after replaced for role-class bodies, a purge request's floor on its commit's blobs, `created.0` never out of history. Replaced `keys.0`/`secrets.0` parts drop as covered like content; live role-class parts are kept for good (copies and evidence are excerpted from them). There is no keep-at-most bound: it needed death dating, a live-write judgement per body and a carve-out per kind of body; the cover rule needs none.
-- Expiry and purge remove the gone writes from every held body (notes/engine-retention-history.md Leftovers). A purge never drops a snapshot (it has no values of its own), so a cover falls only by turning invalid.
-- A waiting part keeps its body until it applies (no cover can judge it); only expiry and purge take it earlier.
-- An invalid body goes at the end of the transaction that judged it: every read is a function of the valid writes held, so the drop changes no read.
+## Principle
+A body leaves in one of four ways: covered and past what keeps it, expired, purged, or invalid (spec/history.md §1). Apart from those, a thing's bodies go whole with lost read access, with the thing itself, or, for ephemeral data, when superseded.
+- The setting only limits when a covered body may go. It never decides who may drop one, nor deletes promptly. Out of history, any held valid writer's snapshot drops a body, whoever may purge it.
+- A node reads the same before and after a covered or invalid drop.
+- **Replaced** means a write of the body is dead and the body joins into the state changing nothing. Deaths alone are not enough: a root reset is kept by canonical form though dead, and covers of it would chase each other.
+- Listing and dropping judge each part of a commit alone, by its own aspect. The blob is rewritten without a dropped part.
+- "Held" reads the stored blob: during a join a commit is indexed before it is stored.
 
-## Definitions the code follows
-- **Replaced** is "a write of the body is dead and it joins into the state changing nothing", not "has a dead write" alone (spec/crdt.md §4.8): a root reset is dead once a later write implies one, yet canonical form keeps it, so by deaths alone covers of such an aspect would chase each other.
-- **Covered-equal** snapshots at one `ts`: only the lower commit ID covers, else two covers drop each other.
-- **Small values**: no special commit forms for small durable writes; per-commit overhead matters less than extra mechanisms.
-- **Fallback for purge on replace**, if it proves costly: replaced writes become `writer` purgeable and the writer attaches a purge request for them to each edit. Costs: no partial replacement of a body, a request kept to its floor, leftovers. Not built.
-
-## Bodies
-- Each part of an applied commit is in one state (`engine::Hold`): its body, its leftover, dropped (keeping its rotation role and keysets, so re-judging needs no body), or missing (plain, `Forgot`, `ToFetch`, the last memory only).
-- A body is the commit's one blob (notes/whole-commits.md), but listing and retention judge each part alone (liveness, keep bound, dating by its own aspect). So a part drops on its own and the blob is rewritten without it. Rejected: a keep bound per purge-by class across a commit's parts (a kept part kept its commit's replaced purge-on-replace part past its cover).
-- "Held" is judged by the stored blob holding the part (`apply::stores_part`), not meta alone: during a join the commit is indexed before it is stored. A part still to arrive is neither judged nor dropped.
-- An index entry derived from a dropped body goes with it, since a rebuild cannot read it.
-
-## Invalid bodies (`retention::drops`; spec/history.md §10)
-- At the end of `Engine::run`, after this node's addenda vouch (`addenda::write_owed`) and before the purge-on-replace verdicts (`replace::settle_none`), each held or missing invalid part goes with no rebuild (it gave nothing).
-- Kept: role commits whole (the timeline and possible holders read every held grant write), and this node's own commits (`OwnWriteInvalid`: its user may write it again; sync logs it again once valid, so a grant raced by the write finds it at its author; lost access drops it). Judging at open knows the account, else a restart dropped own invalid parts.
-- While invalid and known a copy arriving again is refused (`takes_late`), so a relay costs nothing. Valid again it is missing (`retention::drops`) and sync fetches it where present.
-- **No right deletes an invalid body at other nodes**: a part dropped as invalid makes no blob must-not-hold and frees no link, so stores keep what was logged while valid, and a store copy is the refetch source once its author is gone (a re-grant, a lowering turning invalid, a late addendum). Rejected: a right holder deleting bodies it judges invalid at stores (a re-grant would restore only what an author still holds). Never-valid junk goes only by expiry, purge or the thing leaving the unit.
-- Last holder: honest nodes drop a body only where they judge it invalid; the author's account keeps it; a node judging it valid keeps logging it. With none left it is gone at every node alike.
-- Judged invalid, held or missing alike, a part is neither: a missing one is dropped as invalid with no body whatever its history; else `needed::needs` kept a missing part's commit's other things where a node given the same in another order released them. "Judged invalid" is `!Meta::valid` and judgeable (`apply::unjudgeable`): `!valid` alone also holds for a part whose record, chain or path key is not held, which stays missing. Rejected: telling a reopened part from one never received (a history carve-out).
-- Forgettable (`Engine::forgettable`): a commit holding no part, each dropped as invalid or covered, one at least invalid; one carrying a purge request only where it could give no right (`purge::drops_nothing`). Valid again after that it comes back as a commit never received.
-- Cost (rare path): a part invalid on arrival is stored then dropped; one arriving before what makes it valid is fetched twice.
+## Invalid bodies
+Dropped at the end of the transaction that judged them, with no rebuild, as they gave nothing. Role commits are kept whole, and so are this node's own commits, whose user may write them again.
+- A copy arriving again is refused while the part is known and invalid. Valid again, it is missing, and sync fetches it where it is present.
+- **Nobody deletes an invalid body at other nodes.** A store's copy is where it comes back from after a re-grant or a late addendum, once its author is gone.
+- A part that cannot be judged yet is not invalid.
 
 ## Bodies coming back
-- **One verdict** (`retention::drops`, spec/history.md §1 A drop stands while its reason does): whether a dropped part stays dropped, and for which reason, is one function of what is held, a table re-judged from its recorded reads (notes/engine-verdicts.md, The tables 4). A covered drop stands only while past what keeps it by the date it kept (`Dropped::dated`, `bounds::kept_until`; spec/history.md §4 Fetched back).
-- **Never received**: a body dropped other than as covered counts as never received; `takes_late` admits a late copy, `reopen` clears its `Dropped`, the copy joins and is judged again. Nothing fetches it on its own; a holder judging it must-hold logs it again.
-- **Uncovered** (notes/engine-validity.md Uncovering): a body dropped as covered whose covers no longer carry it is missing again and fetched where present. Compaction dropped it everywhere a cover carried it, so often its live writes are lost.
-- **A snapshot falling** moves the aspect's ground mark (the facade's `sync/ground.rs`); the bodies dropped under it count missing again, fetched where a source still shows them.
-- Liveness for deletes (`Engine::delta_live`: a body with a live write leaves a unit only with a carrier, spec/sync-compaction.md §1) is per delta on the current state. A dropped snapshot not held counts live while the state holds a write stamped at or before its `ts` (an over-approximation). A deleted text element's creation stays as its anchor, so a fully erased text body is live.
+Whether a dropped part stays dropped, and why, is one verdict of what is held (`retention::drops`).
+- Dropped other than as covered, it counts as never received: a copy arriving again joins and is judged again. Nothing fetches it unasked.
+- Dropped as covered, it stays dropped while a held cover carries it and it is past what keeps it. Otherwise it is missing and fetched. A setting heard late can bring one back, so the drop keeps the date it was judged by.
 
-## Covers (spec/history.md §5, spec/sync-compaction.md §1)
-Covering is the join and nothing else: a cover drops a body when it carries every live write of it and the body is past its keep bound, judged per part (`drop_part_for`). Every duty to write a cover (purge on replace, own live bodies, the trigger) only decides who writes one.
-- Per part, not per commit: a creation commit's live parts would otherwise keep its replaced purge-on-replace part, and writers without the right would re-cover it for good.
-- One rule for durable and ephemeral, live or replaced. A live delta's keep bound is its aspect's `live_until`: a kept aspect's current parts are kept history and pay their storage; an unkept aspect's live writes merge into snapshots. Cost: a snapshot cannot give back what it dropped, so a purge that later falls, or a cover that later counts for nothing, restores no live write of an unkept aspect once every holder dropped it (the author keeps its own, below).
-- Out of history a drop needs only a held valid writer's snapshot covering the body (`Engine::drop_from`). The purge right counts only where a promise is kept: purge on replace's duty, deleting at other nodes, purge requests.
-- `covered` judges by the join, with the snapshot's copies under the body's dots stripped first so a differing copy never covers; comparisons are on canonical bytes (a deleted text char survives a join in memory but not in canonical bytes). An expiring delta is covered once the join says so; one not held and not gone is not covered, though the frontier alone would say so.
-- **Frontiers** list the sessions in the state, each covering its counters applied and valid (`snapshot::frontiers_now`): from the held valid snapshots' frontiers on, then held commits while they join without a hole. Why not from counter 1: a commit forgotten once covered takes its range with it, leaving a hole for good. A purged part is passed.
-- **A body not held** (a part a strip left out, never received) drops as covered like a held one: it reads as received and dropped under the cover, covered by tables alone.
+## Covers
+A cover drops a body when it carries every live write of it and the body is past its keep bound, judged per part. Every duty to write one only decides who writes it.
+- Of two equal snapshots at one time only the lower ID covers, or each would drop the other.
+- Covering is judged by the join, on canonical bytes, never by a frontier alone: a snapshot can carry writes past its frontier.
+- A snapshot's frontier lists the sessions in its state, walked from the held snapshots' frontiers, not from the first counter: a forgotten commit leaves a hole there for good.
 
 ### Own live bodies
-A node drops a delta it wrote none of whose writes is dead only under its own covers: another writer's snapshot can later count for nothing (a lowering whose frontier does not list it), and once every holder dropped the write nothing brings it back. Cost: an author holds its live writes until it writes a cover. Replaced bodies drop under any writer's cover.
+A node drops its own live write only under its own cover. Another writer's snapshot may later count for nothing, and once every holder dropped the write nothing brings it back.
 
-### Own replaces (spec/history.md §6)
-A plain whole replace (root reset or register write) is its own cover; it takes two later valid own replaces, so one that later counts for nothing loses nothing. A commit goes only whole (a reader cannot rewrite a blob, so dropping one part would leave it unable to relay the rest). Out of history the author needs no purge right, so a single writer of an `admin` aspect stays flat.
+### Own replaces
+A plain whole replace is its own cover. It takes two later ones, so one that later counts for nothing loses nothing. So a single writer's aspect stays flat without the right to purge.
 
-### Purge on replace (`retention/replace.rs`)
-- One verdict per aspect with held commits (`replace::judge`, a `memo::Verdicts` table read through `Judge`, so every input is a recorded read; acted on at the end of every transaction, `settle_none`): a node that may write a snapshot now (`snapshot::may_snapshot_now`, roles on the current grants at the memo clock; the write's own check at its stamp has the last word) writes a cover from its whole state when a held body under purge on replace is replaced and no held valid snapshot with the right over it covers it. The edit's own body drops under it too, so the aspect holds one snapshot at the writer after each transaction; readers keep replaced bodies until a writer's snapshot arrives. The cover is a `Tx::step`: a failure leaves the body to other writers, is reported (an `uncommitted` notification) and never fails a receive; its verdict, unchanged, is acted on again at the next transaction's end. A body kept to its purge floor goes when the clock passes it (`bounds::cover_due` reads the time through the memo clock: no timer).
-- `replaced` reads deadness from the held writes (`osis_crdt::Held`, notes/engine-retention-dating.md), O(part); debug builds check it against the whole judging state. A body un-merged under an invalid record is not replaced (no snapshot could cover it, and one would be written every transaction).
-- **A cover lasts as long as what it covers**: a snapshot ending at T covers only bodies ending by T. The cover owed for a body ending at T is a snapshot ending at T carrying the state as it reads just before T, written latest end first, so a stream of renewed expiring writes keeps one expiring cover.
-- **No useless covers**: a writer whose snapshot would hold no right over the body owes none while another held valid snapshot covers it; else under a narrow purge set every plain writer wrote a cover per replacement.
-- **Waiting to write** (`MayWrite::Later`: role, minting, setting or keys not here yet): the thing waits in `Indexes::cover_waiting`, a subject of the may-write table (`replace::wake_covers`, notes/engine-verdicts.md): its verdict (`write::may_write_held`) is judged again as what it read moves, so whichever of body, replacement, role, setting and keys arrives last triggers the cover. Memory only: the first transaction after an open settles every held purge-on-replace aspect.
-- Privacy: erased data persists in its body at a writer for no transaction, at a reader until a writer's snapshot arrives, at a node keeping S in a blind store until a right holder next syncs.
+### Purge on replace
+A node that may write a snapshot writes one whenever a held body under purge on replace is replaced and no snapshot with the right covers it (`retention/replace.rs`).
+- The edit's own body goes under it too, so the aspect holds one snapshot after each transaction.
+- A cover ends when what it covers does. A stream of renewed expiring writes keeps one expiring cover.
+- A writer whose snapshot would have no right over the body writes none, or every writer would write one per replacement.
+- Replaced content lasts at a writer for no transaction, at a reader until a writer's snapshot arrives, and at a blind store until a right holder next syncs.
 
-### Forgetting covered commits (spec/history.md §12)
-- A node forgets a content commit or snapshot, ID included, once every part dropped as covered and nothing names a blob of it; else each compacted write left a header for good. A coverer forgotten before a body dropped under it keeps its covers while anything names it (`retention::handed`), so the chain of covers stays whole. A cover that turns invalid or drops other than as covered gives back what it alone covered (`uncover`) until the body is forgotten.
-- Forgetting reads as never having received: a removal frontier cannot list a forgotten commit, so the remover's own cover (spec/validity.md §1.7 List) carries its live writes. Only its writer drops under an own cover (by its header's marker): it stands on its removal, which may fall.
-- **Losses the design takes** (permission changes over inconsistent connections cannot all work out): a cover that reaches a node before a removal naming none of it and then counts for nothing loses the writes only it carried; a cover standing only on an addendum that later falls; a hostile snapshot claiming a sibling's edit without its value. Rejected against them: keeping the previous snapshot (twice every compacted state at every node); a receipt per covered commit (about 50 B per write).
+### Forgetting covered commits
+A node forgets a content commit once every part was dropped as covered and nothing names its blob, or each compacted write would leave a header for good. To a removal it then reads as never received, so the remover's own cover must carry its live writes.
 
-## The compaction trigger (`retention/compact.rs`)
-A writer compacts when what a snapshot would free outweighs `FACTOR` times the snapshot; readers weigh nothing. No randomized delay: concurrent snapshots are covered-equal duplicates.
-- **Counted and dropped by one judgement**: a body counts only where a cover drops it (`retention::drops_as_covered`, never an expiring body) and the snapshot claims its writes, so nothing counted is left after the snapshot. A body a held valid snapshot already covers counts for nothing (it drops with no new snapshot; counted, every redundant copy fired one). Snapshots are not counted as bodies, else two writers compact each other's for good.
-- **A body weighs what dropping it frees**: its delta bytes, its pages and the tree blobs no live state links, plus fixed overheads; a snapshot weighs its encoded state (encoded into a counting sink, keeping nothing). Overcount accepted: a blob a kept body still links counts as freed.
-- **The estimate** gates weighing (which reads bodies and encodes the state): bodies applied since the last weighing that the setting does not keep live, or that left history, plus the tree bytes each join unlinked. A snapshot arriving adds nothing. A validity flip or expiry forces a weighing.
-- **The trigger table** (`compact::judge`, a verdicts table over `Indexes::by_aspect`, notes/engine-verdicts.md) turns an aspect due without a write: its value is whether this node may write it (role, thing, `Indexes::cover_waiting`) and its next live bound (a setting's `keep` until T alone; a role-class body's `ROLE_KEEP` from its own `ts`, the earliest not passed, read from `by_aspect` by `ts`). Come to may write: due through the estimate. A setting's bound passed or a setting letting live bodies go: a weighing. A role-class bound passed: each body passed counts (O(those bodies)). What was acted on is memory, kept by a rollback with the estimates: an act only asks for work, so a rollback leaves extra work, never lost work. When it last acted on a durable aspect's bound passing is a local row (`records::TRIGGER`), so the open's first durable settle counts (or weighs) the bounds that passed after it, while the node was down, in aspects it may write; a row ahead of the clock (set back since) is read and kept as now, counting a bound twice at most. A crash between the act and the snapshot it asks for loses that work, as it does any body counted in that step.
-- **Gaps** (`Est::stops`): a body behind a hole in a session's frontier walk counts for nothing, so a lasting gap costs writes no weighing; filling it continues the walk, counting each body once. Memory only. Rejected: an applied snapshot marking its aspect due (two writers' snapshots set each other off).
-- **Owed weighings**: an aspect due at a node that may not write it keeps an estimate at least due, so it weighs once the trigger table finds it may; at open (estimates are memory only) the table's first judgement owes a weighing of every multi-body compactable aspect the node may not write.
-- A failed weighing of one aspect (cannot encode or fit a blob) costs that aspect alone: reported, weighed again once its estimate grows `FACTOR` past the failure, never per body; the step goes on, since a failed step closes every connection of the node. A store fault fails the step.
+**What this can lose**: a cover reaching a node before a removal that does not list it, then counting for nothing, loses the writes only it carried. Keeping the previous snapshot everywhere, or a receipt per covered commit, was rejected as too costly.
+
+## The compaction trigger
+A writer compacts once what a snapshot would free passes twice the snapshot's size (`retention/compact.rs`). Readers weigh nothing.
+- A body counts only where a cover would drop it, so nothing counted is left after the snapshot. Snapshots do not count, or two writers would compact each other's for good.
+- A running estimate decides when to weigh, since weighing reads bodies. A verdict table makes an aspect due without a write: the node may write it now, or a bound passed.
+- A failed weighing costs its aspect alone and is tried again once the estimate has doubled. A failed step would close every connection.
+
+## When a body was replaced
+A body kept for D goes no earlier than D after the earliest valid write replacing it that the node holds. The date is a function of the held bodies (`bounds::held_date`), never of arrival.
+- A dead write dies at the stamp of the earliest held write that supersedes it and lasts at least as long: the write's own stamp, never that of the snapshot carrying it. A body dates at the latest death of the dead writes it alone holds.
+- **A valid covered drop moves no date of a body in history.** Only arrivals and the clock do.
+- Rejected: dates recorded at arrival (replays and late flips then disagree), and dating by the superseder the state holds now (a register changing often would keep its old bodies for good).
+- Only aspects whose setting keeps history are dated.
+- Other nodes' copies are deleted `MAX_DRIFT` later, once every clock agrees.
+
+### Rows
+Each replaced part on a dated aspect has a row, and the aspect's held writes are kept in pages (`osis_crdt::PagedRows`) from its first death, so a restart dates nothing. An early date drops a body still in history and a late one only keeps storage, but rows must be exact: debug builds compare them with rows built from nothing.
+
+### Leaving history
+Bodies of an aspect leave in the order they were replaced, so each aspect keeps a cursor. The clock wakes the node at the first place past it, and a setting change walks only the places it moves (`leaving.rs`).
+
+## The setting
+A body is in history only while every setting in force since its replacement kept it. So leaving history is final, a late longer setting keeps only what was still in, and shrinking acts at once. Everything reads the setting through `history::of`.
+- **Purge on replace goes by when a write was written**, not replaced: the stamp is fixed, while the replacement date depends on what a node holds. Nothing carries from one setting to the next, so a node must hold the purging setting itself.
+- **Old settings are kept** while a body could have been replaced in their time, oldest dropped first, so the timeline has no gap. One hole is left: issues/diverged-while-held.md.
+- Purge rights, `final` and the default expiry are the writer's defaults, not validity rules: a commit is valid with what it carries.
+- **Signals** are in no state, so nothing covers them. They count as replaced when written and go at their keep bound.
+
+## Gone writes and leftovers
+An expired or purged write has no effect on the read. It is removed from every held body and every arriving copy, by one strip over one list (`leftover.rs`).
+- A body that still holds others' writes is kept as its **leftover**: a body for reads, none for sync.
+- When a purge falls, a part whose own writes were gone counts as never received. A part stripped only of copies is **short**: read as held and fetched again whole. Making it missing would lose the other writes.
+- Expiry is the one removal done in place, when no snapshot may carry the write and nothing it had replaced comes back. Everything else rebuilds the aspect.
+
+## Purge requests
+- A request needs its right along the path it states, judged at its own time (notes/deletion.md). Requests are listed before their commit joins, so a later delta is purged on arrival.
+- **After a purge of a replacing write, a node that had dropped the old value may owe a snapshot**, as it takes no copy of that body again. Hence spec/overview.md's "once a writer of that data has synced".
+- Items name a commit by time and source, so a node that forgot its header still finds the copies. Who may purge comes from each snapshot's word, read at its narrowest: a lie can block a purge, never widen one.
+- A part that is pending loses its purged writes too, once its thing's record is held.
+
+## Undo
+Every part an undo would restore or revert must be kept by the setting at the undo's time (`undo/`), so no node's compaction changes the answer. An untyped write with no history blocks undo there until a kept snapshot follows; lifting that needs writes to record what they overwrote.

@@ -1,4 +1,4 @@
-//! When bodies leave history, as events (spec/history.md §3 The setting; notes/engine-retention-history.md
+//! When bodies leave history, as events (spec/history.md §3 The setting; notes/engine-retention.md
 //! Leaving history). Bodies of one aspect of a thing leave in the order they were replaced, so each such
 //! aspect keeps the bodies in replaced order and a cursor: every place at or before it is out of
 //! history (`Indexes::leave_from`). Where the cursor stands is a verdict (`judge`, a table of

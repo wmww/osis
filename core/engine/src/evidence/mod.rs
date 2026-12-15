@@ -1,4 +1,4 @@
-//! The evidence a unit requires (notes/evidence-derivation.md; spec/validity.md §3 Evidence
+//! The evidence a unit requires (notes/certificates.md; spec/validity.md §3 Evidence
 //! of a commit, Evidence of a unit). The engine keeps one over its held
 //! set (`kept`), which `sync/certified.rs` reads.
 //!
@@ -8,7 +8,7 @@
 //! where it can shrink it. `from_scratch_counted` is the same closure from nothing. Generic over the thing
 //! (`T`) and commit (`C`) types, a test world's as well as the engine's.
 //!
-//! The closure (E1, notes/evidence-derivation.md, The rule): a member brings every held grant write on each
+//! The closure (E1, notes/certificates.md, The rule): a member brings every held grant write on each
 //! edge of its stated paths and on each edge it writes, whatever their validity or order, and every
 //! held closing part of each such edge's holder.
 
@@ -82,7 +82,7 @@ pub enum Reason<T, H = T> {
     Grant(Edge<T, H>),
 }
 
-/// Work done, by kind (count tests: notes/evidence-derivation.md, Incremental).
+/// Work done, by kind (count tests: notes/certificates.md, Incremental).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     /// Atom counts moved (a body's edges in a unit).

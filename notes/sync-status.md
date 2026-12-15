@@ -1,51 +1,31 @@
 # Sync: status
-> Summary: osis-sync's `status` module beyond its doc: held elsewhere, lacking counts, stranding, caught up, `wait`, costs.
+> Summary: osis-sync's `status` module: when a commit counts as held elsewhere, caught up and complete passes, waits, when a node is stranded, when its own removal is out.
 
-Spec: spec/sync-status.md. Model: core/test/tla/net/NetStream.tla (`Synced`, `CaughtUpHolds`). Code: the module doc of core/sync/src/status/mod.rs (principle, what it keeps, read when asked in O(sources of S)). Overview: notes/sync.md.
+Spec: spec/sync-status.md. Shape: the module doc of core/sync/src/status/mod.rs.
 
-**Principle:** status says only what is true now, per unit, of the sources connected now; nothing is synced with nobody connected, and no word of a peer counts until its stream showed it.
+**Principle**: status says only what is true now, per unit, of the sources connected now. No word of a peer counts until its stream showed it.
 
-## What it owns, beyond mod.rs
-- **Held elsewhere** is a durable row per entry beside it (`Store::set_elsewhere`), so it goes with the entry and recording it moves no reader of the entry (deposits' judgement reads the entry). A source showing or reporting an entry is recorded whatever read's verdict on the commit: status's own reading (`unheld`, `wait`) counts a may-hold or must-not-hold commit held at once, but a timed loss reads the rows alone (`life::Hears::timed_heard` through `leave::own_elsewhere`), since a node that lost access may log none of its own commits, so its verdict says nothing of them must be held (spec/sync-status.md §2 By a source's report).
-- An own commit's entries under S are the entries of S holding a blob the engine's `commit_blobs(c)` names (both stamped).
-- **What no other node may hold** (`Ground::others_hold`, `Engine::others_may_read`): a thing unit's sources are stubs wherever its thing's other holders hold below read, and a stub takes role entries alone, so an own write there would wait for good: with no other reader on the rosters it counts held (the kept unit still waits for the blind store's stream). Nothing is recorded held elsewhere by it, so a timed loss or a leave never reads it.
-- A source that left since the last settle still counts by where it stood as it left (`Moved::Left`'s `LeftAt`) and by what its record's stream showed: a source that reports a position and closes S in one step still counts by that report.
-- **Lacking counts** per (S, record of a source keeping S in a blind store) are kept across its connections, by the record's rows, the connection read only for an entry they do not show.
-- `wait(Thing(t))` covers the engine's `carrying(t)`: t's own units and those of the sync units holding it, read or kept in a blind store.
-- `wait` is a verdict asked afresh at each step over status now: sources from opens' members on connections up now, caught up and lacking from streams' rows, held elsewhere from those rows and the durable mark (which only ends a wait). It keeps nothing of its own, so a wait that never ends with nothing due is a stall on the delivering side, not in the wait: a decision there (a want, a redelivery, a statement of members) that was judged once and not again when an input moved. Look there first; never end a wait on what is not held.
-
-## State
-As read's (notes/sync-read.md, State): what status follows of a peer is the record's (its members of S and their class), kept across connections; caught up, full, reported positions and `until` are the connection's. Nothing durable but the elsewhere rows and pass starts (`Z/p/`), so a restart changes nothing a user sees. A hostile reader can only claim positions, counted for held elsewhere (spec/sync-status.md §2). Seams `status::Net` and `status::Ground` let core/sync/tests/it/status.rs run it on a fake.
-
-## Self-removals
-`removal_done` judges whether a self-removal is out (spec/keys.md §15 Own self-removal); the waits come from `Engine::waiting_removals` (notes/engine-lost-access.md Self-removal drops), held elsewhere or no peer to wait for is `Ground::waited` (`Opens::waited` with `own` false: a peer proving this node's node thing, or one the rosters give no role on S's thing, never counts), every leaver holding it is `Ground::leavers_waited`, and `Engine::removal_done` drops each thing lost that no other waiting removal is behind.
-- Other nodes holding S through the thing that leaves (an account's other nodes) leave by the same commit and are waited for as leavers until each holds it: staying holders share S with them no more once they hold it, so only a leaver tells another. They never wait on each other for good: a peer seen holding it is done, and one that dropped S shares it no more (roles-model `leave`, controls `-held-bar`, `-no-idle`).
-- `by_commit` is a plain map: a pair leaving it leaves `held_pairs`, which the judgement reads per (S, commit).
-- Own commits come by pair (`Engine::own_feed`, each pair read as it stands with `own_has`), so one more own commit costs one pair, never the S's set.
-
-## Stranded
-The rule is mod.rs's (`judge_strandings`: first judged at heard out with the engine's word, the report from `Engine::stranded`; it lasts while the engine's word does). The judgement reads the engine's word first and S's sources only where it could strand S, so a reconnect judges no other S. A first judgement takes a pass place and wants a pass after it (`unsettled`); `strandings` (all judged) drives the Stranded messages, the settled ones status, waits and the notification. `SyncStatus::stranded` is settled or unread's stranded; `settling` keeps `synced` false meanwhile.
+## Held elsewhere
+A durable mark beside each entry, set when a source shows or reports it.
+- Where no other node may hold a write (every other holder of the thing has less than read), it counts as held. Otherwise a one-person account's home would hold every wait for good.
+- A source that reports and leaves in one step still counts.
+- Not counted: a body a source dropped under a snapshot before showing it (issues/sync-unbuilt.md).
 
 ## Caught up and passes
-- **Caught up**: streams' `caught_since(conn, s)` gives the place (`Streams::pull_seq`) of the Pull the last reply answered, so a Pull answered moves only the passes. Two stamped parts: the connection's (`caught`, `SN_rearm`) and S's (`busy` per (connection, S), notes/sync-streams.md, Reports and caught up). One unit's traffic moves only its own key, so a commit judges one S's stranding, not every S shared on the connections its stream crosses. `track` keeps both: O(members busy there and events logged since its last read of the log).
-- **A complete pass** reads `caught_since` against its start and asks `Streams::pull_again`. Opens lists `records_holding(store, s)` at a pass's start only.
-- **Wants**: the engine's `pass_wanted(s)` (notes/sync-facade.md), leave's (`Leave::passes_wanted`, notes/sync-leave.md) and read's (`Read::passes_wanted`, notes/sync-read.md Outside S), merged by `Ground::module_passes`, all by pass place. A new want past a pass under way queues at most one more pass of S.
-- A pass's place (`Engine::begin_pass`) is one count with role arrivals from elsewhere, so a pass begun before an arrival never counts after it, whatever the clock reads; kept per S (`Status::passed_since`, for leave and read). Its row goes with S leaving the sync set unless another module wants its pass: leave's release of a thing that left the node closure waits on a pass of each unit that carried it, which may have left too.
-- **Across a restart** (mod.rs: the deadline from the row; `Ground::passes_begun`): every pass with a row begins again, wanted or not. Rejected: the deadline on the wall clock itself, judged by the latest reading: a wall clock frozen or set back while running holds the pass until it catches up. One begun again takes a new pass place, so it counts for every want from before the start: read re-judges at each start with its want at the place then (its waits are in memory), and a pass noted at its first place would never count for those, holding read's log for good. A want that arrived between the first start and the stop is served by that pass's remaining wait, short of a full `PASS_WAIT_MS` (the 0 end: a decision may miss what only an away peer holds).
-- Its end is told back by `note_complete_pass` only while the engine wants a pass of S, then `upkeep` on S's thing (`unit_thing`): the engine re-seals and adds history once every unit of that thing had its pass (spec/keys.md §14 Complete pass). A pass only leave or read wanted is not told: it would run those duties with no cause of the engine's.
+- **A complete pass**: every source caught up since it began. Peers with a record that are away are waited for up to `PASS_WAIT_MS`. With no source it waits only on those.
+- A pass's place is in one order with arrivals, so one begun before an arrival never counts after it, whatever the clock says.
+- After a restart every pass begins again, with what was left of its wait.
+- Its end runs the engine's duties (re-seals) only where the engine wanted the pass.
 
-## Readings
-The spec's words are spec/sync-status.md §1-§2. Why a unit held by no other node holds no wait: a one-node account's home, whose sync unit carries everything it holds by strongs, would hold every wait on a thing for good; read by the engine's `others_may_hold` (S kept in a blind store, or a holder of S's thing not held only by this node's own things: a thing with a key of its own that is not an own thing, or one some such thing holds).
-- `wait` does not use `Opens::waited` (what leave and life read): a redeemer's first contact has no record before its dial completes, so the wait would end before the data came. The caller's timeout bounds a wait; a wait on a thing runs to its timeout while one unit carrying it some other node may hold is unconnected.
+## Waits
+`wait` asks afresh at each step and keeps nothing. So one that never ends with nothing due points at the delivering side: something judged once and not again. Never end a wait on what is not held.
 
-Kept in code only:
-- Lacking applies to sources keeping S in a blind store (a reader re-encrypts and judges what it keeps), counted as the stamped entries here its stream did not show (deposits offered are not counted).
-- The heard-out half of a pass is "every waited source caught up since it began" (with none: vacuous), so a pass with no source waits only on its records and, while any, the peers to be waited for on S (`Opens::waited`, own nodes counted: a unit just joined waits for its other holders). A full or refusing source is not waited on in a pass.
-- Stranded is per S (unread's for S kept in a blind store, `strandings` for S read).
-- `wait(All)` is every S held; a wait whose scope holds a stranded S answers `Waiting::Stranded`, which the osis API fails `Stranded` naming the S's owners (notes/api-design.md).
+A wait on a thing runs to the caller's timeout while some other node may hold a unit carrying it and is not connected.
 
-## Costs
-A lacking count is taken again whole, O(S's stamped entries), at each change of what that source showed or of S's entries (issues/derived-state-recomputed.md).
+## Stranded
+The engine says whether this node can read what it should. It counts as stranded once a pass begun after that was first judged has ended.
 
-## Not built
-issues/sync-unbuilt.md (status): covered by a snapshot at a source (spec/sync-status.md §2: a body a source dropped under a snapshot before showing it never counts, an under-claim).
+## Self-removals
+A node that removed itself keeps syncing until the removal is out (spec/keys.md §15). Other nodes of the same account leave by the same commit, and are waited for until each holds it: those who stay no longer share with them, so only a leaver can tell another.
+
+Costs: a store's count of lacking entries is taken again whole at each change (issues/derived-state-recomputed.md).

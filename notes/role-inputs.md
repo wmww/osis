@@ -40,7 +40,7 @@ Fits notes/engine-verdicts.md: each judgement is a function of stamped container
 
 **Serving.** Keys reach readers through public key records: current key commits, snapshots among them (spec/sync-judgement.md §2). Stubs serve role entries as held and role snapshots. Nothing served reads a role commit's own parts beyond its own body.
 
-**Retention.** A role-class delta, live or replaced, is kept at least `ROLE_KEEP` (live: from its own `ts`; replaced: from its replacement), then drops under any held valid covering snapshot but for the two keeps above (spec/history.md §3, §4 Kept for keys; notes/growth.md, Bounded by design). The state's own growth (history boxes O(R²), box and keyset tombstones, names) is in notes/growth.md.
+**Retention.** A role-class delta, live or replaced, is kept at least `ROLE_KEEP` (live: from its own `ts`; replaced: from its replacement), then drops under any held valid covering snapshot but for the two keeps above (spec/history.md §3, §4 Kept for keys; notes/growth.md, Grows with what is held). The state's own growth (history boxes O(R²), box and keyset tombstones, names) is in notes/growth.md.
 
 
 ## Properties

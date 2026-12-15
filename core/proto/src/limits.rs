@@ -1,7 +1,7 @@
 //! Protocol version 1 limits and the sync side's node policy (spec/wire.md §2), and the
 //! per-message caps and decoder limits of spec/wire.md §11-§12. Format constants live in
 //! `osis_base::format`; a value here is the spec's, so its 0/∞ case is the spec's (spec/wire.md
-//! §2, notes/arbitrary-values-table.md).
+//! §2, notes/arbitrary-values.md).
 
 pub use osis_base::format::{MAX_BLOB, MAX_MESSAGE, MAX_OBJECT_DEPTH, MAX_VALUE_DEPTH};
 

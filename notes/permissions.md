@@ -3,7 +3,7 @@
 
 Principle: **a small set of concepts that compose**: hierarchical; keys for nodes, holders and other scopes; private keys wrapped to a target to grant access; a set of things shared with a changing set of holders managed in one place; nested holders (tess -> tess-human, tess-agent) possible but not baked in. UX vocabulary stays familiar: admins, editors, viewers. Roles live on grants, never on references.
 
-Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/purge-model.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; forks: notes/forks.md.
+Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/deletion.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; forks: notes/forks.md.
 
 ## Concepts
 - **Terms** (spec/permissions.md §1.1): roles are given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
@@ -31,7 +31,7 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 - **Shared holder** (spreadsheet): one thing is the mint admin of everything, all writers edit everything, removal by the frontier rule.
 - **Root thing**: a minimal root thing whose admins are a few accounts; an organization's shared spaces, chats and docs are minted with the root, or a thing minted with it, as admin. Root admins can remove anyone below; a departing founder is an admin removal; a shared space can shed the account that minted it.
 - **Shared tag** (notes/tags.md): the tag is a holder; things keep their record and each gets a grant for the tag (a few KB of secrets per thing, a lazy rotation per thing per roster change), sub-tags get the same grant so rosters nest; writers may also mint things with the tag as admin. Per-holder grants on each thing do not work: entitlement puts a thing under the tag's unit only when the tag may read it.
-- **Chat**: notes/chat.md. **Realm**: notes/realms.md.
+- **Chat**: notes/chat.md. **Realm**: notes/tags.md.
 - **Participation needs write**: anyone who posts under a unit stamps with its write key, so a shared space's participants are writers of the space's thing; what they write is bounded by entitlement and their grants; a writer removing a strong releases what only it held (spec/sync-set.md §3).
 
 ## Public content

@@ -585,7 +585,7 @@ fn removal_of_one_entry_of_a_key_kills_it_alone() {
 /// overwrites it again; node 3 gets the two overwrites in either order. The entry was replaced
 /// by node 1's write (spec/history.md §1 Replaced at), so in either order it is judged replaced then and is
 /// told leaving history an hour after it, never earlier and alike in either order (its row is
-/// its replaced-at: notes/engine-retention-dating.md Rows).
+/// its replaced-at: notes/engine-retention.md Rows).
 #[test]
 fn overwrites_in_either_order_never_tell_early() {
     let at = |first_later: bool| {

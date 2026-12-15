@@ -1,69 +1,44 @@
-# Data model and serialization: rationale
-> Summary: Why spec/data-model.md is as it is (tids, CBOR profile, large values, AK grammar, closures), the schema DSL in osis-schema, storage layering, rejected options.
+# Data model and schemas: rationale
+> Summary: Why spec/data-model.md is as it is (tids, CBOR, large values, aspect keys), the schema language, and traps in osis-base and osis-schema.
 
 ## Tids
-- Self-certifying tids bind a thing to its mint admin so nobody can publish a competing creation. The nonce keeps a bare tid from revealing its mint admin and seeds the dedup secret. A reference carries the bare tid (inside a strong or weak); the record is checked only when the thing's data arrives.
-- Created only by the tid generator (takes the mint admin; nonce from system entropy) or by parsing. No collision checking. In Rust: a wrapper around a private u128. Uniformly distributed, so hashing a tid is free.
-- Margin: a second record for a given tid costs 2^120; for any of N known tids 2^120/N (N = 2^30: 2^90 hashes, roughly $10^8–10^9 at Bitcoin-ASIC efficiency in 2026, far more on GPUs). Below Bitcoin addresses (160 bits), above retired Tor v2 names (80 bits). Adequate, not generous.
-- A crafted collision pair (2^60, about $10^4 on rented GPUs) can be replayed against every node, hence "keep what we have, notify, never panic"; both records of such a pair are the forger's own. Panic only if the local generator produces a tid the node already holds.
-- Storage: the mint admin kept as an index into a local table of known things.
-- Rejected: key inside the tid (256 bits); bare tid plus mint admin told by the source node (unverifiable); (mint admin, local id) pairs (about 240 bits displayed).
+- A tid commits to its mint admin, so nobody can publish a competing creation. A nonce keeps a bare tid from revealing that admin.
+- Margin: a second record for a given tid costs about 2^120 hashes, or 2^90 for any of 2^30 known tids. A crafted pair (2^60) can be replayed against every node. Hence: keep the record held, notify, never panic.
+- Rejected: the key inside the tid (256 bits); a bare tid with the mint admin told by whoever sends it (not verifiable).
 
 ## Values and CBOR
-- CBOR: IETF standard, deterministic profile exists, tags cover osis types, diagnostic notation lets generic tools print any value. DAG-CBOR only allows string map keys. dCBOR's numeric reduction encodes 1.0 as 1, erasing the int/float distinction. Floats are always 8 bytes so a float's bytes are its bit pattern.
-- Names never go on the wire: a value without its schema prints with numbered keys.
-- New types are tags, because a major-type-level construct would need a format version bump.
-- Strict decoding means bytes are hashed and stored as received, never re-encoded; important for multi-GB blobs.
-- No serde on the wire: generic serde CBOR backends do not sort keys, enforce shortest heads or 8-byte floats, or reject non-canonical input, and serde's data model has no sets, tags or tids. Own encoder/decoder for `Value` (a few hundred lines). A serde layer converting app types to and from `Value` is an optional convenience.
-- Cycles are not allowed; alternatives: tids of things with the same aspect, or a map whose values reference other keys.
-- `any` is the raw value: struct and `map<int, T>` share an encoding, merge state tells them apart anyway, and a struct held in an `any` slot reading back as a map is the only loss. Its merge encoding follows the value's kind (spec/crdt.md §3.1), so a map in an `any` position merges per key and a string merges as a register; different kinds over time meet as slots. Rejected: an enum with one case per kind (eleven case IDs and a tag per node for a distinction that only matters for values held atomically).
-- Set elements and map keys are atomic: choose `map<K, struct>` over `set<struct>` when parts of an element should be editable.
+- Strict deterministic CBOR: bytes are hashed and stored as received, never re-encoded. Floats are always 8 bytes. New types are tags, so they need no new format version.
+- No serde on the wire: its backends do not enforce canonical form, and its model lacks sets, tags and tids.
+- A value carries no names: without its schema it prints with numbered keys.
+- Set elements and map keys are atomic. Choose `map<K, struct>` over `set<struct>` where parts of an element are edited.
+- Cycles are not allowed inside a value. Use tids, or a map whose values name other keys.
+- **`any` is the raw value**: it merges by the kind of value held. A struct there reads back as a map.
 
 ## Large values
-- Two mechanisms, one chunker: large composites page their merge state (spec/crdt.md §8); large atomic values chunk into link trees (spec/data-model.md §6).
-- Random chunk keys are required by the no-fingerprint rule (a content-derived key makes a retained blob ID a fingerprint), so equality of large values is by keyed content hash (spec/crypto.md, Nothing guessable). Dedup is by reuse from the current tree (notes/local-store.md).
-- Whole-value access is always allowed, streaming also; whether the API exposes links or a separate abstraction is an implementation question.
-- Implementation (osis-blob `chunks`, `tree`): the writer knows the declared length up front, so inline vs link is decided before any byte (no buffering above the threshold). Equality by content hash lives in `osis_base::Value` itself, so every crdt and schema comparison (set read and ops, map keys, register diff) follows without special cases.
-- Reuse checks: an old chunk is reused only if held, intact (blob ID, decryption, equal plaintext) and kept by the re-encryption rule; a node only if its blob is kept and its children are exactly the old node's (otherwise a fresh node over the reused children). Missing old blobs (lazily fetched) are simply written afresh: reuse is an optimization, a fresh encryption is always valid. Pages are never reused.
-- Tree nodes carry a plaintext length per link (spec/wire.md §6), so any reader seeks in O(depth) fetches with no local index (`TreeReader::seek`, the root node kept across seeks; a seek inside the chunk held moves without fetching). Rejected: a local rebuildable length index (the first seek on a tree never read locally would be O(offset)). Lengths sit inside the encrypted, Padmé-padded node, so a node keeping it in a blind store learns nothing new (chunk blob sizes already bound chunk lengths). The node hash covers them: a content hash pins every length, so equality by content hash, reuse and edit matching never meet a liar tree posing as an honest one; a reader still checks every length on its path (a writer can publish a liar tree under its own hash), never sizing a buffer from one, and parse rejects a level-k length above `512^(k-1) · CHUNK_MAX`.
-- Reuse also serves list `edit`: an item the list lends (by content hash: the links at the edit's window when the read matches base there, else any it holds) keeps its link; `base` items become hash-only links so they match the list's read (notes/engine-paged.md Large values).
-- Node (osis-engine `engine/large.rs`, `engine/blobs.rs`; osis `large.rs`): the write path chunks large registers, blobs, strings, set elements and map keys; pages are fetched before their commit applies; the API offers `stream`, `len`, `set_stream`. A `set` over a large value reuses the current tree's chunks, so an edit writes and logs O(change) (notes/engine-paged.md, Large values).
-
-## Wire choices (spec/wire.md)
-- Tags 1617-1621 sit in the IANA registry's unassigned 1401-18299 block (checked against the registry); every tag >= 256 costs a 3-byte head, so no cheaper choice existed in the allowed range. Registering them is optional.
-- A reference is a tag per kind, not one tag with a kind field: each kind costs nothing beyond its tag, and a decoder or index tells a strong from a weak by its head alone.
-- The creation record is a struct value so `created.0` stores exactly the hashed bytes. A link key derives its nonce from the seed, so the link alone names the link key's tid.
-- Tree-node content hashes cover their children's hashes, not the bytes below: an edit rehashes one path (O(change)), while covered-bytes hashing rehashes up to the whole value per level. The root stays a function of the value's bytes, so equality by content holds. Nodes close on a content-hash byte (prolly-tree style) so an insert does not shift every later node.
-- `MAX_BLOB / CHUNK_THRESHOLD = 64`: 128 KiB keeps ordinary documents inline; 8 MiB blobs fit one protocol message and browser memory.
-- Value depth 64, any object 512: bounds decoder recursion; deeper app values are refused at write.
+- Two mechanisms share one chunker. Large composites page their merge state (spec/crdt.md §8); large atomic values become a tree of chunks (spec/data-model.md §6).
+- **Chunk keys are random**: a key derived from content would make a kept blob ID a fingerprint of deleted content. So equality goes by a keyed content hash, and dedup by reuse from the current tree.
+- Reuse is an optimization only: an old chunk is reused if held, intact and not due to be encrypted again. Pages are never reused.
+- Each tree node carries its children's plaintext lengths, so a reader seeks without a local index. A hostile tree can lie about them: check each on the path, and never size a buffer from one.
 
 ## AKs
-- Grammar: spec/data-model.md §2 (Markers). Examples: `name.0` (core), `contact:names.0` (first-party), `:<tid>:foo:bar+^.1` (an app's, ephemeral and admin-only), `call:ring+~0` (an ephemeral signal). A string on the wire, readable in diagnostics, whose structure is a grammar; markers are positional reserved characters, never substrings; one spelling per key (the version always written, no leading zeros, fixed marker order `+^` then `.` or `~`). The markers sit before the version so a key reads name, kind, version (`osis_app:open+^.0`, `call:ring+~0`). The version is a standard, not a codegen convention: same tid and name segments with a higher version is the successor, usable without any schema.
-- An AK is name segments plus a version, nothing else: no separate namespace, schema ID or schema revision. A breaking change is a new version; additive evolution within a version needs no marker (open structs, unknown cases read as absent). Core keys are the only one-segment keys without a tid (`name.0`, `roles.0`).
-- Ephemeral, admin-only and signal are markers, not schema flags, so any node judges them from the key alone (no schema needed, no wire bytes): `^` is judged by validity like the role-class aspects. Presence is not a marker: it is an ephemeral value with an expiry its author refreshes (notes/ephemeral.md).
-- Collisions: no registry (a file in this repo claimed by PR would be cheap; none is needed yet). First-party AKs live in this repo (`contact:names.0`); other apps' start with a tid their developer administers. Nothing on the wire names a schema and no machine mapping from AK to schema exists, so a collision is never prevented and shows only as typed-read failures where the types differ; the writes merge like concurrent writes (spec/versioning.md). A node types an AK by the schema it holds for it: the engine keeps one per app AK (`Core::schemas`: the highest revision registered or written with, an equal one registered again replacing it, so a stale app never downgrades it; a session's `Osis::aspect_key` uses its own newest registration), and no app schema declares a core AK.
-- Codegen is the one writer of the strings: app code uses generated constants, each checked at build time (`Aspect::new` calls the `const fn` `Ak::check`).
-- Markers carry meaning, each independent, for every key, typed or not (no schema flag): `+` ephemeral (`Ak::ephemeral`: where writes go), `~` in place of the `.` signal (`Ak::signal`: no current value), `^` admin-only (`Ak::admin_only`; `write::required_role`, spec/validity.md §2.2). Every code path asks one of them, never a combined class. A node decides storage class from the key alone: a writer refuses a mismatched commit (`commit_in`, `Misuse`), a receiver drops the part (`apply::examine`), both by `apply::fits_class` (`+` matches the commit's class; a `+~` part is in no content commit, it travels relay-only). A signal without `+` goes in durable content commits; its part is in no snapshot (`apply::fits_part`), and a writer refuses a fire its thing's setting keeps no history for. `Ak::markers_of` reads all three from a key's text tail (`RawKey`'s keys are text).
-- Generated constant names: the AK's name segments joined by `_`, upper-cased, the first dropped when every key of the schema shares it, `_V<n>` appended for a version above 0 (`note:last_opened.0` -> `LAST_OPENED`); not injective (`a:b_c.0` and `a_b:c.0`, `x:y.1` and `x:y_v1.0`, keys differing only in tid or markers), so codegen refuses a schema whose names collide (also with `SCHEMA`).
+- An aspect key is name segments, markers and a version. Nothing on the wire names a schema. A breaking change is a new version; an additive one needs no marker.
+- **Ephemeral, admin-only and signal are markers in the key**, so any node judges them without the schema. Code asks one of `Ak::ephemeral`, `Ak::admin_only`, `Ak::signal`, never a combined class.
+- There is no registry. First-party keys live in schema/; other apps' keys start with a tid their developer administers. A collision shows only as a typed read that fails.
+- A node types a key by the highest schema revision registered for it, so a stale app never downgrades it.
 
-## Core schema
-Not every node record is an aspect: a node's last sync is its own local record, and stranded reports go over connections (spec/sync-status.md §4 Stranded), so neither has a core AK.
+## Schema DSL
+Hand-written parser in `core/schema/src/parse.rs`; a worked example covering most of it is core/schema/tests/example.osis.
+- `[modifiers] [ephemeral] [admin] (aspect | signal) <ak>: <type> [succeeds <ak>];`. The key is written in full as on the wire, and the keywords must agree with its markers: they are there for readers who do not know the grammar.
+- Versions of one name succeed each other by number. `succeeds` is for renames.
+- Modifiers: `synthetic`, `guaranteed`, `purge_by(..)`, `expires(..)`. What history keeps is each thing's setting, never the schema's.
+- Field and case numbers are explicit and never reused (`reserved`).
+- Generated constant names are not unique for every pair of keys, so codegen refuses a schema whose names collide.
+- No output of codegen is tracked: core/osis/build.rs generates it, and osis's `it` tests exercise it.
 
-## Closures
-Nothing belongs anywhere by its mint admin: an app writes each strong (spec/sync-set.md §2 Minting a thing). A thing may sit in several closures (a spreadsheet cell under both its row and its column).
-
-## Schema DSL (`*.osis` files; implemented in osis-schema)
-Rust-like syntax, hand-written recursive-descent parser (no parser libraries); grammar in `core/schema/src/parse.rs`. Two passes: the first collects items, the second types field defaults against the then-known types. `///` docs attach to the next item (type, field, case, aspect), `//!` to the schema, and are kept in the schema value. Errors carry file, line, column; validation errors point at the item. No `load_schema!()` proc macro (compile time; codegen covers it).
-A worked example covering most of the DSL: the test fixture core/schema/tests/example.osis. Real schemas: schema/.
-- File: `//!` docs, then `revision N;` (the publish counter, for people and tools), then items: `type name = T;`, `type name<P, ..> = T;` and aspect declarations. `=` is "is", `:` "has type".
-- Aspect declaration: `[modifiers] [ephemeral] [admin] (aspect | signal) <ak>: <type> [succeeds <ak> | (<ak>, ..)];`. The AK is written in full as on the wire, and the keywords must agree with its markers (`ephemeral admin aspect osis_app:open+^.0`, `ephemeral signal call:ring+~0`); a mismatch names the key the keywords need. The keywords say what the key's markers mean to a reader who does not know the grammar; the key stays the one spelling used everywhere else. The lexer reads an AK where a name or `:` run reaches `+`, `^`, `.` or `~` and a digit (taking stray markers after the version too, so `x.0^` fails as an invalid AK); the validation checks its grammar.
-- Versions of one name are declared in ascending file order; a higher one succeeds the lower ones by its version alone, so `succeeds` names other names only (renames). A change of markers takes a new version (spec/data-model.md §2).
-- Modifiers (before the keywords, any order, each once; a long list may go on its own line): `synthetic`, `guaranteed`; `purge_by(writer | author, admin)` (either order; absent: admins alone, which is unnamed, so `purge_by(admin)` is refused); `expires(<duration>)`. What history keeps is no schema's: each thing's admins set it (`retention^.0`, spec/history.md §3 The setting). Durations `250ms`, `10s`, `5m`, `12h`, `30d`. Trailing commas everywhere.
-- Fields `name N: type [= default] [succeeds N | (N, ..)]`, cases `name N [(type)] [succeeds ..]`, `reserved N | (N, ..)`; numbers explicit, unique, in any order. `reserved N:` starts a field named `reserved`; in an enum `reserved` always starts a reservation, so no case is named `reserved`.
-- Default literals: numbers, strings, `0x` bytes, `true`/`false`, case names with optional `(payload)`, `[..]` for lists and sets, `{k: v}` for maps and structs (fields by name or ID; omitted fields take their defaults). A tid default is its text form.
-- Validation: names resolve with the right arity; IDs unique, never both declared and reserved; `succeeds` names an ID of the same struct/enum; wrappers (`counter`/`max`/`min` of int or float only, `text`, `markdown`) never inside set elements or map keys (also through named and parametric types); named types must reach a structure (`type a = a;` fails); defaults typed; core AKs (one name segment, no tid) only in the core schema; no `purge_by` on an ephemeral key, no expiry on an ephemeral signal.
-- Schema value (spec/data-model.md §10): every field written, `none` included, docs included; the meta-schema is `schema/meta.osis`.
-- `creation` is the one struct the type system cannot express (fields 0 and 1 exclusive): typed keys read `created.0` through `CreationRecord` (`Codec::CHECKS_ITSELF`).
-
-## Storage
-Backends (memory, redb file) keep a simple storage API and hold ciphertext only; sync, conflict resolution and listeners live above them (notes/local-store.md).
+## osis-base and osis-schema traps
+- **`Ord` equals the order of canonical bytes**, so sorted maps and sets are canonical by construction. The exception is links: `Eq`, `Ord` and `Hash` compare a link by content hash only. Compare `Link` structs where identity matters.
+- `ValueMap` and `ValueSet` are sorted vectors: collect a big one, do not insert at random.
+- No value is a bare tid: references are `Strong` or `Weak`, and `Tid` has no `Codec`.
+- An unknown CBOR tag is not an error. It decodes to `Value::Unknown`, and only a typed read of it fails.
+- Links stand only where the type takes one. Elsewhere a read fails as `Mismatch`.
+- `osis_base::memo`, `costs` and `testenv` are doc-hidden infrastructure for the layers above.

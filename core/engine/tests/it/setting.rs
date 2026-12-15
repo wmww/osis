@@ -778,7 +778,7 @@ fn two_admins_at_one_stamp_ordered_by_key() {
     assert!(seen.contains(&true) && seen.contains(&false), "{seen:?}");
 }
 
-// notes/engine-retention-dating.md When, spec/crdt.md §4.8 When: a write dies at its superseder's own
+// notes/engine-retention.md When, spec/crdt.md §4.8 When: a write dies at its superseder's own
 // stamp, read from any held body holding it. x1 is replaced by x2 and x2 by x3, each kept 10
 // minutes; a snapshot taken between x2 and x3 carries x2, and x2's body drops under it once out
 // of history: x1 still dies at x2's stamp, read from the snapshot, so its listing and keep stay
@@ -831,7 +831,7 @@ fn a_body_leaving_redates_what_it_replaced() {
 /// Drops, in `order`, each held body of `(d, a)` that `s` covers once its keep-at-least bound
 /// allows (`Engine::drop_from` on the node's clock, as node-sync does), and checks after each
 /// drop that every commit in `watch` still held is listed and kept (in history: its keep bound
-/// ahead of the clock) as before (notes/engine-retention-dating.md Invariant). Returns the
+/// ahead of the clock) as before (notes/engine-retention.md, When a body was replaced). Returns the
 /// bodies dropped.
 fn drop_allowed(p: &mut Peer, d: Tid, a: &str, s: CommitId, order: &[CommitId], watch: &[CommitId]) -> Vec<CommitId> {
     let k = ak(a);
@@ -854,7 +854,7 @@ fn drop_allowed(p: &mut Peer, d: Tid, a: &str, s: CommitId, order: &[CommitId], 
     dropped
 }
 
-// notes/engine-retention-dating.md When, spec/history.md §1 Bodies and deaths: a body is replaced at
+// notes/engine-retention.md When, spec/history.md §1 Bodies and deaths: a body is replaced at
 // the latest death among its writes. W sets field 1; B sets fields 0 and 1; C replaces B's field
 // 0 at once, X its field 1 twelve minutes later (kept 10 minutes). B stays in history from X's
 // stamp, so it drops only after every dead write it alone holds has left; W, which only B's
@@ -889,7 +889,7 @@ fn a_body_dies_at_its_latest_death() {
     }
 }
 
-// notes/engine-retention-dating.md When, spec/crdt.md §4.8 When: a text element's creation dies at
+// notes/engine-retention.md When, spec/crdt.md §4.8 When: a text element's creation dies at
 // the earliest held delete stamped after its latest held undelete. Inserted, deleted, undeleted
 // (an undo of the delete) and deleted again twelve minutes later (kept 10 minutes): the
 // creation dies at the second delete, so dropping the first delete's body (out of history,
@@ -921,7 +921,7 @@ fn text_creation_dies_at_delete_after_undelete() {
     assert!(dropped.contains(&del), "{dropped:?}: the first delete is out of history");
 }
 
-// spec/crdt.md §4.8 When, notes/engine-retention-dating.md Invariant: a
+// spec/crdt.md §4.8 When, notes/engine-retention.md, When a body was replaced: a
 // valid snapshot's copy of an invalid delta's write counts as the write itself. W is replaced by
 // Bob's X; snapshot B carries X; Bob is removed (X invalid, vouched by B), and W still dies at X's
 // own stamp. Ten minutes on W is out of history; snapshot S covers B (no dead write: it drops at
@@ -952,7 +952,7 @@ fn vouched_copy_dates_at_its_write() {
     assert!(!listed(&mut lp.peers[0], &w, d), "a covered drop moved W back into history");
 }
 
-// spec/history.md §4 Dated per delta (notes/engine-retention-dating.md
+// spec/history.md §4 Dated per delta (notes/engine-retention.md
 // Invariant): W writes a kept aspect (10 minutes) and an unkept one in one
 // commit; B replaces the unkept write, E replaces B fifteen minutes later. W's unkept part is
 // dated by nothing (no history on its aspect), so B, also undated, drops at once under a
@@ -1038,7 +1038,7 @@ fn history_follows_the_setting_and_leaving_is_told_in_any_order() {
     }
 }
 
-// spec/history.md §3 The setting (notes/engine-retention-history.md Rules, 1): a setting arriving late, stamped while a body was
+// spec/history.md §3 The setting (notes/engine-retention.md, The setting): a setting arriving late, stamped while a body was
 // still in history, brings back a body that left meanwhile where it is still held: listed and told
 // again; a later shortening by its stamp takes it out again, told
 #[test]
@@ -1088,7 +1088,7 @@ fn first_keeping_setting_arriving_late_shows_and_tells() {
     assert!(!listed(&mut lp.peers[0], &v1, d) && told(&mut lp.peers[0], d).contains(&v1), "and as it leaves");
 }
 
-// notes/engine-retention-dating.md Leaving history, notes/api.md Commits (listeners): a snapshot whose
+// notes/engine-retention.md Leaving history, notes/api.md Commits (listeners): a snapshot whose
 // carried write a later write kills leaves the listing at its keep bound, and is told then.
 #[test]
 fn a_snapshot_is_told_leaving_history() {
@@ -1351,7 +1351,7 @@ fn a_setting_dropped_as_covered_stays_in_the_timeline() {
 // spec/history.md §3 Settings kept (settings go oldest first): the newest setting, live and
 // covered by a snapshot of the setting, stays held while an older setting is: node-sync's covered
 // drop and the drop verdict read one keep bound (`bounds::kept_until`), so neither drops it
-// (notes/engine-verdicts.md, What construction rules out, two derivations of what keeps a body).
+// (notes/engine-verdicts.md, The tables: one rule for every covered drop).
 #[test]
 fn the_newest_setting_stays_while_an_older_is_held() {
     let (mut lp, d) = setup();

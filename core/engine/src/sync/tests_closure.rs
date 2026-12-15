@@ -107,7 +107,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
 // on, then holds X's read secret for reading only (as a box in a commit not taken in gives it):
 // X is followed as a stub still. Read, its content would open and wait to enter the node closure
 // with no carrier (spec/commits.md §4 Outside the node closure), fetched again each pass while
-// the locator reaches nothing (notes/pending.md, Premise of `UJC_part_only`). Failed with any
+// the locator reaches nothing (notes/pending.md, The model). Failed with any
 // secret counting.
 #[test]
 fn a_followed_thing_is_read_only_by_secrets_held_for_a_role() {

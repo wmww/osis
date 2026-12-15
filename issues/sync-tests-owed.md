@@ -32,7 +32,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 ## Built, untested end to end
 - A record lacking its creation whose delta is not reflected stays unswept (notes/crdt.md, Hidden writes go by a sweep): no world where a record's creation is invalid at a sweep, then a re-grant makes it valid and the entry reads with the edits made into it (osis-crdt `sweep_takes_what_a_parent_reset_hid` and engine `partial_receipt_survives_compaction` cover the unit and the not-yet-received case).
 - Superseded ephemeral parts end to end, by a purge (spec/sync-compaction.md §2 Superseded parts): `streams::a_superseder_falling_asks_again_for_what_it_superseded` covers a superseder turning invalid; a purged one goes through the same `memory::fell`, tested only in the engine.
-- A dead expiring write is covered before its expiry (notes/ephemeral.md, Ephemeral expiry is durable expiry): B's expiring write overwrites A's on an ephemeral register, a writer's snapshot covers A's then, and every holder forgets it while B's live write stays to its expiry; no engine or world test (`expiry_covers` before T).
+- A dead expiring write is covered before its expiry (notes/ephemeral.md, Expiry): B's expiring write overwrites A's on an ephemeral register, a writer's snapshot covers A's then, and every holder forgets it while B's live write stays to its expiry; no engine or world test (`expiry_covers` before T).
 - HN_fallany (a snapshot arriving invalid moves the ground mark as one held valid falling does): the engine's `ground_mark`.
 - `Live::fresh` (held blobs handed to `Engine::seal_body`): no World test; a mutation passing none fails no osis-sync test (the engine's `rotation::tests_reseal::facade_*` cover the contract). Cheapest found: a purge of one thing's part of a commit spanning two things, the other thing's section then logged again verbatim.
 
@@ -56,7 +56,7 @@ Names from `git show 28641727e`; each goes through the facade.
 - libs/chat across synced nodes (libs/chat/tests/it has create, edits, purge sets, cursors on hand-carried commits, a chat minted, joined by link and relayed over sync): deletes and tombstones reaching a new node; a participant kicked while offline: its late post rejected and told, then revived by its re-adding (design E, notes/chat.md Left out).
 - A removed node's links: spec/links.md §4 (removed node's links) is built (a removal from S does not end a link): `Account::remove_node` (libs/account) returns S's links still working and any node of the account ends them (`links_are_the_accounts`), but no test removes a node while a link stands: the list returned non-empty, the removed node still joining through L, and nothing after `end_link`.
 - Redeem grants (spec/links.md §2 Redeem): after a joiner left, a node removal, an expired delivery, a mismatched target, a stalled pull, one refusing peer (old sharing.rs `redeem_*`).
-- Cross-node rules other notes list as awaiting sync tests: retention dating (notes/engine-retention-dating.md), destruction (notes/expiry-creation.md), paged scale checks (notes/engine-paged.md).
+- Cross-node rules other notes list as awaiting sync tests: retention dating (notes/engine-retention.md), destruction (notes/deletion.md), paged scale checks (notes/engine-paged.md).
 
 ## Simulations still missing
 - A rotation of the granter's account thing leaves its grant counted at a node keeping S in a blind store (sync-only-chain).

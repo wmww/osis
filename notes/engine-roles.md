@@ -1,46 +1,31 @@
 # Engine: role commits, keys and rotation
-> Summary: How the engine reads and writes role-class data: grant writes, addenda, `secrets.0` and established epochs, the role flows and the rotation cascade, own self-removals. Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md.
+> Summary: How the engine reads and writes role-class data: grant writes, addenda, opened secrets and established epochs, the role flows and the rotation cascade. Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md.
 
-## Principle
-Role-class data is held data like any other: perm reads `roles.0` as grant writes from the held set, epochs are established only from held valid role commits, and everything the node owes because of roles (addenda, finalizes, rotations, re-seals) is derived from what it holds, never queued by arrival. Every encrypting path runs the rotation cascade first, so nothing is encrypted to a holder the timeline has removed.
+**Principle**: role-class data is held data like any other. Epochs are established only by held valid role commits. Everything a node owes because of roles (addenda, finalizes, rotations, re-seals) is derived from what it holds, never queued by arrival. Every path that encrypts runs the rotation cascade first.
 
-## Grant writes from `roles.0` (spec/permissions.md §2.1)
-- An entry a delta creates sets the grant it reads; a reset of a known entry dot removes it; a delta writing inside an entry it did not create is bad input (refused by the writer too).
-- A reset whose creation is not held names no holder: the commit stays in `unresolved`, derived again when keys arrive and once after an open has read every commit.
-- A grant writes a new entry beside the reset of the holder's current one, never into a held entry: nested field writes compose two changes wrongly (a raise losing an `until`).
-- Perm consumes these as abstract grant-write records, persisted per commit in `node/perm` (notes/engine-store.md).
+## Grant writes
+- A grant writes a new entry beside the reset of the holder's current one, never into a held entry: nested field writes combine two changes wrongly, so a raise could lose an `until`.
+- A reset whose creation is not held names no holder. The commit waits and is read again when the creation comes.
 
-## Addenda (spec/validity.md §2.3 Addenda; notes/addenda.md)
-- Written state-based and unasked at each durable transaction's end (`flows/addenda.rs`, at R's own node too). Nothing vouches for a role write (notes/removal.md).
-- A removal R's judgement is a gathering (whether R applies, its candidates) and a decide (this node's roles, its own addenda, the node closure, whether it may write). The decide is a `memo::Effects` per removal (`Core::addenda_owed`), so it is followed by construction: entering the closure, a later grant of write, an own addendum ceasing to count, keys arriving each decide again with no trigger kept. This node's role per thing is read through a `Cutoff` row (`Core::own_roles`), so a role change leaving it as it was decides nothing; rows go with the last removal still reading them.
-- The gathering is a verdict table (`flows::addenda::Table`, notes/engine-verdicts.md), its reads at the answer's grain: per grant R writes, its history up to R's `ts` (`held::Timelines::history_to`); per hop R cuts, the deltas stated through it received in R's window (`Timelines::stated_to`), both ordered range stamps (`memo::Stamps::read_range`); each candidate's presence. Every other delta's header, receipt and stated path are its own commit's and read unrecorded. So a later write on the grant, a delta received after R or a removed party's backdated content gathers nothing (`tests_addenda::a_grant_cut_and_given_again_gathers_in_proportion_to_change`).
-- R's window closes at its arrival (received by R's `ts` and before R), so receipts are final once R is held. Nothing durable: an open judges every removal once. Missed reads are found by the `Effects` comparisons of random worlds (`memo::check_effects`).
+## Addenda
+Written unasked at each input's end (`flows/addenda.rs`; notes/addenda.md). Which commits a removal left out is one table, and whether this node should write is another, so entering the closure, a later grant of write or keys arriving each decide again with no trigger kept. What was received before a removal is fixed once the removal is held.
 
-## `secrets.0`, `keys.0` and established epochs
-- **Ingestion**, one derivation live and rebuilt: a join reads only the box entries its delta touched, then the history boxes of every epoch with a secret held. A thing whose secrets grew by any input (a state, an invalid or pending commit's boxes, a claim's sync secret) has everything they may open read again (`flows::reopen_from`: the thing, things with boxes keyed to it, things down its record chains holding boxes (a pending commit awaiting a secret of one counts: its derived epochs may open it), and the pending commits awaiting a secret it learned: `Indexes::pend_awaits`, keyed by the (holder, role, epoch) each box or history box needs, so the work is in the secrets learned, not the pending commits naming the thing), so the live index holds what reading every state and pending commit whole afterwards gives (held to a fresh load by `Engine::check_every_tx`).
-- **Epoch state is a function of the held commits**, recomputed on read (osis-keys `RoleEpochs::establish`, the engine's `Core::epochs`): nothing about an epoch is stored that a verdict flip could leave behind. Stored are only the secrets opened (`k/`) and a link key's first epochs. Derived epochs follow the mint admin's establishment on read (stored at ingest, they froze it and reopen differed from rebuild), each held mint-admin epoch mapping to the thing's epoch at the same n (capped at 2^62 − 1), so derived epochs order as the mint admin's.
-- **A rotation commit** is told from a grant or re-seal by its `keys.0` write: only history boxes at epochs whose keyset the commit sets count (counting a re-seal's re-written history boxes was TLC R9). Epochs never depend on whether `keys.0` or `secrets.0` joined first. An invalid commit's epochs never count; its boxes open for reading only.
-- **History keys are opened whole**: names and history-listed supersessions are what the live entries say, so an entry stripped with its invalid delta names nothing, alike at every node.
-- **Reading-only secrets** (spec/keys.md §9; known only from pending commits) each cost a trial decrypt per wrap (wraps name no epoch), so they are capped per author, per role and for things known only through them; authors whose `created.0` the node lacks share one budget, so throwaway identities gain nothing. An insider can fill that pool, delaying an unknown granter's grant until it applies.
-- A `secrets.0` snapshot carries only records at epochs verified here.
-- Late `secrets.0` and `keys.0` parts establish with the commit's held other part.
-- **Roles needed** (spec/keys.md §4 Validity of key writes): the write check builds each `secrets.0` and `keys.0` delta and asks the role it needs, as validity does: a history add or reader boxes need only the role their keys name.
-- **May-grant grants** reset nothing: their one `secrets.0` delta must be put-only over its own dots with keys fitting its grantees, judged from the commit alone (an index of held boxes would make validity depend on arrival order).
-- Rotation commits (`Indexes::epoch_intro`, `apply::keys::refresh_intro`): derived from the `keys.0` state at each change, per keyset record live or removed: the commit its dot names, its author from the header or a held `keys.0` snapshot's `Absorbed`. The state holds valid parts only, so an invalid write never makes a record. An epoch without one is unrecorded (`EpochInfo::unrecorded`): never established, and no epoch listing it waits on it; a write naming it is taken in only where an epoch taken in lists it (`EpochInfo::taken`, spec/keys.md §9 Taken in for writes). A dropped `keys.0` body keeps its keysets and role; a forgotten commit takes them.
-- A rotation boxing nobody writes no boxes field; a never-written map field reads as empty.
+## Secrets and epochs
+- **Ingestion**: a join reads only the box entries it touched. A thing whose secrets grew, by any route, has everything they may open read again, with the things down its record chains (`flows::reopen_from`). The result must equal a fresh load (`Engine::check_every_tx`).
+- **Epoch state is a function of the held commits**, recomputed on read. Only opened secrets are stored, so no flip of a verdict can leave something behind. Derived epochs follow the mint admin's on read.
+- A rotation commit is told by its write to `keys.0`. A re-seal copies history boxes, so counting those as a rotation was a modelled leak.
+- An invalid commit's epochs never count. Its boxes open for reading only.
+- **Reading-only secrets** (from commits still pending) cost a trial decryption per wrap, so they are capped per author and role.
+- A may-grant grant's write to `secrets.0` may only add entries of its own, judged from the commit alone.
 
-## Role flows (`flows/`, `rotation/`)
-- A node signs as its node thing; accounts, pairing and node removal are osis-account's, over the API (notes/accounts.md). Held link keys (`Core::link_keys`, memory only) are held exactly while held by hand or named by a followed link; they sign in commit form and open their boxes.
-- A grant gives the target secrets of its own, makes the rotations it may on holder and target first (sealing to a holder's keyset is encrypting under it), and boxes every granted role's current epochs. Authority: admin on the target, else a may-grant grant, judged by perm.
-- A lowering of the author's own grant, or one where the author's authority comes only through the holder, is a self-removal; otherwise an explicit lowering with its frontier. A frontier above `CHUNK_THRESHOLD` is a large value the header links.
-- Departures are a memo per thing from the timeline and state (a box at a current epoch whose holder now holds less), reading no clock: a grant past its `until` departs only once finalized.
-- **Finalize**: a node with write about to encrypt under a thing first finalizes each grant there past its `until` (of role at most its own). A departure's commit rotates only what its writer can wrap now; otherwise it goes alone and the roles stay blocked until a re-seal lets a rotation cover it.
-- **The cascade** (`ensure_rotated`): depth first, the holders `who` may rotate, then the thing, each with its finalizes first. It returns the roles still blocked; nothing encrypts under those (notes/keys-holders.md). Rotation authority is the signing key's. A self-removal carries no rotation; an explicit lowering carries the target's.
-- A rotation boxes the timeline's current holders whose keys are held, and travels with the holder's claims, so a holder the rotator overlooked opens its re-seal by its claim. Rejected: holding the rotation until every holder is boxed (one that never shows stalls it).
-- Boxes are written as remove + put, so a grant re-writing them unchanged still carries them and one live entry per key stays.
-- Re-seal is a pull hook for sync at a complete pass's end (`upkeep`), which makes due rotations and finalizes first: a list read before them named holders a re-seal could no longer seal. Heads are the thing's current covering epochs, moved by any rotation.
+## Role flows
+- A node signs as its node thing. Accounts, pairing and node removal are osis-account's (notes/accounts.md).
+- A grant first makes the rotations it may, as sealing to a holder's keyset counts as encrypting under it. Then it boxes the current epochs of every role granted.
+- **Departures** read no clock: a grant past its `until` departs only once finalized (notes/timed-ends.md).
+- **Finalize**: a node about to encrypt under a thing first finalizes each grant there past its `until`.
+- **The cascade** (`ensure_rotated`) is depth first: holders, then the thing. It returns the roles still blocked, and nothing encrypts under those.
+- A rotation boxes the holders whose keys are held, and does not wait for the rest. A holder it overlooked opens its re-seal by its claim. Waiting would let one absent holder stall it.
+- A re-seal runs at the end of a complete pass, after due rotations and finalizes.
 
-## Own self-removals in the cover check (spec/keys.md §15 Lost access)
-- The node's own departures (its account's, its node's) block nothing. One whose newest grant write is its own self-removal of another holder (a thing it administers, a link key) blocks nothing while that commit is not out (spec/keys.md §15 Own self-removal), so the leaver can still seal its removal under the units it leaves; counted, the removal blocked its own logging. Derived from stored commits, so a restart keeps it. The lost-access trigger waits for it (notes/engine-lost-access.md Self-removal drops).
-- Other departures (a removal the node did not know of) hold back what it logs.
-- A reading-only secret finds a head's epoch but never yields the write key (stamps and deletes are encrypting under).
+## Own self-removals
+The node's own departure blocks nothing while that commit has not gone out (spec/keys.md §15 Own self-removal). Counted, the removal would block its own logging. Other departures hold back what the node logs.

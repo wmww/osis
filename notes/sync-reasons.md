@@ -1,84 +1,50 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob per commit, units per thing, entitlement, stamps, deletes by a bag's writers, wire choices and decode caps, carriage (opens per sharing point, holder stubs, finding by a held-set log, measured); rejected designs.
+> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob per commit, units per thing, stamps, deletes by a store's current writers, wire choices, opens per sharing point, finding what is shared; rejected designs; what is open.
 
-**Principle:** one kind of node; reading is a property of the pair (node, unit), and everything a node keeping S in a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer.
-
-The properties sync gives: spec/sync.md §2, spec/sync-store.md §2 What a sync holder learns, spec/history.md Properties. The rules: spec/sync.md and the files it maps. Byte layouts: spec/wire.md.
+**Principle**: there is one kind of node, and reading is a property of a node and a unit. Everything a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer. Deletion and convergence: notes/sync-convergence.md.
 
 ## Nodes
-- **One kind of node**: same binary, run the same way, on a laptop or a rented machine, with any mix of data it reads and data it keeps in a blind store. Reading is per unit (a read secret held or not, spec/sync.md §3), so a machine that reads its own configuration and keeps everything else in a blind store is one osis instance.
-- **No separate program**: keeping data for others is part of the node, started by the one long-running command (`osis serve`), configured by osis data (its `caps^.0` entry on its account, which any admin node of the account writes, so a sibling changes an offline node's: spec/sync-set.md §1) and what its node closure holds.
-- **The store of ciphertext is a shredding `Store`**: a node keeping S in a blind store may read other units on the same machine, so wraps and blobs surviving a delete in freed pages would break spec/crypto.md, Deleted stays deleted (notes/local-store.md).
-- **No connection count limit** (Tess; spec/sync-transport.md §5 Served connections): a count picked from memory per connection would mislead (that memory is not a fixed amount in practice) and refuse nodes past it on large rosters. Later work: a node that detects low memory sheds load (closing connections, evicting caches).
+- Keeping data for others is part of every node, not a separate program. What it keeps is osis data too: its policy sits on its account.
+- No limit on the number of connections (Tess): a count picked from memory per connection would mislead, and refuse nodes of a large roster. A node low on memory should shed load; that is not built.
 
-## Blobs, units, entitlement
-- **One commit ID, one blob per commit, a random key per blob.** A commit has one ID whatever units carry it, so sharing history adds wraps and never re-encrypts.
-- **No commit size limit; only the header's lists are bounded** (`MAX_LIST_BYTES`). A delta pages like a snapshot and the lists go by link, so atomicity never depends on size and the API never splits a write. The costs (a reader stores pages it cannot apply yet, a writer that dies mid-write leaves orphan pages for convergence to delete, apply streams pages through one staged transaction) are those snapshots carry anyway. A one-blob size limit would only add a second, non-atomic kind of edit every app must reason about.
-- **Every thing syncs under its own address**, never as part of a record chain: units overlap freely, and a thing with no address of its own lets writes stop crossing between its holders (notes/sync-unit-scope.md); record chains as the unit would force a copy for every separately syncable subset.
-- **Role keys derive from the thing's own role secrets** (each epoch derived or random, spec/keys.md §3 Derived and boxed roles), never directly from its mint admin's: each thing's unit gets its own keys. Not for unlinkable wraps: account proofs and shared commit blobs already show a node keeping several units in a blind store which ones overlap. The deposit key derives from the sync secret, as the sync key does, so only the thing's holders deposit: a seed published in `keys.0` reached every reader of a thing the holder holds a role on.
-- **Entitlement, not a strong, decides what goes under S** (spec/sync-judgement.md §1): a strong to a thing from a shared folder without a grant shares nothing (the `NotHeld` warning names it), the intended failure; an "add to shared folder" helper writes both. Worth caching per (thing, unit), invalidated by role changes of S's thing, the thing's grants or its record chain.
-- **Sections** (notes/whole-commits.md): one section per thing, under the thing's read secret at the epoch written under (derived or random), so a holder boxed at a later random epoch still opens earlier sections through its history boxes. A section lists its thing's record chain in the clear so a reader derives the key before it holds the thing's record. Copies (certificate copies and per-unit copies) are one section under the blob key: whoever opens a wrap of the blob is meant to read it, so the wrap is the only gate. A part the writer holds no secret for stays out of the shared blob and travels as a certificate copy.
-- **Mixed retention in one commit** (a "last modified, purge on replace" beside a "body, forever") costs a rewrite when the register is replaced: accepted (notes/whole-commits.md, Decisions).
-- **A certificate copy is one blob across units**: a node logging the same parts of a commit under several units seals once and wraps per unit, so an account acting in k units seals and stores its chain once, not k times. What that shows a node keeping them in a blind store (account X acts in both) its account proofs (spec/sync-opens.md §2) and shared commit blobs already show. Parts that differ per unit, per-unit copies, list and record blobs stay per unit. Certificates lie outside the closure, so the required set is closure plus certificates (spec/sync-judgement.md §3); else S's admin's convergence pass would delete them and the node would log them again forever.
-- **A unit is under its thing's tid** (spec/sync-store.md §2): one identifier per thing, fixed at minting, so no grantee is stranded on another identifier. Nothing about the ID proves who may write under it: the head is the thing's current covering epochs, which every holder and store judges from the thing's role parts (spec/sync-store.md §3).
-- **Claims** (spec/sync-store.md §3): a holder gets a claim per keyset its read box and its sync box are to, so a node holding only its sync secrets finds one too; W carries the blob key and the role parts' section key, so the holder opens the commit's boxes whatever epochs it holds. Claims ride in the role commit's own prefix, so grant and claim are one write, and paging lets a commit box any number of holders.
-- **Blob prefix**: expiry is fixed by the blob ID, so no relayer can spoil it. Expiry is immutable: extending it would keep ciphertext meant to be gone for anyone who later obtains keys; content that must outlive it is re-encrypted.
-- **Purge-by always on the wire**: a node without the schema (generic tools, agents) could otherwise neither honour a MUST drop nor judge a purge request. A few bytes per delta.
+## Blobs and units
+- **One commit ID and one blob per commit**, with a random key per blob. Sharing history adds wraps and never encrypts again.
+- **No commit size limit.** Values page, and long header lists go by link, so a write is atomic whatever its size. A limit would add a second, non-atomic kind of edit every app must reason about.
+- **Every thing syncs under its own address.** Units overlap freely. A unit made of a thing and everything minted with it was rejected: notes/sync-unit-scope.md.
+- **Role keys derive from the thing's own secrets**, so each thing's unit has its own.
+- **Entitlement, not a reference, decides what goes under a unit** (spec/sync-judgement.md §1). A reference to a thing the readers hold no role on shares nothing, and the API warns (`NotHeld`).
+- A certificate copy is one blob across units, sealed once and wrapped per unit.
+- **The head is the thing's current epochs**, judged by every holder and store from the thing's role parts. The unit's name proves nothing about who may write it.
+- Expiry is fixed by the blob ID, so nobody relaying it can change it, and it cannot be extended. Content that must outlive it is encrypted again.
 
 ## Stamps and deposits
-- **Stamps** (reading must not give writing): the commit's signature sits inside the ciphertext, so S's write key is the only writer proof a node keeping S in a blind store can check. Signing (unit, blob ID, wrap) and storing the signature beside the wrap lets any node relay a writer-vouched entry (LAN, node to node) while readers originate nothing; covering the wrap means a relaying reader can spoil nothing. A stamp is checked against the head's write key when taken, so a removed writer's new stamps are refused once the rotation covering its removal moves the store's head.
-- **Deposits** carry what a non-writer legitimately needs under S: an unstamped entry within a per-unit budget, readable at once by co-readers, promoted when a writer stamps it, which frees the budget (notes/sync-deposits.md). Rejected: per-holder deposit keys (linkable).
-- **A stamped entry never changes while it lives** (spec/sync-store.md §6). Every writer shares one write key and a node keeping S in a blind store cannot read a wrap, so it can tell nothing about a second stamped copy: last-wrap-wins would let one member hide any message from every node not holding its key. No honest node re-wraps a held stamped entry, so first-stamped-wins costs nothing and needs no replacement rate limit: one wrap per entry, no number to pick. A stamped entry over a deposit still replaces it, or any reader could keep a writer's wrap out.
-  - Residual race: only the first stamped copy at a node can put a useless wrap there, so the hostile writer must hold the blob from elsewhere or promote a deposit first. It loses at a reader to any other source's wrap, and the entry counts as lacking at that source, which gets a fresh encryption (spec/sync-store.md §6 Wraps): a new blob ID, first there by construction, so the race cannot repeat there.
-  - An honest wrap under an epoch the node lacks (two writers logging one blob across a rotation) looks like garbage when heard; every holder of the new epoch holds the older by history boxes. No hold-off: garbage and an unknown epoch look the same, and a time limit would be a guess.
-  - Rejected: several wraps per entry (writers share a key, so any bound fills with a hostile writer's garbage); key-check values or commitments in the blob (a blob is shared across units and epochs, and the node keeping it in a blind store still cannot check); holders logging the same blob again (with replacement it never settles and leaves a window, without it it is a no-op); asking co-readers (needs reach the reader may not have); an answer saying "another wrap is held" (a subscribed sender hears the add before its answer, and a bare code cannot tell a useless wrap from another epoch's).
+- **Stamps**: the commit's signature is inside the ciphertext, so a blind store's only proof of a writer is the unit's write key. The stamp covers the wrap, and any node can pass it on.
+- **A stamped entry never changes while it lives.** Writers share one write key and a blind store cannot read a wrap. If the last wrap won, one writer could hide any message from everyone lacking its key. Letting the first stand costs nothing, since no honest node wraps an entry again.
+  - What is left: a hostile writer that gets there first can put a useless wrap. The entry then counts as lacking at that store, which gets a fresh encryption under a new ID, so the race cannot repeat.
+- Deposits: notes/sync-deposits.md.
 
 ## Deletes at stores
-- **By the bag's current writers** (spec/sync-store.md §6 Delete): a store follows only its own thing's roles, so a write key of its head is the only authority it can check that ends when the right does (notes/write-authority.md §4). Per-blob delete keys (levels, blinded commitments) are gone: they let removed parties keep deleting and cost bytes per write.
+By the head's current write key alone (spec/sync-store.md §6): the only authority a store can check that ends when the role does. A delete key per blob let removed parties keep deleting (notes/write-authority.md).
 
-## Wire (osis-proto, osis-blob)
-The wire and blob crates are bytes only: every layout and limit of spec/wire.md as a codec and a named constant (`osis_proto::limits`), every decode bounded before anything is built; sessions, stores and judgement live above them. `osis_proto::examples` holds a message and a rejection of every kind for tests, vectors and fuzz seeds.
-- The blob prefix is a fixed byte layout so a node keeping the blob in a blind store parses it without a CBOR decoder; the AEAD binds it as AD so a reader cannot re-prefix a ciphertext (new expiry or commitments) under a fresh blob ID.
-- Padmé length recovery: a `0x80` marker then zeros inside the ciphertext. One byte, no length field, canonical because the padded length must equal `padme(len + 1)`.
-- Request/reply by id over length-prefixed frames; both Hellos go out at once, so negotiation costs no round trip; per-entry status, so a batch partly succeeds.
-- Open signatures and Hits bind the signing side, the other side's Hello challenge and the listener's static key (no replay elsewhere); stamps, deposits and deletes do not, so they stay relayable.
-- `Msg::decode` counts CBOR items before building anything, under one budget per message that the canonical bytes inside byte strings are charged to as well (a byte string of one-byte items would otherwise build about 300 MB from one frame), with depth caps; then the kind's exact layout. Rules beyond the layouts are each the simplest reading of spec/wire.md §11 and live in `msg.rs`; session-level rules (page order, one Prove and one Resume per connection) are the session's.
-- Relay-only entries (`RelayGate`, spec/sync-store.md §6): a per-unit rate and at most `MAX_RELAY_SEEN` pairs remembered, past which a replay of the earliest-expiring passes again.
-- The address text form `<url>#<base64url key>` is provisional and client-side only.
+## Wire
+- The wire and blob crates are bytes only. Every limit is a named constant, and everything is bounded before it is built. A message's items are counted first, as one frame could otherwise build hundreds of megabytes.
+- The blob prefix is a fixed layout, so a blind store needs no decoder. The encryption binds it, so a reader cannot give a blob a new expiry.
+- Both sides send Hello at once, so negotiation costs no round trip. A batch may partly succeed.
+- Proofs bind the other side's challenge and its key. Stamps, deposits and deletes do not, so they can be relayed.
 
 ## Carriage
-Inputs: notes/representation.md (Four root causes, Carriage), notes/thing-cost.md (costs). Models: the retired held-model's `addresses` and `reconcile` (`git show a3678cccca:core/test/held-model/README.md`).
-- **Opens per sharing point** (spec/sync-opens.md §4): every holder of X reaches the first sharing point up X's record chain, so one open covers X for all of them and an unshared thing costs no open. Model held-model `addresses`: split units, a grant one reader missed then removed, a holder chain nobody was told of, 300 random histories told and untold agree with the oracle. Controls, of 600 histories: opens per key-minted thing fail 3, no wanted things 555, no stubs of reached things 3; no holder stubs fails the holder chain alone. Coverage by the record chain alone gives what coverage through holders gives (notes/sync-opens.md, Why sharing points suffice), so it is no control.
-- **A rotation re-shows one credential per sharing point deriving from it, per peer**: a removal from M deriving k shared things' epochs re-shows k credentials. The size of the change in secrets, not O(1).
-- **Holders on rosters followed as stubs** (spec/sync-set.md §2 Stubs): carrying R's grant to U under U's unit does not work (the granter need not read U); that would make the granter a carrier of U's data. Model `holder_stubs`.
-- **Coverage lowered still covers in the stub class** (spec/sync-opens.md §4 Covers): a reader behind on a lowering of P's role on X names X within P as covered; only a side judging P covers X in the stub class by the grant once given names it back, so whoever holds the lowering (a stub-only author, a reader of X) serves it there, and a peer naming X on its word alone learns nothing. Cost: P's peers keep being served X's role entries after X left P (issues/roster-shown-past-promise.md). Model lowered_stubs.
-- **Blind stores learn no structure**: a blind store keeps one kept unit per thing it keeps; it names kept units only within opens, and readers name read thing units only within opens at read. One leak remains: blobs shared across kept units (issues/blind-store-learns-past-promise.md).
-- **A claim key opens at sync only**, costing one more round trip at first contact for a holder that takes its read secret through the claim: it shares the read thing unit only after a second Hit by its new read proof (a rise to read). A claim key cannot open at read: nodes holding the holder's sync secret derive it too, so they would be shown read thing units.
-
-**Finding, measured**: held-model `reconcile`: a server holding n things under one credential, a peer holding p of them, 20 changes a side, then a reconnect.
-
-| n | p | first contact | reconnect, smaller side lists | reconnect, held-set log | reconnect, range-based |
-|---|---|---|---|---|---|
-| 10^3..10^6 | 100 | 1.7 KB | 1.7 KB | 0.7 KB | 2.1 KB |
-| 10^4..10^6 | 1000 | 16 KB | 16 KB | 0.7 KB | 18 KB |
-| 10^6 | 5×10^5 | 8 MB | 8 MB | 0.7 KB | 11 MB |
-
-Range-based reconciliation saves nothing between a server and a partial peer (they differ for good); it helps only near-identical replicas meeting without a record, the spec's open requirement (spec/sync-opens.md §4 Finding units, Near-identical sets).
+- **Opens per sharing point** (spec/sync-opens.md §4): every holder of a thing reaches the first sharing point up its record chain, so one open covers everything below it, and a thing never shared costs none. Why that suffices: notes/sync-opens.md. The model failed without stubs of reached things, without asking for wanted things, and with an open per thing minted with a key.
+- **Holders on rosters are followed as stubs.** Carrying a grant under the holder's unit does not work: the granter need not read the holder.
+- **A lowered holder's open still covers the thing as a stub**, so whoever has the lowering can serve it. The cost: it is still served role entries after it left (issues/roster-shown-past-promise.md).
+- **A claim key opens at sync only**, at one more round trip on first contact. At read it would show read units to nodes that only hold the sync secret.
+- **Finding what is shared**: a log of changes to the held set costs about 0.7 KB at a reconnect whatever is held. Each side listing everything costs megabytes at 10^6 things. Reconciling by ranges saves nothing against a partial peer, only between near-identical sets.
 
 ## Rejected
-- Record chains as the sync unit (above).
-- State Merkle trees over aspects or the reference graph: they expose shape and must follow a cyclic graph.
-- Holding everything minted with a thing by record chain (a complete backup by default): every thing would be held wherever its mint admin is; strongs say what is held (spec/sync-set.md §2).
-- Unverifiable per-entry expiry (first or latest copy wins): the prefix fixes them by blob ID instead.
-- Elsewhere: rejected deletion designs in notes/sync-convergence.md, rejected access designs in notes/stubs.md.
-
-## Policy defaults (non-normative, tune freely)
-- Compaction: every writer runs the trigger each step (notes/engine-retention.md, The compaction trigger); a thing whose admins want its current parts kept says so in its setting (spec/history.md §3 Kept while live).
-- Deposit budget and order: notes/sync-deposits.md. Recommended constants (`TOMBSTONE_LIFETIME`, the deposit budget, `PASS_WAIT_MS`): spec/wire.md §2.
-- Notifications: a clock offset of more than a few seconds against a peer (`clock_skew`, the only use of the estimate: nothing a peer sends moves a node's clock); ephemeral data not synced or not applied for a cap.
+- Merkle trees over aspects or the reference graph: they show its shape, and must follow a graph with cycles.
+- Holding everything minted with a thing by default: it would be held wherever its mint admin is.
+- Several wraps per entry, or a second logging of the same blob: any bound fills with a hostile writer's garbage.
 
 ## Open
-- **Abuse limits** (deferred until a real problem, Tess): stamps (only writers add content), a deposit budget, caps and rate limits per unit bound a stranger, but any writer can fill a unit's cap with junk a node keeping it in a blind store cannot tell from data. Per-holder limits would need pseudonymous holder keys (linkable, forbidden) or anonymous credentials (zkgroup-class crypto). If paying accounts come, the credential goes to one node bound to (node, unit), never into what is relayed. Relaying: issues/p2p-own.md.
-- **Near-identical sets at first contact** (carriage): requirement stated, mechanism not designed (RIBLT or negentropy within an open).
-- **Holder stub bound** (carriage): worst case O(holders on a roster) per reader (a thing granted to 10^4 accounts one by one), repeated up every holder (issues/blind-store-learns-past-promise.md, which is also a privacy leak). Candidate: follow a roster's holders only while one could give a higher role than the node holds. Not modelled.
-- **Carriage with keys**: the depcarry TLA model (removed; git history) (notes/representation.md, Carriage). A boxed role's head moves only by the thing's own rotations, at every node: its derived epoch counts only as frozen, which the mint admin's rotations never move (spec/keys.md §3 Derived epochs). Past derived epochs for a new holder and sync-level claim keys are required there (E_hist, E_syncclaim).
+- **Abuse limits**: any writer can fill a unit's cap with junk a blind store cannot tell from data. Limits per holder need keys that can be linked to one. Deferred until it is a real problem (Tess).
+- **Near-identical sets at first contact**: the spec states the need; no mechanism is designed.
+- **Holder stub bound**: a thing granted to 10,000 accounts one by one brings every reader a stub of each, and so on up. Candidate: follow a roster's holders only while one could give a higher role than the node has.

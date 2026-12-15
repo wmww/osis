@@ -28,5 +28,5 @@ The order: reads on the latest view under its own lock; events numbered before t
 - **Latches turn on before they are needed**: when the writer turns on `listen_commits`, `watch_commits` or `watch_references`, it sends `Reread` to every registration made before.
 
 ## For Tess
-- A shred completes once reads open at it end (notes/committed-views.md, What an open view holds): reads last one call. Wording for spec/crypto.md if kept.
+- A shred completes once reads open at it end (notes/committed-views.md, The store view): reads last one call. Wording for spec/crypto.md if kept.
 - Reads during a sync round show the state before the round until it commits (today they wait and then show the state after).

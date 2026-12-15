@@ -1441,8 +1441,8 @@ fn load_new(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut P
 /// an index) to run on the pages loaded: loads the pages along their paths and attaches each
 /// sequence's stored placement; the caller runs them and loads what they missed (`absorb`)
 /// until nothing is. What the ops read by index, and where an insert's new elements (from `new`,
-/// the commit's first) go, is loaded before the first run (notes/engine-paged.md, Loaded
-/// ahead). A list edit whose items have large parts (`edits`, by op) first loads the elements
+/// the commit's first) go, is loaded before the first run (notes/engine-paged.md, Paged
+/// sequences). A list edit whose items have large parts (`edits`, by op) first loads the elements
 /// at its window, whose links it takes (`large::window_links`). `false`: not that kind
 /// (another op, a sequence not paged, loaded whole or without a placement, a list edit taking
 /// links from the whole list): load whole.

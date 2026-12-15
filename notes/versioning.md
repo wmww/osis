@@ -1,70 +1,47 @@
 # Versioning: conventions and rationale
-> Summary: Schema evolution above spec/versioning.md: transitions with conversions and `succeeds` links, which form to write, hard changes, a worked example, what osis-schema implements.
+> Summary: Schema evolution above spec/versioning.md: transitions between old and new forms, which form to write, hard changes, a worked example, what is built.
 
-Pre-release (CLAUDE.md, spec/overview.md): none of this constrains today's formats; they change in place with no readers for earlier builds' data.
+Before a release none of this constrains today's formats: they change in place.
 
-## Problem
-Many apps and app versions share data like a file format. Apps do not always upgrade schemas, users do not always upgrade apps, nodes on different versions must sync, and the sync layer itself must evolve (rarely). Schema maintainers will make arbitrarily large breaking changes; every such change needs a path no harder than the cursed alternative.
+Many apps and app versions share data like a file format. Users do not always upgrade, and nodes of different versions must sync. Every breaking change needs a path no harder than reusing an ID with a new meaning.
 
-Three layers of compatibility: store/relay/merge (universal: merge is schema-free), typing (per app, ordinary errors), semantics (doc comments, uncheckable). App versions do not exist for the core.
-
-## Core vs convention
-The core does four things (spec/versioning.md): IDs never reused, open structs with reader defaults, an additive checker, and the parking rule plus encoding lattice. No schema ID or version travels on the wire: a node types an AK by the schema it holds. Everything below is a codegen convention over ordinary writes: the core never interprets it, merge converges whatever maintainers do, and the convention can change without touching stored data.
-- Writers emitting the oldest format version that fits means one upgraded node strands nobody unless it uses a new feature, and then only on that aspect.
-- Defaults are never materialized and immutable: changing one would read old data differently per version; materializing them would make a default-valued field distinguishable from an unwritten one.
-- Without the schema-aware diff an old app's save of a `set<struct>` would remove every element a newer app had extended and add a stripped copy, and a list with one unreadable element would be rewritten around it.
-
-## Terminology
-- **Item**: anything with an ID in a schema (field, case, aspect). **Form**: the set of items holding one piece of information.
-- **Transition**: old form, new form, read conversion f (old to new), write conversion g (new to old: exact, approximate or impossible), declared by `succeeds` from the new items to the old. Conversions live in app code.
+## Core against convention
+The core does four things (spec/versioning.md): IDs are never reused, structs are open with defaults given by the reader, a checker tells additive changes, and what cannot be interpreted is kept. Everything below is a convention over ordinary writes. It can change without touching stored data.
+- Writers emit the oldest format version that fits, so one upgraded node strands nobody unless it uses a new feature.
+- Defaults are never written and never change.
 
 ## Transitions
-- **Additive change** (new field with default, new aspect, encoding upgrade): new IDs, no transition.
-- **Type change with the same representation**: f and g over the existing wire type, no schema change (e.g. `struct { units, value }` read as a float in meters).
-- **Representation change**: add items with new IDs; the new form `succeeds` the old. Both forms stay writable. Forms are sets, covering splits and merges.
-- **Tie-break**: read the new form unless the old carries a newer timestamp (an old app wrote since), then f(old). Timestamp of a form = greatest commit `ts` over its leaf registers and resets; equal `ts` prefers new. Deterministic, so it converges, with no round-trip law on f and g. A new form equal to its default has no timestamp and reads as "use the old form": give defaults no other meaning.
-- **Removing an item** (dropping f) reserves its ID; data under it is parked, old apps still use it. New records then lack the item, so do this only after an import, when old readers no longer matter.
-- A change of type is a new AK; `name.0@2` is only a naming convention.
-- Cost per edit is O(edit): conversion is per element on read, path ops on write.
+A **transition** is an old form, a new form, and conversions both ways, declared by `succeeds` from the new items to the old. The conversions live in app code.
+- **Additive change**: new IDs, no transition.
+- **New representation**: add items with new IDs. Both forms stay writable.
+- **Which one to read**: the new form, unless the old carries a newer timestamp, as an old app has then written since. This is deterministic, so it converges. A new form equal to its default has no timestamp and reads as "use the old form".
+- **Removing an item** reserves its ID. Do it only once old readers no longer matter.
 
 ## Which form is written
-An app update must never by itself change what is stored. Per write into a form with a transition, codegen chooses:
-- **old only**, g(new): the default when g is exact or its approximation is declared acceptable. Old apps stay fully functional.
-- **new only**: when g is impossible for this value, or policy says the thing's writers have moved on. Optionally reset the old form in the same commit.
-- **new plus lossy old**: when g approximates usefully and old readers still matter.
-Policy inputs, all local: whether g is exact; whether recent writes in this thing's sync unit still touch the old form alone (an old writer; pair with an age cutoff for dead nodes); the version's age; an explicit per-thing or per-app setting, which overrides. Two nodes deciding differently produce a mix the tie-break reads correctly. A thing shared later with old writers goes back to old-only if g is exact.
+An app update must never by itself change what is stored. Per write:
+- **old only**, where the conversion back is exact or close enough: the default. Old apps stay fully useful.
+- **new only**, where the value cannot be expressed in the old form.
+- **both**, where the old form is a useful approximation and old readers still matter.
 
-Cost where the new form is used: old apps see stale or missing data on that item, and their later edit wins through f at the granularity of the converted value. Nothing can do better: old code cannot know what new data means.
+Two nodes deciding differently leave a mix that reads correctly. Where the new form is used, old apps see stale data on that item. Nothing can do better.
 
-## Blessed paths for hard changes
-- **Restructuring across things** (inline tasks become task things): f cannot mint tids on read, and only writers of a thing can mint things with it as admin. Model the new structure as a case (a task gains `ref: option<strong>`; with a ref its inline fields are a stale copy that wins only by timestamp). Convert an element when a user edits or shares it, never in bulk.
-- **Whole redesign**: an import (read old forms through f, write new forms) once policy says its writers moved on; drop f only after that, or data "vanishes" on update.
-- **Enums**: cases are never removed; document dead ones. A new case is a value g cannot express, so where old readers matter it goes into a succeeding item; otherwise add it in place.
-- **Semantic reuse** (same ID, new meaning): the one cursed path cheaper than the blessed one and uncatchable by the checker. New ID, always.
+## Hard changes
+- **Inline data that becomes things** (tasks): a read cannot mint. Add a field holding a reference, and convert an element when a user edits or shares it, never in bulk.
+- **Whole redesign**: an import, once its writers have moved on.
+- **Enums**: cases are never removed. A new case is a value old readers cannot express, so where they matter it goes into a succeeding item.
+- **The same ID with a new meaning**: never. No checker can catch it.
 - **A new required field**: give it a default, or make a succeeding struct.
-- **Set elements and map keys** are atomic: an old app cannot edit new fields of one. Model editable records as `map<K, struct>` or `list<struct>`.
 
 ## Worked example
-v1 notes app: `note:tasks.0: list<task>`, `task { 1 title: string, 2 done: bool }`. v2 wants a status enum and shareable tasks.
-- Status: add `3 status: option<status>`. v2 reads status, falls back to done; g sets done from status, exact for todo and done, impossible for blocked. Blocked tasks are the only ones old apps see wrong.
-- Tasks as things: add `4 ref: option<strong>`, converted per task when shared. Old apps edit the inline copy, which wins when newer.
-- Later v2 drops `done`: reserve ID 2; v1 fails to type tasks created after that, so only once v1 readers no longer matter.
-
-## Version numbers on the wire
-Format version 1 is the header's first field; the blob prefix has its own framing version byte so a node that cannot read the blob can tell a framing it cannot parse (it then keeps the blob without expiry or commitments); the node-to-node protocol negotiates its version in Hello, independent of both. Links carry a format number of their own (spec/wire.md §10).
+v1 has `task { 1 title: string, 2 done: bool }`. v2 wants a status enum and shareable tasks.
+- Add `3 status: option<status>`. v2 reads status and falls back to done; it sets done from status. Only blocked tasks look wrong to old apps.
+- Add `4 ref: option<strong>`, converted per task when shared. An old app's edit of the inline copy wins when newer.
 
 ## Rejected
-- Terminal reset / retire marker in the lattice (irreversible, per-thing markers forever, half-migrated sync units).
-- Conversion code or a lens language in the schema format; core-managed mirroring between forms (duplicates aspects, needs a path language in the core). Cambria-style lenses over ops.
-- Pre-declared enum fallback case or generated `Unknown` variant (apps cannot do anything useful with an unknown case).
-- Schema written into every sync unit it is used in (needs a mint admin per writer; concurrent first writers mint two things).
-- `succeeds` resolved by comparing old with g(new): needs g∘f exact, which float conversions break.
-- Schema-relative AK indexes or hashed AK names (deltas unjoinable until the schema arrives).
-- Per-delta type hash in the header (a node types an AK by the schema it holds).
+- Conversion code or a lens language in the schema format, or mirroring between forms done by the core.
+- A generated `Unknown` case: apps cannot do anything useful with it.
+- The schema written into every thing that uses it.
+- A type hash in each delta: a node types a key by the schema it holds.
 
-## Implemented (osis-schema) vs open
-- Implemented: DSL syntax (notes/data-model.md); the additive checker, one named `Rule` per spec/versioning.md §4 item, types compared structurally after expanding named types (renames are free, recursion coinductive). Nothing runs it on a schema file yet (issues/schema-compat-check.md). Transition helpers (tie-break, write policy) are not built: no code reads `succeeds` yet; the links are data in the schema value.
-- Open: the read API returning the greatest commit `ts` under a path (node/api); the optional reset-old-on-new-only write; version-skew simulation (sim).
-
-## Prior art
-Protobuf (IDs, reserved numbers, additive discipline, unknown-field preservation), Avro (reader/writer schema resolution, defaults), Cambria (Ink & Switch), SQLite's file-format promise.
+## What is built
+The DSL (notes/data-model.md) and the additive checker, which nothing runs on a schema file yet (issues/schema-compat-check.md). No code reads `succeeds`: the read rule and the choice of form to write are not built.

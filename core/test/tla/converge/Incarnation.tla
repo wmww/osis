@@ -1,5 +1,5 @@
 ---- MODULE Incarnation ----
-\* The incarnation rule (notes/convergence-design.md, Rules 2): a stored
+\* The incarnation rule (notes/convergence-design.md, Incarnations): a stored
 \* position, a row and an acknowledged statement count only against the
 \* incarnation of the record, unit log and class they were taken under; a
 \* mismatch states or pulls from the start. Server A, requester B, one unit S.

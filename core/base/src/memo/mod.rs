@@ -2676,7 +2676,7 @@ mod tests {
         assert!(grow.len() <= 2, "answers that no longer hold are dropped: {}", grow.len());
     }
 
-    // notes/engine-verdicts.md (Memo's parts, ordered range stamps). A range read of an
+    // notes/engine-verdicts.md, Cost (ranges of an ordered run). A range read of an
     // ordered run moves with a write of a place inside it, its ends included, a place going
     // too, never with one outside it or in another run, whatever the range's alignment
     // (removal stamps unpruned: a prune moves buckets, amortized).
@@ -2708,7 +2708,7 @@ mod tests {
         prune_removals(true);
     }
 
-    // notes/engine-verdicts.md (Memo's parts, ordered range stamps). A run whose places come
+    // notes/engine-verdicts.md, Cost (ranges of an ordered run). A run whose places come
     // and go keeps stamps in proportion to the places it holds: a thousand places written and
     // gone leave what one place leaves.
     #[test]

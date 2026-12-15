@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Codegen (notes/base-schema.md) checks that need no compiled output. The generated modules are
+//! Codegen (notes/data-model.md) checks that need no compiled output. The generated modules are
 //! compiled and exercised by osis's integration tests (core/osis/build.rs, tests/it/codegen.rs).
 
 use osis_schema::*;

@@ -1,5 +1,5 @@
-//! The derivation's input from the engine's held set (notes/evidence-derivation.md, The engine's
-//! input): per held copy (commit, thing) its parts on that thing, and the record
+//! The derivation's input from the engine's held set (notes/certificates.md, The
+//! derivation): per held copy (commit, thing) its parts on that thing, and the record
 //! edges. Read from the index; nothing is kept.
 //!
 //! `Engine::check_evidence` is the engine side of the joint property (spec/sync-judgement.md §2 Evidence of a unit),

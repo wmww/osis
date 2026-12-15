@@ -620,7 +620,7 @@ impl Rules {
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own
-    /// cover, spec/history.md §2; notes/purge-model.md): rights by class, requests reaching copies, own covers
+    /// cover, spec/history.md §2; notes/deletion.md): rights by class, requests reaching copies, own covers
     /// standing with their removal. Off in `fixed` while the walk (osis-perm `paths`) owes them.
     pub fn purging() -> Rules {
         Rules { purge_classes: true, purge_copies: true, own_cover: true, ..Rules::fixed() }

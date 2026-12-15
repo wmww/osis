@@ -38,7 +38,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 Words of the apps and libraries, not of core or the spec:
 - **Account**: the identity nodes act as and others share with: an ordinary thing its nodes hold roles on, set up by a library (notes/accounts.md); core has no concept of it. A node's **node thing** is among its members.
 - **Profile**: an account's face (a name, a picture): an ordinary thing the account administers, not public unless an app grants the public read on it. Reading it makes one a **contact** of the account (notes/keys-holders.md).
-- **Realm**: a place where users keep and share a body of things, by convention minted with it as mint admin. **Tag**: a collection pointing at things by strong references, administering nothing. **Home**: the user's realm, one per account. The lines between them are conventions apps follow (notes/realms.md).
+- **Realm**: a place where users keep and share a body of things, by convention minted with it as mint admin. **Tag**: a collection pointing at things by strong references, administering nothing. **Home**: the user's realm, one per account. The lines between them are conventions apps follow (notes/tags.md).
 
 ## API words
 The `osis` API's names for the concepts (notes/api-design.md: one word per concept):

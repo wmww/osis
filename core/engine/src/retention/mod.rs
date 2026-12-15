@@ -1922,7 +1922,7 @@ mod tests {
         assert_eq!(per_join(80), (1, 0), "at 80 bodies");
     }
 
-    // notes/engine-retention-dating.md, Rows. The aspect's held writes, kept
+    // notes/engine-retention.md, Rows. The aspect's held writes, kept
     // in rows and followed by each join and leave, are those its held bodies give from nothing,
     // row for row: after a join, a snapshot's join, a join undone by a failed transaction that
     // brought them up to date, and a body dropped as covered.
@@ -1961,7 +1961,7 @@ mod tests {
         assert!(lp.peers[0].engine.core.ix.commits.get(&snap).is_some());
     }
 
-    // notes/engine-retention-dating.md, Rows. The aspect's held writes kept
+    // notes/engine-retention.md, Rows. The aspect's held writes kept
     // are those of its held bodies when a part invalid here joins (un-merged: it gives nothing),
     // and when a valid one joins inside its record.
     #[cfg(debug_assertions)]

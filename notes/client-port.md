@@ -100,7 +100,7 @@ Kinds 24-29 (spec/wire.md §11.2 holds the method table; `osis_proto::api`; `por
 - A resend is marked (`RESENT`): otherwise a session entry evicted by LRU would make an old nonce look new. A remembered nonce gets its first result; one at or below the highest seen and not remembered is `OutcomeUnknown`; above is new.
 
 ## Picked numbers
-Built ones with their 0/∞ lines: notes/arbitrary-values-table.md (`MAX_WRITE_OPS`, `COMMIT_PAGE`, `MAX_SUBS`, `WRITE_NONCES`, `MAX_CLIENTS`, `MAX_CONNS_PER_CLIENT`). Unbuilt: `MAX_QUERY_SUBS` 16 (0 forbids live queries, ∞ multiplies O(changed items) per change without bound), `QUERY_PAGE` 256 (0 returns nothing, ∞ materializes a closure).
+Built ones with their 0/∞ lines: notes/arbitrary-values.md (`MAX_WRITE_OPS`, `COMMIT_PAGE`, `MAX_SUBS`, `WRITE_NONCES`, `MAX_CLIENTS`, `MAX_CONNS_PER_CLIENT`). Unbuilt: `MAX_QUERY_SUBS` 16 (0 forbids live queries, ∞ multiplies O(changed items) per change without bound), `QUERY_PAGE` 256 (0 returns nothing, ∞ materializes a closure).
 
 ## Rejected
 - A separate socket or program for the port: two transports, authentications and lifecycles.

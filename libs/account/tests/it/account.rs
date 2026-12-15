@@ -186,7 +186,7 @@ fn links_are_the_accounts() {
     assert!(b.links().unwrap().is_empty());
 }
 
-// notes/realms.md: an account is a realm, and a realm minted with it as mint admin is marked and named, held from
+// notes/tags.md: an account is a realm, and a realm minted with it as mint admin is marked and named, held from
 // the account, administered through it, and keeps a removed member's copy by default.
 #[test]
 fn a_realm_made_in_the_account() {

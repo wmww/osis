@@ -1,35 +1,36 @@
 # Overview
-> Summary: A map of the repo: what spec, notes and issues hold, the crates and other code, how to run things, how to find a note.
+> Summary: A map of the repo: what vision, spec, notes and issues hold, the crates and other code, how to run things, how to find a note.
 
-osis is a decentralized data layer: apps manage small-to-large interconnected data across users and their machines, shared by many apps and agents like a file format. It handles sync, sharing, encryption and simple data APIs.
+osis is a decentralized data layer: apps manage interconnected data, small or large, across users and their machines, shared by many apps and agents like a file format. It handles sync, sharing, encryption and simple data APIs.
 
 ## Where things live
-- `vision/`: the abstract model (vision/abstract-model.md) and core's own terms (vision/implementation.md). Tess's, with README.md and CLAUDE.md (CLAUDE.md, Ownership).
-- `spec/`: what a compatible implementation needs, properties first; start at spec/overview.md.
-- `notes/`: why the spec is what it is, how the code is built, rejected alternatives a fresh session would reach for, and how work is run (notes/agents/, notes/build.md, notes/testing.md).
-- `issues/`: open problems and questions for Tess (tag `tess-call`).
+- `vision/`: the abstract model and core's own terms. Tess's, with README.md and CLAUDE.md.
+- `spec/`: what a compatible implementation needs, properties first. Start at spec/overview.md.
+- `notes/`: why the spec is as it is, how the code is built, rejected alternatives a fresh session would reach for, and how work is run.
+- `issues/`: open problems, and questions for Tess (tag `tess-call`).
 - `docs/explainer/`: a slide-deck site (notes/explainer.md), updated only on request.
 
 ## Code
 Crate graph and its rules: notes/architecture.md.
-- `core/` (packages keep the `osis-` prefix): `base` osis-base (values, CBOR, ids, chunker), crypto, crdt, schema, perm, store (encrypted local store), commit, keys, blob (blob framing, wraps, heads, large values, links), proto (protocol bytes), transport (in-process, QUIC, P2P, LAN), engine (engine, role flows, the sync facade), sync (connections, stores, judgement per unit), `osis` (the app API), `bench`.
-- `libs/account` osis-account (accounts on the `osis` API; notes/accounts.md); `libs/chat` osis-chat; `libs/kit` osis-kit (UI toolkit) and `app/` osis-app (prototype notes app; notes/app.md): built only when named.
-- `cli/` osis-cli (binary `osis`; notes/cli.md); `schema/` first-party schema files (notes/std.md).
-- `core/test/`: `vectors`, `fuzz`, the reference models `crdt-model`, `roles-model`, and `tla` (TLA+ models).
-- `tools/`: the gate, the heavy lock, `claim`/`land` and the checks (`policy.py`, `doc_refs.py`, `code_refs.py`, `mutate.py`, `ignores.py` (ignored tests by label); notes/gate.md).
+- `core/` (packages are prefixed `osis-`): `base` (values, CBOR, ids, memos), `crypto`, `crdt`, `schema`, `perm`, `store` (encrypted local store), `commit`, `keys`, `blob`, `proto` (protocol bytes), `transport`, `engine`, `sync`, `osis` (the app API), `bench`.
+- `core/test/`: `vectors`, `fuzz`, the models `crdt-model` and `roles-model`, and `tla`.
+- `libs/account` (accounts; notes/accounts.md), `libs/chat`, `libs/kit` (UI toolkit), `app/` (prototype notes app; notes/app.md), `cli/` (binary `osis`; notes/cli.md), `schema/` (first-party schemas; notes/std.md). Kit and app build only when named.
+- `tools/`: the gate, the heavy lock, `claim`, `land` and the checks (notes/gate.md).
 
 ## Running
 - CLI: `cargo run --bin osis -- --help`; `osis -s DIR init`, writes, `osis serve`.
 - Models: `cargo run --bin roles-model`; `core/test/tla/run.sh <module>` (Java).
 
 ## Finding a note
-Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Maps by area:
-- Sync: notes/sync.md (the sync-* notes). Engine: notes/engine.md (the engine-* notes) and notes/engine-retention.md.
-- Permissions: notes/permissions.md. Keys: notes/keys.md. Testing: notes/testing.md. Builds: notes/build.md. API: notes/api.md, judged by notes/api-design.md. App: notes/app.md.
-- The design hub for keys, heads and carriage: notes/representation.md.
-- State of the project: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
-- Designs built: convergence (notes/convergence-design.md), verdict tables (notes/engine-verdicts.md; what is open there: issues/verdict-remnants.md). Part built: forks (notes/forks-principle.md; the store: notes/forks-store.md), committed views (notes/committed-views.md; osis on views: issues/ui-thread-waits-on-node.md). Not built: secret status (issues/void-grant-secret-status.md), outpost (notes/outpost.md), chain-anchored admin lowerings (notes/chain-lowerings-proposal.md).
-- Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit shared by a thing and the things minted with it (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
+Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Start points:
+- **How to work**: notes/principles.md, notes/terms.md, notes/build.md, notes/testing.md, notes/gate.md.
+- **State of the project**: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
+- **Data**: notes/data-model.md, notes/crdt.md, notes/whole-commits.md, notes/deletion.md, notes/ephemeral.md, notes/versioning.md.
+- **Engine**: notes/engine.md lists its notes. **Sync**: notes/sync.md lists its notes. Both rest on notes/convergence-design.md.
+- **Permissions and forks**: notes/permissions.md. **Keys**: notes/keys.md, notes/representation.md. Tess is rethinking these: issues/keys-permissions-rethink.md and notes/studies/.
+- **API**: notes/api.md, judged by notes/api-design.md. **Conventions over it**: notes/accounts.md, notes/tags.md, notes/chat.md.
+- **Designs not built**: secret status (issues/void-grant-secret-status.md), outpost (notes/outpost.md), lowerings on a public chain (notes/chain-lowerings-proposal.md), resource limits (notes/resource-limits-design.md).
+- **Rejected designs kept on purpose**: admin rank (notes/rank-design.md), a sync unit of a thing and its dependents (notes/sync-unit-scope.md).
 
 ## Direction
-The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it (a realm), notes become osis documents, and Tess joins in the app.
+The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it, notes become osis documents, and Tess joins in the app.

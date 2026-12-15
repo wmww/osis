@@ -1436,7 +1436,7 @@ fn history_moves(n: usize) -> [Work; 3] {
     [change, pass, shorten]
 }
 
-// notes/engine-retention-dating.md Leaving history; spec/history.md §3, notes/test-scale.md Scale: a setting change that moves no body
+// notes/engine-retention.md Leaving history; spec/history.md §3, notes/test-scale.md Scale: a setting change that moves no body
 // in or out of history, a window passing over a constant number of bodies and a setting change
 // moving a constant number out, read no body and walk no commit that stays listed: every counted phase, the commits
 // told the listener, and the store rows read and written are flat in the history held.
@@ -1466,7 +1466,7 @@ fn kept_overwrite(n: usize) -> Work {
     measured_at(&mut lp, 0, |lp| put(lp, "last".into())).1
 }
 
-// notes/engine-retention-dating.md Rows; spec/history.md §1, notes/test-scale.md Scale: an overwrite of a kept register dates
+// notes/engine-retention.md Rows; spec/history.md §1, notes/test-scale.md Scale: an overwrite of a kept register dates
 // two bodies from the held writes, the one it replaces and itself (a date is the latest death of
 // the part's winners, so each is read for them), and notes only its own body in the held writes,
 // at n and 10n. n past where the held writes page (about 20 bodies) and where the store's own pages

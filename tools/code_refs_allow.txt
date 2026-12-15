@@ -1,7 +1,7 @@
 # Names notes/, issues/ and Rust doc comments cite in backticks that are not in our code, kept on purpose (tools/code_refs.py).
 # `<name>  <reason>` (a name or `Type::item`). Kinds of reason: third-party (a library, OS, platform or tool name), placeholder
 # (an example or a math name), planned (a design or issue names it before it is built), rejected (a
-# design names what it chose not to build), removed (notes/arbitrary-values-table.md, Caps that must not come back).
+# design names what it chose not to build), removed (notes/arbitrary-values.md, Caps that must not come back).
 
 accesskit_android  third-party: accesskit's Android adapter
 ACTION_PROCESS_TEXT  third-party: Android
@@ -21,8 +21,6 @@ set_surrounding_text  third-party: winit IME (text-input protocol)
 delete_surrounding_text  third-party: winit IME (text-input protocol)
 set_content_type  third-party: winit IME (text-input protocol)
 set_receive_window  third-party: quinn
-posix_fadvise  third-party: libc
-F_NOCACHE  third-party: macOS fcntl
 SO_REUSEPORT  third-party: socket option
 GLIBC_TUNABLES  third-party: glibc
 trim_threshold  third-party: glibc tunable
@@ -37,15 +35,11 @@ do_z  placeholder
 actually_do_y  placeholder
 x_or_y  placeholder
 WxH  placeholder: a window size
-last_modified  placeholder: an example schema field
 
 QUERY_PAGE  planned: issues/cli-proxy.md, notes/client-port.md
 MAX_QUERY_SUBS  planned: issues/cli-proxy.md, notes/client-port.md
 
 HostAddr  rejected: notes/api-design.md
-ListenerId  rejected: notes/api.md
-load_schema  rejected: notes/data-model.md
-on_versions  rejected: notes/signal-edits.md
 
 MAX_DEPTH  removed
 MAX_INBOX_TRIES  removed
@@ -53,7 +47,6 @@ HANDSHAKE_TIMEOUT  removed
 CLOSE_WAIT  removed
 RUSTUP_HOME  third-party: rustup environment variable
 CARGO_HOME  third-party: cargo environment variable
-Backdate  rejected: a removal mode notes/api.md turns down
 TextUtils  third-party: Android
 sun_path  third-party: the OS's sockaddr_un field
 SO_REUSEADDR  third-party: socket option
@@ -68,6 +61,3 @@ HIGH  placeholder: an example generated case constant
 stream_read  planned: notes/client-port.md (streams over the port, not built)
 Osis::open_link  planned: issues/api-deferred.md (bearer read)
 Tx::header  planned: issues/long-aspect-cost.md
-Try  rejected: notes/api.md (a timeout in the API)
-Value::Large  rejected: notes/api.md
-sync_stopped  planned: notes/notifications.md

@@ -201,7 +201,7 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Is protection per message, at once, rather than after a window? | yes | no! core j |
 | Can a chat have forward secrecy at all? | yes | core m |
 
-## Realms (notes/realms.md)
+## Realms (notes/tags.md)
 Chat's use of realms is not designed: each answer is what today's core would give if servers, organizations and roles were realms (a channel a chat a realm holds write on).
 
 | case | want | chat |

@@ -1,133 +1,93 @@
 # CRDTs and commits: rationale
-> Summary: Why spec/crdt.md and spec/commits.md are as they are: the one conflict rule, choices by area, anomalies, rejected alternatives, what osis-crdt and osis-commit do beyond their docs, crdt-model, worked examples.
+> Summary: Why spec/crdt.md and spec/commits.md are as they are: the one conflict rule, reasons by area, known anomalies, rejected alternatives, how osis-crdt is built, worked examples.
 
-Principle: **one conflict rule: every state element is a write carrying a stamp and its author's dot, later wins, and removal is a reset**. The state is the join of the writes held, so every read is a function of the valid writes held, in any arrival order and whatever is copied, stripped or un-merged.
-
-Property (notes/testing.md): what osis-crdt computes (join, read, wire, strip, un-merge) equals the reference model's, whose join is lawful (osis-crdt's default tests against crdt-model; the random properties went, notes/test-design.md).
-
-The spec states the rules; this note gives their reasons. Each file's module doc (`//!`) describes that file and is not repeated here.
+**One conflict rule**: every state element is a write carrying a stamp and its author's dot, the later write wins, and removal is a reset. The state is the join of the writes held. So every read is a function of the valid writes held, whatever order they arrived in.
 
 ## What the rule fixes
-- No causal contexts, no multi-value register: a lost concurrent write looks like any LWW loss. Apps see plain values and listeners, never CRDT details. Composites merge recursively down to leaf registers; enum cases never merge with each other.
-- Collection elements are identified by creation dot; a removal resets the observed dots, so an add the remover never saw survives. Tombstones carry no content: a map removal names its key only in role-class aspects, whose keys are public ids.
-- **Removal is final**: something deleted stays deleted, never recreated as a side effect of editing. A nested write newer than an entry's or list element's removal stays hidden until a reset sweeps it (spec/crdt.md §1, §5.6, §5.7). So an offline edit inside an entry someone else deleted is dropped without notice, as is a `put` on an existing key (it writes into the entry). Undo of a removal re-adds with a fresh dot.
-- **A gone write has no effect on the read** (spec/crdt.md §4.7): what an expired or purged write replaced shows again where held, at every node, body held or not. Rejected: a value-less leftover that still wins "later wins" (its effect comes from the body's structure, which a node missing the body lacks, so reads depend on arrival order); verifiable fetchable leftovers (against Deletion's no-fingerprint).
-- A plain `set` diffs structurally; an explicit replace resets.
-- No tombstone compaction: worse merging after long separation is acceptable, discarding edits is not.
-- Gaming the HLC to win LWW is out of scope: an authenticated writer could write the value anyway.
-- A node receiving a multi-aspect commit after one delta was purged applies the rest, so it may briefly see an aspect combination no author produced.
-- Undo is per author by default, plus an API listing every change in scope from which an admin may undo others'.
+- Apps see plain values, never CRDT details. A lost concurrent write looks like any last-writer-wins loss. Composites merge down to leaf registers; enum cases never merge with each other.
+- **Removal is final.** An edit made offline inside an entry someone else deleted is dropped without notice. An add the remover never saw survives. Undoing a removal adds afresh.
+- **A gone write has no effect on the read** (expired or purged): what it replaced shows again where held.
+- A plain `set` diffs against the value there; an explicit replace resets it.
+- A writer gaming its clock to win is out of scope: it could write the value anyway.
 
-## Design choices and why
+## Reasons by area
+**Stamps and identity**
+- An ephemeral commit uses a second session, so forgetting it leaves no gap a snapshot's frontier could not pass.
+- Dots have a second form (commit ID, index) for nodes that sign with one shared key. With counters, any holder of the key could reuse another's dot.
+- There is no commit DAG: causality is tracked within an aspect only.
+- A node never parks its own commit, though its clock may run ahead of its wall clock.
 
-### Stamps and identity
-- **Second session** (spec/crdt.md §2.1): an expired ephemeral commit is forgotten with its counters; under a session of its own it leaves no gap a snapshot frontier could not pass.
-- **Every state element carries its dot**, so un-merge and removal frontiers are uniform. **No commit DAG**: causality is intra-aspect only, tids may dangle.
-- **Stamps.** The HLC tiebreak lives in the dot's source, which works for commit-form dots too (the commit ID is unknown before signing). Commit-level writes share one delta stamp: 3-6 bytes saved per write and most intra-commit ordering questions gone; a delta still consumes at least one counter so frontiers cover every commit. `>=` survival lets a replace and the embeddings put content at the reset's own stamp.
-- **Second dot form** (commit ID, index): unlinkable, and collision-free when several nodes sign with one key (per-node counters under a shared key would let any holder reuse another's dot and knock out its edit). Its cost falls only on such commits.
-- **`Sources` and encoding IDs live in the delta**, not the header: a delta is self-contained (projection, purge rewrite and hashing need no header), and "first appearance across the commit" would be circular over several deltas. Cost: a source repeated per delta of a multi-aspect commit.
-- **Own commits are never parked** (spec/crdt.md §2.2): a node's HLC may run ahead of its wall clock, so its own next commit may be stamped past `MAX_DRIFT`.
-- **Derived sources** give the register → text embedding one identity per character without a third dot form. With reset-only embedding an old app's string save concurrent with a newer text edit would read as the edit alone; with embedded characters it reads as the string plus the edit, placed.
+**Join and un-merge**
+- **Un-merge is defined by the held set.** A node that merged a later-removed author's writes and one that never applied them must read the same. So removing writes is always a rebuild from bodies (`apply::rebuild`), never an edit of the joined state.
+- **Death is per write, not per delta**: one surviving character must not keep a paragraph's deleted text alive.
+- An expiring snapshot is cut from the state as it reads just before it expires. Cutting it from the state as it reads now loses every write an expiring write superseded.
+- Records with no write left are dropped in every collection; keeping them as bare anchors grew without bound.
 
-### Join, death and un-merge
-- **Why join is a lattice**: the union of write sets with per-register maximum is a join-semilattice, and prune is a closure operator commuting with it. **Encoding slots**: keeping the register as its own slot makes a position's state a product of lattices, so the laws hold across encodings; cost, in a `string` → `text` upgrade the last register write is stored twice until a reset.
-- **Presence stamp**: only `W` is stored and the rest computed, so expiry can lower presence. `W` is always encoded; omitting it under a greater inner stamp would break un-merge.
-- **Expiry and purge are un-merge, not a strip of the state.** Removing a write does not commute with join (what it pruned is back only from a body), so a node removes gone writes from each body before it joins (`Fragment::remove_gone`) and rebuilds; never in place. A snapshot without an expiry carries the state as it reads once every write with an end has ended, so it covers no expiring delta. An expiring snapshot carries its expiry's writes as the state reads just before it, so one writer's lasting and expiring snapshots joined read at every time as its state does then (crdt-model `cuts_read_as_history`; cutting each from the state as it reads now loses every write an expiring write superseded, `cut_from_the_state_now_misses_revived_writes`).
-- **Snapshots of a stored state** (`page_view.rs`; the node's side: notes/engine-paged.md, One reader of a stored paged state). Each write sits in one record (§5.6), so removing writes is local: a snapshot of a paged state strips each stored page alone and encodes them in wire order, no merge across pages. What is not local is whether a record holding only paged content survives: `View::survives` reads the collection's pages until one keeps an element, and the page above gets the path grafted in empty (`graft`), which costs the path, never an element. Rejected: an element of each such collection as a placeholder (a page then holds an element per record, unbounded under one dot naming many keys).
-- **Death of a write** (spec/crdt.md §4.8) is per write, not per delta: one surviving character must not keep a paragraph's deleted text alive under "no history", and a long-lived text must stay compactable under "30 days after replaced". Dropping a body is always possible locally (snapshot the aspect, drop), so purge on replace never needs another node.
-- **Un-merge is defined by the held set** (§4.6): a node that merged a later-removed author's writes and one that never applied them must read the same, so it is never an edit of the joined state: every flip, drop, strip and re-arrival is `apply::rebuild`.
-- **Records with no write go**, in every collection (spec/crdt.md §4.2): a sequence record whose writes a reset pruned places exactly like a virtual anchor (§6.1), so dropping it changes no read or placement. Rejected: keeping write-less records as bare anchors (they grew without bound under replaces).
+**Writing**
+- **A diff takes the writer's view of the schema.** Otherwise an old app's save of a `set<struct>` removes every element a newer app extended and adds a stripped copy.
+- A chunk repair is an ordinary write with a fresh stamp. It can override an unseen edit, so it is limited to positions whose chunks are gone.
 
-### Writing
-- **Diff takes the writer's view**: without it an old writer's save of a `set<struct>` removes every element a newer writer extended and adds a stripped copy. The diff script is not normative, only "kept elements keep their dot" (§9); osis-crdt's (`ops.rs`, `seq_diff.rs`) pairs a list's unmatched old and new elements in order, so a changed entry is an edit, not delete+insert.
-- **`put_new` (`Op::Put`)** (spec/crdt.md §5.6 Ops): used by may-grant grants' `secrets.0` puts and chunk repair. A repair is a plain write with a fresh stamp: it overrides a concurrent unseen edit and can bring back a map entry whose removal it has not seen, so it is limited to positions whose chunks are gone and rate-limited (notes/engine-paged.md, Freed links and repair). A repair via listeners must be a deterministic function of state, else two nodes ping-pong.
+**Removal**
+- A removal in a role-class map names its key. Elsewhere a tombstone names only dots, since an app's key is user content that must not outlive the entry.
+- A thing removed from a set is hidden by tid, so that a removal holds also where the add is held only as a header.
+- **Hidden writes go by a sweep**, which a writer commits before a snapshot, never in the join: a join that prunes them depends on order. What a later arrival could still show is not swept.
 
-### Removal and hidden writes
-- **A removal covers the adds the remover saw** (spec/crdt.md §5.5). Why ranges: a removal must hide the tid alike whoever removes it, also where an add is held as a header only. Tids only: a header-only part cannot be named by dot (the counter is in the body), so the record names the value, and only a public id may sit in a tombstone; an app value's add held as a header only survives its removal, within the requirement. Hidden, not pruned, so join never prunes by value and stays lawful under forged copies, strip and un-merge. Rejected: a value-free range removal (hides the part's other members too); removal by value of every older add (drops unseen adds, spec/crdt.md §1); prune by value in the join (joins stop commuting under copies of one dot under two values, or a removal pruned before the element arrives).
-- **Map tombstones live until the map is reset**, because an older nested write may still arrive and must lose (and a newer one stay hidden). Same-key entries are not merged: the dots are different authors' identities, and joining at read time gives the same value with no rewrite.
-- **Removal keeps entry creations whose own dot stays** (`remove_writes`): dropping it made `created` depend on arrival order. A keyed record's creation counts toward `written` (§4.3): a map of such shells is present and reads empty.
-- **Hidden writes go by a sweep, not in the lattice** (what is swept: spec/sync-compaction.md §1, Sweep). `Engine::snapshot` first commits the resets (`Fragment::sweep`) in one commit. Not swept, as something can still show them: a record lacking its creation whose delta is not reflected (a re-grant brings an invalid one back); a creation not live for want of a value (a valued write may arrive); a non-current enum case's payload (a case write stamped between reset and payload write shows it); role-class aspects; memory commits. Writer-side only, so no model twin; `sweep_laws` checks a stale view's sweep changes no read at a node holding everything. Rejected: in the lattice (a record's reset is pruned by a parent reset, so order-dependent); a snapshot omitting a non-live entry's content (not dead, not covered, bytes still held); creation stamps from headers (a node may never hold the header). A sweep's removal stays when the first remover turns out invalid, and its reset is a write, so a collection reset meanwhile reads empty, not absent.
-- **Values as read** (`Fragment::each_read_value`, the engine's reference index): what `read` shows, never the hidden writes `each_value` names. A join changes them only within `Fragment::reach`/`reach_after` of the delta (invariant `tests_model::reach_holds_the_change`; the engine dates deaths by it). A paged map's or set's join first loads every record of each key or value whose read it may move (`PagedTouch::values`), else a same-key record on an unloaded page is outside the reach.
+**Map entries**
+- **A map entry is identified by its dot and key together.** With the dot alone, what a removal removed would depend on which bodies a node holds.
+- One key may have several records, made concurrently. A write to the key goes into all of them, so removing one record takes exactly what its remover saw. Cost: such writes are repeated per record until the key is removed.
 
-### Map entries
-- **A map entry record is identified by (dot, key)** (spec/crdt.md §5.6). Removals are keyed only in role-class aspects, so a `secrets.0` removal's target is read from the delta alone; elsewhere an app map key is user content and must not outlive the entry (spec/history.md Final; receivers refuse a keyed reset there, `check_entry_keys`). Rejected: dot-only identity (a node that dropped the creation would not know what a removal removed, so a `secrets.0` removal's validity would depend on the bodies held, and an equivocated creation key would give different roles at different nodes).
-  - **The records of a dot are one entry** (spec/crdt.md §5.6, `state::prune_dot`): a keyed reset reaching only its own record is order-dependent across a forged second key. A dot may hold several keyed records (a valid snapshot's forged copy under another key joins beside the delta's), so no reader rule limits a dot to one key; a per-dot key at join would lose each write's own key, which expiry needs. Cost: O(entry) per join touching such a dot, rare. `tests_laws::entry_copies` checks laws, model, expiry and un-merge on random forged copies of one entry.
-- **Writes into a key follow what they touch** (spec/crdt.md §5.6 Ops; `ops::key_writes` here and in the model). Why: removing one record (by a node that saw only it) takes exactly what that remover saw plus edits into it: another record's deleted element stays deleted, an overwritten value stays overwritten, an insert made after the conflict survives in the other records; and the sweep may judge record by record. Undo joins a commit's records of one key and undoes them once (else a re-created element would come back twice).
-  - Cost: on a key with n live records (kept until the key is removed or its map replaced; no cap), writes to the whole key are written n times; edits into an element one record created go there only.
-  - Rejected: writing into the lowest live record (removing that record brought back an element deleted there); a creation into one chosen record (an insert's survival of a partial removal would depend on dot order); folding a conflicted key into one fresh entry (fresh dots lose concurrent edits and typing).
+**Sets, bags, enums**
+- Payloads are filed per enum case. Otherwise an edit of case A's payload beside a switch to B would flip the value back to A half written.
+- A counter's contributions are set elements, so undoing an increment is safe to repeat.
+- A tombstone is kept for good: it keeps a removal final against a late copy of the add (issues/zero-growth.md).
 
-### Sets, bags and enums
-- **Bag contributions are set elements**, so undo of an increment is an idempotent element reset. No bag GC: dropping non-extreme max/min elements or folding contributions changes the read under a later reset landing between the folded stamps, and under expiry of the extreme.
-- **Enum payloads filed per case**: a writer editing case A's payload while another switched to B must not flip the value back to A with a half-written payload; the newer payload write stays hidden until a reset.
-- **No set/bag tombstone GC** (uniform with maps). A tombstone keeps a removal final against a late copy of the add from any node that held the add without the removal (nothing is kept until everyone has seen it). Cost: about 10 bytes per removal forever (issues/zero-growth.md); the diff emits no resets, so most sets never see one. If a workload needs it: run-compressed tombstone records, a divergence-free wire change. A causal context in place of tombstones (received-range GC) is the structural fix, not built: it changes the merge principle and its bound needs long-lived sources (issues/zero-growth.md). Rejected: `replace` as compaction (fresh dots lose concurrent removes); dropping a tombstone under a covering snapshot (the node that would revive the element holds the add as a body of its own, which such a snapshot does not cover).
-
-### Sequences
-- **Text deletes by flag, lists by element reset.** Text content is immutable, so a flag plus undelete-with-char restores it exactly. A list element's content is mergeable: a flag would leave a newer nested write in local state but off the wire, so nodes bootstrapped from a snapshot would read an undelete differently; as a reset the write survives hidden and snapshots carry it. Delete is never a move to a trash position, which would drag concurrent inserts along.
-  - **No creation prunes a flag** (§5.7): a forged `Derived` creation above a delete expires whole (§4.7); had it pruned the delete, strip before and after the join differed. Rejected: sparing lower flags only for `Derived` creations (a carve-out); a flag always beating an embedded creation (a reset between them would show the char only where the node kept it). Costs honest writers nothing.
-- **A sequence's order comes from valid writes only** (§4.6): dropping an invalid body equals never having received it, so a valid element anchored at an invalid one lands at the end. Rejected: keeping an invalid creation as a hidden anchor (a removed writer kept steering the order); hiding an element whose anchor is unknown (a node that dropped a record would read differently from one that never had it).
-- **Moves and cycles.** A move writes `pos` only for range roots: rewriting interior elements changes their sibling keys and reorders concurrent neighbours. Cycle breaking demotes the oldest move in the cycle, the one the other movers did not know about, keeping the newest intention; END keeps content visible instead of hiding it. Every anchor cycle holds a move edge and END breaks every cycle, so demotion terminates.
-- **Sibling keys** (undo is exact): an undo's restoring position write carries the restored write's sibling key, so the element sorts among its old anchor's children where it was, and a concurrent insert there newer than the old write stays before it, as if the move never happened. The key is immutable payload of one write, so join stays top-2 by stamp. Rejected: anchoring the restore at the end of the preceding sibling's subtree (no wire change, but the state is not restored).
-- **Sibling order, greatest key first** (spec/crdt.md §6.1): a newer insert at an anchor goes nearer it, a moved element lands right after its target ahead of the target's older children, and an undone move returns among them where it was.
-- **A writer's delta holds content-less runs of any length**, as a snapshot does: a delete or move of any length is one delta. Records per byte are bounded by `MAX_RUN` per run whatever the delta's kind, and a writer may write snapshots, so a bound on a writer's delta alone would refuse long deletes and bound nothing.
-- A commit's creations and position writes take fresh counters because the counter is an element's identity and orders siblings one commit writes. An element created and removed in one commit but still named stays (re-anchoring what names it would reorder it). `pos` top-2 is a lattice: top-2 of a union is the top-2 of the union of top-2s.
+**Sequences**
+- **Text deletes by a flag, lists by resetting the element.** Text content never changes, so clearing the flag restores it. A list element's content merges, and a flag would hide newer nested writes from nodes that started from a snapshot.
+- **Order comes from valid writes only.** An element anchored at an invalid one lands at the end. Keeping the invalid one as a hidden anchor let a removed writer keep steering the order.
+- A move writes positions only for the moved range's roots. A cycle of moves is broken by demoting the oldest, the one the other movers did not know about.
+- **Sibling keys**: undoing a move carries the restored write's old key, so the element returns exactly where it was.
+- Siblings sort newest first, so a newer insert lands nearer its anchor.
 
 ## Canonical form
-One rule: what the decoder accepts re-encodes and re-prunes to itself, so a delta has one byte form and carries nothing its own join would drop.
-- **Prune-stable deltas** (§3.3 rules 5, 7): a carried write its own resets prune is bad input, not "accepted, dropped at join": a dropped write is still a write for un-merge and frontiers (a snapshot carrying it under another author's reset would revive it when that author is removed), so one delta would have two meanings. Checked by pruning a copy and requiring every carried write copy to stay (`codec::prune_stable`, `Fragment::carried`), a streamed page an element at a time.
-- **Read depth, not a fragment nesting cap** (rule 7): a plain nesting cap lets a state read as a value no osis decoder accepts.
-- **Links compare by bytes** (rule 2): `Value`'s order compares links by content hash, so `opt_value_cmp` compares encodings whenever either side holds a link.
-- **Enum case ids at most 2^63 - 1** (spec/data-model.md §5): every other integer is i64 and `Value::uint` saturates.
+What the decoder accepts re-encodes and re-prunes to itself. So a delta has one byte form and carries nothing its own join would drop: a dropped write would still count for un-merge and frontiers, giving one delta two meanings.
+- The depth limit is on the value as read, not on how the fragment nests.
+- Links compare by bytes here, though values compare them by content hash.
 
 ## Known anomalies
-All convergent.
+All converge.
 - A move displaces a concurrent insert made right after the moved range's predecessor (Worked examples).
-- An enum payload edit concurrent with a case change stays hidden.
-- A field write concurrent with a reset of its struct or the aspect shows that field alone: positions have no creation, so the later write wins. Inside a map entry or list element the removal wins instead.
-- While a text aspect is in transition, every save by an old LWW app wipes concurrent older text edits.
-- A changed list entry the diff does not pair becomes delete and insert, losing concurrent edits to it; apps editing list entries concurrently use path ops.
-- Un-merge restores what the invalid author's writes superseded only from retained bodies; a node that dropped them under a cover that fell reads them absent until a peer re-supplies the body.
-- Undo of a reset re-adds content with fresh dots, so a later undo of an original element does not cancel its restored copy. Bag undo re-adds contributions without a reset; other encodings' reset undo is a `replace` and wipes concurrent newer writes inside the value.
-- Undo chains on one position: a register undo writes back the value before the undone commit while the position reads what the undone write wrote, whoever wrote it. So undo steps back through repeated edits, with no judgment of which commits are in effect; a later edit to an equal value by anyone is overwritten.
-- Differing copies of one write (forged; snapshots vouch, spec/validity.md §2.6) join by the copy order of spec/crdt.md §4.1: the forger picks the outcome and every holder agrees, which is all a writer gets by writing a new value anyway; the original's body stays held, so removing the forger gives it back.
+- An enum payload edit beside a case change stays hidden.
+- A field write beside a reset of its struct shows that field alone, as a struct has no creation to be removed. In a map entry or list element the removal wins.
+- While a text aspect moves between encodings, each save by an old app that only knows registers wipes concurrent older text edits.
+- A changed list entry the diff does not pair becomes a delete and an insert, losing concurrent edits to it. Apps that edit list entries concurrently use path ops.
+- Undo steps back through repeated edits of one position without judging which are in effect: a later edit by anyone to an equal value is overwritten.
+- Un-merge restores what an invalid write replaced only from bodies still held somewhere.
+- Forged copies of one write join by a fixed order, so every holder agrees on the forger's pick. That is no more than writing a new value.
 
 ## Rejected
-- A wall-clock staleness horizon for tombstones: nodes separated longer diverge or lose edits; any independent reset-style compaction has the same problem.
-- LWW-element sets and maps: the tombstone names a value hash or key and cannot be dropped without stability information.
-- OR-set/OR-map with causal contexts: dot addressing's add-wins semantics, plus a version vector in every state and delta.
-- Stability-based GC of tombstones or per-commit stamps: needs every writer's frontier and stalls on offline nodes.
-- A terminal reset or retire marker in the encoding lattice: representation changes are transitions to new IDs (notes/versioning.md).
-- Destructive join of unrelated encodings (later encoding wins, the loser a reset): not associative with eager embedding (`(register ⊔ counter) ⊔ text` ends a counter, `register ⊔ (counter ⊔ text)` a text).
-- Attributing state elements through commit headers instead of dots (zero bytes in state, history lookup at removal): not uniform.
-- Columnar or bit-packed encodings (20-30% gain, not worth leaving CBOR); dropping stamps from deletions (changes undo; deletions are not the dominant cost).
+- Dropping tombstones after some time, or once every writer has seen them: nodes away longer diverge or lose edits, and an offline node stalls the second.
+- Sets and maps with a causal context in place of tombstones: the one structural fix for their growth. It changes the merge principle and needs long-lived sources (issues/zero-growth.md).
+- Removing set elements by value: drops adds the remover never saw.
+- A marker that ends an old encoding for good: representation changes are new IDs (notes/versioning.md).
+- Columnar or bit-packed encodings: 20 to 30% smaller, not worth leaving CBOR.
 
-## Implementation (`osis-crdt`)
-- **Deaths are computed, not reported** (`winners.rs`). **A write's identity is never its payload**: nothing copy order decides is in a `Won`. Which removals hide an element is read from the copies as they join (`osis_crdt::Held`), never from the joined state: a reset pruning the write there would hide its removal, dating its death later the more a node holds. **An embedded char's creation is its register write** (§7), so a copy cut by copy order is no death. Rejected: each embedded creation a write of its own (copies cut by copy order then die with no superseder, a `Corrupt` on an honest receive); a set element's write keyed by its reference (a forged copy with another value is a death with no superseder).
-- **One walk over a fragment's writes** (`walk.rs`): each write as its position (`Place` path), kind and stamp, with the records holding them; winners, every write held, copies, origin dots, value-carrying writes and dot ranges are sinks over it, so §4.8's list of writes is stated once. Range records whole unless a sink expands them (dot ranges and origin dots must not cost an element each). Not walks of writes, so apart: presence, emptiness and reads (`state.rs`: §4.3 and §5 say which writes count, and a sequence held in part must report its misses), undo's positions (`touch.rs`: a `Slots` position is one, keys alias their records), and `remove_writes`/`filter_by`, which edit. Paths: `Place` names a write's position (an entry by dot, §4.8), `paging::Step` a paged collection (a record by dot and key, which holds the pages), `touch::Seg` an undo position (a key, since undo reads by key).
-- **Range records** (`seq_span.rs`): one record for consecutive uniform elements of one source, so a dead element costs about what the wire holds, not a record each. Ranges coalesce only on decode and `Fragment::compact`; joins never coalesce, so `Seq` equality is per element.
-- **Slots**: both decoders judge rule 7's "pruning would change it" with deleted chars dropped and return the pruned position (returning the unpruned form would let one writer make peers' states unencodable).
-- **Wire** (`wire.rs`, `codec.rs`, `stream.rs`): bytes read and written in place, no `osis_base::Value` tree. Every element array, field map and root table goes through `codec::Pager`, so memory is about one page per open position plus links, whatever the size. Decode re-encodes and requires the input bytes. `Checked` is made only by the engine's `apply::checked` (enforced by tools/policy.py). Rejected for now: per-page `Sources`/`Commits` tables (a point read would cost its path and no table, but snapshots grow 10-30% and rule 1, the stream check and `PageIndex` need rewriting; worth it only if covering memory at about 10^6 commits matters).
-- **Paging**: no collection size limit: a fixed depth would make a large collection unsnapshottable, and a limit on a merged state cannot be enforced (writers each under it pass it jointly). Field maps page like element arrays, so a bulk `replace` of a huge map is one commit. A state read under other `PageParams` than it was written with fails (tests cache a world per params).
-- **Page items** (`MAX_PAGE_ITEMS` 2^21, spec/crdt.md §8): an honest page is under `CHUNK_MAX` bytes plus its last element, and the largest elements are a map entry with a many-slot `Slots` value (about 720 KiB), a list run and a text run (about 33-36 items per element). At `MAX_RUN` 2^16 one run would pass 2^21, hence `MAX_RUN` 2^12: the worst page is then about 1.4 x 2^20 items; 2^20 would fail only the many-slot `Slots` corner.
-- **Ops** (`ops.rs`, `delta.rs`): `DeltaBuilder` resolves ops against state ⊔ delta-so-far, borrowing the state where the delta has no writes, so a nested write into a large inner map copies nothing, and N ops on one text cost O(N · (√n + log n)). A sequence `Op::Edit` aligns at base's own indices only over a context unique in base (else in periodic text a concurrent shift lands the edit a period off), otherwise by LCS. Cut/paste is client behaviour, no protocol concept.
-- **Placement cache** (`seq_lin::Lin`, its module doc gives the design): ordinary edits must never fall back to a whole pass, which costs a paged text a whole load; the work cap makes hostile deltas cost about a whole pass.
-- **Held in part** (`seq_place.rs`; notes/engine-paged.md, Paged state): a read returns whole once its misses load, never short. What remains: issues/crdt-seq-linearization-cost.md.
-- **Undo** (`undo.rs`): spec/history.md §14 states only constraints; receivers never re-derive an undo, so this is one writer's choice. A position absent before the commit is reset when it reads now what the undone delta joined into `before` reads; that also drops later concurrent writes into it, as the register rule overwrites a later equal edit. A key removed with several entries returns as one entry of their joined value (separate re-adds would tie on the undo stamp).
-- **Tests**: the history generators (`crdt_model::gen::history`, hostile `gen::hostile`) live in crdt-model, shared with osis-engine's forged-copies property; osis-crdt's default tests compare with crdt-model. Beside them: every rule 7 rejection, the worked examples as `*_spec_example` tests, `testutil::check_lin` after every join. Fuzz: `seq_follow`, `seq_ops`.
+## Implementation (osis-crdt)
+Each module's doc describes it. What they do not say:
+- **One walk over a fragment's writes** (`walk.rs`) feeds winners, copies, dots and ranges. Presence, reads, undo and stripping are not walks of writes and stand apart.
+- **Values as read** (`Fragment::each_read_value`) are what a read shows, without hidden writes. A join changes them only within `Fragment::reach`. The engine's reference index rests on that.
+- **Range records** (`seq_span.rs`): one record covers consecutive elements of one source. Joins never merge ranges, only decoding and `Fragment::compact` do, so equality stays per element.
+- **Wire**: bytes are read and written in place, with every array and table paged, so memory is about a page per open position. `Checked` is made only by the engine's `apply::checked` (policy enforces it).
+- **Paging**: collections have no size limit. One could not be enforced, since writers each under it can pass it together.
+- **Page items**: `MAX_PAGE_ITEMS` 2^21 bounds what decoding one page costs. `MAX_RUN` is 2^12 so that the worst honest page stays under it.
+- **Placement cache** (`seq_lin::Lin`): an ordinary edit never falls back to a whole pass, which would load a paged text whole.
+- **Commit floor**: a minimal content commit is about 340 bytes, plus a 57-byte wrap per unit.
+- Chunk trees cap the visits a read makes, since a hostile tree may repeat links.
 
-## Implementation (`osis-commit`)
-Each module's doc names its spec sections; only what they do not say is here.
-- **Commit floor**: a minimal content commit (header plus one register delta) is about 340 bytes (38 of them its write epoch, spec/wire.md §4 field 7) once nonce, framing, tag and padding count, plus a 57-byte wrap per unit and a prefix of about 35 bytes.
-- **Header lists are read by shape**, not decoded to a value tree: about 5 B of memory per list byte against about 56 B for a whole-value decode.
-- **Linked lists** (`lists.rs`) have their own sink and source traits: crdt's `PageSink` computes the link hash from plaintext, which a tree node's hash is not, and takes no prefix.
-- **Chunk trees** (`tree.rs`): the visit cap (spec/wire.md §6) is what bounds work: repeated links are legal (identical chunks share a blob), so a tree of empty or repeated chunks would otherwise cost hundreds of thousands of fetches for no output.
-
-## Reference model (`core/test/crdt-model/`)
-A small, slow, obviously-correct implementation of spec/crdt.md: join, prune, read, ops, un-merge, wire, embeddings, diff, death and covering (`death.rs`), dot to commit (`origins.rs`). osis-crdt is tested against it. Its property tests (`tests/props.rs`) cover convergence under any delivery order, join laws within and across encodings, wire round trip and decoder strictness, embeddings commuting with join, diff, death and covering, expiry, snapshots and the worked examples. Forged copies are osis-crdt's `forged_copies_*` and `tests_model`'s twins. Decoder differential: osis-crdt `tests_decoder.rs` (byte and structural mutants decode alike in both).
-
-Not modeled: the schema projection of the diff; links (osis-crdt `links_compare_by_bytes`); value tags beyond set, tid and enum (where the model rejects for a tag, the implementation must reject or have decoded an unknown tag or link).
+## Reference model
+`core/test/crdt-model/` is a small, slow implementation written from the spec, and the oracle of osis-crdt's default tests. Not modelled: the schema's part in the diff, and links.
 
 ## Text size
-Benchmark `core/test/crdt-model/src/bin/text_bench.rs`: Kleppmann's automerge-paper trace (259,778 single-character edits, final text 105 KB), one writer, as a foreign node's snapshot. Target 1.5-3x the plain text. The trace is not in the repo, so this is re-checked only by hand (`budget_text_snapshot_ratio` with `OSIS_TEXT_TRACE`). Ratio by edits per commit: 1 → 44x, 10 → 6.6x, 100 → 3.2x; the synthetic typist of osis-bench gives 2.89x and 6.73x. Per-write timestamps are the design, so clients commit per editing pause, never per keystroke. What buys the size: deleted elements carry no content on the wire, the per-delta commit table with bare indices, runs spanning commits, the shared delta stamp.
+The target is 1.5 to 3 times the plain text. On a trace of 260,000 single-character edits the ratio is 44 at one edit per commit, 6.6 at ten and 3.2 at a hundred. So clients commit per editing pause, never per keystroke.
 
 ## Worked examples
 Dots `a1`, `b3` (source letter, counter); stamps `(t, dot)`. Tests in `core/test/crdt-model/tests/props.rs` and osis-crdt `tests_seq.rs` cite these.

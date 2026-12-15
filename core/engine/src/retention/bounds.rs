@@ -285,7 +285,7 @@ fn judged(core: &crate::engine::State, c: &CommitId, ai: usize, tid: &Tid, ak: &
 /// replaced at the latest of its writes' deaths, a snapshot's leaving out those a held valid
 /// snapshot after it in cover order (`osis_crdt::covers_after`) holds as winners (that one keeps their history); `None`: no write
 /// dead. So a cover dropping a body redates nothing in history
-/// (notes/engine-retention-dating.md Invariant), and a node holding more bodies dates no later.
+/// (notes/engine-retention.md, When a body was replaced), and a node holding more bodies dates no later.
 /// One row read: the index keeps each body's deaths by date.
 pub(crate) fn held_date(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts>> {
     settle_index(tx, tid, ak)?;

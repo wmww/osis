@@ -290,7 +290,7 @@ mod tests {
     // spec/history.md §7 Signals (a fire out of history takes no copy), §8 Purge, spec/commits.md
     // §4 Judged again: a late copy of a purged fire, stored waiting under the held commit, goes once
     // the fire passes its keep bound, by the clock alone (order seed 294126764479's lost commit,
-    // notes/engine-verdicts.md, What construction rules out).
+    // notes/engine-verdicts.md, The rule).
     #[test]
     fn a_late_copy_of_a_purged_fire_goes_at_its_keep_bound() {
         let mut lp = LocalPeer::fresh(1, T0);

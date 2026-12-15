@@ -110,7 +110,7 @@ fn a_thing_relying_on_a_destroyed_thing_keeps_its_record() {
     assert!(!keeps(&mut lp, &t), "u let go of t: t keeps nothing");
 }
 
-// spec/history.md §11 (Destruction), notes/engine-retention-dating.md Rows: a thing keeping
+// spec/history.md §11 (Destruction), notes/engine-retention.md Rows: a thing keeping
 // history, its register written twice and every part of it purged by author (each keeps a row at
 // its own `ts`, none held), then destroyed: the destruction drops no part there, yet the aspect
 // is forgotten and no row of it stays (`Engine::check_index`: the rows as the held set dates them).

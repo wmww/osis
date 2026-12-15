@@ -1,6 +1,6 @@
 //! osis-base: values and their canonical CBOR, tids, references, ids, format constants, chunker, hashing, hex,
 //! base64url, `Clock`, `impl_error!`, `memo` (stamps and memos), `costs` (spec/data-model.md, spec/versioning.md §1). Synchronous, no I/O.
-//! Layer 0 (notes/architecture.md). Surface: notes/base-schema.md.
+//! Layer 0 (notes/architecture.md). Surface: notes/data-model.md.
 #![forbid(unsafe_code)]
 
 pub mod base64url;

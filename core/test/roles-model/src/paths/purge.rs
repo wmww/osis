@@ -1,4 +1,4 @@
-//! Purge worlds (notes/purge-model.md): purge requests of every class and selector by honest
+//! Purge worlds (notes/deletion.md): purge requests of every class and selector by honest
 //! parties and by the hostile party, a destruction, a cover's copies, an own cover whose writer is removed
 //! later, and the bodies each node erased on the way. The properties (`check`) are computed from
 //! the generated history, never from a reading.

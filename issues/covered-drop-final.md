@@ -16,7 +16,7 @@ Found by the retired sync differential (a shrunk script from an older build; no 
 Also seen in the osis world driver at adab5d9f4f (seed 973994985583 of `promises_hold_of_any_history_plain`; its script is in this issue's git history; main's timing passes it): node 0, removed but not yet told, snapshots over node 1's snapshot; nodes 0 to 2 drop their own snapshots' blobs under it; the removal arrives, node 0's snapshot falls, and no node holds the bodies it covered.
 
 ## Drops a validity flip undoes: untested end to end
-A drop a later validity flip undoes counts as never received: the body rejoins from any copy, and with none left is gone at every node alike (notes/engine-validity.md, Flips against dropped data; the pieces: notes/engine-retention-history.md Leftovers, notes/sync-read.md Fetching again, notes/test-harnesses.md Rebuild check).
+A drop a later validity flip undoes counts as never received: the body rejoins from any copy, and with none left is gone at every node alike (notes/engine-validity.md, Flips against dropped data; the pieces: notes/engine-retention.md Leftovers, notes/sync-read.md Fetching again, notes/test-harnesses.md Rebuild check).
 - **World tests**: the pieces are tested at their boundaries (read's fake ground, streams' pair, the engine's fallen-snapshot rig). Wanted in osis-sync, one world per class: unread peers deleting a body in the same sync; the remover not holding it; a node without the removal deleting a body logged again; stacked drops (expiry, covers turning invalid).
 - **Remover snapshot** (notes/removal.md, Frontiers): the remover compacts the aspects the lowered node wrote before stamping, so its snapshot carries content a node wrongly dropped. Shrinks the frontier only for data whose history may be dropped.
 

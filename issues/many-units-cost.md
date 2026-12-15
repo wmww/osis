@@ -15,7 +15,7 @@ Counts at n and 10n shared units: core/sync/tests/it/idle.rs (an idle reconnect'
 - **Fixed rows per input**: `Store::next_wake` scans one row of each of four time indexes and the log's next due at every handled input. A kept next wake (updated where a time row or the log's due is written) makes it O(1); a store change of its own.
 - **First sync, per member**: store rows read and verifications per member (read and streams most): recount, and whether any is per member squared needs a third size.
 - **The first reconnect after first contact** re-tests every credential and sends whole filters (spec/sync-opens.md §3): O(shared units) once per contact.
-- **By design**: Certificate copies are logged under each member's unit at a grant (per (commit, thing), notes/evidence-derivation.md): recount.
+- **By design**: Certificate copies are logged under each member's unit at a grant (per (commit, thing), notes/certificates.md): recount.
 
 ## Still to count
 - Making n at once (sharing a tag of n notes): a box per holder each where epochs derive (none rotated), a keys commit each where they go random.
