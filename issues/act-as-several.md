@@ -1,14 +1,8 @@
-# A caller acts as one thing: the node's, or what its transport gives
-> Summary: One cause: what a call acts as is fixed by where it comes from, never named by the caller. The `osis` API acts as the node thing (`author()`) in process; through the client port the transport decides (a unix socket: the node itself; a bearer secret: a client's thing minted for it). Wanted: `Osis::act_as(thing)` public and honoured by every call (any thing the node holds roles on, `author()` the default), and client credentials that name what the client acts as (default: a socket as the node itself, a localhost or network listener only as things the client authenticated for). The thin clients' sharing calls (issues/cli-proxy.md) and synced `clients^.0` (issues/settings.md) wait on it.
+# A caller acts as what its transport gives
+> Summary: What a call acts as follows from where it comes from: the node itself, or a client's thing. Wanted: `Osis::act_as(thing)` public, for any thing the node holds roles on, and client credentials that name the thing they act as.
 > Priority: low
 > Tags: api, osis, security
 
-## Acting as any thing
-`Osis::act_as` exists crate-internal for the client port (notes/client-port.md §3). To make it public, every call must honour it: the sharing, sync and process-wide calls (the engine's grant and lower flows act with the node's authority and take no thing to act as), and a text session (`edit_text`), whose idle-commit timer holds a `WeakOsis` that keeps no acting thing, so its merge reads and commits as the node. Pairing a second account into a node is then a flow over it.
+`act_as` is crate-private, for the client port (notes/client-port.md §3). To make it public every call must honour it: sharing and sync calls, whose engine flows act with the node's authority, and text sessions, whose idle save keeps no acting thing. A second account on one node is then a flow over it. Thin clients' sharing calls (issues/cli-proxy.md) and synced `clients^.0` (issues/settings.md) wait on this.
 
-## Client credentials
-- To build: a credential names the thing it acts as, the main one included if the node's operator chooses.
-- notes/client-port.md Rejected ("Thin nodes", phrased as a default) argues from one threat model; machine, transport and the account acted as are independent.
-
-## Why a bearer secret suffices
-A bearer secret inside TLS authenticates whoever the node gave it to, which is all a node can check; signing with a client thing's key adds nothing for a secret the node itself minted.
+**Credentials**: each names what it acts as, the node itself included if its user chooses. By default a local socket acts as the node, and a network listener only as things the client proved. A bearer secret inside TLS is enough: the node made it, and signing with another key would add nothing.
