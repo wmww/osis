@@ -2591,7 +2591,6 @@ pub fn current(eps: &[Epoch], s: &Side, rule: Withdraw) -> Vec<usize> {
 mod close;
 pub mod proofs;
 mod purge;
-pub mod rank;
 mod story;
 pub use close::{close_check, close_rules, close_run_from, close_world, CStats, CWorld};
 pub use purge::*;

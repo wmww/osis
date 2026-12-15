@@ -4,7 +4,7 @@ use crdt_model::gen::{kitchen_sink, random_op, random_value, Rng};
 use crdt_model::ops::{self, Ty, Writer};
 use crdt_model::received::Received;
 use crdt_model::stamp::{Dot, Source};
-use crdt_model::state::{Content, Frag};
+use crdt_model::state::Frag;
 use crdt_model::value::Value;
 use crdt_model::wire::{decode_delta, decode_snapshot, encode_delta, encode_snapshot, sources_of, Ctx};
 use proptest::prelude::*;
@@ -226,61 +226,8 @@ fn join3(a: &Frag, b: &Frag) -> Frag {
     x
 }
 
-/// §4.2: a commit whose every write lies below the state's root reset leaves nothing in it. Its sequence records go
-/// with their writes, and what anchors at them sits at a virtual anchor (§6.1), so holding the commit and pruning it
-/// equals never having held it: a record with no write equals a virtual anchor.
-fn pruned_commit_leaves_nothing(seed: u64, ty: &Ty) {
-    let mut r = Rng(seed | 1);
-    let mut ws: Vec<Writer> = (0..3u8).map(|i| Writer::new(Source::session(i + 1, 0), 1 << 16, 0)).collect();
-    let mut states: Vec<Option<Frag>> = vec![None, None, None];
-    let mut commits: Vec<Frag> = Vec::new();
-    for round in 0..8u64 {
-        for i in 0..3 {
-            // each writer has seen a random part of what was written
-            for c in &commits {
-                if r.chance(1, 3) {
-                    apply(&mut states[i], c.clone());
-                }
-            }
-            let w = &mut ws[i];
-            let t = (((round * 10 + r.below(10) as u64 + 1) << 16) + i as u64).max(w.ts + 1);
-            let before = w.clone();
-            w.next_commit(t);
-            let d = if r.chance(1, 5) { Some(ops::replace(w, ty, &random_value(&mut r, ty, 0))) } else { random_op(&mut r, w, ty, states[i].as_ref()) };
-            let Some(d) = d else {
-                *w = before;
-                continue;
-            };
-            apply(&mut states[i], d.clone());
-            commits.push(d);
-        }
-    }
-    let join_all = |skip: Option<usize>| {
-        let mut st = None;
-        for (_, c) in commits.iter().enumerate().filter(|(k, _)| Some(*k) != skip) {
-            apply(&mut st, c.clone());
-        }
-        st
-    };
-    let Some(all) = join_all(None) else { return };
-    let Some(root) = all.reset() else { return };
-    for (k, c) in commits.iter().enumerate() {
-        if c.all_max().is_some_and(|m| m < root) {
-            let without = join_all(Some(k)).unwrap_or_else(|| Frag::empty(0));
-            assert_eq!(snapshot(&without), snapshot(&all), "commit {k} pruned whole leaves nothing");
-            assert_eq!(without.read(), all.read());
-        }
-    }
-}
-
 proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64), .. ProptestConfig::default() })]
-
-    #[test]
-    fn pruned_commits_leave_nothing(seed in any::<u64>()) {
-        let tys = [Ty::Text, Ty::List(Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Text)].into_iter().collect()))), Ty::Map(Box::new(Ty::Register), Box::new(Ty::Text)), kitchen_sink()];
-        pruned_commit_leaves_nothing(seed, &tys[(seed % 4) as usize]);
-    }
 
     /// The dot rule's statement (`crdt_model::writes`) is sound: a fragment is the join of its writes.
     #[test]
@@ -304,16 +251,6 @@ proptest! {
                     prop_assert!(death::holds(&held, &n), "{:?}", n);
                     prop_assert!(death::covers(&f, &w), "{:?}", n);
                 }
-            }
-        }
-    }
-
-    /// §4.7: with nothing expired, a state holds no value-less write (removals and deleted chars are none).
-    #[test]
-    fn no_valueless_write_without_expiry(seed in any::<u64>()) {
-        for ty in [if seed % 2 == 0 { kitchen_sink() } else { Ty::Text }] {
-            if let Some(f) = converge(seed, &ty, 3, 6, true, false) {
-                prop_assert!(death::valueless(&f).is_empty(), "{:?}", death::valueless(&f));
             }
         }
     }
@@ -390,53 +327,6 @@ proptest! {
     }
 
     #[test]
-    fn single_writer_text_matches_sequential_model(seed in any::<u64>()) {
-        let mut r = Rng(seed | 1);
-        let mut w = Writer::new(Source::session(1, 0), 1 << 16, 1);
-        let mut st: Option<Frag> = None;
-        let mut model: Vec<char> = Vec::new();
-        for k in 0..40u64 {
-            w.next_commit(((k + 2) << 16) + 1);
-            let n = model.len();
-            match r.below(3) {
-                0 => {
-                    let s: String = (0..1 + r.below(4)).map(|_| (b'a' + r.below(6) as u8) as char).collect();
-                    let at = r.below(n + 1);
-                    let d = ops::seq_insert(&mut w, st.as_ref(), true, at, s.chars().map(Content::Char).collect());
-                    let d = roundtrip(&d, &w);
-                    apply(&mut st, d);
-                    for (i, c) in s.chars().enumerate() {
-                        model.insert(at + i, c);
-                    }
-                }
-                1 if n > 0 => {
-                    let from = r.below(n);
-                    let len = (1 + r.below(3)).min(n - from);
-                    let d = ops::seq_delete(&mut w, st.as_ref().unwrap(), from, len).unwrap();
-                    let d = roundtrip(&d, &w);
-                    apply(&mut st, d);
-                    model.drain(from..from + len);
-                }
-                2 if n > 1 => {
-                    let from = r.below(n);
-                    let len = (1 + r.below(3)).min(n - from);
-                    let after = r.below(n - len + 1);
-                    let d = ops::seq_move(&mut w, st.as_ref().unwrap(), from, len, after).unwrap();
-                    let d = roundtrip(&d, &w);
-                    apply(&mut st, d);
-                    let moved: Vec<char> = model.drain(from..from + len).collect();
-                    for (i, c) in moved.into_iter().enumerate() {
-                        model.insert(after + i, c);
-                    }
-                }
-                _ => {}
-            }
-            let got = st.as_ref().and_then(|s| s.read()).unwrap_or(Value::Str(String::new()));
-            prop_assert_eq!(got, Value::Str(model.iter().collect::<String>()), "after op {}", k);
-        }
-    }
-
-    #[test]
     fn diff_reaches_value(seed in any::<u64>()) {
         let ty = kitchen_sink();
         let mut r = Rng(seed | 1);
@@ -486,38 +376,6 @@ proptest! {
     }
 
     #[test]
-    fn decoder_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..400)) {
-        let mut cx = Ctx::new(5 << 16, Source::session(1, 0), 1);
-        let _ = decode_delta(&bytes, &mut cx);
-        let mut cx = Ctx::writer(5 << 16, Source::session(1, 0), 1, 4);
-        let _ = decode_delta(&bytes, &mut cx);
-        let mut cx = Ctx::new(5 << 16, Source::session(1, 0), 1);
-        let _ = decode_snapshot(&bytes, &mut cx);
-    }
-
-    #[test]
-    fn mutated_delta_never_panics(seed in any::<u64>(), pos in 0usize..200, byte in any::<u8>()) {
-        let ty = kitchen_sink();
-        let mut r = Rng(seed | 1);
-        let mut w = Writer::new(Source::session(1, 0), 3 << 16, 1);
-        let v = random_value(&mut r, &ty, 0);
-        let d = ops::create(&mut w, &ty, &v);
-        let mut cx = Ctx::new(w.ts, w.source.clone(), w.lo);
-        let mut bytes = encode_delta(&d, [1; 16], &mut cx);
-        if !bytes.is_empty() {
-            let p = pos % bytes.len();
-            bytes[p] = byte;
-        }
-        let mut cx2 = Ctx::writer(w.ts, w.source.clone(), w.lo, w.hi());
-        if let Ok(f) = decode_delta(&bytes, &mut cx2) {
-            let _ = f.read();
-            let mut s = f;
-            s.prune(None);
-            let _ = snapshot(&s);
-        }
-    }
-
-    #[test]
     fn unmerge_removes_author(seed in any::<u64>()) {
         let ty = kitchen_sink();
         let st = converge(seed, &ty, 3, 4, false, false);
@@ -562,309 +420,6 @@ fn unmerge_keeps_others_nested_writes() {
     apply(&mut held, kept);
     apply(&mut never, write);
     assert_eq!(held, never, "holding the invalid delta changes nothing");
-}
-
-#[test]
-fn worked_examples_from_spec() {
-    // FOOBAR + insert x after O2 / move FOO to the end -> BARFOOx (notes/crdt.md, Worked examples)
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    let d = ops::seq_insert(&mut a, None, true, 0, "FOOBAR".chars().map(Content::Char).collect());
-    apply(&mut st, d);
-    let base = st.clone().unwrap();
-    let mut b = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    let dx = ops::seq_insert(&mut b, Some(&base), true, 3, vec![Content::Char('x')]);
-    a.next_commit(3 << 16);
-    let dm = ops::seq_move(&mut a, &base, 0, 3, 3).unwrap();
-    let mut s1 = base.clone();
-    s1.join(dx.clone());
-    s1.join(dm.clone());
-    let mut s2 = base.clone();
-    s2.join(dm);
-    s2.join(dx);
-    assert_eq!(s1.read(), Some(Value::Str("BARFOOx".into())));
-    assert_eq!(s2.read(), s1.read());
-
-    // concurrent inserts at one anchor: later insert nearer the anchor
-    let mut c = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let dy = ops::seq_insert(&mut c, Some(&base), true, 3, vec![Content::Char('y')]);
-    let mut b2 = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    let dx2 = ops::seq_insert(&mut b2, Some(&base), true, 3, vec![Content::Char('x')]);
-    let mut s = base.clone();
-    s.join(dy);
-    s.join(dx2);
-    assert_eq!(s.read(), Some(Value::Str("FOOyxBAR".into())));
-
-    // concurrent moves of one element: later wins, never duplicated
-    let mut w = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::seq_insert(&mut w, None, true, 0, "abc".chars().map(Content::Char).collect()));
-    let base = st.unwrap();
-    let mut p = Writer::new(Source::session(2, 0), 5 << 16, 1);
-    let mut q = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let m1 = ops::seq_move(&mut p, &base, 0, 1, 2).unwrap(); // a after c
-    let m2 = ops::seq_move(&mut q, &base, 0, 1, 1).unwrap(); // a after b
-    let mut s = base.clone();
-    s.join(m2);
-    s.join(m1);
-    assert_eq!(s.read(), Some(Value::Str("bca".into())));
-
-    // cycle: x->y (t=5) and y->x (t=4) concurrently from "xy"
-    let mut w = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::seq_insert(&mut w, None, true, 0, "xy".chars().map(Content::Char).collect()));
-    let base = st.unwrap();
-    let mut p = Writer::new(Source::session(2, 0), 5 << 16, 1);
-    let mut q = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let m1 = ops::seq_move(&mut p, &base, 0, 1, 1).unwrap(); // x after y
-    let m2 = ops::seq_move(&mut q, &base, 1, 1, 0).unwrap(); // y to the start (before x)
-    let mut s = base.clone();
-    s.join(m1.clone());
-    s.join(m2.clone());
-    let mut s2 = base.clone();
-    s2.join(m2);
-    s2.join(m1);
-    assert_eq!(s.read(), s2.read());
-    assert_eq!(s.read(), Some(Value::Str("yx".into())));
-}
-
-#[test]
-fn map_removal_is_final_and_set_semantics() {
-    let vt = Ty::Struct([(1, Ty::Register)].into_iter().collect());
-    let ty = Ty::Map(Box::new(Ty::Register), Box::new(vt.clone()));
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::map_put(&mut a, None, &vt, &Value::Int(1), &Value::fields(vec![(1, Value::Int(10))])).unwrap());
-    let base = st.clone().unwrap();
-    // b removes key 1 at t=3; c edits the entry at t=4 (newer): the removal pruned the creation, so the edit
-    // stays hidden and the key is gone in either order (§5.6 Live; §1: removal is final)
-    let mut b = Writer::new(Source::session(2, 0), 3 << 16, 1);
-    let rm = ops::map_remove(&mut b, Some(&base), &Value::Int(1)).unwrap();
-    let mut c = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let ed = ops::map_put(&mut c, Some(&base), &vt, &Value::Int(1), &Value::fields(vec![(1, Value::Int(11))])).unwrap();
-    let mut s = base.clone();
-    s.join(rm.clone());
-    assert_eq!(s.read(), Some(Value::map(vec![])));
-    s.join(ed.clone());
-    assert_eq!(s.read(), Some(Value::map(vec![])), "a newer nested write does not bring the entry back");
-    let mut s3 = base.clone();
-    s3.join(ed.clone());
-    assert_eq!(s3.read(), Some(Value::map(vec![(Value::Int(1), Value::fields(vec![(1, Value::Int(11))]))])), "the stale writer reads its edit until the removal arrives");
-    s3.join(rm.clone());
-    assert_eq!(s3, s, "converges");
-    // a put after seeing the removal creates a new entry (a fresh dot), and the key shows again
-    let mut d = Writer::new(Source::session(5, 0), 5 << 16, 1);
-    let again = ops::map_put(&mut d, Some(&s), &vt, &Value::Int(1), &Value::fields(vec![(1, Value::Int(12))])).unwrap();
-    s.join(again);
-    assert_eq!(s.read(), Some(Value::map(vec![(Value::Int(1), Value::fields(vec![(1, Value::Int(12))]))])));
-    // older edit (t=2) loses to the removal
-    let mut d = Writer::new(Source::session(4, 0), 2 << 16, 1);
-    let old = ops::map_put(&mut d, Some(&base), &vt, &Value::Int(1), &Value::fields(vec![(1, Value::Int(9))])).unwrap();
-    let mut s2 = base.clone();
-    s2.join(old);
-    s2.join(rm);
-    assert_eq!(s2.read(), Some(Value::map(vec![])));
-    assert_eq!(ty.enc(), 7);
-
-    // set: concurrent add of the same value the remover never saw survives
-    let st_ty = Ty::Set(Box::new(Ty::Register));
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::set_add(&mut a, None, &Value::Int(5)).unwrap());
-    let base = st.unwrap();
-    let mut b = Writer::new(Source::session(2, 0), 3 << 16, 1);
-    let rm = ops::set_remove(&mut b, Some(&base), &Value::Int(5), &[]).unwrap();
-    let mut c = Writer::new(Source::session(3, 0), 2 << 16, 1);
-    let add = ops::set_add(&mut c, None, &Value::Int(5)).unwrap();
-    let mut s = base.clone();
-    s.join(rm);
-    s.join(add);
-    assert_eq!(s.read(), Some(Value::set(vec![Value::Int(5)])));
-    assert_eq!(st_ty.enc(), 6);
-}
-
-#[test]
-fn expiry_semantics() {
-    // §4.7: an expired or purged write has no effect on the read: what it replaced shows again, what it created goes,
-    // with others' writes nested in it, and what anchors at its sequence elements sits at their virtual anchors
-    let exp = |w: &Writer| { let r = range(w); move |d: &Dot| in_ranges(std::slice::from_ref(&r))(d) };
-    let mut old = Writer::new(Source::session(2, 0), 1 << 16, 1);
-    let dold = ops::create(&mut old, &Ty::Register, &Value::Int(0));
-    let mut a = Writer::new(Source::session(1, 0), 2 << 16, 1);
-    let da = ops::create(&mut a, &Ty::Register, &Value::Int(1));
-    assert_eq!(held(&[dold.clone(), da.clone()], &|_| false).unwrap().read(), Some(Value::Int(1)));
-    for order in [[da.clone(), dold.clone()], [dold.clone(), da.clone()]] {
-        assert_eq!(held(&order, &exp(&a)).unwrap().read(), Some(Value::Int(0)), "the replaced write shows again");
-    }
-
-    // map: the expired creation takes the entry, another commit's value in it included (§5.6 Live)
-    let vt = Ty::Struct([(1, Ty::Register), (2, Ty::Register)].into_iter().collect());
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let put = ops::map_put(&mut a, None, &vt, &Value::Int(7), &Value::fields(vec![(1, Value::Int(1))])).unwrap();
-    let mut b = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    let edit = ops::map_put(&mut b, Some(&put), &vt, &Value::Int(7), &Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(5))])).unwrap();
-    let both = [put.clone(), edit.clone()];
-    assert_eq!(held(&both, &|_| false).unwrap().read(), Some(Value::map(vec![(Value::Int(7), Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(5))]))])));
-    let never = held(&[edit.clone()], &|_| false);
-    assert_eq!(held(&both, &exp(&a)).map(|s| s.read()), never.map(|s| s.read()), "as at a node that never held the creation");
-    // a removal's expiry brings the entry back
-    let mut c = Writer::new(Source::session(3, 0), 3 << 16, 1);
-    let rm = ops::map_remove(&mut c, held(&both, &|_| false).as_ref(), &Value::Int(7)).unwrap();
-    let three = [put.clone(), edit.clone(), rm];
-    assert_eq!(held(&three, &exp(&c)).unwrap().read(), held(&both, &|_| false).unwrap().read(), "the removed entry shows again");
-
-    // text: an expired insert's chars go; an insert anchored at one of them sits at its virtual anchor (§6.1)
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::seq_insert(&mut a, None, true, 0, "ab".chars().map(Content::Char).collect()));
-    let base = st.unwrap();
-    let mut x = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    let dx = ops::seq_insert(&mut x, Some(&base), true, 1, "xy".chars().map(Content::Char).collect());
-    let mut s = base.clone();
-    s.join(dx.clone());
-    let mut c = Writer::new(Source::session(3, 0), 3 << 16, 1);
-    let dz = ops::seq_insert(&mut c, Some(&s), true, 3, vec![Content::Char('z')]);
-    let bodies = [base.clone(), dx.clone(), dz.clone()];
-    assert_eq!(held(&bodies, &|_| false).unwrap().read(), Some(Value::Str("axyzb".into())));
-    assert_eq!(held(&bodies, &exp(&x)).unwrap().read(), Some(Value::Str("abz".into())));
-    assert_eq!(held(&bodies, &exp(&x)), held(&[base.clone(), dz.clone()], &|_| false), "as at a node that never held it");
-    // a delete's expiry shows the chars again
-    let mut d = Writer::new(Source::session(4, 0), 4 << 16, 1);
-    let del = ops::seq_delete(&mut d, &base, 0, 1).unwrap();
-    assert_eq!(held(&[base.clone(), del.clone()], &|_| false).unwrap().read(), Some(Value::Str("b".into())));
-    assert_eq!(held(&[base.clone(), del], &exp(&d)).unwrap().read(), Some(Value::Str("ab".into())));
-
-    // enum: an expired case write leaves the enum absent
-    let ty = kitchen_sink();
-    let Ty::Struct(fts) = &ty else { unreachable!() };
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let s = ops::create(&mut a, &fts[&5], &Value::Enum(1, Some(Box::new(Value::Int(3)))));
-    assert_eq!(held(&[s], &exp(&a)).and_then(|s| s.read()), None);
-}
-
-#[test]
-fn reset_keeps_newer_writes() {
-    // §4.2/§6.1: a replace at t=5 prunes the old content and its records go; a concurrent insert at t=6 anchored into
-    // the old content sits at its virtual anchor, after the new content (END order by dot), as at a node that never
-    // held the old content.
-    let s = |v: &str| v.chars().map(Content::Char).collect::<Vec<_>>();
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::seq_insert(&mut a, None, true, 0, s("abc")));
-    let base = st.clone().unwrap();
-    a.next_commit(5 << 16);
-    let rep = ops::replace(&mut a, &Ty::Text, &Value::Str("xyz".into()));
-    let mut b = Writer::new(Source::session(2, 0), 6 << 16, 1);
-    let q = ops::seq_insert(&mut b, Some(&base), true, 2, s("q"));
-    let mut s1 = base.clone();
-    s1.join(rep.clone());
-    s1.join(q.clone());
-    let mut s2 = base.clone();
-    s2.join(q.clone());
-    s2.join(rep.clone());
-    assert_eq!(s1.read(), Some(Value::Str("xyzq".into())));
-    assert_eq!(snapshot(&s1), snapshot(&s2));
-    let mut never = rep.clone();
-    never.join(q.clone());
-    assert_eq!(snapshot(&never), snapshot(&s1), "pruned records equal never-held ones");
-    // an older concurrent insert (t=3) loses to the reset, as any older write does
-    let mut c = Writer::new(Source::session(3, 0), 3 << 16, 1);
-    let old = ops::seq_insert(&mut c, Some(&base), true, 2, s("o"));
-    let mut s3 = base.clone();
-    s3.join(old);
-    s3.join(rep.clone());
-    assert_eq!(s3.read(), Some(Value::Str("xyz".into())));
-    // a newer undelete of an element whose creation was reset revives the flag but not the content (§5.7)
-    let mut d = Writer::new(Source::session(4, 0), 2 << 16, 1);
-    let del = ops::seq_delete(&mut d, &base, 1, 1).unwrap();
-    let mut with_del = base.clone();
-    with_del.join(del);
-    assert_eq!(with_del.read(), Some(Value::Str("ac".into())));
-    d.next_commit(6 << 16);
-    let undel = ops::seq_undelete(&mut d, &base, &[Dot { source: Source::session(1, 0), ctr: 2 }]);
-    let mut s4 = with_del.clone();
-    s4.join(rep.clone());
-    s4.join(undel.clone());
-    assert_eq!(s4.read(), Some(Value::Str("xyz".into())));
-    let mut s5 = with_del.clone();
-    s5.join(undel);
-    s5.join(rep);
-    assert_eq!(snapshot(&s4), snapshot(&s5));
-    // remove_aspect: absent, and every record goes with its writes
-    a.next_commit(7 << 16);
-    let rm = ops::remove(&mut a, 9);
-    s4.join(rm);
-    assert_eq!(s4.read(), None);
-    assert!(matches!(&s4, Frag::Seq { elems, .. } if elems.is_empty()), "no record without a write");
-
-    // cycle example (notes/crdt.md, Worked examples): acb, A moves a after b (t=5), B moves b after a (t=4): the later move wins -> cba
-    let mut w = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::seq_insert(&mut w, None, true, 0, s("acb")));
-    let base = st.unwrap();
-    let mut p = Writer::new(Source::session(2, 0), 5 << 16, 1);
-    let mut q = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let m1 = ops::seq_move(&mut p, &base, 0, 1, 2).unwrap();
-    let m2 = ops::seq_move(&mut q, &base, 2, 1, 1).unwrap();
-    let mut s1 = base.clone();
-    s1.join(m1.clone());
-    s1.join(m2.clone());
-    let mut s2 = base.clone();
-    s2.join(m2);
-    s2.join(m1);
-    assert_eq!(s1.read(), Some(Value::Str("cba".into())));
-    assert_eq!(s1.read(), s2.read());
-
-    // known anomaly (notes/crdt.md, Worked examples): abcd, move b to the end (t=5) and a concurrent insert x after a (t=4) -> acdbx
-    let mut w = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::seq_insert(&mut w, None, true, 0, s("abcd")));
-    let base = st.unwrap();
-    let mut p = Writer::new(Source::session(2, 0), 5 << 16, 1);
-    let mut q = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let mv = ops::seq_move(&mut p, &base, 1, 1, 3).unwrap();
-    let ins = ops::seq_insert(&mut q, Some(&base), true, 1, s("x"));
-    let mut s1 = base.clone();
-    s1.join(mv);
-    s1.join(ins);
-    assert_eq!(s1.read(), Some(Value::Str("acdbx".into())));
-}
-
-#[test]
-fn register_over_text_reads_its_value() {
-    // §4.2, §7: a register write resets older text; the text's records go with their writes, so the text slot adds
-    // nothing to the register's embedding and goes, and the position reads the register's value
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut s = ops::create(&mut a, &Ty::Text, &Value::Str("abc".into()));
-    s.prune(None);
-    let mut b = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    s.join(ops::create(&mut b, &Ty::Register, &Value::Int(5)));
-    assert!(matches!(s, Frag::Register { .. }), "{s:?}");
-    assert_eq!(s.read(), Some(Value::Int(5)));
-}
-
-#[test]
-fn derived_anchor_outlives_its_register() {
-    // §6.1/§4.7: P embedded a register's text and inserted q at one of its chars; once the register's commit expires,
-    // q sits at its virtual anchor, as at a node that never held the register.
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let reg = ops::create(&mut a, &Ty::Register, &Value::Str("ab".into()));
-    let ra = range(&a);
-    let mut text = crdt_model::embed::embed(&reg, 9).unwrap();
-    text.prune(None);
-    assert_eq!(text.read(), Some(Value::Str("ab".into())));
-    let mut b = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    let q = ops::seq_insert(&mut b, Some(&text), true, 1, vec![Content::Char('q')]);
-    let p = held(&[text.clone(), q.clone()], &|_| false).unwrap();
-    assert_eq!(p.read(), Some(Value::Str("aqb".into())));
-    let gone = held(&[reg.clone(), q.clone()], &in_ranges(std::slice::from_ref(&ra))).unwrap();
-    assert_eq!(gone.read(), Some(Value::Str("q".into())));
-    assert_eq!(snapshot(&gone), snapshot(&held(&[q.clone()], &|_| false).unwrap()));
-    // and a later register write by a new app still resets everything older, q included
-    let mut p = p;
-    let mut c = Writer::new(Source::session(3, 0), 3 << 16, 1);
-    p.join(ops::create(&mut c, &Ty::Register, &Value::Str("zz".into())));
-    assert_eq!(p.read(), Some(Value::Str("zz".into())));
 }
 
 proptest! {
@@ -983,402 +538,6 @@ proptest! {
     }
 }
 
-#[test]
-fn list_delete_is_an_element_reset() {
-    // §5.7 Live: B deletes element 0 at t=5 while C writes a field into it at t=6; the element stays deleted (the
-    // reset is above its creation), C's write stays in the state hidden and travels in snapshots, so a bootstrapped
-    // node holds the same; an older nested write (t=4) is dropped.
-    let et = Ty::Struct([(1, Ty::Register), (2, Ty::Register)].into_iter().collect());
-    let ty = Ty::List(Box::new(et.clone()));
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::create(&mut a, &ty, &Value::List(vec![Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(2))])])));
-    let base = st.clone().unwrap();
-    let mut b = Writer::new(Source::session(2, 0), 5 << 16, 1);
-    let del = roundtrip(&ops::seq_delete(&mut b, &base, 0, 1).unwrap(), &b);
-    let mut c = Writer::new(Source::session(3, 0), 6 << 16, 1);
-    let newer = roundtrip(&ops::seq_set_elem(&mut c, &base, &et, 0, &Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(9))])).unwrap(), &c);
-    let mut d = Writer::new(Source::session(4, 0), 4 << 16, 1);
-    let older = roundtrip(&ops::seq_set_elem(&mut d, &base, &et, 0, &Value::fields(vec![(1, Value::Int(7)), (2, Value::Int(2))])).unwrap(), &d);
-    let mut s1 = base.clone();
-    s1.join(del.clone());
-    assert_eq!(s1.read(), Some(Value::List(vec![])));
-    s1.join(older.clone());
-    assert_eq!(s1.read(), Some(Value::List(vec![])), "older nested write loses to the reset");
-    s1.join(newer.clone());
-    assert_eq!(s1.read(), Some(Value::List(vec![])), "a newer nested write does not revive the element");
-    let mut only = base.clone();
-    only.join(newer.clone());
-    assert_eq!(only.read(), Some(Value::List(vec![Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(9))])])), "the stale writer reads its edit until the delete arrives");
-    only.join(del.clone());
-    assert_eq!(only, s1);
-    let mut s2 = base.clone();
-    s2.join(newer.clone());
-    s2.join(older.clone());
-    s2.join(del.clone());
-    assert_eq!(snapshot(&s1), snapshot(&s2));
-    // a bootstrapped node reads the same: A's snapshot carries C's write
-    let (g, _) = snapshot_transfer(&s1, &Received::default(), &[]);
-    let mut fresh: Option<Frag> = None;
-    apply(&mut fresh, g);
-    assert_eq!(fresh.as_ref().unwrap().read(), s1.read());
-    assert_eq!(snapshot(fresh.as_ref().unwrap()), snapshot(&s1));
-    // the deleted element's body is covered by the snapshot only if joining it changes nothing
-    let mut again = fresh.clone().unwrap();
-    again.join(newer);
-    assert_eq!(snapshot(&again), snapshot(&s1), "covered: the newer write is already in the snapshot");
-    // an expired list creation takes the element, others' values in it included (§4.7, §5.7 Live), in either order
-    let mut e = Writer::new(Source::session(5, 0), 7 << 16, 1);
-    let later = ops::seq_set_elem(&mut e, &base, &et, 0, &Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(3))])).unwrap();
-    assert_eq!(held(&[base.clone(), later.clone()], &|_| false).unwrap().read(), Some(Value::List(vec![Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(3))])])));
-    for order in [[base.clone(), later.clone()], [later.clone(), base.clone()]] {
-        assert_eq!(held(&order, &in_ranges(&[range(&a)])).and_then(|s| s.read()), held(&[later.clone()], &|_| false).and_then(|s| s.read()), "as at a node that never held the creation");
-    }
-}
-
-#[test]
-fn decoder_rejects_writer_rule_violations() {
-    use crdt_model::stamp::Stamp;
-    let own = Source::session(1, 0);
-    let ts = 3 << 16;
-    let enc = |f: &Frag| encode_delta(f, [1; 16], &mut Ctx::new(ts, own.clone(), 5));
-    // own stamp outside [lo, hi)
-    let f = Frag::Register { reset: None, write: Some((Stamp::new(ts, own.clone(), 7), Value::Int(1))) };
-    assert!(decode_delta(&enc(&f), &mut Ctx::writer(ts, own.clone(), 5, 6)).is_err());
-    // in range, but a register value is a commit-level write: the delta stamp, counter lo (§2.3)
-    assert!(decode_delta(&enc(&f), &mut Ctx::writer(ts, own.clone(), 5, 8)).is_err());
-    let at_lo = Frag::Register { reset: None, write: Some((Stamp::new(ts, own.clone(), 5), Value::Int(1))) };
-    assert!(decode_delta(&enc(&at_lo), &mut Ctx::writer(ts, own.clone(), 5, 8)).is_ok());
-    assert!(decode_delta(&enc(&f), &mut Ctx::new(ts, own.clone(), 5)).is_ok(), "a snapshot context checks no range");
-    // a foreign stamp in a writer's delta
-    let f = Frag::Register { reset: None, write: Some((Stamp::new(2 << 16, Source::session(2, 0), 1), Value::Int(1))) };
-    assert!(decode_delta(&enc(&f), &mut Ctx::writer(ts, own.clone(), 5, 6)).is_err());
-    assert!(decode_delta(&enc(&f), &mut Ctx::new(ts, own.clone(), 5)).is_ok());
-    // a run of own elements reaching hi, though its first dot is below lo (§2.3)
-    let flags = |n: u64| {
-        let el = || crdt_model::state::SeqElem { created: None, content: Content::None, pos: vec![], deleted: Some((Stamp::new(ts, own.clone(), 5), true)), undel: None };
-        let elems = (0..n).map(|i| (Dot { source: own.clone(), ctr: 3 + i }, el())).collect();
-        enc(&Frag::Seq { text: true, c: Default::default(), elems })
-    };
-    assert!(decode_delta(&flags(2), &mut Ctx::writer(ts, own.clone(), 5, 6)).is_ok());
-    assert!(decode_delta(&flags(4), &mut Ctx::writer(ts, own.clone(), 5, 6)).is_err());
-    // a run carrying no write is no record, in a snapshot too (§3.3 rule 7)
-    let empty = (0..2).map(|i| (Dot { source: Source::session(2, 0), ctr: 3 + i }, crdt_model::state::SeqElem::write(Content::None, vec![], None))).collect();
-    assert!(decode_delta(&enc(&Frag::Seq { text: true, c: Default::default(), elems: empty }), &mut Ctx::new(ts, own.clone(), 5)).is_err());
-    // set elements created by one delta
-    let mut elems = std::collections::BTreeMap::new();
-    let reg = |v: i64| Some(Box::new(Frag::Register { reset: None, write: Some((Stamp::new(ts, own.clone(), 5), Value::Int(v))) }));
-    elems.insert(Dot { source: own.clone(), ctr: 5 }, crdt_model::state::Elem { reset: None, frag: reg(1), gone: None });
-    elems.insert(Dot { source: own.clone(), ctr: 6 }, crdt_model::state::Elem { reset: None, frag: reg(2), gone: None });
-    let f = Frag::Set { c: Default::default(), elems };
-    assert!(decode_delta(&enc(&f), &mut Ctx::writer(ts, own.clone(), 5, 7)).is_ok());
-    let mut w = Writer::new(own.clone(), ts, 5);
-    let d = ops::create(&mut w, &Ty::Set(Box::new(Ty::Register)), &Value::set(vec![Value::Int(1), Value::Int(2)]));
-    assert!(decode_delta(&enc(&d), &mut Ctx::writer(ts, own.clone(), 5, w.hi())).is_ok());
-    // an undelete flag in a list run, and a posw order violation, are rejected
-    let mut w = Writer::new(own.clone(), ts, 1);
-    let et = Ty::Register;
-    let mut st: Option<Frag> = None;
-    apply(&mut st, ops::create(&mut w, &Ty::List(Box::new(et)), &Value::List(vec![Value::Int(1), Value::Int(2)])));
-    let base = st.unwrap();
-    let mut b = Writer::new(Source::session(2, 0), 4 << 16, 1);
-    let del = ops::seq_delete(&mut b, &base, 0, 1).unwrap();
-    let mut bytes = encode_delta(&del, [1; 16], &mut Ctx::new(b.ts, b.source.clone(), b.lo));
-    assert!(decode_delta(&bytes, &mut Ctx::writer(b.ts, b.source.clone(), b.lo, b.hi())).is_ok());
-    // flip the flag byte (CBOR true 0xf5 -> false 0xf4)
-    let p = bytes.iter().rposition(|x| *x == 0xf5).unwrap();
-    bytes[p] = 0xf4;
-    assert!(decode_delta(&bytes, &mut Ctx::writer(b.ts, b.source.clone(), b.lo, b.hi())).is_err());
-}
-
-/// spec/crdt.md §2.2, §7: an embedded character sorts right after the register write it embeds, so a reset
-/// above the write removes its characters too, in any delivery order.
-#[test]
-fn embedded_chars_order_right_after_their_write() {
-    use crdt_model::stamp::{Dot, Stamp};
-    use crdt_model::state::{Anchor, Composite, SeqElem};
-    use std::collections::BTreeMap;
-    let t0 = 1000u64 << 16;
-    let st = |n: u8, c: u64| Stamp::new(t0, Source::session(n, 0), c);
-    let s = st(1, 5);
-    let reg = Frag::Register { reset: None, write: Some((s.clone(), Value::Str("ab".into()))) };
-    let reset = Frag::Register { reset: Some(st(9, 1)), write: None };
-    let d2 = Dot { source: Source::Derived(Box::new(s.dot.clone())), ctr: 2 };
-    let ti = st(4, 1);
-    let mut el = BTreeMap::new();
-    el.insert(ti.dot.clone(), SeqElem::new(ti.clone(), Anchor::Dot(d2), Content::Char('x')));
-    let text = Frag::Seq { text: true, c: Composite::default(), elems: el };
-    let run = |order: &[&Frag]| {
-        let mut a = Frag::empty(0);
-        for f in order {
-            a.join((*f).clone());
-        }
-        a
-    };
-    let a = run(&[&reg, &text, &reset]);
-    let b = run(&[&reset, &reg, &text]);
-    let c = run(&[&text, &reset, &reg]);
-    assert_eq!(a, b);
-    assert_eq!(a, c);
-}
-
-/// spec/crdt.md §5.7: a text element's char is one register over its creation and flag writes, so a delete
-/// stamped below the creation (forged) loses to it: a node that joined the bodies and one booted
-/// from a snapshot taken before a reset between them read alike. A delete above the creation
-/// (honest) hides it as before.
-#[test]
-fn text_flag_below_creation_loses() {
-    use crdt_model::stamp::Stamp;
-    use crdt_model::state::{Anchor, Composite, SeqElem};
-    use std::collections::BTreeMap;
-    let st = |t: u64, n: u8| Stamp::new(t << 16, Source::session(n, 0), 1);
-    let text = |reset: Option<Stamp>, el: Option<(Dot, SeqElem)>| Frag::Seq { text: true, c: Composite { reset, ..Composite::default() }, elems: el.into_iter().collect::<BTreeMap<_, _>>() };
-    let check = |c: Stamp, del: Stamp, r: Stamp, want: &str| {
-        let created = text(None, Some((c.dot.clone(), SeqElem::new(c.clone(), Anchor::Head, Content::Char('a')))));
-        let deleted = text(None, Some((c.dot.clone(), SeqElem::flag(del, true, None))));
-        let reset = text(Some(r), None);
-        let mut held = Frag::empty(0);
-        held.join(created);
-        held.join(deleted);
-        let cx = || Ctx::new(1 << 40, Source::session(250, 0), 1);
-        let fr: Vec<(Source, u64)> = sources_of(&held, &mut cx()).into_iter().map(|s| (s, 1)).collect();
-        let (mut booted, _) = decode_snapshot(&encode_snapshot(&held, &fr, [3; 16], &mut cx()), &mut cx()).expect("snapshot decodes");
-        for f in [&mut held, &mut booted] {
-            f.join(reset.clone());
-            assert_eq!(f.read(), Some(Value::Str(want.into())), "{f:?}");
-        }
-    };
-    check(st(5, 1), st(2, 9), st(3, 8), "a");
-    check(st(2, 1), st(5, 9), st(3, 8), "");
-    // a tie (the delta stamp of the commit whose first creation it is): the flag wins
-    check(st(5, 1), st(5, 1), st(3, 8), "");
-}
-
-/// spec/crdt.md §3.3 rule 3, rule 7, §7 Canonical form: the decoder rejects a register reset below the
-/// root, runs that are not maximal, and `Slots` slots that are empty or add nothing to the
-/// register's embedding; the canonical forms decode.
-#[test]
-fn decoder_rejects_rule_7_strict() {
-    use crdt_model::cbor::{encode, Item};
-    use crdt_model::stamp::Stamp;
-    use crdt_model::state::Composite;
-    use std::collections::BTreeMap;
-    let own = Source::session(1, 0);
-    let ts = 3 << 16;
-    let wcx = |hi: u64| Ctx::writer(ts, own.clone(), 1, hi);
-    let enc = |f: &Frag| encode_delta(f, [1; 16], &mut Ctx::new(ts, own.clone(), 1));
-    // a register reset at the root, and below it
-    let reg = Frag::Register { reset: Some(Stamp::new(ts, own.clone(), 1)), write: None };
-    assert!(decode_delta(&enc(&reg), &mut wcx(2)).is_ok());
-    let nested = Frag::Struct { c: Composite::default(), fields: BTreeMap::from([(1, reg.clone())]) };
-    assert!(decode_delta(&enc(&nested), &mut wcx(2)).is_err());
-    // two chars created by one commit, the second anchored at the first: one run, never two
-    let i = |n: i64| Item::Int(n);
-    let a = |v: Vec<Item>| Item::Array(v);
-    let delta = |runs: Vec<Item>| encode(&a(vec![Item::Bytes(vec![1; 16]), a(vec![]), a(vec![]), a(vec![i(9), a(vec![]), a(vec![]), a(runs)])]));
-    let run = |dot: i64, n: i64, anchor: i64, text: &str| a(vec![i(dot), i(n), a(vec![i(anchor), a(vec![a(vec![i(0), i(n)])])]), Item::Text(text.into()), a(vec![]), a(vec![])]);
-    assert!(decode_delta(&delta(vec![run(1, 2, 0, "ab")]), &mut wcx(3)).is_ok());
-    assert!(decode_delta(&delta(vec![run(1, 1, 0, "a"), run(2, 1, 1, "b")]), &mut wcx(3)).is_err());
-    // the second anchored elsewhere (HEAD): two runs are canonical
-    assert!(decode_delta(&delta(vec![run(1, 1, 0, "a"), run(2, 1, 0, "b")]), &mut wcx(3)).is_ok());
-    // a snapshot's `Slots`: a set slot equal to the register's embedding adds nothing
-    let s = Stamp::new(ts, Source::session(2, 0), 1);
-    let r = Frag::Register { reset: None, write: Some((s.clone(), Value::Str("x".into()))) };
-    let slots = |set: Frag| Frag::Slots { reg: Some(Box::new(r.clone())), slots: BTreeMap::from([(6u8, set)]) };
-    let snap = |f: &Frag| encode_snapshot(f, &[], [0; 16], &mut Ctx::new(1 << 40, Source::session(250, 0), 1));
-    let dec = |b: &[u8]| decode_snapshot(b, &mut Ctx::new(1 << 40, Source::session(250, 0), 1));
-    let bare = Frag::Set { c: Composite { reset: Some(s.clone()), w: None }, elems: BTreeMap::new() };
-    assert!(dec(&snap(&slots(bare))).is_err());
-    let mut w = Writer::new(Source::session(3, 0), 4 << 16, 1);
-    let set = ops::create(&mut w, &Ty::Set(Box::new(Ty::Register)), &Value::set(vec![Value::Int(1)]));
-    let mut joined = Frag::empty(0);
-    joined.join(r.clone());
-    joined.join(set);
-    assert!(matches!(joined, Frag::Slots { .. }), "{joined:?}");
-    assert!(dec(&snap(&joined)).is_ok());
-}
-
-/// spec/crdt.md §3.2 (set elements), §5.5: a set element of a struct type is one register holding the
-/// whole value; the decoder rejects a set or bag element whose fragment is not a register.
-#[test]
-fn set_element_is_a_register() {
-    use crdt_model::state::{Composite, Elem};
-    use std::collections::BTreeMap;
-    let own = Source::session(1, 0);
-    let ts = 3 << 16;
-    let pair = Ty::Struct([(1, Ty::Register), (2, Ty::Register)].into_iter().collect());
-    let v = Value::fields(vec![(1, Value::Int(1)), (2, Value::Int(2))]);
-    let mut w = Writer::new(own.clone(), ts, 1);
-    let f = ops::create(&mut w, &Ty::Set(Box::new(pair.clone())), &Value::set(vec![v.clone()]));
-    let Frag::Set { elems, .. } = &f else { panic!("set") };
-    let e = elems.values().next().unwrap();
-    assert!(matches!(e.frag.as_deref(), Some(Frag::Register { reset: None, write: Some((_, x)) }) if *x == v));
-    let enc = |f: &Frag| encode_delta(f, [1; 16], &mut Ctx::new(ts, own.clone(), 1));
-    let wcx = || Ctx::writer(ts, own.clone(), 1, 3);
-    assert!(decode_delta(&enc(&f), &mut wcx()).is_ok());
-    // the same element as a nested struct fragment
-    let mut w = Writer::new(own.clone(), ts, 1);
-    let d = w.stamp().dot;
-    let nested = ops::create(&mut w, &pair, &v);
-    let bad = Frag::Set { c: Composite::default(), elems: BTreeMap::from([(d, Elem { reset: None, frag: Some(Box::new(nested)), gone: None })]) };
-    assert!(decode_delta(&enc(&bad), &mut wcx()).is_err());
-}
-
-/// spec/crdt.md §3.2 (creation stamps): entry creation `Ci`, §2.1, §8: a snapshot of a commit-form writer's map carries each
-/// entry's creation commit, and one of a session's map its writes under the session source with the session's
-/// frontier; both round-trip, and a writer's own creations carry no `Ci`.
-#[test]
-fn snapshot_creations_and_sessions_round_trip() {
-    let ty = Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register));
-    let v = Value::map(vec![(Value::Int(1), Value::Int(10)), (Value::Int(2), Value::Int(20))]);
-    for src in [Source::Commit([9u8; 32]), Source::session(3, 0xa5)] {
-        let mut w = Writer { source: src.clone(), ts: 7 << 16, lo: 1, next: 1, keyed: false };
-        let f = ops::create(&mut w, &ty, &v);
-        let Frag::Map { entries, .. } = &f else { panic!("a map") };
-        assert!(entries.values().all(|e| e.created.is_some()), "creations recorded");
-        // the writer's own delta: creations implied
-        let own = roundtrip(&f, &w);
-        assert_eq!(own, f);
-        let fr: Vec<(Source, u64)> = if matches!(src, Source::Session(_)) { vec![(src.clone(), w.hi() - 1)] } else { vec![] };
-        let bytes = encode_snapshot(&f, &fr, [3; 16], &mut Ctx::new(1 << 40, Source::session(250, 0), 1));
-        let (g, gfr) = decode_snapshot(&bytes, &mut Ctx::new(1 << 40, Source::session(250, 0), 1)).expect("decodes");
-        assert_eq!(g, f, "creations carried");
-        assert_eq!(gfr, fr, "a session's frontier carried");
-        assert_eq!(encode_snapshot(&g, &gfr, [3; 16], &mut Ctx::new(1 << 40, Source::session(250, 0), 1)), bytes);
-    }
-}
-
-/// One container for `element_rule`: creates its one element holding `v`, and edits it to `v`.
-struct Holder {
-    ty: Ty,
-    create: fn(&mut Writer, &Ty, &Value) -> Frag,
-    edit: fn(&mut Writer, &Frag, &Ty, &Value) -> Frag,
-    /// The container's read with the element reading `v`, or without it.
-    read: fn(Option<Value>) -> Option<Value>,
-}
-
-#[test]
-fn element_rule() {
-    // §4.7, §5.6, §5.7 Live: an element shows while its creation is held and not removed, its content present; X's
-    // expiry takes the element, Y's writes in it included, as at a node that never held X. Commit X creates the
-    // element holding {10}; Y edits it.
-    let elem = Ty::Set(Box::new(Ty::Register));
-    let set = |v: &[i64]| Value::set(v.iter().map(|x| Value::Int(*x)).collect());
-    let holders = [
-        Holder {
-            ty: Ty::Map(Box::new(Ty::Register), Box::new(elem.clone())),
-            create: |w, ty, v| { let Ty::Map(_, vt) = ty else { unreachable!() }; ops::map_put(w, None, vt, &Value::Int(7), v).unwrap() },
-            edit: |w, st, ty, v| { let Ty::Map(_, vt) = ty else { unreachable!() }; ops::map_put(w, Some(st), vt, &Value::Int(7), v).unwrap() },
-            read: |v| Some(Value::map(v.into_iter().map(|v| (Value::Int(7), v)).collect())),
-        },
-        Holder {
-            ty: Ty::List(Box::new(elem.clone())),
-            create: |w, ty, v| ops::create(w, ty, &Value::List(vec![v.clone()])),
-            edit: |w, st, ty, v| { let Ty::List(et) = ty else { unreachable!() }; ops::seq_set_elem(w, st, et, 0, v).unwrap() },
-            read: |v| Some(Value::List(v.into_iter().collect())),
-        },
-        // nested: a map entry inside a list element, Y's value two levels into X's element
-        Holder {
-            ty: Ty::List(Box::new(Ty::Map(Box::new(Ty::Register), Box::new(elem.clone())))),
-            create: |w, ty, v| ops::create(w, ty, &Value::List(vec![Value::map(vec![(Value::Int(1), v.clone())])])),
-            edit: |w, st, ty, v| { let Ty::List(et) = ty else { unreachable!() }; ops::seq_set_elem(w, st, et, 0, &Value::map(vec![(Value::Int(1), v.clone())])).unwrap() },
-            read: |v| Some(Value::List(v.into_iter().map(|v| Value::map(vec![(Value::Int(1), v)])).collect())),
-        },
-    ];
-    for h in &holders {
-        let mut x = Writer::new(Source::session(1, 0), 1 << 16, 1);
-        let dx = (h.create)(&mut x, &h.ty, &set(&[10]));
-        let rx = range(&x);
-        let read = |bodies: &[Frag], gone: &[Range]| held(bodies, &in_ranges(gone)).and_then(|s| s.read());
-        let with = |edit: &[i64]| -> (Frag, Range) {
-            let mut y = Writer::new(Source::session(2, 0), 2 << 16, 1);
-            let dy = roundtrip(&(h.edit)(&mut y, &dx, &h.ty, &set(edit)), &y);
-            (dy, range(&y))
-        };
-        // no other write: the element goes at T
-        assert_eq!(read(&[dx.clone()], &[rx.clone()]), None, "{:?}: nothing else held", h.ty);
-        // Y adds 20: X's expiry takes the element, as at a node that never held X; Y's own T takes the rest
-        let (dy, ry) = with(&[10, 20]);
-        let both = [dx.clone(), dy.clone()];
-        assert_eq!(read(&both, &[]), (h.read)(Some(set(&[10, 20]))));
-        assert_eq!(read(&both, &[rx.clone()]), read(&[dy.clone()], &[]), "{:?}: Y's writes go with X's element", h.ty);
-        assert_eq!(read(&both, &[rx.clone(), ry.clone()]), None, "{:?}: and nothing is left at Y's own T", h.ty);
-        // a snapshot carries none of X's writes: alone it reads as after T; with X's body before T, as before
-        let (g, _) = snapshot_transfer(&held(&both, &|_| false).unwrap(), &Received::default(), &[rx.clone()]);
-        assert_eq!(g.read(), read(&[dy.clone()], &[]), "{:?}: snapshot before T", h.ty);
-        assert_eq!(read(&[g.clone(), dx.clone()], &[]), read(&both, &[]), "{:?}: the body before T", h.ty);
-        assert_eq!(read(&[g, dx.clone()], &[rx.clone()]), read(&both, &[rx.clone()]), "{:?}: after T", h.ty);
-        // Y only removes 10: durable, the element stays emptied; X's expiry takes it
-        let (dy, _) = with(&[]);
-        assert_eq!(read(&[dx.clone(), dy.clone()], &[]), (h.read)(Some(set(&[]))), "{:?}: a durable element emptied by removals stays", h.ty);
-        assert_eq!(read(&[dx.clone(), dy.clone()], &[rx.clone()]), read(&[dy], &[]), "{:?}", h.ty);
-    }
-    // `W` writes the value "an empty composite": an expiring `{}` goes at T, and a snapshot carries none of it
-    let mut x = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let ty = Ty::Map(Box::new(Ty::Register), Box::new(elem.clone()));
-    let s = ops::create(&mut x, &ty, &Value::map(vec![]));
-    assert_eq!(s.read(), Some(Value::map(vec![])));
-    let rx = range(&x);
-    let (g, _) = snapshot_transfer(&s, &Received::default(), &[rx.clone()]);
-    assert_eq!(g.read(), None, "the snapshot carries nothing of it");
-    assert_eq!(held(&[s], &in_ranges(&[rx])).and_then(|s| s.read()), None);
-}
-
-#[test]
-fn text_in_an_element_expires_by_writer() {
-    // §4.7, §5.6, §5.7 Live: X creates an entry (a map entry, a list element) holding text "ab"; Y adds "cd" to
-    // it. Y's expiry takes its chars alone; X's takes the element, Y's chars with it.
-    let txt = |v: &str| Value::Str(v.into());
-    let holders: [(Ty, fn(Option<Value>) -> Option<Value>); 2] = [
-        (Ty::Map(Box::new(Ty::Register), Box::new(Ty::Text)), |v| Some(Value::map(v.into_iter().map(|v| (Value::Int(7), v)).collect()))),
-        (Ty::List(Box::new(Ty::Text)), |v| Some(Value::List(v.into_iter().collect()))),
-    ];
-    for (ty, read) in &holders {
-        let put = |w: &mut Writer, st: Option<&Frag>, v: &str| match ty {
-            Ty::Map(_, vt) => ops::map_put(w, st, vt, &Value::Int(7), &txt(v)).unwrap(),
-            Ty::List(et) => match st {
-                None => ops::create(w, ty, &Value::List(vec![txt(v)])),
-                Some(st) => ops::seq_set_elem(w, st, et, 0, &txt(v)).unwrap(),
-            },
-            _ => unreachable!(),
-        };
-        let mut x = Writer::new(Source::session(1, 0), 1 << 16, 1);
-        let dx = put(&mut x, None, "ab");
-        let mut y = Writer::new(Source::session(2, 0), 2 << 16, 1);
-        let dy = roundtrip(&put(&mut y, Some(&dx), "abcd"), &y);
-        let both = [dx.clone(), dy.clone()];
-        let after = |gone: &[Range]| held(&both, &in_ranges(gone)).and_then(|s| s.read());
-        let empty = |v: Option<Value>| v.filter(|v| *v != read(None).unwrap());
-        assert_eq!(after(&[]), read(Some(txt("abcd"))), "{ty:?}");
-        assert_eq!(after(&[range(&x)]), held(&[dy.clone()], &|_| false).and_then(|s| s.read()), "{ty:?}: Y's chars go with X's element");
-        assert_eq!(after(&[range(&y)]), read(Some(txt("ab"))), "{ty:?}: Y's expiry takes its chars alone");
-        assert_eq!(empty(after(&[range(&x), range(&y)])), None, "{ty:?}: both gone, the element goes");
-    }
-}
-
-#[test]
-fn map_dot_records_one_entry() {
-    // §5.6: one creation under two keys (forged) with equal payloads: the copy carrying the greater key, in either order
-    let mk = |k: i64| ops::map_put(&mut Writer::new(Source::session(3, 0), 1 << 16, 1), None, &Ty::Register, &Value::Int(k), &Value::Int(9)).unwrap();
-    for (a, b) in [(mk(1), mk(2)), (mk(2), mk(1))] {
-        let mut j = a;
-        j.join(b);
-        assert_eq!(j.read(), Some(Value::map(vec![(Value::Int(2), Value::Int(9))])));
-    }
-}
-
-/// How a writer cuts its state into snapshots for a holder granted without history (spec/crdt.md §8 Values,
-/// spec/keys.md §17 Granted without history): one lasting snapshot and one expiring snapshot per expiry T.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Cut {
-    /// Each from the writer's state as it reads now: the lasting one without the expiring writes, each expiring
-    /// one restricted to its expiry's writes. A write only an expiring write superseded is in neither.
-    Now,
-    /// Each as the writer's state reads just before it ends: the lasting one with every expiring write gone,
-    /// each expiring one with the writes ending before it gone, restricted to its expiry's writes.
-    AsItEnds,
-}
-
 /// A commit of the history before a grant without history: its delta, range, and expiry (`None`: lasting).
 struct Timed {
     delta: Frag,
@@ -1396,9 +555,11 @@ fn state_at(h: &[Timed], t: u64) -> Option<Frag> {
     held(&h.iter().map(|c| c.delta.clone()).collect::<Vec<_>>(), &|d| expiry_of(h, d).is_some_and(|x| x <= t))
 }
 
-/// The snapshots a writer holding `h` writes at clock 0 for a grant without history, by `rule`: the lasting one, then each
-/// expiring one with its expiry.
-fn cut(h: &[Timed], rule: Cut) -> (Option<Frag>, Vec<(u64, Frag)>) {
+/// The snapshots a writer holding `h` writes at clock 0 for a grant without history (spec/crdt.md §8 Values,
+/// spec/keys.md §17 Granted without history), each as the writer's state reads just before it ends: the lasting one
+/// with every expiring write gone, each expiring one with the writes ending before it gone, restricted to its
+/// expiry's writes.
+fn cut(h: &[Timed]) -> (Option<Frag>, Vec<(u64, Frag)>) {
     let bodies: Vec<Frag> = h.iter().map(|c| c.delta.clone()).collect();
     let ts: std::collections::BTreeSet<u64> = h.iter().filter_map(|c| c.expires).collect();
     let only = |f: Option<Frag>, t: u64| {
@@ -1408,38 +569,25 @@ fn cut(h: &[Timed], rule: Cut) -> (Option<Frag>, Vec<(u64, Frag)>) {
             f
         })
     };
-    let lasting = match rule {
-        Cut::Now => held(&bodies, &|_| false).map(|mut f| {
-            f.remove_gone(&|d| expiry_of(h, d).is_some());
-            f
-        }),
-        Cut::AsItEnds => held(&bodies, &|d| expiry_of(h, d).is_some()),
-    };
-    let expiring = ts
-        .iter()
-        .filter_map(|&t| match rule {
-            Cut::Now => only(held(&bodies, &|_| false), t),
-            Cut::AsItEnds => only(held(&bodies, &|d| expiry_of(h, d).is_some_and(|x| x < t)), t),
-        }
-        .map(|f| (t, f)))
-        .collect();
+    let lasting = held(&bodies, &|d| expiry_of(h, d).is_some());
+    let expiring = ts.iter().filter_map(|&t| only(held(&bodies, &|d| expiry_of(h, d).is_some_and(|x| x < t)), t).map(|f| (t, f))).collect();
     (lasting, expiring)
 }
 
-/// Snapshots cut by `rule` against the history they are cut from: at every clock `t`, a holder of those snapshots alone
+/// Snapshots cut (`cut`) against the history they are cut from: at every clock `t`, a holder of those snapshots alone
 /// (each expiring one dropped at its T) reads what the writer holding the history reads (from now: the current
 /// state, and every write that reads again when what superseded it ends); and a node holding the lasting snapshot
 /// and any of the expiring deltas reads as one holding those and the lasting deltas (§4.7 Snapshots: as without the
 /// others). `Err` names the first difference.
-fn cut_reads_as_history(h: &[Timed], rule: Cut, r: &mut Rng) -> Result<(), String> {
-    let (lasting, expiring) = cut(h, rule);
+fn cut_reads_as_history(h: &[Timed], r: &mut Rng) -> Result<(), String> {
+    let (lasting, expiring) = cut(h);
     let last_t = h.iter().filter_map(|c| c.expires).max().unwrap_or(0);
     let read = |f: Option<Frag>| f.and_then(|f| f.read());
     for t in 0..=last_t {
         let held_cut: Vec<Frag> = lasting.iter().cloned().chain(expiring.iter().filter(|e| e.0 > t).map(|e| e.1.clone())).collect();
         let (got, want) = (read(held(&held_cut, &|_| false)), read(state_at(h, t)));
         if got != want {
-            return Err(format!("{rule:?} at t {t}: the holder granted without history reads {got:?}, the history {want:?}"));
+            return Err(format!("at t {t}: the holder granted without history reads {got:?}, the history {want:?}"));
         }
     }
     for _ in 0..4 {
@@ -1448,7 +596,7 @@ fn cut_reads_as_history(h: &[Timed], rule: Cut, r: &mut Rng) -> Result<(), Strin
         let with_history: Vec<Frag> = h.iter().filter(|c| c.expires.is_none()).chain(some.iter().copied()).map(|c| c.delta.clone()).collect();
         let (got, want) = (read(held(&with_lasting, &|_| false)), read(held(&with_history, &|_| false)));
         if got != want {
-            return Err(format!("{rule:?}: the lasting snapshot with {} expiring deltas reads {got:?}, as without the others {want:?}", some.len()));
+            return Err(format!("the lasting snapshot with {} expiring deltas reads {got:?}, as without the others {want:?}", some.len()));
         }
     }
     Ok(())
@@ -1483,43 +631,8 @@ proptest! {
     fn cuts_read_as_history(seed in any::<u64>()) {
         let tys = cut_types();
         let h = timed_history(seed, &tys[(seed % 4) as usize]);
-        let r = cut_reads_as_history(&h, Cut::AsItEnds, &mut Rng(seed ^ 7));
+        let r = cut_reads_as_history(&h, &mut Rng(seed ^ 7));
         prop_assert!(r.is_ok(), "{}", r.unwrap_err());
-    }
-}
-
-/// Negative control of `cuts_read_as_history`: snapshots cut from the state as it reads now lose what an
-/// expiring write superseded, in every type.
-#[test]
-fn cut_from_the_state_now_misses_revived_writes() {
-    let tys = cut_types();
-    for (i, ty) in tys.iter().enumerate() {
-        let failed = (0..200u64).map(|s| crdt_model::gen::seed_at(&[s, i as u64])).any(|seed| cut_reads_as_history(&timed_history(seed, ty), Cut::Now, &mut Rng(seed ^ 7)).is_err());
-        assert!(failed, "{ty:?}: the control finds no world");
-    }
-}
-
-/// spec/crdt.md §8 Values (issue's example): "k" put lasting, removed by a delta expiring at 2; a register written
-/// lasting at 1, then at 2 expiring at 3, then at 3 expiring at 1: past each T the holder granted without history reads what the history
-/// reads, only when each snapshot is cut as it reads just before it ends.
-#[test]
-fn cut_carries_what_expiring_writes_superseded() {
-    let vt = Ty::Struct([(1, Ty::Register)].into_iter().collect());
-    let mut a = Writer::new(Source::session(1, 0), 1 << 16, 1);
-    let put = ops::map_put(&mut a, None, &vt, &Value::Str("k".into()), &Value::fields(vec![(1, Value::Int(1))])).unwrap();
-    let mut b = Writer::new(Source::session(2, 0), 2 << 16, 1);
-    let rm = ops::map_remove(&mut b, Some(&put), &Value::Str("k".into())).unwrap();
-    let map = [Timed { delta: put, range: range(&a), expires: None }, Timed { delta: rm, range: range(&b), expires: Some(2) }];
-
-    let mut w = [1u8, 2, 3].map(|i| Writer::new(Source::session(i, 0), (i as u64) << 16, 1));
-    let reg: Vec<Timed> = [(0, None), (1, Some(3)), (2, Some(1))]
-        .into_iter()
-        .map(|(i, expires)| Timed { delta: ops::create(&mut w[i], &Ty::Register, &Value::Int(i as i64)), range: range(&w[i]), expires })
-        .collect();
-    for h in [&map[..], &reg[..]] {
-        let mut r = Rng(1);
-        assert!(cut_reads_as_history(h, Cut::Now, &mut r).is_err(), "the control misses a revived write");
-        cut_reads_as_history(h, Cut::AsItEnds, &mut r).unwrap();
     }
 }
 

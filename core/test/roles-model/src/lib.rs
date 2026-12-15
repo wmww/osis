@@ -5,7 +5,6 @@
 //!   purge worlds (README.md, Paths; findings in notes/reference-models.md (roles-model paths)). osis-perm's
 //!   `paths::` differentials read it. Searches `paths`, `paths-exh`,
 //!   `paths-tiny*`, `paths-purge`.
-//! - `paths::rank`: admin rank over grant writes, no trust set (notes/rank-design.md). Search `rank`.
 //! - `paths::proofs`: connection proofs by claimed path (spec/sync-opens.md §2). Searches
 //!   `proofs`, `proofs-exh`.
 //! - `leave`: an own self-removal binding its author's node once out (spec/keys.md §15 Own
@@ -171,20 +170,6 @@ pub fn family_on_every_core<T: Tally>(total: usize, stride: usize, f: impl Fn(us
             f(i, t);
         }
     })
-}
-
-/// Whether `found(world)` holds for some `stride`th world of `0..total` (a family:
-/// `stride_refusal`), on a thread per core; once one holds no thread starts another (the answer is
-/// the same whichever is found first). Panics on a stride `stride_refusal` refuses.
-pub fn family_any(total: usize, stride: usize, found: impl Fn(usize) -> bool + Sync) -> bool {
-    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-    let any = AtomicBool::new(false);
-    family_on_every_core(total, stride, |i, _: &mut [u64; 0]| {
-        if !any.load(Relaxed) && found(i) {
-            any.store(true, Relaxed);
-        }
-    });
-    any.into_inner()
 }
 
 /// A test's decimal `u64` environment variable (unset or empty: None).

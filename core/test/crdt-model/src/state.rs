@@ -1009,14 +1009,6 @@ fn below_embedding(f: &Frag, r: &Frag) -> bool {
     j == e
 }
 
-/// `join_any` of optional fragments.
-pub fn jopt_any(a: Option<Box<Frag>>, b: Option<Box<Frag>>) -> Option<Box<Frag>> {
-    match (a, b) {
-        (None, x) | (x, None) => x,
-        (Some(a), Some(b)) => Some(Box::new(join_any(*a, *b))),
-    }
-}
-
 /// Join of two fragments of possibly different encodings (§7), unpruned: pointwise per encoding, with the register
 /// slot embedded into every non-register slot.
 pub fn join_any(a: Frag, b: Frag) -> Frag {

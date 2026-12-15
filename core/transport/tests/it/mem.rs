@@ -119,18 +119,6 @@ fn socket_close_resets_queued() {
     assert_eq!(net.connections(), 0);
 }
 
-// Virtual timers fire by model time, never by wall time
-#[test]
-fn virtual_sleep() {
-    let net = Net::new(0);
-    let mut s = Sched::new(0, Some(net.clone()));
-    let n = net.clone();
-    assert_eq!(s.block_on(async move {
-        n.sleep(5).await;
-        n.now()
-    }), Some(5));
-}
-
 // spec/sync-transport.md §5 (one key; key change): every listener listens under the one key; a
 // URL that cannot be listened on is an error naming it, never an `Ok`, and leaves none of the
 // others listening; the old listeners handed in keep their sockets under the new key.

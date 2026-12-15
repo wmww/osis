@@ -523,18 +523,3 @@ pub fn seq_move(w: &mut Writer, state: &Frag, from: usize, len: usize, after: us
     }
     Some(f)
 }
-
-/// Nested edit of the visible list element at `index`.
-pub fn seq_set_elem(w: &mut Writer, state: &Frag, et: &Ty, index: usize, v: &Value) -> Option<Frag> {
-    let Frag::Seq { text, elems, .. } = state else { panic!("seq") };
-    let d = visible(*text, elems).get(index)?.clone();
-    let cur = match &elems[&d].content {
-        Content::Frag(f) => Some(&**f),
-        _ => None,
-    };
-    let delta = crate::diff::diff(w, cur, et, v)?;
-    let mut f = seq_delta(*text);
-    let Frag::Seq { elems: de, .. } = &mut f else { unreachable!() };
-    de.insert(d, SeqElem::write(Content::Frag(Box::new(delta)), vec![], None));
-    Some(f)
-}

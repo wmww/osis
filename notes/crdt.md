@@ -90,7 +90,7 @@ Each module's doc describes it. What they do not say:
 The target is 1.5 to 3 times the plain text. On a trace of 260,000 single-character edits the ratio is 44 at one edit per commit, 6.6 at ten and 3.2 at a hundred. So clients commit per editing pause, never per keystroke.
 
 ## Worked examples
-Dots `a1`, `b3` (source letter, counter); stamps `(t, dot)`. Tests in `core/test/crdt-model/tests/props.rs` and osis-crdt `tests_seq.rs` cite these.
+Dots `a1`, `b3` (source letter, counter); stamps `(t, dot)`. osis-crdt `tests_seq.rs` states these.
 - **Typing**: a at t=1 types `FOOBAR`: run `[1, 6, [0, [[0, 6]]], "FOOBAR", [], []]`. F=a1→HEAD, O₁=a2→a1, O₂=a3→a2, B=a4→a3, A=a5→a4, R=a6→a5.
 - **Concurrent inserts at one anchor**: b at t=2 inserts `x` after O₂ (`[1, 1, [[1,3], [[0, 1]]], "x", [], []]`, sources `[a]`); c at t=3 inserts `y` after O₂. Children of O₂: y, x, B → FOOyxBAR.
 - **Move with a concurrent insert**: from FOOBAR, b at t=2 inserts x after O₂ (x=b1→a3); a at t=3 moves FOO to the end: roots [F], pred HEAD, outside [B]. Writes B→HEAD (3,a7), F→R (3,a8). Read: BARFOOx.

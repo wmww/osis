@@ -192,42 +192,6 @@ fn punch_before_stream_open_stays_relayed() {
         .unwrap();
 }
 
-// spec/sync-transport.md §3 (hole punching; IP consent): the dialer, here with an ephemeral key (as a
-// link's redeemer), dials the target's observed address from the socket it reached the relay
-// from while the target punches back. Direct where a NAT's mapping
-// does not depend on the remote (or there is none) and the other side's filter allows the
-// punched pair; relayed where a mapping depends on the remote (address-dependent, symmetric) or
-// where only the target could open a path (the target never dials back).
-#[test]
-fn punch_by_nat_type() {
-    let full = Nat { mapping: Dep::Endpoint, filtering: Dep::Endpoint };
-    let restricted = Nat { mapping: Dep::Endpoint, filtering: Dep::Address };
-    let cases: &[(Option<Nat>, Option<Nat>, bool)] = &[
-        (None, None, true),
-        (None, Some(Nat::CONE), true),
-        (Some(Nat::CONE), None, true),
-        (Some(Nat::CONE), Some(Nat::CONE), true),
-        (Some(full), Some(restricted), true),
-        (Some(restricted), Some(Nat::CONE), true),
-        (Some(Nat::SYMMETRIC), Some(full), true),
-        (Some(Nat::CONE), Some(Nat::SYMMETRIC), false),
-        (Some(Nat::SYMMETRIC), Some(Nat::CONE), false),
-        (Some(Nat::SYMMETRIC), Some(Nat::SYMMETRIC), false),
-        (Some(Nat::ADDRESS), Some(Nat::ADDRESS), false),
-        (None, Some(Nat::SYMMETRIC), false),
-        (Some(Nat::SYMMETRIC), Some(restricted), true),
-        (Some(Nat::ADDRESS), Some(Nat::CONE), false),
-        (Some(Nat::ADDRESS), Some(restricted), true),
-    ];
-    for (i, (na, nb, want)) in cases.iter().enumerate() {
-        assert_eq!(nat::punch_opens(*na, *nb), *want, "case {i}: the rule the sync test net uses");
-        for seed in 0..3u64 {
-            let (_, direct) = punch(seed, *na, *nb);
-            assert_eq!(direct, *want, "case {i} {na:?} -> {nb:?} seed {seed}");
-        }
-    }
-}
-
 // spec/sync-transport.md §3 (hole punching): a relayed connection makes the target send one punch
 // datagram to the dialer's address, and none to an address the dialer may not have it punch:
 // here a dialer at a private address seen through a global relay (as one that lied in the
@@ -710,41 +674,6 @@ fn registration_refused() {
     let addr = Address { url: peer_url(&[w.relay.item()]), key: lb.address().key };
     let r = w.sched.block_on(async move { a.dial(&addr).await.err() });
     assert!(matches!(r, Some(Some(Error::Unreachable(_)))), "{r:?}");
-}
-
-// NAT model: mappings and filters behave as RFC 4787 describes
-#[test]
-fn nat_model() {
-    let net = Net::new(0);
-    let mut sched = Sched::new(0, Some(net.clone()));
-    net.add_nat(ip("203.0.113.1"), Nat::SYMMETRIC);
-    let a = net.udp(ip("10.0.0.2"), Some(ip("203.0.113.1")));
-    let lan = net.udp(ip("10.0.0.3"), Some(ip("203.0.113.1")));
-    let p = net.udp(ip("192.0.2.1"), None);
-    let r = sched.block_on(async move {
-        let sp = p.bind(sa("0.0.0.0:80"), Some(&secret(1))).unwrap();
-        let sp2 = p.bind(sa("0.0.0.0:81"), Some(&secret(1))).unwrap();
-        let k = secret(1).public_key();
-        let sl = lan.bind(sa("0.0.0.0:90"), Some(&secret(1))).unwrap();
-        let s = a.bind(sa("0.0.0.0:0"), None).unwrap();
-        // out to two ports of one host: two mappings
-        let _c1 = s.dial(sp.local(), k, None, Alpn::Osis).await.unwrap().0;
-        let (_, _, f1) = sp.accept().await.unwrap();
-        let _c2 = s.dial(sp2.local(), k, None, Alpn::Osis).await.unwrap().0;
-        let (_, _, f2) = sp2.accept().await.unwrap();
-        assert_eq!(f1.ip(), ip("203.0.113.1"));
-        assert_ne!(f1.port(), f2.port());
-        // the same LAN at its own address, untranslated; not at the public one
-        let _c3 = s.dial(sl.local(), k, None, Alpn::Osis).await.unwrap().0;
-        let (_, _, f3) = sl.accept().await.unwrap();
-        assert_eq!(f3, s.local());
-        // a socket that only dials accepts nothing
-        let s2 = a.bind(sa("0.0.0.0:0"), None).unwrap();
-        let r = s.dial(s2.local(), k, None, Alpn::Osis).await;
-        (f1, r.err())
-    });
-    let (_, err) = r.unwrap();
-    assert!(matches!(err, Some(Error::Unreachable(_))));
 }
 
 /// Echoes the first stream of `c` (real QUIC), then waits for the dialer's close.

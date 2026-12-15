@@ -3,9 +3,6 @@
 
 All three are oracles written from spec/ and notes/write-path.md, never from code, never patched to match it (notes/testing.md, Models). osis-perm and osis-engine dev-depend on them for their differentials. A finding's hand world is in the model's tests under the name given or cited beside the number in code; each rule was removed once as a control and failed. Gaps in the numbering are findings whose rule no longer exists.
 
-## roles-model `paths::rank`
-core/test/roles-model/src/paths/rank.rs: admin rank over grant writes with no trust set (notes/rank-design.md, The model). Rules, properties and controls in its module doc; runs and counts: core/test/roles-model/README.md (Rank).
-
 ## roles-model `paths`
 core/test/roles-model/src/paths.rs, `src/paths/story.rs`, tests `src/paths/tests.rs`; modes, sizes, controls and latest counts: core/test/roles-model/README.md (Paths).
 - **What it is**: `judge(world, rules, view)`, the reading of a node (validity, roles, purges, forks) as a function of its held commits and trust set, under one rule set `Rules::fixed` (spec/validity.md §1, spec/history.md §2). Each control is `fixed` with one rule undone.
