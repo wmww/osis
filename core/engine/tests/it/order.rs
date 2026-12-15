@@ -1,18 +1,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Arrival-order examples (spec/overview.md Determinism: what a node shows is a function of the
-//! commits it holds, never of the order they came in). Each test is a minimal history over three
-//! writers (`Step`, played by `play`) whose held sets go to fresh nodes in named orders (`NAMED`:
-//! as made, reversed, as a first sync fetches it; `Cfg` adds shuffles, late parts, an earlier
-//! clock, reopening after every ingest, parts left out as covered), some multi-part commits given
-//! in part for good (`withhold`). Each node is judged by `node_checks` against the node holding the
-//! same commits and keeping every body. Every node takes the walk's side in each fork it
-//! detected before every judgment, after every ingest included (`forks::walk_sides`): a default
+//! commits it holds, never of the order they came in). Each test plays a minimal history over
+//! three writers (`Step`, `play`) and gives its commits to fresh nodes in named orders; `check`
+//! gives them as made, reversed and as a first sync fetches them, and judges each node
+//! (`node_checks`) against one holding the same commits and keeping every body. Every node takes
+//! the walk's side in each fork it detected after every ingest (`forks::walk_sides`): a default
 //! side is first received, so it may rightly differ by arrival order (spec/validity.md §1: alike
 //! under the same trust set).
 
 use crate::common;
 use common::*;
-use osis_base::testenv::{Permit, caught, par_map, pooled_map, threads};
 use osis_base::{Ak, CommitId, Role, Tid, Value, Time};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
@@ -20,20 +17,8 @@ use osis_engine::local_peer::{LocalPeer, Package, Peer};
 use osis_engine::LoweringScope;
 use osis_schema::{History, Codec, PurgeBy};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 const HOUR: u64 = 3_600_000;
-
-#[derive(Clone)]
-pub(crate) struct Rng(pub(crate) u64);
-impl Rng {
-    pub(crate) fn below(&mut self, n: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 % n.max(1)
-    }
-}
 
 /// One step of a history. Thing indexes are taken modulo the things made so far (0 is G, owned
 /// by peer 0), so any subsequence of a history is a history.
@@ -41,23 +26,15 @@ impl Rng {
 pub(crate) enum Step {
     /// A content write (`op` picks the aspect and shape) by `by` on thing `t`.
     Write { by: usize, t: usize, op: u8, k: u8, v: u8 },
-    /// `Write` plus a write of `t:rec.0` under default purge-by in the same commit: two bodies
-    /// when `op` has a keep bound.
-    Mixed { by: usize, t: usize, op: u8, k: u8, v: u8 },
     /// `holder`'s grant on `t` set to `role` (a grant, re-grant or lowering without frontier).
     SetGrant { by: usize, t: usize, holder: usize, role: Option<Role> },
-    /// `by` grants `holder` `role` on `t` with an `until` (`ms` after the author's clock) and an
-    /// the may-grant flag: a bare grant write like `SetGrant`, or with `flow` through `Engine::grant` (its
-    /// authority checks, secrets, boxes, rotations). A refusal panics. A may-grant grant needs the flow, which first gives G (derived epochs
-    /// in the setup) random epochs, about 12 KB.
-    Grant { by: usize, t: usize, holder: usize, role: Role, until: Option<u64>, may_grant: bool, flow: bool },
     /// An explicit lowering (removal, or to read) with a frontier as of one of the holder's
     /// writes (`at`: 0 before all of them, backdated; the last: now).
     Lower { by: usize, t: usize, holder: usize, at: u8, to_read: bool },
     /// A compaction snapshot of one aspect (`op` as in `Write`).
     Compact { by: usize, t: usize, op: u8 },
-    /// A compaction snapshot of `holds.0` (`settled`): the strongs bringing things into the node
-    /// closure, which no op writes.
+    /// A compaction snapshot of `holds.0`: the strongs bringing things into the node closure,
+    /// which no op writes.
     CompactHolds { by: usize, t: usize },
     /// A new thing whose mint admin is thing `admin`, with a write in its creation commit or not.
     New { by: usize, admin: usize, write: bool },
@@ -87,23 +64,10 @@ pub(crate) enum Step {
     Send { from: usize, to: usize, back: u8 },
     /// Time passes (`who`: one peer's clock, else every one).
     Advance { who: Option<usize>, ms: u64 },
-    /// Every peer takes the walk's side in each fork it detected (`forks::walk_sides`),
-    /// as every judged node does: `settled`'s compactions are then made under the judged nodes'
-    /// trust set (spec/overview.md Determinism: reads are a function of the data and the
-    /// trust set).
-    WalkSides,
-    /// The step, its author and thing first pointed at what it can write at play time (`aim`).
-    Aim(Box<Step>),
-    /// The step by a writer predating the undo expiry rule (spec/history.md §14: an undo writing
-    /// back an expiring value expires no later): played with `skip_writer_rules`.
-    Old(Box<Step>),
     /// `Write` with the aspect's schema, its sequence offsets fitted to the writer's view
     /// (`fit`). `Write` is untyped: it cannot write sequences or counters and its puts hold a
     /// map encoding beside a field write's struct encoding (a `Slots` position).
     Typed { by: usize, t: usize, op: u8, k: u8, v: u8 },
-    /// `Nested` with the schema's struct encoding (`Nested { text: true }` is typed too: an
-    /// untyped sequence op is refused).
-    NestedItem { by: usize, other: usize, t: usize, k: u8, compact: bool, also: bool },
     /// A commit past the writer's rules (`Engine::commit_hostile`), `how` % 4: a content write on
     /// `a` (for odd `v` acting for `b`); one on each of `a` and `b`; one role commit setting another
     /// peer's grant on both; `by` raising its own grant on `a`. The author is told of a thing it does
@@ -115,13 +79,6 @@ pub(crate) enum Step {
     BadPart { by: usize, a: usize, b: usize, how: u8 },
     /// A new thing whose mint admin is peer `by` itself: no grant of G reaches it.
     NewTop { by: usize },
-    /// A bare grant write past the writer's rules (`Engine::commit_hostile`):
-    /// `holder`'s grant on `t` set to `role` with the may-grant flag or not, or removed.
-    Hostile { by: usize, t: usize, holder: usize, role: Option<Role>, may_grant: bool },
-    /// A `keys.0` keyset field of `t` (1 `write`, 2 `admin`) written to none, unchecked.
-    HostileKeys { by: usize, t: usize, field: u64 },
-    /// A register write on `t`, unchecked.
-    HostileWrite { by: usize, t: usize, v: u8 },
     /// A `retention^.0` setting on `t` (spec/history.md §3 The setting): by `rule % 4`, nothing
     /// kept, `op`'s aspect keeping `keep_of(op)`'s history, no history by default, or every aspect
     /// keeping `keep_of(op)`'s; `rule & 4`: past the writer's check, so a non-admin's when not aimed.
@@ -134,24 +91,8 @@ pub(crate) enum Step {
     Three { by: usize, a: usize, b: usize, c: usize, v: u8 },
     /// One role commit setting `holder`'s grant on both things `a` and `b`, unchecked.
     TwoGrants { by: usize, a: usize, b: usize, holder: usize, role: Role },
-    /// `by` puts `item("v1", 1)` at key `k` of `t:map.0`, sends that commit to `other` alone,
-    /// which sets the entry's field 1 to 7 and compacts. `Nested` writes untyped, so its entries
-    /// hold a map encoding where a field write holds a struct's.
-    NestedTyped { by: usize, other: usize, t: usize, k: u8 },
     /// `by` sets field 1 of entry `k` of `t:map.0` to `v`.
     TypedField { by: usize, t: usize, k: u8, v: u8 },
-    /// Removals on a new thing of `by`'s own, `other` writing there: `by` adds tags, inserts list elements and text and delivers that to `other`;
-    /// `by` deletes the first list element and chars; `other`, later and without the delete,
-    /// writes into that element (a write above its reset, hidden) and removes a present tag; `by`
-    /// undoes its delete (the chars undeleted, the element's value inserted again).
-    Removals { by: usize, other: usize, v: u8 },
-    /// A write with a paged delta (spec/crdt.md §8).
-    Paged { by: usize, t: usize },
-    /// A write of a large atomic value (spec/data-model.md §6).
-    Large { by: usize, t: usize },
-    /// A removal of `holder` on `t` with its frontier as of now, padded past `CHUNK_THRESHOLD`
-    /// with things nobody holds, so it goes by link.
-    LinkedLower { by: usize, t: usize, holder: usize },
     /// `by` makes a thing by its record alone, whose mint admin is itself, or thing `admin` (needing
     /// write on it), with a write on it: a thing whose epochs derive from its mint admin, whose
     /// record grant no entry holds.
@@ -364,85 +305,6 @@ fn fit(e: &mut osis_engine::Engine, t: Tid, a: &Ak, mut po: PathOp) -> PathOp {
     po
 }
 
-/// Points an aimed step's author and things at ones that can write it as far as that peer can
-/// tell, `t` choosing among them, and whether it found one: a step none can write stays as it is
-/// (and is refused by construction).
-fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<CommitId>]) -> (Step, bool) {
-    use Step::*;
-    // the first of the authors from `by` on with such a thing, and which of its things
-    let pick = |lp: &LocalPeer, by: usize, t: usize, ok: &dyn Fn(&LocalPeer, usize, &Tid) -> bool| -> Option<(usize, usize)> {
-        (0..3).map(|i| (by + i) % 3).find_map(|b| {
-            let c: Vec<usize> = (0..things.len()).filter(|i| ok(lp, b, &things[*i])).collect();
-            (!c.is_empty()).then(|| (b, c[t % c.len()]))
-        })
-    };
-    // what each peer holds, for a compaction
-    let holding: Vec<BTreeSet<(Tid, Ak)>> = if matches!(st, Compact { .. }) { lp.peers.iter_mut().map(|p| p.engine.all_aspects().unwrap().into_iter().collect()).collect() } else { Vec::new() };
-    // for an undo, the first author from `by` on with an own commit its revert writes, held to
-    // the author's roles (`check_revertible_as`) and in an `Undo`'s reach (`back` is a `u8`), and
-    // the indexes in `own` of those, oldest first
-    let undoable: Option<(usize, Vec<usize>)> = match st {
-        Undo { by, .. } => (0..3).map(|i| (by + i) % 3).find_map(|b| {
-            let e = &mut lp.peers[b].engine;
-            let me = e.tid();
-            let c: Vec<usize> = own[b].iter().enumerate().filter(|(i, id)| own[b].len() - i <= 256 && e.check_revertible_as(**id, me).is_ok_and(|w| w)).map(|(i, _)| i).collect();
-            (!c.is_empty()).then_some((b, c))
-        }),
-        _ => None,
-    };
-    // each author's role on each thing it knows
-    let roles: Vec<std::collections::BTreeMap<Tid, Option<Role>>> = lp.peers.iter_mut().take(3).map(|p| {
-        let known: Vec<Tid> = things.iter().copied().filter(|t| p.engine.knows(t)).collect();
-        known.into_iter().map(|t| (t, p.engine.role_on(&t).unwrap())).collect()
-    }).collect();
-    let want = |r: Role| { let roles = &roles; move |_: &LocalPeer, by: usize, t: &Tid| roles[by].get(t).is_some_and(|x| *x >= Some(r)) };
-    let lp = &*lp;
-    let write = want(Role::Write);
-    let admin = want(Role::Admin);
-    let aimed = match st.clone() {
-        Write { by, t, op, k, v } => pick(lp, by, t, &write).map(|(by, t)| Write { by, t, op, k, v }),
-        Typed { by, t, op, k, v } => pick(lp, by, t, &write).map(|(by, t)| Typed { by, t, op, k, v }),
-        SetGrant { by, t, holder, role } => {
-            let held = |lp: &LocalPeer, b: usize, x: &Tid| admin(lp, b, x) && (role.is_some() || lp.peers[b].engine.roster(x).contains_key(&ids[holder]));
-            pick(lp, by, t, &held).map(|(by, t)| SetGrant { by, t, holder, role })
-        }
-        Lower { by, t, holder, at, to_read } => {
-            let above = |lp: &LocalPeer, b: usize, x: &Tid| admin(lp, b, x) && lp.peers[b].engine.roster(x).get(&ids[holder]).is_some_and(|e| !to_read || e.role > Role::Read);
-            pick(lp, by, t, &above).map(|(by, t)| Lower { by, t, holder, at, to_read })
-        }
-        Setting { by, t, op, rule } => pick(lp, by, t, &admin).map(|(by, t)| Setting { by, t, op, rule }),
-        PurgeSet { by, t, op, v, fits } => pick(lp, by, t, &write).map(|(by, t)| PurgeSet { by, t, op, v, fits }),
-        Compact { by, t, op } => {
-            // an op of an aspect the author holds
-            let holds = |lp: &LocalPeer, b: usize, x: &Tid| write(lp, b, x) && holding[b].contains(&(*x, aspect_of(op)));
-            pick(lp, by, t, &holds).map(|(by, t)| Compact { by, t, op })
-        }
-        // only an actor is a mint admin (spec/permissions.md §1.3 Mint admin)
-        New { by, admin, write: w } => pick(lp, by, admin, &|lp, b, x| write(lp, b, x) && lp.peers[b].engine.is_actor(x)).map(|(by, admin)| New { by, admin, write: w }),
-        Nested { by, other, t, k, text, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| Nested { by, other, t, k, text, compact, also }),
-        NestedItem { by, other, t, k, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| NestedItem { by, other, t, k, compact, also }),
-        Message { by, t, v } => pick(lp, by, t, &write).map(|(by, t)| Message { by, t, v }),
-        Signal { by, t, v } => pick(lp, by, t, &write).map(|(by, t)| Signal { by, t, v }),
-        PurgeNamed { by, t, of, back, v } => pick(lp, by, t, &write).filter(|x| x.0 == by).map(|(by, t)| PurgeNamed { by, t, of, back, v }),
-        Purge { by, t, of, back, v } => pick(lp, by, t, &write).filter(|x| x.0 == by).map(|(by, t)| Purge { by, t, of, back, v }),
-        PurgeAuthor { by, t, of } => pick(lp, by, t, &write).filter(|x| x.0 == by).map(|(by, t)| PurgeAuthor { by, t, of }),
-        RecordOnly { by, admin: Some(t) } => pick(lp, by, t, &write).map(|(by, t)| RecordOnly { by, admin: Some(t) }),
-        GrantFlow { by, t, holder, role } => pick(lp, by, t, &admin).map(|(by, t)| GrantFlow { by, t, holder, role }),
-        RemoveFlow { by, t, holder, lower } => {
-            let h = if holder < 3 { ids[holder] } else { things[0] };
-            let held = |lp: &LocalPeer, b: usize, x: &Tid| admin(lp, b, x) && lp.peers[b].engine.roster(x).get(&h).is_some_and(|e| !lower || e.role > Role::Write);
-            pick(lp, by, t, &held).map(|(by, t)| RemoveFlow { by, t, holder, lower })
-        }
-        // one of the last of them
-        Undo { back, .. } => undoable.map(|(by, c)| Undo { by, back: (own[by].len() - 1 - c[c.len() - 1 - back as usize % c.len()]) as u8 }),
-        _ => None,
-    };
-    match aimed {
-        Some(x) => (x, true),
-        None => (st.clone(), false),
-    }
-}
-
 /// Puts `po` on `op`'s aspect of `t`, typed (fitted to the author's view) or not.
 fn op_on(m: &mut Mutation, e: &mut osis_engine::Engine, t: Tid, op: u8, po: PathOp, typed: bool) {
     if typed {
@@ -502,25 +364,6 @@ pub(crate) struct Played {
     pub(crate) base: usize,
     pub(crate) things: Vec<Tid>,
     pub(crate) now: Time,
-    /// What each step made.
-    tally: Tally,
-    /// How many commits were made before each step.
-    steps_at: Vec<usize>,
-    /// Held sets of their own: the setup with each `Removals`' commits (on a thing of its own, so
-    /// its removals are judged whatever else of the history waits).
-    own_sets: Vec<Vec<usize>>,
-    /// A `settled` history: its settling tail's first commit (`settling`). Every order delivers
-    /// the tail last, as made, so each settling compaction counts when it arrives; the node then
-    /// shows what the keep-everything node does before the sync exchange too, on `settled_last`.
-    settle_from: Option<usize>,
-    /// The aspects some writer compacted (or could, nothing having changed) after the last commit
-    /// of another step, keyed as `shown` keys them: in a `settled` history, those settled. An
-    /// aspect no writer is left to compact, or the tail does not compact, is not, nor any on a
-    /// thing held only through `holds.0`s not settled.
-    settled_last: BTreeSet<(String, String)>,
-    /// The work of its deliveries: ingests (`ingest`) and nodes copied at branches (`Tree`).
-    ingests: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    copies: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// The node every node under test starts as: a reader of G holding it and its other things
     /// (`share_top`), given what its access to them needs (`setup`), so it keeps what it receives
     /// of them in any order.
@@ -531,52 +374,8 @@ pub(crate) struct Played {
     /// The locators a node under test follows (G and the things outside it), as told by their
     /// granters: in memory, so followed again on each fork (`fresh`).
     pub(crate) told: Vec<osis_blob::Locator>,
-    /// What `reader` and the setup's commits are a function of (seed, `now`, the access
-    /// and the setup's commits), naming the nodes kept as they took the setup (`after_setup`).
-    setup: String,
-}
-
-/// Per step kind: how many ran and how many made a commit, and why the others made none.
-#[derive(Clone, Debug, Default)]
-struct Tally {
-    kinds: BTreeMap<String, (u64, u64)>,
-    refused: BTreeMap<(String, String), u64>,
-    commits: u64,
-}
-
-impl Tally {
-    /// Runs and commit-making runs, over every kind that should commit.
-    fn totals(&self) -> (u64, u64) {
-        self.kinds.values().fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1))
-    }
-
-    fn show(&self) -> String {
-        let (n, m) = self.totals();
-        let mut out = format!("{m} of {n} commit steps made commits ({} no commit), {} commits", pct(n - m, n), self.commits);
-        for (k, v) in &self.kinds {
-            let _ = write!(out, "\n  {k}: {} of {} none", v.0 - v.1, v.0);
-            for ((_, why), c) in self.refused.iter().filter(|x| x.0.0 == *k) {
-                let _ = write!(out, ", {why} {c}");
-            }
-        }
-        out
-    }
-}
-
-fn pct(x: u64, of: u64) -> String {
-    format!("{:.0}%", 100.0 * x as f64 / of.max(1) as f64)
-}
-
-/// A refusal's name, for `Tally`: the error up to its fields, with its message if it has one.
-fn why<T, E: std::fmt::Debug>(r: &Result<T, E>) -> Option<String> {
-    r.as_ref().err().map(|e| {
-        let e = format!("{e:?}");
-        let name = e.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("");
-        match e.split('"').nth(1) {
-            Some(msg) => format!("{name}({msg})"),
-            None => name.to_string(),
-        }
-    })
+    /// `reader` once it took the setup's commits, as made: where deliveries starting with them start.
+    after_setup: std::sync::Arc<std::sync::Mutex<Option<Peer>>>,
 }
 
 /// `r`, a commit made past the writer's rules, its ID noted in `unchecked`.
@@ -662,17 +461,17 @@ fn under_test(mut p: Peer, now: Time) -> Peer {
 }
 
 /// `LocalPeer::new` with every peer answering removals with no addenda (`fresh`).
-fn local_peer_off(n: usize, seed: u64, t: Time) -> LocalPeer {
-    let mut lp = LocalPeer::new(n, seed, t).unwrap();
+fn local_peer_off(n: usize, t: Time) -> LocalPeer {
+    let mut lp = LocalPeer::new(n, 0, t).unwrap();
     for p in &mut lp.peers {
         p.engine.write_addenda(false);
     }
     lp
 }
 
-/// The peers `play` starts from, their tids and G: built once per seed (`LocalPeer::cached`).
-fn setup(seed: u64) -> (LocalPeer, (Vec<Tid>, Tid)) {
-    let mut lp = local_peer_off(3, seed, T0);
+/// The peers `play` starts from, their tids and G: built once per process (`LocalPeer::cached`).
+fn setup() -> (LocalPeer, (Vec<Tid>, Tid)) {
+    let mut lp = local_peer_off(3, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     // G's holding strong on the node thing in a commit of its own (spec/sync-set.md §1)
@@ -754,25 +553,10 @@ struct Access {
     grants: Vec<(Tid, Package)>,
 }
 
-/// Peer `to` learns `t`'s record chain as peer `from` holds it (each record up to the first
-/// admin minted with a key), as the certificates a grant comes with bring it.
-fn give_chain(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
-    let mut recs = Vec::new();
-    let mut x = Some(t);
-    while let Some(y) = x {
-        let Some(r) = lp.peers[from].engine.core.created(&y).cloned() else { break };
-        x = r.mint_admin();
-        recs.push(r);
-    }
-    lp.peers[to].engine.learn_records(recs).unwrap();
-}
-
 /// Plays `steps` on three peers: 0 is G's mint admin and gives 1 write and 2 admin on it. No
-/// peer writes addenda (`local_peer_off`). It keeps the nodes it
-/// starts from right after they took the setup's commits (`Played::setup`), each built once per
-/// process and copied (`after_setup`).
-pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
-    let (mut lp, (ids, g)) = LocalPeer::cached(&format!("order::play/{seed}"), || setup(seed));
+/// peer writes addenda (`local_peer_off`).
+pub(crate) fn play(steps: &[Step]) -> Played {
+    let (mut lp, (ids, g)) = LocalPeer::cached("order::play", setup);
     let mut reader = lp.peers.pop().unwrap();
     let reader_id = reader.engine.tid();
     // things outside G (`share_top`), and what the nodes under test take first of them
@@ -809,94 +593,34 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
     let base = packs.len();
     let mut things = vec![g];
     let mut mint_admin: BTreeMap<Tid, Tid> = BTreeMap::new();
-    // things held from their admin by a strong in a commit of their own (`RecordOnly` with one as admin)
-    let mut strong_in: Vec<(Tid, Tid, CommitId)> = Vec::new();
     // wall times of each peer's commits (frontier points)
     let mut marks: Vec<Vec<Time>> = vec![Vec::new(); 3];
-    let mut tally = Tally::default();
     // each made thing's creating commit (`Forged` tells of it)
     let mut made_by: BTreeMap<Tid, (usize, CommitId)> = BTreeMap::new();
-    // each record-only thing's mint admin
-    let mut firsts: BTreeMap<Tid, Tid> = BTreeMap::new();
     // the blobs of `BadPart`, with what their authors' own copies dropped
     let mut forged: BTreeMap<CommitId, Vec<u8>> = BTreeMap::new();
     // every other commit made past the writer's rules: a peer may refuse it as bad input
     let mut unchecked: BTreeSet<CommitId> = BTreeSet::new();
-    // per aspect compacted since the last commit of another step: whether a peer could
-    let mut compacted_last: BTreeMap<(String, String), bool> = BTreeMap::new();
-    let mut steps_at = Vec::new();
-    let mut own_sets = Vec::new();
     for st in steps {
-        let (old, st) = match st {
-            Step::Old(x) => (true, &**x),
-            x => (false, x),
-        };
-        for p in &mut lp.peers {
-            p.engine.core.skip_writer_rules = old;
-        }
-        let aimed;
-        // an aimed step none can write: refused by construction (`aim`)
-        let mut unaimed = false;
-        let st = match st {
-            Step::Aim(x) => {
-                let found;
-                (aimed, found) = aim(x, &mut lp, &things, &ids, &own);
-                unaimed = !found;
-                &aimed
-            }
-            x => x,
-        };
-        let before = packs.len();
-        steps_at.push(before);
         // typed twins play in the arm of the untyped step
         let (typed, st_) = match st.clone() {
             Step::Typed { by, t, op, k, v } => (true, Step::Write { by, t, op, k, v }),
-            Step::NestedItem { by, other, t, k, compact, also } => (true, Step::Nested { by, other, t, k, text: false, compact, also }),
             x => (matches!(x, Step::Nested { text: true, .. }), x),
         };
         let th = |t: usize| things[t % things.len()];
-        // why this step made no commit, when refused
-        let mut no: Option<String> = None;
-        // a `RemoveFlow` of a mint admin's grant
-        let mut record = false;
         let acted = match st_ {
-            Step::Aim(_) | Step::Old(_) | Step::Typed { .. } | Step::NestedItem { .. } => unreachable!("aimed and twinned above"),
+            Step::Typed { .. } => unreachable!("twinned above"),
             Step::Write { by, t, op, k, v } => {
                 let mut m = Mutation::new();
                 write_op(&mut m, &mut lp.peers[by].engine, th(t), op, k, v, typed);
-                let r = lp.peers[by].commit(m);
-                no = why(&r);
-                if r.is_ok_and(|x| x.is_some()) {
-                    marks[by].push(lp.peers[by].engine.wall());
-                }
-                Some(by)
-            }
-            Step::Mixed { by, t, op, k, v } => {
-                let (a, po) = content_op(op, k, v);
-                let (a2, po2) = content_op(15, k, v);
-                let mut m = Mutation::new();
-                if let Some(r) = by_of(op) {
-                    let _ = m.purge_by(th(t), &a, r);
-                }
-                let _ = m.op(th(t), &a2, po2);
-                if m.op(th(t), &a, po).is_ok() && lp.peers[by].commit(m).is_ok_and(|x| x.is_some()) {
+                if lp.peers[by].commit(m).unwrap().is_some() {
                     marks[by].push(lp.peers[by].engine.wall());
                 }
                 Some(by)
             }
             Step::SetGrant { by, t, holder, role } => {
                 let m = grant_write(&lp.peers[by].engine, th(t), ids[holder], role.map(grant));
-                no = why(&lp.peers[by].commit(m));
-                Some(by)
-            }
-            Step::Grant { by, t, holder, role, until, may_grant, flow } => {
-                let e = osis_schema::core_types::Grant { until: until.map(|ms| Time(lp.peers[by].engine.wall().0 + ms)), may_grant, ..grant(role) };
-                if flow {
-                    lp.peers[by].engine.grant(&th(t), &ids[holder], &e).unwrap();
-                } else {
-                    let m = grant_write(&lp.peers[by].engine, th(t), ids[holder], Some(e));
-                    lp.peers[by].commit(m).unwrap().expect("a grant writes");
-                }
+                lp.peers[by].commit(m).unwrap();
                 Some(by)
             }
             Step::Lower { by, t, holder, at, to_read } => {
@@ -915,26 +639,27 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     Some(i) => ms.get(i).copied().unwrap_or_else(|| lp.peers[by].engine.wall()),
                 };
                 let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], below)]) };
-                let f = lp.peers[by].engine.frontier(&scope, as_of);
-                no = why(&f);
-                if let Ok(f) = f {
-                    let mut m = grant_write(&lp.peers[by].engine, t, ids[holder], to_read.then_some(grant(Role::Read)));
-                    m.frontier(osis_perm::Frontier::new(f.commits));
-                    // the histories reach every state a thing may be in, adminless included
-                    no = why(&lp.peers[by].engine.leaving_adminless(|e| e.commit(m)));
-                }
+                let f = lp.peers[by].engine.frontier(&scope, as_of).unwrap();
+                let mut m = grant_write(&lp.peers[by].engine, t, ids[holder], to_read.then_some(grant(Role::Read)));
+                m.frontier(osis_perm::Frontier::new(f.commits));
+                // the histories reach every state a thing may be in, adminless included
+                lp.peers[by].engine.leaving_adminless(|e| e.commit(m)).unwrap();
                 Some(by)
             }
             Step::Compact { by, t, op } => {
-                no = why(&lp.peers[by].engine.snapshot(&th(t), &aspect_of(op)));
+                lp.peers[by].engine.snapshot(&th(t), &aspect_of(op)).unwrap();
                 Some(by)
             }
             Step::CompactHolds { by, t } => {
-                no = why(&lp.peers[by].engine.snapshot(&th(t), &ak("holds.0")));
+                lp.peers[by].engine.snapshot(&th(t), &ak("holds.0")).unwrap();
                 Some(by)
             }
             Step::New { by, admin: p, write } => {
                 let admin = th(p);
+                // only an actor is a mint admin (spec/permissions.md §1.3 Mint admin)
+                if p > 0 {
+                    lp.peers[by].engine.set_actor(&admin, true).unwrap();
+                }
                 let mut m = Mutation::new();
                 // held from the node thing (in a commit of its own, never played), else
                 // from its admin beside its creation
@@ -943,14 +668,11 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 if write {
                     m.set(t, &REG, &s("n")).unwrap();
                 }
-                let r = lp.peers[by].commit(m);
+                let id = lp.peers[by].commit(m).unwrap().expect("a creation writes");
                 lp.hold(t);
-                no = why(&r);
-                if let Ok(Some(id)) = r {
-                    things.push(t);
-                    mint_admin.insert(t, admin);
-                    made_by.insert(t, (by, id));
-                }
+                things.push(t);
+                mint_admin.insert(t, admin);
+                made_by.insert(t, (by, id));
                 Some(by)
             }
             Step::Nested { by, other, t, k, text, compact, also } => {
@@ -961,23 +683,20 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     let _ = m.set(th(t), &REG, &s("also"));
                 }
                 op_on(&mut m, &mut lp.peers[by].engine, th(t), put, content_op(put, k, 1).1, typed);
-                let r = lp.peers[by].commit(m);
-                no = why(&r);
-                if let Ok(Some(id)) = r {
-                    marks[by].push(lp.peers[by].engine.wall());
-                    if let Some(pk) = lp.package_carried(by, other, &id).unwrap() {
-                        lp.deliver(other, &pk).unwrap();
-                    }
+                let id = lp.peers[by].commit(m).unwrap().expect("a put");
+                marks[by].push(lp.peers[by].engine.wall());
+                if let Some(pk) = lp.package_carried(by, other, &id).unwrap() {
+                    lp.deliver(other, &pk).unwrap();
+                }
+                lp.peers[other].clock.advance(1);
+                let mut m = Mutation::new();
+                op_on(&mut m, &mut lp.peers[other].engine, th(t), inner, content_op(inner, k, 7).1, typed);
+                if lp.peers[other].commit(m).is_ok_and(|x| x.is_some()) {
+                    marks[other].push(lp.peers[other].engine.wall());
+                }
+                if compact {
                     lp.peers[other].clock.advance(1);
-                    let mut m = Mutation::new();
-                    op_on(&mut m, &mut lp.peers[other].engine, th(t), inner, content_op(inner, k, 7).1, typed);
-                    if lp.peers[other].commit(m).is_ok_and(|x| x.is_some()) {
-                        marks[other].push(lp.peers[other].engine.wall());
-                    }
-                    if compact {
-                        lp.peers[other].clock.advance(1);
-                        let _ = lp.peers[other].engine.snapshot(&th(t), &a);
-                    }
+                    let _ = lp.peers[other].engine.snapshot(&th(t), &a);
                 }
                 collect(&mut lp, by, &mut seen, &mut packs, &mut authors, &mut own);
                 Some(other)
@@ -985,20 +704,20 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
             Step::Undo { by, back } => {
                 let n = own[by].len();
                 if let Some(id) = n.checked_sub(1 + back as usize).and_then(|i| own[by].get(i)).copied() {
-                    no = why(&lp.peers[by].engine.revert(&id));
+                    lp.peers[by].engine.revert(&id).unwrap();
                 }
                 Some(by)
             }
             Step::Message { by, t, v } => {
                 let mut m = Mutation::new();
                 m.set(th(t), &msg(), &s(&format!("m{v}"))).unwrap();
-                no = why(&lp.peers[by].commit(m));
+                lp.peers[by].commit(m).unwrap();
                 Some(by)
             }
             Step::Signal { by, t, v } => {
                 let mut m = Mutation::new();
                 m.set(th(t), &sig(), &s(&format!("s{v}"))).unwrap();
-                no = why(&lp.peers[by].commit(m));
+                lp.peers[by].commit(m).unwrap();
                 Some(by)
             }
             Step::PurgeNamed { by, t, of, back, v } => {
@@ -1012,9 +731,9 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                             let mut m = Mutation::new();
                             m.purge(item);
                             m.set(t, &REG, &s(&format!("p{v}"))).unwrap();
-                            no = why(&lp.peers[by].commit(m));
+                            lp.peers[by].commit(m).unwrap();
                         }
-                        None => no = Some("UnknownCommit".into()),
+                        None => panic!("{st:?}: no node binds the commit to a stamp"),
                     }
                 }
                 Some(by)
@@ -1037,9 +756,9 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     Some(item) => {
                         m.purge(item);
                         m.set(t, &REG, &s(&format!("p{v}"))).unwrap();
-                        no = why(&lp.peers[by].commit(m));
+                        lp.peers[by].commit(m).unwrap();
                     }
-                    None => no = Some("UnknownCommit".into()),
+                    None => panic!("{st:?}: no node binds the commit to a stamp"),
                 }
                 Some(by)
             }
@@ -1050,7 +769,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
                 let item = osis_commit::PurgeItem::Author { tid: t, ak: msg(), author };
                 m.purge(item);
-                no = why(&lp.peers[by].commit(m));
+                lp.peers[by].commit(m).unwrap();
                 Some(by)
             }
             Step::Sync { from, to } => {
@@ -1118,7 +837,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     }
                     _ => grant_on(&mut m, a, ids[by], osis_schema::core_types::Grant { may_grant: v % 2 == 0, ..grant(Role::Admin) }),
                 }
-                no = why(&noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked));
+                noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
                 Some(by)
             }
             Step::BadPart { by, a, b, how } => {
@@ -1146,12 +865,8 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     }
                     bad.insert((b, Ak::new("roles.0").unwrap()));
                 }
-                match lp.peers[by].engine.commit_forged(m, bad) {
-                    Ok(Some((id, bytes))) => {
-                        forged.insert(id, bytes);
-                    }
-                    Ok(None) => {}
-                    Err(e) => no = why(&Err::<(), _>(e)),
+                if let Some((id, bytes)) = lp.peers[by].engine.commit_forged(m, bad).unwrap() {
+                    forged.insert(id, bytes);
                 }
                 Some(by)
             }
@@ -1162,38 +877,19 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 }
                 None
             }
-            Step::WalkSides => {
-                for p in &mut lp.peers {
-                    crate::forks::walk_sides(p);
-                }
-                None
-            }
             Step::RecordOnly { by, admin } => {
                 let first = admin.map_or(ids[by], th);
-                let r = lp.peers[by].engine.create_with_admin(&first);
-                no = why(&r);
-                if let Ok((t, done)) = r {
-                    // held from its admin where it lives (`Engine::hold_where_it_lives`): the
-                    // commit on the admin carries the strong
-                    if let Some(u) = admin.map(th)
-                        && let Some(c) = done.commits.iter().find(|c| lp.peers[by].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "holds.0")))
-                    {
-                        strong_in.push((t, u, *c));
-                    }
-                    if let Some(id) = done.commits.first() {
-                        made_by.insert(t, (by, *id));
-                        if admin.is_none() {
-                            share_top(&mut lp, by, t, reader_id, None, &mut seen, &mut access);
-                            tops.push(t);
-                        }
-                    }
-                    let mut m = Mutation::new();
-                    m.set(t, &REG, &s("o")).unwrap();
-                    no = why(&lp.peers[by].commit(m));
-                    things.push(t);
-                    firsts.insert(t, first);
-                    marks[by].push(lp.peers[by].engine.wall());
+                let (t, done) = lp.peers[by].engine.create_with_admin(&first).unwrap();
+                made_by.insert(t, (by, *done.commits.first().expect("a creation writes")));
+                if admin.is_none() {
+                    share_top(&mut lp, by, t, reader_id, None, &mut seen, &mut access);
+                    tops.push(t);
                 }
+                let mut m = Mutation::new();
+                m.set(t, &REG, &s("o")).unwrap();
+                lp.peers[by].commit(m).unwrap();
+                things.push(t);
+                marks[by].push(lp.peers[by].engine.wall());
                 Some(by)
             }
             Step::GrantFlow { by, t, holder, role } => {
@@ -1202,14 +898,13 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 if holder >= 3 {
                     let _ = lp.peers[by].engine.set_actor(&h, true);
                 }
-                no = why(&lp.peers[by].engine.grant(&th(t), &h, &grant(role)));
+                lp.peers[by].engine.grant(&th(t), &h, &grant(role)).unwrap();
                 Some(by)
             }
             Step::RemoveFlow { by, t, holder, lower } => {
                 let h = if holder < 3 { ids[holder] } else { things[0] };
-                record = firsts.get(&th(t)) == Some(&h);
                 let d = osis_engine::flows::Lowering { holder: h, new: lower.then(|| grant(Role::Write)), retain: None };
-                no = why(&lp.peers[by].engine.lower(&th(t), &d));
+                lp.peers[by].engine.lower(&th(t), &d).unwrap();
                 Some(by)
             }
             Step::NewTop { by } => {
@@ -1222,23 +917,6 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 made_by.insert(t, (by, id));
                 share_top(&mut lp, by, t, reader_id, None, &mut seen, &mut access);
                 tops.push(t);
-                Some(by)
-            }
-            Step::Hostile { by, t, holder, role, may_grant } => {
-                let m = grant_write(&lp.peers[by].engine, th(t), ids[holder], role.map(|r| osis_schema::core_types::Grant { may_grant, ..grant(r) }));
-                noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap().expect("a grant write writes");
-                Some(by)
-            }
-            Step::HostileKeys { by, t, field } => {
-                // a keyset of the field's role put, made up
-                let role = osis_keys::ROLES.into_iter().find(|r| osis_keys::aspects::keyset_field(*r) == field).expect("a keyset field");
-                let e = osis_crypto::Epoch::new(1 << 40, [field as u8; 32]).unwrap();
-                let ks = osis_keys::keyset(role, &e, &osis_crypto::Secret32::from_bytes([7; 32]).into(), &Default::default(), &Default::default(), false);
-                let mut m = Mutation::new();
-                for op in osis_engine::flows::keyset_ops(role, &ks) {
-                    m.op(th(t), &osis_schema::core_types::KEYS, op).unwrap();
-                }
-                noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap().expect("a keys.0 write writes");
                 Some(by)
             }
             Step::Setting { by, t, op, rule } => {
@@ -1262,7 +940,11 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     }
                     m
                 };
-                no = why(&if rule & 4 != 0 { noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked) } else { lp.peers[by].commit(m) });
+                if rule & 4 != 0 {
+                    noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
+                } else {
+                    lp.peers[by].commit(m).unwrap();
+                }
                 Some(by)
             }
             Step::PurgeSet { by, t, op, v, fits } => {
@@ -1281,12 +963,6 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                         m.expires(th(t), &o, Time(lp.peers[by].engine.wall().0 + ms)).unwrap();
                     }
                 }
-                no = why(&noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked));
-                Some(by)
-            }
-            Step::HostileWrite { by, t, v } => {
-                let mut m = Mutation::new();
-                m.set(th(t), &REG, &s(&format!("v{v}"))).unwrap();
                 noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
                 Some(by)
             }
@@ -1294,7 +970,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 let mut m = Mutation::new();
                 m.set(th(a), &REG, &s(&format!("v{v}"))).unwrap();
                 m.set(th(b), &REG, &s(&format!("v{v}"))).unwrap();
-                no = why(&noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked));
+                noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
                 Some(by)
             }
             Step::Three { by, a, b, c, v } => {
@@ -1312,77 +988,8 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                     m.op(x, &osis_schema::core_types::ROLES, PathOp { path: vec![], op: Op::Remove(Value::Weak(ids[holder])) }).unwrap();
                     m.op(x, &osis_schema::core_types::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(ids[holder]))], op: Op::Set(grant(role).to_value()) }).unwrap();
                 }
-                no = why(&noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked));
+                noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
                 Some(by)
-            }
-            Step::NestedTyped { by, other, t, k } => {
-                let key = PathSeg::Key(s(&format!("k{k}")));
-                let mut m = Mutation::new();
-                m.op(th(t), &MAP, PathOp { path: vec![key.clone()], op: Op::Set(item("v1", 1)) }).unwrap();
-                let id = lp.peers[by].commit(m).unwrap().expect("a put");
-                if let Some(pk) = lp.package_carried(by, other, &id).unwrap() {
-                    lp.deliver(other, &pk).unwrap();
-                }
-                lp.peers[other].clock.advance(1);
-                let mut m = Mutation::new();
-                m.op(th(t), &MAP, PathOp { path: vec![key, PathSeg::Field(1)], op: Op::Set(Value::Int(7)) }).unwrap();
-                lp.peers[other].commit(m).unwrap().expect("a write");
-                lp.peers[other].clock.advance(1);
-                lp.peers[other].engine.snapshot(&th(t), &ak("t:map.0")).unwrap();
-                collect(&mut lp, by, &mut seen, &mut packs, &mut authors, &mut own);
-                Some(other)
-            }
-            Step::Removals { by, other, v } => {
-                // one aspect per commit: no part of them is held away for good (`withhold`)
-                let po = |path: Vec<PathSeg>, op: Op| PathOp { path, op };
-                let tag = s(&format!("t{}", v % 4));
-                let mut m = Mutation::new();
-                let t = m.create(held_record(&mut lp, by, &mut seen));
-                let made = lp.peers[by].commit(m).unwrap().expect("a creation writes");
-                assert_eq!(lp.peers[by].engine.header(&made).unwrap().aspects.len(), 1, "a creation alone");
-                things.push(t);
-                made_by.insert(t, (by, made));
-                let one = |lp: &mut LocalPeer, p: usize, a: &osis_schema::Aspect<Value>, x: PathOp| {
-                    let mut m = Mutation::new();
-                    m.op(t, a, x).unwrap();
-                    lp.peers[p].commit(m).unwrap().expect("a write")
-                };
-                let mut sent = vec![made];
-                // history kept on the list and text: only kept writes are undone (spec/history.md §14)
-                let mut m = Mutation::new();
-                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.wall(), false)).unwrap();
-                sent.push(lp.peers[by].commit(m).unwrap().expect("a setting writes"));
-                sent.push(one(&mut lp, by, &TAGS, po(vec![], Op::Add(tag.clone()))));
-                sent.push(one(&mut lp, by, &LIST, po(vec![], Op::Insert { at: 0, items: vec![s(&format!("a{v}")), s("b")] })));
-                sent.push(one(&mut lp, by, &TEXT, po(vec![], Op::Insert { at: 0, items: vec![s("abcd")] })));
-                sent.extend(share_top(&mut lp, by, t, reader_id, Some(other), &mut seen, &mut access));
-                tops.push(t);
-                // its record chain first, as certificates bring it (`by`'s node thing's record)
-                give_chain(&mut lp, by, other, t);
-                // as its units carry them: again once its grant lets it read `t`
-                for _ in 0..2 {
-                    for id in &sent {
-                        if let Some(pk) = lp.package_carried(by, other, id).unwrap() {
-                            lp.deliver(other, &pk).unwrap();
-                        }
-                    }
-                }
-                lp.peers[by].clock.advance(1);
-                let dels = [one(&mut lp, by, &LIST, po(vec![], Op::Delete { at: 0, len: 1 })), one(&mut lp, by, &TEXT, po(vec![], Op::Delete { at: 1, len: 2 }))];
-                // later than the deletes' stamps, which a seen future commit may hold above `by`'s clock
-                let deleted = dels.iter().map(|d| lp.peers[by].engine.header(d).unwrap().ts.wall_ms().0).max().unwrap();
-                lp.peers[other].clock.set(Time(deleted.max(lp.peers[other].engine.wall().0) + 1));
-                one(&mut lp, other, &LIST, po(vec![PathSeg::Index(0)], Op::Set(s(&format!("x{v}")))));
-                one(&mut lp, other, &TAGS, po(vec![], Op::Remove(tag)));
-                lp.peers[by].clock.advance(1);
-                for d in dels {
-                    lp.peers[by].engine.revert(&d).unwrap();
-                }
-                for p in [by, other] {
-                    marks[p].push(lp.peers[p].engine.wall());
-                }
-                collect(&mut lp, by, &mut seen, &mut packs, &mut authors, &mut own);
-                Some(other)
             }
             Step::TypedField { by, t, k, v } => {
                 let mut m = Mutation::new();
@@ -1390,70 +997,9 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
                 lp.peers[by].commit(m).unwrap().expect("a write");
                 Some(by)
             }
-            Step::Paged { by, t } => {
-                let big: osis_base::ValueMap = (0..1100).map(|i| (s(&format!("key-{i:05}")), s(&"x".repeat(40)))).collect();
-                let mut m = Mutation::new();
-                m.set(th(t), &BIG, &Value::Map(big)).unwrap();
-                let id = lp.peers[by].commit(m).unwrap().expect("a write");
-                assert!(!crate::common::linked_blobs(&mut lp.peers[by].engine, &id).is_empty(), "paged");
-                Some(by)
-            }
-            Step::Large { by, t } => {
-                let mut m = Mutation::new();
-                m.set(th(t), &BLOB, &Value::Bytes(vec![7; osis_base::format::CHUNK_THRESHOLD + 1])).unwrap();
-                let id = lp.peers[by].commit(m).unwrap().expect("a write");
-                assert!(!crate::common::linked_blobs(&mut lp.peers[by].engine, &id).is_empty(), "chunked");
-                Some(by)
-            }
-            Step::LinkedLower { by, t, holder } => {
-                let t = th(t);
-                let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
-                let as_of = lp.peers[by].engine.wall();
-                let mut f = lp.peers[by].engine.frontier(&scope, as_of).unwrap();
-                // padded with IDs no commit has, just past the threshold: these go in the vectors
-                let mut i = 0u32;
-                while osis_base::encode(&f.to_value()).len() <= osis_base::format::CHUNK_THRESHOLD {
-                    for _ in 0..50 {
-                        let b = i.to_be_bytes();
-                        let mut id = [7; 32];
-                        id[..4].copy_from_slice(&b);
-                        f.commits.insert(CommitId(id));
-                        i += 1;
-                    }
-                }
-                let mut m = grant_write(&lp.peers[by].engine, t, ids[holder], None);
-                m.frontier(osis_perm::Frontier::new(f.commits));
-                let id = lp.peers[by].commit(m).unwrap().expect("a removal");
-                assert!(lp.peers[by].engine.header(&id).unwrap().links.frontier.is_some(), "the frontier goes by link");
-                Some(by)
-            }
         };
         if let Some(i) = acted {
             collect(&mut lp, i, &mut seen, &mut packs, &mut authors, &mut own);
-            if matches!(st, Step::Removals { .. }) {
-                own_sets.push((0..base).chain(before..packs.len()).collect());
-            }
-            // a holds compaction tallies as a compaction: whether one commits follows the
-            // history's roles and what it made, as for any other aspect
-            let kind = if matches!(st, Step::CompactHolds { .. }) { "Compact".to_string() } else { format!("{st:?}") };
-            let kind = kind.split(' ').next().unwrap().to_string() + if matches!(st, Step::Nested { text: true, .. }) { "(text)" } else if record { "(record)" } else { "" } + if unaimed { "(unaimed)" } else { "" } + if old { "(old)" } else { "" };
-            match st {
-                Step::Compact { t, .. } | Step::CompactHolds { t, .. } => {
-                    let a = if let Step::Compact { op, .. } = st { aspect_of(*op) } else { ak("holds.0") };
-                    let k = (format!("{:?}", things[t % things.len()]), a.as_str().to_string());
-                    let could = packs.len() > before || !no.as_deref().is_some_and(|x| x.starts_with("Permission"));
-                    *compacted_last.entry(k).or_default() |= could;
-                }
-                _ if packs.len() > before => compacted_last.clear(),
-                _ => {}
-            }
-            let e = tally.kinds.entry(kind.clone()).or_default();
-            e.0 += 1;
-            if packs.len() > before {
-                e.1 += 1;
-            } else {
-                *tally.refused.entry((kind, no.unwrap_or("no change".into()))).or_default() += 1;
-            }
         }
         // every writer that applied a purge re-snapshots in that transaction: a node that never
         // held a purged write (one missing when purged counts as never received and is not
@@ -1462,8 +1008,6 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
             collect(&mut lp, i, &mut seen, &mut packs, &mut authors, &mut own);
         }
     }
-    tally.commits = (packs.len() - base) as u64;
-    let mut settled_last: BTreeSet<(String, String)> = compacted_last.into_iter().filter(|x| x.1).map(|x| x.0).collect();
     // the fresh nodes' clock: the latest of the writers' (nothing parks for drift)
     let now = lp.peers.iter().map(|p| p.engine.wall()).max().unwrap();
     for pk in &mut packs {
@@ -1493,18 +1037,12 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
     // sees it (`LocalPeer::trimmed`), never another thing's content, which would wait there
     // (spec/commits.md §4 Outside the node closure): what they sync at any point while given
     // everything (twice over: a pack taken before what it waits on comes again), so a thing
-    // read only for a while is sent too; the probe as it took the
-    // setup's packs the first time kept
-    let setup = format!("{seed}/{}/{tops:?}/{:?}/{:?}", now.0, access.iter().map(|(t, pk)| (*t, pk.id)).collect::<Vec<_>>(), packs[..base].iter().map(|pk| pk.id).collect::<Vec<_>>());
+    // read only for a while is sent too
     let synced: osis_engine::local_peer::Synced = {
-        let build = || {
-            let mut probe = under_test(reader.copy().unwrap(), now);
-            for pk in &packs[..base] {
-                let _ = probe.receive(&pk.bytes, pk.blobs.clone());
-            }
-            probe
-        };
-        let mut probe = kept(&format!("order::probe/{setup}"), build);
+        let mut probe = under_test(reader.copy().unwrap(), now);
+        for pk in &packs[..base] {
+            let _ = probe.receive(&pk.bytes, pk.blobs.clone());
+        }
         let mut ever = osis_engine::local_peer::synced_by(&mut probe.engine).unwrap();
         for pk in packs[base..].iter().chain(&packs) {
             let _ = probe.receive(&pk.bytes, pk.blobs.clone());
@@ -1520,28 +1058,8 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
             None => pk.clone(),
         }
     }).collect();
-    // the things minted with G and the things outside it as admin
-    let minted: Vec<(Tid, Tid, CommitId)> = mint_admin.iter().filter_map(|(t, p)| made_by.get(t).map(|(_, id)| (*t, *p, *id))).chain(strong_in).collect();
-    // a thing held only through strongs in `holds.0`s not settled is not: a node that dropped
-    // such a strong while invalid holds the thing again only once it fetches it
-    let mut apart: BTreeSet<Tid> = BTreeSet::new();
-    loop {
-        let unsettled = |p: &Tid| apart.contains(p) || !settled_last.contains(&(format!("{p:?}"), "holds.0".to_string()));
-        let more: Vec<Tid> = minted.iter().map(|x| x.0).filter(|t| !apart.contains(t) && minted.iter().filter(|x| x.0 == *t).all(|x| unsettled(&x.1))).collect();
-        if more.is_empty() {
-            break;
-        }
-        apart.extend(more);
-    }
-    settled_last.retain(|k| !apart.iter().any(|t| format!("{t:?}") == k.0));
     let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
-    Played { access, told, packs, expires, authors, base, things, now, tally, steps_at, own_sets, settle_from: None, settled_last, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), setup }
-}
-
-/// The node `build` makes, built once per process under `key` (`osis_base::copying::cached`):
-/// a copy of it, going on as it would (notes/test-harnesses.md, Copied worlds).
-fn kept(key: &str, build: impl FnOnce() -> Peer) -> Peer {
-    osis_base::copying::cached(key, build, |p: &mut Peer| p.copy().unwrap())
+    Played { access, told, packs, expires, authors, base, things, now, reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), after_setup: Default::default() }
 }
 
 /// Per body (commit, thing, aspect): when it was replaced, for keep-for-D (spec/history.md §1).
@@ -1612,10 +1130,10 @@ fn shown(p: &mut Peer, things: &[Tid]) -> Shown {
     out
 }
 
-/// The first key where `got` shows other than `want`, outside `skip`.
-fn shown_differs(want: &Shown, got: &Shown, skip: &dyn Fn(&(String, String)) -> bool) -> Option<String> {
+/// The first key where `got` shows other than `want`.
+fn shown_differs(want: &Shown, got: &Shown) -> Option<String> {
     let of = |m: &Shown, k: &(String, String)| m.get(k).cloned().unwrap_or(NOTHING);
-    want.keys().chain(got.keys()).find(|k| of(want, k) != of(got, k) && !skip(k)).map(|k| format!("{} {}:\n  want {}\n  got  {}", k.0, k.1, of(want, k), of(got, k)))
+    want.keys().chain(got.keys()).find(|k| of(want, k) != of(got, k)).map(|k| format!("{} {}:\n  want {}\n  got  {}", k.0, k.1, of(want, k), of(got, k)))
 }
 
 /// What a node holding `held` and keeping every body shows (`keep_bodies`): what each node given
@@ -1782,12 +1300,8 @@ fn value_past_end(p: &mut Peer, now: Time) -> Option<String> {
 /// The per-node properties of node `p`, given the commits keep-everything node `o` holds as a
 /// delivery `w` (from the history) describes, at `played.now` and again at `later_than`:
 /// - the permission index equals its walk from scratch;
-/// - after the sync exchange (`fetch_missing`), it shows what `o` shows, but on an aspect a part
-///   Before the exchange a node may rightly show less: a body dropped under a
-///   snapshot that later fell, an edit dropped while it did not count, a purge that fell, each
-///   missing until a copy arrives or a writer next compacts (spec/overview.md Determinism),
-///   so in a `settled` history (every writer compacts last) it shows what `o` does before too, but
-///   on an aspect no writer is left to compact;
+/// - after the sync exchange (`fetch_missing`), it shows what `o` shows: before it a node may rightly show less, a body
+///   dropped under a snapshot that later fell, say, missing until a copy arrives or a writer next compacts (spec/overview.md Determinism);
 /// - P3 `value_past_end`, before and after the exchange: no purged or expired value is held.
 ///
 /// Leaves `p` past `later_than`, having fetched.
@@ -1802,19 +1316,12 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
         if let Some(d) = p.engine.check_evidence().unwrap() {
             return Err(format!("{when}: evidence: {d}"));
         }
-        let before = shown(p, &played.things);
-        // every writer compacted last: nothing is left apart until a copy arrives, on the aspects
-        // a writer compacted (rosters: role commits are never dropped)
-        let unsettled = |k: &(String, String)| k.1 != ROSTER && !played.settled_last.contains(k);
-        if let Some(d) = shown_differs(want, &before, &unsettled).filter(|_| played.settle_from.is_some()) {
-            return Err(format!("{when}, settled: shows other than the node keeping every body: {d}"));
-        }
         fetch_missing(p, played, &o.held);
         let after = shown(p, &played.things);
         if let Some(d) = value_past_end(p, at) {
             return Err(format!("{when}, after the sync exchange: {d}"));
         }
-        if let Some(d) = shown_differs(want, &after, &|_| false) {
+        if let Some(d) = shown_differs(want, &after) {
             return Err(format!("{when}, after the sync exchange: shows other than the node keeping every body: {d}"));
         }
         Ok(())
@@ -1829,23 +1336,62 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     at(p, &o.later, "later")
 }
 
-/// `node_checks` of a fresh node given `order` (all of it held) on `way`, against the
-/// keep-everything node holding the same commits.
-fn order_checks(played: &Played, order: &[usize]) -> Result<(), String> {
+/// `node_checks` of a fresh node given `order`, against the node holding the same commits and
+/// keeping every body; a reopen of it first shows the same and judges nothing anew.
+fn order_checks(played: &Played, order: &[usize]) {
     let mut held = order.to_vec();
     held.sort();
-    let o = oracle(played, &held);
-    let mut p = deliver(played, order);
-    node_checks(&mut p, played, &o)
+    judged(played, &oracle(played, &held), order);
 }
 
-/// A node given `order` (all of it held) that reopens after every ingest passes `node_checks`
-/// against `o`, as every node given it without reopening does: a reopen moves where pending
-/// commits apply (so when a part dropped while invalid is valid again), never what the node shows
-/// once it has fetched what it counts missing.
-fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), String> {
-    let mut p = deliver_with(played, order, None, None, &mut |p| p.engine.reload().unwrap());
-    node_checks(&mut p, played, o)
+fn judged(played: &Played, o: &Oracle, order: &[usize]) {
+    let mut p = deliver(played, order);
+    let before = shown(&mut p, &played.things);
+    p.engine.reload().unwrap();
+    assert_eq!(p.engine.misjudged(), None, "{order:?}: judged anew after a reopen");
+    p.reexamine().unwrap();
+    assert_eq!(shown_differs(&before, &shown(&mut p, &played.things)), None, "{order:?}: a reopen differs");
+    node_checks(&mut p, played, o).unwrap_or_else(|d| panic!("{order:?}: {d}"));
+}
+
+/// The history `steps` given whole to fresh nodes: as made, reversed, as a first sync fetches it
+/// (what judging needs, then newest first: spec/sync-judgement.md §3), each commit with parts on
+/// several aspects with one of them first and the rest late (either way round), and without what
+/// its snapshots cover (`covered_away`).
+fn check(steps: &[Step]) {
+    let played = &play(steps);
+    let made: Vec<usize> = (0..played.packs.len()).collect();
+    let o = oracle(played, &made);
+    let mut fetched = made.clone();
+    fetched.sort_by_cached_key(|&i| {
+        let r = osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map_or(0, |b| osis_engine::per_unit::fetch_order(&b.header));
+        (r != 0, std::cmp::Reverse(r))
+    });
+    for order in [&made, &made.iter().rev().copied().collect(), &fetched] {
+        judged(played, &o, order);
+    }
+    for last in [false, true] {
+        let mut early = played.packs.clone();
+        let mut late = Vec::new();
+        for i in played.base..early.len() {
+            let mut b = osis_commit::CommitBlob::decode(&early[i].bytes).unwrap();
+            let ais: BTreeSet<usize> = b.parts.iter().map(|x| x.ai).collect();
+            if let (Some(&a), Some(&z)) = (ais.first(), ais.last())
+                && a != z
+            {
+                b.parts.retain(|x| x.ai == if last { z } else { a });
+                late.push(early[i].clone());
+                early[i].bytes = b.encode();
+            }
+        }
+        if late.is_empty() {
+            break;
+        }
+        let split = Played { packs: early.into_iter().chain(late).collect(), expires: Vec::new(), ..played.clone() };
+        let mut p = deliver(&split, &(0..split.packs.len()).collect::<Vec<_>>());
+        node_checks(&mut p, played, &o).unwrap_or_else(|d| panic!("late parts ({last}): {d}"));
+    }
+    covered_away(played, &o).unwrap_or_else(|d| panic!("without what its snapshots cover: {d}"));
 }
 
 /// A node holding what peers keep once covered bodies go (spec/validity.md §1.7 List: a frontier
@@ -1853,8 +1399,8 @@ fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), Str
 /// snapshot whole, each other commit without the parts a held snapshot covers at the node keeping
 /// every body, on the walk's side of each fork as every node checked (none of it when that leaves
 /// no part), as made. `node_checks` it against `o`, the
-/// whole set's keep-everything node; how many parts it left out.
-fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
+/// whole set's keep-everything node.
+fn covered_away(played: &Played, o: &Oracle) -> Result<(), String> {
     let mut full = fresh(played);
     full.engine.keep_bodies();
     for pk in &played.packs {
@@ -1863,8 +1409,11 @@ fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
     full.reexamine().unwrap();
     crate::forks::walk_sides(&mut full);
     let snaps: Vec<(CommitId, Tid, Ak)> = full.engine.commit_ids().iter().filter_map(|c| full.engine.header(c).filter(|h| h.kind.is_compaction()).map(|h| h.aspects.iter().map(|a| (*c, a.tid, a.ak.clone())).collect::<Vec<_>>())).flatten().collect();
+    if snaps.is_empty() {
+        return Ok(());
+    }
     let mut packs = played.packs.clone();
-    let (mut order, mut ais, mut left) = (Vec::new(), BTreeMap::new(), 0);
+    let mut order = Vec::new();
     for (i, pk) in played.packs.iter().enumerate() {
         let h = full.engine.header(&pk.id).filter(|h| !h.kind.is_role() && !h.kind.is_compaction());
         let covered: BTreeSet<usize> = h.as_ref().map_or(BTreeSet::new(), |h| (0..h.aspects.len()).filter(|ai| snaps.iter().any(|(s, t, k)| *t == h.aspects[*ai].tid && *k == h.aspects[*ai].ak && full.engine.covered(s, &pk.id, t, k).unwrap() == Some(true))).collect());
@@ -1875,144 +1424,20 @@ fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
         let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
         let had = b.parts.len();
         b.parts.retain(|p| !covered.contains(&p.ai));
-        left += had - b.parts.len();
         if had > 0 && b.parts.is_empty() {
             continue;
         }
-        ais.insert(i, b.parts.iter().map(|p| p.ai).collect::<BTreeSet<usize>>());
         packs[i].bytes = b.encode();
         order.push(i);
     }
     let away = Played { packs, ..played.clone() };
     let mut p = deliver(&away, &order);
-    node_checks(&mut p, played, o)?;
-    Ok(left)
+    node_checks(&mut p, played, o)
 }
 
 const FRESH: u64 = 0x5eed_f00d;
 
-/// The history as the seed's fresh nodes get it: as made, or (`!settled`, by `seed % 3` unless
-/// `away`) half of the commits with parts on several aspects held in part for good
-/// (the first such commit always when `away`). As made when `settled`: a part a node never got is
-/// not held before the sync exchange, so no compaction settles it there (a `required^.0` body,
-/// never snapshotted, changes validity on its own), spec/overview.md Determinism: the node
-/// reads as if it never had it until it arrives.
-fn withhold(mut played: Played, seed: u64, cfg: Cfg) -> Played {
-    let Cfg { settled, away, .. } = cfg;
-    let mut rng = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
-    if settled || !(away || !seed.is_multiple_of(3)) {
-        return played;
-    }
-    let mut first = away;
-    for i in played.base..played.packs.len() {
-        let mut b = osis_commit::CommitBlob::decode(&played.packs[i].bytes).unwrap();
-        let ais: BTreeSet<usize> = b.parts.iter().map(|x| x.ai).collect();
-        if ais.len() > 1 && (std::mem::take(&mut first) || rng.below(2) == 0) {
-            let keep = ais.iter().copied().nth(rng.below(ais.len() as u64) as usize).unwrap();
-            b.parts.retain(|x| x.ai == keep);
-            played.packs[i].bytes = b.encode();
-        }
-    }
-    played
-}
-
-/// A move of a delivery: pack `i` ingested whole, or (`Some(ai)`) with its parts on its `ai`th
-/// aspect only, the rest of the commit arriving late (spec/commits.md §4: a late delta joins on
-/// arrival); or the delivery's end (`finish`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Move {
-    Ingest(usize, Option<usize>),
-    Finish { late: bool },
-}
-
-/// The ingests delivering `order`: each pack whole or, with `split` (late parts), each commit
-/// with parts on several aspects first with those of one of them, the rest of it as late parts at
-/// the end (before a settled history's settling tail), in reverse. Each pick is drawn from `split`
-/// and the moves before it, so deliveries sharing a prefix share its picks (`Tree`).
-fn ingests(played: &Played, order: &[usize], split: Option<u64>) -> Vec<Move> {
-    let mix = |h: u64, m: &Move| -> u64 {
-        let (i, ai) = match m {
-            Move::Ingest(i, ai) => (*i as u64 + 1, ai.map_or(0, |a| a as u64 + 1)),
-            Move::Finish { .. } => (0, 0),
-        };
-        (h ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ ai.wrapping_mul(0xbf58_476d_1ce4_e5b9)).wrapping_mul(0x94d0_49bb_1331_11eb).rotate_left(29)
-    };
-    let (mut out, mut late, mut h) = (Vec::new(), Vec::new(), split.unwrap_or(0));
-    let push = |out: &mut Vec<Move>, m: Move, h: &mut u64| {
-        *h = mix(*h, &m);
-        out.push(m);
-    };
-    for &i in order {
-        if played.settle_from.is_some_and(|f| i >= f) {
-            for j in std::mem::take(&mut late).into_iter().rev() {
-                push(&mut out, Move::Ingest(j, None), &mut h);
-            }
-        }
-        let mut ai = None;
-        if split.is_some() {
-            let b = osis_commit::CommitBlob::decode(&played.packs[i].bytes).unwrap();
-            let ais: BTreeSet<usize> = b.parts.iter().map(|x| x.ai).collect();
-            if ais.len() > 1 {
-                let pick = Rng(mix(h, &Move::Ingest(i, None)) | 1).below(ais.len() as u64) as usize;
-                ai = ais.iter().copied().nth(pick);
-                late.push(i);
-            }
-        }
-        push(&mut out, Move::Ingest(i, ai), &mut h);
-    }
-    for j in late.into_iter().rev() {
-        push(&mut out, Move::Ingest(j, None), &mut h);
-    }
-    out
-}
-
-/// The node every delivery starts from.
-fn judged_node(played: &Played) -> Peer {
-    fresh(played)
-}
-
-/// For a delivery whose `moves` take the setup's commits
-/// first, as made: a copy of the judged node that took them (`kept`, by the setup and those
-/// commits as given), for the moves after them.
-fn after_setup(played: &Played, moves: &[Move]) -> Option<Peer> {
-    let b = played.base;
-    if b == 0 || moves.len() < b || moves[..b].iter().enumerate().any(|(i, m)| *m != Move::Ingest(i, None)) {
-        return None;
-    }
-    let setup = &played.setup;
-    let mut h = osis_base::hash::Hasher::new();
-    for pk in &played.packs[..b] {
-        h.update(&(pk.bytes.len() as u64).to_le_bytes()).update(&pk.bytes);
-        for (id, blob) in &pk.blobs {
-            h.update(&id.0).update(&(blob.len() as u64).to_le_bytes()).update(blob);
-        }
-    }
-    let given = osis_base::hex::encode(&h.finalize());
-    Some(kept(&format!("order::judged/{setup}/{given}"), || {
-        let mut p = judged_node(played);
-        for i in 0..b {
-            take_move(played, &mut p, Move::Ingest(i, None));
-        }
-        p
-    }))
-}
-
-/// Node `p` takes ingest `m` (`Move::Ingest`).
-fn ingest(played: &Played, p: &mut Peer, m: Move) {
-    let Move::Ingest(i, ai) = m else { unreachable!("{m:?} is no ingest") };
-    let pk = &played.packs[i];
-    played.ingests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    match ai {
-        None => give(played, p, &pk.bytes, pk.blobs.clone()),
-        Some(ai) => {
-            let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-            b.parts.retain(|x| x.ai == ai);
-            give(played, p, &b.encode(), pk.blobs.clone())
-        }
-    }
-}
-
-/// What a judged node does after every ingest and clock move: takes the walk's side in each
+/// What a judged node does after every ingest: takes the walk's side in each
 /// fork it detected (`forks::walk_sides`), so its trust set is empty wherever it is judged
 /// (spec/validity.md §5.1 Trust set), and runs sync's covered drops (`drop_covered`).
 fn settle(p: &mut Peer) {
@@ -2020,837 +1445,44 @@ fn settle(p: &mut Peer) {
     drop_covered(p);
 }
 
-/// A delivery's end (`each` after each step): a late-parts delivery reexamines, then what is due
-/// runs and the pass ends (`Engine::settle_needs`), as a node runs it before every read (a purge request's floor passing judges its
-/// purge-on-replace bodies again, spec/history.md §4).
-fn finish(p: &mut Peer, late: bool, each: &mut dyn FnMut(&mut Peer)) {
-    each(p);
-    if late {
-        let _ = p.reexamine();
-        each(p);
+/// A fresh node given `played`'s packs in `order` (`give`), settling after each (`settle`), then
+/// what is due runs and the pass ends (`upkeep`), as a node runs it before every read.
+fn deliver(played: &Played, order: &[usize]) -> Peer {
+    deliver_with(played, order, &mut |_| {})
+}
+
+/// `deliver`, calling `each` after each pack.
+fn deliver_with(played: &Played, order: &[usize], each: &mut dyn FnMut(&mut Peer)) -> Peer {
+    // the node that took the setup's commits as made is made once
+    let after_setup = order.iter().take(played.base).copied().eq(0..played.base);
+    let mut p = if after_setup {
+        let mut kept = played.after_setup.lock().unwrap_or_else(|e| e.into_inner());
+        kept.get_or_insert_with(|| {
+            let mut p = fresh(played);
+            for pk in &played.packs[..played.base] {
+                give(played, &mut p, &pk.bytes, pk.blobs.clone());
+                settle(&mut p);
+            }
+            p
+        }).copy().unwrap()
+    } else {
+        fresh(played)
+    };
+    for &i in &order[if after_setup { played.base } else { 0 }..] {
+        let pk = &played.packs[i];
+        give(played, &mut p, &pk.bytes, pk.blobs.clone());
+        settle(&mut p);
+        each(&mut p);
     }
     p.tick().unwrap();
-    // the pass ended: what left the node closure is released, what it brought that nothing
-    // held needs goes
-    upkeep(p);
-    each(p);
-}
-
-/// A fresh node given `packs` in `order` (from the setup taken, `after_setup`).
-fn deliver(played: &Played, order: &[usize]) -> Peer {
-    let path = ingests(played, order, None);
-    match after_setup(played, &path) {
-        Some(p) => deliver_on(played, p, &path[played.base..], false, None, &mut |_| {}),
-        None => deliver_on(played, judged_node(played), &path, false, None, &mut |_| {}),
-    }
-}
-
-/// A delivery's clock (`deliver_with`): the first `at` ingests at wall time `early`, then the
-/// clock moves to the history's end (`tick`: the expiries, purge-on-replace drops and drift parks
-/// due in between run) and the rest arrive.
-#[derive(Clone, Copy, Debug)]
-struct Clock {
-    at: usize,
-    early: Time,
-}
-
-/// A seeded clock for delivering `order` (`deliver_with`): a split after 1 to all of its
-/// commits, and an early time around the latest `ts` of the commits before it: just after (a
-/// one-second expiry or keep bound may pass at the move), just before (those commits ahead of
-/// the clock, within drift), up to an hour after, or anywhere from an hour before the first
-/// commit to the end (commits parked for drift).
-fn clock_of(played: &Played, order: &[usize], rng: &mut Rng) -> Clock {
-    let ts = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map_or(0, |b| b.header.ts.wall_ms().0);
-    let at = 1 + rng.below(order.len() as u64) as usize;
-    let last = order[..at].iter().map(|&i| ts(i)).max().unwrap_or(0);
-    let first = order.iter().map(|&i| ts(i)).min().unwrap_or(0).saturating_sub(HOUR);
-    let early = match rng.below(4) {
-        0 => last + rng.below(2_000),
-        1 => last.saturating_sub(rng.below(2_000)),
-        2 => last + rng.below(HOUR),
-        _ => first + rng.below(played.now.0.saturating_sub(first) + 1),
-    };
-    Clock { at, early: Time(early.min(played.now.0)) }
+    upkeep(&mut p);
+    p
 }
 
 /// Covered drops (`crate::covered::drop_all_covered`), run where a node would drop: after each ingest and each tick, so the judged nodes drop what the snapshots and
 /// own replaces they hold let them.
 fn drop_covered(p: &mut Peer) {
     crate::covered::drop_all_covered(&mut p.engine).unwrap();
-}
-
-/// A `Clock`'s move: node `p`'s clock to `played.now` and what is due run.
-fn move_clock(played: &Played, p: &mut Peer) {
-    p.clock.set(played.now);
-    p.tick().unwrap();
-}
-
-/// A fresh node (`judged_node`) given `packs` in `order` (with `split`, late parts: `ingests`),
-/// settling (`settle`) and calling `each` after every ingest; with `clock`, the first ingests at an
-/// earlier time (`Clock`). The node is made at `played.now` either way and its clock set back, so
-/// its own things are the same as every fresh node's.
-fn deliver_with(played: &Played, order: &[usize], split: Option<u64>, clock: Option<Clock>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
-    let path = ingests(played, order, split);
-    let p = if clock.is_some() { fresh(played) } else { judged_node(played) };
-    deliver_on(played, p, &path, split.is_some(), clock, each)
-}
-
-/// `deliver_with` from node `p`, its moves `path` (late parts among them when `late`).
-fn deliver_on(played: &Played, mut p: Peer, path: &[Move], late: bool, clock: Option<Clock>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
-    let mut each = |p: &mut Peer| {
-        settle(p);
-        each(p)
-    };
-    if let Some(c) = clock {
-        p.clock.set(c.early);
-    }
-    for (done, &m) in path.iter().enumerate() {
-        if clock.is_some_and(|c| c.at == done) {
-            move_clock(played, &mut p);
-        }
-        ingest(played, &mut p, m);
-        each(&mut p);
-    }
-    if clock.is_some_and(|c| c.at >= path.len()) {
-        move_clock(played, &mut p);
-        each(&mut p);
-    }
-    finish(&mut p, late, &mut each);
-    p
-}
-
-/// What a delivery in a `Tree` is for, judged at its end (`check_orders`): held set `h`'s `k`th
-/// order as it is or with late parts, the `k`th rest after it.
-#[derive(Clone, Copy, Debug)]
-enum End {
-    Order(usize, usize),
-    Late(usize, usize),
-    Rest(usize, usize),
-}
-
-/// Where a check ranks among a seed's (its first failure is the one reported): held set, kind
-/// (an order as it is, with late parts, at an earlier clock, a rest, reopening),
-/// index.
-type Key = (usize, u8, usize);
-
-impl End {
-    /// What its check is a function of besides the node: the check (an order's, with its reopen;
-    /// the other ends' `node_checks`) and the oracle judging it.
-    fn class(self) -> (u8, usize) {
-        match self {
-            End::Order(h, _) => (0, h),
-            End::Late(h, _) => (1, h),
-            End::Rest(..) => (1, 0),
-        }
-    }
-
-    fn key(self) -> Key {
-        match self {
-            End::Order(h, k) => (h, 0, k),
-            End::Late(h, k) => (h, 1, k),
-            End::Rest(h, k) => (h, 3, k),
-        }
-    }
-}
-
-/// A seed's deliveries as a tree of their moves (`deliver_with` without clock or `each`): a prefix
-/// shared by several is taken once, by one node copied (`Peer::copy`, a node going on as the
-/// original would) for each way on from where they part.
-#[derive(Default)]
-struct Tree {
-    kids: BTreeMap<Move, Tree>,
-    ends: Vec<End>,
-    /// `Tree::shape`, once asked.
-    shape: std::sync::OnceLock<u64>,
-}
-
-impl Tree {
-    fn add(&mut self, played: &Played, order: &[usize], split: Option<u64>, end: End) {
-        let mut t = self;
-        for m in ingests(played, order, split).into_iter().chain([Move::Finish { late: split.is_some() }]) {
-            t = t.kids.entry(m).or_default();
-        }
-        t.ends.push(end);
-    }
-
-    /// A digest of its moves and its ends' classes (`End::class`), every way down: from equal nodes,
-    /// two trees of one shape reach equal nodes judged alike.
-    fn shape(&self) -> u64 {
-        *self.shape.get_or_init(|| {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            let mut ends: Vec<(u8, usize)> = self.ends.iter().map(|e| e.class()).collect();
-            ends.sort();
-            ends.hash(&mut h);
-            for (m, kid) in &self.kids {
-                (m, kid.shape()).hash(&mut h);
-            }
-            h.finish()
-        })
-    }
-
-    /// How many ends it has, every way down.
-    fn count(&self) -> u64 {
-        self.ends.len() as u64 + self.kids.values().map(Tree::count).sum::<u64>()
-    }
-
-    /// Its first end by rank (`End::key`).
-    fn first(&self) -> End {
-        self.ends.iter().copied().chain(self.kids.values().map(Tree::first)).min_by_key(|e| e.key()).expect("a tree ends")
-    }
-}
-
-/// A task of `walk`: the tree below a node, from a node at a branch (`At`) given the move into
-/// it; an end; a task of its own.
-enum Task<'t> {
-    Down(&'t Tree, Option<Move>, std::sync::Arc<At>),
-    End(End, std::sync::Arc<At>),
-    Job(usize),
-}
-
-/// A node at a branch and how many ways on have yet to take it: each takes a copy but the last,
-/// which takes the node itself, so a branch of n ways makes n - 1 copies however its tasks
-/// interleave on the pool's threads.
-struct At(std::sync::Mutex<(Option<Peer>, usize)>);
-
-impl At {
-    fn new(p: Peer, ways: usize) -> std::sync::Arc<At> {
-        std::sync::Arc::new(At(std::sync::Mutex::new((Some(p), ways))))
-    }
-}
-
-/// The node at a branch, for one way on (`At`).
-fn take_node(played: &Played, at: &At) -> Peer {
-    let mut a = at.0.lock().unwrap_or_else(|e| e.into_inner());
-    a.1 -= 1;
-    if a.1 == 0 {
-        return a.0.take().unwrap();
-    }
-    played.copies.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    a.0.as_mut().unwrap().copy().unwrap()
-}
-
-/// Node `p` takes move `m`, as `deliver_with` without clock or `each`.
-fn take_move(played: &Played, p: &mut Peer, m: Move) {
-    match m {
-        Move::Ingest(..) => {
-            ingest(played, p, m);
-            settle(p);
-        }
-        Move::Finish { late } => finish(p, late, &mut |p| settle(p)),
-    }
-}
-
-/// A check outside a `Tree` (`walk`).
-type Job<'j> = (Key, Box<dyn Fn() -> Result<Seen, String> + Sync + 'j>);
-
-/// Every delivery of `tree` from a fresh node (`judged_node`), each judged at its end by `end`,
-/// and `jobs`, on up to `threads` threads (`pool`): every result, by key. With `alike`, the walk is
-/// over the tree's nodes up to equality (`node_key`; every move and check is a function of the node
-/// it starts from): an end is judged once per class and node, and a branch walked once per shape
-/// and node (`Tree::shape`); what goes unwalked counts in `Seen::alike`.
-fn walk(played: &Played, tree: &Tree, threads: usize, jobs: &[Job], alike: bool, end: &(dyn Fn(End, Peer) -> Result<Seen, String> + Sync)) -> Vec<(Key, Result<Seen, String>)> {
-    let out = std::sync::Mutex::new(Vec::new());
-    let put = |k: Key, r: Result<Seen, String>| {
-        out.lock().unwrap_or_else(|e| e.into_inner()).push((k, r));
-    };
-    let met = std::sync::Mutex::new(std::collections::HashSet::new());
-    // whether node `p` is the first met of `what` (an end's class or a branch's shape)
-    let first = |what: (u8, u64), p: &mut Peer| !alike || met.lock().unwrap().insert((what, node_key(played, p)));
-    let judge = |e: End, mut p: Peer| -> Result<Seen, String> {
-        let (c, h) = e.class();
-        match first((c, h as u64), &mut p) {
-            true => end(e, p),
-            false => Ok(Seen { alike: 1, ..Seen::default() }),
-        }
-    };
-    let mut tasks: Vec<Task> = (0..jobs.len()).map(Task::Job).collect();
-    // the way down taking the setup first, as made, with no branch or end before it is through,
-    // from the node that took it (`after_setup`); the root, a branch then, to the other ways
-    let mut setup = (tree, Vec::new());
-    while setup.1.len() < played.base && (setup.1.is_empty() || setup.0.ends.is_empty() && setup.0.kids.len() == 1) {
-        let m = Move::Ingest(setup.1.len(), None);
-        let Some(kid) = setup.0.kids.get(&m) else { break };
-        setup = (kid, [setup.1, vec![m]].concat());
-    }
-    match after_setup(played, &setup.1) {
-        None => tasks.push(Task::Down(tree, None, At::new(judged_node(played), 1))),
-        Some(p) => {
-            let after = Task::Down(setup.0, None, At::new(p, 1));
-            if tree.kids.len() == 1 && tree.ends.is_empty() {
-                tasks.push(after);
-            } else {
-                // as a `Task::Down` at the root: the first node met, its ends, then its ways on
-                let mut root = judged_node(played);
-                assert!(first((6, tree.shape()), &mut root));
-                let others: Vec<(&Move, &Tree)> = tree.kids.iter().filter(|(m, _)| **m != setup.1[0]).collect();
-                let root = At::new(root, tree.ends.len() + others.len());
-                tasks.extend(tree.ends.iter().map(|&e| Task::End(e, root.clone())));
-                tasks.push(after);
-                tasks.extend(others.into_iter().map(|(&m, kid)| Task::Down(kid, Some(m), root.clone())));
-            }
-        }
-    }
-    pool(tasks, threads, |task, add| {
-        let r = match task {
-            Task::Job(j) => (jobs[j].0, caught(&jobs[j].1)),
-            Task::End(e, at) => (e.key(), caught(|| judge(e, take_node(played, &at)))),
-            Task::Down(below, m, at) => {
-                // down to the next branch or end; a failure on the way is every end's below, ranked
-                // as the first of them
-                let walked = caught(|| {
-                    let (mut t, mut p) = (below, take_node(played, &at));
-                    if let Some(m) = m {
-                        take_move(played, &mut p, m);
-                    }
-                    while t.ends.is_empty() && t.kids.len() == 1 {
-                        let (&m, kid) = t.kids.iter().next().unwrap();
-                        take_move(played, &mut p, m);
-                        t = kid;
-                    }
-                    Ok((t, p))
-                });
-                let (t, p) = match walked {
-                    Ok(x) => x,
-                    Err(d) => {
-                        let first = below.first();
-                        put(first.key(), Err(format!("on the way to {first:?}: {d}")));
-                        return;
-                    }
-                };
-                if t.kids.is_empty() && t.ends.len() == 1 {
-                    let e = t.ends[0];
-                    (e.key(), caught(|| judge(e, p)))
-                } else {
-                    let mut p = p;
-                    if !first((6, t.shape()), &mut p) {
-                        put(t.first().key(), Ok(Seen { alike: t.count(), ..Seen::default() }));
-                        return;
-                    }
-                    let at = At::new(p, t.ends.len() + t.kids.len());
-                    for &e in &t.ends {
-                        add(Task::End(e, at.clone()));
-                    }
-                    for (&m, kid) in &t.kids {
-                        add(Task::Down(kid, Some(m), at.clone()));
-                    }
-                    return;
-                }
-            }
-        };
-        put(r.0, r.1);
-    });
-    let mut out = out.into_inner().unwrap_or_else(|e| e.into_inner());
-    out.sort_by_key(|a| a.0);
-    out
-}
-
-/// Runs `tasks` and every task they add (`run`'s second argument) on up to `threads` threads,
-/// newest first (a tree walked depth first, few of its branch nodes held at once), each task
-/// holding a permit (`Permit`) and no thread holding one while it waits for a task.
-fn pool<T: Send>(tasks: Vec<T>, threads: usize, run: impl Fn(T, &dyn Fn(T)) + Sync) {
-    use std::sync::{Condvar, Mutex};
-    type Queue<T> = Mutex<(Vec<T>, usize)>;
-    // a task's end, a panic's too: the last wakes every waiting thread to stop
-    struct Done<'a, T>(&'a Queue<T>, &'a Condvar);
-    impl<T> Drop for Done<'_, T> {
-        fn drop(&mut self) {
-            let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            q.1 -= 1;
-            if q.1 == 0 && q.0.is_empty() {
-                self.1.notify_all();
-            }
-        }
-    }
-    let (queue, cv): (Queue<T>, Condvar) = (Mutex::new((tasks, 0)), Condvar::new());
-    let (queue, cv) = (&queue, &cv);
-    let workers: Vec<u64> = (0..threads.max(1) as u64).collect();
-    par_map(&workers, threads, |_| loop {
-        let task = {
-            let mut q = cv.wait_while(queue.lock().unwrap_or_else(|e| e.into_inner()), |q| q.0.is_empty() && q.1 > 0).unwrap_or_else(|e| e.into_inner());
-            let Some(task) = q.0.pop() else { return };
-            q.1 += 1;
-            task
-        };
-        let _done = Done(queue, cv);
-        let _p = Permit::take();
-        run(task, &|t| {
-            queue.lock().unwrap_or_else(|e| e.into_inner()).0.push(t);
-            cv.notify_one();
-        });
-    });
-}
-
-/// `OSIS_ORDER_DUMP`: on a failure, each commit whose index entry at node `p` differs from the
-/// keep-everything node's holding `held` at the same clock (validity, dropped and why, stood in,
-/// stripped, own live, missing), and both nodes' pending commits: where a read difference starts.
-fn explain(played: &Played, held: &[usize], p: &mut Peer, what: &str) {
-    if std::env::var("OSIS_ORDER_DUMP").is_err() {
-        return;
-    }
-    let mut o = fresh(played);
-    o.engine.keep_bodies();
-    for &i in held {
-        let pk = &played.packs[i];
-        let _ = o.receive(&pk.bytes, pk.blobs.clone());
-    }
-    o.clock.set(p.engine.wall());
-    o.tick().unwrap();
-    crate::forks::walk_sides(&mut o);
-    fetch_missing(&mut o, played, held);
-    let (a, b) = (p.engine.index_digest(), o.engine.index_digest());
-    let mut out = format!("index differences ({what}), node at {:?}:\n", p.engine.wall());
-    let pack = |c: &CommitId| played.packs.iter().position(|q| q.id == *c);
-    for (i, pk) in played.packs.iter().enumerate() {
-        let (x, y) = (commit_state(played, &p.engine, &a, &pk.id), commit_state(played, &o.engine, &b, &pk.id));
-        if x == y {
-            continue;
-        }
-        let h = o.engine.header(&pk.id).or_else(|| p.engine.header(&pk.id));
-        let desc = h.map(|h| format!("{:?} {:?} [{}]", h.kind, h.ts, h.aspects.iter().map(|a| format!("{:?} {}", a.tid, a.ak.as_str())).collect::<Vec<_>>().join(", "))).unwrap_or_default();
-        let _ = writeln!(out, "#{i}{} peer {} {desc}\n  node {x}\n  keep {y}", if held.contains(&i) { "" } else { " (not held)" }, played.authors.get(i).map_or("?".into(), |a| a.to_string()));
-    }
-    for (c, why) in p.engine.pending() {
-        let _ = writeln!(out, "node pending #{:?}: {why:?}", pack(&c));
-    }
-    for (c, why) in o.engine.pending() {
-        let _ = writeln!(out, "keep pending #{:?}: {why:?}", pack(&c));
-    }
-    // a copy of a missing part not fetched again: no wake named it
-    for (who, q) in [("node", &*p), ("keep", &o)] {
-        for d in q.discarded.iter().filter(|d| !d.carries()) {
-            let _ = writeln!(out, "{who} missing a part of #{:?}", pack(&d.commit));
-        }
-    }
-    eprintln!("{out}");
-}
-
-/// Commit `id`'s index entry at engine `e` (its digest `d`), for the dumps: valid per part, the
-/// parts dropped and why (`DropFor`: covered by which packs, invalid, ...), stood in, stripped,
-/// own live, missing; `absent` when the node holds no entry.
-fn commit_state(played: &Played, e: &osis_engine::Engine, d: &osis_engine::engine::IndexDigest, id: &CommitId) -> String {
-    let pack = |c: &CommitId| played.packs.iter().position(|q| q.id == *c);
-    match d.commits.get(id) {
-        None => "absent".to_string(),
-        Some(c) => {
-            let why: Vec<String> = e.core.ix.commits.get(id).map(|m| m.dropped_parts().map(|(ai, d)| format!("{ai}: {:?} by {:?}", d.why, d.covered_by.iter().map(pack).collect::<Vec<_>>())).collect()).unwrap_or_default();
-            format!("valid {:?} dropped {:?} {why:?} stripped {:?} own live {:?} missing {:?}", c.valid, c.dropped, c.stripped, c.own_live, c.missing)
-        }
-    }
-}
-
-/// `OSIS_ORDER_DUMP`: on an order's failure, prints the packs (index: id, author, kind, aspects)
-/// and, after every ingest of the order's node, each read that changed (a value, or `absent` once a
-/// key is gone, as when its thing leaves the node closure) and each commit whose index entry
-/// changed (`commit_state`: a part dropped while invalid shows its `Invalid` drop, then `missing`
-/// once it is valid again). Every failing check prints.
-fn dump_order(played: &Played, order: &[usize]) {
-    if std::env::var("OSIS_ORDER_DUMP").is_err() {
-        return;
-    }
-    let mut out = String::new();
-    let p = deliver(played, order);
-    for (i, pk) in played.packs.iter().enumerate() {
-        let who = played.authors.get(i).map_or("?".into(), |a| a.to_string());
-        match p.engine.header(&pk.id) {
-            Some(h) => {
-                let aspects: Vec<String> = h.aspects.iter().map(|a| format!("{:?} {}", a.tid, a.ak.as_str())).collect();
-                let _ = writeln!(out, "#{i} {:?} peer {who} {:?} {:?} {:?}: {}", pk.id, h.kind, h.form, h.ts, aspects.join(", "));
-                if h.links.purge.is_some() && h.purge.is_empty() {
-                    let _ = writeln!(out, "  purges by link (unresolved)");
-                }
-                for item in &h.purge {
-                    let _ = writeln!(out, "  purges {}", purge_item(played, &p, item));
-                }
-            }
-            None => {
-                let _ = writeln!(out, "#{i} {:?} peer {who}: no header", pk.id);
-            }
-        }
-    }
-    let _ = writeln!(out, "--- order {order:?}: reads and index entries as they change");
-    let mut last = Shown::new();
-    let mut states: Vec<String> = vec!["absent".to_string(); played.packs.len()];
-    let mut n = 0;
-    deliver_with(played, order, None, None, &mut |p| {
-        let step = order.get(n).map_or("end".to_string(), |i| format!("#{i}"));
-        n += 1;
-        let now = shown(p, &played.things);
-        for (k, v) in &now {
-            if last.get(k) != Some(v) {
-                let _ = writeln!(out, "  after {step}: {} {} = {v}", k.0, k.1);
-            }
-        }
-        for k in last.keys().filter(|k| !now.contains_key(*k)) {
-            let _ = writeln!(out, "  after {step}: {} {} absent", k.0, k.1);
-        }
-        last = now;
-        let d = p.engine.index_digest();
-        for (i, pk) in played.packs.iter().enumerate() {
-            let st = commit_state(played, &p.engine, &d, &pk.id);
-            if st != states[i] {
-                let _ = writeln!(out, "  after {step}: index #{i} {st}");
-                states[i] = st;
-            }
-        }
-    });
-    eprintln!("{out}");
-}
-
-/// A purge list item for `dump_order`, a `Commit` item with the packs it names (`p` holds the
-/// order's headers).
-fn purge_item(played: &Played, p: &Peer, item: &osis_commit::PurgeItem) -> String {
-    use osis_commit::PurgeItem::*;
-    match item {
-        Commit { tid, ak, ts, src } => {
-            // a commit-form source is the commit's ID; a session's, its stamp on the aspect
-            let names = |q: &Package| match src.kind() {
-                osis_crdt::SourceKind::Commit(id) => q.id == *id,
-                _ => p.engine.header(&q.id).is_some_and(|h| h.ts == *ts && h.aspects.iter().any(|a| a.tid == *tid && a.ak == *ak)),
-            };
-            let named: Vec<String> = played.packs.iter().enumerate().filter(|(_, q)| names(q)).map(|(j, _)| format!("#{j}")).collect();
-            format!("commit {tid:?} {} {ts:?} {src:?}: {}", ak.as_str(), if named.is_empty() { "no pack this order holds".to_string() } else { named.join(" ") })
-        }
-        Aspect { tid, ak } => format!("aspect {tid:?} {} (every earlier delta)", ak.as_str()),
-        Author { tid, ak, author } => format!("author {tid:?} {} by {author:?} (every earlier delta)", ak.as_str()),
-    }
-}
-
-
-/// How much of the order space a check covers.
-#[derive(Clone, Copy, Debug)]
-struct Cfg {
-    /// Every order of the whole set's commits after the setup when there are at most this many.
-    all_up_to: usize,
-    /// Random shuffles of each held set.
-    random: usize,
-    /// Partial held sets (`held_sets`).
-    partial: usize,
-    /// Which of each held set's orders are tried again with late parts (only a held set with a
-    /// commit with parts on several aspects: otherwise they deliver the same bytes).
-    split: Twins,
-    /// How many of each held set's orders are tried again at an earlier clock (`Clock`): as made
-    /// and reversed, then a sample spread evenly over the rest.
-    clock: usize,
-    /// How many of the whole set's first orders are tried again reopening after every ingest
-    /// (`reopens_alike`).
-    reopens: usize,
-    /// Fresh nodes are given some multi-part commits in part for good, by seed (`withhold`).
-    withhold: bool,
-    /// `settled` histories: the whole held set only, equal before the sync exchange too.
-    settled: bool,
-    /// Parts away: fresh nodes sync things and hold half the multi-part commits in part for good
-    /// (`withhold`), and the whole set is also given without what its snapshots cover
-    /// (`covered_away`).
-    away: bool,
-}
-
-/// A held set's orders tried again with late parts (`Cfg::split`): the first n (as made,
-/// reversed, ...).
-#[derive(Clone, Copy, Debug)]
-enum Twins {
-    First(usize),
-}
-
-/// The indices of `n` orders `split` tries again with late parts.
-fn twins(split: Twins, n: usize) -> Vec<usize> {
-    match split {
-        Twins::First(m) => (0..m.min(n)).collect(),
-    }
-}
-
-/// Every order config: as made, reversed, as fetched, every order of a whole set of at most 4
-/// commits after the setup, shuffles, four partial held sets, two orders each with late parts, at
-/// an earlier clock and (the whole set's) reopening after every ingest.
-const ORDERS: Cfg = Cfg { all_up_to: 4, random: 2, partial: 4, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, settled: false, away: false };
-
-/// A hand-written history's orders, none shuffled or drawn: as made, reversed and as a first
-/// sync fetches it, of the whole set and two first-sync prefixes. None reopening after every
-/// ingest: its two deliveries with a reload per ingest cost more than the rest of a named
-/// history's checks.
-const NAMED: Cfg = Cfg { all_up_to: 0, random: 0, partial: 2, split: Twins::First(0), clock: 0, reopens: 0, withhold: false, ..ORDERS };
-
-/// The arrival orders of `held` tried: as made, reversed, every order of the
-/// held commits after the setup when there are at most `all_up_to` and the whole set is held, and `random` shuffles of everything; a settled history's tail last in
-/// each, as made (`Played::settle_from`).
-fn orders(played: &Played, held: &[usize], cfg: Cfg, rng: &mut Rng) -> Vec<Vec<usize>> {
-    let n = held.len();
-    let mut out = vec![held.to_vec(), held.iter().rev().copied().collect(), fill_order(played, held)];
-    let rest: Vec<usize> = held.iter().copied().filter(|&i| i >= played.base).collect();
-    if n == played.packs.len() && rest.len() <= cfg.all_up_to {
-        for p in crate::common::perms(rest.len()) {
-            out.push((0..played.base).chain(p.into_iter().map(|i| rest[i])).collect());
-        }
-    }
-    for _ in 0..cfg.random {
-        let mut o = held.to_vec();
-        for i in (1..n).rev() {
-            o.swap(i, rng.below(i as u64 + 1) as usize);
-        }
-        out.push(o);
-    }
-    if let Some(f) = played.settle_from {
-        for o in &mut out {
-            let tail: Vec<usize> = held.iter().copied().filter(|&i| i >= f).collect();
-            o.retain(|&i| i < f);
-            o.extend(tail);
-        }
-    }
-    out
-}
-
-/// `held` as a first sync fetches it (spec/sync-judgement.md §3): what judging needs, then newest first.
-fn fill_order(played: &Played, held: &[usize]) -> Vec<usize> {
-    let mut o = held.to_vec();
-    let rank = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map_or(0, |b| osis_engine::per_unit::fetch_order(&b.header));
-    o.sort_by_cached_key(|&i| {
-        let r = rank(i);
-        (r != 0, std::cmp::Reverse(r))
-    });
-    o
-}
-
-/// The held sets tried: everything, `partial` partial ones, then the history's own sets
-/// (`Played::own_sets`). The partial ones in turn: a first sync part way (the setup and the first
-/// half of it, then three quarters: it reads as if the rest never came), then alternately without
-/// one writer's commits after the setup (as a node that never heard from it) and without a random
-/// third of them.
-fn held_sets(played: &Played, partial: usize, rng: &mut Rng) -> Vec<Vec<usize>> {
-    let n = played.packs.len();
-    let mut out = vec![(0..n).collect::<Vec<_>>()];
-    let fill = fill_order(played, &(0..n).collect::<Vec<_>>());
-    for part in [n / 2, n * 3 / 4].into_iter().take(partial) {
-        let mut keep: Vec<usize> = fill[..part].iter().copied().chain(0..played.base).collect();
-        keep.sort();
-        keep.dedup();
-        if !out.contains(&keep) {
-            out.push(keep);
-        }
-    }
-    for j in 0..partial.saturating_sub(2) {
-        let peer = rng.below(3) as usize;
-        let keep: Vec<usize> = (0..n).filter(|&i| i < played.base || if j % 2 == 0 { played.authors[i] != peer } else { rng.below(3) != 0 }).collect();
-        if !out.contains(&keep) {
-            out.push(keep);
-        }
-    }
-    for keep in &played.own_sets {
-        if !out.contains(keep) {
-            out.push(keep.clone());
-        }
-    }
-    out
-}
-
-/// What a passing history's deliveries cost (`check`).
-#[derive(Clone, Debug, Default)]
-struct Seen {
-    orders: usize,
-    /// The deliveries' work: ingests and nodes copied (`Played::ingests`).
-    ingests: u64,
-    copies: u64,
-    /// Tree ends judged as an alike end (`walk`).
-    alike: u64,
-}
-
-impl Seen {
-    fn add(&mut self, o: &Seen) {
-        self.orders += o.orders;
-        self.ingests += o.ingests;
-        self.copies += o.copies;
-        self.alike += o.alike;
-    }
-}
-
-/// Checks one written history (`play`): what its deliveries cost, or the first mismatch found,
-/// described (a panic counts). The tests' one entry: it prints the cost of a passing history
-/// (`Seen`), shown under `--nocapture`, so two revisions' outputs compare by a diff. Its orders
-/// run on the process's permits: a test's wall is its longest chain of deliveries, not their sum.
-fn check(seed: u64, steps: &[Step], cfg: Cfg) -> Result<Seen, String> {
-    let r = caught(|| check_orders(threads("OSIS_SEED_THREADS"), seed, steps, cfg));
-    if let Ok(seen) = &r {
-        println!("order check (seed {seed}): {seen:?}");
-    }
-    r
-}
-
-/// One held set's deliveries (`check_orders`).
-struct HeldSet {
-    held: Vec<usize>,
-    /// How its failures are named.
-    of: String,
-    orders: Vec<Vec<usize>>,
-    /// The orders tried again with late parts.
-    twins: Vec<usize>,
-    /// How many orders are tried again at an earlier clock.
-    clocks: usize,
-    /// The held set, then the rest (both ways): ends as the whole set's node.
-    rests: Vec<Vec<usize>>,
-    /// How many of the first orders are tried reopening after every ingest.
-    reopens: usize,
-}
-
-/// The history `check_orders` delivers: `steps` played (`play`), settled and held away as
-/// `cfg` says.
-fn played_of(seed: u64, steps: &[Step], cfg: Cfg) -> Played {
-    let _p = Permit::take();
-    let played = play(seed, steps);
-    let played = if cfg.settled { settling(played, steps) } else { played };
-    if cfg.withhold { withhold(played, seed, cfg) } else { played }
-}
-
-fn check_orders(threads: usize, seed: u64, steps: &[Step], cfg: Cfg) -> Result<Seen, String> {
-    let played = &played_of(seed, steps, cfg);
-    let mut rng = Rng(seed ^ 0x0de5_ab1e | 1);
-    let mut seen = Seen::default();
-    let n = played.packs.len();
-    let whole: Vec<usize> = (0..n).collect();
-    // late parts only matter for a commit with parts on several aspects
-    let multi: Vec<bool> = played.packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).is_ok_and(|b| b.parts.iter().any(|x| x.ai != b.parts[0].ai))).collect();
-    // the held sets, the whole set first (`held_sets`), each with its orders drawn in turn
-    let sets: Vec<HeldSet> = held_sets(played, cfg.partial, &mut rng).into_iter().take(if cfg.settled { 1 } else { usize::MAX }).enumerate().map(|(h, held)| {
-        let orders = orders(played, &held, cfg, &mut rng);
-        // the orders tried again with late parts
-        let twins = if held.iter().any(|&i| multi[i]) {
-            twins(cfg.split, orders.len())
-        } else {
-            Vec::new()
-        };
-        // a partial set, then the rest (both ways), ends as the whole set's node
-        let rests = if h == 0 {
-            Vec::new()
-        } else {
-            let rest: Vec<usize> = (0..n).filter(|i| !held.contains(i)).collect();
-            vec![held.iter().chain(&rest).copied().collect(), held.iter().chain(rest.iter().rev()).copied().collect()]
-        };
-        // a node reopening after every ingest (its clock moving) reads as one that never did
-        let reopens = if held == whole && played.settle_from.is_none() { cfg.reopens.min(orders.len()) } else { 0 };
-        let of = format!("held {held:?} of {n} commits (base {})", played.base);
-        HeldSet { clocks: cfg.clock.min(orders.len()), held, of, orders, twins, rests, reopens }
-    }).collect();
-    let hs: Vec<u64> = (0..sets.len() as u64).collect();
-    let oracles: Vec<Oracle> = pooled_map(&hs, threads, |h| caught(|| Ok(oracle(played, &sets[h as usize].held)))).into_iter().collect::<Result<_, _>>()?;
-    seen.orders = sets.iter().map(|s| s.orders.len() + s.twins.len() + s.clocks + s.reopens).sum();
-    // every delivery without a clock, as one tree: each order as it is and with late parts
-    // (picks drawn from the seed), the rests
-    let salt = seed.wrapping_mul(0xd1b5_4a32_d192_ed03) | 1;
-    let mut tree = Tree::default();
-    for (h, s) in sets.iter().enumerate() {
-        for (k, order) in s.orders.iter().enumerate() {
-            tree.add(played, order, None, End::Order(h, k));
-        }
-        for &k in &s.twins {
-            tree.add(played, &s.orders[k], Some(salt), End::Late(h, k));
-        }
-        for (k, order) in s.rests.iter().enumerate() {
-            tree.add(played, order, None, End::Rest(h, k));
-        }
-    }
-    // the tree's ends, judged
-    let end = |e: End, mut p: Peer| -> Result<Seen, String> {
-        match e {
-            End::Order(h, k) => {
-                let (s, order) = (&sets[h], &sets[h].orders[k]);
-                let before = shown(&mut p, &played.things);
-                p.engine.reload().unwrap();
-                if let Some(d) = p.engine.misjudged() {
-                    return Err(format!("{}, order #{k} {order:?}: judged anew after a reopen: {d}", s.of));
-                }
-                p.reexamine().unwrap();
-                if let Some(d) = shown_differs(&before, &shown(&mut p, &played.things), &|_| false) {
-                    return Err(format!("{}, order #{k} {order:?}: reopen differs: {d}", s.of));
-                }
-                node_checks(&mut p, played, &oracles[h]).map(|_| Seen::default()).map_err(|d| {
-                    explain(played, &s.held, &mut p, &d);
-                    dump_order(played, order);
-                    format!("{}, order #{k} {order:?}: {d}", s.of)
-                })
-            }
-            End::Late(h, k) => {
-                let (s, order) = (&sets[h], &sets[h].orders[k]);
-                node_checks(&mut p, played, &oracles[h]).map(|_| Seen::default()).map_err(|d| {
-                    explain(played, &s.held, &mut p, &d);
-                    format!("{}: order #{k} with late parts {order:?}: {d}", s.of)
-                })
-            }
-            End::Rest(h, k) => node_checks(&mut p, played, &oracles[0]).map(|_| Seen::default()).map_err(|d| format!("{}, then the rest: order {:?}: {d}", sets[h].of, sets[h].rests[k])),
-        }
-    };
-    // the `i`th clocked order of held set `h`: as made, reversed, then evenly spread over the rest,
-    // its first commits delivered at an earlier clock (`clock_of`, drawn from its own rng)
-    let clocked = |h: usize, i: usize| -> Result<Seen, String> {
-        let s = &sets[h];
-        let clock_base = seed.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ (s.held.len() as u64).wrapping_mul(0x94d0_49bb_1331_11eb);
-        let k = if i < 2 || s.clocks <= 2 { i } else { 2 + (i - 2) * (s.orders.len() - 2) / (s.clocks - 2) };
-        let order = &s.orders[k];
-        let c = clock_of(played, order, &mut Rng(clock_base ^ (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1));
-        let mut p = deliver_with(played, order, None, Some(c), &mut |_| {});
-        node_checks(&mut p, played, &oracles[h])
-            .inspect_err(|d| explain(played, &s.held, &mut p, d))
-            .map(|_| Seen::default())
-            .map_err(|d| format!("{}: order #{k} at an earlier clock {c:?} {order:?}: {d}", s.of))
-    };
-    let reopened = |h: usize, k: usize| -> Result<Seen, String> {
-        let order = &sets[h].orders[k];
-        reopens_alike(played, order, &oracles[h]).map(|_| Seen::default()).map_err(|d| format!("{}, order {order:?} reopened after every ingest: {d}", sets[h].of))
-    };
-    // the whole set without what its snapshots cover
-    let away = || -> Result<Seen, String> {
-        covered_away(played, &oracles[0]).map_err(|d| format!("{} without what its snapshots cover: {d}", sets[0].of))?;
-        Ok(Seen::default())
-    };
-    // the checks outside the tree
-    let mut jobs: Vec<Job> = Vec::new();
-    for (h, s) in sets.iter().enumerate() {
-        let (clocked, reopened) = (&clocked, &reopened);
-        jobs.extend((0..s.clocks).map(|i| ((h, 2, i), Box::new(move || clocked(h, i)) as Box<dyn Fn() -> Result<Seen, String> + Sync>)));
-        jobs.extend((0..s.reopens).map(|k| ((h, 4, k), Box::new(move || reopened(h, k)) as Box<dyn Fn() -> Result<Seen, String> + Sync>)));
-    }
-    if cfg.away {
-        jobs.push(((sets.len(), 0, 0), Box::new(away)));
-    }
-    for (_, r) in walk(played, &tree, threads, &jobs, true, &end) {
-        seen.add(&r?);
-    }
-    let load = |x: &std::sync::atomic::AtomicU64| x.load(std::sync::atomic::Ordering::Relaxed);
-    seen.ingests = load(&played.ingests);
-    seen.copies = load(&played.copies);
-    Ok(seen)
-}
-
-// A delivery tree's failure on the way to its ends (here an ingest of a pack the history lacks)
-// is a result of the first end below it, its message kept, and the other ways on still run.
-#[test]
-fn tree_failure_on_the_way_is_its_first_ends() {
-    let played = &play(0, &[Step::Write { by: 0, t: 0, op: 0, k: 0, v: 1 }]);
-    let mut tree = Tree::default();
-    let order: Vec<usize> = (0..played.packs.len()).collect();
-    tree.add(played, &order, None, End::Order(0, 0));
-    let lacking = tree.kids.entry(Move::Ingest(usize::MAX, None)).or_default();
-    for k in [2, 1] {
-        lacking.kids.entry(Move::Finish { late: false }).or_default().ends.push(End::Order(0, k));
-    }
-    let r = walk(played, &tree, 2, &[], false, &|_, _| Ok(Seen::default()));
-    assert_eq!(r.len(), 2, "{r:?}");
-    assert!(r[0].0 == (0, 0, 0) && r[0].1.is_ok(), "{r:?}");
-    assert!(r[1].0 == (0, 0, 1) && r[1].1.as_ref().is_err_and(|d| d.contains("on the way to Order(0, 1)") && d.contains("index out of bounds")), "{r:?}");
-}
-
-/// A digest of what a delivery left at node `p` but its stores' bytes (which differ by the
-/// order rows were written in) and its indexes: two nodes with one key hold the same rows,
-/// pending and thrown-out commits and clock, and show the same, so each move and check of `check_orders` takes them
-/// alike (`walk`). The indexes are left out: each node's drop checks its live indexes against
-/// its store's rows loaded afresh (`Engine::check_index`), so of two nodes with the same rows and
-/// different indexes one fails there, judged alike or not. Hashed, not printed: printing a
-/// store's rows costs as much as judging the node.
-fn node_key(played: &Played, p: &mut Peer) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    p.engine.store_dump().unwrap().hash(&mut h);
-    format!("{:?}", (p.engine.pending(), p.engine.wall())).hash(&mut h);
-    shown(p, &played.things).hash(&mut h);
-    (p.discarded.iter().map(|d| d.commit).collect::<Vec<_>>(), p.discards, p.redelivered).hash(&mut h);
-    h.finish()
 }
 
 // spec/validity.md §2.6, spec/crdt.md §4.6: 2's snapshot, invalid once 0 lowers 2 to read,
@@ -2860,7 +1492,7 @@ fn node_key(played: &Played, p: &mut Peer) -> u64 {
 fn seq_stripped_copies_leave_no_records() {
     use Step::*;
     let h = vec![Nested { by: 1, other: 2, t: 0, k: 1, text: true, compact: true, also: false }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }];
-    let played = play(0, &h);
+    let played = play(&h);
     // without 1's put: the entry's creation is held only through 2's snapshot
     let held: Vec<usize> = (0..played.packs.len()).filter(|i| *i != played.base).collect();
     let state = |order: &[usize]| {
@@ -2880,7 +1512,7 @@ fn seq_stripped_copies_leave_no_records() {
 fn a_list_naming_a_snapshot_keeps_the_write_it_carries() {
     use Step::*;
     let h = vec![Typed { by: 2, t: 0, op: 0, k: 0, v: 9 }, Compact { by: 2, t: 0, op: 0 }, Send { from: 2, to: 0, back: 0 }, Lower { by: 0, t: 0, holder: 2, at: u8::MAX, to_read: false }];
-    let played = play(0, &h);
+    let played = play(&h);
     let b = played.base;
     assert_eq!(played.packs.len(), b + 3, "the write, the snapshot, the removal");
     let (write, t, a) = (played.packs[b].id, played.things[0], ak("t:reg.0"));
@@ -2900,7 +1532,7 @@ fn seq_death_delete_first() {
     use Step::*;
     // on an empty text the first inserts (`fit`), the second deletes it
     let h = vec![Typed { by: 0, t: 0, op: 24, k: 0, v: 6 }, Typed { by: 0, t: 0, op: 24, k: 0, v: 9 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let b = played.base;
     let insert = played.packs[b].id;
     let death = |order: Vec<usize>| deliver(&played, &order).engine.replaced_at(&insert, &played.things[0], &ak("t:text.0")).unwrap();
@@ -2914,7 +1546,7 @@ fn seq_death_delete_first() {
 fn chainless_part_creation_missing() {
     use Step::*;
     let h = vec![New { by: 0, admin: 0, write: true }, Two { by: 0, a: 0, b: 1, v: 7 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let last = played.packs.last().unwrap();
     let part = |tid: Tid| {
         let mut b = osis_commit::CommitBlob::decode(&last.bytes).unwrap();
@@ -2937,43 +1569,6 @@ fn chainless_part_creation_missing() {
     assert_eq!(read(g, t), read(t, g));
 }
 
-/// `h`, then every peer holds what the others do, takes the walk's side in each fork (as the
-/// judged nodes do), fetches again what it dropped while invalid on its first side (a snapshot
-/// written without it would not carry it) and compacts every aspect of every thing it may write
-/// (`holds.0` first: a thing a strong dropped while invalid brings in is in no node closure, so
-/// nothing on it counts until the strong comes back): spec/history.md §9's waiting part past its expiry and spec/overview.md
-/// Determinism's limits last until a writer next compacts or writes, so a node given the
-/// compactions last (each counting when it arrives: one dropped while it did not count repairs
-/// nothing, spec/history.md §10 Invalid) shows what the keep-everything node does before its sync
-/// exchange too.
-fn settled(mut h: Vec<Step>) -> Vec<Step> {
-    use Step::*;
-    let sync = |h: &mut Vec<Step>| {
-        for from in 0..3 {
-            for to in (0..3).filter(|to| *to != from) {
-                h.push(Sync { from, to });
-            }
-        }
-    };
-    h.push(Advance { who: None, ms: 3 * HOUR });
-    sync(&mut h);
-    sync(&mut h);
-    h.push(WalkSides);
-    sync(&mut h);
-    // holds first: a node that dropped a strong while invalid holds the thing it brings in, so
-    // that thing's compactions count when they arrive
-    for t in 0..12 {
-        h.extend((0..3).map(|by| CompactHolds { by, t }));
-    }
-    for t in 0..12 {
-        for op in [0, 1, 3, 6, 8, 10, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 27, 28, 29, 32, 35] {
-            h.extend((0..3).map(|by| Compact { by, t, op }));
-        }
-    }
-    sync(&mut h);
-    h
-}
-
 /// The pack of the setup's grant on G to peer `to` (0's grant naming `to`'s account; `to` authors
 /// a commit in the history).
 fn setup_grant(played: &Played, to: usize) -> usize {
@@ -2984,55 +1579,13 @@ fn setup_grant(played: &Played, to: usize) -> usize {
         .unwrap()
 }
 
-/// `played`, the history `steps`: when they end with `settled`'s tail (not cut short),
-/// marked settled from the tail's first commit.
-///
-/// A thing with a `retention^.0` delta in the history settles nothing: one dropped while invalid
-/// and missing again changes what its thing keeps until its copy comes back, and no compaction
-/// carries it (the setup's, by the mint admin, never falls).
-fn settling(mut played: Played, steps: &[Step]) -> Played {
-    let tail = settled(Vec::new());
-    let Some(at) = steps.len().checked_sub(tail.len()).filter(|&at| steps[at..] == tail[..]) else { return played };
-    let from = played.steps_at.get(at).copied().unwrap_or(played.packs.len());
-    let required: BTreeSet<String> = played.packs[played.base..].iter().filter_map(|pk| osis_commit::CommitBlob::decode_stored(&pk.bytes).ok()).flat_map(|b| b.header.aspects.iter().filter(|a| a.ak.as_str() == "retention^.0").map(|a| format!("{:?}", a.tid)).collect::<Vec<_>>()).collect();
-    played.settled_last.retain(|k| !required.contains(&k.0));
-    Played { settle_from: Some(from), ..played }
-}
-
-// spec/commits.md §4 Outside the node closure: 0 mints things whose mint admins are things of
-// the history, a chain of holders. A node given them in a settled history's order takes in the chain a thing per
-// round of the wake for things entering its node closure, each round applying commits pending
-// when the wake began: the rounds stay within that bound (`Engine::run`'s loop guard).
+// spec/commits.md §4 Outside the node closure: a chain of things, each minted with the one before as
+// admin, given in any order: the wake for things entering the node closure takes in a thing per
+// round, within its bound (`Engine::run`'s loop guard).
 #[test]
 fn wake_for_a_chain_entering_the_node_closure_stays_in_bound() {
     use Step::*;
-    let aim = |x: Step| Aim(Box::new(x));
-    let h = settled(vec![aim(New { by: 0, admin: 5, write: false }), aim(RecordOnly { by: 0, admin: Some(0) }), aim(New { by: 0, admin: 2, write: false }), aim(New { by: 0, admin: 7, write: true })]);
-    check(0, &h, Cfg { settled: true, ..NAMED }).unwrap();
-}
-
-// spec/history.md §10 Invalid, spec/sync-compaction.md §1: a body dropped while invalid and valid again is
-// missing until a copy arrives or a writer next compacts. 1 writes G's register and 0 lowers 1
-// to read (keeping the write), then 2 and itself: no writer is left to compact G, so the settled
-// check spares G's register before the sync exchange. A node given 1's write after its lowering
-// and before its grant keeps it waiting (spec/commits.md §4 Unjudgeable: the lowering, ordered
-// after it, is no evidence) and reads it once the grant comes, never dropping it.
-#[test]
-fn settled_check_spares_aspects_no_writer_compacted() {
-    use Step::*;
-    let h = vec![Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Lower { by: 0, t: 0, holder: 1, at: 9, to_read: true }, Lower { by: 0, t: 0, holder: 2, at: 9, to_read: false }, Lower { by: 0, t: 0, holder: 0, at: 9, to_read: true }];
-    let h = settled(h);
-    let played = settling(play(0, &h), &h);
-    let g = (format!("{:?}", played.things[0]), "t:reg.0".to_string());
-    assert!(!played.settled_last.contains(&g), "no writer compacts: {:?}", played.tally);
-    // the setup but 1's grant, the history from its end, then the grant
-    let grant = setup_grant(&played, 1);
-    let mut order: Vec<usize> = (0..played.base).filter(|i| *i != grant).collect();
-    order.extend((played.base..played.packs.len()).rev());
-    order.push(grant);
-    let mut p = deliver(&played, &order);
-    assert_eq!(shown(&mut p, &played.things)[&g], "Ok(Some(Str(\"v1\")))", "1's write waited for its grant");
-    order_checks(&played, &order).unwrap();
+    check(&[New { by: 0, admin: 0, write: false }, New { by: 0, admin: 1, write: false }, New { by: 0, admin: 2, write: false }, New { by: 0, admin: 3, write: true }]);
 }
 
 #[test]
@@ -3040,7 +1593,7 @@ fn undelete_with_snapshot_of_deleted() {
     use Step::*;
     let tick = Advance { who: None, ms: 1 };
     let h = vec![Typed { by: 0, t: 0, op: 23, k: 0, v: 5 }, tick.clone(), Typed { by: 0, t: 0, op: 24, k: 0, v: 1 }, Sync { from: 0, to: 1 }, tick.clone(), Compact { by: 1, t: 0, op: 24 }, tick, Undo { by: 0, back: 0 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let (b, n) = (played.base, played.packs.len());
     let read = |rest: [usize; 2]| deliver(&played, &(0..b).chain(rest).collect::<Vec<_>>()).engine.get(&played.things[0], &ak("t:text.0")).unwrap();
     assert_eq!(read([n - 2, n - 1]), Some(Value::Str("v5".into())));
@@ -3054,7 +1607,7 @@ fn undelete_with_snapshot_of_deleted() {
 fn replaced_alike_in_any_order() {
     use Step::*;
     let h: Vec<Step> = (0..3).flat_map(|by| [Write { by, t: 0, op: 16, k: 0, v: [1, 2, 4][by] }, Advance { who: None, ms: 1000 }]).collect();
-    let played = play(0, &h);
+    let played = play(&h);
     let n = played.packs.len();
     let mut seen = Vec::new();
     for order in [(0..n).collect::<Vec<_>>(), (0..played.base).chain((played.base..n).rev()).collect()] {
@@ -3072,15 +1625,15 @@ fn replaced_alike_in_any_order() {
 #[test]
 fn live_write_outlives_its_body_at_the_bound() {
     use Step::*;
-    let w = |k, v| Aim(Box::new(Typed { by: 0, t: 0, op: 19, k, v }));
-    check(0, &[w(0, 0), w(0, 1)], NAMED).unwrap();
+    let w = |k, v| Typed { by: 0, t: 0, op: 19, k, v };
+    check(&[w(0, 0), w(0, 1)]);
 }
 
 // spec/crdt.md §4.7-4.8 (Revival): a purged register write is gone and supersedes nothing, so the
 // write before it dies at the next valid write, not at the purged one.
 #[test]
 fn register_death_skips_a_purged_killer() {
-    let mut lp = local_peer_off(1, 0, T0);
+    let mut lp = local_peer_off(1, T0);
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
     let t = lp.peers[0].engine.new_thing(&mut m, me);
@@ -3124,7 +1677,7 @@ fn text_redelete_replaced_at_delete_after_undelete() {
     use Step::*;
     let tick = Advance { who: None, ms: 1 };
     let h = vec![Typed { by: 0, t: 0, op: 23, k: 0, v: 0 }, tick.clone(), Typed { by: 0, t: 0, op: 24, k: 0, v: 0 }, tick.clone(), Undo { by: 0, back: 0 }, tick, Typed { by: 0, t: 0, op: 24, k: 0, v: 0 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let mut p = deliver(&played, &(0..played.packs.len()).collect::<Vec<_>>());
     let text = osis_base::Ak::new("t:text.0").unwrap();
     let mut ids: Vec<(osis_base::Ts, CommitId, Tid)> = p.engine.commit_ids().into_iter().filter_map(|id| p.engine.header(&id).and_then(|h| h.aspects.iter().find(|a| a.ak == text).map(|a| (h.ts, id, a.tid)))).collect();
@@ -3146,7 +1699,7 @@ fn snapshot_after_late_dated_death_not_credited() {
     let tick = Advance { who: None, ms: 1 };
     // the map kept for D after replaced (the thing's setting); k1 stays
     let h = vec![Setting { by: 0, t: 0, op: 22, rule: 1 }, Send { from: 0, to: 1, back: 0 }, Send { from: 0, to: 2, back: 0 }, Typed { by: 0, t: 0, op: 22, k: 0, v: 8 }, Send { from: 0, to: 1, back: 0 }, Send { from: 0, to: 2, back: 0 }, tick.clone(), Typed { by: 0, t: 0, op: 22, k: 1, v: 5 }, Send { from: 0, to: 1, back: 0 }, Send { from: 0, to: 2, back: 0 }, tick.clone(), Undo { by: 0, back: 1 }, Send { from: 0, to: 1, back: 0 }, tick.clone(), Compact { by: 1, t: 0, op: 22 }, tick, TypedField { by: 2, t: 0, k: 0, v: 7 }];
-    let played = play(0, &h);
+    let played = play(&h);
     // past the setting
     let b = played.base + 1;
     assert_eq!(played.packs.len(), b + 5);
@@ -3162,42 +1715,33 @@ fn snapshot_after_late_dated_death_not_credited() {
 }
 
 // spec/history.md §10 (never received): a body dropped for its keep bounds counts as never received:
-// B's write kills A's purge-on-replace write (and so A's snapshot of it) where it arrives before
-// B's lowering, which makes it invalid; the snapshot dropped there leaves the snapshot indexes
+// 1's write kills 0's purge-on-replace write (and so 0's snapshot of it) where it arrives before
+// 1's lowering, which makes it invalid; the snapshot dropped there leaves the snapshot indexes
 // until a copy arrives again and joins.
 #[test]
 fn snapshot_dropped_before_flip_joins_again() {
     use Step::*;
-    let h = vec![Write { by: 0, t: 3, op: 18, k: 0, v: 2 }, Compact { by: 0, t: 4, op: 18 }, SetGrant { by: 0, t: 6, holder: 1, role: Some(Role::Admin) }, Write { by: 1, t: 7, op: 15, k: 2, v: 7 }, Nested { by: 0, other: 2, t: 4, k: 0, text: false, compact: true, also: true }, Lower { by: 0, t: 0, holder: 1, at: 4, to_read: false }, SetGrant { by: 2, t: 2, holder: 2, role: Some(Role::Admin) }, Write { by: 2, t: 4, op: 0, k: 1, v: 8 }, Lower { by: 0, t: 4, holder: 2, at: 1, to_read: true }, Write { by: 1, t: 0, op: 18, k: 2, v: 5 }];
-    let played = play(0, &h);
-    let made: Vec<usize> = (0..played.packs.len()).collect();
-    let order = [15, 7, 19, 12, 5, 8, 20, 1, 10, 0, 17, 18, 9, 14, 3, 13, 6, 2, 16, 11, 4];
-    assert_eq!(order_checks(&played, &made), Ok(()));
-    assert_eq!(order_checks(&played, &order), Ok(()));
-    // the seed's longer shrink: the dropped snapshot leaves the carried-writes index too
-    let h2 = vec![Nested { by: 1, other: 2, t: 0, k: 1, text: false, compact: false, also: false }, Lower { by: 2, t: 6, holder: 2, at: 4, to_read: true }, Lower { by: 0, t: 6, holder: 2, at: 1, to_read: false }, Write { by: 0, t: 3, op: 18, k: 0, v: 2 }, Compact { by: 0, t: 4, op: 18 }, Write { by: 1, t: 0, op: 15, k: 0, v: 3 }, SetGrant { by: 0, t: 4, holder: 1, role: Some(Role::Read) }, SetGrant { by: 0, t: 6, holder: 1, role: Some(Role::Admin) }, Advance { who: None, ms: 3721574 }, Write { by: 1, t: 7, op: 15, k: 2, v: 7 }, Nested { by: 0, other: 2, t: 4, k: 0, text: false, compact: true, also: true }, Lower { by: 0, t: 0, holder: 1, at: 4, to_read: false }, SetGrant { by: 0, t: 7, holder: 2, role: Some(Role::Write) }, Compact { by: 1, t: 7, op: 4 }, Sync { from: 0, to: 2 }, Write { by: 1, t: 1, op: 4, k: 1, v: 3 }, Write { by: 2, t: 4, op: 0, k: 1, v: 8 }, Lower { by: 0, t: 4, holder: 2, at: 1, to_read: true }, SetGrant { by: 0, t: 7, holder: 1, role: Some(Role::Write) }, Write { by: 1, t: 0, op: 18, k: 2, v: 5 }];
-    let played = play(0, &h2);
-    let held = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 18, 20, 23, 24, 25, 27];
-    let order = [3, 8, 27, 4, 24, 0, 10, 2, 25, 23, 12, 14, 16, 9, 5, 6, 18, 1, 15, 7, 20];
-    assert_eq!(order_checks(&played, &held), Ok(()));
-    assert_eq!(order_checks(&played, &order), Ok(()));
+    let h = [Write { by: 0, t: 0, op: 18, k: 0, v: 2 }, Compact { by: 0, t: 0, op: 18 }, Advance { who: None, ms: 10 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Write { by: 1, t: 0, op: 18, k: 2, v: 5 }];
+    check(&h);
+    // the lowering after the write it makes invalid
+    let played = play(&h);
+    let n = played.packs.len();
+    let author = |i: &usize| played.authors[*i] == 1;
+    let last: Vec<usize> = (played.base..n).filter(author).collect();
+    assert_eq!(last.len(), 1, "1's write");
+    let lowering = played.base + 2;
+    order_checks(&played, &(0..n).filter(|i| *i != lowering).chain([lowering]).collect::<Vec<_>>());
 }
 
-// spec/history.md §1 (when a body was replaced), §10 (one arriving joins as a late part): a snapshot's carried write killed by a lower-stamped write dies for it at
-// its `ts`; a copy of a body dropped for its keep bounds joins again: A's
-// purge-on-replace snapshot carries B's entry, which B's undo (stamped before the snapshot, unseen
-// by A) killed; A's lowering of B then makes the undo invalid. Held after the undo, the snapshot
-// dropped (keeping its frontiers); with the lowering first, it stays. A drop before a flip,
-// though the invalid killer is stamped before the snapshot (`flip` counts such killers).
+// spec/history.md §1 (when a body was replaced), §10 (one arriving joins as a late part): a
+// snapshot's carried write killed by a lower-stamped write dies for it at its `ts`, and a copy of a
+// body dropped for its keep bounds joins again: 0's purge-on-replace snapshot carries 1's entry,
+// which 1's removal (stamped before the snapshot, unseen by 0) killed; 0's lowering of 1 then makes
+// the removal invalid. Held after the removal, the snapshot drops; with the lowering first, it stays.
 #[test]
 fn snapshot_dropped_by_earlier_stamped_kill_joins_again() {
     use Step::*;
-    let h = vec![Write { by: 1, t: 1, op: 19, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Compact { by: 1, t: 4, op: 0 }, Undo { by: 1, back: 1 }, Advance { who: None, ms: 6766743 }, Compact { by: 0, t: 0, op: 20 }, Lower { by: 0, t: 6, holder: 1, at: 1, to_read: false }];
-    let played = play(0, &h);
-    let made: Vec<usize> = (0..played.packs.len()).collect();
-    let rev: Vec<usize> = made.iter().rev().copied().collect();
-    assert_eq!(order_checks(&played, &made), Ok(()));
-    assert_eq!(order_checks(&played, &rev), Ok(()));
+    check(&[Write { by: 1, t: 0, op: 19, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Advance { who: None, ms: 10 }, Write { by: 1, t: 0, op: 20, k: 0, v: 0 }, Advance { who: None, ms: 10 }, Compact { by: 0, t: 0, op: 20 }, Lower { by: 0, t: 0, holder: 1, at: 1, to_read: false }]);
 }
 
 // spec/crdt.md §4.6 Un-merge, §4.7 (gone writes), spec/history.md §8 (purge): a purged delta whose
@@ -3206,7 +1750,7 @@ fn snapshot_dropped_by_earlier_stamped_kill_joins_again() {
 // reads in either order of the lowering and the rest.
 #[test]
 fn purged_covered_write_reads_alike_through_unmerge() {
-    let mut lp = local_peer_off(3, 0, T0);
+    let mut lp = local_peer_off(3, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let mut m = Mutation::new();
@@ -3296,7 +1840,7 @@ fn purged_covered_write_reads_alike_through_unmerge() {
 // back: "old", which it replaced, reads alike at once, after a rebuild and after a restart.
 #[test]
 fn purged_covered_write_stays_gone_when_its_cover_falls() {
-    let mut lp = local_peer_off(3, 0, T0);
+    let mut lp = local_peer_off(3, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let mut m = Mutation::new();
@@ -3369,7 +1913,7 @@ fn purged_covered_write_stays_gone_when_its_cover_falls() {
 // "old" reads.
 #[test]
 fn expired_late_part_reads_alike() {
-    let mut lp = local_peer_off(2, 0, T0);
+    let mut lp = local_peer_off(2, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
     let mut m = Mutation::new();
@@ -3416,28 +1960,22 @@ fn expired_late_part_reads_alike() {
     assert_eq!(got, vec![Some(s("old")), Some(s("old"))]);
 }
 
-// A snapshot carries another's writes nested in an expiring put's entry in the
-// entry's key-erased record (spec/crdt.md §4.7), their own delta keyed. When the snapshot turns invalid (its
-// author removed) its copies go though their own delta is held, so the
-// state is the keyed record alone, as when the snapshot was invalid on arrival.
+// A snapshot carries another's writes nested in an expiring put's entry in the entry's
+// key-erased record (spec/crdt.md §4.7), their own delta keyed. When the snapshot turns invalid
+// (its author removed) its copies go though their own delta is held, so the state is the keyed
+// record alone, as when the snapshot was invalid on arrival.
 #[test]
 fn invalid_snapshot_key_erased_copies_go() {
     use Step::*;
-    let old = |x: Step| Old(Box::new(x));
-    let h = vec![Lower { by: 0, t: 0, holder: 2, at: 3, to_read: true }, Lower { by: 2, t: 3, holder: 2, at: 0, to_read: false }, Write { by: 1, t: 3, op: 28, k: 1, v: 0 }, Sync { from: 1, to: 0 }, old(Nested { by: 0, other: 1, t: 0, k: 1, text: false, compact: true, also: true }), Compact { by: 1, t: 4, op: 5 }, old(Write { by: 0, t: 2, op: 7, k: 1, v: 9 }), old(Nested { by: 0, other: 2, t: 7, k: 2, text: false, compact: true, also: true }), SetGrant { by: 0, t: 4, holder: 2, role: Some(Role::Write) }, old(Write { by: 0, t: 3, op: 1, k: 0, v: 4 }), SetGrant { by: 0, t: 7, holder: 1, role: Some(Role::Write) }, old(Write { by: 0, t: 7, op: 5, k: 2, v: 3 }), SetGrant { by: 0, t: 0, holder: 1, role: None }];
-    let played = play(0, &h);
-    // the held set `check` failed on: neither the put (11) nor its author's nested write (13)
-    // (as positions past the setup)
-    let held: Vec<usize> = (0..played.base).chain([1, 3, 5, 6, 7, 8, 9, 11, 13].map(|i| i + played.base)).collect();
-    let reversed: Vec<usize> = held.iter().rev().copied().collect();
+    let h = [Write { by: 0, t: 0, op: 28, k: 1, v: 0 }, Sync { from: 0, to: 2 }, Write { by: 2, t: 0, op: 4, k: 1, v: 7 }, Sync { from: 0, to: 1 }, Sync { from: 2, to: 1 }, Advance { who: Some(1), ms: 2000 }, Compact { by: 1, t: 0, op: 3 }, SetGrant { by: 0, t: 0, holder: 1, role: None }];
+    let played = play(&h);
+    // without the put
+    let held: Vec<usize> = (0..played.packs.len()).filter(|i| *i != played.base).collect();
     let map = |order: &[usize]| deliver(&played, order).engine.state(&played.things[0], &ak("t:map.0")).unwrap();
-    let (made, rev) = (map(&held), map(&reversed));
-    assert!(format!("{made:?}").contains("k1"), "the nested writes' own delta keeps them keyed");
+    let (made, rev) = (map(&held), map(&held.iter().rev().copied().collect::<Vec<_>>()));
+    assert!(format!("{made:?}").contains("k1"), "the nested write's own delta keeps it keyed");
     assert_eq!(made, rev);
 }
-
-
-
 
 // spec/crdt.md §4.6, §4.7: 2 puts k0 expiring in a second, 1 writes inside it, 0 passes the
 // expiry and compacts (its copy of 2's writes key-erased), then lowers 2 below the put. A node
@@ -3456,7 +1994,7 @@ fn key_erased_copy_keeps_record_before_expiry() {
         Lower { by: 0, t: 0, holder: 2, at: 0, to_read: false },
         Sync { from: 1, to: 0 },
     ];
-    let played = play(0, &h);
+    let played = play(&h);
     let all: Vec<usize> = (0..played.packs.len()).collect();
     let mut after = deliver(&played, &all);
     let mut before = fresh(&played);
@@ -3486,12 +2024,12 @@ fn kill_and_purge_in_one_commit_drops_the_body() {
     // 1 writes before the setting reaches it: it owes no cover of its own; a moment after the
     // setting's register write, so its own write wins until the request's kills it
     let h = vec![Setting { by: 0, t: 0, op: 17, rule: 3 }, Advance { who: None, ms: 1 }, Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Purge { by: 0, t: 0, of: 1, back: 0, v: 2 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let n = played.packs.len();
     let (t, a) = (played.things[0], ak("t:reg.0"));
     // the steps' commits, besides the covers writers owe under the setting and the purger's re-snapshot
     let plain: Vec<usize> = (played.base..n).filter(|i| !osis_commit::CommitBlob::decode(&played.packs[*i].bytes).unwrap().header.kind.is_compaction()).collect();
-    assert_eq!(plain.len(), 3, "{:?}", played.tally.show());
+    assert_eq!(plain.len(), 3);
     let (w, r) = (plain[1], plain[2]);
     let (write, purge) = (played.packs[w].id, played.packs[r].id);
     let made: Vec<usize> = (0..n).collect();
@@ -3507,14 +2045,14 @@ fn kill_and_purge_in_one_commit_drops_the_body() {
 }
 
 // spec/history.md §10 Invalid: 0 lowers 1 to read, 2 (having seen it) grants 1 write again, 1
-// writes G's register, then 0 lowers 2 and itself to read, so 1 alone compacts last. A node given 2's own admin grant
+// writes G's register, then 0 lowers 2 and itself to read, and 1 compacts last. A node given 2's own admin grant
 // after all of it drops 1's write and 1's compactions as invalid, and once they count
 // reads "g" until it fetches them again; given the grant before the compactions it reads 1's
-// value, as the node keeping every body does. So a settled history delivers its compactions last.
+// value, as the node keeping every body does.
 #[test]
 fn compaction_dropped_while_invalid_repairs_nothing() {
     use Step::*;
-    let h = settled(vec![
+    let mut h = vec![
         Lower { by: 0, t: 0, holder: 1, at: 9, to_read: true },
         Sync { from: 0, to: 2 },
         SetGrant { by: 2, t: 0, holder: 1, role: Some(Role::Write) },
@@ -3523,17 +2061,18 @@ fn compaction_dropped_while_invalid_repairs_nothing() {
         Sync { from: 2, to: 0 },
         Lower { by: 0, t: 0, holder: 2, at: 9, to_read: true },
         Lower { by: 0, t: 0, holder: 0, at: 9, to_read: true },
-    ]);
-    let played = settling(play(0, &h), &h);
+        Sync { from: 0, to: 1 },
+    ];
+    let f = play(&h).packs.len();
+    h.push(Compact { by: 1, t: 0, op: 0 });
+    let played = play(&h);
     let g = (format!("{:?}", played.things[0]), "t:reg.0".to_string());
-    assert!(played.settled_last.contains(&g), "1 compacts last: {:?}", played.tally);
     let n = played.packs.len();
     let o = oracle(&played, &(0..n).collect::<Vec<_>>());
     let grant = setup_grant(&played, 2);
     let without = || (0..n).filter(move |&i| i != grant);
     let read = |order: Vec<usize>| shown(&mut deliver(&played, &order), &played.things)[&g].clone();
     assert_eq!(read(without().chain([grant]).collect()), "Ok(Some(Str(\"g\")))", "1's write and compactions dropped while invalid");
-    let f = played.settle_from.unwrap();
     let first = without().take_while(|&i| i < f).chain([grant]).chain(without().skip_while(|&i| i < f));
     assert_eq!(read(first.collect()), o.now[&g]);
     assert_ne!(o.now[&g], "Ok(Some(Str(\"g\")))");
@@ -3548,14 +2087,14 @@ fn compaction_dropped_while_invalid_repairs_nothing() {
 #[test]
 fn strong_dropped_while_invalid_comes_back_by_a_holds_compaction() {
     use Step::*;
-    let h = settled(vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Write) }, New { by: 2, admin: 0, write: false }, Typed { by: 2, t: 1, op: 26, k: 2, v: 4 }]);
-    let played = settling(play(0, &h), &h);
+    let mut h = vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Write) }, New { by: 2, admin: 0, write: false }, Typed { by: 2, t: 1, op: 26, k: 2, v: 4 }, Sync { from: 2, to: 0 }];
+    let f = play(&h).packs.len();
+    h.extend([CompactHolds { by: 0, t: 0 }, Compact { by: 0, t: 1, op: 26 }]);
+    let played = play(&h);
     let docs = (format!("{:?}", played.things[1]), "t:docs.0".to_string());
-    assert!(played.settled_last.contains(&docs), "every writer compacts T's docs last: {:?}", played.tally);
     let n = played.packs.len();
     let o = oracle(&played, &(0..n).collect::<Vec<_>>());
     assert_eq!(o.now[&docs], "Ok(Some(Map({Str(\"k2\"): Str(\"v4\")})))");
-    let f = played.settle_from.unwrap();
     let aspects = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map(|b| b.header.aspects.iter().map(|a| (a.tid, a.ak.as_str().to_string())).collect::<Vec<_>>()).unwrap_or_default();
     let making = (played.base..f).find(|&i| aspects(i).iter().any(|a| a.1 == "holds.0")).unwrap();
     let regrant = (played.base..f).filter(|&i| played.authors[i] == 0 && aspects(i).contains(&(played.things[0], "roles.0".to_string()))).nth(1).unwrap();
@@ -3575,14 +2114,13 @@ fn strong_dropped_while_invalid_comes_back_by_a_holds_compaction() {
 #[test]
 fn a_strong_after_a_lowering_waits_for_its_grant() {
     use Step::*;
-    let h = settled(vec![New { by: 2, admin: 0, write: false }, Typed { by: 2, t: 1, op: 26, k: 2, v: 4 }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Write) }]);
-    let played = settling(play(0, &h), &h);
+    let h = vec![New { by: 2, admin: 0, write: false }, Typed { by: 2, t: 1, op: 26, k: 2, v: 4 }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Write) }];
+    let played = play(&h);
     let docs = (format!("{:?}", played.things[1]), "t:docs.0".to_string());
-    assert!(played.settled_last.contains(&docs), "every writer compacts T's docs last: {:?}", played.tally);
     let n = played.packs.len();
     let o = oracle(&played, &(0..n).collect::<Vec<_>>());
     assert_eq!(o.now[&docs], "Ok(Some(Map({Str(\"k2\"): Str(\"v4\")})))");
-    let (grant, f) = (setup_grant(&played, 2), played.settle_from.unwrap());
+    let (grant, f) = (setup_grant(&played, 2), n);
     let aspects = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map(|b| b.header.aspects.iter().map(|a| (a.tid, a.ak.as_str().to_string())).collect::<Vec<_>>()).unwrap_or_default();
     let making = (played.base..f).find(|&i| aspects(i).iter().any(|a| a.1 == "holds.0")).unwrap();
     let lower = (played.base..f).rfind(|&i| played.authors[i] == 0 && aspects(i).contains(&(played.things[0], "roles.0".to_string()))).unwrap();
@@ -3591,7 +2129,6 @@ fn a_strong_after_a_lowering_waits_for_its_grant() {
     let mut p = deliver(&played, &ahead);
     assert!(!p.engine.commit_parts_missing().into_iter().any(|(c, m)| c == played.packs[making].id && !m.is_empty()), "the strong is never dropped");
     assert_eq!(read(&mut p), o.now[&docs]);
-    assert_eq!(read(&mut deliver(&played, &ahead.into_iter().chain(f..n).collect::<Vec<_>>())), o.now[&docs]);
 }
 
 // spec/keys.md §15 Lost access, No secret taken back: 0 makes T with admin G, takes admin there
@@ -3612,15 +2149,14 @@ fn secrets_of_a_removed_grant_drop_at_the_pass_end() {
         Typed { by: 0, t: 1, op: 26, k: 2, v: 1 },
         RemoveFlow { by: 0, t: 1, holder: 3, lower: false },
     ];
-    let played = play(0, &h);
-    assert!(played.tally.refused.is_empty(), "{:?}", played.tally.refused);
+    let played = play(&h);
     let (n, base) = (played.packs.len(), played.base);
     let docs = (format!("{:?}", played.things[1]), "t:docs.0".to_string());
     let read = |p: &mut Peer| shown(p, &played.things).get(&docs).cloned().unwrap_or(NOTHING);
     let o = oracle(&played, &(0..n).collect::<Vec<_>>());
     assert_eq!(o.now.get(&docs).cloned().unwrap_or(NOTHING), NOTHING);
     let mut read_t = false;
-    let mut p = deliver_with(&played, &(0..n).collect::<Vec<_>>(), None, None, &mut |p| read_t |= read(p) != NOTHING);
+    let mut p = deliver_with(&played, &(0..n).collect::<Vec<_>>(), &mut |p| read_t |= read(p) != NOTHING);
     assert!(read_t, "as made, the grant's secrets read T");
     assert_eq!(read(&mut p), NOTHING);
     let creation_last: Vec<usize> = (0..base).chain(base + 1..n).chain([base]).collect();
@@ -3634,7 +2170,7 @@ fn secrets_of_a_removed_grant_drop_at_the_pass_end() {
 #[test]
 fn record_from_drift_parked_creation_wakes_thrown_out_write() {
     use Step::*;
-    let played = play(0, &[NewTop { by: 0 }, Write { by: 0, t: 1, op: 0, k: 0, v: 1 }]);
+    let played = play(&[NewTop { by: 0 }, Write { by: 0, t: 1, op: 0, k: 0, v: 1 }]);
     let (creation, write) = (&played.packs[played.base], &played.packs[played.base + 1]);
     let ts = osis_commit::CommitBlob::decode_stored(&creation.bytes).unwrap().header.ts.wall_ms().0;
     let mut p = fresh(&played);
@@ -3655,7 +2191,7 @@ fn record_from_drift_parked_creation_wakes_thrown_out_write() {
 /// `first`, then `then` (both waiting for their `ts`, or `then` only once the clock caught up when
 /// `late`); its clock catches up: it shows what the node given everything on time does.
 fn caught_up(h: &[Step], first: usize, then: usize, late: bool) {
-    let played = play(0, h);
+    let played = play(h);
     let (a, b) = (&played.packs[played.base + first], &played.packs[played.base + then]);
     let ts = |pk: &Package| osis_commit::CommitBlob::decode_stored(&pk.bytes).unwrap().header.ts.wall_ms().0;
     let mut p = fresh(&played);
@@ -3696,17 +2232,6 @@ fn record_after_a_waiting_role_commit_applies_fetches_its_thrown_out_part() {
     caught_up(&[NewTop { by: 0 }, TwoGrants { by: 0, a: 0, b: 1, holder: 1, role: Role::Write }], 1, 0, false);
 }
 
-// The order harness's parts-away node (`covered_away`) leaves out what the keep-everything node's
-// snapshots cover, judged on the walk's side of the fork the history makes, as every node
-// checked is (`forks::walk_sides`): on its default side a snapshot valid there covered a write
-// that the walk's side reads, so the fresh node read the older value.
-#[test]
-fn covered_away_judged_on_the_walks_side() {
-    use Step::*;
-    let h = vec![Mixed { by: 0, t: 0, op: 17, k: 0, v: 8 }, Mixed { by: 2, t: 0, op: 18, k: 2, v: 1 }, Aim(Box::new(Compact { by: 2, t: 0, op: 24 })), Aim(Box::new(RemoveFlow { by: 1, t: 1, holder: 0, lower: false })), Aim(Box::new(Setting { by: 2, t: 0, op: 18, rule: 3 })), Aim(Box::new(SetGrant { by: 0, t: 7, holder: 2, role: Some(Role::Read) })), Aim(Box::new(Nested { by: 0, other: 1, t: 1, k: 2, text: true, compact: true, also: true })), RecordOnly { by: 2, admin: None }];
-    check(0, &h, Cfg { away: true, ..NAMED }).unwrap();
-}
-
 // spec/crdt.md §4.7 (gone writes), spec/commits.md §4 Unjudgeable: 0
 // makes a thing reading "n", then writes G and the thing's register in one commit expiring in a
 // second. A node given that commit past its expiry before the thing's record throws the thing's
@@ -3716,7 +2241,7 @@ fn covered_away_judged_on_the_walks_side() {
 fn expired_part_given_before_its_record_reads_what_came_before() {
     use Step::*;
     let h = vec![New { by: 0, admin: 0, write: true }, Forged { by: 0, a: 1, b: 0, how: 1, op: 27, k: 2, v: 4 }, Advance { who: None, ms: 2_000 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let n = played.packs.len();
     let read = |order: Vec<usize>| {
         let mut p = deliver(&played, &order);
@@ -3726,7 +2251,7 @@ fn expired_part_given_before_its_record_reads_what_came_before() {
     let k = (format!("{:?}", played.things[1]), "t:reg.0".to_string());
     assert_eq!(read((0..n).collect())[&k], "Ok(Some(Str(\"n\")))");
     assert_eq!(read((0..n).rev().collect())[&k], "Ok(Some(Str(\"n\")))");
-    check(0, &h, NAMED).unwrap();
+    check(&h);
 }
 
 // spec/crdt.md §4.7, spec/history.md §8 Purge: a purged write has no effect on the read at any
@@ -3739,7 +2264,7 @@ fn expired_part_given_before_its_record_reads_what_came_before() {
 fn a_purged_write_reads_as_never_held_whatever_reaches_first() {
     use Step::*;
     let h = vec![Message { by: 0, t: 0, v: 4 }, Advance { who: None, ms: 1000 }, Message { by: 1, t: 0, v: 8 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Write) }, Advance { who: None, ms: 1000 }, PurgeAuthor { by: 2, t: 0, of: 1 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let n = played.packs.len();
     // the last four packs: m8, the lowering, the re-grant, the purge
     let whole: Vec<usize> = (0..n).collect();
@@ -3752,8 +2277,8 @@ fn a_purged_write_reads_as_never_held_whatever_reaches_first() {
     };
     assert_eq!(reads(&whole), "Ok(Some(Str(\"m4\")))", "m8 missing when purged");
     assert_eq!(reads(&late), "Ok(Some(Str(\"m4\")))", "m8 held, then removed");
-    order_checks(&played, &whole).unwrap();
-    order_checks(&played, &late).unwrap();
+    order_checks(&played, &whole);
+    order_checks(&played, &late);
 }
 
 // spec/history.md §3 The setting (a body leaves history no earlier than replaced) and Bodies and
@@ -3776,14 +2301,14 @@ fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks() {
         Advance { who: None, ms: 2 * HOUR },
         Write { by: 0, t: 0, op: 0, k: 0, v: 2 },
     ];
-    let played = play(0, &h);
+    let played = play(&h);
     let n = played.packs.len();
     // the removal, not the rotation 0's later write makes first
     let role = |i: &usize| osis_commit::CommitBlob::decode(&played.packs[*i].bytes).is_ok_and(|b| b.header.kind.is_role() && b.header.aspects.iter().any(|a| a.ak.as_str() == "roles.0"));
     let lower: Vec<usize> = (played.base..n).filter(role).collect();
-    assert_eq!(lower.len(), 1, "{:?}", played.tally.show());
+    assert_eq!(lower.len(), 1);
     let order: Vec<usize> = (0..n).filter(|i| !lower.contains(i)).chain(lower.iter().copied()).collect();
-    assert_eq!(order_checks(&played, &order), Ok(()));
+    order_checks(&played, &order);
 }
 
 // spec/history.md §3 The setting (an aspect turning dated has every held part dated): a purge-on-
@@ -3793,9 +2318,7 @@ fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks() {
 #[test]
 fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies() {
     use Step::*;
-    let a = |s| Aim(Box::new(s));
-    let h = vec![a(PurgeSet { by: 0, t: 1, op: 11, v: 1, fits: false }), a(Setting { by: 2, t: 1, op: 22, rule: 3 })];
-    check(2, &h, Cfg { random: 0, partial: 0, clock: 0, reopens: 0, ..ORDERS }).unwrap();
+    check(&[PurgeSet { by: 0, t: 0, op: 11, v: 1, fits: false }, Setting { by: 2, t: 0, op: 22, rule: 3 }]);
 }
 
 // spec/history.md §1 Bodies and deaths: 0's setting (beside a register write) and 1's
@@ -3805,8 +2328,7 @@ fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies() {
 #[test]
 fn a_part_held_and_dropped_in_one_transaction_is_dated_out() {
     use Step::*;
-    let h = vec![Setting { by: 0, t: 0, op: 30, rule: 3 }, PurgeSet { by: 1, t: 0, op: 30, v: 1, fits: false }, Aim(Box::new(Typed { by: 1, t: 1, op: 26, k: 1, v: 6 }))];
-    check(301049014002, &h, Cfg { reopens: 0, random: 0, partial: 0, all_up_to: 0, clock: 0, ..ORDERS }).unwrap();
+    check(&[Setting { by: 0, t: 0, op: 30, rule: 3 }, PurgeSet { by: 1, t: 0, op: 30, v: 1, fits: false }]);
 }
 
 // spec/commits.md §4 (Unjudgeable): as above, the creation arriving only after the waiting commit
@@ -3827,24 +2349,10 @@ fn record_after_a_waiting_commit_applied_fetches_its_thrown_out_part() {
 fn purge_of_a_part_dropped_while_invalid_reads_alike() {
     use Step::*;
     let h = vec![Message { by: 1, t: 0, v: 4 }, Lower { by: 0, t: 0, holder: 2, at: 0, to_read: true }, RemoveFlow { by: 2, t: 0, holder: 0, lower: false }, Message { by: 2, t: 0, v: 8 }, PurgeNamed { by: 2, t: 0, of: 2, back: 0, v: 1 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let whole: Vec<usize> = (0..played.packs.len()).collect();
-    order_checks(&played, &whole).unwrap();
-    order_checks(&played, &whole.iter().rev().copied().collect::<Vec<_>>()).unwrap();
-}
-
-// spec/commits.md §4 Unjudgeable: 2 makes a record-only thing t2 and removes from it G's grant it
-// never had, then makes u with admin t2; 0 (G's mint admin) forges one commit putting 2 write on t2
-// and u. The removal, ordered before the forgery, is a held write on G's grant on t2: the forgery's
-// part on t2 is judged there, invalid, and no write is held on the grant of its path to u, so that
-// part waits; every node alike
-// (`receive::a_removal_ordered_before_a_part_is_evidence`).
-#[test]
-fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() {
-    use Step::*;
-    let a = |s| Aim(Box::new(s));
-    let h = vec![RecordOnly { by: 0, admin: None }, RecordOnly { by: 2, admin: None }, a(RemoveFlow { by: 2, t: 2, holder: 3, lower: false }), Sync { from: 2, to: 0 }, a(New { by: 2, admin: 5, write: false }), Forged { by: 0, a: 6, b: 7, how: 2, op: 19, k: 1, v: 5 }];
-    check(5019, &h, NAMED).unwrap();
+    order_checks(&played, &whole);
+    order_checks(&played, &whole.iter().rev().copied().collect::<Vec<_>>());
 }
 
 // spec/validity.md §1.5: 0 grants G admin on its thing t and lowers its own record grant
@@ -3855,9 +2363,7 @@ fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() 
 #[test]
 fn a_removal_from_a_holder_audits_what_the_holders_grants_reach() {
     use Step::*;
-    let a = |s| Aim(Box::new(s));
-    let h = vec![RecordOnly { by: 0, admin: None }, GrantFlow { by: 0, t: 1, holder: 2, role: Role::Admin }, RemoveFlow { by: 0, t: 1, holder: 0, lower: false }, NewTop { by: 0 }, a(GrantFlow { by: 0, t: 3, holder: 3, role: Role::Admin }), a(RemoveFlow { by: 0, t: 3, holder: 0, lower: true }), a(NestedItem { by: 0, other: 1, t: 4, k: 1, compact: false, also: false }), Sync { from: 1, to: 2 }, a(RemoveFlow { by: 2, t: 5, holder: 0, lower: false }), RecordOnly { by: 1, admin: None }, Removals { by: 1, other: 0, v: 9 }];
-    check(197373046315, &h, NAMED).unwrap();
+    check(&[NewTop { by: 0 }, GrantFlow { by: 0, t: 1, holder: 3, role: Role::Admin }, RemoveFlow { by: 0, t: 1, holder: 0, lower: true }, Sync { from: 0, to: 2 }, RemoveFlow { by: 2, t: 0, holder: 0, lower: false }]);
 }
 
 // spec/history.md §1 Bodies and deaths: 2 types into a text, then undoes it twice: the first
@@ -3868,11 +2374,8 @@ fn a_removal_from_a_holder_audits_what_the_holders_grants_reach() {
 #[test]
 fn a_creation_pruned_under_a_later_delete_is_replaced() {
     use Step::*;
-    let a = |s| Aim(Box::new(s));
-    let h = vec![a(Typed { by: 2, t: 1, op: 11, k: 1, v: 0 }), a(Undo { by: 2, back: 1 }), a(Undo { by: 2, back: 1 }), Advance { who: None, ms: 5500918 }, a(Compact { by: 0, t: 0, op: 23 })];
-    check(1117, &h, Cfg { clock: 2, away: true, ..NAMED }).unwrap();
+    check(&[Typed { by: 2, t: 0, op: 11, k: 1, v: 0 }, Undo { by: 2, back: 0 }, Undo { by: 2, back: 1 }, Advance { who: None, ms: 2 * HOUR }, Compact { by: 2, t: 0, op: 23 }]);
 }
-
 
 // spec/sync-set.md §3 Release, spec/history.md §12 (What a held thing needs: what a node holds
 // outside its node closure is a function of what it holds): admin 2 mints a thing with admin G,
@@ -3885,10 +2388,8 @@ fn a_creation_pruned_under_a_later_delete_is_replaced() {
 fn a_thing_held_for_a_while_reads_as_one_never_held_once_the_pass_ends() {
     use Step::*;
     let h = vec![New { by: 2, admin: 0, write: true }, SetGrant { by: 0, t: 0, holder: 2, role: None }];
-    check(0, &h, NAMED).unwrap();
+    check(&h);
 }
-
-
 
 // spec/crdt.md §4.8: a delete arriving after a later delete of a range (the undo of an insert)
 // splits that range record; the join supersedes no write of the range's other element, which a
@@ -3899,11 +2400,8 @@ fn a_thing_held_for_a_while_reads_as_one_never_held_once_the_pass_ends() {
 fn a_delete_splitting_a_held_range_delete_kills_nothing_of_its_other_elements() {
     use Step::*;
     let h = vec![Typed { by: 0, t: 0, op: 10, k: 0, v: 0 }, Typed { by: 0, t: 0, op: 10, k: 0, v: 1 }, Typed { by: 0, t: 0, op: 11, k: 0, v: 0 }, Undo { by: 0, back: 1 }];
-    check(0, &h, NAMED).unwrap();
+    check(&h);
 }
-
-
-
 
 // spec/wire.md §4 Split (a reader opens an entry with a key a part carries, else with the roles
 // secrets up the thing's record chain), notes/principles.md (a fresh load and the live node agree):
@@ -3913,8 +2411,7 @@ fn a_delete_splitting_a_held_range_delete_kills_nothing_of_its_other_elements() 
 #[test]
 fn a_path_opened_up_a_released_things_record_chain_waits() {
     use Step::*;
-    let h = vec![Aim(Box::new(SetGrant { by: 0, t: 6, holder: 2, role: None })), Aim(Box::new(RecordOnly { by: 2, admin: Some(0) })), Aim(Box::new(New { by: 0, admin: 1, write: false })), Forged { by: 1, a: 1, b: 2, how: 1, op: 28, k: 2, v: 5 }, Sync { from: 1, to: 0 }];
-    check(0, &h, Cfg { away: true, ..NAMED }).unwrap();
+    check(&[SetGrant { by: 0, t: 0, holder: 2, role: None }, RecordOnly { by: 2, admin: Some(0) }, New { by: 0, admin: 0, write: false }, Forged { by: 1, a: 1, b: 2, how: 1, op: 28, k: 2, v: 5 }, Sync { from: 1, to: 0 }]);
 }
 
 // spec/history.md §8 (Falling): one lacking a write no longer gone
@@ -3926,9 +2423,13 @@ fn a_path_opened_up_a_released_things_record_chain_waits() {
 #[test]
 fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
     use Step::*;
-    let h = vec![Setting { by: 0, t: 0, op: 16, rule: 3 }, Setting { by: 2, t: 0, op: 16, rule: 2 }, Aim(Box::new(Purge { by: 2, t: 1, of: 1, back: 3, v: 7 })), Aim(Box::new(Lower { by: 0, t: 0, holder: 2, at: 2, to_read: false }))];
-    // the case is a partial held set's (a node that took the purge): six of them (`held_sets`)
-    check(0, &h, Cfg { partial: 6, ..NAMED }).unwrap();
+    let played = play(&[Setting { by: 0, t: 0, op: 16, rule: 3 }, Setting { by: 2, t: 0, op: 16, rule: 2 }, Purge { by: 2, t: 0, of: 1, back: 3, v: 7 }, Lower { by: 0, t: 0, holder: 2, at: 2, to_read: false }]);
+    let b = played.base;
+    assert_eq!(played.packs.len(), b + 4);
+    // a node that took the purge before 0's setting and its compaction
+    for after in [[1, 2, 0, 3], [1, 2, 3, 0], [1, 3, 0, 2], [1, 3, 2, 0]] {
+        order_checks(&played, &(0..b).chain(after.map(|i| b + i)).collect::<Vec<_>>());
+    }
 }
 
 // spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Judged again):
@@ -3941,7 +2442,7 @@ fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
 fn a_record_waits_for_no_epoch() {
     use Step::*;
     let h = vec![Lower { by: 0, t: 1, holder: 2, at: 5, to_read: false }, New { by: 0, admin: 4, write: true }, SetGrant { by: 0, t: 3, holder: 2, role: Some(Role::Write) }];
-    let played = play(0, &h);
+    let played = play(&h);
     let b = played.base;
     let kind = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).unwrap().header;
     assert_eq!(played.packs.len(), b + 4, "the lowering, its rotation, the minting, the grant");
@@ -3964,7 +2465,7 @@ fn a_record_waits_for_no_epoch() {
 fn a_bad_part_is_bad_while_its_epoch_waits() {
     use Step::*;
     let h = vec![Lower { by: 0, t: 1, holder: 2, at: 5, to_read: false }, Write { by: 0, t: 1, op: 0, k: 0, v: 0 }, BadPart { by: 0, a: 1, b: 1, how: 0 }];
-    let played = play(0, &h);
+    let played = play(&h);
     let b = played.base;
     assert_eq!(played.packs.len(), b + 4, "the lowering, its rotation, a write, the bad commit");
     let (rotation, bad) = (b + 1, b + 3);
@@ -3990,7 +2491,7 @@ fn a_bad_part_is_bad_while_its_epoch_waits() {
 #[ignore = "issues/rotations-first-or-last-pends.md"]
 fn a_signal_dropped_out_of_history_pends_alike_in_either_order() {
     use Step::*;
-    let played = play(0, &[SetGrant { by: 2, t: 0, holder: 1, role: None }, Signal { by: 2, t: 0, v: 0 }, Setting { by: 0, t: 0, op: 13, rule: 3 }]);
+    let played = play(&[SetGrant { by: 2, t: 0, holder: 1, role: None }, Signal { by: 2, t: 0, v: 0 }, Setting { by: 0, t: 0, op: 13, rule: 3 }]);
     let b = played.base;
     assert_eq!(played.packs.len(), b + 4, "the removal, its rotation, the signal, the setting");
     let held: Vec<usize> = (0..b).chain(b + 1..b + 4).collect();

@@ -2,7 +2,7 @@
 //! node applies is a function of the parts it holds and what else it holds, never of which part
 //! came first, however the commit's parts are split over deliveries.
 
-use crate::judgment::observe;
+use crate::common::observe;
 use crate::order::{Played, Step, play};
 use osis_base::{Role, Tid, Value};
 use osis_commit::CommitBlob;
@@ -23,10 +23,10 @@ fn reg() -> osis_base::Ak {
 fn histories() -> Vec<Played> {
     use Step::*;
     let tick = || Advance { who: None, ms: 1000 };
-    let content = play(0, &[NewTop { by: 0 }, tick(), SetGrant { by: 0, t: 1, holder: 1, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick(), Two { by: 1, a: 0, b: 1, v: 1 }]);
-    let role = play(0, &[NewTop { by: 0 }, tick(), SetGrant { by: 0, t: 1, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 2 }, tick(), TwoGrants { by: 2, a: 0, b: 1, holder: 1, role: Role::Read }]);
-    let three = play(0, &[NewTop { by: 0 }, NewTop { by: 0 }, tick(), SetGrant { by: 0, t: 1, holder: 1, role: Some(Role::Read) }, SetGrant { by: 0, t: 2, holder: 1, role: Some(Role::Write) }, Sync { from: 0, to: 1 }, tick(), Three { by: 1, a: 0, b: 1, c: 2, v: 1 }]);
-    let honest = play(0, &[New { by: 0, admin: 0, write: true }, tick(), Two { by: 0, a: 0, b: 1, v: 7 }]);
+    let content = play(&[NewTop { by: 0 }, tick(), SetGrant { by: 0, t: 1, holder: 1, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick(), Two { by: 1, a: 0, b: 1, v: 1 }]);
+    let role = play(&[NewTop { by: 0 }, tick(), SetGrant { by: 0, t: 1, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 2 }, tick(), TwoGrants { by: 2, a: 0, b: 1, holder: 1, role: Role::Read }]);
+    let three = play(&[NewTop { by: 0 }, NewTop { by: 0 }, tick(), SetGrant { by: 0, t: 1, holder: 1, role: Some(Role::Read) }, SetGrant { by: 0, t: 2, holder: 1, role: Some(Role::Write) }, Sync { from: 0, to: 1 }, tick(), Three { by: 1, a: 0, b: 1, c: 2, v: 1 }]);
+    let honest = play(&[New { by: 0, admin: 0, write: true }, tick(), Two { by: 0, a: 0, b: 1, v: 7 }]);
     vec![content, role, three, honest]
 }
 
@@ -426,7 +426,7 @@ fn cuts(played: &Played, i: usize) -> Vec<Vec<u8>> {
 fn history_plays_past_a_no_op_write() {
     use Step::*;
     let write = || Three { by: 0, a: 0, b: 1, c: 2, v: 1 };
-    play(0, &[NewTop { by: 0 }, NewTop { by: 0 }, write(), write()]);
+    play(&[NewTop { by: 0 }, NewTop { by: 0 }, write(), write()]);
 }
 
 // spec/commits.md §4: a commit on two synced things, the H part expired with its pages away. It holds
@@ -481,7 +481,7 @@ fn bad_part_every_shape_reads_alike() {
     use Step::*;
     for how in 0..2u8 {
         let tick = || Advance { who: None, ms: 1000 };
-        let played = play(0, &[NewTop { by: 0 }, NewTop { by: 0 }, tick(), BadPart { by: 0, a: 1, b: 2, how }]);
+        let played = play(&[NewTop { by: 0 }, NewTop { by: 0 }, tick(), BadPart { by: 0, a: 1, b: 2, how }]);
         let last = played.packs.len() - 1;
         let (a, b) = (played.things[1], played.things[2]);
         let parts = CommitBlob::decode(&played.packs[last].bytes).unwrap().parts.len();
@@ -687,7 +687,7 @@ fn false_signature_refused_before_linked_lists() {
 #[test]
 fn bad_part_beside_a_waiting_part_alike() {
     use Step::*;
-    let played = play(0, &[New { by: 0, admin: 0, write: true }, New { by: 0, admin: 0, write: true }, Advance { who: None, ms: 1000 }, BadPart { by: 0, a: 1, b: 2, how: 0 }]);
+    let played = play(&[New { by: 0, admin: 0, write: true }, New { by: 0, admin: 0, write: true }, Advance { who: None, ms: 1000 }, BadPart { by: 0, a: 1, b: 2, how: 0 }]);
     let (hidden, last) = (played.base, played.packs.len() - 1);
     let (a, b) = (played.things[1], played.things[2]);
     let ids: std::collections::BTreeSet<_> = played.packs.iter().map(|x| x.id).collect();

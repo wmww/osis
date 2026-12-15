@@ -2878,7 +2878,6 @@ dependencies = [
  "osis-perm",
  "osis-schema",
  "osis-store",
- "osis-vectors",
  "tracing",
 ]
 

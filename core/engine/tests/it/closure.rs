@@ -1147,7 +1147,7 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
         let e = &mut lp.peers[1].engine;
         assert!(!e.closure_holds(&y) && e.core.created(&y).is_some(), "Y's record kept: {}", e.why_kept(&y));
         assert_eq!(e.get(&y, &reg).unwrap(), None, "no content of Y");
-        (crate::judgment::observe(e, &ids), parts_held(e, &ids))
+        (crate::common::observe(e, &ids), parts_held(e, &ids))
     });
     assert_eq!(a, b, "never in the node closure, then once in it");
 }
@@ -1511,7 +1511,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         let pulls = fetch_until_settled(&mut lp, was, &name);
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.get(&w, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("w".into())), "{name}: W reads C");
-        ends.push((name, pulls, crate::judgment::observe(e, &ids), parts_held(e, &ids)));
+        ends.push((name, pulls, crate::common::observe(e, &ids), parts_held(e, &ids)));
     }
     ends
 }

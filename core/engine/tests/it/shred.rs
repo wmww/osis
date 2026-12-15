@@ -758,7 +758,7 @@ fn past_expiry_and_purge_alike(which: Cases) {
         p.tick().unwrap();
         p.reexamine().unwrap();
         let e = &mut p.engine;
-        let got = format!("applied {} pending {:?} stripped {} reads {:?} {:?} {:?} states {:?} {:?} {:?} {:?}", e.commit_ids().contains(&c), e.pending(), e.stripped_count(&c).unwrap(), e.get(&t, &reg).unwrap(), e.get(&t, &list).unwrap(), e.get(&t2, &brief).unwrap(), e.state_bytes(&t, &reg).unwrap(), e.state_bytes(&t, &list).unwrap(), e.state_bytes(&t2, &brief).unwrap(), crate::judgment::observe(e, &ids));
+        let got = format!("applied {} pending {:?} stripped {} reads {:?} {:?} {:?} states {:?} {:?} {:?} {:?}", e.commit_ids().contains(&c), e.pending(), e.stripped_count(&c).unwrap(), e.get(&t, &reg).unwrap(), e.get(&t, &list).unwrap(), e.get(&t2, &brief).unwrap(), e.state_bytes(&t, &reg).unwrap(), e.state_bytes(&t, &list).unwrap(), e.state_bytes(&t2, &brief).unwrap(), crate::common::observe(e, &ids));
         let [kept_secret, kept_brief] = recovered(&mut p, [b"SECRET-R5c", b"BRIEF-R5c"]);
         let gone = !kept_secret && !kept_brief;
         outcomes.lock().unwrap().entry(format!("gone {gone} {got}")).or_insert(format!("restart {restart} k {k} tick {tick} order {order:?}"));

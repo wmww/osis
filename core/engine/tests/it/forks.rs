@@ -11,7 +11,7 @@ use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
 /// Takes the walk's side in every fork `p` detected where it trusts the author or has no side
-/// (pending), as a user choosing it would (the order harness's nodes, `order::deliver_with`);
+/// (pending), as a user choosing it would (the order harness's nodes, `order::deliver`);
 /// how many forks `p` holds. A node's default side is the one it received first, so two arrival orders of one held set may rightly differ
 /// until the sides agree; under the walk's side everywhere (an empty trust set) every order
 /// must judge alike (spec/validity.md §5.1 Trust set).

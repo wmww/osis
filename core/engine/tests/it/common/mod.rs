@@ -623,3 +623,60 @@ pub fn upkeep(e: &mut Engine) {
     e.settle_needs().unwrap();
     e.check_index();
 }
+
+/// What a node holding `ids` shows of them, as a user could see it: each held part's validity (or
+/// its grant write applied in the walk), each touched thing's roster and each touched aspect's read.
+pub fn observe(e: &mut osis_engine::Engine, ids: &std::collections::BTreeSet<CommitId>) -> Vec<(String, String)> {
+    let hex = |c: &CommitId| osis_base::hex::encode(&c.0);
+    let mut held: Vec<(osis_base::Ts, CommitId)> = ids.iter().filter_map(|c| e.header(c).map(|h| (h.ts, *c))).collect();
+    held.sort();
+    let mut out = Vec::new();
+    let mut things = std::collections::BTreeSet::new();
+    let mut aspects = std::collections::BTreeSet::new();
+    for (_, c) in &held {
+        let h = e.header(c).unwrap();
+        for (ai, a) in h.aspects.iter().enumerate() {
+            things.insert(a.tid);
+            aspects.insert((a.tid, a.ak.clone()));
+            // a grant write has no content verdict: it applies in the walk or not (spec/validity.md §1)
+            let valid = match a.ak.as_str() {
+                "roles.0" if e.grant_write_applied(&a.tid, c) => "applied",
+                "roles.0" => "unapplied",
+                _ if e.part_valid(c, ai).unwrap() => "valid",
+                _ => "invalid",
+            };
+            out.push((format!("body {} {} {}", hex(c), a.tid, a.ak.as_str()), valid.to_string()));
+        }
+    }
+    for t in &things {
+        let roster: Vec<String> = e.roster(t).iter().map(|(h, ed)| {
+            let mut s = format!("{h}:{}", role(ed.role));
+            if let Some(u) = ed.until {
+                s += &format!(":until={}", u.0);
+            }
+            if ed.may_grant {
+                s += ":may-grant";
+            }
+            s
+        }).collect();
+        out.push((format!("thing {t}"), format!("roster={}", roster.join(","))));
+    }
+    for (t, a) in &aspects {
+        let read = e.get(t, a).unwrap().map_or("absent".to_string(), |v| hash_hex(&osis_base::encode(&v)));
+        out.push((format!("aspect {t} {}", a.as_str()), format!("read={read}")));
+    }
+    out
+}
+
+fn role(r: Role) -> &'static str {
+    match r {
+        Role::Sync => "sync",
+        Role::Read => "read",
+        Role::Write => "write",
+        Role::Admin => "admin",
+    }
+}
+
+fn hash_hex(b: &[u8]) -> String {
+    osis_base::hex::encode(&osis_base::hash::hash(b))
+}

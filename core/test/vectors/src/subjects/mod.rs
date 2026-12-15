@@ -8,7 +8,6 @@ pub mod cbor;
 pub mod chunker;
 pub mod commit;
 pub mod crdt;
-pub mod judgment;
 pub mod kdf;
 pub mod lan;
 pub mod keys;
