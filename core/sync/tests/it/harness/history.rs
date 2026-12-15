@@ -1,4 +1,4 @@
-//! The reference check (notes/test-properties.md, The reference check and sims): scripted
+//! The reference check (notes/sync-test-harness.md, The reference check): scripted
 //! histories of minting, strongs added and removed, grants to accounts and to things (so chains
 //! occur), lowering, removing, rotating, pairing, removing a node and faults over a few nodes of
 //! fewer accounts; at quiet (`check`) a node reads a thing only as its account's twin, handed every

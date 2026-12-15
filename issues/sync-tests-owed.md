@@ -66,7 +66,15 @@ Names from `git show 28641727e`; each goes through the facade.
 - The rules old sim seeds reached with no small reproducer (member_churn, work_sets, purge_falls_churn, link_race, parts_relay, large_edits), as scenarios, never pinned.
 
 ## Scale
-The sync-shaped scale checks the deletion removed: notes/test-scale.md, Checks to restore (engine-level ones go in core/engine/tests/it; the old ones are in git at 680a85188 core/node/tests/it `scale`, `growth`).
+Sync-shaped counts at n and 10n with no test yet:
+- a write's judgement flat in history at writer and reader, whatever the sources;
+- a role change judging only the units it touches;
+- a first sync into a blind store linear, nothing examined again;
+- a reader behind by many rotations caught up flat in steps (spec/sync-opens.md §6);
+- role entries growing with churn, not with the members each change boxes;
+- cover work per write flat; many idle units costing nothing; a timed wait judging its unit alone;
+- a chat post's cost flat in history and members; a joiner reading each pending commit a few times;
+- a blind store writing a 64-entry log or delete batch in a few durable writes at any size.
 - A removal's copy under a unit (notes/removal.md, Far delivery): bytes a unit stores and a reader fetches per removal at n and 10n listed commits, and that the copy leaves with the last write it judges.
 
 ## Dead public items

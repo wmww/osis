@@ -137,7 +137,7 @@ if [ -n "$plan" ]; then echo "core=${core:-0} gui=${gui:-0} unify=${unify:-0} se
 if [ -n "$om" ] && ! git merge-base --is-ancestor "$om" HEAD; then
   echo "gate: HEAD does not contain origin/main ($(git rev-list --count "HEAD..$om") commits behind): git rebase origin/main" >&2; exit 2
 fi
-# Feature unification is selection-invariant (notes/build-internals.md, Feature unification): after the
+# Feature unification is selection-invariant (notes/build.md, Feature unification): after the
 # whole-workspace build (GUI included), building the default members, or any one member alone,
 # compiles nothing. Before the lints and builds, so a break fails fast: the workspace build is most of
 # the builds' own work, so it costs nothing extra, and it counts as build (left out of `gate`).
@@ -163,7 +163,7 @@ unification_check() {
   [ "$bad" -eq 0 ]
 }
 # system76-scheduler puts any cargo it sees (60 s refresh) and everything it spawns after in
-# SCHED_IDLE: builds then crawl 10-20x beside any test run (notes/build-internals.md, Scheduler)
+# SCHED_IDLE: builds then crawl 10-20x beside any test run (notes/build.md, Scheduler)
 if systemctl is-active --quiet com.system76.Scheduler.service 2>/dev/null; then
   echo "gate: WARNING: system76-scheduler is running; builds here run at idle priority and take many times their cost (notes/build.md)" >&2
 fi

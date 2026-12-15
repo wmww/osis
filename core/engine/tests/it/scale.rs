@@ -3,7 +3,7 @@
 //! and asserts the growth Scale allows: `flat` for a change that costs O(change), `linear` for a
 //! cost that may grow with the data. Counts, never time (notes/principles.md).
 //! The engine, store, crdt and commit layers alone (`osis_engine::local_peer`); sync's checks come
-//! with the new sync (notes/test-scale.md, Checks to restore).
+//! with the new sync (issues/sync-tests-owed.md).
 
 use crate::common::{BIG, GONEMAP, REFS, TEXT, grant, net, new_thing, s, set_grant, grant_write};
 use osis_base::{Ak, Role, Tid, Value};

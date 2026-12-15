@@ -1,95 +1,85 @@
 # Build
-> Summary: Repo layout, task worktrees, the only command forms, the heavy lock, footguns, and what builds should cost.
+> Summary: Worktrees, the only command forms, the heavy lock, footguns, why the profile, features and disk upkeep are as they are, and what builds should cost.
 
-notes/agents/common.md (Building and testing) holds the rules every agent follows; this note adds the mechanics and traps behind them. A cost far past What things should cost means something is broken.
-
-## Layout
-- `core/`: the library crates, in unprefixed directories with prefixed package names (`core/engine` is osis-engine); `core/test/`: test infrastructure (vectors, fuzz, crdt-model, roles-model, tla). `libs/`: what some but not all users of osis want (`libs/chat` osis-chat and `libs/account` osis-account, core; `libs/kit` osis-kit, GUI). `app/`: the GUI app (osis-app; `app/android` osis-android). `schema/`: the first-party schema files. `cli/`: the CLI. Further projects are top-level directories depending only on the `osis` crate.
-- One workspace (one `Cargo.lock`, one `target/`). Core depends on nothing in the GUI.
-- The fuzz crate (core/test/fuzz) is a workspace of its own with its own `Cargo.lock`, which no workspace build refreshes: any dependency change can leave it stale. `tools/locks` checks both lockfiles, `--fix` refreshes the stale ones and commits them. `tools/land` refuses a stale one when the push changes a manifest or lock; `tools/merge-branch gate` fixes it before gating; run it yourself after a dependency change.
+notes/agents/common.md (Building and testing) has the rules every agent follows; this note has the mechanics and traps behind them. Crates and layout: notes/architecture.md.
 
 ## Worktrees
-- **Claim**: `W=$(tools/claim <name>)` from /home/ai/osis starts every job (fetch, base on origin/main, merge driver: its docstring). Never a bare `wt claim`: for a branch that exists locally it checks out the local copy and ignores the base.
-- **Release**: `wt release` inside the worktree, last, in the background: it prunes the target (notes/build-internals.md, Disk).
-- A new worktree builds cold once (about 80 s). Two checkouts sharing a `target/` break: cargo judges freshness by mtime, so one tree reads as fresh with the other's code inside.
+- `W=$(tools/claim <name>)` from /home/ai/osis starts a job, never a bare `wt claim`, which takes a stale local branch as it is. `wt release` inside the worktree ends it.
+- Never share a `target/` between checkouts: cargo judges freshness by mtime, so one tree runs with the other's code inside. Hardlinked seeds and one shared build checkout were tried and fail for the same reason, or because tests read fixtures through a path fixed at compile time.
+- The fuzz crate is a workspace of its own with its own lockfile. After a dependency change run `tools/locks --fix`.
 
 ## Profile and command forms
-One dev profile (notes/build-internals.md, Profile). Every new combination of profile, features, `RUSTFLAGS`, `CARGO_INCREMENTAL` or target dir builds and keeps another full artifact set (a `-p` subset does not), so the forms below are the only ones. Jobs are capped in `~/.cargo/config.toml`, never per command.
-- **The forms**: `cargo test --no-fail-fast` (the default tests: everything not `#[ignore]`); one crate `cargo test -p <crate> --no-fail-fast`; one component `cargo test -p <crate> --test it -- <module>:: <name>...` (filters after `--`: before it cargo takes one and refuses a second); `cargo clippy --all-targets -- -D warnings`; `cargo run --bin sim-sweep`. GUI: `cargo test -p osis-kit -p osis-app --no-fail-fast`, `cargo clippy -p osis-kit -p osis-app -p osis-android --all-targets -- -D warnings`; Android, the one target triple and form (with-ndk sets its own target dir, app/android/target, so it never waits on target/'s lock; about 165 s and 800 CPU-s cold in a new worktree): `app/android/with-ndk aarch64-linux-android cargo clippy -p osis-android --target aarch64-linux-android -- -D warnings`. Properties and by-hand tests by name (notes/testing.md, When tests run).
-- **`--no-fail-fast`** on every multi-binary run: without it cargo stops at the first failing binary (a failing lib skips `it`; an app failure skips kit). `--no-run` builds only.
-- **Filters** are substrings and OR'd, never AND'd, including one before and one after `--`: `--lib m::tests -- --ignored repro_` also runs every ignored test in `m::tests`, `_large` properties included. `--exact <module>::<name>` for exactly one. For AND, `tools/test_names.py [--ignored] BIN FRAG...` lists a built binary's tests holding every fragment, for `--exact`. Never `--test it <filter>` without `-p`: it prints `0 passed` for every other crate's `it`, hiding the one that ran; with several `-p`, their lib tests and crates without an `it` silently do not run.
-- **A property or by-hand test**: `cargo test -p <crate> --test it -- --ignored <name>`. osis-perm's `--ignored paths::` also runs the by-hand `paths::dump::paths_dump_readings`, which panics without `OSIS_DUMP`: add `--skip paths::dump`. Seeds and env vars: notes/test-harnesses.md.
-- **Ignored by cause** (`#[ignore = "<cause>: ..."]`): `tools/ignores.py [--run LOGDIR] PREFIX` lists and runs them by name.
-- **Binaries**: `cargo test -p X` does not build X's `[[bin]]`, so `target/debug/<bin>` may be stale: `cargo run -p X --`. The app: `cargo run -p osis-app -- DIR`.
-- **Networking** (by hand): `tools/heavy --short cargo test --no-fail-fast --tests -- --ignored quic relay lan --skip repro_`. Always filtered: unfiltered it runs every ignored test, and a `repro_` fails by design.
-- **Release builds**: never inside a task (`cargo run --bin roles-model` is the dev profile too). `tools/heavy` refuses `--release`/`--profile` unless `HEAVY_RELEASE=1` (the coordinator's benches), and any build in the main checkout. Memory checks and `cargo bench` are the coordinator's, run alone.
-- **Old vs new**: `tools/bin-at REV OUT ...` (its header) builds REV's test binary (or several, into a directory) in your worktree and copies it to OUT (one test on origin/main: notes/test-harnesses.md, One test on origin/main). It needs a clean tree (wip-commit first); while it builds the tree is REV's, so edit nothing and read your work with `git show`. A new test against an old REV: `--take PATH` or `--patch FILE` (a self-contained probe module applies more often). The branch's tests against a library's old sources: `tools/src-at REV CRATE OUT ...` (REV the merge base), never `git checkout REV -- <crate>/src` by hand (it has dropped uncommitted edits and pulled in sources needing newer siblings). Compare under `tools/icount` (notes/test-harnesses.md, Measuring).
+There is one dev profile. Every new combination of profile, features, `RUSTFLAGS` or target dir builds and keeps another full set of artifacts, so these are the only forms:
+- `cargo test --no-fail-fast` (core's default tests); `cargo test -p <crate> --no-fail-fast`; one module `cargo test -p <crate> --test it -- <module>::`. Without `--no-fail-fast` cargo stops at the first failing binary.
+- `cargo clippy --all-targets -- -D warnings`.
+- GUI: `cargo test -p osis-kit -p osis-app --no-fail-fast`, `cargo clippy -p osis-kit -p osis-app -p osis-android --all-targets -- -D warnings`. Android: `app/android/with-ndk aarch64-linux-android cargo clippy -p osis-android --target aarch64-linux-android -- -D warnings`.
+- A property or by-hand test: `cargo test -p <crate> --test it -- --ignored <name>`. By cause: `tools/ignores.py [--run LOGDIR] PREFIX`.
+- Networking, by hand: `tools/heavy --short cargo test --no-fail-fast --tests -- --ignored quic relay lan --skip repro_`.
+- Old against new: `tools/bin-at REV OUT -p <crate>` builds REV's test binary. `tools/src-at` builds this branch's tests against a crate's old sources. Both need a clean tree and change it while they build: edit nothing.
+- Release builds and benches are the coordinator's, never inside a task.
+
+Filters are substrings joined by OR, and go after `--`. Use `--exact <module>::<name>` for exactly one test, and always name `-p` with `--test it`. `cargo test -p X` does not build X's binaries: use `cargo run -p X --`.
 
 ## Heavy lock
-`tools/heavy` (its docstring) runs a command under the box-wide lock: one all-core run at a time, since two at once each take about twice the wall and together can exceed the box's 30 GB. Its log: notes/build-internals.md, Heavy lock log.
-- **Unlocked**: builds, single-crate test runs (`cargo test -p osis --test it` too), and anything that cannot use every core (a one-seed replay, a one-worker TLC, `tools/icount` at a few threads). Several of those side by side (`xargs -P`, `&` loops) are an all-core run and take a hold, as does one test run of two or more big crates. A shrink is never short-lane work.
-- **A hold runs copies** of what `cargo test`/`cargo run` built at invocation, so later edits don't reach it. Not covered: doctests, files a test reads from the tree at run time, and cargo inside a script, which runs what is on disk when the lock frees: build first and don't edit while it waits. `tools/heavy sh -c '<copied binary> ...'` may be denied by the permission harness; `tools/heavy cargo test` copies the binaries itself.
-- **Gates first**: a gate's hold (`tools/heavy --gate`, gate.sh's) goes ahead of every by-hand hold still waiting, so a by-hand run waits out every gate queued meanwhile. A running hold is never pre-empted, but one made of several runs ends at the first boundary a gate waits at (`tools/mutate.py` between plants under `MUTATE_PER_HOLD`), queueing the rest again. The short lane is unaffected.
-- **Waits are long** (often 10+ min): build first, take the lock only for the run. Batch several runs into one `tools/heavy sh -c '...'` hold, with no `| head` inside. Use `--log FILE`, not a redirect. Options go before the command: `tools/heavy --no-fail-fast cargo test` prints usage and runs nothing.
-- **Not beside your own hold**: your crate tests beside your own search push the hold past its wall limit. Give an exhaustive model search its own hold.
-- **Past its limit** (`heavy`, about 10 min, or `--limit NAME`'s) a hold says so on its stderr and `--log`; a run waiting for the lock prints the holder (command, branch, minutes held, past its limit or not). A by-hand hold past its limit while a gate waits is stopped (SIGTERM, SIGKILL 10 s on) and exits 75 with `heavy: stopped for the gate`: rerun it after the gate, split into runs (one ends at a boundary a gate waits at) or under a limit sized for it.
-- **Short lane** (`--short`): judge by CPU-s, not wall (a roles-model search a README times at 15 s is about 230 CPU-s; a property's gate-size run often about 100: both take a hold). Past its caps (limit `heavy.short`, 4 GB resident) a run is stopped and rerun at once in a hold, so a slightly wrong guess costs little. Not for a command that edits the tree (`tools/mutate.py`), nor a loop of `--short` calls doing one big job.
-- **A quiet hold yields** its lock to a waiting run and is SIGSTOPped if it then grows: wall-clock timeouts inside a stopped run see the stop.
+`tools/heavy CMD...` runs a command alone among all-core runs: two at once each take twice as long and together can exceed the box's memory. `--report` shows recent holds.
+- **No lock**: builds, one crate's test run, anything that cannot use every core. Several of those side by side are an all-core run.
+- Build first: a hold runs a copy of what `cargo test` built at the call, so later edits do not reach it. Batch runs into one hold. Options go before the command; use `--log FILE`, not a redirect.
+- A gate's hold goes first. A by-hand hold past its limit is stopped while a gate waits (exit 75): split it or rerun.
+- `--short` is for runs under about 100 CPU-s. One that passes its cap is rerun in a full hold.
 
 ## Footguns
-**Waiting and exit codes**
-- A foreground call past 120 s moves to the background and its later steps keep running: keep edits out of a call that may run long.
-- Several long runs wanted of one tree (a shrink per seed): start each `tools/heavy cargo test ...` at once, each in the background. Each copies its binary before it queues, so the tree is free to edit; a shell loop running them one after another builds each when the one before ends, from the tree as it is then.
-- `tools/logrun LOG CMD...` is the unpiped form: output to LOG, then its verdict lines and CMD's exit; it exits 1 when a filtered `cargo test` or an `--exact` name ran nothing (a misspelled name). A `| head` ends the call while the binary runs on unseen; a `tail` of a failing differential cuts the panic above its dump.
-- Never nest heredocs: a `python3 - <<'EOF'` whose text holds its own `EOF` line ends there and bash runs the rest. Write longer scripts to a file and run it.
+**Waiting**
+- `tools/logrun LOG CMD...` writes the output to LOG, prints the verdict lines, and fails when a filter matched no test. Do not pipe test runs through `head` or `tail`.
+- Keep edits out of a call that may run long: past two minutes it moves to the background and its later steps still run.
 
 **Runs that test nothing and say ok**
-- A misspelled seed env var, `--ignored --exact` on a test that is not ignored: check for `1 passed` and the printed seed range.
-- libtest captures a passing test's output: an `eprintln!` probe needs `-- --nocapture`.
-- **Proptest**: `.cargo/config.toml`'s `PROPTEST_CASES=32` overrides a test's own `cases:`. A test binary run outside cargo has neither that nor `PROPTEST_DISABLE_FAILURE_PERSISTENCE` and runs 256 cases (`tools/icount`, `tools/cpuprof`, `tools/mutate.py` and `tools/heavy cargo test` set them). Counts move 5-10% between runs: compare with `PROPTEST_RNG_SEED=1` on both sides.
+- A misspelled filter, or `--ignored` on a test that is not: look for `1 passed` and the printed seed range.
+- A probe's `eprintln!` needs `-- --nocapture`.
+- **Proptest**: `.cargo/config.toml` sets `PROPTEST_CASES=32`, over a test's own `cases:`. A binary run outside cargo does 256. Compare counts with `PROPTEST_RNG_SEED=1`.
 
-**Probe variables**
-- A throwaway probe variable is named `OSIS_PROBE_*`, read with `std::env::var_os` (testenv's readers panic on names missing from core/base/testenv-known.txt) and switched off by unsetting it (`env -u`): `X= cmd` still sets it. Policy fails while a probe is left in the sources.
-- testenv-known.txt is in append order: add at the end (a sort rewrites most lines, and the union merge then doubles them). A `tools/bin-at` binary from before a variable's rename refuses its old name: append the old name for the replay, then remove it.
+**Probe variables** are named `OSIS_PROBE_*` and read with `std::env::var_os`. Policy fails while one is left in the sources.
 
 **Editing and building**
-- One cargo command per worktree at a time. A build started while a `cargo test`'s binaries run replaces `deps/it-*` under it; editing under a running build builds the half-edited tree. Wip-commit before a long run, so its results name a commit. For a chain of runs build once (`--no-run` prints the `Executable` path) and run a copy.
-- Scripted edits over-match (a `sed` `.`, a `str.replace` hitting a near-identical block): use the Edit tool, or assert each replacement's count is 1. Renames: notes/build-internals.md, Scripted renames.
-- The workspace denies `clippy::indexing_slicing`, `unwrap_used`, `panic` and more in library code: read `[workspace.lints.clippy]` in Cargo.toml before writing index-heavy library code.
+- One cargo command per worktree at a time: a build replaces test binaries that are running. Commit before a long run.
+- Library code denies `indexing_slicing`, `unwrap_used` and `panic`: read `[workspace.lints.clippy]` first.
+- Scripted edits over-match: assert that each replacement hits once. For a rename, list files holding both words first, search across line breaks, then hunt for leftovers in short forms. TLA junction lists depend on indentation.
+- `git checkout <file>` and `git reset --hard` drop uncommitted work, so commit before each probe. `git add` new files: policy reads the disk, so it passes without them.
 
-**git**
-- Wip-commit right before each probe: `git checkout <file>` and `git reset --hard` drop uncommitted work. Plant faults with `tools/mutate.py`, which refuses a file with uncommitted changes and puts back the text it read on any exit.
-- By hand (`tools/land` rebases itself), rebase with `git fetch origin && git -c rerere.enabled=false rebase origin/main`, unpiped, and read its result; resolve and `rebase --continue` in separate calls. Squashing and landing: notes/agents/worker.md, Landing.
-- `tools/land` ignores untracked files: `git add` each new file (`git commit -a` leaves it out while policy, reading the disk, passes).
+**Machine**
+- No `gdb` or `perf`; `strace`, `tools/icount` and `tools/cpuprof` work.
+- `grep` in agent shells is a shim that rejects bounded repeats and skips ignored files: use `rg` or `command grep`.
+- A flake that depends on load: run a copied binary under `taskset -c 0-1`.
+- A test that overrides `HOME` must set `RUSTUP_HOME` and `CARGO_HOME`.
+- A call mixing an edit, a build and a hold may be denied whole by the permission system: split it.
 
-**Tools**
-- `tools/mutate.py` (docstring: usage, batching): edit nothing while it builds (its plants sit in the source until it restores them; an edit off the planted lines is kept, one on them is saved apart). One mutation per OLD site; a rule read at two sites survives a plant of one: join them with `+`. Several plants in one call, never a shell loop. A single plant leaves the mutant in `deps/` until the next build: rebuild before copying a binary. Read its whole output (rows hold the plant's own `|`: split from the right on ` | `; each row names its sites, FILE:N).
-- `tools/icount -q <module>::` is a substring (`content::` also counts `paths::content::`).
-- `grep` in agent shells is Claude Code's ugrep shim: it rejects bounded repeats and skips gitignored files. Use `rg`, `command grep` or python. Notes with one-line paragraphs print tens of KB per `rg -n` hit: `rg -o '.{0,300}word.{0,300}'`, or Read with offset and limit.
-- `tools/dup_windows.py` prints nothing on a clean run.
-- Test harness traps: notes/test-harnesses.md, Harness footguns.
+## Profile choices
+Workspace crates build at `opt-level = 1` with line tables and `lto = "off"`; dependencies and osis-crypto at 2, without debug info, debug assertions or overflow checks. `split-debuginfo` is off, as its files pile up. Clippy prints `Compiling` for crates with build scripts: that is normal.
 
-**Debugging**
-- No `gdb` or `perf`; `strace`, `tools/icount` and `tools/cpuprof` work (cpuprof symbolizes against the binary as it is now: profile a copied binary). Fixpoint loops carry loop guards (notes/test-harnesses.md, Loop guards). Debug backtraces resolve few frames: find a caller with `#[track_caller]` and `Location::caller()`.
-- A load-dependent flake: pin the test to few cores (`taskset -c 0-1 <copied binary> ...`).
-- A test or script that overrides `HOME` breaks rustup's `rustc`: set `RUSTUP_HOME` and `CARGO_HOME` explicitly (as tools/heavy_test.py does).
+## Feature unification
+Cargo gives a package the union of the features everything in the build asks for. So `-p X` and `--workspace` resolve differently, and build part of the tree twice, unless every crate's features are the same in both. The gate checks this when a manifest changes.
+- Optional features exist only in the GUI. Third-party features go in `[workspace.dependencies]`, the same for every member. Dev-dependencies add none.
+- Where a crate higher up turns on a feature of a shared low dependency, the lowest crate holding it lists that dependency at the workspace's features, unused (osis-base; crdt-model as dev-dependencies; osis-kit for regex-syntax).
+- `[profile.dev.build-override]` keeps build-time units apart from run-time ones by a setting `[profile.dev.package."*"]` leaves unset. Without it a GUI build compiles every osis crate again.
+- Finding an offender: diff `cargo tree -e normal,build,dev --prefix none -f '{p}|{f}'` with `--workspace` and with `-p X`.
 
-**Permissions and scratch**
-- Permission prompts stall unattended agents: stay inside your worktree and scratch dir, use absolute paths instead of `cd` in compound commands; no sudo, network fetches or `git worktree add`. A call mixing an edit, a build and a hold, or using `${X/a/b}`, is denied whole: split it.
-- `mkdir -p` your scratch dir in an earlier call (a redirect into a missing dir ends a background run at once, reported exit 0). At your task's end delete copied binaries, profiles and TLC state dirs (GBs each).
+## Scheduler
+`system76-scheduler` must stay disabled and masked; an OS upgrade can bring it back. It gives cargo and its children idle priority, so builds crawl beside any other work (`ps -eo pid,cls,comm` shows `IDL`). The gate warns.
+
+## Disk
+- `wt release` prunes each target by access time, which needs `relatime`. A warm target is 11 to 15 GB. Past 20 GB delete it: the next build is cold. Delete a `libs/kit/target`: it is dead.
+- A full disk reads as a compile error (`failed to write query cache`): check `df`.
+- At a task's end delete copied binaries, profiles and TLC state directories.
 
 ## What things should cost
-Warm worktree. Compare CPU-s; wall follows load. More than about 3x the CPU-s: stop and find out why. Gate stages: notes/time-limits.md, Limits.
+In a warm worktree; CPU-s, since wall time follows load. More than three times this means something is broken.
 
 | what | expect |
 |---|---|
-| no-op `cargo build` / `cargo test --no-run` | 0.2 s / 0.3 s |
-| one-line edit, `cargo test --no-run`: osis-engine | 30-70 s, about 200 CPU-s |
-| edit osis-base, `cargo build --all-targets` | 40 s, 330-390 CPU-s |
-| clippy after a one-line edit | 3-8 s, then the GUI lint 3 s |
-| clean `cargo build`; then `--all-targets`; first clippy | 82 s; +53 s; +17 s |
-| first GUI build on a built core | 183 s, 1240 CPU-s |
+| no-op `cargo build` | under 1 s |
+| one-line edit, `cargo test --no-run`: osis-engine | about 200 CPU-s |
+| edit osis-base, `cargo build --all-targets` | 330-390 CPU-s |
+| cold `cargo build`, then `--all-targets` | 82 s, then 53 s |
+| first GUI build on a built core | about 1240 CPU-s |
 | `cargo test -p osis --test it` | about 380 CPU-s |
-| `core/test/tla/run.sh <module>` | under 3 min each at one worker (the default; every core inside a `tools/heavy` hold) |
 
-A build's critical path: `cargo test --no-run --timings`. Signs of unravelling: a build on a tree built minutes ago compiles more than the touched crates and their dependents; tool calls lasting exactly 10 minutes; a "wait for X" shell loop; `--jobs`, `--release` or `--features` creeping into commands; normal CPU-s at 10x wall (the scheduler: notes/build-internals.md, Scheduler).
+A build that compiles more than the touched crates and their dependents points at a changed feature, profile or target dir.

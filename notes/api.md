@@ -6,7 +6,7 @@ The rulebook: notes/api-design.md. How it is built: notes/api-implementation.md.
 ## Words
 - Vocabulary is vision/abstract-model.md and notes/terms.md: thing, aspect, reference (strong, weak), tag, holder, actor, role, node, node thing, peer, account, keys and locator. Units are internal and appear in nothing public. Old words left: issues/deprecated-terms.md.
 - `Tid` and `Ak` stay; an aspect key is the whole string. **Ephemeral** is for `+` aspects. "Keep" has three uses, kept apart: a removed holder's copy is retained (`retain_copy`), `keep_alive`, `History::Keep`. History: no promise is the default and unnamed (`history: None`); the delete-on-change mode is named for what it does (`History::PurgeOnReplace`); public docs never say compaction. A role says who may, `sync` where the data goes: `grant` and `share` are separate concepts. A grant's power to grant is `may_grant`.
-- Internals live in doc-hidden `osis::internals` (CLI `inspect`, tests, sim, benches; never the app or chat); generated code uses `osis::generated`. A feature gate is ruled out (notes/build-internals.md, Feature unification).
+- Internals live in doc-hidden `osis::internals` (CLI `inspect`, tests, sim, benches; never the app or chat); generated code uses `osis::generated`. A feature gate is ruled out (notes/build.md, Feature unification).
 
 ## Handle and lifecycle
 - `Osis: Clone + Send + Sync`; clones share one node, which closes with the last handle. `close()` returns `Close::Closed` once nothing of the node is left on any runtime (so the app may shut its runtime down next), or `Close::StillOpen` at once while other user handles exist.
