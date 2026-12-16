@@ -139,14 +139,14 @@ impl Engine {
         let core = &self.core;
         let who = core.tid();
         // the lowerings: a self-removal beside them ends its own hop, so has no span to keep
-        let lowering: Vec<bool> = ops.iter().map(|o| o.actor != Actor::Thing(who)).collect();
+        let lowering: Vec<bool> = ops.iter().map(|o| !core.acts_as(&o.actor)).collect();
         if !lowering.contains(&true) {
             return list;
         }
         // as the lowering will be stamped: after everything held
         let ts = core.peek_ts();
         let none: crate::engine::write::Records<'_> = &|_| None;
-        let key = core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::KeyActorId([0; 32]));
+        let key = core.id.actor().id();
         let tl = core.timelines();
         let (mut classed, base): (Vec<CommitId>, Vec<CommitId>) = list.into_iter().partition(|c| tl.role_commit(c).is_some());
         classed.sort_by_key(|c| (core.ix.commits.get(c).map(|m| m.received), *c));
@@ -266,8 +266,8 @@ pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Actor, Tid)]) -> Lower
             scope.content.entry(m.view.author).or_default().extend(things);
         }
         let below = core.ix.held.reach(&BTreeSet::from([*target]));
-        let authors = match holder {
-            osis_base::Actor::Thing(h) => core.ix.held.upstream(&BTreeSet::from([*h])),
+        let authors: BTreeSet<Tid> = match holder {
+            osis_base::Actor::Thing(_) => core.ix.held.upstream(*holder).iter().filter_map(osis_base::Actor::thing).collect(),
             osis_base::Actor::Key(_) => BTreeSet::from([*target]),
         };
         for author in authors {

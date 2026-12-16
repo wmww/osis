@@ -199,7 +199,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
 
 /// This node's floor on `tid` (spec/keys.md §8, A party's floor): 0 on one never granted without history.
 fn own_floor(core: &Core, tid: &Tid) -> u64 {
-    core.created(tid).and_then(|_| core.epochs(tid)).map_or(0, |e| e.read.own_floor())
+    core.own_floor(tid)
 }
 
 /// Whether held commit `o`'s part on `(tid, ak)` was opened (or, this node's own, written) under

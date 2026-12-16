@@ -80,14 +80,6 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     // joined in place (evicted on rollback), so a join costs O(delta), not a copy of the state
     let k = (*tid, ak.clone());
     tx.core.touch();
-    // `secrets.0` read before: this join's keys read again, with every page holding an entry
-    // of one loaded (a key's other live entries, concurrent puts, sit on pages the join's own
-    // dots do not touch)
-    // (an empty kept decode may be a state that does not decode at all: never patched)
-    let secrets = (ak.as_str() == "secrets.0").then(|| tx.core.flows.secrets_read().held(tid).filter(|(s, _)| **s != Default::default()).map(|(s, g)| (s, g, delta.clone()))).flatten();
-    if secrets.is_some() {
-        tx.ensure_paths(tid, ak, &super::keys::secrets_paths(&delta))?;
-    }
     tx.core.wrote(k.clone());
     let mut st = tx.core.states.get_mut(&k).and_then(Option::take).unwrap_or_default();
     // the reference index: the tids at the join's reach, before and after
@@ -104,16 +96,12 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
         dead.note(&w, &st, &d);
     }
     let roots = roots.map(|(b, d)| (b, crate::retention::compact::roots(ak, &st, &d)));
-    let secrets = secrets.and_then(|(mut read, g, d)| super::keys::secrets_patch(std::sync::Arc::make_mut(&mut read), &d, &st).then_some((read, g)));
     let st = tx.kept(tid, ak, st)?;
     if ch.is_changed() {
         tx.set_state_touched(tid, ak, st, &touch, Shred::No)?;
         crate::engine::refs::note(tx, tid, ak, refs.unwrap_or_default())?;
     } else {
         tx.core.states.insert(k, st);
-    }
-    if let Some((read, g)) = secrets {
-        tx.core.flows.secrets_read().amend(tid, g, read);
     }
     if let Some((b, a)) = roots {
         crate::retention::compact::Trigger::unlinked(tx, tid, ak, &b, &a)?;
@@ -284,7 +272,6 @@ pub(super) fn stream_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &Comm
 #[derive(Default)]
 struct Joins {
     pub changed: BTreeSet<(Tid, Ak)>,
-    pub touched: Touched,
     /// Per valid part joined on an aspect holding a body with a relative bound, the writes its
     /// joins superseded: the bodies they replaced are judged again (`retention::mark_killed`),
     /// after the commit's record.
@@ -358,7 +345,6 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         if !v {
             return Ok(());
         }
-        j.touched.note(&tid, &ak, &f);
         // the oracle world joins whole (`tests_paged`): only the join differs
         #[cfg(test)]
         if tx.core.faults.whole_apply {
@@ -523,7 +509,6 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     let key = [records::CREATED, t.as_bytes()].concat();
     tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()), Shred::No)?;
     tx.core.ix.held.create(rec);
-    tx.core.note_record(t);
     tx.core.update_timelines();
     // judged once the pass that brought it ends (`retention::needed`)
     tx.core.note_arrived(t);
@@ -548,7 +533,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let view = Arc::new(crate::engine::View::of(&h, super::paths::decided(tx.core, &h, &blob.keys)));
     let read = super::PartsRead::of(&h, &parts.whole);
     if h.kind.is_role() {
-        validity::note_required(tx.core, &h, &id, &read);
         validity::add_role_commit(tx.core, &view, &h.path, &id, read.perm());
         held_changed = true;
     }
@@ -565,9 +549,10 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.core.update_timelines();
         tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author), Vec::new(), Some(id), ""), tx.core.mono);
     }
-    filing::index_commit(tx.core, &id, &view, &h);
+    filing::index_commit(tx.core, &id, &view);
     validity::note_addenda(tx.core, &h, &id, &parts.whole);
-    super::keys::note_unmakings(tx, &h, &id, &parts.whole)?;
+    validity::note_role_parts(tx.core, &h, &id, &parts.whole);
+    tx.core.update_timelines();
     let valid = validity::parts_valid(tx.core, &h, &view, &id);
     let missing: BTreeSet<usize> = (0..h.aspects.len()).filter(|ai| !parts.has(*ai)).collect();
     let hold = (0..h.aspects.len()).map(|ai| if missing.contains(&ai) { Hold::Missing(Missing::Plain) } else { Hold::Body }).collect();
@@ -576,7 +561,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     tx.core.index_validity(&id);
     crate::retention::note_requests(tx, &id, &h)?;
 
-    let pend = super::keys::before_join(tx, &h, &id, &read, &valid)?;
     let mut j = joins(tx, &h, &id, blob, &parts, &valid)?;
     {
         let _s = osis_base::costs::span("apply: put_commit");
@@ -590,11 +574,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         crate::retention::stripped_joined(tx, &id, &parts.stripped_joined(), &mut j.changed)?;
         crate::retention::on_late(tx, &id, None, &mut j.changed)?;
     }
-    {
-        let _s = osis_base::costs::span("apply: observe");
-        observe_all(tx, &j)?;
-    }
-    super::keys::after_join(tx, &h, &parts.whole, &valid, pend)?;
     let flipped = rejudged(tx, held_changed)?;
     let changed = j.changed;
     let rosters: BTreeSet<Tid> = if h.kind.is_role() { h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect() } else { BTreeSet::new() };
@@ -644,17 +623,8 @@ fn after_store(tx: &mut Tx<'_>, j: &Joins) {
     }
 }
 
-/// The derived indexes of every aspect the joins changed (`observe_touched`).
-fn observe_all(tx: &mut Tx<'_>, j: &Joins) -> Result<()> {
-    for (tid, ak) in &j.changed {
-        observe_touched(tx, tid, ak, &j.touched)?;
-    }
-    Ok(())
-}
-
 /// Re-judges held deltas when the held set changed or something is stale
-/// (`validity::rejudge_all`), and observes the aspects that flipped; returns them. Until nothing
-/// is stale: observing may make more so (secrets opened move what is judged).
+/// (`validity::rejudge_all`); returns the aspects that flipped. Until nothing is stale.
 pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, Ak)>> {
     let mut all = Vec::new();
     let mut first = held_changed;
@@ -662,19 +632,10 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
         first = false;
         let mut judged = BTreeSet::new();
         let flipped = validity::rejudge_all(tx, true, &mut judged)?;
-        for (tid, ak) in &flipped {
-            observe_state(tx, tid, ak)?;
-        }
-        // roles may have grown: boxes kept out for want of them open now
-        crate::flows::retake(tx)?;
         all.extend(flipped);
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
-        // and a held part whose write epoch turned waiting waits
-        wait_again(tx)?;
     }
-    // a grant of the node's holders held now ends what its own claims gave alone
-    crate::rotation::claimed::settle(tx)?;
     Ok(all)
 }
 
@@ -719,46 +680,6 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
     Ok(())
 }
 
-/// A joined part whose write epoch waits waits (spec/commits.md §4 Apply), whatever held when it
-/// joined: an epoch not known then named nothing the node lacked, and one taken in may wait
-/// again (a keyset body arriving, a lowering it names defeated).
-///
-/// Invariant (convergence): a part joins exactly while the epoch its header names for its
-/// thing does not wait, a function of held data, never of whether the write came before its
-/// epoch's rotation. Inputs: the header, signed by the writer; the epoch's wait, its keyset's
-/// (`rotation::members::set_waiting`). Each such part leaves the state as a copy arriving now
-/// would wait: a held one (`retention::unhold`) with its bytes to the commit's pending copy
-/// (`late_parts`); one dropped as covered or invalid is missing, to be fetched, by its drop
-/// verdict (`retention::drops`): a waiting part keeps its body and is judged only once its wait
-/// ends (spec/history.md §4, spec/commits.md §4), so neither drop holds for it.
-/// Cost: per move of a followed epoch's inputs, the commits naming that epoch.
-fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
-    let mut waits = std::mem::take(&mut tx.core.waits);
-    let core = &*tx.core;
-    let ids = waits.named_due(|t, e| super::named_waits(core, t, e), |k| core.ix.by_named_epoch.of(k).into_iter().copied().collect());
-    tx.core.waits = waits;
-    for id in ids {
-        let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
-        let core = &*tx.core;
-        // content of a kept copy takes nothing and keeps what it holds (`retention::forget::frozen`):
-        // its epochs, gone with the role, hold back none of it
-        let waits = |ai: &usize| m.header.aspects.get(*ai).is_some_and(|a| !crate::retention::forget::frozen(core, &a.tid, &a.ak) && super::epoch_waits(core, &m.header, a).is_some());
-        let waiting: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && waits(ai)).collect();
-        if waiting.is_empty() {
-            continue;
-        }
-        let Some(blob) = tx.get_commit(&id)? else { continue };
-        let mut late = Arc::unwrap_or_clone(blob);
-        late.header = (*m.header).clone();
-        late.parts.retain(|p| waiting.contains(&p.ai));
-        for ai in &waiting {
-            crate::retention::unhold(tx, &id, *ai)?;
-        }
-        super::late_parts(tx, &id, late)?;
-    }
-    Ok(())
-}
-
 /// Joins deltas of an applied commit that arrived later (spec/commits.md §4). Late creation
 /// records and grant writes reach perm as on apply (a certificate copy may bring a commit's
 /// `roles.0` delta after its `created.0` one), and held deltas are re-judged.
@@ -792,14 +713,16 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     // role another part needs (`validity::add_role_commit`)
     let perm = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| osis_schema::core_types::is_role_class(a.ak.as_str())));
     validity::note_addenda(tx.core, &h, id, &parts.whole);
-    super::keys::note_unmakings(tx, &h, id, &parts.whole)?;
-    let (held, n) = with_held(tx, &h, id, &parts)?;
+    validity::note_role_parts(tx.core, &h, id, &parts.whole);
+    // perm reads a role commit's parts together
+    let mut held = parts.whole.clone();
+    if h.kind.is_role() {
+        held.extend(super::held_parts_at(tx, id, &|ai| !parts.has(ai))?);
+    }
     let read = super::PartsRead::of(&h, &held);
     if h.kind.is_role() {
-        held_changed |= judge_late(tx, &h, id, &parts, &read, &mut meta);
+        held_changed |= judge_late(tx, &h, id, &parts, &mut meta);
     }
-    let with_keys = read.first(n);
-    let pend = super::keys::before_join(tx, &h, id, &with_keys, meta.valid())?;
     let mut j = joins(tx, &h, id, merged, &parts, meta.valid())?;
     // the record's `node/perm` row: the commit's held parts read, also its grant writes again
     let perm_parts = h.kind.is_role().then(|| read.perm());
@@ -815,8 +738,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
         validity::add_role_commit(tx.core, &meta.view, &meta.header.path, id, all);
         held_changed = true;
     }
-    observe_all(tx, &j)?;
-    super::keys::after_join(tx, &h, with_keys.all(), meta.valid(), pend)?;
     let flipped = rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §14 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
@@ -845,11 +766,9 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     crate::retention::memory::forget_if_spent(tx, id)
 }
 
-/// The late parts of role commit `id` judged on arrival, with the roles their `secrets.0` and
-/// `keys.0` deltas need noted: what that judged holds for their join; other aspects' flips go
-/// through the re-judge (`invalidated`, `revalidated`). Whether a late part's validity changed (`meta` updated).
-fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, all: &super::PartsRead<'_>, meta: &mut Meta) -> bool {
-    validity::note_required(tx.core, h, id, all);
+/// The late parts of role commit `id` judged on arrival. Whether a late part's validity changed
+/// (`meta` updated).
+fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &mut Meta) -> bool {
     tx.core.update_timelines();
     let mut flipped = false;
     for ai in parts.ais() {
@@ -867,150 +786,6 @@ fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, all: &s
         tx.core.index_validity(id);
     }
     flipped
-}
-
-/// The late parts of commit `id` and, for a role commit, its other held parts (`judge_late`
-/// judges with them), with the count of those its join applies with (`before_join`, first): the
-/// late parts and, for a plain role commit, the held `keys.0` parts of the things of its late
-/// `secrets.0` parts and the held `secrets.0` parts of those of its late `keys.0` parts: late
-/// `secrets.0` parts establish epochs like the first ones, with the commit's `keys.0`. The
-/// keysets "before" are the current `keys.0` state, which already holds this commit's `keys.0`
-/// when that part joined earlier: an approximation like `revalidated`'s (a keyset the commit
-/// replaced is no longer known; its removed keys come from the index of held keyed entries, and
-/// a write whose removed keys are unknown waits as usual). A late `keys.0` part likewise applies
-/// the held `secrets.0` of its thing again: applied without the keyset (a role commit applies
-/// from any held part), they made no rotation.
-fn with_held(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts) -> Result<(Vec<(usize, Decoded)>, usize)> {
-    let mut out = parts.whole.clone();
-    if !h.kind.is_role() {
-        let n = out.len();
-        return Ok((out, n));
-    }
-    let late = parts.ais();
-    let late_on = |ak: &str| -> BTreeSet<Tid> { late.iter().filter_map(|ai| h.aspects.get(*ai)).filter(|a| a.ak.as_str() == ak).map(|a| a.tid).collect() };
-    let (late_secrets, late_keys) = (late_on("secrets.0"), late_on("keys.0"));
-    let want = |ai: usize| {
-        h.kind == osis_commit::Kind::Role
-            && h.aspects.get(ai).is_some_and(|a| match a.ak.as_str() {
-                "keys.0" => late_secrets.contains(&a.tid),
-                "secrets.0" => late_keys.contains(&a.tid),
-                _ => false,
-            })
-    };
-    let (with, rest): (Vec<_>, Vec<_>) = super::held_parts_at(tx, id, &|ai| !parts.has(ai))?.into_iter().partition(|(ai, _)| want(*ai));
-    out.extend(with);
-    let n = out.len();
-    out.extend(rest);
-    Ok((out, n))
-}
-
-/// What a commit's joins touched, per aspect: the `secrets.0` entries (`None`: anything may have
-/// changed, read the whole state).
-#[derive(Default)]
-pub(super) struct Touched(std::collections::BTreeMap<(Tid, Ak), Option<Seen>>);
-
-enum Seen {
-    /// Keys of the box and history-box entries.
-    Secrets(Vec<Value>, Vec<Value>),
-}
-
-impl Touched {
-    pub(super) fn note(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) {
-        if ak.as_str() != "secrets.0" {
-            return;
-        }
-        let keys = crate::engine::secrets::touched_keys(f);
-        match (self.0.entry((*tid, ak.clone())).or_insert_with(|| Some(Seen::Secrets(Vec::new(), Vec::new()))), keys) {
-            (Some(Seen::Secrets(b0, h0)), Some((b, h))) => {
-                b0.extend(b);
-                h0.extend(h);
-            }
-            (slot, _) => *slot = None,
-        }
-    }
-}
-
-/// `observe_state`, reading only the touched `secrets.0` entries where known.
-fn observe_touched(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, touched: &Touched) -> Result<()> {
-    match touched.0.get(&(*tid, ak.clone())) {
-        Some(Some(Seen::Secrets(boxes, history))) => observe_secrets_keys(tx, tid, boxes, history),
-        _ => observe_state(tx, tid, ak),
-    }
-}
-
-/// What the `secrets.0` entries keyed `boxes` and `history` of `thing` hold (and the history chain
-/// they reach) teaches this node: O(those entries), not O(boxes). Whether anything was learned.
-pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: &[Value]) -> Result<bool> {
-    let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
-    // the boxes keyed so, and the history boxes (their chain is followed in memory)
-    use osis_crdt::PathSeg;
-    let mut paths: Vec<Vec<PathSeg>> = boxes.iter().flat_map(|k| [0, crate::flows::READERS].map(|f| vec![PathSeg::Field(f), PathSeg::Key(k.clone())])).collect();
-    paths.push(vec![PathSeg::Field(1)]);
-    tx.ensure_paths(thing, &ak, &paths)?;
-    let k = (*thing, ak);
-    // taken out of the cache while the core learns from it, then put back
-    let Some(st) = tx.core.states.get_mut(&k).and_then(Option::take) else {
-        crate::apply::keys::note_boxed(tx.core, thing, None, Some(boxes));
-        return Ok(false);
-    };
-    tx.core.touch();
-    crate::apply::keys::note_boxed(tx.core, thing, Some(&st), Some(boxes));
-    // what it holds for reading only while its role is undecided is what the whole state gives
-    // (a box gone from it gives nothing): read whole
-    if tx.core.ix.secrets.get(thing).is_some_and(|e| e.holds_undecided()) {
-        tx.core.states.insert(k, Some(st));
-        let s = crate::flows::secrets_in(tx, thing)?;
-        let alts = crate::flows::secrets_alts(tx, thing)?;
-        return Ok(tx.core.ingest_secrets(thing, &s, crate::engine::secrets::SecretsRead::State, &alts));
-    }
-    let learned = tx.core.ingest_keyed(thing, &st, boxes, history);
-    tx.core.states.insert(k, Some(st));
-    Ok(learned)
-}
-
-/// `ingest_secrets_keys`, reopening the boxes sealed to `thing`.
-fn observe_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: &[Value]) -> Result<()> {
-    if ingest_secrets_keys(tx, thing, boxes, history)? {
-        // boxes sealed to this thing elsewhere open now (role flows hook)
-        crate::flows::reopen_from(tx, *thing)?;
-    }
-    #[cfg(test)]
-    if tx.core.faults.check_ingest {
-        // the whole state's ingestion learns nothing the entries' did not
-        let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
-        let before = tx.core.ix.secrets.get(thing).cloned();
-        let st = tx.state(thing, &ak)?.cloned();
-        let alts = st.as_ref().map(crate::engine::secrets::secrets_alts_of).unwrap_or_default();
-        if let Some(s) = st.as_ref().and_then(Fragment::read).as_ref().and_then(crate::engine::secrets::secrets_value)
-            && tx.core.ingest_secrets(thing, &s, crate::engine::secrets::SecretsRead::State, &alts)
-        {
-            match before {
-                Some(b) => tx.core.ix.secrets.insert(*thing, b),
-                None => tx.core.ix.secrets.remove(thing),
-            };
-            return Err(Error::Misuse("per-entry secrets.0 ingestion missed what the whole state holds"));
-        }
-    }
-    Ok(())
-}
-
-/// Keeps the indexes derived from states current: secrets opened from `secrets.0`.
-pub(crate) fn observe_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    match ak.as_str() {
-        // no state (every delta stripped) holds no live entry
-        "secrets.0" => {
-            super::keys::refresh_boxed(tx, tid)?;
-            crate::flows::observe_secrets(tx, tid).map(drop)
-        }
-        // the step keys and the actor mark are the states' (spec/crypto.md §3)
-        "keys.0" => {
-            let t = std::iter::once(*tid).collect();
-            super::keys::refresh_intro(tx, &t)?;
-            super::keys::refresh_keys_state(tx, &t)
-        }
-        "actor.0" => super::keys::refresh_actor(tx, &std::iter::once(*tid).collect()),
-        _ => Ok(()),
-    }
 }
 
 /// Debug builds, at the end of every transaction (notes/test-harnesses.md, Rebuild check): each

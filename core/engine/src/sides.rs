@@ -814,7 +814,7 @@ impl crate::engine::State {
     /// or on a side of the forks reaching it (`side_role`; a node keeping `target` in a blind store
     /// takes no side). Another's roster is not its to show.
     pub fn shows_fork(&self, target: &Tid) -> bool {
-        crate::rotation::role_here_in(self, self.timelines(), target).max(self.side_role(target)) >= Some(osis_base::Role::Read)
+        self.role_here_in(self.timelines(), target).max(self.side_role(target)) >= Some(osis_base::Role::Read)
     }
 
     /// A walk per side of `forks` (layer 1 of the view, `Readings`): per assignment of trust
@@ -843,21 +843,26 @@ impl crate::engine::State {
                 if forks.iter().zip(&a).any(|((w, _, _), t)| *t && !tl.is_applied(w)) {
                     continue;
                 }
-                let keyless = Arc::new(crate::rotation::members::keyless_in(&tl));
-                out.push(SideWalk { trust: a, tl, keyless });
+                out.push(SideWalk { trust: a, tl });
             }
             Arc::new(out)
         })
     }
 
-    /// The best role a side of the forks reaching `a` gives this node there
-    /// (`rotation::role_here_in` on each side's walk); none where no fork reaches `a`.
+    /// Whether some side of the forks reaching `a` applies end `c` on it.
+    pub(crate) fn sides_stand(&self, a: &Tid, c: &CommitId) -> bool {
+        let forks = self.forks_reaching(a);
+        !forks.is_empty() && self.side_walks(&forks).iter().any(|w| w.tl.end(c, &[]) == Some(true))
+    }
+
+    /// The best role a side of the forks reaching `a` gives this node there (`State::role_here_in` on each
+    /// side's walk); none where no fork reaches `a`.
     pub(crate) fn side_role(&self, a: &Tid) -> Option<osis_base::Role> {
         let forks = self.forks_reaching(a);
         if forks.is_empty() {
             return None;
         }
-        self.fork_views.side_roles.get(a, || self.side_walks(&forks).iter().filter_map(|w| crate::rotation::role_here_in(self, w, a)).max())
+        self.fork_views.side_roles.get(a, || self.side_walks(&forks).iter().filter_map(|w| self.role_here_in(w, a)).max())
     }
 }
 

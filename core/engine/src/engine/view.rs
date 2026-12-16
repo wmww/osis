@@ -102,7 +102,7 @@ impl View {
     }
 
     /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
-    pub fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub fn roster(&self, thing: &Tid) -> BTreeMap<osis_base::Actor, Grant> {
         self.judged(|st| st.roster(thing))
     }
 
@@ -116,13 +116,6 @@ impl View {
     pub fn changed(&self, tid: &Tid) -> Option<crate::Creation> {
         self.0.st.changed(tid)
     }
-
-    /// The epochs this node holds for `tid` (`Engine::epochs`).
-    pub fn epochs(&self, tid: &Tid) -> Option<Arc<osis_keys::ThingEpochs>> {
-        self.judged(|st| st.held_epochs(tid))
-    }
-
-
 
     /// The value of `(tid, ak)` (`Engine::get_within`): at most `max` bytes of the state loaded.
     pub fn get_within(&self, tid: &Tid, ak: &Ak, max: Option<usize>) -> Result<Option<Value>> {

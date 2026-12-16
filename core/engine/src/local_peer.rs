@@ -1766,7 +1766,7 @@ impl Engine {
     /// What a new node shows the pairing node: its node thing's public key record.
     pub fn node_keys(&mut self) -> Result<osis_blob::Certificates> {
         let me = self.core.tid();
-        self.holder_keys(&me)
+        self.entry_actors(&me)
     }
 
     /// Pairs node thing `node`, shown by `keys` (`node_keys`), into account `a` at `role`: its
@@ -1780,13 +1780,13 @@ impl Engine {
         self.grant_shown(a, node, keys, &osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None })
     }
 
-    /// Grants `holder`, whose keys were shown by hand (`holder_keys` at its node), `grant` on
+    /// Grants `holder`, whose keys were shown by hand (`entry_actors` at its node), `grant` on
     /// `t`, as `osis::Osis::grant_keys` does: the keys and the grant naming their thing are
     /// taken inside one pass, judged together once it returns (spec/history.md §12 Judged at
     /// the end of the pass). `BadInput` unless `keys` show `holder`'s keys.
     pub fn grant_shown(&mut self, t: &Tid, holder: &Tid, keys: &osis_blob::Certificates, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
         let p = self.open_pass();
-        let r = self.take_holder_keys(holder, keys, None).and_then(|_| self.current_keys(holder)).and_then(|k| match k.is_empty() {
+        let r = self.take_entry_actors(holder, keys, None).and_then(|_| self.current_keys(holder)).and_then(|k| match k.is_empty() {
             true => Err(crate::error::Error::BadInput("the keys shown are not the holder's")),
             false => self.grant(t, holder, grant),
         });

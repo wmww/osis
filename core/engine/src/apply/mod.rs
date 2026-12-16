@@ -183,39 +183,17 @@ pub(crate) struct Streamed {
     pub gives: Option<crate::engine::Gives>,
 }
 
-/// A commit's decoded parts, with what is read of them, each read once on first ask: each
-/// `keys.0` part's keysets (`keys::KeysBody`) and perm's reading of its `roles.0` parts
-/// (`validity::PermParts`, also its record's `node/perm` row). A part may come as several
-/// deltas (pages of one rotation): each entry is read alone.
+/// A commit's decoded parts with perm's reading of its `roles.0` parts (`validity::PermParts`, also its
+/// record's `node/perm` row), read once on first ask.
 pub(crate) struct PartsRead<'a> {
     h: &'a Header,
     parts: &'a [(usize, Decoded)],
-    keys: Cow<'a, [OnceCell<keys::KeysBody>]>,
     perm: OnceCell<validity::PermParts>,
 }
 
 impl<'a> PartsRead<'a> {
     pub(crate) fn of(h: &'a Header, parts: &'a [(usize, Decoded)]) -> Self {
-        PartsRead { h, parts, keys: parts.iter().map(|_| OnceCell::new()).collect(), perm: OnceCell::new() }
-    }
-
-    /// The first `n` parts, sharing what is read of their `keys.0` parts.
-    pub(crate) fn first(&self, n: usize) -> PartsRead<'_> {
-        PartsRead { h: self.h, parts: self.parts.get(..n).unwrap_or(self.parts), keys: Cow::Borrowed(self.keys.get(..n).unwrap_or(&self.keys)), perm: OnceCell::new() }
-    }
-
-    /// The parts: part index and decoded delta or snapshot.
-    pub(crate) fn all(&self) -> &'a [(usize, Decoded)] {
-        self.parts
-    }
-
-    /// Entry `i` of the parts read, if it is a `keys.0` part.
-    pub(crate) fn keys(&self, i: usize) -> Option<&keys::KeysBody> {
-        let (ai, d) = self.parts.get(i)?;
-        if !self.h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") {
-            return None;
-        }
-        Some(self.keys.get(i)?.get_or_init(|| keys::KeysBody::of(d.fragment())))
+        PartsRead { h, parts, perm: OnceCell::new() }
     }
 
     /// What perm's adaptation reads of the `roles.0` parts.
@@ -918,129 +896,9 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     }
     if rules && let Judged::Whole(part) = &judged {
         validity::check_holders_parts(h, id, std::slice::from_ref(part))?;
-        keys::check_keysets(h, part)?;
+        crate::keys::check_part(h, part)?;
     }
     Ok(judged)
-}
-
-/// The fault of part `p`, waiting for its write epoch, where it is bad input (`judge_part`)
-/// with its pages held: that verdict reads its bytes alone, never what it waits for, so it is
-/// judged on arrival. Else it waits, its decoding not kept (judged again when the wait ends).
-///
-/// Invariant (spec/commits.md §4 Judged alone, Apply's order independence): whether a commit is
-/// refused as bad input, or applies its header with its parts waiting, is the same whether or not
-/// a part's wait has started: a part judged before its epoch waits is refused as bad then, so it
-/// is refused as bad also while it waits.
-fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, record: &dyn Fn(&Tid) -> Option<CreationRecord>, rules: bool, interner: &mut Interner) -> Result<Option<Error>> {
-    let Some(a) = h.aspects.get(p.ai) else { return Err(Error::BadInput("part index")) };
-    let Some(dedup) = record(&a.tid).map(|r| dedup_secret(r.nonce())) else { return Ok(None) };
-    // its pages not all held: judged when they are, as a part waiting for pages
-    if walks::waits(&tx.core.st, id, walks::Slot::Part(p.ai)) {
-        return Ok(None);
-    }
-    match tx.step(Step::Part, |tx| judge_part(tx, h, id, p, a, &dedup, rules, interner)) {
-        Err(e) if e.class() == ErrorClass::BadInput => Ok(Some(e)),
-        Ok(_) => Ok(None),
-        Err(e) if e.class() == ErrorClass::Parked => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-/// Whether the write epoch commit `h` names for the thing of its part `a` waits here
-/// (spec/commits.md §4 Apply, spec/keys.md §9 Taken in for writes): a content part is taken in
-/// only with the epoch it names. Its wait never holds back its verdict: a part judged invalid is
-/// dropped whatever epoch it names (`retention::drops_invalid`), roles being read before keys
-/// (notes/forks-principle.md, The idea). A `created.0` part never waits: a record proves itself
-/// by its hash (a record blob brings it under no epoch).
-///
-/// Invariant (security, convergence): a part waits exactly while the epoch its header names for
-/// its thing (spec/wire.md §4 field 6: the random or frozen epoch atop its derivation list, of the
-/// list's last thing, the list each hop's mint admin) is not taken in (`RoleEpochs::settle_taken`)
-/// or the list is not the record chain's, a function of held data: the header is the writer's,
-/// signed. An epoch this node does not know is not taken in, a made-up one included, so no box,
-/// list, history entry or snapshot record lets in a write under an epoch no held valid rotation
-/// commit makes. A reader outside the mint admin judges the epoch by the mint admin's rotation
-/// commit, held as a certificate: a derived epoch of the thing itself would name nothing it can
-/// tie to one (its nonce comes from its secret, spec/crypto.md §3). A part joined
-/// so waits again once its epoch is not taken in (`atomic::wait_again`). No part counts toward
-/// letting itself in: what takes an epoch in reads role parts and records, which wait for no
-/// epoch, and validity reads grant writes alone. Who writes the inputs: any writer names any
-/// epoch (the header is its claim); a `created.0` part is exactly one minting or bad input,
-/// so nothing but a record passes the wait so. A role commit's parts wait on no epoch: rotating
-/// needs no secret (spec/commits.md §4 Apply). The named epoch, with its thing, where it waits.
-pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
-    epoch_waits_minting(core, h, a, &|t| core.created(t).cloned())
-}
-
-/// `epoch_waits` for a commit not applied, `record` giving the records it carries too: a thing it
-/// mints has its epochs derived from its mint admin's (spec/keys.md §3 Derived epochs).
-fn epoch_waits_minting(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<(Tid, osis_crypto::Epoch)> {
-    if h.kind.is_role() || a.ak.as_str() == osis_commit::retention::CREATED {
-        return None;
-    }
-    // named as the epoch atop its derivation list, of the list's last thing (`write::write_epoch`),
-    // the list each hop's mint admin up the record chain
-    let w = h.epoch_of(&a.tid)?;
-    let chained = w.chain.iter().try_fold(a.tid, |t, m| (record(&t).and_then(|r| r.mint_admin()) == Some(*m)).then_some(*m)).is_some();
-    let view = |t: &Tid| core.epochs(t).or_else(|| minted_epochs(core, record, t, osis_base::format::MAX_CHAIN_DEPTH).map(std::sync::Arc::new));
-    let mint_admin = |t: &Tid| record(t).and_then(|r| r.mint_admin());
-    let k = (a.tid, w.epoch);
-    let root = (*w.chain.last().unwrap_or(&a.tid), w.epoch);
-    // every view on the list held, the walk is the held views' alone: kept (`State::taken_roots`)
-    let held = core.epochs(&a.tid).is_some() && w.chain.iter().all(|m| core.created(m).is_some()) && core.created(&a.tid).is_some();
-    let taken = if held { core.taken_roots(&a.tid).contains(&root) } else { taken_roots(&view, &mint_admin, &a.tid).contains(&root) };
-    (!chained || !(taken || root.0 != a.tid && keyed_taken(core, &root.0, &root.1))).then_some(k)
-}
-
-/// Where each read epoch of `t` taken in for writes (`EpochInfo::taken`) ends, followed hop by
-/// hop up the mint admins while it derives from theirs (`EpochInfo::derived`): a write naming one
-/// of these atop its derivation list is taken in by it. Judged from `t`'s view, whose derived
-/// epochs are taken in where their epoch of the mint admin is (`root_taken`) or derived here, so
-/// it needs no view of the things above that this node does not hold. O(the taken epochs times
-/// the list's depth).
-pub(crate) fn taken_roots(view: &dyn Fn(&Tid) -> Option<std::sync::Arc<osis_keys::ThingEpochs>>, mint_admin: &dyn Fn(&Tid) -> Option<Tid>, t: &Tid) -> BTreeSet<(Tid, osis_crypto::Epoch)> {
-    let Some(v) = view(t) else { return BTreeSet::new() };
-    v.read.epochs().filter(|(_, i)| i.taken).filter_map(|(e, i)| {
-        // scale checks: walked once per change of the views it reads (`State::taken_roots`)
-        osis_base::costs::count("epochs: taken walked", 1);
-        let (mut x, mut e, mut d) = (*t, *e, i.derived);
-        for _ in 0..osis_base::format::MAX_CHAIN_DEPTH {
-            let Some(up) = d.filter(|_| !i.is_frozen() || x != *t) else { break };
-            let m = mint_admin(&x)?;
-            (x, e) = (m, up);
-            d = view(&x).and_then(|w| w.read.get(&e).and_then(|j| j.derived.filter(|_| !j.is_frozen())));
-        }
-        Some((x, e))
-    }).collect()
-}
-
-/// The epochs of thing `t` whose record `record` carries and this node has not applied: derived
-/// from its mint admin's, down the chain of such things.
-fn minted_epochs(core: &crate::engine::State, record: &dyn Fn(&Tid) -> Option<CreationRecord>, t: &Tid, depth: usize) -> Option<osis_keys::ThingEpochs> {
-    let m = record(t)?.mint_admin()?;
-    let base = match core.epochs(&m) {
-        Some(b) => (*b).clone(),
-        None => minted_epochs(core, record, &m, depth.checked_sub(1)?)?,
-    };
-    let mut v = osis_keys::ThingEpochs::derived(&base, t);
-    v.settle_taken();
-    Some(v)
-}
-
-/// Whether read epoch `e` of `t` is not taken in for writes here (`EpochInfo::taken`, spec/keys.md
-/// §9), so a write naming it waits (`epoch_waits`).
-pub(crate) fn named_waits(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    !(core.epochs(t).is_some_and(|v| v.read.get(e).is_some_and(|i| i.taken)) || taken_naming_any(core, t, e))
-}
-
-/// Whether read epoch `e` of `t`, a thing up a write's derivation list, is taken in for writes:
-/// by `t`'s view, or where this node holds none, by its held keysets judged as a view
-/// (`State::keyset_view`).
-fn keyed_taken(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    match core.epochs(t) {
-        Some(v) if v.read.get(e).is_some() => v.read.get(e).is_some_and(|i| i.taken),
-        _ => core.keyset_view(t).read.get(e).is_some_and(|i| i.taken),
-    }
 }
 
 /// Whether a write on `t` naming `e` atop a derivation list not at hand is taken in: by any

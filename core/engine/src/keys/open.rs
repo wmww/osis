@@ -68,9 +68,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             return Ok(any);
         }
         for t in due {
-            let core = &*tx.core;
             let mut fx = std::mem::replace(&mut tx.core.duties.opens, Duties::opens());
-            let moved = fx.settle(&t, || core.st.may_open(&t));
+            let moved = fx.settle(&t, || tx.core.st.may_open(&t));
             tx.core.duties.opens = fx;
             if let Some((_, commits)) = moved {
                 any |= open(tx, &t, &commits)?;
@@ -81,7 +80,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
 
 /// `settle` over every thing a held role commit says keys of: an open's.
 pub(crate) fn open_all(tx: &mut Tx<'_>) -> Result<bool> {
-    let all: BTreeSet<Tid> = tx.core.ix.said.by().keys().map(|k| k.0).collect();
+    let all: BTreeSet<Tid> = tx.core.ix.said.by().keys().copied().collect();
     all.into_iter().for_each(|t| tx.core.duties.opens.want(t));
     settle(tx)
 }

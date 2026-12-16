@@ -510,7 +510,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             hold.push(super::Hold::stored(ai, &mut head, p & 32 != 0));
         }
         let view = Arc::new(super::View::of(&header, paths));
-        super::filing::index_commit(tx.core, &id, &view, &header);
+        super::filing::index_commit(tx.core, &id, &view);
         let mut m = Meta::of(view, header, head.received, head.origin, head.repair.clone(), head.signed, valid, hold);
         m.set_rights(rights);
         tx.core.put_meta(id, m);

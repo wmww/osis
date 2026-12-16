@@ -20,7 +20,7 @@ use crate::engine::{Indexes, thing_run};
 use osis_base::{Actor, CommitId, KeyId, Tid, Value};
 use osis_crdt::{Encoding, Fragment, SlotRef};
 use osis_crypto::{ReadKey, Secret32};
-use osis_schema::Codec;
+use osis_schema::{Codec, RawKey};
 use osis_schema::core_types::{self as ct, BoxKey, Keys, Secrets};
 use std::collections::BTreeSet;
 
@@ -97,8 +97,8 @@ fn added(f: &Fragment) -> Option<Value> {
         let Some(SlotRef::Frag(Fragment::Map(m))) = st.field(id).filter(|x| !x.has_reset()).and_then(|x| x.slot(Encoding::Map)) else { return None };
         let mut seen = BTreeSet::new();
         for (_, reset, k, v) in m.entries() {
-            let (None, Some(k), Some(_)) = (reset, k.and_then(Fragment::read), v) else { return None };
-            if !seen.insert(k) {
+            let (None, Some(k), Some(_)) = (reset, k, v) else { return None };
+            if !seen.insert(k.clone()) {
                 return None;
             }
         }
@@ -114,6 +114,21 @@ pub(crate) fn keys_body(f: &Fragment) -> Option<Keys> {
 /// A `secrets.0` delta as what it adds; `None`: bad input.
 pub(crate) fn secrets_body(f: &Fragment) -> Option<Secrets> {
     ct::SECRETS.decode(&added(f)?).ok()
+}
+
+/// Refuses a `keys.0` or `secrets.0` part that breaks a rule of its layout or does more than add
+/// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is
+/// `State::parts_agree`'s.
+pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit::Decoded)) -> crate::error::Result<()> {
+    let (Some(a), Some(r)) = (h.aspects.get(*ai), &h.role) else { return Ok(()) };
+    match a.ak.as_str() {
+        "keys.0" => {
+            let keys = keys_body(d.fragment()).ok_or(crate::error::Error::BadInput("keys.0 does more than add"))?;
+            Ok(osis_keys::well_formed(&a.tid, &r.supersedes, &keys, None)?)
+        }
+        "secrets.0" => secrets_body(d.fragment()).map(drop).ok_or(crate::error::Error::BadInput("secrets.0 does more than add")),
+        _ => Ok(()),
+    }
 }
 
 /// Notes what the parts `bodies` (by AK) of role commit `id` on `thing` say.

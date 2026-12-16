@@ -48,8 +48,6 @@ pub mod write;
 
 #[doc(hidden)]
 pub use testing::{CommitDigest, IndexDigest, IndexField};
-#[doc(hidden)]
-pub use secrets::HandSecrets;
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub use explain::Row;
@@ -69,7 +67,6 @@ use osis_commit::{CommitBlob, Form, Header};
 use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRngCore, SeededRng};
-use osis_keys::ThingEpochs;
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
 use osis_perm::Point;
 use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
@@ -421,7 +418,7 @@ pub struct Indexes {
     pub forgotten_names: Facts<crate::retention::names::Names>,
     /// Per key, the content commits with a held section under it (spec/wire.md §4): what keeps a key that
     /// does not count (spec/keys.md §9).
-    pub writes_at: Sole<filing::Filing, JSetMap<(Tid, KeyId), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
+    pub writes_at: Sole<filing::Filing, JSetMap<(Tid, osis_base::KeyId), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
     /// Where a later memory part finds what it supersedes.
     pub supersedable: crate::retention::memory::Supersedable = apart,
     /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
@@ -511,9 +508,9 @@ pub struct Indexes {
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,
     /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
     /// it).
-    pub holder_keys: JMap<(Tid, Dot), (osis_base::Actor, CommitId)>,
+    pub entry_actors: JMap<(Tid, Dot), (osis_base::Actor, CommitId)>,
     /// Per held role commit, the held role commits creating the entries its resets name
-    /// (`holder_keys`): what its grant writes are read through (`validity::note_reads`).
+    /// (`entry_actors`): what its grant writes are read through (`validity::note_reads`).
     pub reads_from: JSetMap<CommitId, CommitId>,
     /// `reads_from` the other way: per held role commit, those reading through its entries.
     pub read_by: JSetMap<CommitId, CommitId>,

@@ -74,6 +74,24 @@ pub(crate) fn owe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>,
     Ok(())
 }
 
+/// Granted without history on `t` (spec/keys.md §11): this node owes a snapshot of each content aspect
+/// with a state of `t`, and of every thing whose key derives from `t`'s, covering the bodies held, all
+/// written before the new key.
+pub(crate) fn owe_state(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
+    let below: Vec<Tid> = tx.core.ix.held.mint_admin_of(t).copied().filter(|x| tx.core.derives_from(x).is_some()).collect();
+    for x in std::iter::once(*t).chain(below) {
+        let aks: Vec<Ak> = tx.core.aspects_of(&x).map(|((_, ak), _)| ak.clone()).filter(|ak| osis_schema::core_types::is_content(ak.as_str()) && !ak.signal()).collect();
+        for ak in aks {
+            let k = (x, ak);
+            let held: BTreeSet<CommitId> = tx.core.held_on(&k).filter(|c| tx.core.ix.commits.get(c).is_some_and(|m| m.aspect(&k.0, &k.1).is_some_and(|ai| m.holds(ai)))).collect();
+            if !held.is_empty() {
+                owe(tx, &k.0, &k.1, held, false)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `(tid, ak)` owes no re-snapshot any more.
 pub(crate) fn unowe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
     tx.core.ix.resnapshots_owed.take(Resnapshots(()), &(*tid, ak.clone()));

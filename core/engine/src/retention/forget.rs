@@ -69,7 +69,7 @@ enum Fate {
 /// notes/node-closure.md The node's role): the one role the lost-access drop judges by, so what
 /// it keeps is what that role reads.
 pub(crate) fn read_path(core: &State, t: &Tid) -> bool {
-    core.created(t).is_some() && (*t == core.tid() || core.link_keys.contains_key(t) || crate::rotation::role_here(core, t) >= Some(osis_base::Role::Read))
+    core.created(t).is_some() && (*t == core.tid() || core.role_here(t) >= Some(osis_base::Role::Read))
 }
 
 /// `t` when the secrets of `lost` are dropped: forgotten when they are its own and no held path
@@ -182,7 +182,7 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
 /// Forgets what `scope` names (lost: called after the lost secrets are dropped from the store;
 /// either way before the engine reloads its indexes; `held`: the newest read epoch number the
 /// lost things held, `rotation::boxes_kept`).
-pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64>) -> Result<()> {
+pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     if match scope {
         Scope::Lost(x) | Scope::Local(x) | Scope::Whole(x) => x.is_empty(),
     } {

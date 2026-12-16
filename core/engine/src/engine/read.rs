@@ -3,25 +3,21 @@
 
 use super::{Engine, State};
 use crate::error::{Error, Result};
-use osis_base::{Ak, Role, Tid, Value};
+use osis_base::{Actor, Ak, Role, Tid, Value};
 use osis_crdt::Fragment;
 use osis_perm::{At, Grant};
 use osis_schema::RawKey;
 use osis_schema::Codec;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-fn grant_value(e: &Grant) -> Value {
-    crate::apply::validity::schema_grant(e).to_value()
-}
-
-/// The value of `tid`'s `roles.0`: the roster, the walk's key grants alive now among it (the
-/// record's key too, spec/data-model.md §9).
+/// The value of `tid`'s `roles.0`: the roster, each key actor with its public keys (spec/data-model.md §9).
 pub(crate) fn roles_value(st: &State, tid: &Tid) -> Option<Value> {
-    let r = st.roster_of(tid);
-    let g = st.timelines().key_grants(tid, Some(crate::flows::ts_at(st.time.now())));
-    let all: Vec<(Value, Value)> = r.iter().map(|(m, e)| (Value::Weak(*m), grant_value(e))).chain(g.iter().map(|(k, e)| (k.to_value(), grant_value(e)))).collect();
-    (!all.is_empty()).then(|| Value::Map(all.into_iter().collect()))
+    let value = |a: &Actor, e: &Grant| {
+        let keys = if let Actor::Key(k) = a { st.keys_of(k).cloned() } else { None };
+        osis_schema::core_types::Grant { keys, ..crate::apply::validity::schema_grant(e) }.to_value()
+    };
+    let all: osis_base::ValueMap = st.roster_of(tid).iter().map(|(a, e)| (a.to_value(), value(a, e))).collect();
+    (!all.is_empty()).then(|| Value::Map(all))
 }
 
 /// `path` with its map keys in the form the state of `tid` holds them (a large one as its link,
@@ -40,14 +36,14 @@ pub(crate) fn lookup_path(st: &State, tid: &Tid, path: &[osis_crdt::PathSeg]) ->
 
 impl State {
     /// The role timeline's roster of `thing` as a read gives it: none for a thing not here.
-    pub(crate) fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub(crate) fn roster(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
         if self.exists(thing) { self.roster_of(thing) } else { BTreeMap::new() }
     }
 
     /// `thing`'s roster now, read on the memo clock up to the earliest `until` ahead in it, so a
     /// memo or follower reading it moves when the clock alone ends a role there, with a wake then
     /// (`Engine::clock_next`).
-    pub(crate) fn roster_of(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub(crate) fn roster_of(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
         self.time.at(|now| {
             let r = self.timelines().on(thing).map(|on| on.roster(At::now(crate::flows::ts_at(now)))).unwrap_or_default();
             let until = r.values().filter_map(|e| e.until).map(|u| u.0).filter(|u| *u > now).min();
@@ -55,13 +51,13 @@ impl State {
         })
     }
 
-    /// `holder`'s grant on `thing` now, as `roster_of` reads it, without reading the rest.
-    pub(crate) fn grant_now(&self, thing: &Tid, holder: &Tid) -> Option<Grant> {
+    /// `actor`'s grant on `thing` now, as `roster_of` reads it, without reading the rest.
+    pub(crate) fn grant_now(&self, thing: &Tid, actor: &Actor) -> Option<Grant> {
         if !self.exists(thing) {
             return None;
         }
         self.time.at(|now| {
-            let e = self.timelines().on(thing).and_then(|on| on.grant_at(holder, None)).filter(|e| e.alive_at(Some(crate::flows::ts_at(now))));
+            let e = self.timelines().on(thing).and_then(|on| on.grant_at(actor, None)).filter(|e| e.alive_at(Some(crate::flows::ts_at(now))));
             (e, e.and_then(|e| e.until).map(|u| u.0).filter(|u| *u > now))
         })
     }
@@ -151,37 +147,18 @@ impl Engine {
     }
 
     /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
-    pub fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+    pub fn roster(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
         self.judged(|st| st.roster(thing))
     }
 
-    /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 The node's role),
-    /// at most read while its write would be refused for want of an epoch it may not make
-    /// (`write::write_refused`, spec/keys.md §11 Writing).
-    pub fn role_on(&mut self, tid: &Tid) -> Result<Option<Role>> {
-        if !self.core.exists(tid) {
-            return Ok(None);
-        }
-        let role = crate::rotation::node_role(&self.core, tid);
-        if role < Some(Role::Write) {
-            return Ok(role);
-        }
-        let refused = self.read(|tx| {
-            let me = tx.core.tid();
-            crate::engine::write::write_refused(tx, me, tid)
-        })?;
-        Ok(if refused { Some(Role::Read) } else { role })
+    /// This node's role on `tid` now (`State::node_role`), as it may use it.
+    pub fn role_on(&self, tid: &Tid) -> Option<Role> {
+        self.judged(|st| st.exists(tid).then(|| st.usable(tid, st.node_role(tid))).flatten())
     }
 
     /// The local state fragment of `(tid, ak)` (tests, simulator invariants).
     pub fn state(&self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         self.view()?.state(tid, ak)
-    }
-
-    /// The epochs this node holds for `tid` (its own, opened ones with their
-    /// establishment, or derived from its mint admin's).
-    pub fn epochs(&self, tid: &Tid) -> Option<Arc<osis_keys::ThingEpochs>> {
-        self.judged(|st| st.held_epochs(tid))
     }
 
     /// Whether the creation record of `tid` is held here, durable or memory class.
@@ -198,12 +175,5 @@ impl Engine {
     /// Every aspect with a held state, as `(tid, ak)` (simulator invariants).
     pub fn all_aspects(&mut self) -> Result<Vec<(Tid, Ak)>> {
         self.read(|tx| Ok(tx.txn.all_aspects()?))
-    }
-}
-
-impl State {
-    /// The epochs this node holds for `tid` (`Engine::epochs`).
-    pub(crate) fn held_epochs(&self, tid: &Tid) -> Option<Arc<osis_keys::ThingEpochs>> {
-        self.epochs(tid).or_else(|| self.ix.secrets.get(tid).map(|x| Arc::new(x.clone())))
     }
 }

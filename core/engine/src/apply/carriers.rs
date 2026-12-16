@@ -18,7 +18,7 @@
 //! pending go with it.
 //!
 //! Who supplies a carrier: an entry, any peer (unbounded per peer: issues/resource-limits.md);
-//! a report, anyone, but it carries only what `take_holder_keys` takes along a current holder's
+//! a report, anyone, but it carries only what `take_entry_actors` takes along a current holder's
 //! chain, one report per unit. Each carried commit is bytes of its carrier, so what is kept for
 //! carriers is bounded by the entries and reports held.
 

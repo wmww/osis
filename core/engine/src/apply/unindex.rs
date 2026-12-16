@@ -114,18 +114,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     super::validity::forget_addenda(core, id, &v.aspects);
     crate::engine::edits::unindex_commit(core, id, v);
-    // its keyset parts' rows (`records::OWN_SECRETS`: kept while the commit is held)
-    let keyed: BTreeSet<Tid> = v.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).filter(|t| core.ix.keyset_parts.get(t).is_some_and(|s| s.contains(id))).collect();
-    for t in &keyed {
-        core.touch();
-        core.ix.keyset_parts.remove(t, id);
-        tx.txn.remove_local(&records::own_secrets_key(t, id), Shred::No)?;
-    }
-    for a in v.aspects.iter().filter(|a| a.ak.as_str() == "actor.0") {
-        if super::keys::unmaking_gone(core, id, &a.tid) {
-            core.touch();
-        }
-    }
     super::atomic::unvoid(core, id);
     super::set_pending(tx, id, None);
     let core = &mut *tx.core;
@@ -150,36 +138,20 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             None => crate::retention::off_gone(tx, &a.tid, &a.ak, &owned),
         }
     }
-    // what its `keys.0` parts gave (held or dropped: `Dropped::keysets`) and its `secrets.0`
-    // parts' boxes (`Indexes::sealed`), re-derived from the parts still held, as a drop
-    // re-derives them (`keys::forget_dropped`)
-    let keys: BTreeSet<Tid> = v.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
-    let boxed: BTreeSet<Tid> = v.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid).collect();
-    super::keys::rebuild_keysets(tx, &boxed)?;
-    super::keys::refresh_keys_state(tx, &keys)?;
-    // the reading-only secrets its invalid boxes gave go with it (`keys::read_invalid`)
-    if tx.core.waits.read_any(id) {
-        super::keys::forget_unchecked(tx, id)?;
-    }
     // a signal with no fire left held keeps no cursor (`retention::leaving`)
     for a in m.header.aspects.iter().filter(|a| a.ak.signal()) {
         crate::retention::leaving::unplaced(tx, &a.tid, &a.ak);
     }
     tx.remove_commit(id)?;
-    for (ai, bodies) in boxes {
-        super::keys::forget_dropped(tx, &m.header.clone(), ai, &bodies)?;
-    }
     Ok(())
 }
 
-/// The row part `ai` of `c`'s judgment derived (the role its `secrets.0` or `keys.0` delta
-/// needs) goes: the part went missing
-/// (`retention::reopen_in`) or its commit is forgotten. The commit's reading moves with them
-/// (`validity::reading`): touched, the caller giving it to the walk.
+/// What part `ai` of `c` says of keys goes, the part having gone missing (`retention::reopen_in`): the
+/// commit's reading moves with it, the caller giving it to the walk.
 pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usize) {
-    if core.ix.rotation_role.remove(&(*c, ai)).is_some() {
-        core.ix.held.touch_commit(*c);
-    }
+    let Some(ak) = core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai)).map(|a| a.ak.clone()) else { return };
+    crate::keys::forget_part(&mut core.st.ix, c, ak.as_str());
+    core.ix.held.touch_commit(*c);
 }
 
 /// The forgotten table's place in the fixed order (`memo::Verdicts`).

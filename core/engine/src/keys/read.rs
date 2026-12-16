@@ -274,6 +274,11 @@ impl State {
         self.thing_keys(t).floor(id).unwrap_or(0)
     }
 
+    /// The floor the node reads `t` from: the least of those of its ways there.
+    pub(crate) fn own_floor(&self, t: &Tid) -> u64 {
+        self.key_readers(t).iter().filter(|(a, _)| **a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read))).map(|x| *x.1).min().unwrap_or(0)
+    }
+
     // ---- what is due ----
 
     /// Whether the node writes `t`'s keys now: write or above by its own key actor, usable, on a thing it
@@ -412,6 +417,14 @@ impl State {
     pub(crate) fn keys_need(&self, c: &CommitId, p: &Part) -> Role {
         let granted = self.granted_by(c);
         if p.needs_write(&granted, self.mint_admin(&p.thing)) { Role::Write } else { Role::Read }
+    }
+
+    /// Whether every grant write of held commit `c` giving read or above applies.
+    pub(crate) fn grants_apply(&self, c: &CommitId) -> bool {
+        let tl = self.timelines().verdicts(c);
+        let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
+        let gives = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role >= Role::Read && !g.says_retain());
+        (0u32..).zip(ops).filter(|(_, o)| gives(&o.grant)).all(|(i, _)| tl.is_applied(&osis_perm::WriteId(*c, i)))
     }
 
     /// The actors the grant writes of held commit `c` give read or above.

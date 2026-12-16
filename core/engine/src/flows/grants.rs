@@ -178,7 +178,7 @@ fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
 /// one entry per actor.
 fn current_entry(tx: &Tx<'_>, target: &Tid, actor: &Actor) -> Option<(osis_crdt::Dot, osis_base::Value)> {
     let c = tx.core.timelines().get(target)?.in_force(actor, target)?;
-    tx.core.ix.actor_keys.iter().find(|((t, _), (m, by))| t == target && m == actor && *by == c).map(|((_, d), (m, _))| (d.clone(), actor_key(m)))
+    tx.core.ix.entry_actors.iter().find(|((t, _), (m, by))| t == target && m == actor && *by == c).map(|((_, d), (m, _))| (d.clone(), actor_key(m)))
 }
 
 /// Resets `actor`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
@@ -337,7 +337,7 @@ impl Engine {
             let held: BTreeSet<CommitId> = tx.core.on_thing(&target).collect();
             let mut p = lowering(tx, author, target, &d, &others, frontier)?;
             let gone = p.gone.clone();
-            (p.m.path, p.m.alone) = (Some(path.clone()), true);
+            p.m.path = Some(path.clone());
             p.m.unchecked();
             Engine::commit_tx(tx, p.m)?;
             if !admin(&tx.core.st) {

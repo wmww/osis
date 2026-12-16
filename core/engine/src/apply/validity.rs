@@ -36,9 +36,10 @@ pub(crate) fn perm_grant(e: &ct::Grant) -> Grant {
     Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor }
 }
 
-/// The value a walk's grant reads back as (`perm_grant`).
+/// The value a walk's grant reads back as (`perm_grant`): a key actor's public keys aside, which the
+/// walk reads nothing of (`State::keys_of`).
 pub(crate) fn schema_grant(e: &Grant) -> ct::Grant {
-    ct::Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor }
+    ct::Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor, keys: None }
 }
 
 /// The header's frontier (inline, or resolved from its link), sharing its IDs.
@@ -58,13 +59,18 @@ pub(crate) fn holder_of(k: &Value) -> Option<Actor> {
 }
 
 /// The `roles.0` entry key naming `h`.
-pub(crate) fn holder_key(h: &Actor) -> Value {
+pub(crate) fn actor_key(h: &Actor) -> Value {
     osis_schema::Codec::to_value(h)
 }
 
-/// Whether `h` may hold grant `e`: any thing; a key as `Grant::fits_key`.
-fn fits(h: &Actor, e: &Grant) -> bool {
-    matches!(h, Actor::Thing(_)) || e.fits_key()
+/// Whether the grant value `f` holds its actor's public keys where it is a key actor's, and none
+/// elsewhere (spec/permissions.md §2.2).
+fn names_keys(a: &Actor, f: &Fragment) -> bool {
+    let keys = f.read().and_then(|v| ct::Grant::from_value(&typed(&v, "grant")?).ok()).and_then(|g| g.keys);
+    match a {
+        Actor::Key(k) => keys.is_some_and(|x| x.id() == *k),
+        Actor::Thing(_) => keys.is_none(),
+    }
 }
 
 /// Whether `ak`'s writes reach perm instead of a state: grant writes and creation records.
@@ -211,6 +217,8 @@ pub(crate) type Entry = (Dot, Option<Actor>, Option<Grant>);
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct PermParts {
     pub grants: Vec<(usize, Vec<Entry>)>,
+    /// The public keys of the key actors they grant.
+    pub keys: BTreeMap<KeyActorId, osis_base::ActorKeys>,
 }
 
 impl PermParts {
@@ -228,7 +236,12 @@ impl PermParts {
                 .filter_map(|(d, k, x)| {
                     let m = k.as_ref().and_then(holder_of);
                     let grant = match x {
-                        Some(x) => Some(x.read().as_ref().and_then(grant_of)?),
+                        Some(x) => {
+                            let v = x.read()?;
+                            let keys = typed(&v, "grant").and_then(|v| ct::Grant::from_value(&v).ok()).and_then(|g| g.keys);
+                            out.keys.extend(keys.map(|k| (k.id(), k)));
+                            Some(grant_of(&v)?)
+                        }
                         None => None,
                     };
                     Some((d, m, grant))
@@ -250,9 +263,9 @@ fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Op
     for (d, k, _) in es {
         if let Some(m) = k
             && own.is_some_and(|o| o.owns(d.origin()))
-            && core.ix.holder_keys.get(&(*target, d.clone())).is_none()
+            && core.ix.entry_actors.get(&(*target, d.clone())).is_none()
         {
-            core.ix.holder_keys.insert((*target, d.clone()), (*m, *id));
+            core.ix.entry_actors.insert((*target, d.clone()), (*m, *id));
             new = true;
         }
     }
@@ -272,7 +285,7 @@ fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet
         }
         let live_puts: BTreeSet<&Actor> = es.iter().filter(|(d, _, v)| own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain())).filter_map(|(_, m, _)| m.as_ref()).collect();
         for (d, _, _) in es.iter().filter(|(d, k, v)| v.is_none() && !own.owns(d.origin()) && !k.as_ref().is_some_and(|k| live_puts.contains(k))) {
-            if let Some((_, by)) = core.ix.holder_keys.get(&(a.tid, d.clone())).filter(|(_, by)| by != id) {
+            if let Some((_, by)) = core.ix.entry_actors.get(&(a.tid, d.clone())).filter(|(_, by)| by != id) {
                 out.insert(*by);
             }
         }
@@ -310,7 +323,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
         let Some(a) = view.aspects.get(*ai).filter(|a| on(&a.tid)) else { continue };
         let Some(own) = crate::engine::Owned::of_view(&view, id, *ai).filter(|_| grant_ak(a.ak.as_str())) else { continue };
         for (d, _, _) in es.iter().filter(|(d, _, _)| own.owns(d.origin())) {
-            tx.core.ix.holder_keys.remove(&(a.tid, d.clone()));
+            tx.core.ix.entry_actors.remove(&(a.tid, d.clone()));
         }
     }
     let readers: BTreeSet<CommitId> = tx.core.ix.read_by.get(id).map(|s| s.iter().copied().collect()).unwrap_or_default();
@@ -345,7 +358,7 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
         // the entry's creation: one held, else this delta's own (`note_keys` records it so once
         // the commit is held)
         let own_key = || es.iter().find(|(x, m, _)| x == d && m.is_some() && own.is_some_and(|o| o.owns(x.origin()))).and_then(|x| x.1);
-        match core.ix.holder_keys.get(&(*target, d.clone())).map(|(m, _)| *m).or_else(own_key) {
+        match core.ix.entry_actors.get(&(*target, d.clone())).map(|(m, _)| *m).or_else(own_key) {
             Some(m) if k.is_some_and(|k| k != m) => {}
             Some(m) => {
                 removed.insert(m);
@@ -356,7 +369,7 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
     for m in removed {
         per.entry(m).or_insert(None);
     }
-    (per.into_iter().map(|(holder, grant)| GrantOp { target: *target, holder, grant }).collect(), known)
+    (per.into_iter().map(|(actor, grant)| GrantOp { target: *target, actor, grant }).collect(), known)
 }
 
 /// Holders whose grant on `target` a `roles.0` delta writes: an entry it creates names
@@ -366,7 +379,7 @@ pub(crate) fn grant_holders(core: &Core, target: &Tid, f: &Fragment) -> Vec<Acto
         .into_iter()
         .filter_map(|(d, k, v)| match (k, v) {
             (Some(k), Some(_)) => holder_of(&k),
-            (k, None) => core.ix.holder_keys.get(&(*target, d)).map(|(m, _)| *m).filter(|m| k.as_ref().is_none_or(|k| *k == holder_key(m))),
+            (k, None) => core.ix.entry_actors.get(&(*target, d)).map(|(m, _)| *m).filter(|m| k.as_ref().is_none_or(|k| *k == actor_key(m))),
             _ => None,
         })
         .collect()
@@ -384,7 +397,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
             continue;
         }
         let es = entries(d.fragment());
-        if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| f.read().as_ref().and_then(grant_of).is_none_or(|e| k.as_ref().and_then(holder_of).is_some_and(|m| !fits(&m, &e))))) {
+        if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| f.read().as_ref().and_then(grant_of).is_none_or(|_| !k.as_ref().and_then(holder_of).is_some_and(|m| names_keys(&m, f))))) {
             return Err(Error::BadInput("a grant aspect's value that is no well-formed grant for it"));
         }
         if es.iter().any(|(_, k, f)| f.is_some() && k.as_ref().is_none_or(|k| holder_of(k).is_none())) {
@@ -451,7 +464,8 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
             osis_commit::Paths::One(p) => (p.things.clone(), p.direct),
             osis_commit::Paths::Split(_) => return core.st.ix.held.remove(id),
         };
-        core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops });
+        let keys = ops.iter().filter_map(|o| if let Actor::Key(k) = o.actor { parts.keys.get(&k).cloned() } else { None }).collect();
+        core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops }, keys);
     }
 }
 
@@ -490,7 +504,7 @@ pub(crate) type WritePlace = (bool, Tid, Actor);
 /// A commit is held only once that check passed; where the record is not held the zero key
 /// stands in, which no record holds and no grant names.
 pub(crate) fn signing_key(core: &crate::engine::State, h: &View) -> KeyActorId {
-    h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key)).unwrap_or(KeyActorId([0; 32]))
+    h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(KeyActorId([0; 32]))
 }
 
 impl Place {
@@ -528,7 +542,7 @@ pub(crate) fn write_place(mint: &BTreeMap<Tid, Actor>, key: KeyActorId, author: 
 pub(crate) fn unreached(core: &State, author: Tid, key: Option<KeyActorId>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
     let holder = leaves.then(|| Actor::Thing(along.last().copied().unwrap_or(author)));
     // the key its signature verified with (`apply::commit_key`)
-    let key = key.or_else(|| record(&author).and_then(|r| r.key())).unwrap_or(KeyActorId([0; 32]));
+    let key = key.or_else(|| record(&author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
     Reach::new(core, record).unreached(key, author, along, direct, *t, grant_class, holder, at)
 }
 
@@ -552,7 +566,7 @@ fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Tid) -> Optio
         // a thing noted already was walked up from: the walk ends there
         osis_base::record_chain(start, |t| {
             let r = record(t).filter(|_| !mint.contains_key(t))?;
-            mint.insert(*t, r.holder());
+            mint.insert(*t, r.actor());
             Some(r.record_link())
         })
         .end();
@@ -650,7 +664,7 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
         false => Vec::new(),
     };
     // the key its signature verified with (`apply::commit_key`)
-    let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key())).unwrap_or(KeyActorId([0; 32]));
+    let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
     let mut reach = Reach::new(core, record);
     if ops.is_empty() {
         return reach.unreached(key, h.author, along, p.direct, a.tid, true, None, Place::Write(point, None));
@@ -668,135 +682,14 @@ pub(crate) fn resolved(core: &State, h: &Header, id: &CommitId, ai: usize, es: &
     h.aspects.get(ai).is_none_or(|a| !grant_ak(a.ak.as_str()) || grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).1)
 }
 
-/// The role a `keys.0` or `secrets.0` delta needs (spec/keys.md §4 Boxes). `keys.0`: frozen
-/// keysets and step entries alone need r for a frozen keyset of r and read for a step entry
-/// (`frozen_only`); a writer rotates sync, read and
-/// write, only an admin the admin role; a box record needs the role its key names, as its box
-/// does, beside that role's keyset (else admin), a left-out record that role alone; at least
-/// write. A delta that is not a plain
-/// struct (a write or reset of the whole value) replaces every field: admin.
-pub(crate) fn rotation_required(ak: &str, f: &Fragment, own: &dyn Fn(&osis_crdt::Dot) -> bool) -> Option<Role> {
-    match ak {
-        "secrets.0" => return Some(secrets_role(f, own)),
-        "keys.0" => {}
-        _ => return None,
-    }
-    if !f.is_plain_struct() {
-        return Some(Role::Admin);
-    }
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
-    if let Some(r) = frozen_only(f) {
-        return Some(r);
-    }
-    // a writer touches only `flows::WRITER_FIELDS`; every other field needs admin (spec/crypto.md
-    // §3: by an admin)
-    if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
-        return Some(Role::Admin);
-    }
-    // a reset of a keyset field drops its records, removed ones included, and a keyless record
-    // is none of a role's: admin
-    for f in osis_keys::ROLES.iter().filter_map(|r| st.field(osis_keys::aspects::keyset_field(*r))) {
-        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = f.slot(osis_crdt::Encoding::Map).filter(|_| !f.has_reset()) else { return Some(Role::Admin) };
-        if m.entries().any(|(_, _, k, _)| k.is_none()) {
-            return Some(Role::Admin);
-        }
-    }
-    let mut top = Role::Write;
-    // a grant's left-out record needs the role its key names, as the box (spec/wire.md §7); a
-    // rotation of its role removes it
-    if let Some(field) = st.field(crate::flows::OUT) {
-        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
-        for (_, _, k, _) in m.entries() {
-            let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
-            top = top.max(role.unwrap_or(Role::Admin));
-        }
-    }
-    Some(top)
-}
-
-/// Where a `keys.0` delta writes frozen keysets and step entries alone (spec/keys.md §3
-/// Derived epochs, Freezing; spec/sync-store.md §3 Step key; a plain struct of keyset fields each
-/// writing a frozen one, and step entries put with no reset or removal), the role it needs: the
-/// highest among its frozen keysets, read where it puts a step entry.
-pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return None };
-    let w = crate::apply::keys::keys_write(f);
-    let mut fields: BTreeSet<u64> = st.field_ids().collect();
-    if let Some(steps) = st.field(crate::flows::STEPS) {
-        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = steps.slot(osis_crdt::Encoding::Map).filter(|_| !steps.has_reset()) else { return None };
-        if m.entries().any(|(_, r, k, v)| r.is_some() || k.is_none() || v.is_none()) || w.steps.is_empty() {
-            return None;
-        }
-        fields.remove(&crate::flows::STEPS);
-    }
-    // each keyset field puts frozen keysets alone, removing nothing
-    let mut frozen: BTreeSet<u64> = BTreeSet::new();
-    for r in osis_keys::ROLES {
-        let id = osis_keys::aspects::keyset_field(r);
-        let Some(field) = st.field(id) else { continue };
-        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return None };
-        if m.entries().any(|(_, r, _, v)| r.is_some() || !v.and_then(Fragment::read).as_ref().and_then(crate::apply::keys::keyset_of_value).is_some_and(|ks| ks.frozen.is_some())) {
-            return None;
-        }
-        frozen.insert(id);
-    }
-    if fields != frozen {
-        return None;
-    }
-    let steps = (!w.steps.is_empty()).then_some(Role::Read);
-    w.keysets.keys().copied().max().max(steps)
-}
-
-/// The role a `secrets.0` delta needs (spec/keys.md §4 Validity of key writes): for each entry
-/// record (a put, a write into an entry, a removal) the role its key names, and at least write
-/// unless every record creates an entry of the delta's own (`own`: its dots) in the history or
-/// reader box map (a history add, a reader's box, spec/keys.md §13, §4 Reader boxes): any
-/// holder of the epoch may add those, and none may write into another's. A record acts only on
-/// the entry of its key (spec/crdt.md §5.6), so this is judged from the delta alone. A
-/// key-erased record, a key that is no box or history key, or a write or reset of the whole
-/// value or of a field: admin.
-pub(super) fn secrets_role(f: &Fragment, own: &dyn Fn(&osis_crdt::Dot) -> bool) -> Role {
-    let Some(maps) = entry_maps(f) else { return Role::Admin };
-    let fresh = maps.iter().all(|(id, m)| *id != 0 && m.entries().all(|(d, r, _, f)| r.is_none() && f.is_some() && own(d)));
-    let mut top = if fresh { Role::Sync } else { Role::Write };
-    for (id, m) in maps {
-        for (_, _, k, _) in m.entries() {
-            let role = k.and_then(|k| match id {
-                1 => typed(k, "history_key").and_then(|k| ct::HistoryKey::from_value(&k).ok()).map(|k| k.role),
-                _ => typed(k, "box_key").and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role),
-            });
-            top = top.max(role.unwrap_or(Role::Admin));
-        }
-    }
-    top
-}
-
-/// The box, history and reader box maps of a `secrets.0` delta (fields 0, 1, 2) that writes
-/// entries only: a plain struct, no reset of the value or of a field. `None` otherwise.
-fn entry_maps(f: &Fragment) -> Option<Vec<(u64, &osis_crdt::Map)>> {
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct).filter(|_| f.is_plain_struct()) else { return None };
-    let mut out = Vec::new();
-    for id in [0, 1, crate::flows::READERS] {
-        let Some(field) = st.field(id) else { continue };
-        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return None };
-        out.push((id, m));
-    }
-    Some(out)
-}
-
-/// Records the roles `secrets.0` and `keys.0` deltas of a commit need. `read`: every held part of the
-/// commit. The commit's reading moves with them (`reading`): touched, the caller giving it to the walk.
-pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &super::PartsRead<'_>) {
-    let parts = read.all();
+/// Notes what the parts of role commit `id` held whole say of keys and of being an actor
+/// (`keys::note`): its commit's reading moves with them, the caller giving it to the walk.
+pub(crate) fn note_role_parts(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
+    let Some(t) = h.aspects.first().map(|a| a.tid).filter(|_| h.role.is_some()) else { return };
+    let bodies: Vec<(&str, &Fragment)> = parts.iter().filter_map(|(ai, d)| Some((h.aspects.get(*ai)?.ak.as_str(), d.fragment()))).collect();
+    crate::keys::note(&mut core.st.ix, id, t, &bodies);
+    core.duties.opens.want(t);
     core.ix.held.touch_commit(*id);
-    for (ai, d) in parts {
-        let own = crate::engine::Owned::of(h, id, *ai);
-        if let Some(a) = h.aspects.get(*ai)
-            && let Some(r) = rotation_required(a.ak.as_str(), d.fragment(), &|x| own.as_ref().is_some_and(|o| o.owns(x.origin())))
-        {
-            core.ix.rotation_role.upsert((*id, *ai), || r, |e| *e = (*e).max(r));
-        }
-    }
 }
 
 /// Notes the held `retention^.0` bodies among `parts` (spec/history.md §3 The setting), each read
@@ -913,7 +806,7 @@ pub(crate) fn stated(h: &Header, view: &View, t: &Tid) -> Option<(Vec<Tid>, osis
 
 /// Held commit `id` as the walk reads it (`osis_perm::HeldSet::commit`), a function of the index:
 /// part `ai` is aspect `ai`'s delta along the path the commit states for its thing, needing the
-/// role its aspect does, a closing part where it is an un-making (`Indexes::unmakings`), or
+/// role its aspect does, a closing part where it is an un-making, or
 /// nothing where the walk reads none of it (a grant write's aspect,
 /// `created.0`, a listing, a part whose path is not known, a void commit's, one that does not
 /// pass the epoch rule); then one part per purge item (a destruction: `retention::purge::destroys`); its grant
@@ -929,9 +822,9 @@ pub(crate) fn reading_of(core: &State, id: &CommitId, h: &Header, view: &View) -
 }
 
 
-/// Whether part `a` of commit `id` is an un-making (`Indexes::unmakings`).
+/// Whether part `a` of commit `id` is an un-making (`Indexes::said`).
 pub(crate) fn unmaking(core: &crate::engine::State, id: &CommitId, a: &osis_commit::AspectEntry) -> bool {
-    a.ak.as_str() == "actor.0" && core.ix.unmakings.contains(&(*id, a.tid))
+    a.ak.as_str() == "actor.0" && core.ix.said.get(id).is_some_and(|p| p.actor == Some(false))
 }
 
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
@@ -970,7 +863,13 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
         } else {
             DeltaClass::Plain
         };
-        let needs = if h.kind.is_compaction() { crate::engine::write::snapshot_role(ak) } else { core.ix.rotation_role.get(&(*id, ai)).copied().unwrap_or_else(|| required_role(ak)) };
+        let needs = if h.kind.is_compaction() {
+            crate::engine::write::snapshot_role(ak)
+        } else if crate::keys::only_added(ak) {
+            core.ix.said.get(id).map_or(Role::Write, |p| core.keys_need(id, p))
+        } else {
+            required_role(ak)
+        };
         parts.push(Part { on: a.tid, path, direct, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author, class }) });
     }
     if !void {
@@ -1063,6 +962,11 @@ impl<'a> Judge<'a> {
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it
+        // boxes that need read alone are there only where the grants they are for apply
+        // (spec/keys.md §1 Who adds)
+        if crate::keys::only_added(ak) && core.ix.said.get(id).is_some_and(|p| core.keys_need(id, p) == Role::Read) && !core.grants_apply(id) {
+            return false;
+        }
         let c = self.readings.entry(*id).or_insert_with(|| read(core, id, h, view, false).deltas());
         matches!(core.timelines().verdicts(id).judge(c, ai as u32), Some(Content::Valid(_)))
     }
@@ -1140,9 +1044,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     let mut rose: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     // per aspect, the parts that went invalid (their bodies say which pages to un-merge)
     let mut fell: BTreeMap<(Tid, Ak), Vec<(CommitId, usize)>> = BTreeMap::new();
-    let mut secrets_flips: Vec<(CommitId, usize, bool)> = Vec::new();
-    let mut keyset_flips: BTreeSet<Tid> = BTreeSet::new();
-    let mut rotation_flips: Vec<(CommitId, Tid, bool)> = Vec::new();
     let judge_span = osis_base::costs::span("rejudge: judge");
     let Some(mut t) = tx.core.tables.validity.take() else { return Ok(Vec::new()) };
     let due = t.due(tx, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.valid() == v.as_slice()));
@@ -1187,15 +1088,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                     if m.holds(ai) && m.view.memory {
                         memory_falls.push((x.tid, x.ak.clone()));
                     }
-                }
-                if x.ak.as_str() == "secrets.0" {
-                    secrets_flips.push((id, ai, *b));
-                    // the boxes Established reads (`Indexes::sealed`), rebuilt with the keysets
-                    keyset_flips.insert(x.tid);
-                }
-                if x.ak.as_str() == "keys.0" {
-                    keyset_flips.insert(x.tid);
-                    rotation_flips.push((id, x.tid, *b));
                 }
             }
         }
@@ -1262,36 +1154,23 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         })?;
         flipped.extend(gone);
     }
-    // after the rebuilds: a keyset or secrets flip reads its aspect's state
-    super::keys::rebuild_keysets(tx, &keyset_flips)?;
-    super::keys::refresh_keys_state(tx, &keyset_flips)?;
-    for (c, ai, now_valid) in secrets_flips {
-        if now_valid {
-            super::keys::revalidated(tx, &c, ai)?;
-        } else {
-            super::keys::invalidated(tx, &c, ai)?;
-        }
-    }
-    for (c, thing, now_valid) in rotation_flips {
-        super::keys::keyset_validity(tx, &c, thing, now_valid)?;
-    }
     Ok(flipped.into_iter().collect())
 }
 
-/// Whether `author` lowering `holder`'s grant on `target` at `ts` is a self-removal
-/// (spec/permissions.md §2.3): its own grant, or its authority on the target comes only through the
-/// holder (admin on the holder, and no admin on the target without the holder's grant).
-pub(crate) fn self_removal(core: &crate::engine::State, author: &Tid, target: &Tid, holder: &Tid, ts: osis_base::Ts) -> bool {
-    if author == holder {
+/// Whether key actor `who` lowering `actor`'s grant on `target` at `ts` is a self-removal
+/// (spec/permissions.md §2.3): its own grant, or one whose actor alone gives it what it holds on the
+/// target (admin on the actor, and no admin on the target without the actor's grant).
+pub(crate) fn self_removal(core: &crate::engine::State, who: &Actor, target: &Tid, actor: &Actor, ts: osis_base::Ts) -> bool {
+    if who == actor {
         return true;
     }
-    let Some(tl) = core.timelines().get(target) else { return false };
-    if tl.role(author, holder, At::now(ts)) != Some(Role::Admin) {
+    let (Some(tl), Some(m)) = (core.timelines().get(target), actor.thing()) else { return false };
+    if tl.role(who, &m, At::now(ts)) != Some(Role::Admin) {
         return false;
     }
     let grants = tl.edges_at(None);
-    let view = osis_perm::graph::View::at(&grants, Some(ts)).patched(*holder, *target, None);
-    view.roles_from(author).get(target).copied() != Some(Role::Admin)
+    let view = osis_perm::graph::View::at(&grants, Some(ts)).patched(*actor, *target, None);
+    view.roles_from(who).get(target).copied() != Some(Role::Admin)
 }
 
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
@@ -1307,7 +1186,7 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
             match k.as_ref().and_then(holder_of) {
                 Some(m) => changed.push((t, m, frag.and_then(|f| f.read()).as_ref().and_then(grant_of))),
                 None => {
-                    if let Some((m, _)) = core.ix.holder_keys.get(&(t, dot)) {
+                    if let Some((m, _)) = core.ix.entry_actors.get(&(t, dot)) {
                         changed.push((t, *m, None));
                     }
                 }
@@ -1333,12 +1212,10 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
 /// thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Actor, Option<Grant>)]) -> bool {
     let untimed = |e: &Grant| e.role == Role::Admin && e.until.is_none();
-    // the things' grants and the keys' (a key's grant is an untimed admin as any: notes/api.md, The last admin)
-    let mut now: Vec<(Actor, Grant)> = match core.timelines().on(t) {
-        Some(on) => on.holders().into_iter().map(|(m, e)| (Actor::Thing(m), e)).collect(),
-        None => core.mint_admin(t).map(|a| (Actor::Thing(a), Grant::new(Role::Admin))).into_iter().collect(),
+    let now: Vec<(Actor, Grant)> = match core.timelines().on(t) {
+        Some(on) => on.actors(),
+        None => core.created(t).map(|r| (r.actor(), Grant::new(Role::Admin))).into_iter().collect(),
     };
-    now.extend(core.timelines().key_grants(t, None).into_iter().map(|(k, e)| (Actor::Key(k), e)));
     let lowered = |m: &Actor| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
     let after = now.iter().filter_map(|(m, e)| lowered(m).unwrap_or(Some(*e))).chain(writes.iter().filter_map(|(_, e)| *e));
     now.iter().any(|(_, e)| untimed(e)) && !after.into_iter().any(|e| untimed(&e))
@@ -1364,14 +1241,9 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     if !core.flows.leaves_adminless() && let Some(t) = left_adminless(core, &changed) {
         return Err(Error::LeavesNoAdmin(t));
     }
-    // the key it is signed by (`apply::commit_key`): a write on that key's grant on its author is
-    // the key's self-removal
-    let key = h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key));
-    let me = Actor::Thing(h.author);
-    let selfr = |target: &Tid, m: &Actor| match m {
-        Actor::Thing(m) => self_removal(core, &h.author, target, m, h.ts),
-        Actor::Key(k) => Some(*k) == key && *target == h.author,
-    };
+    // the key actor signing it (`apply::commit_key`)
+    let me = Actor::Key(h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(core.id.actor().id()));
+    let selfr = |target: &Tid, m: &Actor| self_removal(core, &me, target, m, h.ts);
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
     let audits = changed.iter().any(|(target, m, new)| new.is_none() || core.timelines().get(target).is_some_and(|tl| tl.audits(m, target, *new, h.ts)));
@@ -1385,16 +1257,13 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     if h.frontier.is_none() {
         for (target, m, new) in &changed {
             let Some(tl) = core.timelines().get(target) else { continue };
-            let old = match m {
-                Actor::Thing(m) => tl.edges_at(None).get(m, target).copied(),
-                Actor::Key(k) => tl.key_grant(k, target),
-            };
+            let old = tl.edges_at(None).get(m, target).copied();
             let selfr = selfr(target, m);
             let removes = *m != me && new.as_ref().is_none_or(|e| e.says_retain()) && !selfr;
             if removes && old.is_some_and(|o| o.until.is_none() || o.alive_at(Some(h.ts))) {
                 return Err(Error::BadInput("a removal with no frontier of a grant not past its until"));
             }
-            let explicit = !selfr && tl.role(&h.author, target, At::now(h.ts)) == Some(Role::Admin);
+            let explicit = !selfr && tl.role(&me, target, At::now(h.ts)) == Some(Role::Admin);
             if explicit && new.is_some_and(|e| !e.says_retain()) && tl.audits(m, target, *new, h.ts) {
                 return Err(Error::BadInput("an explicit write that audits with no frontier"));
             }

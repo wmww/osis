@@ -124,7 +124,7 @@ tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
 impl Rec for osis_commit::SectionSeal {
     fn to(&self) -> Value {
         match self {
-            osis_commit::SectionSeal::Keyed { ais, chain, nonce, key } => Value::List(vec![ais.to(), chain.to(), nonce.to(), key.to()]),
+            osis_commit::SectionSeal::Keyed { ais, under, nonce, key } => Value::List(vec![ais.to(), under.to(), nonce.to(), key.to()]),
             osis_commit::SectionSeal::Verbatim(s) => Value::Bytes(s.to_bytes()),
         }
     }
@@ -132,13 +132,21 @@ impl Rec for osis_commit::SectionSeal {
         if let Value::Bytes(b) = v {
             return Some(osis_commit::SectionSeal::Verbatim(osis_commit::Section::from_bytes(b).ok()?));
         }
-        let (ais, chain, nonce, key) = Rec::from(v)?;
-        Some(osis_commit::SectionSeal::Keyed { ais, chain, nonce, key })
+        let (ais, under, nonce, key) = Rec::from(v)?;
+        Some(osis_commit::SectionSeal::Keyed { ais, under, nonce, key })
     }
 }
 use crate::sync::BlobSeal;
 rec!(BlobSeal { len, key, sections, blocks });
 
+impl Rec for osis_base::ActorKeys {
+    fn to(&self) -> Value {
+        self.to_value()
+    }
+    fn from(v: &Value) -> Option<Self> {
+        osis_base::ActorKeys::from_value(v)
+    }
+}
 impl Rec for bool {
     fn to(&self) -> Value {
         Value::Bool(*self)
