@@ -11,12 +11,16 @@ later is there only where every key it is sealed to counts), `anybox` (`sealed`,
 unmakes its key like one of the key's own commit). Worlds: `one` (T read by M), `two` (G read by T read
 by M), `ring` (X and Y read each other, M reads both), `norecord` (`one`, Q never holding kA's record),
 `hostile` (`one`, and a writer valid on both sides adds HOSTILE boxes for M, at any key of T, sealed to
-any one key of M). Every interleaving of a node rotating or re-sealing a thing and of a sync.
+any one key of M), `cross` (`hostile`, the boxes sealed to kA or kB only: Bounded there allows no
+rotation past the three of `one`), `close` (M's keys do not fork, but side A closed M: there M reads
+nothing; P and Q write T by grants of their own). Rule `mark`: `sealed`, and a rotation marks the
+actors it leaves out as closed, its key counting only where they are. Every interleaving of a node rotating or re-sealing a thing and of a sync.
   Bounded: no thing comes to MAX keys.
   NoOpen:  no key a node made is opened by the admin its side removed.
   Rest:    with nothing left to do, each node has a current key of each thing with every reader boxed.
-Run: python3 fork_above.py   (`own` fails Bounded in every world; `sealed` passes; `anybox` fails Rest
-in `hostile`: one box sealed to the other side's key leaves a side with no key that counts but the first)
+Run: python3 fork_above.py   (`own` fails Bounded in every world; `sealed` passes; `anybox` fails Bounded
+in `cross`: each box sealed to the other side's key unmakes a key and costs its side a rotation;
+`sealed` fails Bounded in `close`, where `mark` passes)
 """
 import sys
 from collections import deque
@@ -33,8 +37,10 @@ WORLDS = {  # thing: the actors that read it
     "ring": {"X": ["M", "Y"], "Y": ["M", "X"]},
     "norecord": {"T": ["M"]},
     "hostile": {"T": ["M"]},
+    "cross": {"T": ["M"]},
+    "close": {"T": ["M"]},
 }
-# a key: (thing, n, writer, supersedes); a box: (key, actor, sealed_to, of the key's own commit);
+# a key: (thing, n, writer, supersedes, actors marked closed); a box: (key, actor, sealed_to, of the key's own commit);
 # a node holds (keys, boxes)
 
 
@@ -42,9 +48,12 @@ class View:
     def __init__(self, node, held, rule, world):
         self.node, self.side, self.rule = node, SIDE[node], rule
         self.keys, every = held
-        self.readers = WORLDS[world]
+        self.closed = {"M"} if world == "close" and self.side == "A" else set()
+        self.granted = WORLDS[world]
+        self.readers = {t: [a for a in rs if a not in self.closed] for t, rs in WORLDS[world].items()}
+        self.fork = world != "close"
         self.blind = world == "norecord" and node == "Q"
-        bad = {k for k in M_SIDE if not self.m_counts(k)}
+        bad = {k for k in M_SIDE if not self.m_counts(k)} | {k for k in self.keys if not k[4] <= self.closed}
         while rule != "own":
             more = {b[0] for b in every if b[2] & bad and (b[3] or rule == "anybox")} - bad
             if not more:
@@ -57,6 +66,8 @@ class View:
     def m_counts(self, k):
         if self.blind and k == "kA":
             return True  # no record held: nothing shows it does not count
+        if not self.fork:
+            return k == "k0"
         return M_SIDE[k] in (None, self.side)
 
     def counts(self, k):
@@ -66,6 +77,8 @@ class View:
         if thing == "M":
             if self.blind:
                 return frozenset({"kB"})
+            if not self.fork:
+                return frozenset({"k0"})
             return frozenset(k for k in ("kA", "kB") if self.m_counts(k))
         c = [k for k in self.keys if k[0] == thing and self.counts(k)]
         gone = {s for k in c for s in k[3]}
@@ -92,9 +105,11 @@ class View:
     def step(self, thing):
         cur = self.current(thing)
         not_cur = lambda k: k not in cur
+        if not cur:  # a boxed thing with no current key (spec/keys.md §4 Due)
+            return self.rotate(thing, cur)
         for k in cur:
             for b in self.boxes:
-                if b[0] == k and not (b[2] <= self.current(b[1]) and self.seal(thing, b[1], not_cur)):
+                if b[0] == k and not (b[1] in self.readers[thing] and b[2] <= self.current(b[1]) and self.seal(thing, b[1], not_cur)):
                     return self.rotate(thing, cur)
         add = set()
         for k in cur:
@@ -106,7 +121,8 @@ class View:
 
     def rotate(self, thing, cur):
         n = 1 + max(k[1] for k in self.keys if k[0] == thing)
-        new = (thing, n, self.node, cur)
+        marks = frozenset(a for a in self.granted[thing] if a in self.closed) if self.rule == "mark" else frozenset()
+        new = (thing, n, self.node, cur, marks)
         boxes = set()
         for a in self.readers[thing]:
             to = self.seal(thing, a, lambda k: True)
@@ -127,8 +143,8 @@ def opens_m(who):
 
 
 def run(rule, world):
-    keys = frozenset((t, 0, None, frozenset()) for t in WORLDS[world])
-    first = {t: (t, 0, None, frozenset()) for t in WORLDS[world]}
+    keys = frozenset((t, 0, None, frozenset(), frozenset()) for t in WORLDS[world])
+    first = {t: (t, 0, None, frozenset(), frozenset()) for t in WORLDS[world]}
     boxes = frozenset((first[t], a, frozenset({"k0"} if a == "M" else {first[a]}), True) for t, rs in WORLDS[world].items() for a in rs)
     start = ((keys, boxes), (keys, boxes), 0)
     seen, todo, worst = {start}, deque([start]), 1
@@ -138,16 +154,16 @@ def run(rule, world):
         both = (p[0] | q[0], p[1] | q[1])
         most = max(sum(1 for k in both[0] if k[0] == t) for t in WORLDS[world])
         worst = max(worst, most)
-        if most >= MAX + 3 * h:
+        if most >= (4 if world == "cross" else MAX + 3 * h):
             return f"{name} FAILS Bounded ({len(seen)} states)"
         for k, a, to, own in both[1]:
             if own and a == "M" and k[2] and to <= opens_m(REMOVED[SIDE[k[2]]]):
                 return f"{name} FAILS NoOpen: {k}"
         vp, vq = View("P", p, rule, world), View("Q", q, rule, world)
         moves = [(vp.step(t), q, h) for t in WORLDS[world]] + [(p, vq.step(t), h) for t in WORLDS[world]] + [(both, both, h)]
-        if world == "hostile" and h < HOSTILE:
+        if world in ("hostile", "cross") and h < HOSTILE:
             for k in both[0]:
-                for m in M_SIDE:
+                for m in (M_SIDE if world == "hostile" else ("kA", "kB")):
                     junk = (k, "M", frozenset({m}), False)
                     if junk not in both[1]:
                         moves.append(((p[0] | {k}, p[1] | {junk}), (q[0] | {k}, q[1] | {junk}), h + 1))
@@ -166,8 +182,8 @@ if __name__ == "__main__":
     for world in WORLDS:
         own, sealed = run("own", world), run("sealed", world)
         print(own, sealed, sep="\n")
-        ok &= "FAILS Bounded" in own and "pass" in sealed
-    anybox = run("anybox", "hostile")
-    print(anybox)
-    ok &= "FAILS" in anybox
+        ok &= "FAILS Bounded" in own and ("pass" in sealed) == (world != "close")
+    anybox, mark = run("anybox", "cross"), run("mark", "close")
+    print(anybox, mark, sep="\n")
+    ok &= "FAILS Bounded" in anybox and "pass" in mark
     sys.exit(0 if ok else 1)

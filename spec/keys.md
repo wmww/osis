@@ -21,11 +21,12 @@
   - `base`, only for a derived key (§2).
 - **Key ID**: a hash of the check and of the rest, the record or, for a derived key, the base, with X's tid (spec/wire.md §7). So a key or roles secret is told from a false one by its ID alone, whether or not its record is still held. A record filed under another ID is bad input.
 - The **commit of** a key is the role commit that wrote its record. Its header names the keys it **supersedes**, every current key of X (§4) its writer held. Headers are kept for good, so a key is known to be superseded however few records are left.
-- A key **counts** at a node where all of these hold in the node's reading:
-  - its commit's `keys.0` part is valid (spec/validity.md §2);
-  - every end that commit rests on stands (spec/commits.md §2 Basis);
-  - every actor its own commit marks closed (§6) is closed (spec/permissions.md §1.5);
-  - every key that a box of its own commit is sealed to counts. A commit seals only to keys made before it, so this never turns on itself, also where things read each other. A key whose record the node does not hold counts: nothing held says it does not.
+- A key **counts** at a node unless, in the node's reading, one of these holds:
+  - its commit's `keys.0` part is invalid (spec/validity.md §2);
+  - an end that commit rests on does not stand (spec/commits.md §2 Basis);
+  - an actor its own commit marks closed (§6) is not closed (spec/permissions.md §1.5);
+  - a key that a box of its own commit is sealed to does not count.
+- The keys that do not count are the least set these give: each fails for a reason that ends at an invalid part, a fallen end or a false mark. So keys sealed to each other, in a ring of readers or by a writer of both on purpose, count, and such a pair's boxes to each other open for nobody. A key whose record the node does not hold counts: nothing held says it does not.
 - A box or history entry that a later part adds at a key is **there** where that part is valid and every key the box is sealed to counts. It never decides whether its key counts: no later writer unmakes a key.
 - What is said below of records, boxes, history and what a header supersedes is said of keys that count and of boxes and entries that are there. So a key made on one side of a fork is nothing on the other, and neither is a key of a thing above that is sealed to it, at any height: each side has its own current keys of everything the forked actor reads, and supersedes only its own.
 - **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
