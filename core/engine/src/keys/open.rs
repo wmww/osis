@@ -1,0 +1,124 @@
+//! Opening what the boxes and history entries held give (spec/keys.md §3, §7, §12): of every held role
+//! commit, whatever its verdict, as a key that does not count still opens what was written under it.
+//! Followed per thing: one is looked at again as a commit on it arrives, an actor's key comes to be held
+//! or the node comes to read it.
+
+use super::act::Duties;
+use super::{Opened, Secret};
+use crate::engine::{State, Tx};
+use crate::error::Result;
+use osis_base::{Actor, CommitId, KeyId, Role, Tid};
+use osis_keys::Ring;
+use osis_schema::core_types::{Keys, Secrets};
+use std::collections::{BTreeMap, BTreeSet};
+
+impl State {
+    /// The held role commits on `t` with a box or history entry that may open a key this node lacks by
+    /// those it holds: none where its role gives it no key.
+    fn may_open(&self, t: &Tid) -> Vec<CommitId> {
+        if self.role_here(t) < Some(Role::Read) {
+            return Vec::new();
+        }
+        let lacks = |k: &KeyId| !matches!(self.ix.opened.get(&(*t, *k)), Some(Secret::Key(..)));
+        let opens = |c: &&CommitId| {
+            let Some(p) = self.ix.said.get(c) else { return false };
+            let boxed = p.boxes.iter().filter(|b| lacks(&b.key)).any(|b| match &b.actor {
+                a if *a == Actor::PUBLIC => true,
+                Actor::Key(_) => self.acts_as(&b.actor),
+                Actor::Thing(m) => p.keys.sealed_to.get(b).is_some_and(|to| to.iter().all(|k| self.read_key(m, k).is_some())),
+            });
+            boxed || p.history.iter().any(|at| self.read_key(t, at).is_some())
+        };
+        self.ix.said.by().get(t).into_iter().flatten().filter(opens).copied().collect()
+    }
+
+    /// The keys this node holds that open what is on `t`: `t`'s own, and those its boxes are sealed to.
+    pub(crate) fn ring_for(&self, t: &Tid) -> Ring {
+        let mut ring = Ring::default();
+        self.key_actors().for_each(|a| ring.act_as(a.clone()));
+        let mut take = |x: &Tid| {
+            for (id, s) in self.opened(x) {
+                match s {
+                    Secret::Key(k, rest) => drop(ring.take(x, &id, k.clone(), *rest)),
+                    // no other thing's: what it holds of roles secrets is `t`'s
+                    Secret::Roles(s, rest) if x == t => drop(ring.take_roles(x, &id, s.clone(), *rest)),
+                    Secret::Roles(..) => {}
+                }
+            }
+        };
+        let actors: BTreeSet<Tid> = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c)).flat_map(|p| p.keys.sealed_to.keys()).filter_map(|b| b.actor.thing()).collect();
+        actors.iter().chain([t]).for_each(&mut take);
+        if let Some(m) = self.mint_admin(t) {
+            take(&m);
+            for (base, _) in self.derived_keys(t).values() {
+                ring.derive(t, base);
+            }
+        }
+        ring
+    }
+}
+
+/// Opens what may open now, of every thing whose inputs moved, until nothing more does. Whether
+/// anything did.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
+    let mut any = false;
+    loop {
+        let due = tx.core.duties.opens.due();
+        if due.is_empty() {
+            return Ok(any);
+        }
+        for t in due {
+            let core = &*tx.core;
+            let mut fx = std::mem::replace(&mut tx.core.duties.opens, Duties::opens());
+            let moved = fx.settle(&t, || core.st.may_open(&t));
+            tx.core.duties.opens = fx;
+            if let Some((_, commits)) = moved {
+                any |= open(tx, &t, &commits)?;
+            }
+        }
+    }
+}
+
+/// `settle` over every thing a held role commit says keys of: an open's.
+pub(crate) fn open_all(tx: &mut Tx<'_>) -> Result<bool> {
+    let all: BTreeSet<Tid> = tx.core.ix.said.by().keys().map(|k| k.0).collect();
+    all.into_iter().for_each(|t| tx.core.duties.opens.want(t));
+    settle(tx)
+}
+
+/// The parts of role commit `id` on keys, as held.
+fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secrets)>> {
+    let Some(keys) = tx.core.ix.said.get(id).map(|p| p.keys.clone()) else { return Ok(None) };
+    let ai = tx.core.ix.commits.get(id).and_then(|m| m.view.aspect(t, "secrets.0").filter(|ai| m.holds(*ai)));
+    let Some(ai) = ai else { return Ok(None) };
+    let secrets = crate::apply::held_part(tx, id, ai)?.and_then(|d| super::secrets_body(d.fragment()));
+    Ok(secrets.map(|s| (keys, s)))
+}
+
+fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
+    let mut held = Vec::new();
+    for c in commits {
+        held.extend(parts(tx, c, t)?);
+    }
+    let rests: BTreeMap<KeyId, [u8; 32]> = tx.core.ix.said.by().get(t).into_iter().flatten().filter_map(|c| tx.core.ix.said.get(c)).flat_map(|p| &p.keys.records).map(|(id, r)| (*id, osis_keys::rest(t, r))).collect();
+    let mut ring = tx.core.ring_for(t);
+    while held.iter().any(|(k, s)| ring.open(t, k, s, |id| rests.get(id).copied())) {}
+    Ok(hold(tx, t, &ring))
+}
+
+/// Keeps what `ring` holds of `t` that this node does not: whether there was any.
+pub(crate) fn hold(tx: &mut Tx<'_>, t: &Tid, ring: &Ring) -> bool {
+    let derived = tx.core.derived_keys(t);
+    // a ring holds other things' keys too: `t`'s are those named on it
+    let names: BTreeSet<KeyId> = tx.core.ix.said.by().get(t).into_iter().flatten().filter_map(|c| tx.core.ix.said.get(c)).flat_map(|p| p.keys.records.keys().copied().chain(p.keys.carries.values().flatten().copied()).chain(p.at())).collect();
+    let mut new = false;
+    for (id, k, rest) in ring.keys().filter(|(id, ..)| names.contains(*id) && !derived.contains_key(*id)) {
+        new |= tx.core.ix.opened.put(Opened(()), (*t, *id), Secret::Key(k.clone(), *rest));
+    }
+    for (id, s, rest) in ring.roles_alone() {
+        if !matches!(tx.core.ix.opened.get(&(*t, *id)), Some(Secret::Key(..))) {
+            new |= tx.core.ix.opened.put(Opened(()), (*t, *id), Secret::Roles(s.clone(), *rest));
+        }
+    }
+    new
+}

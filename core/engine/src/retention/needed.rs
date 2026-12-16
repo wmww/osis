@@ -166,6 +166,11 @@ impl Flights {
         }
     }
 
+    /// Whether no pass is in flight.
+    pub(crate) fn none(&self) -> bool {
+        self.at.is_empty()
+    }
+
     /// Whether a wait `s` is over.
     pub(crate) fn over(&self, s: &Since) -> bool {
         match s {

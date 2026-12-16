@@ -117,11 +117,12 @@ impl State {
         Some(role.min(own.unwrap_or(Role::Read).max(Role::Read)))
     }
 
-    /// Whether the grants the node holds of `a` count for its role: it holds `a`, or redeems a link
-    /// or locator naming it. A grant of any other thing is held as another's evidence and gives
-    /// nothing.
+    /// Whether the grants the node holds of `a` count for its role: a strong of the node closure names
+    /// it, it is leaving, or a link or locator being redeemed names it. A grant of any other thing is
+    /// held as another's evidence and gives nothing.
     pub(crate) fn grants_count(&self, a: &Tid) -> bool {
-        *a == self.tid() || self.ix.closure.holds(a) || self.followed.contains(a)
+        let cl = &self.ix.closure;
+        *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a)
     }
 
     /// Whether `tid` is an actor here (spec/permissions.md §1.1): its `actor.0` is true and it is not
