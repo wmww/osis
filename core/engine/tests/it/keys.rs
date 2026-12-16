@@ -128,15 +128,25 @@ impl World {
         self.made.len() - before
     }
 
-    /// Gives node `i` commit `pack` as a unit does: of content, the parts it opens.
+    /// Gives node `i` commit `pack` as a unit does: of content, the parts it opens; of a role commit on a thing
+    /// whose holders give it no role, what that thing's log shows.
     fn give(&mut self, i: usize, pack: &Package) {
-        let p = &mut self.nodes[i];
         let mut pack = pack.clone();
         let mut b = CommitBlob::decode(&pack.bytes).unwrap();
+        let on = b.header.aspects.first().unwrap().tid;
+        let me = Actor::Thing(self.node(i));
+        let holder = self.nodes.iter().find(|p| p.engine.closure_holds(&on) && p.engine.header(&pack.id).is_some());
+        if b.header.kind == osis_commit::Kind::Role && on != self.node(i)
+            && let Some(h) = holder.filter(|h| !h.engine.some_reading_gives(&on, &me, Sync))
+        {
+            let Some(shown) = h.engine.log_parts(&on, &pack.id) else { return };
+            b.parts.retain(|p| shown.contains(&p.ai));
+        }
+        let p = &mut self.nodes[i];
         let shut: Vec<usize> = pack.under.iter().filter(|(_, t, k)| !p.engine.opens(t, k)).map(|x| x.0 as usize).collect();
         b.parts.retain(|x| !shut.contains(&x.ai));
         let held = p.engine.header(&pack.id).is_some() && !p.engine.commit_parts_missing().get(&pack.id).is_some_and(|m| b.parts.iter().any(|x| m.contains(&x.ai)));
-        if held || b.parts.is_empty() {
+        if held || b.parts.is_empty() && b.header.kind != osis_commit::Kind::Role {
             return;
         }
         pack.bytes = b.encode();
@@ -460,4 +470,56 @@ fn role_commits_arriving_one_by_one() {
         assert_eq!(&shown, want.get_or_insert(shown.clone()));
         assert_eq!(shown[2].as_deref(), Some("two"));
     }
+}
+
+// spec/sync-judgement.md §2 Logs: a follower told of an end and not of the grant it ends cannot tell what it
+// ended. It seals nothing to that actor's keys until it can.
+#[test]
+fn a_log_lacking_the_grant_an_end_ends() {
+    let mut w = World::new(4);
+    w.make(&["M", "t"]);
+    for (on, to, role) in [("t", "M", Read), ("t", "#3", Write)] {
+        w.grants(0, on, to, role);
+    }
+    w.grants(0, "M", "#2", Read);
+    let before = w.made.len();
+    w.grants_with(0, "M", "#1", Read, History::All);
+    w.removes(0, "M", "#1");
+    w.note();
+    // what it has of the grant is its header, as the log showed it before the end
+    let late = w.made.split_off(before);
+    let (grant, end) = (late[0].clone(), late[late.len() - 1].clone());
+    let m = w.things["M"];
+    let pass = w.nodes[3].engine.open_pass();
+    let mut bare = grant.clone();
+    let mut b = CommitBlob::decode(&grant.bytes).unwrap();
+    b.parts.clear();
+    bare.bytes = b.encode();
+    w.nodes[3].receive(&bare).unwrap();
+    assert!(!w.nodes[3].engine.closure_holds(&m) && w.nodes[3].engine.follows_log(&m));
+    w.give(3, &end);
+    w.nodes[3].engine.close_pass(pass).unwrap();
+    assert!(w.writes(3, "t", "two").is_err(), "it seals to keys it cannot judge");
+    w.made.extend(late);
+    w.tell();
+    let c = w.writes(3, "t", "two").unwrap();
+    w.tell();
+    assert!(!w.hears(1, &c) && w.hears(2, &c));
+}
+
+// spec/sync-judgement.md §2 Logs: through which actors, and for which things, a node may hand on a log.
+#[test]
+fn whom_a_log_is_named_for() {
+    let mut w = World::new(4);
+    w.make(&["M", "t", "u"]);
+    for (on, to, role) in [("M", "#1", Write), ("M", "#2", Write), ("t", "M", Write), ("u", "M", Write), ("u", "#2", Write), ("t", "#3", Write), ("u", "#3", Write)] {
+        w.grants(0, on, to, role);
+    }
+    let [m, t, u] = ["M", "t", "u"].map(|n| w.things[n]);
+    let says = |w: &World, i: usize| w.nodes[i].engine.log_for(&m);
+    assert_eq!(says(&w, 1), [t, u].into(), "it has both by M alone");
+    assert_eq!(says(&w, 2), [t].into(), "u is granted to it apart from M");
+    assert_eq!(says(&w, 3), [].into(), "a follower, told of it for nothing yet");
+    w.nodes[3].engine.log_named(m, t).unwrap();
+    assert_eq!(says(&w, 3), [t].into(), "for what a peer named it for, and no more");
 }

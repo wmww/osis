@@ -18,7 +18,7 @@ use crate::error::Result;
 use crate::events::Origin;
 use crate::sync::{Holding, Unit};
 use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
-use osis_base::{Actor, Tid};
+use osis_base::{Actor, CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per actor whose log is held, the things peers named that log for.
@@ -94,6 +94,23 @@ impl State {
             false
         });
         out
+    }
+
+    /// What the log of `m` shows of held commit `c`, by part (spec/sync-judgement.md §2 Logs): none where it
+    /// is no role commit of `m` that gives. Its header always goes.
+    ///
+    /// Invariant: no follower learns who plainly reads `m`: a grant giving that alone is shown once a write
+    /// that ends or raises it is, whose evidence it is.
+    pub(crate) fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
+        let x = self.ix.commits.get(c).filter(|x| x.view.kind.is_role() && x.view.aspects.iter().all(|a| a.tid == *m))?;
+        if !self.gives(c) {
+            return None;
+        }
+        let plain = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role == osis_base::Role::Read && !g.may_grant && !g.says_retain());
+        let reads_plainly = |a: &Actor| self.ix.held.writes_on(*a, m, None).all(|p| self.ix.held.grant_commit(&p.commit).is_some_and(|r| r.ops.iter().filter(|o| o.actor == *a && o.target == *m).all(|o| plain(&o.grant))));
+        let hidden = self.ix.held.grant_commit(c).is_some_and(|r| r.ops.iter().all(|o| reads_plainly(&o.actor)));
+        let shown = |ak: &str| ak != "secrets.0" && !(hidden && ak == "roles.0");
+        Some(x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && shown(a.ak.as_str())).map(|x| x.0).collect())
     }
 
     /// Whether this node may name `m`'s log for `t`; `seen`: the actors asked about on the way here.
@@ -265,6 +282,16 @@ impl Engine {
     /// (`State::log_for`).
     pub fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
         self.judged(|st| st.log_for(m))
+    }
+
+    /// What the log of actor `m` shows of held role commit `c`, by part index (`State::log_parts`).
+    pub fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
+        self.judged(|st| st.log_parts(m, c))
+    }
+
+    /// Whether this node follows actor `m`'s log (spec/sync-judgement.md §2 Logs).
+    pub fn follows_log(&self, m: &Tid) -> bool {
+        self.judged(|st| st.follows_log(m))
     }
 
     /// Sets whether this node, reading `t`, holds its kept unit for a store that names it
