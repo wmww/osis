@@ -291,15 +291,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
             crate::apply::drop_pending(tx, &id)?;
             continue;
         }
-        // a grant that may still apply keeps its boxes (applied later without them, the node
-        // would hold the role and no secret), marked sealed: read as candidates again, they
-        // would keep the lost secrets for good
-        let grants = crate::rotation::boxes_kept(tx.core, &blob, &id, held, crate::apply::kept_verdict(&p));
-        let kept: Vec<(usize, Tid)> = ais.iter().filter_map(|ai| blob.header.aspects.get(*ai).filter(|a| a.ak.as_str() == "secrets.0" && grants.contains(&a.tid)).map(|a| (*ai, a.tid))).collect();
-        for (ai, x) in kept {
-            ais.remove(&ai);
-            tx.txn.put_local(&crate::apply::keys::sealed_key(&id, &x), &[], Shred::No)?;
-        }
         if ais.is_empty() || !blob.parts.iter().any(|p| ais.contains(&p.ai)) {
             continue;
         }
