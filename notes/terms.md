@@ -8,7 +8,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Actor**: whoever may hold a role: a thing actor, a key actor or the public (spec/permissions.md §1.1). Never "holder". For a node that has data say what it holds ("a node holding the entry").
 - **Right**: none. Where a role is meant, name the role ("holds write", "the role to rotate"), never "rights" or "the right to" an act; for purging, say who **may purge** (spec/history.md §2).
 - **Mint admin**: a thing is **minted with admin X**; say that. Never *made under X*, *created under X*, *under X*, "parent" or "child": the positional picture holds nowhere else, and what holds a thing (strong references) is another matter. Nothing *makes* a thing; an account **admins** a thing. The mint admin is an ordinary admin: nothing an app can observe treats it specially.
-- **Who did it**, each by its own word, never one word for all: an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer**.
+- **Who did it**, each by its own word, never one word for all: a key's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer**.
 - **Derived** and **boxed** things: internal, never in the `osis` API or its docs: which one a thing is changes cost, never behaviour. Never "dependent" or "independent" thing, or "promotion".
 - **Concurrent keys**: several current keys of one thing (spec/keys.md §4). Never "fork": a fork is of a thing.
 - **Left out**: an actor whose keys lead back to an old key (spec/keys.md §6), nothing else. A box that is only absent is **missing**.
@@ -40,9 +40,9 @@ Words of the apps and libraries, not of core or the spec:
 
 ## API words
 The `osis` API's names for the concepts (notes/api-design.md: one word per concept):
-- A thing holding a role is a **holder**; the API names it as a thing: `Holder::thing`, `HolderKind::Thing` (any thing but a link's thing, a key or the public), `LinkId::thing`.
-- A link's **thing** K: the thing a link's joiners hold through, an actor.
-- **Keys** (`Osis::keys`, `Keys`): a thing's public keys, which a grant to it needs; `Osis::grant` to a thing whose keys the node lacks is `Error::UnknownKeys`. Never "keys of its own".
+- Whoever may hold a role is an `Actor`; a thing's roster lists each as an `ActorRole`, with what kind it is (`ActorKind`).
+- A link's **thing** K: the actor a link's joiners hold through.
+- **Public keys**: what a grant to a key actor needs, shown by the user; a grant to a thing needs its key records held (spec/permissions.md §2.4).
 - A **client's thing** (`Client::thing`): the thing `add_client` mints, which the node acts as for the client in a **client session**; a **main session** (the node's unix socket) acts as **the node itself**.
 - `act_as`, "the thing a handle acts as": a thing its writes' paths go through; the docs say "thing".
 

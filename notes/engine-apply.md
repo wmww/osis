@@ -7,9 +7,9 @@
 Each check is judged again whenever its input moves (spec/commits.md §4), and no part counts toward letting itself in.
 - **Records and grants on its path** must be held: an unknown one is waited for.
 - **Its thing** must be in the node closure.
-- **Its epoch** must be taken in for writes: a held, valid rotation commit made it. A part that had joined waits again if its epoch stops being so.
-- **Validity** never waits for an epoch: an invalid part drops whatever its epoch.
-- What an epoch's wait reads is never itself held back by an epoch. So the order is records and role parts, then epochs, then content.
+- **Validity.** No part waits for a key: what a node opened it judges, and whether the key counts decides nothing about the write.
+- **Not another side's alone**: a part opened only by keys of a side this node is not on waits (spec/keys.md §10).
+- A role commit waits for the role commits it names, whatever brought it.
 
 ## Evidence missing
 A part waits for the grants of the one path it states, as the walk reads them. A grant ordered after the part is no evidence its writer relied on. Counting it judged an honest part invalid before its own earlier grant had come.
@@ -26,7 +26,7 @@ A local error that is not a store failure is a broken invariant of this build. T
 ## Unjudgeable commits and parts
 - An applied commit all of whose held parts become unjudgeable is forgotten as never received, and pends as if it arrived then.
 - A pending commit stays only while something carries it: an entry in the sync store, or a report.
-- Test peers go through `local_peer::Peer` (`receive`, `tick`, `reexamine`), never the engine's own calls, which skip the wakes.
+- Tests go through `peer::Peer` (`receive`, `tick`, `reexamine`), never the engine's own calls, which skip the wakes.
 
 ## Sessions and clocks
 - **Counters** live under a session drawn at each open. So a restored or cloned store writes nothing that overlaps the other copy, with no check at restore. Counters per node were rejected: two live copies would void each other.

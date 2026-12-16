@@ -1199,8 +1199,8 @@ fn walk<T: Ord + Copy>(from: &BTreeSet<T>, next: impl Fn(&T, &mut Vec<T>)) -> BT
 }
 
 /// What a role is read on (layer 1 of the view): this node's own walk (`Timelines`) or one
-/// side's (`SideWalk`). Roles depend on the walk and the trust set alone (notes/forks-principle.md,
-/// The idea: nothing below feeds the walk), so the same rules read either.
+/// side's (`SideWalk`). Roles depend on the walk and the trust set alone (notes/forks.md,
+/// Keys and content on a side: nothing below feeds the walk), so the same rules read either.
 pub(crate) trait Walk {
     /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
     /// `until` before which they hold (`Timeline::roles_on_now`).

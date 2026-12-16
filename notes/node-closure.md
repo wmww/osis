@@ -24,18 +24,16 @@ Releasing everything also leaves some things for a bounded time: deletion marker
 
 ## The structure
 - **The node thing** is the walk's start. No thing holds a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
-- Each thing reached is read, kept in a blind store, or followed as a stub. Every thing also brings stubs of its mint admin and its holders (`units::given_by`).
+- Each thing reached is read or kept in a blind store, by the node's role on its roster, whether or not its key has come. One whose roster is not held is **wanted**. Every thing also brings the logs of its mint admin and its actors (`closure/units.rs`).
 - Two trees share this: the node closure, and the sync set, where what another node of the account syncs leads nowhere.
-- Debug builds compare both with a walk from scratch. That check shares `given_by`, so the rules inside it need behaviour tests.
+- Debug builds compare both with a walk from scratch. That check shares the rules, so they need behaviour tests.
 
 ## The node's role
-- `Engine::role_on` is the role a write is checked by: the best that the node thing and the public hold, if the node syncs the thing. A held link key gives at most read.
-- `rotation::role_here` counts only paths along which keys flow. It decides what the node reads and keeps, never what it may write.
-- The closure reads the role and the role reads the closure, so `units::settle` loops until no box is due.
-- At an open, which things are actors is derived before any box opens. Otherwise a rebuild holds secrets the running node would not.
+- `Engine::role_on` is the role a write is checked by: the best that its key actors and the public hold, if the node syncs the thing. A link's key actor gives at most read.
+- `State::role_here` decides what the node reads and keeps. The closure reads the role and the role reads the closure, so they settle together.
 
 ## Learning a grant
-A grant is data of its target. A holder learns of one by syncing the target, or by being told by a locator (notes/keys-holders.md). Core tells a grantee nothing, and a grant nobody is told of is a valid state. A holder that can open more then opens the boxes keyed to it, and to what those give.
+A grant is data of its target. A grantee learns of one by syncing the target, by following a strong to it, or by being told by a locator (spec/permissions.md §2.4). Core tells a grantee nothing, and a grant nobody is told of is a valid state.
 
 ## Writing
 **A node writes only what it holds** (`Error::NotHeld`), checked after the transaction settles, so holding and writing in one transaction passes. Otherwise a node could read its own write on a thing outside every closure, never released. Addenda owed on a thing not held are not written either.

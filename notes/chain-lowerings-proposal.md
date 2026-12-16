@@ -49,7 +49,7 @@ An admin lowering takes effect only once published on-chain, ordered by block he
 - Bitcoin L1 and Ethereum L1 directly do not meet the cost bound under load for per-lowering data publication.
 
 ## What this removes and what it costs
-**Removes:** Forks (notes/forks.md, notes/forks-principle.md): trust sets, per-node sides, `choose_side`, fork exclusion rules, and per-side store readings.
+**Removes:** Forks (notes/forks.md): trust sets, per-node sides, `choose_side`, fork exclusion rules, and per-side store readings.
 
 **Costs and open risks:**
 - **Chain coupling:** Things are decoupled from services, but coupled to the chosen chain. A long-lived system needs a migration path if that chain stalls, forks, or becomes expensive.

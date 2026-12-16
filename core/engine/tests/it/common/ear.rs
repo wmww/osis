@@ -768,7 +768,7 @@ impl Roster {
                 // who has a role on an actor has what the actor has, up to its own role there
                 for (way, x) in self.from(who, &m, at, on) {
                     // a thing with keys of its own gives its whole history to who reads what reads it
-                    // (issues/simple-keys-build.md, Floors stop at one thing)
+                    // (issues/history-less-grant.md)
                     let since = if self.keyed.contains(t) { g.since } else { x.since };
                     out.push((way, Given { role: g.role.min(x.role), may_grant: g.may_grant && x.role >= Role::Read, since, until: None }));
                 }

@@ -12,18 +12,16 @@ Each has an issue, or should be raised when touched.
 - **Map and set removals** leave a tombstone each (10 to 40 B) until the collection is replaced. A path `put` over a live key is a removal: 27 B in one session, 72 B when each is a new session. issues/zero-growth.md.
 - **Deleted text and list elements** leave 3 to 4 B each in the snapshot until a reset, since placing an element needs its ancestors. Each session with surviving text leaves about 36 B. issues/zero-growth.md, Sequence dead records.
 - **A removal's list** names every commit of the removed party its writer still held, at 32 B each, and outlives those commits. Addenda repeat it per writer. They travel with every unit that needs them as evidence. issues/zero-growth.md, issues/removal-list-cost.md.
-- **History boxes**: one per rotation, each holding every earlier secret (about 40 B) and every departure ever (about 80 B), so quadratic in rotations. issues/history-boxes-grow.md.
 - **Hostile role commits**: every reader keeps and logs a removed admin's backdated ones whole, and no cap applies. issues/resource-limits.md.
-- **Sealed invalid boxes** (`bs/` rows): about 70 B per invalid role part seen when a node loses a role, kept while the thing is held. A never-held node has none. issues/removed-holds-what-never-held-lacks.md.
 - **Pending copies** that a source keeps showing. issues/resource-limits.md.
 
 ## Grows with role history
 Inherent while the roster's history must be judged from scratch (spec/commits.md §2).
 - **Grant writes** in `roles.0` are never compacted: about 370 B each, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
-- **Keyset records**: each names the commits it rests on and pins them. Honest names stay below the thing in the holder graph. A hostile writer of a thing's keys can pin commits without bound, each costing it a commit.
-- **Epoch records** (`k/`): 150 to 250 B per epoch learned, while old content is readable.
+- **Rotations**: each stays as a header, about a hundred bytes in all, for good. Its records, boxes and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' boxes, over 1 KB per reading actor. A key stays while a box elsewhere is sealed to it, or a held write under a key that never counted names it.
+- **Secrets opened**: one row per key of a thing read.
 - **Role commits that give nothing** (written beside a lowering, or on a fork's losing side) are held whole, since a later arrival may make them count.
-- **Statements** (spec/sync-judgement.md §2 Logs): one per thing taken up through an actor, and one more each time the signer of the standing one loses its role. The dead ones stay, as every role commit does.
+- **Statements** (spec/sync-judgement.md §2 Logs): one per thing taken up through an actor, and one more each time the author of the standing one loses its role. The dead ones stay, as every role commit does.
 
 ## Grows with something a user chose
 - Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.

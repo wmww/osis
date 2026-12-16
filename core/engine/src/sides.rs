@@ -522,7 +522,7 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Actor, bool)]) -> Re
     crate::apply::take_in(tx)
 }
 
-/// Most sides a node keeping units in a blind store tries per update (notes/forks-principle.md, The store).
+/// Most sides a node keeping units in a blind store tries per update (notes/forks.md, Blind stores).
 /// Resource bound against hostile input: a removed admin signing a backdated lowering per holder
 /// makes 2^n sides. Past it the sides trusting the fewest forks are tried (`assignments`), and of a side not
 /// tried nothing is known (`every_side_tried`): nothing is given by it, and nothing taken for it. 0: a store
@@ -605,7 +605,7 @@ impl crate::engine::State {
 
     /// The forks whose forked thing's reach holds `a`: the sides `a` is judged by are the
     /// assignments of trust to these alone, so forks on unrelated things add, never multiply
-    /// (notes/forks-store.md, `SIDES_MAX`).
+    /// (`SIDES_MAX`).
     pub(crate) fn forks_reaching(&self, a: &Tid) -> Arc<Vec<Fork>> {
         if self.forks_held().is_empty() {
             return Arc::default();

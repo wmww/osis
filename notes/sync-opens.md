@@ -8,7 +8,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/ (mod, p
 ## Roles
 - **A peer counts as every actor whose roster gives read to one it proved**, so an account's devices prove the account once, and a removed device costs the others nothing: no proof is asked again, nothing is taken back and named again (`rotation::`).
 - **Each side of a fork is judged whole by itself.** A role put together from a path on one side and a grant on the other is nobody's.
-- A blind store serves by every side, so it keeps what any side needs (notes/forks-store.md).
+- A blind store serves by every side, so it keeps what any side needs (notes/forks.md, Blind stores).
 
 ## A role that ended
 - A party must hear that it lost a role, or it reads on what it has. It is told where its role ended, where it **fell below read** (a lowering to sync ends the thing unit as a removal does), and where what it lost was a role on an actor further up, whose log alone it may follow.

@@ -21,8 +21,6 @@ x_or_y  placeholder
 
 HostAddr  rejected: notes/api-design.md
 
-MAX_DEPTH  removed
-MAX_INBOX_TRIES  removed
 HANDSHAKE_TIMEOUT  removed
 CLOSE_WAIT  removed
 RUSTUP_HOME  third-party: rustup environment variable

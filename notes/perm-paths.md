@@ -1,7 +1,7 @@
 # osis-perm: the walk along stated paths
 > Summary: How `osis_perm::paths` judges roles, the one walk the engine judges by: the rule, content and purges as point queries, the walk replayed from the earliest key an update touches, components, trust for forks, what it costs, the engine on it, where it reads less than the spec, rejected rules, how it is checked against roles-model.
 
-The rules: spec/validity.md, spec/permissions.md. Why they are so: notes/write-path.md, notes/removal.md, notes/forks.md. Tess is rethinking them (issues/keys-permissions-rethink.md); open questions in the walk: issues/walk-open-readings.md.
+The rules: spec/validity.md, spec/permissions.md. Why they are so: notes/write-path.md, notes/removal.md, notes/forks.md. Open questions in the walk: issues/walk-open-readings.md.
 
 **Principle: a part's role rests on the grants of the one path it states, read in key order. A lowering is judged where a pass reaches it holding its role. It applies, for the rest of the walk, if its drops leave its own authority standing; else it is void until a later pass judges it again.** Nothing searches for another path. The rest follows: what a part needs of each grant, what a lowering puts in question (the parts resting on its grant whose need it no longer meets), and which writes a trusted lowering takes out before the walk (its seeds).
 
@@ -13,10 +13,10 @@ Each is the spec's.
 - A cut's list answers that cut. Where the cut took down a re-grant it also answers the hop's earlier cuts, but no other hop's.
 - A void lowering drops nothing.
 - A commit's grant writes on one thing fall together.
-- A holder rewriting its own grant unchanged lowers.
-- **Order within a commit**: parts on no hop of a path the commit states come first, then those on one; in each group by thing, then holder.
-- **The key hop** (key, author) is a grant like any, first on every path. Key grants count in no roster or effective role.
-- **A finalize** is not flagged. It is read off the part: a removal of another holder's grant with no list.
+- An actor rewriting its own grant unchanged lowers.
+- **Order within a commit**: parts on no hop of a path the commit states come first, then those on one; in each group by thing, then actor.
+- **The key hop** (key actor, the thing signed as) is a grant like any, first on every path.
+- **A finalize** is not flagged. It is read off the part: a removal of another actor's grant with no list.
 - **Closes** (spec/permissions.md §1.5): closing thing G makes every grant G holds give nothing to a part dated after it. A record's expiry reads the same way. G's close is a pseudo-grant, so parts resting on G's grants share its component.
 
 ## Content by point query
@@ -62,7 +62,7 @@ Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`.
 - A walk replaying only what read something changed is not built: the simplest right walk wins, and many role changes being fast is no priority.
 
 ## The engine on it
-- **`timeline::Timeline`** is one object over the walk for the whole held set. It answers statuses, rosters, effective roles at a point, and how long a holder held a role. `apply::validity::reading` gives the walk each held commit, as a function of the index.
+- **`timeline::Timeline`** is one object over the walk for the whole held set. It answers statuses, rosters, effective roles at a point, and how long an actor held a role. `apply::validity::reading` gives the walk each held commit, as a function of the index.
 - **The walk is never read behind what is held.** Each input notes that a commit's reading may have moved (`Held::touch_commit`), and `Core::timelines()` asserts that nothing is owed. A single change is given at once, a batch once at its end: giving each role commit by itself made opening square. Rejected: updating when somebody reads (readers cannot), and checking every read (3.6 times the test cost).
 - **Waiting**: a part waits while a grant of its path is neither a record grant nor set by a held write ordered before it (`validity::unreached`), read by the walk's own path, so that waiting and judging agree.
 - **A missing record**: parts whose record chain stops at a thing with no held record are filed under it and given again when it comes.
@@ -73,8 +73,7 @@ To finish against the model:
 - A snapshot's stated facts are read empty, and a copy it carries is held invalid.
 - A commit's own grant writes are ordered by the path for their own thing only (issues/stated-path-certificates.md).
 - "Could ever purge" (spec/history.md §2) is read from roles of any validity at any time, not along the stated path.
-- An admin lowered elsewhere who makes a counter-removal seals to holders whose own rotation is due, at their old keysets. Those boxes are stale until a re-seal.
-- Coarse: `Engine::forks` copies the timeline, `keyless_in` runs over all of it at every grant change, and `path_now` is stamped whole.
+- Coarse: `Engine::forks` copies the timeline, and `path_now` is stamped whole.
 
 ## Rejected
 Most have a control in roles-model, which fails.

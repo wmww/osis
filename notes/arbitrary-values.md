@@ -13,9 +13,8 @@ Never acceptable: a value that turns likely incorrectness into unlikely incorrec
 
 ## Caps that must not come back
 Each only made a bug unlikely. What holds in its place needs no number.
-- **Sweeps and steps when opening secrets** (`reopen_all`, `reopen_from`): a take-up runs to a fixpoint. It ends because a thing is looked at again only when its held epochs grew.
-- **A depth limit on rotation** (`MAX_DEPTH`): the cascade is iterative and visits each thing once, so any depth rotates.
-- **A count of tries for a refused deposit** (`MAX_INBOX_TRIES`): it backs off and tries again until it is taken or no longer needed.
+- **Sweeps and steps when opening boxes**: opening runs to a fixpoint. It ends because each box is opened once.
+- **A depth limit on rotation**: any depth rotates, each thing for a cause of its own.
 - **Queue caps and request timeouts as flow control**: the request window bounds what is in flight (spec/sync-streams.md §1), and the stall clock runs from the last progress of the oldest answer owed.
 - **A handshake timeout** (`HANDSHAKE_TIMEOUT`): the idle timeout ends a silent one, and a listener drops its oldest past `MAX_INCOMING`.
 - **A wait at close** (`CLOSE_WAIT`): `close` counts the user's handles and fails with `StillOpen` while others exist.
@@ -23,7 +22,7 @@ Each only made a bug unlikely. What holds in its place needs no number.
 ## Values with a consequence someone can notice
 - `MAX_DRIFT` 1 h: how far ahead a commit's time may lie. `ROLE_KEEP` 90 days: how long an offline node can be away and still sync cleanly. `TOMBSTONE_LIFETIME` 30 days: a holder away longer logs a deleted entry again.
 - `LOST_HEARD_WAIT_MS` is `ROLE_KEEP`: a thing lost because an `until` passed waits this long to be heard out before it is erased.
-- `PASS_WAIT_MS` 1 h: a complete pass goes on without a peer away longer, at the cost of an extra box or a concurrent epoch later.
+- `PASS_WAIT_MS` 1 h: a complete pass goes on without a peer away longer, at the cost of an extra box or a concurrent key later.
 - `MAX_LIST_BYTES` 64 MiB: a removal whose list passes about 1.9 million commits cannot be written (issues/removal-list-cost.md).
 - `MAX_READ` 1 GiB: a larger value can only be streamed.
 - `FOLLOW_LINK_MS` 1 h: a redeem whose sharer has not answered by then fails, and the user tries again.

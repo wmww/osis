@@ -1,7 +1,7 @@
 # What one thing costs
 > Summary: What a thing, an actor, a grant and a small commit cost in bytes, signatures and key work, what each overhead is for, how low it could go, how states and records avoid second copies, what is open and rejected.
 
-**Principle**: a thing costs its record, its content and what its readers need to open it, once each. A second copy of the same bytes in the store, or a commit whose only job is ordering, is a defect. Key material is paid per role a holder can hold.
+**Principle**: a thing costs its record, its content and what its readers need to open it, once each. A second copy of the same bytes in the store, or a commit whose only job is ordering, is a defect. Key material is paid per actor that reads.
 
 ## Measured
 The tests print today's numbers and bound them: engine `thing_cost::`, osis `thing_cost::`, with `THING_COST=1`. They hand commits over opened, so they count neither sealed blobs nor the sync store's rows, which are about half of what a small commit really costs.
@@ -21,11 +21,9 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 - Memory grows by about 60 KB per small commit over two nodes: issues/memory-per-commit.md.
 
 ## Accounts at n and 10n nodes
-Engine `scale::pairing_a_node` and `removing_a_node`.
-- **Pairing** is one grant of about 6.6 KB, whatever the account's size. The new node and its pairer walk the roster.
-- **Removing a node** is one rotation of about 6.3 KB per node left. It should cost nothing per unshared thing, but each such thing's class is judged again (issues/plain-class-per-thing.md).
-- **Claims**: 1.2 KB per box in the blob's prefix, padded to a power of two, so a rotation adds 2.4 to 4.9 KB per reader.
-- **Evidence per unit** grows with the nodes that write: about 1.3 KB a writing node.
+Measured before a thing had one key, and not since; the shape holds, the numbers are too high.
+- **Pairing** is one grant with one box, whatever the account's size. The new node and its pairer walk the roster.
+- **Removing a node** is one rotation, a box per node left. Nothing is written per unshared thing, but each such thing's class is judged again (issues/plain-class-per-thing.md).
 
 ## What each cost is for
 Load-bearing, though it looks removable:
@@ -45,14 +43,11 @@ A state that equals one held body is stored as that commit's ID, so it costs abo
 
 ## The record in the rotation
 An actor's record travels in the rotation that gives it keys (`Engine::mint_actors`), which saves a commit and two signatures.
-- Not for a link's thing: its joiners read by claims and cannot open what the rotation is wrapped under.
-- Holders who cannot open it (granted without history, or sync only) get the record in a record blob.
+- Those who hold only its log, or less than the commit, get the record in a record blob.
 - Putting the record with the first content instead was rejected: the rotation would wait for it at every receiver.
 
 ## Open
-- **Key sets**: a holder's public keys are about half of what a reader of it downloads, and are stored twice after its first grant. Storing them once saves about 6.7 KB a holder with no design change. Only those who grant to a thing need them. Tess: each is fine where it works and is worth it; measure first.
 - **An actor's rotation is sealed twice** where a copy is made for a unit whose readers could open the shared blob. Deciding by what they can hold saves about 4 KB an actor.
-- **Five key indexes per role** could be one row per epoch.
 - **Entry rows in the sync store** take about 850 B for a thing alone.
 - **Embed small data** rather than point at it: a 28 B value is named by a 32 B hash.
 
@@ -60,6 +55,4 @@ An actor's record travels in the rotation that gives it keys (`Engine::mint_acto
 - One stamp for many entries: each then needs a proof as large as the stamp.
 - One signature for commit and stamp (above).
 - A 16-byte record nonce.
-- Leaving history boxes out of a new actor's first rotation: every later grant would carry those secrets instead.
-- One post-quantum key per thing with a classical key per role: it saves 3.5 KB and leaves the separation between roles resting on the classical key.
-- Roles sharing a keyset while their holders are the same: a grant would become a split.
+- Leaving history out of a new actor's first rotation: every later grant would carry those keys instead.

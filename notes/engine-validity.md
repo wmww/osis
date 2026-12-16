@@ -26,7 +26,7 @@ A body dropped as covered stays dropped while a held valid cover carries it. Whe
 ## Flips against dropped data
 The one way honest nodes can read differently: a lowering arriving late turns applied writes invalid, and one node dropped a body it would now need.
 - **The rule** (spec/history.md §10): a body dropped other than as covered counts as never received. So nodes holding the same bodies read alike, and one lacking a body gets it from any holder. Each new way of dropping reopens this class: fix it by this rule, not case by case.
-- **Rejected ways out**: making removal not act backwards (by arrival it is not deterministic, by a chosen peer it needs a coordinator, and by claimed time it still acts backwards); tying writes to key epochs (an epoch proves only the earliest time of a write); a time window on how far back a removal reaches (backdating is what removal must prevent).
+- **Rejected ways out**: making removal not act backwards (by arrival it is not deterministic, by a chosen peer it needs a coordinator, and by claimed time it still acts backwards); tying writes to keys (a key proves only the earliest time of a write); a time window on how far back a removal reaches (backdating is what removal must prevent).
 
 **Holes left**
 - A hostile writer signing two commits with one counter voids both, where both are known. A node that forgot the first counts the second.

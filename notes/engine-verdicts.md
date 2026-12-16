@@ -37,7 +37,6 @@ Each file's doc says what its table judges. What they do not say:
 Use a stamped map's keys as subjects. Write `judge` over `Judge`, give `agrees` from the act's own state, and place the act at the transaction's end. Add a `costs` count for the n and 10n check. A fact no node stores cannot be derived: store it first. When testing that an input is read, let the table settle twice first: a fresh key is judged again whatever moved.
 
 ## Still by hand
-- Engine: a joined part waiting again as its epoch does, caps on reading-only secrets, and the drops made by writer paths, which the drop verdict then judges.
+- Engine: the drops made by writer paths, which the drop verdict then judges.
 - Sync: a repair the engine refused (issues/verdict-remnants.md), the dial entry (issues/fault-classes.md). Nearly every other sync verdict is an `Effects`.
 - Plain things' class should be pulled on demand (issues/plain-class-per-thing.md).
-- A secret's status is fixed when taken (issues/void-grant-secret-status.md).

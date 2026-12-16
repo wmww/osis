@@ -10,8 +10,8 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 - Holding data: notes/engine-store.md (records, index), notes/engine-paged.md (large states and values), notes/engine-refs.md (references).
 - Judging: notes/engine-apply.md (receiving), notes/engine-validity.md, notes/engine-verdicts.md (the tables), notes/pending.md.
 - Dropping: notes/engine-retention.md, notes/engine-lost-access.md, notes/deletion.md.
-- Roles and keys: notes/engine-roles.md, notes/role-inputs.md.
-- What a node holds: notes/node-closure.md, notes/certificates.md. Reads beside a writer: notes/committed-views.md.
+- Roles and keys: notes/engine-roles.md.
+- What a node holds: notes/node-closure.md. Reads beside a writer: notes/committed-views.md.
 
 ## Transactions and rollback
 - Synchronous, with no I/O of its own; time comes from a `Clock` and randomness is injected. Events go out once the transaction (`Engine::run`) is durable.

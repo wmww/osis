@@ -4,7 +4,7 @@
 The rules it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`).
 
 ## Words
-Vocabulary is vision's and notes/terms.md. Units, epochs and compaction are internal and appear in nothing public.
+Vocabulary is vision's and notes/terms.md. Units, keys in use and compaction are internal and appear in nothing public.
 - A role says who may; `sync` says where data goes. `grant` and `share` are separate concepts.
 - No history is the default and unnamed. The costly choice is named for what it does (`RetentionEntry::purge_on_replace`).
 - Internals live in doc-hidden `osis::internals`, for `inspect`, tests and benches, never for apps.

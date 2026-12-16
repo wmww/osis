@@ -25,18 +25,13 @@ A drop whose reason cannot be checked again without the body (a stripped cover, 
 - Purge on replace reclaims storage, so it may come back (notes/deletion.md).
 
 ## Incarnations
-A stored position counts only against the incarnation it was taken under: of the peer record, of the source's log, and of the class the node syncs the unit as. A restored store, a source that dropped a unit and kept it again, or a stub turning reader makes a new one, and the unit is then read from the start: the node cannot judge again what it will never be shown again. A plain restart forces nothing.
+A stored position counts only against the incarnation it was taken under: of the peer record, of the source's log, and of the class the node syncs the unit as. A restored store, a source that dropped a unit and kept it again makes a new one, and the unit is then read from the start: the node cannot judge again what it will never be shown again. A plain restart forces nothing.
 
 ## Routes
-A holder whose grant or credential ended must stop and converge. What it needs is the signed writes that decide its grant, or the rotation superseding its epoch, with their evidence. Its own walk over them decides; no node's word counts.
-- **Served** (spec/sync-opens.md §6): a member told outdated is still served the rotations superseding its epoch and the certificate blobs they need. It is told again whenever that set grows.
-
-### Readable excerpts
-A write that decides a holder's grant may lie under an epoch the holder never had. So where a role commit's body is wrapped under an epoch its certificate epoch does not reach, its grant-class parts also go out as a copy at the certificate epoch (`Engine::readable_excerpt`). That epoch is one the holder had. Copying at the newest epoch boxed to the holder fails for the winner of a race.
-- Cost to privacy: everyone who held that epoch, however long gone, opens those parts (issues/roster-shown-past-promise.md).
+A party whose role ended must stop and converge. What it needs is the signed write that ended it, with its evidence, and its own walk decides; no node's word counts. It is sent that and nothing else (spec/sync-opens.md §6).
 
 ## Forks
-A part excluded by a fork side is pending, never invalid, so its entries and rows stay and a change of side brings it back with nothing pulled anew. A store has no side and judges by every side, so the chain of honest holders runs across a fork (notes/forks-principle.md).
+A part a node opened only by another side's keys waits, so a change of side brings it back with nothing pulled anew. A store has no side and judges by every side, so the chain of honest holders runs across a fork (notes/forks.md, Blind stores).
 
 ## Costs
 - A row per entry shown and not held, gone when the source stops showing it. Nothing bounds a source that lists made-up IDs (issues/resource-limits.md).

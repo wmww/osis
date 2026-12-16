@@ -982,7 +982,7 @@ fn a_delete_owed_while_away_goes_nowhere_once_the_body_is_must_hold_again() {
     assert_eq!(w.deletes(), 1);
 }
 
-// interim (notes/representation.md Build order), was (Shared set), spec/sync-judgement.md §4 (Deletes): a source of S is a
+// spec/sync-judgement.md §4 (Deletes): a source of S is a
 // member S of the peer. K
 // goes away and comes back once, then away again with a Delete of S owed there; K stops being a
 // source of S while away (its member closed: its role ended, or the Members exchange closed it):

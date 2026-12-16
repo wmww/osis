@@ -4,8 +4,8 @@
 A test checks a property or a decision, at a boundary that survives a rewrite, by the cheapest system that reaches it. Marks: **m** measured, **r** read, **g** guessed. "Planned" marks what is not built.
 
 ## Today
-- **Size** **m**: engine 51,967 test lines for 44,801 of code, osis-sync 24,939 for 19,877, osis 9,491 (`tools/loc.py`). 2,304 engine and sync tests, a median 27 lines each in the engine and 21 in sync. The spec has about 2,500 rule bullets, and these tests cite it 6,100 times: the suite is one test per spec sentence, so it is as large as the rules are many.
-- **What they check** **r** (100 drawn at random, each read):
+- **Size** **m**: engine 10,100 test lines for 33,300 of code, osis-sync 18,700 for 15,200, osis 9,400 (`tools/loc.py`). The engine's are histories, a keys world and counts; before the keys changed they were 52,000, one test per spec sentence.
+- **What they checked** **r** (100 drawn at random from the engine and sync tests of before, each read):
   - 46 check a rule of the keys and permissions design (epochs, boxes, rotation, opens by credential, stubs, certificates, deposits).
   - Of the other 54, one tests the harness; 18 assert what a user can observe (reads, rosters, listings, errors, notifications), 8 count work at two sizes, and 27 assert state no user sees (pending flags, index rows, a fake neighbour's lists, messages sent).
   - 42 of those 53 would pass a rewrite that keeps their rule, 15 of them only while their sync module keeps its trait. 7 would not (they read `core.ix` or count named internal steps); 4 are unclear.
@@ -19,11 +19,11 @@ So the tests restate rules. Half of past product faults were wrong rules, and a 
 ## The harnesses
 - **The world** (osis `it`, below): kept. The one place a promise is stated, in the model's words only, so no redesign breaks it.
 - **The sync `World`** (4,850 lines of harness): a second world of real nodes, one crate lower. Its tests either state a promise, which belongs on the world, or probe stores and engines for a module's decision at a hundred times the cost of the module test beside them. Not one to build today. Unmeasured: whether its tests catch planted sync faults nothing else does (an earlier sample of 18 had them catching 2 alone).
-- **`LocalPeer`** (1,303 lines in product code): not one to build today. An engine test needs commits handed to a node. `sync_all`, `tell`, `refer`, `sealable`, `hold` and `show` instead imitate what a unit carries, which is the keys design, so every test on them breaks with it. Its replacement exists in small: `common::hand` and order.rs's `play` and `check`.
+- **The engine's `Peer`**: a node to which a test hands commits. Its predecessor imitated what a unit carries, so every test on it broke when that changed. Keep it to handing packages over (tools/policy.py, `TEST_REACH`).
 - **Sync's module tests over fake neighbours**: kept. The cheapest tests in core, and they catch what world tests miss.
-- **Models**: crdt-model stays as osis-crdt's oracle; roles-model stays as osis-perm's until the permissions rethink, then is judged again. A model computing what the engine computes from the same spec sentences caught nothing else missed (held-model, the sync differential): do not rebuild one.
+- **Models**: crdt-model stays as osis-crdt's oracle; roles-model stays as osis-perm's. A model computing what the engine computes from the same spec sentences caught nothing else missed (held-model, the sync differential): do not rebuild one.
 
-**One world in place of both** was the plan. The world, the board, the module tests and the audit were built, and nothing left the old harnesses: the world cannot hand commits in a chosen order or say what a node holds, which half the tests assert; nothing forced a move, since old tests kept passing; and deleting one needed evidence per test, which planted faults gave for 5% in a session. So that plan holds for the sync `World` and fails for `LocalPeer`: rule tests need a stable boundary of their own, and deletion has to come with a rewrite.
+**One world in place of both** was the plan. The world, the board, the module tests and the audit were built, and nothing left the old harnesses: the world cannot hand commits in a chosen order or say what a node holds, which half the tests assert; nothing forced a move, since old tests kept passing; and deleting one needed evidence per test, which planted faults gave for 5% in a session. So that plan holds for the sync `World` alone: rule tests need a stable boundary of their own, and deletion has to come with a rewrite.
 
 ## Target: five kinds
 | kind | boundary | oracle | cost a test | count bounded by |
@@ -82,10 +82,10 @@ A job rewriting tests with no code change plants the same faults before and afte
 1. **Built**: the history harness, the pairs table, the policy counts (about 900 lines).
 2. **With the purge and expiry rewrites** (under way): retention's tests (`retention::` lib tests, shred, setting, expiry_model, covers, covered, resnapshot, half of order: about 8,000 lines **m**) become histories, fragments and counts, about 2,500 **g**: 80 histories at 10 lines (the median of order.rs's `check` tests **m**), a dozen fragments, the counts kept.
 3. **Now, a job per area, no code change** (about 16,000 lines **g**, from file sizes, to about 5,000 **g**). Apply, the node closure and the waits are histories but for what has no words in the harness: split paths and sealed forms (the keys design), junk and copies of a slot, counts, walks over pages, and what sync is told (carriers, what is pulled anew). Removals took 380 lines for 1,820 **m**; hostile acts, parts, ephemeral aspects, what is held and writes inside what goes took about 750 for 3,200 **m**. Planted faults **m**: 20 of 53 in apply (16 before, none lost); the node closure and waits only in part, 7 of 10 as before: the rest of that audit is owed (`tools/bin-at` before 1a1bba670e has the tests that went). Left: writes and paged states, the hand-fed CRDT orders in order.rs, undo.
-4. **With the keys and permissions rethink**: on the day its build starts, delete every test of the old design, about 45% of engine and sync tests (35,000 lines **r**, from the sample), with `LocalPeer` and the hostile hooks nothing then uses (issues/core-structure.md, item 6). The new design gets promise tests (most exist: they speak of grants and removals, never of keys), module tests no larger than their modules, and a model while its design is open.
-5. **After it**: the sync `World`. It starts with a planted-fault run on sync sites, to see what its tests catch alone. Each test left states a promise on the world or goes; its harness goes with the last, and `lies` moves behind `osis::internals`. About 7,000 lines **g**.
+4. **Built**: the old keys design's tests went with it. What each checked and what checks it now is in the commit messages that deleted them.
+5. **Next**: the sync `World`. It starts with a planted-fault run on sync sites, to see what its tests catch alone. Each test left states a promise on the world or goes; its harness goes with the last, and `lies` moves behind `osis::internals`. About 7,000 lines **g**.
 
-End state **g**: about 40,000 test lines for engine, sync and osis against 86,400, of which 9,000 is a guess at the new keys design's tests. Most of the fall is steps 4 and 5. CPU falls with the sync `World` (2,400 G) and rotation's tests (570 G); history tests cost about what the engine tests they replace do.
+End state **g**: most of the fall still to come is step 5.
 
 ## What it would miss
 Measured on 13 engine sites: no planted fault is caught only by a kind that goes without a successor, but the two caught only by the keys lib tests show what step 4 gives up until the new design's tests exist.

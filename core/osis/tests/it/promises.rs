@@ -843,8 +843,8 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
 // promise: forks-permanent
 // As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's removal first, so
 // it takes that side (held first), and reader 2 of node 0's, the earlier, so it has none (no
-// order) until it takes node 0's: the writer's later write, under its side's epoch, reaches its
-// side alone (notes/forks-principle.md, Properties 3 and 4).
+// order) until it takes node 0's: the writer's later write, under its side's key, reaches its
+// side alone (notes/forks.md, Keys and content on a side).
 #[test]
 fn a_write_on_one_side_reaches_that_side_alone() {
     let (mut w, t) = World::sharing(28, 4, &[Role::Admin, Role::Read, Role::Write]);

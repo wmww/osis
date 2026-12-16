@@ -13,7 +13,7 @@ A commit is one blob per time its deltas end (nearly always one), with a section
 ## Per-unit copies
 A unit's body is the shared blob where the unit's readers can open every section they should read. Otherwise it is one copy sealed for that unit (spec/sync-judgement.md §1). That happens:
 - for role parts on other things, whose boxes are what gives these readers that thing's secrets;
-- where a thing's epochs derive from a mint admin outside the sync unit, or from a destroyed one. This can start after the shared blob was logged.
+- where a thing's key derives from a mint admin outside the sync unit, or from a destroyed one. This can start after the shared blob was logged.
 
 ## Strip
 A node's own store holds one blob per unit and body: the parts it still holds, plus sections it cannot open.

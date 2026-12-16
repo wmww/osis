@@ -571,8 +571,7 @@ fn a_grant_after_its_thing_got_random_epochs_brings_the_history_its_boxes_open()
     assert_eq!(value(&mut w, 1, &x), Some(Value::Str("x".into())), "Bob reads X");
 }
 
-// interim (notes/representation.md Build order), was (A thing leaving a sync unit: delete-key holders delete by their own view; a
-// node whose view still holds X there logs it again), spec/sync-judgement.md §4 (Dropped bodies:
+// spec/sync-judgement.md §1 (Retag: a thing leaving a unit leaves by each node's own view), spec/sync-judgement.md §4 (Dropped bodies:
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,
 // T -> Y), node 1 keeps it in a blind store, node 2 writes it. Node 2, cut off, writes Y -> X and goes off

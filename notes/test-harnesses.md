@@ -1,5 +1,5 @@
 # Test harnesses
-> Summary: Running and replaying seeded tests, seed runners, copied worlds, debug checks, dumps, `LocalPeer`, measuring instructions, forged writes, planted faults, and the traps of the harnesses.
+> Summary: Running and replaying seeded tests, seed runners, copied worlds, debug checks, dumps, the engine's `Peer`, measuring instructions, forged writes, planted faults, and the traps of the harnesses.
 
 ## Env vars and seeds
 - Harness variables (`OSIS_*_START`, `OSIS_*_SEEDS`, ...) are read through `osis_base::testenv`. It panics on any `OSIS_*` variable not listed in core/base/testenv-known.txt (add new ones at its end) and echoes each one set: check that line, not only `1 passed`.
@@ -17,7 +17,7 @@
 - **Coverage floors** (`testenv::reach_floor`): a property over a range checks what its seeds reached, at every size. Set the rate at about a quarter of the mean, from runs at several offsets. A case too rare for a rate is drawn on purpose, never given a floor of 0.
 
 ## Copied worlds
-A setup many tests share is built once per process (`osis_base::copying::cached`, `LocalPeer::cached`, osis's `World::copy`), and each test gets an exact in-memory copy that goes on as the original would: same next ids, rng draws, connections.
+A setup many tests share is built once per process (`osis_base::copying::cached`, the engine's `Peer::copy`, osis's `World::copy`), and each test gets an exact in-memory copy that goes on as the original would: same next ids, rng draws, connections.
 - The copy hooks are test-only (policy `test_copies`), since two live copies are one node twice.
 - Commit listeners and watchers are not copied. Reopening a store is not a copy.
 - A test that passes fresh and fails on a copy has found a copy unlike its original. Rerun it fresh before suspecting your edit. A product path such as a rollback may reach the same gap.
@@ -31,16 +31,13 @@ A setup many tests share is built once per process (`osis_base::copying::cached`
 - **Named tests** build a short history, call `check` and assert their promise. Grants through things and to the public are outside the log (`mint_unlogged`). State probes (`read_secrets`, `opened_by`, `record`, `forensic`) are for a test whose promise no read shows, never for `check`.
 - **Removed is never held** (`World::removed_never_held`): a node that lost a role is compared with a twin that never had it. Off in the driver until issues/removed-holds-what-never-held-lacks.md closes.
 - **The driver** (`promises_hold_of_any_history_plain`) plays seeded histories on three or four nodes, forks included, and checks at each quiet. Replaying and shrinking: notes/test-harnesses.md, Env vars and seeds.
-- **It cannot state**: hostile peers beyond forged commits; boxes sealed to a removed holder; in the driver, grants through things, two forks of one thing, a party switching sides, clocks drifting at a rate; a device failing inside a call (issues/sync-tests-owed.md); a purged part stripped from a stored blob, which osis-sync `deletes::` and engine `sync::tests_facts` check.
+- **It cannot state**: hostile peers beyond forged commits; boxes sealed to a removed holder; in the driver, grants through things, two forks of one thing, a party switching sides, clocks drifting at a rate; a device failing inside a call (issues/sync-tests-owed.md); a purged part stripped from a stored blob, which osis-sync `deletes::` checks.
 
 ## Histories
 The engine's `tests/it/history` (notes/test-design.md, History tests): the first place for a test of what commits do at a node. Add an act to `Who`, or what a write says of itself to `Step`, rather than set a world up by hand. A failure names the `Way`, the aspect and each commit as `#n by B`, n its place in the history. To reduce a failing pair, play its steps alone and take steps out.
 
-## Hand worlds
-A rule judged by order of arrival (a verdict, a keep bound, a purge) is tested in the engine's `common::hand`. Peers write on one thing, `hand::pack` takes a commit's package, and `Base::fresh(d, order, at)` makes a node handed the packages in the order and at the time given. Named whole histories in named orders: tests/it/order.rs.
-
 ## Skips that miss
-A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save work alone (notes/engine.md, Quiet). Debug builds make skips miss at random in `copies::a_copied_world_goes_on_as_the_original`, and everywhere with `OSIS_QUIET_MISS=1`. Reads, store or commits moving under it is a bug.
+A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save work alone (notes/engine.md, Quiet). Debug builds make every skip miss with `OSIS_QUIET_MISS=1`. Reads, store or commits moving under it is a bug.
 
 ## Counts beside neighbours
 `osis_base::costs::beside(target, neighbours)`, by hand, runs a count test alone, then beside and after each neighbour, and panics at the first difference. `OSIS_TRACE_CALLERS=<text>` prints who began each transaction or wrote each stamp.
@@ -73,17 +70,12 @@ A fixpoint loop ends in an error past a bound computed from its size, in every b
 ## Why kept and row dumps
 Debug builds (`engine/explain.rs`):
 - `Engine::why_kept(t)`, `why_role(t)`, `rows(prefix, tid)`, `describe_commit(c)`. osis-sync's `World` has each per node; `World::view(i, t)` joins them: start a sync failure there before adding prints.
-- osis's `World::dump(i)`: commits held and pending with their reasons, sync status per unit, epochs.
+- osis's `World::dump(i)`: commits held and pending with their reasons, sync status per unit, keys.
 - `Engine::pends_at_quiet`: commits pending against the pending rule (notes/pending.md).
 - `Engine::noted`: notifications not yet closed. Honest runs notify nothing: both worlds panic at a notification the test did not `expect`.
 
-## Delivery by unit over LocalPeer
-`LocalPeer` connects engines without osis-sync. `sync` and `sync_all` send what a sync would and nothing more: each held commit's parts under the receiver's units.
-- A node holds nothing of a thing it has no role on and was not told of. `sealable` shows a new actor to every peer, `refer` and `told` tell a holder's readers of a thing, `show_thing` shows a thing's record and keys.
-- `deliver` panics in debug builds on a package no sync would send. `deliver_any` skips that check, for forged or hand-built input, with a comment saying why. Receive forged input through `common::unless_refused`, never `let _ =`.
-- `deliver` never fetches: call `LocalPeer::fetch(i)` where the engine counts a part missing, so the test fails if the engine does not.
-- Packages are plaintext: a claim about who can read uses `deliver_sealed`. Compare reads on an account granted read (`common::reader`): a node with no role keeps no content, so comparing it compares nothing.
-- `LocalPeer::sync` carries no ephemeral commit.
+## The engine's Peer
+`osis_engine::peer::Peer` is one node to which a test hands packages: a commit's bytes and its blobs. It imitates nothing of sync, and names what the node would fetch or wait for. Histories use it through the harness. Receive forged input on purpose and say why it is refused; never drop the result.
 
 ## Measuring
 Compare old and new code by instruction counts, never by wall time.
@@ -94,7 +86,7 @@ Compare old and new code by instruction counts, never by wall time.
 - Why a judgement ran again: `osis_base::costs::take()` (notes/engine.md, Why a key went due).
 
 ## Forged writes
-`Engine::commit_hostile(m)` commits past the writer's rules, `take_forged(id)` gives the bytes as sent, `commit_forged(m, bad)` also plants undecodable deltas. They live in engine/testing.rs and are test-only (policy `hostile_hooks`); osis reaches them through `osis::internals`. `Core` fields such as `junk_boxes`, `vouch_all` and `lie_facts` make other hostile writers. `apply_fault`, `open_fault` and `trial_fault` plant a fault that must leave the node open.
+`Engine::commit_hostile(m)` commits past the writer's rules, `take_forged(id)` gives the bytes as sent, `commit_forged(m, bad)` also plants undecodable deltas. They live in engine/testing.rs and are test-only (policy `hostile_hooks`); osis reaches them through `osis::internals`. `sign_role` signs a role commit whose header says what the test likes. `Faults` (engine/faults.rs) holds what else a test plants.
 
 ## Mutation probes
 `tools/mutate.py` plants faults, builds once and prints which tests fail under each. `tools/plant_sites.py` lists mechanical faults for a file. A hung test reads as a catch. Put several plants in one call. A rule read at two sites needs both planted as one, joined with `+`. A test of a change made while a peer is away passes with the in-place judgement removed, as the reconnect judges everything: plant with the peer away and back. Gaps found: issues/untested-rules.md.
@@ -102,7 +94,7 @@ Compare old and new code by instruction counts, never by wall time.
 ## Harness footguns
 **Engine**
 - `Engine::local_census` keys keep their trailing `/` (`"pc/"`). A bare prefix reads no rows, so an assert of zero passes on nothing: probe each row-count assert with its mechanism off.
-- `local_peer::Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake. Probe through `Engine::ingest`.
+- `Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake. Probe through `Engine::ingest`.
 - `Hlc::peek` jumps to every received `ts`. A rule judging by time reads `Core::now` (notes/engine.md, The time inside a judgement).
 - A test of what a store holds must keep history on the aspects it probes, or the store compacts.
 - A re-entry test proves nothing unless the thing comes back through a unit that never left.

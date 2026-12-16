@@ -21,7 +21,7 @@ Each waiting part keeps only the edge of its walk (`apply/walks.rs`), indexed by
 What a unit carries beside its bodies (spec/sync-judgement.md §2) is a function of what the node holds and the unit, the same at every node judging it. If it depended on the node, two honest nodes would delete each other's copies for ever. Content never reads the certificates.
 
 ## Certificate blobs
-Records travel in one blob per unit and kind (spec/sync-judgement.md §1). Nothing logs one again because a store shows it deleted: a store also drops entries for room, and logging again each time would storm (issues/cert-blob-hostile-delete.md).
+Records travel in one blob per unit and kind (spec/sync-judgement.md §1). A store drops one by its own judgement alone, never for a Delete (spec/sync-store.md §6).
 
 ## Engine tables kept for sync
 - **Passes** (`cp/`): the last complete pass per unit. A want for one has a place in an order shared with arrivals, so only a pass begun after its cause meets it, whatever the clock reads.

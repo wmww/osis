@@ -17,7 +17,7 @@
 - Still whole: some list edits whose base no longer matches. Each is counted in a cost span, and the paged tests assert none.
 
 ## Streamed apply
-Content parts are checked streaming and joined a page at a time, so no part is decoded whole. Only role-class parts are. How a delta was split never shows in events or history. The oracle is the old whole join (`apply/oracle.rs`).
+Content parts are checked streaming and joined a page at a time, so no part is decoded whole. Only role-class parts are. How a delta was split never shows in events or history. The histories are played whole and in pages (tests/it/history/paged.rs).
 
 ## Streamed readers
 - **Checked once**: a stored record holds only parts checked in full, so later reads decode without checking (`osis_crdt::Checked`, made only by `apply::checked`). Bytes received, pending or parked take the full check.

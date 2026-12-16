@@ -283,8 +283,8 @@ impl World {
 
     /// Whether node `j`, on fork party `side`'s side of `t`, is reached from that party through
     /// nodes on that side and nodes keeping `t` in a blind store (`reached`): the other side's
-    /// readers carry none of this side's writes, a store every side's (notes/forks-principle.md,
-    /// The store).
+    /// readers carry none of this side's writes, a store every side's (notes/forks.md,
+    /// Blind stores).
     pub fn reached_on(&self, t: &Tid, j: usize, side: usize) -> bool {
         // a node lowered to sync on one side only keeps no store of the other's
         let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read) && !self.log.side_removed.contains_key(&(*t, i));

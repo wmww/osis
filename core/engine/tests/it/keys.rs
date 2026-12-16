@@ -559,7 +559,7 @@ fn a_write_made_beside_a_grant_without_history() {
 }
 
 // §8: the same of an actor, for what is minted with it and shared with nobody else. (What is boxed gives its
-// whole history to whoever reads the actor: issues/simple-keys-build.md §6, Floors stop at one thing.)
+// whole history to whoever reads the actor: issues/history-less-grant.md.)
 #[test]
 fn a_grant_without_history_on_a_mint_admin() {
     let mut w = World::new(2);

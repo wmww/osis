@@ -15,7 +15,6 @@ Rules of notes/write-path.md §1, each with what fails without it.
 1. A role write the removal's list does not name falls, whoever else received it: no rule over the held set tells the hostile key's world from the honest one (notes/removal.md, Nothing vouches for a role write). The user redoes it as their own.
 4, 7, 12, 15. **A removal's authority against its own audit** (W4, L3): a removal whose drops take its own standing is void (else a removed admin's empty-list removal drops grants and then does not apply); its writer leaves out, in the order received, what would unmake it (else listing everything blesses the removed admin's removal of the remover); no reader reads an entry as absent (every such reader rule is circular or lets junk grants strike entries); nothing on the removal's own chain is exempt (else a backdated grant to a made-up key survives).
 5. A reader reads a removal's whole list, never one thing's part of it (E4): a reader seeing only its things' part reads listed writes as unlisted (alike fails). The models carry lists whole (an entry names its commit), so no control is left.
-6. Both sides of a standing fork stop rotating: an epoch covering a departure the node's walk does not apply is the other side's, read but never current (`Withdraw::SideOnly`).
 9, 56. Re-grant counts from each hop's first applied write (spec/validity.md §2.5): counting any first write lets an idle grant by a party without the role move a first point back; counting a dropped write made by right lets a removed party's backdated grant move a current holder's first point back. The cost: the collateral grantee's writes before its re-grant stay invalid (`a_collateral_grantees_writes_count_only_from_its_re_grant`).
 10. No addendum counts for a commit of its own author: else a removed node vouches for its own backdated writes through another path.
 11. A node paired after a fork starts from its pairer's sides and reads as its pairer.
@@ -62,15 +61,14 @@ Retired (`git show a3678cccca:core/test/held-model/README.md`; src/evidence.rs a
 6. A lowering is evidence of every commit its verdict reads, not only those it lists: kept only with what it names, an unnamed invalid commit pends for good once the named one is forgotten.
 8. A split commit brings each thing's evidence only to that thing's unit.
 9. A commit's grant writes on one thing apply together, so evidence of one brings every grant write on each grant the commit sets, creations included: else a removal of two holders waits for good.
-11, 15. The closure takes grant writes of any validity on used grants and trusts stated paths: a non-admin's junk grows the copies of every unit resting on that grant, and an unjoined stated path copies a roster to readers it gives no role to (spec/sync-judgement.md Evidence is not judged). Taking only what could apply leaves such writes pending for good.
+11, 15. The closure takes grant writes of any validity on used grants and trusts stated paths: a non-admin's junk grows the copies of every unit resting on that grant, and an unjoined stated path copies a roster to readers it gives no role to. Taking only what could apply leaves such writes pending for good.
 12, 33. A body judged invalid is dropped at once and can be lost though a node holding everything shows it; waiting for a complete pass would only narrow this, since an earlier-ordered removal arriving late moves a verdict after a complete pass too.
-19. A removal on a hop reaches the units reading through the removed-from thing by chain-holder stubs (notes/stubs.md).
-21. Keys open through record grants: a record grant is an admin grant from the mint admin, standing from the thing's creation.
+19. A removal on a hop reaches what reads through the removed-from thing (today: by that actor's log).
 25. Only a removal waits for the creation of the entry it resets; waiting on every reset fails P1.
 26. A cut's list answers for itself and, after a re-grant it took down, its hop's earlier cuts alone (paths 44).
 39. In the model the removed writer reads its closure as if what it withholds were never written.
 40. Keysets carry whole lowerings; in the model they close no gap, since a rotating writer already syncs the thing.
-41. Logging is every syncing node's, not a writer's: a node that cannot stamp a unit deposits what its required set takes (spec/sync-judgement.md §2 Logging certificates), which closes the gap where some node reading the unit holds the removal. Deposits about halve the worlds with the gap, none failing; some leave a deposit no writer requires unpromoted (deposits_only_narrow_the_gap, deposits_explore).
+41. Logging is every syncing node's, not a writer's: a node that cannot stamp a unit still brings what its required set takes (a role commit needs no stamp, spec/sync-store.md §3), which closes the gap where some node reading the unit holds the removal. Deposits about halve the worlds with the gap, none failing; some leave a deposit no writer requires unpromoted (deposits_only_narrow_the_gap, deposits_explore).
 42, 43. A write's key hop brings the grant writes on it; a key hop no held write puts pends, never judges invalid.
 
 ## held-model strong_tree

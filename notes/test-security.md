@@ -9,8 +9,8 @@
 - **Not a way to make it cheaper**: attacking only rows written after the subject arrived (an older row can hold a key that opens a later one), or joining the evidence of several crash points (forks of one device draw the same keys, so it finds falsely).
 
 ## Negative tests
-- Store refusals: core/sync/tests/it/store.rs. Hostile peers: core/sync/tests/it (scripted peers and `harness/lies.rs`). Decoder limits: osis-proto tests/it/limits.rs. Role commits: osis-engine `apply::tests_validity`. QUIC mutual authentication: osis-transport `quic::tests`, by hand.
-- What a blob's length, claim blocks or a blind store's device give away is mostly untested (issues/sync-tests-owed.md).
+- Store refusals: core/sync/tests/it/store.rs. Hostile peers: core/sync/tests/it (scripted peers and `harness/lies.rs`). Decoder limits: osis-proto tests/it/limits.rs. Role commits and keys: osis-engine `keys::withheld`, `keys::swapped`, `history::hostile`. QUIC mutual authentication: osis-transport `quic::tests`, by hand.
+- What a blob's length or a blind store's device gives away is mostly untested (issues/sync-tests-owed.md).
 
 ## Security reviews
 **Crypto, keys, perm and the role flows** were reviewed and found sound: signature domains, sealed and symmetric boxes, history boxes, wraps and blob keys, wiped payloads, file modes. Invariants worth knowing before changing them, each tested:

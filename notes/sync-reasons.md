@@ -21,7 +21,7 @@
   - What is left: a hostile writer that gets there first can put a useless wrap. The entry then counts as lacking at that store, which gets a fresh encryption under a new ID, so the race cannot repeat.
 
 ## Deletes at stores
-By a path that gives write in the roster the store holds now (spec/sync-store.md §4), on every side of a fork the entry's own stamp holds on: an authority that ends when the role does. A delete key per blob let removed parties keep deleting (notes/write-authority.md).
+By a path that gives write in the roster the store holds now (spec/sync-store.md §4), on every side of a fork the entry's own stamp holds on: an authority that ends when the role does. A delete key per blob let removed parties keep deleting (notes/keys.md, Stores need no key).
 
 ## Wire
 - The wire and blob crates are bytes only. Every limit is a named constant, and everything is bounded before it is built. A message's items are counted first, as one frame could otherwise build hundreds of megabytes.

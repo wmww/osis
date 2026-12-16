@@ -41,7 +41,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. Any other answer would tell that the thing exists. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
 - **Writes are judged as built** (`check_confined`), not by the call that recorded them. A created thing's mint admin must be a thing the client's thing writes. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
 - **Only the client's node can enforce this.** Other nodes judge the node's own roles. So what a client wrote stays valid after its roles are lowered.
-- **Kept copy** (spec/keys.md §16): readable through a holder the copy hangs on, or with a role on both its mint admin and such a holder. A mere reader of a holder reads no copy, else later readers would get what the holder once held.
+- **Kept copy** (spec/keys.md §13): readable through an actor the copy hangs on, or with a role on both its mint admin and such an actor. A mere reader of that actor reads no copy, else later readers would get what it once read.
 - **Revert and undo** need the client's thing's roles on all that is touched. They are refused rather than done in part. Undo is shared by all of a client's connections.
 - **Status** shows a client's thing only what it may read, and as connected only the connections that are a source of that.
 - **Ending a client**: an ended session gets no answer and hears nothing more. `remove_client` may be called again after a crash.

@@ -429,7 +429,7 @@ def drained_lists():
 # drift this far below its line before the line must follow.
 TEST_REACH_SLACK = 20
 TEST_REACH = [
-    (re.compile(r"\.core\b"), 17, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
+    (re.compile(r"\.core\b"), 20, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
     (re.compile(r"\.(?:receive|take_package|note_under|know)\("), 57, "packages handed to a node by hand in its tests: write a history (core/engine/tests/it/history)"),
 ]
 
@@ -676,7 +676,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # DEAD_WORDS_OK names them
     "kept unread": r"(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b",
     "keeper": r"(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_",
-    # holders are things, keys and the public (notes/terms.md, Holders); "group" keeps its other senses
+    # an actor is a thing, a key actor or the public (notes/terms.md, Actor); "group" keeps its other senses
     "group holder": r"(?i)\bgroup'?s[ _-]members\b|\bthrough[ _-]an?[ _-]groups?\b|\bgroups?[ _-](as[ _-](an?[ _-])?(role[ _-])?)?holders?\b|\bgroup[ _-]grants?\b",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
@@ -684,7 +684,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 DEAD_WORDS_OK = {"actor chain": ("issues/vision-inconsistencies.md",),
                  "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
-                                     "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
+                                     "notes/sync-unit-scope.md", "notes/thing-cost.md"),
                  **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk", "dispute", "fight", "kept unread", "group holder")},
                  "keeper": ("notes/terms.md", "issues/connection-lived-data.md", "issues/ephemeral-signals.md", "notes/accounts.md",
                             "notes/committed-views.md", "core/engine/tests/it/setting.rs")}

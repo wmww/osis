@@ -27,9 +27,10 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Start po
 - **State of the project**: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
 - **Data**: notes/data-model.md, notes/crdt.md, notes/whole-commits.md, notes/deletion.md, notes/ephemeral.md, notes/versioning.md.
 - **Engine**: notes/engine.md lists its notes. **Sync**: notes/sync.md lists its notes. Both rest on notes/convergence-design.md.
-- **Permissions and forks**: notes/permissions.md. **Keys**: notes/keys.md, notes/representation.md. Tess is rethinking these: issues/keys-permissions-rethink.md and notes/studies/.
+- **Permissions**: notes/permissions.md, which lists its notes. **Keys**: notes/keys.md. **Forks**: notes/forks.md.
+- **Studies**, done before the design they led to: notes/studies/.
 - **API**: notes/api.md, judged by notes/api-design.md. **Conventions over it**: notes/accounts.md, notes/tags.md, notes/chat.md.
-- **Designs not built**: secret status (issues/void-grant-secret-status.md), outpost (notes/outpost.md), lowerings on a public chain (notes/chain-lowerings-proposal.md), resource limits (notes/resource-limits-design.md).
+- **Designs not built**: outpost (notes/outpost.md), lowerings on a public chain (notes/chain-lowerings-proposal.md), resource limits (notes/resource-limits-design.md).
 - **Rejected designs kept on purpose**: admin rank (notes/rank-design.md), a sync unit of a thing and its dependents (notes/sync-unit-scope.md).
 
 ## Direction

@@ -88,7 +88,7 @@ impl World {
         }
     }
 
-    /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
+    /// Promise `forks-permanent` (notes/forks.md, Keys and content on a side): of a forked
     /// thing, the nodes of one side reached through that side's nodes (`reached_on`), but those
     /// whose grant it dropped (`Log::dropped`), read alike; none of a side, nor one removed there,
     /// reads what a node on the other side wrote there, and one dropped there reads nothing

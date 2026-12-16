@@ -19,7 +19,7 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | 4 | `osis-blob` | blob wraps, stamps, links, large values |
 | 5 | `osis-store` | storage backends, the encrypted store, its tables; some tables only sync uses |
 | 5 | `osis-proto` | the bytes of the protocol between nodes; no session |
-| 7 | `osis-engine` | the node's local state (notes/engine.md); `local_peer`, a test harness |
+| 7 | `osis-engine` | the node's local state (notes/engine.md); `peer`, through which tests hand it packages |
 | 8 | `osis-sync` | sync as one step from inputs to outputs (notes/sync.md), and its tokio driver |
 | 9 | `osis` | the public API |
 | 10 | `osis-cli` | the binary `osis`, and what another tool over osis shares with it |
@@ -31,7 +31,7 @@ Over the API sit `osis-account` and `osis-chat` (`libs/`), and the GUI: `osis-ki
 
 `osis-perm` takes abstract grant-write records, never commit headers. The engine calls nothing of sync's.
 
-**The note for each crate**: schema notes/data-model.md and notes/versioning.md; crypto notes/crypto.md; keys spec/keys.md and its module docs; crdt and commit notes/crdt.md; perm notes/perm-paths.md; store notes/local-store.md; blob and proto notes/sync-reasons.md; transport notes/networking.md; engine notes/engine.md; sync notes/sync.md; osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md.
+**The note for each crate**: schema notes/data-model.md and notes/versioning.md; crypto notes/crypto.md; keys notes/keys.md and its module docs; crdt and commit notes/crdt.md; perm notes/perm-paths.md; store notes/local-store.md; blob and proto notes/sync-reasons.md; transport notes/networking.md; engine notes/engine.md; sync notes/sync.md; osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md.
 
 ## 2. Fixed abstractions
 Each is a trait with an in-memory version in the same crate for tests. Nothing above reaches around them.
@@ -43,7 +43,7 @@ Each is a trait with an in-memory version in the same crate for tests. Nothing a
 - **`Clock`** and the random generator are passed in, never global.
 - **`View`**: what a writer's schema can type of a value, for the diff (spec/crdt.md §9).
 - **`PageSink`, `PageSource`, `BlobFetch`**: pages and chunks of large values, written and read by link.
-- **`HeldSet`**: the questions perm asks of the engine. Perm holds no state.
+- **`HeldSet`**: the questions perm asks of the engine. **`World`**: the facts osis-keys reads. Neither crate holds state.
 - **Engine events** go out after a transaction is durable, outside its locks. The API builds its watches on them.
 
 ## 3. Errors and pervasive rules

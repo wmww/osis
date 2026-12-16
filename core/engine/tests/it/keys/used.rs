@@ -44,7 +44,7 @@ fn a_grant_shows_nothing_of_its_actor() {
     assert!(w.shows(1, "t", "M") && w.shows(2, "t", "M"));
 }
 
-// Statement: one is enough, whichever of those that have `t` through `M` writes it; once its signer is out of `M`,
+// Statement: one is enough, whichever of those that have `t` through `M` writes it; once its author is out of `M`,
 // another writes one, and no more.
 #[test]
 fn one_statement_stands_for_an_actor() {
