@@ -302,3 +302,59 @@ fn which_of_two_blobs_of_a_body_goes() {
         assert_eq!(a.duplicate_of(&b, body_copy), goes, "{what}");
     }
 }
+
+// When a thing last changed, and by whom, as an app shows it: its content alone, by a write no clock running ahead
+// puts off, and by nothing undone, purged or only compacted since.
+#[test]
+fn when_a_thing_last_changed() {
+    let (mut p, t) = one();
+    let of = |p: &Peer| p.engine.changed(&t).map(|c| c.commit);
+    let minted = of(&p);
+    assert!(minted.is_some() && minted == p.engine.creation(&t).map(|c| c.commit), "by its creation");
+    let first = write(&mut p, t, "t:reg.0", vec![], Op::Set(s("first")));
+    assert_eq!(of(&p), first);
+    let second = write(&mut p, t, "t:tags.0", vec![], Op::Add(s("tag")));
+    p.engine.snapshot(&t, &REG.name()).unwrap();
+    assert_eq!(of(&p), second);
+    let mut m = Mutation::new();
+    m.purge_commit(second.unwrap(), t, TAGS.name());
+    p.clock.advance(1_000);
+    p.commit(m).unwrap();
+    assert_ne!(of(&p), second);
+    p.restart(1).unwrap();
+    assert!(of(&p).is_some_and(|c| Some(c) != second));
+}
+
+// spec/sync-set.md §2 Not held: each strong of a held thing to one this node is given no role on is named, at once and
+// whenever asked, and none to what it holds.
+#[test]
+fn strongs_to_what_is_not_held_are_named() {
+    let mut nodes = Nodes::new(2, 9).peers;
+    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let mut m = Mutation::new();
+    let [x, y, z] = [0; 3].map(|_| nodes[0].engine.new_thing(&mut m, who[0]));
+    for of in [y, z] {
+        m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(of)) }).unwrap();
+    }
+    nodes[0].commit(m).unwrap();
+    for t in [x, y] {
+        nodes[0].engine.grant(&t, who[1], &grant(osis_base::Role::Read)).unwrap();
+    }
+    nodes[1].engine.hold(osis_base::Strong(x)).unwrap();
+    for t in [x, y] {
+        let holds = nodes[0].engine.commit_ids().into_iter().filter(|c| nodes[0].engine.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() != "roles.0")).collect::<Vec<_>>();
+        for pk in on(&mut nodes[0], &t) {
+            nodes[1].receive(&pk).unwrap();
+        }
+        for c in holds {
+            let pk = nodes[0].engine.package(&c).unwrap().unwrap();
+            nodes[1].receive(&pk).unwrap();
+        }
+    }
+    let e = &mut nodes[1].engine;
+    assert!(e.closure_holds(&y) && !e.closure_holds(&z));
+    assert_eq!(e.not_held_from(&x).unwrap(), [z]);
+    assert_eq!(e.not_held_among(&x, &[x, y, z].into()).unwrap(), [z]);
+    assert_eq!(e.not_held_from(&z).unwrap(), []);
+    assert_eq!(nodes[0].engine.not_held_from(&x).unwrap(), []);
+}
