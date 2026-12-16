@@ -13,7 +13,7 @@ pub fn drop_all_covered(e: &mut osis_engine::Engine) -> Result<Vec<CommitId>> {
     let aspects: Vec<(Tid, Ak)> = e.core.ix.by_aspect.keys().filter(|k| !k.1.ephemeral()).cloned().collect();
     let mut pass = CoverPass { engine: e, covered_judged: BTreeSet::new(), dropped: Vec::new() };
     for (t, a) in aspects {
-        let snaps: Vec<CommitId> = pass.engine.core.durable_on(&(t, a.clone())).filter(|s| pass.engine.core.ix.commits.get(s).is_some_and(|m| m.header.kind == Kind::ContentSnapshot)).collect();
+        let snaps: Vec<CommitId> = pass.engine.core.durable_on(&(t, a.clone())).filter(|s| pass.engine.core.ix.commits.get(s).is_some_and(|m| m.header.kind == Kind::Snapshot)).collect();
         for s in snaps {
             pass.drop_covered(&t, &a, &s)?;
         }
@@ -22,7 +22,7 @@ pub fn drop_all_covered(e: &mut osis_engine::Engine) -> Result<Vec<CommitId>> {
 }
 
 fn is_snapshot(k: Kind) -> bool {
-    matches!(k, Kind::ContentSnapshot | Kind::RoleSnapshot)
+    matches!(k, Kind::Snapshot)
 }
 
 struct CoverPass<'a> {

@@ -110,6 +110,25 @@ pub struct BlobSeal {
 }
 
 impl Engine {
+    /// Brings up to date the values kept per key that sync's effects read: only to keep work small, as each
+    /// refreshes itself when read. The driver runs it once per settle round, before its modules' dues.
+    pub fn follow(&mut self) {
+        crate::keys::read::Views::follow(&self.core.st);
+        self.follow_units();
+    }
+
+    /// Whether held commit `c` gives anything held (spec/validity.md §4 What gives), on some reading of its
+    /// things: what a reader logs of role commits.
+    pub fn gives(&self, c: &CommitId) -> bool {
+        self.judged(|st| st.gives(c))
+    }
+
+    /// Whether `who` has at least `role` on `t` on some reading a store of `t` has
+    /// (spec/sync-store.md §3 Readings).
+    pub fn some_reading_gives(&self, t: &Tid, who: &osis_base::Actor, role: osis_base::Role) -> bool {
+        self.judged(|st| st.some_reading_gives(t, who, role))
+    }
+
     /// A cursor over the commits held from now on (`memo::Feed`; a start lists `commit_ids`).
     pub fn commit_feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.core.ix.commits.feed()

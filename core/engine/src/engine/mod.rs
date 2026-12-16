@@ -1336,6 +1336,8 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     let mut flows = osis_base::loop_guard::LoopGuard::new("Engine::run (the flows' writes bringing things into the node closure)");
     while r.is_ok() && !tx.txn.is_memory() {
         r = then(r, || crate::closure::settle(tx));
+        // the keys the boxes held give, which paths open by and what is drawn from them is judged by
+        r = then(r, || crate::keys::open::settle(tx).map(drop));
         // the pend table's acts: what waits to see a thing enter the node closure joins as it
         // enters (spec/commits.md §4 Outside the node closure), and whatever else moved a stored
         // copy's verdict in this transaction, the closure settled again
@@ -1349,6 +1351,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
                 Ok(n) => {
                     guard.round(n, || (pending + 2, format!("{pending} pending at the start")));
                     r = then(r, || crate::closure::settle(tx));
+                    r = then(r, || crate::keys::open::settle(tx).map(drop));
                 }
                 Err(e) => r = Err(e),
             }
@@ -2171,7 +2174,7 @@ impl Engine {
             self.run(|_| Ok(()))?;
         }
         self.start_detection();
-        self.run(|tx| crate::keys::open::open_all(tx).map(drop))
+        Ok(())
     }
 
     /// Fork detection on, once the store is loaded (`crate::sides`): what arrives from here

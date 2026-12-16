@@ -34,13 +34,15 @@ const STRATUM: u8 = 6;
 pub(crate) struct Duties {
     /// Per thing a held role commit says keys of, the commits that may open more (`open`).
     pub(crate) opens: Effects<Tid, Vec<CommitId>>,
+    /// The things role commits first say keys of; unstarted until the first look.
+    pub(super) keyed: Option<osis_base::memo::Feed<Tid>>,
     /// Per thing held read, what is owed; none before the first reading.
     owed: Option<Verdicts<Tid, Owed>>,
 }
 
 impl Default for Duties {
     fn default() -> Duties {
-        Duties { opens: Duties::opens(), owed: None }
+        Duties { opens: Duties::opens(), keyed: None, owed: None }
     }
 }
 

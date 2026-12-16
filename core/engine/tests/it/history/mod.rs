@@ -27,7 +27,7 @@ use osis_base::{Ak, CommitId, PurgeBy, Role, Strong, Tid, Time, Value};
 use osis_commit::PurgeItem;
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::flows::Lowering;
-use osis_engine::local_peer::{LocalPeer, Package, Peer};
+use osis_engine::peer::{Package, Peer};
 use osis_engine::{Error, Mutation};
 use osis_schema::{Aspect, History};
 use osis_schema::core_types::{self as ct, RetentionEntry, RetentionSetting};
@@ -522,43 +522,50 @@ impl Played {
 }
 
 struct Stage {
-    lp: LocalPeer,
+    lp: Nodes,
     thing: Tid,
 }
 
-/// The three writers and the reader before any history: built once per test process.
+thread_local! {
+    static STAGE: std::cell::RefCell<Option<(Nodes, Tid)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The three writers and the reader before any history: built once per test thread.
 fn stage() -> (Stage, Peer) {
-    let (mut lp, thing) = LocalPeer::cached("history::stage", || {
-        let mut lp = net(3, 0);
-        let people: Vec<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
-        let a = &mut lp.peers[0].engine;
-        let mut m = Mutation::new();
-        let t = a.new_actor_in(&mut m, people[0]);
-        a.commit(m).unwrap();
-        lp.hold(t);
-        for w in &people[1..] {
-            lp.peers[0].engine.grant(&t, w, &grant(Role::Write)).unwrap();
-        }
-        let mut r = Peer::new(3, T0).unwrap();
-        lp.meet(0, &mut r).unwrap();
-        lp.peers[0].engine.grant(&t, &r.engine.tid(), &grant(Role::Read)).unwrap();
-        lp.sync_all().unwrap();
-        r.engine.hold(Strong(t)).unwrap();
-        let link = lp.peers[0].engine.locator(&t, Vec::new()).unwrap().unwrap();
-        r.engine.follow_locator(&link).unwrap();
-        let mut before: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().map(|c| (lp.peers[0].engine.header(&c).unwrap().ts, c)).collect();
-        before.sort();
-        for (_, c) in before {
-            let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-            r.receive(&pk.bytes, pk.blobs).unwrap();
-        }
-        assert!(r.engine.closure_holds(&t), "the reader holds the thing");
-        lp.peers.push(r);
-        lp.advance(1_000);
-        (lp, t)
+    let (mut lp, thing) = STAGE.with_borrow_mut(|s| {
+        let (lp, t) = s.get_or_insert_with(staged);
+        (lp.copy(), *t)
     });
     let reader = lp.peers.pop().unwrap();
     (Stage { lp, thing }, reader)
+}
+
+fn staged() -> (Nodes, Tid) {
+    let mut lp = Nodes::new(4, 1);
+    let people: Vec<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
+    let a = &mut lp.peers[0].engine;
+    let mut m = Mutation::new();
+    let t = a.new_actor_in(&mut m, people[0]);
+    a.commit(m).unwrap();
+    for (w, role) in [(1, Role::Write), (2, Role::Write), (3, Role::Read)] {
+        a.grant(&t, people[w], &grant(role)).unwrap();
+    }
+    let link = a.locator(&t, Vec::new()).unwrap();
+    let before = on(&mut lp.peers[0], &t);
+    for p in &mut lp.peers[1..] {
+        p.engine.hold(Strong(t)).unwrap();
+        p.engine.follow_locator(&link).unwrap();
+        for pack in &before {
+            p.receive(pack).unwrap();
+        }
+        assert!(p.engine.closure_holds(&t), "everyone holds the thing");
+    }
+    for p in &mut lp.peers {
+        // no pass is under way: what each owes of keys it writes at once
+        p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
+    }
+    lp.advance(1_000);
+    (lp, t)
 }
 
 /// Plays a history; a step refused or writing nothing fails the test.
@@ -609,7 +616,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
 }
 
 struct Run {
-    lp: LocalPeer,
+    lp: Nodes,
     p: Played,
     /// Every commit noted, or held before the history.
     seen: BTreeSet<CommitId>,
@@ -666,7 +673,7 @@ impl Run {
                     }
                     cb.aspects.push(w);
                 }
-                let bytes = seal(&mut self.lp, i, cb, &[t]).encode();
+                let bytes = sign(&mut self.lp.peers[i], cb).encode();
                 let commit = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
                 for p in parts {
                     let named = Named { commit, on: (t, ak(p.aspect)), expires: p.expires.flatten().map(|ms| Time(now.0 + ms)), on_replace: false, purges: Vec::new() };
@@ -716,9 +723,9 @@ impl Run {
                 }
                 true
             }
-            What::Grant(to, role) => !e.grant(&t, &self.p.people[to], &grant(*role))?.commits.is_empty(),
-            What::Remove(who) => !e.lower(&t, &Lowering { holder: self.p.people[who], new: None, retain: None })?.commits.is_empty(),
-            What::Lower(who, role) => !e.lower(&t, &Lowering { holder: self.p.people[who], new: Some(grant(*role)), retain: None })?.commits.is_empty(),
+            What::Grant(to, role) => !e.grant(&t, self.p.people[to], &grant(*role))?.commits.is_empty(),
+            What::Remove(who) => !e.lower(&t, &Lowering { actor: self.p.people[who].into(), new: None, retain: None })?.commits.is_empty(),
+            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.people[who].into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), ..Default::default() })?;
@@ -758,13 +765,13 @@ impl Run {
                 let a = ak(part.aspect);
                 let (src, ts, lo) = match of {
                     Of::Write(v) => self.write_of(v, &a),
-                    Of::Writer(w) => (session_of(&self.lp, *w as usize).own_source(self.p.people[w], CommitId([0; 32])), self.stamp(i), 1 << 40),
+                    Of::Writer(w) => (session_of(&self.lp.peers[*w as usize]).own_source(self.p.people[w], CommitId([0; 32])), self.stamp(i), 1 << 40),
                 };
                 let (copy, hi) = copy_of(part, src.clone(), ts, lo);
                 let mut reaches = osis_crdt::Frontiers::default();
                 reaches.insert(&src, hi - 1);
                 let now = self.stamp(i);
-                let bytes = forge_snapshot_with(&mut self.lp, i, t, &a, now, copy, reaches);
+                let bytes = forge_snapshot(&mut self.lp.peers[i], t, &a, now, copy, reaches);
                 self.send(i, bytes)?
             }
             What::Repeat(v, part) => {
@@ -773,7 +780,7 @@ impl Run {
                 let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, self.stamp(i), self.p.people[&x.by], osis_commit::Path::default(), h.form);
                 let w = self.hand_write(&cb, t, part, src, lo);
                 cb.aspects.push(w);
-                let bytes = seal(&mut self.lp, i, cb, &[t]).encode();
+                let bytes = sign(&mut self.lp.peers[i], cb).encode();
                 self.send(i, bytes)?
             }
             What::Wait(ms) => {
@@ -821,7 +828,7 @@ impl Run {
     /// Writer `i` takes the commit it hand-built as if it had made it.
     fn send(&mut self, i: usize, bytes: Vec<u8>) -> Result<bool, Error> {
         let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
-        self.lp.peers[i].receive(&bytes, Vec::new())?;
+        self.lp.peers[i].receive(&Package { id, bytes: bytes.clone(), blobs: Vec::new(), under: Default::default() })?;
         self.forged.insert(id, bytes);
         Ok(true)
     }

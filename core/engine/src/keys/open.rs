@@ -63,6 +63,14 @@ impl State {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     let mut any = false;
     loop {
+        let new: Vec<Tid> = match &mut tx.core.duties.keyed {
+            Some(f) => f.added(),
+            None => {
+                tx.core.duties.keyed = Some(tx.core.ix.said.by().feed());
+                tx.core.ix.said.by().keys().copied().collect()
+            }
+        };
+        new.into_iter().for_each(|t| tx.core.duties.opens.want(t));
         let due = tx.core.duties.opens.due();
         if due.is_empty() {
             return Ok(any);
@@ -76,13 +84,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             }
         }
     }
-}
-
-/// `settle` over every thing a held role commit says keys of: an open's.
-pub(crate) fn open_all(tx: &mut Tx<'_>) -> Result<bool> {
-    let all: BTreeSet<Tid> = tx.core.ix.said.by().keys().copied().collect();
-    all.into_iter().for_each(|t| tx.core.duties.opens.want(t));
-    settle(tx)
 }
 
 /// The parts of role commit `id` on keys, as held.

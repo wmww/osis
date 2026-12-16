@@ -305,6 +305,10 @@ fn joins(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, parts: &
 fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: usize, part: PartRef<'_>, v: bool, j: &mut Joins) -> Result<()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
     let (tid, ak) = (a.tid, a.ak.clone());
+    // read per part, never joined (spec/keys.md §1)
+    if crate::keys::only_added(ak.as_str()) {
+        return Ok(());
+    }
     // a signal joins no state (spec/data-model.md §2): its body is held as history, heard
     // through `Event::Commits` (spec/history.md §7 Signals); a valid fire's references are
     // known references (spec/data-model.md §8)
@@ -949,6 +953,9 @@ fn text_diff(kept: &str, rebuilt: &str) -> String {
 /// (`retention::strip_carried`, which lists nothing); a body arriving later joins stripped and is
 /// stored as its leftover (`retention::drop_gone`, no rebuild).
 pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
+    if crate::keys::only_added(ak.as_str()) {
+        return Ok(());
+    }
     // a signal has no state: a validity change or a drop only changes which bodies count
     // (spec/history.md §7 Signals), and so which fires' references are known
     if ak.signal() {
@@ -987,7 +994,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// already reads the bodies without them.
 pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment, own: &[Owned]) -> Result<()> {
     let k = (*tid, ak.clone());
-    if ak.signal() || tx.core.work.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
+    if ak.signal() || crate::keys::only_added(ak.as_str()) || tx.core.work.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
         return Ok(());
     }
     let _s = osis_base::costs::span("gone: in place");
@@ -1095,7 +1102,7 @@ pub(crate) type Carrying<'a> = (&'a [Owned], &'a mut Vec<(CommitId, usize)>);
 /// carrying a value of a write the list given names go in the vector, invalid ones included
 /// (`rebuild`'s invariant).
 pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<Carrying<'_>>) -> Result<Option<Fragment>> {
-    if ak.signal() {
+    if ak.signal() || crate::keys::only_added(ak.as_str()) {
         return Ok(None);
     }
     // newest first (a join does not depend on the order), for `Fragment::settled_above`

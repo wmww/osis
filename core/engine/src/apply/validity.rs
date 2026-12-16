@@ -275,9 +275,10 @@ fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Op
 /// The held role commits creating the entries a reset of `id`'s grant parts `parts` names, each
 /// but `id`: what its grant writes are read through (`grant_ops`). A reset beside a put of a live
 /// grant for its key decides nothing (spec/permissions.md §2.1) and reads through nothing; every
-/// other names a creation not held while `id` is unresolved, so it is read again once one is.
+/// other names a creation not held while `id` is unresolved, so it is read again once one is. And what
+/// its header names (spec/commits.md §2), which a node hands on with it.
 fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet<CommitId> {
-    let mut out = BTreeSet::new();
+    let mut out: BTreeSet<CommitId> = core.ix.commits.get(id).and_then(|m| m.header.role.as_ref()).into_iter().flat_map(|r| r.names()).copied().collect();
     for (ai, es) in &parts.grants {
         let (Some(a), Some(own)) = (h.aspects.get(*ai), Owned::of_view(h, id, *ai)) else { continue };
         if !grant_ak(a.ak.as_str()) {

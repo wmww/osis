@@ -62,8 +62,9 @@ pub(crate) struct Reading {
     heard: Arc<Heard>,
     /// The commit of each key a held record is of, counting or not.
     made: BTreeMap<KeyId, CommitId>,
-    /// Whether some commit's basis is not held whole, so whether what it says counts cannot be told:
-    /// nothing is written on the thing meanwhile, or sealed to its keys.
+    /// Whether what some commit says cannot be told: its basis not held whole, the creation of an entry it
+    /// ends or the grant its path rests on missing, or a role part of it on a thing held whole. Nothing is
+    /// written on the thing meanwhile, or sealed to its keys.
     gap: bool,
 }
 
@@ -121,6 +122,7 @@ impl State {
                 out.fallen.insert(*c);
             }
         }
+        out.gap = commits.iter().any(|(c, m)| self.untold(t, c, m));
         let mut heard = Heard::default();
         let derived = self.derived_keys(t);
         for (c, m) in &commits {
@@ -151,6 +153,14 @@ impl State {
         }
         out.heard = Arc::new(heard);
         out
+    }
+
+    /// Whether held role commit `c` on `t` cannot be read as its writer wrote it. A part its actor's log
+    /// left out is none of that: what is left out gives plain readers alone (spec/sync-judgement.md §2 Logs).
+    fn untold(&self, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> bool {
+        let whole = self.ix.closure.holds(t);
+        let parts = || m.view.aspects.iter().enumerate().filter(|(_, a)| a.tid == *t);
+        self.ix.unresolved.contains(c) || whole && parts().any(|(ai, _)| m.missing(ai)) || parts().any(|(ai, _)| m.holds(ai) && !m.valid_at(ai) && crate::apply::unjudgeable(self, c, &m.header, &m.view, ai))
     }
 
     /// `t`'s keys as what counts leaves them (spec/keys.md §1 Counts). Where an actor's keys come from is

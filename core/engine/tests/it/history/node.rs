@@ -121,6 +121,14 @@ impl Played {
     }
 }
 
+/// Takes the walk's side in every fork `p` holds where it trusts the author or has no side, as a user would:
+/// a node's own default side is of what it received first, so orders differ until the sides agree.
+fn walk_sides(p: &mut Peer) {
+    for d in p.engine.forks(usize::MAX).0.iter().filter(|d| d.side.is_none_or(|s| s.trust)) {
+        p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
+    }
+}
+
 /// Lets go of what `p` need not keep: the bodies a snapshot covers and, once no node knows of them
 /// (spec/history.md §12 Forgetting), the commits nothing is left of.
 pub fn compact(p: &mut Peer) {
@@ -139,7 +147,7 @@ pub fn held(p: &Peer) -> Vec<CommitId> {
 /// Commit `c` as `p` gives it on.
 pub fn package(p: &mut Peer, c: &CommitId) -> Option<Package> {
     if p.engine.holds_memory(c) {
-        return p.engine.memory_blob(c).unwrap().map(|b| Package { id: *c, bytes: b.encode(), blobs: Vec::new() });
+        return p.engine.memory_blob(c).unwrap().map(|b| Package { id: *c, bytes: b.encode(), blobs: Vec::new(), under: Default::default() });
     }
     p.engine.package(c).unwrap()
 }
@@ -154,10 +162,10 @@ pub fn take(p: &mut Peer, pack: &Package) -> Result<(), Error> {
     if let Ok(b) = osis_commit::CommitBlob::decode(&pack.bytes)
         && b.header.ephemeral.is_some()
     {
-        p.engine.note_delivered(&b);
+        p.engine.note_under(pack);
         return p.engine.ingest_memory(&pack.bytes).map(|_| ());
     }
-    match p.receive(&pack.bytes, pack.blobs.clone()) {
+    match p.receive(pack) {
         Err(e) if e.class() != osis_base::ErrorClass::BadInput || p.engine.header(&pack.id).is_none() => Err(e),
         _ => Ok(()),
     }
@@ -347,7 +355,7 @@ impl<'a> Node<'a> {
     /// snapshot covers.
     fn due(&mut self) {
         self.peer.tick().unwrap();
-        crate::forks::walk_sides(&mut self.peer);
+        walk_sides(&mut self.peer);
         if !self.keeps_every_body {
             compact(&mut self.peer);
         }
