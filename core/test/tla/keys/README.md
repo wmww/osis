@@ -125,7 +125,7 @@ Not modelled: floors, derived keys, history, nodes that hold only some of an act
 
 Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default sides, the walk itself (a reading is a set of applied removals).
 
-**`fork_above.py`** (`python3 fork_above.py`): a thing T written through a forked actor M by a member on each side. Counting a key of T by T's ends alone (`own`) **fails** `Bounded` in every world: each side's box is sealed to a key of M that does not count on the other, so each rotates T against the other for as long as the fork stands. The rule (`sealed`, spec/keys.md §1) passes `Bounded`, `NoOpen` and `Rest` with T read by M, two levels up, in a ring of readers, with a record never held, and with a hostile writer adding boxes (at most 2,633 states). A box added later unmaking its key (`anybox`) **fails** `Rest` there. Not modelled: the paired rotation, floors.
+**`fork_above.py`** (`python3 fork_above.py`): a thing T written through a forked actor M by a member on each side. Counting a key of T by T's ends alone (`own`) **fails** `Bounded` in every world: each side's box is sealed to a key of M that does not count on the other, so each rotates T against the other for as long as the fork stands. The rule (`sealed`, spec/keys.md §1) passes `Bounded`, `NoOpen` and `Rest` with T read by M, two levels up, in a ring of readers, with a record never held, and with a hostile writer adding boxes (at most 2,633 states). A box added later unmaking its key (`anybox`) **fails** `Rest` there. Not modelled: the paired rotation, floors, a close on one side (spec/keys.md §1: the mark; argued).
 
 **`HostileRot.tla`**: a hostile writer of actor M under A under G. `Live`, `Heal`, `Work`.
 

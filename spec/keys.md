@@ -24,6 +24,7 @@
 - A key **counts** at a node where all of these hold in the node's reading:
   - its commit's `keys.0` part is valid (spec/validity.md §2);
   - every end that commit rests on stands (spec/commits.md §2 Basis);
+  - every actor its own commit marks closed (§6) is closed (spec/permissions.md §1.5);
   - every key that a box of its own commit is sealed to counts. A commit seals only to keys made before it, so this never turns on itself, also where things read each other. A key whose record the node does not hold counts: nothing held says it does not.
 - A box or history entry that a later part adds at a key is **there** where that part is valid and every key the box is sealed to counts. It never decides whether its key counts: no later writer unmakes a key.
 - What is said below of records, boxes, history and what a header supersedes is said of keys that count and of boxes and entries that are there. So a key made on one side of a fork is nothing on the other, and neither is a key of a thing above that is sealed to it, at any height: each side has its own current keys of everything the forked actor reads, and supersedes only its own.
@@ -74,7 +75,7 @@ One rule decides every box, whoever writes it and whatever for.
 - **Seal**: an actor is boxed at a key k of X where k's floor is at least the actor's (§8). A thing actor M is sealed to every current key of M the writer holds, unless M is **left out** at k.
 - **Left out**: M is left out of X while its current keys lead back to a key of X that is not current. A key **leads back** to the keys its boxes are sealed to, and to what those lead back to, by the records held. So two things that read each other are never sealed to keys a party removed from one of them still opens.
 - **Who boxes whom**:
-  - A rotation boxes every reading actor at the new key.
+  - A rotation boxes every reading actor at the new key, and marks each thing with a grant of read or above on X that it leaves out as closed (spec/wire.md §7). A close may stand on one side of a fork alone, and nothing else in the key says which reading made it.
   - A grant of read or above boxes its grantee at each current key its author holds, and at each other tip its author holds (§9). It is written only where the author holds the grantee's current keys.
   - A **re-seal** does the same for a reading actor that lacks a box: one granted by a node that did not hold the key, or left out until now. A writer holding the key makes it for a thing when a pass of the thing ends.
 - The records of the keys a box is sealed to reach a node by that actor's log (spec/sync-judgement.md §2 Logs).
