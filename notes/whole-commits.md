@@ -16,8 +16,8 @@ A unit's body is the shared blob where the unit's readers can open every section
 - where a thing's epochs derive from a mint admin outside the sync unit, or from a destroyed one. This can start after the shared blob was logged.
 
 ## Strip
-A node's own store holds one blob per unit and commit: the parts whose bodies it still holds, plus sections it cannot open.
-- **What strips**: a part purged, expired or destroyed; and a part covered under purge on replace, once a held snapshot reaches it by its tables. The second is marked in the commit's record for good.
+A node's own store holds one blob per unit and body: the parts it still holds, plus sections it cannot open.
+- **What strips**: a part purged or destroyed (at an expiry the whole blob goes); and a part covered under purge on replace, once a held snapshot reaches it by its tables. The second is marked in the commit's record for good.
 - A cover without purge on replace strips nothing: a new reader takes the part and judges the cover itself.
 - **Invalid is no reason to strip**: the stored blob is where the part comes back from.
 - A snapshot's tables list every commit its writer holds with a part on the aspect, not only those with a write left. Otherwise a new reader counts a stripped part as never received, for good.
@@ -27,7 +27,7 @@ A node's own store holds one blob per unit and commit: the parts whose bodies it
 - Two blobs of one commit settle on one by a fixed order, so readers that rewrite at once do not delete each other's.
 - **A section nobody here can open is kept only if every blob of the commit this node opened has it.** Otherwise two strips made by nodes apart never meet.
 - **Covered parts are no blob's alone**: nodes date a replacement by the bodies each holds, so one may delete what another still keeps. Letting the second log it again loops for a day, so a deleted covered part stays out. The cost: a blind store may keep less history than was promised, until a holder logs it again.
-- Cost: one encryption and one delete per source, each time parts leave at separate times. Content that dies early beside content that lasts, in one write, pays it.
+- Cost: one encryption and one delete per source, each time parts leave at separate times. Content purged or replaced beside content that stays, in one write, pays it.
 - Open: issues/covered-drop-final.md.
 
 ## Sealed sections
