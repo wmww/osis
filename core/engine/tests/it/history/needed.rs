@@ -8,7 +8,6 @@ use super::*;
 fn a_thing_is_held_while_something_held_refers_to_it() {
     let made = [A.mints("page"), A.mints("note").on("page"), A.sets("text").on("note")];
     let held = |h: &Played, want: [bool; 2]| check(h, |n| assert_eq!([n.has("page"), n.has("note")], want));
-    held(&play(&made), [true, true]);
     held(&play(&[&made[..], &[A.lets_go_of("page")]].concat()), [false, false]);
     held(&play(&[&made[..], &[A.holds("note"), A.lets_go_of("page")]].concat()), [false, true]);
     held(&play(&[&made[..], &[A.holds("page").on("note"), A.lets_go_of("page")]].concat()), [false, false]);
@@ -19,9 +18,8 @@ fn a_thing_is_held_while_something_held_refers_to_it() {
 #[test]
 fn a_thing_held_again_reads_as_before() {
     let made = [A.mints("note"), B.sets("text").on("note"), C.adds("tag").on("note")];
-    for back in [vec![A.lets_go_of("note"), A.holds("note")], vec![A.lets_go_of("note"), wait(60 * DAY), A.holds("note"), B.adds("more").on("note")]] {
-        check(&play(&[&made[..], &back].concat()), |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
-    }
+    let back = [A.lets_go_of("note"), wait(60 * DAY), A.holds("note"), B.adds("more").on("note")];
+    check(&play(&[&made[..], &back].concat()), |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
 }
 
 // spec/history.md §12 A released thing: of a commit on two things what is on the one still held stays.

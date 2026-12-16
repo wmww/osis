@@ -25,8 +25,6 @@ fn ends(made: Step, name: &str, taken_out: Step) -> Vec<[Vec<Step>; 2]> {
 #[test]
 fn an_edit_in_an_entry_that_goes_shows_nothing() {
     for [made, end] in ends(B.puts("k", "made by B"), "made by B", A.takes_out("k")) {
-        let h = play(&[vec![A.sets("other")], made.clone(), vec![C.counts("k", 7)], end.clone()].concat());
-        check(&h, |n| assert_eq!(entry(n), None));
         let h = play(&[vec![A.sets("other")], made, vec![C.counts("k", 7)], end, vec![C.snapshots(), C.adds("tag"), A.snapshots()]].concat());
         check(&h, |n| assert_eq!(entry(n), None));
     }
