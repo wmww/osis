@@ -1,14 +1,13 @@
-//! Certificate copies with their creation records (spec/wire.md §11.2: a Stranded report's holder
-//! keys, a Prove's evidence).
+//! Certificate copies with their creation records (spec/wire.md §11.2: a Prove's
+//! evidence, an Ended, a Show).
 
 use crate::Error;
 use crate::cbor::{records_from, records_value};
 use osis_base::{CreationRecord, Value};
 
 /// Certificate copies (`CommitBlobPlaintext` values, spec/wire.md §4) and the raw creation records
-/// they need, ascending by tid, distinct: a Stranded report's holder keys (the holder's current
-/// key commits, each excerpted to keys, with their evidence), or a Prove's copies (grant
-/// writes on its proofs' key hops and claimed paths, with their evidence).
+/// they need, ascending by tid, distinct: a Prove's copies (grant writes on its proofs' key hops and
+/// claimed paths, with their evidence), and the commits of an Ended or a Show with theirs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Certificates {
     pub commits: Vec<Value>,

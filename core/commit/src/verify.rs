@@ -134,14 +134,13 @@ pub fn read_part_whole<'a>(h: &Header, id: &CommitId, ai: usize, delta: Checked<
     })
 }
 
-/// The holder a `secrets.0` box record's key names (`None`: no box key).
-pub fn box_holder(k: &osis_base::Value) -> Option<Tid> {
-    let t = osis_schema::typed_read(osis_schema::core_schema(), k, &osis_schema::Type::Named("box_key".into(), Vec::new())).ok()?;
-    <osis_schema::core_types::BoxKey as osis_schema::Codec>::from_value(&t).ok().map(|b| b.holder.0)
-}
-
 /// The rules a delta's fragment answers to by itself (spec/commits.md §4), per record and position.
 pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
+    // Invariant: nothing a part writes takes away what another wrote, so no writer unmakes a box
+    // (spec/keys.md §1)
+    if matches!(ak, "keys.0" | "secrets.0") && f.holds_uncreated() {
+        return Err(Error::Malformed("a part on a thing's keys that does more than add"));
+    }
     check_entry_keys(ak, f)?;
     check_types(ak, f)?;
     // a role-class value stays inline (spec/data-model.md §6). Role kinds write only role-class

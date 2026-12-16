@@ -5,13 +5,13 @@
 
 use crate::Error::{self, Cbor, Invalid, Malformed, UnknownVersion};
 use crate::tests::build::{content, key, purging, rng};
-use crate::tests::verify::{TestSecrets, one_commit, sec};
-use crate::tests::{Fitted, SESSION, header_value, sample_header, t, ts};
+use crate::tests::verify::{dedup, one_commit, sec};
+use crate::tests::{SESSION, header_value, sample_header, t, ts};
 use crate::*;
-use osis_base::DecodeError::{IntOutOfRange, Shape};
+use osis_base::DecodeError::Shape;
 use osis_base::cbor::Item;
-use osis_base::format::{CHUNK_THRESHOLD, MAX_CHAIN_DEPTH, MAX_PATH_THINGS, TID_LEN};
-use osis_base::{Ak, CommitId, Link, Tid, Value, encode};
+use osis_base::format::{CHUNK_THRESHOLD, MAX_PATH_THINGS};
+use osis_base::{Ak, CommitId, KeyId, Link, Tid, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
 use osis_schema::PurgeBy;
@@ -54,13 +54,19 @@ fn link() -> Link {
     Link { hash: [1; 32], blob: osis_base::BlobId([2; 32]), suite: 1, key: [7; 32], salt: [0; 16] }
 }
 
-/// A role commit writing `name` of one thing, with the write epoch it calls for.
+/// A role commit writing `name` of one thing, its first.
 pub(crate) fn role(name: &str) -> Header {
     let mut h = Header { kind: Kind::Role, form: Form::Commit, path: Paths::default(), ..sample_header() };
     h.aspects[0].ak = ak(name);
     h.aspects[0].expires = None;
     h.aspects[0].purge_by = retention::ROLE_PURGE_BY;
-    h.fitted()
+    h.role = Some(RoleHead::default());
+    h
+}
+
+/// What role commit `h` says besides its aspects.
+fn says(h: &mut Header) -> &mut RoleHead {
+    h.role.as_mut().unwrap()
 }
 
 /// The sample thing's `purge.0`, what a request naming it is carried by.
@@ -69,7 +75,7 @@ fn request() -> AspectEntry {
 }
 
 fn snapshot() -> Header {
-    let mut h = Header { kind: Kind::ContentSnapshot, form: Form::Commit, undoes: None, ..sample_header() };
+    let mut h = Header { kind: Kind::Snapshot, form: Form::Commit, undoes: None, ..sample_header() };
     let a = &mut h.aspects[0];
     (a.lo, a.hi, a.purge_by) = (0, 0, PurgeBy::Writer);
     h
@@ -81,13 +87,13 @@ const CLASS: Error = Invalid("aspect of the wrong class for the commit kind");
 const RECORD: Error = Invalid("created.0 in a commit without own writes or an ephemeral one");
 const REPLACE: Error = Invalid("purge on replace of a delta that is no value's write");
 const FORM: Error = Invalid("session form outside a content commit");
-const OWN_COVER: Error = Invalid("own cover not a durable content snapshot");
+const OWN_COVER: Error = Invalid("own cover not a durable snapshot");
 const CREATED_ITEM: Error = Invalid("purge item on created.0 by commit");
-const EPOCH_LIST: Error = Malformed("write epoch derivation list");
 const GROUP: Error = Malformed("aspect group arity");
-const GROUP_EPOCH: Error = Malformed("aspect group write epoch");
+const UNSORTED: Error = Malformed("list items not sorted and distinct");
+const ONE_THING: Error = Malformed("a role commit of other than one thing");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
-const RELAY: Error = Invalid("relay-only commit not a content snapshot, or with an expiry or an undo");
+const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
 const APART: Error = Invalid("a blob of deltas ending at different times");
 const FIXED: Error = Malformed("purge-by of a fixed-retention aspect");
@@ -97,7 +103,7 @@ fn content_headers() {
     let item = |tid, a: &str| PurgeItem::Aspect { tid: t(tid), ak: ak(a) };
     let wall = sample_header().ts.wall_ms().0;
     table(&sample_header(), &received, &[
-        ("no aspect", &|h| { h.aspects.clear(); h.epochs.clear() }, Err(Malformed("no aspects"))),
+        ("no aspect", &|h| h.aspects.clear(), Err(Malformed("no aspects"))),
         ("an aspect twice", &|h| h.aspects.push(h.aspects[0].clone()), Err(Malformed("aspects not sorted and distinct"))),
         ("an empty counter range", &|h| h.aspects[0].lo = 2, Err(COUNTERS)),
         ("counter 0", &|h| h.aspects[0].lo = 0, Err(COUNTERS)),
@@ -124,11 +130,6 @@ fn content_headers() {
         ("purging a record by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(CREATED_ITEM)),
         ("a frontier", &|h| h.frontier = Some([].into()), Err(FRONTIER)),
         ("an own cover", &|h| h.own_cover = true, Err(OWN_COVER)),
-        ("a group without its write epoch", &|h| h.epochs.clear(), Err(GROUP)),
-        ("a derivation list of MAX_CHAIN_DEPTH", &|h| h.epochs[0].1.chain = tids(MAX_CHAIN_DEPTH), Ok(())),
-        ("a longer one", &|h| h.epochs[0].1.chain = tids(MAX_CHAIN_DEPTH + 1), Err(EPOCH_LIST)),
-        ("a thing twice in it", &|h| h.epochs[0].1.chain = vec![t(7); 2], Err(EPOCH_LIST)),
-        ("its own thing in it", &|h| h.epochs[0].1.chain = vec![t(3)], Err(EPOCH_LIST)),
     ]);
 }
 
@@ -145,26 +146,23 @@ fn other_kinds_of_header() {
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
         ("a lowering's frontier", &|h| h.frontier = Some([].into()), Ok(())),
-        ("a write epoch where none is due", &|h| h.epochs = role("keys.0").epochs, Err(GROUP_EPOCH)),
+        ("superseded keys with no keys.0", &|h| says(h).supersedes = vec![KeyId([1; 32])], Err(Invalid("superseded keys without a new one"))),
+        ("a commit twice in its basis", &|h| says(h).basis = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
+        ("its basis out of order", &|h| says(h).basis = vec![CommitId([2; 32]), CommitId([1; 32])], Err(UNSORTED)),
+        ("two things", &|h| h.aspects.push(AspectEntry { tid: t(4), ..h.aspects[0].clone() }), Err(ONE_THING)),
+        ("no basis at all", &|h| h.role = None, Err(GROUP)),
     ]);
     table(&role("keys.0"), &received, &[
-        ("no write epoch", &|h| h.epochs.clear(), Err(GROUP_EPOCH)),
-        ("a derived write epoch", &|h| h.epochs[0].1.chain = vec![t(7)], Err(Malformed("a role commit's write epoch with a derivation list"))),
-    ]);
-    let mut s = role("keys.0");
-    s.kind = Kind::RoleSnapshot;
-    (s.aspects[0].lo, s.aspects[0].hi) = (0, 0);
-    table(&s, &received, &[
-        ("of roles.0", &|h| { h.aspects[0].ak = ak("roles.0"); h.epochs.clear() }, Err(Invalid("compaction snapshot of roles.0"))),
-        ("a frontier", &|h| h.frontier = Some([].into()), Err(FRONTIER)),
-        ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a content snapshot"))),
+        ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
+        ("a key superseded twice", &|h| says(h).supersedes = vec![KeyId([1; 32]); 2], Err(UNSORTED)),
+        ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a snapshot"))),
     ]);
     table(&snapshot(), &received, &[
         ("a first counter", &|h| h.aspects[0].lo = 1, Err(NO_COUNTERS)),
         ("a last counter", &|h| h.aspects[0].hi = 1, Err(NO_COUNTERS)),
         ("session form", &|h| h.form = SESSION, Err(FORM)),
         ("a record", &|h| h.aspects[0].ak = ak("created.0"), Err(RECORD)),
-        ("purgeable by admin", &|h| h.aspects[0].purge_by = PurgeBy::Admin, Err(Invalid("compaction-snapshot delta not purgeable by writer"))),
+        ("purgeable by admin", &|h| h.aspects[0].purge_by = PurgeBy::Admin, Err(Invalid("snapshot delta not purgeable by writer"))),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
         ("an own cover", &|h| h.own_cover = true, Ok(())),
         ("an ephemeral own cover", &|h| { h.own_cover = true; h.ephemeral = Some(EphClass::Plain) }, Err(OWN_COVER)),
@@ -212,11 +210,9 @@ fn read(items: &[Value]) -> Result<(), Error> {
 #[test]
 fn header_fields() {
     const SIZE: Error = Malformed("expected a byte string of its length");
-    const AUTHOR_KEY: Error = Malformed("author key: no ed25519 signing_key");
     const LOSSY: Error = Malformed("not canonical");
     const FIELDS: Error = Malformed("header arity");
     const FRONTIER: Error = Malformed("frontier");
-    let key = |case, n| Value::Enum(case, Some(Box::new(bytes(n))));
     let (me, int) = (Value::bytes(t(1).as_bytes()), Value::Int);
     let Value::List(fields) = header_value(&sample_header()) else { unreachable!() };
     let set = |i: usize, v: Value| move |h: &mut Vec<Value>| h[i] = v.clone();
@@ -224,13 +220,12 @@ fn header_fields() {
         ("version 0", &set(0, int(0)), Err(LOSSY)),
         ("version 2", &set(0, int(2)), Err(UnknownVersion(2))),
         ("a short author", &set(1, bytes(14)), Err(SIZE)),
-        ("author and key", &set(1, list(&[me.clone(), key(1, 32)])), Ok(())),
+        ("author and key", &set(1, list(&[me.clone(), bytes(32)])), Ok(())),
+        ("a key actor's whole key", &set(1, list(&[me.clone(), Value::Enum(1, Some(Box::new(bytes(32))))])), Err(SIZE)),
         ("an author alone in its array", &set(1, list(std::slice::from_ref(&me))), Err(Malformed("author"))),
-        ("two keys", &set(1, list(&[me.clone(), key(1, 32), key(1, 32)])), Err(Malformed("author"))),
-        ("a key of another case", &set(1, list(&[me.clone(), key(2, 32)])), Err(AUTHOR_KEY)),
-        ("a short key", &set(1, list(&[me.clone(), key(1, 31)])), Err(AUTHOR_KEY)),
-        ("a key with no case", &set(1, list(&[me.clone(), bytes(32)])), Err(AUTHOR_KEY)),
-        ("kind 4", &set(3, int(4)), Err(Malformed("kind"))),
+        ("two keys", &set(1, list(&[me.clone(), bytes(32), bytes(32)])), Err(Malformed("author"))),
+        ("a short key", &set(1, list(&[me.clone(), bytes(31)])), Err(SIZE)),
+        ("kind 3", &set(3, int(3)), Err(Malformed("kind"))),
         ("dot form 1 alone", &set(5, int(1)), Err(Malformed("dot form"))),
         ("dot form 2", &set(5, list(&[int(2), bytes(16)])), Err(Malformed("dot form"))),
         ("a short session nonce", &set(5, list(&[int(1), bytes(15)])), Err(SIZE)),
@@ -245,7 +240,7 @@ fn header_fields() {
         ("a field past the flags", &|h| h.extend([int(1), int(1)]), Err(FIELDS)),
         ("a field missing", &|h| drop(h.pop()), Err(FIELDS)),
     ]);
-    // the one group `[tid, write epoch, ak, lo, hi, by, expires, hash, replaces]`
+    // the one group `[tid, ak, lo, hi, by, expires, hash, replaces]`
     let Value::List(groups) = &fields[6] else { unreachable!() };
     let Value::List(group) = &groups[0] else { unreachable!() };
     let id = bytes(32);
@@ -255,14 +250,14 @@ fn header_fields() {
         read(&f)
     };
     table(group, &judge, &[
-        ("no aspect", &|g| g.truncate(2), Err(GROUP)),
-        ("an aspect cut short", &|g| g.truncate(8), Err(GROUP)),
-        ("purge-by 0", &set(5, int(0)), Err(Malformed("purge-by class"))),
-        ("purge-by 4", &set(5, int(4)), Err(Malformed("purge-by class"))),
-        ("two expiries", &set(6, list(&[int(1), int(2)])), Err(Malformed("aspect expires arity"))),
-        ("a short delta hash", &set(7, bytes(31)), Err(Cbor(Shape))),
-        ("a replaced fire's floor 0", &set(8, list(&[id.clone(), int(0)])), Err(Malformed("aspect replaces floor 0"))),
-        ("a third item in it", &set(8, list(&[id.clone(), int(1), int(1)])), Err(Malformed("aspect replaces arity"))),
+        ("no aspect", &|g| g.truncate(1), Err(GROUP)),
+        ("an aspect cut short", &|g| g.truncate(7), Err(GROUP)),
+        ("purge-by 0", &set(4, int(0)), Err(Malformed("purge-by class"))),
+        ("purge-by 4", &set(4, int(4)), Err(Malformed("purge-by class"))),
+        ("two expiries", &set(5, list(&[int(1), int(2)])), Err(Malformed("aspect expires arity"))),
+        ("a short delta hash", &set(6, bytes(31)), Err(Cbor(Shape))),
+        ("a replaced fire's floor 0", &set(7, list(&[id.clone(), int(0)])), Err(Malformed("aspect replaces floor 0"))),
+        ("a third item in it", &set(7, list(&[id.clone(), int(1), int(1)])), Err(Malformed("aspect replaces arity"))),
     ]);
     // a linked list is read without the header's re-encode: its groups ascend, with nothing after
     let groups = |tids: [u8; 2]| encode(&list(&tids.map(|n| list(&[&[Value::bytes(t(n).as_bytes())], &group[1..]].concat()))));
@@ -272,24 +267,11 @@ fn header_fields() {
         assert_eq!(linked(&groups(tids)), Err(Malformed("aspect groups not sorted and distinct")));
     }
     assert_eq!(linked(&[groups([3, 4]), vec![0]].concat()), Err(Cbor(osis_base::DecodeError::Trailing)));
-    // a derivation list too long is refused by its count, before it is read to where it is cut
-    let mut h = sample_header();
-    h.epochs[0].1.chain = tids(MAX_CHAIN_DEPTH + 1);
-    let b = h.list_bytes(ListField::Aspects).unwrap();
-    let at = b.windows(TID_LEN).position(|w| w == t(110).as_bytes()).unwrap();
-    assert_eq!(linked(&b[..at]), Err(EPOCH_LIST));
     let mut b = encode(&Value::Map([(int(0), Value::Set([bytes(32), Value::Bytes(vec![8; 32])].into()))].into()));
     assert_eq!(frontier_ids(&b).unwrap().len(), 2);
     let at = b.len() - 68;
     b[at..].rotate_left(34);
     assert_eq!(frontier_ids(&b), Err(Malformed("list items not sorted and distinct")));
-    // a write epoch's n above 2^63 - 1
-    let mut h = sample_header();
-    h.epochs[0].1.epoch = osis_crypto::Epoch::new(FOREVER, [6; 32]).unwrap();
-    let mut b = h.encode();
-    let at = b.windows(9).position(|w| w == [0x1b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]).unwrap();
-    b[at + 1] = 0x80;
-    assert_eq!(Header::decode(&b), Err(Cbor(IntOutOfRange)));
     // a purge item by commit names a session or a commit; items have two to four fields
     let purge = |p: &[Value]| {
         let mut f = fields.clone();
@@ -343,7 +325,7 @@ fn stated_paths() {
         let mut x = h.clone();
         x.aspects.push(AspectEntry { tid: t(4), ..h.aspects[0].clone() });
         split(Some(t(2)), &[e(0, 0), e(64, 1)])(&mut x);
-        x.fitted()
+        x
     };
     table(&two(sample_header()), &received, &[
         ("one entry", &split(None, &[e(0, 0)]), Err(Malformed("split path of fewer than two things"))),
@@ -351,7 +333,7 @@ fn stated_paths() {
         ("an entry of no class's length", &split(None, &[e(0, 0), e(0, 1)[1..].to_vec()]), Err(LENGTH)),
         ("two entries of one key", &split(None, &[e(0, 3), e(16, 3)]), Err(Malformed("path entries committing to one key"))),
         ("its author as purge author", &split(Some(t(1)), &[e(0, 0), e(0, 1)]), Err(Malformed("split path naming its author as purge author"))),
-        ("on a role commit", &|h| *h = Header { path: h.path.clone(), ..two(role("roles.0")) }, Err(Invalid("a role commit stating the split path form"))),
+        ("on a role commit", &|h| *h = Header { path: h.path.clone(), ..two(role("roles.0")) }, Err(ONE_THING)),
     ]);
 }
 
@@ -393,7 +375,7 @@ fn split_commit(purge: Vec<PurgeItem>) -> CommitBlob {
     let mut b = content(2);
     purging(&mut b, purge);
     b.split = Some(SplitWrite { author: Some(t(2)), things: b.aspects.iter().map(|a| (a.tid, ((vec![t(2)], 0), sec(9, &a.tid)))).collect() });
-    b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
+    b.build(&key(), &dedup, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
 
 fn secret() -> Secret32 {
@@ -431,8 +413,8 @@ fn opened_blobs() {
 #[test]
 fn envelopes_and_sections() {
     let c = split_commit(vec![]);
-    let env = seal_commit(&c, &c.header, |ai| ai, |_, _| Some((secret(), vec![])), &[], &mut rng()).unwrap();
-    const CHAIN: Error = Malformed("section derivation list too long");
+    let env = seal_commit(&c, &c.header, |ai| ai, |ai, _| Some((secret(), Some(KeyId([*ai as u8; 32])))), &[], &mut rng()).unwrap();
+    const UNDER: Error = Malformed("a section under no key its commit gives it");
     const AIS: Error = Malformed("section aspects not ascending and distinct");
     let judge = |e: &Envelope| Envelope::decode(&e.encode()).map(drop);
     table(&env, &judge, &[
@@ -440,9 +422,10 @@ fn envelopes_and_sections() {
         ("an aspect in two sections", &|e| e.sections[0].ais = vec![0, 1], Err(Malformed("an aspect in two sections"))),
         ("a section's aspects out of order", &|e| e.sections[1].ais = vec![2, 1], Err(AIS)),
         ("a section's aspect twice", &|e| e.sections[1].ais = vec![1, 1], Err(AIS)),
-        ("a derivation list of MAX_CHAIN_DEPTH", &|e| e.sections[0].chain = tids(MAX_CHAIN_DEPTH), Ok(())),
-        ("a longer one", &|e| e.sections[0].chain = tids(MAX_CHAIN_DEPTH + 1), Err(CHAIN)),
-        ("a thing twice in it", &|e| e.sections[0].chain = vec![t(7), t(8), t(7)], Err(Malformed("section chain repeats a thing"))),
+        ("a section under the blob key beside another", &|e| e.sections[0].under = None, Err(UNDER)),
+        ("one alone", &|e| { e.sections.truncate(1); e.sections[0].under = None }, Ok(())),
+        ("a role commit's under a read key", &|e| { e.sections.truncate(1); e.header = role("roles.0") }, Err(UNDER)),
+        ("a role commit's under the blob key", &|e| { e.sections.truncate(1); e.sections[0].under = None; e.header = role("roles.0") }, Ok(())),
         ("a section of no part", &|e| e.sections[0].ais.clear(), Ok(())),
         ("the same beside a path in the clear", &|e| { e.sections[0].ais.clear(); e.header = sample_header() }, Err(AIS)),
     ]);
@@ -460,7 +443,7 @@ fn envelopes_and_sections() {
     // a section's plaintext `[[Part*], [PathKey*]]`, or `[Part*]` beside a path in the clear
     let open = |h: &Header, pt: &Value| {
         let (nonce, _, ciphertext) = osis_crypto::seal_section(&secret(), &h.id(), &encode(pt), &mut rng()).unwrap();
-        Section { ais: vec![0], chain: vec![], nonce, ciphertext }.open(&h.id(), h.is_split(), &[secret()]).map(drop)
+        Section { ais: vec![0], under: None, nonce, ciphertext }.open(&h.id(), h.is_split(), &secret()).map(drop)
     };
     let part = |ai: i64| list(&[Value::Int(ai), list(&[])]);
     let path_key = |i: i64| list(&[Value::Int(i), bytes(32)]);
@@ -488,14 +471,14 @@ fn a_sections_path_keys() {
     let c = split_commit(vec![PurgeItem::Aspect { tid: gone, ak: ak("created.0") }]);
     let keys = |is: &[usize]| is.iter().map(|i| (*i, c.keys[i])).collect::<BTreeMap<_, _>>();
     let open = |h: &Header, parts: &[Part], keys: &BTreeMap<usize, [u8; 32]>| {
-        let section = Section::seal(&h.id(), parts, Some(keys), vec![], &secret(), &mut rng()).unwrap();
-        let o = Envelope { header: h.clone(), sigs: c.sigs.clone(), sections: vec![section] }.open(|_| vec![secret()]).unwrap();
+        let section = Section::seal(&h.id(), parts, Some(keys), None, &secret(), &mut rng()).unwrap();
+        let o = Envelope { header: h.clone(), sigs: c.sigs.clone(), sections: vec![section] }.open(|_| Some(secret())).unwrap();
         assert_eq!(matches!(o.seals[0], SectionSeal::Verbatim(_)), o.commit.keys.is_empty());
         (o.commit.parts.len(), o.commit.keys.into_keys().collect::<Vec<_>>())
     };
     let mut linked = c.header.clone();
     linked.links.aspects = Some(link());
-    (linked.aspects, linked.epochs) = (vec![], vec![]);
+    linked.aspects = vec![];
     for (name, h, parts, ks, want) in [
         ("its part's", &c.header, &c.parts[..1], keys(&[0]), (1, vec![0])),
         ("another's too", &c.header, &c.parts[..1], keys(&[0, 1]), (0, vec![])),
@@ -559,6 +542,7 @@ fn deltas() {
         ("a keyed removal", &delta("x:map.0", removal(true), 2), Err(REMOVAL)),
         ("a keyless one", &delta("x:map.0", removal(false), 2), Ok(())),
         ("a keyed one in a role aspect", &delta("roles.0", removal(true), 2), Ok(())),
+        ("a keyed one in a thing's keys", &delta("keys.0", removal(true), 2), Err(Malformed("a part on a thing's keys that does more than add"))),
         ("a string where the core type takes one", &delta("name.0", hello.clone(), 2), Ok(())),
         ("a string where it takes none", &delta("settings^.0", hello, 2), Err(Malformed("a value the core type does not take"))),
         ("a value at the chunk threshold", &delta("app:title.0", long(CHUNK_THRESHOLD - 5), 2), Ok(())),
@@ -566,9 +550,9 @@ fn deltas() {
         ("the same, ephemeral", &|x| { delta("app:title.0", long(CHUNK_THRESHOLD), 2)(x); x.0.ephemeral = Some(EphClass::Plain) }, Err(UNCHUNKED)),
     ]);
     // a role aspect chunks no value: a large one stands
-    use osis_schema::core_types::{Epoch, HistoryKey, Secrets};
-    let epoch = HistoryKey { role: osis_base::Role::Read, epoch: Epoch { n: 1, nonce: [7; 32] } };
-    let secrets = Secrets { history: [(epoch, vec![7; CHUNK_THRESHOLD])].into(), ..Default::default() };
+    use osis_schema::core_types::{HistoryBox, Secrets};
+    let entry = HistoryBox { nonce: [1; 16], roles: Default::default(), boxed: vec![7; CHUNK_THRESHOLD] };
+    let secrets = Secrets { history: [(KeyId([7; 32]), entry)].into(), ..Default::default() };
     let f = create(&mut writer(), &osis_schema::core_schema().view("secrets.0").unwrap(), &osis_schema::Codec::to_value(&secrets)).unwrap();
     assert!(f.holds_unchunked());
     assert_eq!(crate::verify::check_fragment("secrets.0", &f), Ok(()));

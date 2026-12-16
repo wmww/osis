@@ -4,11 +4,7 @@
 use crate::Error;
 use osis_base::format::{BLOB_FRAMING_VERSION, MAX_BLOB, PREFIX_FIXED_LEN};
 use osis_base::{BlobId, Time};
-use crate::claim::ClaimBlock;
 use osis_crypto::{CryptoRngCore, Secret32, decrypt_blob};
-
-/// Most claim blocks a prefix lists: its count byte.
-const MAX_BLOCKS: usize = u8::MAX as usize;
 
 /// A blob's class (spec/wire.md §5, spec/sync-store.md §1): what a peer does with it. Durable
 /// blobs are stored; ephemeral ones are held in memory only; relay-only ones are pushed to the
@@ -37,22 +33,21 @@ impl Class {
 
 }
 
-/// The clear prefix of a blob: salt, optional expiry, class, claim blocks.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The clear prefix of a blob: salt, optional expiry, class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefix {
     salt: [u8; 16],
     expiry: Option<Time>,
     class: Class,
-    blocks: Vec<ClaimBlock>,
 }
 
 impl Prefix {
-    /// A durable prefix with no claim blocks; `Malformed` for an expiry of 0 (which means none on
-    /// the wire).
+    /// A durable prefix; `Malformed` for an expiry of 0 (which means none on the wire).
     pub fn new(salt: [u8; 16], expiry: Option<Time>) -> Result<Prefix, Error> {
-        let p = Prefix { salt, expiry, class: Class::Durable, blocks: Vec::new() };
-        p.validate()?;
-        Ok(p)
+        if expiry == Some(Time(0)) {
+            return Err(Error::Malformed("expiry 0"));
+        }
+        Ok(Prefix { salt, expiry, class: Class::Durable })
     }
 
     /// A random salt.
@@ -60,29 +55,6 @@ impl Prefix {
         let mut s = [0u8; 16];
         rng.fill_bytes(&mut s);
         s
-    }
-
-    fn validate(&self) -> Result<(), Error> {
-        if self.blocks.len() > MAX_BLOCKS {
-            return Err(Error::Malformed("more than 255 claim blocks"));
-        }
-        if self.expiry == Some(Time(0)) {
-            return Err(Error::Malformed("expiry 0"));
-        }
-        Ok(())
-    }
-
-    /// This prefix with claim blocks `blocks`, in their order (spec/wire.md §5); `Malformed`
-    /// past 255.
-    pub fn with_blocks(mut self, blocks: Vec<ClaimBlock>) -> Result<Prefix, Error> {
-        self.blocks = blocks;
-        self.validate()?;
-        Ok(self)
-    }
-
-    /// Its claim blocks, as they came (each counts under a unit only where it verifies there).
-    pub fn blocks(&self) -> &[ClaimBlock] {
-        &self.blocks
     }
 
     /// This prefix with class `c`.
@@ -103,7 +75,7 @@ impl Prefix {
     }
     /// Encoded length.
     pub fn len(&self) -> usize {
-        PREFIX_FIXED_LEN + 1 + self.blocks.iter().map(ClaimBlock::len).sum::<usize>()
+        PREFIX_FIXED_LEN
     }
 
     /// Never empty; for clippy's `len` convention.
@@ -117,11 +89,6 @@ impl Prefix {
         out.extend_from_slice(&self.salt);
         out.extend_from_slice(&self.expiry.map_or(0, |t| t.0).to_le_bytes());
         out.push(self.class as u8);
-        // at most MAX_BLOCKS by construction
-        out.push(u8::try_from(self.blocks.len()).unwrap_or(u8::MAX));
-        for b in &self.blocks {
-            b.write(&mut out);
-        }
         out
     }
 
@@ -136,26 +103,17 @@ impl Prefix {
         let (salt, rest) = fixed.split_at(16);
         let (expiry, rest) = rest.split_at(8);
         let class = rest.first().and_then(|b| Class::from_byte(*b)).ok_or(Error::Malformed("blob class"))?;
-        let mut at = PREFIX_FIXED_LEN;
-        let b = *blob.get(at).ok_or(Error::Malformed("short prefix"))?;
-        at += 1;
-        let mut blocks = Vec::with_capacity(usize::from(b));
-        for _ in 0..b {
-            let (block, len) = ClaimBlock::parse(blob.get(at..).ok_or(Error::Malformed("short prefix"))?)?;
-            blocks.push(block);
-            at += len;
-        }
         let mut s = [0u8; 16];
         s.copy_from_slice(salt);
         let mut e = [0u8; 8];
         e.copy_from_slice(expiry);
         let t = u64::from_le_bytes(e);
-        Ok(Prefix { salt: s, expiry: (t != 0).then_some(Time(t)), class, blocks })
+        Ok(Prefix { salt: s, expiry: (t != 0).then_some(Time(t)), class })
     }
 
     /// Whether this prefix is what an encryption of a commit's deltas computes (spec/commits.md
-    /// §4, spec/sync-store.md §1): the same expiry and the class of the header's ephemeral marker
-    /// (its claim blocks are its writer's, judged apart). A mismatch makes the commit blob bad input.
+    /// §4, spec/sync-store.md §1): the same expiry and the class of the header's ephemeral marker.
+    /// A mismatch makes the commit blob bad input.
     pub fn agrees(&self, expiry: Option<Time>, class: Class) -> bool {
         expiry == self.expiry && class == self.class
     }
@@ -207,18 +165,8 @@ pub fn frame_under(key: osis_crypto::BlobKey, prefix: &Prefix, plaintext: &[u8])
     })
 }
 
-/// Parses the prefix and decrypts a blob that carries no claim block (a chunk, tree node, page,
-/// or record blob: one with blocks is bad input, spec/wire.md §5); returns both.
+/// Parses the prefix and decrypts a blob; returns both.
 pub fn open(blob: &[u8], key: &Secret32) -> Result<(Prefix, Vec<u8>), Error> {
-    let (p, pt) = open_commit(blob, key)?;
-    if !p.blocks().is_empty() {
-        return Err(Error::Malformed("claim blocks on a blob of no commit"));
-    }
-    Ok((p, pt))
-}
-
-/// `open` of a commit blob, whose prefix may carry claim blocks (spec/wire.md §5).
-pub fn open_commit(blob: &[u8], key: &Secret32) -> Result<(Prefix, Vec<u8>), Error> {
     let p = Prefix::parse(blob)?;
     let pt = decrypt_blob(blob, p.len(), key)?;
     Ok((p, pt))
@@ -229,15 +177,32 @@ pub fn blob_id(blob: &[u8]) -> BlobId {
     osis_crypto::blob_id(blob)
 }
 
-/// Opens a wrap with the read secrets in the order given (newest first, spec/crypto.md §4).
-/// Returns the index of the secret that opened it and the blob key; `None` if none does (a
-/// filler, or an epoch not held).
-pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<(usize, Secret32)> {
-    secrets.into_iter().enumerate().find_map(|(i, s)| osis_crypto::unwrap(s, blob, wrap).ok().map(|k| (i, k)))
+/// Whether a wrap gives its blob's key in the clear, as a role entry's does (spec/sync-store.md §2
+/// Wraps); one of neither length a wrap has is bad input.
+pub fn is_open_wrap(wrap: &[u8]) -> Result<bool, Error> {
+    match wrap.len() {
+        osis_crypto::OPEN_WRAP_LEN => Ok(true),
+        osis_crypto::WRAP_LEN => Ok(false),
+        _ => Err(Error::Malformed("wrap length")),
+    }
+}
+
+/// The blob key a wrap gives, with the index of the secret that opened it (`None`: an open wrap).
+/// `secrets` in the order to try them: the unit's read keys newest first, each followed by its
+/// roles secret, then the roles secrets held alone (spec/wire.md §5 Wrap). `None` if none does (a
+/// filler, or a key not held).
+pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<(Option<usize>, Secret32)> {
+    if is_open_wrap(wrap).ok()? {
+        return osis_crypto::read_open_wrap(wrap).ok().map(|(k, _)| (None, k));
+    }
+    secrets.into_iter().enumerate().find_map(|(i, s)| osis_crypto::unwrap(s, blob, wrap).ok().map(|k| (Some(i), k)))
 }
 
 /// The fetch order of a wrap that opens (spec/crypto.md §4), else `None`.
 pub fn wrap_order<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<u64> {
+    if is_open_wrap(wrap).ok()? {
+        return osis_crypto::read_open_wrap(wrap).ok().map(|x| x.1);
+    }
     secrets.into_iter().find_map(|s| osis_crypto::unwrap_order(s, blob, wrap).ok().map(|x| x.1))
 }
 
@@ -247,35 +212,17 @@ mod tests {
     use osis_crypto::SeededRng;
     use proptest::prelude::*;
 
-    // spec/wire.md §5: prefix layout, offsets and round trip: version, salt, expiry, class, then
-    // the claim blocks counted by a byte.
+    // spec/wire.md §5: prefix layout, offsets and round trip: version, salt, expiry, class.
     #[test]
     fn layout() {
         let p = Prefix::new([7; 16], Some(Time(0x0102))).unwrap();
         let b = p.to_bytes();
-        assert_eq!(b.len(), 27);
+        assert_eq!(b.len(), 26);
         assert_eq!(b[0], 1);
         assert_eq!(b[1..17], [7; 16]);
         assert_eq!(b[17..25], [2, 1, 0, 0, 0, 0, 0, 0]);
         assert_eq!(b[25], 0);
-        assert_eq!(b[26], 0, "no claim blocks");
         assert_eq!(Prefix::parse(&b).unwrap(), p);
-        let mut rng = SeededRng::from_u64(0);
-        let k = osis_crypto::SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let block = ClaimBlock::sign(&k, &osis_base::Tid::from_bytes([1; 15]), &[7; 16], vec![], &mut rng).unwrap();
-        let with = p.clone().with_blocks(vec![block.clone(), block.clone()]).unwrap();
-        let wb = with.to_bytes();
-        assert_eq!(wb.len(), with.len());
-        assert_eq!(wb.len(), 27 + 2 * block.len());
-        assert_eq!(wb[26], 2);
-        assert_eq!(wb[27..27 + 32], *block.sync_pk());
-        assert_eq!(Prefix::parse(&wb).unwrap(), with);
-        assert!(Prefix::parse(&wb[..wb.len() - 1]).is_err());
-        assert!(with.blocks().iter().all(|x| x.verifies(&osis_base::Tid::from_bytes([1; 15]), with.salt())));
-        // a blob of no commit carrying blocks is bad input; a commit blob's open
-        let (key, framed) = frame(&with, b"pt", &mut rng).unwrap();
-        assert!(open(&framed, &key).is_err());
-        assert_eq!(open_commit(&framed, &key).unwrap().1, b"pt".to_vec());
         let none = Prefix::new([0; 16], None).unwrap();
         assert_eq!(none.to_bytes()[17..25], [0; 8]);
         assert_eq!(Prefix::parse(&none.to_bytes()).unwrap().expiry(), None);
@@ -293,24 +240,13 @@ mod tests {
     #[test]
     fn rejections() {
         let mut b = Prefix::new([0; 16], None).unwrap().to_bytes();
-        assert!(Prefix::parse(&b[..26]).is_err());
+        assert!(Prefix::parse(&b[..25]).is_err());
         b.pop();
         assert!(Prefix::parse(&b).is_err());
         b[0] = 2;
         assert_eq!(Prefix::parse(&b), Err(Error::UnknownFraming(2)));
         assert_eq!(clear_prefix(&b), Ok(None));
         assert!(Prefix::new([0; 16], Some(Time(0))).is_err());
-        // a block count past the bytes
-        let mut b = Prefix::new([0; 16], None).unwrap().to_bytes();
-        b[26] = 5;
-        assert!(Prefix::parse(&b).is_err());
-        // at most 255 blocks, a byte counting them
-        let mut rng = SeededRng::from_u64(0);
-        let k = osis_crypto::SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let block = ClaimBlock::sign(&k, &osis_base::Tid::from_bytes([1; 15]), &[0; 16], vec![], &mut rng).unwrap();
-        let p = Prefix::new([0; 16], None).unwrap();
-        assert!(p.clone().with_blocks(vec![block.clone(); MAX_BLOCKS]).is_ok());
-        assert_eq!(p.with_blocks(vec![block; MAX_BLOCKS + 1]), Err(Error::Malformed("more than 255 claim blocks")));
         // at most MAX_BLOB bytes
         let mut big = Prefix::new([0; 16], None).unwrap().to_bytes();
         big.resize(MAX_BLOB, 0);
@@ -347,13 +283,18 @@ mod tests {
         assert!(!p.agrees(Some(Time(11)), Class::Durable));
     }
 
-    // spec/crypto.md §4: a reader tries its read secrets newest first; a filler opens under none.
+    // spec/crypto.md §4, spec/wire.md §5 Wrap: a sealed wrap opens under its secret, an open one under
+    // none needed, a filler under none; another length is no wrap.
     #[test]
     fn wraps() {
         let (old, new) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]));
         let (id, k) = (BlobId([3; 32]), Secret32::from_bytes([4; 32]));
         let w = osis_crypto::wrap(&old, &id, &k, 1).unwrap();
-        assert_eq!(unwrap_any([&new, &old], &id, &w), Some((1, k)));
+        assert_eq!(unwrap_any([&new, &old], &id, &w), Some((Some(1), k.clone())));
+        let open = osis_crypto::open_wrap(&k, 7);
+        assert_eq!(unwrap_any([], &id, &open), Some((None, k)));
+        assert_eq!((wrap_order([], &id, &open), wrap_order([&new, &old], &id, &w)), (Some(7), Some(1)));
+        assert!(is_open_wrap(&open).unwrap() && !is_open_wrap(&w).unwrap() && is_open_wrap(&w[1..]).is_err());
         assert_eq!(unwrap_any([&new, &old], &id, &osis_crypto::filler_wrap(&mut SeededRng::from_u64(0))), None);
     }
 

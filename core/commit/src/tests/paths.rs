@@ -3,23 +3,23 @@
 //! `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry).
 
 use crate::tests::build::{content, key, purging, rng};
-use crate::tests::verify::TestSecrets;
+use crate::tests::verify::dedup;
 use crate::tests::{sample_header, t};
 use crate::*;
 use osis_base::format::MAX_PATH_THINGS;
-use osis_base::Tid;
+use osis_base::{KeyId, Tid};
 use osis_crypto::Secret32;
 use std::collections::BTreeMap;
 
 fn built(b: CommitBuilder) -> CommitBlob {
-    b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
+    b.build(&key(), &dedup, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
 
 fn one(path: Path) -> Header {
     Header { path: Paths::One(path), ..sample_header() }
 }
 
-/// The read roles secret the tests seal thing `t`'s entry under.
+/// The roles secret the tests seal thing `t`'s entry under.
 fn roles(t: &Tid) -> Secret32 {
     Secret32::from_bytes([t.as_bytes()[0] ^ 0x5a; 32])
 }
@@ -125,32 +125,32 @@ fn split_paths_open_from_the_roles_secret_and_from_every_encryption() {
     assert_eq!(CommitBlob::decode_stored(&c.encode()).unwrap(), c);
     // sealed per thing; each section opened alone gives its thing's parts and path key
     let secret = |r: &Tid| Secret32::from_bytes([r.as_bytes()[0]; 32]);
-    let env = seal_commit(&c, &c.header, |ai| c.header.aspects[ai].tid, |r, _| Some((secret(r), vec![])), &[], &mut rng()).unwrap();
+    let env = seal_commit(&c, &c.header, |ai| c.header.aspects[ai].tid, |r, _| Some((secret(r), Some(KeyId([1; 32])))), &[], &mut rng()).unwrap();
     assert_eq!(env.sections.len(), 3);
     for (i, x) in things.iter().enumerate() {
-        let o = env.open(|s| if c.header.aspects[s.ais[0]].tid == *x { vec![secret(x)] } else { vec![] }).unwrap();
+        let o = env.open(|s| (c.header.aspects[s.ais[0]].tid == *x).then(|| secret(x))).unwrap();
         assert_eq!(o.commit.keys, BTreeMap::from([(i, c.keys[&i])]));
         assert_eq!(o.commit.path(x), Some(ThingPath::Known(want(i))));
         assert!(things.iter().filter(|y| *y != x).all(|y| o.commit.path(y).is_none()), "no other thing's path");
         // re-encrypted from what it opened, the sealed ones copied: the same commit again
-        let again = seal_commit(&o.commit, &c.header, |ai| c.header.aspects[ai].tid, |r, _| Some((secret(r), vec![])), &o.sealed, &mut rng()).unwrap();
-        assert_eq!(again.open(|s| vec![secret(&c.header.aspects[s.ais[0]].tid)]).unwrap().commit, c);
+        let again = seal_commit(&o.commit, &c.header, |ai| c.header.aspects[ai].tid, |r, _| Some((secret(r), Some(KeyId([1; 32])))), &o.sealed, &mut rng()).unwrap();
+        assert_eq!(again.open(|s| Some(secret(&c.header.aspects[s.ais[0]].tid))).unwrap().commit, c);
     }
     // a copy: one section under the blob key carrying every key
     let blob = Secret32::from_bytes([3; 32]);
-    let copy = seal_commit(&c, &c.header, |_| (), |_, _| Some((blob.clone(), vec![])), &[], &mut rng()).unwrap();
+    let copy = seal_commit(&c, &c.header, |_| (), |_, _| Some((blob.clone(), None)), &[], &mut rng()).unwrap();
     assert_eq!(copy.sections.len(), 1);
-    assert_eq!(copy.open(|_| vec![blob.clone()]).unwrap().commit, c);
+    assert_eq!(copy.open(|_| Some(blob.clone())).unwrap().commit, c);
     // a copy of one thing's parts (the record keeps every key) carries that thing's key alone
     let first = things[0];
     let one = rewrite(&c, |ai| c.header.aspects[ai].tid != first);
     assert_eq!(one.keys, c.keys);
-    let e = seal_commit(&one, &c.header, |_| (), |_, _| Some((blob.clone(), vec![])), &[], &mut rng()).unwrap();
-    assert_eq!(e.open(|_| vec![blob.clone()]).unwrap().commit.keys, BTreeMap::from([(0, c.keys[&0])]));
+    let e = seal_commit(&one, &c.header, |_| (), |_, _| Some((blob.clone(), None)), &[], &mut rng()).unwrap();
+    assert_eq!(e.open(|_| Some(blob.clone())).unwrap().commit.keys, BTreeMap::from([(0, c.keys[&0])]));
     let plain = built(content(3));
-    let e = seal_commit(&plain, &plain.header, |_| (), |_, _| Some((blob.clone(), vec![])), &[], &mut rng()).unwrap();
+    let e = seal_commit(&plain, &plain.header, |_| (), |_, _| Some((blob.clone(), None)), &[], &mut rng()).unwrap();
     assert_eq!(e.sections.len(), 1);
-    assert_eq!(e.open(|_| vec![blob.clone()]).unwrap().commit, plain);
+    assert_eq!(e.open(|_| Some(blob.clone())).unwrap().commit, plain);
 }
 
 // spec/wire.md §4, spec/history.md §11 Destruction: a header-only copy of a split commit destroying
@@ -170,7 +170,7 @@ fn a_header_only_copy_carries_the_destroyed_things_path_key() {
     assert_eq!(e.sections.len(), 1);
     assert!(e.sections[0].ais.is_empty());
     let back = Envelope::decode(&e.encode()).unwrap();
-    let o = back.open(|_| vec![blob.clone()]).unwrap().commit;
+    let o = back.open(|_| Some(blob.clone())).unwrap().commit;
     assert!(o.parts.is_empty());
     assert_eq!(o.keys, BTreeMap::from([(1, c.keys[&1])]), "the copy carries the destroyed thing's key alone");
     assert_eq!(o.path(&gone), Some(ThingPath::Known(Path { purge: 2, things: vec![t(9), t(2)], direct: 0 })));
@@ -218,10 +218,10 @@ fn an_entry_accepts_only_the_key_it_commits_to() {
         let ps: Vec<&Part> = fk.parts.iter().filter(|p| fk.header.aspects[p.ai].tid == gone).collect();
         let mut copy = own.clone();
         copy.sections.retain(|s| fk.header.aspects[s.ais[0]].tid != gone);
-        copy.sections.push(Section::seal(&id, &ps, Some(&BTreeMap::from([(i, k)])), vec![], &blob, &mut rng()).unwrap());
+        copy.sections.push(Section::seal(&id, &ps, Some(&BTreeMap::from([(i, k)])), None, &blob, &mut rng()).unwrap());
         copy.sections.sort_by_key(|s| s.ais.first().copied());
         for (e, route) in [(own, "own section"), (copy, "copy")] {
-            let o = e.open(|s| vec![secret(&fk.header.aspects[s.ais[0]].tid), blob.clone()]).unwrap().commit;
+            let o = e.open(|s| Some(if s.under.is_some() { secret(&fk.header.aspects[s.ais[0]].tid) } else { blob.clone() })).unwrap().commit;
             assert_eq!(theirs(&o, &gone), 0, "{name}, {route}");
             assert_eq!(o.keys.contains_key(&i), k == k1, "{name}, {route}: the key taken only where committed");
             assert_eq!(o.path(&gone), (k == k1).then_some(ThingPath::Bad), "{name}, {route}");
@@ -230,7 +230,7 @@ fn an_entry_accepts_only_the_key_it_commits_to() {
         // a header-only copy of the destroying request carrying k
         let bare = rewrite(&fk, |_| true);
         let h = seal_header_only(&bare, &fk.header, &blob, &mut rng()).unwrap();
-        let o = h.open(|_| vec![blob.clone()]).unwrap().commit;
+        let o = h.open(|_| Some(blob.clone())).unwrap().commit;
         assert_eq!(o.path(&gone), (k == k1).then_some(ThingPath::Bad), "{name}, header-only copy");
     }
 }
@@ -244,7 +244,7 @@ fn seal_commit_unchecked(c: &CommitBlob, secret: &dyn Fn(&Tid) -> Secret32) -> E
         .enumerate()
         .map(|(i, x)| {
             let ps: Vec<&Part> = c.parts.iter().filter(|p| c.header.aspects[p.ai].tid == *x).collect();
-            Section::seal(&id, &ps, Some(&BTreeMap::from([(i, c.keys[&i])])), vec![], &secret(x), &mut rng()).unwrap()
+            Section::seal(&id, &ps, Some(&BTreeMap::from([(i, c.keys[&i])])), Some(KeyId([1; 32])), &secret(x), &mut rng()).unwrap()
         })
         .collect();
     sections.sort_by_key(|s| s.ais.first().copied());
@@ -285,7 +285,7 @@ fn marks_round_trip() {
     assert!(Split::seal(&[3; 32], &[t(2)], 0b100).is_err(), "a writer seals no mark past its hops");
     let mut b = content(1);
     b.path = Path { purge: 0, things: vec![t(2)], direct: 0b100 };
-    assert!(matches!(b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()), Err(Error::Build(_))), "a writer states no mark past its hops");
+    assert!(matches!(b.build(&key(), &dedup, &mut MemoryBlobs::default(), &mut rng()), Err(Error::Build(_))), "a writer states no mark past its hops");
     for (listed, direct) in [(vec![], 1), (vec![t(2), t(4), t(5), t(6)], 0b11111), (many[..16].to_vec(), 1 << 16), (many.clone(), all_hops)] {
         let e = Split::seal(&[3; 32], &listed, direct).unwrap();
         assert_eq!(Some(e.len()), entry_len(listed.len()), "a mark keeps the entry's class");

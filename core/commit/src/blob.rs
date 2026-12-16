@@ -3,12 +3,12 @@
 //!
 //! Confidentiality invariants (spec/wire.md §4, spec/sync-judgement.md §1):
 //! - a section holds the parts of one reader, sealed under a section key that encrypts this one
-//!   plaintext (nonce zero, used once) and nothing else ever: the key is `kdf("section", read
-//!   secret, commit ID || nonce)` with a random nonce carried in the section
+//!   plaintext (nonce zero, used once) and nothing else ever: the key is `kdf("section", read key
+//!   or blob key, commit ID || nonce)` with a random nonce carried in the section
 //!   (`osis_crypto::section_key`), so a rewrite seals the section again under a new key;
 //! - the AEAD takes the commit ID as AD and the key derives from it, so a section opens only
 //!   inside its own commit;
-//! - a reader that cannot open a section learns its `ai` list, its thing's derivation chain and its
+//! - a reader that cannot open a section learns its `ai` list, the key it is under and its
 //!   size, nothing else, and copies it verbatim into a fresh encryption (`seal_commit`'s
 //!   `extra`).
 
@@ -17,7 +17,7 @@ use crate::header::{Header, LIMITS};
 use crate::path::{Paths, ThingPath};
 use crate::Error;
 use osis_base::cbor::{Item, MAJOR_ARRAY, MAJOR_UINT, head, put_array, put_bytes, put_uint};
-use osis_base::{CommitId, Tid};
+use osis_base::{CommitId, KeyId, Tid};
 use osis_crypto::{CryptoRngCore, Domain, SECTION_NONCE_LEN, Secret32, Signature, SigningSecret};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -289,15 +289,14 @@ fn decode_parts(pv: Item) -> Result<Vec<Part>, Error> {
     Ok(parts)
 }
 
-/// One section of a commit blob `[[ai+], [tid*], nonce, ciphertext]` (spec/wire.md §4):
-/// the part indices of its parts (ascending, distinct, each with a part inside), the derivation
-/// list of the epoch it is sealed under (the mint admin per hop up the record chain), nearest first, ending where that epoch is random (a reader
-/// derives the secret through it without the thing's record), the nonce its key derives from with that read secret
-/// (`osis_crypto::section_key`), the parts sealed under that key.
+/// One section of a commit blob `[[ai*], Opt(key_id), nonce, ciphertext]` (spec/wire.md §4): the
+/// part indices of its parts (ascending, distinct, each with a part inside), the thing's read key
+/// it is sealed `under` (`None`: the blob key, as a copy's and a role commit's), the nonce its key
+/// derives from with that key (`osis_crypto::section_key`), the parts sealed under that key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Section {
     pub ais: Vec<usize>,
-    pub chain: Vec<Tid>,
+    pub under: Option<KeyId>,
     pub nonce: [u8; SECTION_NONCE_LEN],
     pub ciphertext: Vec<u8>,
 }
@@ -331,40 +330,31 @@ impl Section {
     pub fn encoded_len(&self) -> usize {
         use osis_base::cbor::head_len;
         let ais = head_len(self.ais.len() as u64) + self.ais.iter().map(|a| head_len(*a as u64)).sum::<usize>();
-        let chain = head_len(self.chain.len() as u64) + self.chain.len() * (head_len(osis_base::format::TID_LEN as u64) + osis_base::format::TID_LEN);
-        head_len(4) + ais + chain + head_len(SECTION_NONCE_LEN as u64) + SECTION_NONCE_LEN + head_len(self.ciphertext.len() as u64) + self.ciphertext.len()
+        let under = 1 + self.under.map_or(0, |k| head_len(k.0.len() as u64) + k.0.len());
+        head_len(4) + ais + under + head_len(SECTION_NONCE_LEN as u64) + SECTION_NONCE_LEN + head_len(self.ciphertext.len() as u64) + self.ciphertext.len()
     }
 
     fn put(&self, out: &mut Vec<u8>) {
         put_array(out, 4);
         put_array(out, self.ais.len());
         self.ais.iter().for_each(|a| put_uint(out, *a as u64));
-        put_array(out, self.chain.len());
-        for t in &self.chain {
-            put_bytes(out, t.as_bytes());
-        }
+        put_array(out, usize::from(self.under.is_some()));
+        self.under.iter().for_each(|k| put_bytes(out, &k.0));
         put_bytes(out, &self.nonce);
         put_bytes(out, &self.ciphertext);
     }
 
     fn read(v: Item) -> Result<Section, Error> {
-        let Some([ais, chain, nonce, ct]) = item::list(v)?.tuple() else { return Err(Error::Malformed("section arity")) };
+        let Some([ais, under, nonce, ct]) = item::list(v)?.tuple() else { return Err(Error::Malformed("section arity")) };
         let ais = item::list(ais)?.iter().map(item::idx).collect::<Result<Vec<_>, _>>()?;
         // no aspect: a header-only copy's section of a split commit (`Envelope::decode`)
         if !strictly_ascending(&ais, |a| *a) {
             return Err(Error::Malformed("section aspects not ascending and distinct"));
         }
-        let chain = item::list(chain)?.iter().map(item::tid).collect::<Result<Vec<_>, _>>()?;
-        if chain.len() > osis_base::format::MAX_CHAIN_DEPTH {
-            return Err(Error::Malformed("section derivation list too long"));
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        if !chain.iter().all(|o| seen.insert(*o)) {
-            return Err(Error::Malformed("section chain repeats a thing"));
-        }
+        let under = item::opt(under)?.map(item::bytes).transpose()?.map(KeyId);
         let nonce = nonce.as_bytes().and_then(|n| <[u8; SECTION_NONCE_LEN]>::try_from(n).ok()).ok_or(Error::Malformed("section nonce"))?;
         let ciphertext = ct.as_bytes().ok_or(Error::Malformed("section ciphertext"))?.to_vec();
-        Ok(Section { ais, chain, nonce, ciphertext })
+        Ok(Section { ais, under, nonce, ciphertext })
     }
 
     /// Whether the key of keystream `zero` (under nonce zero) may be this section's key, judged
@@ -382,32 +372,16 @@ impl Section {
         want.iter().enumerate().all(|(i, b)| zero.plain_byte(&self.ciphertext, i) == Some(*b))
     }
 
-    /// Opens this section with one of `secrets` (newest first): its `Contents` (path keys only
-    /// where `split`), the parts exactly on the aspects listed. `None`: no secret's key opens it. A
-    /// section that opens to parts disagreeing with its list is bad input.
+    /// Opens this section with `secret`, the key it is under: its `Contents` (path keys only where
+    /// `split`), the parts exactly on the aspects listed, with the section key (what a seal keeps,
+    /// `SectionSeal`). `None`: that key does not open it. A section that opens to parts disagreeing
+    /// with its list is bad input.
     ///
-    /// Every secret is tried until one's key opens the ciphertext: XChaCha20-Poly1305 commits to
-    /// no key, so a writer can make one ciphertext open under two secrets' keys. The commit ID
-    /// (the AD, and in every key) fixes the contents (parts by delta hash, path keys by
-    /// commitment), so a key opening the ciphertext to them is the only key opening it: a writer
-    /// keeping a free block for a second key has junk on both, bad at every reader alike. What a
-    /// reader takes is a function of the secrets it holds, never of their order (spec/crypto.md
-    /// §4 Section).
-    pub fn open(&self, commit: &CommitId, split: bool, secrets: &[Secret32]) -> Result<Option<Contents>, Error> {
-        Ok(self.open_keyed_by(commit, split, secrets, &[])?.map(|o| o.contents))
-    }
-
-    /// Whether `secret`'s key opens it (a trial: one AEAD pass over the ciphertext).
-    pub fn opens_under(&self, commit: &CommitId, secret: &Secret32) -> bool {
-        osis_crypto::open_section(commit, &osis_crypto::section_key(secret, commit, &self.nonce), &self.ciphertext).is_ok()
-    }
-
-    /// `open`, also trying each of `keys` as the section key itself (an entry's, spec/wire.md
-    /// §5 Claim blocks), with the section key that opened it (what a seal keeps, `SectionSeal`)
-    /// and the one of `secrets` it derived from.
-    pub fn open_keyed_by(&self, commit: &CommitId, split: bool, secrets: &[Secret32], keys: &[Secret32]) -> Result<Option<OpenedSection>, Error> {
-        let derived = secrets.iter().map(|s| (osis_crypto::section_key(s, commit, &self.nonce), Some(s)));
-        let Some((pt, key, by)) = derived.chain(keys.iter().map(|k| (k.clone(), None))).find_map(|(k, by)| osis_crypto::open_section(commit, &k, &self.ciphertext).ok().map(|pt| (pt, k, by.cloned()))) else { return Ok(None) };
+    /// Every reader tries the one key named, whose ID binds it, so what one takes of a section is
+    /// what every other takes (XChaCha20-Poly1305 itself commits to no key).
+    pub fn open(&self, commit: &CommitId, split: bool, secret: &Secret32) -> Result<Option<(Contents, Secret32)>, Error> {
+        let key = osis_crypto::section_key(secret, commit, &self.nonce);
+        let Ok(pt) = osis_crypto::open_section(commit, &key, &self.ciphertext) else { return Ok(None) };
         // canonical items, each read exactly: what opens is the one encoding of its contents
         let v = Item::parse(&pt, &LIMITS)?;
         let (parts, keys) = if split {
@@ -419,32 +393,28 @@ impl Section {
         if !parts.iter().map(|p| p.ai).eq(self.ais.iter().copied()) {
             return Err(Error::Malformed("section parts disagree with its aspect list"));
         }
-        Ok(Some(OpenedSection { contents: Contents { parts, keys }, key, by }))
+        Ok(Some((Contents { parts, keys }, key)))
+    }
+
+    /// Whether `secret`'s key opens it (a trial: one AEAD pass over the ciphertext).
+    pub fn opens_under(&self, commit: &CommitId, secret: &Secret32) -> bool {
+        osis_crypto::open_section(commit, &osis_crypto::section_key(secret, commit, &self.nonce), &self.ciphertext).is_ok()
     }
 
     /// Seals `parts` (sorted), with the path keys `keys` where the commit states the split form,
-    /// under the thing's read secret `secret`, listing its derivation chain `chain`.
-    pub fn seal(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, chain: Vec<Tid>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Section, Error> {
-        Ok(Section::seal_keyed(commit, parts, keys, chain, secret, rng)?.0)
+    /// under `secret`: read key `under`, else the blob key.
+    pub fn seal(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Section, Error> {
+        Ok(Section::seal_keyed(commit, parts, keys, under, secret, rng)?.0)
     }
 
     /// `seal`, with the section key (what a seal keeps, `SectionSeal`).
-    pub fn seal_keyed(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, chain: Vec<Tid>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<(Section, Secret32), Error> {
+    pub fn seal_keyed(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<(Section, Secret32), Error> {
         let mut pt = Vec::new();
         encode_contents(parts, keys, &mut pt);
         let (nonce, key, ciphertext) = osis_crypto::seal_section(secret, commit, &pt, rng)?;
         let ais: Vec<usize> = parts.iter().map(|p| p.borrow().ai).collect();
-        Ok((Section { ais, chain, nonce, ciphertext }, key))
+        Ok((Section { ais, under, nonce, ciphertext }, key))
     }
-}
-
-/// A section opened (`Section::open_keyed_by`): its contents, its key, and the secret its key
-/// derived from (`None`: a section key given whole).
-#[derive(Clone, Debug)]
-pub struct OpenedSection {
-    pub contents: Contents,
-    pub key: Secret32,
-    pub by: Option<Secret32>,
 }
 
 /// A commit blob's plaintext as the wire carries it: header, signature, sections sorted by
@@ -490,6 +460,12 @@ impl Envelope {
         if !header.is_split() && sections.iter().any(|s| s.ais.is_empty()) {
             return Err(Error::Malformed("section aspects not ascending and distinct"));
         }
+        // a copy's one section and a role commit's go under the blob key, every other under a key
+        // of its thing (spec/wire.md §4 `Section`)
+        let keyed = |s: &Section| s.under.is_some();
+        if if header.kind.is_role() { sections.iter().any(keyed) } else { sections.len() > 1 && !sections.iter().all(keyed) } {
+            return Err(Error::Malformed("a section under no key its commit gives it"));
+        }
         let e = Envelope { header, sigs, sections };
         if e.encode() != b {
             return Err(Error::Malformed("commit blob not canonical"));
@@ -502,18 +478,13 @@ impl Envelope {
         self.sections.iter().flat_map(|s| s.ais.iter().copied()).collect()
     }
 
-    /// Opens every section `secrets` has a read secret for (asked per section): the commit with
-    /// the parts opened, and the sections left sealed. In a split commit a section carrying a path
-    /// key its entry does not commit to holds nothing (spec/wire.md §4): it is no key of that
-    /// entry, so every section a reader takes carries the one key each entry accepts; the parts
-    /// of a thing whose path key no opened section carries, or whose entry opens to a bad path,
-    /// are dropped once the aspect list is resolved (`CommitBlob::settle_paths`).
-    pub fn open(&self, secrets: impl FnMut(&Section) -> Vec<Secret32>) -> Result<Opened, Error> {
-        self.open_by(secrets, &[])
-    }
-
-    /// `open`, also trying each of `keys` as a section key itself (`Section::open_keyed_by`).
-    pub fn open_by(&self, mut secrets: impl FnMut(&Section) -> Vec<Secret32>, section_keys: &[Secret32]) -> Result<Opened, Error> {
+    /// Opens every section `secret_of` gives the secret of (the read key it is under, or the blob
+    /// key): the commit with the parts opened, and the sections left sealed. In a split commit a
+    /// section carrying a path key its entry does not commit to holds nothing (spec/wire.md §4): it
+    /// is no key of that entry, so every section a reader takes carries the one key each entry
+    /// accepts; the parts of a thing whose path key no opened section carries, or whose entry opens
+    /// to a bad path, are dropped once the aspect list is resolved (`CommitBlob::settle_paths`).
+    pub fn open(&self, mut secret_of: impl FnMut(&Section) -> Option<Secret32>) -> Result<Opened, Error> {
         let id = self.id();
         let h = &self.header;
         let split = h.is_split();
@@ -521,12 +492,11 @@ impl Envelope {
         let mut keys = BTreeMap::new();
         let mut sealed = Vec::new();
         let mut seals = Vec::with_capacity(self.sections.len());
-        let mut by = Vec::with_capacity(self.sections.len());
         for s in &self.sections {
-            let Some(OpenedSection { contents: c, key, by: under }) = s.open_keyed_by(&id, split, &secrets(s), section_keys)? else {
+            let opened = secret_of(s).map(|k| s.open(&id, split, &k)).transpose()?.flatten();
+            let Some((c, key)) = opened else {
                 sealed.push(s.clone());
                 seals.push(SectionSeal::Verbatim(s.clone()));
-                by.push(None);
                 continue;
             };
             let entries = match &h.path {
@@ -535,18 +505,16 @@ impl Envelope {
             };
             if c.keys.iter().any(|(i, k)| entries.get(*i).is_none_or(|e| crate::path::Split::open(k, e).is_none())) || (split && !keys_exact(h, &s.ais, &c.keys)) {
                 seals.push(SectionSeal::Verbatim(s.clone()));
-                by.push(None);
                 continue;
             }
-            seals.push(SectionSeal::Keyed { ais: s.ais.clone(), chain: s.chain.clone(), nonce: s.nonce, key });
-            by.push(under);
+            seals.push(SectionSeal::Keyed { ais: s.ais.clone(), under: s.under, nonce: s.nonce, key });
             parts.extend(c.parts);
             keys.extend(c.keys);
         }
         parts.sort_by_key(|p| p.ai);
         let mut commit = CommitBlob { header: h.clone(), sigs: self.sigs.clone(), parts, keys };
         commit.settle_paths();
-        Ok(Opened { commit, sealed, seals, by })
+        Ok(Opened { commit, sealed, seals })
     }
 }
 
@@ -578,19 +546,16 @@ pub struct Opened {
     /// Every section, in order, as a seal keeps it: keyed where its parts were taken, else as
     /// it came (`regenerate`).
     pub seals: Vec<SectionSeal>,
-    /// Every section, in order: the one of its secrets whose key opened it where its parts were
-    /// taken (`None`: sealed, or opened by a section key given whole).
-    pub by: Vec<Option<Secret32>>,
 }
 
 /// One section of a commit blob as the node holding the blob keeps it, to make the blob again
 /// byte for byte from the commit as held (`regenerate`; notes/engine-store.md, Blob seals).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SectionSeal {
-    /// A section whose parts the commit as held carries: its list, chain, nonce and section key;
+    /// A section whose parts the commit as held carries: its list, what it is under, nonce and section key;
     /// its contents are the held commit's parts on `ais` (none: a header-only copy's, the
     /// destroyed things' path keys), with their things' path keys where the path is split.
-    Keyed { ais: Vec<usize>, chain: Vec<Tid>, nonce: [u8; SECTION_NONCE_LEN], key: Secret32 },
+    Keyed { ais: Vec<usize>, under: Option<KeyId>, nonce: [u8; SECTION_NONCE_LEN], key: Secret32 },
     /// A section kept as it came (not opened here, or its parts not taken).
     Verbatim(Section),
 }
@@ -615,12 +580,12 @@ pub fn regenerate(c: &CommitBlob, resolved: &Header, seals: &[SectionSeal]) -> R
     let things = if split { resolved.things() } else { Vec::new() };
     let mut sections = Vec::with_capacity(seals.len());
     for s in seals {
-        let (ais, chain, nonce, key) = match s {
+        let (ais, under, nonce, key) = match s {
             SectionSeal::Verbatim(sec) => {
                 sections.push(sec.clone());
                 continue;
             }
-            SectionSeal::Keyed { ais, chain, nonce, key } => (ais, chain, nonce, key),
+            SectionSeal::Keyed { ais, under, nonce, key } => (ais, under, nonce, key),
         };
         let parts = ais.iter().map(|ai| c.part(*ai).ok_or(Error::Malformed("a sealed part not held"))).collect::<Result<Vec<&Part>, Error>>()?;
         let keys = match (split, ais.is_empty()) {
@@ -631,25 +596,24 @@ pub fn regenerate(c: &CommitBlob, resolved: &Header, seals: &[SectionSeal]) -> R
         let mut pt = Vec::new();
         encode_contents(&parts, keys.as_ref(), &mut pt);
         let ciphertext = osis_crypto::reseal_section(&id, key, &pt)?;
-        sections.push(Section { ais: ais.clone(), chain: chain.clone(), nonce: *nonce, ciphertext });
+        sections.push(Section { ais: ais.clone(), under: *under, nonce: *nonce, ciphertext });
     }
     Ok(Envelope { header: c.header.clone(), sigs: c.sigs.clone(), sections })
 }
 
-/// Seals a commit's parts into sections, one per value of `section_of(ai)`, each wrapped under the
-/// read secret `secret_of(key, parts)` gives with the thing's derivation chain (that secret at the
-/// epoch the writer uses, spec/crypto.md §4); in a split commit each section carries the path key
+/// Seals a commit's parts into sections, one per value of `section_of(ai)`, each under the secret
+/// `secret_of(key, parts)` gives with the read key it is (none: the blob key); in a split commit each section carries the path key
 /// of every thing whose parts it holds (`resolved`, `c`'s header with its lists resolved, says
 /// the thing of each part). A section whose secret is not held (`None`) is left out, its parts
 /// travelling in other copies; `extra` sections are copied verbatim, except one listing an aspect
 /// a sealed part is on.
-pub fn seal_commit<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Vec<Tid>)>, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<Envelope, Error> {
+pub fn seal_commit<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<Envelope, Error> {
     Ok(seal_commit_keyed(c, resolved, section_of, secret_of, extra, rng)?.0)
 }
 
 /// `seal_commit`, with each section as a seal keeps it (`SectionSeal`, in the envelope's order):
 /// those it sealed keyed, the `extra` ones verbatim.
-pub fn seal_commit_keyed<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, mut secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Vec<Tid>)>, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<(Envelope, Vec<SectionSeal>), Error> {
+pub fn seal_commit_keyed<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, mut secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<(Envelope, Vec<SectionSeal>), Error> {
     let id = c.id();
     let things = if c.header.is_split() { resolved.things() } else { Vec::new() };
     let mut by: BTreeMap<K, Vec<&Part>> = BTreeMap::new();
@@ -661,10 +625,10 @@ pub fn seal_commit_keyed<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, sect
     for (k, ps) in by {
         let ais: Vec<usize> = ps.iter().map(|p| p.ai).collect();
         let keys = c.header.is_split().then(|| path_keys_of(c, resolved, &things, &ais)).transpose()?;
-        let Some((secret, chain)) = secret_of(&k, &ais) else { continue };
+        let Some((secret, under)) = secret_of(&k, &ais) else { continue };
         own.extend(ais.iter().copied());
-        let (sec, key) = Section::seal_keyed(&id, &ps, keys.as_ref(), chain, &secret, rng)?;
-        let seal = SectionSeal::Keyed { ais: sec.ais.clone(), chain: sec.chain.clone(), nonce: sec.nonce, key };
+        let (sec, key) = Section::seal_keyed(&id, &ps, keys.as_ref(), under, &secret, rng)?;
+        let seal = SectionSeal::Keyed { ais: sec.ais.clone(), under: sec.under, nonce: sec.nonce, key };
         sections.push((sec, seal));
     }
     let mut seen = own.clone();
@@ -705,8 +669,8 @@ pub fn seal_header_only_keyed(c: &CommitBlob, resolved: &Header, secret: &Secret
     let keys: BTreeMap<usize, [u8; 32]> = resolved.destroyed().filter_map(|t| things.iter().position(|x| x == t)).filter_map(|i| Some((i, *c.keys.get(&i)?))).collect();
     let (sections, seals) = match c.header.is_split() && !keys.is_empty() {
         true => {
-            let (sec, key) = Section::seal_keyed(&c.id(), &[] as &[Part], Some(&keys), Vec::new(), secret, rng)?;
-            let seal = SectionSeal::Keyed { ais: Vec::new(), chain: Vec::new(), nonce: sec.nonce, key };
+            let (sec, key) = Section::seal_keyed(&c.id(), &[] as &[Part], Some(&keys), None, secret, rng)?;
+            let seal = SectionSeal::Keyed { ais: Vec::new(), under: None, nonce: sec.nonce, key };
             (vec![sec], vec![seal])
         }
         false => (Vec::new(), Vec::new()),

@@ -6,10 +6,10 @@ use crate::cbor::item;
 use crate::path::{Paths, Split, ThingPath};
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{Ak, CommitId, Limits, Link, Reader, SignKey, Tid, Ts};
+use osis_base::{Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
-use osis_crypto::{Domain, Epoch, Secret32, VerifyingKey};
+use osis_crypto::{Domain, Secret32, VerifyingKey};
 use osis_schema::{PurgeBy};
 
 /// Decoder limits of commit structures (spec/wire.md §12).
@@ -22,12 +22,11 @@ pub const FOREVER: u64 = osis_schema::FOREVER;
 pub enum Kind {
     Content = 0,
     Role = 1,
-    ContentSnapshot = 2,
-    RoleSnapshot = 3,
+    Snapshot = 2,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Content, Kind::Role, Kind::ContentSnapshot, Kind::RoleSnapshot];
+    pub const ALL: [Kind; 3] = [Kind::Content, Kind::Role, Kind::Snapshot];
     pub fn id(self) -> u64 {
         self as u64
     }
@@ -36,7 +35,7 @@ impl Kind {
     }
     /// Deltas only on role aspects.
     pub fn is_role(self) -> bool {
-        matches!(self, Kind::Role | Kind::RoleSnapshot)
+        self == Kind::Role
     }
     /// Carries own writes (a counter range); snapshots do not.
     pub fn has_own_writes(self) -> bool {
@@ -44,7 +43,7 @@ impl Kind {
     }
     /// Snapshot.
     pub fn is_compaction(self) -> bool {
-        matches!(self, Kind::ContentSnapshot | Kind::RoleSnapshot)
+        self == Kind::Snapshot
     }
     /// How osis-crdt reads this kind's deltas (spec/crdt.md §2.4).
     pub fn delta_kind(self) -> DeltaKind {
@@ -137,55 +136,37 @@ pub struct AspectEntry {
     pub original_floor: u64,
 }
 
-/// The epoch a commit's section of its parts on a thing is sealed under (spec/wire.md §4
-/// `WriteEpoch`, in the thing's aspect group): a content commit's read write epoch, the sync
-/// epoch of a role commit writing the thing's `keys.0` or `secrets.0`, which its role parts
-/// there go under at every node. Named as the random epoch it derives from, of the
-/// last thing of `chain` (the thing itself where `chain` is empty), and its derivation list, per
-/// hop up the record chain the mint admin, nearest first.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct WriteEpoch {
-    pub epoch: Epoch,
-    pub chain: Vec<Tid>,
+/// What a role commit says besides its aspects (spec/wire.md §4 `Role`), each list ascending and
+/// distinct.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RoleHead {
+    /// The newest role commits of its thing its writer held (spec/commits.md §2 Basis).
+    pub basis: Vec<CommitId>,
+    /// The keys of its thing the new key it records supersedes (spec/keys.md §1).
+    pub supersedes: Vec<KeyId>,
 }
 
-impl WriteEpoch {
-    /// Its layout rules for thing `t` (spec/wire.md §4 field 6): at most `MAX_CHAIN_DEPTH` things,
-    /// none twice, not `t`; none in a `role` commit, which names its epoch as itself.
-    pub(crate) fn check(&self, t: &Tid, role: bool) -> Result<(), Error> {
-        if role && !self.chain.is_empty() {
-            return Err(Error::Malformed("a role commit's write epoch with a derivation list"));
-        }
-        let mut seen = std::collections::BTreeSet::from([*t]);
-        if self.chain.len() > osis_base::format::MAX_CHAIN_DEPTH || !self.chain.iter().all(|x| seen.insert(*x)) {
-            return Err(Error::Malformed("write epoch derivation list"));
-        }
-        Ok(())
+impl RoleHead {
+    /// Whether both lists are ascending and distinct.
+    pub(crate) fn ordered(&self) -> bool {
+        self.basis.is_sorted_by(|a, b| a < b) && self.supersedes.is_sorted_by(|a, b| a < b)
     }
 
     fn put(&self, out: &mut Vec<u8>) {
         put_array(out, 2);
-        put_array(out, 2);
-        put_uint(out, self.epoch.n());
-        put_bytes(out, self.epoch.nonce());
-        put_array(out, self.chain.len());
-        self.chain.iter().for_each(|t| put_tid_bytes(out, t));
+        put_array(out, self.basis.len());
+        self.basis.iter().for_each(|c| put_bytes(out, &c.0));
+        put_array(out, self.supersedes.len());
+        self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
     }
 
-    fn read(r: &mut Reader<'_>, t: &Tid, role: bool) -> Result<WriteEpoch, Error> {
-        if r.array()? != 2 || r.array()? != 2 {
-            return Err(Error::Malformed("write epoch arity"));
+    fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
+        if r.array()? != 2 {
+            return Err(Error::Malformed("role head arity"));
         }
-        let epoch = Epoch::new(r.uint()?, r.fixed::<32>()?).map_err(|_| Error::Malformed("write epoch n"))?;
-        // by its count, before any is read: a linked list's bytes may be one chunk repeated
-        let k = r.array()?;
-        if k > osis_base::format::MAX_CHAIN_DEPTH {
-            return Err(Error::Malformed("write epoch derivation list"));
-        }
-        let chain = (0..k).map(|_| read_tid(r)).collect::<Result<Vec<_>, _>>()?;
-        let e = WriteEpoch { epoch, chain };
-        e.check(t, role)?;
-        Ok(e)
+        let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
+        let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
+        Ok(RoleHead { basis, supersedes })
     }
 }
 
@@ -263,11 +244,6 @@ impl Header {
         Some(crate::path::thing_path(listed, &self.author, &self.purge_author(), &t))
     }
 
-    /// The epoch its section of parts on thing `t` is sealed under (`epochs`).
-    pub fn epoch_of(&self, t: &Tid) -> Option<&WriteEpoch> {
-        self.epochs.binary_search_by(|(x, _)| x.cmp(t)).ok().and_then(|i| self.epochs.get(i)).map(|(_, e)| e)
-    }
-
     /// Whether it states the split form.
     pub fn is_split(&self) -> bool {
         matches!(self.path, Paths::Split(_))
@@ -337,23 +313,22 @@ impl Links {
 pub struct Header {
     /// The thing the commit is signed as (spec/wire.md §4 field 1, `Author`): the commit is by it.
     pub author: Tid,
-    /// The key that signs it where it is not the one `author`'s record holds: the second form
-    /// `[tid, signing_key]`. Which key verifies the signature is read with the record
-    /// (`osis_engine`'s `commit_key`): a decoder holds no record.
-    pub key: Option<SignKey>,
+    /// The key actor that signs it where it is not the one `author`'s record names: the second form
+    /// `[tid, its ID]`. Its signing key is read from the grant or record naming it
+    /// (`osis_engine`'s `commit_key`).
+    pub key: Option<KeyActorId>,
     /// The paths it states, one per thing it writes (spec/wire.md §4 field 2).
     pub path: Paths,
     pub kind: Kind,
     pub ts: Ts,
     pub form: Form,
     pub aspects: Vec<AspectEntry>,
-    /// Per thing a content commit writes, ascending by tid, the epoch it writes the thing's parts
-    /// under (in the aspect list, spec/wire.md §4 `Group`); none in a role commit.
-    pub epochs: Vec<(Tid, WriteEpoch)>,
+    /// What a role commit says besides, in its one aspect group (spec/wire.md §4 `Role`); none in
+    /// any other, nor while its aspect list is not resolved.
+    pub role: Option<RoleHead>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// 16 random bytes: a split commit's path keys and a departs mark take it (spec/keys.md §6
-    /// Names, spec/crypto.md §4 Path entry).
+    /// 16 random bytes, which a split commit's path keys take (spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
     /// The frontier's commit IDs, ascending and distinct (spec/data-model.md §9 `frontier`,
     /// exactly `{0: set<32-byte ID>}` on the wire, inline or linked): read straight from its
@@ -436,16 +411,15 @@ impl Header {
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
-                // `[Group+]`, `Group := [tid, WriteEpoch?, (seven items per aspect)+]`: one per thing
+                // `[Group+]`, `Group := [tid, Role?, (seven items per aspect)+]`: one per thing
                 let groups: Vec<&[AspectEntry]> = self.aspects.chunk_by(|a, b| a.tid == b.tid).collect();
                 put_array(out, groups.len());
                 for g in groups {
                     let Some(first) = g.first() else { continue };
-                    let epoch = self.epoch_of(&first.tid);
-                    put_array(out, 1 + usize::from(epoch.is_some()) + ASPECT_ITEMS * g.len());
+                    put_array(out, 1 + usize::from(self.role.is_some()) + ASPECT_ITEMS * g.len());
                     put_tid_bytes(out, &first.tid);
-                    if let Some(e) = epoch {
-                        e.put(out);
+                    if let Some(r) = &self.role {
+                        r.put(out);
                     }
                     g.iter().for_each(|a| put_aspect(out, a));
                 }
@@ -525,7 +499,7 @@ impl Header {
             Some(k) => {
                 put_array(out, 2);
                 put_tid_bytes(out, &self.author);
-                osis_base::cbor::encode_into(&k.to_value(), out);
+                put_bytes(out, &k.0);
             }
         }
         self.path.put(out);
@@ -650,26 +624,19 @@ fn read_purge_by(r: &mut Reader<'_>) -> Result<(PurgeBy, bool), Error> {
 /// Items per aspect in a group (spec/wire.md §4 `Group`).
 const ASPECT_ITEMS: usize = 7;
 
-/// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, expires, hash, replaces)+]`: their
-/// entries, the aspects strictly ascending by `ak` (`aspect_order`). The write epoch is there
-/// exactly where every node seals the group's section under the epoch it names: every group of a
-/// content commit, a role commit's holding a `keys.0` or `secrets.0` part (spec/wire.md §4 `Group`).
-fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<WriteEpoch>, Vec<AspectEntry>), Error> {
+/// A thing's group of wire aspects `[tid, Role?, (ak, lo, hi, by, expires, hash, replaces)+]`, its
+/// `Role` there in a role commit's alone: the aspects strictly ascending by `ak` (`aspect_order`).
+fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<RoleHead>, Vec<AspectEntry>), Error> {
     let n = r.array()?;
-    // a content group always names one; a role group's arity tells
-    let with_epoch = match n.checked_sub(1).map(|x| x % ASPECT_ITEMS) {
-        Some(0) if role => false,
-        Some(1) => true,
+    let head = 1 + usize::from(role);
+    let count = match n.checked_sub(head) {
+        Some(x) if x > 0 && x % ASPECT_ITEMS == 0 => x / ASPECT_ITEMS,
         _ => return Err(Error::Malformed("aspect group arity")),
     };
-    let head = 1 + usize::from(with_epoch);
-    if n <= head {
-        return Err(Error::Malformed("aspect group arity"));
-    }
     let tid = read_tid(r)?;
-    let epoch = if with_epoch { Some(WriteEpoch::read(r, &tid, role)?) } else { None };
+    let says = role.then(|| RoleHead::read(r)).transpose()?;
     let mut aspects: Vec<AspectEntry> = Vec::new();
-    for _ in 0..(n - head) / ASPECT_ITEMS {
+    for _ in 0..count {
         let a = read_aspect(r, tid)?;
         if let Some(p) = aspects.last()
             && aspect_order(&tid, p.ak.as_str()) >= aspect_order(&tid, a.ak.as_str())
@@ -678,38 +645,31 @@ fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<WriteEpoch>
         }
         aspects.push(a);
     }
-    if with_epoch != names_epoch(role, &aspects) {
-        return Err(Error::Malformed("aspect group write epoch"));
-    }
-    Ok((tid, epoch, aspects))
-}
-
-/// Whether a group of these aspects names a write epoch (`read_group`).
-pub(crate) fn names_epoch(role: bool, aspects: &[AspectEntry]) -> bool {
-    !role || aspects.iter().any(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0"))
+    Ok((tid, says, aspects))
 }
 
 /// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
 /// items by their bytes, which a group's length head would order instead): a repeated chunk of the
 /// list ends the read where it starts.
-/// A header's aspects and write epochs (`Header::aspects`, `Header::epochs`).
-type Groups = (Vec<AspectEntry>, Vec<(Tid, WriteEpoch)>);
-
-fn read_groups(r: &mut Reader<'_>, role: bool) -> Result<Groups, Error> {
+/// With what a role commit says in its one group.
+fn read_groups(r: &mut Reader<'_>, role: bool) -> Result<(Vec<AspectEntry>, Option<RoleHead>), Error> {
     let n = r.array()?;
+    if role && n != 1 {
+        return Err(Error::Malformed("a role commit of other than one thing"));
+    }
     let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
-    let mut epochs = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
+    let mut says = None;
     let mut prev: Option<Tid> = None;
     for _ in 0..n {
-        let (tid, epoch, aspects) = read_group(r, role)?;
+        let (tid, s, aspects) = read_group(r, role)?;
         if prev.is_some_and(|p| p >= tid) {
             return Err(Error::Malformed("aspect groups not sorted and distinct"));
         }
         prev = Some(tid);
         out.extend(aspects);
-        epochs.extend(epoch.map(|e| (tid, e)));
+        says = s;
     }
-    Ok((out, epochs))
+    Ok((out, says))
 }
 
 /// A wire aspect of thing `tid`, its seven items.
@@ -789,7 +749,7 @@ impl Header {
         }
         let r = &mut Reader::new(bytes);
         match f {
-            ListField::Aspects => (self.aspects, self.epochs) = read_groups(r, self.kind.is_role())?,
+            ListField::Aspects => (self.aspects, self.role) = read_groups(r, self.kind.is_role())?,
             ListField::Purge => self.purge = read_items(r, MIN_PURGE, read_purge)?,
             ListField::Frontier => {}
         }
@@ -840,7 +800,7 @@ impl Header {
         let (author, key) = match author.as_list() {
             None => (item::tid(author)?, None),
             Some(l) => match (l.len(), l.first(), l.get(1)) {
-                (2, Some(t), Some(k)) => (item::tid(t)?, Some(SignKey::from_value(&k.to_value().map_err(|_| Error::Malformed("author key"))?).ok_or(Error::Malformed("author key: no ed25519 signing_key"))?)),
+                (2, Some(t), Some(k)) => (item::tid(t)?, Some(KeyActorId(item::bytes(k)?))),
                 _ => return Err(Error::Malformed("author")),
             },
         };
@@ -852,7 +812,7 @@ impl Header {
             ts: Ts::from_u64(item::uint(ts)?).ok_or(Error::Malformed("ts out of range"))?,
             form: Form::read(form)?,
             aspects: Vec::new(),
-            epochs: Vec::new(),
+            role: None,
             purge: Vec::new(),
             undoes: item::opt(undoes)?.map(|c| item::bytes(c).map(CommitId)).transpose()?,
             blind: item::bytes(blind)?,

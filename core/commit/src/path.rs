@@ -7,7 +7,7 @@ use crate::Error;
 use crate::cbor::item;
 use osis_base::cbor::{Item, head_len, put_array, put_bytes, put_uint};
 use osis_base::format::{MAX_PATH_THINGS, TID_LEN};
-use osis_base::Tid;
+use osis_base::{Tid, Value};
 use osis_crypto::Secret32;
 use std::collections::BTreeSet;
 
@@ -128,6 +128,15 @@ impl Path {
         out
     }
 
+    pub fn to_value(&self) -> Value {
+        osis_base::decode(&self.encode(), &crate::header::LIMITS).unwrap_or(Value::List(Vec::new()))
+    }
+
+    /// A path `author` states outside a commit (a stamp's or delete's, spec/wire.md §9).
+    pub fn from_value(v: &Value, author: &Tid) -> Result<Path, Error> {
+        Path::read(Item::parse(&osis_base::encode(v), &crate::header::LIMITS)?, author)
+    }
+
     pub(crate) fn put(&self, out: &mut Vec<u8>) {
         put_listed(out, Some(self.purge as u64), &self.things, self.direct);
     }
@@ -215,7 +224,7 @@ pub struct Split {
 }
 
 /// A thing's path key (spec/crypto.md §4 Path entry): `kdf("path", roles, blind ‖ tid)`, `roles`
-/// the thing's read roles secret at the epoch its section is sealed under.
+/// the roles secret of the key the thing's section is sealed under.
 pub fn path_key(roles: &Secret32, blind: &[u8; 16], t: &Tid) -> [u8; 32] {
     let mut input = Vec::with_capacity(16 + TID_LEN);
     input.extend_from_slice(blind);

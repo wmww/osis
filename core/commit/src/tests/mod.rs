@@ -9,7 +9,7 @@ mod validate;
 mod verify;
 
 use crate::*;
-use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
+use osis_base::{Ak, CommitId, KeyActorId, KeyId, Tid, Ts, Value, Time};
 use osis_crypto::{Secret32, SigningSecret};
 use osis_schema::{PurgeBy};
 
@@ -19,33 +19,6 @@ pub(crate) fn t(n: u8) -> Tid {
 
 pub(crate) fn ts(wall: u64) -> Ts {
     Ts::make(Time(wall), 0).unwrap()
-}
-
-/// The epoch the test writer writes `tid` under: random, at n 1.
-pub(crate) fn write_epoch(tid: &Tid) -> WriteEpoch {
-    WriteEpoch { epoch: osis_crypto::Epoch::new(1, *verify::sec(0xe0, tid).expose()).unwrap(), chain: Vec::new() }
-}
-
-/// A write epoch's bytes: `[[1, 32 zero bytes], []]`.
-pub(crate) const EPOCH_BYTES: [u8; 38] = {
-    let mut b = [0; 38];
-    (b[0], b[1], b[2], b[3], b[4], b[37]) = (0x82, 0x82, 0x01, 0x58, 0x20, 0x80);
-    b
-};
-
-/// A header with the write epochs its kind and things call for (`write_epoch`): what a test
-/// changing them validates.
-pub(crate) trait Fitted {
-    fn fitted(&self) -> Header;
-}
-
-impl Fitted for Header {
-    fn fitted(&self) -> Header {
-        let mut h = self.clone();
-        let kind = h.kind;
-        h.epochs = h.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| crate::header::names_epoch(kind.is_role(), g)).filter_map(|g| g.first()).map(|a| (a.tid, write_epoch(&a.tid))).collect();
-        h
-    }
 }
 
 /// The test author's session nonce (spec/crdt.md §2.1).
@@ -72,7 +45,7 @@ pub(crate) fn sample_header() -> Header {
             replaces: Some(CommitId([8; 32])),
             original_floor: 3,
         }],
-        epochs: vec![(t(3), WriteEpoch { epoch: osis_crypto::Epoch::new(2, [6; 32]).unwrap(), chain: vec![t(7)] })],
+        role: None,
         purge: vec![],
         undoes: Some(CommitId([4; 32])),
         blind: [5; 16],
@@ -83,11 +56,11 @@ pub(crate) fn sample_header() -> Header {
     }
 }
 
-// spec/wire.md §4 field 1: `[tid, signing_key]` names the signing key; it round-trips and is in the
+// spec/wire.md §4 field 1: `[tid, key actor]` names the key actor that signs; it round-trips and is in the
 // commit ID
 #[test]
 fn second_author_form_round_trips() {
-    let h = Header { key: Some(osis_base::SignKey([7; 32])), ..sample_header() };
+    let h = Header { key: Some(KeyActorId([7; 32])), ..sample_header() };
     let b = h.encode();
     assert_eq!(Header::decode(&b).unwrap(), h);
     assert_ne!(h.id(), sample_header().id());
@@ -110,31 +83,15 @@ fn sign_verify() {
     assert!(matches!(verify_signature(&h2.id(), &sigs, &k.verifying_key()), Err(Error::BadSignature)));
 }
 
-// spec/wire.md §4 `Group`: a write epoch is in the commit ID; a writer with none for a thing, or one
-// no decoder takes, builds no commit
+// spec/wire.md §4 `Role`: a basis and the keys superseded are in the commit ID, and round-trip
 #[test]
-fn write_epochs_are_signed_and_needed() {
-    let h = sample_header();
-    let mut other = h.clone();
-    other.epochs[0].1.chain.clear();
-    assert_ne!(other.id(), h.id());
-    struct Epochs(Option<WriteEpoch>);
-    impl Secrets for Epochs {
-        fn dedup(&self, tid: &Tid) -> Option<Secret32> {
-            verify::TestSecrets.dedup(tid)
-        }
-        fn write_epoch(&self, _: &Tid) -> Option<WriteEpoch> {
-            self.0.clone()
-        }
-        fn role_epoch(&self, _: &Tid) -> Option<WriteEpoch> {
-            self.0.clone()
-        }
+fn what_a_role_commit_says_is_signed() {
+    let base = refusals::role("keys.0");
+    let says = [(vec![CommitId([1; 32]), CommitId([2; 32])], vec![]), (vec![], vec![KeyId([3; 32])])].map(|(basis, supersedes)| RoleHead { basis, supersedes });
+    let mut ids = std::collections::BTreeSet::from([base.id()]);
+    for r in says {
+        let h = Header { role: Some(r), ..base.clone() };
+        assert_eq!(Header::decode(&h.encode()).unwrap(), h);
+        assert!(ids.insert(h.id()));
     }
-    let bad = WriteEpoch { chain: vec![t(7); 2], ..h.epochs[0].1.clone() };
-    for (epoch, why) in [(None, "no epoch to write a thing under"), (Some(bad), "write epoch derivation list")] {
-        let built = build::content(1).build(&build::key(), &Epochs(epoch), &mut MemoryBlobs::default(), &mut build::rng());
-        assert_eq!(built.unwrap_err(), Error::Build(why));
-    }
-    let built = build::content(2).build(&build::key(), &verify::TestSecrets, &mut MemoryBlobs::default(), &mut build::rng()).unwrap();
-    assert_eq!(built.commit.header.epochs.len(), 2);
 }

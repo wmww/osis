@@ -2,10 +2,10 @@
 //! §4, §6; spec/sync-judgement.md §1).
 
 use crate::tests::{SESSION, t, ts};
-use crate::tests::verify::{TestSecrets, register_delta, sec};
+use crate::tests::verify::{dedup, register_delta, sec};
 use crate::*;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB};
-use osis_base::{Ak, CommitId, Tid, Ts, Value};
+use osis_base::{Ak, CommitId, KeyId, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
 use osis_crypto::{SeededRng, Secret32, SigningSecret};
 use osis_schema::{PurgeBy};
@@ -53,12 +53,8 @@ fn big_frontier() -> std::sync::Arc<[CommitId]> {
     ids.into_iter().collect()
 }
 
-fn dedup(t: &Tid) -> Option<Secret32> {
-    TestSecrets.dedup(t)
-}
-
 fn build(b: CommitBuilder, sink: &mut MemoryBlobs) -> Result<Built, Error> {
-    b.build(&key(), &TestSecrets, sink, &mut rng())
+    b.build(&key(), &dedup, sink, &mut rng())
 }
 
 // spec/commits.md §2, spec/history.md §9: a role commit's `expires` is refused; a purge request's commit is kept.
@@ -219,7 +215,7 @@ fn sections_per_reader() {
     let reader = |ai: usize| u8::from(ai.is_multiple_of(3));
     let secret = |r: &u8| Secret32::from_bytes([*r + 1; 32]);
     let mut rng = SeededRng::from_u64(0);
-    let env = seal_commit(&c, &c.header, reader, |r, _| Some((secret(r), vec![])), &[], &mut rng).unwrap();
+    let env = seal_commit(&c, &c.header, reader, |r, _| Some((secret(r), Some(KeyId([*r; 32])))), &[], &mut rng).unwrap();
     assert_eq!(env.id(), c.id());
     assert_eq!(env.sections.len(), 2);
     assert_eq!(env.sections[0].ais, vec![0, 3]);
@@ -227,27 +223,27 @@ fn sections_per_reader() {
     let back = Envelope::decode(&env.encode()).unwrap();
     assert_eq!(back, env);
     // reader 1 opens its section alone; reader 0 (the other secret) its own; nobody neither
-    let o1 = env.open(|_| vec![secret(&1)]).unwrap();
+    let o1 = env.open(|_| Some(secret(&1))).unwrap();
     assert_eq!(o1.commit.parts.iter().map(|p| p.ai).collect::<Vec<_>>(), vec![0, 3]);
     assert_eq!(o1.sealed.len(), 1);
     verify_blob(&o1.commit, &key().verifying_key(), &dedup, None).unwrap();
     assert_eq!(CommitBlob::decode(&o1.commit.encode()).unwrap(), o1.commit);
-    let o0 = env.open(|s| if s.ais.contains(&1) { vec![Secret32::from_bytes([9; 32]), secret(&0)] } else { vec![] }).unwrap();
+    let o0 = env.open(|s| s.ais.contains(&1).then(|| secret(&0))).unwrap();
     assert_eq!(o0.commit.parts.iter().map(|p| p.ai).collect::<Vec<_>>(), vec![1, 2, 4, 5]);
-    let none = env.open(|_| vec![Secret32::from_bytes([9; 32])]).unwrap();
+    let none = env.open(|_| Some(Secret32::from_bytes([9; 32]))).unwrap();
     assert!(none.commit.parts.is_empty() && none.sealed.len() == 2);
     // a fresh encryption by reader 1 carries reader 0's section byte for byte
-    let again = seal_commit(&o1.commit, &c.header, reader, |r, _| Some((secret(r), vec![])), &o1.sealed, &mut rng).unwrap();
+    let again = seal_commit(&o1.commit, &c.header, reader, |r, _| Some((secret(r), Some(KeyId([*r; 32])))), &o1.sealed, &mut rng).unwrap();
     assert_eq!(again.sections[1], env.sections[1]);
     assert_ne!(again.sections[0], env.sections[0], "a fresh nonce and section key");
-    let o = again.open(|_| vec![secret(&0), secret(&1)]).unwrap();
+    let o = again.open(|s| s.under.map(|k| secret(&k.0[0]))).unwrap();
     assert_eq!(o.commit, c);
     // the section key encrypts one plaintext under the commit's ID only: another commit ID or
     // a byte of the nonce or ciphertext changed opens nothing, the section kept sealed
     let mut other = env.clone();
     other.header.blind = [0xee; 16];
-    assert!(other.open(|_| vec![secret(&1)]).unwrap().commit.parts.is_empty());
-    let sealed_first = |e: &Envelope| e.open(|_| vec![secret(&0), secret(&1)]).unwrap().sealed == vec![e.sections[0].clone()];
+    assert!(other.open(|_| Some(secret(&1))).unwrap().commit.parts.is_empty());
+    let sealed_first = |e: &Envelope| e.open(|s| s.under.map(|k| secret(&k.0[0]))).unwrap().sealed == vec![e.sections[0].clone()];
     let mut bent = env.clone();
     bent.sections[0].ciphertext[3] ^= 1;
     assert!(sealed_first(&bent));
@@ -261,16 +257,16 @@ fn sections_per_reader() {
 fn sealing_leaves_out() {
     let c = mixed();
     let mut rng = SeededRng::from_u64(0);
-    let env = seal_commit(&c, &c.header, |ai| ai % 2, |_, _| Some((Secret32::from_bytes([1; 32]), vec![])), &[], &mut rng).unwrap();
+    let env = seal_commit(&c, &c.header, |ai| ai % 2, |_, _| Some((Secret32::from_bytes([1; 32]), Some(KeyId([1; 32])))), &[], &mut rng).unwrap();
     // a section whose secret is not held is left out
-    assert!(seal_commit(&c, &c.header, |_| (), |_, _| None::<(Secret32, Vec<osis_base::Tid>)>, &[], &mut rng).unwrap().sections.is_empty());
-    assert_eq!(seal_commit(&c, &c.header, |ai| ai % 2, |r, _| (*r == 0).then(|| (Secret32::from_bytes([1; 32]), vec![])), &[], &mut rng).unwrap().ais(), vec![0, 2, 4]);
+    assert!(seal_commit(&c, &c.header, |_| (), |_, _| None::<(Secret32, Option<KeyId>)>, &[], &mut rng).unwrap().sections.is_empty());
+    assert_eq!(seal_commit(&c, &c.header, |ai| ai % 2, |r, _| (*r == 0).then(|| (Secret32::from_bytes([1; 32]), Some(KeyId([1; 32])))), &[], &mut rng).unwrap().ais(), vec![0, 2, 4]);
     // an extra section on an aspect a sealed part is on is dropped, one clashing with another
     // extra is bad input
     let extra = env.sections[1].clone();
-    let one = seal_commit(&c, &c.header, |_| (), |_, _| Some((Secret32::from_bytes([2; 32]), vec![])), std::slice::from_ref(&extra), &mut rng).unwrap();
+    let one = seal_commit(&c, &c.header, |_| (), |_, _| Some((Secret32::from_bytes([2; 32]), Some(KeyId([2; 32])))), std::slice::from_ref(&extra), &mut rng).unwrap();
     assert_eq!(one.sections.len(), 1);
-    assert!(seal_commit(&rewrite(&c, |_| true), &c.header, |_| (), |_, _| Some((Secret32::from_bytes([2; 32]), vec![])), &[extra.clone(), extra], &mut rng).is_err());
+    assert!(seal_commit(&rewrite(&c, |_| true), &c.header, |_| (), |_, _| Some((Secret32::from_bytes([2; 32]), Some(KeyId([2; 32])))), &[extra.clone(), extra], &mut rng).is_err());
 }
 
 fn big_delta(author: Tid, at: Ts, len: usize) -> Vec<u8> {
@@ -338,11 +334,11 @@ fn relay_only_delta_never_pages() {
     let mut w = Writer::new(at, SESSION.own_source(t(1), CommitId([0; 32])), 1);
     let fragment = create(&mut w, &Wide(true), &v).unwrap();
     let small = PageParams { target: 4096, cut: osis_base::ChunkParams { min: 1024, max: 4096, mask_bits: 8 }, fanout: 8, ..PageParams::FORMAT };
-    let cx = writer_ctx(Form::Commit, Kind::ContentSnapshot, at, t(1), 0, 0);
+    let cx = writer_ctx(Form::Commit, Kind::Snapshot, at, t(1), 0, 0);
     let commit = |relay: bool, pages: &mut MemoryPages| {
         let s = Snapshot { nonce: [1; 16], fragment: fragment.clone(), frontiers: Default::default(), absorbed: Default::default(), facts: Default::default() };
         let delta = osis_crdt::encode_snapshot(&s, &cx, Some(pages)).unwrap();
-        let mut b = CommitBuilder::new(Kind::ContentSnapshot, at, t(1), crate::Path::through(t(2)), Form::Commit);
+        let mut b = CommitBuilder::new(Kind::Snapshot, at, t(1), crate::Path::through(t(2)), Form::Commit);
         let mut a = AspectWrite::new(t(3), Ak::new("app:w.0").unwrap(), 0, 0, delta);
         a.purge_by = crate::retention::EPHEMERAL_PURGE_BY;
         b.aspects.push(a);
@@ -386,9 +382,9 @@ fn many_writes_per_thing_fit_one_blob() {
     assert!(blob_bound(&c) <= MAX_BLOB);
     let things: Vec<Tid> = c.header.aspects.iter().map(|a| a.tid).collect();
     let mut rng = SeededRng::from_u64(0);
-    let env = seal_commit(&c, &c.header, |ai| things[ai], |_, _| Some((Secret32::from_bytes([1; 32]), vec![t(9); osis_base::format::MAX_CHAIN_DEPTH])), &[], &mut rng).unwrap();
+    let env = seal_commit(&c, &c.header, |ai| things[ai], |_, _| Some((Secret32::from_bytes([1; 32]), Some(KeyId([7; 32])))), &[], &mut rng).unwrap();
     assert_eq!(env.sections.len(), 2500);
-    let prefix = osis_base::format::PREFIX_FIXED_LEN + 1;
+    let prefix = osis_base::format::PREFIX_FIXED_LEN;
     assert!(osis_crypto::blob_len(prefix, env.encode().len()) <= blob_bound(&c), "the bound bounds");
 }
 
@@ -403,7 +399,7 @@ fn section_key_filter_keeps_the_key() {
     for split in [false, true] {
         for n in [0usize, 1, 3, 23, 24, 30] {
             let parts: Vec<Part> = (0..n).map(|ai| Part { ai: ai * 30, delta: osis_base::encode(&Value::Int(ai as i64)) }).collect();
-            let s = Section::seal(&commit, &parts, split.then_some(&keys), vec![t(1)], &secret, &mut rng).unwrap();
+            let s = Section::seal(&commit, &parts, split.then_some(&keys), Some(KeyId([1; 32])), &secret, &mut rng).unwrap();
             let key = osis_crypto::section_key(&secret, &commit, &s.nonce);
             let zero = |k: &[u8; 32]| osis_crypto::aead::Keystream::new(k, &osis_crypto::aead::ZERO_NONCE);
             assert!(s.may_open_with(&zero(key.expose()), split), "{n} parts");

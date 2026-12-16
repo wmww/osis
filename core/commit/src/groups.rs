@@ -29,15 +29,12 @@ pub fn blob_end(h: &Header, ais: &[usize]) -> Result<Option<u64>, crate::Error> 
     }
 }
 
-/// The least claim block (spec/wire.md §5): its sync key, count, two claims and signature.
-const MIN_CLAIM_BLOCK: usize = 32 + 2 + 2 * (32 + osis_crypto::W_LEN) + 64;
-
 /// The build error of a commit that does not fit one blob.
 pub const COMMIT_PAST_BLOB: &str = "the commit does not fit a blob";
 
 /// An upper bound on the framed size of `c` as one blob (spec/sync-judgement.md §1: no size split):
-/// a section per thing with the deepest derivation chain (its list and ciphertext heads at their
-/// widest, its thing's path), an index per aspect, every delta's bytes.
+/// a section per thing naming its key (its list and ciphertext heads at their widest, its thing's
+/// path), an index per aspect, every delta's bytes.
 pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
     let h = &c.header;
     let things = h.aspects.iter().map(|a| a.tid).collect::<std::collections::BTreeSet<_>>().len().max(1);
@@ -45,16 +42,10 @@ pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
     // in a split commit each section's `Contents` head and key list head, and each thing's path
     // key in its content and its role section (`[index, bytes]` at its widest)
     let keyed = if h.is_split() { things.saturating_mul(2 * (2 + 2 * 9 + 1 + 9 + 32)) } else { 0 };
-    let section = Section { ais: Vec::new(), chain: vec![osis_base::Tid::from_bytes([0; 15]); osis_base::format::MAX_CHAIN_DEPTH], nonce: [0; osis_crypto::SECTION_NONCE_LEN], ciphertext: vec![0; 16 + 9] }.encoded_len();
+    let section = Section { ais: Vec::new(), under: Some(osis_base::KeyId([0; 32])), nonce: [0; osis_crypto::SECTION_NONCE_LEN], ciphertext: vec![0; 16 + 9] }.encoded_len();
     let heads = h.aspects.len().saturating_add(things).saturating_mul(head_len(h.aspects.len() as u64)).saturating_add(things.saturating_mul(8));
     let parts: usize = c.parts.iter().map(part_len).fold(0, usize::saturating_add);
-    // the claim-block count byte, and per thing its role parts are on the least block (two
-    // entries); the entries of the holders a block carries past that are its encryption's
-    // (spec/sync-store.md §3: counted where it is framed)
-    let roles = h.aspects.iter().filter(|a| osis_schema::core_types::under_roles(a.ak.as_str())).map(|a| a.tid).collect::<std::collections::BTreeSet<_>>().len();
-    let blocks = 1usize.saturating_add(roles.saturating_mul(MIN_CLAIM_BLOCK));
-    let prefix = PREFIX_FIXED_LEN.saturating_add(blocks);
-    osis_crypto::blob_len(prefix, fixed.saturating_add(parts).saturating_add(things.saturating_mul(section)).saturating_add(heads).saturating_add(keyed))
+    osis_crypto::blob_len(PREFIX_FIXED_LEN, fixed.saturating_add(parts).saturating_add(things.saturating_mul(section)).saturating_add(heads).saturating_add(keyed))
 }
 
 

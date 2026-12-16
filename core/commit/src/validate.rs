@@ -3,7 +3,7 @@
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
 use crate::path::{Path, Paths};
-use crate::retention::{CREATED, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
+use crate::retention::{CREATED, KEYS, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
 use osis_schema::PurgeBy;
 use osis_schema::core_types::is_role_class;
@@ -20,8 +20,17 @@ impl Header {
         ord(!self.aspects.is_empty(), "no aspects")?;
         ord(self.aspects.is_sorted_by(|a, b| aspect_order(&a.tid, a.ak.as_str()) < aspect_order(&b.tid, b.ak.as_str())), "aspects not sorted and distinct")?;
         ord(strictly_ascending(&self.purge, purge_bytes), "purge not sorted and distinct")?;
+        // a role commit writes one thing, and says what its thing's group holds besides
+        ord(self.role.is_some() == self.kind.is_role(), "what a role commit says, elsewhere or missing")?;
+        if let Some(r) = &self.role {
+            ord(self.things().len() == 1, "a role commit of other than one thing")?;
+            ord(r.ordered(), "a basis or superseded keys not sorted and distinct")?;
+            if !r.supersedes.is_empty() && !self.aspects.iter().any(|a| a.ak.as_str() == KEYS) {
+                return Err(Error::Invalid("superseded keys without a new one"));
+            }
+        }
         // one path in the clear for every thing, or the split form: an entry per thing written,
-        // two or more, never on a role commit (spec/wire.md §4 field 2)
+        // two or more, so never on a role commit (spec/wire.md §4 field 2)
         match &self.path {
             Paths::One(p) => {
                 if !self.path_allowed(p) {
@@ -30,9 +39,6 @@ impl Header {
             }
             Paths::Split(s) => {
                 ord(s.entries.len() == self.things().len(), "split path entries other than one per thing written")?;
-                if self.kind.is_role() {
-                    return Err(Error::Invalid("a role commit stating the split path form"));
-                }
             }
         }
 
@@ -61,10 +67,6 @@ impl Header {
             if ak == CREATED && (!kind.has_own_writes() || self.ephemeral.is_some()) {
                 return Err(Error::Invalid("created.0 in a commit without own writes or an ephemeral one"));
             }
-            // the role timeline walks every grant write (spec/commits.md §2)
-            if kind == Kind::RoleSnapshot && osis_schema::core_types::never_compacted(ak) {
-                return Err(Error::Invalid("compaction snapshot of roles.0"));
-            }
             if a.purge_on_replace && (kind != Kind::Content || a.ak.signal() || fixed_purge_by(ak).is_some()) {
                 return Err(Error::Invalid("purge on replace of a delta that is no value's write"));
             }
@@ -83,8 +85,8 @@ impl Header {
             }
             if let Some(f) = fixed_purge_by(ak) {
                 ord(a.purge_by == f, "purge-by of a fixed-retention aspect")?;
-            } else if kind == Kind::ContentSnapshot && a.purge_by != PurgeBy::Writer {
-                return Err(Error::Invalid("compaction-snapshot delta not purgeable by writer"));
+            } else if kind == Kind::Snapshot && a.purge_by != PurgeBy::Writer {
+                return Err(Error::Invalid("snapshot delta not purgeable by writer"));
             } else if ak == CREATED && a.purge_by != PurgeBy::Admin {
                 // only an admin destroys a thing (spec/history.md §11 Destruction)
                 return Err(Error::Invalid("created.0 not purgeable by admin"));
@@ -109,15 +111,15 @@ impl Header {
         if self.frontier.is_some() && kind != Kind::Role {
             return Err(Error::Invalid("frontier outside a role commit"));
         }
-        // an own cover is a durable content snapshot (spec/wire.md §4 field 12)
-        if self.own_cover && (kind != Kind::ContentSnapshot || self.ephemeral.is_some()) {
-            return Err(Error::Invalid("own cover not a durable content snapshot"));
+        // an own cover is a durable snapshot (spec/wire.md §4 field 12)
+        if self.own_cover && (kind != Kind::Snapshot || self.ephemeral.is_some()) {
+            return Err(Error::Invalid("own cover not a durable snapshot"));
         }
         // an ephemeral commit is a content commit or a content snapshot (each in its form, as a
         // durable one) and carries nothing a stored commit is for (spec/commits.md §2, §3)
         if let Some(c) = self.ephemeral {
-            if !matches!(kind, Kind::Content | Kind::ContentSnapshot) {
-                return Err(Error::Invalid("ephemeral commit neither a content commit nor a content snapshot"));
+            if !matches!(kind, Kind::Content | Kind::Snapshot) {
+                return Err(Error::Invalid("ephemeral commit neither a content commit nor a snapshot"));
             }
             if !self.purge.is_empty() || self.links != Links::default() {
                 return Err(Error::Invalid("ephemeral commit with a purge or linked lists"));
@@ -126,8 +128,8 @@ impl Header {
                 return Err(Error::Invalid("ephemeral commit with a purge-by other than writer"));
             }
             // relay-only: snapshot deltas of signals, never stored, so nothing to expire or undo
-            if c == EphClass::Relay && (kind != Kind::ContentSnapshot || self.aspects.iter().any(|a| a.expires.is_some()) || self.undoes.is_some()) {
-                return Err(Error::Invalid("relay-only commit not a content snapshot, or with an expiry or an undo"));
+            if c == EphClass::Relay && (kind != Kind::Snapshot || self.aspects.iter().any(|a| a.expires.is_some()) || self.undoes.is_some()) {
+                return Err(Error::Invalid("relay-only commit not a snapshot, or with an expiry or an undo"));
             }
         }
         Ok(())

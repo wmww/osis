@@ -6,24 +6,15 @@ use osis_base::{CommitId, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Writer, create, encode_delta};
 use osis_crypto::{Secret32, SigningSecret, delta_hash};
 
-pub(crate) struct TestSecrets;
-
 pub(crate) fn sec(tag: u8, tid: &Tid) -> Secret32 {
     let mut b = [tag; 32];
     b[..15].copy_from_slice(tid.as_bytes());
     Secret32::from_bytes(b)
 }
 
-impl Secrets for TestSecrets {
-    fn dedup(&self, tid: &Tid) -> Option<Secret32> {
-        Some(sec(0xd0, tid))
-    }
-    fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch> {
-        Some(super::write_epoch(tid))
-    }
-    fn role_epoch(&self, tid: &Tid) -> Option<WriteEpoch> {
-        Some(super::write_epoch(tid))
-    }
+/// Thing `tid`'s dedup secret.
+pub(crate) fn dedup(tid: &Tid) -> Option<Secret32> {
+    Some(sec(0xd0, tid))
 }
 
 /// A one-register delta by `author` at `ts`, counter `lo`.
@@ -53,7 +44,7 @@ pub(crate) fn one_commit() -> (CommitBlob, SigningSecret) {
 fn commit_decoders_accept_only_canonical_bytes() {
     let (b, _) = one_commit();
     let secret = Secret32::from_bytes([7; 32]);
-    let env = seal_commit(&b, &b.header, |_| 0, |_, _| Some((secret.clone(), vec![])), &[], &mut crate::tests::build::rng()).unwrap();
+    let env = seal_commit(&b, &b.header, |_| 0, |_, _| Some((secret.clone(), None)), &[], &mut crate::tests::build::rng()).unwrap();
     type Decode<'a> = &'a dyn Fn(&[u8]) -> Option<Vec<u8>>;
     let canonical: [(&str, Vec<u8>, Decode); 3] = [
         ("header", b.header.encode(), &|x| Header::decode(x).ok().map(|h| h.encode())),

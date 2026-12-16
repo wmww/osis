@@ -2,9 +2,9 @@
 
 use crate::tests::{SESSION, t, ts};
 use crate::tests::build::{key, rng};
-use crate::tests::verify::{TestSecrets, register_delta};
+use crate::tests::verify::{dedup, register_delta};
 use crate::*;
-use osis_base::{Ak, BlobId, CommitId, Link, Tid};
+use osis_base::{Ak, BlobId, CommitId, KeyActorId, KeyId, Link, Tid};
 use osis_schema::{PurgeBy};
 use osis_crypto::Secret32;
 use proptest::prelude::*;
@@ -28,14 +28,14 @@ fn link() -> impl Strategy<Value = Link> {
 
 prop_compose! {
     fn header()(
-        author in tid(), acts_for in tid(), split in proptest::option::of((proptest::option::of(tid()), proptest::collection::vec((0usize..3, any::<u8>()), 2..4))), kind in 0u64..4, wall in 0u64..1 << 46, form in any::<bool>(),
+        author in tid(), acts_for in tid(), split in proptest::option::of((proptest::option::of(tid()), proptest::collection::vec((0usize..3, any::<u8>()), 2..4))), kind in 0u64..3, wall in 0u64..1 << 46, form in any::<bool>(),
         aspects in proptest::collection::vec(aspect(), 0..4),
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
         blind in any::<[u8; 16]>(),
         frontier in proptest::option::of(0u8..4),
         links in proptest::collection::vec(proptest::option::of(link()), 3),
-        chains in proptest::collection::vec((any::<u64>(), proptest::collection::vec(tid(), 0..3)), 4),
+        says in (proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3)),
     ) -> Header {
         let mut l = Links::default();
         for (f, x) in ListField::ALL.into_iter().zip(links) {
@@ -43,7 +43,7 @@ prop_compose! {
         }
         let mut h = Header {
             author,
-            key: None,
+            key: form.then_some(KeyActorId(blind.repeat(2).try_into().unwrap())),
             // the split form (entries of each padded length, their key commitments distinct), or
             // the empty path or one through another thing in the clear
             path: match split {
@@ -54,7 +54,7 @@ prop_compose! {
             kind: Kind::from_id(kind).unwrap(), ts: ts(wall).max(ts(0)),
             form: if form { Form::Commit } else { SESSION },
             aspects,
-            epochs: Vec::new(),
+            role: None,
             purge: purge.into_iter().map(|(c, tid)| match c {
                 Some(c) => PurgeItem::Commit { tid, ak: Ak::new("p.0").unwrap(), ts: ts(c[0] as u64), src: if c[1] % 2 == 0 { osis_crdt::Source::commit(CommitId(c)) } else { osis_crdt::Source::session(osis_crdt::Session { node: tid, nonce: [c[2]; 16] }) } },
                 None => PurgeItem::Aspect { tid, ak: Ak::new("p.0").unwrap() },
@@ -68,15 +68,15 @@ prop_compose! {
         // the lists' rule: sorted and distinct
         h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
         h.aspects.dedup_by(|a, b| a.tid == b.tid && a.ak == b.ak);
-        // a content commit's write epoch per thing, its derivation list distinct and without it
-        if !h.kind.is_role() {
-            h.epochs = h.things().into_iter().zip(chains).map(|(t, (n, mut chain))| {
-                chain.retain(|x| *x != t);
-                chain.sort();
-                chain.dedup();
-                (t, WriteEpoch { epoch: osis_crypto::Epoch::new(n >> 1, [n as u8; 32]).unwrap(), chain })
-            }).collect();
+        // a role commit writes one thing, with what it says besides
+        if h.kind.is_role() {
+            if let Some(t) = h.aspects.first().map(|a| a.tid) {
+                h.aspects.retain(|a| a.tid == t);
+            } else {
+                h.kind = Kind::Content;
+            }
         }
+        h.role = h.kind.is_role().then(|| RoleHead { basis: says.0.into_iter().map(CommitId).collect(), supersedes: says.1.into_iter().map(KeyId).collect() });
         h.purge.sort_by_key(crate::header::purge_bytes);
         h.purge.dedup();
         // a linked list's items are not in the header bytes
@@ -85,7 +85,7 @@ prop_compose! {
                 match f {
                     ListField::Aspects => {
                         h.aspects.clear();
-                        h.epochs.clear();
+                        h.role = None;
                     }
                     ListField::Purge => h.purge.clear(),
                     ListField::Frontier => h.frontier = None,
@@ -107,7 +107,7 @@ fn commit(classes: &[(u8, u8)], exp: bool) -> CommitBlob {
         a.expires = exp.then_some(5_000_000);
         b.aspects.push(a);
     }
-    b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
+    b.build(&key(), &dedup, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
 
 /// `b` with a few small edits, seeded: bytes, or a head widened to a longer form.
@@ -199,24 +199,22 @@ proptest! {
         let c = commit(&classes, exp);
         let secret = |r: usize| Secret32::from_bytes([r as u8 + 1; 32]);
         let mut rng = rng();
-        let env = seal_commit(&c, &c.header, |ai| (c.header.aspects[ai].tid, ai % split), |r, _| Some((secret(r.1), vec![])), &[], &mut rng).unwrap();
+        let env = seal_commit(&c, &c.header, |ai| (c.header.aspects[ai].tid, ai % split), |r, _| Some((secret(r.1), Some(KeyId([r.1 as u8; 32])))), &[], &mut rng).unwrap();
         prop_assert_eq!(Envelope::decode(&env.encode()).unwrap(), env.clone());
         let mut all: Vec<usize> = env.ais();
         all.sort();
         prop_assert_eq!(all, (0..classes.len()).collect::<Vec<_>>());
-        let s = TestSecrets;
-        let dedup = |t: &Tid| s.dedup(t);
         let mut sealed_total = 0;
         for r in 0..split {
-            let o = env.open(|_| vec![secret(r)]).unwrap();
+            let o = env.open(|_| Some(secret(r))).unwrap();
             prop_assert_eq!(o.commit.id(), c.id());
             verify_blob(&o.commit, &key().verifying_key(), &dedup, None).unwrap();
             for p in &o.commit.parts {
                 prop_assert_eq!(p.ai % split, r);
             }
             sealed_total += o.sealed.len();
-            let again = seal_commit(&o.commit, &c.header, |ai| (c.header.aspects[ai].tid, ai % split), |x, _| Some((secret(x.1), vec![])), &o.sealed, &mut rng).unwrap();
-            prop_assert_eq!(again.open(|_| (0..split).map(secret).collect()).unwrap().commit, c.clone());
+            let again = seal_commit(&o.commit, &c.header, |ai| (c.header.aspects[ai].tid, ai % split), |x, _| Some((secret(x.1), Some(KeyId([x.1 as u8; 32])))), &o.sealed, &mut rng).unwrap();
+            prop_assert_eq!(again.open(|s| s.under.map(|k| secret(k.0[0].into()))).unwrap().commit, c.clone());
         }
         prop_assert_eq!(sealed_total, env.sections.len() * (split - 1));
     }

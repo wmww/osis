@@ -173,45 +173,26 @@ impl Link {
     }
 }
 
-/// `Link := [2, target, [peer*], ? point]` (spec/wire.md §10): a thing the public reads and
-/// the nodes to dial; no secret; `point` the sharing point whose open covers the target, where
-/// the target is none (spec/links.md §5 Redeeming a locator).
+/// `Link := [2, target, [peer*]]` (spec/wire.md §10): a thing and the nodes to dial; no secret
+/// (spec/links.md §5 Locators).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locator {
     pub target: Tid,
     pub peers: Vec<DialHint>,
-    /// The sharing point covering the target, where it is not the target.
-    pub point: Option<Tid>,
 }
 
 impl Locator {
-    /// The sharing point the redeemer opens.
-    pub fn followed(&self) -> Tid {
-        self.point.unwrap_or(self.target)
-    }
-
     pub fn to_value(&self) -> Result<Value, Error> {
-        let mut v = vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?];
-        v.extend(self.point.as_ref().map(tid));
-        Ok(Value::List(v))
+        Ok(Value::List(vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?]))
     }
 
     pub fn from_value(v: &Value) -> Result<Locator, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
-        let (f, target, peers, point) = match items.as_slice() {
-            [f, t, Value::List(p)] => (f, t, p, None),
-            [f, t, Value::List(p), i] => (f, t, p, Some(i)),
-            _ => return Err(Error::Malformed("link")),
-        };
+        let [f, target, Value::List(peers)] = items.as_slice() else { return Err(Error::Malformed("link")) };
         if format_of(f)? != 2 {
             return Err(Error::Malformed("not a locator"));
         }
-        let target = get_tid(target, "link target")?;
-        let point = point.map(|i| get_tid(i, "link sharing point")).transpose()?;
-        if point == Some(target) {
-            return Err(Error::Malformed("link sharing point is its target"));
-        }
-        Ok(Locator { target, peers: peers_from(peers)?, point })
+        Ok(Locator { target: get_tid(target, "link target")?, peers: peers_from(peers)? })
     }
 
     pub fn to_text(&self) -> Result<String, Error> {
@@ -220,11 +201,6 @@ impl Locator {
 }
 
 impl ShareLink {
-    /// The unit the redeemer follows: K's tid (spec/sync-store.md §2).
-    pub fn unit_tid(&self) -> Tid {
-        self.k
-    }
-
     /// The value the text form encodes (spec/wire.md §10); the conformance vectors and the link
     /// fuzz target build and judge it directly.
     pub fn to_value(&self) -> Result<Value, Error> {
@@ -387,13 +363,12 @@ pub(crate) mod tests {
         assert_eq!(link_peers([1; 32], &["r".repeat(room + 1)], &[])[0].urls[0], osis_base::peer_url(&[]), "a relay");
     }
 
-    // spec/wire.md §10 (locator): format 2, target and peers, no seed, and the sharing point
-    // covering the target; read as a locator only, its text round trips.
+    // spec/wire.md §10 (locator): format 2, target and peers, no seed; read as a locator only, its
+    // text round trips.
     #[test]
     fn locators() {
         let l = link();
-        let k = l.k;
-        let p = Locator { target: l.target, peers: l.peers.clone(), point: None };
+        let p = Locator { target: l.target, peers: l.peers.clone() };
         let t = p.to_text().unwrap();
         assert_eq!(Link::from_text(&t).unwrap(), Link::Locator(p.clone()));
         assert_eq!(Link::from_text(&l.to_text().unwrap()).unwrap(), Link::Share(l));
@@ -408,13 +383,6 @@ pub(crate) mod tests {
         }
         let Value::List(mut items) = p.to_value().unwrap() else { panic!() };
         items.push(Value::Int(1));
-        assert!(Link::from_value(&Value::List(items.clone())).is_err(), "no flags");
-        let d = Locator { point: Some(k), ..p.clone() };
-        assert_eq!(Link::from_text(&d.to_text().unwrap()).unwrap(), Link::Locator(d.clone()), "a target under a sharing point names it");
-        let same = Locator { point: Some(p.target), ..p };
-        assert!(Link::from_text(&same.to_text().unwrap()).is_err(), "a sharing point names none");
-        let Value::List(mut items) = d.to_value().unwrap() else { panic!() };
-        items.push(Value::Int(1));
-        assert!(Link::from_value(&Value::List(items)).is_err(), "nothing past the sharing point");
+        assert!(Link::from_value(&Value::List(items)).is_err(), "no flags");
     }
 }

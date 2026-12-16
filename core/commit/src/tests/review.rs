@@ -1,6 +1,5 @@
 //! Regression tests from the osis-commit review (spec/wire.md §4, §6; spec/commits.md §2, spec/history.md §1).
 
-use crate::tests::Fitted;
 use crate::tests::{sample_header, t};
 use crate::tests::verify::sec;
 use crate::*;
@@ -129,7 +128,7 @@ fn list_items_cost_at_most_their_bytes_times_six() {
         b
     };
     let lists = [
-        (ListField::Aspects, array(n / 94, |i| [&[0x89][..], &tid(i), &crate::tests::EPOCH_BYTES, &[0x63, b'a', b'.', b'0', 1, 2, 1, 0x80], &id(0), &[0x80]].concat())),
+        (ListField::Aspects, array(n / 56, |i| [&[0x88][..], &tid(i), &[0x63, b'a', b'.', b'0', 1, 2, 1, 0x80], &id(0), &[0x80]].concat())),
         (ListField::Purge, array(n / 21, |i| [&[0x82][..], &tid(i), &[0x63, b'a', b'.', b'0']].concat())),
     ];
     for (f, bytes) in lists {
@@ -150,7 +149,6 @@ fn lists_go_by_their_size() {
     let at = |i: usize| osis_base::Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
     h.aspects = (0..3000).map(|i| AspectEntry { tid: at(i), ..h.aspects[0].clone() }).collect();
     h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
-    let h = h.fitted();
     let inline = h.encode();
     assert!(inline.len() > CHUNK_THRESHOLD_PLUS);
     assert!(matches!(Header::decode(&inline), Err(Error::Malformed("inline list above CHUNK_THRESHOLD"))));

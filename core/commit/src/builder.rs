@@ -1,13 +1,13 @@
 //! The commit builder (spec/commits.md §1, spec/wire.md §4).
 
 use crate::blob::{CommitBlob, Part, Sigs};
-use crate::header::{AspectEntry, Form, Header, Kind, Links, ListField, PurgeItem, aspect_order, purge_bytes};
+use crate::header::{AspectEntry, Form, Header, Kind, Links, ListField, PurgeItem, RoleHead, aspect_order, purge_bytes};
 use crate::groups::{COMMIT_PAST_BLOB, blob_bound};
-use crate::keys::{Prefix, Secrets};
+use crate::keys::Prefix;
 use crate::lists::{BlobSink, write_list};
 use crate::Error;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB, MAX_LIST_BYTES};
-use osis_base::{Ak, BlobId, CommitId, Tid, Ts};
+use osis_base::{Ak, BlobId, CommitId, KeyActorId, Tid, Ts};
 use osis_crypto::{CryptoRngCore, Secret32, SigningSecret, delta_hash};
 use osis_schema::PurgeBy;
 use crate::path::{Path, Paths, Split};
@@ -60,23 +60,21 @@ pub struct CommitBuilder {
     pub undoes: Option<CommitId>,
     /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 List).
     pub frontier: Option<std::sync::Arc<[CommitId]>>,
-    /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry): given when taken before the build (a rotation's
-    /// departs mark names it), else drawn at build.
-    pub blind: Option<[u8; 16]>,
+    /// What a role commit says besides (`Header::role`), set on one alone.
+    pub role: Option<RoleHead>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
     pub ephemeral: Option<crate::header::EphClass>,
     /// The own-cover marker (spec/wire.md §4 field 12).
     pub own_cover: bool,
-    /// The header names the signing key (`Author`'s second form): set where the key is not the
-    /// one `author`'s record holds.
-    pub name_key: bool,
+    /// The key actor it is built with, where `author`'s record names another (`Header::key`).
+    pub key: Option<KeyActorId>,
     /// The blob bound the commit is checked against: `MAX_BLOB` (tests shrink it).
     pub(crate) max_blob: usize,
 }
 
 /// The split form a commit states (spec/wire.md §4 `Split`): its purge author (`None`: the
 /// author) and, per thing it writes, the things its path lists with the hops it marks direct, and
-/// the thing's read roles secret at the epoch its sections are sealed under
+/// the roles secret of the key its section is sealed under
 /// (spec/crypto.md §4 Path entry).
 #[derive(Clone, Debug)]
 pub struct SplitWrite {
@@ -103,23 +101,21 @@ fn build_err(e: Error) -> Error {
 
 impl CommitBuilder {
     pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, name_key: false, max_blob: MAX_BLOB }
+        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, role: (kind == Kind::Role).then(RoleHead::default), ephemeral: None, own_cover: false, key: None, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
     /// and checks the result against every header rule and that the commit fits one blob.
-    pub fn build(mut self, key: &SigningSecret, secrets: &dyn Secrets, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRngCore) -> Result<Built, Error> {
+    /// `dedup` gives each thing's dedup secret.
+    pub fn build(mut self, key: &SigningSecret, dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRngCore) -> Result<Built, Error> {
         let kind = self.kind;
-        let blind = self.blind.unwrap_or_else(|| {
-            let mut b = [0u8; 16];
-            rng.fill_bytes(&mut b);
-            b
-        });
+        let mut blind = [0u8; 16];
+        rng.fill_bytes(&mut blind);
 
         // parts in canonical order, with their delta hashes
         let mut hashed = Vec::with_capacity(self.aspects.len());
         for a in std::mem::take(&mut self.aspects) {
-            let dedup = secrets.dedup(&a.tid).ok_or(Error::Build("dedup secret not supplied"))?;
+            let dedup = dedup(&a.tid).ok_or(Error::Build("dedup secret not supplied"))?;
             hashed.push((delta_hash(&dedup, &a.delta), a));
         }
         hashed.sort_by(|(_, a), (_, b)| aspect_order(&a.tid, a.ak.as_str()).cmp(&aspect_order(&b.tid, b.ak.as_str())));
@@ -150,22 +146,6 @@ impl CommitBuilder {
         // (spec/wire.md §4 field 2)
         let mut things: Vec<Tid> = entries.iter().map(|e| e.tid).collect();
         things.dedup();
-        // each group names the epoch its section is sealed under (spec/wire.md §4 `Group`): a
-        // content commit's write epoch, a role commit's sync epoch where it writes `keys.0` or `secrets.0`
-        let mut epochs = Vec::new();
-        for g in entries.chunk_by(|a, b| a.tid == b.tid) {
-            let Some(t) = g.first().map(|a| a.tid) else { continue };
-            if !crate::header::names_epoch(kind.is_role(), g) {
-                continue;
-            }
-            let e = match kind.is_role() {
-                true => secrets.role_epoch(&t),
-                false => secrets.write_epoch(&t),
-            };
-            let e = e.ok_or(Error::Build("no epoch to write a thing under"))?;
-            e.check(&t, kind.is_role()).map_err(build_err)?;
-            epochs.push((t, e));
-        }
         let mut path_keys = BTreeMap::new();
         let path = match &self.split {
             None => {
@@ -189,14 +169,13 @@ impl CommitBuilder {
 
         let mut header = Header {
             author: self.author,
-            // the key named is the one that signs: a writer never names another
-            key: self.name_key.then(|| osis_base::SignKey(key.verifying_key().to_bytes())),
+            key: self.key,
             path,
             kind,
             ts: self.ts,
             form: self.form,
             aspects: entries,
-            epochs,
+            role: self.role,
             purge,
             undoes: self.undoes,
             blind,
@@ -214,7 +193,7 @@ impl CommitBuilder {
         let list_key = if lists.is_empty() {
             None
         } else {
-            let dedup = secrets.dedup(&self.author).ok_or(Error::Build("dedup secret of the author not supplied"))?;
+            let dedup = dedup(&self.author).ok_or(Error::Build("dedup secret of the author not supplied"))?;
             Some(header.list_secret_for(&dedup, &|f| lists.iter().any(|(g, _)| *g == f)))
         };
         for (f, bytes) in lists {

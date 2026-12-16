@@ -1,79 +1,111 @@
-//! Signatures of unit operations and their checks at a node that cannot read the unit
-//! (spec/sync-store.md §6, spec/wire.md §9, §11.2): stamps, deposits, deletes.
+//! Stamps and deletes (spec/sync-store.md §4, spec/wire.md §9): what a writer of a unit's thing signs
+//! for nodes that cannot read it, with the path it writes along. Whether that path gives write is
+//! judged by the roster a node holds now; here is only whose signature it is, and over what.
 
 use crate::cbor::get_bytes;
-use crate::head::Head;
-use crate::Error;
+use crate::{Error, UnitName};
 use osis_base::cbor::encode;
-use crate::UnitName;
-use osis_base::{BlobId, Value};
-use osis_crypto::{Domain, RoleKey, Signature, SigningSecret, VerifyingKey};
+use osis_base::{BlobId, KeyActorId, Tid, Value};
+use osis_commit::Path;
+use osis_crypto::{Domain, Signature, SigningSecret, VerifyingKey};
 
-/// Digest of a stamp, deposit or publish authorization: BLAKE3 of canonical
-/// `[unit, blob_id, wrap]`.
-pub fn entry_digest(unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
-    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(&unit.0), Value::bytes(&blob.0), Value::bytes(wrap)])))
+/// Whom something is signed as, by which key actor, along which path to the unit's thing: a header's
+/// fields 1 and 2, the path naming its author as purge author.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Along {
+    pub author: Tid,
+    /// The key actor, where `author`'s record names another.
+    pub key: Option<KeyActorId>,
+    /// Its `purge` is 0.
+    pub path: Path,
 }
 
-/// A stamp: the unit write key's signature under `"osis v1 stamp"`, or `"osis v1 role
-/// entry"` for an entry deletes are judged by (`role`: a role commit or a request).
-pub fn sign_stamp(write: &SigningSecret, unit: &UnitName, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
-    write.sign(entry_domain(Domain::Stamp, role), &entry_digest(unit, blob, wrap))
-}
-
-/// Which domain a good stamp or deposit signature verified under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Signed {
-    /// `"osis v1 stamp"` or `"osis v1 deposit"`.
-    Plain,
-    /// `"osis v1 role entry"`: an entry deletes are judged by.
-    RoleEntry,
-}
-
-/// Checks a stamp against the head's write key, under either domain; an altered wrap fails.
-pub fn verify_stamp(head_write: &VerifyingKey, unit: &UnitName, blob: &BlobId, wrap: &[u8], stamp: &Signature) -> Result<Signed, Error> {
-    verify_entry(head_write, Domain::Stamp, &entry_digest(unit, blob, wrap), stamp).ok_or(Error::Verify("stamp"))
-}
-
-/// Which domain of an entry's signature verifies.
-fn verify_entry(key: &VerifyingKey, plain: Domain, d: &[u8; 32], sig: &Signature) -> Option<Signed> {
-    if key.verify(plain, d, sig).is_ok() {
-        return Some(Signed::Plain);
+impl Along {
+    fn to_values(&self) -> [Value; 2] {
+        let author = Value::bytes(self.author.as_bytes());
+        let author = match &self.key {
+            None => author,
+            Some(k) => Value::List(vec![author, Value::bytes(&k.0)]),
+        };
+        [author, self.path.to_value()]
     }
-    key.verify(Domain::RoleEntry, d, sig).is_ok().then_some(Signed::RoleEntry)
+
+    fn from_values(author: &Value, path: &Value) -> Result<Along, Error> {
+        let (author, key) = match author {
+            Value::List(x) => match x.as_slice() {
+                [t, k] => (t, Some(KeyActorId(get_bytes(k, "signing key actor")?))),
+                _ => return Err(Error::Malformed("signing author")),
+            },
+            t => (t, None),
+        };
+        let author = Tid::from_bytes(get_bytes(author, "signing author")?);
+        let path = Path::from_value(path, &author)?;
+        if path.purge != 0 {
+            return Err(Error::Malformed("a stamp or delete with a purge author"));
+        }
+        Ok(Along { author, key, path })
+    }
+
+    /// BLAKE3 of canonical `[unit, what.., author, path]`.
+    fn digest(&self, unit: &UnitName, what: [Value; 2]) -> [u8; 32] {
+        let mut v = vec![Value::bytes(&unit.0)];
+        v.extend(what);
+        v.extend(self.to_values());
+        osis_base::hash::hash(&encode(&Value::List(v)))
+    }
 }
 
-/// A deposit signature by the deposit key under `"osis v1 deposit"`, or `"osis v1 role entry"`
-/// for a request (`role`).
-pub fn sign_deposit(deposit: &SigningSecret, unit: &UnitName, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
-    deposit.sign(entry_domain(Domain::Deposit, role), &entry_digest(unit, blob, wrap))
+/// A stamp `[author, path, sig]`: it vouches for one entry, a blob and its wrap, under one unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub by: Along,
+    pub sig: Signature,
 }
 
-/// Checks a deposit's signature against the head's deposit key, under either domain; an
-/// altered wrap fails.
-pub fn verify_deposit(head_deposit: &VerifyingKey, unit: &UnitName, blob: &BlobId, wrap: &[u8], sig: &Signature) -> Result<Signed, Error> {
-    verify_entry(head_deposit, Domain::Deposit, &entry_digest(unit, blob, wrap), sig).ok_or(Error::Verify("deposit"))
+impl Stamp {
+    fn digest(by: &Along, unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
+        by.digest(unit, [Value::bytes(&blob.0), Value::bytes(wrap)])
+    }
+
+    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> Stamp {
+        let sig = key.sign(Domain::Stamp, &Stamp::digest(&by, unit, blob, wrap));
+        Stamp { by, sig }
+    }
+
+    /// Whether it is `key`'s, the signing key of the key actor it names, for this entry.
+    pub fn verify(&self, key: &VerifyingKey, unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> Result<(), Error> {
+        key.verify(Domain::Stamp, &Stamp::digest(&self.by, unit, blob, wrap), &self.sig).map_err(|_| Error::Verify("stamp"))
+    }
+
+    pub fn to_value(&self) -> Value {
+        signed_value(&self.by, &self.sig)
+    }
+
+    pub fn from_value(v: &Value) -> Result<Stamp, Error> {
+        signed_from(v).map(|(by, sig)| Stamp { by, sig })
+    }
 }
 
-/// The signing domain of an entry's stamp or deposit signature (`plain`: `Stamp` or
-/// `Deposit`): `RoleEntry` for one deletes are judged by.
-fn entry_domain(plain: Domain, role: bool) -> Domain {
-    if role { Domain::RoleEntry } else { plain }
+fn signed_value(by: &Along, sig: &Signature) -> Value {
+    let [a, p] = by.to_values();
+    Value::List(vec![a, p, Value::bytes(&sig.0)])
 }
 
-/// A delete item `[blob_id, Opt(salt), sig]` (spec/wire.md §11.2): a head write key's signature.
-/// `salt`: a piece's delete names the piece salt its thing gives it, and is taken only for a blob
-/// whose prefix bears it (spec/sync-store.md §6 Delete).
+fn signed_from(v: &Value) -> Result<(Along, Signature), Error> {
+    let Value::List(x) = v else { return Err(Error::Malformed("stamp or delete")) };
+    let [author, path, sig] = x.as_slice() else { return Err(Error::Malformed("stamp or delete")) };
+    Ok((Along::from_values(author, path)?, Signature(get_bytes(sig, "stamp or delete signature")?)))
+}
+
+/// A delete of one entry, an item `[blob_id, Opt(salt), delete]` of a Delete (spec/wire.md §11.2),
+/// `delete` `[author, path, sig]`. `salt`: a freed link's delete names the piece salt its thing
+/// gives it, and is taken only for a blob whose prefix bears it (spec/sync-store.md §6 Delete).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteItem {
     pub blob: BlobId,
     pub salt: Option<[u8; 16]>,
+    pub by: Along,
     pub sig: Signature,
-}
-
-/// Digest of a delete: BLAKE3 of canonical `[unit, blob_id, Opt(salt)]` (spec/wire.md §11.2 Delete).
-pub fn delete_digest(unit: &UnitName, blob: &BlobId, salt: Option<&[u8; 16]>) -> [u8; 32] {
-    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(&unit.0), Value::bytes(&blob.0), opt_salt(salt)])))
 }
 
 fn opt_salt(salt: Option<&[u8; 16]>) -> Value {
@@ -81,22 +113,18 @@ fn opt_salt(salt: Option<&[u8; 16]>) -> Value {
 }
 
 impl DeleteItem {
-    /// Signed by a write key of the unit's thing (spec/sync-store.md §6 Delete).
-    pub fn sign(write: &SigningSecret, unit: &UnitName, blob: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
-        DeleteItem { blob, salt, sig: write.sign(Domain::Delete, &delete_digest(unit, &blob, salt.as_ref())) }
+    fn digest(by: &Along, unit: &UnitName, blob: &BlobId, salt: Option<&[u8; 16]>) -> [u8; 32] {
+        by.digest(unit, [Value::bytes(&blob.0), opt_salt(salt)])
     }
 
-    /// The check at a node that cannot read the unit: the signature verifies under a write key
-    /// of its head (spec/sync-store.md §6). `unit`: the unit it is under, whose thing's head
-    /// `head` is.
-    pub fn verify(&self, unit: &UnitName, head: &Head) -> Result<(), Error> {
-        self.signing_key(unit, head).map(drop)
+    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, blob: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
+        let sig = key.sign(Domain::Delete, &DeleteItem::digest(&by, unit, &blob, salt.as_ref()));
+        DeleteItem { blob, salt, by, sig }
     }
 
-    /// The head write key its signature verifies under (`verify`).
-    pub fn signing_key<'h>(&self, unit: &UnitName, head: &'h Head) -> Result<&'h VerifyingKey, Error> {
-        let d = delete_digest(unit, &self.blob, self.salt.as_ref());
-        head.keys(RoleKey::Write).into_iter().find(|k| k.verify(Domain::Delete, &d, &self.sig).is_ok()).ok_or(Error::Verify("delete signature"))
+    /// Whether it is `key`'s, the signing key of the key actor it names, under `unit`.
+    pub fn verify(&self, key: &VerifyingKey, unit: &UnitName) -> Result<(), Error> {
+        key.verify(Domain::Delete, &DeleteItem::digest(&self.by, unit, &self.blob, self.salt.as_ref()), &self.sig).map_err(|_| Error::Verify("delete signature"))
     }
 
     /// Whether the item applies to blob bytes `blob`: it names no salt, or `blob`'s prefix bears
@@ -106,78 +134,85 @@ impl DeleteItem {
     }
 
     pub fn to_value(&self) -> Value {
-        Value::List(vec![Value::bytes(&self.blob.0), opt_salt(self.salt.as_ref()), Value::bytes(&self.sig.0)])
+        Value::List(vec![Value::bytes(&self.blob.0), opt_salt(self.salt.as_ref()), signed_value(&self.by, &self.sig)])
     }
 
     pub fn from_value(v: &Value) -> Result<DeleteItem, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("delete item")) };
-        let [blob, salt, sig] = items.as_slice() else { return Err(Error::Malformed("delete item")) };
-        let salt = match salt {
-            Value::List(x) => match x.as_slice() {
-                [] => None,
-                [s] => Some(get_bytes(s, "delete salt")?),
-                _ => return Err(Error::Malformed("delete salt")),
-            },
+        let [blob, Value::List(salt), signed] = items.as_slice() else { return Err(Error::Malformed("delete item")) };
+        let salt = match salt.as_slice() {
+            [] => None,
+            [s] => Some(get_bytes(s, "delete salt")?),
             _ => return Err(Error::Malformed("delete salt")),
         };
-        Ok(DeleteItem { blob: BlobId(get_bytes(blob, "delete blob")?), salt, sig: Signature(get_bytes(sig, "delete signature")?) })
+        let (by, sig) = signed_from(signed)?;
+        Ok(DeleteItem { blob: BlobId(get_bytes(blob, "delete blob")?), salt, by, sig })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::head::tests::Secrets;
-    use osis_crypto::{Secret32, role_key};
+    use crate::Unit;
+    use osis_crypto::Secret32;
 
-    // spec/sync-store.md §6, spec/wire.md §11.2: stamps and deposits verify
-    // under their own key and domain only.
-    #[test]
-    fn entry_signatures() {
-        let g = Secrets::new(30);
-        let s0 = g.head();
-        let (l, b, w) = (crate::Unit::thing(s0.unit_tid).name(), BlobId([1; 32]), [2u8; 49]);
-        let write = role_key(RoleKey::Write, &g.write);
-        let stamp = sign_stamp(&write, &l, &b, &w, false);
-        assert_eq!(verify_stamp(&s0.write[0], &l, &b, &w, &stamp).unwrap(), Signed::Plain);
-        assert_eq!(verify_stamp(&s0.write[0], &l, &b, &w, &sign_stamp(&write, &l, &b, &w, true)).unwrap(), Signed::RoleEntry, "a role entry's stamp says so");
-        assert!(verify_stamp(s0.keys(RoleKey::Sync)[0], &l, &b, &w, &stamp).is_err());
-        let mut altered = w;
-        altered[48] ^= 1;
-        assert!(verify_stamp(&s0.write[0], &l, &b, &altered, &stamp).is_err(), "a stamp binds the wrap");
-        let digest = entry_digest(&l, &b, &w);
-        assert!(s0.write[0].verify(Domain::Deposit, &digest, &stamp).is_err());
-        let dep = role_key(RoleKey::Deposit, &g.sync);
-        s0.keys(RoleKey::Deposit)[0].verify(Domain::Deposit, &digest, &sign_deposit(&dep, &l, &b, &w, false)).unwrap();
+    fn t(n: u8) -> Tid {
+        Tid::from_bytes([n; 15])
     }
 
-    // spec/sync-store.md §6 Delete, spec/wire.md §11.2: a Delete item verifies only under a head
-    // write key, bound to its unit, blob and salt; a write key the head does not hold (a writer whose
-    // lowering rotated write), the sync key and the deposit key fail; layouts round trip.
+    fn key(n: u8) -> SigningSecret {
+        SigningSecret::from_seed(&Secret32::from_bytes([n; 32]))
+    }
+
+    fn along() -> Along {
+        Along { author: t(1), key: None, path: Path { purge: 0, things: vec![t(2)], direct: 0 } }
+    }
+
+    /// `along()` changed in each thing a signature must bind.
+    fn others() -> [Along; 3] {
+        [Along { author: t(9), ..along() }, Along { key: Some(KeyActorId([7; 32])), ..along() }, Along { path: Path::default(), ..along() }]
+    }
+
+    // spec/wire.md §9: a stamp is its key's alone, for one unit, blob and wrap, as whom and along what
+    // path it says
     #[test]
-    fn deletes() {
-        let g = Secrets::new(40);
-        let s0 = g.head();
-        let l = crate::Unit::thing(s0.unit_tid).name();
-        let b = BlobId([9; 32]);
-        let write = role_key(RoleKey::Write, &g.write);
-        let item = DeleteItem::sign(&write, &l, b, None);
-        item.verify(&l, &s0).unwrap();
-        let old = role_key(RoleKey::Write, &Secret32::from_bytes([3; 32]));
-        assert!(DeleteItem::sign(&old, &l, b, None).verify(&l, &s0).is_err(), "a write key not of the head");
-        assert!(DeleteItem::sign(&role_key(RoleKey::Sync, &g.sync), &l, b, None).verify(&l, &s0).is_err());
-        assert!(DeleteItem::sign(&role_key(RoleKey::Deposit, &g.sync), &l, b, None).verify(&l, &s0).is_err());
-        assert!(DeleteItem { blob: BlobId([8; 32]), ..item.clone() }.verify(&l, &s0).is_err(), "bound to its blob");
-        assert!(item.verify(&crate::Unit::thing(osis_base::Tid::from_bytes([7; 15])).name(), &s0).is_err(), "bound to its unit");
-        assert!(write.verifying_key().verify(Domain::Stamp, &delete_digest(&l, &b, None), &item.sig).is_err(), "under its own domain");
-        assert_eq!(DeleteItem::from_value(&item.to_value()).unwrap(), item);
-        let salted = DeleteItem::sign(&write, &l, b, Some([5; 16]));
-        salted.verify(&l, &s0).unwrap();
-        assert!(DeleteItem { salt: Some([6; 16]), ..salted.clone() }.verify(&l, &s0).is_err(), "bound to its salt");
-        assert!(DeleteItem { salt: None, ..salted.clone() }.verify(&l, &s0).is_err(), "bound to naming a salt");
-        assert_eq!(DeleteItem::from_value(&salted.to_value()).unwrap(), salted);
-        let Value::List(mut x) = item.to_value() else { unreachable!() };
-        x.push(Value::List(vec![]));
-        assert!(DeleteItem::from_value(&Value::List(x)).is_err());
+    fn a_stamp_binds_what_it_says() {
+        let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), [2; 57]);
+        let vk = key(1).verifying_key();
+        let s = Stamp::sign(&key(1), along(), &u, &b, &w);
+        s.verify(&vk, &u, &b, &w).unwrap();
+        assert!(s.verify(&key(2).verifying_key(), &u, &b, &w).is_err(), "another's key");
+        assert!(s.verify(&vk, &Unit::thing(t(3)).name(), &b, &w).is_err(), "another unit");
+        assert!(s.verify(&vk, &u, &BlobId([2; 32]), &w).is_err(), "another blob");
+        assert!(s.verify(&vk, &u, &b, &[3; 57]).is_err(), "another wrap");
+        for by in others() {
+            assert!(Stamp { by: by.clone(), ..s.clone() }.verify(&vk, &u, &b, &w).is_err(), "{by:?}");
+            let own = Stamp::sign(&key(1), by, &u, &b, &w);
+            assert_eq!(Stamp::from_value(&own.to_value()).unwrap(), own);
+        }
+        let purged = Stamp { by: Along { path: Path::through(t(2)), ..along() }, ..s };
+        assert!(Stamp::from_value(&purged.to_value()).is_err(), "a path naming a purge author");
+    }
+
+    // spec/wire.md §9, §11.2 Delete: the same of a delete, which binds its salt and whether it names
+    // one; no stamp is a delete
+    #[test]
+    fn a_delete_binds_what_it_says() {
+        let (u, b) = (Unit::kept(t(3)).name(), BlobId([1; 32]));
+        let vk = key(1).verifying_key();
+        for salt in [None, Some([5; 16])] {
+            let d = DeleteItem::sign(&key(1), along(), &u, b, salt);
+            d.verify(&vk, &u).unwrap();
+            assert_eq!(DeleteItem::from_value(&d.to_value()).unwrap(), d);
+            assert!(d.verify(&key(2).verifying_key(), &u).is_err(), "another's key");
+            assert!(d.verify(&vk, &Unit::thing(t(3)).name()).is_err(), "another unit");
+            assert!(DeleteItem { blob: BlobId([2; 32]), ..d.clone() }.verify(&vk, &u).is_err(), "another blob");
+            assert!(DeleteItem { salt: Some([6; 16]), ..d.clone() }.verify(&vk, &u).is_err(), "another salt");
+            for by in others() {
+                assert!(DeleteItem { by, ..d.clone() }.verify(&vk, &u).is_err());
+            }
+        }
+        let s = Stamp::sign(&key(1), along(), &u, &b, &[]);
+        assert!(DeleteItem { blob: b, salt: None, by: s.by, sig: s.sig }.verify(&vk, &u).is_err(), "a stamp");
     }
 }
