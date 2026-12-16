@@ -28,5 +28,3 @@ tracing.workspace = true
 
 [dev-dependencies]
 mimalloc.workspace = true
-# crdt-model's wire decoding (src/apply/tests_paged.rs, src/retention/tests_forged.rs).
-crdt-model.workspace = true

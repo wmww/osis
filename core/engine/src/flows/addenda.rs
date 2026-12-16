@@ -291,7 +291,7 @@ fn own_role(core: &mut Core, n: Tid) -> Option<Role> {
 
 /// `flows::Kept::own_roles`' derivation.
 fn own_role_now(core: &mut Core, n: &Tid) -> std::result::Result<Option<Role>, std::convert::Infallible> {
-    Ok(core.role_now(&core.tid(), n))
+    Ok(core.role_now(core.tid(), n))
 }
 
 /// Brings `flows::Kept::own_roles` up to date.

@@ -267,31 +267,6 @@ fn reached(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, a
 }
 
 impl Engine {
-    /// Whether held snapshots of its aspect cover delta `ai` of `c`
-    /// (header `h`): `None` while a snapshot stamped after it cannot be judged
-    /// (spec/sync-judgement.md §3 established uncovered). A
-    /// signal's delta is never joined, so never covered.
-    pub(crate) fn part_covered(&mut self, c: &CommitId, h: &osis_commit::Header, ai: usize) -> Result<Option<bool>> {
-        let Some(a) = h.aspects.get(ai) else { return Ok(Some(false)) };
-        if a.ak.signal() {
-            return Ok(Some(false));
-        }
-        // dropped as covered: covered while its chain of covers carries it, else it is missing
-        // again (`retention::drops`), so no join of a later snapshot is asked
-        if self.core.ix.commits.get(c).is_some_and(|m| m.dropped(ai).is_some_and(|d| d.as_cover())) {
-            return Ok(Some(true));
-        }
-        let snaps: Vec<CommitId> = self.core.held_snapshots(&(a.tid, a.ak.clone())).map(|x| x.1).filter(|x| x != c).collect();
-        let mut this = Some(false);
-        for x in snaps {
-            match self.covered(&x, c, &a.tid, &a.ak)? {
-                Some(true) => return Ok(Some(true)),
-                None if self.header(&x).is_none_or(|sh| sh.ts > h.ts) => this = None,
-                _ => {}
-            }
-        }
-        Ok(this)
-    }
 
     /// Blob `b` as this node opened or sealed it.
     pub fn blob_of(&self, b: &BlobId) -> Option<Arc<BlobOf>> {

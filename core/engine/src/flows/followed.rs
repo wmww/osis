@@ -50,9 +50,6 @@ impl Followed {
     pub(crate) fn key_actor(&self, l: &KeyActorId) -> Option<&Arc<KeyActor>> {
         self.links.values().map(|x| &x.0).find(|a| a.id() == *l)
     }
-    pub(crate) fn key_actors(&self) -> impl Iterator<Item = KeyActorId> {
-        self.links.values().map(|x| x.0.id())
-    }
 
     /// Follows link `k` of key actor `l` to `target`. Gives the link it was before, if another.
     pub(crate) fn link(&mut self, k: Tid, l: Arc<KeyActor>, target: Tid) -> Option<(Arc<KeyActor>, Tid)> {

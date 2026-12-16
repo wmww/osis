@@ -110,7 +110,9 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         false => None,
         true => {
             let floor = grant.floor.unwrap_or(0).max(author_floor);
-            let mut w = KeyWrite::new(&tx.core.st, target, |r: &mut Readers| drop(r.insert(actor, floor)));
+            let mut w = KeyWrite::new(&tx.core.st, target, |r: &mut Readers| {
+                r.insert(actor, floor);
+            });
             if let Some(k) = &grant.keys {
                 w.knows(k.clone());
             }
@@ -396,7 +398,10 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, target: Tid, ended: &[(Actor, PermGra
     let gone = ended.iter().filter(|(_, g)| reads(Some(g))).map(|x| x.0).collect();
     match rotation(tx, target, &gone)? {
         Some(w) => act::commit(tx, m, w, done),
-        None => Ok(done.add(Engine::commit_tx(tx, m)?)),
+        None => {
+            done.add(Engine::commit_tx(tx, m)?);
+            Ok(())
+        },
     }
 }
 

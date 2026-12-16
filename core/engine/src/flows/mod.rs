@@ -185,12 +185,6 @@ impl Engine {
         self.moved_between()
     }
 
-    /// The link key actors held are derived (`settle_actor`; `Engine::check_index`).
-    pub(crate) fn checked_link_actors(&self) {
-        let named: std::collections::BTreeSet<KeyActorId> = self.core.flows.held.keys().copied().chain(self.core.followed.key_actors()).collect();
-        assert_eq!(self.core.link_actors.keys().copied().collect::<std::collections::BTreeSet<_>>(), named, "link key actors: held, or of a followed link");
-    }
-
     /// Commits `m` in a running transaction.
     pub(crate) fn commit_tx(tx: &mut Tx<'_>, m: Mutation) -> Result<Option<CommitId>> {
         crate::engine::write::commit_in(tx, m)

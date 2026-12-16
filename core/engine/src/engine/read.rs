@@ -17,7 +17,7 @@ pub(crate) fn roles_value(st: &State, tid: &Tid) -> Option<Value> {
         osis_schema::core_types::Grant { keys, ..crate::apply::validity::schema_grant(e) }.to_value()
     };
     let all: osis_base::ValueMap = st.roster_of(tid).iter().map(|(a, e)| (a.to_value(), value(a, e))).collect();
-    (!all.is_empty()).then(|| Value::Map(all))
+    (!all.is_empty()).then_some(Value::Map(all))
 }
 
 /// `path` with its map keys in the form the state of `tid` holds them (a large one as its link,

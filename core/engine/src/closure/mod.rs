@@ -726,9 +726,4 @@ impl Engine {
     pub fn closure_reads(&self, t: &Tid) -> bool {
         reads(&self.core, t)
     }
-
-    /// Whether `t` is kept in a blind store (spec/sync-set.md §2).
-    pub(crate) fn in_blind_store(&self, t: &Tid) -> bool {
-        self.core.ix.closure.kept(t)
-    }
 }

@@ -54,7 +54,7 @@ pub use large::Trees;
 pub use write::Mutation;
 pub use tx::Tx;
 pub use stamped::State;
-pub(crate) use tx::{EachRow, clear_table, scan_local_pages, scan_table};
+pub(crate) use tx::{clear_table, scan_local_pages, scan_table};
 
 use crate::apply::Reason;
 use crate::error::{Error, Result};
@@ -1803,7 +1803,7 @@ impl Engine {
         let stretch = memo::Undoable::start();
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
-        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
+        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
         let r = sound(&reads, f(&mut tx));
         // a read that changed something would have its change undone, and every cache dropped, at
         // every call
@@ -1901,8 +1901,8 @@ impl Engine {
         self.core.alone = was;
         self.depth -= 1;
         // the step is an input of its own outside a batch: its own writes now (`own`)
-        let r = r.and_then(|()| self.write_own().map(drop));
-        r
+        
+        r.and_then(|()| self.write_own().map(drop))
     }
 
     /// What sync states between transactions moved (`Engine::passes_in_flight`,
@@ -1952,7 +1952,7 @@ impl Engine {
         let mut committing = false;
         let r = match self.store.transaction(&mut self.store_rng) {
             Ok(txn) => {
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
+                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
                 // the persisted index follows the in-memory indexes in the same transaction
                 let mut r = sound(&reads, f(&mut tx));
                 // a memo running `f` reads what `f` reads: the transaction's own work around it
@@ -2119,7 +2119,7 @@ impl Engine {
         let reads = osis_store::Reads::start();
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;
-            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
+            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
             sound(&reads, crate::apply::load(&mut tx, rebuild))
         };
         crate::apply::load_waits(&mut self.core);

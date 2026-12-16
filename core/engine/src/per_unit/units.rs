@@ -51,12 +51,18 @@ pub struct Made {
     pub wrap: Wrap,
 }
 
+/// One blob under each unit it goes under.
+pub type Sent = Vec<(Unit, Made)>;
+
 /// What taking an entry's blob did.
 #[derive(Debug)]
 pub enum Opened {
     Commit(CommitId, Ingested),
-    /// Creation records: how many were new.
+    /// Creation records: how many were new of those something here awaits. The others are kept loose until
+    /// something does or the blob goes (`Engine::record_blob_gone`).
     Records(usize),
+    /// A relay-only commit: whether it was new here, so passed on.
+    Relayed(bool),
     /// No key held opens it.
     Shut,
     /// It opened and is bad: its sender is to blame.
@@ -243,7 +249,13 @@ impl Engine {
         let Some((by, key)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), &id, wrap) else { return Ok(Opened::Shut) };
         let (prefix, plain) = osis_blob::open(bytes, &key)?;
         if let Ok(records) = osis_commit::record_blob::decode_record_blob(&plain) {
-            return Ok(Opened::Records(self.learn_records(records)?));
+            let (now, later): (Vec<CreationRecord>, Vec<CreationRecord>) = records.into_iter().partition(|r| crate::apply::awaits_record(&self.core.st, &r.tid()));
+            for r in later {
+                if self.core.created(&r.tid()).is_none() {
+                    self.core.st.loose.keep(id, r);
+                }
+            }
+            return Ok(Opened::Records(self.learn_records(now)?));
         }
         let env = Envelope::decode(&plain)?;
         let Some(h) = self.held_resolved(env.header.clone())? else { return Ok(Opened::Shut) };
@@ -277,6 +289,9 @@ impl Engine {
                 _ => {}
             }
         }
+        if h.ephemeral == Some(osis_commit::EphClass::Relay) {
+            return Ok(Opened::Relayed(self.ingest_relay_blob(opened.commit)?));
+        }
         self.note_opened(&h, &under);
         let parts: PartSet = opened.commit.parts.iter().map(|p| p.ai).collect();
         let row = BlobOf {
@@ -296,6 +311,36 @@ impl Engine {
         let took = self.take_opened(&opened.commit)?;
         self.run(|tx| note_blob(tx, &id, row))?;
         Ok(Opened::Commit(c, took))
+    }
+
+    /// No entry here names record blob `b` any more: what it alone brought and nothing awaited goes.
+    pub fn record_blob_gone(&mut self, b: &BlobId) {
+        self.core.st.loose.forget(b);
+    }
+
+    /// The ephemeral signals this node fired and has not sent, each commit sealed for every unit its parts
+    /// are in here (spec/sync-compaction.md §2 Relay-only commits). One this node may not encrypt now is not
+    /// sent.
+    pub fn take_relays(&mut self, rng: &mut dyn NodeRng) -> Result<Vec<(CommitId, Sent)>> {
+        let mut out = Vec::new();
+        for c in self.take_signals() {
+            let h = &c.blob.header;
+            let things: BTreeSet<Tid> = h.things().into_iter().filter(|t| self.core.ix.closure.reads_now(t)).collect();
+            let st = &self.core.st;
+            let key = |t: &Tid| st.write_key(t).filter(|_| st.may_encrypt(t)).map(|(id, k)| (k.secret().clone(), Some(id)));
+            let env = osis_commit::seal_commit(&c.blob, h, |ai| h.aspects.get(ai).map(|a| a.tid), |t, _| key(t.as_ref()?), &[], rng)?;
+            let prefix = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(rng), osis_commit::blob_end(h, &env.ais())?.map(Time))?.with_class(osis_blob::Class::of_marker(h.ephemeral));
+            let (blob_key, bytes) = osis_blob::frame(&prefix, &env.encode(), rng)?;
+            let (id, order) = (osis_blob::blob_id(&bytes), super::fetch_order(h));
+            let mut made = Vec::new();
+            for u in things.into_iter().map(Unit::thing) {
+                if let Some(wrap) = self.wrap(&u, Form::Shared, &id, &blob_key, order)? {
+                    made.push((u, Made { id, bytes: bytes.clone(), wrap }));
+                }
+            }
+            out.push((c.id, made));
+        }
+        Ok(out)
     }
 
     fn take_opened(&mut self, b: &CommitBlob) -> Result<Ingested> {

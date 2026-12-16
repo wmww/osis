@@ -181,7 +181,8 @@ impl World {
 
     fn serve(&mut self, from: usize, to: usize, u: &Unit) {
         let (open, _) = self.nodes[from].engine.unit_records(u).unwrap();
-        self.nodes[to].engine.learn_records(open).unwrap();
+        let m = self.nodes[from].engine.seal_records(u, &open, true, &mut self.rng).unwrap().unwrap();
+        self.nodes[to].engine.open_entry(u, &m.wrap, &m.bytes).unwrap();
         for c in self.made.iter().map(|x| x.id).collect::<Vec<_>>() {
             for e in self.nodes[from].engine.unit_entries(u, &c).unwrap() {
                 let k = (*u, e.clone());
@@ -244,7 +245,9 @@ impl World {
         under.iter().any(|(_, t, k)| {
             let mut r = self.ears[i].clone();
             let bases: Vec<KeyId> = r.keys().map(|x| *x.0).collect();
-            bases.iter().for_each(|b| drop(r.derive(t, b)));
+            for b in &bases {
+                r.derive(t, b);
+            }
             r.holds(k)
         })
     }
@@ -672,4 +675,24 @@ fn a_kept_unit_gives_its_readers_all_they_read() {
             assert!(matches!(w.nodes[2].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Shut), "{e:?}");
         }
     }
+}
+
+// spec/sync-compaction.md §2 Relay-only commits: an ephemeral signal opens for the thing's readers, fires once,
+// and is nobody else's.
+#[test]
+fn an_ephemeral_signal_is_its_readers() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    w.grants(0, "t", "#1", Read);
+    let mut m = Mutation::new();
+    m.set(w.things["t"], &ak("t:ping+~0"), &s("hello")).unwrap();
+    w.nodes[0].engine.write(m).unwrap();
+    let sent = w.nodes[0].engine.take_relays(&mut w.rng).unwrap();
+    let [(_, under)] = sent.as_slice() else { panic!("{sent:?}") };
+    let [(u, m)] = under.as_slice() else { panic!("{under:?}") };
+    for new in [true, false] {
+        assert!(matches!(w.nodes[1].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Relayed(x) if x == new));
+    }
+    assert!(matches!(w.nodes[2].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Shut));
+    assert!(w.nodes[0].engine.take_relays(&mut w.rng).unwrap().is_empty());
 }

@@ -11,7 +11,7 @@
 //! (`invalidate`), or one that fails to decode rebuilds it from the commit records once (a full
 //! re-judge).
 
-use super::maps::{Indexed, JMap, JNested, JSetMap};
+use super::maps::{Indexed, JNested, JSetMap};
 use super::rec::{Rec, dec, enc};
 use super::{Core, Meta, Tx, records, scan_table};
 use osis_store::Transaction;
@@ -51,12 +51,6 @@ fn put_rows<K: Rec>(txn: &mut Transaction<'_>, name: &[u8], keys: Vec<K>, value:
         };
     }
     Ok(())
-}
-
-/// Writes what the running transaction changed of `m` (`all`: every entry) to index `name`.
-fn put_map<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JMap<K, V>, all: bool) -> Result<()> {
-    let keys = if all { m.keys().cloned().collect() } else { m.logged() };
-    put_rows(txn, name, keys, |k| m.get(k).map(enc))
 }
 
 /// Writes what the running transaction changed of a nested map (`all`: every key) to index

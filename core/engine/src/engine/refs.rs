@@ -37,12 +37,6 @@ pub(crate) fn holds_target(kind: RefKind, ak: &Ak) -> bool {
     kind == RefKind::Strong && !ak.signal()
 }
 
-/// Whether a `kind` row on `ak` brings its target's stub as a weak in a current value does
-/// (spec/sync-set.md §2 Stubs): a role aspect's weaks (its holders) bring none.
-pub(crate) fn holds_stub(kind: RefKind, ak: &Ak) -> bool {
-    kind == RefKind::Weak && !ak.signal() && !osis_schema::core_types::is_role_class(ak.as_str())
-}
-
 /// Whether `ak` is indexed: every aspect with a state, and every durable signal by its held
 /// valid fires (an ephemeral signal's fires are held by none).
 pub fn indexed(ak: &Ak) -> bool {
@@ -528,12 +522,6 @@ pub(crate) fn has(txn: &mut osis_store::Transaction<'_>, target: &Tid, source: &
 /// referrers.
 pub(crate) fn strong_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<bool> {
     from_on(tx, source, target, RefKind::Strong, holds_target)
-}
-
-/// Whether `source` holds a weak to `target` in a current value (a fire's weaks are history,
-/// spec/data-model.md §8 What counts): what brings a stub (spec/sync-set.md §2 Stubs).
-pub(crate) fn weak_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<bool> {
-    from_on(tx, source, target, RefKind::Weak, holds_stub)
 }
 
 /// Whether `source` references `target` by `kind` on an aspect `counts` accepts: one probe per

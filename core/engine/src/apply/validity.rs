@@ -373,19 +373,6 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
     (per.into_iter().map(|(actor, grant)| GrantOp { target: *target, actor, grant }).collect(), known)
 }
 
-/// Holders whose grant on `target` a `roles.0` delta writes: an entry it creates names
-/// its key, an entry reset the holder its creation keyed (known here or not named).
-pub(crate) fn grant_holders(core: &Core, target: &Tid, f: &Fragment) -> Vec<Actor> {
-    entries(f)
-        .into_iter()
-        .filter_map(|(d, k, v)| match (k, v) {
-            (Some(k), Some(_)) => holder_of(&k),
-            (k, None) => core.ix.entry_actors.get(&(*target, d)).map(|(m, _)| *m).filter(|m| k.as_ref().is_none_or(|k| *k == actor_key(m))),
-            _ => None,
-        })
-        .collect()
-}
-
 /// A `roles.0` delta writing inside an entry it did not create is
 /// bad input (a grant change is remove + put, spec/permissions.md §2.1), and so is one holding a
 /// value that is no well-formed grant for its holder, or an entry it creates keyed by no holder
@@ -835,7 +822,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
     let void = core.ix.void.contains(id);
     let none = |a: &osis_commit::AspectEntry| Part { on: a.tid, path: Vec::new(), direct: 0, kind: PartKind::None };
     let mut parts = Vec::with_capacity(h.aspects.len());
-    for (_ai, a) in h.aspects.iter().enumerate() {
+    for a in h.aspects.iter() {
         let ak = a.ak.as_str();
         let read = !void && !perm_ak(ak);
         let Some((path, direct, purge_author)) = stated(h, view, &a.tid).filter(|_| read) else {

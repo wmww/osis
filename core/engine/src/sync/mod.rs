@@ -5,7 +5,7 @@
 pub(crate) mod dial;
 
 pub use crate::per_unit::pieces::PieceLink;
-pub use crate::per_unit::units::{Entry, Form, Made, Opened};
+pub use crate::per_unit::units::{Entry, Form, Made, Opened, Sent};
 pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
 
 use crate::Engine;

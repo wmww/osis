@@ -129,11 +129,6 @@ impl Loose {
         }
     }
 
-    /// Whether `b` carries a loose record.
-    pub fn carries(&self, b: &BlobId) -> bool {
-        self.by_blob.contains_key(b)
-    }
-
     /// No entry carries `b` any more: the records only it carried go.
     pub fn forget(&mut self, b: &BlobId) {
         for t in self.by_blob.remove(b).unwrap_or_default() {
@@ -144,11 +139,6 @@ impl Loose {
                 false => drop(self.recs.replace(t, x)),
             }
         }
-    }
-
-    /// Loose records held (scale checks).
-    pub fn len(&self) -> usize {
-        self.recs.len()
     }
 }
 

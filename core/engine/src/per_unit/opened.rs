@@ -9,7 +9,6 @@
 
 use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSetMap};
-use crate::engine::reads::Reads;
 use crate::engine::{Engine, Hold, State, Tx, thing_run};
 use osis_base::{CommitId, KeyId, Tid};
 use osis_schema::core_types::is_content;
@@ -100,11 +99,6 @@ impl State {
     pub(crate) fn passes_on(&self, c: &CommitId, ai: usize, t: &Tid, ak: &str, floor: u64) -> bool {
         floor == 0 || !is_content(ak) || self.part_floor(c, ai, t) >= floor
     }
-}
-
-/// `State::passes_on` for a reader of rows.
-pub(crate) fn passes_on<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, t: &Tid, ak: &str, floor: u64) -> bool {
-    tx.st().passes_on(c, ai, t, ak, floor)
 }
 
 impl Engine {

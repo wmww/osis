@@ -353,17 +353,6 @@ impl SnapState {
         Ok(whole)
     }
 
-    /// The state as the snapshot carries it, whole.
-    pub fn whole(&self, tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Fragment> {
-        let mut whole = self.stored_whole(tx, tid, ak)?;
-        if let Some((ends, over)) = &self.under {
-            whole.remove_gone(&|d| ends.gone(d));
-            whole.join(over.clone());
-        }
-        whole.remove_gone(&|d| self.carries.gone(d));
-        Ok(whole)
-    }
-
     /// `f` of the state as the encoder reads it (`osis_crdt::Paged`): its pages from `txn`.
     pub fn walk<T>(&self, txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, f: impl FnOnce(osis_crdt::Paged<'_>) -> std::result::Result<T, osis_crdt::Error>) -> Result<T> {
         let gone = |d: &osis_crdt::Dot| self.carries.gone(d);
@@ -1007,7 +996,7 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
 /// write's own check at its stamp keeps the last word.
 pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> Result<MayWrite> {
     let me = r.st().tid();
-    may_snapshot_by(r, tid, ak, need_to_snapshot(ak, memory, skip), |st| st.role_now(&me, tid))
+    may_snapshot_by(r, tid, ak, need_to_snapshot(ak, memory, skip), |st| st.role_now(me, tid))
 }
 
 /// `may_snapshot_now` but for its writes' epochs (`carried_passes_on`, a wait the may-write table
@@ -1015,7 +1004,7 @@ pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak,
 /// snapshot of `(tid, ak)` now. Reads no body (the trigger table, `compact::judge`).
 pub(crate) fn may_snapshot_held(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> bool {
     let me = st.tid();
-    need_to_snapshot(ak, memory, skip).is_none_or(|need| st.role_now(&me, tid) >= Some(need)) && crate::engine::write::may_write_held(st, tid) == MayWrite::Yes
+    need_to_snapshot(ak, memory, skip).is_none_or(|need| st.role_now(me, tid) >= Some(need)) && crate::engine::write::may_write_held(st, tid) == MayWrite::Yes
 }
 
 /// The role a snapshot of `ak` needs (`None`: none). `skip`: tests let local commits break the

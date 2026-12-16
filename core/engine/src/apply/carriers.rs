@@ -89,38 +89,6 @@ fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) {
     tx.core.ix.carriers.take(Carriers(()), &(*c, *k));
 }
 
-/// `thing`'s reports and what each carries, in order.
-fn reports_of(tx: &Tx<'_>, thing: &Tid) -> Vec<(Carrier, CommitId)> {
-    let lo = Carrier::Report { thing: *thing, holder: Tid::from_bytes([0; 15]) };
-    let hi = Carrier::Report { thing: *thing, holder: Tid::from_bytes([0xff; 15]) };
-    tx.core.ix.carriers.by().range(lo..=hi).flat_map(|(k, cs)| cs.iter().map(|c| (*k, *c))).collect()
-}
-
-/// Report `k` was taken, carrying `ids`: it replaces every earlier report on its thing's units
-/// (spec/commits.md §4 Pending storage: the newest per unit), and what `k` itself carried before
-/// that it does not carry now.
-pub(crate) fn report_taken(tx: &mut Tx<'_>, k: &Carrier, ids: &std::collections::BTreeSet<CommitId>) {
-    let Carrier::Report { thing, .. } = k else { return };
-    for (x, c) in reports_of(tx, thing) {
-        if x != *k || !ids.contains(&c) {
-            remove(tx, &c, &x);
-        }
-    }
-}
-
-/// `thing`'s reports naming a holder `keep` refuses go (beside its re-seal asks,
-/// `waits::stranded::drop_asks`: a holder no longer current, every one once this node loses the
-/// thing).
-pub(crate) fn reports_gone(tx: &mut Tx<'_>, thing: &Tid, keep: &impl Fn(&Tid) -> bool) {
-    for (x, c) in reports_of(tx, thing) {
-        if let Carrier::Report { holder, .. } = x
-            && !keep(&holder)
-        {
-            remove(tx, &c, &x);
-        }
-    }
-}
-
 /// Carrier `Entry` of `c` goes (no entry in the store names a blob of it any more), whether it
 /// pends or applied.
 pub(crate) fn entry_gone(tx: &mut Tx<'_>, c: &CommitId) {

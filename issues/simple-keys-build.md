@@ -14,7 +14,11 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 **The engine, where things are**: `keys/` (facts, what is derived, opening, writing, losing); `closure/units.rs` (the sync set, and logs: what one shows, `log_parts`; whom it is named for, `log_for`, from the stored fact `Named`); `per_unit/opened.rs` (the key each held part came under, a fact: floors, passing on and what a held section names read it); `per_unit/bodies.rs` (blob rows and seals). An actor not held is read from the role commits held of it, like any thing; they are kept by `retention::needed`, whose needs run along the same grants as a log's reach.
 
-**What the engine still lacks**, all of it sync's side of it: the bodies of a commit under a unit and the facts their judgement reads (spec/sync-judgement.md §1, §3), sealing and opening a blob under a unit (`osis_commit::seal_commit`, `osis_blob::Wrap`, `State::write_key`, `State::passes_on`, `Engine::note_opened`), certificates inside a kept unit, record blobs, and the relaying of ephemeral signals. The old code went with the old keys (main has it: core/engine/src/per_unit). Write it with sync, from the spec.
+`per_unit/units.rs`: the entries a commit has under a unit (`unit_entries`: bodies by expiry, role entries, what a log shows, a kept unit's copies and certificates), sealed and opened (`seal_entry`, `open_entry`), record blobs (`unit_records`, `seal_records`) and relays (`take_relays`).
+
+**What sync's step must still add to the engine**: the facts a body is judged by (spec/sync-judgement.md §3: required, kept, covered, stripped, purged; main has them in core/engine/src/per_unit/{facts,own,bodies}.rs, most of them free of keys), the node's own commits under a unit, rows per unit so that a change re-judges only what it moved (`unit_entries` is computed at each call, and reads the scope whole), and what a store asks of stamps. A held blob's sections (`seal_entry`'s `held`) are passed and not yet tested.
+
+**Not checked**: that a commit's `keys.0` and `secrets.0` agree (`osis_keys::well_formed` with both): each part is judged alone. A box named and absent opens for nobody, and the next writer rotates.
 
 **Left for later steps**: §5's steps 4 and 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
 
@@ -39,7 +43,15 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 18. **A signature proves a thing actor at sync only where its path gives sync and no more**, and Carried takes the end of anyone **ever** given sync alone, or write or above. Else a party granted sync, raised to read and then removed shows its first grant alone and is served: its removal from read travels nowhere. Argued, not modelled (`ActorRemovals` has no raise).
 
+19. **A wanted thing brings its logs.** A newcomer judges a thing's roster by the logs it reaches before it knows its own role; following for held things alone, the first role commit of a thing minted with an actor it does not hold waited for ever (spec/sync-judgement.md §2 Follows).
+20. **A kept unit carries its scope's role commits whole**, boxes among them: else nobody opens a thing of the scope by a store alone.
+21. **A role commit waits for what it names, whatever carried it** (spec/commits.md §2): a log's copy as much as a thing's own.
+22. **A key's author is judged by the roster's reading**, every `until` disregarded (spec/keys.md §4 Due): nothing that decides whether a key counts, is due or is boxed reads the clock.
+23. **A derived key is one only of a thing that was derived**: one whose first commit made its own key has none, or its first writer owes a history entry for keys never used.
+
 ### Doubts
+- A follower that cannot tell what an end ended, or lacks the grant a role commit's path rests on, seals nothing to that actor's keys, so what the actor reads may not be written while a box there is stale. Whoever serves a log can so stop a writer by leaving a grant out, until another peer brings it.
+- A destroyed thing's certificates are its grant writes with their evidence, not what those name: one whose basis is not among them pends.
 - `n` is its writer's word: a hostile writer signing the greatest one leaves every later floor equal, so a grant without history made after it protects nothing made since.
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
 - A wanted thing's address goes to every peer, as today.

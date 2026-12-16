@@ -18,7 +18,7 @@ pub(crate) mod paths;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use pend::Await;
-pub(crate) use waits::{awaited, loose_table, set_pending, Loose, LooseTable};
+pub(crate) use waits::{awaited, awaits_record, loose_table, set_pending, Loose, LooseTable};
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
 pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_valid_piece, rebuild, rejudged, remove_in_place, run_batched, shred_covered, remove_gone_writes};
@@ -1054,28 +1054,6 @@ fn set_aside(tx: &mut Tx<'_>, id: &CommitId, bytes: Option<&[u8]>, e: &Error) ->
     Ok(Ingested::Pending(*id, Reason::Fault))
 }
 
-/// What a copy of commit `id` held or pending here returns when it brings nothing: each part it
-/// carries is held as its body (an applied commit's) or is the stored pending copy's part byte
-/// for byte, under the stored copy's signatures, its pend verdict where its last examination left
-/// it (`pend::agrees`: no expiry, `ts` within reach or other input moved since).
-/// Ingesting it would end where it began (the stored copy, its receipt, its wait); a carrier it
-/// came by is still noted (`carriers::taken`, after). `None`: it may bring something, so
-/// `ingest_blob` judges it. Bytes decide, not a part's hash in the header: a pending commit may
-/// await the record whose dedup secret that hash is under, and a part differing from the stored
-/// one (forged, or the true one where junk came first) is judged (`with_pending`). A parked
-/// copy has its own path (`park`), and a memory commit is `memory_gate`'s: an arrival brings a room.
-/// Whether a copy of `blob` arriving with the blobs `blobs` would bring nothing here: each blob
-/// held already, and the commit held with every part it carries as its body (`rearrival`'s
-/// `Duplicate`). A read.
-pub(crate) fn brings_nothing(tx: &mut Tx<'_>, blob: &CommitBlob, blobs: &[BlobId]) -> Result<bool> {
-    for b in blobs {
-        if !tx.blobs.held(b)? {
-            return Ok(false);
-        }
-    }
-    Ok(matches!(rearrival(tx, &blob.id(), blob)?, Some(Ingested::Duplicate(_))))
-}
-
 fn rearrival(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> Result<Option<Ingested>> {
     if blob.header.ephemeral.is_some() {
         return Ok(None);
@@ -1533,34 +1511,6 @@ impl Engine {
         self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !judged_valid(core, id, ais)))
     }
 
-    /// `f` of this node's state with `records` and `copies` taken in as any receipt takes them in
-    /// (verified, applied, the sides their receipt records, spec/validity.md §5.2 Held first),
-    /// all of it undone after: a trial, for one judgement alone (spec/sync-opens.md §2). A copy
-    /// that is bad input or does not apply is as if not received. Invariant: nothing of the
-    /// trial stays (the transaction rolls back), so a peer's copies change nothing this node holds.
-    pub(crate) fn trial<T>(&mut self, records: Vec<CreationRecord>, copies: Vec<CommitBlob>, f: impl FnOnce(&mut crate::engine::Core) -> T) -> Result<T> {
-        let mut out = None;
-        let r = self.run(|tx| {
-            learn_records_in(tx, records)?;
-            for b in copies {
-                let id = b.id();
-                match arrive(tx, &id, b, false) {
-                    Err(e) if e.class() == ErrorClass::Local => return Err(e),
-                    _ => {}
-                }
-            }
-            tx.core.update_timelines();
-            out = Some(f(tx.core));
-            // rolled back
-            Err::<(), _>(Error::Misuse("trial"))
-        });
-        match (out, r) {
-            (Some(v), _) => Ok(v),
-            (None, Err(e)) => Err(e),
-            (None, Ok(())) => Err(Error::Misuse("trial")),
-        }
-    }
-
     /// `ingest` keeping nothing of a commit `refuse` objects to (its outcome, judged in the
     /// transaction, which is then rolled back): `None` for those. One kept is carried by `from`.
     fn ingest_kept(&mut self, bytes: &[u8], from: Option<carriers::Carrier>, refuse: impl Fn(&crate::engine::Core, &CommitId, &[usize], &Ingested) -> bool) -> Result<Option<Ingested>> {
@@ -1931,12 +1881,6 @@ impl Engine {
     pub fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>> {
         let id = *id;
         self.read(|tx| tx.blobs.get(&id))
-    }
-
-    /// Whether commit `id` is applied, not pending, with the body of every part held: a copy
-    /// delivered again can bring nothing (`late_parts`).
-    pub(crate) fn holds_whole(&self, id: &CommitId) -> bool {
-        !self.core.ix.pending.contains_key(id) && self.core.ix.commits.get(id).is_some_and(|m| m.hold_all().iter().all(|h| matches!(h, crate::engine::Hold::Body)))
     }
 
     /// IDs of applied durable commits (no memory commit), in (`ts`, ID) order.

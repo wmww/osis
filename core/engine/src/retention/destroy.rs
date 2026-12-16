@@ -172,13 +172,6 @@ pub fn highest(ms: &[Minting]) -> Option<Minting> {
     ms.iter().copied().max_by(|a, b| a.order.cmp(&b.order).then(b.commit.cmp(&a.commit)))
 }
 
-/// The held requests dropping a minting of `t` (spec/history.md §11 Destruction): with its
-/// witness, what tells another node `t` was destroyed, a node holding an earlier witness too. Only
-/// a right holder makes one: an admin.
-pub(crate) fn destroying_requests(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
-    per_minting(core, t).into_iter().flat_map(|h| h.by).map(|p| p.commit).collect()
-}
-
 /// Ends the things a gone list changed on in this transaction (`Work::gone`,
 /// taken at the end of the transaction, so any arrival order lands here).
 pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {

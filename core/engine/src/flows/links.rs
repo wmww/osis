@@ -141,7 +141,7 @@ impl Engine {
 
     /// A locator of `t` naming `peers` (spec/wire.md §10). `None` while `t`'s record is not held.
     pub fn locator(&mut self, t: &Tid, peers: Vec<osis_blob::DialHint>) -> Option<osis_blob::Locator> {
-        self.core.exists(t).then(|| osis_blob::Locator { target: *t, peers })
+        self.core.exists(t).then_some(osis_blob::Locator { target: *t, peers })
     }
 
     /// Whether the public reads `t` by its own grant there, as held here (spec/permissions.md

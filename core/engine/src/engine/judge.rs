@@ -224,11 +224,6 @@ impl<'j, 'a> Judge<'j, 'a> {
         self.state_loaded(tid, ak, None)
     }
 
-    /// The local rows starting with `prefix`, keys without it, in key order (`Reads::scan_local`).
-    pub(crate) fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> crate::error::Result<()> {
-        super::scan_local_pages(self.rows, prefix, f)
-    }
-
     /// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`),
     /// from the rows as the writer last settled them (`bounds::settle_changed`).
     pub(crate) fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> crate::error::Result<u64> {

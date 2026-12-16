@@ -174,11 +174,11 @@ impl State {
         let mut heard: BTreeMap<Tid, Arc<Heard>> = BTreeMap::new();
         let mut go = vec![*t];
         while let Some(x) = go.pop() {
-            if !heard.contains_key(&x) {
+            heard.entry(x).or_insert_with(|| {
                 let h = self.role_reading(&x).heard.clone();
                 go.extend(h.sealed_things());
-                heard.insert(x, h);
-            }
+                h
+            });
         }
         osis_keys::world(&heard).remove(t).unwrap_or_default()
     }
@@ -188,11 +188,11 @@ impl State {
         let mut out = World::new();
         let mut go: Vec<Tid> = things.into_iter().filter(|t| !t.is_public()).collect();
         while let Some(x) = go.pop() {
-            if !out.contains_key(&x) {
+            out.entry(x).or_insert_with(|| {
                 let k = self.thing_keys(&x);
                 go.extend(k.boxes.values().flatten().filter(|b| !b.1.is_empty()).filter_map(|b| b.0.thing()));
-                out.insert(x, k);
-            }
+                k
+            });
         }
         out
     }
@@ -297,14 +297,6 @@ impl State {
         match self.ix.opened.get(&(*t, *id)) {
             Some(Secret::Key(k, _)) => Some(k.clone()),
             _ => self.derived_keys(t).get(id).map(|x| x.1.clone()),
-        }
-    }
-
-    /// The roles secret of key `id` of `t`: held by itself or by the key.
-    pub(crate) fn roles_secret(&self, t: &Tid, id: &KeyId) -> Option<Secret32> {
-        match self.ix.opened.get(&(*t, *id)) {
-            Some(Secret::Roles(s, _)) => Some(s.clone()),
-            _ => self.read_key(t, id).map(|k| k.roles_secret()),
         }
     }
 

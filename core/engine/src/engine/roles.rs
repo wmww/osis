@@ -3,7 +3,7 @@
 
 use super::held::Walk;
 use super::{Core, State};
-use osis_base::{Actor, ActorKeys, CreationRecord, KeyActorId, RecordChain, RecordLink, Role, Tid};
+use osis_base::{Actor, ActorKeys, CreationRecord, KeyActorId, Role, Tid};
 use osis_crypto::{KeyActor, Secret32, SigningSecret, dedup_secret};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,11 +15,6 @@ impl State {
 
     pub(crate) fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         self.created(tid).map(|r| dedup_secret(r.nonce()))
-    }
-
-    /// The steps up `tid`'s record chain through the held records (`osis_base::record_chain`).
-    pub(crate) fn record_chain(&self, tid: &Tid) -> RecordChain<impl FnMut(&Tid) -> Option<RecordLink> + '_> {
-        osis_base::record_chain(*tid, |t| self.created(t).map(CreationRecord::record_link))
     }
 
     /// The mint admin of `tid` where it is a thing (spec/permissions.md §1.3). None for a thing minted

@@ -24,15 +24,6 @@ pub struct Tx<'a> {
     /// Per aspect, the held-writes pages this transaction read (`retention::bounds::index`,
     /// `osis_crdt::PageCache`), with the table they were read from; emptied by a rollback.
     pub(crate) held_pages: std::collections::BTreeMap<(Tid, Ak), (Option<osis_store::Table>, osis_crdt::PageCache)>,
-    /// Things whose keysets written in this transaction carry KEM keys (spec/keys.md §1,
-    /// Published KEM keys: "or is granted one in the same transaction"): a grant's holder, a mint
-    /// admin of a thing minted after it, a minted thing whose setting the transaction enables a
-    /// signal in (`rotation::kem`).
-    pub(crate) publishing: Vec<Tid>,
-    /// Things whose derived roles this transaction rotates random, as it makes them boxed
-    /// (`rotation::rotation_into_with`): a grant of write or admin outside the mint admin, making it an
-    /// actor, the mint admin's departure (spec/keys.md §3 Derived epochs).
-    pub(crate) random: Vec<Tid>,
 }
 
 impl Tx<'_> {

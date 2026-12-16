@@ -51,8 +51,6 @@ pub(crate) trait Reads {
     fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>>;
     /// The whole state of `(tid, ak)`: O(state), for rare paths.
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>>;
-    /// Calls `f` on every local row starting with `prefix` (its key without it), in key order.
-    fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()>;
 }
 
 impl Reads for Tx<'_> {
@@ -103,9 +101,6 @@ impl Reads for Tx<'_> {
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         Ok(Tx::state(self, tid, ak)?.cloned())
     }
-    fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()> {
-        super::scan_local_pages(&mut self.txn, prefix, f)
-    }
 }
 
 impl Reads for Judge<'_, '_> {
@@ -147,9 +142,6 @@ impl Reads for Judge<'_, '_> {
     }
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         Judge::state(self, tid, ak)
-    }
-    fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()> {
-        Judge::scan_local(self, prefix, f)
     }
 }
 
