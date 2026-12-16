@@ -161,6 +161,8 @@ impl Holds for NodeHolds<'_, '_> {
             fx.units.want(s);
             if s.kind != UnitKind::Log {
                 fx.lost.want(s.tid);
+                // a thing let go whose strong stands is wanted from here
+                fx.wants.want(s.tid);
             }
         }
         let wanted: Vec<Tid> = match &mut fx.wanted {
