@@ -3,7 +3,7 @@
 
 ## Scale
 What every build must handle, whatever the arrangement of things, roles and references:
-- Many GB per node, multi-GB single values, maps with millions of keys, millions of things referenced from one thing, millions of things never shared directly.
+- The sizes in vision/perf.md (Scale). It asks for hundreds of role changes on one thing, not millions: work in proportion to one thing's role history is acceptable, work in proportion to its content history is not.
 - A change inside a huge value costs in proportion to the change. Large values stream: no whole value is ever needed in memory.
 - Storage follows live data and the history a setting keeps, never the number of writes ever made (notes/growth.md).
 

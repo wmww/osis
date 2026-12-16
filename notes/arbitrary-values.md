@@ -1,7 +1,7 @@
 # Arbitrary values
 > Summary: When a picked number (threshold, cap, timeout, grace period) is acceptable, how it is recorded, the caps that must not come back, and the numbers with a consequence someone can notice.
 
-The rule and its razor (what happens at 0 and at infinity?) are in vision/implementation.md, Arbitrary values. They apply to every picked number in code or spec. A number may stand only as one of these:
+The rule and its razor (what happens at 0 and at infinity?) are in vision/arbitrary-values.md. They apply to every picked number in code or spec. A number may stand only as one of these:
 - **A switch between correct strategies** (P): either would be correct at every size, and the number only changes speed. First ask whether dropping one strategy is simpler.
 - **A bound on hostile or runaway input** (R): memory, work, message size. Past it there is a defined, safe, tested outcome: refuse, evict, close.
 - **A minor consequence** (M): past the value something small happens (a little extra work, a late erase), stated beside it.

@@ -51,7 +51,7 @@ Beside the work above: move what the sync `World` and `LocalPeer` still hold ont
 Everything on keys, permissions, rosters and who sees what is in issues/keys-permissions-rethink.md. *Removed is never held* is paused with it (issues/removed-holds-what-never-held-lacks.md). The rest, most important first; each issue gives the choice and its cost.
 1. **What may cost more as more is held** (issues/work-grows-past-change.md): starting a node, removing someone, changing keys. Allowed, or a goal to build to?
 2. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess): may a node refuse a busy writer past its fair share, though it then no longer has everything?
-3. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back?
+3. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back? vision/perf.md (Zero growth) promises none and leaves the deeper cases open.
 4. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): only when a party removes itself, or whenever one is removed, though the fork may then reopen?
 5. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
 6. **What ephemeral means** (issues/connection-lived-data.md, issues/ephemeral-signals.md). Parked by Tess.

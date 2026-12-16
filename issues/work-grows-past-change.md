@@ -9,6 +9,8 @@ Which costs may grow with what is held rather than with what changed (notes/test
 - **A removal** keeps 34 bytes per listed commit of the removed party for good, again for each removal (issues/removal-list-cost.md).
 - **A rotation** writes one box per holder, so a removal from a thing that reads many others costs the network the square (issues/holder-key-churn.md).
 
+vision/perf.md settles part of this: a thing with hundreds of role changes must work well, so a cost that grows only with one thing's role changes or rotations is acceptable unless its constant is large, and tens of millions of things on a node must work, so a node start and everything else that grows with things held stays a goal.
+
 ## Three causes
 1. **Rules whose inputs are history or holders**: the names a rotation states, evidence taking every grant write, a removal's list, every reader fetching every box. Only a spec change helps.
 2. **Values rerun too widely** (issues/derived-state-recomputed.md).

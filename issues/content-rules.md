@@ -16,7 +16,7 @@ The merge rule alone (spec/crdt.md §1-§7, §9) is self-contained. Nearly every
 So no one idea halves the rules. Found: a principle the area states and two mechanisms break; one place where the spec left vision and pays for it; two rules whose reason has gone or that hold only by luck of what a node kept; and one question for the keys rethink that decides the largest group.
 
 ## The promises
-From vision (abstract-model.md; Scale from implementation.md):
+From vision (abstract-model.md; storage from perf.md):
 - **Merge**: simultaneous edits merge; nodes holding the same commits read alike, whatever the order.
 - **Commit**: its valid and applicable deltas apply at once; a delta may be unapplied later.
 - **Purge**: prompt and permanent; a delta, an author's deltas or the whole aspect; reaches deltas preserved but not accessible; who may purge is baked into the delta.
@@ -99,7 +99,7 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
   2. replaced data is dropped, so rewriting does not grow storage;
   3. what a user sees does not depend on when 2 happened.
 
-  Why: B replaces A, A is dropped, B is cancelled. Reading as if B had never been made takes A. A cancelling can always still come, since a node may be offline for any time, so no moment is safe for dropping A. Vision asks for 2 (Scale) and for predictable behaviour (Arbitrary values). It does not mention 1.
+  Why: B replaces A, A is dropped, B is cancelled. Reading as if B had never been made takes A. A cancelling can always still come, since a node may be offline for any time, so no moment is safe for dropping A. Vision asks for 2 (vision/perf.md, Zero growth) and for predictable behaviour (vision/perf.md). It does not mention 1.
 
   Today all three are attempted, and 3 gives way (read, not run):
   - A removed writer's late write is cancelled, unless a writer that had not heard of the removal compacted it first (issues/snapshot-keeps-late-removed-write.md).

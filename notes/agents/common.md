@@ -2,7 +2,7 @@
 > Summary: What every agent reads first after CLAUDE.md: where the model and rules live, building, testing and landing rules, complaints.
 
 ## Read
-- The model: vision/abstract-model.md, and vision/implementation.md for core's own terms. The words: notes/terms.md.
+- The model: vision/ (short: read it whole). The words: notes/terms.md.
 - notes/principles.md before designing or reviewing anything.
 - Your role's prompt, if a brief names one: notes/agents/coordinator.md, worker.md or reviewer.md.
 - Other notes by summary line: `grep '^> Summary' notes/*.md` (map: notes/overview.md).
