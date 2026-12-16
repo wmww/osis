@@ -1080,21 +1080,26 @@ fn a_reader_opens_a_deposit_it_takes() {
     }
 }
 
-// spec/sync-set.md §2 Units: Bob makes T0 and T1 (minted with admin T0, held from T0) and gives
-// Alice's account write on T0, untold, which it holds no strong to; Alice makes T2 and writes T2 -> T1.
-// T1 is in her account's unit (its keys open T1 through T0), but no node reading the account holds
-// T1 and none of Alice's syncs T0: nothing carries it, and Alice reads nothing of it.
+// spec/sync-set.md §2 Node closure, spec/sync-status.md §4: Bob makes T0 and T1 (minted with admin T0, held
+// from T0) and gives Alice's account write on T0, untold, which it holds no strong to; Alice makes T2 and
+// writes T2 -> T1. Her role reaches T1 through T0, whose boxes she does not hold: she is stranded on T1
+// (issues/stranded-without-the-actor.md), and reads it once she holds T0.
 #[test]
-fn a_thing_nobody_carries_into_a_unit_is_not_held() {
+fn a_thing_read_through_an_actor_not_held_is_read_once_it_is() {
     use crate::harness::script::*;
     let mut w = contacts();
+    w.expect_stranded(1);
     crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)]);
     let (t0, alice) = (w.history.things[0].0, w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t0, &alice, &grant(Role::Write))).unwrap();
     crate::harness::play(&mut w, &[New(1), Strong(1, Some(2), 1), Run]);
     let t1 = w.history.things[1].0;
-    assert!(crate::harness::history::reads(w.engine(0), &t1).value.is_some(), "Bob reads T1");
-    assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "nothing carries T1 to Alice");
+    let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
+    assert!(bobs.is_some(), "Bob reads T1");
+    assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "no key of T1 has come to Alice");
+    strong(&mut w, 1, None, t0, true);
+    w.run();
+    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice holds T0 and reads T1");
 }
 
 // spec/crypto.md §4 (Who wraps under what: a certificate blob goes as a commit giving the newest
