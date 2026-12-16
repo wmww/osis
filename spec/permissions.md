@@ -117,7 +117,7 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
 - A client writes one over an expired grant only once that grant is finalized.
 
 ### 2.4 Granting (the writer's checks)
-- **Granting to a thing**: a node grants a role to a thing only where it is an actor whose current key records and creation record the node holds: a thing it reads, an actor on a roster it holds, or one whose records its user showed it (spec/links.md §5 Shown keys). Any other is refused at once.
-- **Granting to a key actor** needs its public keys, shown by the user.
+- **Granting to a thing**: a node grants a role to a thing only where it is an actor whose current key records and creation record the node holds: a thing it reads, or an actor on a roster it holds. Any other is refused at once.
+- **Granting to a key actor** needs its public keys, held or shown by the user (spec/links.md §5 Shown keys).
 - The grantee learns of the grant only from what it syncs or by being told the target's locator (spec/links.md §5).
 - **Granting to the public**: a node grants the public at most read, without the may-grant flag.

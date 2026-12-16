@@ -68,7 +68,7 @@ Not format constants. A value marked recommended is advice.
 
 ## 3. Creation records and agility enums
 - Agility enums (spec/crypto.md §6) are values: `signing_key = enum { ed25519 1 (blob) }` (32 bytes), `kem_key = enum { x25519_mlkem768 1 (blob) }` (`pk_x || pk_m`, 1216 bytes), `sealed = enum { x25519_mlkem768 1 (blob) }` (`ct_x || ct_m || AEAD`). Each encodes as `1617([1, h'...'])`.
-- **Key actor** (spec/permissions.md §1.1): `actor_keys = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes.
+- **Key actor** (spec/permissions.md §1.1): `actor_keys = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes. Its text form is `osis://key-actor/` followed by the unpadded base64url of its raw signing key, then its raw KEM key.
 - A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: weak, key 1: actor_keys, nonce 2: blob, link 3: weak, expires 5: timestamp }`, holding exactly one of fields 0 and 1 and a 32-byte nonce:
   - a thing minted with admin: `{0: admin, 2: nonce}` (spec/permissions.md §1.3 Mint admin);
   - a link's thing K: `{0: admin, 2: nonce, 3: target}` (spec/links.md §1 Link);
@@ -290,17 +290,16 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 18 | make link | `[tid, role, admin, Opt(until), single_use] -> link text`, the link minted with admin `admin`; main only |
     | 19 | settle | `[] -> []`, after every Notify for changes before it |
     | 20 | now | `[] -> wall ms` |
-    | 21 | status | `[] -> [connected, [[tid, state, not_taking, [[tid, did]*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3), did 0 bad box, 2 left out; for a client's thing only the things it may read, `connected` the connections with one of them open |
-    | 22 | actors | `[tid] -> [[actor, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 link, 2 key actor, 3 the public; nothing behind an actor the session's thing may not read |
+    | 21 | status | `[] -> [connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
+    | 22 | actors | `[tid] -> [[actor, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 node thing, 2 the thing of a link to the thing it holds the role on, 3 key actor, 4 the public, 5 a thing whose creation is not held; nothing behind an actor the session's thing may not read, a link's thing on its target excepted |
     | 23 | locator | `[tid] -> link text`; main only |
     | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's thing may not read |
     | 26 | retained copies | `[] -> [tid*]`: the things retained after a removal (spec/keys.md §13 Retain); for a client's thing those it reads |
     | 28 | drop retained copy | `[tid] -> []`; main only |
-    | 30 | grant | `[target, actor, role, opts] -> []`, opts `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless]`, reads 0 as kept, 1 from now, 2 all; main only |
+    | 30 | grant | `[target, [actor, Opt(actor_keys)], role, opts] -> []`, the keys (§3) of a key actor not known at the node, opts `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless]`, reads 0 as kept, 1 from now, 2 all; main only |
     | 31 | set role | `[target, actor, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
     | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its client's thing (else code 3) |
-    | 33 | keys | `[actor] -> keys text` (spec/links.md §5 Shown keys); main only |
-    | 34 | grant keys | `[target, keys text, role, opts] -> actor`, opts as row 30's, the actor the keys are of; main only |
+    | 35 | set actor | `[tid, bool] -> []`: makes the thing an actor, or none; main only |
     | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link the link's thing; main only |
     | 38 | end link | `[link] -> []`; main only |
     | 39 | publish dial on | `[[tid*]] -> []`; main only |
@@ -313,6 +312,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 46 | rotate client secret | `[thing] -> secret`; main only |
     | 27 | wait synced | `[scope] -> []`, scope `[0]` all, `[1, tid]` a thing; waits; main only |
     | 29 | redeem | `[link text, joiner] -> tid`; waits; main only |
+    | 33 | wait known | `[tid] -> []`, once the thing can be granted a role (spec/permissions.md §2.4); waits; main only |
 
     A row that waits is a Sub with filter 5, never a Call (a Call naming one is code 11).
 
@@ -332,7 +332,6 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | code | meaning | detail |
     |---|---|---|
     | 1 | unknown thing | `[tid]` |
-    | 2 | unknown keys | `[tid]` |
     | 3 | permission | `[tid, role]` |
     | 4 | type | `[path, text]` |
     | 5 | too large | `[limit]` |

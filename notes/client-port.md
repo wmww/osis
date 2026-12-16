@@ -17,7 +17,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **It stands on an in-memory scratch node** that no call reads. It carries the connection and runs the watches.
 - **One API type**: a separate client crate would duplicate the surface. A build without a store is not built.
 - **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you read there.
-- **Per process**, not per thing: peers, clients, keys, links, forks, policies. A client session gets `Unsupported` for these.
+- **Per process**, not per thing: peers, clients, links, forks, policies. A client session gets `Unsupported` for these.
 - **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `edit_text`, `keep_alive`, opening or making a store, pairing.
 - **Watches**: remote and local callbacks run on one thread, in order of arrival.
 - **Errors**: one `Error` enum on both sides. A transport failure is `Network` from every call; no read answers a default.
@@ -30,7 +30,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Writes** carry a nonce, numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order.
 - **Commits**: a page is cut to what one reply carries. A client's thing gets only the parts it may read.
 - **Backlinks**: a page that reads as last sent sends nothing, since what woke it may be hidden from the client.
-- **Rows that wait** (`wait_synced`, `redeem`) are subscriptions, never calls: the port serves everyone and must not block. They take no timeout; dropping the future ends them.
+- **Rows that wait** (`wait_synced`, `redeem`, `wait_known`) are subscriptions, never calls: the port serves everyone and must not block. They take no timeout; dropping the future ends them.
 - **Decoder limits**: `MAX_WRITE_OPS`.
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
