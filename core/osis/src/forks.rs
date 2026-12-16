@@ -4,7 +4,7 @@
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use osis_base::{Actor, Tid};
+use osis_base::Tid;
 use osis_engine::sides::ForkInfo;
 use osis_schema::core_types::ForkSide;
 
@@ -14,12 +14,12 @@ pub struct ForkId {
     /// The removal's commit, the write in it, and whom it removes.
     commit: osis_base::CommitId,
     op: u32,
-    removed: Actor,
+    holder: Tid,
 }
 
 impl std::fmt::Display for ForkId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}:{}", osis_base::hex::encode(&self.commit.0), self.op, self.removed)
+        write!(f, "{}:{}:{}", osis_base::hex::encode(&self.commit.0), self.op, self.holder.to_uri())
     }
 }
 
@@ -30,13 +30,13 @@ impl std::str::FromStr for ForkId {
         let mut it = s.splitn(3, ':');
         let (c, op, h) = (it.next().ok_or_else(bad)?, it.next().ok_or_else(bad)?, it.next().ok_or_else(bad)?);
         let commit = osis_base::CommitId(osis_base::hex::decode(c).and_then(|b| b.try_into().ok()).ok_or_else(bad)?);
-        Ok(ForkId { commit, op: op.parse().map_err(|_| bad())?, removed: h.parse().map_err(|_| bad())? })
+        Ok(ForkId { commit, op: op.parse().map_err(|_| bad())?, holder: h.parse().map_err(|_| bad())? })
     }
 }
 
-/// A fork this node settles for itself: `author` removed (or lowered) `removed` on `target` in
-/// `commit` without having seen writes of `removed`'s side that make the removal not count, so
-/// `removed` stays unless a node takes `author`'s side. `side` is this node's: taken by default
+/// A fork this node settles for itself: `author` removed (or lowered) `holder` on `target` in
+/// `commit` without having seen writes of `holder`'s side that make the removal not count, so
+/// `holder` stays unless a node takes `author`'s side. `side` is this node's: taken by default
 /// when the fork was found (the side of its own removal, else of whichever write it held first;
 /// holding both first together, none), or by `choose_side` (`chosen`). With none, the thing and
 /// everything it holds a role on are pending here: reading or writing them fails `Pending` until
@@ -49,7 +49,7 @@ pub struct Fork {
     pub id: ForkId,
     pub target: Tid,
     pub author: Tid,
-    pub removed: Actor,
+    pub holder: Tid,
     pub commit: CommitId,
     pub side: Option<ForkSide>,
     pub chosen: bool,
@@ -61,11 +61,13 @@ pub struct Fork {
 const LIST_MAX: usize = 64;
 
 impl Fork {
-    pub(crate) fn of(d: &ForkInfo) -> Fork {
-        let removed = d.holder;
-        let side = d.side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Removed });
+    /// Interim (issues/key-grant-forks-unlisted.md): `None` for a fork over a key's grant,
+    /// until the API names keys.
+    pub(crate) fn of(d: &ForkInfo) -> Option<Fork> {
+        let osis_base::Holder::Thing(holder) = d.holder else { return None };
+        let side = d.side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
         let chosen = d.side.is_some_and(|s| s.chosen);
-        Fork { id: ForkId { commit: d.commit, op: d.op, removed }, target: d.target, author: d.author, removed, commit: CommitId(d.commit), side, chosen }
+        Some(Fork { id: ForkId { commit: d.commit, op: d.op, holder }, target: d.target, author: d.author, holder, commit: CommitId(d.commit), side, chosen })
     }
 }
 
@@ -80,19 +82,19 @@ impl Osis {
         }
         self.locked(|l| {
             let (ds, left) = l.engine().forks(LIST_MAX);
-            let out: Vec<Fork> = ds.iter().filter(|d| l.engine().core.shows_fork(&d.target)).map(Fork::of).collect();
+            let out: Vec<Fork> = ds.iter().filter(|d| l.engine().core.shows_fork(&d.target)).filter_map(Fork::of).collect();
             Ok((out, left))
         })
     }
 
-    /// Takes a side in a fork, for this node, until chosen again: `Author` or `Removed` of a
+    /// Takes a side in a fork, for this node, until chosen again: `Author` or `Holder` of a
     /// removal. Switching may re-read everything the fork touches and is slow on a long
     /// history. `Invalid` when no such removal is held; `Unsupported` on a client with a thing of its own.
     pub fn choose_side(&self, id: ForkId, side: ForkSide) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::CHOOSE_SIDE, (id, side));
         }
-        let ForkId { commit, op, removed } = id;
-        self.locked(|l| Ok(l.engine().choose(commit, op, removed, side == ForkSide::Author)?))
+        let ForkId { commit, op, holder } = id;
+        self.locked(|l| Ok(l.engine().choose(commit, op, osis_base::Holder::Thing(holder), side == ForkSide::Author)?))
     }
 }

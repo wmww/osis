@@ -13,7 +13,7 @@
 //!
 //! One retry rule: a candidate not connected is due again `REDIAL_MS` after its last dial; one
 //! whose connection closed sharing nothing (keep or close) is **quiet**: due only after a change
-//! this node knows of that could make a peer share something (`Opens::changed_end` moved, or a link or locator
+//! this node knows of that could make a peer share something (opens' `changed_at` moved, or a link or locator
 //! followed anew: `Redemptions::follows`), and
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
 //! most once per `REDIAL_MS`. A link or locator followed anew dials at once every hinted and

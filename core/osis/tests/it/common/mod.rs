@@ -257,7 +257,7 @@ pub fn home(db: &Osis) -> Tid {
 /// `from` hands `to` a locator of `t`, which `to` redeems (interim (notes/representation.md Build order): was First entry): a
 /// grant tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {
-    let link = from.engine(|e| e.locator(&t, Vec::new())).expect("a unit");
+    let link = from.engine(|e| e.locator(&t, Vec::new())).unwrap().expect("a unit");
     to.engine(|e| e.follow_locator(&link)).unwrap();
 }
 
@@ -266,8 +266,6 @@ pub fn told(from: &Osis, to: &Osis, t: Tid) {
 /// already.
 pub fn know(db: &Osis, who: Tid) {
     let root = home(db);
-    // granted as one its user showed (spec/permissions.md §2.4)
-    db.engine(|e| e.core.faults.shown.insert(who));
     if who == db.author() || who == root || db.holds(root, who).unwrap() {
         return;
     }
@@ -281,6 +279,13 @@ pub fn deliver(from: &Osis, to: &Osis) {
     for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }
+}
+
+/// `db` grants `holder` `role` on `t` by the keys of it `db` holds, as keys shown by hand
+/// (`Osis::grant_keys`): a harness delivering commits by hand stands in for the holder showing
+/// them, where `db` reads nothing the holder holds a role on.
+pub fn grant_shown(db: &Osis, t: osis::Tid, holder: osis::Tid, role: osis::Role, opts: osis::GrantOpts) -> osis::Result<()> {
+    db.grant_keys(t, &db.keys(holder)?, role, opts).map(drop)
 }
 
 /// Two nodes sharing one home on one clock, commits travelling by `deliver`: `a` makes the home
@@ -304,7 +309,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
         Ok(g)
     })
     .unwrap();
-    a.grant(g, b.node(), osis::Role::Admin, Default::default()).unwrap();
+    grant_shown(&a, g, b.node(), osis::Role::Admin, Default::default()).unwrap();
     let settle_on = |d: &Osis| {
         let root = d.engine(|e| e.tid());
         d.engine(|e| {
@@ -317,7 +322,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     deliver(&a, &b);
     // A hands B G's locator, which B redeems (interim (notes/representation.md Build order): was First entry: a grant handed over
     // is no entry)
-    let link = a.engine(|e| e.locator(&g, Vec::new())).unwrap();
+    let link = a.engine(|e| e.locator(&g, Vec::new())).unwrap().unwrap();
     b.engine(|e| e.follow_locator(&link)).unwrap();
     { let mut w = b.write(); w.hold(b.node(), g).unwrap(); w.commit().unwrap(); }
     settle_on(&b);

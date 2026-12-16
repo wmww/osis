@@ -6,7 +6,7 @@ Spec: spec/sync-store.md §5-§6. Layouts and shape: the module docs of core/syn
 **Principle**: one store of ciphertext per node, every operation one transaction, every change stamped. It shreds what it removes, since a node keeping one unit in a blind store may read others on the same machine.
 
 ## Two parts
-A durable store, and one in memory for ephemeral entries. The blob's class says which. The node log and peer records are the durable part's alone. They are two stores because the engine's open transaction may hold no memory rows.
+A durable store, and one in memory for ephemeral entries. The blob's class says which. Heads, the node log and peer records are the durable part's alone. They are two stores because the engine's open transaction may hold no memory rows.
 
 ## Rows other modules keep
 A module keeps rows on a peer's record under its own tag. They go with the record.
@@ -18,7 +18,7 @@ A commit blob the engine can make from what it holds keeps no bytes here, only i
 When the engine forgets a commit, the node's own entries of its blobs go too, under every unit, with no marker. Lost access is the exception: the entries stay as ciphertext for the access to return.
 
 ## Parked entries
-The store's form of notes/sync.md, Arriving early: the doc of `follow.rs`. An entry that did not open waits for its unit's keys. What an opened one left sealed is the engine's to ask for again (`Engine::redeliver_feed`).
+The store's form of notes/sync.md, Arriving early: the doc of `follow.rs`. An entry that did not open waits for its unit's secrets. One with a sealed section waits for that section's thing to be held or its secrets to grow. A certificate blob of this node's own waits for nothing.
 
 A pending commit's copy stays in the engine only while an entry or a showing source carries it (notes/pending.md).
 
@@ -27,9 +27,9 @@ Only units kept in a blind store have caps (`caps^.0`). Role entries count towar
 
 ## What peers can make it keep
 - A delete of something not held writes nothing, so deletion markers never outnumber what was held.
-- The store judges no stamp: its caller says whether one is taken, by the roster held as the entry enters.
+- **Stamp verdicts**: a stamp is checked once, where the entry enters, and the key it was checked under is kept. It counts only while the head has that key.
 - A peer's stamp that does not verify replaces none held.
-- Entries a reader pulls are kept with no bound per peer.
+- Entries a reader pulls are kept with no bound per peer. Deposits have a budget (notes/sync-deposits.md).
 
 ## A reader's store
-It keeps a writer's blob as it came, and passes that on. It encrypts afresh only where spec/keys.md §10 requires.
+It keeps a writer's blob as it came, and passes that on. It encrypts afresh only where spec/crypto.md §4 requires.

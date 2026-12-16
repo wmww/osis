@@ -16,17 +16,6 @@ pub struct HeldBody {
     pub value: Option<osis_base::Value>,
 }
 
-/// What a node holds of a thing's secrets (`Engine::secrets_held`).
-#[doc(hidden)]
-#[derive(Default)]
-pub struct SecretsHeld {
-    pub keys: BTreeSet<osis_base::KeyId>,
-    pub roles: BTreeSet<osis_base::KeyId>,
-    /// Those that open content.
-    pub reads: Vec<osis_crypto::Secret32>,
-    pub opens: Vec<osis_crypto::Secret32>,
-}
-
 /// The family of local key `k`: up to its first `/`, else 3 bytes (`Engine::local_census`,
 /// `Engine::rows`).
 pub(crate) fn family(k: &[u8]) -> &[u8] {
@@ -114,6 +103,19 @@ impl Engine {
         Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
+    /// Every read key and every other roles secret this node opened, of any thing (tests).
+    #[doc(hidden)]
+    pub fn secrets_held(&self) -> (Vec<osis_crypto::ReadKey>, Vec<osis_crypto::Secret32>) {
+        let (mut keys, mut roles) = (Vec::new(), Vec::new());
+        for (_, s) in self.core.ix.opened.iter() {
+            match s {
+                crate::keys::Secret::Key(k, _) => keys.push(k.clone()),
+                crate::keys::Secret::Roles(s, _) => roles.push(s.clone()),
+            }
+        }
+        (keys, roles)
+    }
+
     /// The roles secret of the key this node writes `t` under, by which it seals the path it states
     /// (tests).
     #[doc(hidden)]
@@ -125,36 +127,6 @@ impl Engine {
     #[doc(hidden)]
     pub fn opens(&self, t: &Tid, k: &osis_base::KeyId) -> bool {
         self.judged(|st| st.read_key(t, k).is_some())
-    }
-
-    /// The keys of `t` this node holds a secret of, one it opens alone and one it has a roles secret of
-    /// alone apart, and every secret a wrap under them opens by.
-    #[doc(hidden)]
-    pub fn secrets_held(&self, t: &Tid) -> SecretsHeld {
-        use crate::keys::Secret;
-        self.judged(|st| {
-            let mut out = SecretsHeld::default();
-            for (id, s) in st.opened(t) {
-                match s {
-                    Secret::Key(k, _) => {
-                        out.keys.insert(id);
-                        out.reads.push(k.secret().clone());
-                        out.opens.extend([k.secret().clone(), k.roles_secret()]);
-                    }
-                    Secret::Roles(r, _) => {
-                        out.roles.insert(id);
-                        out.opens.push(r.clone());
-                    }
-                }
-            }
-            for (id, (_, k)) in st.derived_keys(t).iter() {
-                if out.keys.insert(*id) {
-                    out.reads.push(k.secret().clone());
-                    out.opens.extend([k.secret().clone(), k.roles_secret()]);
-                }
-            }
-            out
-        })
     }
 
     /// How this node stands to `t`'s keys: how many are current, how many of those it opens, whether it owes

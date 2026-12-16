@@ -740,8 +740,8 @@ impl Over {
         if held[0] != held[1] {
             next.push(([both.clone(), both], *junk));
         } else if next.is_empty() || *junk < self.junk && self.reads.iter().all(|(x, by)| (0..2).all(|n| self.step(n, &held[n], *x, by).is_none())) {
-            for n in 0..2 {
-                let w = self.world(n, &held[n]);
+            for (n, held) in held.iter().enumerate() {
+                let w = self.world(n, held);
                 for (x, by) in self.reads {
                     let keys = &w[&tid(*x)];
                     if keys.current().is_empty() || keys.current().iter().any(|k| by.iter().any(|m| !keys.boxes.get(k).is_some_and(|b| b.iter().any(|b| b.0 == thing(*m))))) {
@@ -768,6 +768,7 @@ impl Over {
 #[test]
 fn what_a_forked_actor_reads_has_keys_per_side() {
     const ONE: &[(u8, &[u8])] = &[(1, &[M])];
+    #[allow(clippy::type_complexity)]
     let worlds: [(&str, &[(u8, &[u8])], bool, usize); 5] = [("one", ONE, false, 0), ("two", &[(1, &[M]), (2, &[1])], false, 0), ("ring", &[(1, &[M, 2]), (2, &[M, 1])], false, 0), ("no record", ONE, true, 0), ("hostile", ONE, false, 2)];
     for (name, reads, blind, junk) in worlds {
         let over = |own| Over { reads, blind, junk, own }.walk();

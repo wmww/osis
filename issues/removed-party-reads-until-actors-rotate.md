@@ -10,7 +10,7 @@ Alice, an admin, removes Bob from a thing or an actor. The removal and the new k
 
 ## When there is one
 1. **A removal further down.** Bob is in Team, Team reads Company, Company reads a document. Team's admin removes Bob and gives Team a new key, but may not write Company. Company's key is still sealed to Team's old key, which Bob has. Writers of the document that know of the removal still write under a key Bob can reach.
-2. **An end that brings no key**: a reader leaves by itself, an actor with a role is destroyed, or a timed role runs out. Those wait for a writer of the thing.
+2. **An end that brings no key**: a reader leaves by itself, an actor with a role is destroyed, or a timed role runs out. Those wait for a writer of the thing; a timed admin's for an admin, as no writer may end it, and meanwhile everyone writes under keys it opens.
 3. **A ring** (things that read each other): also while a writer that has not heard seals to an old key (`KRC_cycle_race`).
 4. **Nobody to tell.** Carol was the only member of Team that ever took a document up. Once she is removed, no node has both Team and the document, so the document's other readers never learn of Team's new key.
 

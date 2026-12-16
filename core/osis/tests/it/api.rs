@@ -391,7 +391,7 @@ fn tree_in_one_commit() {
     // b reads x, and so y and z by derived epochs, and holds them: content of a thing outside the
     // node closure waits (spec/commits.md §4 Outside the node closure)
     deliver(&b, &a);
-    a.grant(x, b.author(), Role::Read, Default::default()).unwrap();
+    crate::common::grant_shown(&a, x, b.author(), Role::Read, Default::default()).unwrap();
     commit_with(&b, |w| [x, y, z].into_iter().try_for_each(|t| w.hold(crate::common::home(&b), t)));
     deliver(&a, &b);
     // a hand delivery carries nothing (no entry in b's store, spec/commits.md §4 Pending
@@ -399,7 +399,7 @@ fn tree_in_one_commit() {
     // delivery again brings it
     deliver(&a, &b);
     for (i, t) in [x, y, z].into_iter().enumerate() {
-        assert_eq!(b.engine(|e| e.roster(&t)).get(&[crate::common::home(&a), x, y][i].into()).map(|e| e.role), Some(Role::Admin), "its mint admin");
+        assert_eq!(b.engine(|e| e.roster(&t)).get(&[crate::common::home(&a), x, y][i]).map(|e| e.role), Some(Role::Admin), "its mint admin");
         assert!(b.created(t).unwrap().is_some());
         assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(i as i64)));
     }
@@ -964,17 +964,17 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     let opts = |reads| osis::GrantOpts { reads, ..Default::default() };
     db.set_actor(n, true).unwrap();
     db.grant(g, n, Role::Read, opts(osis::Reads::FromNow)).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "granted from now");
+    assert!(db.grants(g).unwrap()[&n].from_now, "granted from now");
     db.grant(g, n, Role::Write, Default::default()).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "a raise by default keeps it");
+    assert!(db.grants(g).unwrap()[&n].from_now, "a raise by default keeps it");
     db.grant(g, n, Role::Write, opts(osis::Reads::FromNow)).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "a grant saying so keeps it");
+    assert!(db.grants(g).unwrap()[&n].from_now, "a grant saying so keeps it");
     db.set_role(g, n, Some(Role::Admin), Default::default()).unwrap();
-    assert!(db.grants(g).unwrap()[&n.into()].from_now, "set_role raising keeps it");
+    assert!(db.grants(g).unwrap()[&n].from_now, "set_role raising keeps it");
     db.grant(g, n, Role::Admin, opts(osis::Reads::All)).unwrap();
-    assert!(!db.grants(g).unwrap()[&n.into()].from_now, "Reads::All shows everything");
+    assert!(!db.grants(g).unwrap()[&n].from_now, "Reads::All shows everything");
     db.grant(g, n, Role::Admin, Default::default()).unwrap();
-    assert!(!db.grants(g).unwrap()[&n.into()].from_now, "kept: everything");
+    assert!(!db.grants(g).unwrap()[&n].from_now, "kept: everything");
     assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "a holder reading what came before");
 }
 
@@ -1046,9 +1046,7 @@ fn a_failed_add_client_minted_nothing() {
         let store = osis::internals::faulty_store(faults.clone());
         let c = clock();
         let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
-        // the things whose creation is held
-        let things = |db: &Osis| with_engine(db, |e| e.commit_ids().iter().filter_map(|c| e.header(c)).flat_map(|h| h.aspects.iter().filter(|a| a.ak.as_str() == "created.0").map(|a| a.tid).collect::<Vec<_>>()).collect::<std::collections::BTreeSet<_>>().len());
-        let before = things(&db);
+        let before = with_engine(&db, |e| e.held_things().len());
         faults.at(n, Fault::Fail);
         let r = db.add_client(db.node(), None).map(|(t, _)| t);
         if faults.writes() <= n {
@@ -1061,7 +1059,7 @@ fn a_failed_add_client_minted_nothing() {
         osis::internals::power_cut(&store);
         let db = osis::internals::open(cfg(1, store, &c)).unwrap();
         let clients: Vec<osis::Tid> = db.clients().unwrap().into_iter().map(|c| c.thing).collect();
-        let held = things(&db);
+        let held = with_engine(&db, |e| e.held_things().len());
         match r {
             Ok(t) => assert_eq!((clients, held), (vec![t], before + 1), "write {n}: Ok, landed"),
             Err(_) => assert_eq!((clients, held), (vec![], before), "write {n}: Storage, nothing minted"),

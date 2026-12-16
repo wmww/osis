@@ -23,7 +23,7 @@ pub mod method {
     pub const ASPECTS: u64 = 2;
     /// `[tid] -> bool`
     pub const HAS_CONTENT: u64 = 3;
-    /// `[tid] -> [[actor, role, Opt(until), retain_copy, may_grant, from_now]*]`
+    /// `[tid] -> [[holder, role, Opt(until), retain_copy, may_grant, from_now]*]`
     pub const GRANTS: u64 = 6;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
@@ -50,8 +50,8 @@ pub mod method {
     /// `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`: for a client's thing, the things
     /// it may read and the connections with one of them open.
     pub const STATUS: u64 = 21;
-    /// `[tid] -> [[actor, kind, role, Opt(until), [through*]]*]`
-    pub const ACTORS: u64 = 22;
+    /// `[tid] -> [[thing, kind, role, Opt(until), [through*]]*]`
+    pub const HOLDERS: u64 = 22;
 
     /// `[address, query] -> page` (`writes`, `fired`, `versions`): at most what fits the Call's
     /// `max_reply`, `more` set when it cut the page.
@@ -70,12 +70,16 @@ pub mod method {
     pub const RETAINED_COPIES: u64 = 26;
     /// `[tid] -> []` (`drop_retained_copy`)
     pub const DROP_RETAINED_COPY: u64 = 28;
-    /// `[target, grantee, role, opts] -> []` (`grant`)
+    /// `[target, holder, role, opts] -> []` (`grant`)
     pub const GRANT: u64 = 30;
-    /// `[target, actor, Opt(role), opts] -> []` (`set_role`)
+    /// `[target, holder, Opt(role), opts] -> []` (`set_role`)
     pub const SET_ROLE: u64 = 31;
-    /// `[actor, target, opts] -> []` (`leave`)
+    /// `[holder, target, opts] -> []` (`leave`)
     pub const LEAVE: u64 = 32;
+    /// `[tid] -> keys text` (`keys`)
+    pub const KEYS: u64 = 33;
+    /// `[target, keys text, role, opts] -> tid` (`grant_keys`)
+    pub const GRANT_KEYS: u64 = 34;
     /// `[tid, bool] -> []` (`set_actor`)
     pub const SET_ACTOR: u64 = 35;
     /// `[] -> [link info*]` (`links`)
@@ -105,15 +109,13 @@ pub mod method {
     pub const WAIT_SYNCED: u64 = 27;
     /// `[link text, joiner] -> tid` (`redeem`)
     pub const REDEEM: u64 = 29;
-    /// `[tid] -> []` (`wait_known`)
-    pub const WAIT_KNOWN: u64 = 33;
 
     /// Whether a client session may call `m`: a row on things the acting thing may read, or on its own
     /// roles (`leave`, of the acting thing's own grants alone). The others carry the node's own state
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        m <= REDO_TARGET || matches!(m, SETTLE | NOW | STATUS | ACTORS | LISTING | LISTED_COMMIT | HOLDS | RETAINED_COPIES | LEAVE)
+        m <= REDO_TARGET || matches!(m, SETTLE | NOW | STATUS | HOLDERS | LISTING | LISTED_COMMIT | HOLDS | RETAINED_COPIES | LEAVE)
     }
 }
 

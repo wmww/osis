@@ -75,7 +75,7 @@ fn world(deep: bool) -> (World, Tid, Tid) {
     let a = actor(&mut w);
     let o = deep.then(|| {
         let o = actor(&mut w);
-        w.write(X, |e| e.grant(&o, a, &grant(Role::Write))).unwrap();
+        w.write(X, |e| e.grant(&o, &a, &grant(Role::Write))).unwrap();
         o
     });
     give(&mut w, X, a, K, Role::Write);

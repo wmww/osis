@@ -35,7 +35,6 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
 - **Content commit**: no delta on a role aspect (spec/data-model.md §9).
 - **Role commit**: deltas on role aspects only.
   - No delta of a role commit has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
-  - A role commit with no part is a **statement**: it writes nothing and shows that the things of its path are used on its thing (spec/sync-judgement.md §2 Logs). Any other commit with no aspect is bad input.
   - A role commit writes **one thing**. Role changes on several things are several commits, made together in one transaction at the writer and arriving one by one; each stands without the others. A node holding only some of them reads the roles those give.
   - It carries any number of grant writes, each judged alone (spec/validity.md §1), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
   - **Basis**: it names role commits of its thing that its writer held: those valid in the writer's reading, and resting on ends that all stand there, that no other such commit's basis reaches.
@@ -111,7 +110,7 @@ A commit is **pending**, not applied and counted as not received, while it canno
   - its `ts` is more than `MAX_DRIFT` ahead (spec/crdt.md §2.2);
   - a header list given by link is not resolved;
   - it is unjudgeable (Unjudgeable);
-  - it is a role commit that lacks a commit its basis names, or one it holds beside (§2 Basis);
+  - it is a role commit that lacks one its basis names, or one it holds beside (§2 Basis): a name of a commit held that is no role commit of its thing is of one lacking;
   - it is set aside (Set aside).
 - It is judged again exactly when an input of what keeps it pending moves (Apply, Judged again): what it awaits arriving or becoming known, the clock reaching its `ts` less `MAX_DRIFT` or a delta's expiry, what is gone on a thing it writes, or the node's store being opened (an upgrade may read a parked one; one set aside is judged again only then).
 - A pending commit is as if it had not arrived: a deletion decided meanwhile stands, and the deleted body counts as never received (spec/history.md §10) until fetched again. Each part of it past its expiry goes as a waiting part past its expiry (spec/history.md §9).

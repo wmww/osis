@@ -52,7 +52,7 @@ fn what_waits_for_its_thing_goes_when_purged_or_expired() {
 // and what it was granted on, is written and judged as before by whoever has another way.
 #[test]
 fn what_was_minted_with_a_destroyed_thing_lives_on() {
-    let made = [A.mints("team").its_writers_alone().an_actor(), A.grants(THING, Role::Read).on("team"), A.grants(B, Role::Write).on("team"), A.mints("child").under("team"), A.grants(THING, Role::Write).on("child")];
+    let made = [A.mints("team").its_makers().an_actor(), A.grants(THING, Role::Read).on("team"), A.grants(B, Role::Write).on("team"), A.mints("child").under("team"), A.grants(THING, Role::Write).on("child")];
     let h = play(&[&made[..], &[B.sets("before").on("child"), wait(MINUTE), A.destroys("team"), wait(60 * DAY), C.sets("after").on("child")]].concat());
     check(&h, |n| assert_eq!(n.read_on("child").as_deref(), Some("after")));
 }

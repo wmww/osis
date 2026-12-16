@@ -23,9 +23,9 @@ A durable mark beside each entry, set when a source shows or reports it.
 A wait on a thing runs to the caller's timeout while some other node may hold a unit carrying it and is not connected.
 
 ## Stranded
-The engine says whether this node can read what it should. It counts as stranded once a pass begun after that was first judged has ended, and not while a commit that was shown without its boxes is still asked for. Nothing is sent about it: every writer sees in the roster who lacks a box.
+The engine says whether this node can read what it should. It counts as stranded once a pass begun after that was first judged has ended.
 
 ## Self-removals
-A node that removed itself keeps syncing until the removal is out (spec/keys.md §12). Other nodes of the same account leave by the same commit, and are waited for until each holds it: those who stay no longer share with them, so only a leaver can tell another.
+A node that removed itself keeps syncing until the removal is out (spec/keys.md §15). Other nodes of the same account leave by the same commit, and are waited for until each holds it: those who stay no longer share with them, so only a leaver can tell another.
 
 Costs: a store's count of lacking entries is taken again whole at each change (issues/derived-state-recomputed.md).

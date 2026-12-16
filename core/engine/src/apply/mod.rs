@@ -885,11 +885,15 @@ pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &Creatio
     matches!(commit_key(core, h, author), Ok(None)).then_some(Reason::MissingChain(h.author))
 }
 
-/// The first role commit that role commit `h` names and this node does not hold: `h` waits for it.
+/// The first role commit of its thing that role commit `h` names and this node does not hold: `h` waits for it.
 /// Invariant: whoever holds a key record holds every removal its writer held (spec/commits.md §2
 /// Basis).
+/// Invariant: a name of any other commit is of none held, wherever that one is held: else who holds both things takes
+/// `h` and rests its own on it, and those reach nobody who holds this one alone, a removal among them.
 pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header) -> Option<CommitId> {
-    h.role.as_ref().and_then(|r| core.basis_lacks(r).first().copied())
+    let t = h.aspects.first()?.tid;
+    let of_t = |c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.header.role.is_some() && m.view.aspects.first().is_some_and(|a| a.tid == t));
+    h.role.as_ref()?.names().find(|c| !of_t(c)).copied()
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record

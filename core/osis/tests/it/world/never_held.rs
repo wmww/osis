@@ -2,9 +2,9 @@
 //! holds, opens and is served nothing a node that never had it would.
 
 use super::World;
-use osis::internals::base::{BlobId, KeyId};
+use osis::internals::base::BlobId;
 use osis::internals::engine::sync::Unit;
-use osis::{Actor, Role, Tid};
+use osis::{Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a node holds of a thing, as the check compares it: every part a node that never had a
@@ -16,13 +16,13 @@ pub struct Held {
     pub entries: [BTreeSet<BlobId>; 2],
     /// Of them, those its own secrets of the thing open.
     pub opened: BTreeSet<BlobId>,
-    /// The thing's keys it holds, and those it holds the roles secret of alone (which opens the
-    /// rosters a unit carries, and no content).
-    pub secrets: (BTreeSet<KeyId>, BTreeSet<KeyId>),
+    /// The thing's epochs it holds a secret of, per role, and those it holds anything opening
+    /// under (a roles secret alone).
+    pub secrets: BTreeMap<Role, (Vec<osis::internals::crypto::Epoch>, Vec<osis::internals::crypto::Epoch>)>,
     /// The commits its engine holds with a part on the thing.
     pub commits: BTreeSet<osis::internals::RawCommitId>,
-    /// Who holds a role on it, as the node lists them (`Osis::actors`).
-    pub actors: Vec<(Actor, Role, Vec<Tid>)>,
+    /// Its holders as the node lists them (`holders`), each holder named with its role.
+    pub holders: Vec<(Tid, Role, Vec<Tid>)>,
 }
 
 impl World {
@@ -31,16 +31,27 @@ impl World {
     pub fn held_of(&self, i: usize, t: Tid, rename: &[(Tid, Tid)]) -> Held {
         let db = self.db(i);
         let entries = [Unit::thing(t), Unit::kept(t)].map(|u| osis::internals::held_entries(db, &u).unwrap().into_iter().map(|(b, _)| b).collect());
-        let secrets = osis::internals::with_engine(db, |e| e.secrets_held(&t));
+        let epochs = osis::internals::with_engine(db, |e| e.epochs(&t));
+        let opening: Vec<osis::internals::Secret32> = epochs.as_ref().map(|e| e.opening().into_iter().map(|(_, s)| s).collect()).unwrap_or_default();
         let wraps: Vec<_> = [Unit::thing(t), Unit::kept(t)].iter().flat_map(|u| osis::internals::held_entries(db, u).unwrap()).collect();
-        // a role entry's wrap is open, so anyone holding the entry reads it
-        let opened = wraps.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(&secrets.opens, b, w).is_some()).map(|(b, _)| *b).collect();
+        let opened = wraps.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(&opening, b, w).is_some()).map(|(b, _)| *b).collect();
+        let secrets = epochs
+            .map(|e| {
+                [Role::Sync, Role::Read, Role::Write, Role::Admin]
+                    .iter()
+                    .map(|r| {
+                        let re = e.role(*r);
+                        (*r, (re.held_newest_first().into_iter().map(|(x, _)| x).collect(), re.opening_newest_first().into_iter().map(|(x, _)| x).collect()))
+                    })
+                    .filter(|(_, (a, b)): &(Role, (Vec<_>, Vec<_>))| !a.is_empty() || !b.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
         let commits = osis::internals::with_engine(db, |e| e.core.st.on_thing(&t).collect());
         let name = |x: Tid| rename.iter().find(|(from, _)| *from == x).map_or(x, |(_, to)| *to);
-        let who = |a: Actor| a.thing().map_or(a, |x| name(x).into());
-        let mut actors: Vec<(Actor, Role, Vec<Tid>)> = db.actors(t).unwrap_or_default().into_iter().map(|h| (who(h.actor), h.role, h.through.into_iter().map(name).collect())).collect();
-        actors.sort();
-        Held { entries, opened, secrets: (secrets.keys, secrets.roles), commits, actors }
+        let mut holders: Vec<(Tid, Role, Vec<Tid>)> = db.holders(t).unwrap_or_default().into_iter().map(|h| (name(h.thing), h.role, h.through.into_iter().map(name).collect())).collect();
+        holders.sort();
+        Held { entries, opened, secrets, commits, holders }
     }
 
     /// Principle "Removed is never held": once the world is quiet, each node that lost a role on a
@@ -169,8 +180,8 @@ impl World {
         for c in b.commits.difference(&a.commits) {
             out.push(format!("  commit held fewer: {}", describe(x, c)));
         }
-        if a.actors != b.actors {
-            out.push(format!("  actors: {:?} against {:?}", a.actors, b.actors));
+        if a.holders != b.holders {
+            out.push(format!("  holders: {:?} against {:?}", a.holders, b.holders));
         }
         out.join("\n")
     }

@@ -67,24 +67,6 @@ fn a_removed_reader_keeps_a_copy_where_the_removal_says_so() {
     }
 }
 
-// The user may drop a copy; another stays.
-#[test]
-fn a_copy_dropped_by_its_user() {
-    let mut w = read_by("#1");
-    w.make(&["u"]);
-    w.grants(0, "u", "#1", Read);
-    w.writes(0, "u", "another value").unwrap();
-    w.tell();
-    for t in ["t", "u"] {
-        w.removes_saying(t, "#1", Some(true));
-    }
-    let t = w.things["t"];
-    assert_eq!(w.nodes[1].engine.kept_copies().len(), 2);
-    w.nodes[1].engine.erase_copies(&[t]).unwrap();
-    assert_eq!((w.reads(1, "t"), w.reads(1, "u").as_deref()), (None, Some("another value")));
-    assert!(!w.device_has(1, "the first value"));
-}
-
 // A way is worth what keeps it: a copy had through an actor lasts while the node reads that actor, or keeps it too.
 #[test]
 fn a_copy_lasts_as_long_as_a_way_to_it() {

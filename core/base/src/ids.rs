@@ -137,34 +137,6 @@ impl Actor {
     }
 }
 
-const KEY_ACTOR: &str = "osis://key/";
-
-/// A thing as its URI, a key actor as `osis://key/` and its ID.
-impl fmt::Display for Actor {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Actor::Thing(t) => f.write_str(&t.to_uri()),
-            Actor::Key(k) => write!(f, "{KEY_ACTOR}{}", crate::base64url::encode(&k.0)),
-        }
-    }
-}
-
-impl std::str::FromStr for Actor {
-    type Err = TidParseError;
-    fn from_str(s: &str) -> Result<Actor, TidParseError> {
-        match s.strip_prefix(KEY_ACTOR) {
-            Some(k) => crate::base64url::decode(k).and_then(|b| b.try_into().ok()).map(|b| Actor::Key(KeyActorId(b))).ok_or(TidParseError),
-            None => Tid::parse(s).map(Actor::Thing),
-        }
-    }
-}
-
-impl PartialEq<Tid> for Actor {
-    fn eq(&self, t: &Tid) -> bool {
-        self.thing() == Some(*t)
-    }
-}
-
 impl From<Tid> for Actor {
     fn from(t: Tid) -> Actor {
         Actor::Thing(t)

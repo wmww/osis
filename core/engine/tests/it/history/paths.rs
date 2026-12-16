@@ -6,7 +6,7 @@ use Role::*;
 
 /// "box", `A`'s alone, which THING writes: so `B` and `C` do, through it.
 fn boxed() -> Vec<Step> {
-    vec![A.mints("box").its_writers_alone(), A.grants(THING, Write).on("box"), A.sets("old").on("box"), B.adds("seen").on("box")]
+    vec![A.mints("box").its_makers(), A.grants(THING, Write).on("box"), A.sets("old").on("box"), B.adds("seen").on("box")]
 }
 
 fn then(steps: &[Step]) -> Played {
@@ -56,7 +56,7 @@ fn a_witness_vouches_by_whatever_path_it_has_left() {
 // nothing before it in question, heard or not; nothing gives it one again.
 #[test]
 fn a_thing_closed_gives_no_role_from_then_on() {
-    let team = [A.mints("team").its_writers_alone().an_actor(), A.grants(B, Write).on("team"), A.grants(THING, Read).on("team"), A.mints("box").its_writers_alone(), A.grants(THING, Read).on("box"), A.grants("team", Write).on("box")];
+    let team = [A.mints("team").its_makers().an_actor(), A.grants(B, Write).on("team"), A.grants(THING, Read).on("team"), A.mints("box").its_makers(), A.grants(THING, Read).on("box"), A.grants("team", Write).on("box")];
     for close in [A.unmakes("team"), A.destroys("team")] {
         let h = play(&[&team[..], &[apart(B), B.adds("before").on("box"), close.clone(), B.adds("after").on("box"), meet()]].concat());
         check(&h, |n| assert_eq!(n.tags_on("box"), ["before"]));
@@ -98,7 +98,7 @@ fn one_who_may_grant() {
 fn a_commit_through_two_holders() {
     let made = ["left", "right"].into_iter().flat_map(|g| {
         let t = format!("{g} box");
-        [A.mints(g).its_writers_alone().an_actor(), A.grants(B, Write).on(g), A.grants(THING, Read).on(g), A.mints(&t).under(g), A.grants(THING, Read).on(&t), A.sets(&format!("old {g}")).on(&t)]
+        [A.mints(g).its_makers().an_actor(), A.grants(B, Write).on(g), A.grants(THING, Read).on(g), A.mints(&t).under(g), A.grants(THING, Read).on(&t), A.sets(&format!("old {g}")).on(&t)]
     });
     let both = B.sets("here").on("left box").with(B.sets("there").on("right box"));
     let steps: Vec<Step> = made.chain([apart(B), both, A.removes(B).on("left"), meet()]).collect();

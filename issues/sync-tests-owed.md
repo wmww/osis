@@ -8,14 +8,15 @@ How sync is tested: notes/sync-test-harness.md. The old sync's issues and tests 
 ## Security, on a recording world
 - A node keeping a thing in a blind store never holds in clear a value, key, secret or writer's identity, live or overwritten.
 - After a purge, or a dropped blob, the forensic attack finds nothing at a reader that was away, nor after a crash at any write of the forgetting.
-- After a node is removed from an account, outside readers keep its writes, and a stamp it makes after is taken by no store.
+- After a node is removed from an account, outside readers keep its writes, and its deposit under the old head is refused.
 
 ## Scenarios
 Convergence:
 - A judgement staged while a fetch is out: a body is not deleted by a node still fetching what covers it, and one killed by a write the holder lacks stays until the cover is there.
 - Deleter and holder judge a part differently: no endless loop of delete and log again.
 - A body held only by readers comes back with its chunks, tree nodes and pages.
-- A delete on partial evidence would lose a write (a lowering not yet arrived): only tested on a fake ground.
+- A deposit whose parts a held snapshot carries is not promoted.
+- A delete or promotion on partial evidence would lose a write (a lowering not yet arrived): only tested on a fake ground.
 
 Hostile parties:
 - A blind store that refuses every role entry, says it is full, or lies in its own log, through a removal, a rotation and a new grant.

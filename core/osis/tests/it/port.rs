@@ -134,7 +134,7 @@ fn a_thin_client_leaves_its_own_role() {
     let node = w.a.node();
     assert!(matches!(cl.leave(node, w.t, Default::default()), Err(Error::Permission { tid, .. }) if tid == node));
     cl.leave(cl.author(), w.t, Default::default()).unwrap();
-    assert!(!w.a.grants(w.t).unwrap().contains_key(&w.client.into()), "the grant ended");
+    assert!(!w.a.grants(w.t).unwrap().contains_key(&w.client), "the grant ended");
     assert_eq!(cl.at(w.t, v()).get().unwrap(), None, "hidden from the client now");
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
@@ -748,7 +748,7 @@ fn a_grants_watch_through_a_thin_client() {
     cl.settle();
     assert_eq!(notifies(), 1);
     let now = seen.try_recv().unwrap().unwrap();
-    assert!(now.contains_key(&other.into()));
+    assert!(now.contains_key(&other));
     assert_eq!(now, w.a.grants(w.t).unwrap());
     for rx in [&hid, &unknown] {
         assert_eq!(rx.try_recv().unwrap().unwrap(), osis::Grants::new());
@@ -957,14 +957,16 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(cl.backlinks(t, &q).unwrap(), page);
     assert_eq!(pages.try_recv().unwrap(), page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
-    // an actor known here: a client's thing
+    // a holder with keys here: a client's thing
     let (x, secret) = cl.add_client(cl.node(), None).unwrap();
     assert_eq!(cl.clients().unwrap(), a.clients().unwrap());
     assert_ne!(cl.rotate_client_secret(x).unwrap(), secret);
-    cl.grant(t, x, Role::Read, osis::GrantOpts::default()).unwrap();
-    assert_eq!(a.grants(t).unwrap()[&x.into()].role, Role::Read);
+    let keys = cl.keys(x).unwrap();
+    assert_eq!(keys, a.keys(x).unwrap());
+    assert_eq!(cl.grant_keys(t, &keys, Role::Read, osis::GrantOpts::default()).unwrap(), x);
+    assert_eq!(a.grants(t).unwrap()[&x].role, Role::Read);
     cl.set_role(t, x, None, osis::SetRoleOpts::default()).unwrap();
-    assert!(!a.grants(t).unwrap().contains_key(&x.into()));
+    assert!(!a.grants(t).unwrap().contains_key(&x));
     cl.make_link(t, Role::Read, a.author(), Default::default()).unwrap();
     let links = cl.links().unwrap();
     assert_eq!((links.len(), &links), (1, &a.links().unwrap()));

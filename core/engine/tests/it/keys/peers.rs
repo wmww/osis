@@ -3,7 +3,6 @@
 
 use super::*;
 use osis_crypto::{KeyProof, SeededRng};
-use osis_engine::sync::Proven;
 
 impl World {
     /// What node `i` proves: its key, claiming its node thing then `path`, and by key `keyed`.
@@ -192,6 +191,7 @@ fn a_role_joins_no_two_sides() {
     assert!(!w.nodes[3].engine.forks(usize::MAX).0.is_empty(), "the store holds the fork");
     assert!(role(&w, 0).is_some(), "node 0 made the thing");
     assert_eq!(role(&w, 1), None, "out of the actor on one side, the actor off the thing on the other");
+    w.tell();
 }
 
 // spec/sync-judgement.md §2 The log, spec/history.md §11: a follower of a destroyed actor's log judges it

@@ -216,19 +216,19 @@ fn an_until_passing_tells_tracked_role_reads() {
     deliver(&bob, &alice);
     let g = thing(&alice);
     let until = osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() };
-    alice.grant(g, bob.author(), osis::Role::Read, until).unwrap();
+    crate::common::grant_shown(&alice, g, bob.author(), osis::Role::Read, until).unwrap();
     { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
     let ((_s1, roles, h1), (_s2, holders, h2)) = (tracked(&bob), tracked(&bob));
     assert_eq!(h1.role_on(g).unwrap(), Some(osis::Role::Read));
-    assert!(h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
+    assert!(h2.holders(g).unwrap().iter().any(|x| x.thing == bob.author()));
     net.advance(30_000);
     assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (0, 0), "nothing ended yet");
     net.advance(60_000);
     assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (1, 1), "the until passed");
     assert_eq!(h1.role_on(g).unwrap(), None);
-    assert!(!h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
+    assert!(!h2.holders(g).unwrap().iter().any(|x| x.thing == bob.author()));
 }
 
 // notes/api.md Backlinks: a tracked backlinks page hears a reference to its thing appear, and
@@ -335,11 +335,11 @@ fn tracked_role_reads_follow_their_thing_at_n_and_10n() {
         let (_set, fired_n, h) = tracked(&a);
         for t in &ts {
             assert_eq!(h.role_on(*t).unwrap(), Some(osis::Role::Admin));
-            assert!(!h.actors(*t).unwrap().is_empty());
+            assert!(!h.holders(*t).unwrap().is_empty());
         }
         a.settle();
         costs::take();
-        a.grant(x, other.author(), osis::Role::Read, Default::default()).unwrap();
+        crate::common::grant_shown(&a, x, other.author(), osis::Role::Read, Default::default()).unwrap();
         a.settle();
         let cs = costs::take();
         assert_eq!(fired_n.swap(0, Ordering::SeqCst), 0, "their answers stand");

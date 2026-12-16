@@ -127,23 +127,6 @@ pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::R
     Ok(out)
 }
 
-/// `f` while `to` knows actor `t` as `from` holds it: what a node knows of whom it grants
-/// comes by a thing both hold, for which a harness granting strangers stands in. What nothing at
-/// `to` needs of it after `f` goes.
-pub fn introduced<R>(from: &Osis, t: crate::Tid, to: &Osis, f: impl FnOnce() -> R) -> osis_engine::Result<R> {
-    let shown = from.engine(|e| {
-        let on: std::collections::BTreeSet<_> = e.core.on_thing(&t).collect();
-        let roles = on.into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role)).collect();
-        e.shown(None, &roles)
-    })?;
-    let p = to.engine(|e| e.open_pass());
-    to.engine(|e| e.core.faults.shown.insert(t));
-    let r = to.engine(|e| e.take_shown(&shown)).map(|()| f());
-    to.engine(|e| e.core.faults.shown.remove(&t));
-    to.engine(|e| e.close_pass(p))?;
-    r
-}
-
 /// What a `ReadSet` listens to (its addresses, e.g. `value {tid} {ak} Path([])`, `aspects {tid}`)
 /// and how often the last pass read each: a harness finds a read made twice by one node.
 pub fn read_counts(set: &crate::ReadSet) -> Vec<(String, u32)> {

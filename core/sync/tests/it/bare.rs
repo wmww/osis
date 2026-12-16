@@ -1,4 +1,5 @@
-//! Nothing is answered to a bare name (spec/sync-opens.md §3): a peer that knows only a thing's tid, proving nothing, learns from a
+//! Nothing is answered to a bare name (spec/sync-opens.md §4 What a request is answered,
+//! spec/sync-opens.md What a peer learns): a peer that knows only a thing's tid, proving nothing, learns from a
 //! node holding the thing nothing a random tid would not tell it: not whether the node holds it,
 //! nor any of its activity.
 
@@ -112,7 +113,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
         .collect()
 }
 
-// spec/sync-opens.md §3: a peer proving
+// spec/sync-opens.md §4 (What a request is answered), spec/sync-opens.md What a peer learns: a peer proving
 // nothing that knows T's tid asks a reader of T and a node keeping T in a blind store for a
 // Delete, a Fetch, a Want and a Pull joining T: every answer is the one a
 // random tid gets, also once the public holds a role on T.
@@ -138,7 +139,7 @@ fn a_bare_name_learns_what_a_random_tid_learns() {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
         assert_eq!(mask(&known), mask(&unknown), "node {i} answers T's tid as a random one");
     }
-    w.write(0, |e| e.grant(&s, Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&s, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));

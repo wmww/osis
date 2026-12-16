@@ -160,31 +160,6 @@ impl Core {
 }
 
 impl crate::Engine {
-    /// The node's role on `t` by the grants held, as it may use it on a fork (`State::node_role`).
-    pub fn node_role(&self, t: &Tid) -> Option<Role> {
-        self.judged(|st| st.node_role(t))
-    }
-
-    /// The role `actor`'s grant on `t` gives until a write ends it, every `until` disregarded.
-    pub fn standing_role(&self, t: &Tid, actor: impl Into<Actor>) -> Option<Role> {
-        let g = self.core.timelines().get(t)?.edges_at(None).get(&actor.into(), t).copied()?;
-        (!g.says_retain()).then_some(g.role)
-    }
-
-    /// Whether `t`, a thing this node reads, is no actor.
-    pub fn no_actor(&self, t: &Tid) -> bool {
-        self.judged(|st| st.role_here(t) >= Some(Role::Read) && !st.is_actor(t))
-    }
-
-    /// Whether a thing is an actor this node knows enough of to grant it a role
-    /// (spec/permissions.md §2.4): one it holds, or that holds a role on a thing it holds or follows,
-    /// so that its log comes here as it moves.
-    pub fn grantable(&self, t: &Tid) -> bool {
-        let shown = self.core.faults.shown.contains(t);
-        let comes = |st: &State| st.ix.closure.holds(t) || st.ix.held.named_on(*t).any(|x| (st.ix.closure.holds(x) || st.follows_log(x)) && st.grant_now(x, &Actor::Thing(*t)).is_some());
-        self.judged(|st| (shown || comes(st)) && st.is_actor(t) && crate::flows::grants::actor_keys_held(st, t))
-    }
-
     /// `role` on `t` as this node can use it now (`State::usable`).
     pub fn usable_role(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
         self.judged(|st| st.usable(t, role))

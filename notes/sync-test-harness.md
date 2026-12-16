@@ -1,5 +1,5 @@
 # Sync test harness
-> Summary: The harness osis-sync's tests run on (`tests/it/harness`): product nodes on one thread and one clock, fixtures, faults and lies, scripts, the checks at quiet, tracing.
+> Summary: The harness osis-sync's tests run on (`tests/it/harness`): product nodes on one thread and one clock, fixtures, faults and lies, scripts and shrinking, the reference check, tracing.
 
 The marginal test is cheap: it pays only for the changes it makes to a world someone already built. Everything it runs is the product's sync code.
 
@@ -19,17 +19,17 @@ The sync core does no I/O (`Node::handle(Input) -> Vec<Out>`); `trait Links` car
 - Nodes: `add_node`, `pair(i)`, `add_bare_node`; `write(i, f)`, `engine(i)`, `status(i)`, `store(i)`.
 - Faults: `partition`, `cut`, `heal`, `power_off`, `skew`, `net.loss`, `net.mute`, `disk_fault`. A failed durable write closes the node, which opens again at once.
 - Time: `run` delivers until nothing is due within `horizon_ms` (an hour). `flush` delivers only what is due now: use it for a rule that acts at once. `advance(ms)` is for tests about time.
-- Caps: `RULE_CAP` and `WIDE_CAP` bound one run's deliveries, `WRITE_CAP` what nodes write while the clock stands, `ROUND_CAP` the rounds per step. A hand world may raise `w.cap`.
+- Caps: `RULE_CAP`, `WIDE_CAP` and `STORM_CAP` bound one run's deliveries, `WRITE_CAP` what nodes write while the clock stands, `ROUND_CAP` the rounds per step. A hand world may raise `w.cap`.
 - Each `run` ends with quiet checks (`harness/quiet.rs`): every body that must be held reaches each caught-up reader.
 - A test of one node's duty silences the others sharing it (`Lie::Withhold`), or the first to act hides whether this one would.
 
 ## Scripts
 A hand world plays a `&[Step]` by `play` (`use crate::harness::script::*` names every step); with `OSIS_NODE_TRACE` set each step is printed as it plays. Whether a world fails can move with any byte change (worlds and IDs come from commit bytes): the trigger is constructed, never a seed (notes/principles.md, Never pin a seed).
 
-## The checks at quiet
-`history::check` judges a hand world at quiet: two connected nodes name one shared set, and read alike each thing both read; a node reads no thing it does not hold, and keeps no store entry of a unit it does not sync. Both reading too little is caught only where a test asserts it.
+## The reference check
+`history.rs` judges hand worlds at quiet. Each account has a twin handed every commit. A node reads a thing only as its account's twin reads it, a removed node reads and keeps nothing, and some node holds a body of each value read. A node holding or reading too little is caught only where a test asserts it. A test calling `check` builds its world with `oracle_world`; others pay nothing for the reference.
 
 ## Trace
-`OSIS_SYNC_TRACE=<nodes>[:<only>]` prints, per delivery to a named node, each message decoded and the store entries and commits gained or lost. `<nodes>` is `all` or indices; `<only>` is text a line must hold (`t<k>` is thing k). Decisions with no message of their own are noted through `osis_base::trace`: verdicts, lost access, opens. `members_of` and `view` show who shares a thing and what each node holds of it.
+`OSIS_SYNC_TRACE=<nodes>[:<only>]` prints, per delivery to a named node, each message decoded and the store entries and commits gained or lost. `<nodes>` is `all` or indices; `<only>` is text a line must hold (`t<k>` is thing k). Decisions with no message of their own are noted through `osis_base::trace`: verdicts, lost access, opens. `World::lost_body`, `why_role` and `members_of` explain a missing body, a role and a read.
 
 On a real node in a debug build, `OSIS_NODE_TRACE=all|<only>` on a CLI command or an osis `it` test prints the same lines to stderr. Each step scans held entries, so it is slow.

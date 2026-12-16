@@ -33,6 +33,10 @@ pub enum Lie {
     /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1) and shows none of
     /// them, while it takes them.
     RefuseRoles,
+    /// Declares this class for every unit of a kind it fits that it names or answers (`class` in
+    /// its Units pages, spec/wire.md §11.2: store a kept unit's, stub a thing unit's), whatever it
+    /// holds.
+    Declare(osis_proto::SourceClass),
 }
 
 /// One connection's frames each way.
@@ -84,7 +88,7 @@ impl Liar {
 
     /// The node hears `bytes` on `conn`; `role(S, blob)` says whether an entry is a role entry.
     pub fn heard(&mut self, conn: ConnId, bytes: &[u8], role: &dyn Fn(&UnitName, &BlobId) -> bool) {
-        if !matches!(self.lie, Lie::Full | Lie::RefuseRoles) {
+        if !matches!(self.lie, Lie::Full | Lie::RefuseRoles | Lie::Declare { .. }) {
             return;
         }
         let f = self.conns.entry(conn).or_default();
@@ -118,6 +122,19 @@ impl Liar {
             (Lie::Withhold | Lie::Forget | Lie::RefuseRoles, Msg::PullReply(mut r)) => {
                 r.events = self.log(r.events);
                 vec![Msg::PullReply(r)]
+            }
+            (Lie::Declare(class), Msg::Units { kind, n, round, mut units, more, at }) => {
+                // a unit name's first byte is its kind: 0 a thing unit, 1 a kept unit
+                let fits = |n: &UnitName| match class {
+                    osis_proto::SourceClass::Store => n.0[0] == 1,
+                    osis_proto::SourceClass::Wanted => n.0[0] == 0,
+                    osis_proto::SourceClass::Follower => n.0[0] == 2,
+                    osis_proto::SourceClass::Reader => true,
+                };
+                for c in units.iter_mut().filter(|x| x.class.is_some() && fits(&x.unit)).map(|x| &mut x.class) {
+                    *c = Some(class);
+                }
+                vec![Msg::Units { kind, n, round, units, more, at }]
             }
             (_, m) => vec![m],
         }

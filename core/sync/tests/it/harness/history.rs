@@ -83,7 +83,7 @@ pub(crate) fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_
 /// The node a history write is made by.
 fn writer(s: &Step) -> Option<usize> {
     match s {
-        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) => Some(*i),
+        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) | Step::Redeem(i, _) => Some(*i),
         _ => None,
     }
 }
@@ -126,6 +126,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Unstrong(_, from, k) => strong(w, i, *from, *k, false),
         Step::Pair(_) => Ok(format!("node {}", w.pair(i))),
         Step::Unpair(_, j) => unpair(w, i, *j),
+        Step::Redeem(_, k) => redeem(w, i, *k),
         _ => return String::new(),
     };
     r.unwrap_or_else(|e| format!("refused: {e}"))
@@ -169,6 +170,16 @@ fn holder_tid(w: &World, h: Holder) -> Option<Tid> {
         Holder::Thing(k) => thing(w, k),
         Holder::Public => Some(Tid::PUBLIC),
     }
+}
+
+/// Node `i` redeems a locator of thing `k` for its account (spec/links.md §5 Redeeming a locator): the link
+/// made at an online node where the public reads `k`, its minting node first.
+fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
+    let Some(t) = thing(w, k) else { return Ok("skipped: no such thing".into()) };
+    let minting = w.history.things[k].1;
+    let at = std::iter::once(minting).chain(0..w.len()).find(|&m| m < w.len() && w.online(m) && w.engine(m).public_reads(&t));
+    let Some(link) = at.and_then(|m| w.locator(m, t)) else { return Ok("skipped: the public reads it at no online node".into()) };
+    Ok(format!("{:?}", w.redeem_any(i, &link)))
 }
 
 /// Node `i` mints a thing with its account (`None`) or thing `k` as admin, held there by a

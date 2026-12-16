@@ -58,7 +58,7 @@ fn grant_reader(w: &mut World, t: Tid) -> Tid {
         let x = e.new_thing(&mut m, me);
         e.commit(m).unwrap();
         e.set_actor(&x, true).unwrap();
-        e.grant(&t, x, &grant(Role::Read)).unwrap();
+        e.grant(&t, &x, &grant(Role::Read)).unwrap();
         x
     })
 }

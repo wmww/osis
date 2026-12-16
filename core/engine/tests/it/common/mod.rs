@@ -8,6 +8,8 @@ use osis_engine::peer::{Package, Peer};
 use osis_schema::core_types as ct;
 use osis_schema::{Aspect, StaticSchema};
 
+pub mod ear;
+
 pub const T0: Time = Time(1_700_000_000_000);
 
 pub static TEST: StaticSchema = StaticSchema::new(

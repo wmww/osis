@@ -76,6 +76,25 @@ pub fn check(h: &Played, claim: impl FnMut(&mut Node)) {
     checked(h, claim);
 }
 
+// The control of `Node::holds_none_of`: a node the purge never reached, or whose purge did nothing, fails it.
+#[test]
+fn the_search_finds_what_a_purge_left() {
+    let h = play(&[B.sets("secret"), wait(HOUR), A.purges("secret")]);
+    let given = |n: usize| {
+        let mut node = Node::new(&h, h.made[..n].iter().map(|x| x.pack.clone()).collect());
+        node.peer.clock.set(h.now);
+        node.give(&(0..n).collect::<Vec<_>>());
+        node.settle();
+        node
+    };
+    let mut whole = given(h.made.len());
+    let gone = h.gone(&mut whole, h.now);
+    assert_eq!(gone.len(), 1);
+    whole.holds_none_of(&gone, Way::Live);
+    let mut unpurged = given(h.made.len() - 1);
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unpurged.holds_none_of(&gone, Way::Live))).is_err());
+}
+
 /// `check`, and what the node keeping every body shows.
 fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
     let mut whole = Node::new(h, h.made.iter().map(|x| x.pack.clone()).collect());

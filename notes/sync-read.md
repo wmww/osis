@@ -1,5 +1,5 @@
 # Sync: read
-> Summary: osis-sync's `read` module, which judges every held body under a read unit: why each wait exists, what the own store logs and drops, what goes to other stores, record blobs, pieces and repair, what a node checked of a blob.
+> Summary: osis-sync's `read` module, which judges every held body under a read unit: why each wait exists, what the own store logs and drops, what goes to other stores, certificate blobs, pieces and repair, what a node checked of a blob.
 
 Spec: spec/sync-judgement.md, spec/sync-compaction.md §1. Why the rules are so: notes/sync-convergence.md. The two judgements (`judge::body`, `judge::toward`): the module doc of core/sync/src/read/mod.rs.
 
@@ -18,16 +18,16 @@ Each wait stops a known loop or loss.
 ## Own store
 - **Logs** each body that must be held and has no standing entry: the held blob as it came, else a fresh encryption. One settle logs in commit order, so a removal goes before what was written after it.
 - **Drops** what must not be held. A body judged invalid leaves with no marker.
-- **Stamps**: where this node writes the unit, an entry stands only under its stamp, put on in place.
-- An entry wrapped under a key this node no longer counts (it took the other side of a fork) is no log. It leaves once the body is logged again.
+- **Stamps**: where this node writes the unit, an entry stands only under its stamp, put on in place. The head goes out before any stamp under it, or readers keep the old one.
+- An entry wrapped under an epoch this node no longer counts (it took the other side of a fork) is no log. It leaves once the body is logged again.
 - **Fetching again**: a missing body is taken from the store's own entries, else from a source showing it, else asked of every reader by ID.
 - **Local**: covered parts drop past their keep bound, and a commit is forgotten once nothing names it.
 
 ## Toward other stores
-Deletes are signed along the writer's path, which a store judges by the roster it holds now, so a lowered writer deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid.
+Deletes go by the head's write key only, so a lowered writer's key deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid. A reader that is no writer deposits its own entry, the same blob, so a later stamp makes no duplicate.
 
-## Record blobs
-Creation records travel in two kinds of blob per unit: the thing's own in the clear, those a kept unit's other things need sealed. Of two, the one carrying everything needed the other carries wins, then the lower ID, so readers settle on one. A loser stays until the winner is held: a source may show a winner it never serves. One carrying a record something here awaits is always taken, from this node's own store too: a thing released and reached again has its record there and nowhere else.
+## Certificate blobs
+One record blob per certificate epoch. Of two, the one carrying everything the other carries wins, then the lower ID, so readers settle on one. A loser stays until the winner is held: a source may show a winner it never serves. One carrying a record something here awaits is always taken.
 
 ## Pieces, repair, freed links
 - A piece of a large value is keyed by its blob, not by a link to it.

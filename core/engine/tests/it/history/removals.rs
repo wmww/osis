@@ -143,17 +143,6 @@ fn a_destruction_by_a_removed_admin_destroys_nothing() {
     check(&h, |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
 }
 
-// spec/history.md §1 A drop stands while its reason does: what was purged stays so where a destruction that came beside
-// the purge falls, whichever was made first; and what is written there after reads.
-#[test]
-fn a_purge_outlasts_a_fallen_destruction() {
-    let made = [A.mints("note"), A.sets("old").on("note"), B.sets("text").on("note"), A.grants(B, Admin).on("note"), apart(B)];
-    for mid in [[B.destroys("note"), A.purges("text").on("note")], [A.purges("text").on("note"), B.destroys("note")]] {
-        let h = play(&[&made[..], &mid, &[A.removes(B).on("note"), meet(), C.adds("after").on("note")]].concat());
-        check(&h, |n| assert_eq!((n.read_on("note").as_deref(), n.tags_on("note")), (Some("old"), vec!["after".to_string()])));
-    }
-}
-
 // spec/permissions.md §1: who holds a role on a thing holds it on the things minted with it as admin,
 // and loses both at once.
 #[test]

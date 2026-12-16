@@ -1225,6 +1225,19 @@ fn the_class_a_source_joined_lasts_with_what_it_showed() {
     assert!(!p.b.streams.known().kept(src, &s), "gone with what it showed");
 }
 
+/// S's classes at both sides move to `class` (b's own at a, a's of b), as opens moves them: S leaves
+/// and joins again, its place kept (spec/sync-opens.md §4 Source). Whether b joined it from the
+/// start.
+fn reclass(p: &mut Pair, s: Unit, class: SourceClass) -> bool {
+    p.b.leave(p.now, s);
+    p.a.leave(p.now, s);
+    let pulls = p.sent_by_b(41).len();
+    p.a.join_as(p.now, C, s, Member { class, ..member() });
+    p.b.join_as(p.now, C, s, Member { own: class, ..member() });
+    p.run();
+    p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)]))
+}
+
 // spec/sync-opens.md §5 (Positions: dropped when either side's class of the unit changes): S pulled from a store
 // while kept in one here, and joined again as another class here or there, is joined from the start, whether it
 // left or its record was let go; under the classes it had, from where it stood.

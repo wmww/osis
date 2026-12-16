@@ -384,7 +384,7 @@ impl Redemptions {
                 continue;
             }
             // kept wanted until the join is written: a refused write (what the link's admin wrote) is tried again at the next change of what it read
-            let Some(c) = h.cx.engine.redeem(&link, joiner, link.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
+            let Some(c) = h.cx.engine.redeem(&link, &joiner, link.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
             self.ready.unwant(&k);
             let p = Pending { link, since, joiner, joined: Some(c) };
             let row = p.encode()?;

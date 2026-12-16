@@ -3,7 +3,7 @@
 //! passes end (`Engine::passes_in_flight`); losses are `leave`'s.
 //!
 //! - **Joiner's leave** (spec/links.md §3 Joiner's leave): per thing this node reads, whether it is a link
-//!   this node's account joined whose K's grant on its target ended (`Engine::joined_link_ended`); one
+//!   an own actor joined whose K's grant on its target ended (`Engine::joined_link_ended`); one
 //!   that became so is left (`Engine::leave_link`).
 //! - **Link finalization** (spec/links.md §4 Finalized): per link's thing K whose seed this
 //!   node holds (`Engine::held_links`), the link keys it finalizes now
@@ -25,7 +25,7 @@ use osis_engine::Engine;
 #[derive(Clone)]
 pub struct Life {
     set: SyncsFollow,
-    /// Per thing read: a link its account joined that ended (`joined_link_ended`).
+    /// Per thing read: a link an own actor joined that ended (`joined_link_ended`).
     leaves: Effects<Tid, bool>,
     /// The link's things K whose seed this node holds (`held_links`), as last settled.
     links: Effects<(), Vec<Tid>>,

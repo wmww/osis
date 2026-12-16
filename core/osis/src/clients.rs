@@ -130,7 +130,7 @@ impl Osis {
             w.commit()?;
         }
         for t in self.engine(|x| x.grants_of(&thing)) {
-            self.engine(|x| x.lower(&t, &Lowering { actor: thing.into(), new: None, retain: None }))?;
+            self.engine(|x| x.lower(&t, &Lowering { holder: thing, new: None, retain: None }))?;
         }
         let mut w = self.write();
         w.at(node, ct::CLIENTS).path(p![osis_base::Weak(thing)]).remove()?;

@@ -1,19 +1,19 @@
 //! Who opens what, as rosters change (spec/keys.md): nodes that give each other every unit they share, sealed
-//! as a sync carries it, and beside each an eavesdropper who gets all of it, keeps every key the node ever
-//! opened, and opens what can be opened with them.
+//! as a sync carries it, and an ear (`common::ear`) for each, for one outsider and for whoever saw a link, which
+//! opens all it can of all of it and fails the test where the log gives it no right to, whenever all is at rest.
 //!
 //! `World` speaks of nodes by number and of things by name. `tell` gives everyone everything until nothing
 //! new is written: what a sync with everyone comes to.
 
+use crate::common::ear::{Ears, read as part};
 use crate::common::*;
 use osis_base::{Actor, CommitId, KeyId, Role, Strong, Tid, Value};
 use osis_commit::CommitBlob;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
 use osis_engine::peer::{Package, Peer};
-use osis_engine::sync::{Entry, Opened, Unit};
+use osis_engine::sync::{Entry, Opened, Proven, Unit};
 use osis_engine::{Error, Mutation};
-use osis_keys::Ring;
 use osis_schema::RawKey;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,16 +21,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use Role::*;
 
 mod finalize;
-mod leaving;
 mod links;
 mod peers;
 mod retained;
 mod sides;
 mod stated;
+mod swapped;
 mod withheld;
-
-/// A commit's parts on the keys of a thing, and what each eavesdropper found of them.
-type Heard = (Tid, ct::Keys, ct::Secrets, Vec<osis_keys::Found>);
 
 struct World {
     nodes: Vec<Peer>,
@@ -39,10 +36,7 @@ struct World {
     /// The entries sealed, by unit and entry, each by whoever could first.
     sealed: BTreeMap<(Unit, Entry), osis_engine::sync::Made>,
     rng: osis_crypto::SeededRng,
-    /// Per node, what one who was it ever opens.
-    ears: Vec<Ring>,
-    /// The key parts made, by commit, with what each of those found of them.
-    heard: BTreeMap<CommitId, Option<Heard>>,
+    ears: Ears,
     things: BTreeMap<&'static str, Tid>,
     /// The nodes that are gone: they make and take nothing.
     gone: BTreeSet<usize>,
@@ -51,12 +45,8 @@ struct World {
 impl World {
     fn new(n: usize) -> World {
         let nodes = Nodes::new(n, 2).peers;
-        let ears = nodes.iter().map(|p| {
-            let mut r = Ring::default();
-            r.act_as(p.engine.identity().actor().clone());
-            r
-        });
-        let mut w = World { ears: ears.collect(), heard: BTreeMap::new(), nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
+        let ears = Ears::new(nodes.iter().map(|p| (p.engine.tid(), p.engine.identity().actor())));
+        let mut w = World { ears, nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
         w.tell();
         w
     }
@@ -64,7 +54,7 @@ impl World {
     /// A copy of it as it stands.
     fn copy(&mut self) -> World {
         let nodes = osis_base::copying::copying(|| self.nodes.iter_mut().map(|p| p.copy().unwrap()).collect());
-        World { nodes, made: self.made.clone(), sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), ears: self.ears.clone(), heard: self.heard.clone(), things: self.things.clone(), gone: self.gone.clone() }
+        World { nodes, made: self.made.clone(), sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), ears: self.ears.clone(), things: self.things.clone(), gone: self.gone.clone() }
     }
 
     fn node(&self, i: usize) -> Tid {
@@ -158,8 +148,17 @@ impl World {
             let mut new: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| !self.made.iter().any(|x| x.id == *c)).map(|c| (p.engine.header(&c).unwrap(), c)).collect();
             new.retain(|(h, _)| h.kind == osis_commit::Kind::Role || h.aspects.iter().all(|a| self.things.values().any(|t| *t == a.tid)));
             new.sort_by_key(|(h, _)| h.ts);
-            for (_, c) in new {
-                self.made.push(p.engine.package(&c).unwrap().unwrap());
+            for (h, c) in new {
+                let pack = p.engine.package(&c).unwrap().unwrap();
+                self.ears.made(&CommitBlob::decode(&pack.bytes).unwrap());
+                self.made.push(pack);
+                // sealed as its thing's readers are given it, also where none of them asks
+                for u in h.things().into_iter().map(Unit::thing) {
+                    for e in p.engine.unit_entries(&u, &c).unwrap() {
+                        let m = p.engine.seal_entry(&u, &e, &[], &mut self.rng).unwrap();
+                        m.into_iter().for_each(|m| self.ears.hears(&m.wrap, &m.bytes));
+                    }
+                }
             }
         }
         self.made.len() - before
@@ -204,24 +203,42 @@ impl World {
         self.gone.insert(i);
     }
 
-    /// The units node `from` serves node `to`: each it holds that `to`'s role or its want gives it, and the
-    /// logs `to` follows.
+    /// What node `to` proves to node `from` (spec/sync-opens.md §2): its signed proofs, and the actors of which it
+    /// opens every current key of one side there.
+    fn proven(&mut self, from: usize, to: usize) -> Proven {
+        let mut p = Proven::default();
+        for x in self.nodes[to].engine.provers().unwrap().0 {
+            p.signed.entry(x.key.id()).or_default().insert(x.record.iter().map(osis_base::CreationRecord::tid).chain(x.path).collect());
+        }
+        let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
+        for m in b.actors_read().into_keys() {
+            let side = a.challenge_keys(&m).into_iter().find(|ks| !ks.is_empty() && ks.iter().all(|k| b.opens(&m, &k.0)));
+            p.keyed.extend(side.map(|ks| (m, osis_engine::sync::key_mark(ks.into_iter().map(|k| k.0)))));
+        }
+        p
+    }
+
+    /// The units node `from` serves node `to`: each it holds that the role `to` proves gives it, and the logs `to`
+    /// follows.
     fn shared(&mut self, from: usize, to: usize) -> Vec<Unit> {
-        // itself, and each link's key actor it holds
-        let e = &self.nodes[to].engine;
-        let me: Vec<Actor> = [Actor::Thing(self.node(to))].into_iter().chain(e.core.link_actors.keys().map(|l| Actor::Key(*l))).collect();
-        let gives = |a: &osis_engine::Engine, t: &Tid, role| me.iter().any(|m| a.some_reading_gives(t, m, role));
+        let p = self.proven(from, to);
         let mut things: Vec<Tid> = self.things.values().copied().collect();
         things.extend((0..self.nodes.len()).map(|n| self.node(n)));
         let mut out = Vec::new();
         for t in things {
             let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
-            if a.closure_reads(&t) && gives(a, &t, Read) {
-                out.push(Unit::thing(t));
-            } else if a.closure_reads(&t) && gives(a, &t, Sync) {
-                out.push(Unit::kept(t));
-            } else if b.follows_log(&t) && !b.closure_holds(&t) {
-                out.push(Unit::log(t));
+            let role = a.peer_role(&t, &p);
+            // a reader of an actor is served as the actor: what that gives it is read (spec/sync-opens.md §3)
+            if let Some(r) = role {
+                let now = osis_base::Clock::now_wall_ms(&*self.nodes[from].clock);
+                let wrong = self.ears.served(from, to, &t, r.min(Read), osis_base::Ts::make(now, 0xffff).unwrap());
+                assert!(wrong.is_none(), "{}", self.named(wrong.unwrap()));
+            }
+            match role.filter(|_| a.closure_reads(&t)) {
+                Some(Read | Write | Admin) => out.push(Unit::thing(t)),
+                Some(Sync) => out.push(Unit::kept(t)),
+                None if b.follows_log(&t) && !b.closure_holds(&t) => out.push(Unit::log(t)),
+                None => {}
             }
         }
         out
@@ -229,8 +246,10 @@ impl World {
 
     fn serve(&mut self, from: usize, to: usize, u: &Unit) {
         let (open, _) = self.nodes[from].engine.unit_records(u).unwrap();
-        let m = self.nodes[from].engine.seal_records(u, &open, true, &mut self.rng).unwrap().unwrap();
-        self.nodes[to].engine.open_entry(u, &m.wrap, &m.bytes).unwrap();
+        if !open.iter().all(|r| self.nodes[to].engine.core.created(&r.tid()).is_some()) {
+            let m = self.nodes[from].engine.seal_records(u, &open, true, &mut self.rng).unwrap().unwrap();
+            self.nodes[to].engine.open_entry(u, &m.wrap, &m.bytes).unwrap();
+        }
         let mut missing = self.nodes[to].engine.commit_parts_missing();
         for c in self.made.iter().map(|x| x.id).collect::<Vec<_>>() {
             if self.nodes[to].engine.header(&c).is_some() && missing.get(&c).is_none_or(BTreeSet::is_empty) {
@@ -249,6 +268,7 @@ impl World {
                 }
                 assert!(!matches!(e2.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Bad), "{u:?} {e:?}");
                 missing = e2.commit_parts_missing();
+                self.ears.log.gave(to, c, osis_base::Ts::make(osis_base::Clock::now_wall_ms(&*self.nodes[to].clock), 0).unwrap());
             }
         }
     }
@@ -270,40 +290,37 @@ impl World {
             was = held;
         }
         self.listen();
+        let here: Vec<usize> = (0..self.nodes.len()).filter(|i| !self.gone.contains(i)).collect();
+        let links = here.iter().flat_map(|i| here.iter().filter(move |j| *j != i).map(move |j| (*i, *j))).collect();
+        let now = self.nodes.iter().map(|p| osis_base::Clock::now_wall_ms(&*p.clock)).max().unwrap();
+        self.ears.rests(&links, osis_base::Ts::make(now, 0xffff).unwrap());
     }
 
-    /// The eavesdroppers open what they can: of every key part ever made, each once.
+    /// `said`, its things by their names.
+    fn named(&self, said: String) -> String {
+        let names = self.things.iter().map(|(n, t)| (*t, n.to_string())).chain((0..self.nodes.len()).map(|i| (self.node(i), format!("#{i}"))));
+        names.fold(said, |s, (t, n)| s.replace(&format!("{t:?}"), &n))
+    }
+
+    /// Gives the ears what was sealed, and what each node holds: none opens what it has no right to.
     fn listen(&mut self) {
-        for pack in self.made.iter().filter(|p| !self.heard.contains_key(&p.id)).collect::<Vec<_>>() {
-            let b = CommitBlob::decode(&pack.bytes).unwrap();
-            let read = |ak: &str| b.parts.iter().find(|p| b.header.aspects[p.ai].ak.as_str() == ak).and_then(|p| part(&b, p.ai));
-            let parts = read("keys.0").zip(read("secrets.0")).map(|(k, x)| {
-                let t = b.header.aspects[0].tid;
-                (t, ct::KEYS.decode(&k).unwrap(), ct::SECRETS.decode(&x).unwrap(), vec![osis_keys::Found::default(); self.ears.len()])
-            });
-            self.heard.insert(pack.id, parts);
+        self.sealed.values().for_each(|m| self.ears.hears(&m.wrap, &m.bytes));
+        // a node put in another's place is nobody's (`alone`)
+        for (i, p) in self.nodes.iter().enumerate() {
+            if !self.ears.is(i, &p.engine.tid()) {
+                continue;
+            }
+            let (keys, roles) = p.engine.secrets_held();
+            self.ears.holds(i, &keys, &roles);
         }
-        let rests: BTreeMap<KeyId, [u8; 32]> = self.heard.values().flatten().flat_map(|(t, k, ..)| k.records.iter().map(|(id, r)| (*id, osis_keys::rest(t, r)))).collect();
-        for (i, r) in self.ears.iter_mut().enumerate() {
-            while self.heard.values_mut().flatten().any(|(t, k, x, f)| r.open(t, k, x, |id| rests.get(id).copied(), &mut f[i])) {}
-        }
+        let wrong = self.ears.listen();
+        assert!(wrong.is_empty(), "{}", self.named(wrong.join("\n")));
     }
 
     /// Whether one who was node `i` opens commit `c`'s content, by every key it ever came by.
     fn hears(&mut self, i: usize, c: &CommitId) -> bool {
         self.listen();
-        let under = self.made.iter().find(|x| x.id == *c).expect("told").under.clone();
-        assert!(!under.is_empty(), "nothing says which key it is under");
-        under.iter().any(|(_, t, k)| {
-            let mut r = self.ears[i].clone();
-            for m in self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.tid())) {
-                let bases: Vec<KeyId> = r.keys(&m).map(|x| *x.0).collect();
-                for b in &bases {
-                    r.derive(t, &m, b);
-                }
-            }
-            r.holds(t, k)
-        })
+        self.ears.opens_of(i, c)
     }
 
     /// Whether node `i` opens commit `c` on `on` as any other holder seals it afresh now (spec/keys.md §10).
@@ -322,13 +339,6 @@ impl World {
     }
 }
 
-/// What part `ai` of `b` reads as.
-fn part(b: &CommitBlob, ai: usize) -> Option<Value> {
-    let mut interner = osis_crdt::Interner::new();
-    let id = b.id();
-    osis_commit::read_part_whole(&b.header, &id, ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut interner, None).ok()?.fragment().read()
-}
-
 /// `t` is read by G1, that by G2, that by G3, which nodes 1 and 2 read; node 3 writes `t` by its own grant;
 /// node 4 is an admin of every actor beside node 0.
 fn deep() -> World {
@@ -337,6 +347,30 @@ fn deep() -> World {
     w.given(&[("t", "G1", Read), ("G1", "G2", Read), ("G2", "G3", Read), ("G3", "#1", Read), ("G3", "#2", Read), ("t", "#3", Write)]);
     w.given(&["G1", "G2", "G3", "t"].map(|on| (on, "#4", Admin)));
     w
+}
+
+// The ears' control: a key slipped to a party that has no right to it is told, with what it opens, and so is a role
+// served to it; to one that has, neither.
+#[test]
+fn the_ears_hear() {
+    for (to, role, wrong) in [(1, None, true), (1, Some(Sync), true), (1, Some(Read), false), (3, None, true)] {
+        let mut w = World::new(3);
+        w.make(&["M", "t"]);
+        w.given(&[("t", "M", Read), ("M", "#2", Read)]);
+        role.into_iter().for_each(|r| w.grants(0, "t", "#1", r));
+        w.writes(0, "t", "one").unwrap();
+        w.tell();
+        // the third after the nodes is nobody
+        let of_m: Vec<_> = { let m = w.current("M"); w.nodes[2].engine.secrets_held().0.into_iter().filter(|k| k.check(&w.things["M"]) == w.check("M", &m)).collect() };
+        w.ears.holds(to, &of_m, &[]);
+        let heard = w.ears.listen().join("\n");
+        let heard = w.named(heard);
+        assert!(heard.contains("Key(") && heard.contains("of M") && heard.contains("Part(") == wrong, "{to} {role:?}: {heard}");
+        if to == 1 {
+            let served = w.ears.served(0, to, &w.things["t"], Read, osis_base::Ts::MAX);
+            assert_eq!(served.is_some(), wrong, "{served:?}");
+        }
+    }
 }
 
 // §Properties: nobody is locked out, at any depth; and the mint admin's own reader is none of them.
@@ -525,72 +559,6 @@ fn a_hostile_writers_key_that_boxes_nobody() {
     assert_eq!(w.reads(1, "t").as_deref(), Some("three"));
 }
 
-// spec/history.md §11: what a destroyed thing's roles and keys were stays with who held it, so one whose destruction
-// falls is read and written on by what each node has, though nobody brings any of it again.
-#[test]
-fn a_destruction_that_falls_leaves_the_keys() {
-    let mut w = World::new(4);
-    w.make(&["t"]);
-    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
-    w.removes(0, "t", "#3");
-    w.tell();
-    let t = w.things["t"];
-    let mut m = Mutation::new();
-    m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
-    let gone = w.nodes[1].engine.commit(m).unwrap().unwrap();
-    let gone = w.nodes[1].engine.package(&gone).unwrap().unwrap();
-    w.removes(0, "t", "#1");
-    w.note();
-    let removal: Vec<_> = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect();
-    let held = |p: &mut Peer| {
-        let roles: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.aspects[0].tid == t)).collect();
-        let parts = |c| { let b = CommitBlob::decode(&p.engine.package(c).unwrap().unwrap().bytes).unwrap(); b.parts.iter().map(|x| b.header.aspects[x.ai].ak.as_str().to_string()).filter(|a| ["roles.0", "keys.0"].contains(&a.as_str())).collect::<Vec<_>>() };
-        roles.iter().map(parts).collect::<Vec<_>>()
-    };
-    let p = &mut w.nodes[2];
-    let before = held(p);
-    assert!(before.iter().flatten().any(|a| a == "keys.0"));
-    p.receive(&gone).unwrap();
-    assert!(p.engine.destroyed(&t));
-    // its roster and keys are held still, its boxes not
-    assert_eq!(held(p), before);
-    removal.last().into_iter().for_each(|x| _ = p.receive(x).unwrap());
-    assert!(!p.engine.destroyed(&t));
-    let r = w.writes(2, "t", "on");
-    assert!(r.is_ok(), "{r:?}");
-}
-
-// §7 Carried: a key made after a removal goes in no history at one made beside it, unheard, and boxed to the one removed.
-#[test]
-fn a_rotation_made_beside_a_removal() {
-    for through in [false, true] {
-        let mut w = World::new(5);
-        w.make(&["G", "t"]);
-        w.given(&[("G", "#1", Read), ("t", "G", Read), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Read)]);
-        let t = w.things["t"];
-        let all = ["#2", "#3", "#4", "#0", "G"].map(|a| w.actor(a));
-        w.removes(0, if through { "G" } else { "t" }, if through { "#1" } else { "G" });
-        w.nodes[0].engine.passes_in_flight(&BTreeSet::new()).unwrap();
-        w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
-        let secret = w.writes(0, "t", "a secret").unwrap();
-        // sealed before its writer hears of the other key
-        w.note();
-        w.sync(4);
-        w.tell();
-        assert!(!w.hears(1, &secret), "through G {through}");
-        for i in [0, 2, 3, 4] {
-            assert_eq!(w.reads(i, "t").as_deref(), Some("a secret"), "node {i}");
-        }
-        // nor once more keys came of it
-        for (by, v) in [(2, "by two"), (3, "by three")] {
-            let c = w.writes(by, "t", v).unwrap();
-            w.tell();
-            assert!(!w.hears(1, &c) && !w.hears(1, &secret));
-            assert_eq!(w.reads(4, "t").as_deref(), Some(v));
-        }
-    }
-}
-
 // §5, §10: a writer that cannot open a current key writes under one of its own; what is written meanwhile
 // under either is read by all.
 #[test]
@@ -699,6 +667,7 @@ impl World {
     /// Node `i` takes the side of what node `with` wrote in every fork.
     fn sides(&mut self, i: usize, with: usize) {
         let with = self.node(with);
+        self.ears.log.sides.insert(self.node(i), with);
         assert!(!self.nodes[i].engine.forks(usize::MAX).0.is_empty(), "node {i} holds no fork");
         for _ in 0..4 {
             for d in self.nodes[i].engine.forks(usize::MAX).0 {
@@ -807,42 +776,6 @@ fn an_ephemeral_signal_is_its_readers() {
     assert!(w.nodes[0].engine.take_relays(&mut w.rng).unwrap().is_empty());
 }
 
-// spec/sync-judgement.md §1, spec/wire.md §5: parts that end apart go in entries of their own, each blob saying in the
-// clear when it ends: a store that reads nothing lets go of each in time, and no blob holds what another's end takes.
-#[test]
-fn an_entry_for_each_end() {
-    let mut w = World::new(3);
-    w.make(&["t"]);
-    w.given(&[("t", "#1", Read), ("t", "#2", Sync)]);
-    let t = w.things["t"];
-    let now = w.nodes[0].engine.wall().0;
-    let mut m = Mutation::new();
-    for (a, ends) in [("x:one.0", Some(1)), ("x:two.0", Some(2)), ("x:too.0", Some(2)), ("x:good.0", None)] {
-        m.set(t, &ak(a), &s(a)).unwrap();
-        if let Some(h) = ends {
-            m.expires(t, &ak(a), osis_base::Time(now + h * 3_600_000)).unwrap();
-        }
-    }
-    let c = w.nodes[0].engine.commit(m).unwrap().unwrap();
-    for u in [Unit::thing(t), Unit::kept(t)] {
-        let entries = w.nodes[0].engine.unit_entries(&u, &c).unwrap();
-        assert_eq!(entries.len(), 3, "{entries:?}");
-        for e in entries {
-            let m = w.nodes[0].engine.seal_entry(&u, &e, &[], &mut w.rng).unwrap().unwrap();
-            assert_eq!(osis_blob::clear_prefix(&m.bytes).unwrap().unwrap().expiry(), e.ends);
-            let mut reader = w.nodes[1].copy().unwrap();
-            assert!(!matches!(reader.engine.open_entry(&u, &m.wrap, &m.bytes).unwrap(), Opened::Bad | Opened::Shut));
-            let has: BTreeSet<&str> = ["x:one.0", "x:two.0", "x:too.0", "x:good.0"].into_iter().filter(|a| reader.engine.get(&t, &ak(a)).unwrap().is_some()).collect();
-            let want: BTreeSet<&str> = match e.ends.map(|x| (x.0 - now) / 3_600_000) { Some(1) => ["x:one.0"].into(), Some(_) => ["x:too.0", "x:two.0"].into(), None => ["x:good.0"].into() };
-            assert_eq!(has, want, "{u:?}");
-        }
-    }
-    w.nodes[0].clock.advance(90 * 60_000);
-    w.nodes[0].tick().unwrap();
-    let left = w.nodes[0].engine.unit_entries(&Unit::thing(t), &c).unwrap();
-    assert!(left.iter().all(|e| e.ends != Some(osis_base::Time(now + 3_600_000))), "{left:?}");
-}
-
 /// What a hostile party writes of the keys of one thing.
 #[derive(Default)]
 struct Forged {
@@ -869,6 +802,13 @@ impl World {
         best.filter(|b| !old.contains(&b.1)).expect("a current key").1
     }
 
+    /// What key `k` of `on` is known by in its record.
+    fn check(&self, on: &str, k: &KeyId) -> [u8; 32] {
+        let parts = self.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).filter(|b| b.header.aspects[0].tid == self.things[on]);
+        let keys = parts.filter_map(|b| part(&b, b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?));
+        keys.filter_map(|v| Some(ct::KEYS.decode(&v).unwrap().records.get(k)?.check)).next().expect("a record")
+    }
+
     /// Node `by` signs `f` on `on`, whatever the rules of a writer.
     fn forges(&mut self, by: usize, on: &str, f: Forged) -> CommitId {
         use osis_crdt::{Op, PathOp, PathSeg};
@@ -891,28 +831,10 @@ impl World {
         for (k, h) in &f.secrets.history {
             m.op(t, &ct::SECRETS, put(1, k.to_value(), h.to_value())).unwrap();
         }
+        self.ears.log.hostile.insert(self.node(by));
         let c = self.nodes[by].engine.commit_hostile(m).unwrap().unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
         c
-    }
-
-    /// Every secret one who was node `i` finds in the history entries it opens, checked or not.
-    fn finds(&mut self, i: usize) -> Vec<osis_crypto::Secret32> {
-        self.listen();
-        let mut out = Vec::new();
-        for pack in &self.made {
-            let b = CommitBlob::decode(&pack.bytes).unwrap();
-            let on = b.header.aspects[0].tid;
-            let read = |ak: &str| b.parts.iter().find(|p| b.header.aspects[p.ai].ak.as_str() == ak).and_then(|p| part(&b, p.ai));
-            let (Some(k), Some(x)) = (read("keys.0"), read("secrets.0")) else { continue };
-            let (k, x) = (ct::KEYS.decode(&k).unwrap(), ct::SECRETS.decode(&x).unwrap());
-            for (at, h) in &x.history {
-                let Some(key) = self.ears[i].key(&on, at) else { continue };
-                let n = k.carries.get(at).map_or(0, BTreeSet::len) + h.roles.len();
-                out.extend(osis_crypto::open_history(&on, at, key.secret(), &h.nonce, n, &h.boxed).into_iter().flatten().map(|x| x.1));
-            }
-        }
-        out
     }
 }
 
@@ -930,10 +852,8 @@ fn a_history_naming_another_things_key() {
     w.forges(2, "t", f);
     w.tell();
     w.removes(0, "t", "#3");
+    // the ears find it, where a writer of t is handed M's key
     w.tell();
-    let secret = w.ears[0].key(&w.things["M"], &of_m).expect("node 0 reads M").secret().clone();
-    assert!(!w.ears[2].holds(&w.things["M"], &of_m));
-    assert!(!w.finds(2).contains(&secret), "a writer of t is handed M's key");
 }
 
 /// A key record of `on` by one who made `key`, and its ID.

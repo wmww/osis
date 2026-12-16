@@ -29,7 +29,7 @@ impl BoxSlot<'_> {
         }
     }
     /// AD `[thing, key, actor, [key*]]`.
-    fn ad(&self) -> Vec<u8> {
+    pub fn ad(&self) -> Vec<u8> {
         let actor = match self.actor {
             Actor::Thing(t) => Value::bytes(t.as_bytes()),
             Actor::Key(k) => Value::bytes(&k.0),
@@ -85,7 +85,7 @@ pub fn open_public_box(v: &Value) -> Result<Secret32, Error> {
 }
 
 /// The bytes of a `sealed` value; another case parks.
-fn sealed_bytes(v: &Value) -> Result<Vec<u8>, Error> {
+pub fn sealed_bytes(v: &Value) -> Result<Vec<u8>, Error> {
     match v {
         Value::Enum(crate::CASE_1, Some(p)) => Ok(p.as_bytes().ok_or(Error::Malformed("sealed"))?.to_vec()),
         Value::Enum(c, _) => Err(Error::UnknownSuite(*c)),

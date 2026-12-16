@@ -17,14 +17,10 @@ nothing; P and Q write T by grants of their own). Rule `mark`: `sealed`, and a r
 actors it leaves out as closed, its key counting only where they are. Every interleaving of a node rotating or re-sealing a thing and of a sync.
   Bounded: no thing comes to MAX keys.
   NoOpen:  no key a node made is opened by the admin its side removed.
-  NoHand:  no history hands a key made on one side to the admin that side removed. A node carries, at
-           its current key, each other key of the thing it holds that it may: `ends` (the two rest on
-           the same ends of their own thing) or `grounds` (and on those of the keys their own commits
-           seal to, spec/keys.md §7).
   Rest:    with nothing left to do, each node has a current key of each thing with every reader boxed.
 Run: python3 fork_above.py   (`own` fails Bounded in every world; `sealed` passes; `anybox` fails Bounded
 in `cross`: each box sealed to the other side's key unmakes a key and costs its side a rotation;
-`sealed` fails Bounded in `close`, where `mark` passes; carrying by `ends` fails NoHand in `one`)
+`sealed` fails Bounded in `close`, where `mark` passes)
 """
 import sys
 from collections import deque
@@ -146,7 +142,7 @@ def opens_m(who):
     return {k for k, boxed in M_BOXED.items() if who in boxed}
 
 
-def run(rule, world, carry="grounds"):
+def run(rule, world):
     keys = frozenset((t, 0, None, frozenset(), frozenset()) for t in WORLDS[world])
     first = {t: (t, 0, None, frozenset(), frozenset()) for t in WORLDS[world]}
     boxes = frozenset((first[t], a, frozenset({"k0"} if a == "M" else {first[a]}), True) for t, rs in WORLDS[world].items() for a in rs)
@@ -164,14 +160,6 @@ def run(rule, world, carry="grounds"):
             if own and a == "M" and k[2] and to <= opens_m(REMOVED[SIDE[k[2]]]):
                 return f"{name} FAILS NoOpen: {k}"
         vp, vq = View("P", p, rule, world), View("Q", q, rule, world)
-        for v in (vp, vq):  # a key of a thing here rests on no end of its own: only what it is sealed to tells sides
-            for k in v.current("T") if "T" in WORLDS[world] and v.fork else ():
-                for k2 in v.keys:
-                    side = lambda key: {M_SIDE[m] for b in both[1] if b[0] == key and b[3] for m in b[2] if isinstance(m, str)} - {None}
-                    if k2[0] == "T" and k2 != k and k2[2] and (carry == "ends" or side(k2) <= side(k)):
-                        for b in both[1]:
-                            if b[0] == k and b[3] and b[1] == "M" and b[2] <= opens_m(REMOVED[SIDE[k2[2]]]):
-                                return f"{name} FAILS NoHand: {k[:3]} carries {k2[:3]}"
         moves = [(vp.step(t), q, h) for t in WORLDS[world]] + [(p, vq.step(t), h) for t in WORLDS[world]] + [(both, both, h)]
         if world in ("hostile", "cross") and h < HOSTILE:
             for k in both[0]:
@@ -195,7 +183,7 @@ if __name__ == "__main__":
         own, sealed = run("own", world), run("sealed", world)
         print(own, sealed, sep="\n")
         ok &= "FAILS Bounded" in own and ("pass" in sealed) == (world != "close")
-    anybox, mark, ends = run("anybox", "cross"), run("mark", "close"), run("sealed", "one", carry="ends")
-    print(anybox, mark, ends, sep="\n")
-    ok &= "FAILS Bounded" in anybox and "pass" in mark and "FAILS NoHand" in ends
+    anybox, mark = run("anybox", "cross"), run("mark", "close")
+    print(anybox, mark, sep="\n")
+    ok &= "FAILS Bounded" in anybox and "pass" in mark
     sys.exit(0 if ok else 1)

@@ -43,8 +43,8 @@ pub(crate) fn in_history_until(core: &crate::engine::State, m: &crate::engine::M
 fn other_keep(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry) -> u64 {
     // settings go oldest first (spec/history.md §3 Settings kept): one with an older held is kept
     // for good, the last too (else the older would read as in force over its interval, by its
-    // stamp: a snapshot's own orders it no earlier than its setting, so it is older than itself)
-    let older = || crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts && p.commit != *c && crate::apply::validity::setting_body_held(core, &a.tid, &p.commit));
+    // stamp: a snapshot's own orders it no earlier than its setting)
+    let older = || crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts && crate::apply::validity::setting_body_held(core, &a.tid, &p.commit));
     let timeline = a.ak.as_str() == osis_commit::retention::RETENTION && (older() || super::history::setting_kept(core, &a.tid, c));
     if timeline { super::history::NEVER } else { osis_commit::retention::purge_keep_until(h).unwrap_or(0) }
 }

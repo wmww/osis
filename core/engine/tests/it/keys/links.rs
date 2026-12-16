@@ -34,7 +34,7 @@ impl World {
     fn follows(&mut self, i: usize, link: &ShareLink) {
         self.nodes[i].engine.follow_link(link).unwrap();
         // who saw the seed has it for good
-        self.ears[i].act_as(osis_crypto::KeyActor::from_seed(&link.seed));
+        self.ears.acts_as(i, &osis_crypto::KeyActor::from_seed(&link.seed));
         self.tell();
     }
 

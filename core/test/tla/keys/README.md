@@ -133,9 +133,7 @@ Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default
 
 **`withheld.py`**: role commits held without their `roles.0` part, with a hostile reader and a hostile server, over five stories of who ended C. Stopping every writer (`untold`) **fails** `Live`; reading the part as absent **fails** `NoGain` (the removed party is boxed at the key made after its removal); ends named in the header, the key frozen only while its commit pends (`named`), **fails** `NoGain` where a reader's junk header names the admin whose grant is held back; freezing also what fails while a held-back part may be why (`undecided`) passes 9,126 showings, and without the freeze **fails** `NoGain`.
 
-**`log_served.py`**: who is served a log, with parties that name logs they do not hold, a second node of the same party, and a removed member showing the log as it had it. Taking a peer's word that a log is named for a thing (`word`) **fails** `NoLeak` to all three; counting the word only of a peer that shows the log (`given`) **fails** it to the removed member; the thing itself showing the actor used, by a role commit signed along a path through it that gives a role now (`shown`), passes, and reaches a follower three hops from any member.
-
-`fork_above.py` also checks `NoHand`: carrying a key by the ends of its own thing alone hands one side's key of T to the admin that side removed; by the ends of what it is sealed to as well (spec/keys.md §7) it passes every world.
+**`log_served.py`**: who is served a log. Any shared thing reaching the actor (`reach`) and followers relaying for any thing (`relay`) **fail** `NoLeak` to the admin of a trap thing; only holders that act through the actor (`used`) **fails** `Live` two hops from a member; `for` passes, a removed member served only by a peer not holding its removal.
 
 **`HostileRot.tla`**: a hostile writer of actor M under A under G. `Live`, `Heal`, `Work`.
 

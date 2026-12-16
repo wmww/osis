@@ -23,13 +23,14 @@ From one source at a time per blob, and once per blob whatever units carry it. A
 No entry crosses a connection twice (spec/sync-streams.md §4 Reports). Both sides count the same sends, from a point in the log checked on that connection.
 
 ## Refusals, full and room marks
-- A refusal stands only on its ground. For a bad stamp it ends when the roster that refused it moves or the entry comes again. Role entries are fetched before all else, and a stamp waits for its own source's, so no stamp is judged by a roster its source knows to be old.
+- A refusal stands only on its ground. For a bad stamp it ends when the head moves or the entry comes again.
 - **Full**: nothing is kept per refused entry. Each source that offered something refused gets one mark, and the unit is read again from the start there once room comes. Keeping refused IDs is unbounded, and one mark for the unit would read it again at every source.
 
 ## Pulled from the start
-A unit is read from the start at every source when this node keeps it again, or comes to hold it differently (spec/sync-opens.md §5 Positions). At one source, when that source's log began anew.
+A unit is read from the start at every source when this node keeps it again, or comes to hold it differently (spec/sync-opens.md §6 Incarnations). At one source, when that source's log began anew.
 
-## Closed members
-A source's word on a unit lasts exactly as long as it shares that unit. An away source keeps it.
+## Outdated and closed members
+- An outdated member is served only what supersedes its epoch, and told again as that grows. It counts as caught up, so a pass waiting on it ends.
+- A source's word on a unit lasts exactly as long as it shares that unit. An away source keeps it.
 
 Not built: issues/sync-unbuilt.md.

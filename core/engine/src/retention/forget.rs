@@ -5,7 +5,7 @@
 //!
 //! A thing is forgotten when it is one of the things just lost and neither the
 //! node nor a held link key may read it now. Of a forgotten thing only what a blind store opens
-//! stays: its record and the role aspects but `secrets.0` (grants, key records). Everything
+//! stays: the role aspects but `secrets.0` (grants, key records). Everything
 //! else goes, shredded, headers alone included:
 //! aspect units (state, tables), the deltas in commit
 //! records (a commit left with no part is deleted, so a re-grant fetches it again; the others
@@ -93,10 +93,8 @@ fn forgotten_ak(fate: Fate, ak: &Ak) -> bool {
     match fate {
         Fate::Stays => false,
         Fate::Kept => ak.as_str() == "secrets.0",
-        // what a node given only the sync role opens, or following its log: role entries, their
-        // boxes aside, and its record, without which nothing judges them; what nothing held needs
-        // of them goes next (`retention::needed`)
-        Fate::Erased => !matches!(ak.as_str(), "created.0" | "roles.0" | "keys.0" | "actor.0"),
+        // what a node given only the sync role opens: role entries, their boxes aside
+        Fate::Erased => !matches!(ak.as_str(), "roles.0" | "keys.0" | "actor.0"),
         Fate::Local => !certificate(ak),
         Fate::Whole => true,
     }

@@ -171,7 +171,7 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
 // what it could judge by opening it alone (the minting node's record blob that the grant made lose,
 // which the store keeping the root in a blind store still lists until that node's Delete reaches it, left
 // out of the count: `Cost::lost`), once per holding of the unit it is under
-// (spec/sync-judgement.md §6: a raise pulls S anew) and as many at 5n members
+// (spec/sync-judgement.md §6 Read and unread move: a raise pulls S anew) and as many at 5n members
 // as at n.
 #[test]
 fn what_a_reader_fetches_and_drops_does_not_grow() {

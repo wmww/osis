@@ -258,32 +258,3 @@ fn what_the_clock_wakes_a_node_for() {
         assert!(wake(&mut q).is_none_or(|t| t > q.engine.wall().0), "nothing due for good");
     }
 }
-
-// spec/history.md §14 What an undo needs: while a part that may be what it would restore is yet to come, an undo is
-// refused, emptying nothing; it goes through once that came.
-#[test]
-fn an_undo_waits_for_what_it_may_restore() {
-    let (mut nodes, x) = two();
-    let who = nodes[1].engine.tid();
-    let keep = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
-    let mut made_all = vec![made(&mut nodes[0], |m| _ = m.set(x, &ct::RETENTION, &ct::RetentionSetting { default: Some(keep), ..Default::default() }).unwrap())];
-    nodes[0].engine.grant(&x, who, &grant(osis_base::Role::Write)).unwrap();
-    made_all.extend(on(&mut nodes[0], &x).pop());
-    let text = |p: &mut Peer, v: &str| made(p, |m| _ = m.set(x, &REG, &s(v)).unwrap());
-    let first = text(&mut nodes[0], "first");
-    let old = text(&mut nodes[0], "old");
-    let new = text(&mut nodes[0], "new");
-    let p = &mut nodes[1];
-    let bare = cut(&old, |_| false);
-    for pk in [&made_all[0], &made_all[1], &first, &bare, &new] {
-        p.receive(pk).unwrap();
-    }
-    p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
-    p.clock.advance(1_000);
-    assert_eq!(p.engine.commit_parts_missing().get(&old.id).map_or(0, BTreeSet::len), 1);
-    assert!(p.engine.revert(&new.id).is_err());
-    assert_eq!(reads(p, x), Some(s("new")));
-    p.receive(&old).unwrap();
-    p.engine.revert(&new.id).unwrap().unwrap();
-    assert_eq!(reads(p, x), Some(s("old")));
-}

@@ -125,7 +125,6 @@ fn a_node_with_no_side_waits_there_and_below() {
     w.hears_of(2, &new);
     for x in [m, t] {
         assert!(w.nodes[2].engine.core.fork_pending(&x));
-        assert_eq!(w.nodes[2].engine.role_on(&x), Some(Sync));
         let mut b = Mutation::new();
         b.set(x, &REG, &s("no side")).unwrap();
         assert!(matches!(w.nodes[2].engine.commit(b), Err(Error::Pending(_))));

@@ -183,7 +183,7 @@ impl World {
     }
 
     fn with(&self, nodes: Vec<Peer>) -> World {
-        World { nodes, made: self.made.clone(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(8), ears: self.ears.clone(), heard: self.heard.clone(), things: self.things.clone(), gone: self.gone.clone() }
+        World { nodes, made: self.made.clone(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(8), ears: self.ears.clone(), things: self.things.clone(), gone: self.gone.clone() }
     }
 }
 
@@ -262,7 +262,7 @@ fn kept_back(on: &'static str, story: &str) {
             // the others are needed only where W then hears them
             let converges = name == "by one raised to admin" && ways == 3 && how.iter().all(|h| *h == 1);
             alone.nodes[3] = w.nodes[3].copy().unwrap();
-            (alone.made, alone.ears, alone.heard) = (w.made.clone(), w.ears.clone(), w.heard.clone());
+            (alone.made, alone.ears) = (w.made.clone(), w.ears.clone());
             let mut twin = converges.then(|| w.twin());
             let w = twin.as_mut().unwrap_or(&mut alone);
             w.gone.clear();

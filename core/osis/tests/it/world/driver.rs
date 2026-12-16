@@ -311,7 +311,8 @@ fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
         return;
     }
     if removed.is_some_and(|q| q != p) {
-        if w.granting(p, t, j, role, osis::GrantOpts::default()).is_ok() {
+        let Ok(keys) = w.db(j).keys(w.party(j)) else { return };
+        if w.db(p).grant_keys(t, &keys, role, osis::GrantOpts::default()).is_ok() {
             w.log.fork_changed.insert((t, j));
         }
     } else if (removed == Some(p) || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
