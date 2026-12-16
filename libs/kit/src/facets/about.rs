@@ -3,7 +3,7 @@
 use crate::store::Reader;
 use crate::view::{Act, Action, Block, Chip, Cx, Do, Facet, Icon, Input, Section};
 use osis::core::{NAME, TAG};
-use osis::{Grant, Result, Tid};
+use osis::{ActorKind, ActorRole, Result, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -13,7 +13,7 @@ pub static FACET: AboutFacet = AboutFacet;
 /// Who can see a thing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Visibility {
-    /// People other than me, by display name.
+    /// Those other than me, by display name.
     pub people: Vec<String>,
     /// The shared tags they see it through.
     pub via: Vec<Tid>,
@@ -26,14 +26,8 @@ impl Visibility {
     }
 }
 
-fn live(e: &Grant, now: osis::Time) -> bool {
-    e.until.is_none_or(|u| u > now)
-}
-
-/// Who can see `t`: its holders (its mint admin among them while its record grant stands), through
-/// the things holding roles (shared tags, a home, an organization) down to people, the things no
-/// one holds a role on; the account, what it holds roles on, and this node are "you". Grants with
-/// an `until` count until it passes.
+/// Who can see `t`: everyone who may read it, by each way they hold a role, down to people (a node counts as
+/// the account it is in). The account, what is in it, and this node are "you".
 pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     Ok((*cx.memo(("visibility", t), |r, &(_, t)| compute_visibility(r, t))?).clone())
 }
@@ -41,34 +35,32 @@ pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
 fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     let db = &cx.db;
     let me = cx.account()?.map_or(db.node(), |a| a.thing());
-    let now = cx.now()?;
-    let mine: BTreeSet<Tid> = db.grants(me)?.into_keys().chain([me, db.node()]).collect();
-    let mut r = Visibility::default();
-    let mut seen = BTreeSet::new();
-    let mut todo = vec![t];
-    while let Some(x) = todo.pop() {
-        if !seen.insert(x) {
-            continue;
+    let mine: BTreeSet<Tid> = db.grants(me)?.into_keys().filter_map(|a| a.thing()).chain([me, db.node()]).collect();
+    let ways: Vec<ActorRole> = db.actors(t)?.into_iter().filter(|w| w.role >= Role::Read && !w.actor.thing().iter().chain(&w.through).any(|x| mine.contains(x))).collect();
+    let within: BTreeSet<Tid> = ways.iter().flat_map(|w| w.through.iter().copied()).collect();
+    let links: BTreeSet<Tid> = ways.iter().filter(|w| w.kind == ActorKind::Link).filter_map(|w| w.actor.thing()).collect();
+    let mut people = BTreeSet::new();
+    let mut via = Vec::new();
+    for w in &ways {
+        let (last, thing) = (w.through.last().copied(), w.actor.thing());
+        let person = match w.kind {
+            ActorKind::Public => Some("everyone".into()),
+            ActorKind::Key if last.is_some_and(|k| links.contains(&k)) => Some("anyone with the link".into()),
+            ActorKind::Key => Some("whoever has the key".into()),
+            ActorKind::Node => last.or(thing).map(|p| account_name(cx, p)).transpose()?,
+            ActorKind::Thing => thing.filter(|p| !within.contains(p)).map(|p| account_name(cx, p)).transpose()?,
+            ActorKind::Link => None,
+        };
+        people.extend(person);
+        // a shared tag: whoever holds it sees what it holds
+        if let Some(x) = thing.filter(|x| !via.contains(x))
+            && db.has_content(x)?
+            && db.at(x, TAG).get()?.is_some()
+        {
+            via.push(x);
         }
-        if x != t && mine.contains(&x) {
-            continue;
-        }
-        let holders: Vec<Tid> = db.grants(x)?.into_iter().filter(|(_, e)| live(e, now)).map(|(m, _)| m).collect();
-        if x != t && holders.is_empty() {
-            let name = account_name(cx, x)?;
-            if !r.people.contains(&name) {
-                r.people.push(name);
-            }
-            continue;
-        }
-        if x != t && db.has_content(x)? && db.at(x, TAG).get()?.is_some() {
-            // a shared tag: its holders see what it holds
-            r.via.push(x);
-        }
-        todo.extend(holders);
     }
-    r.people.sort();
-    Ok(r)
+    Ok(Visibility { people: people.into_iter().collect(), via })
 }
 
 /// Who each profile thing stands for, among what is held: one memo over per-item summaries.

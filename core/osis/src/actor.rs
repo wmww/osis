@@ -3,14 +3,11 @@
 
 use crate::error::{Error, Result};
 use osis_base::{Actor, ActorKeys, KEM_KEY_LEN, Tid, base64url};
-use osis_crypto::Secret32;
 
 const SHOWN: &str = "osis://key-actor/";
-const SECRET: &str = "osis://key-secret/";
 
-/// A key actor's public half: an actor that is a key pair instead of a thing, such as a backup
-/// kept on paper (`KeySecret`). It holds no secret; its text form is what `Osis::grant` needs to
-/// grant a key actor a role for the first time.
+/// A key actor: an actor that is a key pair instead of a thing, shown by its public half. Its text
+/// form is what `Osis::grant` needs to grant one a role for the first time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyActor(pub(crate) ActorKeys);
 
@@ -35,37 +32,6 @@ impl std::str::FromStr for KeyActor {
             Some(ActorKeys::new(*sign, <[u8; KEM_KEY_LEN]>::try_from(kem).ok()?))
         });
         keys.map(KeyActor).ok_or_else(|| Error::Invalid("malformed key actor".into()))
-    }
-}
-
-/// The secret of a key actor: whoever holds it is that actor. Its text form (`Display`, `FromStr`)
-/// is short enough to write down. `Debug` is redacted; zeroized on drop.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeySecret(Secret32);
-
-impl KeySecret {
-    /// A new key actor's.
-    pub fn generate() -> KeySecret {
-        KeySecret(Secret32::random(&mut osis_crypto::OsRng))
-    }
-
-    /// The key actor it is the secret of.
-    pub fn key_actor(&self) -> KeyActor {
-        KeyActor(osis_crypto::KeyActor::from_seed(&self.0).keys().clone())
-    }
-}
-
-impl std::fmt::Display for KeySecret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{SECRET}{}", base64url::encode(self.0.expose()))
-    }
-}
-
-impl std::str::FromStr for KeySecret {
-    type Err = Error;
-    fn from_str(s: &str) -> Result<KeySecret> {
-        let b = s.trim().strip_prefix(SECRET).and_then(base64url::decode).and_then(|b| <[u8; 32]>::try_from(b).ok());
-        b.map(|b| KeySecret(Secret32::from_bytes(b))).ok_or_else(|| Error::Invalid("malformed key secret".into()))
     }
 }
 

@@ -93,6 +93,21 @@ fn visibility_counts_a_grant_until_it_ends() {
     assert_eq!(visibility(&a, tag).unwrap().people.len(), 1);
 }
 
+/// Who can see it is who may read it: whoever has an open link, everyone once it is public, and not a node
+/// keeping it in a blind store.
+#[test]
+fn visibility_is_who_may_read() {
+    let (a, b) = two_people();
+    let t = osis_kit::facets::create(&a, "note").unwrap();
+    let who = || visibility(&a, t).unwrap().who();
+    a.db.grant(t, crate::common::account(&b.db).unwrap(), Role::Sync, GrantOpts::default()).unwrap();
+    assert_eq!(who(), "Only you");
+    a.db.make_link(t, Role::Read, a.home().unwrap(), Default::default()).unwrap();
+    assert_eq!(who(), "You, anyone with the link");
+    a.db.grant(t, osis::Actor::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    assert_eq!(who(), "You, anyone with the link, everyone");
+}
+
 /// Undo takes back only my own changes: not a thing's creation (that would release it as a
 /// side effect), and never Bob's edit of a thing we share.
 #[test]

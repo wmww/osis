@@ -75,6 +75,33 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
     assert_eq!(commits(&alice), n, "no role, nothing to remove");
 }
 
+// notes/api.md Sharing and roles, Key actors: one is granted by its text form, known nowhere before; from
+// then on it is named by its actor alone, and it is listed, raised, lowered and removed as any.
+#[test]
+fn a_key_actor_is_granted_by_its_text() {
+    let (alice, bob, _) = shared();
+    let keys = osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([9; 32])).keys().clone();
+    let text = format!("osis://key-actor/{}", osis::internals::base::base64url::encode(&[&keys.sign, keys.kem()].concat()));
+    let key: osis::KeyActor = text.parse().unwrap();
+    assert_eq!((key.to_string(), key.actor()), (text.clone(), osis::Actor::Key(keys.id())));
+    assert!(text[..text.len() - 1].parse::<osis::KeyActor>().is_err());
+    let g = alice.commit_with(|w| w.create_held()).unwrap();
+    assert!(alice.grant(g, key.actor(), Role::Read, Default::default()).is_err(), "its keys are known nowhere yet");
+    alice.grant(g, &key, Role::Read, Default::default()).unwrap();
+    alice.grant(g, key.actor(), Role::Write, Default::default()).unwrap();
+    deliver(&alice, &bob);
+    for db in [&alice, &bob] {
+        let hs = db.actors(g).unwrap();
+        let way = hs.iter().find(|h| h.actor == key.actor()).unwrap_or_else(|| panic!("{hs:?}"));
+        assert_eq!((way.kind, way.role, &way.through[..]), (osis::ActorKind::Key, Role::Write, &[][..]));
+    }
+    bob.set_role(g, key.actor(), Some(Role::Read), SetRoleOpts::default()).unwrap();
+    assert_eq!(bob.grants(g).unwrap()[&key.actor()].role, Role::Read);
+    bob.set_role(g, key.actor(), None, SetRoleOpts::default()).unwrap();
+    deliver(&bob, &alice);
+    assert!(!alice.grants(g).unwrap().contains_key(&key.actor()));
+}
+
 // spec/keys.md §16 Retain: only a grant at read or above retains, so removing a sync
 // holder (a relay, `chat relay`) is a plain removal, whatever it or the thing's default says.
 // spec: spec/keys.md §12 Sealing

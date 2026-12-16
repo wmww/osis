@@ -18,6 +18,6 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Ok(e) = Envelope::decode(data) {
         assert_eq!(e.encode(), data);
-        let _ = e.open(|_| vec![osis_crypto::Secret32::from_bytes([1; 32])]);
+        let _ = e.open(|_| Some(osis_crypto::Secret32::from_bytes([1; 32])));
     }
 });

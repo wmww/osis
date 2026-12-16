@@ -78,7 +78,7 @@ Each call is one role commit made locally.
 - `GrantOpts::reads`: showing earlier writes is never a default.
 - **The public** is the actor `Actor::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. The link's thing is minted with an admin the caller names, so every node of the account can list and end it. `redeem` returns once this node holds the role. More: notes/links.md.
-- **Key actors** are granted by their `KeyActor`, shown as text; `KeySecret` is the owner's half. Acting by one is not built (issues/recovery-design.md).
+- **Key actors** are granted by their `KeyActor`, shown as text. Making one, and acting by it, is not built (issues/recovery-design.md).
 - `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node thing.
 
 ### The last admin

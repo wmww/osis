@@ -490,7 +490,7 @@ mod track;
 mod watch;
 mod write;
 
-pub use actor::{Grantee, KeyActor, KeySecret};
+pub use actor::{Grantee, KeyActor};
 pub use backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 pub use commit_id::{CommitFrom, CommitId, CommitPos};
 pub use clients::{Client, ClientSecret};

@@ -53,9 +53,8 @@ pub fn sync(a: &Osis, b: &Osis) {
 
 /// Every commit `from` holds that `to` takes, as one pass (`osis::internals::deliver`; another
 /// account's private commits it cannot use are refused; one account's own all apply). Of another account, `to`'s account is first made
-/// `from`'s contact (`from` grants it read on its profile by the keys `to` shows, as redeeming a
-/// contact link would, and `to` holds the profile): each then holds the other's current keys, so
-/// a grant either way seals to them, and what judges `from`'s writes stays at `to`
+/// `from`'s contact (`from` grants it read on its profile, as redeeming a contact link would, and `to` holds the
+/// profile): each then knows the other, and what judges `from`'s writes stays at `to`
 /// (spec/history.md §12 What a held thing needs).
 pub fn deliver(from: &Osis, to: &Osis) {
     let account = |d: &Osis| osis_account::Account::of(d).unwrap().unwrap();
@@ -64,7 +63,7 @@ pub fn deliver(from: &Osis, to: &Osis) {
     if other {
         let profile = who.realm().profile(from).unwrap().unwrap();
         if !from.grants(profile).unwrap().contains_key(&root.thing().into()) {
-            from.grant_keys(profile, &to.keys(root.thing()).unwrap(), Role::Read, GrantOpts::default()).unwrap();
+            osis::internals::introduced(to, root.thing(), from, || from.grant(profile, root.thing(), Role::Read, GrantOpts::default())).unwrap().unwrap();
         }
         if !to.holds(root.thing(), profile).unwrap() {
             let mut w = to.write();
