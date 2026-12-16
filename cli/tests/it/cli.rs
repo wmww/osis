@@ -526,7 +526,7 @@ fn sharing_commands_local_plan_cli_4() {
     assert_eq!(s.code(&["grant", &g, "me", "admin", "--reads", "all"]), 0);
     assert!(!s.ok(&["grants", &g]).out.contains("from-now"));
     let st = s.ok(&["--json", "status"]).line().to_string();
-    assert!(st.starts_with("{\"units\":[") && st.ends_with("\"connected\":0}"), "{st}");
+    assert!(st.starts_with("{\"things\":[") && st.ends_with("\"connected\":0}"), "{st}");
     assert_eq!(s.ok(&["status"]).out.lines().next(), Some("connected 0"));
     // CLI `source T`: shows where T's sync unit's calls go
     assert_eq!(s.ok(&["source", &g]).out, "local\n");
