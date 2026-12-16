@@ -798,6 +798,8 @@ impl Ui {
             Ok(t) => {
                 self.state.set_local(QUERY, String::new());
                 self.diag = None;
+                // the thing may be open already: the link leaves the search field all the same
+                self.built = None;
                 let r = self.data.set_open(Some(t));
                 self.report(rr, r);
             }
