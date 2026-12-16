@@ -224,8 +224,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
   - Past what is kept as evidence and keys, the released thing is then unknown, as at a node that never held it.
   - Its entries are forgotten as a body no longer held (spec/sync-judgement.md §4 Dropped bodies).
 - **What a held thing needs**: of a thing outside the node closure a node holds only what a held thing needs of it, and goes whole, as never received, once nothing does:
-  - its **evidence**: its record and the grant writes on it that some synced unit's evidence holds (spec/sync-judgement.md §2 Evidence);
-  - what is **carried** of it, an actor (spec/sync-judgement.md §2 Carried).
+  - its **log**, while the node follows it (spec/sync-judgement.md §2 Logs), and its record while a held thing names it.
   - Never its content: a content part on it waits (spec/commits.md §4 Outside the node closure).
   - A thing is needed by a thing in the node closure whose current values or held history (spec/data-model.md §8) holds a strong to it, whose record names it mint admin, on which a held grant write names it as actor, or named as actor by a held grant write on it.
   - It is needed by the things a held commit writes on where its stated path lists it; by a thing naming a commit with a part on it (spec/validity.md §4 What gives); by the things a pending commit writes on where it authored or acted in that commit or the commit awaits its record; and by the things in the node closure on which a held commit has a part missing that the node fetches again, while it does.
@@ -235,7 +234,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
     - The passes: a complete pass (spec/sync-status.md §1); a delivery, each read of a connection, from its arrival until no message it completed waits to be applied and every request sent while taking it is answered or has waited as long as the stall rule waits (spec/sync-streams.md §4 Bodies; what the peer sends later is another delivery, so no peer extends one, however it sends); a call taking something by hand (keys shown, a delivery by hand), until it returns. Every arrival comes inside one; one that comes with none under way is judged at once.
     - One that lost a need is judged once the passes under way then end, at once with none under way.
     - A released thing, and what it is named on as actor, is judged in the transaction that releases it.
-    - What nothing needs then goes, its commits as at a release; what something needs keeps its evidence and what is carried of it alone.
+    - What nothing needs then goes, its commits as at a release; what something needs keeps its log alone.
 
 ## 13. Listing
 A node shows of an aspect's commits only its accessible history and its own invalid parts.

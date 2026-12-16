@@ -28,7 +28,7 @@ Each side proves on each connection the actors it acts through, over both sides'
   - The dialer proves first (Prove), the listener answers with its own (Proved). Its node's proof comes first, then its other own things' by ascending tid. The verifier stops at the first that does not verify; those before it stand.
 - **Key proof** of a thing actor M, that the peer reads M:
   - Each side sends the **actor names** of the thing actors it reads, each M's tid hashed with the verifier's challenge, so that only a party knowing M recognizes it. It sends more as it comes to read more.
-  - The verifier, recognizing M on the roster of a thing it holds or of an actor carried there (spec/sync-judgement.md §2 Carried), sends a **challenge**: a fresh secret sealed to each current key of M (spec/keys.md §4) in its own reading; where it keeps the thing in a blind store and holds forks of M, one such set per side.
+  - The verifier, recognizing M as a thing it holds or follows (spec/sync-judgement.md §2 Logs), sends a **challenge**: a fresh secret sealed to each current key of M (spec/keys.md §4) in its own reading; where it keeps the thing in a blind store and holds forks of M, one such set per side.
   - The peer answers with a MAC keyed by all the secrets of one set. It opens nothing for a challenge but one made so.
   - A peer that cannot open a whole set answers that it is **out of date**, and is served nothing through M.
   - When the verifier's current keys of M change, the proof ends and the verifier challenges again.
@@ -52,8 +52,9 @@ A unit is **shared** on a connection while both sides name it in fitting classes
 - **Naming**: a side names to a peer, with its **class** for each:
   - as **reader**, the thing unit of each thing it reads on which the peer's role is read or above, and each kept unit it holds (spec/sync-set.md §2 Kept units at readers) on whose thing the peer's role is sync or above;
   - as **store**, the kept unit of each thing it keeps in a blind store on which the peer's role is sync or above;
+  - as **follower**, the log unit of each thing M it holds or follows, while a thing unit or kept unit it shares with the peer is of a thing that reaches M (spec/sync-judgement.md §2 Logs);
   - as **wanted**, whatever the peer's role, each thing in its node closure, or of a link or locator it redeems, whose roster it does not hold.
-- **Fitting**: a thing unit by two readers, a kept unit by readers and stores in any mix, a wanted thing by any class.
+- **Fitting**: a thing unit by two readers, a kept unit by readers and stores in any mix, a log unit by two followers, a wanted thing by any class.
 - **Wanted**: a peer naming a unit of the wanted thing serves its roster first. The asker then holds the thing by the role the roster gives it and names it so, or, given none, wants it no more from that peer until something changes there.
 - **Source**: a peer sharing a unit, by the class it named: a **store** source, a **reader** source.
 - **Statements**: each side states each change of its naming, in the step that makes it and before it acts on anything more. Stating again changes nothing. A list or a page of names is answered with the units of it the answerer names too, each with its class; a unit left out is one it does not name.

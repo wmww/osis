@@ -4,7 +4,7 @@
 **Principle:** a thing has one read key at a time, boxed to every actor that reads it; a writer replaces it wherever adding boxes cannot bring it to what the roster asks.
 
 ## Properties
-- **Removed readers stop**: once the nodes writing a thing, and those writing each actor that reads it, have synced and acted (§5 When), a removed party opens no current key. Until each has, it may open content written meanwhile.
+- **Removed readers stop**: once a node writing a thing holds a removal from it and has acted (§5 When), the removed party opens no current key of it. A removal inside an actor that reads the thing reaches it once a node holding both, or following the actor's log, has synced with one of the thing's writers (spec/sync-judgement.md §2 Logs); nobody acts on a removal it has not seen. Until then the party may open content written meanwhile.
 - **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open; the next honest writer to act replaces it.
 - **No history without history**: an actor granted without history reads the current state and no commit written before its grant. A write concurrent with the grant reaches it once a writer holding that write syncs.
 - **Lost is dropped**: a node that loses read on a thing drops its keys and content, except a read-only copy it retains.
@@ -54,7 +54,7 @@ Everything here is judged by each node in its own reading, from the role commits
 - **Current keys** of a boxed X: the keys with a record that nothing supersedes. Concurrent rotations leave several. All of them stand, every reading actor is boxed at each, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
 - **Asked**: at a current key k of X the roster asks for one box for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
 - **Due**: each current key's boxes are compared with what is asked. A box that is asked for and absent is added (§6 Re-seal). A rotation of X is due at a node where adding boxes cannot mend a current key k:
-  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current once a pass of X has ended without it: the record comes with the box (§6). k's author counts as boxed at k, and must still read X;
+  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current once a pass of X and of that actor's log has ended without it. k's author counts as boxed at k, and must still read X;
   - k's floor is below that of a reading actor, so no box may be added for it;
   - the node writes X and does not open k. Any one such key, not the last: whatever is boxed to X is sealed to every current key of X;
   - or X is boxed and has no current key.
@@ -77,7 +77,7 @@ One rule decides every box, whoever writes it and whatever for.
   - A rotation boxes every reading actor at the new key.
   - A grant of read or above boxes its grantee at each current key its author holds, and at each other tip its author holds (§9). It is written only where the author holds the grantee's current keys.
   - A **re-seal** does the same for a reading actor that lacks a box: one granted by a node that did not hold the key, or left out until now. A writer holding the key makes it for a thing when a pass of the thing ends.
-- A role commit that boxes a thing actor is logged with the key records it seals to and their evidence (spec/sync-judgement.md §2 Carried).
+- The records of the keys a box is sealed to reach a node by that actor's log (spec/sync-judgement.md §2 Logs).
 
 ## 7. History
 - A key's **history boxes** are entries in X's `secrets.0`, each encrypted under that key and naming in the clear the earlier keys it carries. An entry holds:

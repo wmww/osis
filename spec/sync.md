@@ -3,7 +3,7 @@
 
 ## 1. Words
 - **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8), the same for X's life.
-- **Unit**: what nodes sync under one name, X's address and a kind (spec/wire.md §8): X's **thing unit** (X's own entries) or T's **kept unit** (the entries of T's readable closure, as one bag), each holding the bodies of its **scope** (spec/sync-set.md §2 Units).
+- **Unit**: what nodes sync under one name, X's address and a kind (spec/wire.md §8): X's **thing unit** (X's own entries) or T's **kept unit** (the entries of T's readable closure, as one bag), each holding the bodies of its **scope** (spec/sync-set.md §2 Units); or an actor's **log unit**, which holds no body: its role commits as the nodes judging by it are shown them (spec/sync-judgement.md §2 Logs).
 - **Entry**: a blob held under a unit in a node's own store, with its wrap and its stamp, where it has one (spec/sync-store.md §5). A node **logs** an entry in its own store; an entry is **held at** a peer when this node knows it there (spec/sync-judgement.md §4 `known`); a peer **pulls** what it lacks.
 - **Peer**: another node a node has a connection to. A peer is served a thing by the role its proofs give it there (spec/sync-opens.md §3). A **source** of unit S at a node: a peer sharing S on a connection up now. Connections, peers and sources are the only network roles; no node is of a kind.
 - **Node closure**: what a node holds, walked from its node thing by strongs (spec/sync-set.md §2); its **sync set** is the units it syncs.

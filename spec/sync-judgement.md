@@ -1,13 +1,15 @@
 # Sync: the judgement per unit
-> Summary: What goes under a unit, what it carries besides its bodies (the thing's roster, evidence, carried actors), the required set and the must-hold / may-hold / must-not-hold judgement, acting on it in the own store and at peers keeping S in a blind store, logging again once, and what a node keeping S in a blind store does instead.
+> Summary: What goes under a unit, what it carries besides its bodies (the thing's roster), the logs of the actors it reaches, the required set and the must-hold / may-hold / must-not-hold judgement, acting on it in the own store and at peers keeping S in a blind store, logging again once, and what a node keeping S in a blind store does instead.
 
 **Principle** (this file and spec/sync-compaction.md): a reader's store of S holds what its own judgement says S needs, and a body leaves it only for a reason every node holding it sees after one exchange (expiry, purge, a covering snapshot, or S not needing it); a node acts at a peer only over what it knows that peer holds (`known`), deletes there only by a signed Delete, and every delete and every logging again is bounded by a change of ground (§5). A node keeping S in a blind store judges nothing but S's roster and signatures (§6).
 
 ## Properties
 - **Sections a reader cannot open** go as they came (§4 Own store): a reader of S's thing can put junk in another thing's section of a genuine commit and have it stamped and kept at stores of S within S's caps, one such blob per commit per unit. That thing's readers drop the junk section (spec/commits.md §4 Judged alone) and take the part from its own units. Blobs of one commit differing only in sections a node cannot open or check all stay under S, as far as that node judges, until one that checks them does, each counted against S's caps.
 - **Invalid bodies stay at peers**: a body dropped as invalid is never deleted at a peer (§4 Deletes), so a writer's invalid entry can take a full store's room there until it expires or the caps give way.
-- **Evidence is not judged**: evidence takes every held grant write on a stated path's grants, whatever its validity (spec/validity.md §3). So a writer of a thing without admin grows the storage of every unit whose bodies state a path through a grant on it by signing grant writes on that grant that never apply; and a writer stating a path through things no grant joins makes the writes on those grants evidence under its unit, so its readers see a roster that gives no role on its things.
-- **What an actor's writers bring**: a writer of an actor M makes every thing M holds a role on carry M's key records and the ends it writes, at any depth. Their volume is bounded only as a writer's is (issues/resource-limits.md).
+- **One log per actor**: what judges a path through an actor, and the actor's keys, is held once per node, in the actor's log (§2 Logs), whatever number of things it holds roles on. A change to an actor writes its log, never a row under each thing above it.
+- **What an actor's writers bring**: a writer of an actor M adds to M's log, which every node holding a thing that reaches M follows. Its volume is bounded only as a writer's is (issues/resource-limits.md).
+- **What a follower learns** of an actor it does not hold: every party that left it or was removed from it, with its former grant; every party that ever held sync and no more, write or above or the may-grant flag; how many other role commits there were, when and signed by whom; the thing actors boxed at its keys. Never a key actor that reads it now (§2 Logs).
+- **A log is served for a shared thing**: a node is served an actor's log only by a peer it shares a thing with that reaches the actor. A path stated through things no grant joins brings nobody their logs.
 
 ## 1. What goes under a unit
 - **Scope**: a unit S's **thing** is the thing whose address names it; its **scope** is as spec/sync-set.md §2 Units says. S's thing may read a thing iff its keys open it (spec/sync-set.md §2 T's keys open). A commit's blob belongs under S iff S's thing may read a part of it on a thing of the scope (for a thing unit: iff it has a part on the thing).
@@ -22,25 +24,36 @@
 ## 2. What a unit carries besides its bodies
 Everything here is a function of what a node holds now, computed again as that changes. Nothing is carried for having been carried: an entry leaves with the last held thing needing it, and verdicts never decide it. T is S's thing.
 - **T's roster**: every role commit on T that gives (spec/validity.md §4), or that one that gives reaches by what it names, and T's creation record. A role commit goes only with what it names, its basis and what it holds beside it (spec/commits.md §2), and a node serves them in that order.
-- **Evidence**: the evidence (spec/validity.md §3) of each role commit on T, of each stamp and delete path (spec/sync-store.md §4), and of each body under S for each thing of S's scope it has a part on.
-- **Carried**: for each thing actor M on T's roster, and each on the roster of an M so carried, at any role:
-  - M's creation record, and the closing part that closed it;
-  - M's unspent key records with the keys their boxes are sealed to (spec/keys.md §9), and, for each key of M a box at an unspent key is sealed to that is no longer current, a header superseding it;
-  - each applied write on M that takes down an actor which any applied write had given sync and no more, write or above, or the may-grant flag: whoever could show such a grant again, or a grant it made;
-  - the evidence of each.
-  The removal of one that only ever read is carried by nothing but the new key it makes. So a node holding T knows at once every end inside an actor that a signature or a path could still claim against, and by the keys alone every other.
-- **Who logs them**: any node holding one that S needs logs it under S, as it logs bodies (§4 Own store), waiting for no author. A node holding both T and M logs M's newer ones under T's units as it comes to hold them.
-- **Certificate**: an entry that carries such a thing and no body of S, one of:
+- **Nothing of another thing**: the evidence (spec/validity.md §3) of T's role commits, of stamp and delete paths (spec/sync-store.md §4) and of the bodies under S, and the keys of the actors on T's roster, are read from those things' logs (Logs, below), which no unit carries.
+- **Inside a kept unit**: a node keeping T in a blind store knows nothing of the other things of S's scope, so their rosters, and of the logs they reach those T does not reach, go under S as certificates, sealed (Wraps), each once per unit.
+- **Certificate**: an entry that carries a role commit or record and no body of S, one of:
   - a **copy**: a role commit's header and, in one section under the blob key (spec/wire.md §4), its `roles.0`, `actor.0` and `keys.0` parts as held, never `secrets.0`, identified by its commit ID. T's own role commits go whole, as bodies;
   - a **header-only copy**: a header and no section, for a thing's witness and the requests destroying it (spec/history.md §11 Destruction);
   - a **record blob**: creation records (spec/wire.md §3).
-- **Wraps** (spec/sync-store.md §2): T's roster, its evidence, the evidence of stamps and what is Carried for T are **role entries**, open to every node holding S. Under a kept unit the roster and Carried of each other thing of the scope, and all evidence of content, go under the roles secret of T's newest current key.
+- **Wraps** (spec/sync-store.md §2): T's roster and a log unit's entries are **role entries**, open to every node holding the unit. What Inside a kept unit names goes under the roles secret of T's newest current key.
 - **Records** go as record blobs of the logging node's, one of the records role entries need and one of the others. A node logs its own where no held one carries all S needs of that kind. Of two, the one carrying every needed record the other does wins: by more, then by fewer unneeded, then by the lower blob ID. The own store drops one that loses.
 - **Destroyed things**: for each destroyed thing (spec/history.md §11) a live thing of S's scope needs (one on a path a body under S states, named mint admin or actor on a thing of the scope that is not destroyed or on such a destroyed thing), the records up its record chain and every held grant write on it with its evidence, and, for every thing whose record any of these carries, its witness and, destroyed, the requests destroying it, except what an entry under S already holds.
 
+### Logs
+An actor's role commits reach the nodes that judge by them and do not hold it as its **log**: one unit per actor.
+- **Reach**: a thing reaches each thing its roster names as the actor of a grant or as its mint admin, each thing a box of one of its key records is sealed to, and what those reach. A stated path names nothing: one that gives a role runs along grants, which reach.
+- **Follows**: a node follows the log of each thing that a thing it holds reaches and that it does not hold itself (spec/sync-set.md §2), for as long.
+- **The log** of M holds:
+  - M's creation record;
+  - each role commit of M that gives, or that one that gives reaches by what it names (spec/validity.md §4), as a copy: its header always;
+  - its `keys.0` part, where a key it writes at is unspent (spec/keys.md §9);
+  - its `roles.0` and `actor.0` parts, unless all its grant writes do is give actors read without the may-grant flag, or change such grants without lowering them. Nothing judges by a plain reader's grant until it ends, and the write that ends it shows it, as its evidence;
+  - never `secrets.0`.
+- **What a follower learns** of M: its record; of every role change its time, the thing and key that signed it, its path, its basis and list, and which role aspects it wrote; every party that ever held sync and no more, write or above or the may-grant flag, and every party whose role ended, each with its grants; the thing actors boxed at M's unspent keys. A commit shown shows every grant write in it. It learns no current reader that is a key actor, no floor or role of a current plain reader, and nothing of M's content.
+- **Judged** as M's own role commits are: a copy pends until what it names is held (spec/commits.md §2 Basis), and a follower reads M's timeline, which of its keys count and which are current (spec/keys.md §1, §4) from its log as a holder does from M's units. A header alone stands for its commit wherever one is named; its parts read as absent.
+- **Log unit**: M's log is synced under M's address as its log unit (spec/wire.md §8). Its entries are certificates, taken on their own signature (spec/sync-store.md §3) and kept only while the log holds them, as the node judges it.
+  - A node holding M logs it from M's role commits as it comes to hold them; a follower logs what it holds.
+  - Either names it to a peer only while it shares with that peer a unit of a thing that reaches M (spec/sync-opens.md §4). So nobody is served a log on its word, or for having granted M a role on a thing no node holding M took up.
+- So a change inside M reaches a thing T above it once a node that holds M, or follows it for another thing, shares T with a holder of T. Where no node holds both, T's holders do not learn of it.
+
 ## 3. Required set and judgement
 S's **required set** is its scope's blobs (§1) plus what is logged there beside them, one rule for every blob whoever logged it, judged by each node from what it holds now (a function of the held commits and S's scope, never of what was once required):
-- what §2 says it carries: a copy by its commit, a record blob by its records, a destroyed thing's certificates by the unit's things needing it (spec/history.md §11 Destruction). A copy holding other parts than a copy has, as the node judges it, is no entry of S's required set.
+- what §2 says it carries (a log unit: what the log holds): a copy by its commit, a record blob by its records, a destroyed thing's certificates by the unit's things needing it (spec/history.md §11 Destruction). A copy holding other parts than a copy has, as the node judges it, is no entry of S's required set.
 
 Per node, a body it holds is **must-hold**, **must-not-hold** or **may-hold** at a unit. A body meeting a must-not-hold condition is must-not-hold whatever else holds of it.
 - A delta is **kept** while it is before its keep bound (in history by its AK's timeline, spec/history.md §3 In history), or, of `keys.0` or `secrets.0`, while a key it writes at is unspent (spec/keys.md §9). One not kept is neither must-hold nor fetched; one a setting held later puts back in history is fetched back (spec/history.md §4 Fetched back).

@@ -34,7 +34,7 @@ WORLDS = {  # thing: the actors that read it
     "norecord": {"T": ["M"]},
     "hostile": {"T": ["M"]},
 }
-# a key: (thing, n, maker, supersedes); a box: (key, actor, sealed_to, of the key's own commit);
+# a key: (thing, n, writer, supersedes); a box: (key, actor, sealed_to, of the key's own commit);
 # a node holds (keys, boxes)
 
 

@@ -142,7 +142,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 ### Nodes and sync
 - **Address** of a thing: the name its units go by on the wire (spec/sync.md §1); of a node: a transport URL and its key (spec/sync-transport.md §1).
 - **Blob**: an encrypted commit, chunk, tree node, page or record blob (spec/sync-store.md §1). **Blob ID**: the BLAKE3 hash of a whole one (spec/wire.md §5). **Section**: a commit blob's parts on one thing (spec/crypto.md §4). **Wrap**: a blob's key per unit, sealed or open (spec/crypto.md §4).
-- **Carried**: what a unit holds of every actor on its thing's roster (spec/sync-judgement.md §2).
+- **Log** of an actor, **follows**, **reaches**: its role commits as nodes that judge by it without holding it are shown them, synced as its **log unit**; which nodes hold it (spec/sync-judgement.md §2 Logs).
 - **Caught up**, **complete pass**, **held elsewhere**: what a node knows of its sources' data (spec/sync-status.md §1, §2).
 - **Certificate**: an entry that carries evidence and no body: a **copy**, a **header-only copy** or a **record blob** (spec/sync-judgement.md §2).
 - **Class** of a blob: durable, ephemeral or relay-only (spec/sync-store.md §1); of a peer at a unit: reader, store or wanted (spec/sync-opens.md §4).
@@ -167,7 +167,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Stranded**: a node whose role is read and that opens no current key (spec/sync-status.md §4).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
 - **Transport key**: the key the transport authenticated for a side of a connection (spec/wire.md §11.1).
-- **Unit**: what nodes sync under one name, a **thing unit** or a **kept unit** (spec/sync.md §1, spec/sync-set.md §2).
+- **Unit**: what nodes sync under one name, a **thing unit**, a **kept unit** or a **log unit** (spec/sync.md §1, spec/sync-set.md §2).
 - **Want**: whether an announced row's entry is taken (spec/sync-judgement.md §4). **Wanted** thing: one a node needs whose roster it does not hold (spec/sync-opens.md §4).
 - **Writer** of a unit: a node whose role on its thing is write or above (spec/sync.md §1).
 
