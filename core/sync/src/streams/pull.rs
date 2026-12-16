@@ -8,17 +8,17 @@ use super::known::{self, Op};
 use crate::types::Unit;
 use super::serve::{At, Sent};
 use super::{ASKED_MS, Ctx, FETCHES_OUT, INLINE_LIMIT, Opening, Rank, Streams};
-use crate::opens::Leaving;
 use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, LISTED};
 use crate::store::{Source, Store};
-use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
+use crate::opens::Member;
+use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass, opens};
 use osis_store::Transaction;
 use osis_base::memo::{Stamped, StampedSet, Stamps};
 use osis_base::{BlobId, Mono};
 use osis_engine::sync::{BodyId, Holding};
-use osis_blob::{Class, Prefix};
+use osis_blob::{Class, Prefix, Stamp, Wrap};
 use osis_proto::limits::{MAX_FETCH_IDS, REPLY_BUDGET, REPORT_WINDOW};
-use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stamp, Stream, Wrap};
+use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stream};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Where this node stands in one source's log: what it stored (spec/sync-opens.md §3: the
@@ -34,10 +34,9 @@ pub(super) struct Place {
     /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §6 Positions
     /// stopped): it lasts that connection. Row `CLOSED`, so a start finds those a crash left.
     pub closed: BTreeSet<Unit>,
-    /// Per member with a position here, this side's class at the source (`Member::own`) its
-    /// listing was read under: a join reads it, and a position read as a stub stands only while
-    /// S stays one there (`stands_under`). Row `LISTED`.
-    pub listed: Stamped<Unit, SourceClass>,
+    /// Per member with a position here, the classes its listing was read under, the source's and this side's:
+    /// it stands under no other (spec/sync-opens.md §5 Positions). Row `LISTED`.
+    pub listed: Stamped<Unit, Member>,
     /// Members whose rows hold another form of the same position (`effective`): a member at the
     /// stream that left it, stopped at the stream's cursor, still stored as at it. Written with
     /// the next cursor that moves (`Streams::save`), before it could mean another position.
@@ -78,7 +77,7 @@ impl Place {
             p.closed.insert(s);
         }
         for (s, _, v) in t.record_tag_rows(rec, LISTED)? {
-            p.listed.insert(s, class_of(&v)?);
+            p.listed.insert(s, classes_of(&v)?);
         }
         p.anchor = t.record_get_wide_row(rec, ANCHOR, b"")?;
         Ok(p)
@@ -115,7 +114,7 @@ impl Place {
             }
         }
         match self.listed.get(s).filter(|_| self.effective(s).is_some()) {
-            Some(c) => t.record_put_row(rec, LISTED, s, b"", vec![class_byte(*c)])?,
+            Some(c) => t.record_put_row(rec, LISTED, s, b"", classes_bytes(c))?,
             None => drop(t.record_remove_row(rec, LISTED, s, b"")?),
         }
         match self.join_from(s) {
@@ -125,7 +124,7 @@ impl Place {
     }
 
     /// S's position here goes and it joins from the start, listed under `own` (a pull anew).
-    fn list_anew(&mut self, s: Unit, own: Option<SourceClass>) {
+    fn list_anew(&mut self, s: Unit, own: Option<Member>) {
         self.at_stream.remove(&s);
         self.stopped.remove(&s);
         self.joining.insert(s, None);
@@ -151,30 +150,19 @@ impl Place {
     }
 }
 
-/// Whether a position listed under class `listed` stands with this side's class at the source now
-/// `own` (spec/sync-opens.md §6 Incarnations, Of the class): a stub is served S's role entries
-/// alone (spec/sync-streams.md §4), so a listing read as one ends once S is not a stub there, and
-/// one under no class known ends; a move between store and reader, or down to a stub, leaves out
-/// nothing the listing passed, and it stands, then under `own`.
-pub(super) fn stands_under(listed: Option<SourceClass>, own: SourceClass) -> bool {
-    listed == Some(own) || matches!(listed, Some(SourceClass::Store | SourceClass::Reader))
+const CLASSES: [SourceClass; 4] = [SourceClass::Reader, SourceClass::Store, SourceClass::Wanted, SourceClass::Follower];
+
+fn classes_bytes(m: &Member) -> Vec<u8> {
+    [m.class, m.own].iter().filter_map(|c| CLASSES.iter().position(|x| x == c)).map(|i| i as u8).collect()
 }
 
-fn class_byte(c: SourceClass) -> u8 {
-    match c {
-        SourceClass::Store => 0,
-        SourceClass::Reader => 1,
-        SourceClass::Stub => 2,
-    }
-}
-
-fn class_of(v: &[u8]) -> std::result::Result<SourceClass, osis_store::Error> {
+fn classes_of(v: &[u8]) -> std::result::Result<Member, osis_store::Error> {
+    let of = |b: u8| CLASSES.get(usize::from(b)).copied();
     match v {
-        [0] => Ok(SourceClass::Store),
-        [1] => Ok(SourceClass::Reader),
-        [2] => Ok(SourceClass::Stub),
-        _ => Err(osis_store::Error::Corrupt("streams listed row")),
+        [a, b] => of(*a).zip(of(*b)).map(|(class, own)| Member { class, own }),
+        _ => None,
     }
+    .ok_or(osis_store::Error::Corrupt("streams listed row"))
 }
 
 fn opt_cursor(c: &Option<Cursor>) -> Vec<u8> {
@@ -282,12 +270,8 @@ pub(super) struct Pulling {
     /// Members whose join the source refused on this connection, each named again once
     /// (spec/sync-streams.md §4 Joining).
     refused: BTreeSet<Unit>,
-    /// Members the source told outdated on this connection (spec/sync-streams.md §4 Outdated members):
-    /// stopped where they stood, joined again once told whole.
-    stood: BTreeSet<Unit>,
-    /// Units whose rows of the source stand still while this connection lasts: told outdated,
-    /// or left (a member that left keeps what the source showed and is told nothing), until
-    /// joined again served whole (`Op::Still`).
+    /// Units that left here whose rows of the source stand still while this connection lasts (a member that
+    /// left keeps what the source showed and is told nothing), until joined again (`Op::Still`).
     still: BTreeSet<Unit>,
     generation: u64,
     /// Streams with a cursor taken since the last PullReply.
@@ -374,7 +358,6 @@ impl Pulling {
             eph_next: false,
             recv: cursor,
             joins: BTreeMap::new(),
-            stood: BTreeSet::new(),
             refused: BTreeSet::new(),
             still: BTreeSet::new(),
             generation: 0,
@@ -414,27 +397,6 @@ impl Pulling {
     /// the members it carries from caught up (`in_hand`).
     pub(super) fn caught_up(&self) -> bool {
         self.quiet && self.out.is_none() && !self.gap && self.replies == 0
-    }
-
-    /// Whether the source told member S outdated on this connection: it stands where it stood.
-    pub(super) fn stands(&self, s: &Unit) -> bool {
-        self.stood.contains(s)
-    }
-
-    /// Member S told outdated on this connection (`on`), or whole again or gone: the
-    /// connection's row to write where its rows came to stand still (`Op::Still`; they move
-    /// again only once it joins served whole, `join_member`).
-    fn stand(&mut self, s: Unit, on: bool) -> Option<Op> {
-        match on {
-            true => {
-                self.stood.insert(s);
-                self.still(s, true)
-            }
-            false => {
-                self.stood.remove(&s);
-                None
-            }
-        }
     }
 
     /// Whether S's rows of the source stand still while this connection lasts: the connection's
@@ -579,15 +541,6 @@ impl Pulling {
         }
     }
 
-    /// A join of member S outdated, from where it stands: never a listing (what it is
-    /// served is not the source's live set).
-    fn peek(&mut self, s: Unit, cursor: Option<Cursor>) {
-        self.join_listing.remove(&s);
-        self.generation += 1;
-        self.joins.insert(s, Join { generation: self.generation, cursor });
-        self.quiet = false;
-    }
-
     fn join(&mut self, s: Unit, cursor: Option<Cursor>) {
         // a join from the start lists S's live set at the source
         if cursor.is_none() {
@@ -612,15 +565,14 @@ fn grouped(pairs: &[(Unit, BlobId)]) -> Vec<(crate::types::UnitName, Vec<BlobId>
     out.into_iter().map(|(s, bs)| (s.name(), bs)).collect()
 }
 
-/// A body's fill-order class (spec/sync-streams.md §4 Fill order, §5): order 0, deposited
-/// entries that do not open, the highest order, the rest; and the key within it.
-pub(super) fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
+/// A body's fill-order class (spec/sync-streams.md §4 Fill order, §5): role entries, the rest of order 0, the
+/// highest order, the rest; and the key within it.
+pub(super) fn class(rank: Rank) -> Option<(u8, u64)> {
     match rank {
-        Rank::Order(0) => Some((0, 0)),
-        Rank::Unopened if deposited => Some((1, 0)),
+        Rank::Role => Some((0, 0)),
+        Rank::Order(0) => Some((1, 0)),
         Rank::Order(n) => Some((2, u64::MAX - n)),
         Rank::Unopened => Some((3, 0)),
-        Rank::Never => None,
     }
 }
 
@@ -632,7 +584,7 @@ fn held_here(ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
 
 fn entry_of(b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) -> Entry {
     let (class, expires) = Prefix::parse(bytes).map_or((Class::Durable, None), |p| (p.class(), p.expiry()));
-    Entry { blob: b, wrap, stamp, deposited: stamp.is_none(), own: false, role: false, class, expires }
+    Entry { blob: b, wrap, stamp, own: false, class, expires }
 }
 
 impl Streams {
@@ -656,8 +608,8 @@ impl Streams {
         self.places.entry(src).or_default()
     }
 
-    /// What S's log at `src` showed goes, that log ended (spec/sync-opens.md §6 Incarnations):
-    /// its presence row by row, its head and refusals; what the source said of itself joining
+    /// What S's log at `src` showed goes, that log ended (spec/sync-opens.md §5 Positions):
+    /// its presence row by row, and its refusals; what the source said of itself joining
     /// (`Op::Kept`, `Op::Full`) stays. O(the rows S has there).
     fn log_ended(&self, src: Source, s: &Unit) -> std::result::Result<Vec<(Source, Op)>, osis_store::Error> {
         let rows = self.known.list(src, s)?;
@@ -678,8 +630,6 @@ impl Streams {
         if rec_ops.is_empty() && (!matches!(src, Source::Record(_)) || (ss.is_empty() && !cursor && !anchor)) {
             return true;
         }
-        // a record's head that moves ends its memory refusals too (`known::memory_lift`)
-        let moved: Vec<bool> = rec_ops.iter().map(|(at, op)| matches!(op, Op::Head(s, h) if self.known.head(*at, s).is_some_and(|old| old != *h))).collect();
         let place = self.places.get(&src);
         let r = ctx.store.with_tx(|t| {
             for (at, op) in &rec_ops {
@@ -707,7 +657,7 @@ impl Streams {
             for (at, op) in &rec_ops {
                 self.known.logged(*at, op);
             }
-            let lifts: Vec<(Source, Op)> = rec_ops.iter().zip(moved).filter_map(|((at, op), moved)| Some((*at, known::memory_lift(op, moved)?))).collect();
+            let lifts: Vec<(Source, Op)> = rec_ops.iter().filter_map(|(at, op)| Some((*at, known::memory_lift(op)?))).collect();
             let r = self.known.remember(&lifts);
             self.failed(r);
             if let Some(p) = self.places.get_mut(&src) {
@@ -751,7 +701,7 @@ impl Streams {
         for s in members {
             self.holders.entry(s).or_default().insert(conn);
             self.first.joined(conn, s);
-            self.served_joined(ctx, conn, s);
+            self.served_joined(conn, s);
             self.join_member(ctx, conn, s, false);
             self.wants.joined(&s);
         }
@@ -766,27 +716,26 @@ impl Streams {
     /// connection, else no join.
     fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, opened: bool) {
         let src = self.source(ctx.shared, conn);
-        // joined served whole: its rows follow the source again
-        if let Some(op) = self.pull.get_mut(&conn).filter(|p| !p.stood.contains(&s)).and_then(|p| p.still(s, false)) {
+        // joined: its rows follow the source again
+        if let Some(op) = self.pull.get_mut(&conn).and_then(|p| p.still(s, false)) {
             let r = self.known.remember(&[(Source::Conn(conn), op)]);
             self.failed(r);
         }
         // full for S: told on each connection S joins, by a node keeping S in a blind store
-        if ctx.store.waits_room(&s) && ctx.store.holding(&s) == Some(Holding::Unread) {
+        if ctx.store.waits_room(&s) && ctx.store.holding(&s) == Some(Holding::Kept) {
             self.tell_full(conn, s, true);
         }
         // the cursor this connection's first Pull names, while none went out: a member stopped
         // there is at the stream's cursor (spec/sync-streams.md §4 Joining)
         let first = self.pull.get(&conn).filter(|p| !p.first_sent).map(|p| p.recv.clone());
-        let own = ctx.shared.members(conn).get(&s).map(|m| m.own);
+        let own = ctx.shared.members(conn).get(&s).copied();
         let place = self.place(ctx.store, src);
         let first = first.filter(|c| *c == place.cursor);
-        // a position listed under a class it does not stand under ends: S joins from the start
-        // (spec/sync-opens.md §6 Incarnations, Of the class)
+        // a position listed under other classes ends: S joins from the start (spec/sync-opens.md §5 Positions)
         let was_listed = place.listed.get(&s).copied();
         if let Some(o) = own
             && place.effective(&s).is_some()
-            && !stands_under(was_listed, o)
+            && was_listed != Some(o)
         {
             place.at_stream.remove(&s);
             place.stopped.remove(&s);
@@ -805,7 +754,7 @@ impl Streams {
         // stopped at the cursor the connection's first Pull names (it left with a connection, and
         // the stream has not moved since): it is at the stream, with no join; its rows hold that
         // position
-        // the class its listing goes on under
+        // the classes its listing goes on under
         if let Some(o) = own {
             place.listed.insert(s, o);
         }
@@ -847,12 +796,11 @@ impl Streams {
     /// a closed one's marked so as long as its connection lasts); one closed keeping nothing of
     /// where it stopped (spec/sync-opens.md §6 Positions), or a unit the node no longer
     /// holds, leaves no position and no `known`.
-    pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, how: Leaving) {
+    pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, forgot: bool) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
         // what it keeps of the source's showing stands still, told nothing (spec/sync-opens.md
         // §6 Positions)
-        p.stand(s, false);
         let stood = p.still(s, true);
         // what the source serves S is judged again at its rejoin: what it answered with nothing
         // is asked again then (spec/sync-streams.md §4 Bodies)
@@ -882,7 +830,7 @@ impl Streams {
         };
         let mut ops = Vec::new();
         let mut marked = false;
-        if !held || how == Leaving::Forgot {
+        if !held || forgot {
             place.stopped.remove(&s);
             place.closed.remove(&s);
             ops.push((src, Op::Forget(s)));
@@ -891,7 +839,7 @@ impl Streams {
             if let Some(c) = at {
                 place.stopped.insert(s, c);
             }
-            marked = how == Leaving::Kept && matches!(src, Source::Record(_)) && place.closed.insert(s);
+            marked = matches!(src, Source::Record(_)) && place.closed.insert(s);
         }
         if ops.is_empty() && !marked && place.effective(&s) == was {
             if matches!(src, Source::Record(_)) {
@@ -1084,7 +1032,7 @@ impl Streams {
         // Full); what it refuses again marks it again
         let from_start: Vec<Unit> = match r.whole {
             true => covered.iter().copied().collect(),
-            false => asked.iter().filter(|(s, g)| !p.stood.contains(s) && p.joins.get(s).is_some_and(|j| j.generation == *g && j.cursor.is_none())).map(|(s, _)| *s).collect(),
+            false => asked.iter().filter(|(s, g)| p.joins.get(s).is_some_and(|j| j.generation == *g && j.cursor.is_none())).map(|(s, _)| *s).collect(),
         };
         let src = p.src;
         for s in &from_start {
@@ -1149,9 +1097,7 @@ impl Streams {
                 }
                 if let Event::Refused(b, _) = e {
                     // what the peer's next Applied counts held leaves this out
-                    if self.serve.entry(conn).or_default().told(s, b) {
-                        ctx.reported.push(crate::opens::Reported::Unserved(conn, s));
-                    }
+                    self.serve.entry(conn).or_default().told(s, b);
                 }
                 match e {
                     // a fact of this connection, whatever the source (`known`)
@@ -1214,8 +1160,7 @@ impl Streams {
 
     /// Takes a message in hand: bodies that came inline are taken now; one announced without
     /// bytes is fetched by its want once the message applies (`want`). A node keeping S in a blind store
-    /// tells at once the refusal it gives an entry by its tombstone or stamp
-    /// (spec/sync-streams.md §4 Refused).
+    /// tells at once the refusal it gives an entry by its tombstone (spec/sync-streams.md §4 Refused).
     fn stage(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = batch.events.iter().map(|(s, _)| *s).filter(|s| ctx.shared.members(conn).contains_key(s)).collect();
         for (s, e) in &batch.events {
@@ -1229,27 +1174,13 @@ impl Streams {
             let holding = ctx.store.holding(s);
             let entry = ctx.or_fail(ctx.store.entry(s, b)).flatten();
             let tomb = ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some();
-            // bytes held here (under another unit, or an entry held deposited taking a stamp) are
-            // taken with them as announced, as at a node it reached first (spec/sync-streams.md
-            // §4 Bodies; spec/sync-store.md §6 Taking a stamped entry)
-            let take_held = match holding {
-                Some(Holding::Unread) => stamp.is_some() && !tomb && entry.as_ref().is_none_or(|e| e.stamp.is_none()),
-                Some(Holding::Read | Holding::Stub) => !tomb && entry.is_none(),
-                None => false,
-            };
-            if let Some(bytes) = blob {
-                self.take_body(ctx, conn, *s, *b, *wrap, *stamp, bytes);
-            } else if take_held && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
-                self.take_body(ctx, conn, *s, *b, *wrap, *stamp, &bytes);
-            } else if holding == Some(Holding::Unread) && entry.is_none() {
-                let code = match stamp {
-                    Some(st) => ctx.or_fail(ctx.store.stamp_refusal(s, b, wrap, Some(st))).unwrap_or(Code::OK),
-                    None if ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() => Code::TOMBSTONED,
-                    None => Code::OK,
-                };
-                if code != Code::OK {
-                    self.tell(conn, *s, Event::Refused(*b, code));
-                }
+            // bytes held here under another unit are taken with them as announced (spec/sync-streams.md §4 Bodies)
+            if tomb && holding.is_some_and(|h| !opens(h)) {
+                self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
+            } else if let Some(bytes) = blob {
+                self.take_body(ctx, conn, *s, *b, wrap.clone(), stamp.clone(), bytes);
+            } else if !tomb && entry.is_none() && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
+                self.take_body(ctx, conn, *s, *b, wrap.clone(), stamp.clone(), &bytes);
             }
         }
         if let Some(p) = self.pull.get_mut(&conn) {
@@ -1265,31 +1196,28 @@ impl Streams {
     fn take_held(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
         let tomb = ctx.or_fail(ctx.store.tombstone(&s, &b)).flatten().is_some();
         match ctx.store.holding(&s) {
-            Some(Holding::Unread) if tomb => self.tell(conn, s, Event::Refused(b, Code::TOMBSTONED)),
-            Some(Holding::Unread) if stamp.is_some() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
-            Some(Holding::Read | Holding::Stub) if !tomb && ctx.or_fail(ctx.store.entry(&s, &b)).flatten().is_none() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
+            Some(h) if tomb && !opens(h) => self.tell(conn, s, Event::Refused(b, Code::TOMBSTONED)),
+            Some(_) if !tomb && ctx.or_fail(ctx.store.entry(&s, &b)).flatten().is_none() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
             _ => {}
         }
     }
 
-    /// A stamp new to entry `b` of S held here under the same wrap, applied in stream order (the
-    /// rotation a writer logged before stamping under it is held by then): the store logs it on an
-    /// entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §2), judged as
-    /// any peer's stamp, and replaces a held one not under S's head as the engine judges it here
-    /// (`Ground::head_write`; the served head may still be the old one) by one that is (stamped in
-    /// place on a head move, spec/sync-judgement.md §4 Own store; spec/sync-store.md §6 Stamp:
-    /// one that does not verify replaces no stamp held), each stamp checked once (`Store::take_stamp`).
+    /// A stamp new to entry `b` of S held here under the same wrap, applied in stream order
+    /// (spec/sync-streams.md §4 Applying): it goes on an entry held with none, or with one no store takes now,
+    /// where a store would take it.
     fn new_stamp(&mut self, ctx: &mut Ctx, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) {
-        let head = ctx.ground.head_write(s);
-        let r = ctx.store.take_stamp(s, b, wrap, stamp, head);
-        self.failed(r);
+        let Some(e) = ctx.or_fail(ctx.store.entry(s, b)).flatten().filter(|e| e.wrap == *wrap && e.stamp.as_ref() != Some(stamp)) else { return };
+        if e.stamp.is_none_or(|old| !ctx.ground.stamp_taken(s, b, wrap, &old)) && ctx.ground.stamp_taken(s, b, wrap, stamp) {
+            let r = ctx.store.set_stamp(s, b, stamp.clone());
+            self.failed(r);
+        }
     }
 
     /// Entry `b` of S queued for fetching on `conn` outside any message (`Ask::Entry`):
     /// only while S is a member there and this node lacks the bytes and holds no tombstone of it.
     /// Its wrap comes with the reply; until then it ranks as a body that opens, after the rest.
     pub(super) fn refetch(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId) {
-        if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(Holding::opens) {
+        if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(opens) {
             return;
         }
         if ctx.or_fail(ctx.store.blob_len(&b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(&s, &b)).flatten().is_some() {
@@ -1306,7 +1234,7 @@ impl Streams {
     /// §4 Asked by ID): only while S is a member there that this node opens. Read asks once per
     /// connection while the body counts missing, so nothing here repeats it.
     pub(super) fn want_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, c: BodyId) {
-        if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(Holding::opens) || !self.pull.contains_key(&conn) {
+        if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(opens) || !self.pull.contains_key(&conn) {
             return;
         }
         self.ask_wants(ctx, conn, vec![(s, c)]);
@@ -1411,14 +1339,11 @@ impl Streams {
             }
             return;
         }
-        let e = entry_of(b, wrap, stamp, bytes);
+        let e = entry_of(b, wrap, stamp.clone(), bytes);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
-            // refused for room, a room mark at each source whose place passes it once settled
-            // a role entry it opens (its wrap under a held sync secret, or a claim of its holder)
-            // is taken on its own signature, as a reader takes it (spec/sync-store.md §6 Role
-            // entries); anything else on its stamp alone
-            Some(Holding::Unread) => match ctx.ground.take_unread(ctx.store, &s, &e, bytes) {
+            // a role entry is taken on its own signature, as a reader takes it (spec/sync-store.md §3)
+            Some(Holding::Kept | Holding::Wanted) if e.role() => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => {
                     if let Some(p) = self.pull.get_mut(&conn) {
                         p.fail(s, b);
@@ -1426,37 +1351,43 @@ impl Streams {
                     return;
                 }
                 Ok(Opening::Held | Opening::Pends) => {
-                    let e = Entry { role: true, ..e };
-                    if let Err(e) = self.keep(ctx, s, e, bytes) {
-                        return self.failed(Err(e));
-                    }
-                }
-                Ok(_) if stamp.is_some() => {
-                    let srcs = self.settling_at(s, conn);
-                    match ctx.store.take_stamped(&s, &e, bytes.to_vec(), &srcs) {
-                        Ok(Code::STORAGE_CAP) => {
-                            self.tell_full(conn, s, true);
-                            self.unrow(ctx, conn, s, b, &srcs);
-                        }
-                        Ok(code) => self.refused(conn, s, b, code),
+                    let code = ctx.store.take(&s, &e, bytes.to_vec(), &[]);
+                    match code.and_then(|c| if c == Code::OK { Ok(()) } else { ctx.ground.unkept(ctx.store, &b) }) {
+                        Ok(()) => {}
                         Err(e) => return self.failed(Err(e)),
                     }
                 }
                 Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
-            Some(Holding::Read | Holding::Stub) => match ctx.ground.open(&s, &e, bytes) {
+            // anything else on its stamp, by the roster once every role entry shown is here (Roles first):
+            // until then its row stays, wanting it
+            Some(Holding::Kept) if !self.roles_in(ctx, &s) => {}
+            Some(Holding::Kept) if !stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &b, &e.wrap, st)) => self.refused(conn, s, b, Code::NO_STAMP),
+            // refused for room, a room mark at each source whose place passes it once settled
+            Some(Holding::Kept) => {
+                let srcs = self.settling_at(s, conn);
+                match ctx.store.take(&s, &e, bytes.to_vec(), &srcs) {
+                    Ok(Code::STORAGE_CAP) => {
+                        self.tell_full(conn, s, true);
+                        self.unrow(ctx, conn, s, b, &srcs);
+                    }
+                    Ok(code) => self.refused(conn, s, b, code),
+                    Err(e) => return self.failed(Err(e)),
+                }
+            }
+            Some(Holding::Read | Holding::Log) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => {
                     if let Some(p) = self.pull.get_mut(&conn) {
                         p.fail(s, b);
                     }
                     return;
                 }
-                // kept to open as secrets arrive, or as the carrier of its pending commit
+                // kept to open as keys arrive, or as the carrier of its pending commit
                 // (store::Follow; spec/sync-streams.md §4 Fill order; spec/commits.md §4 Pending
-                // storage); one that can never open here is not kept. A commit held: its entry is
-                // kept as it came, read judges it as any entry of the body under S
-                Ok(o @ (Opening::Held | Opening::Pends | Opening::NotOpen)) if o != Opening::NotOpen || ctx.ground.rank(&s, &b, &wrap) != Rank::Never => {
+                // storage). A commit held: its entry is kept as it came, read judges it as any
+                // entry of the body under S
+                Ok(Opening::Held | Opening::Pends | Opening::NotOpen) => {
                     if let Err(e) = self.keep(ctx, s, e, bytes) {
                         return self.failed(Err(e));
                     }
@@ -1467,7 +1398,6 @@ impl Streams {
                     Ok(()) => self.wants.held(s, b),
                     Err(e) => return self.failed(Err(e)),
                 },
-                Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
             _ => {}
@@ -1486,7 +1416,7 @@ impl Streams {
     /// blob ID tombstoned, expired) carries nothing it gave the engine (`Ground::unkept`).
     fn keep(&mut self, ctx: &mut Ctx, s: Unit, e: Entry, bytes: &[u8]) -> crate::types::Result<()> {
         let b = e.blob;
-        if ctx.store.log(&s, e, Some(bytes.to_vec()), true)? != Code::OK {
+        if ctx.store.log(&s, e, Some(bytes.to_vec()))? != Code::OK {
             ctx.ground.unkept(ctx.store, &b)?;
         }
         Ok(())
@@ -1511,19 +1441,16 @@ impl Streams {
 
     /// What a node keeping S in a blind store does with a pulled entry it did not take for anything but
     /// room (spec/sync-streams.md §4 Refused): it tells the refusal's code.
-    fn refused(&mut self, conn: ConnId, s: Unit, b: BlobId, code: Code) {
+    pub(super) fn refused(&mut self, conn: ConnId, s: Unit, b: BlobId, code: Code) {
         match code {
             Code::OK | Code::DECLINED | Code::STORAGE_CAP => {}
             c => self.tell(conn, s, Event::Refused(b, c)),
         }
     }
 
-    /// S kept in a blind store whose dropped copy is fetched anew (spec/sync-judgement.md §6 Stops: a box
-    /// of its head's sync secret keeps S again) or raised to read (§6 Read and unread move):
-    /// pulled again from the start at every source; S whose mark is owed somewhere (§4 Full, §4
+    /// S whose class here moved (spec/sync-judgement.md §6 Raised, Lowered): pulled again from the start at every source; S whose mark is owed somewhere (§4 Full, §4
     /// What a source holds): at each such source.
     pub(super) fn fetch_anew(&mut self, ctx: &mut Ctx) -> bool {
-        // once each, written twice or not (a raise to read off a dropped copy)
         let anew: BTreeSet<Unit> = self.anew.added().into_iter().collect();
         for s in &anew {
             self.pull_anew(ctx, *s);
@@ -1535,14 +1462,10 @@ impl Streams {
     /// join at every source whose place passed it, those only stored included (a restart since),
     /// in one transaction with clearing the store's durable mark (`N/`) and those sources' marks
     /// (`Store::reset_anew`). Everywhere when the store's mark says so (`Store::anew_everywhere`:
-    /// a dropped copy, a raise); else (`ANEW_SOME`, or none) only at the sources whose mark of S
-    /// is owed (`Store::room_marks`). Nothing while S takes nothing (`Store::unheld`): its mark
-    /// stands until it is judged again. A place it loaded (its record not in memory) goes once
+    /// a move of class); else (`ANEW_SOME`, or none) only at the sources whose mark of S
+    /// is owed (`Store::room_marks`). A place it loaded (its record not in memory) goes once
     /// written. O(the sources holding a place or a mark of S, and the connections).
     fn pull_anew(&mut self, ctx: &mut Ctx, s: Unit) {
-        if ctx.store.unheld(&s) {
-            return;
-        }
         let pulling: BTreeMap<Source, ConnId> = self.holders.get(&s).into_iter().flatten().filter_map(|c| self.pull.get(c).map(|p| (p.src, *c))).collect();
         let held: BTreeSet<Source> = self.places.keys().copied().collect();
         let read = ctx.store.with_read(|t| {
@@ -1568,9 +1491,9 @@ impl Streams {
         };
         let srcs: Vec<Source> = read.iter().copied().collect();
         for src in &srcs {
-            // listed under the class S has at the source pulling it; elsewhere under the one it
+            // listed under the classes S has at the source pulling it; elsewhere under those it
             // joins in
-            let own = pulling.get(src).and_then(|c| ctx.shared.members(*c).get(&s)).map(|m| m.own);
+            let own = pulling.get(src).and_then(|c| ctx.shared.members(*c).get(&s)).copied();
             if let Some(p) = pulling.get(src).and_then(|c| self.pull.get_mut(c)) {
                 p.join(s, None);
             }
@@ -1596,7 +1519,7 @@ impl Streams {
 
     /// Sends Fetches while fewer than `FETCHES_OUT` are out: bodies of one fill class at a time,
     /// whatever units they are under (so a first sync of n units fetches in O(bodies /
-    /// `MAX_FETCH_IDS`) round trips, not O(n)), the best first, order 0 before anything else; a blob asked anywhere (here
+    /// `MAX_FETCH_IDS`) round trips, not O(n)), the best first, role entries and then order 0 before anything else; a blob asked anywhere (here
     /// under another unit, or at another source) stays queued until that ask is answered or
     /// past `ASKED_MS`, and one whose bytes arrived meanwhile is taken with them under its
     /// announced wrap, never fetched again (spec/sync-streams.md §4 Bodies: only blob IDs its
@@ -1607,7 +1530,7 @@ impl Streams {
             if p.fetches.len() >= FETCHES_OUT {
                 return;
             }
-            let order0_out = p.fetches.values().any(|(_, c, _)| *c == 0);
+            let first_out = p.fetches.values().map(|(_, c, _)| *c).filter(|c| *c < 2).min();
             let mut pick: Option<u8> = None;
             let mut blobs = BTreeSet::new();
             let mut ids = Vec::new();
@@ -1624,7 +1547,7 @@ impl Streams {
                 if self.asked.get(b).is_some_and(|(_, at)| at.after(ASKED_MS) > ctx.mono) {
                     continue;
                 }
-                if let Some((wrap, stamp)) = *announced
+                if let Some((wrap, stamp)) = announced.clone()
                     && let r = ctx.ground.bytes(ctx.store, b)
                     && let Some(bytes) = ctx.or_fail(r).flatten()
                 {
@@ -1633,7 +1556,7 @@ impl Streams {
                 }
                 match pick {
                     None => {
-                        if order0_out && k.0 != 0 {
+                        if first_out.is_some_and(|c| k.0 > c) {
                             break;
                         }
                         pick = Some(k.0);
@@ -1745,8 +1668,8 @@ impl Streams {
     }
 
     /// Applies one message: what each source holds (`known`: a row per entry shown, keeping its
-    /// announcement where this node neither holds nor tombstoned it; a deletion only says the source no longer holds it, a head names its
-    /// step), then the cursor stored (only now), joins moved, and an Applied when asked
+    /// announcement where this node neither holds nor tombstoned it; a deletion only says the source no longer holds it),
+    /// then the cursor stored (only now), joins moved, and an Applied when asked
     /// (spec/sync-streams.md §4 Applying, Reports); for a record source all in one transaction.
     fn apply(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = ctx.shared.members(conn).keys().copied().collect();
@@ -1774,7 +1697,6 @@ impl Streams {
             Some(_) => p.waiting.take(),
             None => None,
         };
-        let already: BTreeSet<Unit> = p.stood.clone();
         let mut ops = Vec::new();
         // a reply from the start ends S's log as this node read it at the source: what that
         // showed goes before the listing shows S anew (spec/sync-opens.md §6 Incarnations)
@@ -1796,9 +1718,7 @@ impl Streams {
             self.work.applied += 1;
             match e {
                 Event::Added { blob_id: b, blob, wrap, stamp } => {
-                    if let Some(st) = stamp
-                        && ctx.store.holding(s).is_some_and(Holding::opens)
-                    {
+                    if let Some(st) = stamp {
                         self.new_stamp(ctx, s, b, wrap, st);
                     }
                     let class = match blob {
@@ -1808,11 +1728,11 @@ impl Streams {
                     let at = if class == Class::Ephemeral { Source::Conn(conn) } else { src };
                     let kept = if self.no_row.contains(&(*s, *b)) {
                         false
-                    } else if held_here(ctx, s, b) || (ctx.store.holding(s).is_some_and(Holding::opens) && ctx.ground.holds(b)) {
+                    } else if held_here(ctx, s, b) || (ctx.store.holding(s).is_some_and(opens) && ctx.ground.holds(b)) {
                         ops.push((at, Op::Add(*s, *b, None)));
                         true
                     } else {
-                        ops.push((at, Op::Add(*s, *b, Some((*wrap, *stamp)))));
+                        ops.push((at, Op::Add(*s, *b, Some((wrap.clone(), stamp.clone())))));
                         true
                     };
                     // a listing under way keeps only what its end could replace (presence of
@@ -1840,7 +1760,6 @@ impl Streams {
                         gone.insert(*s);
                     }
                 }
-                Event::Head(h) => ops.push((src, Op::Head(*s, std::sync::Arc::new(h.clone())))),
                 // S's log at the source began anew: what the old one showed goes
                 // (spec/sync-opens.md §6 Incarnations)
                 Event::Began if !listing.as_ref().is_some_and(|l| l.contains_key(s)) && !join_listing.contains_key(s) => {
@@ -1896,27 +1815,6 @@ impl Streams {
         }
         let cursor = (batch.cursor.is_some() || batch.reply.as_ref().is_some_and(|r| r.whole)) && !mid_listing;
         let was_cursor = place.cursor.clone();
-        // an event 5 `outdated` (spec/sync-streams.md §4 Outdated members): the member stands where it
-        // stood before this message, whatever the message carries of it (one standing already
-        // stays where it stands); a whole reply's from the start
-        let whole_reply = batch.reply.as_ref().is_some_and(|r| r.whole);
-        let stands: Vec<(Unit, Option<Cursor>)> = batch
-            .events
-            .iter()
-            .filter(|(s, e)| matches!(e, Event::Outdated(true)) && members.contains(s) && !already.contains(s))
-            .map(|(s, _)| {
-                let at = if whole_reply && covered.contains(s) {
-                    None
-                } else if let Some(c) = place.joining.get(s) {
-                    c.clone()
-                } else if place.at_stream.contains(s) {
-                    was_cursor.clone()
-                } else {
-                    place.stopped.get(s).cloned().flatten()
-                };
-                (*s, at)
-            })
-            .collect();
         let was: BTreeMap<Unit, (bool, Option<Option<Cursor>>)> = batch.reply.iter().flat_map(|r| if r.whole { covered.iter().copied().collect::<Vec<_>>() } else { r.asked.iter().map(|(s, _)| *s).collect() }).map(|s| (s, (place.at_stream.contains(&s), place.join_from(&s).cloned()))).collect();
         if cursor {
             place.cursor = batch.cursor.clone();
@@ -1926,7 +1824,7 @@ impl Streams {
         if let Some(r) = &batch.reply {
             if r.whole {
                 // every member it covers from the start: each at the stream now
-                for s in covered.iter().filter(|s| !matches!(r.joins.get(s), Some(None)) && !already.contains(*s)) {
+                for s in covered.iter().filter(|s| !matches!(r.joins.get(s), Some(None))) {
                     place.at_stream.insert(*s);
                     place.joining.remove(s);
                     place.stopped.remove(s);
@@ -1947,8 +1845,7 @@ impl Streams {
             } else {
                 // a member that left since its Pull went keeps where it stopped (`left`), or where
                 // a pull anew or a join after it opened again put it: the reply moves nothing of it
-                // an outdated member keeps where it stands, whatever its join read
-                for (s, _) in r.asked.iter().filter(|(s, _)| answered.contains(s) && !already.contains(s)) {
+                for (s, _) in r.asked.iter().filter(|(s, _)| answered.contains(s)) {
                     touched.push(*s);
                     match r.joins.get(s) {
                         // a join from the start keeps its stored start until it ends
@@ -1991,23 +1888,6 @@ impl Streams {
             join_listing.remove(s);
             touched.push(*s);
         }
-        let mut stood = Vec::new();
-        for (s, at) in stands {
-            place.at_stream.remove(&s);
-            place.joining.remove(&s);
-            place.stopped.insert(s, at);
-            join_listing.remove(&s);
-            touched.push(s);
-            stood.push(s);
-        }
-        // told outdated again while it stands: what the source serves it may have widened
-        // (spec/sync-streams.md §4 Outdated members), so it is joined again from where it stands;
-        // a reply answering its join read it as served then
-        let widened: Vec<(Unit, Option<Cursor>)> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Outdated(true)) && members.contains(s) && already.contains(s) && !answered.contains(s)).filter_map(|(s, _)| Some((*s, place.stopped.get(s)?.clone()))).collect();
-        let go: Vec<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Outdated(false)) && members.contains(s)).map(|(s, _)| *s).collect();
-        // an event 5 tells what the source serves the member changed (spec/sync-streams.md §4
-        // Outdated members): what a Fetch answered with nothing there may be served now
-        let retold: BTreeSet<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Outdated(_)) && members.contains(s)).map(|(s, _)| *s).collect();
         // what a listing from the start did not list, the source no longer holds
         for (s, l) in &listed {
             match self.known.list(src, s) {
@@ -2042,19 +1922,6 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.reporting.extend(reporting);
-        // an outdated member keeps its join under way (it reads what the source serves it
-        // and moves nothing of where it stands), and is joined again from where it stands when
-        // what it is served widens
-        let mut marks: Vec<(Source, Op)> = stood.into_iter().filter_map(|s| p.stand(s, true)).map(|op| (Source::Conn(conn), op)).collect();
-        for (s, at) in widened {
-            p.peek(s, at);
-        }
-        let go: Vec<Unit> = go.into_iter().filter(|s| p.stands(s)).collect();
-        marks.extend(go.iter().filter_map(|s| p.stand(*s, false)).map(|op| (Source::Conn(conn), op)));
-        // Invariant: an entry announced to this side is fetched from the source until it comes or
-        // the source stops showing it; a Fetch answered with nothing while the member was outdated
-        // (served only its superseding entries) is asked again once the source says it serves more
-        let again: Vec<(Unit, BlobId)> = retold.into_iter().flat_map(|s| p.unfail(s)).collect();
         // an Applied after each message asking one, `stored` where its cursor and each join's
         // position are: not while a listing from the start is under way
         if batch.report
@@ -2064,14 +1931,6 @@ impl Streams {
         }
         for s in began {
             p.join(s, None);
-        }
-        let r = self.known.remember(&marks);
-        self.failed(r);
-        for (s, b) in again {
-            self.wants.again(s, b);
-        }
-        for s in go {
-            self.join_member(ctx, conn, s, false);
         }
     }
 }

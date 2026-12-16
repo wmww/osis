@@ -36,9 +36,6 @@
 //!
 //! Relay-only entries: `relay` (notes/ephemeral.md, In osis-sync).
 //!
-//! Not built: the engine's linked blobs (`wants`: pages and header lists before apply);
-//! `Rank::Never` from the engine (a keyset without history: the facade has no call for it yet).
-
 mod known;
 mod pull;
 mod relay;
@@ -49,15 +46,16 @@ pub use known::{Known, Row as KnownRow};
 
 use crate::opens::{Member, Moved, Opens, Reported};
 use crate::types::Unit;
-use crate::read::Ask;
+use crate::types::Ask;
 use crate::session::{Incoming, Sessions, To};
 use crate::store::{Source, Store};
-use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, Position, RecordId, Result};
+use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, Position, RecordId, Result, Wrap};
 use osis_base::memo::{Effects, Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Time};
 use osis_engine::Engine;
-use osis_engine::sync::Opened;
-use osis_proto::{Id, Msg, Wrap};
+use osis_blob::Stamp;
+use osis_engine::sync::{BodyId, HeldBlob, Opened};
+use osis_proto::{Id, Msg};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bytes a requester lets a server inline per body while a member has no other source
@@ -73,13 +71,13 @@ pub const FETCHES_OUT: usize = 2;
 /// (spec/sync-streams.md §4 Bodies: the Stall rule's wait).
 pub const ASKED_MS: u64 = crate::session::STALL_TIMEOUT_MS;
 
-/// What opening a pulled body did at a node reading S.
+/// What opening a pulled body did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opening {
-    /// It opened to what no entry keeps: a piece.
+    /// It opened to what no entry keeps: a piece a held body waits for.
     Taken,
-    /// It opened to a commit held here, or a certificate blob: the entry is kept as it came, the
-    /// reader's own store's copy of the body (spec/sync-judgement.md §4 Own store: a held blob goes on verbatim).
+    /// It opened to a commit held here, or to records: the entry is kept as it came (spec/sync-judgement.md §4
+    /// Own store: a held blob goes on verbatim).
     Held,
     NotOpen,
     /// It opened to a commit that pends here (spec/commits.md §4 Pending storage): the entry is
@@ -92,106 +90,78 @@ pub enum Opening {
 /// A body's place in the fill order (spec/sync-streams.md §4 Fill order, §5 First sync).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rank {
+    /// A role entry.
+    Role,
     /// It opens, at this fetch order (order 0 first).
     Order(u64),
-    /// It does not open (yet): kept, and opened by the store as a read secret of S arrives
-    /// (`store::Follow`, parked).
+    /// It does not open (yet): kept, and opened by the store as a key of S's thing arrives
+    /// (`store::Follow`, shut).
     Unopened,
-    /// It can never open here (a keyset without history): not fetched.
-    Never,
 }
 
-/// The engine's part of a pull at a node reading S.
+/// The engine's part of a pull.
 pub trait Ground {
     /// The step failed where its caller could not return the failure (`Ctx::or_fail`): the
     /// node closes (`Engine::close`).
     fn fail(&mut self) {}
     /// Opens the entry's wrap and takes what the blob holds (`Engine::open_entry`).
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening>;
-    /// The body's place in the fill order.
+    /// The body's place in the fill order, at a node opening S.
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank;
-    /// An entry of S kept in a blind store here, taken: a claim of a holder this node reaches S's thing
-    /// through in its blob's blocks (`Engine::take_unread_entry`, spec/sync-store.md §3 Taking a
-    /// claim), at a step key known here.
-    fn take_unread(&mut self, store: &crate::store::Store, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
-        let _ = (store, s, e, bytes);
-        Ok(Opening::NotOpen)
+    /// Whether a store of S takes `stamp` of entry `b` under `wrap` now: it verifies, and its path gives write
+    /// by the roster held here (`Engine::stamp_taken`).
+    fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool;
+    /// The logs of the actors S's thing reaches, by which its stamps are judged beside its own role entries.
+    fn logs(&mut self, _s: &Unit) -> Vec<Unit> {
+        Vec::new()
     }
-    /// Whether an entry of S kept in a blind store here has a wrap a held secret opens: a role entry
-    /// (`Engine::unread_wrap_opens`).
-    fn unread_opens(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> bool {
-        let _ = (s, b, wrap);
-        false
-    }
-    /// Whether what blob `b` carries under S is known here with no entry needed: a record or
-    /// list blob opened before (spec/sync-judgement.md §2 Logging certificates: it counts while held here or shown at a
-    /// source), which a fetch would only open again. Not fetched; a source's showing of it is
-    /// kept (`known`), so it counts while shown.
-    fn counted(&mut self, s: &Unit, b: &BlobId) -> bool {
-        let _ = (s, b);
+    /// Whether record blob `b` was opened here: it counts while held here or shown at a source, and a fetch
+    /// would only open it again.
+    fn counted(&mut self, _s: &Unit, _b: &BlobId) -> bool {
         false
     }
     /// Whether the engine knows blob `b`: of a commit it holds or judged (its checked rows), or a
     /// linked blob it took (`Opening::Taken`). Such a blob's want is its commit body's (`read`).
-    fn holds(&mut self, b: &BlobId) -> bool {
-        let _ = b;
+    fn holds(&mut self, _b: &BlobId) -> bool {
         false
     }
-    /// Whether held blob `b` under S is a role entry by this node's own judgement
-    /// (`Engine::role_entry`): what a node opening S shows a peer holding S's thing as a stub.
-    fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
-        let _ = (s, b);
-        false
-    }
-    /// Whether held blob `b` under S is an superseding entry of epoch `e` of `role` of S's thing
-    /// (`Engine::supersedes_epoch`): what an outdated member is served (spec/sync-opens.md §6).
-    fn supersedes_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
-        let _ = (s, role, e, b);
-        false
-    }
-    /// A write key of S's head as the engine judges it here (`ReadCredentials::head`), which the
-    /// store's served head follows.
-    fn head_write(&mut self, s: &Unit) -> Option<osis_crypto::VerifyingKey> {
-        let _ = s;
-        None
-    }
-    /// This node's own relay-only commits not sent yet, sealed per read unit
+    /// This node's own relay-only commits not sent yet, sealed per unit, each with this node's stamp
     /// (`Engine::take_relays`).
-    fn own_relays(&mut self) -> Result<Vec<osis_engine::sync::Relay>> {
+    fn own_relays(&mut self) -> Result<Vec<(Unit, Relay)>> {
         Ok(Vec::new())
     }
-    /// A relay-only blob received under read S, opened and delivered (`Engine::open_relay`).
-    fn open_relay(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
-        let _ = (s, e, bytes);
-        Ok(osis_engine::sync::RelayOpened::NotOpen)
-    }
-    /// A stamp of entry `b` of S under its wrap, where this node writes S's head.
-    fn stamp(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
-        let _ = (s, b, wrap);
-        None
+    /// A relay-only blob received under read S, opened and delivered: whether it was new here.
+    fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<bool> {
+        Ok(false)
     }
     /// An entry that opened to a pending commit was not kept: the records it carried loose go
     /// (its entry carrier is the store follow's verdict).
-    fn unkept(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<()> {
-        let _ = (store, b);
+    fn unkept(&mut self, _store: &Store, _b: &BlobId) -> Result<()> {
         Ok(())
     }
     /// Blob `b`'s bytes held here (`store::blob_bytes`: made again where the engine keeps its
     /// seal).
-    fn bytes(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
+    fn bytes(&mut self, store: &Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
         store.kept_bytes(b)
     }
     /// An entry of body `id` under S this node holds or makes, whatever its own judgement
     /// of the body (spec/sync-judgement.md §4 Asked by ID): its store's entry holding the body,
     /// else a fresh encryption of the body under S; none where it holds no whole body.
-    fn want(&mut self, store: &crate::store::Store, s: &Unit, id: &osis_engine::sync::BodyId) -> Result<Option<Given>> {
-        let _ = (store, s, id);
+    fn want(&mut self, _store: &Store, _s: &Unit, _id: &BodyId) -> Result<Option<Given>> {
         Ok(None)
     }
 }
 
 /// An entry given outside any stream (a Want's answer): the blob, its wrap and stamp.
-pub type Given = (Vec<u8>, Wrap, Option<osis_proto::Stamp>);
+pub type Given = (Vec<u8>, Wrap, Option<Stamp>);
+
+/// A relay-only blob of this node's.
+pub struct Relay {
+    pub blob: BlobId,
+    pub bytes: Vec<u8>,
+    pub wrap: Wrap,
+    pub stamp: Option<Stamp>,
+}
 
 /// How streams reaches a connection. The product's is `Sessions`.
 pub trait Wire {
@@ -205,7 +175,7 @@ pub trait Wire {
 /// What streams reads of opens: the shared set, agreement, the record, reported positions.
 pub trait Shared {
     fn members(&self, c: ConnId) -> &BTreeMap<Unit, Member>;
-    /// Whether this side may Pull (spec/sync-opens.md §3 Statements).
+    /// Whether the connection runs its shared set (`Opens::agreed`): this side pulls on it, and serves it.
     fn agreed(&self, c: ConnId) -> bool;
     fn record(&self, c: ConnId) -> Option<RecordId>;
     /// Member S's reported position (spec/sync-opens.md §6), as opens folded streams' reports.
@@ -326,7 +296,7 @@ pub struct Streams {
     places: BTreeMap<Source, pull::Place>,
     /// Units the store shredded: dropped from every place kept in memory.
     shreds: osis_base::memo::Feed<Unit>,
-    /// Units kept in a blind store whose dropped copy is fetched anew (`Store::set_unheld`).
+    /// Units fetched anew (`Store::anew_feed`).
     anew: osis_base::memo::Feed<Unit>,
     known: Known,
     /// What this node wants of each entry a source shows that it lacks (`want`).
@@ -354,6 +324,10 @@ pub struct Streams {
     /// there, an event of S in hand there (this side's part of `busy`), or a listing of S from the
     /// start not read to its end there.
     pulling: PerConn,
+    /// Per unit, the connections on which a listing of it from the start is not read to its end (`want::roles_in`),
+    /// and the units listed per connection.
+    listing: Stamped<Unit, usize>,
+    listed: BTreeMap<ConnId, BTreeSet<Unit>>,
     /// Per caught-up connection, the place (`pulls_sent`) of the Pull the last reply answered:
     /// status's passes alone read it (`caught_since`), so a Pull answered moves no one else.
     caught_at: Stamped<ConnId, u64>,
@@ -382,7 +356,7 @@ impl Streams {
         let known = Known::new(store.clone());
         let announced = known.announced_all();
         let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: Stamped::new("streams: listing"), listed: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
         st.failed(owed);
         st.failed(unkept);
         st.failed(announced.map(drop));
@@ -460,12 +434,11 @@ impl Streams {
     }
 
     /// Whether the source on `conn` is caught up on S (spec/sync-status.md §1): this side's
-    /// stream of S there at the stream or outdated (the source serves it nothing more than
-    /// it pushes), its last reply the end, no gap, no reply or push of S in hand and no Pull out
+    /// stream of S there at the stream, its last reply the end, no gap, no reply or push of S in hand and no Pull out
     /// (spec/sync-streams.md §4), and the peer followed this side's stream with
     /// every event of S logged here pushed and reported applied.
     pub fn caught_up(&self, conn: ConnId, s: &Unit) -> bool {
-        self.caught.contains(&conn) && !self.busy.set.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| (p.stands(s) && !p.joining(s)) || self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
+        self.caught.contains(&conn) && !self.busy.set.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
     }
 
     /// S's first sync ends where a member's verdict says so (`first_ends`): O(members whose
@@ -567,7 +540,7 @@ impl Streams {
             Moved::Joined(conn, s) => {
                 self.holders.entry(s).or_default().insert(conn);
                 self.first.joined(conn, s);
-                self.served_joined(ctx, conn, s);
+                self.served_joined(conn, s);
                 self.joined(ctx, conn, s);
                 self.wants.joined(&s);
                 // a member gaining another source: its other streams ask inline 0 again
@@ -587,10 +560,9 @@ impl Streams {
                     }
                 }
                 self.served_left(conn, &s);
-                self.left(ctx, conn, s, at.how);
+                self.left(ctx, conn, s, at.forgot);
             }
-            Moved::Outdated(conn, s) => self.served_outdated(ctx, conn, s),
-            // what the record's source showed of S goes with the member (spec/sync-opens.md §6)
+            // what the record's source showed of S goes with the member (spec/sync-opens.md §5)
             Moved::Gone(rid, s) => self.forget_stops(ctx, Source::Record(rid), &[s]),
         }
         if let Some(conn) = conn {
@@ -641,9 +613,9 @@ impl Streams {
             busy.extend(p.under_way().into_iter().map(|(s, _)| s));
         }
         let listing = self.pull.get(&conn).map(|p| p.listing_now()).unwrap_or_default();
-        self.pulling.put(conn, busy.iter().copied().chain(listing).collect());
+        self.pulling.put(conn, busy.iter().copied().chain(listing.iter().copied()).collect());
+        self.put_listing(conn, listing.into_iter().collect());
         self.served_busy(ctx, conn, &mut busy);
-        self.served_out(ctx, conn, &busy);
         self.busy.put(conn, busy);
         let now = self.pull.get(&conn).filter(|p| p.caught_up() && self.followed(conn)).map(|p| p.answered_at);
         match now {
@@ -655,6 +627,19 @@ impl Streams {
                 self.caught.remove(&conn);
                 self.caught_at.remove(&conn);
             }
+        }
+    }
+
+    fn put_listing(&mut self, conn: ConnId, now: BTreeSet<Unit>) {
+        let was = self.listed.remove(&conn).unwrap_or_default();
+        for s in now.difference(&was) {
+            self.listing.update(*s, |n| Some(n.unwrap_or(0) + 1));
+        }
+        for s in was.difference(&now) {
+            self.listing.update(*s, |n| n.map(|n| n - 1).filter(|n| *n > 0));
+        }
+        if !now.is_empty() {
+            self.listed.insert(conn, now);
         }
     }
 
@@ -695,6 +680,7 @@ impl Streams {
         self.caught_at.remove(&conn);
         self.busy.put(conn, BTreeSet::new());
         self.pulling.put(conn, BTreeSet::new());
+        self.put_listing(conn, BTreeSet::new());
     }
 
     /// Record `rid` left opens' memory: its place goes from memory (its rows stay).
@@ -772,11 +758,10 @@ impl Streams {
 /// Invariant: a place holds S at the stream past a listing's pages only once a listing of S from
 /// the start there was read to its end (a join from the start or a whole listing, its cursor
 /// stored at its end), every change of S's class here moves it back to the start (`pull_anew`,
-/// run in a tick before this is judged), and a rise from a stub at that source is a leave and a
-/// join from the start (`Place::listed`): so it stands for a listing ended under the class held
+/// run in a tick before this is judged), and one at that source is a leave and a join from the start
+/// (`Place::listed`): so it stands for a listing ended under the class held
 /// now, durably, and a restart part way loses nothing (what it showed is wanted again
-/// from its rows, and placed on the connection by `wants_step` before this is judged). An
-/// outdated member (`Pulling::stands`) read no listing to its end and ends nothing. The peer's
+/// from its rows, and placed on the connection by `wants_step` before this is judged). The peer's
 /// pull of this side says nothing of what this side holds. Every read is stamped (`pulling`, the
 /// place's sets) but the pulling and place of a member's connection, which last as long as its
 /// key.
@@ -792,38 +777,31 @@ fn product(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, reported: &mut V
     osis_base::costs::scoped("streams", || f(&mut ctx));
 }
 
-/// What opening entry `e` of read S with `bytes` does at this node (the product's `Ground::open`,
-/// over `Engine::open_entry`).
-pub fn opening(engine: &mut Engine, store: &crate::store::Store, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
-    let o = crate::store::open_entry(engine, store, s, &e.blob, &e.wrap, bytes);
-    opened(engine, &e.blob, o)
-}
-
-/// What an entry's opening (`Engine::open_entry`, `take_unread_entry`) does, as `Opening`.
-fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Result<Opening> {
-    let e = b;
-    match o {
-        Ok(o) if crate::store::pends(engine, e, &o) => Ok(Opening::Pends),
+/// What opening entry `e` of S with `bytes` does here (the product's `Ground::open`, over
+/// `Engine::open_entry`).
+pub fn opening(engine: &mut Engine, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
+    // a page, chunk or list a held body waits for: no wrap says what it is
+    if engine.wants_blob(&e.blob) {
+        engine.put_blobs(vec![(e.blob, bytes.to_vec())]).local()?;
+        return Ok(Opening::Taken);
+    }
+    let o = crate::store::open_entry(engine, s, &e.wrap, bytes)?;
+    Ok(match o {
+        o if crate::store::pends(engine, &e.blob, &o) => Opening::Pends,
         // a commit held, a duplicate included: kept as it came, read's judgement decides which
         // blob of it stays (spec/sync-judgement.md §3 Per blob)
-        Ok(Opened::Commit(..)) => Ok(Opening::Held),
-        // a certificate blob is kept as it came, counted as the own store's, as a start's open of
-        // it does (spec/sync-judgement.md §2 Logging certificates: one logged by any node counts;
-        // read keeps one per set of certificates, `cert_blobs`)
-        Ok(Opened::Records(_)) => Ok(Opening::Held),
-        Ok(Opened::Linked) => Ok(Opening::Taken),
-        Ok(Opened::NotOpen) => Ok(Opening::NotOpen),
-        Ok(Opened::Bad) => Ok(Opening::Bad),
-        Err(e) => Err(e),
-    }
+        Opened::Commit(..) | Opened::Records(_) => Opening::Held,
+        // relay-only, in a stream with a cursor: held by nobody
+        Opened::Relayed(_) => Opening::Bad,
+        Opened::Shut => Opening::NotOpen,
+        Opened::Bad => Opening::Bad,
+    })
 }
 
 /// The product's `Ground`: the engine's facade.
 struct EngineGround<'a> {
     engine: &'a mut Engine,
-    /// For S's memory room (`store::open_entry`).
-    store: crate::store::Store,
-    /// For sealing own relay-only commits.
+    store: Store,
     rng: &'a mut dyn osis_crypto::NodeRng,
 }
 
@@ -833,99 +811,75 @@ impl Ground for EngineGround<'_> {
     }
 
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
-        opening(self.engine, &self.store, s, e, bytes)
-    }
-
-    fn unread_opens(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> bool {
-        // a peer's wrap: a refusal opens nothing
-        let r = self.engine.unread_wrap_opens(s, b, wrap).isolate();
-        r.or_fail(self.engine, &self.store).flatten().unwrap_or(false)
-    }
-
-    fn take_unread(&mut self, store: &crate::store::Store, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
-        let pages = crate::store::page_bytes(self.engine, store, bytes)?;
-        // a peer's entry: a refusal leaves it unopened (`store::open_entry`)
-        let o = self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages).isolate().map(|o| o.unwrap_or(Opened::NotOpen));
-        opened(self.engine, &e.blob, o)
-    }
-
-    fn own_relays(&mut self) -> Result<Vec<osis_engine::sync::Relay>> {
-        self.engine.take_relays(&mut *self.rng).local()
-    }
-
-    fn open_relay(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
-        // a peer's blob: a refusal drops it, passed on to nobody
-        Ok(self.engine.open_relay(s, &e.blob, &e.wrap, bytes).isolate()?.unwrap_or(osis_engine::sync::RelayOpened::Bad))
-    }
-
-    fn stamp(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
-        let w = self.engine.signing_keys(s).local().or_fail(self.engine, &self.store)?.stamp?;
-        Some(osis_blob::sign_stamp(&w, &s.name(), b, wrap, false))
-    }
-
-    fn unkept(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<()> {
-        let _ = store;
-        self.engine.forget_carrier(b);
-        Ok(())
-    }
-
-    fn bytes(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
-        crate::store::blob_bytes(self.engine, store, b)
-    }
-
-    fn head_write(&mut self, s: &Unit) -> Option<osis_crypto::VerifyingKey> {
-        self.engine.read_credentials(s).local().or_fail(self.engine, &self.store)??.head.as_ref()?.write.first().copied()
+        opening(self.engine, s, e, bytes)
     }
 
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank {
-        let Some(secrets) = self.engine.current_read_secrets(s).local().or_fail(self.engine, &self.store) else { return Rank::Unopened };
-        match osis_blob::wrap_order(&secrets, b, wrap) {
-            Some(o) => Rank::Order(o),
-            None => Rank::Unopened,
+        if wrap.is_open() {
+            return Rank::Role;
         }
+        self.engine.entry_order(s, b, wrap).map_or(Rank::Unopened, Rank::Order)
     }
 
-    fn counted(&mut self, s: &Unit, b: &BlobId) -> bool {
-        self.engine.cert_blob_noted(s, b)
+    fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool {
+        self.engine.stamp_taken(s, b, wrap, stamp)
+    }
+
+    fn logs(&mut self, s: &Unit) -> Vec<Unit> {
+        self.engine.logs_of(&s.tid)
+    }
+
+    fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {
+        self.engine.record_blob(b).is_some()
     }
 
     fn holds(&mut self, b: &BlobId) -> bool {
         self.engine.blob_commit(b).is_some() || self.engine.holds_blob(b).local().or_fail(self.engine, &self.store).unwrap_or(false)
     }
 
-    fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
-        self.engine.role_entry(s, b)
+    fn own_relays(&mut self) -> Result<Vec<(Unit, Relay)>> {
+        let mut out = Vec::new();
+        for (_, made) in self.engine.take_relays(&mut *self.rng).local()? {
+            for (s, m) in made {
+                let stamp = self.engine.signer_of(&s.tid).map(|w| Stamp::sign(&w.key, w.by, &s.name(), &m.id, &m.wrap));
+                out.push((s, Relay { blob: m.id, bytes: m.bytes, wrap: m.wrap, stamp }));
+            }
+        }
+        Ok(out)
     }
 
-    fn supersedes_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
-        // judged on a peer's entry: a refusal supersedes nothing
-        let r = self.engine.supersedes_epoch(s, role, e, b).isolate();
-        r.or_fail(self.engine, &self.store).flatten().unwrap_or(false)
+    fn open_relay(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<bool> {
+        Ok(matches!(crate::store::open_entry(self.engine, s, &e.wrap, bytes)?, Opened::Relayed(true)))
     }
 
-    fn want(&mut self, store: &crate::store::Store, s: &Unit, id: &osis_engine::sync::BodyId) -> Result<Option<Given>> {
-        let c = &id.commit;
-        let Some(meta) = self.engine.sync_body(s, id).local()? else { return Ok(None) };
-        let blobs = self.engine.commit_blobs(c).local()?;
+    fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {
+        self.engine.record_blob_gone(b).local()
+    }
+
+    fn bytes(&mut self, store: &Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
+        crate::store::blob_bytes(self.engine, store, b)
+    }
+
+    fn want(&mut self, store: &Store, s: &Unit, id: &BodyId) -> Result<Option<Given>> {
+        let Some(body) = self.engine.unit_body(s, id).local()? else { return Ok(None) };
+        let blobs = self.engine.commit_blobs(&id.commit).local()?;
         let mut held = Vec::new();
         for b in blobs.iter() {
             let Some(bytes) = crate::store::blob_bytes(self.engine, store, b)? else { continue };
             if let Some(e) = store.entry(s, b)?
-                && self.engine.blob_body(s, b).local()? == Some(*id)
-                && self.engine.body_held_by(&meta, b)
+                && self.engine.holds_entry(&body, b)
             {
                 return Ok(Some((bytes, e.wrap, e.stamp)));
             }
             // a genuine blob under any unit: its sections go into a fresh encryption as they came
-            for x in store.naming(b)? {
-                if self.engine.blob_body(&x, b).local()?.is_some() && let Some(e) = store.entry(&x, b)? {
-                    held.push(osis_engine::sync::HeldBlob { unit: x, wrap: e.wrap, bytes });
-                    break;
-                }
+            if let Some(x) = store.naming(b)?.first()
+                && let Some(e) = store.entry(x, b)?
+            {
+                held.push(HeldBlob { unit: *x, wrap: e.wrap, bytes });
             }
         }
         // sections as peers sent them: a refusal (one too large, say) gives nothing
-        Ok(self.engine.seal_body(s, id, &held, &mut *self.rng).isolate()?.flatten().map(|(sealed, wrap)| (sealed.blob, wrap, None)))
+        Ok(self.engine.seal_body(s, id, &held, &mut *self.rng).isolate()?.flatten().map(|m| (m.bytes, m.wrap, None)))
     }
 }
 

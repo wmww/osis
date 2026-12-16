@@ -10,13 +10,12 @@
 //! Invariant: an entry some source shows is either held, tombstoned, refused by its want, under
 //! way at one connection, or waiting for a connection showing it (`unplaced`). Inputs: the rows
 //! (written only by what the source's stream showed, so a source can make this node judge only
-//! what it shows), the store's entries, tombstones and head, and the engine's secrets and
-//! certificate blobs; no peer's word decides beyond its own rows.
+//! what it shows), the store's entries and tombstones, and the engine's keys and rosters; no peer's word decides beyond its own rows.
 
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
-use crate::types::Unit;
+use crate::types::{Unit, opens};
 use osis_base::BlobId;
-use osis_base::memo::{Effects, Feed, Stamps};
+use osis_base::memo::{Effects, Feed, Stamped, Stamps, StampedSet};
 use osis_engine::sync::Holding;
 use osis_proto::Code;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +24,12 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Want {
     No,
+    /// Not judged yet: a role entry shown of its unit, or of a log its thing reaches, is still to come
+    /// (spec/sync-store.md §3 Roles first).
+    Wait,
+    /// Its stamp is none the roster here gives write: the sources showing it are told, and it is judged again
+    /// as the roster moves.
+    Refused,
     /// Its bytes are held (under another unit) and the entry is wanted: taken with them (as at its
     /// announcement, `pull::stage`, which a start or a failed take may have passed).
     Take,
@@ -40,6 +45,9 @@ pub(super) struct Wants {
     rows: Feed<Row>,
     /// Keys to place at the next step.
     retry: BTreeSet<(Unit, BlobId)>,
+    /// The role entries wanted and not waiting for a source, per unit, stamped per unit: what `roles_in` reads.
+    roles: StampedSet<(Unit, BlobId)>,
+    roles_at: Stamped<Unit, usize>,
     /// Keys wanting a fetch that no connection up shows: placed again as S joins a connection.
     /// Bound: as `fx`.
     unplaced: BTreeMap<Unit, BTreeSet<BlobId>>,
@@ -64,7 +72,7 @@ impl Wants {
         for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: announced, unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted") }
+        Wants { fx, rows, retry: announced, roles: StampedSet::default(), roles_at: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted") }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -84,10 +92,18 @@ impl Wants {
         self.retry.insert((s, b));
     }
 
+    /// Whether role entry `b` of S is to come.
+    fn role(&mut self, s: Unit, b: BlobId, on: bool) {
+        let moved = if on { self.roles.insert((s, b)) } else { self.roles.remove(&(s, b)) };
+        if moved {
+            self.roles_at.update(s, |n| Some(if on { n.unwrap_or(0) + 1 } else { n.unwrap_or(1) - 1 }).filter(|n| *n > 0));
+        }
+    }
+
     /// The want of entry `b` of S is now `v`.
     fn note(&mut self, s: Unit, b: BlobId, v: Want) {
         let moved = match v {
-            Want::No => {
+            Want::No | Want::Wait | Want::Refused => {
                 let set = self.wanted.get_mut(&s);
                 let was = set.is_some_and(|x| x.remove(&b));
                 if self.wanted.get(&s).is_some_and(BTreeSet::is_empty) {
@@ -105,6 +121,7 @@ impl Wants {
     /// Entry `b` of S is held now: wanted no more.
     pub(super) fn held(&mut self, s: Unit, b: BlobId) {
         self.note(s, b, Want::No);
+        self.role(s, b, false);
         self.fx.unwant(&(s, b));
         self.retry.remove(&(s, b));
         if let Some(bs) = self.unplaced.get_mut(&s) {
@@ -114,7 +131,8 @@ impl Wants {
 }
 
 /// The want of entry `b` of S, from its announced rows' announcement and what this node holds now.
-fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
+/// `roles_in`: whether every role entry shown that judges S is here.
+fn judge(ctx: &mut Ctx, known: &super::Known, roles_in: impl FnOnce(&mut Ctx) -> bool, s: &Unit, b: &BlobId) -> Want {
     let Some(holding) = ctx.store.holding(s) else { return Want::No };
     if ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() {
         return Want::No;
@@ -122,32 +140,43 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
     // a blob the engine knows (of a commit it holds or judged, or linked) is judged by its
     // commit's body (`read`) where this node opens S; one keeping S in a blind store judges no
     // body, so knowing the blob (a role entry under S's thing unit) says nothing of S's entry
-    if holding.opens() && ctx.ground.holds(b) {
+    if opens(holding) && ctx.ground.holds(b) {
         return Want::No;
     }
     let Some((_, (wrap, stamp))) = known.announcements(s, b).into_iter().next() else { return Want::No };
     let bytes_held = ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some();
-    let fetch = |c: Option<(u8, u64)>| c.map_or(Want::No, Want::Fetch);
+    let take = |rank| match bytes_held {
+        true => Want::Take,
+        false => class(rank).map_or(Want::No, Want::Fetch),
+    };
     match holding {
-        // a node keeping S in a blind store takes role entries it opens on their own signature,
-        // stamped or not, and other stamped entries its head's write key verifies
-        // (spec/sync-store.md §6), its bytes held or not, as `take_body` takes them: a take it
-        // would refuse wants nothing until what refused it moves (so a want that read less than
-        // the take would take once, be refused, and never be judged again)
-        Holding::Unread => {
-            let takes = ctx.ground.unread_opens(s, b, &wrap) || stamp.as_ref().is_some_and(|st| ctx.store.stamp_refusal(s, b, &wrap, Some(st)).is_ok_and(|c| c == Code::OK));
-            match (takes, bytes_held) {
-                (false, _) => Want::No,
-                (true, true) => Want::Take,
-                (true, false) => fetch(class(Rank::Unopened, false)),
-            }
-        }
-        _ if bytes_held => Want::Take,
-        // a record or list blob opened before counts while a source shows it: a fetch would
-        // only open it again
-        Holding::Read | Holding::Stub if ctx.ground.counted(s, b) => Want::No,
-        Holding::Read | Holding::Stub => fetch(class(ctx.ground.rank(s, b, &wrap), stamp.is_none())),
+        // a role entry on its own signature; any other by its stamp, as `take_body` takes it, so one refused
+        // wants nothing until the roster that refused it moves
+        _ if wrap.is_open() => match ctx.ground.counted(s, b) && !bytes_held && opens(holding) {
+            true => Want::No,
+            false => take(Rank::Role),
+        },
+        Holding::Log | Holding::Wanted => Want::No,
+        Holding::Kept if !roles_in(ctx) => Want::Wait,
+        Holding::Kept => match stamp.is_some_and(|st| ctx.ground.stamp_taken(s, b, &wrap, &st)) {
+            true => take(Rank::Unopened),
+            false => Want::Refused,
+        },
+        // a record blob opened before counts while a source shows it: a fetch would only open it again
+        Holding::Read if ctx.ground.counted(s, b) && !bytes_held => Want::No,
+        Holding::Read => take(ctx.ground.rank(s, b, &wrap)),
     }
+}
+
+/// Whether every role entry a source shows of S, and of the logs its thing reaches, is here, and none of them
+/// is in a listing not read to its end (spec/sync-store.md §3 Roles first).
+///
+/// Invariant: a stamp is judged by the roster its source's own role entries make, so one of a writer removed
+/// there is taken by nobody who was shown the removal. An entry its sources do not give holds back nothing
+/// (`Wants::unplaced`).
+fn roles_in(ctx: &mut Ctx, roles_at: &Stamped<Unit, usize>, listing: &Stamped<Unit, usize>, s: &Unit) -> bool {
+    let logs = ctx.ground.logs(s);
+    logs.iter().chain([s]).all(|u| roles_at.get(u).is_none() && listing.get(u).is_none())
 }
 
 impl Streams {
@@ -163,19 +192,27 @@ impl Streams {
                 self.wants.retry.insert(k);
             }
         }
-        let Streams { wants, known, .. } = self;
+        let Streams { wants, known, listing, .. } = self;
+        let mut refused = Vec::new();
         for k in wants.fx.due() {
             // one held now is wanted no more (`Known::settle` tells it too, later in the step)
             if ctx.or_fail(ctx.store.entry(&k.0, &k.1)).flatten().is_some() {
                 wants.held(k.0, k.1);
                 continue;
             }
-            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, &k.0, &k.1)) {
+            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &wants.roles_at, listing, &k.0), &k.0, &k.1)) {
                 wants.note(k.0, k.1, now);
-                if now != Want::No {
+                wants.role(k.0, k.1, matches!(now, Want::Fetch((0, _)) | Want::Take) && known.announcements(&k.0, &k.1).iter().any(|(_, (w, _))| w.is_open()));
+                if now == Want::Refused {
+                    refused.push(k);
+                }
+                if matches!(now, Want::Take | Want::Fetch(_)) {
                     wants.retry.insert(k);
                 }
             }
+        }
+        for (s, b) in refused {
+            self.tell_refused(s, b);
         }
         let mut placed = BTreeSet::new();
         for k in std::mem::take(&mut self.wants.retry) {
@@ -185,6 +222,19 @@ impl Streams {
         // fetched once every key is queued, so a Fetch goes in fill order
         for conn in placed {
             self.fetch(ctx, conn);
+        }
+    }
+
+    /// `roles_in`, as the wants stand.
+    pub(super) fn roles_in(&self, ctx: &mut Ctx, s: &Unit) -> bool {
+        roles_in(ctx, &self.wants.roles_at, &self.listing, s)
+    }
+
+    /// Entry `b` of S, refused for its stamp, told to every connection showing it.
+    fn tell_refused(&mut self, s: Unit, b: BlobId) {
+        let conns: Vec<_> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| self.pull.get(c).is_some_and(|p| self.known.knows(p.src, &s, &b) || self.known.knows(crate::store::Source::Conn(*c), &s, &b))).collect();
+        for c in conns {
+            self.refused(c, s, b, Code::NO_STAMP);
         }
     }
 
@@ -201,14 +251,14 @@ impl Streams {
 
     /// `k`'s want as it holds now.
     fn want_of(&mut self, ctx: &mut Ctx, k: (Unit, BlobId)) -> Want {
-        let Streams { wants, known, .. } = self;
+        let Streams { wants, known, listing, .. } = self;
         if !wants.fx.wants(&k) {
             return Want::No;
         }
         if let Some(v) = wants.fx.current(&k) {
             return v;
         }
-        match wants.fx.settle(&k, || judge(ctx, known, &k.0, &k.1)) {
+        match wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &wants.roles_at, listing, &k.0), &k.0, &k.1)) {
             Some((_, v)) => {
                 wants.note(k.0, k.1, v);
                 v
@@ -221,7 +271,7 @@ impl Streams {
     /// unless under way already; with none, waits for one (`Wants::joined`). The connection it
     /// was queued on.
     fn place_want(&mut self, ctx: &mut Ctx, (s, b): (Unit, BlobId), v: Want) -> Option<crate::types::ConnId> {
-        if v == Want::No || self.pull.values().any(|p| p.has(&s, &b)) {
+        if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.values().any(|p| p.has(&s, &b)) {
             return None;
         }
         let shows: Vec<_> = self.holders.get(&s).into_iter().flatten().filter_map(|c| {
@@ -231,6 +281,8 @@ impl Streams {
         }).collect();
         let Some((conn, shown)) = shows.into_iter().find(|(_, x)| x.is_some()) else {
             self.wants.unplaced.entry(s).or_default().insert(b);
+            // no source gives it: nothing waits for it
+            self.wants.role(s, b, false);
             return None;
         };
         let (wrap, stamp) = shown?;
@@ -243,10 +295,13 @@ impl Streams {
                 None
             }
             Want::Fetch(c) => {
+                if wrap.is_open() {
+                    self.wants.role(s, b, true);
+                }
                 self.pull.get_mut(&conn)?.enqueue(c, s, b, Some((wrap, stamp)));
                 Some(conn)
             }
-            Want::No => None,
+            _ => None,
         }
     }
 }

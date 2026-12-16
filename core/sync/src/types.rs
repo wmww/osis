@@ -57,6 +57,20 @@ pub fn class_of(h: Holding) -> SourceClass {
     }
 }
 
+/// What read asks a source for on a connection, outside any message (spec/sync-judgement.md §4
+/// Dropped bodies): an entry its stream showed, or a body by its commit ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Entry(BlobId),
+    Body(osis_engine::sync::BodyId),
+}
+
+/// Whether a unit held as `h` is opened and judged here (a blind store's opens role entries alone, as a wanted
+/// thing's does).
+pub fn opens(h: Holding) -> bool {
+    matches!(h, Holding::Read | Holding::Log)
+}
+
 /// One entry of a store of S (spec/sync-store.md §5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {

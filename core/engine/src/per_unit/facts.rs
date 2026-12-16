@@ -340,6 +340,11 @@ impl Engine {
         Some((key, osis_blob::wrap_order(secrets.iter().map(|x| &x.0), b, wrap)?))
     }
 
+    /// The fetch order of blob `b` under `u` by its wrap, where a key held opens it (spec/crypto.md §4).
+    pub fn entry_order(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> Option<u64> {
+        self.unwrap_at(u, b, wrap).map(|x| x.1)
+    }
+
     /// Whether `wrap` of blob `b` is one for `u` here (spec/sync-judgement.md §4 The log): its readers open it by
     /// their keys as this node reads them. One under a key that counts no more, as one made on the side of a fork
     /// this node is not on, is none.

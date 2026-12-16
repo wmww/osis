@@ -4,12 +4,11 @@
 //! to the peer it came from. Nothing is held: a node remembers only which it took (`RelayGate`,
 //! in memory: a restart forgets it).
 
-use super::{Ctx, Streams};
+use super::{Ctx, Relay, Streams};
 use crate::types::Unit;
-use crate::types::{ConnId, Entry};
-use osis_base::BlobId;
-use osis_engine::sync::{Holding, RelayOpened};
+use crate::types::{ConnId, Entry, SourceClass};
 use osis_blob::Prefix;
+use osis_engine::sync::Holding;
 use osis_proto::{Event, Msg, RelaySource, RelayVerdict, Stream};
 
 impl Streams {
@@ -18,20 +17,18 @@ impl Streams {
     pub(super) fn send_relays(&mut self, ctx: &mut Ctx) -> crate::types::Result<bool> {
         let relays = ctx.ground.own_relays()?;
         let acted = !relays.is_empty();
-        for r in relays {
+        for (s, r) in relays {
             let expiry = Prefix::parse(&r.bytes).ok().and_then(|p| p.expiry()).map(|t| t.0);
-            let from = self.relay_source(&r.unit, None);
-            if self.relays.admit(&r.unit.name(), from, &r.blob, r.bytes.len(), expiry, ctx.now.0) != RelayVerdict::Push {
-                continue;
+            let from = self.relay_source(&s, None);
+            if self.relays.admit(&s.name(), from, &r.blob, r.bytes.len(), expiry, ctx.now.0) == RelayVerdict::Push {
+                self.pass_on(ctx, None, s, r);
             }
-            let stamp = ctx.ground.stamp(&r.unit, &r.blob, &r.wrap);
-            self.pass_on(ctx, None, r.unit, r.blob, r.bytes, r.wrap, stamp);
         }
         Ok(acted)
     }
 
     /// A relay-only blob that came in a Stream with no cursor from `conn` (a member there): its
-    /// bytes hashing to its ID; at a node keeping S in a blind store, stamped under S's head write key (junk
+    /// bytes hashing to its ID; at a node keeping S in a blind store, with a stamp it would take (junk
     /// only from S's writers, as for entries); taken once, within its expiry, S's rate and
     /// `conn`'s share of it (`RelayGate`). A node reading S delivers a verified new one and passes
     /// it on, a node keeping S in a blind store passes on what it takes (spec/sync-store.md §6 Relay-only).
@@ -40,16 +37,13 @@ impl Streams {
         if osis_blob::blob_id(&bytes) != e.blob {
             return;
         }
-        // held as a stub it takes role entries alone, and no relay-only blob is one
-        if holding == Holding::Stub {
+        let takes = match holding {
+            Holding::Read => true,
+            Holding::Kept => e.stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &e.blob, &e.wrap, st)),
+            Holding::Log | Holding::Wanted => false,
+        };
+        if !takes {
             return;
-        }
-        if holding != Holding::Read {
-            match ctx.store.stamp_vouches(&s, &e) {
-                Ok(true) => {}
-                Ok(false) => return,
-                Err(err) => return self.failed(Err(err)),
-            }
         }
         let from = self.relay_source(&s, Some(conn));
         if self.relays.admit(&s.name(), from, &e.blob, bytes.len(), e.expires.map(|t| t.0), ctx.now.0) != RelayVerdict::Push {
@@ -57,12 +51,12 @@ impl Streams {
         }
         if holding == Holding::Read {
             match ctx.ground.open_relay(&s, &e, &bytes) {
-                Ok(RelayOpened::New) => {}
-                Ok(_) => return,
+                Ok(true) => {}
+                Ok(false) => return,
                 Err(err) => return self.failed(Err(err)),
             }
         }
-        self.pass_on(ctx, Some(conn), s, e.blob, bytes, e.wrap, e.stamp);
+        self.pass_on(ctx, Some(conn), s, Relay { blob: e.blob, bytes, wrap: e.wrap, stamp: e.stamp });
     }
 
     /// `peer` (`None`: this node) as one of S's relay sources here: S's connections and this node.
@@ -70,16 +64,15 @@ impl Streams {
         RelaySource { peer: peer.map(|c| c.0), of: self.holders.get(s).map_or(0, |h| h.len()) + 1 }
     }
 
-    /// Pushes a relay-only entry to every connection where S is a member and not outdated, but
-    /// `from` and a peer holding S's thing as a stub (it takes role entries alone): one whose push does not fit is not pushed there (spec/sync-streams.md §2).
-    #[allow(clippy::too_many_arguments)]
-    fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Unit, b: BlobId, bytes: Vec<u8>, wrap: crate::types::Wrap, stamp: Option<osis_proto::Stamp>) {
-        let to: Vec<ConnId> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| Some(*c) != from).collect();
+    /// Pushes a relay-only entry to every connection sharing S that runs, but `from`: one whose push does not
+    /// fit is not pushed there (spec/sync-streams.md §2).
+    fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Unit, r: Relay) {
+        let to: Vec<ConnId> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| Some(*c) != from && ctx.shared.agreed(*c)).collect();
         for c in to {
-            if ctx.shared.members(c).get(&s).is_none_or(|m| m.outdated.is_some()) || super::serve::as_stub(ctx, c, &s) {
+            if !ctx.shared.members(c).get(&s).is_some_and(|m| matches!(m.class, SourceClass::Reader | SourceClass::Store)) {
                 continue;
             }
-            let ev = Event::Added { blob_id: b, blob: Some(bytes.clone()), wrap, stamp };
+            let ev = Event::Added { blob_id: r.blob, blob: Some(r.bytes.clone()), wrap: r.wrap.clone(), stamp: r.stamp.clone() };
             ctx.wire.push(c, Msg::Stream(Box::new(Stream { events: vec![(s.name(), ev)], cursor: None, report: false, seq: 0 })));
         }
     }

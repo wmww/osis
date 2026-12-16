@@ -384,6 +384,11 @@ impl Engine {
         self.judged(|st| st.log_parts(m, c))
     }
 
+    /// The log units of the actors `t` reaches (spec/sync-judgement.md §2 Logs).
+    pub fn logs_of(&self, t: &Tid) -> Vec<Unit> {
+        self.judged(|st| st.reached_from([*t]).into_iter().map(Unit::log).collect())
+    }
+
     /// Whether this node follows actor `m`'s log (spec/sync-judgement.md §2 Logs).
     pub fn follows_log(&self, m: &Tid) -> bool {
         self.judged(|st| st.follows_log(m))

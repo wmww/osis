@@ -288,6 +288,15 @@ impl Default for Opens {
     }
 }
 
+impl crate::store::Members for BTreeMap<Unit, Member> {
+    fn has(&self, s: &Unit) -> bool {
+        self.contains_key(s)
+    }
+    fn is_empty(&self) -> bool {
+        BTreeMap::is_empty(self)
+    }
+}
+
 static NO_MEMBERS: BTreeMap<Unit, Member> = BTreeMap::new();
 
 fn random<const N: usize>(rng: &mut dyn NodeRng) -> [u8; N] {

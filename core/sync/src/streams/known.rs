@@ -1,6 +1,5 @@
 //! What each source holds (spec/sync-judgement.md §4 `known`: its stream showed it, or its
-//! Applied reported a message carrying it), with what else a source told on its stream: its head
-//! per unit, full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
+//! Applied reported a message carrying it), with what else a source told on its stream: full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
 //!
 //! A row per entry a source shows, taken here or not: one of an entry neither held nor
 //! tombstoned here when shown keeps the announcement's wrap and stamp (`Shown`), so its want is
@@ -9,12 +8,12 @@
 //!
 //! A refusal stands only while its ground does: it goes when the entry is offered again to that
 //! source (`Op::Lift`, from serving), when the source's stream shows the entry present, with
-//! every refusal of S there when the head its stream names moves or S's log there ends, and with the entry
+//! every refusal of S there when S's log there ends, and with the entry
 //! (`store::entries::remove`; `settle` for memory rows). `full` is a fact of the connection it
 //! was told on (spec/sync-streams.md §4 Full), kept under `Source::Conn` whatever the source: it
 //! ends with `full` false, S leaving the connection, or the connection.
 //!
-//! All of it is the source's rows (`store::source`, tags `PRESENT HEAD KEPT FULL REFUSED`),
+//! All of it is the source's rows (`store::source`, tags `PRESENT KEPT FULL REFUSED`),
 //! one mechanism whatever the source: a peer's record keeps its word durably, in the record,
 //! written by the transaction that applies what showed it (`write`) and lost with the record (a
 //! lost record is a first contact); a connection keeps its rows in the memory part, gone with it.
@@ -30,13 +29,13 @@
 use crate::store::Source;
 use crate::types::Unit;
 use crate::store::Store;
-use crate::store::rows::tag::{FULL, HEAD, KEPT, PRESENT, REFUSED, STILL};
+use crate::store::rows::tag::{FULL, KEPT, PRESENT, REFUSED, STILL};
 use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
 use osis_base::BlobId;
-use crate::types::SrcHead;
-use osis_proto::{Code, Stamp, Wrap};
+use osis_blob::{Stamp, Wrap};
+use osis_proto::Code;
 use osis_store::Transaction;
 use std::collections::BTreeSet;
 
@@ -44,19 +43,21 @@ use std::collections::BTreeSet;
 pub type Shown = (Wrap, Option<Stamp>);
 
 fn shown_bytes((wrap, stamp): &Shown) -> Vec<u8> {
-    let mut v = wrap.to_vec();
+    let mut w = osis_store::W::new();
+    w.bytes(wrap.as_bytes());
     if let Some(st) = stamp {
-        v.extend_from_slice(&st.0);
+        w.raw(&osis_base::cbor::encode(&st.to_value()));
     }
-    v
+    w.take()
 }
 
 /// A row's value read back: `None` for a row not announced (empty).
 pub(super) fn shown_of(v: &[u8]) -> Option<Shown> {
-    let wrap: Wrap = v.get(..osis_crypto::WRAP_LEN)?.try_into().ok()?;
-    let stamp = match v.get(osis_crypto::WRAP_LEN..)? {
+    let mut r = osis_store::R::new(v);
+    let wrap = Wrap::from_slice(r.bytes().ok()?).ok()?;
+    let stamp = match r.rest() {
         [] => None,
-        x => Some(osis_crypto::Signature(x.try_into().ok()?)),
+        x => Some(Stamp::from_value(&osis_base::cbor::decode(x, &osis_base::Limits::new(8, osis_base::format::MAX_MESSAGE)).ok()?).ok()?),
     };
     Some((wrap, stamp))
 }
@@ -67,20 +68,17 @@ pub(super) enum Op {
     /// Shown present; `Some`: an entry not held here, its row announced.
     Add(Unit, BlobId, Option<Shown>),
     Remove(Unit, BlobId),
-    Head(Unit, SrcHead),
     /// The source joined S keeping it in a blind store (a store source, spec/sync-opens.md §4) or not.
     Kept(Unit, bool),
     /// Told on a connection (under `Source::Conn` only).
     Full(Unit, bool),
     /// What the named source shows of S stands still while this connection lasts (under
-    /// `Source::Conn` only): told outdated, or S left; or no longer, S joined there served
-    /// whole (`Store::shown_whole`).
+    /// `Source::Conn` only): S left there; or no longer, S joined again (`Store::shown_whole`).
     Still(Unit, Source, bool),
     Refused(Unit, BlobId, Code),
     /// The source's refusal of one entry of S, or of every entry of S, ends: offered to it again.
     Lift(Unit, Option<BlobId>),
-    /// S's log at the source ended (spec/sync-opens.md §6 Incarnations): its head and refusals
-    /// go. Its presence goes row by row (`Op::Remove`, which the feed sees: `Streams::log_ended`).
+    /// S's log at the source ended (spec/sync-opens.md §5 Positions): its refusals go. Its presence goes row by row (`Op::Remove`, which the feed sees: `Streams::log_ended`).
     Ended(Unit),
     /// Everything shown of S goes.
     Forget(Unit),
@@ -100,17 +98,6 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
             source::put(t, src, PRESENT, s, &b.0, shown.as_ref().map(shown_bytes).unwrap_or_default())
         }
         Op::Remove(s, b) => source::remove(t, src, PRESENT, s, &b.0).map(drop),
-        // the same head named again writes nothing: what read it does not move as a stream
-        // rejoins
-        Op::Head(s, h) => match source::get(t, src, HEAD, s, b"")? {
-            Some(v) if v == crate::types::src_head_bytes(h) => Ok(()),
-            old => {
-                if old.is_some() {
-                    lift_all(t, s)?;
-                }
-                source::put(t, src, HEAD, s, b"", crate::types::src_head_bytes(h))
-            }
-        },
         Op::Kept(s, k) => match source::get(t, src, KEPT, s, b"")? {
             Some(v) if v == [*k as u8] => Ok(()),
             _ => source::put(t, src, KEPT, s, b"", vec![*k as u8]),
@@ -125,10 +112,7 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
         Op::Refused(s, b, c) => source::put(t, src, REFUSED, s, &b.0, c.0.to_be_bytes().to_vec()),
         Op::Lift(s, Some(b)) => source::remove(t, src, REFUSED, s, &b.0).map(drop),
         Op::Lift(s, None) => lift_all(t, s),
-        Op::Ended(s) => {
-            lift_all(t, s)?;
-            source::remove(t, src, HEAD, s, b"").map(drop)
-        }
+        Op::Ended(s) => lift_all(t, s),
         Op::Forget(s) => {
             write(t, src, &Op::Ended(*s))?;
             for (k, _) in source::rows(t, src, PRESENT, s, usize::MAX)? {
@@ -142,13 +126,12 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
     }
 }
 
-/// What a record's durable `op` ends of its memory rows (its refusals of ephemeral entries end
-/// as its durable ones do; `moved`: an `Op::Head` naming a head other than the one stored).
-pub(super) fn memory_lift(op: &Op, moved: bool) -> Option<Op> {
+/// What a record's durable `op` ends of its memory rows (its refusals of ephemeral entries end as its durable
+/// ones do).
+pub(super) fn memory_lift(op: &Op) -> Option<Op> {
     match op {
         Op::Add(s, b, _) | Op::Lift(s, Some(b)) => Some(Op::Lift(*s, Some(*b))),
         Op::Lift(s, None) | Op::Ended(s) | Op::Forget(s) => Some(Op::Lift(*s, None)),
-        Op::Head(s, _) if moved => Some(Op::Lift(*s, None)),
         _ => None,
     }
 }
@@ -284,7 +267,7 @@ impl Known {
     /// Everything a connection's source showed goes with it (its ephemeral entries and what a
     /// peer with no record showed): the rows under the tags `Known` keeps.
     pub fn forget_source(&mut self, src: Source) -> crate::types::Result<()> {
-        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, HEAD, KEPT, FULL, REFUSED, STILL].contains(&x)))
+        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, KEPT, FULL, REFUSED, STILL].contains(&x)))
     }
 
     /// Whether `src` holds `b` present under S.
@@ -317,11 +300,6 @@ impl Known {
     pub fn list(&self, src: Source, s: &Unit) -> Result<Vec<BlobId>, osis_store::Error> {
         let rows = self.store.with_read_in(home(src), |t| source::rows(t, src, PRESENT, s, usize::MAX)).map_err(|e| e.into_store("streams: known"))?;
         Ok(rows.into_iter().filter_map(|(k, _)| Some(BlobId(k.try_into().ok()?))).collect())
-    }
-
-    /// The source's head for S: the head its stream last named.
-    pub fn head(&self, src: Source, s: &Unit) -> Option<SrcHead> {
-        self.read(home(src), |t| Ok(source::get(t, src, HEAD, s, b"")?.and_then(|v| crate::types::src_head_of(&v))))
     }
 
     /// Whether the source keeps S in a blind store, as it last joined S (`Op::Kept`): kept with what its

@@ -32,17 +32,6 @@ mod pieces;
 pub use ground::{BlobInfo, CertBlobsMissing, Ground, PieceAt, Seen, SrcView};
 pub use live::Live;
 
-/// What read asks a source for on a connection, outside any message (spec/sync-judgement.md §4
-/// Dropped bodies): an entry its stream showed, or a body by its commit ID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ask {
-    Entry(BlobId),
-    Body(BodyId),
-}
-
-/// An entry of S read gives the source on a connection as a Deposit item of itself, signed for
-/// the source's head (spec/sync-judgement.md §4 Giving a body), by deposits' offers.
-pub type Give = (ConnId, Unit, BlobId, crate::types::SrcHead);
 
 use crate::opens::Opens;
 use crate::types::Unit;
