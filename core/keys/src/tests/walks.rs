@@ -24,7 +24,7 @@ fn walk<S: Clone + Eq + Hash>(first: S, step: impl Fn(&S) -> Result<Vec<S>, &'st
 }
 
 fn record(n: u64, by: u8) -> Record {
-    Record { n, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commit: commit(by) }
+    Record { n, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() }
 }
 
 // ---- KeyRot ----
@@ -399,7 +399,7 @@ impl Fork {
         for k in &self.holds[n].0 {
             if rule == ForkRule::AllCount || log.counts(&self.commit_of(*k), |c| reading.contains(&c.0[0])) == Counts::Yes {
                 let x = &self.keys[usize::from(*k)];
-                t.records.insert(key(*k), Record { commit: self.commit_of(*k), ..record(1, 0) });
+                t.records.insert(key(*k), Record { commits: [self.commit_of(*k)].into(), ..record(1, 0) });
                 t.superseded.extend(&x.supersedes);
                 t.boxes.insert(key(*k), x.boxes.iter().map(|p| (person(*p), BTreeSet::new())).collect());
             }
@@ -424,7 +424,7 @@ impl Fork {
         let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: true };
         due(&world, &roster, Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a removal applied here that a current key was not made knowing
-            || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !self.log(n).ends(&r.commit).unwrap().contains(&commit(*e))))
+            || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
     }
     /// What an entry made by `n` at a key resting on `at` may hold of its earlier keys.
     fn carried(&self, n: usize, at: &BTreeSet<CommitId>, rule: ForkRule) -> BTreeSet<u8> {
@@ -685,7 +685,7 @@ impl Over {
         if self.own {
             for (x, _) in self.reads {
                 let mut t = ThingKeys::default();
-                heard[&tid(*x)].said.iter().for_each(|s| t.add(s, |_| true, |_, _| true));
+                heard[&tid(*x)].said.iter().for_each(|s| t.add(s, true, |_, _| true));
                 w.insert(tid(*x), Arc::new(t));
             }
         }

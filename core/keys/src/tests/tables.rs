@@ -14,7 +14,7 @@ fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
 fn keyed(w: &mut World, x: u8, k: u8, floor: u64, supersedes: &[u8], boxes: &[(Actor, &[u8])]) {
     let t = of(w, x);
     let n = 1 + supersedes.iter().filter_map(|s| t.records.get(&key(*s))).map(|r| r.n).max().unwrap_or(0);
-    t.records.insert(key(k), Record { n, floor, kem: KemKey::X25519MlKem768(Vec::new()), commit: commit(k) });
+    t.records.insert(key(k), Record { n, floor, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() });
     t.superseded.extend(ids(supersedes));
     t.boxes.insert(key(k), boxes.iter().map(|(a, to)| (*a, ids(to))).collect());
 }
@@ -161,7 +161,7 @@ fn what_rests_on_what_cannot_be_judged_is_frozen() {
 fn a_key_above_a_frozen_one_is_frozen() {
     let made = |k: u8, old: &[u8], to: &[(u8, u8)]| Said {
         supersedes: old.iter().map(|k| key(*k)).collect(),
-        records: [(key(k), Record { n: 1, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commit: commit(k) })].into(),
+        records: [(key(k), Record { n: 1, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() })].into(),
         boxes: to.iter().map(|(m, j)| (key(k), thing(*m), ids(&[*j]))).collect(),
         ..Said::default()
     };
@@ -173,6 +173,30 @@ fn a_key_above_a_frozen_one_is_frozen() {
     ]));
     let of = |x: u8| (w[&tid(x)].current(), w[&tid(x)].frozen.clone());
     assert_eq!([1, 2, 3].map(of), [(ids(&[10]), ids(&[11])), (ids(&[22]), ids(&[20])), (ids(&[]), ids(&[30]))]);
+}
+
+// spec/keys.md §1: a key is as good as its best commit. Anyone can sign a record again: a copy in a commit that
+// does not count, or that is sealed to a key that does not, takes nothing from the commit that made it; a key
+// whose every commit fails so counts for nothing.
+#[test]
+fn a_copied_record_takes_nothing_from_its_key() {
+    let made = |k: u8, by: u8, to: &[(u8, u8)]| Said {
+        records: [(key(k), Record { n: 1, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() })].into(),
+        boxes: to.iter().map(|(m, j)| (key(k), thing(*m), ids(&[*j]))).collect(),
+        ..Said::default()
+    };
+    let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: ids(frozen) });
+    let w = world(&BTreeMap::from([
+        // 10: made, and copied in commits sealed to a void key and to a frozen one, and shown by ones that are void
+        // themselves. 11: every commit of it sealed to a void key. 12: its one good commit frozen
+        (tid(1), heard(vec![made(10, 1, &[]), made(10, 2, &[(2, 21)]), made(10, 3, &[(2, 20)]), made(11, 4, &[(2, 21)]), made(11, 5, &[(2, 21)]), made(12, 6, &[(2, 20)]), made(12, 7, &[(2, 21)])], &[10, 11], &[10])),
+        (tid(2), heard(vec![made(22, 8, &[])], &[21], &[20])),
+        // above: sealed to the key that stands, and to one that does not
+        (tid(3), heard(vec![made(30, 9, &[(1, 10)]), made(31, 10, &[(1, 11)])], &[], &[])),
+    ]));
+    let of = |x: u8| (w[&tid(x)].current(), w[&tid(x)].frozen.clone());
+    assert_eq!([1, 3].map(of), [(ids(&[10]), ids(&[12])), (ids(&[30]), ids(&[]))]);
+    assert_eq!(w[&tid(1)].records[&key(10)].commits, BTreeSet::from([commit(1)]));
 }
 
 // spec/keys.md §1: a record's `n` is at most one above the number of role commits its basis reaches, each

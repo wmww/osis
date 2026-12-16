@@ -14,8 +14,8 @@ pub struct Record {
     pub floor: u64,
     /// The key's public half, which other things' keys are boxed with.
     pub kem: KemKey,
-    /// The role commit that wrote it.
-    pub commit: CommitId,
+    /// The role commits holding it that make it count: a copy in one that does not takes nothing from it.
+    pub commits: BTreeSet<CommitId>,
 }
 
 /// One thing's keys at a node.
@@ -37,12 +37,14 @@ pub struct ThingKeys {
 pub type World = BTreeMap<Tid, Arc<ThingKeys>>;
 
 impl ThingKeys {
-    /// Takes in what a role commit says, `counts` saying which keys of this thing count and `actor`
-    /// which of another's. Commits only add, so any order gives the same.
-    pub fn add(&mut self, said: &Said, counts: impl Fn(&KeyId) -> bool, actor: impl Fn(&Tid, &KeyId) -> bool) {
-        if said.records.keys().all(&counts) {
+    /// Takes in what a role commit says, `counts`: whether it makes the keys it records count; `actor`:
+    /// which keys of another thing count. Commits only add, so any order gives the same.
+    pub fn add(&mut self, said: &Said, counts: bool, actor: impl Fn(&Tid, &KeyId) -> bool) {
+        if counts {
             self.superseded.extend(&said.supersedes);
-            self.records.extend(said.records.iter().map(|(k, r)| (*k, r.clone())));
+            for (k, r) in &said.records {
+                self.records.entry(*k).or_insert_with(|| r.clone()).commits.extend(&r.commits);
+            }
         }
         for (k, a, to) in said.boxes.iter().filter(|(k, a, _)| !said.untrue.boxed(k, a)) {
             if a.thing().is_none_or(|m| to.iter().all(|k| actor(&m, k))) {

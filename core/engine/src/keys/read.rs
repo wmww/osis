@@ -78,8 +78,8 @@ pub(crate) struct Reading {
     fallen: BTreeSet<CommitId>,
     /// What they say of keys.
     heard: Arc<Heard>,
-    /// The commit of each key a held record is of, counting or not.
-    made: BTreeMap<KeyId, CommitId>,
+    /// Per key a held record is of, the commits holding it: those that make it count, else all.
+    made: BTreeMap<KeyId, BTreeSet<CommitId>>,
 }
 
 impl Reading {
@@ -152,13 +152,17 @@ impl State {
             }
         }
         let mut heard = Heard::default();
+        // per key shown, each commit showing it, and those that make it count
+        let (mut shown, mut good): (BTreeMap<KeyId, BTreeSet<CommitId>>, BTreeMap<KeyId, BTreeSet<CommitId>>) = Default::default();
         let derived = self.derived_keys(t);
         for (c, m) in &commits {
             let Some(r) = &m.header.role else { continue };
             let part = self.ix.said.get(c);
             let Some(ai) = key_part(m) else { continue };
             let records = part.map(|p| &p.keys.records).into_iter().flatten();
-            out.made.extend(records.clone().map(|(k, _)| (*k, *c)));
+            for (k, _) in records.clone() {
+                shown.entry(*k).or_default().insert(*c);
+            }
             // a record of a derived key is the key its holders derive, or nothing
             let false_one = |(k, r): (&KeyId, &osis_schema::core_types::KeyRecord)| {
                 let mint = self.mint_admin(t);
@@ -175,11 +179,24 @@ impl State {
             let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| by.map_or_else(|| self.closed(&x), |w| w.tl.paths().closed(&x, None) || self.destroyed(&x))));
             let counts = self.key_part_valid(by, c, m, ai) && closed && stands == Counts::Yes && bounded && !records.clone().any(false_one);
             match (counts, part) {
-                (true, Some(p)) => heard.said.push(osis_keys::Said { untrue: self.ix.found.get(c).cloned().unwrap_or_default(), ..osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes) }),
+                (true, Some(p)) => {
+                    for k in p.keys.records.keys() {
+                        good.entry(*k).or_default().insert(*c);
+                    }
+                    heard.said.push(osis_keys::Said { untrue: self.ix.found.get(c).cloned().unwrap_or_default(), ..osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes) })
+                }
                 (true, None) => heard.said.push(osis_keys::Said { supersedes: r.supersedes.clone(), ..Default::default() }),
                 (false, _) => heard.void.extend(records.map(|x| *x.0)),
             }
         }
+        // Invariant: a key is as good as its best commit: a copy of its record in a commit that does not count,
+        // which anyone can sign, takes nothing from it
+        heard.void.retain(|k| !good.contains_key(k));
+        heard.frozen.retain(|k| !good.contains_key(k));
+        let frozen = heard.frozen.clone();
+        heard.void.retain(|k| !frozen.contains(k));
+        shown.extend(good);
+        out.made = shown;
         out.heard = Arc::new(heard);
         out
     }
@@ -453,12 +470,14 @@ impl State {
             }
             let r = self.role_reading(&t);
             let mut to: Vec<(Tid, KeyId)> = Vec::new();
-            if let Some(c) = r.made.get(&k) {
-                out.extend(r.log.ends(c)?.into_iter().map(Ground::End));
-                let said = self.ix.said.get(c);
-                let boxes = said.iter().flat_map(|p| &p.keys.sealed_to).filter(|(b, _)| b.key == k);
-                out.extend(said.iter().filter(|p| p.keys.records.contains_key(&k)).flat_map(|p| osis_keys::closed(&p.keys)).map(Ground::Closed));
-                to.extend(boxes.filter_map(|(b, ks)| Some((b.actor.thing().filter(|m| !m.is_public())?, ks))).flat_map(|(m, ks)| ks.iter().map(move |k| (m, *k))));
+            if let Some(cs) = r.made.get(&k) {
+                for c in cs {
+                    out.extend(r.log.ends(c)?.into_iter().map(Ground::End));
+                    let said = self.ix.said.get(c);
+                    let boxes = said.iter().flat_map(|p| &p.keys.sealed_to).filter(|(b, _)| b.key == k);
+                    out.extend(said.iter().filter(|p| p.keys.records.contains_key(&k)).flat_map(|p| osis_keys::closed(&p.keys)).map(Ground::Closed));
+                    to.extend(boxes.filter_map(|(b, ks)| Some((b.actor.thing().filter(|m| !m.is_public())?, ks))).flat_map(|(m, ks)| ks.iter().map(move |k| (m, *k))));
+                }
             } else if let Some((base, _)) = self.derived_keys(&t).get(&k) {
                 to.push((self.mint_admin(&t)?, *base));
             } else {

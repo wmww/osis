@@ -13,7 +13,7 @@ pub struct Roster<'a> {
     pub thing: &'a Tid,
     pub readers: &'a Readers,
     /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
-    /// it boxed.
+    /// it boxed. Asked of each commit that makes the key count.
     pub author_reads: &'a dyn Fn(&CommitId) -> bool,
     /// Whether a pass of the thing has ended since: a record a box is sealed to comes with it, so one
     /// still not held is of no current key.
@@ -108,7 +108,7 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
                 return Some(Why::NotAsked(*actor));
             }
         }
-        if !(roster.author_reads)(&r.commit) {
+        if !r.commits.iter().all(roster.author_reads) {
             return Some(Why::Author);
         }
         if let Some((a, _)) = roster.readers.iter().find(|(_, floor)| r.floor < keys.within(**floor)) {

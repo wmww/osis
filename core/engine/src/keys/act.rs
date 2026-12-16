@@ -186,7 +186,7 @@ impl KeyWrite {
         self.with(tx, |w, out| w.freeze(out, m, &base))?;
         let said = Said::of(CommitId([0; 32]), &[], &self.made.keys, self.made.secrets.boxes.keys());
         let keys = Arc::make_mut(self.world.entry(self.thing).or_default());
-        keys.add(&said, |_| true, |_, _| true);
+        keys.add(&said, true, |_, _| true);
         Ok(())
     }
 

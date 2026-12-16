@@ -996,6 +996,43 @@ fn a_history_naming_another_things_key() {
     w.tell();
 }
 
+// §1: a key is as good as its best commit. Node 1, removed from `M` by the commit that made `M`'s key, signs that
+// key's record again, three times: the key stands at every node, for `M` and for `t` above it, and nobody rotates.
+#[test]
+fn a_copied_key_record_unmakes_no_key() {
+    let mut w = World::new(3);
+    w.make(&["M", "t"]);
+    w.given(&[("M", "#1", Write), ("M", "#2", Write), ("t", "M", Read), ("t", "#2", Write)]);
+    w.writes(2, "t", "one").unwrap();
+    w.tell();
+    w.removes(0, "M", "#1");
+    w.note();
+    let (m, t) = (w.things["M"], w.things["t"]);
+    let k = w.nodes[0].engine.challenge_keys(&m).into_iter().flatten().next().unwrap().0;
+    let made = w.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).filter(|b| b.header.aspects[0].tid == m);
+    let record = made.filter_map(|b| part(&b, b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?)).find_map(|v| ct::KEYS.decode(&v).unwrap().records.remove(&k)).unwrap();
+    for _ in 0..3 {
+        let mut f = Forged::default();
+        f.keys.records.insert(k, record.clone());
+        w.forges(1, "M", f);
+    }
+    w.tell();
+    let keys = |w: &mut World, i: usize| w.nodes[i].engine.challenge_keys(&m).into_iter().flatten().map(|k| k.0).collect::<BTreeSet<_>>();
+    let roles = |w: &World, x: Tid| w.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).filter(|b| b.header.role.is_some() && b.header.aspects.first().is_some_and(|a| a.tid == x)).count();
+    // `t` follows `M`'s new key, once
+    w.writes(2, "t", "one more").unwrap();
+    w.tell();
+    let before = (roles(&w, m), roles(&w, t));
+    w.writes(2, "t", "two").unwrap();
+    w.writes(2, "M", "its own").unwrap();
+    w.tell();
+    assert_eq!((roles(&w, m), roles(&w, t)), before, "nobody rotates");
+    for i in [0, 2] {
+        assert_eq!(keys(&mut w, i), BTreeSet::from([k]), "node {i}");
+        assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "node {i}");
+    }
+}
+
 /// A key record of `on` by one who made `key`, and its ID.
 fn record(t: &Tid, key: &osis_crypto::ReadKey, n: u64) -> (KeyId, ct::KeyRecord) {
     let r = ct::KeyRecord { suite: 1, n, check: key.check(t), kem: ct::KemKey::X25519MlKem768(key.actor_key().as_bytes().to_vec()), floor: 0, base: None };

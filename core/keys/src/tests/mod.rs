@@ -34,5 +34,5 @@ pub fn of(w: &mut World, x: u8) -> &mut ThingKeys {
 }
 /// Takes a commit's parts into `t`, all that they name counting.
 pub fn take(t: &mut ThingKeys, c: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>) {
-    t.add(&Said::of(c, supersedes, keys, secrets.into_iter().flat_map(|s| s.boxes.keys())), |_| true, |_, _| true);
+    t.add(&Said::of(c, supersedes, keys, secrets.into_iter().flat_map(|s| s.boxes.keys())), true, |_, _| true);
 }

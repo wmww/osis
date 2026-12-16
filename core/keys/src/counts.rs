@@ -27,7 +27,7 @@ impl Said {
     /// Role commit `commit`'s, by its header and its parts as held: `keys`, and the boxes of
     /// `secrets.0`, which alone show those to key actors and the public.
     pub fn of<'b>(commit: CommitId, supersedes: &[KeyId], keys: &Keys, boxes: impl IntoIterator<Item = &'b BoxKey>) -> Said {
-        let record = |r: &osis_schema::core_types::KeyRecord| Record { n: r.n, floor: r.floor, kem: r.kem.clone(), commit };
+        let record = |r: &osis_schema::core_types::KeyRecord| Record { n: r.n, floor: r.floor, kem: r.kem.clone(), commits: [commit].into() };
         let plain = boxes.into_iter().filter(|b| b.actor.thing().is_none_or(|t| t.is_public()));
         Said {
             supersedes: supersedes.to_vec(),
@@ -57,9 +57,19 @@ impl Heard {
     }
 }
 
+/// How a commit's keys stand, or a key by its best commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Stands {
+    No,
+    Frozen,
+    Yes,
+}
+
 /// Every thing's keys as what counts leaves them. `heard` holds every thing a box is sealed to a key of;
 /// a key no record is held of counts.
 ///
+/// Invariant: a key is as good as its best commit: anyone can sign a record again, so a commit that does
+/// not make it count takes nothing from one that does.
 /// Invariant: a key sealed to a frozen one is frozen, at any height: whoever opens the one opens the other, so
 /// it is handed on no sooner.
 /// Invariant: a key sealed to one that does not count counts for nothing, at any height, so each side
@@ -67,30 +77,35 @@ impl Heard {
 /// no later writer unmakes a key. Read as the least set that does not count, so keys sealed to each
 /// other in a ring, which only a writer of both can make, need no order.
 pub fn world(heard: &BTreeMap<Tid, Arc<Heard>>) -> World {
-    // per key sealed to, the keys made in a commit with a box sealed to it
-    let mut above: BTreeMap<(Tid, KeyId), BTreeSet<(Tid, KeyId)>> = BTreeMap::new();
-    for (t, h) in heard {
-        for s in h.said.iter().filter(|s| !s.records.is_empty()) {
-            for (m, k) in s.boxes.iter().filter_map(|b| b.1.thing().map(|m| (m, &b.2))).flat_map(|(m, to)| to.iter().map(move |k| (m, *k))) {
-                above.entry((m, k)).or_default().extend(s.records.keys().map(|k| (*t, *k)));
+    // how each commit that writes a record stands: all of them, until a key one is sealed to does not
+    let mut said: BTreeMap<Tid, Vec<Stands>> = heard.iter().map(|(t, h)| (*t, vec![Stands::Yes; h.said.len()])).collect();
+    let key = |said: &BTreeMap<Tid, Vec<Stands>>, t: &Tid, k: &KeyId| {
+        let Some(h) = heard.get(t) else { return Stands::Yes };
+        let by = h.said.iter().zip(&said[t]).filter(|(s, _)| s.records.contains_key(k)).map(|x| *x.1).max();
+        let alone = if h.frozen.contains(k) { Stands::Frozen } else if h.void.contains(k) || by.is_some() { Stands::No } else { Stands::Yes };
+        by.map_or(alone, |by| by.max(alone))
+    };
+    loop {
+        let mut next = said.clone();
+        for (t, h) in heard {
+            for (i, s) in h.said.iter().enumerate().filter(|(_, s)| !s.records.is_empty()) {
+                let to = s.boxes.iter().filter_map(|b| b.1.thing().map(|m| (m, &b.2))).flat_map(|(m, to)| to.iter().map(move |k| (m, *k)));
+                // frozen before failed: what cannot be judged yet is kept
+                let to: BTreeSet<Stands> = to.map(|(m, k)| key(&said, &m, &k)).collect();
+                next.entry(*t).or_default()[i] = *[Stands::Frozen, Stands::No].iter().find(|x| to.contains(x)).unwrap_or(&Stands::Yes);
             }
         }
-    }
-    // a set's keys with every key sealed to one of them
-    let with_above = |of: fn(&Heard) -> &BTreeSet<KeyId>| {
-        let mut out: BTreeSet<(Tid, KeyId)> = heard.iter().flat_map(|(t, h)| of(h).iter().map(|k| (*t, *k))).collect();
-        let mut go: Vec<(Tid, KeyId)> = out.iter().copied().collect();
-        while let Some(k) = go.pop() {
-            go.extend(above.get(&k).into_iter().flatten().filter(|a| out.insert(**a)));
+        if next == said {
+            break;
         }
-        out
-    };
-    let (void, frozen) = (with_above(|h| &h.void), with_above(|h| &h.frozen));
-    let counts = |t: &Tid, k: &KeyId| !void.contains(&(*t, *k)) && !frozen.contains(&(*t, *k));
+        said = next;
+    }
+    let counts = |t: &Tid, k: &KeyId| key(&said, t, k) == Stands::Yes;
     let read = |t: &Tid, h: &Heard| {
-        let mut out = ThingKeys { frozen: frozen.range((*t, KeyId([0; 32]))..).take_while(|x| x.0 == *t).map(|x| x.1).collect(), ..ThingKeys::default() };
-        for s in &h.said {
-            out.add(s, |k| counts(t, k), counts);
+        let shown = h.said.iter().flat_map(|s| s.records.keys()).chain(&h.frozen);
+        let mut out = ThingKeys { frozen: shown.filter(|k| key(&said, t, k) == Stands::Frozen).copied().collect(), ..ThingKeys::default() };
+        for (s, stands) in h.said.iter().zip(&said[t]) {
+            out.add(s, *stands == Stands::Yes, counts);
         }
         out
     };
