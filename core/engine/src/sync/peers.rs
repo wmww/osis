@@ -196,14 +196,36 @@ impl State {
     }
 
     /// Per actor `of` whose grant on `t` ended, the write that did it; or, where `role` is still left of what they
-    /// gave, per one that fell below read. None where `role` is read or above.
+    /// gave, per one that fell below read. None where `role` is read or above. A grant that fell with what its
+    /// maker had ended by the write that took that.
     fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> impl Iterator<Item = CommitId> {
         let ends: Vec<(Actor, osis_perm::Point)> = match (self.timelines().on(t), role) {
             (None, _) | (_, Some(Role::Read | Role::Write | Role::Admin)) => Vec::new(),
             (Some(on), Some(_)) => on.actors_below_read().into_iter().collect(),
             (Some(on), None) => on.actors_gone(crate::flows::ts_at(self.time.now())).into_iter().filter_map(|(a, x)| Some((a, x.1?))).collect(),
         };
-        ends.into_iter().filter(|(a, _)| of(a)).map(|x| x.1.commit).collect::<Vec<_>>().into_iter()
+        let mut out: BTreeSet<CommitId> = ends.into_iter().filter(|(a, _)| of(a)).map(|x| x.1.commit).collect();
+        if let (Some(on), None) = (self.timelines().on(t), role) {
+            let fell = on.actors_held().filter(|a| of(a)).flat_map(|a| on.held_by(*a)).filter(|(w, _, o)| o.grant.is_some() && !on.is_applied(w));
+            for (w, c, _) in fell {
+                match on.dropped_by(&w) {
+                    Some(d) => drop(out.insert(d)),
+                    None => out.extend(self.hops_ended(t, &on, &c.id)),
+                }
+            }
+        }
+        out.into_iter()
+    }
+
+    /// The writes on `t` that ended or lowered below read the grants held commit `c`'s path to it goes along.
+    fn hops_ended(&self, t: &Tid, on: &crate::engine::held::On<'_>, c: &CommitId) -> Vec<CommitId> {
+        let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
+        let Some((along, marks, _)) = crate::apply::validity::stated(&m.header, &m.view, t) else { return Vec::new() };
+        let key = crate::apply::validity::signing_key(self, &m.view);
+        let gone = on.actors_gone(crate::flows::ts_at(self.time.now()));
+        let below = on.actors_below_read();
+        let hops = self.timelines().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten();
+        hops.filter(|h| h.1 == *t).filter_map(|(a, _)| gone.get(&a).and_then(|g| g.1).or(below.get(&a).copied()).map(|p| p.commit)).collect()
     }
 
     /// The writes on `t` by which writes held here against the grants of `by` do not apply: each that ended a grant
@@ -212,20 +234,7 @@ impl State {
     fn defends(&self, t: &Tid, by: &[Actor]) -> BTreeSet<CommitId> {
         let Some(on) = self.timelines().on(t) else { return BTreeSet::new() };
         let against: Vec<CommitId> = by.iter().flat_map(|a| on.held_by(*a)).filter(|(w, _, o)| !on.is_applied(w) && o.grant.is_none_or(|g| on.grant_at(&o.actor, None).is_some_and(|now| g.role < now.role))).map(|x| x.1.id).collect();
-        if against.is_empty() {
-            return BTreeSet::new();
-        }
-        let gone = on.actors_gone(crate::flows::ts_at(self.time.now()));
-        let below = on.actors_below_read();
-        let mut out = BTreeSet::new();
-        for m in against.iter().filter_map(|c| self.ix.commits.get(c)) {
-            let Some((along, marks, _)) = crate::apply::validity::stated(&m.header, &m.view, t) else { continue };
-            let key = crate::apply::validity::signing_key(self, &m.view);
-            for (a, _) in self.timelines().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten().filter(|h| h.1 == *t) {
-                out.extend(gone.get(&a).and_then(|g| g.1).or(below.get(&a).copied()).map(|p| p.commit));
-            }
-        }
-        out
+        against.iter().flat_map(|c| self.hops_ended(t, &on, c)).collect()
     }
 
     /// The least role of the grants the path `by` states to `t` rests on, in reading `r`; none where one gives

@@ -322,6 +322,34 @@ fn a_claimed_path_is_told_no_end() {
     assert_eq!(told(w.proves(2, &["A"], &[])), 0, "a stranger that only names A");
 }
 
+// §6 Telling: whose grant fell with what its maker had is told the write that took that, be it a removal its
+// maker had not heard of, or one it was made before that does not list it.
+#[test]
+fn a_grant_that_fell_with_its_maker_is_told() {
+    for apart in [false, true] {
+        let mut w = World::new(4);
+        w.make(&["t"]);
+        w.given(&[("t", "#1", Admin), ("t", "#2", Sync)]);
+        let t = w.things["t"];
+        // one admin grants; the other, hearing nothing of it, removes that admin
+        if apart {
+            w.grants_with(1, "t", "#3", Read, History::All);
+            w.removes(0, "t", "#1");
+        } else {
+            w.removes(0, "t", "#1");
+            w.grants_with(1, "t", "#3", Read, History::All);
+        }
+        w.note();
+        w.sync(2);
+        let p = w.proves(3, &[], &[]);
+        let e = &w.nodes[2].engine;
+        assert_eq!(e.peer_role(&t, &p), None);
+        let told = e.roles_ended(&t, &p);
+        let removal = w.nodes[0].engine.roles_ended(&t, &w.proves(1, &[], &[]));
+        assert_eq!((told.len(), told), (1, removal), "apart: {apart}");
+    }
+}
+
 // §6 Telling: a store whose sync came through an actor is told the write that took it off that actor.
 #[test]
 fn a_store_removed_from_an_actor_is_told() {

@@ -811,7 +811,8 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
 
 // promise: forks-permanent
 // Two admins, cut off, remove each other; each writes after, at an aspect of its own. The readers,
-// holding both removals first together, are pending; each takes a side. Readers on either side
+// hearing the earlier removal first, have no order to go by (spec/validity.md §5.2 No order, no side)
+// and are pending; each takes a side. Readers on either side
 // read as their side's party does, never the other party's later write, and a writer's later
 // write reaches its side alone.
 #[test]
@@ -821,6 +822,8 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
     w.quiet();
     w.fork(t, 0, 1).unwrap();
     let (a, b) = (w.write(0, t, 1).unwrap(), w.write(1, t, 0).unwrap());
+    w.online(0, true);
+    w.run();
     w.quiet();
     w.check();
     assert!(w.pending(2, t) && w.pending(3, t), "no order: pending");

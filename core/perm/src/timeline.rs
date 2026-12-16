@@ -592,6 +592,11 @@ impl<S: Store> Timeline<S> {
         self.ops().filter(|(w, _)| self.status(w) == Some(Status::Dropped)).map(|(w, p)| (w, by(&w).unwrap_or(p))).collect()
     }
 
+    /// The lowering whose drops hold grant write `w`, none where none does.
+    pub fn dropped_by(&self, w: &WriteId) -> Option<CommitId> {
+        self.part_of(w).and_then(|p| self.paths.dropped_by(&p)).map(|d| d.0)
+    }
+
     /// Every held grant write with its commit's point.
     fn ops(&self) -> impl Iterator<Item = (WriteId, Point)> + '_ {
         self.roles.values().flat_map(|(c, _)| (0u32..).zip(&c.ops).map(move |(k, _)| (WriteId(c.id, k), c.point())))

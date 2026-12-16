@@ -840,6 +840,11 @@ impl<'a> On<'a> {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.is_applied(w)
     }
+    /// The lowering whose drops hold grant write `w` (`Timeline::dropped_by`).
+    pub fn dropped_by(&self, w: &osis_perm::WriteId) -> Option<osis_base::CommitId> {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.dropped_by(w)
+    }
     /// `actor`'s grant on it just before `point` (`None`: now).
     pub fn grant_at(&self, actor: &Actor, point: Option<osis_perm::Point>) -> Option<osis_perm::Grant> {
         self.tl.edges_at(point).get(actor, &self.thing).copied()
