@@ -828,7 +828,7 @@ impl<'a> Judge<'a> {
         if !view.path_known(&a.tid) {
             return false;
         }
-        self.by_path(h, view, id, ai, a)
+        self.by_path(h, view, id, ai, a) && !core.waits_for_side(id, ai, &a.tid)
     }
 
     /// `part` of a part: valid along the path its commit states for its
@@ -981,8 +981,9 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         if h.author == me && h.kind.has_own_writes() && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
             fresh |= matches!(h.form, osis_commit::Form::Session(n) if current.contains(&n));
             // told only of a part on a thing still held here: one released or lost (its record
-            // gone) is judged against nothing, so its fall says nothing of the write
-            let told: BTreeSet<Tid> = h.aspects.iter().zip(m.valid().iter().zip(&now)).filter(|(x, (a, b))| **a && !**b && tx.core.ix.held.created(&x.tid).is_some()).map(|(x, _)| x.tid).collect();
+            // gone) is judged against nothing, so its fall says nothing of the write; nor of one that
+            // waits for its side of a fork
+            let told: BTreeSet<Tid> = h.aspects.iter().zip(m.valid().iter().zip(&now)).enumerate().filter(|(ai, (x, (a, b)))| **a && !**b && tx.core.ix.held.created(&x.tid).is_some() && !tx.core.waits_for_side(&id, *ai, &x.tid)).map(|(_, (x, _))| x.tid).collect();
             if !told.is_empty() {
                 own_fell.push((id, told.into_iter().collect()));
             }

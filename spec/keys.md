@@ -115,6 +115,7 @@ A floor keeps earlier keys from an actor granted without history.
 ## 10. Writing and passing on
 - A node **encrypts under** a key when it seals a section or a wrap under a secret derived from it (spec/crypto.md §4). It does so only under its newest current key of the thing, and not while a rotation of it is due there, nor under a derived key while one of its mint admin is: a derived key follows one key of its mint admin, where a box is sealed to them all.
 - A section names the key it is sealed under. A write's validity is its author's path alone, never its key's: one whose key was made by a removed party stands.
+- **Another side's**: a content part a node opened only under keys resting (§7) on an end that its side of a fork defeats, standing on another side of a fork it holds, waits: it is held, is no part of the node's reading, and is passed on to nobody. It joins once the node's reading has that end, or no side does.
 - **Passing on**: a node encrypts another's content part under a key only where the key's floor is at most that of a key under which it opened the part; its own part only where it is at most that of the key it wrote the part under. A key of floor 0 takes any. A blob is wrapped for a unit by the same rule for each content part it holds, so that its header reaches nobody the part may not.
 - A part that may not be passed on is left out of a fresh encryption, or goes in a held section as it came.
 

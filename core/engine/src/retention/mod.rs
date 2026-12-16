@@ -335,7 +335,9 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
 /// (`goes_invalid`); so a party removed here, on a
 /// side or not, has its writes dropped as a removed writer's, not held whole.
 pub(super) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && crate::apply::judged_invalid(core, c, &m.header, &m.view, ai)
+    // one of another side of a fork waits, held
+    let waits = || m.view.aspects.get(ai).is_some_and(|a| core.waits_for_side(c, ai, &a.tid));
+    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && !waits() && crate::apply::judged_invalid(core, c, &m.header, &m.view, ai)
 }
 
 /// Whether commit `m` holds no part and is known only for a part dropped while invalid (its

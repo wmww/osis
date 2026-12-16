@@ -266,3 +266,98 @@ fn a_node_with_no_side_vouches_once_it_takes_one() {
     }
     assert_eq!((w.reads(2, "t").as_deref(), w.reads(4, "t").as_deref()), (Some("witnessed"), Some("witnessed")));
 }
+
+/// Nodes 0 and 2 on one side of `t`'s fork (or of that of the actor `t` is written through), 1 and 3 on the other.
+fn parted(through: Option<&'static str>) -> World {
+    let mut w = World::new(4);
+    let on = through.unwrap_or("t");
+    match through {
+        Some(m) => {
+            w.make(&[m, "t"]);
+            w.given(&[("t", m, Admin)]);
+        }
+        None => w.make(&["t"]),
+    }
+    w.given(&[(on, "#1", Admin), (on, "#2", Write), (on, "#3", Write)]);
+    if through.is_some() {
+        // by the actor alone: the one who made it is an admin of it apart
+        w.removes(0, "t", "#0");
+        w.tell();
+    }
+    w.writes(0, "t", "before").unwrap();
+    w.tell();
+    let one = w.made_by(1, |w| w.removes(1, on, "#0"));
+    let zero = w.made_by(0, |w| w.removes(0, on, "#1"));
+    for (i, all) in [(2, [&zero, &one]), (3, [&one, &zero])] {
+        all.iter().for_each(|x| w.hears_of(i, x));
+    }
+    w.tell();
+    for (i, with) in [(2, 0), (3, 1)] {
+        w.sides(i, with);
+    }
+    w.tell();
+    w
+}
+
+// spec/keys.md §10 Another side's: what is written on one side is read by that side alone, also where one of the
+// other side opens it, which hands it to nobody; whoever changes sides reads it, and leaves it again; in the forked
+// thing, and in one above a forked actor.
+#[test]
+fn a_write_under_one_sides_key_waits_on_the_other() {
+    for through in [None, Some("M")] {
+        let mut w = parted(through);
+        w.writes(3, "t", "by three").unwrap();
+        w.tell();
+        let c = w.made.last().unwrap().id;
+        let reads = |w: &mut World| [0, 1, 2, 3].map(|i| w.reads(i, "t"));
+        let [before, three] = ["before", "by three"].map(|x| Some(x.to_string()));
+        assert_eq!(reads(&mut w), [before.clone(), three.clone(), before.clone(), three.clone()], "{through:?}");
+        assert!(w.hears(2, &c) && !w.hears(0, &c), "{through:?}: two opens it");
+        assert!(!w.is_passed(0, "t", &c), "{through:?}: the one removed is handed it");
+        w.nodes[2].restart(1).unwrap();
+        assert_eq!(w.reads(2, "t"), before, "{through:?}: opened again");
+        w.sides(2, 1);
+        assert_eq!(w.reads(2, "t"), three, "{through:?}: that side taken");
+        w.sides(2, 0);
+        assert_eq!(w.reads(2, "t"), before, "{through:?}: left again");
+        // the other side gives in: everyone reads what its nodes wrote
+        w.sides(2, 1);
+        w.sides(0, 1);
+        w.tell();
+        assert_eq!(reads(&mut w)[1..], [three.clone(), three.clone(), three.clone()], "{through:?}");
+    }
+}
+
+// spec/keys.md §10: a writer that heard of no fork goes on under the key both sides have, and both read it; so does
+// one under a key whose maker was removed before it made it, where there is no fork.
+#[test]
+fn a_write_under_a_key_of_no_side_is_read_by_all() {
+    let (mut w, [zero, one]) = apart();
+    let more = w.made_by(2, |w| _ = w.writes(2, "t", "by two").unwrap());
+    for i in [0, 1, 3] {
+        w.hears_of(i, &more);
+    }
+    w.hears_of(3, &zero);
+    w.hears_of(3, &one);
+    assert_eq!([0, 1, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("by two".to_string())));
+
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
+    // removed, and not having heard it, node 1 removes a reader
+    w.removes(0, "t", "#1");
+    let its = w.made_by(1, |w| w.removes(1, "t", "#3"));
+    w.hears_of(2, &its);
+    let wrote = w.made_by(2, |w| _ = w.writes(2, "t", "in good faith").unwrap());
+    // by hand: the ear takes a key for wrong whose maker was removed unheard
+    let ended = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect::<Vec<_>>();
+    w.hears_of(2, &ended);
+    for i in [0, 3] {
+        for x in [&ended, &its, &wrote] {
+            w.hears_of(i, x);
+        }
+    }
+    assert!(w.nodes[0].engine.forks(usize::MAX).0.is_empty(), "no fork");
+    assert!(w.on(0, "t", "#3").is_some() && w.on(0, "t", "#1").is_none(), "the removal fell with its author");
+    assert_eq!([0, 2, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("in good faith".to_string())));
+}

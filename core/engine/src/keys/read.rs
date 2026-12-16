@@ -453,13 +453,27 @@ impl State {
 
     /// Whether key `k` of `t` may be carried at a key resting on `at` (spec/keys.md §7).
     pub(crate) fn may_carry(&self, t: &Tid, k: &KeyId, at: &BTreeSet<Ground>) -> bool {
-        self.rests(t, k).is_some_and(|e| osis_keys::may_carry(&e, at, |g| matches!(g, Ground::End(c) if self.void_for_good(c))))
+        self.rests(t, k).is_some_and(|e| osis_keys::may_carry(&e, at, |g| self.ground(g) == End::Void))
     }
 
-    /// Whether end `c` stands neither here nor on a side of a fork held.
-    fn void_for_good(&self, c: &CommitId) -> bool {
-        let Some(t) = self.ix.commits.get(c).and_then(|m| m.view.aspects.first().map(|a| a.tid)) else { return false };
-        self.role_reading(&t).fallen.contains(c) && !self.sides_stand(&t, c)
+    /// Whether key `k` of `t` is of another side of a fork (spec/keys.md §10): it rests on an end this
+    /// node's side defeats, or marks an actor closed that only another side closes.
+    pub(crate) fn key_of_another_side(&self, t: &Tid, k: &KeyId) -> bool {
+        self.rests(t, k).is_some_and(|on| on.iter().any(|g| self.ground(g) == End::Elsewhere))
+    }
+
+    /// How what a key rests on stands: the one answer history, passing on and reading go by.
+    fn ground(&self, g: &Ground) -> End {
+        let c = match g {
+            Ground::End(c) => c,
+            Ground::Closed(m) => return if !self.closed(m) && !self.forks_reaching(m).is_empty() { End::Elsewhere } else { End::Stands },
+        };
+        let Some(t) = self.ix.commits.get(c).and_then(|m| m.view.aspects.first().map(|a| a.tid)) else { return End::Stands };
+        match self.role_reading(&t).fallen.contains(c) {
+            false => End::Stands,
+            true if self.sides_stand(&t, c) => End::Elsewhere,
+            true => End::Void,
+        }
     }
 
     /// What a key made now on `t` rests on: by its basis, the closed actors it marks, and the current keys of the
@@ -561,6 +575,17 @@ impl State {
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
         ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read && !g.says_retain())).map(|o| o.actor).collect()
     }
+}
+
+/// How what a key rests on stands at this node (`State::ground`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// In its reading, or it is not held, or a close that stands nowhere, which no history passes over.
+    Stands,
+    /// Not in its reading, and on another side of a fork it holds.
+    Elsewhere,
+    /// On no side: void for good.
+    Void,
 }
 
 impl crate::Engine {

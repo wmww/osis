@@ -95,9 +95,22 @@ impl State {
 
     /// Whether part `ai` on aspect `ak` of `t` of commit `c` may be encrypted afresh under a key of
     /// floor `floor` (spec/keys.md §10 Passing on).
-    /// Invariant: an actor granted without history opens no commit from before its grant.
+    /// Invariant: an actor granted without history opens no commit from before its grant, and one a
+    /// side of a fork removed is handed nothing written under that side's keys.
     pub(crate) fn passes_on(&self, c: &CommitId, ai: usize, t: &Tid, ak: &str, floor: u64) -> bool {
-        floor == 0 || !is_content(ak) || self.part_floor(c, ai, t) >= floor
+        !is_content(ak) || (floor == 0 || self.part_floor(c, ai, t) >= floor) && !self.waits_for_side(c, ai, t)
+    }
+
+    /// Whether part `ai` on `t` of commit `c` came under keys of another side of a fork alone: held, read
+    /// nowhere and handed to nobody, until that side is taken or the fork ends (spec/keys.md §10).
+    /// Invariant: the nodes of one side read alike, whoever of them opens the other's keys.
+    pub(crate) fn waits_for_side(&self, c: &CommitId, ai: usize, t: &Tid) -> bool {
+        if self.forks_reaching(t).is_empty() {
+            return false;
+        }
+        let ai = part_index(ai);
+        let under: Vec<KeyId> = self.ix.opened_under.get(c).into_iter().flatten().filter(|x| x.0 == ai && x.1 == *t).map(|x| x.2).collect();
+        !under.is_empty() && under.iter().all(|k| self.key_of_another_side(t, k))
     }
 }
 

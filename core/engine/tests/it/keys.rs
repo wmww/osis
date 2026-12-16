@@ -736,6 +736,8 @@ fn whom_a_log_is_named_for() {
     assert_eq!(says(&w, 3), [].into(), "a follower, told of it for nothing yet");
     w.nodes[3].engine.log_named(m, t).unwrap();
     assert_eq!(says(&w, 3), [t].into(), "for what a peer named it for, and no more");
+    let own = w.node(3);
+    assert_eq!(w.nodes[3].engine.log_for(&own), [t, u].into(), "its own, for what it has by its node thing alone");
 }
 
 /// Two admins of `t`, nodes 0 and 1, removed each other, neither knowing of the other's; nodes 2 and 3 write
