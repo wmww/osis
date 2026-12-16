@@ -399,17 +399,22 @@ impl Opens {
 
     /// Brings everything here up to date with the node: whether something moved.
     pub fn settle(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> Result<bool> {
-        self.start(ctx.store)?;
-        let due = ctx.holds.due();
-        let any = !due.is_empty();
-        self.prover_due(ctx, &due);
-        self.set_due(ctx, &due, moved);
-        self.pass_due(ctx, &due);
+        self.start(ctx, moved)?;
+        let any = self.follow(ctx, moved);
         self.run(ctx, moved);
         match self.fault.take() {
             Some(e) => Err(e),
             None => Ok(any || !moved.is_empty()),
         }
+    }
+
+    /// Takes what moved of what the node holds. Whether anything did.
+    fn follow(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> bool {
+        let due = ctx.holds.due();
+        self.prover_due(ctx, &due);
+        self.set_due(ctx, &due, moved);
+        self.pass_due(ctx, &due);
+        !due.is_empty()
     }
 
     /// Every connection's due work: the challenges it owes the peer, its record taken once the proofs are in,
@@ -777,12 +782,13 @@ impl Opens {
         }
     }
 
-    /// At the start, before anything follows the sync set: every kept record sharing something.
-    pub fn start(&mut self, store: &Store) -> Result<()> {
+    /// At the start, before anything follows the sync set: every kept record sharing something, and what this node
+    /// names as it held it before, which the kept units it holds as a reader are judged by (`founding`).
+    pub fn start(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> Result<()> {
         if std::mem::replace(&mut self.started, true) {
             return Ok(());
         }
-        let read = store.with_read(|t| {
+        let read = ctx.store.with_read(|t| {
             let mut out = Vec::new();
             for rec in t.records_all()? {
                 if !t.record_tag_rows(&rec.id, crate::store::rows::tag::MEMBER)?.is_empty() {
@@ -796,6 +802,7 @@ impl Opens {
                 self.insert_record(id, r);
             }
         }
+        self.follow(ctx, moved);
         self.found_again();
         Ok(())
     }

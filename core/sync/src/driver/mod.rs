@@ -820,7 +820,7 @@ impl Node {
             // the starts first: the links redeem has the engine follow, and the kept units this node's records
             // found it holding as a reader (spec/sync-set.md §2 Kept units at readers), are part of the sync set
             let mut acted = acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
-            self.opens.start(cx.store)?;
+            self.opens.live(&mut cx, &mut self.driver.sessions, &mut self.driver.opens, |o, x| o.start(x, &mut moved))?;
             for (t, on) in self.opens.founding() {
                 cx.engine.set_kept_at_readers(t, on).local()?;
                 acted |= acts.by(Act::Opens, true);

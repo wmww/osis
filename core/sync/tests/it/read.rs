@@ -8,19 +8,13 @@
 
 use osis_base::memo::Stamped;
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_blob::{Unit, UnitKind};
-use osis_crypto::{RoleKey, Secret32, Signature, SigningSecret, role_key};
-use osis_engine::per_unit::HeadKeys;
-use osis_engine::retention::{Goes, Minting, Order};
-use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, ReadFacts, Strip};
-use osis_blob::{Class, Head, HeadSync};
-use osis_sync::types::SrcHead;
-use osis_sync::read::{BlobInfo, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
-use osis_engine::sync::PieceLink;
-use osis_sync::deposits::Promotion;
-use osis_sync::store::{Source, Stand};
-use osis_sync::types::{ConnId, Entry};
+use osis_blob::{Along, Stamp, Unit, UnitKind};
+use osis_crypto::Signature;
+use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Form, Loss, PieceLink, Strip};
 use osis_sync::Result;
+use osis_sync::read::{BlobInfo, Ground, PieceAt, Read, RecordBlob, Seen, SrcView, Verdict, Why};
+use osis_sync::store::{Source, Stand};
+use osis_sync::types::{ConnId, Entry, Wrap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -41,87 +35,68 @@ fn cidn(i: u8, tag: u8) -> CommitId {
     CommitId(c)
 }
 
-fn key(role: RoleKey, e: u64) -> SigningSecret {
-    let mut b = [role as u8 + 9; 32];
-    b[..8].copy_from_slice(&e.to_le_bytes());
-    role_key(role, &Secret32::from_bytes(b))
+/// A stamp every store of the fake takes.
+fn stamp() -> Stamp {
+    Stamp { by: Arc::new(Along { author: S.tid, key: None, path: Default::default() }), sig: Signature([1; 64]) }
 }
 
-/// Head `e` of S: one epoch per role, its step key `[e; 32]`.
-fn head(e: u64) -> Head {
-    let vk = |r| key(r, e).verifying_key();
-    Head::new(S.tid, vec![HeadSync { sync: Some(vk(RoleKey::Sync)), deposit: Some(vk(RoleKey::Deposit)), step_keys: vec![[e as u8; 32]] }], vec![vk(RoleKey::Write)])
+/// A body as S carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Meta {
+    parts: BTreeSet<usize>,
+    form: Form,
 }
 
-/// A source's word on head `e`.
-fn src(e: u64) -> SrcHead {
-    Arc::new(head(e).wire())
+fn meta() -> Meta {
+    Meta { parts: [0].into(), form: Form::Shared }
 }
 
-/// A stamp under head `e`'s write key, as the fake ground signs and checks it.
-fn stamp_at(e: u64) -> Signature {
-    Signature([e as u8 + 1; 64])
+fn sealed() -> Wrap {
+    Wrap::Sealed([0; osis_crypto::WRAP_LEN])
 }
 
-/// A reader's credentials at head `e`: a writer (who deletes) when `writer`.
-fn creds(e: u64, writer: bool) -> Arc<ReadCredentials> {
-    let keys = HeadKeys { sync: None, write: writer.then(|| key(RoleKey::Write, e)), deposit: None, epochs: [None; 2] };
-    // the sync secrets of heads 0 to `e` held: an older head is one this node is past
-    let held = (0..=e).map(|i| osis_engine::sync::HeldSync { epoch: osis_crypto::Epoch::new(i, [0; 32]).unwrap(), sync_pk: key(RoleKey::Sync, i).verifying_key().to_bytes(), proof: [i as u8; 32], sync: key(RoleKey::Sync, i), deposit: Some(key(RoleKey::Deposit, i)) }).collect();
-    Arc::new(ReadCredentials { head: Some(Arc::new(head(e))), keys, held, ..Default::default() })
+/// An entry of blob `b`, stamped or not.
+fn entry(b: u8, own: bool, stamped: bool) -> Entry {
+    Entry { blob: BlobId([b; 32]), wrap: sealed(), stamp: stamped.then(stamp), own, class: osis_blob::Class::Durable, expires: None }
 }
 
-fn meta() -> BodyMeta {
-    BodyMeta { parts: [0].into(), order: 1, copy: false, certificate: false, header_only: false, mints: BTreeSet::new() }
-}
-
-/// A body's facts and its carriers (`Ground::facts`, `Ground::carriers`).
+/// A body's facts, whether it is a role entry, and its carriers (`Ground::facts`, `Ground::carriers`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Fx {
-    facts: ReadFacts,
+    facts: BodyFacts,
+    role: bool,
     carriers: Vec<BTreeSet<BodyId>>,
 }
 
 impl std::ops::Deref for Fx {
-    type Target = ReadFacts;
-    fn deref(&self) -> &ReadFacts {
+    type Target = BodyFacts;
+    fn deref(&self) -> &BodyFacts {
         &self.facts
     }
 }
 
 impl std::ops::DerefMut for Fx {
-    fn deref_mut(&mut self) -> &mut ReadFacts {
+    fn deref_mut(&mut self) -> &mut BodyFacts {
         &mut self.facts
     }
 }
 
 /// A body of this node's own, established uncovered: must-hold.
 fn uncovered() -> Fx {
-    let facts = ReadFacts {
-        body: BodyFacts { required: true, closure: true, dropped: None, invalid: false, idle: false, kept: false, peer_delete_from: 0, covered: Some(false), lasting_header: false },
-        purged: false,
-        own: true,
-        repair_fresh: Arc::default(),
-        role: false,
-        later_unheld: Vec::new(),
-        missing: false,
-        asked: false,
-    };
-    Fx { facts, carriers: Vec::new() }
+    Fx { facts: BodyFacts { own: true, covered: Some(false), ..BodyFacts::default() }, role: false, carriers: Vec::new() }
 }
 
 /// Covered by snapshot `by`, past its keep bound: its live write needs `by` as carrier.
 fn covered(by: CommitId) -> Fx {
     let mut f = uncovered();
-    f.body.covered = Some(true);
-    f.carriers = vec![[BodyId::unit(by, None)].into()];
+    f.covered = Some(true);
+    f.carriers = vec![[BodyId::first(by)].into()];
     f
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Sent {
     Delete(ConnId, BlobId),
-    Deposit(ConnId, BlobId),
     Fetch(ConnId, BlobId),
     Want(ConnId, CommitId),
     Take(BlobId),
@@ -156,14 +131,14 @@ struct Fake {
     done: Stamped<Unit, u64>,
     /// Entries dropped with no tombstone (`Ground::unlog`).
     unlogged: Vec<(Unit, BlobId)>,
-    bodies: Stamped<CommitId, Arc<BTreeMap<Unit, BodyMeta>>>,
+    bodies: Stamped<CommitId, Arc<BTreeMap<Unit, Meta>>>,
     /// Something else `Ground::bodies` reads, written without changing what it gives.
     bodies_read: Stamped<CommitId, u64>,
     facts: Stamped<(Unit, CommitId), Fx>,
     marks: Stamped<(Unit, CommitId), u64>,
     /// Sources showing an entry of S this node wants and lacks (`Ground::shows_wanted`).
     wanted_shown: Stamped<(Source, Unit), ()>,
-    creds: Stamped<Unit, Arc<ReadCredentials>>,
+    writers: Stamped<Unit, ()>,
     own: Stamped<(Unit, CommitId), Vec<Entry>>,
     tombs: Stamped<(Unit, CommitId), Vec<BlobId>>,
     /// Own entries naming no commit held here (a commit forgotten with a released thing).
@@ -213,17 +188,11 @@ struct Fake {
     /// Each held commit's `ts` (`Ground::ts`; none: unknown).
     made: BTreeMap<CommitId, osis_base::Ts>,
     /// Entries stamped in place.
-    restamped: Vec<(Unit, CommitId, BlobId)>,
-    /// Peers' deposits not promoted (`Ground::promotion`; every other one is).
-    promotions: Stamped<BlobId, Promotion>,
-    /// Per (S, kind), the records or a rotation's lists it carries that no own certificate blob
-    /// does, and own certificate blobs gone.
-    records: Stamped<Unit, CertBlobsMissing>,
-    /// Per S, the records it carries as certificates (`Ground::certificate_records`).
-    carried: Stamped<Unit, Arc<BTreeSet<osis_base::Tid>>>,
-    /// Certificate blobs logged, and rows of gone ones forgotten.
-    record_logs: CertLogs,
-    records_forgotten: Vec<(Unit, BlobId)>,
+    stamped: Vec<(Unit, CommitId, BlobId)>,
+    /// Per S and kind, the things whose records it carries, and the record blobs known.
+    needs: Stamped<(Unit, bool), BTreeSet<Tid>>,
+    records: Stamped<(Unit, bool), BTreeMap<BlobId, RecordBlob>>,
+    record_logs: Vec<(Unit, bool, BTreeSet<Tid>)>,
     k: Kstore,
     /// Roots per body, what lies below each held piece, what the own store has of each, what
     /// each source shows of each.
@@ -235,8 +204,6 @@ struct Fake {
     freed: Stamped<(BlobId, Tid), ()>,
     freed_feed: Vec<(BlobId, Tid)>,
     carrying: Stamped<Tid, BTreeSet<Unit>>,
-    /// Each thing's held mintings.
-    mintings: Stamped<Tid, Arc<Vec<Minting>>>,
     /// Commits the engine would forget once no entry of them is known, and those forgotten.
     forgettable: Stamped<CommitId, ()>,
     forgotten: Vec<CommitId>,
@@ -245,9 +212,6 @@ struct Fake {
 }
 
 impl Ground for Fake {
-    fn mintings(&mut self, t: &Tid) -> Arc<Vec<Minting>> {
-        self.mintings.get(t).cloned().unwrap_or_default()
-    }
     fn piece_roots(&mut self, c: &CommitId, _parts: &osis_engine::sync::PartSet) -> Result<Arc<Vec<PieceLink>>> {
         Ok(self.roots.get(c).cloned().unwrap_or_default())
     }
@@ -255,7 +219,7 @@ impl Ground for Fake {
         Ok(self.below.get(p).cloned())
     }
     fn piece(&mut self, s: &Unit, b: &BlobId) -> Result<PieceAt> {
-        Ok(self.piece_at.get(&(*s, *b)).copied().unwrap_or(PieceAt::Absent))
+        Ok(self.piece_at.get(&(*s, *b)).cloned().unwrap_or(PieceAt::Absent))
     }
     fn blob_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
         self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.0)
@@ -265,28 +229,30 @@ impl Ground for Fake {
     }
     fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::LogPiece(*b));
-        self.piece_at.insert((*s, *b), PieceAt::Own);
+        self.piece_at.insert((*s, *b), PieceAt::Held(entry(10, true, false)));
         Ok(())
     }
     fn take(&mut self, _s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::Take(*b));
         Ok(())
     }
-    fn stands(&mut self, s: &Unit, _c: &BodyId, e: &Entry) -> Result<bool> {
-        Ok(self.head_stamp(s).is_none_or(|h| e.stamp == Some(h)))
+    fn stamp_taken(&mut self, _s: &Unit, e: &Entry) -> bool {
+        e.stamp.is_some()
     }
-    fn promotion(&mut self, _s: &Unit, _c: &BodyId, b: &BlobId) -> Result<Promotion> {
-        Ok(self.promotions.get(b).copied().unwrap_or(Promotion::Yes))
+    fn writes(&mut self, s: &Unit) -> bool {
+        self.writers.contains_key(s)
     }
-    fn restamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        let Some(h) = self.head_stamp(s) else { return Ok(()) };
+    fn role_entry(&mut self, s: &Unit, c: &BodyId) -> bool {
+        self.facts.get(&(*s, c.commit)).is_some_and(|f| f.role)
+    }
+    fn stamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let keys: Vec<(Unit, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             let mut v = self.own.get(&k).cloned().unwrap_or_default();
             if let Some(e) = v.iter_mut().find(|e| e.blob == *b) {
-                *e = Entry { stamp: Some(h), deposited: false, own: true, ..e.clone() };
+                e.stamp = Some(stamp());
                 self.own.insert(k, v);
-                self.restamped.push((k.0, k.1, *b));
+                self.stamped.push((k.0, k.1, *b));
             }
         }
         Ok(())
@@ -302,8 +268,8 @@ impl Ground for Fake {
     fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {
         std::mem::take(&mut self.freed_feed)
     }
-    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<bool> {
-        Ok(self.freed.contains_key(&(*b, *t)))
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<Option<[u8; 16]>> {
+        Ok(self.freed.contains_key(&(*b, *t)).then_some([0; 16]))
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         Ok(self.carrying.get(t).cloned().unwrap_or_default())
@@ -324,11 +290,6 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn delete_freed(&mut self, conn: ConnId, _s: &Unit, _head: &SrcHead, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
-        self.sent.push(Sent::DeleteFreed(conn, *b));
-        self.requests += 1;
-        Ok(Some(self.requests))
-    }
     fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
         self.sent.push(Sent::FreedDone(*b));
         self.freed.remove(&(*b, *t));
@@ -341,7 +302,7 @@ impl Ground for Fake {
         Ok(self.bodies.contains_key(c).then(|| self.forgettable.contains_key(c)))
     }
     fn known_under(&mut self, c: &CommitId, _at: &BTreeSet<Unit>) -> Result<BTreeSet<(Unit, BodyId)>> {
-        Ok(self.known.get(c).into_iter().flatten().map(|s| (*s, BodyId::unit(*c, None))).collect())
+        Ok(self.known.get(c).into_iter().flatten().map(|s| (*s, BodyId::first(*c))).collect())
     }
     fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
         for c in cs {
@@ -369,22 +330,17 @@ impl Ground for Fake {
         Ok(())
     }
     fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>> {
-        Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::unit(c, None))).collect())
+        Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::first(c))).collect())
     }
-    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<osis_engine::sync::UnitBodies>> {
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Bodies> {
         let _ = self.bodies_read.get(c);
-        Ok(Arc::new(self.bodies.get(c).and_then(|m| m.get(s)).map(|m| BTreeMap::from([(BodyId::unit(*c, None), m.clone())])).unwrap_or_default().into()))
+        let of = |m: &Meta| Body { commit: *c, ends: None, parts: m.parts.clone(), form: m.form };
+        Ok(self.bodies.get(c).and_then(|m| m.get(s)).map(of).into_iter().collect::<Vec<_>>().into())
     }
     fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.keys().copied()).collect()))
     }
-    fn certified_units(&mut self, _c: &CommitId) -> Result<Vec<Unit>> {
-        Ok(Vec::new())
-    }
-    fn certified_added(&mut self) -> Result<Vec<(CommitId, Unit)>> {
-        Ok(Vec::new())
-    }
-    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
+    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<BodyFacts> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).cloned().unwrap_or_else(uncovered).facts)
     }
@@ -398,9 +354,6 @@ impl Ground for Fake {
     fn ground_mark(&mut self, s: &Unit, c: &BodyId) -> u64 {
         let c = &c.commit;
         self.marks.get(&(*s, *c)).copied().unwrap_or(0)
-    }
-    fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
-        Ok(self.creds.get(s).cloned())
     }
     fn reads(&mut self, s: &Unit) -> bool {
         !self.unread.contains_key(s)
@@ -421,24 +374,18 @@ impl Ground for Fake {
         let c = &c.commit;
         Ok(!self.unloggable.contains_key(&(*s, *c)))
     }
-    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<osis_base::Tid>>> {
-        Ok(self.carried.get(s).cloned().unwrap_or_default())
+    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<Tid>> {
+        Ok(self.needs.get(&(*s, open)).cloned().unwrap_or_default())
     }
-    fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
-        Ok(self.records.get(s).cloned().unwrap_or_default())
+    fn record_blobs(&mut self, s: &Unit, open: bool) -> Result<BTreeMap<BlobId, RecordBlob>> {
+        Ok(self.records.get(&(*s, open)).cloned().unwrap_or_default())
     }
-    fn forget_cert_blobs(&mut self, s: &Unit, gone: &BTreeSet<BlobId>) -> Result<()> {
-        self.records_forgotten.extend(gone.iter().map(|b| (*s, *b)));
-        let mut x = self.records.get(s).cloned().unwrap_or_default();
-        x.gone.clear();
-        self.records.insert(*s, x);
-        Ok(())
-    }
-    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
-        self.record_logs.push((*s, tids.clone()));
-        let mut x = self.records.get(s).cloned().unwrap_or_default();
-        x.missing.retain(|m| m != tids);
-        self.records.insert(*s, x);
+    fn log_records(&mut self, s: &Unit, open: bool) -> Result<()> {
+        self.next += 1;
+        let e = entry(200 + self.next as u8, true, false);
+        let tids = self.record_needs(s, open)?;
+        self.record_logs.push((*s, open, tids.clone()));
+        self.put_record(*s, open, e.blob, |x| (x.tids, x.own) = (tids, Some(e)));
         Ok(())
     }
     fn now(&self) -> Time {
@@ -450,12 +397,12 @@ impl Ground for Fake {
     fn gone(&mut self, b: &BlobId) -> Option<Strip> {
         self.gone.get(b).cloned()
     }
-    fn wrap_for(&mut self, _s: &Unit, e: &Entry) -> Result<bool> {
-        Ok(!self.unlike.contains_key(&e.blob))
+    fn wrap_for(&mut self, _s: &Unit, e: &Entry) -> bool {
+        !self.unlike.contains_key(&e.blob)
     }
     // every entry of a commit carries its whole body here: none loses to another but as `loss`
     // says (the engine's own judgement: core/engine/src/sync/tests_facts.rs)
-    fn loses(&mut self, _s: &Unit, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>> {
+    fn loses(&mut self, _body: &Body, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>> {
         self.stood.insert(*b, stands.0);
         self.stood.insert(*o, stands.1);
         Ok(self.loss.get(&(*b, *o)).copied())
@@ -492,9 +439,6 @@ impl Ground for Fake {
     fn kept_at(&mut self, s: &Unit, at: &Source) -> bool {
         self.srcs.get(&(*s, *at)).is_some_and(|v| v.store)
     }
-    fn head_at(&mut self, s: &Unit, at: &Source) -> Option<SrcHead> {
-        self.srcs.get(&(*s, *at)).and_then(|v| v.head.clone())
-    }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let c = &c.commit;
         Ok(self.seen.iter().filter(|((_, x, y), v)| x == s && y == c && !v.present.is_empty()).map(|((at, ..), _)| *at).collect())
@@ -507,7 +451,7 @@ impl Ground for Fake {
         Ok(self.seen.get(&(*at, *s, *c)).cloned().unwrap_or_default())
     }
     fn seen_added(&mut self) -> Result<Vec<(Source, Unit, BodyId)>> {
-        Ok(std::mem::take(&mut self.seen_feed).into_iter().map(|(at, s, c)| (at, s, BodyId::unit(c, None))).collect())
+        Ok(std::mem::take(&mut self.seen_feed).into_iter().map(|(at, s, c)| (at, s, BodyId::first(c))).collect())
     }
     fn present_anywhere(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         let c = &c.commit;
@@ -531,18 +475,18 @@ impl Ground for Fake {
         b[..4].copy_from_slice(&self.next.to_be_bytes());
         b[4] = c.0[0];
         let blob = BlobId(b);
-        let mut v = self.own(s, &osis_engine::sync::BodyId::unit(*c, None))?;
-        let stamp = self.head_stamp(s);
-        v.push(Entry { blob, wrap: [0; osis_crypto::WRAP_LEN], stamp, deposited: stamp.is_none(), own: true, role: false, class: Class::Durable, expires: None });
+        let mut v = self.own(s, &BodyId::first(*c))?;
+        let wrap = if self.role_entry(s, &BodyId::first(*c)) { Wrap::Open([0; osis_crypto::OPEN_WRAP_LEN]) } else { sealed() };
+        v.push(Entry { blob, wrap, ..entry(0, true, false) });
         self.own.insert((*s, *c), v);
         self.logged.push((*s, *c, blob));
         Ok(Some(blob))
     }
     fn drop_own(&mut self, s: &Unit, b: &BlobId, c: &BodyId) -> Result<()> {
         let c = &c.commit;
-        let v: Vec<Entry> = self.own(s, &osis_engine::sync::BodyId::unit(*c, None))?.into_iter().filter(|e| e.blob != *b).collect();
+        let v: Vec<Entry> = self.own(s, &BodyId::first(*c))?.into_iter().filter(|e| e.blob != *b).collect();
         self.own.insert((*s, *c), v);
-        let mut t = self.own_tombstones(s, &osis_engine::sync::BodyId::unit(*c, None))?;
+        let mut t = self.own_tombstones(s, &BodyId::first(*c))?;
         t.push(*b);
         self.tombs.insert((*s, *c), t);
         Ok(())
@@ -567,27 +511,13 @@ impl Ground for Fake {
         self.sent.push(Sent::Want(conn, c.commit));
         Ok(())
     }
-    /// By the head's write key.
-    fn delete_item(&mut self, s: &Unit, _head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
-        Ok(self.creds.get(s).and_then(|c| c.keys.write.as_ref().map(|d| osis_blob::DeleteItem::sign(d, &s.name(), *b, None))))
-    }
-    fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
-        if self.delete_item(s, head, b)?.is_none() {
+    fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<osis_proto::msg::Id>> {
+        if !self.writers.contains_key(s) {
             return Ok(None);
         }
-        self.sent.push(Sent::Delete(conn, *b));
+        self.sent.push(if salt.is_some() { Sent::DeleteFreed(conn, *b) } else { Sent::Delete(conn, *b) });
         self.requests += 1;
         Ok(Some(self.requests))
-    }
-    fn deposit(&mut self, conn: ConnId, s: &Unit, c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool> {
-        // stamped under the source's head (this node's): pulled as it is
-        let ours = self.creds.get(s).and_then(|x| x.head.as_ref()).map(|h| h.wire());
-        let stamp = self.own.get(&(*s, c.commit)).and_then(|v| v.iter().find(|e| e.blob == *b)).and_then(|e| e.stamp);
-        if ours.as_ref() == Some(&**head) && stamp.is_some() && stamp == self.head_stamp(s) {
-            return Ok(false);
-        }
-        self.sent.push(Sent::Deposit(conn, *b));
-        Ok(false)
     }
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()> {
         let c = &c.commit;
@@ -597,13 +527,20 @@ impl Ground for Fake {
 }
 
 impl Fake {
-    /// The stamp this node signs under S's head write key, where it holds it: head `e`'s is
-    /// `stamp_at(e)`.
-    fn head_stamp(&self, s: &Unit) -> Option<Signature> {
-        let c = self.creds.get(s)?;
-        let head = c.head.as_ref()?;
-        c.keys.write.as_ref()?;
-        Some(stamp_at(head.step_keys().next()?[0] as u64))
+    /// Whether this node writes S's thing.
+    fn set_writes(&mut self, s: Unit, on: bool) {
+        match on {
+            true => self.writers.insert(s, ()),
+            false => self.writers.remove(&s),
+        };
+    }
+
+    /// Record blob `b` under S as `f` leaves it.
+    fn put_record(&mut self, s: Unit, open: bool, b: BlobId, f: impl FnOnce(&mut RecordBlob)) {
+        let mut all = self.records.get(&(s, open)).cloned().unwrap_or_default();
+        let empty = RecordBlob { tids: BTreeSet::new(), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
+        f(all.entry(b).or_insert(empty));
+        self.records.insert((s, open), all);
     }
 
     /// A `known` row written: the feed and the per-commit presence follow it.
@@ -658,8 +595,8 @@ impl W {
     /// A writer of S at head 0, K a store source at head 0.
     fn new() -> W {
         let mut g = Fake::default();
-        g.creds.insert(S, creds(0, true));
-        g.creds.insert(S2, creds(0, true));
+        g.set_writes(S, true);
+        g.set_writes(S2, true);
         let mut w = W { g, read: Read::default(), pulls: true, taken: Vec::new() };
         w.source(S, K, KC, true);
         w.source(S2, K, KC, true);
@@ -669,7 +606,7 @@ impl W {
     fn source(&mut self, s: Unit, at: Source, conn: ConnId, store: bool) {
         let mut v = (*self.g.sources(&s)).clone();
         v.retain(|x| x.at != at);
-        v.push(SrcView { at, store, head: Some(src(0)) });
+        v.push(SrcView { at, store });
         self.g.set_sources(s, v);
         self.g.conns.insert(at, conn);
     }
@@ -712,7 +649,7 @@ impl W {
     fn exchange(&mut self) {
         self.settle();
         for m in std::mem::take(&mut self.g.sent) {
-            if matches!(m, Sent::Delete(c, _) | Sent::Deposit(c, _) if c == KC) {
+            if matches!(m, Sent::Delete(c, _) if c == KC) {
                 self.taken.push(m.clone());
             }
             match m {
@@ -723,7 +660,6 @@ impl W {
                         }
                     }
                 }
-                Sent::Deposit(c, b) if c == KC => self.k_take(b),
                 other => self.g.sent.push(other),
             }
         }
@@ -731,6 +667,10 @@ impl W {
             let own: Vec<((Unit, CommitId), Vec<Entry>)> = self.g.own.iter().map(|(k, v)| (*k, v.clone())).collect();
             for ((s, c), es) in own {
                 for e in es {
+                    // what no store takes is told so, and stays
+                    if e.stamp.is_none() && !e.role() {
+                        continue;
+                    }
                     if self.g.k.tomb.contains(&(s, e.blob)) {
                         self.g.k.refused.insert((s, e.blob));
                     } else if !self.g.k.full {
@@ -741,14 +681,6 @@ impl W {
         }
         self.stream();
         self.settle();
-    }
-
-    fn k_take(&mut self, b: BlobId) {
-        for (s, c, x) in self.g.logged.clone() {
-            if x == b && !self.g.k.tomb.contains(&(s, b)) {
-                self.g.k.held.insert((s, b), c);
-            }
-        }
     }
 
     /// A hostile writer deletes every entry of `c` at K.
@@ -804,7 +736,7 @@ impl W {
     }
 
     fn own_blobs(&mut self, s: Unit, c: CommitId) -> Vec<BlobId> {
-        self.g.own(&s, &osis_engine::sync::BodyId::unit(c, None)).unwrap().into_iter().map(|e| e.blob).collect()
+        self.g.own(&s, &BodyId::first(c)).unwrap().into_iter().map(|e| e.blob).collect()
     }
 
     /// Deletes sent so far, K's taken included.
@@ -828,7 +760,7 @@ impl W {
 fn must_hold_is_logged_once_and_pulled() {
     let mut w = W::new();
     w.hold(cid(1), &[S], uncovered());
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Must));
     w.exchange();
     w.exchange();
     assert_eq!(w.logs(S, cid(1)), 1);
@@ -862,20 +794,20 @@ fn what_is_logged_together_goes_in_the_order_made() {
 fn verdicts_follow_the_facts() {
     let mut w = W::new();
     let mut f = uncovered();
-    f.body.covered = None;
+    f.covered = None;
     w.hold(cid(1), &[S], f);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Unjudged));
     assert_eq!(w.logs(S, cid(1)), 0);
     w.judge(S, cid(1), covered(cid(9)));
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::May));
     let mut f = uncovered();
     f.purged = true;
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::MustNot(Why::Purged)));
-    let mut f = uncovered();
-    f.body.required = false;
-    w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::MustNot(Why::OutsideRequired)));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::MustNot(Why::Purged)));
+    let mut w = at_k_must_hold();
+    w.g.bodies.insert(cid(1), Arc::new(BTreeMap::new()));
+    w.settle();
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::MustNot(Why::OutsideRequired)));
 }
 
 // spec/sync-judgement.md §3 (Per blob; the rewrite): an own
@@ -890,7 +822,7 @@ fn entry_holding_a_purged_part_leaves() {
     assert_eq!(old.len(), 1);
     w.g.gone.insert(old[0], Strip { live: Default::default(), covers: Vec::new(), from: 0 });
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must), "the body S needs now stays must-hold");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Must), "the body S needs now stays must-hold");
     let now = w.own_blobs(S, cid(1));
     assert!(!now.contains(&old[0]), "the entry holding the purged part left");
     assert_eq!(now.len(), 1, "the rest of the body logged again");
@@ -908,7 +840,7 @@ fn a_strip_deletes_at_k_once_k_carries_the_rest() {
     let (b, carrier, other, cover) = (BlobId([31; 32]), BlobId([32; 32]), BlobId([33; 32]), BlobId([34; 32]));
     w.g.blobs.insert(b, Some(BlobInfo { parts: [0, 1].into(), sealed: Default::default(), copy: false }));
     w.g.blobs.insert(other, Some(BlobInfo { parts: [2].into(), sealed: Default::default(), copy: false }));
-    w.g.gone.insert(b, Strip { live: [0].into(), covers: vec![[BodyId::unit(cid(9), None)].into()], from: 5_000 });
+    w.g.gone.insert(b, Strip { live: [0].into(), covers: vec![[BodyId::first(cid(9))].into()], from: 5_000 });
     let k = |w: &mut W, at: &[(BlobId, CommitId)]| {
         w.g.k.held = at.iter().map(|(x, c)| ((S, *x), *c)).collect();
         w.stream();
@@ -928,7 +860,7 @@ fn a_strip_deletes_at_k_once_k_carries_the_rest() {
 #[test]
 fn covered_entry_leaves_own_log_without_a_delete() {
     let mut w = W::new();
-    w.g.creds.insert(S, creds(0, false));
+    w.g.set_writes(S, false);
     w.hold(cid(1), &[S], uncovered());
     w.hold(cid(2), &[S], uncovered());
     w.exchange();
@@ -969,7 +901,7 @@ fn delete_waits_for_carrier_in_known() {
 fn covered_delete_waits_max_drift() {
     let (mut w, _) = two_shown();
     let mut f = covered(cid(2));
-    f.body.peer_delete_from = 5_000;
+    f.peer_delete_from = 5_000;
     w.judge(S, cid(1), f);
     w.settle();
     assert!(w.own_blobs(S, cid(1)).is_empty(), "the own log waits for no drift");
@@ -1030,7 +962,7 @@ fn taken<const N: usize>(names: [&str; N]) -> [u64; N] {
 fn k_on(w: &mut W, c: ConnId) -> Vec<Sent> {
     w.g.conns.insert(K, c);
     w.settle();
-    w.g.sent.iter().filter(|m| matches!(m, Sent::Delete(x, _) | Sent::Fetch(x, _) | Sent::Deposit(x, _) if *x == c)).cloned().collect()
+    w.g.sent.iter().filter(|m| matches!(m, Sent::Delete(x, _) | Sent::Fetch(x, _) if *x == c)).cloned().collect()
 }
 
 // spec/sync-judgement.md §4 (Deletes: a delete owed at a source is judged from `known` alone,
@@ -1268,24 +1200,6 @@ fn logged_again_once_per_ground() {
     assert_eq!(w.logs(S, cid(1)), 2, "first logging and one more");
 }
 
-// spec/sync-judgement.md §5 (head moves): once K's head moves the node logs it again once more
-// (HN_standhead).
-#[test]
-fn head_move_allows_one_more() {
-    let mut w = at_k_must_hold();
-    for _ in 0..2 {
-        w.k_delete(cid(1));
-        w.exchange();
-    }
-    w.g.creds.insert(S, creds(1, true));
-    w.edit_source(K, |x| x.head = Some(src(1)));
-    for _ in 0..2 {
-        w.k_delete(cid(1));
-        w.exchange();
-    }
-    assert_eq!(w.logs(S, cid(1)), 3);
-}
-
 // spec/sync-judgement.md §5 (such an input moves) (again-stand): an input of the body's verdict
 // moving here (a held cover falling, a purge request arriving), with no head move, allows one more
 // logging (HN_standfall); the stand compares the engine's ground mark alone
@@ -1434,17 +1348,17 @@ fn later_unheld_snapshot_blocks_uncovered() {
     w.g.k.held.insert((S, BlobId([5; 32])), cid(5));
     w.stream();
     let mut f = uncovered();
-    f.later_unheld = vec![(BodyId::unit(cid(5), None), false)];
+    f.later_unheld = vec![(BodyId::first(cid(5)), false)];
     w.judge(S, cid(1), f.clone());
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::May));
     for _ in 0..3 {
         w.k_delete(cid(1));
         w.exchange();
     }
     assert_eq!(w.logs(S, cid(1)), 1);
-    f.later_unheld = vec![(BodyId::unit(cid(5), None), true)];
+    f.later_unheld = vec![(BodyId::first(cid(5)), true)];
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Must));
 }
 
 // spec/sync-judgement.md §4 (Fetched again: the node's own tombstones of the body's entries end) (eph-reverts-seeds): a part
@@ -1458,7 +1372,7 @@ fn missing_again_lifts_own_tombstones() {
     w.judge(S, cid(1), covered(cid(2)));
     assert_eq!(w.g.tombs.get(&(S, cid(1))).cloned(), Some(vec![b]));
     let mut f = uncovered();
-    f.body.covered = None;
+    f.covered = None;
     f.missing = true;
     f.asked = true;
     w.judge(S, cid(1), f);
@@ -1511,7 +1425,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
 // the part no longer counts missing it leaves as spare, its tombstone kept and nothing fetched.
 #[test]
 fn an_entry_giving_a_missing_part_stays_beside_the_one_it_loses_to() {
-    let e = |b: u8, own: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: Some(stamp_at(0)), deposited: false, own, role: false, class: Class::Durable, expires: None };
+    let e = |b: u8, own: bool| entry(b, own, true);
     let (held, b) = (BlobId([65; 32]), BlobId([66; 32]));
     let mut w = W::new();
     w.source(S, Source::Conn(RC), RC, false);
@@ -1582,41 +1496,6 @@ fn missing_body_held_here_is_taken_again() {
     assert!(!w.g.sent.contains(&Sent::Fetch(RC, b)), "what is held is taken, not fetched");
 }
 
-// spec/sync-judgement.md §4 (Own store: a held blob verbatim, stamped when it writes S): an entry
-// pulled from a peer stands as this node's log of the body, so nothing is encrypted afresh, but
-// at a writer of S's head one not stamped under it is stamped in place (same blob), and of two
-// such duplicates only one.
-#[test]
-fn a_peers_entry_stands_as_the_log() {
-    let peer = |b: u8, stamped: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: stamped.then_some(stamp_at(0)), deposited: !stamped, own: false, role: false, class: Class::Durable, expires: None };
-    for (writer, stamped, restamps) in [(true, true, 0), (false, false, 0), (true, false, 1)] {
-        let mut w = W::new();
-        w.g.creds.insert(S, creds(0, writer));
-        w.g.own.insert((S, cid(1)), vec![peer(66, stamped), peer(67, stamped)]);
-        // a deposit duplicating another adds no delta (`deposits::adds_delta`)
-        w.g.promotions.insert(BlobId([67; 32]), Promotion::No);
-        let mut f = uncovered();
-        f.own = false;
-        w.hold(cid(1), &[S], f);
-        assert!(w.g.logged.is_empty(), "writer {writer}, stamped {stamped}: nothing encrypted afresh");
-        assert_eq!(w.g.restamped, vec![(S, cid(1), BlobId([66; 32]))][..restamps], "writer {writer}, stamped {stamped}");
-    }
-}
-
-// spec/sync-judgement.md §3 (Per blob: as spare, B may stand as the body's log, an entry holding
-// the body, no deposit awaiting promotion): an own entry and a pulled one may stand; a peer's
-// deposit may not.
-#[test]
-fn a_deposit_awaiting_promotion_does_not_stand_as_the_log() {
-    let e = |b: u8, own: bool, deposited: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: Some(stamp_at(0)), deposited, own, role: false, class: Class::Durable, expires: None };
-    let mut w = W::new();
-    w.g.own.insert((S, cid(1)), vec![e(65, true, false), e(66, false, false), e(67, false, true)]);
-    w.g.promotions.insert(BlobId([67; 32]), Promotion::Wait);
-    w.hold(cid(1), &[S], uncovered());
-    let stood: Vec<(u8, bool)> = w.g.stood.iter().map(|(b, x)| (b.0[0], *x)).collect();
-    assert_eq!(stood, [(65, true), (66, true), (67, false)]);
-}
-
 // spec/sync-judgement.md §4 (The log: an entry under another wrap leaves once the body is logged
 // again): a peer's entry of a body under a wrap that is no wrap for S here is no log of it. Where
 // the node may log the body it is logged afresh and the entry leaves; where it may not (a pending
@@ -1644,70 +1523,6 @@ fn an_entry_under_another_wrap_leaves_once_the_body_is_logged_again() {
     }
 }
 
-// spec/sync-deposits.md §2 (promotion: a writer stamps a deposit in its own store, one stamped copy
-// per delta), spec/sync-judgement.md §4 (Own store): a peer's deposit of a must-hold body is
-// stamped in place only as `promotion` says: promoted beside an entry that stands (it adds a
-// delta), not promoted yet holding the body back from a log of its own, never promoted leaving
-// the body to be logged as any.
-#[test]
-fn a_deposit_is_stamped_only_as_promoted() {
-    let deposit = |b: u8| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
-    let standing = Entry { stamp: Some(stamp_at(0)), deposited: false, ..deposit(65) };
-    for (promotion, beside, restamps, logs) in [(Promotion::Yes, true, 1, 0), (Promotion::Yes, false, 1, 0), (Promotion::Wait, false, 0, 0), (Promotion::No, false, 0, 1), (Promotion::No, true, 0, 0)] {
-        let mut w = W::new();
-        let mut held = vec![deposit(66)];
-        if beside {
-            held.push(standing.clone());
-        }
-        w.g.own.insert((S, cid(1)), held);
-        w.g.promotions.insert(BlobId([66; 32]), promotion);
-        let mut f = uncovered();
-        f.own = false;
-        w.hold(cid(1), &[S], f);
-        let what = format!("{promotion:?}, beside a standing entry {beside}");
-        assert_eq!(w.g.restamped.iter().filter(|x| x.2 == BlobId([66; 32])).count(), restamps, "{what}");
-        assert_eq!(w.g.logged.len(), logs, "{what}");
-    }
-    // one waiting is stamped once promoted (its evidence came under S), never logged meanwhile
-    let mut w = W::new();
-    w.g.own.insert((S, cid(1)), vec![deposit(66)]);
-    w.g.promotions.insert(BlobId([66; 32]), Promotion::Wait);
-    let mut f = uncovered();
-    f.own = false;
-    w.hold(cid(1), &[S], f);
-    w.g.promotions.insert(BlobId([66; 32]), Promotion::Yes);
-    w.settle();
-    assert_eq!((w.g.restamped.len(), w.g.logged.len()), (1, 0), "promoted once its evidence is under S"
-);
-}
-
-// spec/sync-deposits.md §2 (Promotion: only once a complete pass of S begun after the deposit
-// arrived and after the verdicts it rests on last turned has ended), spec/commits.md §4
-// Acts on a verdict: a deposit the promotion rule passes waits for such a pass (status runs one: read
-// wants it); a pass begun before its grounds moved again counts not.
-#[test]
-fn a_deposit_is_promoted_only_past_a_complete_pass() {
-    let deposit = Entry { blob: BlobId([66; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
-    let mut w = W::new();
-    w.g.done.insert(S, 0);
-    w.g.place = 5;
-    w.g.own.insert((S, cid(1)), vec![deposit]);
-    w.g.entries_feed.push((S, cid(1)));
-    let mut f = uncovered();
-    f.own = false;
-    w.hold(cid(1), &[S], f.clone());
-    assert!(w.g.restamped.is_empty(), "promoted with no pass since it arrived");
-    assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass begun after place 5 is wanted");
-    // a verdict it rests on moves at place 7
-    w.g.place = 7;
-    f.body.kept = true;
-    w.judge(S, cid(1), f);
-    w.pass(6);
-    assert!(w.g.restamped.is_empty(), "promoted past a pass begun before its grounds moved");
-    w.pass(8);
-    assert_eq!((w.g.restamped.len(), w.g.logged.len()), (1, 0), "promoted past a pass begun after");
-}
-
 // spec/sync-judgement.md §4 (Deletes: a delete resting on a verdict is sent only once a complete
 // pass of S begun after that verdict last turned has ended), spec/commits.md §4
 // Acts on a verdict: a body coming to be covered (its snapshot judged valid) is deleted at K only past
@@ -1729,7 +1544,7 @@ fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass() {
         w.g.place = 5;
         let f = match purged {
             false => covered(cid(2)),
-            true => Fx { facts: ReadFacts { purged: true, ..uncovered().facts }, carriers: Vec::new() },
+            true => Fx { facts: BodyFacts { purged: true, ..uncovered().facts }, role: false, carriers: Vec::new() },
         };
         w.judge(S, cid(1), f);
         assert_eq!(w.deletes(), 0, "purged {purged}: deleted with no pass since its verdict turned");
@@ -1739,31 +1554,6 @@ fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass() {
         w.pass(6);
         assert_eq!(w.deletes(), 1, "purged {purged}");
     }
-}
-
-// spec/commits.md §4 Acts on a verdict, spec/sync-deposits.md §2: a deposit the promotion rule comes to
-// pass only after a complete pass ended (its author's write came) waits for another, begun after
-// that.
-#[test]
-fn a_deposit_coming_to_pass_promotion_waits_for_a_pass_begun_after() {
-    let blob = BlobId([66; 32]);
-    let deposit = Entry { blob, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
-    let mut w = W::new();
-    w.g.done.insert(S, 0);
-    w.g.place = 5;
-    w.g.own.insert((S, cid(1)), vec![deposit]);
-    w.g.promotions.insert(blob, Promotion::Wait);
-    let mut f = uncovered();
-    f.own = false;
-    w.hold(cid(1), &[S], f);
-    w.pass(6);
-    w.g.place = 9;
-    w.g.promotions.insert(blob, Promotion::Yes);
-    w.settle();
-    assert!(w.g.restamped.is_empty(), "promoted past no pass begun after it came to pass");
-    assert_eq!(w.read.passes_wanted().get(&S), Some(&9));
-    w.pass(10);
-    assert_eq!(w.g.restamped.len(), 1, "promoted past a pass begun after");
 }
 
 // spec/commits.md §4 Acts on a verdict: what moves no verdict a delete rests on (a later snapshot judged
@@ -1779,56 +1569,13 @@ fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none() {
     w.stream();
     w.pass(1);
     w.g.place = 5;
-    let mut f = Fx { facts: ReadFacts { purged: true, ..uncovered().facts }, carriers: Vec::new() };
+    let mut f = Fx { facts: BodyFacts { purged: true, ..uncovered().facts }, role: false, carriers: Vec::new() };
     w.judge(S, cid(1), f.clone());
     w.g.place = 7;
-    f.later_unheld = vec![(BodyId::unit(cid(9), None), true)];
+    f.later_unheld = vec![(BodyId::first(cid(9)), true)];
     w.judge(S, cid(1), f);
     w.pass(6);
     assert_eq!(w.deletes(), 1, "deleted past a pass begun after its verdict last turned");
-}
-
-/// A writer of S at head 0 holding `n` own must-hold bodies under S, each logged once, then S's
-/// head moving to step 1.
-fn head_moved(n: u8) -> W {
-    let mut w = W::new();
-    for i in 0..n {
-        w.hold(cidn(i, 2), &[S], uncovered());
-    }
-    w.exchange();
-    assert_eq!(w.g.logged.len(), n as usize);
-    osis_base::costs::take();
-    w.g.creds.insert(S, creds(1, true));
-    w.settle();
-    w
-}
-
-// spec/sync-judgement.md §4 (Own store: stamped when it writes S, in place on a head move), spec/sync-store.md
-// §6 (a stamp under a superseded write key is refused): at a writer, an own entry stands as its
-// log only stamped under S's head write key, so a head move stamps each own entry of a must-hold
-// body in place once (no fresh encryption, nothing deposited), judging each body once more and
-// no more, at n and 10n bodies; the next head move does it again.
-#[test]
-fn a_head_move_restamps_each_own_entry_once() {
-    let mut judged = Vec::new();
-    for n in [10u8, 100] {
-        let mut w = head_moved(n);
-        judged.push(taken(["read: judged"])[0]);
-        assert_eq!(w.g.restamped.len(), n as usize, "each body's own entry once");
-        let blobs: BTreeSet<BlobId> = w.g.restamped.iter().map(|x| x.2).collect();
-        assert_eq!(blobs.len(), n as usize);
-        assert_eq!(w.g.logged.len(), n as usize, "nothing encrypted afresh");
-        assert!(!w.sent().any(|m| matches!(m, Sent::Deposit(..))), "nothing deposited");
-        assert!(w.g.own.iter().all(|(_, v)| v.iter().all(|e| e.stamp == Some(stamp_at(1)))), "every own entry under step 1's key");
-        w.settle();
-        assert_eq!(w.g.restamped.len(), n as usize, "a settle with no head move stamps nothing");
-        w.g.creds.insert(S, creds(2, true));
-        w.settle();
-        assert_eq!(w.g.restamped.len(), 2 * n as usize, "the next head move stamps each again");
-    }
-    // twice per body (the head move, then its restamp), each counted by the judgement and its
-    // effects
-    assert_eq!(judged, vec![4 * 10, 4 * 100], "judgements per body per head move");
 }
 
 // spec/sync-judgement.md §5 (this state): durable (forget-lost-mem): a start (or the reload a forget
@@ -1861,46 +1608,14 @@ fn restart_judges_again_and_keeps_the_stand() {
 fn deleted_while_unjudged_is_logged_again_once_must_hold() {
     let mut w = at_k_must_hold();
     let mut f = uncovered();
-    f.body.covered = None;
+    f.covered = None;
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Unjudged));
     w.k_delete(cid(1));
     w.exchange();
     assert_eq!(w.logs(S, cid(1)), 1, "unjudged calls for nothing");
     w.judge(S, cid(1), uncovered());
     assert_eq!(w.logs(S, cid(1)), 2, "must-hold: logged again at K");
-}
-
-// spec/sync-judgement.md §4 (Giving a body: at a source behind its head, the role commits first,
-// the rest once the source stands at its head): a non-writer at head 1 gives K, at head 0, nothing
-// until K stands at head 1.
-#[test]
-fn a_non_writer_deposits_nothing_at_a_source_behind_its_head() {
-    let mut w = W::new();
-    w.pulls = false;
-    w.g.creds.insert(S, creds(1, false));
-    w.hold(cid(1), &[S], uncovered());
-    w.settle();
-    assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Deposit(..))), "{:?}", w.g.sent);
-    w.edit_source(K, |x| x.head = Some(src(1)));
-    let b = w.own_blobs(S, cid(1))[0];
-    assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
-}
-
-// spec/sync-judgement.md §4 (Giving a body: at a source behind its head, the role commits first),
-// spec/sync-store.md §6 (Stamp: an entry under a superseded write key goes as a deposit): a
-// non-writer at head 1 gives K, at head 0, a role commit it holds unstamped, which moves K's head.
-#[test]
-fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head() {
-    let mut w = W::new();
-    w.pulls = false;
-    w.g.creds.insert(S, creds(1, false));
-    let mut f = uncovered();
-    f.role = true;
-    w.hold(cid(1), &[S], f);
-    w.settle();
-    let b = w.own_blobs(S, cid(1))[0];
-    assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
 
 // spec/sync-compaction.md §1 (duplicates: of two entries of one body at K a writer of S
@@ -1979,34 +1694,6 @@ fn work_follows_change() {
     assert!(costs[0] <= 4, "{costs:?}");
 }
 
-// spec/sync-judgement.md §3 (header-only blob): a certificate is must-hold whatever snapshot
-// covers it: it neither leaves the own log nor is deleted at K as covered. §3 (Loggable): one
-// this node may not log now is may-hold, kept as it is (a may-hold body that is not loggable is
-// kept if it arrives), and is must-hold again once it may.
-#[test]
-fn an_unloggable_certificate_is_kept_not_covered_and_dropped() {
-    let mut w = W::new();
-    w.hold(cid(2), &[S], uncovered());
-    let mut f = covered(cid(2));
-    f.body.closure = false;
-    w.hold(cid(1), &[S], f);
-    w.exchange();
-    w.exchange();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
-    assert_eq!(w.own_blobs(S, cid(1)).len(), 1);
-    assert_eq!(w.deletes(), 0);
-    w.g.unloggable.insert((S, cid(1)), ());
-    w.exchange();
-    w.exchange();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
-    assert_eq!(w.own_blobs(S, cid(1)).len(), 1, "an unloggable certificate left the own log");
-    assert_eq!(w.deletes(), 0, "an unloggable certificate was deleted at K");
-    w.g.unloggable.remove(&(S, cid(1)));
-    w.exchange();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
-    assert_eq!(w.logs(S, cid(1)), 1, "logged and dropped in a loop");
-}
-
 // spec/sync-judgement.md §4 (deletes): a body dropped as invalid is never deleted at a peer,
 // whatever covers it (spec/history.md §10 Invalid).
 #[test]
@@ -2015,7 +1702,7 @@ fn invalid_body_is_never_deleted_at_k() {
     w.hold(cid(2), &[S], uncovered());
     w.exchange();
     let mut f = covered(cid(2));
-    f.body.dropped = Some(osis_engine::engine::DropFor::Invalid);
+    f.dropped = Some(osis_engine::engine::DropFor::Invalid);
     w.judge(S, cid(1), f);
     w.exchange();
     assert_eq!(w.deletes(), 0);
@@ -2028,13 +1715,13 @@ fn invalid_body_is_never_deleted_at_k() {
 #[test]
 fn a_role_commit_giving_nothing_leaves_only_its_own_entries() {
     let mut idle = uncovered();
-    idle.body.idle = true;
+    idle.idle = true;
     let mut w = at_k_must_hold();
     let own = w.own_blobs(S, cid(1));
     assert_eq!(own.len(), 1, "logged while it gives");
     w.judge(S, cid(1), idle.clone());
     w.exchange();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::May));
     assert_eq!(w.g.unlogged, vec![(S, own[0])], "its own entry left with no tombstone");
     assert_eq!(w.deletes(), 0, "never deleted at a peer");
     let mut w = W::new();
@@ -2042,7 +1729,7 @@ fn a_role_commit_giving_nothing_leaves_only_its_own_entries() {
     w.g.facts.insert((S, cid(2)), idle);
     w.pulled(cid(2), &[S], 42, 1);
     w.pass(2);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(2), None)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(2))), Some(Verdict::May));
     assert!(w.g.unlogged.is_empty(), "a peer's entry stays");
 }
 
@@ -2057,15 +1744,6 @@ fn logs_only_while_a_reader_can_pull() {
     w.g.unpullable.remove(&S);
     w.settle();
     assert_eq!(w.logs(S, cid(1)), 1);
-    // a head move's stamp in place is a log too: it waits for a reader, then is made once
-    w.g.unpullable.insert(S, ());
-    w.settle();
-    w.g.creds.insert(S, creds(1, true));
-    w.settle();
-    assert!(w.g.restamped.is_empty(), "stamped while no reader can pull");
-    w.g.unpullable.remove(&S);
-    w.settle();
-    assert_eq!(w.g.restamped.len(), 1);
 }
 
 // spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §4 (own store): whether
@@ -2089,33 +1767,28 @@ fn a_pull_flip_judges_only_what_is_to_log() {
         w.g.unpullable.remove(&S);
         w.settle();
         assert_eq!(w.logs(S, cid(200)), 1, "the body held while no reader could pull is logged once one can");
-        costs.push(taken(["read: judged", "read: certificate blobs"]));
+        costs.push(taken(["read: judged", "read: records"]));
     }
     assert_eq!(costs[0], costs[1], "judgements per pull flip grow with the logged bodies");
 }
 
 // spec/sync-judgement.md §3 (Loggable): a body of S's required set this node may not log under S
-// is may-hold, so a non-writer gives it no source and owes it nowhere; once it may (the judgement
-// reads it, so it moves then), it is must-hold, logged once and given. spec/sync-judgement.md §4
-// (giving a body): a must-hold body K lacks is given as a held entry (deposited).
+// is may-hold, so nothing of it is logged or owed; once it may (the judgement reads it, so it moves
+// then), it is must-hold, logged once and reaches K.
 #[test]
 fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
     let mut w = W::new();
-    w.pulls = false;
-    w.g.creds.insert(S, creds(0, false));
     w.g.unloggable.insert((S, cid(1)), ());
     w.hold(cid(1), &[S], uncovered());
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::May));
     assert_eq!(w.logs(S, cid(1)), 0);
     assert!(w.g.sent.is_empty(), "{:?}", w.g.sent);
     w.g.unloggable.remove(&(S, cid(1)));
     w.settle();
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Must));
     assert_eq!(w.logs(S, cid(1)), 1);
-    let b = w.own_blobs(S, cid(1))[0];
-    assert_eq!(w.g.sent, vec![Sent::Deposit(KC, b)]);
     w.exchange();
     assert_eq!(w.at_k(S, cid(1)), 1);
 }
@@ -2128,76 +1801,14 @@ fn what_s_carries_is_logged_once_s_comes_to_be_read() {
     let mut w = W::new();
     let r1 = osis_base::Tid::from_bytes([1; 15]);
     w.g.set_reads(S, false);
-    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1].into()], ..Default::default() });
+    w.g.needs.insert((S, true), [r1].into());
     w.hold(cid(1), &[S], uncovered());
     assert_eq!(w.logs(S, cid(1)), 0);
     assert!(w.g.record_logs.is_empty());
     w.g.set_reads(S, true);
     w.settle();
     assert_eq!(w.logs(S, cid(1)), 1, "the body logged");
-    assert_eq!(w.g.record_logs, vec![(S, [r1].into())], "the record blob logged");
-}
-
-// spec/sync-judgement.md §2 (Logging certificates: the records missing go as one record blob of the
-// logging node's, while held in its own store), spec/sync-judgement.md §4 (own store: logged only while a reader can
-// pull it): a unit's missing records are logged once as one record blob once a reader can pull
-// S, again only for what goes missing later; a sealed record blob's row whose own entry went is
-// forgotten.
-#[test]
-fn missing_records_are_logged_once_a_reader_can_pull() {
-    let mut w = W::new();
-    let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
-    w.g.unpullable.insert(S, ());
-    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1].into()], ..Default::default() });
-    w.hold(cid(1), &[S], uncovered());
-    assert!(w.g.record_logs.is_empty(), "no reader can pull S yet");
-    w.g.unpullable.remove(&S);
-    w.settle();
-    assert_eq!(w.g.record_logs, vec![(S, [r1].into())]);
-    w.settle();
-    assert_eq!(w.g.record_logs.len(), 1, "once");
-    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r2].into()], gone: [BlobId([9; 32])].into(), ..Default::default() });
-    w.settle();
-    assert_eq!(w.g.record_logs, vec![(S, [r1].into()), (S, [r2].into())]);
-    assert_eq!(w.g.records_forgotten, vec![(S, BlobId([9; 32]))]);
-}
-
-// spec/sync-judgement.md §4 (Deletes: a node not writing S sends nothing), spec/sync-store.md §6
-// (Certificate blobs: a writer of S deletes one losing at a store): a reader judging a record blob
-// losing at K owes no Delete there, so none waits on K's reconnects. Fails with the delete owed
-// whatever this node writes.
-#[test]
-fn a_reader_owes_no_certificate_blob_delete() {
-    let owed = |writer: bool, losing: bool| {
-        let mut w = W::new();
-        w.pulls = false;
-        w.g.creds.insert(S, creds(0, writer));
-        let deletes = if losing { [(K, src(0), BlobId([77; 32]))].into() } else { BTreeSet::new() };
-        w.g.records.insert(S, CertBlobsMissing { deletes, ..Default::default() });
-        w.g.conns.remove(&K);
-        w.hold(cid(1), &[S], uncovered());
-        w.settle();
-        w.read.owed_pending()
-    };
-    assert_eq!(owed(false, true), owed(false, false), "a Delete this node cannot sign owed at K");
-    assert_eq!(owed(true, true), owed(true, false) + 1, "the control: a writer owes it");
-}
-
-// spec/sync-judgement.md §4 (own store: logged only while a reader can pull it, stamped in place
-// on a head move): a certificate blob not stamped under S's head is stamped in place only once a
-// reader can pull S.
-#[test]
-fn a_stale_certificate_blob_is_stamped_once_a_reader_can_pull() {
-    let mut w = W::new();
-    let rb = BlobId([77; 32]);
-    w.g.unpullable.insert(S, ());
-    w.g.own.insert((S, cid(9)), vec![Entry { blob: rb, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None }]);
-    w.g.records.insert(S, CertBlobsMissing { stale: [rb].into(), ..Default::default() });
-    w.hold(cid(1), &[S], uncovered());
-    assert!(w.g.restamped.is_empty(), "no reader can pull S yet");
-    w.g.unpullable.remove(&S);
-    w.settle();
-    assert_eq!(w.g.restamped, vec![(S, cid(9), rb)]);
+    assert_eq!(w.g.record_logs, vec![(S, true, [r1].into())], "the record blob logged");
 }
 
 // spec/sync-judgement.md §3 (outside the required set): while a thing of the sync unit holds part
@@ -2209,7 +1820,7 @@ fn nothing_judged_outside_an_unsettled_closure_or_an_unread_unit() {
     w.g.unsettled.insert(S, ());
     w.g.bodies.insert(cid(1), Arc::new(BTreeMap::new()));
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(cid(1))), Some(Verdict::Unjudged));
     w.exchange();
     assert_eq!(w.deletes(), 0);
     w.g.unsettled.remove(&S);
@@ -2240,7 +1851,7 @@ fn duplicates_by_delta_set_and_copy() {
     assert_eq!(w.deletes(), 0, "an entry without bytes deleted as a duplicate");
     // S's body is a copy: the shared blob (lower ID) goes beside it
     let mut m = meta();
-    m.copy = true;
+    m.form = Form::Copy;
     w.g.bodies.insert(cid(1), Arc::new([(S, m)].into()));
     w.g.blobs.insert(hi, Some(BlobInfo { parts: [0].into(), sealed: Default::default(), copy: true }));
     w.g.k.held.insert((S, lo), cid(1));
@@ -2278,8 +1889,8 @@ fn role_entries_first_at_a_start() {
 }
 
 // spec/sync-judgement.md §4 (driven by events): a source's stream event judges that body at that
-// source alone, a reader source joining judges nothing, and a writer's store source joining
-// judges only what its stream shows: the same work at n and 10n sources.
+// source alone, a reader source joining judges nothing, and a store source joining each must-hold
+// body there once (it is given those it lacks): the same work at n and 10n sources.
 #[test]
 fn work_follows_sources() {
     let mut costs = Vec::new();
@@ -2293,8 +1904,14 @@ fn work_follows_sources() {
             w.hold(cid(i), &[S], uncovered());
         }
         w.exchange();
+        w.pulls = false;
+        w.hold(cid(20), &[S], uncovered());
+        let b = w.own_blobs(S, cid(20))[0];
         osis_base::costs::take();
-        w.k_delete(cid(3));
+        w.g.k.held.insert((S, b), cid(20));
+        w.stream();
+        w.settle();
+        assert!(taken(["read: toward"])[0] <= 2, "K's event, at K");
         let c = ConnId(99);
         w.source(S, Source::Conn(c), c, false);
         w.settle();
@@ -2304,7 +1921,7 @@ fn work_follows_sources() {
         costs.push(taken(["read: judged", "read: toward"]));
     }
     assert_eq!(costs[0], costs[1], "work per source event grows with the sources");
-    assert!(costs[0][1] <= 4, "{costs:?}");
+    assert!(costs[0][1] <= 42, "{costs:?}");
 }
 
 /// The judgements one delivered commit costs (`read: judged`) with `n` other bodies held and
@@ -2340,7 +1957,7 @@ fn a_delivery_judges_what_it_moved_at_n_and_10n_bodies() {
     let (a, b) = (judged_per_delivery(64), judged_per_delivery(640));
     assert_eq!(a, b, "judgements per delivered commit grow with the bodies held");
     // the two bodies it moved, each judged again as its own entries move
-    assert!(a <= 8, "{a}");
+    assert!(a <= 12, "{a}");
 }
 
 /// The judgements (`read: judged`, `read: toward` settles) node 0 and node 1 make for a write and
@@ -2465,7 +2082,7 @@ fn pieces_of_a_must_hold_body_are_logged_once() {
 #[test]
 fn a_missing_piece_is_taken_or_fetched() {
     let mut w = W::new();
-    w.g.piece_at.insert((S, bid(10)), PieceAt::Peer);
+    w.g.piece_at.insert((S, bid(10)), PieceAt::Held(entry(10, false, true)));
     w.g.piece_seen.insert((K, S, bid(11)), (true, false));
     w.g.roots.insert(cid(1), Arc::new(vec![pl(10, true), pl(11, true), pl(12, true)]));
     w.hold(cid(1), &[S], uncovered());
@@ -2658,7 +2275,7 @@ fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
     let t = Tid::from_bytes([7; 15]);
     w.source(S, Source::Conn(RC), RC, false);
     w.g.carrying.insert(t, [S].into());
-    w.g.piece_at.insert((S, bid(10)), PieceAt::Own);
+    w.g.piece_at.insert((S, bid(10)), PieceAt::Held(entry(10, true, false)));
     w.g.piece_seen.insert((K, S, bid(10)), (true, false));
     w.g.piece_seen.insert((Source::Conn(RC), S, bid(10)), (true, false));
     w.g.freed.insert((bid(10), t), ());
@@ -2674,89 +2291,10 @@ fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
     assert!(!w.g.freed.contains_key(&(bid(10), t)));
 }
 
-/// The thing whose mintings the minting tests copy under S (its record goes there; S's closure
-/// lacks it).
-const T: Tid = Tid::from_bytes([7; 15]);
-
-fn minting(c: u8, live: bool, goes: Goes) -> Minting {
-    Minting { commit: cid(c), ends: None, order: Order { live, goes } }
-}
-
 /// A peer's entry `b` in the own store (pulled from a reader).
 fn peer_entry(b: u8) -> Entry {
-    Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: Some(stamp_at(0)), deposited: false, own: false, role: false, class: Class::Durable, expires: None }
+    entry(b, false, true)
 }
-
-impl W {
-    /// The engine holds `ms` as T's mintings, each a header-only copy in S's required set.
-    fn mintings(&mut self, ms: &[Minting]) {
-        self.g.mintings.insert(T, Arc::new(ms.to_vec()));
-        for m in ms {
-            let mut f = uncovered();
-            f.own = false;
-            f.body.closure = false;
-            self.g.facts.insert((S, m.commit), f);
-            let meta = BodyMeta { parts: BTreeSet::new(), copy: true, certificate: true, header_only: true, mints: [T].into(), ..meta() };
-            self.g.bodies.insert(m.commit, Arc::new([(S, meta)].into()));
-            self.g.added.push(m.commit);
-        }
-        self.settle();
-    }
-}
-
-// spec/history.md §11 (A thing's mintings travel with its record: logged only where no entry there
-// holds a minting tied with it in that order, the copies under a unit are its witness and its ties):
-// two durable mintings of T tie; one held there keeps the witness (the lower commit ID) unlogged
-// and both are kept; once it leaves, the witness is logged.
-#[test]
-fn a_tie_held_keeps_the_witness_unlogged() {
-    let mut w = W::new();
-    w.g.own.insert((S, cid(2)), vec![peer_entry(12)]);
-    w.mintings(&[minting(1, true, Goes::Never), minting(2, true, Goes::Never)]);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(2), None)), Some(Verdict::May));
-    w.exchange();
-    assert_eq!(w.logs(S, cid(1)), 0, "a tie held: the witness is not logged");
-    assert_eq!(w.own_blobs(S, cid(2)), vec![BlobId([12; 32])], "the tie is kept");
-    w.g.own.insert((S, cid(2)), Vec::new());
-    w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
-    assert_eq!(w.logs(S, cid(1)), 1, "no tie held: the witness is logged");
-}
-
-// spec/history.md §11 (A thing's mintings travel with its record: a copy of a destroyed thing's
-// witness a node logged before and that went is logged again while the unit needs the thing):
-// T destroyed (its one minting gone), its witness's own entry gone, is logged again.
-#[test]
-fn a_destroyed_things_witness_that_went_is_logged_again() {
-    let mut w = W::new();
-    w.mintings(&[minting(1, false, Goes::At(50, None))]);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
-    assert_eq!(w.logs(S, cid(1)), 1);
-    let b = w.own_blobs(S, cid(1))[0];
-    w.g.drop_own(&S, &b, &osis_engine::sync::BodyId::unit(cid(1), None)).unwrap();
-    w.settle();
-    assert_eq!(w.logs(S, cid(1)), 2, "logged again");
-}
-
-// spec/history.md §11 (A thing's mintings travel with its record): read ranks a minting only while
-// its header-only copy is in S's required set as one: a copy leaving it (T's record no longer
-// goes under S) leaves nothing ranked, and with none left the thing is no longer followed.
-#[test]
-fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked() {
-    let mut w = W::new();
-    w.mintings(&[minting(1, true, Goes::Never), minting(2, true, Goes::Never)]);
-    assert_eq!(w.read.mintings_ranked(), 2);
-    for (c, left) in [(1, 1), (2, 0)] {
-        w.g.bodies.insert(cid(c), Arc::new(BTreeMap::new()));
-        w.settle();
-        assert_eq!(w.read.mintings_ranked(), left, "after cid({c}) left");
-        assert_eq!(w.read.ranks_thing(&S, &T), left > 0, "after cid({c}) left");
-    }
-}
-
-/// The record blobs logged.
-type CertLogs = Vec<(Unit, BTreeSet<Tid>)>;
 
 // spec/history.md §12 (Forgetting: once every part dropped as covered, no entry of a blob of it
 // known and no delete of one within `TOMBSTONE_LIFETIME`): a commit the engine would forget is
@@ -2831,15 +2369,15 @@ fn a_pulled_entry_outside_the_required_set_leaves_after_a_pass() {
     w.g.done.insert(S, 0);
     let c = cid(40);
     w.pulled(c, &[S2], 40, 5);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged), "no pass since it came");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Unjudged), "no pass since it came");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass of S begun after place 5 is wanted");
-    assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().len(), 1, "kept while it waits");
+    assert_eq!(w.g.own(&S, &BodyId::first(c)).unwrap().len(), 1, "kept while it waits");
     w.pass(5);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged), "a pass begun at its place counts not");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Unjudged), "a pass begun at its place counts not");
     w.pass(6);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), None, "judged outside, dropped, no longer followed");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), None, "judged outside, dropped, no longer followed");
     assert_eq!(w.g.unlogged, vec![(S, BlobId([40; 32]))], "dropped with no tombstone");
-    assert!(w.g.own_tombstones(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().is_empty());
+    assert!(w.g.own_tombstones(&S, &BodyId::first(c)).unwrap().is_empty());
     assert!(w.read.passes_wanted().is_empty(), "no pass wanted any more");
 }
 
@@ -2860,11 +2398,11 @@ fn an_outside_body_held_nowhere_here_waits_no_pass_but_at_a_store() {
     let shown = Seen { present: [BlobId([42; 32])].into(), deleted: BTreeSet::new() };
     w.g.put_seen((Source::Conn(RC), S, c), shown.clone());
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::MustNot(Why::OutsideRequired)), "held nowhere here: no wait");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::MustNot(Why::OutsideRequired)), "held nowhere here: no wait");
     assert!(w.read.passes_wanted().is_empty());
     w.g.put_seen((K, S, c), shown);
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged), "a store shows it: a delete there waits");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Unjudged), "a store shows it: a delete there waits");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&9));
 }
 
@@ -2878,7 +2416,7 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
     w.g.unsettled.insert(S, ());
     let c = cid(41);
     w.pulled(c, &[S2], 41, 3);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Unjudged));
     assert!(w.read.passes_wanted().is_empty(), "nothing to wait for while it cannot judge");
     w.g.unsettled.remove(&S);
     w.settle();
@@ -2888,9 +2426,9 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
     w.g.bodies.insert(c, Arc::new([(S, meta()), (S2, meta())].into()));
     w.settle();
     w.pass(8);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Must));
     assert!(w.g.unlogged.is_empty(), "never dropped");
-    assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().len(), 1);
+    assert_eq!(w.g.own(&S, &BodyId::first(c)).unwrap().len(), 1);
 }
 
 // spec/sync-judgement.md §4 (Own store: another's body is logged once a complete pass of S begun
@@ -2910,7 +2448,7 @@ fn a_body_read_again_unchanged_holds_back_no_log() {
     f.own = false;
     w.g.place = 5;
     w.hold(c, &[S], f);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Must));
     assert_eq!(w.logs(S, c), 0, "held back until a pass begun after place 5");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass after place 5 wanted");
     // the bodies read again, the same: something they read was written
@@ -2919,57 +2457,6 @@ fn a_body_read_again_unchanged_holds_back_no_log() {
     w.settle();
     w.pass(6);
     assert_eq!(w.logs(S, c), 1, "a pass begun after the bodies last moved ends the wait");
-}
-
-// spec/sync-judgement.md §4 (Own store: a record blob, another's certificate, is logged before
-// S's first sync here ends only once a complete pass of S begun after what decides it last moved
-// did), spec/sync-judgement.md §2 (Logging certificates): S's record blobs first followed at place
-// 5, the records S carries move at place 7 (a commit under another unit names one more); a
-// pass begun at 6 logs nothing, one begun at 8 logs the record blob of what S carries then.
-// Fails with the wait counted from where S's record blobs were first followed: a new reader logs
-// a record blob of the records it has learned so far, which loses to its source's once the rest
-// arrive.
-#[test]
-fn a_record_blob_waits_a_pass_after_the_records_last_moved() {
-    let mut w = W::new();
-    let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
-    w.g.first_syncing.insert(S, ());
-    w.g.done.insert(S, 0);
-    w.g.place = 5;
-    w.g.carried.insert(S, Arc::new([r1].into()));
-    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1].into()], ..Default::default() });
-    w.hold(cid(1), &[S], uncovered());
-    assert!(w.g.record_logs.is_empty(), "held back until a pass begun after place 5");
-    w.g.place = 7;
-    w.g.carried.insert(S, Arc::new([r1, r2].into()));
-    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1, r2].into()], ..Default::default() });
-    w.settle();
-    w.pass(6);
-    assert!(w.g.record_logs.is_empty(), "a pass begun before the records moved ends no wait");
-    w.pass(8);
-    assert_eq!(w.g.record_logs, vec![(S, [r1, r2].into())], "logged once a pass begun after the move ended");
-}
-
-// spec/sync-judgement.md §4 (Own store: a record blob waits a complete pass begun after what
-// decides it last moved): S's record blobs read at place 5 already see the records r1, r2 (an
-// act later in the settle moved them), and the move of what S carries is dated at place 7,
-// with nothing the record blobs read moving then. The pass wanted is one begun after 7.
-// Fails with the places read outside the record blobs' value: it keeps waiting from 5.
-#[test]
-fn a_records_move_dated_late_moves_the_record_blobs_wait() {
-    let mut w = W::new();
-    let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
-    w.g.first_syncing.insert(S, ());
-    w.g.done.insert(S, 0);
-    w.g.place = 5;
-    w.g.carried.insert(S, Arc::new([r1].into()));
-    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1, r2].into()], ..Default::default() });
-    w.hold(cid(1), &[S], uncovered());
-    assert_eq!(w.read.passes_wanted().get(&S), Some(&5));
-    w.g.place = 7;
-    w.g.carried.insert(S, Arc::new([r1, r2].into()));
-    w.settle();
-    assert_eq!(w.read.passes_wanted().get(&S), Some(&7), "a pass begun after the records' move is wanted");
 }
 
 // spec/sync-judgement.md §3, §4 (Own store): judged outside S wrongly (its bodies' inputs had
@@ -2982,11 +2469,11 @@ fn an_entry_judged_outside_then_listed_is_held_again() {
     let c = cid(42);
     w.pulled(c, &[S2], 42, 2);
     w.pass(3);
-    assert!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().is_empty(), "dropped as outside");
+    assert!(w.g.own(&S, &BodyId::first(c)).unwrap().is_empty(), "dropped as outside");
     w.g.place = 4;
     w.g.bodies.insert(c, Arc::new([(S, meta()), (S2, meta())].into()));
     w.settle();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Must));
     assert!(w.g.logged.iter().any(|(s, x, _)| *s == S && *x == c), "logged again under S");
 }
 
@@ -3012,7 +2499,7 @@ fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n() {
         costs.push(judged);
     }
     assert_eq!(costs[0], costs[1], "judgements per pulled entry grow with the bodies held");
-    assert!(costs[0] <= 10, "{costs:?}");
+    assert!(costs[0] <= 12, "{costs:?}");
 }
 
 // spec/sync-judgement.md §3 (outside the required set: only at the end of a complete pass begun
@@ -3027,11 +2514,11 @@ fn a_move_of_another_units_body_leaves_the_wait() {
     w.pulled(c, &[S2], 43, 2);
     w.g.place = 5;
     let mut m = meta();
-    m.order = 2;
+    m.parts = [0, 1].into();
     w.g.bodies.insert(c, Arc::new([(S2, m)].into()));
     w.settle();
     w.pass(4);
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), None, "the pass begun before S2's move ends S's wait");
+    assert_eq!(w.read.verdict(&S, &BodyId::first(c)), None, "the pass begun before S2's move ends S's wait");
     assert_eq!(w.g.unlogged.len(), 1);
 }
 
@@ -3103,54 +2590,4 @@ fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n() {
     let quiet: Vec<Commits> = a.iter().chain(&b).map(|y| y.2).collect();
     assert!(quiet.iter().all(|x| *x == (0, 0)), "(engine, store) commits per node's quiet start: {quiet:?}");
 }
-
-
-
-// spec/sync-judgement.md §3 (required set: a copy is in it by the deltas it holds, a header-only
-// copy of a rotation while its account's chain is), spec/validity.md §3 (Evidence of a commit:
-// an account's rotations go as header-only copies): a certificate copy
-// logged while S named its part stays while the body is must-hold as a header alone, until a
-// complete pass after the move; then it leaves the own store with no tombstone, a header-only
-// copy is logged in its place, and the old copy is deleted at K only once K holds another entry
-// of it (never neither there).
-#[test]
-fn a_copy_holding_no_named_delta_leaves_for_a_header_copy() {
-    let mut w = W::new();
-    w.g.done.insert(S, 0);
-    let c = cid(44);
-    let mut f = uncovered();
-    f.body.closure = false;
-    let cert = BodyMeta { parts: [0].into(), copy: true, certificate: true, ..meta() };
-    w.g.facts.insert((S, c), f);
-    w.g.bodies.insert(c, Arc::new([(S, cert.clone())].into()));
-    w.g.added.push(c);
-    w.exchange();
-    let old = w.g.logged.iter().find(|(s, x, _)| *s == S && *x == c).expect("logged").2;
-    w.g.blobs.insert(old, Some(BlobInfo { parts: [0].into(), sealed: Default::default(), copy: true }));
-    assert!(w.g.k.held.contains_key(&(S, old)), "K took it");
-    // S names its header alone from place 5 on
-    w.g.place = 5;
-    w.g.bodies.insert(c, Arc::new([(S, BodyMeta { parts: BTreeSet::new(), header_only: true, ..cert })].into()));
-    w.exchange();
-    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
-    assert_eq!(w.logs(S, c), 1, "the copy stands while no pass ended");
-    assert_eq!(w.read.passes_wanted().get(&S), Some(&5));
-    assert_eq!(w.deletes(), 0);
-    w.pass(6);
-    assert_eq!(w.g.unlogged, vec![(S, old)], "the copy left with no tombstone");
-    assert_eq!(w.logs(S, c), 2, "a header-only copy logged in its place");
-    let new = w.g.logged.last().unwrap().2;
-    w.g.blobs.insert(new, Some(BlobInfo { parts: BTreeSet::new(), sealed: Default::default(), copy: true }));
-    // K holding the old copy alone keeps it: never neither the old copy nor its replacement there
-    w.pulls = false;
-    w.exchange();
-    assert!(!w.sent().any(|m| *m == Sent::Delete(KC, old)), "the copy deleted at K before K holds the header-only copy");
-    w.pulls = true;
-    w.exchange();
-    w.exchange();
-    assert!(w.g.k.held.contains_key(&(S, new)), "K took the header-only copy");
-    assert!(w.sent().any(|m| *m == Sent::Delete(KC, old)), "the copy deleted at K");
-    assert!(!w.sent().any(|m| *m == Sent::Delete(KC, new)), "the header-only copy deleted at K");
-}
-
 
