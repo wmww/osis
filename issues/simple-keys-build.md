@@ -284,6 +284,12 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 - With every writer gone, a reader holding a key cannot re-seal a reader that lacks it (left out of the first build, §3).
 - **Argued, not modelled**: `log_counts.py` has a simplified walk and one actor; a follower's judging through a chain of logs, and "cannot tell" while evidence is on its way, rest on a log copy pending as any role commit.
 
+## After the branch lands
+In this order, each alone:
+1. The renames to vision's words, together in one pass while nothing else is in flight: issues/rename-removal-to-revoke.md, rename-boxed-and-actor-key-to-seal.md, rename-node-thing-to-node-root.md. New text on the branch may use the new words where no name in code changes.
+2. The public as a normal actor: issues/public-as-normal-actor.md. It opens every path to strangers, so it is modelled and attacked like the rest before it lands.
+3. Purge (issues/purge-history-expiry.md), and the guards that wait (issues/structural-guards.md).
+
 ## 7. For Tess
 Answered: what an actor's log shows of parties that left or were removed is fine, and so is a fork holding up a purge at a store. The time a removed party reads on is a bug that may wait (issues/removed-party-reads-until-actors-rotate.md).
 

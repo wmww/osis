@@ -1,13 +1,13 @@
 # Rename node thing to node root
 > Summary: Mechanical rename of node thing to node root across policy, spec, notes, issues, API and core to match vision/abstract-model.md and vision/crypto.md.
 > Priority: low
-> Tags: naming, spec, notes, api, tess-call
+> Tags: naming, spec, notes, api
 
 ## Problem
 Both `vision/abstract-model.md` and `vision/crypto.md` standardize on `node root`, while `spec/`, `notes/`, `core/`, `issues/deprecated-terms.md`, and `tools/policy.py` (`DEAD_WORDS`) use `node thing` and reject `node root`.
 
 ## Direction
-Once Tess confirms `node root` is the intended canonical term across the repo (remove `tess-call` then), perform a mechanical rename:
+A mechanical rename:
 
 1. **Policy and word lists**
    - `tools/policy.py`: move `node root` out of `DEAD_WORDS` / `DEAD_WORDS_OK`, and replace it with `node thing` if enforcing the retired term.
