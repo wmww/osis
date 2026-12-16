@@ -231,6 +231,9 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         // (spec/history.md §12 A released thing, Invalid)
         let returns = |ai: usize| m.missing(ai) || m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Invalid | DropFor::Cover));
         let keeps = m.view.aspects.iter().enumerate().any(|(ai, a)| !ais.contains(&ai) && (m.holds(ai) || (returns(ai) && super::needed::takes_part(tx.core, &a.tid, &a.ak))));
+        // a thing something needs keeps in its log, once destroyed, what destroyed it, by the header (spec/sync-judgement.md
+        // §2 Logs): else the thing held its roles again here
+        let keeps = keeps || matches!(scope, Scope::Local(_)) && m.view.aspects.iter().any(|a| super::destroy::judged_destroyed(tx.core, &a.tid, &id));
         judged.push((id, ais, keeps));
     }
     for (id, ais, keeps) in judged {

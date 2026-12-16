@@ -11,11 +11,11 @@ use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
 /// Pages of a few entries, three links to a link page. Set once the nodes are made, as an actor's record
-/// is larger, and for as long as they live.
+/// is larger.
 const SMALL: PageParams = PageParams { target: 1_000, cut: ChunkParams { min: 32, max: 160, mask_bits: 5 }, fanout: 3, ..PageParams::FORMAT };
 
-/// A writer and a reader of its thing, and the thing.
-fn two() -> (Vec<Peer>, Tid) {
+/// A writer and a reader of its thing, and the thing, under small pages: bound first, they go last.
+fn two() -> (osis_crdt::TestPages, Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 11).peers;
     let who = [0, 1].map(|i| nodes[i].engine.tid());
     let mut m = osis_engine::Mutation::new();
@@ -28,7 +28,7 @@ fn two() -> (Vec<Peer>, Tid) {
     }
     nodes[1].engine.passes_in_flight(&BTreeSet::new()).unwrap();
     nodes.iter().for_each(|p| p.clock.advance(1_000));
-    (nodes, t)
+    (PageParams::set_test(Some(SMALL)), nodes, t)
 }
 
 type Put<'a> = &'a mut dyn FnMut(&[Link]) -> Link;
@@ -268,9 +268,7 @@ const FORGED: &[(&str, Forged, Ends)] = &[
 // any order, over an open; a refused one is fetched no further.
 #[test]
 fn a_forged_tree_of_pages_is_judged_alike_however_it_comes() {
-    let _small;
-    let (mut nodes, t) = two();
-    _small = PageParams::set_test(Some(SMALL));
+    let (_small, mut nodes, t) = two();
     let mut wrong = Vec::new();
     let honest = HONEST.by(&mut nodes[0], t);
     for (what, f, want) in FORGED {
@@ -313,9 +311,7 @@ fn a_forged_tree_of_pages_is_judged_alike_however_it_comes() {
 // same held tree keep what they lack alone.
 #[test]
 fn waiting_for_pages_costs_the_pages() {
-    let _small;
-    let (mut nodes, t) = two();
-    _small = PageParams::set_test(Some(SMALL));
+    let (_small, mut nodes, t) = two();
     let costs = |f: &mut dyn FnMut()| {
         osis_base::costs::take();
         f();
@@ -351,9 +347,7 @@ fn nodes_blob() -> (BlobId, Vec<u8>) {
 // spec/sync-streams.md §5: a part waits for its pages, and for nothing of the large values they hold.
 #[test]
 fn a_part_waits_for_its_pages_and_no_large_value() {
-    let _small;
-    let (mut nodes, t) = two();
-    _small = PageParams::set_test(Some(SMALL));
+    let (_small, mut nodes, t) = two();
     let long = s(&"long ".repeat(200_000));
     let mut m = osis_engine::Mutation::new();
     let all = (0..60).map(|i| (s(&format!("k{i:04}")), if i == 30 { long.clone() } else { s(&format!("value {i:08}")) })).collect();
@@ -376,9 +370,7 @@ fn a_part_waits_for_its_pages_and_no_large_value() {
 // checks, and then applies as its pages come; a page of too many items is refused before it is read.
 #[test]
 fn an_ephemeral_commit_waits_for_its_pages_once_signed() {
-    let _small;
-    let (mut nodes, t) = two();
-    _small = PageParams::set_test(Some(SMALL));
+    let (_small, mut nodes, t) = two();
     let pk = Forged { aspect: "t:emap+.0", ..HONEST }.by(&mut nodes[0], t);
     let e = &mut nodes[1].engine;
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
@@ -396,9 +388,7 @@ fn an_ephemeral_commit_waits_for_its_pages_once_signed() {
 // spec/commits.md §4: commits linking the same pages are each woken by them.
 #[test]
 fn pages_two_commits_link() {
-    let _small;
-    let (mut nodes, t) = two();
-    _small = PageParams::set_test(Some(SMALL));
+    let (_small, mut nodes, t) = two();
     let both = ["t:big.0", "t:map.0"].map(|aspect| Forged { aspect, ..HONEST }.by(&mut nodes[0], t));
     assert_eq!(both[0].blobs, both[1].blobs);
     take(&mut nodes[1], &Package { blobs: Vec::new(), ..both[1].clone() });
@@ -412,9 +402,7 @@ fn pages_two_commits_link() {
 // asks for what it still lacks.
 #[test]
 fn a_fill_goes_on_past_failed_writes() {
-    let _small;
-    let (mut nodes, t) = two();
-    _small = PageParams::set_test(Some(SMALL));
+    let (_small, mut nodes, t) = two();
     let pk = Forged { entries: 60, ..HONEST }.by(&mut nodes[0], t);
     let p = &mut nodes[1];
     take(p, &Package { blobs: Vec::new(), ..pk.clone() });
@@ -426,7 +414,7 @@ fn a_fill_goes_on_past_failed_writes() {
         now.truncate(1);
         let disk = if page % 2 == 0 { &p.backend } else { &p.blob_disk.0 };
         let f = disk.faults().clone();
-        f.at(page as u64 / 2 % 3, if page % 4 < 2 { osis_store::Fault::Fail } else { osis_store::Fault::Crash });
+        f.at(page / 2 % 3, if page % 4 < 2 { osis_store::Fault::Fail } else { osis_store::Fault::Crash });
         _ = p.engine.put_blobs(now);
         f.revive();
         for (b, root) in [(&p.backend, &p.root), (&p.blob_disk.0, &p.blob_disk.1)] {

@@ -12,14 +12,17 @@
 //! write: `A.purges("one")` purges the write of "one".
 #![allow(dead_code)] // the acts are the model's, whether or not a test plays each yet
 
+mod addenda;
 mod ephemeral;
 mod erased;
 mod hostile;
+mod holding;
 mod kept;
 mod needed;
 mod nested;
 mod node;
 mod paged;
+mod paths;
 mod pairs;
 mod parts;
 mod removals;
@@ -65,6 +68,9 @@ const STREAM: &str = "t:log+.0";
 /// An aspect only an admin may write.
 const NOTICE: &str = "t:notice^.0";
 
+/// A map of any values: strongs, and maps holding them.
+const LINKS: &str = "t:links.0";
+
 /// The aspects written by their schema, as an app does.
 const TYPED: [&Aspect<Value>; 7] = [&REG, &TAGS, &MAP, &TEXT, &BIG, &LOG, &LIST];
 
@@ -75,6 +81,25 @@ pub enum Who {
     C,
 }
 
+/// Whom a role is given or taken from: a writer, or the thing so named, an actor.
+#[derive(Clone, Debug)]
+pub enum Holder {
+    Writer(Who),
+    Thing(String),
+}
+
+impl From<Who> for Holder {
+    fn from(w: Who) -> Holder {
+        Holder::Writer(w)
+    }
+}
+
+impl From<&str> for Holder {
+    fn from(t: &str) -> Holder {
+        Holder::Thing(t.into())
+    }
+}
+
 /// One act, with what it says of itself. Plain unless a method below adds to it.
 #[derive(Clone, Debug)]
 pub struct Step {
@@ -83,6 +108,8 @@ pub struct Step {
     on: String,
     /// The thing's setting, written in the same commit.
     setting: Option<RetentionEntry>,
+    /// That setting, or the one it writes, has history hold what it references.
+    holds_targets: bool,
     /// Signed whatever its writer may do.
     anyway: bool,
     /// In the same millisecond as the step before.
@@ -96,12 +123,15 @@ enum What {
     /// One commit of these writes, each with the thing it is on (`None`: the step's) and the value that names it.
     Write(Vec<Part>),
     /// The thing named holds a new one, so named, by a strong.
-    Mint(String),
+    Mint(Mint),
+    /// The thing becomes no actor, for good.
+    Unmake,
     /// Writes a strong to the thing so named, or removes it; when that write ends, ms after it.
     Strong(String, bool, Option<u64>),
-    Grant(Who, Role),
-    Remove(Who),
-    Lower(Who, Role),
+    /// A role, ending so many ms after, with or without may-grant.
+    Grant(Holder, Role, Option<u64>, bool),
+    Remove(Holder),
+    Lower(Holder, Role),
     Keep(RetentionEntry),
     Purge(String),
     PurgeAspect,
@@ -116,10 +146,24 @@ enum What {
     FalseCopy { of: Of, part: Part },
     /// Signs a second commit on the counters of the write so named, doing what `part` does.
     Repeat(String, Part),
+    /// Signs an addendum against the last removal, or against the write so named, listing the write so named.
+    Vouch(String, Option<String>),
+    /// Its node is opened again.
+    Restart,
+    /// Its lists hold at most so many bytes.
+    Room(usize),
     Wait(u64),
     Ahead(u64),
     Apart,
     Meet,
+}
+
+#[derive(Clone, Debug)]
+struct Mint {
+    name: String,
+    /// The thing named its mint admin; `None`: its maker's own node thing.
+    admin: Option<String>,
+    actor: bool,
 }
 
 /// Whose write a false copy claims to be.
@@ -134,7 +178,9 @@ struct Part {
     on: Option<String>,
     aspect: &'static str,
     name: Option<String>,
+    /// A strong in it is to the thing `to`.
     op: PathOp,
+    to: Option<String>,
     /// What it says of itself; `None`: as the thing's setting does.
     expires: Option<Option<u64>>,
     on_replace: Option<bool>,
@@ -152,6 +198,18 @@ enum Bytes {
     Unread,
     /// Of no build: bad input.
     Bad,
+}
+
+/// Stands in a written value for the thing its part names (`Part::to`).
+const NOBODY: Tid = Tid::from_bytes([0xff; 15]);
+
+/// `v` with its strongs to `NOBODY` to `t`.
+fn linked(v: Value, t: Tid) -> Value {
+    match v {
+        Value::Strong(x) if x == NOBODY => Value::Strong(t),
+        Value::List(x) => Value::List(x.into_iter().map(|v| linked(v, t)).collect()),
+        v => v,
+    }
 }
 
 /// Time passes.
@@ -205,11 +263,11 @@ fn key(k: &str) -> PathSeg {
 
 impl Who {
     fn step(self, what: What) -> Step {
-        Step { by: self, what, on: THING.into(), setting: None, anyway: false, at_once: false, unlinked: false }
+        Step { by: self, what, on: THING.into(), setting: None, holds_targets: false, anyway: false, at_once: false, unlinked: false }
     }
 
     fn write(self, aspect: &'static str, name: Option<&str>, path: Vec<PathSeg>, op: Op) -> Step {
-        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, expires: None, on_replace: None, purge_by: None, replaces: None, bytes: Bytes::Good }]))
+        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, to: None, expires: None, on_replace: None, purge_by: None, replaces: None, bytes: Bytes::Good }]))
     }
 
     /// Sets the register: each value replaces the one before.
@@ -308,6 +366,42 @@ impl Who {
         self.write(WORDS, None, vec![], Op::Delete { at, len })
     }
 
+    /// Puts a strong to thing `t` under `k` in the map of links.
+    pub fn links(self, k: &str, t: &str) -> Step {
+        self.linking(LINKS, vec![key(k)], Value::Strong(NOBODY), t)
+    }
+
+    /// The same inside the map at `k` there (`boxes`).
+    pub fn links_inside(self, k: &str, t: &str) -> Step {
+        self.linking(LINKS, vec![key(k), key("to")], Value::Strong(NOBODY), t)
+    }
+
+    /// The same in a large value, beside what puts it in chunks.
+    pub fn links_in_a_large_value(self, k: &str, t: &str) -> Step {
+        self.linking(LINKS, vec![key(k)], Value::List(vec![Value::Bytes(page("", 1).into_bytes().repeat(40)), Value::Strong(NOBODY)]), t)
+    }
+
+    /// Fires the signal with a strong to thing `t`.
+    pub fn calls(self, t: &str) -> Step {
+        self.linking(SIGNAL, vec![], Value::Strong(NOBODY), t)
+    }
+
+    /// Puts a map under `k` in the map of links.
+    pub fn boxes(self, k: &str) -> Step {
+        self.write(LINKS, None, vec![key(k)], Op::Set(Value::Map([(s("as"), s("a box"))].into())))
+    }
+
+    /// Takes out what `k` has in the map of links.
+    pub fn unlinks(self, k: &str) -> Step {
+        self.write(LINKS, None, vec![], Op::Remove(s(k)))
+    }
+
+    fn linking(self, aspect: &'static str, path: Vec<PathSeg>, v: Value, t: &str) -> Step {
+        let mut x = self.write(aspect, None, path, Op::Set(v));
+        x.says_each(|p| p.to = Some(t.into()));
+        x
+    }
+
     /// This writer's clock runs `ms` ahead of the others' from now on.
     pub fn ahead(self, ms: u64) -> Step {
         self.step(What::Ahead(ms))
@@ -320,7 +414,12 @@ impl Who {
 
     /// Makes a thing named `t` with `THING` as its admin, held by it (`on`: by another) by a strong.
     pub fn mints(self, t: &str) -> Step {
-        self.step(What::Mint(t.into()))
+        self.step(What::Mint(Mint { name: t.into(), admin: Some(THING.into()), actor: false }))
+    }
+
+    /// Ends thing `t`'s being an actor.
+    pub fn unmakes(self, t: &str) -> Step {
+        self.step(What::Unmake).on(t)
     }
 
     /// Holds `t` by a strong from `THING` (`on`: from another).
@@ -333,18 +432,18 @@ impl Who {
         self.step(What::Strong(t.into(), false, None))
     }
 
-    pub fn grants(self, to: Who, role: Role) -> Step {
-        self.step(What::Grant(to, role))
+    pub fn grants(self, to: impl Into<Holder>, role: Role) -> Step {
+        self.step(What::Grant(to.into(), role, None, false))
     }
 
     /// Takes `who`'s role away, keeping what this writer has seen of its writes.
-    pub fn removes(self, who: Who) -> Step {
-        self.step(What::Remove(who))
+    pub fn removes(self, who: impl Into<Holder>) -> Step {
+        self.step(What::Remove(who.into()))
     }
 
     /// Lowers `who` to `role`, as `removes`.
-    pub fn lowers(self, who: Who, role: Role) -> Step {
-        self.step(What::Lower(who, role))
+    pub fn lowers(self, who: impl Into<Holder>, role: Role) -> Step {
+        self.step(What::Lower(who.into(), role))
     }
 
     /// Sets the thing's history: every aspect's replaced writes are kept for `ms` (`u64::MAX`: for good,
@@ -408,6 +507,26 @@ impl Who {
     /// Signs a snapshot carrying `what` as a write of its writer, who never made it.
     pub fn invents(self, what: Step) -> Step {
         self.step(What::FalseCopy { of: Of::Writer(what.by), part: what.only() })
+    }
+
+    /// Signs an addendum saying this writer had the write of `v` before the last removal.
+    pub fn vouches_for(self, v: &str) -> Step {
+        self.step(What::Vouch(v.into(), None))
+    }
+
+    /// The same against the commit that wrote `of`, no removal.
+    pub fn vouches_for_beside(self, v: &str, of: &str) -> Step {
+        self.step(What::Vouch(v.into(), Some(of.into())))
+    }
+
+    /// This writer's node is opened again.
+    pub fn restarts(self) -> Step {
+        self.step(What::Restart)
+    }
+
+    /// What this writer's removals list is at most `bytes` long.
+    pub fn lists_at_most(self, bytes: usize) -> Step {
+        self.step(What::Room(bytes))
     }
 
     /// Signs `what` on the counters its own write of `v` took.
@@ -487,8 +606,53 @@ impl Step {
 
     /// Every write of it so far says `f` of itself.
     fn says(mut self, f: impl Fn(&mut Part)) -> Step {
+        self.says_each(f);
+        self
+    }
+
+    fn says_each(&mut self, f: impl Fn(&mut Part)) {
         let What::Write(parts) = &mut self.what else { panic!("only a write says so of itself") };
         parts.iter_mut().for_each(f);
+    }
+
+    fn minted(mut self, f: impl Fn(&mut Mint)) -> Step {
+        let What::Mint(m) = &mut self.what else { panic!("only a minting says so of itself") };
+        f(m);
+        self
+    }
+
+    /// Minted as an actor.
+    pub fn an_actor(self) -> Step {
+        self.minted(|m| m.actor = true)
+    }
+
+    /// Minted with thing `t` as its admin.
+    pub fn under(self, t: &str) -> Step {
+        self.minted(|m| m.admin = Some(t.into()))
+    }
+
+    /// Minted with its maker alone as its admin.
+    pub fn its_makers(self) -> Step {
+        self.minted(|m| m.admin = None)
+    }
+
+    /// The grant ends `ms` after it is made.
+    pub fn until(mut self, ms: u64) -> Step {
+        let What::Grant(_, _, until, _) = &mut self.what else { panic!("only a grant ends so") };
+        *until = Some(ms);
+        self
+    }
+
+    /// Whom it grants may grant.
+    pub fn who_may_grant(mut self) -> Step {
+        let What::Grant(.., may) = &mut self.what else { panic!("only a grant says so") };
+        *may = true;
+        self
+    }
+
+    /// The setting has history hold what it references.
+    pub fn holding_targets(mut self) -> Step {
+        self.holds_targets = true;
         self
     }
 
@@ -557,6 +721,8 @@ pub struct Played {
     values: BTreeMap<String, Named>,
     /// The commits undoing another: what one writes back is a write of its own.
     undos: BTreeSet<CommitId>,
+    /// The last removal's commit.
+    removal: Option<CommitId>,
     now: Time,
     /// The commits with a part no build reads.
     garbled: BTreeSet<CommitId>,
@@ -569,6 +735,19 @@ pub struct Played {
 }
 
 impl Played {
+    fn holder(&self, h: &Holder) -> Tid {
+        match h {
+            Holder::Writer(w) => self.people[w],
+            Holder::Thing(t) => self.things[t],
+        }
+    }
+
+    /// How many of its commits write aspect `a`, and who made each.
+    pub fn writers_of(&self, a: &str) -> Vec<Who> {
+        let on = |x: &&Made| osis_commit::CommitBlob::decode(&x.pack.bytes).unwrap().header.aspects.iter().any(|w| w.ak == ak(a));
+        self.made.iter().filter(on).map(|x| x.by).collect()
+    }
+
     /// Whether some value of it is of several blobs.
     pub fn paged(&self) -> bool {
         self.made.iter().any(|x| !x.pack.blobs.is_empty())
@@ -643,7 +822,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
         apart: BTreeSet::new(),
         forged: BTreeMap::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), removal: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
     };
     for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
@@ -692,10 +871,10 @@ impl Run {
         let e = &mut self.lp.peers[i].engine;
         let now = e.wall();
         Ok(match &x.what {
-            What::Mint(name) => {
-                let rec = e.thing_record(self.p.things[THING], None);
+            What::Mint(Mint { name, admin, actor }) => {
+                let rec = e.thing_record(admin.as_ref().map_or(e.tid(), |a| self.p.things[a]), None);
                 let mut m = Mutation::new();
-                let made = m.create(rec);
+                let made = if *actor { m.create_actor(rec) } else { m.create(rec) };
                 m.op(t, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(made)) })?;
                 self.p.things.insert(name.clone(), made);
                 e.commit(m)?.is_some()
@@ -741,9 +920,13 @@ impl Run {
                 let mut names = Vec::new();
                 for p in parts {
                     let (t, a) = (p.on.as_ref().map_or(t, |n| self.p.things[n]), ak(p.aspect));
+                    let op = match (&p.to, p.op.clone()) {
+                        (Some(to), PathOp { path, op: Op::Set(v) }) => PathOp { path, op: Op::Set(linked(v, self.p.things[to])) },
+                        (_, op) => op,
+                    };
                     match TYPED.into_iter().find(|k| k.name() == a) {
-                        Some(k) => m.op(t, k, p.op.clone())?,
-                        None => m.op(t, &a, p.op.clone())?,
+                        Some(k) => m.op(t, k, op)?,
+                        None => m.op(t, &a, op)?,
                     };
                     if let Some(ms) = p.expires {
                         m.expires(t, &a, ms.map(|ms| Time(now.0 + ms)))?;
@@ -760,7 +943,7 @@ impl Run {
                     names.extend(p.name.clone().map(|n| (n, (t, a))));
                 }
                 if let Some(entry) = x.setting {
-                    m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(entry), ..Default::default() })?;
+                    m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(entry), history_holds_targets: x.holds_targets, ..Default::default() })?;
                 }
                 if x.unlinked {
                     m.commit_form();
@@ -780,12 +963,20 @@ impl Run {
                 }
                 true
             }
-            What::Grant(to, role) => !e.grant(&t, self.p.people[to], &grant(*role))?.commits.is_empty(),
-            What::Remove(who) => !e.lower(&t, &Lowering { actor: self.p.people[who].into(), new: None, retain: None })?.commits.is_empty(),
-            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.people[who].into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
+            What::Grant(to, role, until, may_grant) => {
+                let g = ct::Grant { until: until.map(|ms| Time(now.0 + ms)), may_grant: *may_grant, ..grant(*role) };
+                !e.grant(&t, self.p.holder(to), &g)?.commits.is_empty()
+            }
+            What::Remove(who) => {
+                let done = e.lower(&t, &Lowering { actor: self.p.holder(who).into(), new: None, retain: None })?.commits;
+                self.p.removal = done.last().copied().or(self.p.removal);
+                !done.is_empty()
+            }
+            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.holder(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
+            What::Unmake => !e.set_actor(&t, false)?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();
-                m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), ..Default::default() })?;
+                m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), history_holds_targets: x.holds_targets, ..Default::default() })?;
                 if x.anyway {
                     let made = e.commit_hostile(m)?;
                     self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
@@ -854,6 +1045,25 @@ impl Run {
                 cb.aspects.push(w);
                 let bytes = sign(&mut self.lp.peers[i], cb).encode();
                 self.send(i, bytes)?
+            }
+            What::Vouch(v, of) => {
+                use osis_schema::Codec;
+                let against = of.as_ref().map_or_else(|| self.p.removal.expect("a removal"), |v| self.p.values[v].commit);
+                let list = ct::Frontier { commits: [self.p.values[v].commit].into() };
+                let mut m = Mutation::new();
+                m.op(t, &ct::ADDENDA, PathOp { path: vec![PathSeg::Key(Value::bytes(&against.0))], op: Op::Put(list.to_value()) })?;
+                let made = e.commit_hostile(m)?;
+                self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
+                made.is_some()
+            }
+            What::Restart => {
+                self.lp.peers[i].restart(self.p.made.len() as u64)?;
+                self.fell[i] = self.lp.peers[i].engine.fell_feed();
+                true
+            }
+            What::Room(bytes) => {
+                e.core.faults.list_bound = Some(*bytes);
+                true
             }
             What::Wait(ms) => {
                 self.lp.advance(*ms);

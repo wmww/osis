@@ -59,6 +59,13 @@ struct Read {
 /// The things an ephemeral part fell on at a node, as sync follows them.
 pub type Fell = osis_base::memo::Feed<Tid>;
 
+/// What a node gives on: its commits, and the records it holds (spec/wire.md §3 Record blob).
+#[derive(Default)]
+struct Relayed {
+    commits: Vec<Package>,
+    records: Vec<osis_base::CreationRecord>,
+}
+
 /// What a node shows: the reads and errors by aspect, the listed history, the rosters, and what
 /// waits.
 type Shown = BTreeMap<String, String>;
@@ -90,7 +97,7 @@ fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
     whole.pass(LATER);
     let later = whole.shown();
     let gone_later = h.gone(&mut whole, Time(h.now.0 + LATER));
-    let mut live = Vec::new();
+    let mut live = Relayed::default();
     for way in WAYS {
         let Some(mut n) = Node::given(h, way, &live, &gone) else { continue };
         let same = |want: &Shown, got: Shown, when: &str| {
@@ -115,10 +122,9 @@ fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
 pub fn check_in_pages(steps: &[Step], mut claim: impl FnMut(&mut Node)) {
     let plain = checked(&play(steps), &mut claim);
     let params = osis_crdt::PageParams { target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
-    let _small;
     // made before: an actor's record is larger than such a page
     drop(stage());
-    _small = osis_crdt::PageParams::set_test(Some(params));
+    let _small = osis_crdt::PageParams::set_test(Some(params));
     let h = play(steps);
     assert!(h.paged(), "no pages");
     let paged = checked(&h, claim);
@@ -252,7 +258,7 @@ impl<'a> Node<'a> {
 
     /// A node that came by the history `way`; `None` where that is no different from another.
     /// `live`: what the `Way::Live` node relays; `gone`: what no store may hold, though it waits.
-    fn given(h: &'a Played, way: Way, live: &[Package], gone: &[(String, Vec<u8>)]) -> Option<Node<'a>> {
+    fn given(h: &'a Played, way: Way, live: &Relayed, gone: &[(String, Vec<u8>)]) -> Option<Node<'a>> {
         let packs: Vec<Package> = h.made.iter().map(|x| x.pack.clone()).collect();
         let mut n = Node::new(h, packs);
         let mut order: Vec<usize> = (0..h.made.len()).collect();
@@ -360,8 +366,11 @@ impl<'a> Node<'a> {
                 order = (0..n.source.len()).collect();
             }
             Way::SecondHand => {
-                n.source = live.to_vec();
-                order = (0..n.source.len()).collect();
+                n.source = live.commits.clone();
+                n.peer.clock.set(h.now);
+                n.give(&(0..n.source.len()).collect::<Vec<_>>());
+                n.peer.engine.learn_records(live.records.clone()).unwrap();
+                order.clear();
             }
         }
         n.peer.clock.set(h.now);
@@ -373,7 +382,7 @@ impl<'a> Node<'a> {
     /// The value, listed parts and backlinks of everything the history writes.
     fn reads(&mut self) -> Read {
         let e = &mut self.peer.engine;
-        let on: Vec<(Tid, Ak)> = self.of.things.values().flat_map(|t| [REGISTER, TAG_SET, ITEMS, LINES, BOOK, WORDS, SIGNAL, STATUS, STREAM, NOTICE, "holds.0"].map(|a| (*t, ak(a)))).collect();
+        let on: Vec<(Tid, Ak)> = self.of.things.values().flat_map(|t| [REGISTER, TAG_SET, ITEMS, LINES, BOOK, WORDS, SIGNAL, STATUS, STREAM, NOTICE, LINKS, "holds.0"].map(|a| (*t, ak(a)))).collect();
         let mut out = Read::default();
         for (t, a) in on {
             out.values.extend(e.get(&t, &a).unwrap().map(|v| ((t, a.clone()), format!("{v:?}"))));
@@ -433,13 +442,15 @@ impl<'a> Node<'a> {
 
     /// The history's commits as this node gives them on: without what it dropped, one that waits as
     /// it came.
-    fn relays(&mut self) -> Vec<Package> {
+    fn relays(&mut self) -> Relayed {
         let e = &mut self.peer.engine;
         let mut held: Vec<_> = self.of.made.iter().map(|x| x.pack.id).filter_map(|c| e.header(&c).map(|h| (h.ts, c))).collect();
         held.sort();
         let waits: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
         let came = |c: &CommitId| waits.contains(c).then(|| self.of.made.iter().find(|x| x.pack.id == *c).unwrap().pack.clone());
-        held.into_iter().filter_map(|(_, c)| came(&c).or_else(|| package(&mut self.peer, &c))).collect()
+        let commits = held.into_iter().filter_map(|(_, c)| came(&c).or_else(|| package(&mut self.peer, &c))).collect();
+        let records = self.of.things.values().filter_map(|t| self.peer.engine.core.ix.held.created(t).cloned()).collect();
+        Relayed { commits, records }
     }
 
     /// Hands over `source`'s commits in this order. A thing that comes to be held is fetched from
@@ -647,7 +658,12 @@ impl<'a> Node<'a> {
 
     /// What the set of `THING` holds.
     pub fn tags(&mut self) -> Vec<String> {
-        match self.value(THING, TAG_SET) {
+        self.tags_on(THING)
+    }
+
+    /// The same of thing `t`.
+    pub fn tags_on(&mut self, t: &str) -> Vec<String> {
+        match self.value(t, TAG_SET) {
             Some(Value::Set(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).filter(|v| !v.starts_with(FILLER)).collect::<BTreeSet<_>>().into_iter().collect(),
             None => Vec::new(),
             x => panic!("{x:?}"),
@@ -718,6 +734,11 @@ impl<'a> Node<'a> {
 
     /// Whether `who` holds a role on `THING`, and which.
     pub fn role(&self, who: Who) -> Option<Role> {
-        self.peer.engine.roster(&self.thing(THING)).get(&self.of.people[&who].into()).map(|g| g.role)
+        self.role_on(THING, who)
+    }
+
+    /// The same on thing `t`.
+    pub fn role_on(&self, t: &str, who: impl Into<Holder>) -> Option<Role> {
+        self.peer.engine.roster(&self.thing(t)).get(&self.of.holder(&who.into()).into()).map(|g| g.role)
     }
 }

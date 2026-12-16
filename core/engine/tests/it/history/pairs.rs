@@ -56,10 +56,6 @@ const REFUSED: &[(&str, &str, usize)] = &[
 /// Pairs that fail, each with its issue: one that passes again is taken out.
 const FAILING: &[(&str, &str, &str)] = &[
     ("shorter history", "purge on replace", "issues/purge-history-expiry.md"),
-    ("snapshot", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
-    ("commit of two parts", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
-    ("paged", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
-    ("paged set", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
 ];
 
 /// The steps `steps` of feature `other`, writing where feature `name` (of values ending in `n`) does:
