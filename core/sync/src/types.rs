@@ -4,37 +4,18 @@
 
 use crate::store::Store;
 use osis_base::{BlobId, Mono, Tid, Time};
-use osis_crypto::{NodeRng, Signature};
+use osis_crypto::NodeRng;
 use osis_engine::Engine;
-use osis_blob::{Address, Class};
+use osis_blob::{Address, Class, Stamp};
 
 pub use osis_engine::sync::{Holding, Unit, UnitName, Wrap};
 
-/// A source's head of a unit as its stream or a Head answer named it (spec/sync-store.md §6
-/// Walk): per head sync epoch, its sync key and step keys (spec/wire.md §11.2 `head`).
-pub type SrcHead = std::sync::Arc<osis_blob::WireHead>;
-
-/// A source head's bytes, as rows keep it.
-pub fn src_head_bytes(h: &osis_blob::WireHead) -> Vec<u8> {
-    osis_base::cbor::encode(&osis_blob::wire_head_value(h))
-}
-
-/// A source head's ID: BLAKE3 of its bytes (`src_head_bytes`), what a stand records.
-pub fn src_head_id(h: &osis_blob::WireHead) -> osis_blob::HeadId {
-    osis_blob::HeadId(osis_base::hash::hash(&src_head_bytes(h)))
-}
-
-/// A source head read back from its bytes (`src_head_bytes`).
-pub fn src_head_of(b: &[u8]) -> Option<SrcHead> {
-    let v = osis_base::cbor::decode(b, &osis_base::Limits::new(8, osis_base::format::MAX_MESSAGE)).ok()?;
-    osis_blob::wire_head_from(&v).ok().map(std::sync::Arc::new)
-}
 pub use osis_store::RecordId;
 
 /// `resync_ms` (local policy, spec/sync.md): the wait after a peer refuses before asking again:
-/// a whole filter after a refused generation (spec/sync-opens.md §5), a refused Pull sent again.
-/// At 0 a peer refusing loops at the speed of the link; at infinity a refusal stops that filter or
-/// stream on the connection for good (its opens and joins wait for the next connection).
+/// a refused Pull sent again.
+/// At 0 a peer refusing loops at the speed of the link; at infinity a refusal stops that stream on the
+/// connection for good.
 pub const RESYNC_MS: u64 = 30_000;
 
 /// A connection. A node numbers the connections it dials (`Out::Dial`); its `Links` numbers the
@@ -70,20 +51,9 @@ pub use osis_proto::SourceClass;
 pub fn class_of(h: Holding) -> SourceClass {
     match h {
         Holding::Read => SourceClass::Reader,
-        Holding::Stub => SourceClass::Stub,
-        Holding::Unread => SourceClass::Store,
+        Holding::Log => SourceClass::Follower,
+        Holding::Kept => SourceClass::Store,
     }
-}
-
-/// What a side opened S by (spec/sync-opens.md §4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Credential {
-    /// The sync proof of this sync key.
-    SyncProof([u8; 32]),
-    /// A read proof (its value).
-    ReadProof([u8; 32]),
-    /// A claim key (its public key).
-    ClaimKey([u8; 32]),
 }
 
 /// One entry of a store of S (spec/sync-store.md §5).
@@ -91,15 +61,19 @@ pub enum Credential {
 pub struct Entry {
     pub blob: BlobId,
     pub wrap: Wrap,
-    pub stamp: Option<Signature>,
-    pub deposited: bool,
+    /// A writer's, its signature verified when the entry was taken.
+    pub stamp: Option<Stamp>,
     /// Logged by this node of its own.
     pub own: bool,
-    /// Stamped, or signed as a deposit, under the role-entry domain (spec/sync-store.md §6 Role
-    /// entries).
-    pub role: bool,
     pub class: Class,
     pub expires: Option<Time>,
+}
+
+impl Entry {
+    /// What every node holding S opens: its blob's key in the clear (spec/sync-store.md §2 Wraps).
+    pub fn role(&self) -> bool {
+        self.wrap.is_open()
+    }
 }
 
 /// A node's input: what its transport, timer and owner tell it.
@@ -173,7 +147,7 @@ pub struct Cx<'a> {
     pub policy: &'a Policy,
 }
 
-/// One step's context for deposits, redeem and stranded: the engine, the store and the time;
+/// One step's context for redeem: the engine, the store and the time;
 /// status at a settle.
 pub(crate) struct Here<'a> {
     pub engine: &'a mut Engine,

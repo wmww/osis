@@ -119,6 +119,11 @@ impl Loose {
         self.recs.get(t).map(|x| &x.0)
     }
 
+    /// Whether blob `b` carries one.
+    pub fn carries(&self, b: &BlobId) -> bool {
+        self.by_blob.contains_key(b)
+    }
+
     /// `t` is learned (or known, or its learning faulted): loose no more.
     pub fn learned(&mut self, t: &Tid) {
         for b in self.recs.remove_fed(t).map(|x| x.1).unwrap_or_default() {

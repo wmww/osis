@@ -42,7 +42,7 @@ pub(crate) fn class_of(t: &Transaction<'_>) -> osis_blob::Class {
 }
 
 pub(crate) fn to_entry(b: BlobId, r: &EntryRow) -> Entry {
-    Entry { blob: b, wrap: r.wrap, stamp: r.stamp, deposited: r.deposited, own: r.own, role: r.role, class: r.class, expires: r.expires }
+    Entry { blob: b, wrap: r.wrap.clone(), stamp: r.stamp.clone(), own: r.own, class: r.class, expires: r.expires }
 }
 
 pub(crate) fn tombstone(t: &mut Transaction<'_>, s: &Unit, b: &BlobId) -> Result<Option<Tombstone>> {
@@ -68,11 +68,11 @@ pub(crate) fn put_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, ol
         t.put_local(&rows::by_use_key(new.bytes, s), &[], Shred::No)?;
     }
     // the durable caps' total (`Env::total`); the memory total is summed where read
-    if t.is_memory() || env.holding(s) != Some(Holding::Unread) {
+    if t.is_memory() || env.holding(s) != Some(Holding::Kept) {
         return Ok(());
     }
     if old.fixed() != new.fixed() {
-        env.mem.stamps.wrote(&super::UNREAD_FIXED, true);
+        env.mem.stamps.wrote(&super::KEPT_FIXED, true);
     }
     if let Some(total) = env.total.as_mut() {
         total.add(&old, false);
@@ -90,21 +90,17 @@ pub(crate) fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, f:
 }
 
 /// What entry row `r` adds to its unit's usage, in memory as durably: role entries count toward
-/// no cap; a deposit waiting for a stamp counts toward the deposit budget too. Its blob counts
+/// no cap. Its blob counts
 /// its bytes beside `ENTRY_OVERHEAD`.
 pub(crate) fn count(r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
     let held = r.size + ENTRY_OVERHEAD;
-    let (role, deposited, size) = (r.role, r.deposited, r.size);
+    let role = r.role();
     move |u: &mut Usage| {
         let op = |x: &mut u64, n: u64| *x = if sign { x.saturating_add(n) } else { x.saturating_sub(n) };
         if !role {
             op(&mut u.entries, 1);
             op(&mut u.bytes, held);
             op(&mut u.entry_bytes, held);
-        }
-        if deposited {
-            op(&mut u.deposits, 1);
-            op(&mut u.deposit_bytes, size);
         }
     }
 }
@@ -202,10 +198,6 @@ fn under(t: &mut Transaction<'_>, index: &[u8], b: &BlobId) -> Result<Vec<Unit>>
 
 /// Stores a new entry `row` of S (no entry of `b` there yet), with `bytes` when they come with it.
 pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, mut row: EntryRow, bytes: Option<Vec<u8>>) -> Result<()> {
-    match &bytes {
-        Some(bytes) => super::claims::index(t, s, b, bytes)?,
-        None => index_held(t, s, b)?,
-    }
     // bytes new here make the other entries naming them servable, before this one names them
     if let Some(bytes) = bytes
         && stored_len(t, b)?.is_none()
@@ -218,9 +210,6 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
     name(t, b, s)?;
     if let Some(at) = row.expires {
         t.put_local(&rows::expiry_key(at, s, b), &[], Shred::No)?;
-    }
-    if row.deposited {
-        t.put_local(&rows::deposited_key(s, b), &[], Shred::No)?;
     }
     env.mem.fed.wrote_added(&(*s, *b), true, true);
     add_usage(t, env, s, count(&row, true))?;
@@ -238,12 +227,7 @@ pub(crate) fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
     }
     recount(t, env, s, old, &new)?;
     t.put_local(&rows::entry_key(s, b), &new.encode(), Shred::Yes)?;
-    match (old.deposited, new.deposited) {
-        (false, true) => t.put_local(&rows::deposited_key(s, b), &[], Shred::No)?,
-        (true, false) => drop(t.remove_local(&rows::deposited_key(s, b), Shred::No)?),
-        _ => {}
-    }
-    let seen = (old.wrap, old.stamp, old.deposited) != (new.wrap, new.stamp, new.deposited);
+    let seen = (&old.wrap, &old.stamp) != (&new.wrap, &new.stamp);
     if seen {
         env.mem.fed.wrote_added(&(*s, *b), true, true);
     }
@@ -257,21 +241,12 @@ pub(crate) fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
 /// With a tombstone, the tombstone is made whether or not the entry was held. Whether it was.
 pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, how: Removal) -> Result<bool> {
     let held = get(t, s, b)?;
-    // its claim pages go with it, however it left (spec/wire.md §5 Claim pages)
-    let pages = match held {
-        Some(_) => super::claims::pages_of(t, s, b)?,
-        None => Vec::new(),
-    };
     if let Some(row) = &held {
         t.remove_local(&rows::entry_key(s, b), Shred::Yes)?;
         unname(t, b, s)?;
         if let Some(at) = row.expires {
             t.remove_local(&rows::expiry_key(at, s, b), Shred::No)?;
         }
-        if row.deposited {
-            t.remove_local(&rows::deposited_key(s, b), Shred::No)?;
-        }
-        super::claims::drop_entry(t, s, b)?;
         // a source's refusal stands only for an entry held here (spec/sync-streams.md §4
         // Refused): it goes with the entry, however it left (an expiry serves no event)
         for rec in t.records_with_row(s, rows::tag::REFUSED, &b.0, usize::MAX)? {
@@ -285,9 +260,6 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
         };
         log(t, env, s, b, ev)?;
         unref(t, env, b)?;
-    }
-    for p in &pages {
-        remove(t, env, s, p, how.clone())?;
     }
     if let Removal::Tomb(tomb) = how {
         put_tomb(t, env, s, b, tomb)?;
@@ -329,17 +301,6 @@ pub(crate) fn unref(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId) -> R
     Ok(())
 }
 
-/// Indexes entry `b` of S's claims (`claims::index`) from its bytes where they are held here.
-fn index_held(t: &mut Transaction<'_>, s: &Unit, b: &BlobId) -> Result<()> {
-    if t.is_memory() {
-        return Ok(());
-    }
-    if let Some(bytes) = t.get_blob(b)? {
-        super::claims::index(t, s, b, &bytes)?;
-    }
-    Ok(())
-}
-
 /// Bytes of `b` arrived where this part had none (the engine held or made them, an entry came
 /// with them): every entry naming `b` becomes servable, under every unit (spec/sync-store.md
 /// §5: a blob fetched under one unit is taken under every other naming it). An entry's size
@@ -349,7 +310,6 @@ pub(crate) fn bytes_arrived(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &Blob
         return Ok(());
     }
     for s in naming(t, b)? {
-        index_held(t, &s, b)?;
         if let Some(new) = get(t, &s, b)? {
             recount(t, env, &s, &EntryRow { size: 0, ..new.clone() }, &new)?;
             log(t, env, &s, b, Ev::Added)?;

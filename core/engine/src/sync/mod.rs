@@ -42,6 +42,20 @@ pub enum Holding {
     Log,
 }
 
+/// `caps^.0` of this node (spec/sync-store.md §5 Caps).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Caps {
+    pub policy: BTreeMap<String, u64>,
+    pub things: BTreeMap<Tid, ThingCaps>,
+}
+
+/// One thing's limits in place of the policy's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThingCaps {
+    pub entries: u64,
+    pub bytes: u64,
+}
+
 /// The parts (part indexes) a blob holds.
 pub type PartSet = BTreeSet<usize>;
 
@@ -236,6 +250,41 @@ impl Engine {
         let Some(f) = self.core.ix.freed.freed().get(&(*b, *t)).cloned() else { return Ok(None) };
         let head = self.read(|tx| tx.blobs.read(b, 0, osis_blob::SALT_END))?;
         Ok(head.is_none_or(|h| osis_blob::prefix_salt(&h) == Some(f.link.salt)).then_some(f))
+    }
+
+    /// The thing holding this node's settings (spec/sync-set.md §1): its node thing's `settings^.0`, while it writes
+    /// that.
+    pub fn settings_thing(&mut self) -> Result<Option<Tid>> {
+        let Some(t) = self.settings_named()? else { return Ok(None) };
+        Ok(self.judged(|st| st.role_now(st.tid(), &t)).filter(|r| *r >= osis_base::Role::Write).map(|_| t))
+    }
+
+    /// The thing its node thing's `settings^.0` names, whatever this node holds of it.
+    pub fn settings_named(&mut self) -> Result<Option<Tid>> {
+        let n = self.core.tid();
+        Ok(self.get_typed(&n, &osis_schema::core_types::SETTINGS)?.map(|w| w.0))
+    }
+
+    /// This node's caps: its entry in the `caps^.0` of the thing holding its settings.
+    pub fn caps(&mut self) -> Result<Arc<Caps>> {
+        use osis_schema::core_types as ct;
+        let Some(s) = self.settings_thing()? else { return Ok(Arc::default()) };
+        let me = osis_schema::Codec::to_value(&osis_base::Weak(self.core.tid()));
+        let c = match self.get_at(&s, &ct::CAPS.name(), &[osis_crdt::PathSeg::Key(me)])? {
+            Some(v) => <ct::Caps as osis_schema::Codec>::from_value(&v).unwrap_or_default(),
+            None => ct::Caps::default(),
+        };
+        Ok(Arc::new(Caps { policy: c.policy, things: c.things.into_iter().map(|(t, x)| (t.0, ThingCaps { entries: x.entries, bytes: x.bytes })).collect() }))
+    }
+
+    /// Whether blob `b` carries a record kept only for its entry here (`Loose`).
+    pub fn carries_loose(&self, b: &BlobId) -> bool {
+        self.core.st.loose.carries(b)
+    }
+
+    /// Whether something here awaits `t`'s record, not held.
+    pub fn record_awaited(&self, t: &Tid) -> bool {
+        crate::apply::awaits_record(&self.core.st, t) && self.core.created(t).is_none()
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,
