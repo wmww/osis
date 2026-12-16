@@ -251,3 +251,31 @@ fn a_reader_serves_no_member_of_the_other_side() {
     assert!(w.answers(2, 1, "M"), "it opens its own side's");
     assert_eq!(e.peer_role(&t, &w.proves(1, &[], &["M"])), None);
 }
+
+// spec/sync-opens.md §6 Telling: what a peer claims and does not prove ends no role of its: a stranger naming a
+// thing and an actor that had a role there is told nothing.
+#[test]
+fn a_claimed_path_is_told_no_end() {
+    let mut w = World::new(3);
+    w.make(&["A", "t"]);
+    w.given(&[("A", "#1", Read), ("t", "A", Write)]);
+    w.removes(0, "t", "A");
+    let t = w.things["t"];
+    let told = |p: Proven| w.nodes[0].engine.roles_ended(&t, &p).len();
+    assert_eq!(told(w.proves(1, &[], &["A"])), 1, "a reader of A");
+    assert_eq!(told(w.proves(2, &["A"], &[])), 0, "a stranger that only names A");
+}
+
+// §6 Telling: a store whose sync came through an actor is told the write that took it off that actor.
+#[test]
+fn a_store_removed_from_an_actor_is_told() {
+    let mut w = World::new(3);
+    w.make(&["A", "t"]);
+    w.given(&[("A", "#1", Sync), ("t", "A", Sync)]);
+    let (a, t) = (w.things["A"], w.things["t"]);
+    assert_eq!(w.nodes[0].engine.peer_role(&t, &w.proves(1, &["A"], &[])), Some(Sync));
+    w.removes(0, "A", "#1");
+    let told: Vec<_> = w.nodes[0].engine.roles_ended(&t, &w.proves(1, &["A"], &[])).into_iter().map(|x| x.0).collect();
+    assert_eq!(told, [a]);
+    assert!(w.nodes[0].engine.roles_ended(&t, &w.proves(2, &["A"], &[])).is_empty(), "a stranger");
+}

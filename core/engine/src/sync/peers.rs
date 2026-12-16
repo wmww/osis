@@ -171,13 +171,6 @@ impl State {
         }
     }
 
-    /// The actors a peer that proves `p` acts as, the public among them: each by which a role on a thing may be
-    /// told to have ended.
-    fn peer_actors(p: &Proven) -> impl Iterator<Item = Actor> + '_ {
-        let signed = p.signed.iter().flat_map(|(k, ps)| std::iter::once(Actor::Key(*k)).chain(ps.iter().flatten().map(|t| Actor::Thing(*t))));
-        signed.chain(p.keyed.keys().map(|t| Actor::Thing(*t))).chain([Actor::PUBLIC])
-    }
-
     /// Per actor `of` whose grant on `t` ended, the write that did it; or, where `role` is still left of what they
     /// gave, per one that fell below read. None where `role` is read or above.
     fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> impl Iterator<Item = CommitId> {
@@ -335,21 +328,25 @@ impl Engine {
 
     /// The writes by which the role `p` gave on `t` ended or fell below read, where none of read stands, each with
     /// the thing it is on: `t`, or an actor the role on `t` came through (spec/sync-opens.md §6 Telling).
+    ///
+    /// Invariant: only by what the peer proved. A path it claims is its word: any stranger can name an actor that
+    /// had a role.
     pub fn roles_ended(&self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
         let role = self.peer_role(t, p);
         self.judged(|st| {
-            let counted: BTreeSet<Actor> = State::peer_actors(p).chain(st.peer_actors_now(p).into_keys()).filter(|a| *a != Actor::PUBLIC).collect();
+            let counted: BTreeSet<Actor> = st.peer_actors_now(p).into_keys().filter(|a| *a != Actor::PUBLIC).collect();
             if role >= Some(Role::Read) {
                 return BTreeSet::new();
             }
             let mut out: BTreeSet<(Tid, CommitId)> = st.ended_by(t, role, |a| *a == Actor::PUBLIC || counted.contains(a)).map(|c| (*t, c)).collect();
             let (mut seen, mut go) = (BTreeSet::from([*t]), vec![*t]);
             while let Some(x) = go.pop() {
-                for m in st.roster_of(&x).into_iter().filter(|(a, g)| g.role >= Role::Read && !counted.contains(a)).filter_map(|(a, _)| a.thing()) {
-                    if !m.is_public() && seen.insert(m) {
-                        out.extend(st.ended_by(&m, Some(Role::Sync), |a| counted.contains(a)).map(|c| (m, c)));
-                        go.push(m);
-                    }
+                for (a, g) in st.roster_of(&x).into_iter().filter(|(a, _)| !counted.contains(a)) {
+                    let Some(m) = a.thing().filter(|m| !m.is_public() && seen.insert(*m)) else { continue };
+                    // through an actor given sync, any role on it gave sync
+                    let left = (g.role >= Role::Read).then_some(Role::Sync);
+                    out.extend(st.ended_by(&m, left, |a| counted.contains(a)).map(|c| (m, c)));
+                    go.push(m);
                 }
             }
             out
