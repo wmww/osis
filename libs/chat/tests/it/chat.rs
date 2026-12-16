@@ -229,3 +229,74 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_thing() {
     net.run();
     assert_eq!(texts(&bob, c), ["hi from bob", "hi from alice"]);
 }
+
+/// A node opened over one store again for each command, as the CLI runs one.
+struct Runs<'a> {
+    net: &'a ManualNet,
+    c: std::sync::Arc<osis::internals::ManualClock>,
+    store: osis::MemStore,
+    dial: Vec<osis::Address>,
+    seed: u64,
+}
+
+impl Runs<'_> {
+    fn open(&mut self, new: bool) -> Osis {
+        let mut o = osis::internals::Opening::at(osis::Store::Memory(self.store.clone()));
+        self.seed += 1;
+        o.app.internals.seed = Some(self.seed);
+        o.app.internals.clock = Some(self.c.clone());
+        o.app.internals.net = Some(self.net.clone());
+        o.cfg.dial = self.dial.clone();
+        if new { osis::internals::create(o) } else { osis::internals::open(o) }.unwrap()
+    }
+    fn run<R>(&mut self, f: impl FnOnce(&Osis) -> R) -> R {
+        let db = self.open(false);
+        let r = f(&db);
+        self.net.run();
+        assert_eq!(db.close().unwrap(), osis::Close::Closed);
+        self.net.run();
+        r
+    }
+}
+
+// notes/dogfood.md: the same, every step a run of its own as the CLI makes it, the relay holding both from its
+// account, and the admin away while the member joins.
+#[test]
+fn a_member_joins_through_a_relay_each_step_its_own_run() {
+    let c0 = clock();
+    let net = ManualNet::new(c0.clone());
+    let host = on(&net, 30, &c0);
+    let host_acc = osis_account::Account::make(&host).unwrap();
+    let addr = host.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
+    let contact = host_acc.realm().contact_link(&host, None).unwrap();
+    let node = |seed: u64| Runs { net: &net, c: c0.clone(), store: osis::MemStore::new(), dial: vec![addr.clone()], seed };
+    let mut alice = node(100);
+    let me = |db: &Osis| osis_account::Account::of(db).unwrap().unwrap();
+    let first = alice.open(true);
+    osis_account::Account::make(&first).unwrap();
+    first.close().unwrap();
+    alice.run(|db| drive(&net, me(db).realm().add_contact(db, &contact)).unwrap());
+    let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).thing()).unwrap());
+    let link = alice.run(|db| db.make_link(c, Role::Write, me(db).thing(), LinkOpts::default()).unwrap());
+    let ks = alice.run(|db| relay(db, c, host_acc.thing()).unwrap());
+    let locators: Vec<osis::Link> = alice.run(|db| ks.iter().map(|t| db.locator(*t).unwrap()).collect());
+    let daemon = alice.open(false);
+    net.run();
+    for l in &locators {
+        drive(&net, host.redeem(l, host_acc.thing())).unwrap();
+    }
+    net.run();
+    assert_eq!(host.status().unwrap().things[&c].state, osis::SyncState::Synced, "the relay shares the chat with its admin");
+    let mut bob = node(200);
+    let first = bob.open(true);
+    osis_account::Account::make(&first).unwrap();
+    first.close().unwrap();
+    assert_eq!(bob.run(|db| drive(&net, db.redeem(&link, me(db).thing())).unwrap()), c);
+    net.run();
+    bob.run(|db| post(db, c, "hi from bob"));
+    net.run();
+    assert_eq!(texts(&daemon, c), ["hi from bob"]);
+    post(&daemon, c, "hi from alice");
+    net.run();
+    assert_eq!({ bob.run(|_| ()); bob.run(|db| texts(db, c)) }, ["hi from bob", "hi from alice"]);
+}
