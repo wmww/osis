@@ -62,6 +62,33 @@ fn a_removed_reader_answers_no_challenge() {
     assert!(w.answers(0, 2, "A") && !w.answers(0, 1, "A"));
 }
 
+// §2 Challenge: every current key of a side is asked for, not one. A removal and a rotation made beside it
+// leave two: the party removed opens the one whose maker had not heard, and that is not enough.
+#[test]
+fn a_challenge_asks_for_every_current_key() {
+    let mut w = World::new(5);
+    w.make(&["A"]);
+    for (to, role) in [("#1", Read), ("#2", Read), ("#3", Admin), ("#4", Read)] {
+        w.grants(0, "A", to, role);
+    }
+    let a = w.things["A"];
+    let all = ["#0", "#1", "#2", "#3", "#4"].map(|n| w.actor(n));
+    w.nodes[3].engine.rotate_boxing_only(&a, &all).unwrap();
+    w.note();
+    w.sync(1);
+    // node 0 has not heard of that key
+    w.removes(0, "A", "#1");
+    w.note();
+    for i in [2, 4] {
+        w.sync(i);
+    }
+    let asked = w.nodes[2].engine.challenge_keys(&a);
+    assert_eq!(asked.iter().map(Vec::len).collect::<Vec<_>>(), [2], "one side, two keys");
+    assert_eq!(asked[0].iter().filter(|(k, _)| w.nodes[1].engine.opens(&a, k)).count(), 1, "the one removed opens one");
+    assert!(w.answers(2, 4, "A"));
+    assert!(!w.answers(2, 1, "A"));
+}
+
 // §6 Telling, Taking it, Show: whom a removal ended is shown that write alone and loses the role by it; one
 // holding a newer grant shows that to a peer that knows the removal alone, and is served again.
 #[test]

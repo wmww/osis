@@ -175,7 +175,8 @@ impl Sweep {
         let before = here.engine.index_digest();
         let mut p = here.copy().unwrap();
         let faults = |p: &Peer| p.backend.faults().clone();
-        (faults(&p).at(u64::MAX, Fault::Fail), faults(&p).fail_read(0, false));
+        faults(&p).at(u64::MAX, Fault::Fail);
+        faults(&p).fail_read(0, false);
         p.engine.core.faults.steps.clear();
         op(&mut p).unwrap_or_else(|e| panic!("{name}: {e}"));
         let (writes, reads, steps) = (faults(&p).writes(), faults(&p).fail_read(0, false), p.engine.core.faults.steps.clone());
@@ -538,8 +539,11 @@ fn two_live_copies_of_one_store_converge() {
             made[n].push(p.engine.package(&c).unwrap().unwrap());
         }
     }
-    made[0].iter().for_each(|x| drop(b.receive(x).unwrap()));
-    made[1].iter().for_each(|x| drop(a.receive(x).unwrap()));
+    for (p, others) in [(&mut a, &made[1]), (&mut b, &made[0])] {
+        for x in others {
+            p.receive(x).unwrap();
+        }
+    }
     for p in [&mut a, &mut b] {
         assert_eq!(p.engine.get(&me, &REG.name()).unwrap(), Some(s("1 2")));
         assert!(p.engine.core.ix.void.is_empty());
