@@ -29,6 +29,16 @@ ACTS = (
     + [("grant", "A", "D", "W")]
     + [("rotate", a, None, None) for a in "ABWC"]
 )
+# for `used`: G writes and may grant; D is granted sync, raised by an admin or by G, signs, is removed
+FIRST_USED = FIRST + [("grant", "A", "G", "WF")]
+ACTS_USED = (
+    [("remove", a, t, named) for a in "AB" for t in "BWGD" if a != t for named in (True, False)]
+    + [("leave", t, t, None) for t in "WGD"]
+    + [("grant", "A", "D", r) for r in "SRW"]
+    + [("grant", "G", "D", "W"), ("grant", "F", "D", "R")]
+    + [("rotate", a, None, None) for a in "AWGD"]
+)
+MAY = {"RF": "SR", "WF": "SRW"}
 
 
 def judge(commits, visible, trust):
@@ -45,7 +55,7 @@ def judge(commits, visible, trust):
                 continue
             admin = roles.get(author) == "A"
             if kind == "grant":
-                if admin or (roles.get(author) == "RF" and arg == "R" and target not in roles):
+                if admin or (arg in MAY.get(roles.get(author), "") and target not in roles):
                     roles[target] = arg
                     applied.add(i)
             elif kind == "remove":
@@ -62,10 +72,22 @@ def judge(commits, visible, trust):
                 roles.pop(target, None)
                 applied.add(i)
                 stands.add(i)
-            elif roles.get(author) in ("W", "A"):
+            elif roles.get(author) in ("W", "WF", "A"):
                 valid.add(i)
         if not again:
             return applied, stands, valid
+
+
+def used(commits, leaves):
+    """A grant's part is shown once its receiver signed a shown commit. An end is its header: it names whom it
+    ends and its list, and shows nothing of that party's grant. `leaves`: whether leaving is signing."""
+    out = {i for i, c in enumerate(commits) if c[0] != "grant"}
+    while True:
+        signed = {commits[i][1] for i in out if leaves or commits[i][0] != "leave"}
+        more = {i for i, c in enumerate(commits) if c[0] == "grant" and c[2] in signed} - out
+        if not more:
+            return out
+        out |= more
 
 
 def shown(commits, variant):
@@ -123,8 +145,73 @@ def run(variant, length):
     return f"{variant:14} pass ({n} readings)"
 
 
+def run_used(variant, length):
+    """`used`: an honest server. `bare leave`: and a leave shows nothing of who left. `held back`: a server holds
+    one shown part back; the follower, told by the header that the commit writes a grant of a party it saw sign,
+    reads every key that part could change as undecided. `untold`: the header says nothing, the part reads as absent
+    (a key whose signer no held grant names waits).
+    `false tag`: a granter marks a grant to one party as being to another, which signed; shown by its receiver
+    alone, the part never comes and the other's keys stay undecided. `tag shown`: a part is shown also once the
+    party its header marks signed, so the follower reads whom it is really to.
+      Same: what the follower decides, the holder decides alike.  Live: with nothing held back, nothing is undecided
+      (so no grant nobody used freezes a key)."""
+    n = und = 0
+    for acts in itertools.product(ACTS_USED, repeat=length):
+        commits = FIRST_USED + list(acts)
+        b = bases(commits)
+        full, log = set(range(len(commits))), used(commits, variant != "bare leave")
+        back = [None] if variant in ("used", "bare leave") else [i for i in log if commits[i][0] == "grant"]
+        if variant in ("false tag", "tag shown"):
+            # each grant no rule shows, marked as being to each party that signed
+            signed = {commits[i][1] for i in log} - {"A"}
+            back = [(i, y) for i in full - log for y in signed if y != commits[i][2]]
+        for trust in (None, "A", "B"):
+            holder = keys(commits, full, trust, b)
+            for w in back:
+                n += 1
+                if variant in ("false tag", "tag shown"):
+                    i, y = w
+                    alt = lambda r: commits[:i] + [commits[i][:2] + (y, r)] + commits[i + 1:]
+                    worlds = [keys(commits, log, trust, b)]
+                    if variant == "false tag":
+                        worlds += [keys(alt(r), log | {i}, trust, b) for r in ("S", "R", "RF", "W", "WF", "A")]
+                    if set.union(*worlds) != set.intersection(*worlds):
+                        return f"{variant:14} FAILS Live: {commits[i]} marked as to {y}, never shown: {acts}"
+                    if worlds[0] != holder:
+                        return f"{variant:14} FAILS Same: {acts}"
+                    continue
+                if w is None or variant == "untold":
+                    worlds = [keys(commits, log - {w}, trust, b)]
+                else:
+                    # the part could give any role, or apply nothing
+                    alt = lambda r: commits[:w] + [commits[w][:3] + (r,)] + commits[w + 1:]
+                    worlds = [keys(alt(r), log, trust, b) for r in ("S", "R", "RF", "W", "WF", "A")] + [keys(commits, log - {w}, trust, b)]
+                yes, maybe = set.intersection(*worlds), set.union(*worlds)
+                if variant == "untold":
+                    # a commit whose signer no held grant names waits for one (spec/commits.md §4 Unjudgeable)
+                    named = {"A"}
+                    while True:
+                        more = {commits[i][2] for i in log - {w} if commits[i][0] == "grant" and commits[i][1] in named} - named
+                        if not more:
+                            break
+                        named |= more
+                    waits = {i for i, c in enumerate(commits) if c[0] != "grant" and c[1] not in named}
+                    # an end that waits is a removal not heard yet: no reading to compare
+                    if any(commits[i][0] != "rotate" for i in waits):
+                        continue
+                    maybe = yes | waits
+                und += len(maybe - yes)
+                if not (yes <= holder <= maybe):
+                    return f"{variant:14} FAILS Same, trusting {trust}, held back {None if w is None else commits[w]}: {acts}: holder {sorted(holder)}, follower {sorted(yes)}"
+                if w is None and maybe != yes:
+                    return f"{variant:14} FAILS Live: {acts}"
+    return f"{variant:14} pass ({n} readings, {und} keys undecided)"
+
+
 if __name__ == "__main__":
     length = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     out = [run(v, length) for v in ("shown", "ends hidden", "writers hidden")]
+    out += [run_used(v, length) for v in ("used", "bare leave", "held back", "untold", "false tag", "tag shown")]
     print("\n".join(out))
-    sys.exit(0 if "pass" in out[0] and "FAILS" in out[1] and "FAILS" in out[2] else 1)
+    ok = ["pass" in o for o in out] == [True, False, False, True, True, True, False, False, True]
+    sys.exit(0 if ok else 1)
