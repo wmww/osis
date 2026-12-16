@@ -62,8 +62,7 @@ fn an_ended_link_is_not_redeemed() {
     let mut w = two_nodes();
     let p0 = w.node(0).profile.unwrap();
     let link = w.make_link(0, p0, Role::Read);
-    let l = osis_crypto::KeyActor::from_seed(&link.seed).id();
-    w.write(0, |e| e.finalize_link(&link.k, &l)).unwrap();
+    w.write(0, |e| e.finalize_link(&link.k)).unwrap();
     assert!(w.engine(0).link_ended(&link));
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }

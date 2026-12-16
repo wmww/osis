@@ -5,7 +5,7 @@
 
 ## Shape
 - **Several links** are several pairs of K and L.
-- **To end a link but keep its joiners**, remove L from K. To end both, remove K. **To remove one joiner**, remove it and L together: it may have kept the seed, and L's key would go on opening K's unit. The other joiners' role stays, and newcomers get a new link. Both removals are one commit with one rotation.
+- **To end a link but keep its joiners**, end it (`finalize_link`). To end both, remove K. **To remove one joiner**, remove it and L together: it may have kept the seed, and L's key would go on opening K's unit. The other joiners' role stays, and newcomers get a new link. Both removals are one commit with one rotation.
 - **K's secrets are random.** If they came from the seed, every holder of a read link would have K's admin secret, and with it the power to write and delete at every blind store of K. And a rotation of K by a writer would strand L, who could be boxed nothing. So L has a key of its own, at 1.2 KB per box.
 - **L holds its role with may-grant, and the sharer stays K's only admin.** May-grant only adds holders that have no grant yet, so a link holder can remove and lower nobody. Rejected: L as an admin of K, with which any holder could remove other joiners.
 - **An `until`, not an expiring commit**: an expiry would purge the certificates that joiners' writes rest on.
@@ -22,6 +22,7 @@
 
 ## Finalization
 Everyone with the link signs as L, so nobody's list bounds the times L claims. After `until`, a holder can sign a join backdated before it. After a single use, a second holder can sign an earlier one. So expiry and single use bind only honest clients, until one of the sharer's nodes writes a real removal of L.
+- **Whom it removes**: everyone who may add actors to K, not L alone (`Engine::link_adders`). May-grant can be handed on, so a holder of the link can leave a key of its own on K, and ending L only would leave the link open with nobody listing it. A person a link holder granted the flag before they joined goes too, and needs a new link.
 - **Who**: any node holding the seed and admin on K, after a complete pass of K begun once it judged the link due. So its list covers the honest joins that reached K's sources.
 - **When**: L is past `until`, or its last write is no explicit removal. A joiner may renew L by a grant, which must not keep the link alive.
 - The seed's thing is released in the same transaction. Writing the removal twice does no harm.

@@ -11,7 +11,7 @@ Four things, of which only the first is a class a system can remove.
 | kind | open | fixed, found | at bottom |
 |---|---|---|---|
 | **A. A store failure becomes a value** | none: work over a failed read fails (notes/local-store.md, Failed reads) | 7 (`node-sync-failed-step`, `failed-fsync-reads-landed`, `store-in-use-error`, `api-close-wait`...) | a failure is no fact of the node's state, so nothing judges it again |
-| **B. One `None` for several reasons, and the caller acts** | issues/end-link-before-its-seed.md; 23 functions whose doc gives a none "for X, or Y" **m** (crude grep) | 5 (`grant-misuse-message`, `entry-carrier-unreleased`, `verify_stamp` misread...) | the function's return type |
+| **B. One `None` for several reasons, and the caller acts** | 23 functions whose doc gives a none "for X, or Y" **m** (crude grep) | 5 (`grant-misuse-message`, `entry-carrier-unreleased`, `verify_stamp` misread...) | the function's return type |
 | **C. The rule gives the unknown a default** | issues/freed-row-held-by-foreign-entry.md | 12 (`rotation-uncoverable-loop`: "missing knowledge counts as not covered"; `history-of-a-body-not-held`: its bound read 0; `freed-chunk-unheld-other-thing`; `caught-up-before-the-join`) | the spec's rule: the code did what it said |
 | **D. Only looks alike** | issues/field-rows-too-large.md (an error where a row is wanted), issues/waits-skip-kept-units-carrying.md (a set too narrow), issues/set-role-self-with-own-link.md and issues/close-leaves-adminless.md (a check too late) | `api-lenient-reads` (the reverse, by design) | each its own |
 

@@ -292,10 +292,10 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
     if old.is_none() && d.new.is_some() {
         return Err(Error::Misuse("no grant to lower"));
     }
-    // the others removed in the same commit: distinct present grants, not the author's
+    // the others removed in the same commit: distinct grants not removed explicitly yet, not the author's
     let mut all = vec![d.actor];
     for o in others {
-        if d.new.is_some() || *o == who || all.contains(o) || grant_of(o).is_none() {
+        if d.new.is_some() || *o == who || all.contains(o) || grant_of(o).is_none() && !tl.lowered_unaudited(o, &target) {
             return Err(Error::Misuse("a removal of several actors removes distinct grants of others"));
         }
         all.push(*o);

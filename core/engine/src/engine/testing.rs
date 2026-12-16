@@ -191,6 +191,12 @@ impl Engine {
         })
     }
 
+    /// Grants as thing `author`, by a key held for it (a link's), which no flow does with a grant of its choosing.
+    #[doc(hidden)]
+    pub fn grant_as(&mut self, author: Tid, target: Tid, actor: osis_base::Actor, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
+        self.grant_signed_then(Some(author), target, actor, grant, None, crate::flows::grants::History::All, |_| Ok(()))
+    }
+
     /// Signs a role commit on `t` as a hostile node would: its header names `ends` and says whether it
     /// `raises`, with an empty list where `list`; its `roles.0` writes `grants`, a removal ending an entry no
     /// commit made.

@@ -6,7 +6,7 @@
 ## Properties
 - **Ordinary parts**: a link adds no rule to judging: K is a thing, L a key actor, a join a may-grant grant, an end a removal.
 - **Bounded**: whoever holds a link's text reads what K reads and may add actors to K up to the link's role; it lowers and removes no one but L.
-- **Ends**: once a sharer node has removed L by an explicit write, no join stands that this node had not received. Removing K's grant on the target takes the target from every joiner.
+- **Ends**: once a sharer node has ended the link, no join stands that this node had not received, and nobody but an admin of K adds an actor to it. Removing K's grant on the target takes the target from every joiner.
 - **A locator gives nothing**: it finds a thing for a node that already holds a role on it, or for anyone where the public does.
 
 ## 1. Link
@@ -40,15 +40,16 @@ A joiner leaves K once K no longer holds the target.
 - A grant of K on the target again brings back no joiner.
 
 ## 4. Ending a link
-A link ends when L leaves K; a sharer node's explicit removal of L decides which joins stand.
+A link ends when nobody but K's admins may add actors to it; a sharer node's explicit removal decides which joins stand.
+- **K's adders**: L, and every actor but S whose grant on K carried the may-grant flag and has had no explicit removal since: whoever holds the link may hand L's flag on (spec/permissions.md §2.3 May-grant grant).
 - **Finalized**: like any ended grant, L's grant past `until` is finalized by any writer of K (spec/permissions.md §2.3 Finalize). That finalize rotates K and puts nothing in question.
-- **Sharer's removal**: a sharer node is one that holds the link's seed thing and admin on K. It also finalizes L, by an explicit removal of L (spec/validity.md §1).
+- **Sharer's removal**: one explicit removal (spec/validity.md §1) of L and all of K's adders, in one commit. An admin of K may write it at any time, with the link's seed thing or without; a **sharer node**, one that holds the seed thing and admin on K, writes it unasked.
 - A sharer node MUST write that removal once L's grant has expired, been self-removed or been finalized, with no explicit write on it since.
 - It writes the removal only after a complete pass of K's units (spec/sync-status.md §1), however long the pass takes. For an expiry, the pass ends after `until`.
-- The explicit removal puts L's may-grant grants in question: one its list names stands, and one it does not name is dropped (spec/validity.md §1.4).
-- An explicit removal of L from K, finalizing or not, removes S's strong to the seed thing in the same transaction, so the seed thing goes (spec/sync-set.md §3).
-- A joiner that may still hold the seed is removed only together with L, both removals in one commit with one rotation of K; a new link is a new L.
-- A removal from S does not end a link: the removed party reads through L until L is removed from K. An implementation MUST tell whoever removes an actor of S which of S's links still work, and let any node acting as S remove their L.
+- The explicit removal puts the adders' may-grant grants in question: one its list names stands, and one it does not name is dropped (spec/validity.md §1.4).
+- A sharer's removal, finalizing or not, removes S's strong to the seed thing in the same transaction, so the seed thing goes (spec/sync-set.md §3).
+- A joiner that may still hold the seed is removed only together with K's adders, in one commit with one rotation of K; a new link is a new L.
+- A removal from S does not end a link: the removed party reads through L until the link ends. An implementation MUST tell whoever removes an actor of S which of S's links still work, and let any node acting as S end them.
 
 ## 5. Locators and shown keys
 - A **locator** (spec/wire.md §10) names a thing and where to find it; it holds no secret. **Redeeming** it dials its peers and wants the target (spec/sync-opens.md §4 Wanted).

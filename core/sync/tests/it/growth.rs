@@ -801,9 +801,8 @@ fn redeem_round(w: &mut World) {
     w.run();
     assert_eq!(w.redeem(1, &link), osis_sync::types::Waiting::Done, "redeemed");
     play(w, &[Write(0, 0), Run]);
-    let l = osis_crypto::KeyActor::from_seed(&link.seed).id();
     w.write(0, |e| {
-        e.finalize_link(&link.k, &l)?;
+        e.finalize_link(&link.k)?;
         e.lower(&t, &Lowering { actor: link.k.into(), new: None, retain: None })
     })
     .unwrap();

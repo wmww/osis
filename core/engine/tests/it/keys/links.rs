@@ -50,14 +50,28 @@ impl World {
         self.nodes[i].engine.roster(&self.things["K"]).contains_key(&Actor::Thing(self.node(who)))
     }
 
-    /// The links node `i` is to finalize once a pass of K has ended.
-    fn due(&mut self, i: usize) -> Vec<osis_base::KeyActorId> {
+    /// Whether node `i` is to finalize the link once a pass of K has ended.
+    fn due(&mut self, i: usize) -> bool {
         let k = self.things["K"];
         let e = &mut self.nodes[i].engine;
-        assert!(e.link_finalize_due(&k).unwrap().is_empty(), "before a pass");
+        assert!(!e.link_finalize_due(&k).unwrap(), "before a pass");
         let p = e.begin_pass();
         e.note_complete_pass(&Unit::thing(k), p).unwrap();
         e.link_finalize_due(&k).unwrap()
+    }
+
+    /// Node `i`, following `link`, hands its may-grant on to a key of its own making: the link by that key.
+    fn hands_on(&mut self, i: usize, link: &ShareLink, seed: u8) -> ShareLink {
+        let seed = osis_crypto::Secret32::from_bytes([seed; 32]);
+        let key = osis_crypto::KeyActor::from_seed(&seed);
+        let g = osis_schema::core_types::Grant { may_grant: true, keys: Some(key.keys().clone()), ..grant(Write) };
+        self.nodes[i].engine.grant_as(link.k, link.k, Actor::Key(key.id()), &g).unwrap();
+        ShareLink { seed, ..link.clone() }
+    }
+
+    /// Whether anyone may add actors to the link's thing, as each of the nodes `at` reads it.
+    fn open(&self, at: &[usize]) -> Vec<bool> {
+        at.iter().map(|i| !self.nodes[*i].engine.link_adders(&self.things["K"]).unwrap().1.is_empty()).collect()
     }
 
     fn after(&self, ms: u64) {
@@ -118,10 +132,8 @@ fn a_link_of_one_use_joined_twice() {
     w.note();
     w.sync(0);
     w.joins(3, &link).unwrap();
-    let due = w.due(0);
-    let k = link.k;
-    assert_eq!(due.len(), 1);
-    w.nodes[0].engine.finalize_link(&k, &due[0]).unwrap();
+    assert!(w.due(0));
+    w.nodes[0].engine.finalize_link(&link.k).unwrap();
     w.after(1_000);
     w.tell();
     for i in [0, 1, 2] {
@@ -135,7 +147,7 @@ fn a_link_of_one_use_joined_twice() {
     assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
     assert!(!w.hears(3, &c), "the one left out reads on");
     assert!(w.joins(3, &link).is_err());
-    assert!(w.due(0).is_empty(), "done once");
+    assert!(!w.due(0), "done once");
 }
 
 // §4 Finalized: past its `until` a link joins nobody, and either node of the sharer ends it: what was joined in time
@@ -148,15 +160,14 @@ fn a_link_that_ended() {
     w.follows(3, &link);
     w.joins(2, &link).unwrap();
     w.tell();
-    assert!(w.due(1).is_empty(), "not before it ended");
+    assert!(!w.due(1), "not before it ended");
     // node 3's clock stands still
     (0..3).for_each(|i| w.nodes[i].clock.advance(6 * HOUR));
     w.nodes.iter_mut().for_each(|p| p.tick().unwrap());
     assert!(w.nodes[0].engine.link_ended(&link));
-    let due = w.due(1);
-    assert_eq!(due.len(), 1, "any node acting as the sharer's thing");
+    assert!(w.due(1), "any node acting as the sharer's thing");
     w.joins(3, &link).unwrap();
-    w.nodes[1].engine.finalize_link(&link.k, &due[0]).unwrap();
+    w.nodes[1].engine.finalize_link(&link.k).unwrap();
     w.tell();
     for i in [0, 1, 2] {
         assert!(w.on_link(i, 2) && !w.on_link(i, 3), "node {i}");
@@ -187,8 +198,8 @@ fn a_joiner_goes() {
     x.tell();
     assert!(!x.hears(2, &c));
     // removed by name, with the link's key
-    let (l, two) = (osis_crypto::KeyActor::from_seed(&link.seed).id(), w.node(2));
-    w.nodes[0].engine.remove_joiner(&link.k, Some(&l), two, None).unwrap();
+    let two = w.node(2);
+    w.nodes[0].engine.remove_joiner(&link.k, two, None).unwrap();
     w.after(1_000);
     w.tell();
     assert!(!w.on_link(1, 2) && w.nodes[1].engine.held_links().unwrap().is_empty());
@@ -197,4 +208,106 @@ fn a_joiner_goes() {
     let c = w.writes(0, "t", "two").unwrap();
     w.tell();
     assert!(!w.hears(2, &c));
+}
+
+// §4: a link ends with every key its may-grant was handed on to, those the sharer never heard of too: whom such a
+// key let in before stays as any joiner does, and nobody comes after.
+#[test]
+fn a_link_handed_on_ends_whole() {
+    let (mut w, link) = shared_by(|s| s.single_use = true);
+    w.follows(2, &link);
+    let second = w.hands_on(2, &link, 8);
+    w.joins(2, &link).unwrap();
+    w.tell();
+    assert_eq!(w.open(&[0, 1]), [true; 2]);
+    let mut x = w.copy();
+    // the second key hands on to a third as the link ends: the two cross
+    w.follows(3, &second);
+    let third = w.hands_on(3, &second, 9);
+    assert!(w.due(0));
+    w.nodes[0].engine.finalize_link(&link.k).unwrap();
+    w.after(1_000);
+    w.tell();
+    assert_eq!(w.open(&[0, 1, 2]), [false; 3]);
+    for l in [&link, &second, &third] {
+        w.nodes[3].engine.follow_link(l).unwrap();
+        w.tell();
+        assert!(!w.nodes[3].engine.redeemable(l));
+        w.nodes[3].engine.unfollow_link(&l.k).unwrap();
+    }
+    let c = w.writes(0, "t", "two").unwrap();
+    w.tell();
+    assert!(!w.hears(3, &c));
+    assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
+    // let in by the second key before the end
+    x.follows(3, &second);
+    x.joins(3, &second).unwrap();
+    x.tell();
+    x.nodes[0].engine.finalize_link(&link.k).unwrap();
+    x.after(1_000);
+    x.tell();
+    assert!(x.on_link(0, 3));
+    assert_eq!(x.open(&[0, 1, 2, 3]), [false; 4]);
+}
+
+// §4: two nodes of the sharer end it apart, one having heard of a second key and one not, whichever is first.
+#[test]
+fn a_link_handed_on_ended_by_two() {
+    for first in [0, 1] {
+        let (mut w, link) = shared_by(|_| ());
+        w.follows(2, &link);
+        let second = w.hands_on(2, &link, 8);
+        w.note();
+        w.sync(first);
+        w.after(1_000);
+        w.nodes[first].engine.finalize_link(&link.k).unwrap();
+        w.after(1_000);
+        w.nodes[1 - first].engine.finalize_link(&link.k).unwrap();
+        w.tell();
+        assert_eq!(w.open(&[0, 1]), [false; 2]);
+        w.follows(3, &second);
+        assert!(w.joins(3, &second).is_err());
+        // (the one that ended it first waits on a fork: issues/two-removals-of-one-actor-fork.md)
+        let c = w.writes(1 - first, "t", "two").unwrap();
+        w.tell();
+        assert!(!w.hears(3, &c));
+    }
+}
+
+// §4: an admin of the link's thing that has not its seed ends it all the same.
+#[test]
+fn a_link_ended_without_its_seed() {
+    let (mut w, link) = shared_by(|_| ());
+    w.grants(0, "K", "#3", Admin);
+    w.nodes[3].engine.hold(Strong(link.k)).unwrap();
+    w.tell();
+    assert!(w.nodes[3].engine.held_links().unwrap().is_empty());
+    w.nodes[3].engine.finalize_link(&link.k).unwrap();
+    w.after(1_000);
+    w.tell();
+    assert_eq!(w.open(&[0, 1, 3]), [false; 3]);
+    w.follows(2, &link);
+    assert!(!w.nodes[2].engine.redeemable(&link));
+}
+
+// spec/validity.md §5.3: two nodes of the sharer end a link that expired, one having received a join the other had
+// not: neither removed the other, so neither is to wait on a side of a fork.
+#[test]
+#[ignore = "issues/two-removals-of-one-actor-fork.md"]
+fn a_link_ended_by_two_is_no_fork() {
+    let until = Time(T0.0 + 5 * HOUR);
+    let (mut w, link) = shared_by(|s| s.until = Some(until));
+    w.follows(2, &link);
+    w.joins(2, &link).unwrap();
+    w.note();
+    w.sync(0);
+    w.after(6 * HOUR);
+    for i in [0, 1] {
+        w.nodes[i].engine.finalize_link(&link.k).unwrap();
+        w.after(1_000);
+    }
+    w.tell();
+    let t = w.things["t"];
+    assert_eq!([0, 1].map(|i| w.nodes[i].engine.node_role(&t)), [Some(Admin); 2]);
+    assert_eq!(w.on_link(0, 2), w.on_link(1, 2));
 }

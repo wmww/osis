@@ -734,12 +734,6 @@ impl Osis {
         })
     }
 
-    /// The key L of link's thing `k` while its link works (`Engine::held_links`: its seed goes with
-    /// its end).
-    fn link_key(&self, k: Tid) -> Result<Option<osis_base::KeyActorId>> {
-        Ok(self.engine(|e| e.held_links().map(|l| l.iter().find(|h| h.k == k).map(|h| h.l)))?)
-    }
-
     /// Whether `k` is the thing of a link to `target` this node may end, working or ended: its record
     /// names the target, and this node is an admin of it (by its mint admin, spec/links.md
     /// §1 Link). Invariant (security): only an admin of K removes L or a joiner from it
@@ -757,13 +751,10 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::END_LINK, (id,));
         }
-        match self.link_key(id.0)? {
-            Some(l) => {
-                self.engine(|e| e.finalize_link(&id.0, &l))?;
-                Ok(())
-            }
-            // ended already: its seed went with its end
-            None if self.engine(|e| e.core.created(&id.0).and_then(|r| r.link_target())).is_some_and(|t| self.own_link(id.0, t)) => Ok(()),
+        match self.engine(|e| e.link_adders(&id.0).filter(|_| e.link_target(&id.0).is_some())) {
+            // ended already
+            Some((_, adders)) if adders.is_empty() => Ok(()),
+            Some(_) => Ok(self.engine(|e| e.finalize_link(&id.0)).map(drop)?),
             None => Err(Error::Invalid(format!("no link {} here", id.0))),
         }
     }
@@ -772,8 +763,7 @@ impl Osis {
     /// (spec/links.md §4 Finalized: a joiner may keep the seed); the other joiners stay actors of K and
     /// need a new link to add anyone.
     fn remove_joiner(&self, k: Tid, joiner: Actor, o: SetRoleOpts) -> Result<()> {
-        let l = self.link_key(k)?;
-        self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(&k, l.as_ref(), joiner, o.retain_copy)))?;
+        self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(&k, joiner, o.retain_copy)))?;
         Ok(())
     }
 }

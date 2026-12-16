@@ -14,6 +14,7 @@ use osis_blob::ShareLink;
 use osis_crdt::{Op, PathOp};
 use osis_crypto::{KeyActor, Secret32};
 use osis_schema::core_types::{self as ct, Grant};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// The untyped aspect, on a thing minted with K's mint admin S, that keeps a link's seed.
@@ -225,19 +226,38 @@ impl Engine {
         self.lower(k, &Lowering { actor, new: None, retain: None })
     }
 
-    /// Finalizes a link (spec/links.md §4 Finalized): a sharer node's plain removal of L from K,
-    /// an explicit lowering with the sharer's frontier, after `until` passed, after a single-use
-    /// redemption (L's grant already gone: its entry is reset again, spec/permissions.md §2.1), or
-    /// to end the link. K rotates before its next encryption (L's departure). The link ends
-    /// with it, and so does its seed (`let_seeds_go`).
-    pub fn finalize_link(&mut self, k: &Tid, l: &KeyActorId) -> Result<Done> {
-        let keeps = self.link_seeds(k, l)?;
-        self.remove_signed_then(None, k, &Lowering { actor: Actor::Key(*l), new: None, retain: Some(false) }, &[], move |tx| let_seeds_go(tx, &keeps))
+    /// Finalizes a link (spec/links.md §4): a sharer node's explicit removal from K of everyone who may add
+    /// actors to it (`link_adders`), with the sharer's list, after `until` passed, after a single-use
+    /// redemption (L's grant already gone: its entry is reset again, spec/permissions.md §2.1), or to end the
+    /// link. K rotates in the same commit. The link ends with it, and so does its seed, where this node has it
+    /// (`let_seeds_go`).
+    pub fn finalize_link(&mut self, k: &Tid) -> Result<Done> {
+        let (l, adders) = self.link_adders(k).ok_or(Error::Misuse("no link's thing, or its grants are not held here"))?;
+        self.end_with(k, Lowering { actor: l, new: None, retain: Some(false) }, adders)
     }
 
-    /// The things keeping the seed of link (K `k`, L `l`) held here (`HeldLink::keep`).
-    fn link_seeds(&mut self, k: &Tid, l: &KeyActorId) -> Result<Vec<Tid>> {
-        Ok(self.held_links()?.iter().filter(|h| h.k == *k && h.l == *l).map(|h| h.keep).collect())
+    /// The removal `d` from K, with `adders` in the same commit.
+    fn end_with(&mut self, k: &Tid, d: Lowering, mut adders: BTreeSet<Actor>) -> Result<Done> {
+        let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.keep).collect();
+        adders.remove(&d.actor);
+        // a stranger may have granted this node itself
+        adders.remove(&self.core.signer(None)?);
+        let others: Vec<Actor> = adders.into_iter().collect();
+        self.remove_signed_then(None, k, &d, &others, move |tx| let_seeds_go(tx, &keeps))
+    }
+
+    /// Who may add actors to link's thing `k`, or could sign a grant as from before its own ended (no explicit
+    /// removal since): its link works while there is one. With a link key of K, ended or not. K's mint admin is
+    /// none of them. `None`: no link key's grant on K is held.
+    ///
+    /// Invariant (security): whoever holds the link may hand its may-grant on to a key of its own, so ending L
+    /// alone ends nothing.
+    pub fn link_adders(&self, k: &Tid) -> Option<(Actor, BTreeSet<Actor>)> {
+        let mint = self.core.created(k).map(osis_base::CreationRecord::actor);
+        let tl = self.core.timelines().get(k)?;
+        let named: BTreeSet<Actor> = tl.held_on(k).filter(|(_, _, o)| o.grant.is_some_and(|g| g.may_grant) && Some(o.actor) != mint).map(|x| x.2.actor).collect();
+        let l = named.iter().copied().find(|a| a.thing().is_none())?;
+        Some((l, named.into_iter().filter(|a| tl.paths().restored(a, k).1.is_some()).collect()))
     }
 
     /// The links whose seed this node holds (a `link:seed.0` on a thing minted with K's mint admin
@@ -268,8 +288,8 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// The link keys L of link's thing `k` this node finalizes now (spec/links.md §4
-    /// Finalized; sync's `Life` writes each, `finalize_link`): it holds the link's seed thing and
+    /// Whether this node finalizes the link of link's thing `k` now (spec/links.md §4
+    /// Finalized; sync's `Life` writes it, `finalize_link`): it holds the link's seed thing and
     /// admin on K; L's grant on K expired (`until`, read on the memo clock, so its passing moves
     /// this), or its last write is not explicit (a self-removal, a finalize, a may-grant grant
     /// renewing it); and a complete pass of each
@@ -277,13 +297,13 @@ impl Engine {
     /// here; spec/sync-status.md §1), so for an expiry the pass ended after `until`, and the
     /// frontier covers the joins that reached K's sources while the link worked. Idempotent
     /// across nodes: any one's finalization is that explicit write.
-    pub fn link_finalize_due(&mut self, k: &Tid) -> Result<Vec<KeyActorId>> {
+    pub fn link_finalize_due(&mut self, k: &Tid) -> Result<bool> {
         // a writer step (it notes the cause it judged), judged at now
         if !osis_base::memo::computing() {
             self.step_to_now();
         }
         let ls: Vec<KeyActorId> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.l).collect();
-        let due: Vec<KeyActorId> = match self.core.timelines().get(k) {
+        let due = match self.core.timelines().get(k) {
             Some(tl) if !ls.is_empty() && self.core.own_role(k) == Some(Role::Admin) => {
                 let edges: Vec<(KeyActorId, Option<osis_perm::Grant>)> = ls.iter().map(|l| (*l, tl.edges_at(None).get(&Actor::Key(*l), k).copied())).collect();
                 // the last write on L's grant not explicit: a self-removal, a finalize, or a
@@ -292,29 +312,22 @@ impl Engine {
                 let unaudited: Vec<KeyActorId> = ls.iter().filter(|l| tl.paths().last(&Actor::Key(**l), k).is_some_and(|(_, a)| !a.explicit)).copied().collect();
                 self.core.time.at(|now| {
                     let ts = super::ts_at(now);
-                    let due = edges.iter().filter(|(l, e)| unaudited.contains(l) || e.is_some_and(|e| !e.alive_at(Some(ts)))).map(|(l, _)| *l).collect();
+                    let due = edges.iter().any(|(l, e)| unaudited.contains(l) || e.is_some_and(|e| !e.alive_at(Some(ts))));
                     (due, edges.iter().filter_map(|(_, e)| e.and_then(|e| e.until)).map(|u| u.0).filter(|u| *u > now).min())
                 })
             }
-            _ => Vec::new(),
+            _ => false,
         };
-        let since = self.finalize_from(*k, !due.is_empty())?;
-        if due.is_empty() {
-            return Ok(due);
-        }
-        Ok(if self.core.thing_passed_after(k, since) { due } else { Vec::new() })
+        let since = self.finalize_from(*k, due)?;
+        Ok(due && self.core.thing_passed_after(k, since))
     }
 
-    /// Removes one joiner of a link (spec/links.md §4 Finalized): removes the joiner and L (the
-    /// joiner may still hold the seed) in one commit under one rotation of K (spec/commits.md
-    /// §2); the remaining joiners need a new link. L unknown (the link ended, its seed gone) or
-    /// already gone from K (a used single-use link): the joiner alone.
-    pub fn remove_joiner(&mut self, k: &Tid, l: Option<&KeyActorId>, joiner: impl Into<Actor>, retain: Option<bool>) -> Result<Done> {
-        let d = Lowering { actor: joiner.into(), new: None, retain };
-        let present = |l: &&KeyActorId| self.core.timelines().get(k).is_some_and(|tl| tl.edges_at(None).get(&Actor::Key(**l), k).is_some());
-        let Some(l) = l.filter(present) else { return self.lower(k, &d) };
-        let keeps = self.link_seeds(k, l)?;
-        self.remove_signed_then(None, k, &d, &[Actor::Key(*l)], move |tx| let_seeds_go(tx, &keeps))
+    /// Removes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the
+    /// seed, goes with everyone who may add actors to K, in one commit under one rotation; the remaining joiners
+    /// need a new link. One ended already: the joiner alone.
+    pub fn remove_joiner(&mut self, k: &Tid, joiner: impl Into<Actor>, retain: Option<bool>) -> Result<Done> {
+        let adders = self.link_adders(k).map(|x| x.1).unwrap_or_default();
+        self.end_with(k, Lowering { actor: joiner.into(), new: None, retain }, adders)
     }
 
     /// Bearer use (spec/links.md §1): acts as L, writing nothing.

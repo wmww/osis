@@ -41,7 +41,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [offline-operations] **Every operation completes with no other node online**: holds except mutual-holders-read-one-way (some writes refused until another rotates; rule: spec/keys.md §11).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (timed-loss-wait; rule: spec/keys.md §15). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
 - [own-verification] **Each node verifies for itself**: holds except forged-copy-undetected, stated-path-certificates.
-- [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), end-link-before-its-seed, public-role-stale-certificate, rotations-first-or-last-pends, void-grant-secret-status.
+- [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), public-role-stale-certificate, rotations-first-or-last-pends, void-grant-secret-status.
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
 - [commit-whole] **A node applies at once every part of a commit that is valid and applicable there; one applicable later joins alone then**: holds (notes/whole-commits.md).
@@ -89,7 +89,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on how epochs are kept).
-- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-removed-write), reach-page-linked-twice, end-link-before-its-seed, walk-open-readings.
+- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-removed-write), reach-page-linked-twice, walk-open-readings.
 - [no-designated-node] **No designated node**: holds except waits-on-a-designated-node.
 - [history-verified] **History is verified or absent**: holds except history-less-grant.
 - [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, removal-list-cost, history-boxes-grow, told-grantee-storage.

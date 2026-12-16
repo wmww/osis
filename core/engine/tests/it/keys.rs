@@ -193,6 +193,10 @@ impl World {
         let e = &self.nodes[to].engine;
         let mut p = Presented::default();
         p.sign(e.identity().actor().id(), vec![self.node(to)]);
+        // a link's key too, by which it reads the link's thing
+        for x in e.provers().iter().filter(|x| x.record.is_none()) {
+            p.sign(x.key.id(), x.path.clone());
+        }
         for (m, k) in e.actors_read() {
             p.answer(m, k);
         }

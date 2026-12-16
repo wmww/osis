@@ -6,9 +6,9 @@
 //!   this node's account joined whose K's grant on its target ended (`Engine::joined_link_ended`); one
 //!   that became so is left (`Engine::leave_link`).
 //! - **Link finalization** (spec/links.md §4 Finalized): per link's thing K whose seed this
-//!   node holds (`Engine::held_links`), the link keys it finalizes now
+//!   node holds (`Engine::held_links`), whether it finalizes the link now
 //!   (`Engine::link_finalize_due`: expired or self-removed, a complete pass of K's units after);
-//!   each is finalized (`Engine::finalize_link`). Any node of the sharer holding the seed does it:
+//!   then it does (`Engine::finalize_link`). Any node of the sharer holding the seed does it:
 //!   a second one's finalization finds the first's explicit write and owes nothing.
 //!
 //! A write refused for any reason but a store failure is tried again at the next move of what its value read.
@@ -29,8 +29,8 @@ pub struct Life {
     leaves: Effects<Tid, bool>,
     /// The link's things K whose seed this node holds (`held_links`), as last settled.
     links: Effects<(), Vec<Tid>>,
-    /// Per K followed: the link keys due to finalize (`link_finalize_due`).
-    finals: Effects<Tid, Vec<osis_base::KeyActorId>>,
+    /// Per K followed: whether its link is due to finalize (`link_finalize_due`).
+    finals: Effects<Tid, bool>,
 }
 
 impl Default for Life {
@@ -68,11 +68,7 @@ impl Life {
         let mut acted = false;
         for k in self.finals.due() {
             match self.finals.try_settle(&k, || engine.link_finalize_due(&k).isolate().map(Option::unwrap_or_default))? {
-                Some((_, ls)) if !ls.is_empty() => {
-                    for l in ls {
-                        acted |= engine.finalize_link(&k, &l).isolate().map(|w| w.is_some())?;
-                    }
-                }
+                Some((_, true)) => acted |= engine.finalize_link(&k).isolate()?.is_some(),
                 Some(_) if !engine.held_links().isolate()?.is_some_and(|v| v.iter().any(|h| h.k == k)) => self.finals.unwant(&k),
                 _ => {}
             }
