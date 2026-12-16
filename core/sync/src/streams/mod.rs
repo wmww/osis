@@ -611,7 +611,7 @@ impl Streams {
         if let Some(p) = self.pull.get(&conn) {
             busy.extend(p.in_hand().copied());
             // a body of S to fetch here keeps S busy: what the source shows is not held yet
-            busy.extend(p.under_way().into_iter().map(|(s, _)| s));
+            busy.extend(p.units_under_way());
         }
         let listing = self.pull.get(&conn).map(|p| p.listing_now()).unwrap_or_default();
         self.pulling.put(conn, busy.iter().copied().chain(listing.iter().copied()).collect());

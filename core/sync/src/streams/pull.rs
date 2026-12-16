@@ -249,6 +249,52 @@ type WantOut = (Vec<(Unit, BodyId)>, AskedFor);
 /// A body queued for fetching: its unit, blob and the announcement's wrap and stamp.
 type Queued = (Unit, BlobId, Option<(Wrap, Option<Stamp>)>);
 
+/// A queued body's place: its fill class, its order there, and the latest queued first.
+type QueueAt = (u8, u64, u64);
+
+/// The bodies to fetch, in fill order, each once. A source may announce any number, so what is asked of one
+/// entry costs nothing of the others.
+#[derive(Clone, Debug, Default)]
+struct Queue {
+    order: BTreeMap<QueueAt, Queued>,
+    at: BTreeMap<(Unit, BlobId), QueueAt>,
+}
+
+impl Queue {
+    fn has(&self, s: &Unit, b: &BlobId) -> bool {
+        self.at.contains_key(&(*s, *b))
+    }
+
+    /// Queues a body not queued yet.
+    fn put(&mut self, k: QueueAt, q: Queued) {
+        self.at.insert((q.0, q.1), k);
+        self.order.insert(k, q);
+    }
+
+    fn take(&mut self, k: &QueueAt) {
+        if let Some((s, b, _)) = self.order.remove(k) {
+            self.at.remove(&(s, b));
+        }
+    }
+
+    fn drop(&mut self, s: &Unit, b: &BlobId) {
+        if let Some(k) = self.at.remove(&(*s, *b)) {
+            self.order.remove(&k);
+        }
+    }
+
+    /// The units of what is queued: O(those units).
+    fn units(&self) -> BTreeSet<Unit> {
+        let mut out = BTreeSet::new();
+        let mut next = self.at.keys().next();
+        while let Some((s, _)) = next {
+            out.insert(*s);
+            next = self.at.range((std::ops::Bound::Excluded((*s, BlobId([0xff; 32]))), std::ops::Bound::Unbounded)).next().map(|x| x.0);
+        }
+        out
+    }
+}
+
 /// A refusal on `p`'s connection says the source does not hold entry `b` of S: no count waiting
 /// with a newer anchor stands for it.
 fn drop_waiting(p: Option<&mut Pulling>, s: &Unit, b: &BlobId) {
@@ -291,7 +337,7 @@ pub(super) struct Pulling {
     /// Bodies to fetch, by fill order: each with the wrap and stamp it was announced under, when
     /// one was (`refetch`'s come with the reply), so one whose bytes arrive meanwhile under another
     /// unit is taken with them at its turn, not fetched again.
-    queue: BTreeMap<(u8, u64, u64), Queued>,
+    queue: Queue,
     arrivals: u64,
     /// Entries this source answered without (or gave wrong bytes of), until what it serves of
     /// them may have changed (spec/sync-streams.md §4 Bodies: announced again, an event 5 of
@@ -371,7 +417,7 @@ impl Pulling {
             in_hand: BTreeMap::new(),
             replies: 0,
             fetches: BTreeMap::new(),
-            queue: BTreeMap::new(),
+            queue: Queue::default(),
             arrivals: 0,
             failed: BTreeSet::new(),
             failed_at,
@@ -477,7 +523,7 @@ impl Pulling {
     pub(super) fn holding(&self) -> usize {
         let listed = self.listing.iter().flat_map(|l| l.values()).chain(self.join_listing.values()).map(BTreeSet::len).sum::<usize>();
         let reports = self.reporting.len() + self.told_now.len() + self.waiting.as_ref().map_or(0, |w| w.1.len());
-        self.pending.len() + self.queue.len() + self.failed.len() + self.tell.len() + listed + reports
+        self.pending.len() + self.queue.order.len() + self.failed.len() + self.tell.len() + listed + reports
     }
 
     pub(super) fn wake(&self) -> Option<Mono> {
@@ -486,7 +532,7 @@ impl Pulling {
 
     /// Whether entry `b` of S is queued or asked on this connection.
     pub(super) fn has(&self, s: &Unit, b: &BlobId) -> bool {
-        self.queue.values().any(|x| (x.0, x.1) == (*s, *b)) || self.fetches.values().any(|(v, ..)| v.contains(&(*s, *b)))
+        self.queue.has(s, b) || self.fetches.values().any(|(v, ..)| v.contains(&(*s, *b)))
     }
 
     /// Whether this source answered entry `b` of S none since it last showed it.
@@ -533,15 +579,22 @@ impl Pulling {
 
     /// The entries queued or asked on this connection.
     pub(super) fn under_way(&self) -> Vec<(Unit, BlobId)> {
-        self.queue.values().map(|x| (x.0, x.1)).chain(self.fetches.values().flat_map(|(v, ..)| v.iter().copied())).collect()
+        self.queue.at.keys().copied().chain(self.fetches.values().flat_map(|(v, ..)| v.iter().copied())).collect()
+    }
+
+    /// The units of `under_way`.
+    pub(super) fn units_under_way(&self) -> BTreeSet<Unit> {
+        let mut out = self.queue.units();
+        out.extend(self.fetches.values().flat_map(|(v, ..)| v.iter().map(|x| x.0)));
+        out
     }
 
     /// Queues body `b` of S for fetching in fill-order class `c` (`class`), after those of its
     /// class queued before it, unless it is queued already.
     pub(super) fn enqueue(&mut self, (c, key): (u8, u64), s: Unit, b: BlobId, announced: Option<(Wrap, Option<Stamp>)>) {
-        if !self.queue.values().any(|x| (x.0, x.1) == (s, b)) {
+        if !self.queue.has(&s, &b) {
             self.arrivals += 1;
-            self.queue.insert((c, key, u64::MAX - self.arrivals), (s, b, announced));
+            self.queue.put((c, key, u64::MAX - self.arrivals), (s, b, announced));
         }
     }
 
@@ -1420,7 +1473,7 @@ impl Streams {
         }
         for c in self.holders.get(&s).into_iter().flatten().chain(std::iter::once(&conn)) {
             if let Some(p) = self.pull.get_mut(c) {
-                p.queue.retain(|_, x| (x.0, x.1) != (s, b));
+                p.queue.drop(&s, &b);
             }
         }
         if self.asked.get(&b).is_some_and(|(c, _)| *c == conn) {
@@ -1574,7 +1627,7 @@ impl Streams {
             let mut ids = Vec::new();
             let mut drop = Vec::new();
             let mut held = Vec::new();
-            for (k, (s, b, announced)) in &p.queue {
+            for (k, (s, b, announced)) in &p.queue.order {
                 // a body of a unit no member here, or held under it now, is not fetched here (its
                 // want places it again where S is a member)
                 let gone = !ctx.shared.members(conn).contains_key(s);
@@ -1613,13 +1666,13 @@ impl Streams {
             }
             let Some(p) = self.pull.get_mut(&conn) else { return };
             for (k, gone) in drop {
-                p.queue.remove(&k);
+                p.queue.take(&k);
                 if let Some((s, b)) = gone {
                     self.wants.again(s, b);
                 }
             }
             for h in &held {
-                p.queue.remove(&h.0);
+                p.queue.take(&h.0);
             }
             if !held.is_empty() {
                 for (_, s, b, wrap, stamp, bytes) in held {
@@ -1632,7 +1685,7 @@ impl Streams {
             let pairs: Vec<(Unit, BlobId)> = ids.iter().map(|(_, s, b)| (*s, *b)).collect();
             let Some(id) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: grouped(&pairs) }) else { return };
             for (k, _, b) in &ids {
-                p.queue.remove(k);
+                p.queue.take(k);
                 self.asked.insert(*b, (conn, ctx.mono));
             }
             p.fetches.insert(id, (pairs, c, self.delivery.map(|d| (d, ctx.mono))));
@@ -2049,5 +2102,23 @@ mod tests {
         assert_eq!(p.wake(), Some(t0.after(10 + ASKED_MS)));
         assert!(p.deliveries(t0.after(10 + ASKED_MS)).is_empty());
         assert_eq!(p.wake(), None, "no wake left for an ask holding nothing");
+    }
+
+    // a body is queued once, found and dropped by its entry, and each unit with one is named
+    #[test]
+    fn the_queue_by_entry_is_the_queue_by_order() {
+        let t = |n: u8| crate::types::Unit::thing(osis_base::Tid::from_bytes([n; 15]));
+        let id = |n: u8| osis_base::BlobId([n; 32]);
+        let (a, b, c) = (t(1), t(2), t(3));
+        let mut q = super::Queue::default();
+        for (i, (s, n)) in [(b, 0xff), (a, 0), (c, 7), (a, 0xff), (b, 1)].into_iter().enumerate() {
+            q.put((0, i as u64, 0), (s, id(n), None));
+        }
+        assert_eq!(q.units(), [a, b, c].into());
+        q.drop(&a, &id(0));
+        q.take(&(0, 2, 0));
+        assert!(q.has(&a, &id(0xff)) && !q.has(&a, &id(0)));
+        assert_eq!(q.units(), [a, b].into());
+        assert_eq!(q.order.values().map(|x| (x.0, x.1)).collect::<std::collections::BTreeSet<_>>(), q.at.keys().copied().collect());
     }
 }
