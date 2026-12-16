@@ -53,6 +53,7 @@ pub fn class_of(h: Holding) -> SourceClass {
         Holding::Read => SourceClass::Reader,
         Holding::Log => SourceClass::Follower,
         Holding::Kept => SourceClass::Store,
+        Holding::Wanted => SourceClass::Wanted,
     }
 }
 
@@ -145,26 +146,6 @@ pub struct Cx<'a> {
     pub rng: &'a mut dyn NodeRng,
     pub out: &'a mut Vec<Out>,
     pub policy: &'a Policy,
-}
-
-/// One step's context for redeem: the engine, the store and the time;
-/// status at a settle.
-pub(crate) struct Here<'a> {
-    pub engine: &'a mut Engine,
-    pub status: Option<&'a crate::status::Status>,
-    pub store: &'a mut Store,
-    /// The wall clock (a link's follow time is dated by it: it outlives a restart).
-    pub now: Time,
-    /// The monotonic clock the back-offs run on.
-    pub mono: Mono,
-    pub policy: &'a Policy,
-}
-
-impl<'a> Here<'a> {
-    pub(crate) fn of(cx: &'a mut Cx, status: Option<&'a crate::status::Status>) -> Here<'a> {
-        let Cx { engine, store, now, mono, policy, .. } = cx;
-        Here { engine, status, store, now: *now, mono: *mono, policy }
-    }
 }
 
 /// Sync's error: a local fault, the one thing that fails a step and closes the node
@@ -285,6 +266,11 @@ impl<T> OrFail<T> for Result<T> {
     }
 }
 
+/// `max_peers` by default (spec/sync-opens.md §1, local policy): connections that share
+/// something with this node, or are being dialed, before it dials no more. Resource bound: at 0
+/// the node dials nobody (it only serves); at infinity it dials every candidate at once.
+pub const MAX_PEERS: usize = 32;
+
 /// Sync's per-node configuration (local policy).
 #[derive(Clone, Debug)]
 pub struct SyncConfig {
@@ -293,14 +279,14 @@ pub struct SyncConfig {
     /// Configured dial candidates (spec/sync-opens.md §1): never a filter, never stored as data.
     pub dial: Vec<Address>,
     /// `max_peers` (spec/sync-opens.md §1): this node dials while fewer connections than this
-    /// share something with it or are being dialed (`driver::MAX_PEERS` by default).
+    /// share something with it or are being dialed (`MAX_PEERS` by default).
     pub max_peers: usize,
     pub policy: Policy,
 }
 
 impl Default for SyncConfig {
     fn default() -> SyncConfig {
-        SyncConfig { key: None, dial: Vec::new(), max_peers: crate::driver::MAX_PEERS, policy: Policy::default() }
+        SyncConfig { key: None, dial: Vec::new(), max_peers: MAX_PEERS, policy: Policy::default() }
     }
 }
 

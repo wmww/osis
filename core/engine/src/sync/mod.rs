@@ -40,6 +40,9 @@ pub enum Holding {
     Kept,
     /// An actor's log.
     Log,
+    /// Its thing wanted, its roster not held (spec/sync-opens.md §4 Wanted): for its role entries alone. Never in
+    /// the engine's sync set: sync holds one while a peer names it.
+    Wanted,
 }
 
 /// `caps^.0` of this node (spec/sync-store.md §5 Caps).

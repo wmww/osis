@@ -164,13 +164,13 @@ impl osis_store::CipherStore for Inner {
         self.engine_tx(unreceived)
     }
 
-    /// S is pulled anew from every source (`N/` marked as a raise is, over a mark of some sources
+    /// S is pulled anew from every source (`N/` marked as a move of class is, over a mark of some sources
     /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §4 Dropped bodies).
     fn refetch(&mut self, s: &crate::types::Unit) -> Res<()> {
         self.engine_tx(|t, env| {
             let mark = rows::anew_key(s);
             if !super::Store::anew_everywhere(t, s)? {
-                t.put_local(&mark, rows::ANEW_RAISED, Shred::No)?;
+                t.put_local(&mark, rows::ANEW_WHOLE, Shred::No)?;
             }
             env.mem.anew.wrote_added(s, true, true);
             Ok(())
@@ -208,7 +208,7 @@ impl osis_store::CipherStore for Inner {
         // a suspended transaction dropped aborts; the total is counted again
         self.open = None;
         self.total = None;
-        self.mem.stamps.wrote(&super::UNREAD_FIXED, true);
+        self.mem.stamps.wrote(&super::KEPT_FIXED, true);
     }
 
     fn forensic_keys(&mut self) -> Res<Vec<[u8; 32]>> {

@@ -374,7 +374,7 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
 /// blind store opens nothing but role entries.
 fn note(engine: &mut Engine, store: &Store, shut: &mut Shut, s: Unit, b: BlobId) -> Result<()> {
     let waits = match (store.entry(&s, &b)?, store.holding(&s)) {
-        (Some(e), Some(h)) => !e.own && (h != Holding::Kept || e.role()) && engine.blob_commit(&b).is_none() && engine.record_blob(&b).is_none(),
+        (Some(e), Some(h)) => !e.own && (!matches!(h, Holding::Kept | Holding::Wanted) || e.role()) && engine.blob_commit(&b).is_none() && engine.record_blob(&b).is_none(),
         _ => false,
     };
     match waits {

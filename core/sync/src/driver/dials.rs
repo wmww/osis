@@ -37,10 +37,6 @@ use osis_blob::Address;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-/// `max_peers` by default (spec/sync-opens.md §1, local policy): connections that share
-/// something with this node, or are being dialed, before it dials no more. Resource bound: at 0
-/// the node dials nobody (it only serves); at infinity it dials every candidate at once.
-pub const MAX_PEERS: usize = 32;
 
 /// `REDIAL_MS` (spec/sync-opens.md §1, local policy): a candidate not connected is dialed again
 /// this long after its last dial (a quiet one only after a change, and no sooner). Minor

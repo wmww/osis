@@ -84,40 +84,25 @@ pub(crate) mod tag {
     pub(crate) const STAND: u8 = b's';
     pub(crate) const SEEN: u8 = b'd';
     pub(crate) const ROOM_AT: u8 = b'f';
-    // opens: the record's own state (record-wide), the peer's filter by generation (record-wide),
-    // a member of the shared set
+    // opens (`opens::records`): the record's own state and position (record-wide); a unit it shares; a
+    // statement whose answer is unread (record-wide, by unit name); per log the things this side named it
+    // for, and the addresses the peer did (record-wide, by name); what the peer was last shown of a thing
     pub(crate) const OPENS: u8 = b'R';
-    pub(crate) const FILTER: u8 = b'F';
-    pub(crate) const MEMBER: u8 = b'M';
-    // opens: an address the peer wants, not answered (record-wide, by address); the peer's
-    // statements (spec/sync-opens.md §3): its open per sharing point, and per open the units it
-    // names there with its class (record-wide, by sharing point and unit name, so no row keeps a
-    // tid); this side's open statements the peer acknowledged (record-wide, by sharing point)
-    pub(crate) const ASK: u8 = b'w';
-    pub(crate) const PEER_OPEN: u8 = b'P';
-    pub(crate) const SAID: u8 = b'S';
-    pub(crate) const STATED: u8 = b'Q';
-    // opens: a unit statement of this side's whose answer is unread (record-wide, by sharing
-    // point and unit name; spec/sync-opens.md §3 Statements)
-    pub(crate) const UNANSWERED: u8 = b'N';
-    // opens: a head move the peer told that this side has not asked its head after (record-wide,
-    // by sharing point; spec/sync-opens.md §5 HeadMoved)
-    pub(crate) const PEER_MOVED: u8 = b'v';
-    // opens: `proven`, `served` and the open (record-wide, by sharing point; spec/sync-opens.md §4
-    // One open rule, §6 `served`)
-    pub(crate) const PROVEN: u8 = b'X';
-    // opens: the record position (record-wide; spec/sync-opens.md §3 Record position)
     pub(crate) const RECORD_AT: u8 = b'i';
+    pub(crate) const MEMBER: u8 = b'M';
+    pub(crate) const OWING: u8 = b'N';
+    pub(crate) const LOGS: u8 = b'L';
+    pub(crate) const LOG_SAID: u8 = b'S';
+    pub(crate) const SHOWN: u8 = b'G';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry
-    // present, its head, a refusal standing, whether it keeps S in a blind store as it last joined, that
+    // present, a refusal standing, whether it keeps S in a blind store as it last joined, that
     // it is full for S (told on a connection: a connection's row)
     pub(crate) const CURSOR: u8 = b'c';
     pub(crate) const AT_STREAM: u8 = b'a';
     pub(crate) const JOIN_FROM: u8 = b'j';
     pub(crate) const PRESENT: u8 = b'k';
-    pub(crate) const HEAD: u8 = b'h';
     pub(crate) const REFUSED: u8 = b'r';
     pub(crate) const KEPT: u8 = b'u';
     pub(crate) const FULL: u8 = b'n';
@@ -175,6 +160,7 @@ pub(crate) fn holding_byte(h: Holding) -> u8 {
         Holding::Read => 0,
         Holding::Log => 1,
         Holding::Kept => 2,
+        Holding::Wanted => 3,
     }
 }
 /// The holding an `h/` row's value names.
@@ -183,6 +169,7 @@ pub(crate) fn holding_of(v: &[u8]) -> Result<Holding> {
         [0] => Ok(Holding::Read),
         [1] => Ok(Holding::Log),
         [2] => Ok(Holding::Kept),
+        [3] => Ok(Holding::Wanted),
         _ => Err(Error::Store(osis_store::Error::Corrupt("syncs row"))),
     }
 }
@@ -270,7 +257,7 @@ impl EntryRow {
         if let Some(t) = self.expires {
             w.u64(t.0);
         }
-        w.bytes(&osis_base::cbor::encode(&self.wrap.to_value()));
+        w.bytes(self.wrap.as_bytes());
         if let Some(st) = &self.stamp {
             w.raw(&osis_base::cbor::encode(&st.to_value()));
         }
@@ -283,7 +270,7 @@ impl EntryRow {
         let mut r = R::new(v);
         let flags = r.u8()?;
         let expires = if flags & EXPIRES != 0 { Some(Time(r.u64()?)) } else { None };
-        let wrap = Wrap::from_value(&value(r.bytes()?)?).map_err(|_| corrupt())?;
+        let wrap = Wrap::from_slice(r.bytes()?).map_err(|_| corrupt())?;
         let stamp = if flags & STAMPED != 0 { Some(Stamp::from_value(&value(r.rest())?).map_err(|_| corrupt())?) } else { None };
         Ok(EntryRow { wrap, stamp, own: flags & OWN != 0, elsewhere: flags & ELSEWHERE_FLAG != 0, expires, class, size: 0 })
     }

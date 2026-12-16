@@ -330,10 +330,6 @@ pub(crate) fn stored_len(t: &mut Transaction<'_>, b: &BlobId) -> Result<Option<u
 /// The engine makes blob `b` (`len` bytes) on demand (`CipherStore::made`): its bytes go unless the
 /// engine holds them too, and every entry naming it is servable.
 pub(crate) fn made(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId, len: u64) -> Result<()> {
-    // its entries' claim keys, from the bytes before they go
-    for s in naming(t, b)? {
-        index_held(t, &s, b)?;
-    }
     let fresh = stored_len(t, b)?.is_none();
     let r = blob_row(t, b)?;
     put_blob_row(t, b, BlobRow { made: Some(len), ..r })?;

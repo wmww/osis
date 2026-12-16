@@ -28,6 +28,7 @@ mod follow;
 
 pub use follow::Follow;
 pub use follow::blob_bytes;
+#[allow(unused_imports)]
 pub(crate) use follow::{open_entry, pends};
 pub use rows::{Source, Tombstone, Usage};
 
@@ -884,13 +885,14 @@ impl Store {
     // Writes a peer brings
 
     /// An entry a node keeping S in a blind store pulled (spec/sync-store.md §6 Taking an entry), with its
-    /// bytes: a role entry, or one whose stamp its caller judged. Refused: S not kept in a blind store (14); an
+    /// bytes: a role entry, or one whose stamp its caller judged. Refused: S not kept in a blind store, or wanted and no role entry (14); an
     /// oversized (3) or malformed (2) blob; a relay-only one (14: relay-only rules); its prefix expiry passed
     /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full, a room mark at each of
     /// `from` (the sources whose place passes the entry once it settles, `wait_room`).
     pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>, from: &[Source]) -> Result<Code> {
         let mut g = self.lock();
-        if g.holding(s) != Some(Holding::Kept) {
+        // a wanted thing's unit: its roster alone, which any node holding the unit is served
+        if !matches!(g.holding(s), Some(Holding::Kept)) && !(g.holding(s) == Some(Holding::Wanted) && e.role()) {
             return Ok(Code::DECLINED);
         }
         let b = e.blob;
@@ -931,7 +933,7 @@ impl Store {
         let mut g = self.lock();
         match g.holding(s) {
             None => return Ok(vec![Code::UNKNOWN_UNIT; items.len()]),
-            Some(Holding::Read | Holding::Log) => return Ok(vec![Code::DECLINED; items.len()]),
+            Some(Holding::Read | Holding::Log | Holding::Wanted) => return Ok(vec![Code::DECLINED; items.len()]),
             Some(Holding::Kept) => {}
         }
         let tomb = Removal::Tomb(Tombstone { at: g.now, deleted: true, note: Vec::new() });
@@ -1028,10 +1030,8 @@ impl Store {
     pub fn held_ids(&self) -> Result<BTreeSet<Unit>> {
         self.lock().read(|t, _| {
             let mut out = BTreeSet::new();
-            for p in [rows::USAGE, rows::HEAD] {
-                for (k, _) in t.scan_local(p, b"", usize::MAX)? {
-                    out.insert(rows::tail_sync(&k)?);
-                }
+            for (k, _) in t.scan_local(rows::USAGE, b"", usize::MAX)? {
+                out.insert(rows::tail_sync(&k)?);
             }
             Ok(out)
         })
@@ -1058,10 +1058,9 @@ impl Store {
         g.write(|t, env| {
             empty(t, env)?;
             t.log_forget(*s)?;
-            // S's rows in every record go with it (spec/sync-opens.md §3), but opens' member row:
-            // it is what shows the record owes its peer S's leaving, and goes in opens' write
-            // that makes the record owe it (`Opens::judge_left`), which a crash after this
-            // transaction would otherwise never make
+            // S's rows in every record go with it (spec/sync-opens.md §5), but opens' member row:
+            // it is what shows the record owes its peer S's leaving, and goes in opens' write that makes
+            // the record owe it, which a crash after this transaction would otherwise never make
             t.records_forget_unit(s, &[rows::tag::MEMBER])?;
             t.remove_local(&rows::anew_key(s), Shred::No)?;
             t.remove_local(&rows::first_key(s), Shred::No)?;

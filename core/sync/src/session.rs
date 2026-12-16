@@ -19,7 +19,6 @@ use osis_proto::msg::{Flow, answers, peek_head};
 use osis_proto::prove::verified;
 use osis_blob::Certificates;
 use osis_proto::{ClockSamples, Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, OffsetSample, PROTOCOL_VERSION, Proof, Prover, encode_frame, negotiate};
-use osis_store::{Claim, Named};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A request's id on its connection (spec/wire.md §11.2).
@@ -69,8 +68,8 @@ pub enum Incoming {
 /// peer owes): each its own place in the stall clock's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Owes {
-    /// Answers to this side's statement pages, its size of a round this side began, its list
-    /// (spec/sync-opens.md §3 Statements, §4 Listing).
+    /// Its first actor names, answers to this side's statement pages, its size of a round this side began, its
+    /// list (spec/sync-opens.md §2, §4).
     Statements,
     /// An Applied reporting each message asking `report`, or a Pull ending it
     /// (spec/sync-streams.md §4 Reports).
@@ -90,16 +89,12 @@ enum Due {
 /// The module a received message goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum To {
-    /// Proved; Resume, Beacons, Offer, NoRecord, Head; HeadMoved, Units, Wants, Found.
+    /// Proved; Resume, Actors, Challenge, NoRecord; Units, Ended, Show.
     Opens,
-    /// Pull, Fetch; Stream, Applied.
+    /// Pull, Fetch, Want; Stream, Applied.
     Streams,
-    /// Answers to read's requests (Delete, deposits, stamps).
+    /// Delete; answers to this side's.
     Read,
-    /// Delete; answers to Deposit items.
-    Deposits,
-    /// Stranded.
-    Stranded,
     /// The client port (spec/wire.md §11.2 kinds 24-29), the node's owner's (`Node::port`): the
     /// peer's Auth, Call, Sub and Unsub to answer; on a client connection (`Session::client`)
     /// the answers to the owner's own and the node's Notifies.
@@ -113,10 +108,9 @@ impl Incoming {
             Incoming::Proved => Some(To::Opens),
             Incoming::Reply(to, ..) => Some(*to),
             Incoming::Request(_, m) | Incoming::Push(m) => match m.kind() {
-                34 | 36 | 37 | 40 | 49 | 51..=54 => Some(To::Opens),
+                34 | 36 | 37 | 40 | 52..=54 => Some(To::Opens),
                 19 | 41 | 43 | 44 | 47 => Some(To::Streams),
-                14 => Some(To::Deposits),
-                30 => Some(To::Stranded),
+                14 => Some(To::Read),
                 24 | 25 | 27 | 28 if matches!(self, Incoming::Request(..)) => Some(To::Port),
                 29 if matches!(self, Incoming::Push(..)) => Some(To::Port),
                 _ => None,
@@ -129,26 +123,29 @@ impl Incoming {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Close(pub &'static str);
 
-/// What the peer proved on this connection (spec/sync-opens.md §2): its proofs' claims, each
-/// signature verified here, and the copies they came with, kept with the connection alone. What
-/// they prove is the engine's judgement, made on what this node holds now (`Engine::proven`).
+/// The signed proofs the peer made on this connection (spec/sync-opens.md §2), each signature verified here.
+/// What they give is judged by the roster (`Engine::peer_actors`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Proven {
-    /// What the record names: the claims in proof order, the peer's node thing's first.
-    pub named: Named,
+    /// The peer's node thing: its first proof's, where the key that signed made it.
+    pub node: Option<osis_base::Tid>,
+    pub signed: osis_engine::sync::Proven,
+    /// The evidence that came with them.
     pub copies: Certificates,
 }
 
 impl Proven {
-    /// The peer's node thing: the thing its first proof was signed as.
-    pub fn node(&self) -> Option<osis_base::Tid> {
-        self.named.node()
-    }
-
-    /// Proved nothing.
     pub fn is_empty(&self) -> bool {
-        self.named.is_empty()
+        self.signed.is_empty()
     }
+}
+
+/// What this node proves by signature, each as a key actor and the things it claims.
+pub type Claims = BTreeSet<(osis_base::KeyActorId, Vec<osis_base::Tid>)>;
+
+/// The claims of this node's proofs now.
+pub fn claims(provers: &[osis_engine::sync::Prover]) -> Claims {
+    provers.iter().map(|p| (p.key.id(), p.record.iter().map(|r| r.tid()).chain(p.path.iter().copied()).collect())).collect()
 }
 
 /// What binds a signature or tag to this connection (spec/wire.md §11.1 Transport key,
@@ -203,7 +200,7 @@ pub struct Session {
     frames: FrameDecoder,
     proofs: Proofs,
     proven: Proven,
-    acted_for: Option<Vec<Claim>>,
+    acted_for: Option<Claims>,
     /// The wall clock (Hello, Ping and Pong carry it) and the monotonic one (the stall clock).
     now: Time,
     mono: Mono,
@@ -380,7 +377,7 @@ impl Session {
         true
     }
 
-    /// Pushes a message that never waits for room: opens' HeadMoved and Units, and a port's
+    /// Pushes a message that never waits for room: opens', and a port's
     /// Notify that must go.
     pub fn push_now(&mut self, m: Msg) {
         self.write(m.encode());
@@ -410,8 +407,8 @@ impl Session {
     /// The claims this node acted for when it proved on this connection (its Prove, or its
     /// Proved), whether or not its policy sent their proofs; none before it proved, and on a
     /// client connection.
-    pub fn acted_for(&self) -> Option<&[Claim]> {
-        self.acted_for.as_deref()
+    pub fn acted_for(&self) -> Option<&Claims> {
+        self.acted_for.as_ref()
     }
 
     /// The challenges and the listener's key, once the peer's Hello came.
@@ -635,22 +632,25 @@ impl Session {
     /// `MAX_PROOFS`, with their copies, at most `MAX_PROOF_COPIES`; none unless `identify` (its
     /// policy). What it acts for is noted either way.
     fn signed(&mut self, cx: &mut Cx, identify: bool, by_listener: bool, challenge: &[u8; 32]) -> Result<(Vec<Proof>, Certificates), Close> {
-        let p = cx.engine.proving().map_err(|_| Close("engine"))?;
-        self.acted_for = Some(p.provers.iter().map(|x| x.claim()).collect());
+        let (provers, mut copies) = cx.engine.provers().map_err(|_| Close("engine"))?;
+        self.acted_for = Some(claims(&provers));
         if !identify {
             return Ok((Vec::new(), Certificates::default()));
         }
         let listener = self.listener_key.0;
-        let proofs = p.provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record, path: x.path }.sign(by_listener, challenge, &listener)).collect();
-        let mut copies = p.copies;
+        let proofs = provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record, path: x.path }.sign(by_listener, challenge, &listener)).collect();
         copies.commits.truncate(MAX_PROOF_COPIES);
         Ok((proofs, copies))
     }
 
     /// What verified proofs claim, with the copies they came with.
     fn judge(&self, proofs: Vec<Proof>, copies: Certificates) -> Proven {
-        let claims = proofs.into_iter().map(|p| Claim { thing: p.thing(), key: p.key, path: p.path }).collect();
-        Proven { named: Named { claims }, copies }
+        let node = proofs.first().and_then(Proof::node);
+        let mut signed = osis_engine::sync::Proven::default();
+        for p in proofs {
+            signed.signed.entry(p.key.id()).or_default().insert(p.claims());
+        }
+        Proven { node, signed, copies }
     }
 
     /// One frame after Hello: whether it is a reply to the oldest request out, the stall clock's
@@ -787,7 +787,7 @@ impl Session {
     /// Keep or close (spec/sync-opens.md §1): this side has nothing under way on the connection.
     /// Whether the peer is quiet too: a Ping sent while this side had nothing under way came back
     /// with no other frame before it, so whatever the peer sent in answer to what this side sent
-    /// (a test's Offer after a filter, a statement) has arrived and nothing came since. Else a probe
+    /// (a statement) has arrived and nothing came since. Else a probe
     /// goes (one at a time) and this is asked again when its Pong comes.
     pub fn quiet(&mut self) -> bool {
         let pings = [self.probe.map(|(p, _)| p), self.ping.map(|(p, _)| p)];

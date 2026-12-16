@@ -1,0 +1,195 @@
+//! What a party whose role ended is told, and a party that refuses one whose role stands (spec/sync-opens.md
+//! §6). All of it is role commits, taken as any are: nothing here decides a role.
+
+use super::{Conn, Ctx, Due, Opens};
+use crate::types::{ConnId, SourceClass, Unit};
+use osis_base::{Actor, CommitId, Tid};
+use osis_blob::Certificates;
+use osis_proto::Msg;
+use osis_proto::limits::REPLY_BUDGET;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One connection's.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Shows {
+    /// The things the peer may have had a role on until a write ended it, to look at; and the writes told.
+    ended: BTreeSet<Tid>,
+    told: BTreeSet<(Tid, CommitId)>,
+    /// The things the peer does not name back.
+    refused: BTreeSet<Tid>,
+    /// The things the peer told this node its role ended on.
+    heard: BTreeSet<Tid>,
+}
+
+impl Shows {
+    pub(super) fn ended(&mut self, t: Tid) {
+        self.ended.insert(t);
+    }
+
+    pub(super) fn refused(&mut self, t: Tid) {
+        self.refused.insert(t);
+    }
+}
+
+/// The ends of this node's own roles, passed on before it lets the thing go.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Passing {
+    ended: BTreeMap<Tid, CommitId>,
+    /// The peers sharing the thing that were not sent it yet.
+    due: BTreeSet<(ConnId, Tid)>,
+}
+
+impl Passing {
+    pub(super) fn closed(&mut self, conn: ConnId) {
+        self.due.retain(|(c, _)| *c != conn);
+    }
+}
+
+/// `shown` in messages, each commit after those it names: a receiver takes each as it comes.
+fn pages(shown: Certificates) -> Vec<Certificates> {
+    let mut out = vec![Certificates { commits: Vec::new(), records: shown.records }];
+    let len = |v: &osis_base::Value| osis_base::cbor::encode(v).len();
+    // the records of what is shown go first, and no more than a thing named has: small beside a page
+    let mut size = out.iter().flat_map(|c| &c.records).map(|r| len(&r.to_value())).sum::<usize>();
+    for c in shown.commits {
+        let n = len(&c);
+        match out.last_mut() {
+            Some(p) if p.commits.is_empty() || size + n <= REPLY_BUDGET => p.commits.push(c),
+            _ => {
+                size = 0;
+                out.push(Certificates { commits: vec![c], records: Vec::new() });
+            }
+        }
+        size += n;
+    }
+    out.retain(|p| !p.commits.is_empty());
+    out
+}
+
+fn address(t: &Tid) -> [u8; 32] {
+    super::share::split(&Unit::thing(*t).name()).1
+}
+
+impl Opens {
+    /// Tells `conn`'s peer each write that ended its role on a thing it named or was named.
+    pub(super) fn show_ended(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        for t in std::mem::take(&mut c.show.ended) {
+            let Some(write) = ctx.holds.ended(&t, &c.proven) else { continue };
+            if c.show.told.insert((t, write)) {
+                for shown in pages(ctx.holds.shown(&BTreeSet::from([write]))) {
+                    ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
+                }
+            }
+        }
+    }
+
+    /// What is due on `conn` of this section, while it runs.
+    pub(super) fn show_due(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        if !self.agreed(conn) {
+            return;
+        }
+        self.show_ended(ctx, conn);
+        let passing: Vec<Tid> = self.pass.due.iter().filter(|(c, _)| *c == conn).map(|x| x.1).collect();
+        for t in passing {
+            self.pass.due.remove(&(conn, t));
+            if let Some(write) = self.pass.ended.get(&t) {
+                for shown in pages(ctx.holds.shown(&BTreeSet::from([*write]))) {
+                    ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+                }
+            }
+        }
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
+        let Some(rid) = rid else { return };
+        for t in refused {
+            if !self.shows(conn, &t) {
+                continue;
+            }
+            // once per grants: a peer that holds no such thing takes nothing of it
+            let given = ctx.holds.given(&t);
+            let mark = osis_base::hash::hash(&given.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
+            let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && r.shown.get(&t) != Some(&mark)) else { continue };
+            r.shown.insert(t, mark);
+            self.dirty(rid).shown.insert(t);
+            for shown in pages(ctx.holds.shown(&given)) {
+                ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+            }
+        }
+    }
+
+    /// Whether `conn`'s peer, refusing T, is shown what gives this node its role there: T is held, the peer has
+    /// a role on it by more than the public, and the two share nothing of it.
+    fn shows(&self, conn: ConnId, t: &Tid) -> bool {
+        let Some(c) = self.conns.get(&conn) else { return false };
+        [Unit::thing(*t), Unit::kept(*t)].iter().any(|s| {
+            self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && c.actors.keys().any(|a| *a != Actor::PUBLIC && n.to.contains_key(a)))
+        }) && !c.rec.is_some_and(|r| self.shares(r, t))
+    }
+
+    /// The peer says this node's role on a thing ended: taken as any role commit, and answered with what gives
+    /// the role where one stands.
+    pub(super) fn told_ended(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
+        let Some(t) = self.set.thing_at(address) else { return };
+        let r = ctx.holds.take(shown);
+        self.ok(r);
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.show.refused(t);
+            c.show.heard.insert(t);
+        }
+    }
+
+    pub(super) fn told_shown(&mut self, ctx: &mut Ctx, _conn: ConnId, address: &[u8; 32], shown: &Certificates) {
+        if self.set.thing_at(address).is_some() {
+            let r = ctx.holds.take(shown);
+            self.ok(r);
+        }
+    }
+
+    /// This node's own role ended, or came back.
+    pub(super) fn pass_due(&mut self, _ctx: &mut Ctx, due: &Due) {
+        for (t, write) in &due.lost {
+            self.pass.due.retain(|(_, x)| x != t);
+            match write {
+                Some(w) => {
+                    self.pass.ended.insert(*t, *w);
+                    let on = |(_, c): &(&ConnId, &Conn)| !c.show.heard.contains(t) && c.rec.is_some_and(|r| self.shares(r, t));
+                    let conns: Vec<ConnId> = self.conns.iter().filter(on).map(|x| *x.0).collect();
+                    self.pass.due.extend(conns.into_iter().map(|c| (c, *t)));
+                }
+                None => drop(self.pass.ended.remove(t)),
+            }
+        }
+    }
+
+    /// Whether the write that ended this node's role on T went to every connected peer sharing T: before, T is
+    /// not let go (spec/sync-opens.md §6 Passing it on).
+    pub fn passed_on(&self, t: &Tid, write: osis_base::CommitId) -> bool {
+        self.pass.ended.get(t) == Some(&write) && !self.pass.due.iter().any(|(_, x)| x == t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use osis_base::Value;
+    use osis_proto::limits::MAX_MESSAGE;
+
+    // spec/sync-opens.md §6 Show: however much gives a role, each message fits a frame, and the commits go in
+    // the order they were in, each after those it names
+    #[test]
+    fn what_is_shown_goes_in_messages_that_fit() {
+        let commit = |n: u64| Value::List(vec![Value::uint(n), Value::bytes(&vec![7; 200_000])]);
+        for n in [0, 1, 60] {
+            let out = pages(Certificates { commits: (0..n).map(commit).collect(), records: Vec::new() });
+            assert!(out.iter().all(|p| !p.commits.is_empty()), "none empty: an empty Show is malformed");
+            assert_eq!(out.iter().flat_map(|p| p.commits.clone()).collect::<Vec<_>>(), (0..n).map(commit).collect::<Vec<_>>());
+            for shown in out {
+                let m = Msg::Show { address: [1; 32], shown };
+                assert!(m.encode().len() <= MAX_MESSAGE);
+                assert_eq!(Msg::decode(&m.encode()).unwrap(), m);
+            }
+        }
+    }
+}
