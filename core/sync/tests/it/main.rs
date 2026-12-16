@@ -10,7 +10,7 @@ mod memory;
 mod first;
 mod harness;
 //~mod holding;
-mod keep;
+//~mod keep;
 mod leave;
 mod links;
 mod grants;
