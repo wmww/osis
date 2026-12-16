@@ -91,6 +91,26 @@ fn a_path_no_grant_joins_shows_nothing() {
     assert!(w.nodes[0].engine.use_ends(&u, &m).is_empty());
 }
 
+// Ended use: nor one whose grants stood each at its time and never at once. Node 1, out of `M`, grants it a role on a
+// thing of its own and signs along it: what it was shown would reach to its own stamp, past its end.
+#[test]
+fn one_out_of_an_actor_signs_along_it_for_nothing() {
+    let mut w = World::new(3);
+    w.make(&["M", "u"]);
+    w.given(&[("M", "#1", Read), ("u", "#1", Admin), ("u", "#2", Read)]);
+    let (m, u) = (w.things["M"], w.things["u"]);
+    w.removes(0, "M", "#1");
+    w.tell();
+    w.grants(1, "u", "M", Sync);
+    let c = w.nodes[1].engine.commit_hostile(Mutation::statement(u, osis_commit::Path { purge: 0, things: vec![m], direct: 0 })).unwrap().unwrap();
+    w.tell();
+    // which no honest node hands on
+    let shown = w.nodes[1].engine.shown(None, &[c].into()).unwrap();
+    w.nodes[0].engine.take_shown(&shown).unwrap();
+    assert!(w.nodes[0].engine.header(&c).is_some() && !w.shows(0, "u", "M"));
+    assert_eq!(w.nodes[0].engine.use_ends(&u, &m), BTreeSet::new());
+}
+
 // What it costs an actor with many things: one statement a thing and no more, and a change inside the actor judges
 // again no thing it has.
 #[test]
