@@ -91,7 +91,7 @@ impl Played {
         b.iter().flat_map(|b| b.header.aspects.iter().map(|a| a.tid)).collect()
     }
 
-    fn name(&self, t: &Tid) -> String {
+    pub fn name(&self, t: &Tid) -> String {
         let things = self.things.iter().map(|(n, t)| (n.clone(), t));
         let people = self.people.iter().map(|(w, t)| (format!("{w:?}"), t));
         things.chain(people).find(|x| x.1 == t).map_or_else(|| format!("{t:?}"), |x| x.0)
@@ -165,12 +165,22 @@ impl<'a> Node<'a> {
         held.into_iter().filter_map(|(_, c)| e.package(&c).unwrap()).collect()
     }
 
-    /// Hands over `source`'s commits in this order. A thing newly held, or held again, is fetched from the start.
+    /// Hands over `source`'s commits in this order. A thing that comes to be held is fetched from
+    /// the start: what came of it before was let go.
     fn give(&mut self, order: &[usize]) {
         for &i in order {
+            let mut held = self.holds();
             self.hand(i);
+            // a strong asks for the record of what it names, which a thing is held from
+            let mut anew = osis_commit::CommitBlob::decode(&self.source[i].bytes).is_ok_and(|b| b.header.aspects.iter().any(|a| a.ak == ct::HOLDS.name()));
             let mut rounds = 0;
-            while !std::mem::take(&mut self.peer.pulled_anew).is_empty() {
+            loop {
+                let now = self.holds();
+                anew |= !std::mem::take(&mut self.peer.pulled_anew).is_empty() || !now.is_subset(&held);
+                held = now;
+                if !std::mem::take(&mut anew) {
+                    break;
+                }
                 rounds += 1;
                 assert!(rounds <= self.source.len() + 1, "still fetching things from the start");
                 for j in 0..self.source.len() {
@@ -180,6 +190,11 @@ impl<'a> Node<'a> {
                 }
             }
         }
+    }
+
+    /// The history's things this node holds.
+    fn holds(&self) -> BTreeSet<Tid> {
+        self.of.things.values().filter(|t| self.peer.engine.closure_holds(t)).copied().collect()
     }
 
     fn hand(&mut self, i: usize) {
@@ -256,7 +271,9 @@ impl<'a> Node<'a> {
             if !matches!(read, Ok(None)) {
                 out.insert(format!("{at} read"), format!("{read:?}"));
             }
-            if !a.as_str().starts_with("t:") {
+            // where no history is kept, a current write is listed until it is compacted
+            // (issues/purge-history-expiry.md)
+            if !a.as_str().starts_with("t:") || !self.of.keeps.contains(&t) {
                 continue;
             }
             let mut listed = Vec::new();
@@ -286,8 +303,8 @@ impl<'a> Node<'a> {
             }
         }
         for (c, why) in e.pending() {
-            // a commit on things this node does not hold waits for nothing it would show
-            if !self.of.touches(&c).iter().any(|t| e.closure_holds(t)) {
+            // a commit on a thing this node does not hold, or that is destroyed, waits for nothing it would show
+            if !self.of.touches(&c).iter().any(|t| e.closure_holds(t) && !e.destroyed(t)) {
                 continue;
             }
             out.insert(format!("{} waits", named(&c)), format!("{why:?}"));
@@ -327,6 +344,24 @@ impl<'a> Node<'a> {
     pub fn value(&mut self, t: &str, a: &str) -> Option<Value> {
         let t = self.thing(t);
         self.peer.engine.get(&t, &ak(a)).unwrap()
+    }
+
+    /// What the set of `THING` holds.
+    pub fn tags(&mut self) -> Vec<String> {
+        match self.value(THING, TAG_SET) {
+            Some(Value::Set(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).collect::<BTreeSet<_>>().into_iter().collect(),
+            None => Vec::new(),
+            x => panic!("{x:?}"),
+        }
+    }
+
+    /// The text of `THING`.
+    pub fn text(&mut self) -> String {
+        match self.value(THING, WORDS) {
+            Some(Value::Str(v)) => v.to_string(),
+            None => String::new(),
+            x => panic!("{x:?}"),
+        }
     }
 
     /// Whether the history of the aspect `v` was written to lists it.

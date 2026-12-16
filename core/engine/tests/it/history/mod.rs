@@ -14,6 +14,7 @@
 
 mod node;
 mod pairs;
+mod removals;
 mod rules;
 
 use crate::common::*;
@@ -23,7 +24,7 @@ use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::flows::Lowering;
 use osis_engine::local_peer::{LocalPeer, Package, Peer};
 use osis_engine::{Error, Mutation};
-use osis_schema::History;
+use osis_schema::{Aspect, History};
 use osis_schema::core_types::{self as ct, RetentionEntry, RetentionSetting};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +38,13 @@ pub const DAY: u64 = 24 * HOUR;
 pub const THING: &str = "the thing";
 
 const REGISTER: &str = "t:reg.0";
+const TAG_SET: &str = "t:tags.0";
+const ITEMS: &str = "t:map.0";
+const WORDS: &str = "t:text.0";
 const SIGNAL: &str = "t:sig~0";
+
+/// The aspects written by their schema, as an app does.
+const TYPED: [&Aspect<Value>; 4] = [&REG, &TAGS, &MAP, &TEXT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Who {
@@ -118,37 +125,37 @@ impl Who {
 
     /// Adds `v` to the set.
     pub fn adds(self, v: &str) -> Step {
-        self.write("t:tags.0", Some(v), vec![], Op::Add(s(v)))
+        self.write(TAG_SET, Some(v), vec![], Op::Add(s(v)))
     }
 
     /// Removes `v` from the set.
     pub fn drops(self, v: &str) -> Step {
-        self.write("t:tags.0", None, vec![], Op::Remove(s(v)))
+        self.write(TAG_SET, None, vec![], Op::Remove(s(v)))
     }
 
     /// Puts an entry `k`, named `v`, in the map of items.
     pub fn puts(self, k: &str, v: &str) -> Step {
-        self.write("t:map.0", Some(v), vec![key(k)], Op::Set(item(v, 1)))
+        self.write(ITEMS, Some(v), vec![key(k)], Op::Set(item(v, 1)))
     }
 
     /// Writes inside entry `k` of the map of items, whoever put it.
     pub fn counts(self, k: &str, n: i64) -> Step {
-        self.write("t:map.0", None, vec![key(k), PathSeg::Field(1)], Op::Set(Value::Int(n)))
+        self.write(ITEMS, None, vec![key(k), PathSeg::Field(1)], Op::Set(Value::Int(n)))
     }
 
     /// Removes entry `k` of the map of items.
     pub fn takes_out(self, k: &str) -> Step {
-        self.write("t:map.0", None, vec![], Op::Remove(s(k)))
+        self.write(ITEMS, None, vec![], Op::Remove(s(k)))
     }
 
     /// Types `v` into the text at `at`.
     pub fn types(self, at: usize, v: &str) -> Step {
-        self.write("t:text.0", Some(v), vec![], Op::Insert { at, items: vec![s(v)] })
+        self.write(WORDS, Some(v), vec![], Op::Insert { at, items: vec![s(v)] })
     }
 
     /// Deletes `len` characters of the text at `at`.
     pub fn deletes(self, at: usize, len: usize) -> Step {
-        self.write("t:text.0", None, vec![], Op::Delete { at, len })
+        self.write(WORDS, None, vec![], Op::Delete { at, len })
     }
 
     /// Fires the signal.
@@ -274,6 +281,8 @@ pub struct Played {
     people: BTreeMap<Who, Tid>,
     values: BTreeMap<String, Named>,
     now: Time,
+    /// The things whose setting keeps history at the end.
+    keeps: BTreeSet<Tid>,
     /// A reader of the thing, holding what it held before the history.
     reader: std::cell::RefCell<Peer>,
     /// The steps refused where the history allowed it (`play_allowing`).
@@ -337,7 +346,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
         given: vec![BTreeSet::new(); lp.peers.len()],
         apart: BTreeSet::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), now: T0, reader: reader.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), now: T0, keeps: BTreeSet::new(), reader: reader.into(), refused: Vec::new() },
     };
     for x in steps {
         // a step on a write that was refused is refused with it
@@ -392,7 +401,10 @@ impl Run {
                 let mut names = Vec::new();
                 for p in parts {
                     let (t, a) = (p.on.as_ref().map_or(t, |n| self.p.things[n]), ak(p.aspect));
-                    m.op(t, &a, p.op.clone())?;
+                    match TYPED.into_iter().find(|k| k.name() == a) {
+                        Some(k) => m.op(t, k, p.op.clone())?,
+                        None => m.op(t, &a, p.op.clone())?,
+                    };
                     if let Some(at) = expires {
                         m.expires(t, &a, at)?;
                     }
@@ -416,7 +428,9 @@ impl Run {
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), ..Default::default() })?;
-                e.commit(m)?.is_some()
+                let wrote = e.commit(m)?.is_some();
+                if entry.history.is_some() { self.p.keeps.insert(t) } else { self.p.keeps.remove(&t) };
+                wrote
             }
             What::Purge(v) => {
                 let n = self.p.values[v].clone();

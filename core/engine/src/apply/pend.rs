@@ -197,6 +197,12 @@ pub(crate) fn examining(tx: &mut Tx<'_>, id: &CommitId, copy: &osis_commit::Comm
     tx.core.applying.pend_seen.insert(*id, stands);
 }
 
+/// The verdict the examination of `id` running began on, taken before its stored copy goes, for
+/// what of the commit still waits once the rest applied (`apply::pend_aside`).
+pub(crate) fn began(tx: &mut Tx<'_>, id: &CommitId) -> Option<Stands> {
+    tx.core.applying.pend_seen.remove(id)
+}
+
 /// Records what an examination leaving `id` pending (or no longer) found: its verdict now
 /// (`Indexes::pend_found`), and what that awaits (`Indexes::awaits`). A record newly awaited is
 /// learned if loose and judged at the pass's end; so is a thing newly awaited to enter, which

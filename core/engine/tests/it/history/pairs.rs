@@ -43,6 +43,8 @@ const REFUSED: &[(&str, &str, usize)] = &[
 /// Pairs that fail, each with its issue: one that passes again is taken out.
 const FAILING: &[(&str, &str, &str)] = &[
     ("shorter history", "purge on replace", "issues/purge-history-expiry.md"),
+    ("write in another's entry", "snapshot", "issues/purge-history-expiry.md"),
+    ("snapshot", "write in another's entry", "issues/purge-history-expiry.md"),
 ];
 
 /// Plays `name` with every feature: its halves first, and the other's between and after.

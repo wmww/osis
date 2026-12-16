@@ -76,6 +76,8 @@ Two nodes holding the same commits list different history (engine `history::pair
 `A.keeps(HOUR), B.sets("one"), B.sets("two").purged_on_replace(), wait(2 * HOUR), B.sets("three")`.
 A node there all along dates "one" as replaced at "two", so it left history an hour ago. A node given the commits last made first drops "two" on arrival (a snapshot covers it), dates "one" as replaced at "three", and lists it for another hour. Cause (read): spec/history.md §1 judges replaced-at from the bodies held, and "two" is rightly held nowhere. With "two" expiring instead, nodes agree. Rule 3 needs r alike at both: the snapshot that covers "two" has to say when "two" replaced something, or `one` is dated by headers.
 
+Another, with history kept a day: `B.puts("k", "entry"), C.counts("k", 7), C.snapshots()`, then long after. B's put is half replaced: its history has ended and its name still shows. A node keeping the body lists it for good, one that dropped it as covered lists nothing (pairs write in another's entry + snapshot). This is "listed until compacted" (above) with a setting that keeps history; rule 3 gives it one answer.
+
 ## What falls away
 | | falls? | why |
 |---|---|---|

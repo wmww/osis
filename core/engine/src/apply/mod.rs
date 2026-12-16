@@ -1338,11 +1338,12 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     let out = match exam {
         Exam::Ready(mut parts) => {
             let w = parts.waiting.take();
+            let began = pend::began(tx, &id);
             unpend(tx, &id)?;
             apply_verified(tx, &blob, parts, origin, received)?;
             // what a part still waiting read of its boxes may be what opens what it waits for
             match w {
-                Some(w) => pend_aside(tx, &id, &blob, w)?,
+                Some(w) => pend_aside(tx, &id, &blob, w, began)?,
                 None if settled_boxes(tx, &id) => keys::forget_unchecked(tx, &id)?,
                 None => {}
             }
@@ -1433,8 +1434,9 @@ fn tell_parked(tx: &mut Tx<'_>, id: &CommitId, things: Vec<Tid>, peer: Option<Ti
 }
 
 /// Keeps the parts of applied commit `id` that wait alone pending under its ID, its verdict
-/// naming what each awaits (`pend`). `applied`: its blob.
-fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting) -> Result<()> {
+/// naming what each awaits (`pend`). `applied`: its blob. `began`: the verdict its examination
+/// began on (`pend::began`), so a part that applied moving what another waits for wakes it.
+fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting, began: Option<pend::Stands>) -> Result<()> {
     let mut rest = applied.clone();
     rest.parts = w.parts;
     rest.keys.extend(w.keys);
@@ -1443,6 +1445,9 @@ fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting) 
     crate::retention::pending_drops(tx, id, &mut rest, &h)?;
     if rest.parts.is_empty() {
         return Ok(());
+    }
+    if let Some(s) = began {
+        tx.core.applying.pend_seen.insert(*id, s);
     }
     if w.reason == Reason::Parked {
         return park(tx, id, &rest.encode(), rest.header.aspects.iter().map(|a| a.tid).collect(), Some(rest.header.author), Some(&rest.header));
@@ -1633,12 +1638,13 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
         }
         Exam::Ready(mut parts) => {
             let w = parts.waiting.take();
+            let began = pend::began(tx, id);
             unpend(tx, id)?;
             let ais = parts.ais();
             crate::retention::reopen_late(tx, id, &ais)?;
             atomic::join_late(tx, id, &merged, parts)?;
             match w {
-                Some(w) => pend_aside(tx, id, &merged, w)?,
+                Some(w) => pend_aside(tx, id, &merged, w, began)?,
                 None if settled_boxes(tx, id) => keys::forget_unchecked(tx, id)?,
                 None => {}
             }
