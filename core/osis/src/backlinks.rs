@@ -7,7 +7,8 @@ use crate::error::Result;
 use crate::handle::{Osis, ReadOnly};
 use crate::read::Reader;
 use crate::track::thing_key;
-use crate::watch::{Delivery, Filter, Subscription, Watch};
+use crate::port::codec::Form;
+use crate::watch::{Filter, Subscription, Watch};
 use osis_base::{Ak, RefKind, Tid};
 use crate::core::HOLDS;
 
@@ -136,32 +137,12 @@ impl Osis {
     /// otherwise after a change, whatever caused it; an error always. Fails `Network` when `tid`
     /// is at a node that cannot be reached now; a live watch hears a lost connection as an `Err`,
     /// and the page again once it is back.
-    pub fn on_backlinks_change(&self, tid: Tid, q: &BacklinkQuery, mut f: impl FnMut(&Osis, Result<BacklinkPage>) + Send + 'static) -> Result<Subscription> {
+    pub fn on_backlinks_change(&self, tid: Tid, q: &BacklinkQuery, f: impl FnMut(&Osis, Result<BacklinkPage>) + Send + 'static) -> Result<Subscription> {
         if let Some(at) = self.remote(tid, "on_backlinks_change")? {
-            return self.remote_backlinks_watch(&at, tid, q, f);
+            return self.remote_watch_whole(&at, (crate::port::filter::BACKLINKS, tid, q.clone()).to_wire(), f);
         }
         let q = q.clone();
-        let mut failed = None;
-        let sub = self.subscribe(watch(self, tid, q.aspect.as_ref()), true, |r| {
-            r.e.watch_references();
-            let mut last = match r.backlinks(tid, &q) {
-                Ok(p) => Some(p),
-                Err(e) => {
-                    failed = Some(e);
-                    None
-                }
-            };
-            let mut first = last.clone();
-            Box::new(move |db, d| match d {
-                Delivery::Initial => {
-                    if let Some(p) = first.take() {
-                        f(db, Ok(p));
-                    }
-                }
-                Delivery::Due => crate::watch::tell_new(&mut last, db.read_as().read(db, |r| r.backlinks(tid, &q)), |p| f(db, p)),
-                _ => {}
-            })
-        });
-        failed.map_or(Ok(sub), Err)
+        self.engine(|e| e.watch_references());
+        self.watch_whole(watch(self, tid, q.aspect.as_ref()), move |r| r.backlinks(tid, &q), f)
     }
 }

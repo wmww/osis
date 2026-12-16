@@ -454,7 +454,6 @@ pub(crate) fn commit_event(db: &Osis, a: &Address, d: Delivery) -> Option<Commit
 }
 
 impl Osis {
-
     /// Calls `f` for each commit that reads otherwise in `scope` (`writes`), one call per commit,
     /// with the commit as it reads then. Subscribe first, then read pages: nothing after the
     /// subscription is missed, and an event repeating what a page showed is harmless.
@@ -823,16 +822,11 @@ impl crate::handle::ReadOnly {
         // acting as a thing: of what it may read only
         let acting = self.acting;
         let shown = |e: &osis_engine::Engine, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
-        let things = |keep: &dyn Fn(&osis_engine::Engine, &Tid) -> bool| -> Result<Vec<(Tid, Ak)>> {
-            self.engine(|e| {
-                // an ephemeral aspect of a durable thing (a cursor) is in scope only when named
-                e.all_aspects().map(|v| v.into_iter().filter(|(t, a)| !a.ephemeral() && !a.signal() && keep(e, t) && shown(e, t)).collect::<Vec<(Tid, Ak)>>())
-            })
-            .map_err(Error::from)
-        };
-        Ok(match s {
-            Scope::Aspects(v) => self.engine(|e| v.iter().filter(|(t, a)| !a.signal() && shown(e, t)).cloned().collect()),
-            Scope::Thing(t) => things(&|_, x| x == t)?,
-        })
+        Ok(self.engine(|e| match s {
+            Scope::Aspects(v) => v.iter().filter(|(t, a)| !a.signal() && shown(e, t)).cloned().collect(),
+            Scope::Thing(t) if !shown(e, t) => Vec::new(),
+            // an ephemeral aspect of a durable thing (a cursor) is in scope only when named
+            Scope::Thing(t) => e.core.aspects_of(t).map(|(k, _)| k.clone()).filter(|(_, a)| !a.ephemeral() && !a.signal()).collect(),
+        }))
     }
 }

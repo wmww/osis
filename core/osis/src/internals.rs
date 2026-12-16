@@ -18,7 +18,7 @@ pub use osis_sync::trace as sync_trace;
 pub use osis_schema as schema;
 pub use osis_schema::core_types;
 pub use osis_store::{Fault, Faults};
-pub use crate::net::{Hold, ManualNet, Sent};
+pub use crate::manual_net::{Hold, ManualNet, Sent};
 
 /// Runs `f` on `db`'s engine: a harness reading what the engine holds (a commit's header).
 pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
@@ -236,7 +236,7 @@ pub struct Knobs {
     /// keeps it until it ends.
     pub driver_step: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// A test network in place of the transports: the node joins it and nothing else.
-    pub net: Option<crate::net::ManualNet>,
+    pub net: Option<ManualNet>,
     /// A thin client's scratch node (`sources::scratch`): it dials its node's socket.
     pub(crate) thin: bool,
     /// The node neither listens for other nodes nor finds them on the local network: it syncs

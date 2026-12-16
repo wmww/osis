@@ -473,6 +473,7 @@ pub mod internals;
 mod keep;
 mod keys;
 mod large;
+mod manual_net;
 mod net;
 mod port;
 mod forks;

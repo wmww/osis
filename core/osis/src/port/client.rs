@@ -20,7 +20,7 @@
 //! a caller blocked on it, so bounded by the callers), the live watches (each a `Subscription`
 //! the app holds; one dropped goes at its next Notify, with an Unsub).
 
-use super::codec::{Form, fixed, limit_of, list, outcome_from, result_of};
+use super::codec::{Form, limit_of, list, outcome_from, result_of};
 use super::method;
 use crate::error::{Error, Result};
 use crate::handle::{Locked, ReadOnly};
@@ -666,12 +666,12 @@ impl crate::Osis {
     /// A value watch at the node at `at`: `f` hears the value at `path` of `tid`'s `ak` once,
     /// then each time it reads otherwise (a lost connection as an `Err`, then the value again).
     pub(crate) fn remote_watch(&self, at: &Address, tid: Tid, ak: Ak, path: &Path, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::VALUE), tid.to_wire(), ak.to_wire(), path.to_wire()]);
+        let filter = (super::filter::VALUE, tid, ak.clone(), path.clone()).to_wire();
         let mut last = None;
         self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
             let (value, origin) = match got {
                 Pushed::Initial(v) => (Read::from_wire(v).and_then(|r| r), Origin::Initial),
-                Pushed::Delivery(v) => match fixed::<2>(v, "delivery").and_then(|[got, o]| Ok((Read::from_wire(got)?, Origin::from_wire(o)?))) {
+                Pushed::Delivery(v) => match Form::from_wire(v) {
                     Ok(x) => x,
                     Err(e) => (Err(e), Origin::Initial),
                 },
@@ -690,24 +690,20 @@ impl crate::Osis {
     /// `on_thing_change` at the node at `at`: each aspect once, then each change; a lost
     /// connection as an `Err` for each aspect it told, then each that reads otherwise once back.
     pub(crate) fn remote_thing_watch(&self, at: &Address, tid: Tid, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::THING), tid.to_wire()]);
+        let filter = (super::filter::THING, tid).to_wire();
         let mut last: BTreeMap<Ak, Option<crate::watch::Digest>> = BTreeMap::new();
         self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
             let told: Result<Vec<Told>> = match got {
                 // every aspect now; one told before and absent now is told absent
-                Pushed::Initial(v) => list(v, "aspects").and_then(|all| {
-                    let mut now = BTreeMap::new();
-                    for a in all {
-                        let [k, read] = fixed::<2>(a, "aspect")?;
-                        now.insert(Ak::from_wire(k)?, Read::from_wire(read)?);
-                    }
+                Pushed::Initial(v) => Vec::<(Ak, Read)>::from_wire(v).map(|all| {
+                    let mut now: BTreeMap<_, _> = all.into_iter().collect();
                     for k in last.keys() {
                         now.entry(k.clone()).or_insert(Ok(None));
                     }
-                    Ok(now.into_iter().map(|(k, v)| (k, v, Origin::Initial)).collect())
+                    now.into_iter().map(|(k, v)| (k, v, Origin::Initial)).collect()
                 }),
-                Pushed::Delivery(v) => fixed::<3>(v, "delivery").and_then(|[k, read, o]| Ok(vec![(Ak::from_wire(k)?, Read::from_wire(read)?, Origin::from_wire(o)?)])),
-                Pushed::TooLarge(source) => fixed::<2>(source, "source").and_then(|[k, n]| Ok(vec![(Ak::from_wire(k)?, Err(Error::TooLarge { limit: limit_of(&n) }), Origin::Initial)])),
+                Pushed::Delivery(v) => Told::from_wire(v).map(|t| vec![t]),
+                Pushed::TooLarge(source) => Form::from_wire(source).map(|(k, limit)| vec![(k, Err(Error::TooLarge { limit }), Origin::Initial)]),
                 Pushed::Failed(e) => Ok(last.keys().map(|k| (k.clone(), Err(e.clone()), Origin::Initial)).collect()),
             };
             let told = told.unwrap_or_else(|e| last.keys().map(|k| (k.clone(), Err(e.clone()), Origin::Initial)).collect());
@@ -717,33 +713,17 @@ impl crate::Osis {
         })
     }
 
-    /// `on_grants_change` at the node at `at`: the grants once, then each time they read
-    /// otherwise; a lost connection as an `Err`, then the grants again once back.
-    pub(crate) fn remote_grants_watch(&self, at: &Address, thing: Tid, mut f: impl FnMut(&crate::Osis, Result<crate::Grants>) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::GRANTS), thing.to_wire()]);
+    /// `watch_whole` at the node at `at`: what `filter` watches once, then each time it reads
+    /// otherwise; a lost connection as an `Err`, then the answer again once back.
+    pub(crate) fn remote_watch_whole<R: Form + PartialEq + Clone + Send + 'static>(&self, at: &Address, filter: Value, mut f: impl FnMut(&crate::Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
         let mut last = None;
         self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
             let now = match got {
-                Pushed::Initial(v) | Pushed::Delivery(v) => crate::Grants::from_wire(v),
+                Pushed::Initial(v) | Pushed::Delivery(v) => R::from_wire(v),
                 Pushed::TooLarge(source) => Err(Error::TooLarge { limit: limit_of(&source) }),
                 Pushed::Failed(e) => Err(e),
             };
-            crate::watch::tell_new(&mut last, now, |g| f(db, g));
-        })
-    }
-
-    /// `on_backlinks_change` at the node at `at`: the page once, then each time it reads
-    /// otherwise; a lost connection as an `Err`, then the page again once back.
-    pub(crate) fn remote_backlinks_watch(&self, at: &Address, tid: Tid, q: &crate::BacklinkQuery, mut f: impl FnMut(&crate::Osis, Result<crate::BacklinkPage>) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::BACKLINKS), tid.to_wire(), q.to_wire()]);
-        let mut last = None;
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
-            let now = match got {
-                Pushed::Initial(v) | Pushed::Delivery(v) => crate::BacklinkPage::from_wire(v),
-                Pushed::TooLarge(source) => Err(Error::TooLarge { limit: limit_of(&source) }),
-                Pushed::Failed(e) => Err(e),
-            };
-            crate::watch::tell_new(&mut last, now, |p| f(db, p));
+            crate::watch::tell_new(&mut last, now, |x| f(db, x));
         })
     }
 
@@ -752,7 +732,7 @@ impl crate::Osis {
     /// `NotConnected`; nothing fails.
     pub(crate) fn remote_status_watch(&self, mut f: impl FnMut(&crate::Osis, Status) + Send + 'static) -> Result<Subscription> {
         let all = self.remote_addrs();
-        let filter = Value::List(vec![Value::uint(super::filter::STATUS)]);
+        let filter = (super::filter::STATUS,).to_wire();
         let mut each: Vec<(Address, Status)> = Vec::new();
         let mut last: Option<Status> = None;
         self.remote_sub(&all, filter, false, move |db, from, got| {
@@ -823,7 +803,7 @@ impl ReadOnly {
     /// outcome once the node has it. A connection lost first is `Network`; what was done at the
     /// node stays done, and nothing is sent again.
     pub(crate) fn remote_wait<A: Form, R: Form>(&self, at: &Address, method: u64, args: A) -> Result<RemoteWait<R>> {
-        let filter = Value::List(vec![Value::uint(super::filter::WAIT), Value::uint(method), args.to_wire()]);
+        let filter = (super::filter::WAIT, method, args.to_wire()).to_wire();
         let (tx, rx) = tokio::sync::oneshot::channel();
         let local = on_addr(self, at, |cx, r| {
             cx.usable(r)?;
@@ -843,7 +823,7 @@ impl crate::Osis {
     /// node tells it; a lost connection and its coming back, a resubscription and a commit too
     /// large to push are `Reread`; a node refusing the subscription again ends it.
     pub(crate) fn remote_commits_watch(&self, at: &Address, a: &crate::commits::Address, mut f: crate::watch::CallbackOf<crate::CommitEvent>) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::COMMITS), a.to_wire()]);
+        let filter = (super::filter::COMMITS, a.clone()).to_wire();
         let mut first = true;
         self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
             let e = match got {

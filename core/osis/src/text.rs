@@ -201,7 +201,7 @@ fn arm(db: &Osis, s: Weak<Session>, d: std::time::Duration) -> bool {
 pub struct TextSession {
     db: Osis,
     s: Arc<Session>,
-    _sub: Option<Subscription>,
+    sub: Option<Subscription>,
 }
 
 impl std::fmt::Debug for TextSession {
@@ -245,7 +245,11 @@ fn save_held(db: &Osis, s: &Session) -> Result<(Option<Commit>, String)> {
 
 /// The field's text: an absent one reads empty; `None` for another type or a failed read.
 fn read(db: &Osis, b: &Bind) -> Option<String> {
-    match db.read_local(|r| r.get_path(b.tid, &b.key, &b.path)) {
+    text_of(db.read_local(|r| r.get_path(b.tid, &b.key, &b.path)))
+}
+
+fn text_of(v: Result<Option<Value>>) -> Option<String> {
+    match v {
         Ok(Some(Value::Str(x))) => Some(x),
         Ok(None) => Some(String::new()),
         _ => None,
@@ -319,12 +323,7 @@ impl<K: ValueKey> PathRef<'_, '_, K> {
         // so no write falls between.
         let read = crate::watch::ReadAt::new(|_| Ok(None));
         let sub = db.subscribe(Filter::Aspect(tid, key.ak.clone(), read), false, move |r| {
-            let now = match r.get_path(tid, &key, path) {
-                Ok(Some(Value::Str(x))) => Some(x),
-                Ok(None) => Some(String::new()),
-                _ => None,
-            };
-            if let Some(x) = now {
+            if let Some(x) = text_of(r.get_path(tid, &key, path)) {
                 let mut st = lock(&s2.st);
                 st.base = x.clone();
                 st.buf = x;
@@ -335,7 +334,7 @@ impl<K: ValueKey> PathRef<'_, '_, K> {
                 }
             })
         });
-        Ok(TextSession { db: db.clone(), s, _sub: Some(sub) })
+        Ok(TextSession { db: db.clone(), s, sub: Some(sub) })
     }
 }
 
@@ -392,7 +391,7 @@ impl TextSession {
 
 impl Drop for TextSession {
     fn drop(&mut self) {
-        self._sub = None;
+        self.sub = None;
         if let Err(e) = self.commit() {
             uncommitted(&self.db, self.s.b.tid, &e);
         }

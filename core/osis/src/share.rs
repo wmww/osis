@@ -212,18 +212,6 @@ impl Link {
     }
 }
 
-/// A text form `prefix` + base64url(CBOR of `v`).
-fn packed(prefix: &str, v: &Value) -> String {
-    format!("{prefix}{}", osis_base::base64url::encode(&osis_base::cbor::encode(v)))
-}
-
-/// What `packed` packed, or `Invalid` naming `what`.
-fn unpacked(s: &str, prefix: &str, what: &str) -> Result<Value> {
-    let bad = || Error::Invalid(format!("malformed {what}"));
-    let b = s.trim().strip_prefix(prefix).and_then(osis_base::base64url::decode).ok_or_else(bad)?;
-    osis_base::cbor::decode(&b, &osis_base::cbor::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, b.len())).map_err(|_| bad())
-}
-
 /// A thing's public keys (`Osis::keys`), shown by hand to a node that reads nothing the thing
 /// holds a role on: it grants the thing a role by them (`Osis::grant_keys`). No secret. Text
 /// form `osis://keys/...`.
@@ -245,7 +233,8 @@ impl Keys {
 impl std::fmt::Display for Keys {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [commits, records] = self.certs.to_values();
-        f.write_str(&packed(KEYS, &Value::List(vec![Value::bytes(self.thing.as_bytes()), commits, records])))
+        let v = Value::List(vec![Value::bytes(self.thing.as_bytes()), commits, records]);
+        write!(f, "{KEYS}{}", osis_base::base64url::encode(&osis_base::cbor::encode(&v)))
     }
 }
 
@@ -253,7 +242,9 @@ impl std::str::FromStr for Keys {
     type Err = Error;
     fn from_str(s: &str) -> Result<Keys> {
         let bad = || Error::Invalid("malformed keys".into());
-        let Value::List(v) = unpacked(s, KEYS, "keys")? else { return Err(bad()) };
+        let b = s.trim().strip_prefix(KEYS).and_then(osis_base::base64url::decode).ok_or_else(bad)?;
+        let limits = osis_base::cbor::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, b.len());
+        let Value::List(v) = osis_base::cbor::decode(&b, &limits).map_err(|_| bad())? else { return Err(bad()) };
         let [thing, commits, records] = v.as_slice() else { return Err(bad()) };
         let thing = thing.as_array().map(Tid::from_bytes).ok_or_else(bad)?;
         let certs = osis_blob::Certificates::from_values(commits, records, usize::MAX).map_err(|_| bad())?;
@@ -782,7 +773,7 @@ impl Osis {
             osis_blob::Link::Locator(_) => None,
         };
         Ok(self.waiting(move |db| {
-            if k.is_none() && let Some(e) = redeem_started(db, &link, joiner, &mut started, "link") {
+            if k.is_none() && let Some(e) = redeem_started(db, &link, joiner, &mut started) {
                 return Some(e);
             }
             let reached = db.locked(|l| {
@@ -793,7 +784,7 @@ impl Osis {
             if reached {
                 return Some(Ok(target));
             }
-            redeem_started(db, &link, joiner, &mut started, "link").or_else(|| redeem_over(db, &link, "link"))
+            redeem_started(db, &link, joiner, &mut started).or_else(|| redeem_over(db, &link))
         }))
     }
 
@@ -805,29 +796,16 @@ impl Osis {
         if let Some(at) = self.process_at("links")? {
             return self.forward(&at, crate::port::method::LINKS, ());
         }
-        self.live_links()
+        self.engine(|e| {
+            let held = e.held_links()?.to_vec();
+            Ok(held.into_iter().filter_map(|h| e.roster(&h.k).get(&h.l).map(|g| LinkInfo { id: LinkId(h.k), target: h.target, role: g.role, until: g.until, single_use: h.single_use })).collect())
+        })
     }
 
-    fn live_links(&self) -> Result<Vec<LinkInfo>> {
-        Ok(self
-            .held_links()?
-            .into_iter()
-            .filter_map(|h| {
-                let e = self.engine(|e| e.roster(&h.k).get(&h.l).copied())?;
-                Some(LinkInfo { id: LinkId(h.k), target: h.target, role: e.role, until: e.until, single_use: h.single_use })
-            })
-            .collect())
-    }
-
-    /// The links whose seed this node holds: on a thing minted with K's mint admin S as admin,
-    /// so held by S's readers alone (spec/links.md §1 Link).
-    fn held_links(&self) -> Result<Vec<flows::HeldLink>> {
-        Ok(self.engine(|e| e.held_links())?.to_vec())
-    }
-
-    /// The key L of link's thing `k` while its link works (`held_links`: its seed goes with its end).
+    /// The key L of link's thing `k` while its link works (`Engine::held_links`: its seed goes with
+    /// its end).
     fn link_key(&self, k: Tid) -> Result<Option<Tid>> {
-        Ok(self.held_links()?.iter().find(|h| h.k == k).map(|h| h.l))
+        Ok(self.engine(|e| e.held_links().map(|l| l.iter().find(|h| h.k == k).map(|h| h.l)))?)
     }
 
     /// Whether `k` is the thing of a link to `target` this node may end, working or ended: its record
@@ -876,10 +854,9 @@ fn retain_only_on_removal(role: Option<Role>, o: SetRoleOpts) -> Result<()> {
     Ok(())
 }
 
-
 /// Starts redeeming `link` for `joiner` on a redeem's first check: an error when the node can never
 /// redeem it.
-fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &mut bool, what: &str) -> Option<Result<R>> {
+fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &mut bool) -> Option<Result<R>> {
     if std::mem::replace(started, true) {
         return None;
     }
@@ -889,7 +866,7 @@ fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &m
         w
     });
     match w {
-        osis_sync::types::Waiting::Never(why) => Some(Err(Error::Invalid(format!("{what}: {why}")))),
+        osis_sync::types::Waiting::Never(why) => Some(Err(Error::Invalid(format!("link: {why}")))),
         _ => None,
     }
 }
@@ -897,7 +874,7 @@ fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &m
 /// A redeem with no role on its target yet whose node stopped
 /// redeeming the link: it ended (`Invalid`), or the sharer never answered within the node's
 /// follow time (`Network`, `osis_sync::Policy::follow_link_ms`). `None` while it is redeemed.
-fn redeem_over<R>(db: &Osis, link: &osis_blob::Link, what: &str) -> Option<Result<R>> {
+fn redeem_over<R>(db: &Osis, link: &osis_blob::Link) -> Option<Result<R>> {
     let k = match link {
         osis_blob::Link::Share(l) => l.k,
         osis_blob::Link::Locator(l) => l.target,
@@ -910,8 +887,8 @@ fn redeem_over<R>(db: &Osis, link: &osis_blob::Link, what: &str) -> Option<Resul
         osis_blob::Link::Locator(_) => false,
     };
     Some(Err(if ended {
-        Error::Invalid(format!("{what}: the link has ended"))
+        Error::Invalid("link: the link has ended".into())
     } else {
-        Error::Network(format!("{what}: no holder answered"))
+        Error::Network("link: no holder answered".into())
     }))
 }

@@ -365,40 +365,31 @@ pub enum Flow {
     Push,
 }
 
+/// Each request kind and the kind that answers it, beside Error (spec/wire.md §11.2).
+const REQUESTS: [(u64, u64); 18] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (32, 33), (34, 35), (36, 39), (37, 39), (40, 39), (41, 42), (47, 48), (49, 50), (53, 1), (54, 1)];
+const PUSHES: [u64; 5] = [29, 43, 44, 51, 52];
+
 /// The flow of a kind version 1 knows, `None` for any other.
 pub fn flow(kind: u64) -> Option<Flow> {
-    Some(match kind {
-        2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 40 | 41 | 47 | 49 | 53 | 54 => Flow::Request,
-        0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 => Flow::Reply,
-        29 | 43 | 44 | 51 | 52 => Flow::Push,
-        _ => return None,
-    })
+    if REQUESTS.iter().any(|(q, _)| *q == kind) {
+        Some(Flow::Request)
+    } else if PUSHES.contains(&kind) {
+        Some(Flow::Push)
+    } else {
+        (kind == 0 || REQUESTS.iter().any(|(_, a)| *a == kind)).then_some(Flow::Reply)
+    }
 }
 
 /// Whether a message of kind `reply` answers a request of kind `request` (spec/wire.md §11.2):
 /// an Error answers any request; any other reply kind only its own requests.
 pub fn answers(request: u64, reply: u64) -> bool {
-    reply == 0
-        || match request {
-            2 => reply == 3,
-            28 | 30 | 53 | 54 => reply == 1,
-            14 => reply == 11,
-            19 => reply == 20,
-            24 | 25 | 27 => reply == 26,
-            32 => reply == 33,
-            34 => reply == 35,
-            36 | 37 | 40 => reply == 39,
-            41 => reply == 42,
-            47 => reply == 48,
-            49 => reply == 50,
-            _ => false,
-        }
+    reply == 0 || REQUESTS.contains(&(request, reply))
 }
 
 /// Kinds whose id has its top bit set: the shared set's and the stream's requests and their
 /// answers, Fetch and FetchReply among them (spec/wire.md §11.2 Shared-set request ids).
 pub fn top_bit_kind(kind: u64) -> bool {
-    matches!(kind, 19 | 20 | 36..=42 | 47 | 48 | 55)
+    matches!(kind, 19 | 20 | 36 | 37 | 39..=42 | 47 | 48)
 }
 
 /// A frame body that is not a valid message: its kind and request id when readable (`read`;

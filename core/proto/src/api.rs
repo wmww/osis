@@ -37,7 +37,7 @@ impl Outcome {
         }
     }
 
-    pub(crate) fn from_value(v: Value) -> Result<Outcome, Error> {
+    pub fn from_value(v: Value) -> Result<Outcome, Error> {
         let mut f = Fields::at_most(v, usize::MAX, "reply outcome")?;
         Ok(match f.uint()? {
             0 => {

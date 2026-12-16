@@ -9,6 +9,7 @@ use crate::commit_id::{CommitId, CommitPos};
 use osis_base::{Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note};
 use osis_schema::{AspectKey, ValueKey};
+use crate::port::codec::Form;
 use crate::track::{thing, thing_key};
 use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
 use std::collections::BTreeMap;
@@ -602,19 +603,31 @@ impl Osis {
     /// Calls `f` with `grants(thing)` now (through the dispatcher) and on every change. Fails
     /// `Network` when `thing` is at a node that cannot be reached now; a live watch hears a lost
     /// connection as an `Err`, and the grants again once it is back.
-    pub fn on_grants_change(&self, thing: Tid, mut f: impl FnMut(&Osis, Result<Grants>) + Send + 'static) -> Result<Subscription> {
+    pub fn on_grants_change(&self, thing: Tid, f: impl FnMut(&Osis, Result<Grants>) + Send + 'static) -> Result<Subscription> {
         if let Some(at) = self.remote(thing, "on_grants_change")? {
-            return self.remote_grants_watch(&at, thing, f);
+            return self.remote_watch_whole(&at, (crate::port::filter::GRANTS, thing).to_wire(), f);
         }
-        Ok(self.subscribe(Filter::Grants(thing), true, move |r| {
-            let first = r.grants(thing);
-            let mut last = Some(first.clone());
+        self.watch_whole(Filter::Grants(thing), move |r| Ok(r.grants(thing)), f)
+    }
+
+    /// Calls `f` with what `read` reads now (through the dispatcher), then at each event `filter`
+    /// hears that leaves it reading otherwise; an error always. Fails as the first read does.
+    pub(crate) fn watch_whole<R: PartialEq + Clone + Send + 'static>(&self, filter: Filter, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + 'static, mut f: impl FnMut(&Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
+        let mut failed = None;
+        let sub = self.subscribe(filter, true, |r| {
+            let mut last = read(r).map_err(|e| failed = Some(e)).ok();
+            let mut first = last.clone();
             Box::new(move |db, d| match d {
-                Delivery::Initial => f(db, Ok(first.clone())),
-                Delivery::Grants | Delivery::Due => crate::watch::tell_new(&mut last, db.grants(thing), |g| f(db, g)),
+                Delivery::Initial => {
+                    if let Some(x) = first.take() {
+                        f(db, Ok(x));
+                    }
+                }
+                Delivery::Grants | Delivery::Due => crate::watch::tell_new(&mut last, db.read_as().read(db, |r| read(r)), |x| f(db, x)),
                 _ => {}
             })
-        }))
+        });
+        failed.map_or(Ok(sub), Err)
     }
 }
 

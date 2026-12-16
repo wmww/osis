@@ -9,7 +9,7 @@ use crate::watch::{Dispatch, Dispatcher, Msg, lock};
 use osis_base::{Clock, SystemClock, Tid};
 use osis_crypto::{OsRng, SeededRng};
 use osis_engine::{Engine, Event};
-use osis_schema::Schema;
+use osis_schema::{Schema, core_types as ct};
 use osis_store::{MemoryBackend, MemoryRoot};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -51,7 +51,7 @@ pub enum Store {
 }
 
 /// How a node with a store of its own runs (`Osis::create`, `open`, `pair`).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Config {
     /// How this handle behaves, as a thin client's does.
     pub app: AppConfig,
@@ -65,30 +65,19 @@ pub struct Config {
     pub lan: crate::Lan,
 }
 
-impl Default for Config {
-    fn default() -> Config {
-        Config { app: AppConfig::default(), runtime: Runtime::None, dial: Vec::new(), lan: crate::Lan::default() }
-    }
-}
-
 impl Config {
-    /// Whether a node made with this config reaches other nodes (it has a runtime): without,
-    /// `dial` is `Invalid`.
-    fn online(&self) -> bool {
-        !matches!(self.runtime, Runtime::None) || self.app.internals.net.is_some()
-    }
-
     /// `Invalid` for what would silently do nothing: nodes to dial with no runtime to reach them,
     /// LAN targets with nothing to announce (no runtime) or naming no place.
-    pub(crate) fn check(&self) -> Result<()> {
-        if !self.dial.is_empty() && !self.online() {
+    fn check(&self) -> Result<()> {
+        let offline = matches!(self.runtime, Runtime::None);
+        if !self.dial.is_empty() && offline && self.app.internals.net.is_none() {
             return Err(Error::Invalid("Config.dial with Runtime::None: nothing would sync; set Config.runtime".into()));
         }
         if let crate::Lan::On { also_announce_to } = &self.lan {
             if let Some(a) = also_announce_to.iter().find(|a| a.ip().is_unspecified() || a.port() == 0) {
                 return Err(Error::Invalid(format!("LAN announcement target {a}: needs an address and a port")));
             }
-            if !also_announce_to.is_empty() && matches!(self.runtime, Runtime::None) {
+            if !also_announce_to.is_empty() && offline {
                 return Err(Error::Invalid("LAN announcement targets with no runtime: nothing would announce".into()));
             }
         }
@@ -350,16 +339,6 @@ impl std::ops::Deref for Osis {
 /// let _ = r.now();
 /// ```
 ///
-/// creating the profile:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.profile();
-/// ```
-///
 /// escalating to a full handle:
 /// ```compile_fail,E0599
 /// # use osis::internals::checks::N;
@@ -520,38 +499,12 @@ fn clock(cfg: &Config) -> Arc<dyn Clock> {
     cfg.app.internals.clock.clone().unwrap_or_else(|| Arc::new(SystemClock))
 }
 
-fn engine_cfg() -> osis_engine::Config {
-    osis_engine::Config::default()
-}
-
-/// A new store's engine, from the first commit on (it sees every event), and sync's store.
-pub(crate) struct Fresh {
-    pub engine: Engine,
-    pub clock: Arc<dyn Clock>,
-    pub sync: osis_sync::Store,
-}
-
-/// A new store's engine.
-pub(crate) fn fresh_engine(store: &Store, cfg: &Config) -> Result<Fresh> {
-    let (b, r) = parts(store, false)?;
-    let clock = clock(cfg);
-    let sync = sync_store(store, cfg, 0)?;
-    let mut engine = Engine::create(b, r, sync.cipher(), engine_cfg(), clock.clone(), rng(cfg, 0))?;
-    // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
-    let node = engine.tid();
-    let keep = osis_schema::History::Keep { until: None, after: Some(NOTIFICATION_KEEP_MS) };
-    let mut m = osis_engine::Mutation::new();
-    m.set(node, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(osis_schema::core_types::NOTIFICATION.name(), keep))?;
-    engine.write(m)?;
-    Ok(Fresh { engine, clock, sync })
-}
-
 /// The app record holding this node's dialable secret.
 const NODE_KEY: &str = "sync/node-key";
 /// The app record present while a session is open: written at open, removed by a clean close
 /// (notes/notifications.md, Failed store).
 const SESSION: &str = "session";
-/// How long the node thing keeps a notification, written at first start (`fresh_engine`): long
+/// How long the node thing keeps a notification, written at first start (`Osis::create`): long
 /// enough to read what happened while no app ran. At 0 none is kept (notifications off), at
 /// infinity they grow with the node's life.
 const NOTIFICATION_KEEP_MS: u64 = 30 * 24 * 3_600_000;
@@ -573,16 +526,19 @@ pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::RngCore
     Ok(osis_transport::StaticSecret::from_bytes(b))
 }
 
-/// Sync's config from the handle's.
-pub(crate) fn sync_config(cfg: &Config, key: [u8; 32]) -> osis_sync::SyncConfig {
-    osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(key)), dial: cfg.dial.iter().map(|a| a.0.clone()).collect(), ..Default::default() }
-}
-
 impl Osis {
     /// Creates a node: a new store, with the node's own thing (`node()`), which it writes as.
     pub fn create(store: Store, cfg: Config) -> Result<Osis> {
         cfg.check()?;
-        let Fresh { engine, clock, sync } = fresh_engine(&store, &cfg)?;
+        let (b, r) = parts(&store, false)?;
+        let clock = clock(&cfg);
+        let sync = sync_store(&store, &cfg, 0)?;
+        let mut engine = Engine::create(b, r, sync.cipher(), osis_engine::Config::default(), clock.clone(), rng(&cfg, 0))?;
+        // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
+        let keep = osis_schema::History::Keep { until: None, after: Some(NOTIFICATION_KEEP_MS) };
+        let mut m = osis_engine::Mutation::new();
+        m.set(engine.tid(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
+        engine.write(m)?;
         Osis::start(engine, sync, clock, store, &cfg, 0)
     }
 
@@ -593,31 +549,31 @@ impl Osis {
         let clock = clock(&cfg);
         let salt = open_salt(&store, &cfg)?;
         let sync = sync_store(&store, &cfg, salt)?;
-        let e = Engine::open(b, r, sync.cipher(), engine_cfg(), clock.clone(), rng(&cfg, salt))?;
+        let e = Engine::open(b, r, sync.cipher(), osis_engine::Config::default(), clock.clone(), rng(&cfg, salt))?;
         Osis::start(e, sync, clock, store, &cfg, salt)
     }
 
-    pub(crate) fn start(mut engine: Engine, sync: osis_sync::Store, clock: Arc<dyn Clock>, store: Store, cfg: &Config, salt: u64) -> Result<Osis> {
+    fn start(mut engine: Engine, sync: osis_sync::Store, clock: Arc<dyn Clock>, store: Store, cfg: &Config, salt: u64) -> Result<Osis> {
         // store files open to group or others: tightened where possible (best effort), else
         // reported
         if let Store::Dir(p) = &store {
             for f in [p.clone(), p.join("db.redb"), p.join("root"), p.join("blobs.redb"), p.join("blobs.root")] {
                 if let Some(why) = osis_store::restrict_to_owner(&f) {
-                    engine.notify(osis_engine::Note::store(osis_schema::core_types::StoreReport::Readable, why));
+                    engine.notify(osis_engine::Note::store(ct::StoreReport::Readable, why));
                 }
             }
         }
         // a session left open: the last one ended without closing
         if engine.app_record(SESSION)?.is_some() {
-            engine.notify(osis_engine::Note::store(osis_schema::core_types::StoreReport::Unclosed, ""));
+            engine.notify(osis_engine::Note::store(ct::StoreReport::Unclosed, ""));
         }
         engine.set_app_record(SESSION, &[])?;
         let node = engine.tid();
         let events = engine.subscribe();
         let secret = node_secret(&mut engine, cfg, salt)?;
-        let key = secret.public_key();
+        let config = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(secret.public_key())), dial: cfg.dial.iter().map(|a| a.0.clone()).collect(), ..Default::default() };
         #[cfg_attr(not(debug_assertions), allow(unused_mut))]
-        let mut sync = osis_sync::Node::open(engine, sync, sync_config(cfg, key), rng(cfg, salt ^ 2));
+        let mut sync = osis_sync::Node::open(engine, sync, config, rng(cfg, salt ^ 2));
         #[cfg(debug_assertions)]
         if let Some((only, sink)) = cfg.app.internals.trace.clone() {
             sync.trace(only, Box::new(move |l| sink(l)));
@@ -707,7 +663,6 @@ impl Osis {
         }
         Ok(Close::Closed)
     }
-
 }
 
 impl ReadOnly {
@@ -923,7 +878,6 @@ impl Osis {
         v.push(s);
         Ok(())
     }
-
 }
 
 impl ReadOnly {

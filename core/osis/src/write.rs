@@ -224,18 +224,17 @@ impl<'d> Write<'d> {
     /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[thing,
     /// [ak*], [op*], Opt(expiry)]`, the nonce put before it as it is sent; an expiry `[0, at]`
     /// or `[1, ms from now]`.
-    fn wire(self) -> Result<Vec<Value>> {
-        use crate::port::codec::{Form, write_op_to};
+    fn wire(self) -> Vec<Value> {
+        use crate::port::codec::Form;
         let aks: Vec<Ak> = self.keys.iter().map(|k| k.ak.clone()).collect();
-        let ops = self.ops.iter().map(write_op_to).collect::<Result<Vec<_>>>()?;
-        Ok(vec![self.acts_as.to_wire(), aks.to_wire(), Value::List(ops), self.expires.to_wire()])
+        vec![self.acts_as.to_wire(), aks.to_wire(), self.ops.to_wire(), self.expires.to_wire()]
     }
 
     /// The write a client port's `WRITE` carries (`wire`), on `db`, its keys typed as `db` types
     /// them; refused past `MAX_WRITE_OPS` ops.
     pub(crate) fn from_wire(db: &'d Osis, args: Vec<Value>) -> Result<Write<'d>> {
-        use crate::port::codec::{Form, write_op_from};
-        let (acts_as, aks, ops, expires): (Tid, Vec<Ak>, Vec<Value>, Option<Expiry>) = Form::from_wire(Value::List(args))?;
+        use crate::port::codec::Form;
+        let (acts_as, aks, ops, expires): (Tid, Vec<Ak>, Vec<WriteOp>, Option<Expiry>) = Form::from_wire(Value::List(args))?;
         if ops.len() > crate::port::MAX_WRITE_OPS {
             return Err(Error::Invalid(format!("a write through another node has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
@@ -249,7 +248,6 @@ impl<'d> Write<'d> {
             w.keys.push(k);
         }
         for o in ops {
-            let o = write_op_from(o)?;
             if let WriteOp::Create(r) | WriteOp::CreateActor(r) = &o {
                 w.created.push(r.tid());
             }
@@ -381,7 +379,7 @@ impl<'d> Write<'d> {
         if db.acting.is_none()
             && let crate::sources::Source::Node(at) = db.source_of_all(&self.things())?
         {
-            let c: Option<Commit> = db.remote_write(&at, crate::port::method::WRITE, self.wire()?)?;
+            let c: Option<Commit> = db.remote_write(&at, crate::port::method::WRITE, self.wire())?;
             return Ok(c.map(|c| c.reporting(db)));
         }
         let ra = db.read_as();

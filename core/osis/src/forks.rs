@@ -10,19 +10,16 @@ use osis_schema::core_types::ForkSide;
 
 /// Names a fork (`Osis::forks`). Its text form (`Display`, `FromStr`) keeps it anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ForkId(Key);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Key {
-    /// A removal: the commit, the write in it, whom it removes.
-    Removal { commit: osis_base::CommitId, op: u32, holder: Tid },
+pub struct ForkId {
+    /// The removal's commit, the write in it, and whom it removes.
+    commit: osis_base::CommitId,
+    op: u32,
+    holder: Tid,
 }
 
 impl std::fmt::Display for ForkId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            Key::Removal { commit, op, holder } => write!(f, "{}:{}:{}", osis_base::hex::encode(&commit.0), op, holder.to_uri()),
-        }
+        write!(f, "{}:{}:{}", osis_base::hex::encode(&self.commit.0), self.op, self.holder.to_uri())
     }
 }
 
@@ -33,7 +30,7 @@ impl std::str::FromStr for ForkId {
         let mut it = s.splitn(3, ':');
         let (c, op, h) = (it.next().ok_or_else(bad)?, it.next().ok_or_else(bad)?, it.next().ok_or_else(bad)?);
         let commit = osis_base::CommitId(osis_base::hex::decode(c).and_then(|b| b.try_into().ok()).ok_or_else(bad)?);
-        Ok(ForkId(Key::Removal { commit, op: op.parse().map_err(|_| bad())?, holder: h.parse().map_err(|_| bad())? }))
+        Ok(ForkId { commit, op: op.parse().map_err(|_| bad())?, holder: h.parse().map_err(|_| bad())? })
     }
 }
 
@@ -70,7 +67,7 @@ impl Fork {
         let osis_base::Holder::Thing(holder) = d.holder else { return None };
         let side = d.side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
         let chosen = d.side.is_some_and(|s| s.chosen);
-        Some(Fork { id: ForkId(Key::Removal { commit: d.commit, op: d.op, holder }), target: d.target, author: d.author, holder, commit: CommitId(d.commit), side, chosen })
+        Some(Fork { id: ForkId { commit: d.commit, op: d.op, holder }, target: d.target, author: d.author, holder, commit: CommitId(d.commit), side, chosen })
     }
 }
 
@@ -97,7 +94,7 @@ impl Osis {
         if let Some(at) = self.process_at("choose_side")? {
             return self.forward(&at, crate::port::method::CHOOSE_SIDE, (id, side));
         }
-        let Key::Removal { commit, op, holder } = id.0;
+        let ForkId { commit, op, holder } = id;
         self.locked(|l| Ok(l.engine().choose(commit, op, osis_base::Holder::Thing(holder), side == ForkSide::Author)?))
     }
 }
