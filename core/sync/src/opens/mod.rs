@@ -1055,7 +1055,7 @@ pub struct Opens {
 impl Default for Opens {
     fn default() -> Opens {
         let (may_found, founded) = (osis_base::memo::StampedSet::default(), osis_base::memo::StampedSet::default());
-        let (heard_points, handed) = (osis_base::memo::StampedSet::default(), osis_base::memo::Stamped::named("opens: heads handed"));
+        let (heard_points, handed) = (osis_base::memo::StampedSet::default(), osis_base::memo::Stamped::new("opens: heads handed"));
         Opens {
             records: BTreeMap::new(),
             shreds: None,
@@ -1064,7 +1064,7 @@ impl Default for Opens {
             budget: osis_store::RECORD_BUDGET,
             conns: BTreeMap::new(),
             changed: Changed::default(),
-            naming: osis_base::memo::Stamped::named("opens: naming"),
+            naming: osis_base::memo::Stamped::new("opens: naming"),
             said: osis_base::memo::Stamps::named("opens: said"),
             opened: osis_base::memo::Stamps::named("opens: record opens"),
             may_found: may_found.clone(),

@@ -68,7 +68,7 @@ pub(crate) struct KeptScopes {
 
 impl Default for KeptScopes {
     fn default() -> KeptScopes {
-        KeptScopes { fx: memo::Effects::new("sync: kept scopes"), over: memo::Stamped::named("sync: kept over") }
+        KeptScopes { fx: memo::Effects::new("sync: kept scopes"), over: memo::Stamped::new("sync: kept over") }
     }
 }
 
@@ -126,7 +126,7 @@ impl Engine {
     /// The things the sync set is judged over: the node closure (spec/sync-set.md §2), stubs
     /// included, with the links being redeemed. A memo of the whole, for a listing: per thing `in_sync_things`, entering `things_entered`.
     pub fn sync_things(&mut self) -> Result<Arc<BTreeSet<Tid>>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.sync_things, &(), |e| {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.closure.sync_things, &(), |e| {
             let mut out: BTreeSet<Tid> = e.core.ix.closure.things().copied().collect();
             osis_base::costs::count("sync: things walked", out.len() as u64);
             let fl = &e.core.followed_links;
@@ -220,12 +220,12 @@ impl Engine {
     pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) -> Result<()> {
         if on {
             self.core.kept_at_readers.insert(t);
-            self.core.kept_scopes.want(t);
+            self.core.closure.kept_scopes.want(t);
         } else if self.core.kept_at_readers.remove(&t) {
-            let was = self.core.kept_scopes.fx.current(&t);
-            self.core.kept_scopes.fx.unwant(&t);
+            let was = self.core.closure.kept_scopes.fx.current(&t);
+            self.core.closure.kept_scopes.fx.unwant(&t);
             for x in was.iter().flat_map(|w| w.iter()) {
-                self.core.kept_scopes.set(*x, t, false);
+                self.core.closure.kept_scopes.set(*x, t, false);
             }
         }
         self.moved_between()
@@ -235,17 +235,17 @@ impl Engine {
     /// (`sync_unit`) adds and drops the things it gained and lost, so a scope growing by `k`
     /// things costs the bodies of those `k` things' commits, not every commit held.
     pub(crate) fn follow_kept_scopes(&mut self) -> Result<()> {
-        for k in self.core.kept_scopes.fx.due() {
-            let mut fx = std::mem::replace(&mut self.core.kept_scopes.fx, memo::Effects::new("sync: kept scopes"));
+        for k in self.core.closure.kept_scopes.fx.due() {
+            let mut fx = std::mem::replace(&mut self.core.closure.kept_scopes.fx, memo::Effects::new("sync: kept scopes"));
             let r = fx.try_settle(&k, || self.sync_unit(&k));
-            self.core.kept_scopes.fx = fx;
+            self.core.closure.kept_scopes.fx = fx;
             let Some((was, now)) = r? else { continue };
             let was = was.unwrap_or_default();
             for x in was.difference(&now) {
-                self.core.kept_scopes.set(*x, k, false);
+                self.core.closure.kept_scopes.set(*x, k, false);
             }
             for x in now.difference(&was) {
-                self.core.kept_scopes.set(*x, k, true);
+                self.core.closure.kept_scopes.set(*x, k, true);
             }
         }
         Ok(())
@@ -254,7 +254,7 @@ impl Engine {
     /// The kept units at readers whose scope holds `g` (spec/sync-set.md §2 Units: a commit on `g`
     /// goes under each): a read of `g`'s row alone.
     pub(crate) fn kept_over(&mut self, g: &Tid) -> Vec<Unit> {
-        self.core.kept_scopes.over.get(g).into_iter().flatten().map(|k| Unit::kept(*k)).collect()
+        self.core.closure.kept_scopes.over.get(g).into_iter().flatten().map(|k| Unit::kept(*k)).collect()
     }
 
     /// The things `set_kept_at_readers` set.
@@ -333,7 +333,7 @@ impl Engine {
         at.dedup();
         // the heard heads' last: held for a connection's life, never across a restart
         let mut heard: Vec<(Option<[u8; 32]>, [u8; 32])> = Vec::new();
-        for (k, ss) in self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()) {
+        for (k, ss) in self.core.units.heard(&s.tid).flat_map(|h| h.sync.iter()) {
             if !held.contains(&k.to_bytes()) {
                 heard.extend(ss.iter().map(|x| (Some(k.to_bytes()), *x)).filter(|x| at.binary_search(x).is_err()));
             }
@@ -344,7 +344,7 @@ impl Engine {
             let claimants = self.claimants(thing);
             let asked: Vec<(Option<[u8; 32]>, [u8; 32])> = at.iter().chain(heard.iter()).copied().collect();
             let steps: Vec<[u8; 32]> = asked.iter().map(|x| x.1).collect();
-            for (i, ((sync, _), keys)) in asked.iter().zip(claimants.claim_keys(&mut self.core.claim_keys, s, &steps)).enumerate() {
+            for (i, ((sync, _), keys)) in asked.iter().zip(claimants.claim_keys(self.core.units.claim_keys(), s, &steps)).enumerate() {
                 if i == at.len() {
                     c.heard_from = c.claim_keys.len();
                 }
@@ -371,7 +371,7 @@ impl Engine {
         let thing = self.unit_thing(s)?;
         let claimants = self.claimants(thing);
         let steps: Vec<[u8; 32]> = head.step_keys().copied().collect();
-        Ok(claimants.claim_keys(&mut self.core.claim_keys, s, &steps).into_iter().flatten().map(|(k, x)| (k.map(|k| k.kem().public().x25519()), x)).collect())
+        Ok(claimants.claim_keys(self.core.units.claim_keys(), s, &steps).into_iter().flatten().map(|(k, x)| (k.map(|k| k.kem().public().x25519()), x)).collect())
     }
 
     /// Whether this node still holds the claimant keyset whose X25519 key is `holder` among those

@@ -255,13 +255,17 @@ impl Engine {
         Ok(self.sync_held(s)?.is_some_and(|h| h.opens()))
     }
 
+    /// Brings the passes wanted per unit asked up to date: whether any moved.
+    pub(crate) fn follow_passes_wanted(&mut self) -> Result<bool> {
+        osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.asked.pass_wanted, |e, s| e.pass_wanted_fresh(s))
+    }
+
     /// `s` is read here no more: its passes go with it, so a unit read again wants a pass of
     /// its own (history read since it left is not here), and so do the certificate blobs sealed
     /// under it (`certblobs`: read logs them again if it reads `s` again).
     pub fn forget_read(&mut self, s: &Unit) -> Result<()> {
-        self.core.own_commits.unfollow(s);
-        self.core.pass_wanted.unfollow(s);
-        self.core.read_things.unfollow(s);
+        self.core.asked.pass_wanted.unfollow(s);
+        self.core.units.unfollow_unit(s);
         // a node keeping `s` in a blind store holds its certificate blobs as a reader does (it opens its
         // role entries): they go once `s` is synced no more
         let certs = crate::per_unit::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
@@ -297,7 +301,7 @@ impl Engine {
     /// for tests and listing; status follows each unit it reads.
     pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<Unit, u64>>> {
         self.follow_rows()?;
-        let read: Vec<Unit> = self.core.sync_rows.held.iter().filter(|(_, h)| h.opens()).map(|(s, _)| *s).collect();
+        let read: Vec<Unit> = self.core.closure.sync_rows().held.iter().filter(|(_, h)| h.opens()).map(|(s, _)| *s).collect();
         let mut out = BTreeMap::new();
         for s in read {
             if let Some(since) = self.pass_wanted(&s)? {
@@ -309,7 +313,7 @@ impl Engine {
 
     /// The place a complete pass of `s` must begin after, while some rule waits on one; `None`
     /// once its last complete pass began after it, or when `s` is not read here. Kept per sync
-    /// ID from its first ask (`Core::pass_wanted`, a `memo::Cutoff` refreshed by `follow`;
+    /// ID from its first ask (`waits::Kept::pass_wanted`, a `memo::Cutoff` refreshed by `follow`;
     /// `forget_read` lets it go), derived at an open as before it, so a restart wants what it
     /// wanted:
     /// - spec/keys.md §14 Complete pass: the newest role commit applied here from elsewhere
@@ -321,11 +325,11 @@ impl Engine {
     /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
     pub fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
         self.follow_rows()?;
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.pass_wanted, s, |e, s| e.pass_wanted_fresh(s))
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.asked.pass_wanted, s, |e, s| e.pass_wanted_fresh(s))
     }
 
     pub(crate) fn pass_wanted_fresh(&mut self, s: &Unit) -> Result<Option<u64>> {
-        if !self.core.sync_rows.held.get(s).is_some_and(|h| h.opens()) {
+        if !self.core.closure.sync_rows().held.get(s).is_some_and(|h| h.opens()) {
             return Ok(None);
         }
         // after the newest role commit on S's thing from elsewhere: what the

@@ -81,7 +81,7 @@ impl Engine {
     /// Which things lack it is a memo (`dial_owed`), so a pass end that moved none of what
     /// decides it costs nothing.
     pub fn refresh_dial(&mut self) -> Result<()> {
-        let owed = memo::Memo::get_in(self, |e| &e.core.dial_owed, &(), |e| e.dial_owed_now())?;
+        let owed = memo::Memo::get_in(self, |e| &e.core.facade.dial_owed, &(), |e| e.dial_owed_now())?;
         match owed.as_deref() {
             Some((d, on)) if !on.is_empty() => self.write_entry(d, on),
             _ => Ok(()),

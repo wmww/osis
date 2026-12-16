@@ -36,6 +36,24 @@ pub(crate) use departures::{departures, key_role, own_leave_waits, own_self_remo
 pub(crate) use members::{Boxing, Sealed, grant_keyless, sealed, sealed_granted};
 pub(crate) use lost::{boxes_kept, load_lost, may_derive, may_take_role, role_here, role_here_in, touch_held, undecided};
 pub use lost::node_role;
+use osis_base::memo::Memo;
+
+crate::engine::group::derived! {
+/// What rotations are judged by.
+pub(crate) struct Memos {
+    /// `rotation::departures` per thing.
+    departures: Memo<Tid, Vec<osis_keys::Departure>> = "departures",
+    /// `rotation::grant_departures` per thing.
+    grant_departures: Memo<Tid, Vec<osis_keys::Departure>> = "departures: grant",
+    /// `rotation::blocked_roles_of` per (who, thing, walk).
+    blocked_roles: Memo<(Tid, Tid, crate::rotation::Walk), BTreeSet<osis_base::Role>> = "blocked roles",
+    /// `rotation::rotation_due` per (who, thing, mode, roles kept).
+    rotations_due: Memo<(Tid, Tid, crate::rotation::Due, BTreeSet<osis_base::Role>), BTreeSet<osis_base::Role>> = "rotation due",
+    /// The holders lacking a box of each thing (`rotation::reseal_candidates`): O(roster)
+    /// a pass otherwise.
+    reseal_scans: Memo<Tid, Vec<(Tid, BTreeSet<osis_base::Role>)>> = "reseal: scan",
+}
+}
 
 /// How far `blocked_epoch` follows boxes to holders (spec/keys.md §11, Encrypting under).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -53,11 +71,11 @@ pub enum Walk {
 /// The roles of `a` that `who` (its node thing, or a link key it signs as) may not encrypt under
 /// (spec/keys.md §11, encrypting under), or log under (`walk`): those whose newest held
 /// current epoch is blocked (`blocked_epoch`, with every departure from `a` this node knows). A
-/// memo (`Core::blocked_roles`): a cascade asks it of every thing it passes, each walk the length
+/// memo (`rotation::Memos::blocked_roles`): a cascade asks it of every thing it passes, each walk the length
 /// of the boxes below it, so asked afresh a chain of n things costs n² keysets walked per
 /// rotation.
 pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Result<BTreeSet<Role>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.blocked_roles, &(*who, *a, walk), |tx| {
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotation.blocked_roles, &(*who, *a, walk), |tx| {
         // a memo's frame is bounded by nothing: the roles at now it reads (`may_rotate`, key
         // access) hold until the next `until` or role commit on what reaches `a`, not every tick
         let _horizon = tx.core.bound_to_horizon([*a, *who].into_iter());
@@ -354,11 +372,11 @@ pub(crate) enum Due {
 /// (`floors::low_floor_due`), or when the pass's thing leaves holder `a` out at a current
 /// keyset of `a` (`members::rekey_due`). Concurrent epochs alone are due nothing else: they stand until the role next
 /// rotates (spec/keys.md §4 Boxes). No secret of the role is needed; the commit must be
-/// `wrappable`, else the rotation waits for a re-seal. A memo (`Core::rotations_due`): every
+/// `wrappable`, else the rotation waits for a re-seal. A memo (`rotation::Memos::rotations_due`): every
 /// cascade (`rotate_below`) asks it of each thing below the one it enters, so a chain of n
 /// things made one by one would judge n² of them afresh.
 fn rotation_due(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTreeSet<Role>) -> Result<BTreeSet<Role>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotations_due, &(*who, *a, mode, kept.clone()), |tx| rotation_due_now(tx, who, a, mode, kept))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotation.rotations_due, &(*who, *a, mode, kept.clone()), |tx| rotation_due_now(tx, who, a, mode, kept))
 }
 
 /// `rotation_due`, judged afresh.
@@ -948,9 +966,9 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
 /// holder of that epoch holds (`add_history`: a current epoch only non-rotators hold is superseded
 /// by the next rotation and its secret added by them). The rotation oracle checks it
 /// (`tests_property`).
-/// A memo (`Core::reseal_scans`).
+/// A memo (`rotation::Memos::reseal_scans`).
 pub(crate) fn reseal_candidates(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.reseal_scans, a, |tx| reseal_scan(tx, a))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotation.reseal_scans, a, |tx| reseal_scan(tx, a))
 }
 
 fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {

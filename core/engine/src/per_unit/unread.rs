@@ -30,7 +30,7 @@ pub(crate) fn sync_key(s: &Secret32) -> [u8; 32] {
 impl Core {
     /// `t` as this node keeps it in a blind store (`Unread`; `memo`: every unit judgement of it asks).
     pub(crate) fn unread(&self, t: &Tid) -> Arc<Unread> {
-        self.unread_of.get(t, || Arc::new(self.unread_derived(t)))
+        self.units.unread_of.get(t, || Arc::new(self.unread_derived(t)))
     }
 
     fn unread_derived(&self, t: &Tid) -> Unread {

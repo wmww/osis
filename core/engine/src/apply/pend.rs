@@ -16,7 +16,7 @@ use std::sync::Arc;
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 2;
 
-/// The pend table (`Core::pend`).
+/// The pend table (`apply::Kept::pend`).
 pub(crate) type Table = Verdicts<CommitId, Stands>;
 
 /// A new table, its subjects the pending set's keys.
@@ -191,7 +191,7 @@ impl Stands {
 /// stored is recorded as (`found`).
 pub(crate) fn examining(tx: &mut Tx<'_>, id: &CommitId, copy: &osis_commit::CommitBlob) {
     let (stands, _) = osis_base::memo::unrecorded(|| judged_copy(&mut Judge::of(tx), id, copy.clone()));
-    tx.core.pend_seen.insert(*id, stands);
+    tx.core.applying.pend_seen.insert(*id, stands);
 }
 
 /// Records what an examination leaving `id` pending (or no longer) found: its verdict now
@@ -201,7 +201,7 @@ pub(crate) fn examining(tx: &mut Tx<'_>, id: &CommitId, copy: &osis_commit::Comm
 /// again (`retention::needed`). Called by every write of the pending
 /// set (`waits::set_pending`), so the record follows it in every transaction and rollback.
 pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
-    let seen = tx.core.pend_seen.remove(id);
+    let seen = tx.core.applying.pend_seen.remove(id);
     let now = match tx.core.ix.pending.get(id) {
         None | Some(Reason::Unexamined) => None,
         Some(r) => {

@@ -59,7 +59,7 @@ pub(crate) struct Owed {
 
 impl Default for Owed {
     fn default() -> Self {
-        Owed { by: Stamped::named("read: acts owed"), state: BTreeMap::new(), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::named("read: owed while full"), full_count: BTreeMap::new() }
+        Owed { by: Stamped::new("read: acts owed"), state: BTreeMap::new(), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::new("read: owed while full"), full_count: BTreeMap::new() }
     }
 }
 

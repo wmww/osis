@@ -1353,7 +1353,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     }
     let changed = grant_writes(core, parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
     // the last admin (notes/api.md, The last admin): `Engine::leaving_adminless` says it is meant
-    if !core.leave_adminless && let Some(t) = left_adminless(core, &changed) {
+    if !core.flows.leaves_adminless() && let Some(t) = left_adminless(core, &changed) {
         return Err(Error::LeavesNoAdmin(t));
     }
     // the key it is signed by (`apply::commit_key`): a write on that key's grant on its author is

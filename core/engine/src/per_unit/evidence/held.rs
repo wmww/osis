@@ -153,7 +153,7 @@ impl crate::Engine {
     #[doc(hidden)]
     pub fn evidence_counts(&mut self) -> Result<(super::Counts, u64)> {
         let counts = self.kept_evidence()?.counts();
-        Ok((counts, self.core.evidence.read))
+        Ok((counts, self.core.units.evidence.read))
     }
 
     /// The read things whose certificates the follow has derived so far (`per_unit::certified`),
@@ -161,7 +161,7 @@ impl crate::Engine {
     #[doc(hidden)]
     pub fn certificates_derived(&mut self) -> Result<u64> {
         self.follow_certificates()?;
-        Ok(self.core.certified.derived)
+        Ok(self.core.units.certified.derived)
     }
 
     /// The engine side of the joint property (tests): per thing `t` with a held part, as the

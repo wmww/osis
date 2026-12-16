@@ -21,6 +21,34 @@ use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use osis_blob::Head;
+use osis_base::memo::Memo;
+
+crate::engine::group::derived! {
+shared
+/// What the forks held give each thing.
+pub(crate) struct Views {
+    /// The forks held (`State::forks_held`).
+    forks: Memo<(), Arc<Vec<crate::sides::Fork>>> = "forks",
+    /// Per thing, the forks whose forked thing's reach holds it (`State::forks_reaching`).
+    forks_of: Memo<Tid, Arc<Vec<crate::sides::Fork>>> = "forks of",
+    /// Per list of forks, a walk per side of them (`State::side_walks`).
+    side_walks: Memo<Arc<Vec<crate::sides::Fork>>, Arc<Vec<crate::sides::SideWalk>>> = "side walks",
+    /// Per thing, the best role a side gives this node there (`State::side_role`).
+    side_roles: Memo<Tid, Option<osis_base::Role>> = "side roles",
+    /// The things this node holds pending (`State::fork_pending`).
+    fork_pending: Memo<(), Arc<std::collections::BTreeSet<Tid>>> = "fork pending",
+}
+}
+
+crate::engine::group::derived! {
+/// What a fork's readings give.
+pub(crate) struct Memos {
+    /// `Engine::unit_head` per thing.
+    unit_heads: Memo<Tid, Option<crate::sync::UnitHead>> = "unit heads",
+    /// The view of every thing's readings (`Engine::readings`).
+    readings: Memo<(), Arc<crate::sides::Readings>> = "readings",
+}
+}
 
 /// The side taken in one fork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -730,7 +758,7 @@ impl crate::engine::State {
         if self.sides.map.iter().all(|(k, _)| self.sides.untold.contains_key(k)) {
             return Arc::default();
         }
-        self.forks.get(&(), || Arc::new(self.forks(usize::MAX).0.into_iter().map(|d| (WriteId(d.commit, d.op), d.holder, d.target)).collect()))
+        self.fork_views.forks.get(&(), || Arc::new(self.forks(usize::MAX).0.into_iter().map(|d| (WriteId(d.commit, d.op), d.holder, d.target)).collect()))
     }
 
     /// The forks whose forked thing's reach holds `a`: the sides `a` is judged by are the
@@ -741,7 +769,7 @@ impl crate::engine::State {
             return Arc::default();
         }
         // the forks read inside, so the answer holds only while they do
-        self.forks_of.get(a, || Arc::new(self.forks_held().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
+        self.fork_views.forks_of.get(a, || Arc::new(self.forks_held().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
     }
 
     /// Whether this node holds `a` pending (spec/validity.md §5.2 Pending): an open fork on a thing
@@ -755,7 +783,7 @@ impl crate::engine::State {
         if self.forks_held().is_empty() || self.is_own(a) {
             return false;
         }
-        self.fork_pending.get(&(), || {
+        self.fork_views.fork_pending.get(&(), || {
             // open: a fork no longer open (a trusted write drops its R) asks nothing of the user
             let open = (**self.timelines()).clone().forks();
             let undecided: BTreeSet<Tid> = self.forks_held().iter().filter(|(w, h, t)| open.contains(w) && self.sides.get(*w, *h).is_none() && self.shows_fork(t)).map(|f| f.2).collect();
@@ -795,7 +823,7 @@ impl crate::engine::State {
     /// beside one another: a subset of them reads it). Cost: a timeline copy and walk per side,
     /// once per change of the timeline, only under forks.
     pub(crate) fn side_walks(&self, forks: &Arc<Vec<Fork>>) -> Arc<Vec<SideWalk>> {
-        self.side_walks.get(forks, || {
+        self.fork_views.side_walks.get(forks, || {
             let base: osis_perm::Timeline = (**self.timelines()).clone();
             let mut out = Vec::new();
             // the trust set fed to the walk (`feed`)
@@ -829,7 +857,7 @@ impl crate::engine::State {
         if forks.is_empty() {
             return None;
         }
-        self.side_roles.get(a, || self.side_walks(&forks).iter().filter_map(|w| crate::rotation::role_here_in(self, w, a)).max())
+        self.fork_views.side_roles.get(a, || self.side_walks(&forks).iter().filter_map(|w| crate::rotation::role_here_in(self, w, a)).max())
     }
 }
 
@@ -890,7 +918,7 @@ impl Core {
     /// One view).
     pub(crate) fn refuse_one_reading(&self, g: &Tid) {
         if cfg!(debug_assertions) && !IN_VIEW.with(std::cell::Cell::get) {
-            let listed = self.readings.held(&()).is_some_and(|(r, _)| r.lists(g));
+            let listed = self.views.readings.held(&()).is_some_and(|(r, _)| r.lists(g));
             assert!(!listed, "{g} is kept in a blind store under a fork: judged by the view's readings, never by one (notes/forks-store.md, One view)");
         }
     }
@@ -913,9 +941,9 @@ impl crate::engine::Engine {
 
     /// `g`'s head here judged by its readings (`Readings::head`, spec/sync-store.md §3 Head):
     /// established by none where a trial of it refused (`Readings::refused`). Derived once per
-    /// write of what it reads (`Core::unit_heads`), a destroyed thing's too.
+    /// write of what it reads (`sides::Memos::unit_heads`), a destroyed thing's too.
     pub fn unit_head(&mut self, g: &Tid) -> Result<Option<crate::sync::UnitHead>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.unit_heads, g, |e| {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.views.unit_heads, g, |e| {
             let Some(o) = in_view(|| e.read(|tx| crate::per_unit::heads::unit_head_now(tx, g)))? else { return Ok(None) };
             let readings = e.readings()?;
             Ok(Some(crate::sync::UnitHead { head: Arc::new(readings.head(g, (*o.head).clone())), established: o.established && !readings.refuses(g) }))
@@ -923,9 +951,9 @@ impl crate::engine::Engine {
     }
 
     /// The view (`Readings`), derived once per write of what its walks and trials read
-    /// (`Core::readings`).
+    /// (`sides::Memos::readings`).
     pub(crate) fn readings(&mut self) -> Result<Arc<Readings>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.readings, &(), |e| in_view(|| e.readings_now()).map(Arc::new))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.views.readings, &(), |e| in_view(|| e.readings_now()).map(Arc::new))
     }
 
     /// `holder`'s role on `g` by `g`'s readings: the highest any gives it (spec/sync-opens.md §4

@@ -278,9 +278,9 @@ impl Engine {
     }
 
     /// The links whose seed this node holds (a `link:seed.0` on a thing minted with K's mint admin
-    /// as admin, spec/links.md §1 Link; `Core::links`).
+    /// as admin, spec/links.md §1 Link; `flows::Kept::links`).
     pub fn held_links(&mut self) -> Result<Arc<Vec<HeldLink>>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.links, &(), Self::held_links_read)
+        osis_base::memo::Memo::get_in(self, |e| &e.core.flows.links, &(), Self::held_links_read)
     }
 
     fn held_links_read(&mut self) -> Result<Arc<Vec<HeldLink>>> {

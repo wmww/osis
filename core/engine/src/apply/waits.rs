@@ -152,7 +152,7 @@ impl Loose {
     }
 }
 
-/// The loose records table (`Core::loose_records`): per loose record, whether something here
+/// The loose records table (`apply::Kept::loose_records`): per loose record, whether something here
 /// awaits it (`awaits_record`); one that is is learned (`Engine::promote_loose`).
 pub(crate) type LooseTable = osis_base::memo::Verdicts<Tid, bool>;
 
@@ -163,7 +163,7 @@ pub(crate) fn loose_table(l: &Loose) -> LooseTable {
 
 /// Whether the loose records table may give a record to learn now.
 pub(crate) fn loose_may_be_due(core: &Core) -> bool {
-    core.loose_records.as_ref().is_some_and(|t| t.may_be_due())
+    core.applying.loose_records.as_ref().is_some_and(|t| t.may_be_due())
 }
 
 /// Pending commits whose boxes a reading-only cap refused (spec/keys.md §9 Established and current), each under the caps

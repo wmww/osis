@@ -810,122 +810,42 @@ pub struct Core {
     /// notifications are noted at (`Events::notify`).
     pub(crate) mono: osis_base::Mono,
     pub states: HashMap<(Tid, Ak), Option<Fragment>>,
-    /// `flows::secrets_in` per thing (`memo`): `secrets.0` decoded once and patched by each
-    /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
-    /// roster.
-    pub(crate) secrets_read: memo::Memo<Tid, Arc<osis_schema::core_types::Secrets>>,
-    /// The reader boxes of a thing that count, by key (`flows::readers_counted`).
-    pub(crate) readers_counted: memo::Memo<Tid, Arc<BTreeMap<osis_schema::core_types::BoxKey, Vec<osis_schema::core_types::SecretBox>>>>,
-    /// `Engine::head_keys` per (thing, head) (`memo`): deriving them is some curve work.
-    pub(crate) head_keys: memo::Memo<(Tid, osis_blob::HeadId), crate::per_unit::HeadKeys>,
-    /// `Engine::read_credentials` per unit (`memo`): sync reads them at each entry it judges,
-    /// and they derive a key per held sync secret.
-    pub(crate) read_credentials: memo::Memo<crate::sync::Unit, Option<Arc<crate::sync::ReadCredentials>>>,
-    /// `Engine::sync_things` (`memo`): asked every sync step and every ephemeral write, built
-    /// again only when a closure, the shared set or the sync root it read moved.
-    pub(crate) sync_things: memo::Memo<(), Arc<BTreeSet<Tid>>>,
-    /// `Engine::sync_set` (`memo`): sync reads it every step.
-    pub(crate) sync_set: memo::Memo<(), Arc<crate::sync::SyncSet>>,
-    /// `Engine::dial_peers` per unit (`memo`): sync's dials read it at each move of what it read.
-    pub(crate) dial_peers: memo::Memo<crate::sync::Unit, Arc<Vec<(osis_base::Tid, osis_base::Address)>>>,
-    /// `Engine::refresh_dial`'s owed entry (`memo`): asked at every pass end.
-    pub(crate) dial_owed: memo::Memo<(), crate::sync::dial::DialOwed>,
-    pub(crate) covering: memo::Memo<crate::sync::Unit, Arc<BTreeMap<Tid, osis_base::Role>>>,
-    pub(crate) stub_covering: memo::Memo<crate::sync::Unit, Arc<BTreeSet<Tid>>>,
-    /// `Engine::proven` per (claims, copies) digest (`memo`): opens reads a connection's per sync
-    /// ID at each step.
-    pub(crate) proven: memo::Memo<[u8; 32], Arc<Vec<crate::sync::ProvenThing>>>,
-    /// What each gathered removal owes at this node and may write now (`flows::addenda::Decides`),
-    /// followed: settled at each transaction's end that moved what it read.
-    pub(crate) addenda_owed: crate::flows::addenda::Decides,
-    /// This node's role on a thing now (`Core::role_now`) per thing (`memo::Cutoff`), a row while
-    /// a removal's decide reads it (`flows::addenda::Decides`): a role change on the thing that
-    /// leaves this node's role as it was moves no reader.
-    pub(crate) own_roles: memo::Cutoff<Tid, Option<osis_base::Role>>,
-    /// The pend table (`apply::pend`), its subjects the pending set's keys; out only while it
-    /// judges (`pend::due`).
-    pub(crate) pend: Option<crate::apply::pend::Table>,
-    /// The walk table (`apply::walks`), its subjects the blobs kept walks lack; out only while
-    /// it judges (`walks::due`).
-    pub(crate) walk_table: Option<crate::apply::walks::Table>,
     /// The tables a transaction's end acts on (`tables`).
     pub(crate) tables: tables::Tables,
-    /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
-    /// out only while it judges.
-    pub(crate) loose_records: Option<crate::apply::LooseTable>,
-    /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
-    /// as what it found when it leaves the copy stored (`pend::found`).
-    pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
-    /// `Engine::holders_named` per commit (`memo`): a stub's excerpt reads it for every grant commit it
-    /// excerpts, and it decodes role parts.
-    pub(crate) holders_named: memo::Memo<CommitId, Arc<BTreeMap<usize, BTreeSet<Tid>>>>,
-    /// `Engine::cert_epochs` per read thing (`memo`): what a certificate blob is wrapped under
-    /// walks every commit giving read epochs' evidence.
-    pub(crate) cert_epochs: memo::Memo<Tid, Arc<crate::per_unit::CertEpochs>>,
-    /// `per_unit::opened::HeaderPass` per commit (`memo`): what judges a wrap of its header that
-    /// no wrap moves, so a commit on k things is judged once, not per unit.
-    pub(crate) header_pass: memo::Memo<CommitId, Arc<crate::per_unit::opened::HeaderPass>>,
-    /// What a record's going brings per record (`Engine::record_certificates`): every
-    /// certificate's records closure merges these, so a change derives the records it moved.
-    pub(crate) record_certs: memo::Memo<Tid, Arc<crate::per_unit::Certs>>,
-    /// What each read thing's certificates name, per (commit, unit) (`per_unit::certified`):
-    /// `unit_bodies` reads one pair's row.
-    pub(crate) certified: crate::per_unit::certified::Certified,
-    /// The evidence derivation over the held set (`per_unit::evidence::kept`), which `certified` reads.
-    pub(crate) evidence: crate::per_unit::evidence::kept::Kept,
-    /// The records each read thing's units carry as certificates (`per_unit::certblobs`).
-    pub(crate) cert_records: crate::per_unit::certblobs::CertRecords,
-    /// `rotation::departures` per thing (`memo`).
-    pub(crate) departures: memo::Memo<Tid, Vec<osis_keys::Departure>>,
-    /// `rotation::grant_departures` per thing (`memo`).
-    pub(crate) grant_departures: memo::Memo<Tid, Vec<osis_keys::Departure>>,
-    /// `rotation::blocked_roles_of` per (who, thing, walk) (`memo`).
-    pub(crate) blocked_roles: memo::Memo<(Tid, Tid, crate::rotation::Walk), BTreeSet<osis_base::Role>>,
-    /// `rotation::rotation_due` per (who, thing, mode, roles kept) (`memo`).
-    pub(crate) rotations_due: memo::Memo<(Tid, Tid, crate::rotation::Due, BTreeSet<osis_base::Role>), BTreeSet<osis_base::Role>>,
-    /// The holders lacking a box of each thing (`rotation::reseal_candidates`, `memo`): O(roster)
-    /// a pass otherwise.
-    pub(crate) reseal_scans: memo::Memo<Tid, Vec<(Tid, BTreeSet<osis_base::Role>)>>,
     /// The store's row change count (`Store::row_changes`): what `rollback_to` drops the caches
     /// over the store for.
     pub(crate) store_rows: memo::Changes,
-    /// `Core::role_key_epochs` per thing (`memo`).
-    pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
-    pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
     /// The pass place (`waits::held`): one strictly increasing count that both stamps a role
     /// commit's arrival from elsewhere and begins a complete pass, so the two never tie. Never
     /// rolled back; an open takes the highest place stored.
     pub place: u64,
-    /// `Engine::wrap_blocked` per (thing, walk) (`memo::Cutoff`), refreshed by `Engine::follow`.
-    pub(crate) wrap_blocks: memo::Cutoff<(Tid, crate::rotation::Walk, osis_base::Role), bool>,
-    /// `Engine::read_facts` per (unit, commit) (`memo::Cutoff`), refreshed by
-    /// `Engine::follow`: a body's judgement moves only when its facts do, not with every write on
-    /// its aspects.
-    pub(crate) read_facts: memo::Cutoff<(crate::sync::Unit, crate::sync::BodyId), crate::sync::ReadFacts>,
-    /// `Engine::body_units` per commit (`memo::Cutoff`), refreshed by `Engine::follow`.
-    pub(crate) body_units: memo::Cutoff<CommitId, Arc<BTreeSet<crate::sync::Unit>>>,
-    /// `Engine::unit_bodies` per (commit, unit) (`memo::Cutoff`), refreshed by `Engine::follow`:
-    /// a reader of a commit's bodies under a unit (sync read's, `read_facts`) reads one row, not
-    /// the reads of a derivation, and moves only when those bodies do, not when the commit comes
-    /// to have a body under another unit (an account's certificates, copied under each unit).
-    pub(crate) unit_bodies: memo::Cutoff<(CommitId, crate::sync::Unit), Arc<crate::sync::UnitBodies>>,
-    /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
-    /// first by `Engine::follow_thing_rows`), beside `State::thing_syncs`: whether a thing's keys
-    /// open it (`opens_row`) and a thing's read floor (`read_floor_row`). Each body reads one row
-    /// per thing, not the derivation's reads copied into every commit's.
-    /// Each row goes with its thing (`unfollow_thing_rows`: the thing whose keys or floor it reads, or a thing its keys open).
-    pub(crate) keys_opens: memo::Cutoff<(Tid, Tid), bool>,
-    pub(crate) read_floors: memo::Cutoff<Tid, Option<crate::rotation::floors::ReadFloor>>,
-    /// (opened thing, thing whose keys open it) of every `keys_opens` row: the rows a thing's leaving takes, found in
-    /// O(those) (`unfollow_thing_rows`).
-    pub(crate) opens_on: BTreeSet<(Tid, Tid)>,
-    /// `Engine::held_fate` per commit (`memo::Cutoff`), refreshed by `Engine::follow`.
-    pub(crate) held_fates: memo::Cutoff<CommitId, Option<crate::sync::HeldFate>>,
     /// Page indexes of the cached states kept paged in the store.
     pub pages: HashMap<(Tid, Ak), pages::StatePages>,
     pub detect: bool,
     /// What the running transaction has yet to settle.
     pub(crate) work: work::Work,
+    /// What rotations are judged by.
+    pub(crate) rotation: crate::rotation::Memos,
+    /// What the role flows keep: secrets and boxes read, link keys, addenda owed.
+    pub(crate) flows: crate::flows::Kept,
+    /// What each unit carries, as derived.
+    pub(crate) units: crate::per_unit::Carried,
+    /// What follows the node closure: the sync set and its rows.
+    pub(crate) closure: crate::closure::Kept,
+    /// What sync asks most.
+    pub(crate) facade: crate::sync::Memos,
+    /// What sync is asked for.
+    pub(crate) asked: crate::waits::Kept,
+    /// What a fork's readings give.
+    pub(crate) views: crate::sides::Memos,
+    /// The tables that take waiting copies in.
+    pub(crate) applying: crate::apply::Kept,
+    /// What each gathered removal owes at this node and may write now (`flows::addenda::Decides`),
+    /// followed: settled at each transaction's end that moved what it read.
+    pub(crate) addenda_owed: crate::flows::addenda::Decides,
+    /// The pend table (`pend`), its subjects the pending set's keys; out only while it
+    /// judges (`pend::due`).
+    pub(crate) pend: Option<crate::apply::pend::Table>,
     /// What tests planted.
     #[doc(hidden)]
     pub faults: faults::Faults,
@@ -936,8 +856,6 @@ pub struct Core {
     /// (`apply::Waits`).
     pub(crate) waits: crate::apply::Waits,
     pub events: Events,
-    /// The grant writes signed meanwhile may leave a thing with no untimed admin (`Engine::leaving_adminless`).
-    pub(crate) leave_adminless: bool,
     /// Who listens to commit changes.
     pub(crate) listeners: listing::Listeners,
     /// Someone may listen to backlinks (`Engine::watch_references`).
@@ -953,12 +871,6 @@ pub struct Core {
     /// Own commits made partway through an input, ever (`Engine::own_written_partway`): none,
     /// unless a write goes around `own`.
     pub(crate) own_partway: u64,
-    /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each
-    /// with how many times it was named: named by the redelivery table (`waits::redeliver`), sync
-    /// follows them and lets each go once its entries opened (`Engine::redelivered`). Not put
-    /// back by a rollback: naming one a rollback undid costs a look; never removed in a
-    /// transaction, so a rollback leaves no owed commit unnamed.
-    pub(crate) redeliver: memo::Stamped<CommitId, u64>,
     /// This open's session (spec/crdt.md §2.1): the own source of its content commits, durable
     /// and memory; its counters live in the store's memory overlay.
     pub session: osis_crdt::Session,
@@ -981,28 +893,12 @@ pub struct Core {
     /// again after a fault): the commits a thing entering the node closure wakes are left to
     /// the next transaction (`apply::take_due`), so a fault of theirs is theirs alone.
     pub(crate) alone: bool,
-    /// Per unit, the heads Head answers gave, one per source that answered on a connection up
-    /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
-    /// are computed at and found by beside this node's own. In memory only.
-    pub(crate) heard: memo::Stamped<Tid, Arc<Vec<osis_blob::WireHead>>>,
-    /// Claim keys derived for the units of the sync set (`ClaimKeys`). In memory only.
-    pub(crate) claim_keys: crate::sync::ClaimKeys,
-    /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
-    /// bearer use).
-    pub(crate) held_link_keys: BTreeMap<Tid, Arc<Identity>>,
-    /// The (context, thing) members entering the node closure since the pend table's acts last
-    /// ran (`apply::take_entered`): while one did, the flows run again (`apply::entering`).
-    pub(crate) entered: Option<memo::Feed<Tid>>,
     /// Per aspect undo has checked, which held parts write each position (`undo::touch`).
     pub(crate) touches: crate::undo::touch::Touches,
     /// What retention keeps of a body's bounds.
     pub(crate) bounds: crate::retention::bounds::Memos,
     /// The roots each source of a thing links (`Engine::tree_refs`, `memo`).
     pub(crate) tree_roots: memo::Memo<(Tid, tree_refs::Source), Arc<Vec<osis_base::Link>>>,
-    /// Openings of sections not yet written beside their commit (`per_unit::opened`): `ou/` rows
-    /// by commit, written with its record (`Tx::put_commit`), read as rows until then; a commit
-    /// never held (a relay-only one) is judged on them alone.
-    pub openings: BTreeMap<CommitId, crate::per_unit::opened::Rows>,
     /// Aspects (`None`) and commits' parts (`Some`, that change's) a read found a link of whose
     /// blob is not held (`Engine::missed_blob`): the next blob stored re-delivers them to watches
     /// (`Tx::store_blobs`: `Cause::Fetched`, `Event::Commits`). Bounded by the aspects and entries
@@ -1010,37 +906,9 @@ pub struct Core {
     /// stored costs a re-read of the watched aspects and entries holding one (an aspect's re-read
     /// already costs its size).
     pub missed: BTreeSet<(Tid, Ak, Option<CommitId>)>,
-    /// `Engine::piece_below` per piece link (`memo`): a node's links, decoded once while held.
-    pub(crate) pieces_below: memo::Memo<crate::sync::PieceLink, Option<Arc<Vec<crate::sync::PieceLink>>>>,
-    /// `Engine::piece_roots` per (commit, parts) (`memo`): a body's links, decoded once while held.
-    pub(crate) piece_roots: memo::Memo<(CommitId, crate::sync::PartSet), Arc<Vec<crate::sync::PieceLink>>>,
     /// Stored commit records and their parts, decoded once per write of the record
     /// (`decoded::DecodedCommits`).
     pub(crate) decoded: decoded::DecodedCommits,
-    /// Blobs kept walks came to lack since `Engine::take_wanted` last took them (a rolled-back
-    /// one too: taken only while lacked).
-    pub(crate) walks_newly: BTreeSet<BlobId>,
-    /// `Engine::unit_head` per thing (`memo`).
-    pub(crate) unit_heads: memo::Memo<Tid, Option<crate::sync::UnitHead>>,
-    /// The view of every thing's readings (`Engine::readings`, `memo`).
-    pub(crate) readings: memo::Memo<(), Arc<crate::sides::Readings>>,
-    /// The sync set per unit (`closure::rows`), followed per thing.
-    pub(crate) sync_rows: crate::closure::rows::SyncRows,
-    /// `Engine::pass_wanted` per unit asked (`memo::Cutoff`), refreshed by `follow`.
-    pub(crate) pass_wanted: memo::Cutoff<crate::sync::Unit, Option<u64>>,
-    /// `Engine::read_thing` per unit asked (`memo::Cutoff`), refreshed by `follow` and
-    /// before the memos reading it.
-    pub(crate) read_things: memo::Cutoff<crate::sync::Unit, Option<Tid>>,
-    /// `Engine::own_commits` per unit asked, followed per candidate (`per_unit::own`).
-    pub(crate) own_commits: crate::per_unit::own::OwnCommits,
-    /// `Engine::held_links` (`memo`).
-    pub(crate) links: memo::Memo<(), std::sync::Arc<Vec<crate::flows::HeldLink>>>,
-    /// The follower of the node closure's out-lists (`closure::settle`).
-    pub(crate) closure_follow: crate::closure::Follow,
-    /// `Engine::sync_unit` per thing (`memo`).
-    pub(crate) unit_of: memo::Memo<Tid, Arc<BTreeSet<Tid>>>,
-    /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
-    pub(crate) kept_scopes: crate::closure::set::KeptScopes,
 }
 
 impl Core {
@@ -1278,12 +1146,6 @@ impl Ord for Intro {
 }
 
 impl Core {
-    /// Commit `c`'s held entries are wanted opened again (`Engine::redeliver_feed`): named anew,
-    /// so a follower reading an earlier naming does not let it go (`Engine::redelivered`).
-    pub(crate) fn name_redeliver(&mut self, c: CommitId) {
-        self.redeliver.update_fed(c, |n| Some(n.map_or(0, |n| n.wrapping_add(1))));
-    }
-
     /// The held durable commits with a delta on `k` (`by_aspect` without memory commits).
     pub fn durable_on<'a>(&'a self, k: &(Tid, Ak)) -> impl Iterator<Item = CommitId> + 'a {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1).filter(|c| !self.ix.commits.get(c).is_some_and(|m| m.view.memory))
@@ -1528,7 +1390,7 @@ impl Core {
 
     /// The running transaction committed: what it changed is forgotten.
     fn committed(&mut self) {
-        self.closure_follow.committed();
+        self.closure.committed();
         self.ix.commit();
         self.schemas.commit();
         self.sides.commit();
@@ -1599,7 +1461,7 @@ impl Core {
         self.sides = std::mem::take(&mut m.sides);
         if changed {
             // the node closure's follower, if it acted on what goes back (`closure::Follow`)
-            self.closure_follow.rolled_back();
+            self.closure.rolled_back();
             self.touches.clear();
             for k in self.work.written.skip(m.work.written.len()) {
                 self.states.remove(&k);
@@ -1705,22 +1567,15 @@ impl Core {
         let mut core = Core {
             st: State {
                 followed_links: Default::default(),
-                forks: memo::Memo::new("forks"),
-                forks_of: memo::Memo::new("forks of"),
-                side_walks: memo::Memo::new("side walks"),
-                side_roles: memo::Memo::new("side roles"),
-                fork_pending: memo::Memo::new("fork pending"),
                 reach: Default::default(),
                 thing_syncs: memo::Cutoff::new("sync: thing sync"),
                 kept_at_readers: memo::StampedSet::default(),
                 flights: Default::default(),
                 loose: Default::default(),
                 link_keys: Default::default(),
-                epochs_of: memo::Memo::new("epochs"),
-                taken_roots_of: memo::Memo::new("epochs: taken roots"),
-                keyset_views: memo::Memo::new("epochs: keyset view"),
-                seal_caps: memo::Memo::new("seal caps"),
                 retained: Default::default(),
+                key_views: Default::default(),
+                fork_views: Default::default(),
                 kept_on: memo::Cutoff::new("history holds targets"),
                 found: Default::default(),
                 id,
@@ -1734,56 +1589,31 @@ impl Core {
             hlc: Hlc::new(Ts::default()),
             mono,
             states: HashMap::new(),
-            secrets_read: memo::Memo::new("secrets: decode"),
-            readers_counted: memo::Memo::new("secrets: reader boxes"),
-            head_keys: memo::Memo::new("head keys: derive"),
-            read_credentials: memo::Memo::new("sync: read credentials"),
-            sync_things: memo::Memo::new("sync: things"),
-            sync_set: memo::Memo::new("sync: sync set"),
-            dial_peers: memo::Memo::new("sync: dial peers"),
-            dial_owed: memo::Memo::new("sync: dial owed"),
-            covering: memo::Memo::new("sync: covering"),
-            stub_covering: memo::Memo::new("sync: stub covering"),
-            proven: memo::Memo::new("sync: proven"),
-            addenda_owed: crate::flows::addenda::Decides::default(),
-            own_roles: memo::Cutoff::new("own roles"),
-            holders_named: memo::Memo::new("holders named: read"),
-            cert_epochs: memo::Memo::new("certificate epochs: read"),
-            header_pass: memo::Memo::new("header pass: read"),
-            record_certs: memo::Memo::new("certificates: a record's"),
-            certified: Default::default(),
-            evidence: Default::default(),
-            cert_records: Default::default(),
-            departures: memo::Memo::new("departures"),
-            grant_departures: memo::Memo::new("departures: grant"),
-            blocked_roles: memo::Memo::new("blocked roles"),
-            rotations_due: memo::Memo::new("rotation due"),
-            reseal_scans: memo::Memo::new("reseal: scan"),
             place: 0,
-            wrap_blocks: memo::Cutoff::new("wrap blocked"),
-            read_facts: memo::Cutoff::new("sync: read facts"),
-            body_units: memo::Cutoff::new("sync: body units"),
-            unit_bodies: memo::Cutoff::new("sync: unit bodies"),
-            keys_opens: memo::Cutoff::new("sync: keys open"),
-            read_floors: memo::Cutoff::new("sync: read floor"),
-            opens_on: BTreeSet::new(),
-            held_fates: memo::Cutoff::new("sync: held fate"),
             pages: HashMap::new(),
             detect: false,
+            rotation: Default::default(),
+            flows: Default::default(),
+            units: Default::default(),
+            closure: Default::default(),
+            facade: Default::default(),
+            asked: Default::default(),
+            views: Default::default(),
+            applying: Default::default(),
             work: Default::default(),
+            addenda_owed: Default::default(),
+            pend: None,
             faults: Default::default(),
             #[cfg(debug_assertions)]
             unchecked: Default::default(),
             waits: crate::apply::Waits::default(),
             events: Events::default(),
-            leave_adminless: false,
             listeners: Default::default(),
             refs_watched: false,
             took: Vec::new(),
             batch: false,
             own_owed: Default::default(),
             own_partway: 0,
-            redeliver: memo::Stamped::named("engine: redeliver"),
             session,
             expiring,
             later_sessions: 0,
@@ -1791,42 +1621,17 @@ impl Core {
             refetch: Default::default(),
             drops_aside: Default::default(),
             alone: false,
-            heard: Default::default(),
-            claim_keys: Default::default(),
-            held_link_keys: Default::default(),
-            role_key_epochs: memo::Memo::new("role key epochs"),
-            unread_of: memo::Memo::new("unread"),
             store_rows,
-            entered: None,
             touches: Default::default(),
             bounds: Default::default(),
             tree_roots: memo::Memo::new("tree roots"),
-            openings: BTreeMap::new(),
             missed: BTreeSet::new(),
-            pieces_below: memo::Memo::new("pieces: below"),
-            piece_roots: memo::Memo::new("pieces: roots"),
             decoded: Default::default(),
-            walks_newly: BTreeSet::new(),
-            unit_heads: memo::Memo::new("unit heads"),
-            readings: memo::Memo::new("readings"),
-            sync_rows: Default::default(),
-            pass_wanted: memo::Cutoff::new("sync: pass wanted"),
-            read_things: memo::Cutoff::new("sync: read things"),
-            own_commits: Default::default(),
-            links: memo::Memo::new("held links"),
-            closure_follow: Default::default(),
-            unit_of: memo::Memo::new("sync: unit of"),
-            kept_scopes: Default::default(),
-            pend: None,
-            walk_table: None,
             tables: Default::default(),
-            loose_records: None,
-            pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
-        core.walk_table = Some(crate::apply::walks::table(&core.ix.lacked));
+        core.applying = crate::apply::Kept::over(&core.st);
         core.tables = tables::Tables::new(&core.st);
-        core.loose_records = Some(crate::apply::loose_table(&core.st.loose));
         // a load judges at the time it runs
         core.time.set(now);
         core
@@ -2174,7 +1979,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::apply::carriers::settle(tx));
         r = then(r, || crate::flows::addenda::write_owed(tx));
         r = then(r, || crate::closure::settle(tx));
-        if r.is_err() || !crate::apply::entering(tx) {
+        if r.is_err() || !crate::closure::entering(tx) {
             break;
         }
         // each round brings a thing in
@@ -2795,7 +2600,7 @@ impl Engine {
                     let moved = tx.core.tables.moved();
                     // a memory transaction acts on memory parts alone, leaving the rest to the
                     // next durable one
-                    if r.is_err() || tx.txn.is_memory() || (moved.is_empty() && !crate::apply::entering(&tx)) {
+                    if r.is_err() || tx.txn.is_memory() || (moved.is_empty() && !crate::closure::entering(&tx)) {
                         break;
                     }
                     // it ends (notes/engine.md, The transaction's end): each round past the
@@ -2914,12 +2719,12 @@ impl Engine {
         let mut fresh = self.blank_core((self.wall().0, self.clock.mono()));
         fresh.events = std::mem::take(&mut self.core.events);
         fresh.link_keys = std::mem::take(&mut self.core.link_keys);
-        fresh.held_link_keys = std::mem::take(&mut self.core.held_link_keys);
+        fresh.flows.carry(&mut self.core.flows);
         // links followed are this session's, as the link keys they hold
         fresh.followed_links = std::mem::take(&mut self.core.followed_links);
         // the pass place never goes back: passes under way began at places below it
         fresh.place = self.core.place;
-        fresh.redeliver = std::mem::take(&mut self.core.redeliver);
+        fresh.asked.carry(&mut self.core.asked);
         fresh.waits = std::mem::take(&mut self.core.waits);
         // the trigger's estimates and due aspects (in memory, an open starts them empty): a write
         // that failed counted more than landed, which costs a weighing at most
@@ -2929,14 +2734,14 @@ impl Engine {
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {
-            fresh.kept_scopes.want(t);
+            fresh.closure.follow_kept(t);
         }
         fresh.found = std::mem::take(&mut self.core.found);
         // the passes in flight are sync's, stated between transactions
         fresh.flights = std::mem::take(&mut self.core.flights);
         // loose records are carried by sync's entries, with the table judging them
         fresh.loose = std::mem::take(&mut self.core.loose);
-        fresh.loose_records = self.core.loose_records.take();
+        fresh.applying.carry(&mut self.core.applying);
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]
         {

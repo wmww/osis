@@ -78,31 +78,43 @@ macro_rules! compared {
 }
 pub(crate) use compared;
 
-/// Declares a group of memos and cutoffs (`osis_base::memo`), each with the name its costs go by.
+/// Declares a group of memos and cutoffs (`osis_base::memo`), each with the name its costs go by
+/// (`= "name"`), and of what is kept in memory beside them.
 macro_rules! derived {
-    ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $($t:ident)::+<$($g:ty),*> = $n:literal,)* }) => {
-        $(#[$o])*
-        #[derive(Clone)]
-        $v struct $name {
-            $($(#[$a])* $fv $f: $($t)::+<$($g),*>,)*
-        }
-
-        impl Default for $name {
-            fn default() -> Self {
-                $name { $($f: $($t)::+::new($n),)* }
-            }
-        }
-    };
     (shared $($rest:tt)*) => {
         $crate::engine::group::derived! { $($rest)* }
         $crate::engine::group::shared! { $($rest)* }
     };
+    ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $t:ty $(= $n:literal)?,)* }) => {
+        $(#[$o])*
+        #[derive(Clone)]
+        $v struct $name {
+            $($(#[$a])* $fv $f: $t,)*
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                $name { $($f: $crate::engine::group::named!($t $(, $n)?),)* }
+            }
+        }
+    };
 }
 pub(crate) use derived;
 
+/// A field's first value (`derived`).
+macro_rules! named {
+    ($t:ty) => {
+        <$t>::default()
+    };
+    ($t:ty, $n:literal) => {
+        <$t>::new($n)
+    };
+}
+pub(crate) use named;
+
 /// A group of `State` (`derived`): its answers are a committed view's too (`State::view_copy`).
 macro_rules! shared {
-    ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $($t:ident)::+<$($g:ty),*> = $n:literal,)* }) => {
+    ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $t:ty = $n:literal,)* }) => {
         impl $name {
             pub(crate) fn share(&self) -> $name {
                 $name { $($f: self.$f.share(),)* }

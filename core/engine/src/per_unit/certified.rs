@@ -158,7 +158,7 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn read_units(&mut self) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_rows()?;
-        Ok(Arc::new((*self.core.sync_rows.read).clone()))
+        Ok(Arc::new((*self.core.closure.sync_rows().read).clone()))
     }
 
     /// Brings `Certified` up to date. Read by no caller: what a caller reads is the rows
@@ -175,9 +175,9 @@ impl Engine {
         let _u = Unrecorded::start();
         let from = Quiet::begin();
         let r = self.follow_due();
-        let mut quiet = self.core.certified.quiet;
+        let mut quiet = self.core.units.certified.quiet;
         quiet.ended(from, r.is_ok());
-        self.core.certified.quiet = quiet;
+        self.core.units.certified.quiet = quiet;
         r
     }
 
@@ -191,7 +191,7 @@ impl Engine {
     /// `certificates_quiet` after the rows' follow, by `at` (`Quiet::holds`, or `holds_here` to
     /// count a follow).
     fn certificates_settled(&self, at: fn(&Quiet, bool) -> bool) -> bool {
-        let c = &self.core.certified;
+        let c = &self.core.units.certified;
         at(&c.quiet, c.follow.certs.idle())
     }
 
@@ -200,9 +200,9 @@ impl Engine {
     fn follow_due(&mut self) -> Result<bool> {
         self.follow_rows()?;
         let ev = self.kept_evidence()?;
-        let mut f = std::mem::take(&mut self.core.certified.follow);
+        let mut f = std::mem::take(&mut self.core.units.certified.follow);
         let r = self.follow_due_in(&ev, &mut f);
-        self.core.certified.follow = f;
+        self.core.units.certified.follow = f;
         r
     }
 
@@ -212,8 +212,8 @@ impl Engine {
         let came: Vec<Unit> = match f.read.as_mut() {
             Some(feed) => feed.added(),
             None => {
-                f.read = Some(self.core.sync_rows.read.feed());
-                self.core.sync_rows.read.iter().copied().collect()
+                f.read = Some(self.core.closure.sync_rows().read.feed());
+                self.core.closure.sync_rows().read.iter().copied().collect()
             }
         };
         for g in came {
@@ -228,10 +228,10 @@ impl Engine {
         };
         for g in due {
             if !f.certs.checking(&g) {
-                self.core.certified.derived += 1;
+                self.core.units.certified.derived += 1;
             }
             let Some((was, now)) = f.certs.try_settle(&g, || self.certificates_read(ev, &g))? else { continue };
-            self.core.certified.put(&g, was.flatten().as_deref(), now.as_deref());
+            self.core.units.certified.put(&g, was.flatten().as_deref(), now.as_deref());
             moved = true;
             if now.is_none() {
                 f.certs.unwant(&g);
@@ -247,7 +247,7 @@ impl Engine {
 
     /// `g`'s certificates while it is opened.
     fn certificates_read(&mut self, ev: &Ev, g: &Unit) -> Result<Option<Arc<Certs>>> {
-        if !self.core.sync_rows.read.contains(g) {
+        if !self.core.closure.sync_rows().read.contains(g) {
             return Ok(None);
         }
         Ok(Some(Arc::new(self.sync_certificates(ev, g)?)))
@@ -256,7 +256,7 @@ impl Engine {
     /// The first difference between what `f` and the rows keep and every opened unit's
     /// certificates derived anew (tests, debug builds).
     fn certified_differs(&mut self, ev: &Ev, f: &Follow) -> Result<Option<String>> {
-        let read: Vec<Unit> = self.core.sync_rows.read.iter().copied().collect();
+        let read: Vec<Unit> = self.core.closure.sync_rows().read.iter().copied().collect();
         let mut anew = Certified::default();
         for g in &read {
             let now = self.sync_certificates(ev, g)?;
@@ -265,7 +265,7 @@ impl Engine {
             }
             anew.put(g, None, Some(&now));
         }
-        let c = &self.core.certified;
+        let c = &self.core.units.certified;
         if !c.read.iter().eq(read.iter()) {
             return Ok(Some(format!("the rows' read things {:?}, read {read:?}", c.read.iter().collect::<Vec<_>>())));
         }
@@ -276,9 +276,9 @@ impl Engine {
     pub(crate) fn check_certified(&mut self) -> Result<Option<String>> {
         self.follow_certificates()?;
         let ev = self.kept_evidence()?;
-        let f = std::mem::take(&mut self.core.certified.follow);
+        let f = std::mem::take(&mut self.core.units.certified.follow);
         let out = osis_base::costs::paused(|| self.certified_differs(&ev, &f));
-        self.core.certified.follow = f;
+        self.core.units.certified.follow = f;
         out
     }
 
@@ -289,14 +289,14 @@ impl Engine {
         self.follow_certificates()?;
         let _u = Unrecorded::start();
         let from = (*c, Unit::thing(Tid::from_bytes([0; 15])));
-        Ok(self.core.certified.of.range(from..).take_while(|(k, _)| k.0 == *c).map(|(k, _)| k.1).collect())
+        Ok(self.core.units.certified.of.range(from..).take_while(|(k, _)| k.0 == *c).map(|(k, _)| k.1).collect())
     }
 
     /// A cursor over the (commit, opened unit) pairs whose certificates come to name the commit
     /// from now on (`certified_added`).
     pub fn certified_feed(&mut self) -> Result<osis_base::memo::Feed<(CommitId, Unit)>> {
         self.follow_certificates()?;
-        Ok(self.core.certified.of.feed())
+        Ok(self.core.units.certified.of.feed())
     }
 
     /// The pairs `f` (`certified_feed`) came to cover since its last read.
@@ -308,7 +308,7 @@ impl Engine {
     /// What opened unit `s`'s certificates name of commit `c`: a read of that pair alone.
     pub(crate) fn certified_of(&mut self, c: &CommitId, s: &Unit) -> Result<Option<Named>> {
         self.follow_certificates()?;
-        Ok(self.core.certified.of.get(&(*c, *s)).cloned())
+        Ok(self.core.units.certified.of.get(&(*c, *s)).cloned())
     }
 
     /// The records opened unit `t`'s certificates name (`Certs::records`), a read of `t`'s entry
@@ -316,7 +316,7 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn certified_records(&mut self, t: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_certificates()?;
-        Ok(self.core.certified.records.get(t).cloned().unwrap_or_default())
+        Ok(self.core.units.certified.records.get(t).cloned().unwrap_or_default())
     }
 }
 
@@ -334,9 +334,9 @@ mod tests {
         e.follow_certificates().unwrap();
         let things = e.read_units().unwrap();
         e.follow_cert_records().unwrap();
-        assert!(e.core.cert_records.rows.keys().all(|t| things.contains(t)), "{step}: a certificate record row of a unit not opened");
+        assert!(e.core.units.cert_records.rows.keys().all(|t| things.contains(t)), "{step}: a certificate record row of a unit not opened");
         for t in things.iter() {
-            let got = e.core.cert_records.rows.get(t).map(|x| (**x).clone()).unwrap_or_default();
+            let got = e.core.units.cert_records.rows.get(t).map(|x| (**x).clone()).unwrap_or_default();
             assert_eq!(got, e.cert_records_whole(t).unwrap(), "{step}: certificate records of {t:?}");
         }
     }

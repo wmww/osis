@@ -35,7 +35,7 @@ impl Engine {
     /// The links of the body of held commit `c` made of `parts`, through the memo.
     pub fn piece_roots(&mut self, c: &CommitId, parts: &PartSet) -> Result<Arc<Vec<PieceLink>>> {
         let k = (*c, parts.clone());
-        Memo::get_in(self, |e| &e.core.piece_roots, &k, |e| e.piece_roots_read(&k.0, &k.1).map(Arc::new))
+        Memo::get_in(self, |e| &e.core.units.piece_roots, &k, |e| e.piece_roots_read(&k.0, &k.1).map(Arc::new))
     }
 
     fn piece_roots_read(&mut self, c: &CommitId, parts: &PartSet) -> Result<Vec<PieceLink>> {
@@ -56,7 +56,7 @@ impl Engine {
 
     /// What lies one step below piece `p` (`Engine::piece_below`), through the memo.
     pub fn piece_below(&mut self, p: &PieceLink) -> Result<Option<Arc<Vec<PieceLink>>>> {
-        Memo::get_in(self, |e| &e.core.pieces_below, p, |e| e.piece_below_read(p))
+        Memo::get_in(self, |e| &e.core.units.pieces_below, p, |e| e.piece_below_read(p))
     }
 
     fn piece_below_read(&mut self, p: &PieceLink) -> Result<Option<Arc<Vec<PieceLink>>>> {

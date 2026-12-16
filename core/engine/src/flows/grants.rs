@@ -803,9 +803,9 @@ impl Engine {
     /// `f` with the grant writes it signs allowed to leave a thing with no untimed admin
     /// (notes/api.md, The last admin; otherwise `Error::LeavesNoAdmin`).
     pub fn leaving_adminless<R>(&mut self, f: impl FnOnce(&mut Engine) -> R) -> R {
-        let was = std::mem::replace(&mut self.core.leave_adminless, true);
+        let was = std::mem::replace(&mut self.core.flows.leave_adminless, true);
         let r = f(self);
-        self.core.leave_adminless = was;
+        self.core.flows.leave_adminless = was;
         r
     }
 

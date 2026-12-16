@@ -209,7 +209,7 @@ impl Engine {
             osis_base::cbor::encode_into(&r.to_value(), &mut bytes);
         }
         let k = h.update(&bytes).finalize();
-        osis_base::memo::Memo::get_in(self, |e| &e.core.proven, &k, |e| e.proven_now(claims, copies).map(Arc::new))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.facade.proven, &k, |e| e.proven_now(claims, copies).map(Arc::new))
     }
 
     fn proven_now(&mut self, claims: &[Claim], copies: &Certificates) -> Result<Vec<ProvenThing>> {

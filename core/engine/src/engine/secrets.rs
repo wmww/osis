@@ -14,6 +14,23 @@ use osis_schema::RawKey;
 use osis_schema::core_types::{HistoryKey, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use osis_base::memo::Memo;
+
+crate::engine::group::derived! {
+shared
+/// Each thing's epochs as held.
+pub(crate) struct Views {
+    /// `Core::epochs` per thing.
+    epochs_of: Memo<Tid, Option<Arc<osis_keys::ThingEpochs>>> = "epochs",
+    /// `State::taken_roots` per thing.
+    taken_roots_of: Memo<Tid, Arc<std::collections::BTreeSet<(Tid, osis_crypto::Epoch)>>> = "epochs: taken roots",
+    /// `State::keyset_view` per thing.
+    keyset_views: Memo<Tid, Arc<osis_keys::ThingEpochs>> = "epochs: keyset view",
+    /// The holders of each thing sealed below their role for keys, with the cap
+    /// (`rotation::members::seal_caps`).
+    pub(crate) seal_caps: Memo<Tid, Arc<std::collections::BTreeMap<Tid, Option<osis_base::Role>>>> = "seal caps",
+}
+}
 
 impl Core {
 
@@ -365,18 +382,18 @@ impl crate::engine::State {
     pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
         // the held run up to the first answer kept, computed from the top down: each computes
         // over a kept answer, so no computation nests more than one hop deep
-        if self.epochs_of.held(tid).is_none() {
+        if self.key_views.epochs_of.held(tid).is_none() {
             let mut cold = Vec::new();
             let mut at = osis_base::memo::unrecorded(|| self.created(tid).and_then(CreationRecord::mint_admin));
-            while let Some(m) = at.filter(|m| self.epochs_of.held(m).is_none()) {
+            while let Some(m) = at.filter(|m| self.key_views.epochs_of.held(m).is_none()) {
                 cold.push(m);
                 at = osis_base::memo::unrecorded(|| self.created(&m).and_then(CreationRecord::mint_admin));
             }
             for m in cold.iter().rev() {
-                self.epochs_of.get(m, || self.epochs_hop(m));
+                self.key_views.epochs_of.get(m, || self.epochs_hop(m));
             }
         }
-        self.epochs_of.get(tid, || self.epochs_hop(tid))
+        self.key_views.epochs_of.get(tid, || self.epochs_hop(tid))
     }
 
     /// `epochs` computed: `tid`'s view over its mint admin's epochs (`epochs`); for a thing whose
@@ -435,7 +452,7 @@ impl crate::engine::State {
     /// over its held keysets alone, judged as any view (`settle_view`), kept while what it read
     /// stands (`keyset_views`).
     pub(crate) fn keyset_view(&self, tid: &Tid) -> Arc<ThingEpochs> {
-        self.keyset_views.get(tid, || {
+        self.key_views.keyset_views.get(tid, || {
             // scale checks: judged once per change of what it reads
             osis_base::costs::count("epochs: keyset view judged", 1);
             let mut e = ThingEpochs::default();
@@ -449,7 +466,7 @@ impl crate::engine::State {
     /// `apply::taken_roots` of `tid` over the held views (`epochs`), kept while what it read
     /// stands (`taken_roots_of`): a write's epoch judged by a lookup, not a walk of every epoch.
     pub(crate) fn taken_roots(&self, tid: &Tid) -> Arc<std::collections::BTreeSet<(Tid, osis_crypto::Epoch)>> {
-        self.taken_roots_of.get(tid, || Arc::new(crate::apply::taken_roots(&|x| self.epochs(x), &|x| self.created(x).and_then(|r| r.mint_admin()), tid)))
+        self.key_views.taken_roots_of.get(tid, || Arc::new(crate::apply::taken_roots(&|x| self.epochs(x), &|x| self.created(x).and_then(|r| r.mint_admin()), tid)))
     }
 
     /// `e`, the epochs of `tid` this node holds a record of, judged: derived from `base` (the

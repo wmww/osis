@@ -560,9 +560,9 @@ pub(crate) fn seal_role(core: &State, a: &Tid, m: &Tid, role: Role) -> Option<Ro
 }
 
 /// The holders of `a` this node seals below their role for keys (`seal_role`), each with what
-/// the newest write of its tenure taken in gives. A memo (`State::seal_caps`).
+/// the newest write of its tenure taken in gives. A memo (`secrets::Views::seal_caps`).
 pub(crate) fn seal_caps(core: &State, a: &Tid) -> Arc<BTreeMap<Tid, Option<Role>>> {
-    core.seal_caps.get(a, || {
+    core.key_views.seal_caps.get(a, || {
         let mut out = BTreeMap::new();
         let holders: BTreeSet<Tid> = match core.timelines().on(a) {
             Some(on) => on.holders_held().copied().collect(),

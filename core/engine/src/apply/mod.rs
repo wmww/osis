@@ -60,6 +60,35 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+crate::engine::group::derived! {
+/// The tables that take waiting copies in.
+pub(crate) struct Kept {
+    /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
+    /// as what it found when it leaves the copy stored (`pend::found`).
+    pend_seen: BTreeMap<CommitId, pend::Stands>,
+    /// The walk table (`walks`), its subjects the blobs kept walks lack; out only while
+    /// it judges (`walks::due`).
+    walk_table: Option<walks::Table>,
+    /// Blobs kept walks came to lack since `Engine::take_wanted` last took them (a rolled-back
+    /// one too: taken only while lacked).
+    walks_newly: BTreeSet<BlobId>,
+    /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
+    /// out only while it judges.
+    loose_records: Option<LooseTable>,
+}
+}
+
+impl Kept {
+    /// The tables over `st`'s waiting copies.
+    pub(crate) fn over(st: &crate::engine::State) -> Kept {
+        Kept { walk_table: Some(walks::table(&st.ix.lacked)), loose_records: Some(loose_table(&st.loose)), ..Kept::default() }
+    }
+    /// What a reload keeps: the loose records' table, which goes with the records.
+    pub(crate) fn carry(&mut self, was: &mut Kept) {
+        self.loose_records = was.loose_records.take();
+    }
+}
+
 /// Why a commit is pending (spec/commits.md §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
@@ -388,15 +417,6 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
     decode(&p.bytes).ok()
 }
 
-/// Notes what entered the node closure as seen (`entering`): the pend table judges what it
-/// moved.
-fn take_entered(tx: &mut Tx<'_>) {
-    match tx.core.entered.as_mut() {
-        Some(f) => drop(f.added()),
-        None => tx.core.entered = Some(tx.core.ix.closure.read_feed()),
-    }
-}
-
 /// The pend table's acts in this transaction (`pend`): each stored copy whose verdict differs
 /// from what its last examination found is judged again, each as one step, so what waits for
 /// a thing entering the node closure joins as it enters (spec/commits.md §4 Outside the node
@@ -404,7 +424,7 @@ fn take_entered(tx: &mut Tx<'_>) {
 /// moved it. How many were examined. None in a transaction taking one unit alone
 /// (`Core::alone`): they stay given for the next.
 pub(crate) fn take_due(tx: &mut Tx<'_>) -> Result<usize> {
-    take_entered(tx);
+    crate::closure::take_entered(tx);
     if tx.core.alone {
         return Ok(0);
     }
@@ -416,13 +436,6 @@ pub(crate) fn take_due(tx: &mut Tx<'_>) -> Result<usize> {
     Ok(ids.len())
 }
 
-/// Whether a member entered the node closure since `take_entered` last looked (its feed, read
-/// without moving it) and is a member still: one a failed step's rollback took out again is not,
-/// so a write that fails and stays due brings no other round. O(what was logged since).
-pub(crate) fn entering(tx: &Tx<'_>) -> bool {
-    let cl = &tx.core.ix.closure;
-    tx.core.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|t| cl.reads_now(t)))
-}
 
 /// The parts waiting for `t` to enter the node closure count as never received: `t` went whole
 /// (`unreceive_on`).
@@ -606,7 +619,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 /// - it does not hash to its header entry: not that part (junk from anyone). Dropped, nothing kept
 ///   of it: a true copy is still taken. While its header lists are not resolved the hash cannot be
 ///   read and the pending blob keeps the first copy of each slot, junk or not, and an unverified
-///   signature likewise; the commit is named when one proves junk (`Core::redeliver`), and sync ingests the commit's other
+///   signature likewise; the commit is named when one proves junk (`waits::Kept::redeliver`), and sync ingests the commit's other
 ///   entries again. So this holds at the node, not at one `Engine::ingest`.
 /// - it hashes but is bad input (`judge_part`): the author signed garbage, and those bytes are
 ///   the only ones that can ever hash there, so no later copy can differ and no mark is needed. It
@@ -1716,43 +1729,6 @@ impl Engine {
         Ok(Some(h))
     }
 
-    /// A cursor over the commits newly wanted redelivered: their held entries opened again while
-    /// they may bring what the node lacks (`waits::redeliver`). A follower starting reads
-    /// `redeliver_wanted` once, then the feed; each commit stays wanted until `redelivered`.
-    pub fn redeliver_feed(&self) -> osis_base::memo::Feed<CommitId> {
-        self.core.redeliver.feed()
-    }
-
-    /// The commits wanted redelivered now, each with its naming (`redelivered` takes it back).
-    pub fn redeliver_wanted(&self) -> Vec<(CommitId, u64)> {
-        self.core.redeliver.iter().map(|(c, n)| (*c, *n)).collect()
-    }
-
-    /// Commit `id`'s naming while it is wanted redelivered.
-    pub fn redeliver_naming(&self, id: &CommitId) -> Option<u64> {
-        self.core.redeliver.get(id).copied()
-    }
-
-    /// The carriers of commit `id`, read at naming `n` (`redeliver_naming`), were opened again: it
-    /// is wanted no more, unless named again since (then given to the feed again). What was kept
-    /// of it for that (its opened blobs) goes unless it is held, pending or wanted now.
-    pub fn redelivered(&mut self, id: &CommitId, n: u64) -> Result<()> {
-        match self.core.redeliver.remove(id) {
-            Some(m) if m != n => {
-                self.core.redeliver.update_fed(*id, |_| Some(m));
-                return Ok(());
-            }
-            _ => {}
-        }
-        // a transaction's end lets go what it was named for, where it is owed nothing now
-        // (`waits::redeliver::settle`)
-        let id = *id;
-        self.run(|tx| match tx.core.ix.commits.contains_key(&id) || tx.core.ix.pending.contains_key(&id) {
-            true => Ok(()),
-            false => crate::per_unit::opened::forget(tx, &id),
-        })
-    }
-
     /// Receives a commit blob's plaintext (`CommitBlobPlaintext`, spec/wire.md §4) with the page,
     /// chunk and header-list blobs it references (ciphertexts by ID). Bad input is reported as
     /// a notification and returned as an error; nothing of it is stored.
@@ -1875,9 +1851,9 @@ impl Engine {
     /// Learns the loose records something here came to await, with the loose records on their
     /// record chains (spec/commits.md §4 Pending storage). Whether one was learned.
     fn promote_loose(&mut self) -> Result<bool> {
-        let Some(mut t) = self.core.loose_records.take() else { return Ok(false) };
+        let Some(mut t) = self.core.applying.loose_records.take() else { return Ok(false) };
         let seeds = t.due(&mut self.core.st, |st, k| st.loose.get(k).is_some(), |st, k| waits::awaits_record(st, k), |_, _, awaited| !*awaited);
-        self.core.loose_records = Some(t);
+        self.core.applying.loose_records = Some(t);
         if seeds.is_empty() {
             return Ok(false);
         }

@@ -169,9 +169,7 @@ impl Engine {
             self.checked_changed()?;
         }
         self.checked_supersedable()?;
-        // link keys are derived: held exactly while `hold_link_key` or a followed link names them
-        let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
-        assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");
+        self.checked_link_keys();
         // each chain flag as a walk of its whole chain afresh finds it (`retention::drops::Chains`)
         let wrong = memo::unrecorded(|| crate::retention::drops::chained_wrong(&self.core.st));
         assert!(wrong.is_none(), "check_index: chain flag of {wrong:?} differs from its walk");

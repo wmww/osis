@@ -36,7 +36,7 @@
 //! under the other side's epoch still passes it on to its own side
 //! (core/test/tla/forks/ForkPass.tla).
 //!
-//! Storage: an opening rides in memory (`Core::openings`) from `Engine::open_commit` to the
+//! Storage: an opening rides in memory (`per_unit::Carried::openings`) from `Engine::open_commit` to the
 //! commit's next ingest, which writes it where the commit is then held or pending and the
 //! epoch's thing's record is held (`persist`) and lets go of it whatever the outcome; rows go
 //! with the commit's record (`Tx::remove_commit`) or its pending copy thrown out unapplied
@@ -56,7 +56,7 @@ use osis_crypto::Epoch;
 use osis_schema::core_types::is_content;
 use osis_store::Shred;
 
-/// `OPENED_UNDER` rows (key, value) of one commit not yet written (`Core::openings`).
+/// `OPENED_UNDER` rows (key, value) of one commit not yet written (`per_unit::Carried::openings`).
 pub type Rows = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// A section's opening, per part: its epoch with the thing it is an epoch of (the part's; a
@@ -185,7 +185,7 @@ impl Engine {
 
     /// Records that an entry's wrap of a blob of commit `c` (another's) opened under read epoch
     /// `e` of thing `t`, the unit's: an opening of its header (`header_passes`), kept like a
-    /// section's (`Core::openings` until the commit's next ingest writes it).
+    /// section's (`per_unit::Carried::openings` until the commit's next ingest writes it).
     pub(crate) fn note_unwrapped(&mut self, c: &CommitId, t: &Tid, e: &Epoch) {
         if self.core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local) {
             return;
@@ -214,7 +214,7 @@ impl Engine {
         if rows.is_empty() {
             return;
         }
-        let at = self.core.openings.entry(id).or_default();
+        let at = self.core.units.openings.entry(id).or_default();
         for r in rows {
             if !at.iter().any(|x| x.0 == r.0) {
                 at.push(r);
@@ -226,7 +226,7 @@ impl Engine {
     /// kept nothing of it, it was relayed and kept nowhere, or the caller opened its blob and
     /// will not ingest it.
     pub fn openings_done(&mut self, c: &CommitId) {
-        self.core.openings.remove(c);
+        self.core.units.openings.remove(c);
     }
 }
 
@@ -258,7 +258,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
     if !tx.core.ix.commits.contains_key(c) && !tx.core.ix.pending.contains_key(c) {
         return Ok(());
     }
-    for (k, v) in tx.core.openings.get(c).cloned().into_iter().flatten() {
+    for (k, v) in tx.core.units.openings.get(c).cloned().into_iter().flatten() {
         let held = k.get(records::OPENED_UNDER.len()..).and_then(key_thing).is_some_and(|t| tx.core.created(&t).is_some());
         if held && tx.txn.get_local(&k)?.is_none() {
             put(tx, c, &k, &v)?;
@@ -409,7 +409,7 @@ fn opened_under_wrap(tx: &mut Tx<'_>, c: &CommitId, ai: usize, w: &Wrapping) -> 
 }
 
 /// What judges a wrap of commit `c`'s header (`header_passes`) that no wrap moves, read once per
-/// commit (`Core::header_pass`), so a commit on k things wrapped under k units costs O(k), not
+/// commit (`per_unit::Carried::header_pass`), so a commit on k things wrapped under k units costs O(k), not
 /// O(k²): whether an entry's wrap of it opened here, and the things with an opening of its header
 /// under an epoch established here (`opened_on`); the content parts failing with no floor; and per
 /// thing, its content parts each with the greatest floor at which it passes (`None`: at none
@@ -562,7 +562,7 @@ impl Engine {
     pub(super) fn header_passes(&mut self, c: &CommitId, w: &Wrapping) -> Result<bool> {
         let c = *c;
         let Some(h) = self.header(&c) else { return Ok(true) };
-        let p = osis_base::memo::Memo::get_in(self, |e| &e.core.header_pass, &c, |e| e.read(|tx| header_pass(tx, &c, &h)).map(Arc::new))?;
+        let p = osis_base::memo::Memo::get_in(self, |e| &e.core.units.header_pass, &c, |e| e.read(|tx| header_pass(tx, &c, &h)).map(Arc::new))?;
         self.read(|tx| header_passes(tx, &c, &p, w))
     }
 

@@ -196,18 +196,18 @@ type StepKeys = BTreeSet<[u8; 32]>;
 pub(crate) type Took = Option<(Tid, Secret32, Secret32)>;
 
 impl Engine {
-    /// Takes the heads Head answers gave for `s` (`Core::heard`), one per source answering on a
+    /// Takes the heads Head answers gave for `s` (`per_unit::Carried::heard`), one per source answering on a
     /// connection up now: the step keys this node computes claim keys at beside its own. The same
     /// again moves nothing; none forgets them.
     pub fn hear_heads(&mut self, s: &Unit, heads: Vec<osis_blob::WireHead>) {
         if heads.is_empty() {
-            self.core.heard.remove(&s.tid);
+            self.core.units.heard.remove(&s.tid);
             return;
         }
-        if self.core.heard.get(&s.tid).is_some_and(|h| **h == heads) {
+        if self.core.units.heard.get(&s.tid).is_some_and(|h| **h == heads) {
             return;
         }
-        self.core.heard.insert(s.tid, std::sync::Arc::new(heads));
+        self.core.units.heard.insert(s.tid, std::sync::Arc::new(heads));
     }
 
     /// The step keys of `s` this node finds claims at: those of every sync keyset of `s`'s
@@ -216,7 +216,7 @@ impl Engine {
     /// heads', the heard one's, `more`).
     fn step_keys(&mut self, s: &Unit, t: &Tid, more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
         let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
-        head.extend(self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
+        head.extend(self.core.units.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
         let mut all = head.clone();
         if let Some(o) = self.unit_head(t)? {
             head.extend(o.head.step_keys().copied());
@@ -249,7 +249,7 @@ impl Engine {
         let steps: Vec<[u8; 32]> = steps.into_iter().collect();
         let tried: Vec<(Option<&osis_crypto::RoleSecret>, [u8; 32])> = steps
             .iter()
-            .zip(claimants.claim_keys(&mut self.core.claim_keys, s, &steps))
+            .zip(claimants.claim_keys(&mut self.core.units.claim_keys, s, &steps))
             .flat_map(|(sk, at)| {
                 let public = claimants.public || (claimants.public_at_head && head.contains(sk));
                 at.into_iter().filter(move |(k, _)| k.is_some() || public).map(|(k, x)| (k, x.verifying_key().to_bytes()))
@@ -301,7 +301,7 @@ mod tests {
         let derived = |e: &mut Engine, x: Tid, sks: &[[u8; 32]]| {
             let c = e.claimants(Some(x));
             let _ = osis_base::costs::take();
-            assert_eq!(c.claim_keys(&mut e.core.claim_keys, &Unit::thing(x), sks).len(), sks.len());
+            assert_eq!(c.claim_keys(&mut e.core.units.claim_keys, &Unit::thing(x), sks).len(), sks.len());
             osis_base::costs::take().into_iter().filter(|c| c.0 == "claim: key").map(|c| c.2).sum::<u64>()
         };
         let h = e.claimants(Some(t)).keys.len() as u64;
@@ -314,7 +314,7 @@ mod tests {
         assert_eq!(derived(e, t, &b), 0, "the ask before is kept");
         assert_eq!(derived(e, t, &a), h, "an older one is not");
         e.shredding(&Unit::thing(t), &[]).unwrap();
-        assert_eq!(e.core.claim_keys.units(), 1, "a unit synced no more keeps none");
+        assert_eq!(e.core.units.claim_keys.units(), 1, "a unit synced no more keeps none");
         assert_eq!(derived(e, t, &a), 2 * h);
     }
 
@@ -333,7 +333,7 @@ mod tests {
         c.public = true;
         let mut derived = || {
             let _ = osis_base::costs::take();
-            let _ = c.claim_keys(&mut e.core.claim_keys, &Unit::thing(t), &sks);
+            let _ = c.claim_keys(&mut e.core.units.claim_keys, &Unit::thing(t), &sks);
             osis_base::costs::take().into_iter().filter(|c| c.0 == "claim: public key").map(|c| c.2).sum::<u64>()
         };
         assert_eq!(derived(), 2);

@@ -176,11 +176,11 @@ impl Engine {
         let mut out = BTreeSet::new();
         if self.read_thing(s)?.is_some() {
             let walk = match s.kind {
-                crate::sync::UnitKind::Kept => self.core.certified.walk.get(&Unit::thing(s.tid)).cloned(),
+                crate::sync::UnitKind::Kept => self.core.units.certified.walk.get(&Unit::thing(s.tid)).cloned(),
                 crate::sync::UnitKind::Thing => None,
             };
             let walked = |x: &Tid| walk.as_ref().is_some_and(|w| w.records.contains(x));
-            out.extend(self.core.cert_records.rows.get(s).into_iter().flat_map(|x| x.iter().copied()).filter(|x| !walked(x)));
+            out.extend(self.core.units.cert_records.rows.get(s).into_iter().flat_map(|x| x.iter().copied()).filter(|x| !walked(x)));
         }
         Ok(Arc::new(out))
     }
@@ -209,14 +209,14 @@ impl Engine {
     fn cert_carriers(&mut self, x: &Tid) -> Result<Arc<BTreeSet<Unit>>> {
         // counted: tests read that a make judges the records it moved, not every record named
         osis_base::costs::count("certificate records: judged", 1);
-        let namers: Vec<Unit> = self.core.certified.namers.get(x).into_iter().flat_map(|n| n.iter().copied()).collect();
+        let namers: Vec<Unit> = self.core.units.certified.namers.get(x).into_iter().flat_map(|n| n.iter().copied()).collect();
         if namers.is_empty() || self.core.created(x).is_none() {
             return Ok(Arc::default());
         }
         let plain = self.minted_unrotated(x);
         let mut out = BTreeSet::new();
         for t in namers {
-            if self.core.certified.role_records.get(&t).is_some_and(|r| r.contains(x)) {
+            if self.core.units.certified.role_records.get(&t).is_some_and(|r| r.contains(x)) {
                 out.insert(t);
                 continue;
             }
@@ -231,20 +231,20 @@ impl Engine {
     /// the records whose carriers' reads moved, and those named since. Whether a row of either
     /// moved.
     pub(crate) fn follow_cert_records(&mut self) -> Result<bool> {
-        let f = &self.core.cert_records.followers;
+        let f = &self.core.units.cert_records.followers;
         if f.quiet.holds(f.carriers.idle()) && self.certificates_quiet()? {
             return Ok(false);
         }
         let _u = Unrecorded::start();
         let from = Quiet::begin();
         let moved = self.follow_certificates()?;
-        self.core.cert_records.wrote = false;
-        let mut f = std::mem::take(&mut self.core.cert_records.followers);
+        self.core.units.cert_records.wrote = false;
+        let mut f = std::mem::take(&mut self.core.units.cert_records.followers);
         let came: Vec<Tid> = match f.named.as_mut() {
             Some(feed) => feed.added(),
             None => {
-                f.named = Some(self.core.certified.namers.feed());
-                self.core.certified.namers.keys().copied().collect()
+                f.named = Some(self.core.units.certified.namers.feed());
+                self.core.units.certified.namers.keys().copied().collect()
             }
         };
         for x in came {
@@ -253,14 +253,14 @@ impl Engine {
         // followed while named; once not, again as the feed gives it
         for x in f.carriers.due() {
             let Some((_, now)) = f.carriers.try_settle(&x, || self.cert_carriers(&x))? else { continue };
-            if now.is_empty() && self.core.certified.namers.get(&x).is_none() {
+            if now.is_empty() && self.core.units.certified.namers.get(&x).is_none() {
                 f.carriers.unwant(&x);
             }
-            self.core.cert_records.place(x, now);
+            self.core.units.cert_records.place(x, now);
         }
         f.quiet.ended(from, true);
-        self.core.cert_records.followers = f;
-        Ok(self.core.cert_records.wrote | moved)
+        self.core.units.cert_records.followers = f;
+        Ok(self.core.units.cert_records.wrote | moved)
     }
 
     /// The records opened unit `u` carries as certificates, derived whole (`cert_carriers` the
@@ -269,7 +269,7 @@ impl Engine {
     pub(crate) fn cert_records_whole(&mut self, u: &Unit) -> Result<BTreeSet<Tid>> {
         let t = &u.tid;
         let records = self.certified_records(u)?;
-        let role = self.core.certified.role_records.get(u).cloned().unwrap_or_default();
+        let role = self.core.units.certified.role_records.get(u).cloned().unwrap_or_default();
         let mut out = BTreeSet::new();
         for x in records.iter() {
             if self.core.created(x).is_some() && (role.contains(x) || !(x == t && self.minted_unrotated(x) && self.minted_above_floor(x, t)?)) {

@@ -129,16 +129,16 @@ impl Engine {
     /// Brings the own commits of each followed unit up to date: work in proportion to the
     /// commits added, the things entering a sync unit and the candidates whose reads moved.
     pub fn follow_own(&mut self) -> Result<()> {
-        let o = &self.core.own_commits;
+        let o = &self.core.units.own_commits;
         if o.quiet.holds(o.scope.idle() && o.pairs.idle()) {
             return Ok(());
         }
         let _u = Unrecorded::start();
         let from = Quiet::begin();
-        let mut o = std::mem::take(&mut self.core.own_commits);
+        let mut o = std::mem::take(&mut self.core.units.own_commits);
         let r = self.follow_own_in(&mut o);
         o.quiet.ended(from, r.is_ok());
-        self.core.own_commits = o;
+        self.core.units.own_commits = o;
         r
     }
 
@@ -207,7 +207,7 @@ impl Engine {
     /// `follow_own` (here and at `Engine::follow`).
     pub fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>> {
         {
-            let o = &mut self.core.own_commits;
+            let o = &mut self.core.units.own_commits;
             if o.feeds.is_none() {
                 o.feeds = Some((self.core.st.ix.commits.feed(), self.core.st.ix.held_wait.feed()));
             }
@@ -218,18 +218,18 @@ impl Engine {
         }
         self.follow_own()?;
         let lo = (*s, CommitId([0; 32]));
-        Ok(Arc::new(self.core.own_commits.rows.range(lo..=(*s, CommitId([0xff; 32]))).map(|x| x.1).collect()))
+        Ok(Arc::new(self.core.units.own_commits.rows.range(lo..=(*s, CommitId([0xff; 32]))).map(|x| x.1).collect()))
     }
 
     /// Whether `c` is among `own_commits(s)` as last followed: a read of that pair alone.
     pub fn own_has(&self, s: &Unit, c: &CommitId) -> bool {
-        self.core.own_commits.rows.contains(&(*s, *c))
+        self.core.units.own_commits.rows.contains(&(*s, *c))
     }
 
     /// Cursors over the (unit, own commit) pairs that come and go from now on (`own_commits`'
     /// rows, moved by `follow_own`): a reader follows each own commit by itself.
     pub fn own_feed(&self) -> OwnFeed {
-        let r = &self.core.own_commits.rows;
+        let r = &self.core.units.own_commits.rows;
         (r.feed(), r.removals())
     }
 }

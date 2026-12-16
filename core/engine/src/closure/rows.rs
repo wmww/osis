@@ -92,10 +92,10 @@ impl Engine {
         osis_base::costs::count("sync set: follows", u64::from(!self.rows_settled(Quiet::holds_here)));
         let _u = Unrecorded::start();
         let from = Quiet::begin();
-        let mut r = std::mem::take(&mut self.core.sync_rows);
+        let mut r = std::mem::take(&mut self.core.closure.sync_rows);
         let out = self.follow_rows_in(&mut r);
         r.quiet.ended(from, out.is_ok());
-        self.core.sync_rows = r;
+        self.core.closure.sync_rows = r;
         out
     }
 
@@ -106,7 +106,7 @@ impl Engine {
 
     /// `rows_quiet` by `at` (`Quiet::holds`, or `holds_here` to count a follow).
     pub(crate) fn rows_settled(&self, at: fn(&Quiet, bool) -> bool) -> bool {
-        let r = &self.core.sync_rows;
+        let r = &self.core.closure.sync_rows;
         at(&r.quiet, r.thing.idle())
     }
 
@@ -148,7 +148,7 @@ impl Engine {
     /// How unit `s` is held in the sync set (`sync_set`'s), read per unit.
     pub fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
         self.follow_rows()?;
-        Ok(self.core.sync_rows.held.get(s).copied())
+        Ok(self.core.closure.sync_rows.held.get(s).copied())
     }
 
     /// The units that entered the sync set since `f`'s last read (its first: every one), each
@@ -156,7 +156,7 @@ impl Engine {
     /// the rows both read: a follower starts again (`f` at `None`).
     pub fn sync_held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
         self.follow_rows()?;
-        let ids = &self.core.sync_rows.ids;
+        let ids = &self.core.closure.sync_rows.ids;
         Ok(match f {
             Some(f) => f.added(),
             None => {

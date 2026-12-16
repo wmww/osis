@@ -215,7 +215,7 @@ pub(crate) type Arrived = BTreeMap<CommitId, BTreeSet<(Slot, BlobId)>>;
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 2;
 
-/// The walk table (`Core::walk_table`): whether each blob a kept walk lacks is held here. A
+/// The walk table (`apply::Kept::walk_table`): whether each blob a kept walk lacks is held here. A
 /// held one disagrees with the walks lacking it until they are taken on from it (`round`), at
 /// each writer step's end (`Engine::settle_outside`), in whatever transaction held it.
 pub(crate) type Table = Verdicts<BlobId, bool>;
@@ -237,9 +237,9 @@ fn held(j: &mut Judge<'_, '_>, b: &BlobId) -> bool {
 /// the slots lacking each. One given and not taken on (a unit taken alone, a rollback) is given
 /// again until no walk lacks it.
 pub(crate) fn due(tx: &mut Tx<'_>) -> Arrived {
-    let Some(mut t) = tx.core.walk_table.take() else { return Arrived::default() };
+    let Some(mut t) = tx.core.applying.walk_table.take() else { return Arrived::default() };
     let due = t.due(tx, |tx, b| tx.core.ix.lacked.contains_key(b), |tx, b| held(&mut Judge::of(tx), b), |_, _, held| !*held);
-    tx.core.walk_table = Some(t);
+    tx.core.applying.walk_table = Some(t);
     let mut out = Arrived::default();
     for b in due {
         for (c, s) in tx.core.ix.lacked.get(&b).into_iter().flatten() {
@@ -251,7 +251,7 @@ pub(crate) fn due(tx: &mut Tx<'_>) -> Arrived {
 
 /// Whether the walk table may give a blob (`memo::Verdicts::may_be_due`).
 pub(crate) fn may_be_due(core: &Core) -> bool {
-    core.walk_table.as_ref().is_some_and(|t| t.may_be_due())
+    core.applying.walk_table.as_ref().is_some_and(|t| t.may_be_due())
 }
 
 /// The keeps table (`Tables::walk_keeps`): whether each kept walk's commit keeps it.
@@ -289,7 +289,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) {
 fn index(core: &mut Core, c: CommitId, s: Slot, w: &mut Walk) {
     for (b, add) in w.moved.drain(..) {
         if add {
-            core.walks_newly.insert(b);
+            core.applying.walks_newly.insert(b);
             core.ix.lacked.insert(b, (c, s));
         } else {
             core.ix.lacked.remove(&b, &(c, s));
@@ -643,7 +643,7 @@ impl Engine {
     /// the walk reaches it. O(the blobs newly wanted).
     pub fn take_wanted(&mut self) -> Vec<BlobId> {
         let core = &mut self.core;
-        std::mem::take(&mut core.walks_newly).into_iter().filter(|b| core.st.ix.lacked.contains_key(b)).collect()
+        std::mem::take(&mut core.applying.walks_newly).into_iter().filter(|b| core.st.ix.lacked.contains_key(b)).collect()
     }
 
     /// Whether a commit here waits for blob `b` (`blob_wants`, one blob: O(log)).

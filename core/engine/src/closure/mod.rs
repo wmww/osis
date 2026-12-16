@@ -37,6 +37,62 @@ use osis_base::memo::Effects;
 use osis_base::{RefKind, Role, Tid};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
+use osis_base::memo::Memo;
+
+crate::engine::group::derived! {
+/// What follows the node closure: the sync set and its rows.
+pub(crate) struct Kept {
+    /// `Engine::sync_things`: asked every sync step and every ephemeral write, built
+    /// again only when a closure, the shared set or the sync root it read moved.
+    sync_things: Memo<(), Arc<BTreeSet<Tid>>> = "sync: things",
+    /// `Engine::sync_unit` per thing.
+    unit_of: Memo<Tid, Arc<BTreeSet<Tid>>> = "sync: unit of",
+    /// The sync set per unit (`rows`), followed per thing.
+    sync_rows: rows::SyncRows,
+    /// The follower of the node closure's out-lists (`settle`).
+    closure_follow: Follow,
+    /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
+    kept_scopes: set::KeptScopes,
+    /// The (context, thing) members entering the node closure since the pend table's acts last
+    /// ran (`take_entered`): while one did, the flows run again (`entering`).
+    entered: Option<osis_base::memo::Feed<Tid>>,
+}
+}
+
+impl Kept {
+    /// The sync set's rows, as last followed (`Engine::follow_rows`).
+    pub(crate) fn sync_rows(&self) -> &rows::SyncRows {
+        &self.sync_rows
+    }
+    /// Follows the scope of `t`'s kept unit at readers.
+    pub(crate) fn follow_kept(&mut self, t: Tid) {
+        self.kept_scopes.want(t);
+    }
+    pub(crate) fn committed(&mut self) {
+        self.closure_follow.committed();
+    }
+    pub(crate) fn rolled_back(&mut self) {
+        self.closure_follow.rolled_back();
+    }
+}
+
+/// Notes what entered the node closure as seen (`entering`): the pend table judges what it
+/// moved.
+pub(crate) fn take_entered(tx: &mut Tx<'_>) {
+    match tx.core.closure.entered.as_mut() {
+        Some(f) => drop(f.added()),
+        None => tx.core.closure.entered = Some(tx.core.ix.closure.read_feed()),
+    }
+}
+
+/// Whether a member entered the node closure since `take_entered` last looked (its feed, read
+/// without moving it) and is a member still: one a failed step's rollback took out again is not,
+/// so a write that fails and stays due brings no other round. O(what was logged since).
+pub(crate) fn entering(tx: &Tx<'_>) -> bool {
+    let cl = &tx.core.ix.closure;
+    tx.core.closure.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|t| cl.reads_now(t)))
+}
+
 
 /// How a vertex holds its thing: reached by a strong of a thing held read, or followed as a stub
 /// alone (a reached thing's record chain, a holder the node reads through).
@@ -890,9 +946,9 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     }
     let rv = (Kind::Reach, n);
     loop {
-        let mut f = std::mem::take(&mut tx.core.closure_follow);
+        let mut f = std::mem::take(&mut tx.core.closure.closure_follow);
         let r = settle_with(tx, &mut f, rv);
-        tx.core.closure_follow = f;
+        tx.core.closure.closure_follow = f;
         r?;
         // the grants of what the node newly holds count (`rotation::grants_count`), so a box its
         // roles had kept out opens, and the walk reads by the secret it gives: the two settle
@@ -1259,7 +1315,7 @@ impl Engine {
     /// The scope of `t`'s kept unit (spec/sync-set.md §2): its readable closure as held here. A
     /// memo per thing.
     pub fn sync_unit(&mut self, t: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.unit_of, t, |e| e.read(|tx| readable(tx, t)).map(Arc::new))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.closure.unit_of, t, |e| e.read(|tx| readable(tx, t)).map(Arc::new))
     }
 
     /// The scope of unit `u` (spec/sync.md §1): its thing for a thing unit, its thing's readable

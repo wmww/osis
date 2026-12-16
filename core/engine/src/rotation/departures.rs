@@ -263,16 +263,16 @@ pub(crate) fn departure_causes(tx: &mut Tx<'_>, x: &Tid, r: Role, d: &Departure,
 }
 
 /// Every departure `a`'s epochs must cover: its own (`direct_departures`). A memo
-/// (`Core::departures`).
+/// (`rotation::Memos::departures`).
 pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.departures, a, |tx| Ok(direct_departures(tx, a)?.into_iter().collect()))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotation.departures, a, |tx| Ok(direct_departures(tx, a)?.into_iter().collect()))
 }
 
 /// The grant departures of `departures`: each holder whose grant (`grant_logs`) gave it more
 /// than the grant holds it at now and than it holds now. Read from grants alone, never boxes, so
 /// a rule the boxes read (a left-out cause in force, `members::left_out_at`) may read it.
 pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.grant_departures, a, |tx| {
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotation.grant_departures, a, |tx| {
         let current: BTreeMap<Tid, Role> = tx.core.key_holders(a).into_iter().collect();
         let mut out = Vec::new();
         if let Some(on) = tx.core.timelines().on(a) {

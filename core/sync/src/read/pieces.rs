@@ -83,7 +83,7 @@ pub(crate) struct Pieces {
 
 impl Default for Pieces {
     fn default() -> Self {
-        let linked = Stamped::named("read: pieces linked");
+        let linked = Stamped::new("read: pieces linked");
         let calls = Verdicts::new("read: pieces' acts", 0, linked.feed(), linked.removals());
         Pieces { judged: Effects::new("read: pieces"), linked, calls, done: BTreeMap::new(), relinked: BTreeSet::new(), fresh: BTreeMap::new(), gone: Vec::new() }
     }

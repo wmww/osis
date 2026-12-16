@@ -127,7 +127,7 @@ impl Engine {
     /// a `secrets.0` delta's box records are keyed with. Empty for any other commit kind.
     pub fn holders_named(&mut self, c: &CommitId) -> Arc<BTreeMap<usize, BTreeSet<Tid>>> {
         // parts the store refused to read name nobody now, and are read again at the next ask
-        Memo::get_in(self, |e| &e.core.holders_named, c, |e| e.holders_named_read(c).map(Arc::new)).unwrap_or_default()
+        Memo::get_in(self, |e| &e.core.units.holders_named, c, |e| e.holders_named_read(c).map(Arc::new)).unwrap_or_default()
     }
 
     fn holders_named_read(&mut self, c: &CommitId) -> Result<BTreeMap<usize, BTreeSet<Tid>>> {
@@ -344,12 +344,12 @@ impl Engine {
 
     /// What `t`'s record going brings (`close_records`): the records up its record chain and
     /// its mintings with their evidence (`minting_evidence`). A function of the held set and
-    /// the derivation's rows alone, kept per record (`Core::record_certs`), so a follow derives
+    /// the derivation's rows alone, kept per record (`per_unit::Carried::record_certs`), so a follow derives
     /// the records whose inputs moved. An answer read on a copy of the derivation (a thing not
     /// read, `certificates`) is the kept one's (no closure reads a unit), and one derived on
     /// the copy moves once the copy's stamps go with it.
     fn record_certificates(&mut self, ev: &Ev, t: &Tid) -> Arc<Certs> {
-        let r: std::result::Result<_, std::convert::Infallible> = Memo::get_in(self, |e| &e.core.record_certs, t, |e| {
+        let r: std::result::Result<_, std::convert::Infallible> = Memo::get_in(self, |e| &e.core.units.record_certs, t, |e| {
             // counted: a make derives the contributions of the records it changed
             osis_base::costs::count("certificates: record contributions derived", 1);
             let mut out = Certs::default();

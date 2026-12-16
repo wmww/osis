@@ -32,6 +32,45 @@ use osis_perm::At;
 use osis_schema::core_types::{self as ct, Keys, Secrets};
 use osis_schema::{RawKey, Codec};
 use std::sync::Arc;
+use osis_base::memo::{Cutoff, Memo};
+
+crate::engine::group::derived! {
+/// What the role flows keep: secrets and boxes read, link keys, addenda owed.
+pub(crate) struct Kept {
+    /// `flows::secrets_in` per thing: `secrets.0` decoded once and patched by each
+    /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
+    /// roster.
+    secrets_read: Memo<Tid, Arc<osis_schema::core_types::Secrets>> = "secrets: decode",
+    /// The reader boxes of a thing that count, by key (`flows::readers_counted`).
+    readers_counted: Memo<Tid, Arc<std::collections::BTreeMap<osis_schema::core_types::BoxKey, Vec<osis_schema::core_types::SecretBox>>>> = "secrets: reader boxes",
+    /// `Engine::held_links`.
+    links: Memo<(), std::sync::Arc<Vec<crate::flows::HeldLink>>> = "held links",
+    /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
+    /// bearer use).
+    held_link_keys: std::collections::BTreeMap<Tid, Arc<Identity>>,
+    /// This node's role on a thing now (`Core::role_now`) per thing, a row while
+    /// a removal's decide reads it (`flows::addenda::Decides`): a role change on the thing that
+    /// leaves this node's role as it was moves no reader.
+    own_roles: Cutoff<Tid, Option<osis_base::Role>> = "own roles",
+    /// The grant writes signed meanwhile may leave a thing with no untimed admin (`Engine::leaving_adminless`).
+    leave_adminless: bool,
+}
+}
+
+impl Kept {
+    /// What a reload keeps: the link keys held.
+    pub(crate) fn carry(&mut self, was: &mut Kept) {
+        self.held_link_keys = std::mem::take(&mut was.held_link_keys);
+    }
+    /// `secrets_in`'s memo: a join patches its answer (`apply::atomic`).
+    pub(crate) fn secrets_read(&self) -> &Memo<Tid, Arc<ct::Secrets>> {
+        &self.secrets_read
+    }
+    /// Whether a grant write may leave a thing with no untimed admin (`Engine::leaving_adminless`).
+    pub(crate) fn leaves_adminless(&self) -> bool {
+        self.leave_adminless
+    }
+}
 
 /// A flow's result: the commits written. What travels is derived from them by the sync judgement.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -289,9 +328,9 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     Ok(())
 }
 
-/// `secrets.0` of `thing`, decoded (`Core::secrets_read`).
+/// `secrets.0` of `thing`, decoded (`flows::Kept::secrets_read`).
 pub(crate) fn secrets_in(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<Secrets>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.secrets_read, thing, |tx| secrets_decoded(tx, thing).map(Arc::new))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.flows.secrets_read, thing, |tx| secrets_decoded(tx, thing).map(Arc::new))
 }
 
 /// The state's read alone: its `boxes` map without the reader boxes that count (the re-seal
@@ -314,9 +353,9 @@ fn secrets_decoded(tx: &mut Tx<'_>, thing: &Tid) -> Result<Secrets> {
     Ok(s)
 }
 
-/// The reader boxes of `thing` that count, by key (`rotation::readers::counted`; `Core::readers_counted`).
+/// The reader boxes of `thing` that count, by key (`rotation::readers::counted`; `flows::Kept::readers_counted`).
 pub(crate) fn readers_counted(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<std::collections::BTreeMap<ct::BoxKey, Vec<ct::SecretBox>>>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.readers_counted, thing, |tx| crate::rotation::readers::counted(tx, thing).map(Arc::new))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.flows.readers_counted, thing, |tx| crate::rotation::readers::counted(tx, thing).map(Arc::new))
 }
 
 /// `crate::engine::secrets::secrets_alts_of` of `thing`'s `secrets.0` state.
@@ -523,7 +562,7 @@ impl Engine {
     pub fn hold_link_key(&mut self, seed: Secret32, k: Tid) -> Result<Tid> {
         let id = Arc::new(Identity::link_key(seed, k));
         let t = id.tid();
-        self.core.held_link_keys.insert(t, id);
+        self.core.flows.held_link_keys.insert(t, id);
         self.settle_link_key(&t);
         self.reopen_held(t)?;
         Ok(t)
@@ -596,7 +635,7 @@ impl Engine {
 
     /// Lets go of a link key held by `hold_link_key`; a followed link naming it still holds it.
     pub fn drop_link_key(&mut self, tid: &Tid) -> Result<()> {
-        self.core.held_link_keys.remove(tid);
+        self.core.flows.held_link_keys.remove(tid);
         self.settle_link_key(tid);
         // the held link keys are an input of tables acting at a transaction's end
         // (`retention::forget::read_path`)
@@ -605,12 +644,19 @@ impl Engine {
 
     /// Holds link key `t` exactly while `hold_link_key` or a followed link names it.
     fn settle_link_key(&mut self, t: &Tid) {
-        let want = self.core.held_link_keys.get(t).or_else(|| self.core.followed_links.key(t)).cloned();
+        let want = self.core.flows.held_link_keys.get(t).or_else(|| self.core.followed_links.key(t)).cloned();
         match want {
             Some(id) if !self.core.link_keys.contains_key(t) => drop(self.core.link_keys.replace(*t, id)),
             None if self.core.link_keys.contains_key(t) => drop(self.core.link_keys.remove(t)),
             _ => {}
         }
+    }
+
+    /// Link keys are derived: held exactly while `hold_link_key` or a followed link names them
+    /// (`Engine::check_index`).
+    pub(crate) fn checked_link_keys(&self) {
+        let named: BTreeSet<Tid> = self.core.flows.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
+        assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");
     }
 
     /// Opens what link key `t`, taken up, may open now (`take_up_opener`).

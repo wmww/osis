@@ -313,12 +313,12 @@ impl Engine {
 
     /// The units whose bodies of commit `c` its own things decide: each read unit of a thing it
     /// touches, and each kept unit read here whose scope holds such a thing (`kept_over`). Kept
-    /// per commit (`Core::body_units`, a `memo::Cutoff`, refreshed by `follow`). The units
+    /// per commit (`per_unit::Carried::body_units`, a `memo::Cutoff`, refreshed by `follow`). The units
     /// whose certificates name `c` (`certified_units`) are followed per pair, never as a set,
     /// so a unit coming to certify a commit many units certify costs its own pair alone.
     pub fn body_units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_bodies()?;
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.body_units, c, |e, c| e.body_units_read(c))
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.units.body_units, c, |e, c| e.body_units_read(c))
     }
 
     /// `body_units` read anew.
@@ -343,11 +343,11 @@ impl Engine {
     /// order, a per-unit copy or the shared blob, or a header alone) and its certificate copy on
     /// each thing outside the sync unit (`bodies_at`), where `s` is one of `body_units` or its
     /// certificates name `c`; else none. Kept per (commit, unit) from its first ask
-    /// (`Core::unit_bodies`, a `memo::Cutoff`, refreshed by `follow`): a reader moves only when
+    /// (`per_unit::Carried::unit_bodies`, a `memo::Cutoff`, refreshed by `follow`): a reader moves only when
     /// these bodies do; `unfollow_fate` lets a commit's go.
     pub fn unit_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<crate::sync::UnitBodies>> {
         self.follow_bodies()?;
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.unit_bodies, &(*c, *s), |e, (c, s)| e.unit_bodies_read(s, c))
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.units.unit_bodies, &(*c, *s), |e, (c, s)| e.unit_bodies_read(s, c))
     }
 
     /// `unit_bodies` read anew.
@@ -555,11 +555,11 @@ impl Engine {
 
     /// `s`'s thing where this node reads `s` (`unit_thing`, its `ThingSync::Read` listing `s`):
     /// what arrives under `s` is judged for it. Kept per unit from its first ask
-    /// (`Core::read_things`, a `memo::Cutoff`): what it is derived from (the thing's units and
+    /// (`per_unit::Carried::read_things`, a `memo::Cutoff`): what it is derived from (the thing's units and
     /// holding) moves at every link of it, its answer far less often, and every judgement at `s`
     /// reads it.
     pub(crate) fn read_thing(&mut self, s: &Unit) -> Result<Option<Tid>> {
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_things, s, |e, s| e.read_thing_now(s))
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.units.read_things, s, |e, s| e.read_thing_now(s))
     }
 
     /// `read_thing` derived anew.
@@ -679,7 +679,7 @@ impl Engine {
     /// thing go with the thing (`per_unit::opened::forget_thing`). Before the shred, so a crash
     /// between does both again. S's claim keys go too (`ClaimKeys`).
     pub fn shredding(&mut self, s: &Unit, blobs: &[BlobId]) -> Result<()> {
-        self.core.claim_keys.forget(s);
+        self.core.units.claim_keys.forget(s);
         let ix = &self.core.ix;
         let gone: Vec<BlobId> = blobs.iter().filter(|b| ix.blob_parts.get(b).is_some_and(|x| x.copy || !(ix.commits.contains_key(&x.commit) || ix.pending.contains_key(&x.commit)))).copied().collect();
         if gone.is_empty() {

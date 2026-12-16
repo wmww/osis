@@ -149,7 +149,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug + Send + 'static, V: Clone + Partial
 
 impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + PartialEq + std::fmt::Debug + Send + 'static> Cutoff<K, V> {
     pub fn new(name: &'static str) -> Self {
-        Self::of(Effects::new(name), Stamped::named(name), HashMap::default())
+        Self::of(Effects::new(name), Stamped::new(name), HashMap::default())
     }
 
     /// A cutoff of `fx` over `rows` and their `spans`, the rows' stamps linked to it (`Lazy`).

@@ -96,7 +96,7 @@ enum Q {
 impl Live {
     fn new() -> Live {
         Live {
-            m: Stamped::named("sim m"),
+            m: Stamped::new("sim m"),
             b: BTreeMap::new(),
             bs: Stamps::named("sim b"),
             clock: Clock::default(),

@@ -274,7 +274,7 @@ impl crate::engine::Core {
     /// `key_epochs` of `g`'s epochs per role key: a derivation per held secret once per change of
     /// `g`'s epochs (`memo`), not per head asked of it. Write keys by `write_key`.
     pub(crate) fn role_key_epochs(&self, g: &Tid) -> Arc<RoleKeyEpochs> {
-        self.role_key_epochs.get(g, || {
+        self.units.role_key_epochs.get(g, || {
             let Some(e) = self.epochs(g) else { return Arc::default() };
             let mut write = BTreeMap::new();
             for (ep, s) in e.write.held_newest_first() {
@@ -638,10 +638,10 @@ impl Engine {
         Ok(BodyCtx { unit: *g, scope })
     }
 
-    /// `Core::keys_open` of (`thing`, `t`), a read of its row (`Core::keys_opens`): what each body
+    /// `Core::keys_open` of (`thing`, `t`), a read of its row (`per_unit::Carried::keys_opens`): what each body
     /// on `t` reads of whether `thing` reads it.
     pub(crate) fn opens_row(&mut self, thing: &Tid, t: &Tid) -> bool {
-        let r: std::result::Result<_, std::convert::Infallible> = osis_base::memo::Cutoff::get_in(self, |e| &e.core.keys_opens, &(*thing, *t), |e, (a, t)| Ok(e.core.keys_open_row(a, t)));
+        let r: std::result::Result<_, std::convert::Infallible> = osis_base::memo::Cutoff::get_in(self, |e| &e.core.units.keys_opens, &(*thing, *t), |e, (a, t)| Ok(e.core.keys_open_row(a, t)));
         r.unwrap_or_else(|e| match e {})
     }
 
@@ -663,9 +663,9 @@ impl Engine {
         out
     }
 
-    /// `rotation::floors::read_floor` of thing `a`, a read of its row (`Core::read_floors`).
+    /// `rotation::floors::read_floor` of thing `a`, a read of its row (`per_unit::Carried::read_floors`).
     fn read_floor_row(&mut self, a: &Tid) -> Option<crate::rotation::floors::ReadFloor> {
-        let r: std::result::Result<_, std::convert::Infallible> = osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_floors, a, |e, a| Ok(crate::rotation::floors::read_floor(&e.core, a)));
+        let r: std::result::Result<_, std::convert::Infallible> = osis_base::memo::Cutoff::get_in(self, |e| &e.core.units.read_floors, a, |e, a| Ok(crate::rotation::floors::read_floor(&e.core, a)));
         r.unwrap_or_else(|e| match e {})
     }
 
@@ -675,8 +675,8 @@ impl Engine {
     pub(crate) fn follow_thing_rows(&mut self) -> Result<bool> {
         type Never = std::convert::Infallible;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.thing_syncs, |e, t| e.thing_sync_now(t))?;
-        let b = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.keys_opens, |e, (a, t)| Ok::<_, Never>(e.core.keys_open_row(a, t)));
-        let f = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_floors, |e, a| Ok::<_, Never>(crate::rotation::floors::read_floor(&e.core, a)));
+        let b = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.units.keys_opens, |e, (a, t)| Ok::<_, Never>(e.core.keys_open_row(a, t)));
+        let f = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.units.read_floors, |e, a| Ok::<_, Never>(crate::rotation::floors::read_floor(&e.core, a)));
         Ok(moved | b.unwrap_or_else(|e| match e {}) | f.unwrap_or_else(|e| match e {}))
     }
 
@@ -840,7 +840,7 @@ impl Engine {
     /// (`Engine::bodies_for`, `Engine::certificate_records`), so its are all read's.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
         self.follow_certificates()?;
-        let walk = self.core.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
+        let walk = self.core.units.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
         let walked = match cert {
             // the walk's excerpt on `g` itself (a readable excerpt): `g`'s role entries, which a node
             // keeping `g` in a blind store reads
@@ -933,7 +933,7 @@ impl Engine {
     /// is followed first: the memo's reads are its rows, which move only as it follows.
     pub(crate) fn cert_epochs(&mut self, g: &Tid) -> Result<Arc<CertEpochs>> {
         self.kept_evidence()?;
-        Memo::get_in(self, |e| &e.core.cert_epochs, g, |e| e.cert_epochs_read(g).map(Arc::new))
+        Memo::get_in(self, |e| &e.core.units.cert_epochs, g, |e| e.cert_epochs_read(g).map(Arc::new))
     }
 
     fn cert_epochs_read(&mut self, g: &Tid) -> Result<CertEpochs> {
@@ -1027,7 +1027,7 @@ impl Engine {
     /// while this node holds a grant on `a` it may finalize (spec/permissions.md §2.3 Finalize: the
     /// finalize goes before its next commit encrypting under `a`; the driver's role duties write
     /// it, `Engine::role_duty_due`).
-    /// Kept per (thing, walk) (`Core::wrap_blocks`, `memo::Cutoff`): every body judged under a
+    /// Kept per (thing, walk) (`per_unit::Carried::wrap_blocks`, `memo::Cutoff`): every body judged under a
     /// unit asks it, and what it reads (the thing's component whole) moves far more often
     /// than its answer.
     fn wrap_blocked(&mut self, a: &Tid, c: Option<&CommitId>, role: Role) -> Result<bool> {
@@ -1035,7 +1035,7 @@ impl Engine {
             Some(h) if !h.kind.is_role() => crate::rotation::Walk::Encrypt,
             _ => crate::rotation::Walk::Log,
         };
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.wrap_blocks, &(*a, walk, role), |e, (a, walk, role)| e.wrap_blocked_read(a, *walk, *role))
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.units.wrap_blocks, &(*a, walk, role), |e, (a, walk, role)| e.wrap_blocked_read(a, *walk, *role))
     }
 
     /// Whether content written under `a` now waits for a rotation (`wrap_blocked`'s encrypting
@@ -1101,7 +1101,7 @@ impl Engine {
     /// only signs nothing, spec/keys.md §9 Reading-only secrets); stamps and deletes also need an
     /// established epoch (§9 Established and current).
     pub fn head_keys(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
-        Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
+        Memo::get_in(self, |e| &e.core.units.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
     }
 
     fn head_keys_derived(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
@@ -1181,7 +1181,7 @@ fn lower<K: Ord>(m: &mut BTreeMap<K, Epoch>, k: K, ep: Epoch) {
 impl crate::engine::Core {
     /// `keys_open` of (`thing`, `t`) for its `keys_opens` row, the row noted under `t` (`opens_on`).
     fn keys_open_row(&mut self, thing: &Tid, t: &Tid) -> bool {
-        self.opens_on.insert((*t, *thing));
+        self.units.opens_on.insert((*t, *thing));
         self.keys_open(thing, t)
     }
 
@@ -1189,15 +1189,15 @@ impl crate::engine::Core {
     /// them anew. O(those rows).
     pub(crate) fn unfollow_thing_rows(&mut self, t: &Tid) {
         self.thing_syncs.unfollow(t);
-        self.read_floors.unfollow(t);
+        self.units.read_floors.unfollow(t);
         let low = Tid::from_bytes([0; osis_base::format::TID_LEN]);
-        for (_, x) in self.keys_opens.unfollow_from(&(*t, low), |k| k.0 == *t) {
-            self.opens_on.remove(&(x, *t));
+        for (_, x) in self.units.keys_opens.unfollow_from(&(*t, low), |k| k.0 == *t) {
+            self.units.opens_on.remove(&(x, *t));
         }
-        let on: Vec<(Tid, Tid)> = self.opens_on.range((*t, low)..).take_while(|k| k.0 == *t).copied().collect();
+        let on: Vec<(Tid, Tid)> = self.units.opens_on.range((*t, low)..).take_while(|k| k.0 == *t).copied().collect();
         for (x, a) in on {
-            self.keys_opens.unfollow(&(a, x));
-            self.opens_on.remove(&(x, a));
+            self.units.keys_opens.unfollow(&(a, x));
+            self.units.opens_on.remove(&(x, a));
         }
     }
 }
@@ -1293,7 +1293,7 @@ mod tests {
         e.read_floor_row(&d);
         let held = |e: &Engine| {
             let c = &e.core;
-            [c.thing_syncs.follows(&d), c.keys_opens.follows(&(n, d)), c.keys_opens.follows(&(d, n)), c.read_floors.follows(&d)]
+            [c.thing_syncs.follows(&d), c.units.keys_opens.follows(&(n, d)), c.units.keys_opens.follows(&(d, n)), c.units.read_floors.follows(&d)]
         };
         assert_eq!(held(e), [true; 4], "D's rows are followed");
         e.unhold(osis_base::Strong(d)).unwrap();
@@ -1302,7 +1302,7 @@ mod tests {
         e.settle_needs().unwrap();
         assert!(e.core.created(&d).is_none(), "D released: {}", e.why_kept(&d));
         assert_eq!(held(e), [false; 4], "D's rows went with it");
-        assert!(e.core.opens_on.iter().all(|(t, a)| *t != d && *a != d), "nothing indexes D's rows");
+        assert!(e.core.units.opens_on.iter().all(|(t, a)| *t != d && *a != d), "nothing indexes D's rows");
     }
 
     // spec/keys.md §9 Reading-only secrets: a secret learned only from a pending or invalid commit

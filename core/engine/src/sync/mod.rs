@@ -27,6 +27,27 @@ use osis_crypto::{Secret32, SigningSecret, WRAP_LEN};
 use osis_blob::{Address, Head};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use osis_base::memo::Memo;
+
+crate::engine::group::derived! {
+/// What sync asks most.
+pub(crate) struct Memos {
+    /// `Engine::read_credentials` per unit: sync reads them at each entry it judges,
+    /// and they derive a key per held sync secret.
+    read_credentials: Memo<crate::sync::Unit, Option<Arc<crate::sync::ReadCredentials>>> = "sync: read credentials",
+    /// `Engine::sync_set`: sync reads it every step.
+    sync_set: Memo<(), Arc<crate::sync::SyncSet>> = "sync: sync set",
+    /// `Engine::dial_peers` per unit: sync's dials read it at each move of what it read.
+    dial_peers: Memo<crate::sync::Unit, Arc<Vec<(osis_base::Tid, osis_base::Address)>>> = "sync: dial peers",
+    /// `Engine::refresh_dial`'s owed entry: asked at every pass end.
+    dial_owed: Memo<(), crate::sync::dial::DialOwed> = "sync: dial owed",
+    covering: Memo<crate::sync::Unit, Arc<BTreeMap<Tid, osis_base::Role>>> = "sync: covering",
+    stub_covering: Memo<crate::sync::Unit, Arc<BTreeSet<Tid>>> = "sync: stub covering",
+    /// `Engine::proven` per (claims, copies) digest: opens reads a connection's per sync
+    /// ID at each step.
+    proven: Memo<[u8; 32], Arc<Vec<crate::sync::ProvenThing>>> = "sync: proven",
+}
+}
 
 /// An entry's wrap, or a random filler (spec/sync-store.md §5).
 pub type Wrap = [u8; WRAP_LEN];
@@ -360,7 +381,7 @@ pub(crate) struct Found {
 
 impl Default for Found {
     fn default() -> Found {
-        Found { chains: osis_base::memo::Stamped::named("sync: found chains"), by: osis_base::memo::Stamped::named("sync: found") }
+        Found { chains: osis_base::memo::Stamped::new("sync: found chains"), by: osis_base::memo::Stamped::new("sync: found") }
     }
 }
 
@@ -681,10 +702,10 @@ impl Engine {
 
     // Held parts and bodies
 
-    /// Brings the facade values kept per entry (`Core::read_things` per unit;
-    /// `Core::wrap_blocks`, per thing and walk; each read
+    /// Brings the facade values kept per entry (`per_unit::Carried::read_things` per unit;
+    /// `per_unit::Carried::wrap_blocks`, per thing and walk; each read
     /// thing's certificates per piece and commit, `certified`; its thing lists per rotation,
-    /// `listed`; `Core::body_units` and `Core::held_fates`, per commit; `Core::unit_bodies`, per commit and unit; `Core::read_facts`, per unit and commit) up to date with what moved since
+    /// `listed`; `per_unit::Carried::body_units` and `per_unit::Carried::held_fates`, per commit; `per_unit::Carried::unit_bodies`, per commit and unit; `per_unit::Carried::read_facts`, per unit and commit) up to date with what moved since
     /// the last call: whether any entry moved. Each refreshes itself when asked, and a reader of an
     /// entry not yet refreshed counts it moved (`memo::Cutoff`), so this keeps the cutoff: run
     /// before the modules' `due()` (the driver, once per settle round, and until it moves
@@ -695,16 +716,9 @@ impl Engine {
     pub fn follow(&mut self) -> Result<bool> {
         self.follow_rows()?;
         let moved = self.follow_read_things()?;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.pass_wanted, |e, s| e.pass_wanted_fresh(s))? | moved;
+        let moved = self.follow_passes_wanted()? | moved;
         self.follow_own()?;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.wrap_blocks, |e, (a, walk, role)| e.wrap_blocked_read(a, *walk, *role))? | moved;
-        let moved = self.follow_cert_records()? | moved;
-        self.follow_kept_scopes()?;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.body_units, |e, c| e.body_units_read(c))? | moved;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.unit_bodies, |e, (c, s)| e.unit_bodies_read(s, c))? | moved;
-        // a body's facts read every value above
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_facts, |e, (s, c)| e.read_facts_now(s, c))? | moved;
-        Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.held_fates, |e, c| e.held_fate_now(c))? | moved)
+        Ok(self.follow_units()? | moved)
     }
 
     /// Brings the read things kept per unit (`read_thing`) and the per-thing rows up to
@@ -713,71 +727,7 @@ impl Engine {
     /// to the same value leaves the memo's answer standing (a row not refreshed reruns it).
     pub(crate) fn follow_read_things(&mut self) -> Result<bool> {
         let moved = self.follow_thing_rows()?;
-        Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_things, |e, s| e.read_thing_now(s))? | moved)
-    }
-
-    /// The reads the per-commit and per-body rows (`Core::body_units`, `unit_bodies`,
-    /// `read_facts`, `held_fates`) hold, for counts of what following a held commit costs
-    /// (issues/memory-per-commit.md).
-    pub fn sync_reads_held(&self) -> usize {
-        let c = &self.core;
-        c.body_units.reads_held() + c.unit_bodies.reads_held() + c.read_facts.reads_held() + c.held_fates.reads_held()
-    }
-
-    /// `sync_reads_held`'s reads per followed key, by container (`Effects::held_reads`), for
-    /// by-hand probes of what a held commit keeps.
-    pub fn sync_held_reads(&self) -> Vec<osis_base::memo::HeldReads> {
-        let c = &self.core;
-        [c.body_units.held_reads(), c.unit_bodies.held_reads(), c.read_facts.held_reads(), c.held_fates.held_reads()].into_iter().flatten().collect()
-    }
-
-    /// What `read` judges `c`'s body under `s` on beside `BodyFacts` (`ReadFacts`). Kept per
-    /// (unit, commit) from its first ask (`Core::read_facts`, a `memo::Cutoff`, refreshed by
-    /// `follow`): a reader moves only when the facts do; `unfollow_facts` lets a key go.
-    pub fn read_facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_facts, &(*s, *c), |e, (s, c)| e.read_facts_now(s, c))
-    }
-
-    /// Stops keeping `c`'s facts under `s` (`read_facts`): its judgement went idle.
-    pub fn unfollow_facts(&mut self, s: &Unit, c: &BodyId) {
-        self.core.read_facts.unfollow(&(*s, *c));
-    }
-
-    /// What forgetting and covers make of commit `c` (`HeldFate`): `None` once it is not held.
-    /// Kept per commit from its first ask (`Core::held_fates`, a `memo::Cutoff`, refreshed by
-    /// `follow`), so a reader moves only when the fate does; `unfollow_fate` lets a key go.
-    pub fn held_fate(&mut self, c: &CommitId) -> Result<Option<HeldFate>> {
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.held_fates, c, |e, c| e.held_fate_now(c))
-    }
-
-    /// Stops keeping `c`'s fate (`held_fate`) and bodies (`body_units`, `unit_bodies`): it left
-    /// read.
-    pub fn unfollow_fate(&mut self, c: &CommitId) {
-        self.core.held_fates.unfollow(c);
-        self.core.body_units.unfollow(c);
-        self.core.unit_bodies.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 15]))), |k| k.0 == *c);
-    }
-
-    /// `held_fate` derived anew.
-    fn held_fate_now(&mut self, c: &CommitId) -> Result<Option<HeldFate>> {
-        if !self.core.ix.commits.contains_key(c) {
-            return Ok(None);
-        }
-        let forgettable = self.forgettable(c)?;
-        // the cover judged on what peers wrote: refusing but for the store, `c` drops nothing
-        // until what it read moves (told)
-        let drops = match forgettable {
-            true => Vec::new(),
-            false => match self.covered_drops(c) {
-                Ok(d) => d,
-                Err(e) if e.is_store() => return Err(e),
-                Err(e) => {
-                    crate::apply::tell_fault(&mut self.core, Some(*c), Vec::new(), &e);
-                    Vec::new()
-                }
-            },
-        };
-        Ok(Some(HeldFate { forgettable, drops: Arc::new(drops) }))
+        Ok(self.follow_read_units()? | moved)
     }
 
     /// A cursor over the commits held from now on (`memo::Feed`; a start lists `commit_ids`).
@@ -850,7 +800,7 @@ impl Engine {
     /// The node's sync set (spec/sync-set.md §2), whole: `sync_things` and `thing_sync` of each.
     /// For listing; a module follows `sync_things` and `thing_sync` per thing.
     pub fn sync_set(&mut self) -> Result<Arc<SyncSet>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.sync_set, &(), |e| e.sync_set_now())
+        osis_base::memo::Memo::get_in(self, |e| &e.core.facade.sync_set, &(), |e| e.sync_set_now())
     }
 
     /// How this node syncs thing `t` (read, kept in a blind store, unsyncable, plain); reads only `t`'s keys:
@@ -881,7 +831,7 @@ impl Engine {
     /// until a complete pass after it left (spec/sync-set.md §3).
     pub fn read_credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
         self.follow_read_things()?;
-        osis_base::memo::Memo::get_in(self, |e| &e.core.read_credentials, s, |e| e.read_credentials_now(s))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.facade.read_credentials, s, |e| e.read_credentials_now(s))
     }
 
     /// The sharing points whose open covers `s`'s thing (spec/sync-opens.md §4 Covers), each with
@@ -889,7 +839,7 @@ impl Engine {
     /// point (admin), and every sharing point holding a role on it, through holders and record
     /// grants. A memo per unit.
     pub fn covering(&mut self, s: &Unit) -> Result<Arc<BTreeMap<Tid, osis_base::Role>>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.covering, s, |e| Ok(Arc::new(e.core.covering_now(&s.tid))))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.facade.covering, s, |e| Ok(Arc::new(e.core.covering_now(&s.tid))))
     }
 
     /// The sharing points whose open covers `s`'s thing for a peer following it as a stub
@@ -898,7 +848,7 @@ impl Engine {
     /// covering at sync a thing a grant on it ever gave sync or above; with its record not held,
     /// those a peer found it within (Wanted). A memo per unit.
     pub fn stub_covering(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.facade.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
     }
 
     /// Whether `t` is followed as a sharing point (`Core::opened_as_point`).
@@ -919,7 +869,7 @@ impl Engine {
     /// key). A memo per unit; for dialing only, never proof.
     pub fn dial_peers(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
         self.follow_read_things()?;
-        osis_base::memo::Memo::get_in(self, |e| &e.core.dial_peers, s, |e| e.dial_peers_now(s))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.facade.dial_peers, s, |e| e.dial_peers_now(s))
     }
 
     /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §6 Role

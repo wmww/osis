@@ -520,7 +520,7 @@ impl Engine {
         for (s, held) in synced {
             let carried = self.certificate_records(s)?;
             if *held == crate::sync::Holding::Stub {
-                let walk = self.core.certified.walk.get(s).cloned();
+                let walk = self.core.units.walk_under(s).cloned();
                 tids.extend(carried.iter().filter(|x| walk.as_ref().is_some_and(|w| w.records.contains(x))));
             } else {
                 tids.extend(carried.iter().copied());

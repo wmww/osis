@@ -19,7 +19,7 @@
 //! nothing. The window closes at R's own arrival, so its candidates' receipts are final once R
 //! is held. The decide is followed (`Core::addenda_owed`, `memo::Effects` per removal): settled
 //! again exactly where something it read moved. It reads this node's role on each thing with an
-//! unvouched candidate as a row (`Core::own_roles`), so a role change there that leaves this
+//! unvouched candidate as a row (`flows::Kept::own_roles`), so a role change there that leaves this
 //! node's role as it was decides nothing. So a removal owing nothing costs nothing per step, and
 //! a node ingesting a history it received after it (a joiner) judges each removal once.
 //!
@@ -87,7 +87,7 @@ pub struct Gathered {
 
 
 /// The decides followed (`Core::addenda_owed`) and the own-role rows each last read
-/// (`Core::own_roles`): a row is held while a followed decide's last settle read it, and goes
+/// (`flows::Kept::own_roles`): a row is held while a followed decide's last settle read it, and goes
 /// with the last such reader (one settled to read it no more, or no longer followed), so the
 /// rows follow the removals that still need a role read, never every thing once read.
 #[derive(Clone)]
@@ -128,7 +128,7 @@ impl Decides {
         rs.remove(r);
         if rs.is_empty() {
             self.readers.remove(t);
-            core.own_roles.unfollow(t);
+            core.flows.own_roles.unfollow(t);
         }
     }
 
@@ -278,22 +278,22 @@ fn decide(tx: &mut Tx<'_>, r: &CommitId) -> Result<(Owes, BTreeSet<Tid>)> {
     Ok((Arc::new(out), read))
 }
 
-/// This node's role on `n` now, as its row (`Core::own_roles`).
+/// This node's role on `n` now, as its row (`flows::Kept::own_roles`).
 fn own_role(core: &mut Core, n: Tid) -> Option<Role> {
-    match osis_base::memo::Cutoff::get_in(core, |c| &c.own_roles, &n, own_role_now) {
+    match osis_base::memo::Cutoff::get_in(core, |c| &c.flows.own_roles, &n, own_role_now) {
         Ok(r) => r,
         Err(e) => match e {},
     }
 }
 
-/// `Core::own_roles`' derivation.
+/// `flows::Kept::own_roles`' derivation.
 fn own_role_now(core: &mut Core, n: &Tid) -> std::result::Result<Option<Role>, std::convert::Infallible> {
     Ok(core.role_now(&core.tid(), n))
 }
 
-/// Brings `Core::own_roles` up to date.
+/// Brings `flows::Kept::own_roles` up to date.
 fn refresh_roles(core: &mut Core) {
-    let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.own_roles, own_role_now);
+    let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.flows.own_roles, own_role_now);
 }
 
 /// Tests: whether removal `r`'s addenda are still to judge (its gathering kept differs from
@@ -312,10 +312,10 @@ impl Gathered {
     }
 }
 
-/// Tests: the own-role rows held (`Core::own_roles`).
+/// Tests: the own-role rows held (`flows::Kept::own_roles`).
 #[cfg(test)]
 pub(crate) fn rows_held(core: &Core) -> usize {
-    core.own_roles.rows_held()
+    core.flows.own_roles.rows_held()
 }
 
 /// Writes one `addenda.0` entry on `n` keyed by removal `r` listing `lists`: a new entry of this

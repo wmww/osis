@@ -117,7 +117,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
         // while named, what it was named for stays covered by the reopening to come: a ground
         // gone and back meanwhile (as that reopening itself may move it) names it no more
-        let covered: Owed = match tx.core.redeliver.contains_key(&c) {
+        let covered: Owed = match tx.core.asked.redeliver.contains_key(&c) {
             true => found.union(&v).cloned().collect(),
             false => v,
         };
@@ -131,6 +131,53 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+impl crate::engine::Core {
+    /// Commit `c`'s held entries are wanted opened again (`Engine::redeliver_feed`): named anew,
+    /// so a follower reading an earlier naming does not let it go (`Engine::redelivered`).
+    pub(crate) fn name_redeliver(&mut self, c: CommitId) {
+        self.asked.redeliver.update_fed(c, |n| Some(n.map_or(0, |n| n.wrapping_add(1))));
+    }
+}
+
+impl crate::engine::Engine {
+    /// A cursor over the commits newly wanted redelivered: their held entries opened again while
+    /// they may bring what the node lacks (`waits::redeliver`). A follower starting reads
+    /// `redeliver_wanted` once, then the feed; each commit stays wanted until `redelivered`.
+    pub fn redeliver_feed(&self) -> osis_base::memo::Feed<CommitId> {
+        self.core.asked.redeliver.feed()
+    }
+
+    /// The commits wanted redelivered now, each with its naming (`redelivered` takes it back).
+    pub fn redeliver_wanted(&self) -> Vec<(CommitId, u64)> {
+        self.core.asked.redeliver.iter().map(|(c, n)| (*c, *n)).collect()
+    }
+
+    /// Commit `id`'s naming while it is wanted redelivered.
+    pub fn redeliver_naming(&self, id: &CommitId) -> Option<u64> {
+        self.core.asked.redeliver.get(id).copied()
+    }
+
+    /// The carriers of commit `id`, read at naming `n` (`redeliver_naming`), were opened again: it
+    /// is wanted no more, unless named again since (then given to the feed again). What was kept
+    /// of it for that (its opened blobs) goes unless it is held, pending or wanted now.
+    pub fn redelivered(&mut self, id: &CommitId, n: u64) -> Result<()> {
+        match self.core.asked.redeliver.remove(id) {
+            Some(m) if m != n => {
+                self.core.asked.redeliver.update_fed(*id, |_| Some(m));
+                return Ok(());
+            }
+            _ => {}
+        }
+        // a transaction's end lets go what it was named for, where it is owed nothing now
+        // (`waits::redeliver::settle`)
+        let id = *id;
+        self.run(|tx| match tx.core.ix.commits.contains_key(&id) || tx.core.ix.pending.contains_key(&id) {
+            true => Ok(()),
+            false => crate::per_unit::opened::forget(tx, &id),
+        })
+    }
 }
 
 #[cfg(test)]

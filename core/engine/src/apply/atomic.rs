@@ -169,7 +169,7 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     // of one loaded (a key's other live entries, concurrent puts, sit on pages the join's own
     // dots do not touch)
     // (an empty kept decode may be a state that does not decode at all: never patched)
-    let secrets = (ak.as_str() == "secrets.0").then(|| tx.core.secrets_read.held(tid).filter(|(s, _)| **s != Default::default()).map(|(s, g)| (s, g, delta.clone()))).flatten();
+    let secrets = (ak.as_str() == "secrets.0").then(|| tx.core.flows.secrets_read().held(tid).filter(|(s, _)| **s != Default::default()).map(|(s, g)| (s, g, delta.clone()))).flatten();
     if secrets.is_some() {
         tx.ensure_paths(tid, ak, &super::keys::secrets_paths(&delta))?;
     }
@@ -198,7 +198,7 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
         tx.core.states.insert(k, st);
     }
     if let Some((read, g)) = secrets {
-        tx.core.secrets_read.amend(tid, g, read);
+        tx.core.flows.secrets_read().amend(tid, g, read);
     }
     if let Some((b, a)) = roots {
         crate::retention::compact::Trigger::unlinked(tx, tid, ak, &b, &a)?;

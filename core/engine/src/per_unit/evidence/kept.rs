@@ -75,7 +75,7 @@ impl Engine {
     /// (spec/sync-judgement.md §2 Evidence of a unit), up to date.
     pub(crate) fn kept_evidence(&mut self) -> Result<Arc<Ev>> {
         self.follow_rows()?;
-        let k = &self.core.evidence;
+        let k = &self.core.units.evidence;
         if k.feeds.is_some() && k.quiet.holds(k.idle()) {
             return Ok(k.ev.0.clone());
         }
@@ -84,16 +84,16 @@ impl Engine {
         let owed = !k.quiet.holds_here(k.idle());
         let _u = Unrecorded::start();
         let from = Quiet::begin();
-        let mut k = std::mem::take(&mut self.core.evidence);
+        let mut k = std::mem::take(&mut self.core.units.evidence);
         let out = self.follow_evidence(&mut k);
         k.quiet.ended(from, out.is_ok());
         let ev = k.ev.0.clone();
-        self.core.evidence = k;
+        self.core.units.evidence = k;
         out?;
         #[cfg(debug_assertions)]
         if owed {
-            self.core.evidence.follows += 1;
-            if self.core.evidence.follows.is_power_of_two() {
+            self.core.units.evidence.follows += 1;
+            if self.core.units.evidence.follows.is_power_of_two() {
                 let differs = osis_base::costs::paused(|| self.kept_differs(&ev))?;
                 debug_assert_eq!(differs, None, "the kept evidence derivation differs from the one derived anew");
             }
@@ -107,7 +107,7 @@ impl Engine {
         let (held, read) = match feeds.as_mut() {
             Some(f) => (f.held.added(), f.read.added()),
             None => {
-                let (ix, rows) = (&self.core.ix, &self.core.sync_rows);
+                let (ix, rows) = (&self.core.ix, self.core.closure.sync_rows());
                 *feeds = Some(Feeds { held: ix.commits.feed(), read: rows.read.feed() });
                 (ix.commits.keys().copied().collect(), rows.read.iter().copied().collect())
             }
@@ -159,7 +159,7 @@ impl Engine {
 
     /// Unit `g`'s scope while it is opened here (`SyncRows::read`).
     fn opened_scope(&mut self, g: &Unit) -> Result<Option<Arc<BTreeSet<Tid>>>> {
-        if !self.core.sync_rows.read.contains(g) {
+        if !self.core.closure.sync_rows().read.contains(g) {
             return Ok(None);
         }
         self.scope(g).map(Some)
@@ -168,7 +168,7 @@ impl Engine {
     /// The first difference between `ev` and the derivation built from nothing over the held
     /// set and the opened units (`held::derive`), and `ev`'s own check (tests, debug builds).
     pub(crate) fn kept_differs(&mut self, ev: &Ev) -> Result<Option<String>> {
-        let read: Vec<Unit> = self.core.sync_rows.read.iter().copied().collect();
+        let read: Vec<Unit> = self.core.closure.sync_rows().read.iter().copied().collect();
         let mut units: Vec<(Unit, Vec<Tid>)> = Vec::new();
         for g in &read {
             units.push((*g, self.scope(g)?.iter().copied().collect()));
@@ -209,11 +209,11 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         e.kept_evidence().unwrap();
         e.kept_evidence().unwrap();
-        let follows = e.core.evidence.follows;
+        let follows = e.core.units.evidence.follows;
         for i in 0..3u8 {
             std::thread::spawn(move || osis_base::memo::Stamps::default().wrote(&i, true)).join().unwrap();
             e.kept_evidence().unwrap();
         }
-        assert_eq!(e.core.evidence.follows, follows, "follows only other threads' writes ran");
+        assert_eq!(e.core.units.evidence.follows, follows, "follows only other threads' writes ran");
     }
 }

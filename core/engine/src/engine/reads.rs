@@ -53,7 +53,7 @@ pub(crate) trait Reads {
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>>;
     /// Calls `f` on every local row starting with `prefix` (its key without it), in key order.
     fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()>;
-    /// The openings of commit `c` noted and not yet written (`Core::openings`): the writer's,
+    /// The openings of commit `c` noted and not yet written (`per_unit::Carried::openings`): the writer's,
     /// during the ingest that writes them (`per_unit::opened::persist`) and for a commit only
     /// relayed; none for a verdict, which judges once they are written.
     fn unwritten_openings(&self, c: &CommitId) -> crate::per_unit::opened::Rows;
@@ -111,7 +111,7 @@ impl Reads for Tx<'_> {
         super::scan_local_pages(&mut self.txn, prefix, f)
     }
     fn unwritten_openings(&self, c: &CommitId) -> crate::per_unit::opened::Rows {
-        self.core.openings.get(c).cloned().unwrap_or_default()
+        self.core.units.openings(c)
     }
 }
 

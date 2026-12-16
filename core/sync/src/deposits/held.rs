@@ -63,7 +63,7 @@ pub(super) struct Held {
 
 impl Default for Held {
     fn default() -> Self {
-        Held { feed: None, judged: Effects::new("deposits: held"), acts: Stamped::named("deposits: acts"), taken: BTreeSet::new(), clearing: Effects::new("deposits: clearing") }
+        Held { feed: None, judged: Effects::new("deposits: held"), acts: Stamped::new("deposits: acts"), taken: BTreeSet::new(), clearing: Effects::new("deposits: clearing") }
     }
 }
 
