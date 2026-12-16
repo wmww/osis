@@ -1,5 +1,5 @@
 ---- MODULE OpenKem ----
-\* issues/simple-keys-build.md (Opens): opening a thing T at peer S through actor M, which reads T,
+\* issues/simple-keys-build.md (Opens): opening a thing T at peer S as a member of actor M, which reads T,
 \* by a challenge to M's KEM keys. S holds the records of M's keys carried to T's unit.
 \* World: SA and SB hold M whole and rotate it; N is a member; P is a member that SA or SB removes
 \*   (the removal and its rotation one commit), and with Forge a writer of M, so it can sign a key

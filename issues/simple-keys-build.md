@@ -31,7 +31,7 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 - **Derived keys**, floors and grants without history: as today, for the one key (spec/keys.md §3, §8). A derived key that anyone is boxed at is from then an ordinary key.
 
 ### Carried
-- Under each unit of thing A, for each thing actor M on A's roster, and each that M's own unit carries: M's creation record, M's current key records, and every applied write on M that lowers a party from sync alone, or from write or above. Each with the evidence that judges it. A removal of a reader travels only as the key record its commit makes.
+- Under each unit of thing A, for each thing actor M on A's roster, and each that M's own unit carries: M's creation record, M's current key records, and every applied write on M that lowers a party that held only sync, or held write or above. Each with the evidence that judges it. A removal of a reader travels only as the key record its commit makes.
 - A node holding both logs them, to blind stores as role entries. A grant to a thing actor logs the key records it boxes.
 - A path shown anywhere (a commit, a stamp, an open) comes with its grant writes, as evidence does today, and is judged by the walk over what the verifier holds.
 
