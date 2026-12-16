@@ -136,7 +136,9 @@ impl Engine {
             if u.kind != crate::sync::UnitKind::Log && h.kind.is_role() && b.form == Form::Role {
                 let all: Vec<usize> = (0..h.aspects.len()).collect();
                 f.missing = self.lacks(c, &all)?;
-                f.asked = f.missing && !crate::waits::missing::unanswered(&self.core, c);
+                // a holder met later may have it, and nothing waits for it: asked of each source, on every
+                // connection once, for as long as it is missing
+                f.asked = f.missing;
             }
             return Ok(f);
         }

@@ -41,7 +41,8 @@ impl World {
                     for id in musts.get(&i).and_then(|m| m.get(&s)).cloned().unwrap_or_default() {
                         // what it opens no entry of is not its to read; one fetched may wait to open
                         let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
-                        let opens = blobs.iter().any(|b| self.engine(i).blob_body(b) == Some(id) && self.store(i).entry(&s, b).unwrap().is_some_and(|e| e.role() || self.engine(j).entry_order(&s, b, &e.wrap).is_some()));
+                        let planted = self.engine(j).core.faults.open_fault.clone();
+                        let opens = blobs.iter().filter(|b| !planted.contains(b)).any(|b| self.engine(i).blob_body(b) == Some(id) && self.store(i).entry(&s, b).unwrap().is_some_and(|e| e.role() || self.engine(j).entry_order(&s, b, &e.wrap).is_some()));
                         let held = self.engine(j).holds_commit(&id.commit) || self.engine(j).pends(&id.commit);
                         if opens && !held {
                             lost.push((i, j, s, id));

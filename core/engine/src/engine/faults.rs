@@ -21,6 +21,9 @@ pub struct Faults {
     /// Applying this received commit faults every time, once it ran in
     /// full (`apply::ingest_blob`).
     pub apply_fault: Option<CommitId>,
+    /// Opening these blobs as entries (`Engine::open_entry`) refuses every time, with no store failure: a
+    /// refusal of a peer's bytes.
+    pub open_fault: BTreeSet<osis_base::BlobId>,
     /// The step so many from now (`Tx::step`, from 0) fails by a fault of this node, before it runs or once
     /// it ran in full (`true`); `steps` has those run.
     pub step_fault: Option<(usize, bool)>,

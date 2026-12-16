@@ -174,7 +174,7 @@ fn expires_by_the_wall_clock(jump: i64) {
     let at = w.node_now(0).0 + 60_000;
     let mut st = w.node(0).store.clone();
     let (b, bytes) = blob(80, Class::Durable, at);
-    assert_eq!(st.log(&SID, own(b, Class::Durable, at), Some(bytes), false).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(b, Class::Durable, at), Some(bytes)).unwrap(), osis_proto::Code::OK);
     w.write(0, |_| ());
     w.skew(0, jump);
     if jump < 0 {
@@ -255,7 +255,7 @@ fn acting_for_a_new_actor_redials() {
     while !proved(&w) {
         assert!(w.step(), "the dial came up and proved");
     }
-    w.write(0, |e| e.hold_link_key(osis_crypto::Secret32::from_bytes([0x33; 32]), osis_base::Tid::from_bytes([0x33; 15])).unwrap());
+    w.write(0, |e| e.hold_link(&osis_crypto::Secret32::from_bytes([0x33; 32])).unwrap());
     assert_eq!(dials_to(&w, 0, 1), 2, "closed and dialed again at once");
     w.run();
     assert_eq!(ups_to(&w, 0, 1), 2);
@@ -288,7 +288,7 @@ fn blob(n: usize, class: Class, expiry: u64) -> (BlobId, Vec<u8>) {
 }
 
 fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
-    Entry { blob: b, wrap: [1; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: Some(Time(expiry)) }
+    Entry { blob: b, wrap: osis_sync::types::Wrap::Sealed([1; osis_crypto::WRAP_LEN]), stamp: None, own: true, class, expires: Some(Time(expiry)) }
 }
 
 const SID: Unit = Unit { tid: Tid::from_bytes([7; 15]), kind: osis_blob::UnitKind::Thing };
@@ -307,7 +307,7 @@ fn a_failed_write_closes_the_node() {
     let t = w.now().0;
     let mut st = w.node(0).store.clone();
     let (d, dx) = blob(80, Class::Durable, t + 60_000);
-    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), false).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx)).unwrap(), osis_proto::Code::OK);
     // the test wrote the store beside the node: a step takes up its wake
     w.write(0, |_| ());
     // the expiry's write fails, in a step stepped by hand
@@ -423,7 +423,7 @@ fn a_failed_step_sends_nothing_it_queued() {
     let t = w.now().0;
     let mut st = w.node(1).store.clone();
     let (d, dx) = blob(80, Class::Durable, t + 60_000);
-    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), false).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx)).unwrap(), osis_proto::Code::OK);
     // node 1's clock past the expiry: its next step writes it, and that write fails
     w.skew(1, 61_000);
     w.store_faults(1).at(0, Fault::Fail);

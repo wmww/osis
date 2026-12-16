@@ -1,16 +1,14 @@
-//! Leaving (spec/sync-set.md §3) on a fake ground: the node closure, what this node's
-//! keys hold of each unit, the store's units, its sources and passes, and what left the
-//! node closure, each a stamped value, so `Leave` follows them as in a node. What it syncs,
-//! shreds and releases is recorded.
+//! Leaving (spec/sync-set.md §3, spec/keys.md §12) on a fake ground: how each unit is to be held, the
+//! store's units, its sources and passes, what left the node closure and what read was lost, each a
+//! stamped value, so `Leave` follows them as in a node. What it syncs, drops, shreds and releases is
+//! recorded.
 
 use osis_base::memo::{Stamped, StampedSet};
-use osis_base::Tid;
-use osis_base::memo::Feed;
-use osis_engine::sync::{Holding, Unit};
+use osis_base::{Tid, Time};
+use osis_engine::sync::{Holding, Lost, Unit};
 use osis_sync::Result;
 use osis_sync::leave::{Ground, Leave};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 fn tid(i: u8) -> Tid {
     let mut b = [0u8; 15];
@@ -19,53 +17,49 @@ fn tid(i: u8) -> Tid {
     Tid::from_bytes(b)
 }
 
-/// Thing `tid(i)`'s unit: kept for 3 and 8 (the tests keep them in a blind store), else its thing unit.
-fn sid(i: u8) -> Unit {
-    let t = tid(i);
-    if matches!(i, 3 | 8) { Unit::kept(t) } else { Unit::thing(t) }
+fn read(i: u8) -> Unit {
+    Unit::thing(tid(i))
 }
 
-/// Thing `i` owns unit `i`.
+fn kept(i: u8) -> Unit {
+    Unit::kept(tid(i))
+}
+
 #[derive(Default)]
 struct Fake {
-    closure: Stamped<(), Arc<BTreeSet<Tid>>>,
-    /// How this node's keys hold each unit (read: a read secret of its thing held).
-    holders: Stamped<Unit, Holding>,
-    stored: Stamped<(), BTreeSet<Unit>>,
+    /// How each unit is to be held: a thing that left the node closure stays here until released.
+    held: Stamped<Unit, Holding>,
+    stored: BTreeSet<Unit>,
     /// Units with no source now.
     unsourced: StampedSet<Unit>,
     /// Units an own self-removal waiting for sync has a body under.
     removals: StampedSet<Unit>,
-    /// What left the node closure, with the sync units that held it.
+    /// What left the node closure, with the units that held it.
     left: BTreeMap<Tid, BTreeSet<Unit>>,
-    /// The passes begun so far, and per unit the place of its last complete pass.
+    /// The passes begun so far, and per unit the place of its last pass over its sources.
     clock: u64,
     passes: Stamped<Unit, u64>,
-    /// Units whose complete passes are not run here: each passes at once unless listed.
-    passing: StampedSet<Unit>,
-    /// This node has joined no account yet (pairing).
+    /// Things whose peers were not all told what ended this node's role there.
+    untold: StampedSet<Tid>,
+    lost: Stamped<Tid, Lost>,
+    now: Stamped<(), u64>,
+    /// Units holding a write of this node's held nowhere else.
+    only_here: StampedSet<Unit>,
     synced: BTreeMap<Unit, Holding>,
     shredded: Vec<Unit>,
-    forgot: Vec<Tid>,
-    /// Calls of `release`.
-    forgettings: u64,
+    dropped: Vec<Tid>,
+    released: Vec<Tid>,
 }
 
 impl Ground for Fake {
-    /// Every unit of the closure's things and every one this node's keys hold, at each read:
-    /// a superset of what entered (one out of the sync set too, as a feed lists one that entered
-    /// and left between two reads).
-    fn held_added(&mut self, _: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
-        let mut ids: BTreeSet<Unit> = self.closure.get(&()).map(|c| c.iter().map(|t| sid(t.as_bytes()[0])).collect()).unwrap_or_default();
-        ids.extend(self.holders.keys().copied());
-        Ok(ids.into_iter().collect())
+    fn held_added(&mut self) -> Result<Vec<Unit>> {
+        Ok(self.held.keys().copied().collect())
     }
-    fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
-        let t = s.tid;
-        Ok(self.holders.get(s).filter(|_| self.closure.get(&()).is_some_and(|c| c.contains(&t))).copied())
+    fn held(&mut self, s: &Unit) -> Result<Option<Holding>> {
+        Ok(self.held.get(s).copied())
     }
     fn synced(&mut self, s: &Unit) -> Option<Holding> {
-        self.synced.get(s).cloned()
+        self.synced.get(s).copied()
     }
     fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()> {
         match now {
@@ -75,245 +69,258 @@ impl Ground for Fake {
         Ok(())
     }
     fn stored(&mut self) -> Result<BTreeSet<Unit>> {
-        Ok(self.stored.get(&()).cloned().unwrap_or_default())
-    }
-    fn holder(&mut self, s: &Unit) -> Result<Option<Holding>> {
-        Ok(self.holders.get(s).copied())
-    }
-    fn removal_waits(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.removals.contains(s))
+        Ok(self.stored.clone())
     }
     fn sourced(&mut self, s: &Unit) -> bool {
         !self.unsourced.contains(s)
     }
-    fn shred(&mut self, s: &Unit) -> Result<()> {
-        self.shredded.push(*s);
+    fn passed(&mut self, s: &Unit, since: u64) -> bool {
+        self.passes.get(s).is_some_and(|b| *b > since)
+    }
+    fn place(&mut self) -> u64 {
+        self.clock
+    }
+    fn removal_waits(&mut self, s: &Unit) -> bool {
+        self.removals.contains(s)
+    }
+    fn passed_on(&mut self, t: &Tid) -> bool {
+        !self.untold.contains(t)
+    }
+    fn keyed(&mut self) -> BTreeSet<Tid> {
+        self.lost.keys().copied().collect()
+    }
+    fn lost(&mut self, t: &Tid) -> Result<Option<Lost>> {
+        Ok(self.lost.get(t).copied())
+    }
+    fn reached(&mut self, t: Time) -> bool {
+        self.now.get(&()).is_some_and(|n| *n >= t.0)
+    }
+    fn own_safe(&mut self, s: &Unit) -> Result<bool> {
+        Ok(!self.only_here.contains(s))
+    }
+    fn lose(&mut self, ts: &[Tid]) -> Result<()> {
+        for t in ts {
+            self.dropped.push(*t);
+            self.lost.remove(t);
+        }
         Ok(())
+    }
+    fn copies_due(&mut self) -> bool {
+        false
     }
     fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>> {
         Ok(self.left.clone())
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
-        self.forgot.extend(ts.iter().copied());
         for t in ts {
+            self.released.push(*t);
             self.left.remove(t);
+            for s in [Unit::thing(*t), Unit::kept(*t)] {
+                self.held.remove(&s);
+            }
         }
-        self.forgettings += 1;
         Ok(())
     }
-    fn pass_seq(&mut self) -> u64 {
-        self.clock
-    }
-    fn passed(&mut self, s: &Unit, since: u64) -> bool {
-        !self.passing.contains(s) || self.passes.get(s).is_some_and(|b| *b > since)
+    fn shred(&mut self, s: &Unit) -> Result<()> {
+        self.shredded.push(*s);
+        Ok(())
     }
 }
 
-impl Fake {
-    fn closure(&mut self, things: &[u8]) {
-        self.closure.insert((), Arc::new(things.iter().map(|i| tid(*i)).collect()));
-    }
-
-    fn syncs(&self, s: u8) -> Option<Holding> {
-        self.synced.get(&sid(s)).copied()
-    }
-}
-
-/// A node with things 1..=3 in its closure, 1 and 2 read, 3 kept in a blind store, each with rows in the
-/// store.
+/// A node reading things 1 and 2 and keeping 3 in a blind store, each with a source and rows in the store,
+/// ten passes begun.
 fn settled() -> (Fake, Leave) {
-    let mut g = Fake::default();
-    g.closure(&[1, 2, 3]);
-    g.holders.insert(sid(1), Holding::Read);
-    g.holders.insert(sid(2), Holding::Read);
-    g.holders.insert(sid(3), Holding::Unread);
-    g.stored.insert((), [sid(1), sid(2), sid(3)].into());
+    let mut g = Fake { clock: 10, ..Fake::default() };
+    for (s, h) in [(read(1), Holding::Read), (read(2), Holding::Read), (kept(3), Holding::Kept)] {
+        g.held.insert(s, h);
+        g.stored.insert(s);
+    }
     let mut l = Leave::default();
-    l.settle(&mut g).unwrap();
+    settle(&mut l, &mut g);
     assert!(g.shredded.is_empty(), "nothing left");
-    assert_eq!((g.syncs(1), g.syncs(3)), (Some(Holding::Read), Some(Holding::Unread)), "the sync set is synced");
+    assert_eq!((g.synced.get(&read(1)), g.synced.get(&kept(3))), (Some(&Holding::Read), Some(&Holding::Kept)), "the sync set is synced");
     (g, l)
 }
 
-// spec/sync-set.md §3 (Release; Stopping): a unit whose thing left the node closure stays
-// synced until a complete pass begun after it left ends; then its thing is released and its store
-// shredded, read or kept in a blind store (nothing to release). With no source it stops at once.
-#[test]
-fn a_left_unit_stops_after_the_pass_in_flight() {
-    let (mut g, mut l) = settled();
-    g.passing.insert(sid(1));
-    g.passing.insert(sid(3));
-    g.clock = 10;
-    g.closure(&[2]);
-    l.settle(&mut g).unwrap();
-    assert!(g.shredded.is_empty() && g.forgot.is_empty(), "the pass in flight first");
-    assert_eq!((g.syncs(1), g.syncs(3)), (Some(Holding::Read), Some(Holding::Unread)), "still synced while it waits");
-    g.passes.insert(sid(1), 11);
-    g.unsourced.insert(sid(3));
-    l.settle(&mut g).unwrap();
-    assert_eq!((g.forgot.clone(), g.shredded.clone()), (vec![tid(1)], vec![sid(1), sid(3)]));
-    assert_eq!((g.syncs(1), g.syncs(3)), (None, None));
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.shredded.len(), 2, "once");
+fn settle(l: &mut Leave, g: &mut Fake) {
+    for _ in 0..8 {
+        if !l.settle(g).unwrap() {
+            return;
+        }
+    }
+    panic!("leave's settle does not end");
 }
 
-// spec/sync-set.md §3 (Release), spec/keys.md §15 (Own self-removal: it waits until
-// out): a unit that left with an own self-removal waiting under it stays
-// synced, with no source or after its pass, until the wait ends; then it stops.
+// spec/sync-set.md §3 (Release; Stopping): a thing that left the node closure is released once a pass
+// begun after it left ended for each unit that carried it, at once for one with no source, its unit
+// synced until then and its store shredded with it; one that left the local part (no unit) at once.
 #[test]
-fn a_left_unit_stops_once_no_own_self_removal_waits_under_it() {
+fn a_left_thing_goes_after_a_pass_begun_since() {
     let (mut g, mut l) = settled();
-    g.unsourced.insert(sid(1));
-    g.removals.insert(sid(1));
-    g.closure(&[2, 3]);
-    l.settle(&mut g).unwrap();
-    assert!(g.shredded.is_empty(), "the removal waits");
-    assert_eq!(g.syncs(1), Some(Holding::Read), "still synced while it waits");
-    g.removals.remove(&sid(1));
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.shredded, vec![sid(1)]);
-    assert_eq!(g.syncs(1), None);
-}
-
-// spec/sync-set.md §3 (Release): a thing that left the node closure is released once a complete
-// pass begun after it left ended for each unit that carried it, at once for one with no
-// source; one that left the local part (no sync unit) at once.
-#[test]
-fn a_thing_is_released_after_the_pass_in_flight() {
-    let (mut g, mut l) = settled();
-    g.passing.insert(sid(1));
-    g.passing.insert(sid(2));
-    g.clock = 10;
-    g.left.insert(tid(9), [sid(1), sid(2)].into());
-    g.left.insert(tid(8), BTreeSet::new());
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.forgot, vec![tid(8)], "the local part's at once");
-    assert_eq!(l.passes_wanted(), BTreeMap::from([(sid(1), 10), (sid(2), 10)]));
-    g.passes.insert(sid(1), 11);
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.forgot, vec![tid(8)], "2's pass in flight still");
-    g.unsourced.insert(sid(2));
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.forgot, vec![tid(8), tid(9)], "no source of 2: no wait");
+    g.passes.insert(read(1), 10);
+    g.left = [(tid(1), [read(1), read(2)].into()), (tid(3), [kept(3)].into()), (tid(8), BTreeSet::new())].into();
+    g.unsourced.insert(kept(3));
+    settle(&mut l, &mut g);
+    assert_eq!(g.released, vec![tid(3), tid(8)], "a pass in flight as 1 left does not count");
+    assert_eq!(g.shredded, vec![kept(3)]);
+    assert_eq!(g.synced.get(&read(1)), Some(&Holding::Read), "still synced while it waits");
+    assert_eq!(l.passes_wanted(), BTreeMap::from([(read(1), 10), (read(2), 10)]));
+    g.passes.insert(read(1), 11);
+    settle(&mut l, &mut g);
+    assert!(!g.released.contains(&tid(1)), "2 carried it too");
+    g.unsourced.insert(read(2));
+    settle(&mut l, &mut g);
+    assert_eq!((g.released.last(), g.shredded.clone()), (Some(&tid(1)), vec![kept(3), read(1)]));
+    assert_eq!(g.synced.keys().copied().collect::<Vec<_>>(), [read(2)]);
     assert!(l.passes_wanted().is_empty());
 }
 
+// spec/sync-set.md §3 (Release), spec/keys.md §12: a thing that left is not released while an own
+// self-removal waits under a unit that carried it, nor while a peer sharing it was not told what ended
+// this node's role, with no source there either.
+#[test]
+fn a_left_thing_waits_until_its_end_is_out() {
+    let (mut g, mut l) = settled();
+    g.unsourced.insert(read(1));
+    g.removals.insert(read(1));
+    g.untold.insert(tid(1));
+    g.left.insert(tid(1), [read(1)].into());
+    settle(&mut l, &mut g);
+    g.removals.remove(&read(1));
+    settle(&mut l, &mut g);
+    assert!(g.released.is_empty() && g.shredded.is_empty(), "a peer was not told");
+    g.untold.remove(&tid(1));
+    settle(&mut l, &mut g);
+    assert_eq!((g.released, g.shredded), (vec![tid(1)], vec![read(1)]));
+}
+
 // spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a
-// thing back before its release waits for nothing more; leaving again, it waits for a complete
-// pass begun after it left again, not the first time.
+// thing back before its release waits for nothing more; leaving again, it waits for a pass begun after
+// it left again, not the first time.
 #[test]
 fn a_thing_leaving_again_waits_for_a_pass_after_it_left_again() {
     let (mut g, mut l) = settled();
-    g.passing.insert(sid(1));
-    g.clock = 10;
-    g.left.insert(tid(9), [sid(1)].into());
-    l.settle(&mut g).unwrap();
-    g.left.remove(&tid(9));
-    l.settle(&mut g).unwrap();
+    g.left.insert(tid(1), [read(1)].into());
+    settle(&mut l, &mut g);
+    g.left.remove(&tid(1));
+    settle(&mut l, &mut g);
     assert!(l.passes_wanted().is_empty(), "back: no pass wanted");
-    g.passes.insert(sid(1), 15);
+    g.passes.insert(read(1), 15);
     g.clock = 20;
-    g.left.insert(tid(9), [sid(1)].into());
-    l.settle(&mut g).unwrap();
-    assert!(g.forgot.is_empty(), "a pass begun before it left again");
-    g.passes.insert(sid(1), 21);
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.forgot, vec![tid(9)]);
+    g.left.insert(tid(1), [read(1)].into());
+    settle(&mut l, &mut g);
+    assert!(g.released.is_empty(), "a pass begun before it left again");
+    g.passes.insert(read(1), 21);
+    settle(&mut l, &mut g);
+    assert_eq!(g.released, vec![tid(1)]);
 }
 
-// spec/sync-set.md §3 (Release; Stopping), spec/keys.md §15 (Own self-removal): a thing that
-// left is not released while an own self-removal waits under a unit that carried it, even with
-// no source there.
+// spec/sync-set.md §3 (Stopping): a unit no longer to be held, its thing released by nothing (its role
+// there ended), stays synced for the pass in flight, then stops; with no source, at once. To be held
+// again before then keeps it. Held another way instead (read, then kept in a blind store) is no
+// stopping.
 #[test]
-fn a_thing_is_released_only_once_no_own_self_removal_waits() {
-    let (mut g, mut l) = settled();
-    g.unsourced.insert(sid(1));
-    g.removals.insert(sid(1));
-    g.left.insert(tid(9), [sid(1)].into());
-    l.settle(&mut g).unwrap();
-    assert!(g.forgot.is_empty(), "the removal waits");
-    g.removals.remove(&sid(1));
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.forgot, vec![tid(9)]);
-}
-
-// spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a leaving unit listed
-// again is neither forgotten nor shredded.
-#[test]
-fn synced_again_before_it_stops_keeps_it() {
-    let (mut g, mut l) = settled();
-    g.passing.insert(sid(1));
-    g.closure(&[2, 3]);
-    l.settle(&mut g).unwrap();
-    g.closure(&[1, 2, 3]);
-    l.settle(&mut g).unwrap();
-    assert!(!l.waits(&sid(1)));
-    g.passes.insert(sid(1), 1);
-    l.settle(&mut g).unwrap();
-    assert!(g.shredded.is_empty() && g.forgot.is_empty());
-    assert_eq!(g.syncs(1), Some(Holding::Read));
-    assert_eq!(l.judged(), 1, "judged once while it left, not after");
-}
-
-// spec/sync-set.md §3 (Stopping; lowering from read to sync is no release): a node removed
-// by another holds no secret of the thing: a read unit that left with no secret of its thing
-// held is shredded at once, nothing forgotten; lowered to kept in a blind store it is not shredded.
-#[test]
-fn removed_stops_at_once_lowered_is_no_leaving() {
-    let (mut g, mut l) = settled();
-    g.holders.remove(&sid(1));
-    g.holders.insert(sid(2), Holding::Unread);
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.shredded, vec![sid(1)]);
-    assert!(g.forgot.is_empty());
-    assert_eq!((g.syncs(1), g.syncs(2)), (None, Some(Holding::Unread)));
-}
-
-// spec/sync-set.md §3 (on stopping): at a start, a unit whose rows the store holds outside the
-// sync set, still held by this node's keys, left while the node was down: it is synced and waits
-// as any leaving one, read or kept in a blind store; another's rows (a unit this node only deposits to: no key
-// of it held) are left alone.
-#[test]
-fn a_start_finds_what_left_while_down() {
-    let mut g = Fake::default();
-    g.closure(&[2]);
-    for (i, h) in [(1, Holding::Read), (2, Holding::Read), (8, Holding::Unread)] {
-        g.holders.insert(sid(i), h);
-    }
-    g.stored.insert((), [sid(1), sid(2), sid(7), sid(8)].into());
-    g.passing.insert(sid(8));
-    let mut l = Leave::default();
-    l.settle(&mut g).unwrap();
-    assert_eq!((g.forgot.clone(), g.shredded.clone()), (vec![tid(1)], vec![sid(1)]));
-    assert_eq!((g.syncs(7), g.syncs(8)), (None, Some(Holding::Unread)), "8 waits, synced");
-    g.passes.insert(sid(8), 1);
-    l.settle(&mut g).unwrap();
-    assert_eq!(g.shredded, vec![sid(1), sid(8)]);
-}
-
-// spec/sync-set.md §3 (Stopping): a read unit whose holder went (its secrets lost, or a role
-// commit on its thing uncounted for want of its lists) waits only for the pass in flight, then
-// stops, nothing released; with no source, at once. A holder back before then keeps it.
-#[test]
-fn a_lost_holder_waits_only_for_the_pass_in_flight() {
-    for case in ["pass", "no source", "back"] {
+fn a_unit_held_no_more_stops_after_the_pass_in_flight() {
+    for case in ["pass", "no source", "back", "lowered"] {
         let (mut g, mut l) = settled();
-        g.passing.insert(sid(1));
-        g.clock = 10;
-        g.holders.remove(&sid(1));
-        l.settle(&mut g).unwrap();
-        assert!(g.shredded.is_empty() && g.syncs(1) == Some(Holding::Read), "{case}: the pass in flight first");
-        match case {
-            "pass" => _ = g.passes.insert(sid(1), 11),
-            "no source" => _ = g.unsourced.insert(sid(1)),
-            _ => _ = g.holders.insert(sid(1), Holding::Read),
-        }
-        l.settle(&mut g).unwrap();
-        if case == "back" {
-            assert!(g.shredded.is_empty() && !l.waits(&sid(1)), "{case}: kept as it was");
+        if case == "lowered" {
+            g.held.insert(read(1), Holding::Kept);
+            settle(&mut l, &mut g);
+            assert!(g.shredded.is_empty() && g.synced.get(&read(1)) == Some(&Holding::Kept));
             continue;
         }
-        assert_eq!(g.shredded, vec![sid(1)], "{case}: lost, no further wait");
-        assert!(g.forgot.is_empty() && g.syncs(1).is_none(), "{case}");
+        g.held.remove(&read(1));
+        settle(&mut l, &mut g);
+        assert!(g.shredded.is_empty() && g.synced.get(&read(1)) == Some(&Holding::Read), "{case}: the pass in flight first");
+        match case {
+            "pass" => _ = g.passes.insert(read(1), 11),
+            "no source" => _ = g.unsourced.insert(read(1)),
+            _ => _ = g.held.insert(read(1), Holding::Read),
+        }
+        settle(&mut l, &mut g);
+        if case == "back" {
+            assert!(g.shredded.is_empty() && !l.waits(&read(1)), "{case}: kept as it was");
+            g.passes.insert(read(1), 11);
+            settle(&mut l, &mut g);
+            assert!(g.shredded.is_empty());
+            assert_eq!(l.judged(), 1, "judged once while it left, not after");
+            continue;
+        }
+        assert_eq!(g.shredded, vec![read(1)], "{case}");
+        assert!(g.released.is_empty() && !g.synced.contains_key(&read(1)), "{case}");
     }
+}
+
+// spec/sync-set.md §2 (Wanted): the unit of a thing wanted no more goes at once: no pass of it could
+// bring anything this node is to keep.
+#[test]
+fn a_wanted_unit_goes_at_once() {
+    let (mut g, mut l) = settled();
+    g.held.insert(read(4), Holding::Wanted);
+    settle(&mut l, &mut g);
+    g.held.remove(&read(4));
+    settle(&mut l, &mut g);
+    assert_eq!(g.shredded, vec![read(4)]);
+}
+
+// spec/keys.md §12: what read lost leaves goes only after a pass begun since, and once every peer
+// sharing the thing was told the end of this node's role; one ended by an own self-removal not out is
+// not acted on at all.
+#[test]
+fn a_loss_is_acted_on_after_a_pass_and_once_passed_on() {
+    let (mut g, mut l) = settled();
+    g.lost.insert(tid(1), Lost::Ended);
+    g.lost.insert(tid(2), Lost::Leaving);
+    g.untold.insert(tid(1));
+    g.unsourced.insert(read(2));
+    settle(&mut l, &mut g);
+    assert_eq!(l.passes_wanted(), BTreeMap::from([(read(1), 10)]));
+    g.passes.insert(read(1), 11);
+    settle(&mut l, &mut g);
+    assert!(g.dropped.is_empty(), "a peer was not told");
+    g.untold.remove(&tid(1));
+    settle(&mut l, &mut g);
+    assert_eq!(g.dropped, vec![tid(1)]);
+    g.lost.insert(tid(2), Lost::Ended);
+    settle(&mut l, &mut g);
+    assert_eq!(g.dropped, vec![tid(1), tid(2)], "the self-removal out, none to hear it from");
+}
+
+// spec/keys.md §12: a loss an `until` alone made waits besides until this node's writes there are held
+// elsewhere, or its time.
+#[test]
+fn a_timed_loss_waits_for_own_writes_or_its_time() {
+    for timed_out in [false, true] {
+        let (mut g, mut l) = settled();
+        g.unsourced.insert(read(1));
+        g.only_here.insert(read(1));
+        g.lost.insert(tid(1), Lost::Timed(Time(100)));
+        settle(&mut l, &mut g);
+        assert!(g.dropped.is_empty(), "a write of its own is held here alone");
+        match timed_out {
+            true => _ = g.now.insert((), 100),
+            false => _ = g.only_here.remove(&read(1)),
+        }
+        settle(&mut l, &mut g);
+        assert_eq!(g.dropped, vec![tid(1)], "timed out {timed_out}");
+    }
+}
+
+// spec/sync-set.md §3 (Stopping): at a start, a unit whose rows the store holds outside the sync set
+// left while the node was down: it stops as any leaving one, and a loss found then is acted on.
+#[test]
+fn a_start_finds_what_left_while_down() {
+    let mut g = Fake { clock: 10, ..Fake::default() };
+    g.held.insert(read(2), Holding::Read);
+    g.stored = [read(1), read(2), kept(8)].into();
+    g.synced = [(read(1), Holding::Read), (read(2), Holding::Read), (kept(8), Holding::Kept)].into();
+    g.unsourced.insert(read(1));
+    g.lost.insert(tid(1), Lost::Ended);
+    let mut l = Leave::default();
+    settle(&mut l, &mut g);
+    assert_eq!((g.dropped.clone(), g.shredded.clone()), (vec![tid(1)], vec![read(1)]));
+    assert_eq!(g.synced.get(&kept(8)), Some(&Holding::Kept), "8 waits, synced");
+    g.passes.insert(kept(8), 11);
+    settle(&mut l, &mut g);
+    assert_eq!(g.shredded, vec![read(1), kept(8)]);
 }

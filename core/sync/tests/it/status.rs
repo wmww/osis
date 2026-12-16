@@ -6,11 +6,12 @@
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_blob::{Unit, UnitKind};
-use osis_engine::sync::{BodyId, Holding, Stranding, SyncSet};
+use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
-use osis_sync::status::{Ground, Net, Src, Status, Up};
+use osis_schema::core_types::StrandedBy;
+use osis_sync::status::{Ground, Net, Src, Status, Syncs, Up};
 use osis_sync::store::Source;
 use osis_sync::types::{ConnId, Position, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,15 +67,13 @@ struct Fake {
     now: u64,
     /// The wall clock where it is not `now` (frozen, set back).
     wall: Option<u64>,
-    set: Stamped<(), Arc<SyncSet>>,
+    set: Stamped<(), Arc<Syncs>>,
     caught: Stamped<(ConnId, Unit), Time>,
     full: StampedSet<(ConnId, Unit)>,
     refused: StampedSet<(Source, Unit, BlobId)>,
-    stranded: StampedSet<Unit>,
     stamped: Stamped<Unit, Vec<BlobId>>,
     knows: StampedSet<(Source, Unit, BlobId)>,
     reported: Stamped<(ConnId, Unit), Position>,
-    outdated: Stamped<(ConnId, Unit), bool>,
     records: Stamped<Unit, BTreeSet<RecordId>>,
     own: StampedSet<(Unit, CommitId)>,
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
@@ -90,15 +89,10 @@ struct Fake {
     /// Units some peer other than this account's own nodes is to be waited for on (opens'
     /// `waited`).
     shared: StampedSet<Unit>,
-    /// Units only this account's own nodes are to be waited for on.
-    own_shared: StampedSet<Unit>,
     /// Per unit, the connections of the peers leaving by a self-removal under it that share it
     /// (`leavers_waited`).
     leavers: Stamped<Unit, BTreeSet<ConnId>>,
     told_held: Vec<CommitId>,
-    /// (self-removal, node): a peer proving the node holds no role on what the leave left
-    /// (`counts_for`).
-    leaving: BTreeSet<(CommitId, Tid)>,
     /// (unit, commit) whose body no other node may hold there (`others_hold` false).
     unheld_by_others: StampedSet<(Unit, CommitId)>,
     /// The engine's wants, by pass place; the fake's places are its ms (`begin_pass`).
@@ -111,11 +105,9 @@ struct Fake {
     /// Calls to `stamped` (lacking counts taken).
     stamped_reads: u64,
     /// The engine's `stranded` per read S.
-    strandings: Stamped<Unit, Arc<Stranding>>,
+    strandings: Stamped<Unit, BTreeSet<StrandedBy>>,
     /// Each S this node became stranded on (`stranded_now`: a notification).
     stranded_told: Vec<Unit>,
-    /// The S whose Stranded messages await an answer (`reported_from`).
-    reporting: BTreeSet<Unit>,
 }
 
 impl Net for Fake {
@@ -132,9 +124,6 @@ impl Net for Fake {
     }
     fn refusing(&self, at: Source, s: &Unit) -> bool {
         self.refused.iter().any(|(a, x, _)| *a == at && x == s)
-    }
-    fn stranded(&self, s: &Unit) -> bool {
-        self.stranded.contains(s)
     }
 }
 
@@ -155,7 +144,7 @@ impl Ground for Fake {
         };
         Ok(())
     }
-    fn syncs(&mut self) -> Arc<SyncSet> {
+    fn syncs(&mut self) -> Arc<Syncs> {
         self.set.get(&()).cloned().unwrap_or_default()
     }
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
@@ -167,9 +156,6 @@ impl Ground for Fake {
     }
     fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(!self.knows.contains(&(at, *s, *b)))
-    }
-    fn outdated(&self, conn: ConnId, s: &Unit) -> bool {
-        self.outdated.get(&(conn, *s)).copied().unwrap_or(false)
     }
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
         self.reported.get(&(conn, *s)).copied()
@@ -193,8 +179,8 @@ impl Ground for Fake {
         self.removals.get(&()).cloned().unwrap_or_default()
     }
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>> {
-        let also = self.second.get(&(*s, *c)).map(|t| BodyId::unit(*c, Some(*t)));
-        Ok(std::iter::once(BodyId::unit(*c, None)).chain(also).collect())
+        let also = self.second.get(&(*s, *c)).map(|t| BodyId { ends: Some(*t), ..BodyId::first(*c) });
+        Ok(std::iter::once(BodyId::first(*c)).chain(also).collect())
     }
     fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
         self.verdicts.get(&(*s, c.commit)).cloned()
@@ -218,17 +204,14 @@ impl Ground for Fake {
         self.elsewhere.insert((*s, *b));
         Ok(())
     }
-    fn waited(&mut self, s: &Unit, own: bool) -> Result<bool> {
-        Ok(self.shared.contains(s) || (own && self.own_shared.contains(s)))
+    fn waited(&mut self, s: &Unit) -> bool {
+        self.shared.contains(s)
     }
-    fn leavers_waited(&mut self, s: &Unit, holding: &BTreeSet<ConnId>) -> Result<bool> {
-        Ok(self.leavers.get(s).is_some_and(|ls| !ls.is_subset(holding)))
+    fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
+        self.leavers.get(s).into_iter().flatten().copied().collect()
     }
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
         !self.unheld_by_others.contains(&(*s, *c))
-    }
-    fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool {
-        node.is_none_or(|n| !self.leaving.contains(&(*c, n)))
     }
     fn removal_done(&mut self, c: &CommitId) -> Result<()> {
         self.told_held.push(*c);
@@ -237,8 +220,8 @@ impl Ground for Fake {
         self.removals.insert((), Arc::new(r));
         Ok(())
     }
-    fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
-        Ok(self.wanted.get(&()).and_then(|m| m.get(s).copied()))
+    fn pass_wanted(&mut self, s: &Unit) -> Option<u64> {
+        self.wanted.get(&()).and_then(|m| m.get(s).copied())
     }
     fn begin_pass(&mut self) -> u64 {
         self.now
@@ -246,13 +229,14 @@ impl Ground for Fake {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         self.leave.get(&()).cloned().unwrap_or_default()
     }
-    fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>> {
-        Ok(self.strandings.get(s).cloned())
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<StrandedBy>> {
+        self.strandings.get(s).cloned()
     }
-    fn reported_from(&mut self, s: &Unit, _: &Stranding) -> Option<u64> {
-        (!self.reporting.contains(s)).then_some(self.now)
+    /// The fake's places are its ms: a pass begun in this one counts for what happened in it.
+    fn place(&mut self) -> u64 {
+        self.now - 1
     }
-    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<osis_schema::core_types::StrandedBy>) {
+    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<StrandedBy>) {
         self.stranded_told.push(*s);
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
@@ -278,7 +262,7 @@ impl T {
     /// A node holding `ids` (read, or kept in a blind store).
     fn new(ids: &[(Unit, Holding)]) -> T {
         let mut g = Fake::default();
-        g.set.insert((), Arc::new(SyncSet { ids: ids.iter().copied().collect(), unsyncable: BTreeSet::new() }));
+        g.set.insert((), Arc::new(ids.iter().copied().collect::<Syncs>()));
         let mut t = T { st: Status::default(), g, pulls: Vec::new(), on: BTreeMap::new() };
         t.settle();
         t
@@ -342,11 +326,11 @@ impl T {
 #[test]
 fn unconnected_is_never_synced() {
     let u = kid(2);
-    let t = T::new(&[(S, Holding::Read), (u, Holding::Unread)]);
+    let t = T::new(&[(S, Holding::Read), (u, Holding::Kept)]);
     let st = t.st.of(&S, &t.g).unwrap();
     assert!(st.sources.is_empty() && !st.heard_out() && !st.synced());
     let ku = t.st.of(&u, &t.g).unwrap();
-    assert_eq!(ku.holding, Some(Holding::Unread));
+    assert_eq!(ku.holding, Some(Holding::Kept));
     assert!(ku.sources.is_empty() && !ku.synced());
     assert_eq!(t.st.all(&t.g).len(), 2);
 }
@@ -459,11 +443,11 @@ fn a_report_counts_when_its_source_leaves_in_the_same_step() {
     t.join(S, A, reader(RA, 1));
     t.own(S, cid(1), blob(1), 5);
     t.own(S, cid(2), blob(2), 7);
-    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), outdated: false, how: osis_sync::opens::Leaving::Kept });
+    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), forgot: false });
     t.settle();
     assert!(t.st.held(&cid(1)), "reported at 6 as it left");
     assert!(!t.st.held(&cid(2)), "first logged at 7, past the report");
-    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), outdated: false, how: osis_sync::opens::Leaving::Kept });
+    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), forgot: false });
     t.settle();
     assert!(!t.st.held(&cid(2)), "a leave of no source counts for nothing");
 }
@@ -546,34 +530,17 @@ fn store_source_counts_by_its_stream() {
     assert!(t.st.held(&cid(1)) && t.wait(S), "its stream shows it");
 }
 
-// spec/sync-status.md §2: an outdated member is served part of S alone, so its reported position
-// counts for nothing; only its stream does (`known`).
-#[test]
-fn an_outdated_members_position_counts_for_nothing() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA, 1));
-    t.caught(A, S, 0);
-    t.g.outdated.insert((A, S), true);
-    t.own(S, cid(1), blob(1), 5);
-    t.g.reported.insert((A, S), 10);
-    t.settle();
-    assert!(!t.st.held(&cid(1)), "ended: its position past the entry says nothing");
-    t.g.knows.insert((Source::Record(RA), S, blob(1)));
-    t.settle();
-    assert!(t.st.held(&cid(1)), "its stream shows it");
-}
-
 // spec/sync-status.md §2 (what no other node may hold): an own commit's body under S that no
-// other node may hold waits on none, though S has a source that holds role entries alone; one
+// other node may hold waits on none, though S has a source; one
 // may again (a reader granted) and it waits.
 #[test]
 fn a_body_no_other_node_may_hold_is_held() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, B, Src { class: SourceClass::Stub, at: Source::Record(RB), node: None });
+    t.join(S, B, Src { class: SourceClass::Store, at: Source::Record(RB), node: None });
     t.caught(B, S, 0);
     t.own(S, cid(1), blob(1), 3);
     t.settle();
-    assert!(!t.st.held(&cid(1)) && !t.wait(S), "a stub never shows it");
+    assert!(!t.st.held(&cid(1)) && !t.wait(S), "it never shows it");
     t.g.unheld_by_others.insert((S, cid(1)));
     t.settle();
     assert!(t.st.held(&cid(1)) && t.wait(S), "nobody else may hold it");
@@ -584,7 +551,7 @@ fn a_body_no_other_node_may_hold_is_held() {
 }
 
 // spec/sync-status.md §3 (`wait_synced`: each own commit under S held elsewhere): S's class here
-// moves from read to stub and back (lowered, then granted again) with an own commit held
+// moves from read to kept and back (lowered, then granted again) with an own commit held
 // elsewhere: its own commits are taken afresh and each counts once, so S is synced. Fails with
 // the commits counted again over the count kept: the wait never ends.
 #[test]
@@ -596,8 +563,8 @@ fn own_commits_taken_afresh_count_once() {
     t.g.knows.insert((Source::Record(RA), S, blob(1)));
     t.settle();
     assert!(t.wait(S), "held elsewhere");
-    for h in [Holding::Stub, Holding::Read] {
-        t.g.set.insert((), Arc::new(SyncSet { ids: [(S, h)].into(), unsyncable: BTreeSet::new() }));
+    for h in [Holding::Kept, Holding::Read] {
+        t.g.set.insert((), Arc::new([(S, h)].into()));
         t.settle();
         assert_eq!(t.st.of(&S, &t.g).and_then(|x| x.unheld), Some(0), "as {h:?}: the one commit, held, counts for none");
     }
@@ -737,11 +704,11 @@ fn complete_pass_with_nobody_ends_at_once() {
 #[test]
 fn complete_pass_with_no_source_waits_for_a_peer_to_be_waited_for() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.g.own_shared.insert(S);
+    t.g.shared.insert(S);
     t.at(7);
     want(&mut t, S, 7);
     assert!(t.g.passes.is_empty(), "an own node to be waited for");
-    t.g.own_shared.remove(&S);
+    t.g.shared.remove(&S);
     t.settle();
     assert_eq!(t.g.passes, vec![(S, 7)], "none left to wait for");
     t.g.shared.insert(S);
@@ -808,7 +775,7 @@ fn a_pass_under_way_at_a_restart_ends_by_its_first_start() {
 fn a_unit_leaving_takes_its_pass_and_row() {
     let mut t = away_pass(None);
     assert!(t.st.of(&S, &t.g).unwrap().pass_waits.is_some());
-    t.g.set.insert((), Arc::new(SyncSet::default()));
+    t.g.set.insert((), Arc::default());
     t.settle();
     assert!(t.g.begun.is_empty(), "no row left");
     t.at(10 + PASS_WAIT_MS);
@@ -888,7 +855,7 @@ fn pass_begun_before_the_moment_counts_for_nothing() {
 #[test]
 fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.g.leaving.insert((cid(1), tid(1)));
+    t.g.leavers.insert(S, [A].into());
     t.join(S, A, reader(RA, 1));
     t.join(S, B, reader(RB, 2));
     t.caught(A, S, 0);
@@ -905,7 +872,7 @@ fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere() {
 // commits held elsewhere, or shared by no peer; never while one a peer shares is unconnected.
 #[test]
 fn wait_all_follows_every_unit() {
-    let mut t = T::new(&[(S, Holding::Read), (kid(3), Holding::Unread)]);
+    let mut t = T::new(&[(S, Holding::Read), (kid(3), Holding::Kept)]);
     let wait = |t: &T| t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s));
     assert_eq!(wait(&t), Waiting::Done, "nobody else holds either: nothing to wait for");
     t.g.shared.insert(S);
@@ -920,19 +887,20 @@ fn wait_all_follows_every_unit() {
 }
 
 // spec/sync-status.md §3 (stranded), notes/api-design.md (a wait on Stranded fails, though it is
-// not sure never to finish): a node keeping S in a blind store reports S like any unit, stranded
-// included; a wait whose scope holds a stranded unit fails naming it; one on a thing carried
-// elsewhere only does not.
+// not sure never to finish): a wait whose scope holds a stranded unit fails naming it; one on a thing
+// carried elsewhere waits on.
 #[test]
 fn a_wait_on_a_stranded_unit_fails() {
     let u = sid(2);
-    let mut t = T::new(&[(K, Holding::Unread), (u, Holding::Read)]);
-    t.g.stranded.insert(K);
+    let mut t = T::new(&[(S, Holding::Read), (u, Holding::Read)]);
+    t.at(1);
+    t.g.strandings.insert(S, stranding());
     t.g.shared.insert(u);
     t.settle();
-    assert!(t.st.of(&K, &t.g).unwrap().stranded);
-    assert_eq!(t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![K]));
-    assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![K]), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![K]));
+    t.join(S, A, reader(RA, 1));
+    settle_pass(&mut t, 10);
+    assert_eq!(t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
+    assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![S]), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
     assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![u]), |s| t.g.shared.contains(s)), Waiting::Pending, "not stranded: unconnected");
 }
 
@@ -1074,23 +1042,21 @@ fn self_removal_waits_while_a_peer_shares() {
 }
 
 // spec/keys.md §15 (Own self-removal), spec/sync-set.md §3 (To be waited for): a peer leaving by
-// the self-removal (the account's other node) that shares S keeps it waiting until its own stream
-// shows it holding it, held elsewhere by a staying reader or not: no staying holder shares S with
-// it once it holds the removal.
+// the self-removal (the account's other node) that shares S keeps it waiting until it was told, held
+// elsewhere by a staying reader or not: no staying holder shares S with it once it holds the removal.
 #[test]
-fn self_removal_waits_for_a_leaving_peer_to_hold_it() {
+fn self_removal_waits_for_a_leaving_peer_to_be_told() {
     let mut t = removal_under(&[S], cid(1));
-    t.g.leaving.insert((cid(1), tid(1)));
     t.g.leavers.insert(S, [A].into());
     t.join(S, A, reader(RA, 1));
     t.join(S, B, reader(RB, 2));
     t.g.reported.insert((B, S), 1);
     t.settle();
     assert!(t.st.held(&cid(1)), "held at the staying reader");
-    assert!(t.g.told_held.is_empty(), "the leaving peer does not hold it yet");
-    t.g.reported.insert((A, S), 1);
+    assert!(t.g.told_held.is_empty(), "the leaving peer was not told yet");
+    t.g.leavers.insert(S, BTreeSet::new());
     t.settle();
-    assert_eq!(t.g.told_held, vec![cid(1)], "the leaving peer holds it");
+    assert_eq!(t.g.told_held, vec![cid(1)], "the leaving peer was told");
 }
 
 // spec/sync-status.md §2 (held elsewhere: the parts S must hold in an entry at a source): a
@@ -1103,10 +1069,8 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
     t.g.shared.insert(S);
     t.g.others.insert((S, cid(1)), vec![blob(2)]);
     t.join(S, B, reader(RB, 2));
-    t.g.outdated.insert((B, S), true);
-    t.g.reported.insert((B, S), 9);
     t.settle();
-    assert!(t.g.told_held.is_empty(), "an outdated member's position says nothing, and the other entry is not shown");
+    assert!(t.g.told_held.is_empty(), "the other entry is not shown");
     t.g.knows.insert((Source::Record(RB), S, blob(2)));
     t.settle();
     assert_eq!(t.g.told_held, vec![cid(1)], "the source's stream shows the other entry");
@@ -1146,43 +1110,37 @@ fn self_removal_judged_only_on_change() {
     assert_eq!(t.st.work().removals, n + 1);
 }
 
-fn stranding() -> Arc<Stranding> {
-    Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new(), lacks: BTreeSet::new(), by: BTreeSet::new() })
+fn stranding() -> BTreeSet<StrandedBy> {
+    BTreeSet::new()
 }
 
-// spec/sync-status.md §4 (stranded): after a complete pass
-// there it cannot open the current epoch, and reports itself stranded. A read S whose engine
-// holds no current read secret is judged stranded once heard out (the reading of a complete pass
-// there); an S in a blind store is never judged so, nor is a stub (it holds no read secret by
-// design), heard out. Judged so, it settles once a complete pass begun after ends with it still
-// stranded: only then is it stranded in status, a wait on it fails, and it is told (a `stranded`
-// notification), once; a secret arriving ends it, and stranded again is told again.
+// spec/sync-status.md §4 (stranded): a read S whose engine opens no current key of its thing settles
+// once a complete pass begun after ends with it still so: only then is it stranded in status, a wait on
+// it fails, and it is told (a `stranded` notification), once; a key arriving ends it, and stranded again
+// is told again. One kept in a blind store opens none by design and is never so.
 #[test]
 fn a_read_unit_is_stranded_once_settled() {
-    let (u, stub) = (kid(2), sid(3));
-    let mut t = T::new(&[(S, Holding::Read), (u, Holding::Unread), (stub, Holding::Stub)]);
+    let u = kid(2);
+    let mut t = T::new(&[(S, Holding::Read), (u, Holding::Kept)]);
+    t.at(1);
     t.g.strandings.insert(S, stranding());
     t.g.strandings.insert(u, stranding());
-    t.g.strandings.insert(stub, stranding());
     t.join(S, A, reader(RA, 1));
-    t.join(stub, A, reader(RA, 1));
-    assert!(t.st.strandings().is_empty(), "not heard out yet");
     t.caught(A, S, 0);
-    t.caught(A, stub, 0);
-    assert!(t.heard_out(stub));
-    assert_eq!(t.st.strandings().keys().copied().collect::<Vec<_>>(), vec![S], "only the read S");
+    assert!(!t.st.of(&u, &t.g).unwrap().settling, "only the read S");
     let st = t.st.of(&S, &t.g).unwrap();
-    assert!(!st.stranded && st.settling && !st.synced(), "judged, not settled");
+    assert!(st.stranded.is_none() && st.settling && !st.synced(), "judged, not settled");
     assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |_| true), Waiting::Pending);
     assert!(t.g.stranded_told.is_empty(), "not told before the pass");
     settle_pass(&mut t, 10);
-    assert!(t.st.of(&S, &t.g).unwrap().stranded);
+    assert!(t.st.of(&S, &t.g).unwrap().stranded.is_some());
     assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |_| true), Waiting::Stranded(vec![S]));
     t.settle();
     assert_eq!(t.g.stranded_told, vec![S], "told once");
     t.g.strandings.remove(&S);
     t.settle();
-    assert!(!t.st.of(&S, &t.g).unwrap().stranded && t.st.strandings().is_empty(), "a current secret held");
+    let st = t.st.of(&S, &t.g).unwrap();
+    assert!(st.stranded.is_none() && !st.settling, "a current key opened");
     t.g.strandings.insert(S, stranding());
     t.settle();
     settle_pass(&mut t, 20);
@@ -1200,6 +1158,7 @@ fn settle_pass(t: &mut T, now: u64) {
 #[test]
 fn a_stranding_resealed_in_its_pass_tells_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
+    t.at(1);
     t.g.strandings.insert(S, stranding());
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
@@ -1208,29 +1167,8 @@ fn a_stranding_resealed_in_its_pass_tells_nothing() {
     t.settle();
     settle_pass(&mut t, 10);
     let st = t.st.of(&S, &t.g).unwrap();
-    assert!(!st.stranded && !st.settling && st.heard_out());
+    assert!(st.stranded.is_none() && !st.settling && st.heard_out());
     assert!(t.g.stranded_told.is_empty());
-}
-
-// spec/sync-status.md §4 (Settled), spec/keys.md §14 (an asked re-seal is written as its
-// re-sealer takes the Stranded message, before it answers): a stranding settles only by a
-// complete pass begun once its Stranded messages are answered, not by one begun earlier, whose
-// Pull may be answered before the re-seal is written.
-#[test]
-fn a_stranding_settles_by_a_pass_after_its_reports_are_answered() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.g.strandings.insert(S, stranding());
-    t.g.reporting.insert(S);
-    t.join(S, A, reader(RA, 1));
-    t.caught(A, S, 0);
-    assert!(t.st.of(&S, &t.g).unwrap().settling);
-    settle_pass(&mut t, 10);
-    assert!(t.g.stranded_told.is_empty() && t.st.of(&S, &t.g).unwrap().settling, "a pass while a report is awaited settles nothing");
-    t.g.reporting.remove(&S);
-    t.at(20);
-    assert!(t.g.stranded_told.is_empty(), "answered: a pass begun after it is waited for");
-    settle_pass(&mut t, 30);
-    assert_eq!(t.g.stranded_told, vec![S]);
 }
 
 /// What one reconnect of a record holding `n` units moves in status: members moved (the
