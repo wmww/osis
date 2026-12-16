@@ -364,6 +364,9 @@ impl Engine {
     /// The role commits that give this node its role on `t` (spec/sync-opens.md §6 Show): those of `t`, and of
     /// each actor it holds it through, those giving it that one, making it an actor and making its current keys,
     /// so whoever holds `t` and never heard of that actor can count this node as it.
+    ///
+    /// Invariant: nothing of an actor whose log it may not name for `t` (`State::may_name`): whoever administers
+    /// `t` grants a role there to any actor it likes.
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
             let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
@@ -373,7 +376,7 @@ impl Engine {
                     let by: Vec<Actor> = on.actors().into_iter().map(|x| x.0).filter(mine).collect();
                     out.extend(by.iter().filter_map(|a| on.in_force(a)));
                     out.extend(st.defends(&x, &by));
-                    go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && seen.insert(*m)));
+                    go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && st.may_name(m, t) && seen.insert(*m)));
                 }
                 if x != *t {
                     let keys = st.thing_keys(&x).current();

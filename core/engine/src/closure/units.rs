@@ -130,7 +130,7 @@ impl State {
 
     /// Whether this node may name `m`'s log for `t`: of itself (`names_itself`), or for a thing that reaches `m`
     /// whose own log it may name for `t`. A peer names the logs an actor reaches for that actor, however far up.
-    fn may_name(&self, m: &Tid, t: &Tid) -> bool {
+    pub(crate) fn may_name(&self, m: &Tid, t: &Tid) -> bool {
         let mut seen = BTreeSet::from([*m]);
         let mut go = vec![*m];
         while let Some(x) = go.pop() {

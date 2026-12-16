@@ -212,3 +212,20 @@ fn a_follower_learns_of_a_destruction() {
     w.tell();
     assert!(!asks(&w), "still an actor to its follower");
 }
+
+// §6 Show, spec/sync-judgement.md §2 Logs: what gives a node its role on a thing is shown of no actor whose log it may
+// not name for that thing: a grant another made of the thing to an actor it reads shows nothing of the actor.
+#[test]
+fn what_gives_a_role_shows_no_actor_granted_beside_it() {
+    let mut w = World::new(2);
+    w.make(&["M", "u"]);
+    w.given(&[("M", "#1", Write), ("u", "#1", Read), ("u", "M", Sync)]);
+    let (m, u) = (w.things["M"], w.things["u"]);
+    let e = &mut w.nodes[1].engine;
+    let given = e.role_given_by(&u);
+    assert!(!given.is_empty());
+    let shown = e.shown(Some(&u), &given).unwrap();
+    let on = |v: &osis_base::Value| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap().header.things();
+    assert!(shown.commits.iter().all(|c| !on(c).contains(&m)), "M's role commits");
+    assert!(shown.records.iter().all(|r| r.tid() != m), "M's record");
+}
