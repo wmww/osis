@@ -253,6 +253,9 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn follow(&mut self, conn: ConnId, p: Option<Proven>) {
+        if p.as_ref() == self.fx.proven.get(&conn) {
+            return;
+        }
         self.fx.peers.unwant(&conn);
         match p {
             Some(p) => {
