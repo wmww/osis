@@ -157,10 +157,15 @@ impl State {
 
     /// Whether held role commit `c` on `t` cannot be read as its writer wrote it. A part its actor's log
     /// left out is none of that: what is left out gives plain readers alone (spec/sync-judgement.md §2 Logs).
+    /// Invariant: nobody stops a thing's writers by what its path gives no role to say, nor by ending an entry
+    /// of a commit that is not here: an honest end names its grant's commit, so that is held before it.
     fn untold(&self, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> bool {
         let whole = self.ix.closure.holds(t);
         let parts = || m.view.aspects.iter().enumerate().filter(|(_, a)| a.tid == *t);
-        self.ix.unresolved.contains(c) || whole && parts().any(|(ai, _)| m.missing(ai)) || parts().any(|(ai, _)| m.holds(ai) && !m.valid_at(ai) && crate::apply::unjudgeable(self, c, &m.header, &m.view, ai))
+        let gives = |ai: usize| crate::apply::validity::path_gives(self, &m.header, &m.view, c, ai);
+        let lacking = |(ai, a): (usize, &crate::engine::AspectView)| m.missing(ai) && if a.ak.as_str() == "roles.0" { gives(ai) } else { m.valid_at(ai) };
+        let ended = self.ix.unresolved.get(c).is_some_and(|l| l.iter().any(|g| self.ix.commits.contains_key(g)));
+        ended && parts().any(|(ai, a)| a.ak.as_str() == "roles.0" && gives(ai)) || whole && parts().any(lacking) || parts().any(|(ai, _)| m.holds(ai) && !m.valid_at(ai) && crate::apply::unjudgeable(self, c, &m.header, &m.view, ai))
     }
 
     /// `t`'s keys as what counts leaves them (spec/keys.md §1 Counts). Where an actor's keys come from is
@@ -211,7 +216,9 @@ impl State {
         let Some(on) = self.timelines().on(t) else {
             return self.created(t).map(|r| (r.actor(), 0)).into_iter().collect();
         };
-        self.standing(t).into_iter().filter(|(_, r)| *r >= Role::Read).map(|(a, _)| (a, on.floor(&a))).collect()
+        // nothing can be sealed to a key actor of an invalid key: it is boxed nowhere, and no rotation fails for it
+        let sealable = |a: &Actor| !matches!(a, Actor::Key(k) if self.keys_of(k).is_some_and(|k| osis_crypto::KemPublicKey::from_slice(k.kem()).is_err()));
+        self.standing(t).into_iter().filter(|(a, r)| *r >= Role::Read && sealable(a)).map(|(a, _)| (a, on.floor(&a))).collect()
     }
 
     /// Each actor whose grant on `t` stands, every `until` disregarded, with its role.

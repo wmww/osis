@@ -50,9 +50,7 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 23. **A derived key is one only of a thing that was derived**: one whose first commit made its own key has none, or its first writer owes a history entry for keys never used.
 
 ### Doubts
-- A follower that cannot tell what an end ended, or lacks the grant a role commit's path rests on, seals nothing to that actor's keys, so what the actor reads may not be written while a box there is stale. Whoever serves a log can so stop a writer by leaving a grant out, until another peer brings it.
-- A destroyed thing's certificates are its grant writes with their evidence, not what those name: one whose basis is not among them pends.
-- `n` is its writer's word: a hostile writer signing the greatest one leaves every later floor equal, so a grant without history made after it protects nothing made since.
+- A follower that cannot tell what an end ended, or lacks the grant a role commit's path rests on, seals nothing to that actor's keys, so what the actor reads may not be written while a box there is stale. Whoever serves a log can so stop a writer by leaving a grant out, until another peer brings it; its signer can for good (issues/withheld-grant-stops-writers.md).
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
 - A wanted thing's address goes to every peer, as today.
 - A unit of a thing minted by a busy account carries that account's keys and ends: rows grow with things times the account's unspent keys and ends.

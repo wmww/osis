@@ -209,7 +209,7 @@ fn spent_keys() {
 
 /// A part recording one key of thing 1, boxed to thing 2 and a key actor, carrying an older key.
 fn part() -> (Keys, Secrets, KeyId) {
-    let r = KeyRecord { suite: 1, n: 2, check: [3; 32], kem: KemKey::X25519MlKem768(vec![0; 1216]), floor: 0, base: None };
+    let r = KeyRecord { suite: 1, n: 2, check: [3; 32], kem: KemKey::X25519MlKem768(osis_crypto::KemSecret::derive(&osis_crypto::Secret32::from_bytes([1; 32])).public().as_bytes().to_vec()), floor: 0, base: None };
     let id = key_id(&tid(1), &r);
     let to = BoxKey { key: id, actor: thing(2) };
     let keys = Keys { records: BTreeMap::from([(id, r)]), sealed_to: BTreeMap::from([(to, ids(&[20]))]), carries: BTreeMap::from([(id, ids(&[5]))]) };
@@ -232,6 +232,7 @@ fn refused_parts() {
     type Change = fn(&mut Keys, &mut Secrets);
     let table: &[(&str, Change)] = &[
         ("a record under another ID", |k, _| k.records.values_mut().for_each(|r| r.floor = 1)),
+        ("a record's public key", |k, _| refiled(k, |r| r.kem = KemKey::X25519MlKem768(vec![0; 1216]))),
         ("a record's n and floor", |k, _| refiled(k, |r| r.n = 0)),
         ("a record's n and floor", |k, _| refiled(k, |r| r.floor = 3)),
         ("two new keys", |k, _| { let mut other = k.clone(); refiled(&mut other, |r| r.n = 7); k.records.extend(other.records) }),

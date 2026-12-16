@@ -81,7 +81,7 @@ fn sealing(world: &World, x: &Tid, at: u64, actor: &Actor, floor: u64, old: &dyn
 pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> Option<Sealing> {
     let keys = world.get(x)?;
     let current = keys.current();
-    Some(sealing(world, x, keys.records.get(k)?.floor, actor, floor, &|k| !current.contains(k)))
+    Some(sealing(world, x, keys.records.get(k)?.floor, actor, keys.within(floor), &|k| !current.contains(k)))
 }
 
 /// Whether a box is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing.
@@ -111,7 +111,7 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
         if !(roster.author_reads)(&r.commit) {
             return Some(Why::Author);
         }
-        if let Some((a, _)) = roster.readers.iter().find(|(_, floor)| r.floor < **floor) {
+        if let Some((a, _)) = roster.readers.iter().find(|(_, floor)| r.floor < keys.within(**floor)) {
             return Some(Why::Floor(*a));
         }
         // Invariant: any one key, not the last: things above seal to every current key of an actor, so one

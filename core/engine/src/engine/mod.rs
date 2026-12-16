@@ -516,8 +516,9 @@ pub struct Indexes {
     pub reads_from: JSetMap<CommitId, CommitId>,
     /// `reads_from` the other way: per held role commit, those reading through its entries.
     pub read_by: JSetMap<CommitId, CommitId>,
-    /// Role commits whose removed keys are not known yet.
-    pub unresolved: JSet<CommitId>,
+    /// Role commits ending an entry whose creation is not held, each with the commits that would
+    /// create one (`validity::grant_ops`).
+    pub unresolved: JMap<CommitId, BTreeSet<CommitId>>,
     /// Per value aspect whose bodies leave history in order (`retention::leaving`): each held
     /// valid part replaced there, by (replaced-at, commit), in history or not.
     pub leaving: Facts<crate::retention::leaving::Leaving>,

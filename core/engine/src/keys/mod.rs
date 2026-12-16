@@ -117,8 +117,8 @@ pub(crate) fn secrets_body(f: &Fragment) -> Option<Secrets> {
 }
 
 /// Refuses a `keys.0` or `secrets.0` part that breaks a rule of its layout or does more than add
-/// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is
-/// `State::parts_agree`'s.
+/// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is not
+/// checked (issues/simple-keys-build.md).
 pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit::Decoded)) -> crate::error::Result<()> {
     let (Some(a), Some(r)) = (h.aspects.get(*ai), &h.role) else { return Ok(()) };
     match a.ak.as_str() {

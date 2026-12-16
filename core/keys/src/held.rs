@@ -62,6 +62,13 @@ impl ThingKeys {
         self.current().into_iter().filter_map(|k| Some((self.records.get(&k)?.n, std::cmp::Reverse(k)))).max().map(|(_, k)| k.0)
     }
 
+    /// `floor` as the thing's keys bear it (spec/keys.md §8): no more than the greatest `n` of a current one.
+    /// Invariant: a grant's floor is its writer's word, and a rotation reaches any it can; so a floor above
+    /// every key, a false one or one from a key that does not count, asks for one rotation, not for ever.
+    pub(crate) fn within(&self, floor: u64) -> u64 {
+        floor.min(self.current().iter().filter_map(|k| self.records.get(k)).map(|r| r.n).max().unwrap_or(floor))
+    }
+
     /// Every key known of, its record still held or not, the derived ones before the first record too.
     pub fn known(&self) -> BTreeSet<KeyId> {
         self.records.keys().chain(&self.superseded).chain(self.carries.values().flatten()).copied().collect()

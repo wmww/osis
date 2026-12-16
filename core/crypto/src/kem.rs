@@ -64,7 +64,7 @@ impl KemPublicKey {
     pub fn as_bytes(&self) -> &[u8; KEM_PUBLIC_LEN] {
         &self.0
     }
-    /// The X25519 half: a read role's claim key (spec/sync-store.md §3).
+    /// The X25519 half.
     pub fn x25519(&self) -> [u8; 32] {
         let mut x = [0u8; 32];
         x.copy_from_slice(self.0.get(..32).unwrap_or(&[0; 32]));
@@ -148,7 +148,7 @@ impl Drop for MlKemSk {
 }
 
 impl KemSecret {
-    /// Key pair from a seed or role secret: `kdf("kem", secret, "")` as 96 XOF bytes, the first
+    /// Key pair from a key actor's seed, or the secret a read key's actor key comes from: `kdf("kem", secret, "")` as 96 XOF bytes, the first
     /// 64 the ML-KEM-768 keygen seed `d || z`, the last 32 the X25519 private key (spec/crypto.md §3).
     pub fn derive(secret: &Secret32) -> KemSecret {
         let mut out = Zeroizing::new([0u8; 96]);
@@ -184,7 +184,6 @@ impl KemSecret {
     pub fn public(&self) -> &KemPublicKey {
         &self.public
     }
-    /// The X25519 half: claim key DH (spec/sync-store.md §3).
     pub(crate) fn decapsulate(&self, ct: &[u8; MLKEM_CT_LEN]) -> Secret32 {
         osis_base::costs::count("kem: decapsulate", 1);
         Secret32::from_bytes(mlkem768::decapsulate(&self.m.0, &(*ct).into()))

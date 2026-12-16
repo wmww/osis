@@ -51,7 +51,7 @@ impl State {
         if let Some(m) = self.mint_admin(t) {
             take(&m);
             for (base, _) in self.derived_keys(t).values() {
-                ring.derive(t, base);
+                ring.derive(t, &m, base);
             }
         }
         ring
@@ -109,13 +109,13 @@ fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
 /// Keeps what `ring` holds of `t` that this node does not: whether there was any.
 pub(crate) fn hold(tx: &mut Tx<'_>, t: &Tid, ring: &Ring) -> bool {
     let derived = tx.core.derived_keys(t);
-    // a ring holds other things' keys too: `t`'s are those named on it
+    // none a writer's ring drew or derived and no commit names
     let names: BTreeSet<KeyId> = tx.core.ix.said.by().get(t).into_iter().flatten().filter_map(|c| tx.core.ix.said.get(c)).flat_map(|p| p.keys.records.keys().copied().chain(p.keys.carries.values().flatten().copied()).chain(p.at())).collect();
     let mut new = false;
-    for (id, k, rest) in ring.keys().filter(|(id, ..)| names.contains(*id) && !derived.contains_key(*id)) {
+    for (id, k, rest) in ring.keys(t).filter(|(id, ..)| names.contains(*id) && !derived.contains_key(*id)) {
         new |= tx.core.ix.opened.put(Opened(()), (*t, *id), Secret::Key(k.clone(), *rest));
     }
-    for (id, s, rest) in ring.roles_alone() {
+    for (id, s, rest) in ring.roles_alone(t) {
         if !matches!(tx.core.ix.opened.get(&(*t, *id)), Some(Secret::Key(..))) {
             new |= tx.core.ix.opened.put(Opened(()), (*t, *id), Secret::Roles(s.clone(), *rest));
         }

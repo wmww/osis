@@ -178,7 +178,7 @@ impl KeyWrite {
     pub(crate) fn box_at(&mut self, tx: &mut Tx<'_>, actor: &Actor) -> Result<()> {
         let floor = self.readers.get(actor).copied().unwrap_or(0);
         let boxed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.boxes.get(k).is_some_and(|b| b.iter().any(|b| b.0 == *actor)));
-        let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(k)).into_iter().filter(|s| !boxed(&s.key)).collect();
+        let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !boxed(&s.key)).collect();
         self.with(tx, |w, out| w.boxes(out, seals))
     }
 

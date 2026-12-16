@@ -87,6 +87,12 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
         if key_id(thing, r) != *id {
             return bad("a record under another ID");
         }
+        // Invariant: nothing can be sealed to an invalid key, so a thing above with a writer of this one that
+        // made such a record would never rotate
+        let osis_schema::core_types::KemKey::X25519MlKem768(kem) = &r.kem;
+        if osis_crypto::KemPublicKey::from_slice(kem).is_err() {
+            return bad("a record's public key");
+        }
         if r.n == 0 || r.floor > r.n {
             return bad("a record's n and floor");
         }

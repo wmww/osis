@@ -5,7 +5,7 @@
 
 ## Properties
 - **Removed readers stop**: once a node writing a thing holds a removal from it and has acted (§5 When), the removed party opens no current key of it. A removal inside an actor that reads the thing reaches it once a node holding both, or following the actor's log, has synced with one of the thing's writers (spec/sync-judgement.md §2 Logs); nobody acts on a removal it has not seen. Until then the party may open content written meanwhile.
-- **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open; the next honest writer to act replaces it.
+- **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open: the next honest writer to act that does not open it replaces it. A false box to a party that may not write is seen by that party alone, and stands until the next rotation.
 - **No history without history**: an actor granted without history reads the current state and no commit written before its grant. A write concurrent with the grant reaches it once a writer holding that write syncs.
 - **Lost is dropped**: a node that loses read on a thing drops its keys and content, except a read-only copy it retains.
 - **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, and with its actors, never with their product.
@@ -20,6 +20,7 @@
   - `floor` (§8);
   - `base`, only for a derived key (§2).
 - **Key ID**: a hash of the check and of the rest, the record or, for a derived key, the base, with X's tid (spec/wire.md §7). So a key or roles secret is told from a false one by its ID alone, whether or not its record is still held. A record filed under another ID is bad input.
+- **Names**: every key ID in a part is its writer's word. On X it names a key of X and nothing else: a node holds a secret as a key of X only where the secret, taken as X's, gives the ID, and looks up what it seals, derives or hands on by the thing as well as the ID, a thing actor's keys under that actor. A name of another thing's key counts for nothing.
 - The **commit of** a key is the role commit that wrote its record. Its header names the keys it **supersedes**, every current key of X (§4) its writer held. Headers are kept for good, so a key is known to be superseded however few records are left.
 - A key **counts** at a node unless, in the node's reading, one of these holds:
   - its commit's `keys.0` part is invalid (spec/validity.md §2);
@@ -52,7 +53,7 @@ A thing read only through its mint admin needs no boxes: its key follows its min
 
 ## 4. Current keys and what the roster asks
 Everything here is judged by each node in its own reading, from the role commits it holds.
-- **Reading actors** of X: the actors whose grant on X gives read or above in the role timeline (spec/validity.md §1.6), the mint admin by its record grant, every `until` disregarded (a grant past its `until` stands until a write ends it), no closed thing.
+- **Reading actors** of X: the actors whose grant on X gives read or above in the role timeline (spec/validity.md §1.6), the mint admin by its record grant, every `until` disregarded (a grant past its `until` stands until a write ends it), no closed thing and no key actor whose KEM key is invalid (spec/crypto.md §1).
 - **Current keys** of a boxed X: the keys with a record that nothing supersedes. Concurrent rotations leave several. All of them stand, every reading actor is boxed at each, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
 - **Asked**: at a current key k of X the roster asks for one box for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
 - **Due**: each current key's boxes are compared with what is asked. A box that is asked for and absent is added (§6 Re-seal). A rotation of X is due at a node where adding boxes cannot mend a current key k:
@@ -96,7 +97,7 @@ One rule decides every box, whoever writes it and whatever for.
 A floor keeps earlier keys from an actor granted without history.
 - A **grant without history** rotates X in its own commit. The new key's floor is its own `n`, and the grant's `floor` is that `n`.
 - Any other rotation's key has the greatest floor of the reading actors it boxes.
-- The **floor of an actor** on X is its grant's `floor`, 0 where it has none. A grant's floor counts as at least that of the last grant of the path its writer stated (spec/permissions.md §1.4), so an actor gives no more history than it has.
+- The **floor of an actor** on X is its grant's `floor`, 0 where it has none. A grant's floor counts as at least that of the last grant of the path its writer stated (spec/permissions.md §1.4), so an actor gives no more history than it has. Against X's keys it counts as no more than the greatest `n` of a current key of X.
 - A key whose record is gone (§9) counts as having the greatest floor of a key that carries it.
 - A key is carried by no key of a higher floor (§7) and boxed to no actor of a higher floor (§6).
 

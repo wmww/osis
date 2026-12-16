@@ -87,7 +87,7 @@ proptest! {
                 // granted with history: boxed at every tip, as it would be by a re-seal
                 0 if granted_once.insert(who) => {
                     let ring = s.ring.clone();
-                    let seals = granted(&s.world, &X, &who, 0, |k| ring.holds(k));
+                    let seals = granted(&s.world, &X, &who, 0, |k| ring.holds(&X, k));
                     readers.insert(who, 0);
                     s.boxes(X, seals);
                 }
@@ -113,7 +113,7 @@ proptest! {
             }
             // a floor leaves readers of a lesser one without a way past it until the tips are re-sealed
             let ring = s.ring.clone();
-            let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, |k| ring.holds(k));
+            let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, |k| ring.holds(&X, k));
             if !owed.is_empty() {
                 s.boxes(X, owed);
             }
@@ -122,8 +122,8 @@ proptest! {
             let who = (0..12).map(person).find(|p| Actor::Key(p.id()) == *a).unwrap();
             let ring = s.opened_by(&who);
             for (k, f) in &made {
-                prop_assert_eq!(ring.holds(k), f >= floor, "floor {} at a key of floor {}", floor, f);
-                prop_assert!(ring.roles(k).is_some() || !ring.holds(k));
+                prop_assert_eq!(ring.holds(&X, k), f >= floor, "floor {} at a key of floor {}", floor, f);
+                prop_assert!(ring.roles(&X, k).is_some() || !ring.holds(&X, k));
             }
         }
         let kept = &unspent(&s.world)[&X];
@@ -142,23 +142,23 @@ fn a_derived_key_becomes_an_ordinary_one() {
     let (me, guest) = (Actor::Key(person(0).id()), Actor::Key(person(5).id()));
     let own = Readers::from([(me, 0)]);
     let (m1, m2) = (s.rotate(M, &own, false), s.rotate(M, &own, false));
-    let (d1, d2) = (s.ring.derive(&X, &m1).unwrap(), s.ring.derive(&X, &m2).unwrap());
+    let (d1, d2) = (s.ring.derive(&X, &M, &m1).unwrap(), s.ring.derive(&X, &M, &m2).unwrap());
     assert_ne!(d1, d2);
-    assert_eq!(derived_id(&X, &m2, &s.ring.key(&d2).unwrap().check(&X)), d2);
+    assert_eq!(derived_id(&X, &m2, &s.ring.key(&X, &d2).unwrap().check(&X)), d2);
     let mut out = Made::default();
     assert_eq!(s.writer(X).freeze(&mut out, &M, &m2).unwrap(), d2, "the name it had");
     // the world its author then boxes the grantee in
     let mut after = s.world.clone();
     take(std::sync::Arc::make_mut(after.entry(X).or_default()), commit(90), &[], &out.keys, Some(&out.secrets));
     let ring = s.ring.clone();
-    let seals = granted(&after, &X, &guest, 0, |k| ring.holds(k));
+    let seals = granted(&after, &X, &guest, 0, |k| ring.holds(&X, k));
     s.world = after;
     s.writer(X).boxes(&mut out, seals).unwrap();
     assert!(!crate::needs_write(&out.keys, &out.secrets.boxes.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
     s.world.remove(&X);
     s.add(X, out);
     let reads = s.opened_by(&person(5));
-    assert!(reads.holds(&d1) && reads.holds(&d2) && !reads.holds(&m2), "the thing's history, and nothing of its mint admin");
+    assert!(reads.holds(&X, &d1) && reads.holds(&X, &d2) && !reads.holds(&M, &m2), "the thing's history, and nothing of its mint admin");
     let readers = Readers::from([(Actor::Thing(M), 0), (guest, 0)]);
     let judge = |s: &Scene| due(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, None);
     assert_eq!(judge(&s), None);
@@ -166,7 +166,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     assert!(judge(&s).is_some());
     let k = s.rotate(X, &readers, false);
     assert_eq!(judge(&s), None);
-    assert!(s.opened_by(&person(5)).holds(&d1) && s.opened_by(&person(5)).holds(&k));
+    assert!(s.opened_by(&person(5)).holds(&X, &d1) && s.opened_by(&person(5)).holds(&X, &k));
 }
 
 // spec/keys.md §3, §7: nothing false enters a ring: a box or a history entry holding another secret than
@@ -186,15 +186,15 @@ fn a_false_secret_is_not_taken() {
     ring.act_as(person(5));
     assert!(!ring.open(&X, &Keys::default(), &swapped, rests));
     assert!(ring.open(&X, &keys, &secrets, rests));
-    assert!(ring.holds(&k2) && ring.holds(&k1), "by the second's history");
+    assert!(ring.holds(&X, &k2) && ring.holds(&X, &k1), "by the second's history");
     // an entry naming another key than it holds
     let mut lying = keys.clone();
     lying.carries.insert(k2, BTreeSet::from([super::key(77)]));
     let mut ring = Ring::default();
     ring.act_as(person(5));
     assert!(ring.open(&X, &lying, &secrets, rests));
-    assert!(ring.holds(&k2) && !ring.holds(&super::key(77)) && !ring.holds(&k1));
-    assert!(ring.open(&X, &keys, &secrets, rests) && ring.holds(&k1));
+    assert!(ring.holds(&X, &k2) && !ring.holds(&X, &super::key(77)) && !ring.holds(&X, &k1));
+    assert!(ring.open(&X, &keys, &secrets, rests) && ring.holds(&X, &k1));
 }
 
 // spec/keys.md §7: a key made beside another, or under a commit that is valid no more, is handed on by
@@ -208,10 +208,10 @@ fn a_key_nothing_carries_is_added_to_the_history() {
     let mine = std::mem::take(&mut s.ring);
     let k2 = s.rotate(X, &readers, false);
     let theirs = std::mem::replace(&mut s.ring, mine);
-    assert!(theirs.holds(&k2) && !s.world[&X].carries(&k2, &k1));
+    assert!(theirs.holds(&X, &k2) && !s.world[&X].carries(&k2, &k1));
     assert_eq!(s.writer(X).add_history().unwrap(), None, "the current key not held, and the first a tip of its own");
     s.ring = { let mut r = s.opened_by(&person(0)); r.act_as(person(0)); r };
-    assert!(s.ring.holds(&k1) && s.ring.holds(&k2));
+    assert!(s.ring.holds(&X, &k1) && s.ring.holds(&X, &k2));
     // a key with no valid record, under which a held section is sealed
     let gone = std::sync::Arc::make_mut(s.world.get_mut(&X).unwrap()).records.remove(&k1).unwrap();
     s.written.insert(k1);
@@ -221,7 +221,7 @@ fn a_key_nothing_carries_is_added_to_the_history() {
     s.add(X, owed);
     assert_eq!(s.writer(X).add_history().unwrap(), None);
     assert_eq!(unspent(&s.world)[&X], BTreeSet::from([k2]));
-    assert!(s.opened_by(&person(5)).holds(&k1));
+    assert!(s.opened_by(&person(5)).holds(&X, &k1));
 }
 
 // spec/keys.md §3 joint: a thing actor with two current keys opens what is sealed to it only once it
@@ -243,8 +243,8 @@ fn an_actor_with_two_keys_takes_both() {
     s.world.insert(M, std::sync::Arc::new(both));
     assert_eq!(s.world[&M].current(), BTreeSet::from([a, b]));
     let k = s.rotate(X, &Readers::from([(Actor::Thing(M), 0)]), false);
-    assert!(s.opened_by(&person(5)).holds(&k));
-    assert!(!s.opened_by(&person(6)).holds(&k));
+    assert!(s.opened_by(&person(5)).holds(&X, &k));
+    assert!(!s.opened_by(&person(6)).holds(&X, &k));
 }
 
 // the world `granted` and `missing` give one and the same box

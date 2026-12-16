@@ -244,11 +244,13 @@ impl World {
         assert!(!under.is_empty(), "nothing says which key it is under");
         under.iter().any(|(_, t, k)| {
             let mut r = self.ears[i].clone();
-            let bases: Vec<KeyId> = r.keys().map(|x| *x.0).collect();
-            for b in &bases {
-                r.derive(t, b);
+            for m in self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.tid())) {
+                let bases: Vec<KeyId> = r.keys(&m).map(|x| *x.0).collect();
+                for b in &bases {
+                    r.derive(t, &m, b);
+                }
             }
-            r.holds(k)
+            r.holds(t, k)
         })
     }
 
@@ -726,4 +728,253 @@ fn an_ephemeral_signal_is_its_readers() {
     }
     assert!(matches!(w.nodes[2].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Shut));
     assert!(w.nodes[0].engine.take_relays(&mut w.rng).unwrap().is_empty());
+}
+
+/// What a hostile party writes of the keys of one thing.
+#[derive(Default)]
+struct Forged {
+    keys: ct::Keys,
+    secrets: ct::Secrets,
+}
+
+impl World {
+    /// The newest current key of `on`, by what node 0 holds.
+    fn current(&mut self, on: &str) -> KeyId {
+        self.listen();
+        let t = self.things[on];
+        let mut best: Option<(u64, KeyId)> = None;
+        let mut old = BTreeSet::new();
+        for pack in &self.made {
+            let b = CommitBlob::decode(&pack.bytes).unwrap();
+            let Some(r) = b.header.role.as_ref().filter(|_| b.header.aspects[0].tid == t) else { continue };
+            old.extend(r.supersedes.iter().copied());
+            for p in b.parts.iter().filter(|p| b.header.aspects[p.ai].ak.as_str() == "keys.0") {
+                let k = ct::KEYS.decode(&part(&b, p.ai).unwrap()).unwrap();
+                best = best.into_iter().chain(k.records.iter().map(|(id, r)| (r.n, *id))).max();
+            }
+        }
+        best.filter(|b| !old.contains(&b.1)).expect("a current key").1
+    }
+
+    /// Node `by` signs `f` on `on`, whatever the rules of a writer.
+    fn forges(&mut self, by: usize, on: &str, f: Forged) -> CommitId {
+        use osis_crdt::{Op, PathOp, PathSeg};
+        use osis_schema::Codec;
+        let t = self.things[on];
+        let mut m = Mutation::new();
+        let put = |field: u64, k: Value, v: Value| PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) };
+        for (k, r) in &f.keys.records {
+            m.op(t, &ct::KEYS, put(0, k.to_value(), r.to_value())).unwrap();
+        }
+        for (k, to) in &f.keys.sealed_to {
+            m.op(t, &ct::KEYS, put(1, k.to_value(), to.to_value())).unwrap();
+        }
+        for (k, c) in &f.keys.carries {
+            m.op(t, &ct::KEYS, put(2, k.to_value(), c.to_value())).unwrap();
+        }
+        for (k, b) in &f.secrets.boxes {
+            m.op(t, &ct::SECRETS, put(0, k.to_value(), b.clone())).unwrap();
+        }
+        for (k, h) in &f.secrets.history {
+            m.op(t, &ct::SECRETS, put(1, k.to_value(), h.to_value())).unwrap();
+        }
+        let c = self.nodes[by].engine.commit_hostile(m).unwrap().unwrap();
+        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        c
+    }
+
+    /// Every secret one who was node `i` finds in the history entries it opens, checked or not.
+    fn finds(&mut self, i: usize) -> Vec<osis_crypto::Secret32> {
+        self.listen();
+        let mut out = Vec::new();
+        for pack in &self.made {
+            let b = CommitBlob::decode(&pack.bytes).unwrap();
+            let on = b.header.aspects[0].tid;
+            let read = |ak: &str| b.parts.iter().find(|p| b.header.aspects[p.ai].ak.as_str() == ak).and_then(|p| part(&b, p.ai));
+            let (Some(k), Some(x)) = (read("keys.0"), read("secrets.0")) else { continue };
+            let (k, x) = (ct::KEYS.decode(&k).unwrap(), ct::SECRETS.decode(&x).unwrap());
+            for (at, h) in &x.history {
+                let Some(key) = self.ears[i].key(&on, at) else { continue };
+                let n = k.carries.get(at).map_or(0, BTreeSet::len) + h.roles.len();
+                out.extend(osis_crypto::open_history(&on, at, key.secret(), &h.nonce, n, &h.boxed).into_iter().flatten().map(|x| x.1));
+            }
+        }
+        out
+    }
+}
+
+// §7: a history entry holds keys of its own thing alone. A hostile writer of `t` names in one the key of an
+// actor that reads `t`, which it sees in the boxes: the next rotation hands it nothing of that actor.
+#[test]
+fn a_history_naming_another_things_key() {
+    let mut w = World::new(4);
+    w.make(&["M", "t"]);
+    for (on, to, role) in [("M", "#1", Read), ("t", "M", Read), ("t", "#2", Write), ("t", "#3", Read)] {
+        w.grants(0, on, to, role);
+    }
+    let (of_m, at) = (w.current("M"), w.current("t"));
+    let mut f = Forged::default();
+    f.keys.carries.insert(at, [of_m].into());
+    f.secrets.history.insert(at, ct::HistoryBox { nonce: [0; 16], roles: BTreeSet::new(), boxed: vec![0; 80] });
+    w.forges(2, "t", f);
+    w.tell();
+    w.removes(0, "t", "#3");
+    w.tell();
+    let secret = w.ears[0].key(&w.things["M"], &of_m).expect("node 0 reads M").secret().clone();
+    assert!(!w.ears[2].holds(&w.things["M"], &of_m));
+    assert!(!w.finds(2).contains(&secret), "a writer of t is handed M's key");
+}
+
+/// A key record of `on` by one who made `key`, and its ID.
+fn record(t: &Tid, key: &osis_crypto::ReadKey, n: u64) -> (KeyId, ct::KeyRecord) {
+    let r = ct::KeyRecord { suite: 1, n, check: key.check(t), kem: ct::KemKey::X25519MlKem768(key.actor_key().as_bytes().to_vec()), floor: 0, base: None };
+    (osis_keys::key_id(t, &r), r)
+}
+
+// §4, §8: a grant's floor is its writer's word. One above every key's leaves nothing due for ever.
+#[test]
+fn a_grant_with_a_floor_above_every_key() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.grants(0, "t", "#1", Admin);
+    w.grants(0, "t", "#2", Write);
+    let g = ct::Grant { floor: Some(1 << 40), ..grant(Read) };
+    let (t, a) = (w.things["t"], w.actor("#3"));
+    let pass = w.nodes[1].engine.open_pass();
+    w.show(1, a.thing().unwrap());
+    w.nodes[1].engine.grant(&t, a, &g).unwrap();
+    w.nodes[1].engine.close_pass(pass).unwrap();
+    w.tell();
+    let before = w.made.len();
+    w.writes(2, "t", "two").unwrap();
+    w.tell();
+    assert!(w.made.len() - before < 5, "{} commits", w.made.len() - before);
+    assert_eq!(w.reads(0, "t").as_deref(), Some("two"));
+}
+
+// spec/wire.md §7, spec/crypto.md §1: nothing is sealed to an invalid key. A record of `M` with one is refused,
+// or no thing above could rotate.
+#[test]
+fn an_actors_key_that_nothing_seals_to() {
+    let mut w = World::new(2);
+    w.make(&["M"]);
+    w.grants(0, "M", "#1", Write);
+    let m = w.things["M"];
+    let (_, mut rec) = record(&m, &osis_crypto::ReadKey::new(osis_crypto::Secret32::from_bytes([5; 32])), 1);
+    rec.kem = ct::KemKey::X25519MlKem768(vec![0xff; 1216]);
+    let mut f = Forged::default();
+    f.keys.records.insert(osis_keys::key_id(&m, &rec), rec);
+    let c = w.forges(1, "M", f);
+    let mut pack = w.nodes[1].engine.package(&c).unwrap().unwrap();
+    pack.bytes = w.nodes[1].engine.take_forged(&c).unwrap_or(pack.bytes);
+    assert!(w.nodes[0].receive(&pack).is_err());
+}
+
+// spec/keys.md §4: the same of a key actor's, which its grant holds: it is boxed nowhere, and the rest goes on.
+#[test]
+fn a_key_actor_that_nothing_seals_to() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    for (to, role) in [("#1", Admin), ("#2", Write), ("#3", Read)] {
+        w.grants(0, "t", to, role);
+    }
+    let keys = osis_base::ActorKeys::new([7; 32], [0xff; osis_base::KEM_KEY_LEN]);
+    let t = w.things["t"];
+    let mut m = Mutation::new();
+    let g = ct::Grant { keys: Some(keys.clone()), ..grant(Read) };
+    use osis_schema::Codec;
+    m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Actor::Key(keys.id()).to_value())], op: osis_crdt::Op::Put(g.to_value()) }).unwrap();
+    w.nodes[1].engine.commit_hostile(m).unwrap().unwrap();
+    w.tell();
+    w.removes(0, "t", "#3");
+    w.tell();
+    let c = w.writes(2, "t", "two").unwrap();
+    w.tell();
+    assert!(!w.hears(3, &c));
+    assert_eq!(w.reads(0, "t").as_deref(), Some("two"));
+}
+
+// spec/permissions.md §2.1: a removal of an entry nobody ever made. One about to be removed signs it, so that
+// nobody could tell what an end ended: the rotation of its removal is made all the same.
+#[test]
+fn a_removal_of_what_never_was() {
+    for on in ["t", "M"] {
+        let mut w = World::new(4);
+        w.make(&["M", "t"]);
+        for (on, to, role) in [("M", "#1", Admin), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Admin), ("t", "#3", Write)] {
+            w.grants(0, on, to, role);
+        }
+        let (t, two) = (w.things[on], w.actor("#2"));
+        let c = w.nodes[1].engine.remove_nowhere(&t, &two).unwrap().unwrap();
+        w.tell();
+        // its own copy keeps no part of it
+        let bytes = w.nodes[1].engine.take_forged(&c).unwrap();
+        w.made.iter_mut().find(|x| x.id == c).unwrap().bytes = bytes;
+        for i in [0, 2, 3] {
+            let p = w.made.iter().find(|x| x.id == c).unwrap().clone();
+            w.nodes[i].receive(&p).unwrap();
+            assert!(w.nodes[i].engine.unresolved(&c), "{on}: node {i}");
+        }
+        w.tell();
+        w.removes(0, "t", "#1");
+        w.removes(0, "M", "#1");
+        w.tell();
+        let c = w.writes(3, "t", "two").unwrap();
+        w.tell();
+        assert!(!w.hears(1, &c), "{on}");
+        assert_eq!(w.reads(2, "t").as_deref(), Some("two"), "{on}");
+    }
+}
+
+// §2 Freezing, §8: a grant without history on a thing still derived makes one key that counts at once.
+#[test]
+fn a_grant_without_history_on_a_derived_thing() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    let before = w.writes(0, "t", "one").unwrap();
+    w.tell();
+    let was = w.made.len();
+    w.grants_with(0, "t", "#1", Read, History::None);
+    w.tell();
+    assert!(!w.hears(1, &before));
+    assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
+    let roles = w.made[was..].iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.role.is_some()).count();
+    assert_eq!(roles, 1, "one role commit");
+}
+
+impl World {
+    /// Every node but `by` is given the header alone of a role commit `by` signs on `on`.
+    fn withholds(&mut self, by: usize, on: &str) {
+        let (t, a) = (self.things[on], self.actor("#2"));
+        let c = self.nodes[by].engine.remove_nowhere(&t, &a).unwrap().unwrap();
+        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        let mut pack = self.nodes[by].engine.package(&c).unwrap().unwrap();
+        let mut b = CommitBlob::decode(&pack.bytes).unwrap();
+        b.parts.clear();
+        pack.bytes = b.encode();
+        self.gone.insert(by);
+        for i in (0..self.nodes.len()).filter(|i| *i != by).collect::<Vec<_>>() {
+            self.nodes[i].receive(&pack).unwrap();
+            assert!(self.nodes[i].engine.header(&c).is_some(), "node {i}");
+        }
+    }
+}
+
+// spec/commits.md §2, §4: a commit whose grant writes are kept back may say anything its path lets it. One whose
+// path gives nothing says nothing: a party removed stops no writer by it.
+#[test]
+fn a_removed_party_keeps_back_what_it_signs() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    for (to, role) in [("#1", Admin), ("#2", Read), ("#3", Write)] {
+        w.grants(0, "t", to, role);
+    }
+    w.removes(0, "t", "#1");
+    w.tell();
+    w.withholds(1, "t");
+    w.removes(0, "t", "#2");
+    w.tell();
+    let c = w.writes(3, "t", "two").unwrap();
+    w.tell();
+    assert!(!w.hears(2, &c));
 }

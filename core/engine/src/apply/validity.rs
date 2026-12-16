@@ -338,8 +338,9 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
 /// delta is resolved here: a removal (no grant left for keys: none, or `until` 0) names the writes
 /// it ends by the entries it resets, so each such reset's creation must be held; if not, the
 /// commit applies nothing yet (`add_role_commit`). A reset beside a put of a live grant for its
-/// key decides nothing: the put sets the grant whatever it replaces.
-fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, bool) {
+/// key decides nothing: the put sets the grant whatever it replaces. Not resolved: the commits that would
+/// create the entries lacking.
+fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, Option<BTreeSet<CommitId>>) {
     let mut per: BTreeMap<Actor, Option<Grant>> = BTreeMap::new();
     for (d, k, v) in es {
         if let (Some(m), Some(e)) = (k, v)
@@ -349,7 +350,7 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
         }
     }
     let live_put = |m: &Actor| per.get(m).is_some_and(|e| e.is_some_and(|e| !e.says_retain()));
-    let mut known = true;
+    let mut lacks: Option<BTreeSet<CommitId>> = None;
     let mut removed: BTreeSet<Actor> = BTreeSet::new();
     for (d, k, v) in es {
         // a nested write into another's entry is no grant write (bad input on receipt)
@@ -364,13 +365,17 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
             Some(m) => {
                 removed.insert(m);
             }
-            None => known &= k.as_ref().is_some_and(live_put),
+            None if k.as_ref().is_some_and(live_put) => {}
+            None => lacks.get_or_insert_default().extend(match d.origin().src.kind() {
+                osis_crdt::SourceKind::Commit(c) => Some(*c),
+                _ => None,
+            }),
         }
     }
     for m in removed {
         per.entry(m).or_insert(None);
     }
-    (per.into_iter().map(|(actor, grant)| GrantOp { target: *target, actor, grant }).collect(), known)
+    (per.into_iter().map(|(actor, grant)| GrantOp { target: *target, actor, grant }).collect(), lacks)
 }
 
 /// A `roles.0` delta writing inside an entry it did not create is
@@ -424,16 +429,21 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
         }
     }
     let mut ops = Vec::new();
-    let mut known = true;
-    for (_, v, k) in grant_writes_of(core, h, id, parts) {
+    let mut lacks: Option<BTreeSet<CommitId>> = None;
+    for (_, v, l) in grant_writes_of(core, h, id, parts) {
         ops.extend(v);
-        known &= k;
+        if let Some(l) = l {
+            lacks.get_or_insert_default().extend(l);
+        }
     }
-    if known {
-        core.ix.unresolved.remove(id);
-    } else {
-        core.ix.unresolved.insert(*id);
-        ops.clear();
+    match lacks {
+        None => drop(core.ix.unresolved.remove(id)),
+        Some(l) => {
+            if core.ix.unresolved.get(id) != Some(&l) {
+                core.ix.unresolved.insert(*id, l);
+            }
+            ops.clear();
+        }
     }
     let from = reads_of(core, h, id, parts);
     note_reads(core, id, from);
@@ -458,8 +468,8 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
 }
 
 /// The grant writes the grant parts `parts` of commit `id` (view `h`) make, per thing they are on,
-/// whatever the keys it lists, and whether every reset there names a held write (`grant_ops`).
-pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> Vec<(Tid, Vec<GrantOp>, bool)> {
+/// whatever the keys it lists, and what a reset there lacks (`grant_ops`).
+pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> Vec<(Tid, Vec<GrantOp>, Option<BTreeSet<CommitId>>)> {
     let mut out = Vec::new();
     for (ai, es) in &parts.grants {
         let Some(a) = h.aspects.get(*ai) else { continue };
@@ -667,7 +677,7 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
 /// Whether every reset of the `roles.0` entries `es` of aspect `ai` of commit `id` names a write
 /// held here (`grant_ops`).
 pub(crate) fn resolved(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry]) -> bool {
-    h.aspects.get(ai).is_none_or(|a| !grant_ak(a.ak.as_str()) || grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).1)
+    h.aspects.get(ai).is_none_or(|a| !grant_ak(a.ak.as_str()) || grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).1.is_none())
 }
 
 /// Notes what the parts of role commit `id` held whole say of keys and of being an actor
@@ -713,7 +723,7 @@ pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
 
 /// Re-derives the grant writes of commits whose removed keys were unknown.
 pub(crate) fn resolve_unresolved(tx: &mut Tx<'_>) -> Result<()> {
-    let ids: BTreeSet<CommitId> = tx.core.ix.unresolved.iter().copied().collect();
+    let ids: BTreeSet<CommitId> = tx.core.ix.unresolved.keys().copied().collect();
     resolve(tx, ids)
 }
 
@@ -955,6 +965,18 @@ impl<'a> Judge<'a> {
         let c = self.readings.entry(*id).or_insert_with(|| read(core, id, h, view, false).deltas());
         matches!(core.timelines().verdicts(id).judge(c, ai as u32), Some(Content::Valid(_)))
     }
+}
+
+/// Whether the path held commit `id` states for the thing of its part `ai` gives any role there: where it
+/// gives none, no write of that part applies, whatever it is.
+pub(crate) fn path_gives(core: &State, h: &Header, view: &View, id: &CommitId, ai: usize) -> bool {
+    let Some(a) = h.aspects.get(ai) else { return false };
+    let Some((path, direct, purge_author)) = stated(h, view, &a.tid) else { return false };
+    let mut c = read(core, id, h, view, false).deltas();
+    let Some(p) = c.parts.get_mut(ai) else { return false };
+    let delta = Delta { aspect: a.ak.clone(), needs: Role::Sync, purge_author, class: DeltaClass::RoleClass };
+    *p = Part { on: a.tid, path, direct, kind: PartKind::Delta(delta) };
+    matches!(core.timelines().verdicts(id).judge(&c, ai as u32), Some(Content::Valid(_)))
 }
 
 /// The validity table's place in the fixed order (`memo::Verdicts`): after pend, before drops.

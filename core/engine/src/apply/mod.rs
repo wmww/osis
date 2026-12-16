@@ -963,7 +963,7 @@ pub(crate) fn grant_unreached(core: &crate::engine::State, h: &Header, id: &Comm
     }
     let whole: Vec<(usize, Decoded)> = whole.iter().filter(|(ai, _)| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str()))).cloned().collect();
     let perm = validity::PermParts::of(h, &whole);
-    let known = !core.ix.unresolved.contains(id) && perm.grants.iter().all(|(ai, es)| validity::resolved(core, h, id, *ai, es));
+    let known = !core.ix.unresolved.contains_key(id) && perm.grants.iter().all(|(ai, es)| validity::resolved(core, h, id, *ai, es));
     let record = |t: &Tid| chain_rec(t, core);
     perm.grants.iter().filter(|(ai, es)| validity::writes_unreached(core, h, id, *ai, es, known, &record)).map(|x| x.0).collect()
 }

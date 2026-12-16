@@ -162,7 +162,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 ## 7. Key records and boxes
 - A sealed box (spec/crypto.md §1) is `ct_x (32) || ct_m (1088) || AEAD_K(nonce 24 zero bytes, AD, payload)`, held in a `sealed` value (§3).
 - **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<box_key, set<key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `box_key = struct { key 0: key_id, actor 1: any }`, the actor as `roles.0` keys it:
-  - `key_record = struct { suite 0: int, n 1: int, check 2: blob, kem 3: kem_key, floor 4: int, base 5: option<key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
+  - `key_record = struct { suite 0: int, n 1: int, check 2: blob, kem 3: kem_key, floor 4: int, base 5: option<key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, `kem` valid (spec/crypto.md §1), a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
   - `sealed_to`: per box to a thing actor, the keys of that actor it is sealed to; empty, in a part writing a record without a `base`, for an actor that record's key leaves out as closed (spec/keys.md §6), which has no box there.
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.

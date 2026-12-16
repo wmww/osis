@@ -120,6 +120,15 @@ impl Engine {
         })
     }
 
+    /// Signs a removal of `actor`'s grant on `t` that ends an entry no commit made, as a hostile admin would.
+    #[doc(hidden)]
+    pub fn remove_nowhere(&mut self, t: &Tid, actor: &osis_base::Actor) -> Result<Option<CommitId>> {
+        let mut m = crate::Mutation::new();
+        let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
+        m.dead_resets.insert((*t, crate::flows::ak("roles.0")?), vec![(dot, crate::apply::validity::actor_key(actor))]);
+        self.commit_hostile(m)
+    }
+
     /// `(tid, ak)`'s state encoded as a snapshot fragment with its pages (empty: no state):
     /// nodes holding the same bodies hold the same bytes (tests comparing nodes' states).
     #[doc(hidden)]
@@ -236,7 +245,7 @@ impl Engine {
     /// creation, so none of its grant writes applies (`apply::validity::add_role_commit`; tests).
     #[doc(hidden)]
     pub fn unresolved(&self, c: &CommitId) -> bool {
-        self.core.ix.unresolved.contains(c)
+        self.core.ix.unresolved.contains_key(c)
     }
 
     /// The (target, AK) of each reference of `kind` `source`'s held history holds (`refs::kept`;

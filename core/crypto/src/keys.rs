@@ -18,7 +18,7 @@ pub struct KeyActor {
 impl KeyActor {
     pub fn from_seed(seed: &Secret32) -> KeyActor {
         let sign = SigningSecret::from_seed(&kdf(kdf::SIGN, seed.expose(), b""));
-        let kem = KemSecret::derive(&kdf(kdf::KEM, seed.expose(), b""));
+        let kem = KemSecret::derive(seed);
         let keys = ActorKeys::new(sign.verifying_key().to_bytes(), *kem.public().as_bytes());
         KeyActor { id: keys.id(), sign, kem: Arc::new(kem), keys }
     }
@@ -162,6 +162,7 @@ mod tests {
         // a key used as a seed elsewhere gives another pair: no read key is a key actor
         let seed = Secret32::from_bytes([5; 32]);
         let a = KeyActor::from_seed(&seed);
+        assert_eq!(a.kem().public(), KemSecret::derive(&seed).public(), "from `kdf(\"kem\", seed)`");
         assert_ne!(a.kem().public(), k.actor_key());
         assert_eq!(a.id(), a.keys().id());
         let other_kem = ActorKeys::new(a.keys().sign, [0; osis_base::KEM_KEY_LEN]);

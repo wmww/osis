@@ -74,7 +74,7 @@ impl KeyWriter<'_> {
     /// Boxes at keys the node holds: a grant's to its grantee, or a re-seal's (spec/keys.md §6).
     pub fn boxes(&mut self, out: &mut Made, seals: impl IntoIterator<Item = Seal>) -> Result<(), Error> {
         for s in seals {
-            let key = self.ring.key(&s.key).cloned().ok_or(Error::Unable("a box of a key not held"))?;
+            let key = self.ring.key(&self.thing, &s.key).cloned().ok_or(Error::Unable("a box of a key not held"))?;
             self.boxed(out, &key, s)?;
         }
         Ok(())
@@ -84,12 +84,12 @@ impl KeyWriter<'_> {
     /// with the earlier derived keys in its history (spec/keys.md §2 Freezing): the thing is boxed from
     /// then. The grantee's box is `boxes`'.
     pub fn freeze(&mut self, out: &mut Made, m: &Tid, base: &KeyId) -> Result<KeyId, Error> {
-        let id = self.ring.derive(&self.thing, base).ok_or(Error::Unable("a base not held"))?;
-        let key = self.ring.key(&id).cloned().ok_or(Error::Unable("a base not held"))?;
+        let id = self.ring.derive(&self.thing, m, base).ok_or(Error::Unable("a base not held"))?;
+        let key = self.ring.key(&self.thing, &id).cloned().ok_or(Error::Unable("a base not held"))?;
         self.record(out, &key, KeyRecord { base: Some(*base), ..blank(&key, &self.thing) });
         self.boxed(out, &key, Seal { key: id, actor: Actor::Thing(*m), to: BTreeSet::from([*base]) })?;
         let bases = self.world.get(m).map(|m| m.known()).unwrap_or_default();
-        let earlier: BTreeSet<KeyId> = bases.iter().filter(|b| *b != base).filter_map(|b| self.ring.derive(&self.thing, b)).collect();
+        let earlier: BTreeSet<KeyId> = bases.iter().filter(|b| *b != base).filter_map(|b| self.ring.derive(&self.thing, m, b)).collect();
         self.history(out, &id, 0, &earlier)?;
         Ok(id)
     }
@@ -99,8 +99,8 @@ impl KeyWriter<'_> {
     pub fn add_history(&mut self) -> Result<Option<Made>, Error> {
         let keys = self.held();
         let tips = keys.tips();
-        let lost: BTreeSet<KeyId> = keys.known().union(self.earlier.written).filter(|k| self.ring.holds(k) && (self.earlier.allowed)(k) && !tips.contains(k) && !tips.iter().any(|t| keys.carries(t, k))).copied().collect();
-        let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| self.ring.holds(k)).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
+        let lost: BTreeSet<KeyId> = keys.known().union(self.earlier.written).filter(|k| self.ring.holds(&self.thing, k) && (self.earlier.allowed)(k) && !tips.contains(k) && !tips.iter().any(|t| keys.carries(t, k))).copied().collect();
+        let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| self.ring.holds(&self.thing, k)).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
         at.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, k) in at {
             let floor = keys.floor(&k).unwrap_or(0);
@@ -152,13 +152,13 @@ impl KeyWriter<'_> {
     /// without history and one the other side of a fork removed among them.
     fn history(&mut self, out: &mut Made, at: &KeyId, floor: u64, earlier: &BTreeSet<KeyId>) -> Result<(), Error> {
         let held = self.held();
-        let key = self.ring.key(at).cloned().ok_or(Error::Unable("history at a key not held"))?;
+        let key = self.ring.key(&self.thing, at).cloned().ok_or(Error::Unable("history at a key not held"))?;
         let (mut whole, mut roles) = (BTreeMap::new(), BTreeMap::new());
         for f in earlier.iter().filter(|f| *f != at && (self.earlier.allowed)(f)) {
             let lets = held.floor(f).unwrap_or(0) >= floor;
-            if let Some(x) = self.ring.carried_key(f).filter(|_| lets) {
+            if let Some(x) = self.ring.carried_key(&self.thing, f).filter(|_| lets) {
                 whole.insert(*f, x);
-            } else if let Some(x) = self.ring.carried_roles(f) {
+            } else if let Some(x) = self.ring.carried_roles(&self.thing, f) {
                 roles.insert(*f, x);
             }
         }
