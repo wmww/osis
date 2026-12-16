@@ -2,7 +2,7 @@
 //! fail, switches and counts. Nothing sets any of it in a product.
 
 use crate::sync::Unit;
-use osis_base::{Ak, BlobId, CommitId, Tid};
+use osis_base::{Ak, CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The module doc.
@@ -21,17 +21,14 @@ pub struct Faults {
     /// Applying this received commit faults every time, once it ran in
     /// full (`apply::ingest_blob`).
     pub apply_fault: Option<CommitId>,
-    /// Opening these blobs as entries (`Engine::open_entry`,
-    /// `take_unread_entry`) refuses every time, with no store failure: a refusal of a peer's
-    /// bytes.
-    pub open_fault: BTreeSet<BlobId>,
+    /// The step so many from now (`Tx::step`, from 0) fails by a fault of this node, before it runs or once
+    /// it ran in full (`true`); `steps` has those run.
+    pub step_fault: Option<(usize, bool)>,
+    pub steps: Vec<super::Step>,
     /// The list bound, instead of `MAX_LIST_BYTES` (`Engine::list_bound`): what `receipt::fit` fits a
     /// frontier to and each listing is cut to; a thing list, written inline only, fits the smaller
     /// of it and `CHUNK_THRESHOLD`.
     pub list_bound: Option<usize>,
-    /// Entries per claim page this node writes (spec/wire.md §5 Claim pages), instead
-    /// of `CLAIM_PAGE` (`Engine::set_claim_page`).
-    pub claim_page: Option<usize>,
     /// The units pulled anew (`flows::pull_anew`) since a test peer last took them
     /// (`Engine::take_pulled_anew`; `None`: nothing kept).
     pub pulled_anew: Option<BTreeSet<Unit>>,
@@ -48,5 +45,3 @@ impl Faults {
         }
     }
 }
-
-

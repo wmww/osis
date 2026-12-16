@@ -554,8 +554,8 @@ pub struct Indexes {
 }
 
 /// The steps run inside a transaction, each applied fully or not at all (`Tx::step`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
     /// One pending commit examined and applied again (`Engine::settle_outside`).
     Commit,
     /// One part judged alone (`apply::examine`).

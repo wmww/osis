@@ -53,6 +53,12 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
         self
     }
 
+    /// `now` are subjects already: those its feeds began too late for.
+    pub fn with(mut self, now: impl IntoIterator<Item = K>) -> Self {
+        now.into_iter().for_each(|k| self.effects.want(k));
+        self
+    }
+
     /// The keys to act on, in key order: subjects added or removed since are followed or not
     /// (`present`), then every key due and every key left disagreeing is judged (`judge`, its
     /// reads recorded) and given where `agrees` says the held state differs from its verdict.

@@ -3,6 +3,7 @@
 
 mod common;
 mod covered;
+mod faults;
 mod history;
 mod keys;
 

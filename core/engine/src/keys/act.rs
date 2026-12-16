@@ -53,7 +53,7 @@ impl Duties {
         Effects::new("keys: may open")
     }
     fn table(read: &JSet<Tid>) -> Verdicts<Tid, Owed> {
-        Verdicts::new("keys: owed", STRATUM, read.feed(), read.removals())
+        Verdicts::new("keys: owed", STRATUM, read.feed(), read.removals()).with(read.iter().copied())
     }
 }
 

@@ -39,6 +39,7 @@ impl Engine {
     /// The engine as it stands, for reads that never wait on it (the module doc). Between
     /// writer steps; it writes nothing.
     pub fn view(&self) -> Result<View> {
+        self.open_check()?;
         let mut due = memo::Due::default();
         self.core.st.freeze(&mut due);
         let st = self.core.st.view_copy();

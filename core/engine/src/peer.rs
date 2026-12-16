@@ -217,11 +217,18 @@ impl Peer {
 
     /// A fresh node at wall time `t`.
     pub fn new(seed: u64, t: Time) -> Result<Peer> {
+        Peer::with(seed, t, Config::default())
+    }
+
+    /// `new` under `cfg`, which its restarts keep. Its disks share one plan of faults
+    /// (`MemoryBackend::faults`).
+    pub fn with(seed: u64, t: Time, cfg: Config) -> Result<Peer> {
         let clock = Arc::new(ManualClock::new(t));
-        let (backend, root) = (MemoryBackend::new(), MemoryRoot::new());
-        let blob_disk = (MemoryBackend::new(), MemoryRoot::new());
+        let faults = osis_store::Faults::new();
+        let disk = || (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
+        let ((backend, root), blob_disk) = (disk(), disk());
         let c: Arc<dyn Clock> = clock.clone();
-        let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
+        let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, cfg, c, Box::new(SeededRng::from_u64(seed)))?;
         engine.take_pulled_anew();
         let events = engine.subscribe();
         Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
@@ -229,7 +236,7 @@ impl Peer {
 
     /// Drops the engine and opens it again over the same durable state.
     pub fn restart(&mut self, seed: u64) -> Result<()> {
-        self.restart_with(seed, Config::default())
+        self.restart_with(seed, self.engine.cfg.clone())
     }
 
     /// `restart` under `cfg`.
@@ -253,7 +260,7 @@ impl Peer {
         let blob_disk = (self.blob_disk.0.copy(), self.blob_disk.1.copy());
         let c: Arc<dyn Clock> = clock.clone();
         let seed = seed.wrapping_add((self.restarts + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
+        let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, self.engine.cfg.clone(), c, Box::new(SeededRng::from_u64(seed)))?;
         let events = engine.subscribe();
         engine.take_pulled_anew();
         let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() };

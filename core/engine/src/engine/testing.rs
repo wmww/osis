@@ -109,6 +109,16 @@ impl Engine {
         self.judged(|st| st.read_key(t, k).is_some())
     }
 
+    /// How this node stands to `t`'s keys: how many are current, how many of those it opens, whether it owes
+    /// a rotation, and how many boxes it may add.
+    #[doc(hidden)]
+    pub fn keys_stand(&self, t: &Tid) -> (usize, usize, bool, usize) {
+        self.judged(|st| {
+            let now = st.thing_keys(t).current();
+            (now.len(), now.iter().filter(|k| st.read_key(t, k).is_some()).count(), st.writes_keys(t) && st.rotation_why(t).is_some(), st.boxes_missing(t).len())
+        })
+    }
+
     /// Rotates `t` as a hostile writer would: the new key boxed to those of `boxed` alone.
     #[doc(hidden)]
     pub fn rotate_boxing_only(&mut self, t: &Tid, boxed: &[osis_base::Actor]) -> Result<()> {
