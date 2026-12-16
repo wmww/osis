@@ -55,6 +55,20 @@ fn a_gap_between_two_settings() {
     check(&h, |n| assert!(n.lists("five") && ["one", "two", "three"].iter().all(|v| !n.lists(v))));
 }
 
+// §3 In force, Settings kept: a setting replaced and compacted away stays what was in force then, for what was replaced
+// under it, heard then or late; and no longer than any write may be in history by it.
+#[test]
+fn a_setting_compacted_away_was_in_force() {
+    let steps = |days: u64| [A.keeps(2 * DAY), B.sets("one"), B.sets("two"), wait(HOUR), A.keeps(5 * DAY), A.snapshots(), C.snapshots(), B.sets("three"), wait(days * DAY)];
+    for (days, lists) in [(1, [true, true]), (4, [true, true]), (6, [false, false])] {
+        check(&play(&steps(days)), |n| assert_eq!([n.lists("one"), n.lists("two")], lists, "{days}"));
+    }
+    let h = play(&[A.keeps(u64::MAX), B.sets("one"), B.sets("two"), A.keeps(HOUR), A.snapshots(), wait(2 * HOUR), A.keeps(u64::MAX), A.snapshots()]);
+    check(&h, |n| assert!(!n.lists("one") && n.lists("two")));
+    let none = play(&[A.keeps(u64::MAX), B.sets("one"), B.sets("two"), A.keeps(0), A.snapshots(), wait(HOUR), A.keeps(u64::MAX), A.snapshots(), B.sets("three")]);
+    check(&none, |n| assert!(["one", "two"].iter().all(|v| !n.lists(v)) && n.lists("three")));
+}
+
 // spec/validity.md §2.2, spec/history.md §10: a writer's setting is none, and two admins' at one time are ordered alike.
 #[test]
 fn whose_setting_counts() {

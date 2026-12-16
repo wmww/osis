@@ -323,6 +323,15 @@ fn when_a_thing_last_changed() {
     assert_ne!(of(&p), second);
     p.restart(1).unwrap();
     assert!(of(&p).is_some_and(|c| Some(c) != second));
+    // one made before, elsewhere, and heard after
+    let mut other = p.fork(2).unwrap();
+    let late = write(&mut other, t, "x:a.0", vec![], Op::Set(s("late")));
+    p.clock.advance(60_000);
+    let third = write(&mut p, t, "x:b.0", vec![], Op::Set(s("third")));
+    let pk = other.engine.package(&late.unwrap()).unwrap().unwrap();
+    p.clock.advance(60_000);
+    p.receive(&pk).unwrap();
+    assert_eq!(of(&p), third);
 }
 
 // spec/sync-set.md §2 Not held: each strong of a held thing to one this node is given no role on is named, at once and

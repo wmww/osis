@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use Role::*;
 
 mod finalize;
+mod leaving;
 mod links;
 mod peers;
 mod retained;
@@ -524,6 +525,72 @@ fn a_hostile_writers_key_that_boxes_nobody() {
     assert_eq!(w.reads(1, "t").as_deref(), Some("three"));
 }
 
+// spec/history.md §11: what a destroyed thing's roles and keys were stays with who held it, so one whose destruction
+// falls is read and written on by what each node has, though nobody brings any of it again.
+#[test]
+fn a_destruction_that_falls_leaves_the_keys() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
+    w.removes(0, "t", "#3");
+    w.tell();
+    let t = w.things["t"];
+    let mut m = Mutation::new();
+    m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
+    let gone = w.nodes[1].engine.commit(m).unwrap().unwrap();
+    let gone = w.nodes[1].engine.package(&gone).unwrap().unwrap();
+    w.removes(0, "t", "#1");
+    w.note();
+    let removal: Vec<_> = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect();
+    let held = |p: &mut Peer| {
+        let roles: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.aspects[0].tid == t)).collect();
+        let parts = |c| { let b = CommitBlob::decode(&p.engine.package(c).unwrap().unwrap().bytes).unwrap(); b.parts.iter().map(|x| b.header.aspects[x.ai].ak.as_str().to_string()).filter(|a| ["roles.0", "keys.0"].contains(&a.as_str())).collect::<Vec<_>>() };
+        roles.iter().map(parts).collect::<Vec<_>>()
+    };
+    let p = &mut w.nodes[2];
+    let before = held(p);
+    assert!(before.iter().flatten().any(|a| a == "keys.0"));
+    p.receive(&gone).unwrap();
+    assert!(p.engine.destroyed(&t));
+    // its roster and keys are held still, its boxes not
+    assert_eq!(held(p), before);
+    removal.last().into_iter().for_each(|x| _ = p.receive(x).unwrap());
+    assert!(!p.engine.destroyed(&t));
+    let r = w.writes(2, "t", "on");
+    assert!(r.is_ok(), "{r:?}");
+}
+
+// §7 Carried: a key made after a removal goes in no history at one made beside it, unheard, and boxed to the one removed.
+#[test]
+fn a_rotation_made_beside_a_removal() {
+    for through in [false, true] {
+        let mut w = World::new(5);
+        w.make(&["G", "t"]);
+        w.given(&[("G", "#1", Read), ("t", "G", Read), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Read)]);
+        let t = w.things["t"];
+        let all = ["#2", "#3", "#4", "#0", "G"].map(|a| w.actor(a));
+        w.removes(0, if through { "G" } else { "t" }, if through { "#1" } else { "G" });
+        w.nodes[0].engine.passes_in_flight(&BTreeSet::new()).unwrap();
+        w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
+        let secret = w.writes(0, "t", "a secret").unwrap();
+        // sealed before its writer hears of the other key
+        w.note();
+        w.sync(4);
+        w.tell();
+        assert!(!w.hears(1, &secret), "through G {through}");
+        for i in [0, 2, 3, 4] {
+            assert_eq!(w.reads(i, "t").as_deref(), Some("a secret"), "node {i}");
+        }
+        // nor once more keys came of it
+        for (by, v) in [(2, "by two"), (3, "by three")] {
+            let c = w.writes(by, "t", v).unwrap();
+            w.tell();
+            assert!(!w.hears(1, &c) && !w.hears(1, &secret));
+            assert_eq!(w.reads(4, "t").as_deref(), Some(v));
+        }
+    }
+}
+
 // §5, §10: a writer that cannot open a current key writes under one of its own; what is written meanwhile
 // under either is read by all.
 #[test]
@@ -738,6 +805,42 @@ fn an_ephemeral_signal_is_its_readers() {
     }
     assert!(matches!(w.nodes[2].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Shut));
     assert!(w.nodes[0].engine.take_relays(&mut w.rng).unwrap().is_empty());
+}
+
+// spec/sync-judgement.md §1, spec/wire.md §5: parts that end apart go in entries of their own, each blob saying in the
+// clear when it ends: a store that reads nothing lets go of each in time, and no blob holds what another's end takes.
+#[test]
+fn an_entry_for_each_end() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Read), ("t", "#2", Sync)]);
+    let t = w.things["t"];
+    let now = w.nodes[0].engine.wall().0;
+    let mut m = Mutation::new();
+    for (a, ends) in [("x:one.0", Some(1)), ("x:two.0", Some(2)), ("x:too.0", Some(2)), ("x:good.0", None)] {
+        m.set(t, &ak(a), &s(a)).unwrap();
+        if let Some(h) = ends {
+            m.expires(t, &ak(a), osis_base::Time(now + h * 3_600_000)).unwrap();
+        }
+    }
+    let c = w.nodes[0].engine.commit(m).unwrap().unwrap();
+    for u in [Unit::thing(t), Unit::kept(t)] {
+        let entries = w.nodes[0].engine.unit_entries(&u, &c).unwrap();
+        assert_eq!(entries.len(), 3, "{entries:?}");
+        for e in entries {
+            let m = w.nodes[0].engine.seal_entry(&u, &e, &[], &mut w.rng).unwrap().unwrap();
+            assert_eq!(osis_blob::clear_prefix(&m.bytes).unwrap().unwrap().expiry(), e.ends);
+            let mut reader = w.nodes[1].copy().unwrap();
+            assert!(!matches!(reader.engine.open_entry(&u, &m.wrap, &m.bytes).unwrap(), Opened::Bad | Opened::Shut));
+            let has: BTreeSet<&str> = ["x:one.0", "x:two.0", "x:too.0", "x:good.0"].into_iter().filter(|a| reader.engine.get(&t, &ak(a)).unwrap().is_some()).collect();
+            let want: BTreeSet<&str> = match e.ends.map(|x| (x.0 - now) / 3_600_000) { Some(1) => ["x:one.0"].into(), Some(_) => ["x:too.0", "x:two.0"].into(), None => ["x:good.0"].into() };
+            assert_eq!(has, want, "{u:?}");
+        }
+    }
+    w.nodes[0].clock.advance(90 * 60_000);
+    w.nodes[0].tick().unwrap();
+    let left = w.nodes[0].engine.unit_entries(&Unit::thing(t), &c).unwrap();
+    assert!(left.iter().all(|e| e.ends != Some(osis_base::Time(now + 3_600_000))), "{left:?}");
 }
 
 /// What a hostile party writes of the keys of one thing.

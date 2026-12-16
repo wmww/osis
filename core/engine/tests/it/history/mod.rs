@@ -499,7 +499,7 @@ impl Who {
         self.step(What::Undo(v.into(), None))
     }
 
-    /// Compacts: a snapshot of each aspect of the thing holding content.
+    /// Compacts: a snapshot of each aspect of the thing holding content, and an admin of its setting.
     pub fn snapshots(self) -> Step {
         self.step(What::Snapshot)
     }
@@ -636,8 +636,8 @@ impl Step {
         self.minted(|m| m.admin = Some(t.into()))
     }
 
-    /// Minted with its maker alone as its admin.
-    pub fn its_makers(self) -> Step {
+    /// Minted with its writer alone as its admin.
+    pub fn its_writers_alone(self) -> Step {
         self.minted(|m| m.admin = None)
     }
 
@@ -1022,7 +1022,8 @@ impl Run {
                 undo.is_some()
             }
             What::Snapshot => {
-                let on: Vec<Ak> = e.all_aspects()?.into_iter().filter(|(x, a)| *x == t && a.as_str().starts_with("t:") && !a.signal()).map(|x| x.1).collect();
+                let admin = e.roster(&t).get(&self.p.people[&x.by].into()).is_some_and(|g| g.role == Role::Admin);
+                let on: Vec<Ak> = e.all_aspects()?.into_iter().filter(|(x, a)| *x == t && (a.as_str().starts_with("t:") && !a.signal() || admin && *a == ct::RETENTION.name())).map(|x| x.1).collect();
                 let mut any = false;
                 for a in on {
                     any |= e.snapshot(&t, &a)?.is_some();

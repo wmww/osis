@@ -69,26 +69,42 @@ They compile and pass 194 module tests over fakes. `src/lib.rs` and `tests/it/ma
 23. **A derived key is one only of a thing that was derived**: one whose first commit made its own key has none, or its first writer owes a history entry for keys never used.
 
 ### The engine's tests: what main's checked, and where it stands
-From each deleted file of main's core/engine, the properties not about the old keys. **Back**: checked again, where said. **Owed**: read off main's test names, not yet checked here; an existing history may cover some of it.
+From each deleted file of main's core/engine, the properties not about the old keys, each with where it is checked again. Files are under core/engine/tests/it. "Read off": not reached again, with why or what is owed.
 
-| main's file | back | owed |
+| main's file | checked again | read off |
 |---|---|---|
-| crash, corrupt, failed_reads, apply/tests_failed_writes, tests_faults, tests_steps | `faults`: all of it, over one list of operations | a fault at a step's own end, outside any unit's work |
-| shred, resnapshot, retention/tests_carried, tests_forged | `history::erased`, every `check` (a search of the store), the pair rows "paged", "paged set" | names kept of forgotten commits, misnamed purge authors, forged copies of embeddings and undeletes |
-| destruction, waits (held by what) | `history::needed`, the pairs "destroyed" | a destroyed thing keeping its record while a held one needs it |
-| scale, thing_cost, caches' counts | `counts` | absolute bytes of a thing and a small commit; a huge text's edits; memory held by ephemeral lists; first sync of a value's blobs |
-| step_time, memory, caches | - | one time inside a step; resident memory (by hand); damaged caches rebuilt at an open |
-| listing, notifications, edits | the listener in `check`, `history::signals`, `values::commits_are_read_a_page_at_a_time` | an own invalid write shown to its author, coalescing, `final` |
-| setting, expiry_model, covers | `history::kept`, `history::rules`, `refusals`, the pairs | carried copies of an expiring write that link a thing |
-| write, encodings, tests_paged | `history::parts`, `counts` (pages loaded), `values` (texts and lists against plain ones, large members by value) | counters and forms, structs and maps in pages against a plain model, hostile page trees, a fill arriving a page at a time |
-| refs | the listener's backlinks, `values::what_counts_as_a_reference` | hidden writes, history that holds its targets, a large value's chunks come late |
-| receive, waits, parts, carriers, outside, order | `check`'s ways (late, split, reversed, emptied copies first) | a bad signature refused, parked forms after an upgrade, carriers, timers set for waits |
-| closure, own_things, accounts | `history::needed`, `keys`, `counts` | ephemeral and historical strongs as holds, retained copies, pulled anew |
-| sessions | `faults::two_live_copies_of_one_store_converge` | frontiers across sessions |
-| finalize | `keys::finalize` | a removal shaped as a finalize, of a grant not ended |
-| validity, forks, flows, role_paths, evidence, apply/tests_validity, tests_addenda | `history::removals`, `history::hostile`, `keys`, `keys::sides`, `refusals`; osis-perm's `paths::` for verdicts | not gone through test by test: paths stated, frontiers, addenda once and by whom, links, what of the other side of a fork is kept |
+| crash, corrupt, failed_reads, apply/tests_failed_writes, tests_faults, tests_steps | `faults`, over one list of operations | owed: a fault at a step's own end, outside any unit's work |
+| shred, resnapshot, retention/tests_carried, tests_forged, `retention::tests` | `history::erased`, every `check` (a search of the store), `history::kept`, the pairs "paged", "paged set" | owed: misnamed purge authors |
+| destruction | `history::needed`, `history::paths` (a close), `history::removals` (one that falls), the pairs "destroyed" | |
+| scale, thing_cost, caches' counts | `counts`, `pages` (a fill) | owed: absolute bytes of a thing and a small commit; memory held by ephemeral lists |
+| step_time, memory, caches | - | by hand; owed: damaged caches rebuilt at an open |
+| listing, notifications, edits | the listener in `check`, `history::signals`, `values` (pages of commits, when a thing changed, strongs not held) | owed: an own invalid write shown to its author, `final` |
+| setting, expiry_model, covers | `history::kept`, `history::rules`, `history::holding`, `refusals`, the pairs | |
+| `compact`, `freed` (unit tests) | `compaction` | judgements that wait for a tree node not held |
+| write, encodings, tests_paged | `pages` (forged trees, waits, failed writes), `history::paged` (a history whole and in pages), `history::parts`, `values` (texts, lists and maps against plain ones, every kind written by two at once, repair of lost chunks) | |
+| refs | `history::holding`, the listener's backlinks, `values::what_counts_as_a_reference` | |
+| receive, waits, parts, carriers, outside, order | `waits`, `check`'s ways | a later build reading what it parked: no build here is older than another. `waits::redeliver`'s unit tests: what sync opens again is osis-sync's to check |
+| closure, own_things, accounts | `history::needed`, `history::holding`, `keys::retained`, `keys`, `counts` | pulled anew: the harness fetches again what the engine names, and no history reads otherwise |
+| sessions | `faults::two_live_copies_of_one_store_converge` | |
+| validity, role_paths, evidence, apply/tests_validity | `history::paths`, `history::removals`, `history::hostile`, `keys::stated`, `keys::withheld`, `refusals`; osis-perm's `paths::` for verdicts | the old keys' roles; which evidence a unit carries, gone with the units of certificates (logs: `keys::whom_a_log_is_named_for`, `keys::peers`) |
+| forks, `sides` (unit tests) | `keys::sides`, `history::removals`; osis-perm | epochs resting on the other side's removals |
+| apply/tests_addenda | `history::addenda`, `history::removals`, `keys::sides` | |
+| flows, finalize, key_grants, facade, pairing | `keys::links`, `keys::finalize`, `keys::retained`, `history::paths` (may-grant, `until`), `refusals` (the last admin) | rotation, boxes and deposits of the old keys. Owed: a thing with several key actors signing as it |
 
-**Planted faults** (tools/plant_sites.py, at random, the engine outside `keys/`): 28 of a sample of 60 were run, then the run was stopped for time. The branch caught 6. Of the 15 of them run on main too, the branch caught 2 and main 5, so the branch is still behind. Since: two more of those 15 are caught (how duplicates are told, `values`; a lowering that says retain, `refusals`), one caught on main alone is equivalent here (a stamp of `JSetMap` nothing but a check reads), and one caught on main alone is open (`late_parts` telling parked parts from the rest). Of what neither side caught, several only skip work.
+**How the histories were driven**: a thrown-away generator of 1,000 random histories of grants, removals, lowerings, closes, destructions, strongs, purges, settings, snapshots and undos by three writers over a thing, a team and a box. No rule was found wrong by it. Two faults were found and fixed, both by hand-written tests: a destroyed actor had its roles again at a node holding it as a log alone, and a snapshot of a setting kept itself for good (main's too).
+
+**Planted faults** (tools/plant_sites.py, at random; each run against the engine's tests but the pairs table and, on main, rotation's tests):
+
+| where | planted | caught as the tests stood | with the tests added for what it showed |
+|---|---|---|---|
+| the engine outside `keys/` | 60 | 19 | 27 |
+| of those, the 47 places main has too | 47 | branch 15, main 18 | branch 21 |
+| `keys/` and engine/roles.rs | 20 | 4 | 7 |
+
+- The last column is no new measure: those tests were written knowing the faults.
+- Main alone still catches two: an answer kept from a later time given for an earlier one (`held.rs`, `Now::at`; a unit test of main's), and one that costs work alone.
+- Of the rest missed on both, most skip or repeat work. Not checked by any engine test and worth a look: the entries sync asks the engine about (`per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; whether an ask that ended stays so, `waits/missing.rs`), left to osis-sync's tests.
+- In `keys/` the misses are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends (`void_for_good`), a removal saying retain counted as a grant of read (`granted_by`). No engine test signs either.
 
 ### Doubts
 - Every rotation of an actor M makes each connection of its members stop until they answer for the new keys. A member that has not the rotation yet answers out of date, so all it has through M is taken back and named again a moment later, one statement per thing.
