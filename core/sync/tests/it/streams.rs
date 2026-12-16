@@ -2052,6 +2052,21 @@ fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
     assert!(held(&p.b, k).contains(&x), "given falsely");
 }
 
+// spec/sync-streams.md §4 Bodies: an ask past its time holds back no other source, and wakes the node for that once:
+// a source that keeps the connection up and answers no Fetch had it step without end.
+#[test]
+fn an_unanswered_fetch_wakes_once() {
+    let mut p = Pair::sharing(&[sid(1)]);
+    p.a.log(sid(1), 40_000);
+    let fetch_reply = |_: bool, m: &Msg| matches!(m, Msg::FetchReply { .. });
+    p.run_with(fetch_reply);
+    assert!(!p.held.is_empty(), "asked for");
+    let at = p.b.streams.next_wake().unwrap();
+    p.now = at.0;
+    p.run_with(fetch_reply);
+    assert!(p.b.streams.next_wake().is_none_or(|next| next > at), "woken again at {at:?}");
+}
+
 // spec/sync-store.md §6 Wraps of one blob: a reader takes an entry under a wrap that opens, whichever source showed
 // one that does not, and whenever.
 #[test]

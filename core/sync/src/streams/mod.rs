@@ -715,6 +715,8 @@ impl Streams {
             self.run(ctx, c);
             self.track(ctx, c);
         }
+        // an ask holds back no other source past its time, and wakes the node once for that (`next_wake`)
+        self.asked.retain(|_, (_, at)| at.after(ASKED_MS) > ctx.mono);
         self.first_step(ctx);
         if let Some(e) = self.fault.take() {
             return Err(e);
