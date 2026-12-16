@@ -5,7 +5,7 @@
 
 Reproduced (engine, debug build: the loop guard of `settle_none` panics; by reading, a release build has no guard and loops on).
 
-Two other-author writes on one map: writer W's entry `d`, plain, and hostile writer H's entry `k`, marked purge on replace. H writes a snapshot of both whose `Facts` state `d` falsely (`Core::lie_facts`). W holds it and sets `k`. Then:
+Two other-author writes on one map: writer W's entry `d`, plain, and hostile writer H's entry `k`, marked purge on replace. H writes a snapshot of both whose `Facts` state `d` falsely (`Faults::lie_facts`). W holds it and sets `k`. Then:
 - H's snapshot holds a dead marked write, so it is under purge on replace and W owes a cover (spec/history.md §4).
 - W states `d` as its header does. A snapshot that states a carried write otherwise than the body does covers nothing (§5), so H's snapshot stays uncovered and the cover is owed again.
 - Each new cover drops the one before, so the verdict (`retention::replace`, `owed`) alternates and the check for an unchanged verdict never stops it.
