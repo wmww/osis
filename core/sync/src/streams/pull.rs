@@ -1177,7 +1177,7 @@ impl Streams {
     /// tells at once the refusal it gives an entry by its tombstone (spec/sync-streams.md §4 Refused).
     fn stage(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = batch.events.iter().map(|(s, _)| *s).filter(|s| ctx.shared.members(conn).contains_key(s)).collect();
-        // role entries first, whatever order the source logged them in: a stamp beside one waits for it
+        // whatever order the source logged them in, a stamp beside a role entry waits for it
         // (spec/sync-store.md §3 Roles first)
         let role = |e: &Event| matches!(e, Event::Added { wrap, .. } if wrap.is_open());
         for (s, e) in batch.events.iter().filter(|(s, e)| role(e) && members.contains(s)) {
@@ -1188,7 +1188,7 @@ impl Streams {
                 self.wants.role(*s, b, true);
             }
         }
-        for (s, e) in batch.events.iter().filter(|x| role(&x.1)).chain(batch.events.iter().filter(|x| !role(&x.1))) {
+        for (s, e) in &batch.events {
             let Event::Added { blob_id: b, blob, wrap, stamp } = e else { continue };
             if !members.contains(s) {
                 continue;

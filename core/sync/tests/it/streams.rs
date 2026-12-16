@@ -3791,7 +3791,8 @@ fn a_stamp_refused_is_taken_once_the_roster_gives_write() {
 // many. Taken once, a stamp stays good.
 #[test]
 fn a_removed_writers_stamp_is_taken_by_no_store_shown_the_removal() {
-    for (role_first, pushed, pages, inline) in [(true, false, false, true), (false, false, false, true), (true, false, true, true), (false, false, true, false), (true, true, false, true), (false, true, false, true), (false, true, false, false), (true, true, false, false)] {
+    for case in 0..32 {
+        let [role_first, pushed, pages, inline, role_inline] = [1, 2, 4, 8, 16].map(|b| case & b != 0);
         let (mut p, k) = Pair::kept();
         p.b.table.writers.insert(2);
         let earlier = p.a.stamped(&k, 90, false);
@@ -3803,17 +3804,17 @@ fn a_removed_writers_stamp_is_taken_by_no_store_shown_the_removal() {
             p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
             (0..60).for_each(|n| drop(p.a.stamped(&k, 2000 + n, true)));
         }
-        let size = if inline { 500 } else { INLINE_LIMIT as usize + 500 };
+        let size = |inline: bool| if inline { 500 } else { INLINE_LIMIT as usize + 500 };
         let mut stamp = BlobId([0; 32]);
         for role in [role_first, !role_first] {
             match role {
-                true => drop(p.b.table.ends.insert(p.a.takes(&k, size + 1, None), 2)),
-                false => stamp = p.a.stamped(&k, size, false),
+                true => drop(p.b.table.ends.insert(p.a.takes(&k, size(role_inline) + 1, None), 2)),
+                false => stamp = p.a.stamped(&k, size(inline), false),
             }
         }
         p.join(k);
         p.run();
-        assert!(!holds(&p, k, stamp), "role first {role_first}, pushed {pushed}, pages {pages}, inline {inline}");
+        assert!(!holds(&p, k, stamp), "role first {role_first}, pushed {pushed}, pages {pages}, inline {inline}, its role entry {role_inline}");
         assert_eq!(holds(&p, k, earlier), pushed, "what was taken stays");
         assert_eq!(p.a.streams.known().refusal(p.a.src(), &k, &stamp), Some(Code::NO_STAMP));
     }
