@@ -95,7 +95,8 @@ fn with_flags<'w, 'd>(mut a: AspectWrite<'w, 'd, DynamicAspectKey>, f: &WriteFla
 }
 
 /// A purge-by named as `PurgeBy::name` gives it.
-pub(crate) fn purge_by(v: &str) -> anyhow::Result<PurgeBy> {
+/// A `--purge-by` word.
+pub fn purge_by(v: &str) -> anyhow::Result<PurgeBy> {
     PurgeBy::ALL.into_iter().find(|p| p.name() == v).ok_or_else(|| usage(format!("--purge-by: one of {} (got {v:?})", PurgeBy::ALL.map(PurgeBy::name).join(", "))))
 }
 

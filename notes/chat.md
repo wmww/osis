@@ -1,5 +1,5 @@
 # Chat
-> Summary: Chat over the `osis` API (`osis chat`, libs/chat): one thing per chat, a message is one signed fire, the fires are the chat. Why, what is built, where its answers fall short of what people expect, costs, realms, rejected designs.
+> Summary: Chat over the `osis` API (libs/chat, the tool `osis-chat`): one thing per chat, a message is one signed fire, the fires are the chat. Why, what is built, where its answers fall short of what people expect, costs, realms, rejected designs.
 
 ## Design
 - A chat is one thing, with the creating account's home (or whatever the caller names) as mint admin. Participants are its roster. There is no thing per member or per message.
@@ -11,7 +11,7 @@
 ## Product choices
 Defaults; most are settings.
 - A removed participant keeps its copy, and others keep its messages.
-- New participants see the history. Without it (`Reads::FromNow`) is possible in core and not offered by `osis chat`.
+- New participants see the history. Without it (`Reads::FromNow`) is possible in core and not offered by `osis-chat`.
 - An edit is a whole new message replacing the old in place, and purges the old text.
 - A deletion leaves a visible "message deleted".
 - Blocking is local. Disappearing is a timer per chat, and changing it reaches only later messages.
@@ -33,10 +33,12 @@ A timeline watches `on_fire`. `since(cursor)` goes by arrival at this node, so a
 ### Delete
 `purge` of the message, with every version held here.
 ### After a kick
-A message written after its author was removed is told to its author alone, who may send it again (`osis chat resend`).
+A message written after its author was removed is told to its author alone, who may send it again (`osis-chat resend`).
 
 ## The osis-chat crate
 It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, the arrival cursor, and `relay` (a node of another account keeps a chat only with sync on both the chat and each link's thing). Everything else is a plain `osis` call. Do not add wrappers over one call.
+
+`osis-chat` (`cli/chat`, `osis-chat --help`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md). `osis` reads and writes a chat as any other thing.
 
 ## Where the answer is not what people want
 Check a new arrangement against these.

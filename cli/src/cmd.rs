@@ -4,14 +4,13 @@ use crate::args::*;
 use crate::json::{self, J};
 use crate::text::{self, Ty};
 use crate::write::{self, Did};
-use crate::{Ctx, exit, open, opt_ts, parse_ak, usage};
+use crate::{Ctx, Io, exit, open, opt_ts, parse_ak, usage};
 use anyhow::{Context as _, anyhow};
 use osis::internals::Internals as _;
 use osis::{
     Change, Store, CommitId, CommitKind, CommitQuery, DynamicAspectKey, Error, GrantOpts, LinkOpts, Origin, Osis, Role, SetRoleOpts, SyncScope, Tid, Value,
 };
 use std::future::Future;
-use std::io::BufRead;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
@@ -26,11 +25,11 @@ fn name_in<T: PartialEq>(table: &[(&'static str, T)], v: T) -> &'static str {
 }
 
 /// The value a table names `s`, else a usage error listing the names.
-pub(crate) fn parse_in<T: Clone>(table: &[(&str, T)], what: &str, s: &str) -> anyhow::Result<T> {
+pub fn parse_in<T: Clone>(table: &[(&str, T)], what: &str, s: &str) -> anyhow::Result<T> {
     table.iter().find(|x| x.0 == s).map(|x| x.1.clone()).ok_or_else(|| usage(format!("{what}: one of {} (got {s:?})", table.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))))
 }
 
-pub(crate) fn parse_role(s: &str) -> anyhow::Result<Role> {
+pub fn parse_role(s: &str) -> anyhow::Result<Role> {
     parse_in(&Role::ALL.map(|r| (r.name(), r)), "role", s)
 }
 
@@ -44,7 +43,7 @@ fn emit_commit(ctx: &mut Ctx<'_>, c: Option<CommitId>) -> anyhow::Result<()> {
     ctx.emit(&c.iter().cloned().collect::<Vec<_>>(), J::obj([("commit", J::opt(c.map(J::str)))]))
 }
 
-pub(crate) fn parse_id(s: &str) -> anyhow::Result<CommitId> {
+pub fn parse_id(s: &str) -> anyhow::Result<CommitId> {
     s.parse().map_err(|_| usage(format!("not a commit id: {s}")))
 }
 
@@ -140,7 +139,7 @@ fn synced(ctx: &Ctx<'_>, scopes: &[SyncScope]) -> anyhow::Result<bool> {
 /// The end of a grant (notes/cli.md Delivering commands): the things it granted a role on are
 /// synced within `--timeout`, else `Network`, exit 6, after its output, saying whether a node
 /// that may hold them was connected.
-pub(crate) fn delivered(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<()> {
+pub fn delivered(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<()> {
     if synced(ctx, &things.iter().map(|t| SyncScope::Thing(*t)).collect::<Vec<_>>())? {
         return Ok(());
     }
@@ -200,7 +199,6 @@ fn needs_net(c: &Cmd) -> bool {
             | Cmd::Contact(ContactCmd::Link { .. })
             | Cmd::Link(LinkCmd::Redeem { .. } | LinkCmd::End { .. })
             | Cmd::Contact(ContactCmd::Add { .. })
-            | Cmd::Chat(_)
             | Cmd::Status { .. }
             | Cmd::Sync { .. }
     ) || stays_up(c)
@@ -233,8 +231,9 @@ fn network(c: &Cmd) -> crate::Network {
 }
 
 /// Runs one parsed command.
-pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &mut dyn std::io::Write, err: &mut (dyn std::io::Write + Send), tty: bool) -> anyhow::Result<()> {
+pub fn dispatch(cli: Cli, store: Option<Store>, io: &mut Io<'_>) -> anyhow::Result<()> {
     let g = cli.g.clone();
+    let out = &mut *io.stdout;
     let sel = crate::store_sel(&g, store)?;
     // Commands that do not open a store.
     match &cli.cmd {
@@ -271,18 +270,26 @@ pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &m
     // -v on a command that syncs: notifications to stderr while it runs, best effort (not for
     // those that already print them on stdout)
     let streams = matches!(cli.cmd, Cmd::Serve { .. } | Cmd::Notifications { follow: true });
-    let verbose = (g.verbose && needs_net(&cli.cmd) && !streams).then(|| Verbose::start(&db, g.json)).transpose()?;
+    let verbose = needs_net(&cli.cmd) && !streams;
+    session(g, sel, db, verbose, io, |ctx| run(ctx, cli.cmd))
+}
+
+/// Runs `f` on the open store `db`, then closes it. `verbose`: `-v` copies the node's notifications
+/// to stderr meanwhile.
+pub fn session(g: Global, sel: Store, db: Osis, verbose: bool, io: &mut Io<'_>, f: impl FnOnce(&mut Ctx<'_>) -> anyhow::Result<()>) -> anyhow::Result<()> {
+    let Io { stdin, stdout, stderr, tty } = io;
+    let verbose = (g.verbose && verbose).then(|| Verbose::start(&db, g.json)).transpose()?;
     std::thread::scope(|s| {
         let verbose = verbose.map(|(v, rx)| {
             s.spawn(move || {
                 for l in rx {
-                    let _ = writeln!(err, "{l}").and_then(|()| err.flush());
+                    let _ = writeln!(stderr, "{l}").and_then(|()| stderr.flush());
                 }
             });
             v
         });
-        let mut ctx = Ctx::new(g, db, sel, out, stdin, tty)?;
-        let r = run(&mut ctx, cli.cmd);
+        let mut ctx = Ctx::new(g, db, sel, *stdout, *stdin, *tty)?;
+        let r = f(&mut ctx);
         ctx.db.settle();
         drop(verbose);
         let db = ctx.db.clone();
@@ -501,7 +508,6 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Retained { drop: Some(a) } => Ok(db.drop_retained_copy(ctx.tid(&a)?)?),
         Cmd::Retained { drop: None } => ctx.list(&db.retained_copies()?.iter().map(Tid::to_uri).collect::<Vec<_>>()),
-        Cmd::Chat(c) => crate::chat::run(ctx, c),
         Cmd::Link(LinkCmd::Make { t, role, until, single_use }) => make_link(ctx, &t, &role, LinkOpts { until: opt_ts(&until)?, single_use }),
         Cmd::Link(LinkCmd::Locator { t }) => {
             let t = ctx.tid(&t)?;
@@ -594,16 +600,16 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
     }
 }
 
-/// `link make` (and `chat link`): prints the link; it waits for nobody (notes/cli.md Delivering
+/// `link make`: prints the link; it waits for nobody (notes/cli.md Delivering
 /// commands).
-pub(crate) fn make_link(ctx: &mut Ctx<'_>, t: &str, role: &str, o: LinkOpts) -> anyhow::Result<()> {
+pub fn make_link(ctx: &mut Ctx<'_>, t: &str, role: &str, o: LinkOpts) -> anyhow::Result<()> {
     let t = ctx.tid(t)?;
     let l = ctx.db.make_link(t, parse_role(role)?, ctx.me()?, o)?;
     ctx.one("link", l)
 }
 
-/// `link redeem` (and `chat join`): prints the thing joined.
-pub(crate) fn redeem(ctx: &mut Ctx<'_>, link: &str) -> anyhow::Result<()> {
+/// `link redeem`: prints the thing joined.
+pub fn redeem(ctx: &mut Ctx<'_>, link: &str) -> anyhow::Result<()> {
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
     let joiner = ctx.me()?;
     let t = confirm(ctx, ctx.db.redeem(&l, joiner))?;
@@ -903,7 +909,7 @@ impl Drop for OnStop {
 /// initial values) have run, so it bounds only the wait for changes. `best_effort`: write errors
 /// are ignored (the lines are notifications, not what the command is run for). A signal ends it
 /// as its timeout would without `--count`: the command closes its store and exits 0.
-pub(crate) fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
+pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
     let limit = crate::timeout_of(&ctx.g, None)?;
     // items and a signal on one channel: the items forwarded, their source's end told as `End`;
     // those sent by the time it settled (the initial values) moved first, so a deadline cannot
@@ -1465,7 +1471,6 @@ mod tests {
             (&["osis", "grant", "t", "h", "read"], Sync),
             (&["osis", "set-role", "t", "h", "none"], Sync),
             (&["osis", "contact", "link"], Sync),
-            (&["osis", "chat", "relay", "c", "a"], Sync),
             (&["osis", "leave", "t"], None),
             (&["osis", "sync"], Sync),
             (&["osis", "get", "t", "a:b.0"], None),

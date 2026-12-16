@@ -7,11 +7,17 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod args;
-mod chat;
 mod cmd;
 pub mod json;
 pub mod text;
 mod write;
+
+/// What another tool over osis shares with `osis`, beside `invoke`, `on_store` and `Ctx`: the
+/// same words for ids and roles, and the same waits and streams (notes/cli.md).
+pub mod tool {
+    pub use crate::cmd::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream};
+    pub use crate::write::purge_by;
+}
 
 use anyhow::anyhow;
 use args::{Cli, Global};
@@ -35,10 +41,12 @@ impl std::fmt::Display for Exit {
 }
 impl std::error::Error for Exit {}
 
-pub(crate) fn exit(code: i32, m: impl Into<String>) -> anyhow::Error {
+/// A failure exiting with `code`.
+pub fn exit(code: i32, m: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(Exit(code, m.into()))
 }
-pub(crate) fn usage(m: impl Into<String>) -> anyhow::Error {
+/// A usage error: exit 2.
+pub fn usage(m: impl Into<String>) -> anyhow::Error {
     exit(2, m)
 }
 
@@ -83,7 +91,18 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let cli = match Cli::try_parse_from(args) {
+    invoke(args, io, |c: &Cli| c.g.json, |c, io| cmd::dispatch(c, store, io))
+}
+
+/// Parses `args` (the binary name first) as the command line `C`, runs `f` on it and reports how it
+/// failed (as JSON where `json` says): the exit code.
+pub fn invoke<C, I, T>(args: I, mut io: Io<'_>, json: impl FnOnce(&C) -> bool, f: impl FnOnce(C, &mut Io<'_>) -> anyhow::Result<()>) -> i32
+where
+    C: Parser,
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let c = match C::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => {
             let code = if e.use_stderr() { 2 } else { 0 };
@@ -92,14 +111,20 @@ where
             return code;
         }
     };
-    let json = cli.g.json;
-    let Io { stdin, stdout, stderr, tty } = io;
-    let r = cmd::dispatch(cli, store, stdin, stdout, &mut *stderr, tty);
-    let _ = stdout.flush();
+    let json = json(&c);
+    let r = f(c, &mut io);
+    let _ = io.stdout.flush();
     match r {
         Ok(()) => 0,
-        Err(e) => report(&e, json, stderr),
+        Err(e) => report(&e, json, io.stderr),
     }
+}
+
+/// Runs `f` on the store `g` names (`store` where given), or in the process holding it.
+pub fn on_store(g: Global, store: Option<Store>, net: Network, io: &mut Io<'_>, f: impl FnOnce(&mut Ctx<'_>) -> anyhow::Result<()>) -> anyhow::Result<()> {
+    let sel = store_sel(&g, store)?;
+    let db = open(&sel, &g, net, true)?;
+    cmd::session(g, sel, db, net != Network::None, io, f)
 }
 
 fn report(e: &anyhow::Error, json: bool, err: &mut dyn Write) -> i32 {
@@ -144,7 +169,7 @@ fn store_sel(g: &Global, given: Option<Store>) -> anyhow::Result<Store> {
 
 /// How much of the network a command holding a store uses while it runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Network {
+pub enum Network {
     /// Local: no runtime.
     None,
     /// Sync runs (`Runtime::Own` over QUIC); a short command, so it does not announce itself.
@@ -302,7 +327,7 @@ fn save_registered(dir: &Path, paths: &[PathBuf]) -> anyhow::Result<()> {
 }
 
 /// One invocation's state: the open store, flags, output, script variables.
-pub(crate) struct Ctx<'a> {
+pub struct Ctx<'a> {
     pub g: Global,
     pub db: Osis,
     pub out: &'a mut dyn Write,
@@ -443,7 +468,7 @@ pub(crate) fn opt_ts(s: &Option<String>) -> anyhow::Result<Option<osis::Time>> {
 }
 
 /// A duration flag: `30s`, `5m`, `1h30m`, or `0`.
-pub(crate) fn parse_dur(s: &str) -> anyhow::Result<Duration> {
+pub fn parse_dur(s: &str) -> anyhow::Result<Duration> {
     if s == "0" {
         return Ok(Duration::ZERO);
     }

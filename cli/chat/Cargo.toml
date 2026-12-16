@@ -1,0 +1,26 @@
+[package]
+name = "osis-chat-cli"
+description = "Command-line tool osis-chat over osis-chat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "osis-chat"
+test = false
+path = "src/main.rs"
+
+[dependencies]
+osis.workspace = true
+osis-chat.workspace = true
+osis-cli = { path = "..", version = "0.1.0" }
+clap.workspace = true
+anyhow.workspace = true

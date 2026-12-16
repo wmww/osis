@@ -1,9 +1,9 @@
 #!/bin/sh
 # One box's side of a dogfood build update (notes/dogfood.md, Update the build).
-#   tools/dogfood-member.sh build PIN                  in a claimed worktree: build osis-cli at PIN into ~/osis-dogfood/bin/osis-SHORT
+#   tools/dogfood-member.sh build PIN                  in a claimed worktree: build osis and osis-chat at PIN into ~/osis-dogfood/bin/{osis,osis-chat}-SHORT
 #   tools/dogfood-member.sh host PIN LISTEN            the shared node: new store host-SHORT, its contact link (card) and account, its daemon listening at LISTEN (quic://IP:PORT)
 #   tools/dogfood-member.sh create NAME PIN ADDR HOST  new own store NAME-SHORT dialing ADDR (URL#KEY): the shared node's contact added, a new channel, its link,
-#                                                      `chat relay` to the shared node's account, the locators of the channel and K
+#                                                      `osis-chat relay` to the shared node's account, the locators of the channel and K
 #                                                      (HOST: its host-SHORT dir copied here, or card and account files)
 #   tools/dogfood-member.sh accept PIN DIR             on the shared node: keep the channel and K in a blind store by redeeming
 #                                                      their locators (DIR: the creator's NAME-SHORT dir copied here, or its locator files)
@@ -32,10 +32,10 @@ daemon() {
 		[ "$i" -lt 30 ] || { echo "$1 takes no clients yet: journalctl --user -u $1" >&2; exit 1; }
 		sleep 1
 	done
-	echo "post through it: $2 -s $3/store chat post $(cat "$3/chat" 2>/dev/null || echo CHAT) TEXT" >&2
+	echo "post through it: $5 -s $3/store post $(cat "$3/chat" 2>/dev/null || echo CHAT) TEXT" >&2
 }
 host_daemon() { systemd-run --user --unit "$U-dogfood-host-$1" "$2" --no-lan -s "$3/store" serve --listen "$(cat "$3/listen")" >/dev/null; }
-# the cursor of a `chat read` (empty for an empty chat)
+# the cursor of an `osis-chat read` (empty for an empty chat)
 cursor() { tail -n 1 | sed -n 's/.*"cursor":"\([^"]*\)".*/\1/p'; }
 case $cmd in
 build)
@@ -43,9 +43,10 @@ build)
 	# it detaches HEAD: never in the main checkout
 	[ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] || { echo "build only in a claimed worktree (wt claim)" >&2; exit 1; }
 	git checkout -q --detach "$pin"
-	cargo build -p osis-cli --bin osis
+	cargo build -p osis-cli -p osis-chat-cli --bins
 	mkdir -p "$DF/bin"
 	cp target/debug/osis "$DF/bin/osis-$(short "$pin")"
+	cp target/debug/osis-chat "$DF/bin/osis-chat-$(short "$pin")"
 	echo "$DF/bin/osis-$(short "$pin")"
 	;;
 host)
@@ -67,48 +68,50 @@ host)
 	echo "$dir"
 	;;
 create)
-	name=$1 pin=$2 addr=$3 host=$4; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/$name-$s"
+	name=$1 pin=$2 addr=$3 host=$4; s=$(short "$pin"); bin="$DF/bin/osis-$s"; chat="$DF/bin/osis-chat-$s"; dir="$DF/$name-$s"
 	need "$bin"; fresh "$dir"
 	printf %s "$addr" > "$dir/address"
 	o() { "$bin" --no-lan -s "$dir/store" --dial "$addr" --timeout 60s "$@"; }
+	c() { "$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 60s "$@"; }
 	o init >/dev/null
 	# the shared node's account, by its contact link
 	[ "$(o contact add "$(cat "$host/card")")" = "$(cat "$host/account")" ] || { echo "the card is not the host's account" >&2; exit 1; }
-	o chat create --name channel > "$dir/chat"
-	c=$(cat "$dir/chat")
-	o chat link "$c" > "$dir/link"
-	o link ls "$c" | awk '{ print $1 }' > "$dir/k"
+	c create --name channel > "$dir/chat"
+	t=$(cat "$dir/chat")
+	c link "$t" > "$dir/link"
+	o link ls "$t" | awk '{ print $1 }' > "$dir/k"
 	# written now; exit 6 (not delivered) until the host holds the channel (`accept`)
-	"$bin" --no-lan -s "$dir/store" --dial "$addr" --timeout 5s chat relay "$c" "$(cat "$host/account")" >/dev/null || [ $? -eq 6 ]
-	o link locator "$c" > "$dir/locator-chat"
+	"$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 5s relay "$t" "$(cat "$host/account")" >/dev/null || [ $? -eq 6 ]
+	o link locator "$t" > "$dir/locator-chat"
 	o link locator "$(cat "$dir/k")" > "$dir/locator-k"
-	o --json chat read "$c" | cursor > "$dir/cursor"
-	daemon "$U-$name-$s" "$bin" "$dir" "$addr"
+	c --json read "$t" | cursor > "$dir/cursor"
+	daemon "$U-$name-$s" "$bin" "$dir" "$addr" "$chat"
 	echo "$dir"
 	;;
 accept)
 	pin=$1 from=$2; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/host-$s"
 	# through the host's daemon: redeeming each locator holds it, kept in a blind store by the
-	# sync grant `chat relay` wrote this account (the creator's daemon dials the host)
+	# sync grant `osis-chat relay` wrote this account (the creator's daemon dials the host)
 	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem "$(cat "$from/locator-chat")" >/dev/null
 	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem "$(cat "$from/locator-k")" >/dev/null
 	"$bin" --no-lan -s "$dir/store" status
 	;;
 join)
-	name=$1 pin=$2 addr=$3 link=$4; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/$name-$s"
+	name=$1 pin=$2 addr=$3 link=$4; s=$(short "$pin"); bin="$DF/bin/osis-$s"; chat="$DF/bin/osis-chat-$s"; dir="$DF/$name-$s"
 	need "$bin"; fresh "$dir"
 	printf %s "$addr" > "$dir/address"
 	o() { "$bin" --no-lan -s "$dir/store" --dial "$addr" --timeout 120s "$@"; }
+	c() { "$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 120s "$@"; }
 	o init >/dev/null
-	o chat join "$link" > "$dir/chat"
-	o --json chat read "$(cat "$dir/chat")" | cursor > "$dir/cursor"
-	daemon "$U-$name-$s" "$bin" "$dir" "$addr"
+	c join "$link" > "$dir/chat"
+	c --json read "$(cat "$dir/chat")" | cursor > "$dir/cursor"
+	daemon "$U-$name-$s" "$bin" "$dir" "$addr" "$chat"
 	echo "$dir"
 	;;
 start)
-	name=$1 pin=$2; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/$name-$s"
+	name=$1 pin=$2; s=$(short "$pin"); bin="$DF/bin/osis-$s"; chat="$DF/bin/osis-chat-$s"; dir="$DF/$name-$s"
 	need "$bin"; [ -d "$dir" ] || { echo "no $dir" >&2; exit 1; }
-	if [ "$name" = host ]; then host_daemon "$s" "$bin" "$dir"; else daemon "$U-$name-$s" "$bin" "$dir" "$(cat "$dir/address")"; fi
+	if [ "$name" = host ]; then host_daemon "$s" "$bin" "$dir"; else daemon "$U-$name-$s" "$bin" "$dir" "$(cat "$dir/address")" "$chat"; fi
 	;;
 *) echo "usage: see the header" >&2; exit 2 ;;
 esac

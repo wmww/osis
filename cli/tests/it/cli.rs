@@ -207,27 +207,16 @@ fn store_dir_init_lock_plan_cli_2() {
     s.ok(&["whoami"]);
 }
 
-// notes/cli.md Design (daemon), notes/client-port.md §0 (a main session is the node), notes/dogfood.md
-// Through the daemon: beside a node serving the store's socket, every command the dogfood runs
-// works there as on the store itself (none refused, as `Unsupported` would be): reads, writes,
-// holds, chat read and watch (listings and a commit listener), contact link, profile and add
-// (a row that waits), sync, notifications, sharing (grant, set-role, chat add, kick, link, relay (a wait
-// timing out) and join, link ls), clients, pairing and nodes.
+// notes/cli.md Design (daemon), notes/client-port.md §0 (a main session is the node): beside a node
+// serving the store's socket, commands work there as on the store itself (none refused, as
+// `Unsupported` would be): reads, writes, holds, listings, contact link, profile and
+// add (a row that waits), sync, notifications, sharing, clients, pairing and nodes.
 #[test]
 fn commands_run_through_the_daemon_plan_cli() {
     let d = tmp("daemon");
     let s = S::dir(&d);
     let ok = |args: &[&str]| s.ok(args).out;
-    // a relay's grant on a link's K, which any node may hold, with no peer: it runs to the
-    // timeout (notes/cli.md Delivering commands); reaching the daemon is outside that bound
-    let waits = |args: &[&str]| {
-        let o = s.call(&[&["--timeout", "1s"][..], args].concat(), "");
-        assert_eq!(o.code, 6, "{args:?}: {}", o.err);
-        o.out
-    };
     ok(&["init"]);
-    let c = ok(&["chat", "create", "--name", "room"]).trim().to_string();
-    let one = ok(&["chat", "post", &c, "one"]).trim().to_string();
     let mut o = osis::internals::Opening::dir(&*d);
     o.runtime = osis::Runtime::Own;
     o.app.internals.no_listen = true;
@@ -243,16 +232,9 @@ fn commands_run_through_the_daemon_plan_cli() {
     ok(&["unhold", &t]);
     ok(&["hold", &t]);
     assert!(held.holds(held.node(), osis::Tid::parse(&t).unwrap()).unwrap());
-    let read = ok(&["chat", "read", &c]);
-    assert!(read.contains(&format!("{one} ")) && read.contains(": one"), "{read}");
-    let cursor = read.lines().last().unwrap().strip_prefix("cursor ").unwrap().to_string();
-    let two = ok(&["chat", "post", &c, "two"]).trim().to_string();
-    let after = ok(&["chat", "read", &c, "--after", &cursor]);
-    assert!(after.contains(&format!("{two} ")) && !after.contains(": one"), "{after}");
-    let watched = ok(&["chat", "watch", &c, "--after", &cursor, "--count", "1", "--timeout", "60s"]);
-    assert!(watched.contains(": two"), "{watched}");
-    // a one-node account's chat: nothing of it is held by another node (spec/sync-status.md §3)
-    ok(&["sync", "--thing", &c, "--timeout", "60s"]);
+    assert!(!ok(&["writes", "--thing", &t]).is_empty());
+    // a one-node account's thing: nothing of it is held by another node (spec/sync-status.md §3)
+    ok(&["sync", "--thing", &t, "--timeout", "60s"]);
     // a contact link names this node as where to find the profile: it waits for no other node
     let link = ok(&["contact", "link"]).trim().to_string();
     let acc = osis_account::Account::of(&held).unwrap().unwrap().realm();
@@ -265,17 +247,8 @@ fn commands_run_through_the_daemon_plan_cli() {
     ok(&["grant", &t, &x, "read"]);
     ok(&["set-role", &t, &x, "write"]);
     assert!(ok(&["grants", &t]).contains(&format!("{x} write")));
-    ok(&["chat", "add", &c, &x]);
-    assert!(ok(&["grants", &c]).contains(&format!("{x} write")));
-    // a kick of one who is no participant removes nothing; a client's thing has keys here
     let y = ok(&["clients", "add"]).split_whitespace().next().unwrap().to_string();
     assert!(ok(&["clients", "ls"]).contains(&y));
-    ok(&["chat", "kick", &c, &y]);
-    let link = ok(&["chat", "link", &c]).trim().to_string();
-    let k = ok(&["link", "ls", &c]).split_whitespace().next().unwrap().to_string();
-    waits(&["chat", "relay", &c, &x]);
-    assert!(ok(&["grants", &k]).contains(&format!("{x} sync")), "relay grants sync on the link's K");
-    assert_eq!(ok(&["chat", "join", &link]).trim(), c, "the chat its own link names");
     // pairing: the offer printed, the new node's request read back, the node printed once it came
     pair_through(&s, &held, &d);
     assert_eq!(ok(&["node", "ls"]).lines().count(), 2, "the paired node");
@@ -516,9 +489,6 @@ fn sharing_commands_local_plan_cli_4() {
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
     let stranger = S::mem().me();
     assert_eq!(s.code(&["grant", &g, &stranger, "read"]), 3, "keys unknown: add a contact first");
-    // `chat relay` (notes/dogfood.md) grants as `grant` does
-    let c = s.ok(&["chat", "create"]).line().to_string();
-    assert_eq!(s.code(&["chat", "relay", &c, &stranger]), 3, "keys unknown: add a contact first");
     assert_eq!(s.code(&["node", "rm", &stranger]), 0, "no node of this account: nothing to do");
     assert_eq!(s.code(&["grant", &g, "me", "superuser"]), 2);
     // `--reads` (`osis::Reads`): from-now or all; all, or none given, keeps the grant reading everything
@@ -659,61 +629,6 @@ fn inspect_and_diag_plan_cli_4() {
     let id = id_of(&s.ok(&["writes", "--thing", &t]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));
     s.ok(&["notifications"]);
-}
-
-// CLI `chat`, notes/chat.md: a local chat through the commands: post and read, the JSON, a cursor, edit (the id stays; kept history in `earlier`), delete, editing off, bad arguments
-#[test]
-fn chat_commands_plan_cli() {
-    let s = S::mem();
-    let c = s.ok(&["chat", "create", "--name", "room"]).line().to_string();
-    // spec/links.md §1 Link, notes/cli.md Delivering commands: with no peer to dial a chat link
-    // is made, waiting for no other node
-    let o = s.call(&["--timeout", "10ms", "chat", "link", &c], "");
-    assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
-    // an empty chat's cursor is null; given back empty, everything is after it
-    assert!(s.ok(&["--json", "chat", "read", &c]).out.contains("\"cursor\":null"));
-    let one = s.ok(&["chat", "post", &c, "--from", "ann", "--subject", "head", "body"]).line().to_string();
-    assert!(s.ok(&["chat", "read", &c, "--after", ""]).out.contains(&format!("{one} ")));
-    assert!(s.ok(&["chat", "watch", &c, "--after", "", "--count", "1", "--timeout", "60s"]).out.contains(&format!("{one} ")));
-    let read = s.ok(&["--json", "chat", "read", &c]).out;
-    assert!(read.contains(&format!("\"id\":\"{one}\"")) && read.contains("\"name\":\"ann\"") && read.contains("head\\n\\nbody") && read.contains("\"reply_to\":null") && read.contains("\"edited\":false"), "{read}");
-    let last = read.lines().last().unwrap();
-    let cursor = &last[last.find("\"cursor\":\"").unwrap() + 10..];
-    let cursor = &cursor[..cursor.find('"').unwrap()];
-    let two = s.ok(&["chat", "post", &c, "--reply-to", &one, "two"]).line().to_string();
-    let after = s.ok(&["chat", "read", &c, "--after", cursor]).out;
-    assert!(after.contains(&format!("(to {one}): two")) && !after.contains("body"), "{after}");
-    assert_eq!(s.ok(&["chat", "read", &c, "--max", "1"]).out.lines().count(), 2, "a message and the cursor");
-    assert!(s.ok(&["chat", "read", &c, "--before", &two]).out.contains(": head"));
-    assert_eq!(s.ok(&["chat", "edit", &c, &two, "two!"]).line(), two, "the message keeps its id");
-    let read = s.ok(&["chat", "read", &c]).out;
-    assert!(read.contains(&format!("{two} ")) && read.contains(&format!("(to {one}) (edited): two!")), "{read}");
-    assert!(s.ok(&["--json", "chat", "read", &c]).out.contains("\"earlier\":[]"), "edits purge the old text");
-    // an edit arrives after the cursor as its message again
-    let cursor2 = s.ok(&["chat", "read", &c]).out.lines().last().unwrap().strip_prefix("cursor ").unwrap().to_string();
-    s.ok(&["chat", "edit", &c, &two, "two!!"]);
-    let again = s.ok(&["chat", "read", &c, "--after", &cursor2]).out;
-    assert!(again.contains(&format!("{two} ")) && again.contains("two!!") && again.lines().count() == 2, "{again}");
-    s.ok(&["chat", "delete", &c, &one]);
-    // the deleting node, as its commits are signed and authored
-    let me = s.node();
-    assert!(s.ok(&["chat", "read", &c]).out.contains(&format!("<deleted by {me}>")));
-    assert!(s.ok(&["--json", "chat", "read", &c]).out.contains(&format!("\"deleted_by\":\"{me}\"")));
-    assert_ne!(s.code(&["chat", "resend", &c, &two]), 0, "delivered: nothing to send again");
-    assert!(s.ok(&["chat", "participants", &c]).out.contains("Admin"));
-    assert_ne!(s.code(&["chat", "create", "--purge-by", "x"]), 0);
-    assert_eq!(s.code(&["chat", "edit", &c, "not/an/id", "x"]), 2, "an unparsable id is a usage error");
-    // keep: earlier versions in `earlier`, newest first; off: refused
-    let k = s.ok(&["chat", "create", "--edit", "keep"]).line().to_string();
-    let m = s.ok(&["chat", "post", &k, "one"]).line().to_string();
-    s.ok(&["chat", "edit", &k, &m, "two"]);
-    s.ok(&["chat", "edit", &k, &m, "three"]);
-    let read = s.ok(&["--json", "chat", "read", &k]).out;
-    assert!(read.contains("\"text\":\"three\"") && read.contains("\"earlier\":[\"two\",\"one\"]"), "{read}");
-    let off = s.ok(&["chat", "create", "--edit", "off"]).line().to_string();
-    let m = s.ok(&["chat", "post", &off, "fixed"]).line().to_string();
-    assert_ne!(s.code(&["chat", "edit", &off, &m, "x"]), 0, "editing off");
-    assert!(s.ok(&["chat", "read", &off]).out.contains(": fixed"));
 }
 
 // CLI `clients`, notes/client-port.md §3: `add` prints the thing and the secret once (only the hash stays), `ls` lists them, `rotate` prints a new secret, `rm` removes (again: exit 3); an until not in the future is refused; `--node` needs `--client-secret` and a readable secret file
@@ -908,11 +823,9 @@ fn each_wait_on_an_unreachable_node_ends_at_its_timeout() {
     let t = them.thing();
     let link = them.ok(&["link", "make", &t, "read"]).line().to_string();
     let contact = them.ok(&["contact", "link"]).line().to_string();
-    let c = them.ok(&["chat", "create", "--name", "room"]).line().to_string();
-    let chat = them.ok(&["chat", "link", &c]).line().to_string();
     let me = S::mem();
     let mine = me.thing();
-    for args in [&["link", "redeem", &link][..], &["contact", "add", &contact], &["chat", "join", &chat], &["grant", &mine, "public", "read"]] {
+    for args in [&["link", "redeem", &link][..], &["contact", "add", &contact], &["grant", &mine, "public", "read"]] {
         let o = bounded(&me, &[&["--timeout", "1s"][..], args].concat(), "");
         assert!(matches!(o, Some((6, _))), "{args:?}: {o:?}");
     }

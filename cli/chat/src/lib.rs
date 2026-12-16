@@ -1,17 +1,147 @@
-//! `osis chat`: chats over plain osis calls on schema/chat.osis, with osis-chat's creation, edit
-//! and arrival rules (notes/chat.md).
+//! osis-chat-cli: the command-line tool `osis-chat`, chats over plain osis calls on schema/chat.osis
+//! with osis-chat's creation, edit and arrival rules (notes/chat.md). Its flags, store, output and
+//! exit codes are `osis`'s (osis-cli, notes/cli.md).
+//! Layer 11 (notes/architecture.md).
+#![forbid(unsafe_code)]
+// The binary's crate: panics on programmer errors are allowed (notes/architecture.md §3).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use crate::args::ChatCmd;
-use crate::Ctx;
-use crate::cmd::{parse_id, parse_in, parse_role};
-use crate::json::J;
-use crate::{exit, parse_dur};
+use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, HolderKind, LinkOpts, ReadOnly, Role, SetRoleOpts, Tid};
+use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, HolderKind, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
+use osis_cli::args::{Global, PAGE};
+use osis_cli::json::J;
+use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, redeem, stream};
+use osis_cli::{Ctx, Io, Network, exit, parse_dur};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::sync::{Arc, Mutex, mpsc};
+
+#[derive(Parser, Debug)]
+#[command(name = "osis-chat", version, about = "Group chat over osis", disable_help_subcommand = true)]
+pub struct Cli {
+    #[command(flatten)]
+    pub g: Global,
+    #[command(subcommand)]
+    pub cmd: Cmd,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Cmd {
+    /// A new chat, this account its admin: prints its tid
+    Create {
+        /// Its name (default: none)
+        #[arg(long)]
+        name: Option<String>,
+        /// Who deletes besides admins: author_or_admin, admin (admins only), writer (anyone in it);
+        /// default: a chat's (`Options`)
+        #[arg(long, value_name = "BY")]
+        purge_by: Option<String>,
+        /// What an edit does to the old text: purge, keep, off; default: a chat's
+        #[arg(long)]
+        edit: Option<String>,
+        /// Messages disappear after DUR
+        #[arg(long, value_name = "DUR")]
+        disappear: Option<String>,
+        /// A kicked participant erases what it holds, unless the kick says otherwise
+        #[arg(long)]
+        no_retain_copy: bool,
+    },
+    /// Adds an account (a tid from `osis contact add`); waits as `osis grant` does
+    Add {
+        chat: String,
+        account: String,
+        #[arg(long, default_value = "write")]
+        role: String,
+    },
+    /// A link to join by: prints it, as `osis link make`
+    Link {
+        chat: String,
+        #[arg(long, default_value = "write")]
+        role: String,
+        #[arg(long)]
+        single_use: bool,
+    },
+    /// Joins by link: prints the chat's tid
+    Join { link: String },
+    /// Lets ACCOUNT's nodes carry the chat without reading it: sync on it and on the K of each of
+    /// its links that works (joiners redeem a link where K syncs). Prints what it granted. A link made later needs `relay` again. Waits as `osis grant` does
+    Relay { chat: String, account: String },
+    /// Removes a participant
+    Kick {
+        chat: String,
+        account: String,
+        /// They erase what they hold, whatever the chat's default
+        #[arg(long)]
+        erase: bool,
+        /// They retain a read-only copy, whatever the chat's default
+        #[arg(long, conflicts_with = "erase")]
+        retain_copy: bool,
+        /// Also erase everything they sent
+        #[arg(long)]
+        purge: bool,
+    },
+    /// Sends a message (TEXT, `@FILE`, or `-` for stdin): prints its id
+    Post {
+        chat: String,
+        text: String,
+        /// A first line before the text
+        #[arg(long)]
+        subject: Option<String>,
+        /// The name to show
+        #[arg(long = "from", env = "OSIS_CHAT_NAME")]
+        from: Option<String>,
+        /// The message it answers
+        #[arg(long, value_name = "ID")]
+        reply_to: Option<String>,
+    },
+    /// Messages, oldest first; the newest MAX, or those after a cursor
+    Read {
+        chat: String,
+        #[arg(long, default_value_t = 50)]
+        max: usize,
+        /// Only older than this message
+        #[arg(long, value_name = "ID", conflicts_with = "after")]
+        before: Option<String>,
+        /// Only what arrived here after this cursor (printed last, as `cursor CURSOR`; empty for
+        /// a `null` one: everything)
+        #[arg(long, value_name = "CURSOR")]
+        after: Option<String>,
+    },
+    /// Changes as they come: first what lies after `--after`, then new ones
+    Watch {
+        chat: String,
+        /// Stop after N
+        #[arg(long)]
+        count: Option<usize>,
+        /// As `read --after`
+        #[arg(long, value_name = "CURSOR")]
+        after: Option<String>,
+    },
+    /// Replaces one's own message (its id stays)
+    Edit { chat: String, id: String, text: String },
+    /// Sends one's own undelivered message again
+    Resend { chat: String, id: String },
+    /// Deletes a message for everyone
+    Delete { chat: String, id: String },
+    Leave { chat: String },
+    /// Who takes part in what role (a link joiner: via its link), the links that work, and the chat's settings
+    Participants { chat: String },
+    /// The disappearing timer: DUR, or `off`
+    Disappear { chat: String, after: String },
+}
+
+/// Runs one invocation (args include the binary name) on `store`, else the one the flags name;
+/// returns the exit code.
+pub fn run<I, T>(args: I, store: Option<Store>, io: Io<'_>) -> i32
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    osis_cli::invoke(args, io, |c: &Cli| c.g.json, |c, io| osis_cli::on_store(c.g, store, Network::Sync, io, |ctx| command(ctx, c.cmd)))
+}
 
 fn opt_str(s: Option<String>) -> J {
     J::opt(s.map(J::str))
@@ -130,14 +260,14 @@ fn print_since(ctx: &mut Ctx<'_>, t: Tid, s: &osis_chat::Since, from: Option<&Cu
     }
 }
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
+fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     match c {
-        ChatCmd::Create { name, purge_by, edit, disappear, no_retain_copy } => {
+        Cmd::Create { name, purge_by, edit, disappear, no_retain_copy } => {
             let mut o = Options::default();
             o.name = name.unwrap_or(o.name);
             if let Some(by) = purge_by {
-                o.purge_by = crate::write::purge_by(&by)?;
+                o.purge_by = osis_cli::tool::purge_by(&by)?;
             }
             if let Some(e) = edit {
                 o.edit = parse_in(&[("purge", Some(EditMode::Purge)), ("keep", Some(EditMode::Keep)), ("off", None)], "--edit", &e)?;
@@ -147,20 +277,20 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             let t = osis_chat::create(&db, &o, ctx.me()?)?;
             ctx.one("tid", t.to_uri())
         }
-        ChatCmd::Add { chat, account, role } => {
+        Cmd::Add { chat, account, role } => {
             let (t, a) = (ctx.tid(&chat)?, ctx.tid(&account)?);
             db.grant(t, a, parse_role(&role)?, GrantOpts::default())?;
-            crate::cmd::delivered(ctx, &[t])
+            delivered(ctx, &[t])
         }
-        ChatCmd::Link { chat, role, single_use } => crate::cmd::make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
-        ChatCmd::Join { link } => crate::cmd::redeem(ctx, &link),
-        ChatCmd::Relay { chat, account } => {
+        Cmd::Link { chat, role, single_use } => make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
+        Cmd::Join { link } => redeem(ctx, &link),
+        Cmd::Relay { chat, account } => {
             let a = ctx.tid(&account)?;
             let granted = osis_chat::relay(&db, ctx.tid(&chat)?, a)?;
             ctx.list(&granted.iter().map(Tid::to_uri).collect::<Vec<_>>())?;
-            crate::cmd::delivered(ctx, &granted)
+            delivered(ctx, &granted)
         }
-        ChatCmd::Kick { chat, account, erase, retain_copy, purge } => {
+        Cmd::Kick { chat, account, erase, retain_copy, purge } => {
             let (t, p) = (ctx.tid(&chat)?, ctx.tid(&account)?);
             // clap keeps --erase and --retain-copy apart: at most one is given
             let retain_copy = (erase || retain_copy).then_some(retain_copy);
@@ -172,7 +302,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        ChatCmd::Post { chat, text, subject, from, reply_to } => {
+        Cmd::Post { chat, text, subject, from, reply_to } => {
             let t = ctx.tid(&chat)?;
             let body = ctx.arg_text(&text)?;
             let text = subject.map_or_else(|| body.clone(), |s| format!("{s}\n\n{body}"));
@@ -180,7 +310,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             let m = osis_chat::send(&db, t, &schema::Message { text, name: from, reply_to })?;
             ctx.one("id", m)
         }
-        ChatCmd::Read { chat, max, before, after } => {
+        Cmd::Read { chat, max, before, after } => {
             let t = ctx.tid(&chat)?;
             if let Some(a) = after {
                 let a = cursor_arg(&a)?;
@@ -204,7 +334,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             got.reverse();
             print_since(ctx, t, &osis_chat::Since { messages: got, cursor, more }, None)
         }
-        ChatCmd::Watch { chat, count, after } => {
+        Cmd::Watch { chat, count, after } => {
             let t = ctx.tid(&chat)?;
             let json = ctx.g.json;
             let (tx, rx) = mpsc::channel::<String>();
@@ -235,7 +365,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             if let Some(a) = after {
                 let mut at = cursor_arg(&a)?;
                 loop {
-                    let s = osis_chat::since(&db, t, at.as_ref(), crate::args::PAGE)?;
+                    let s = osis_chat::since(&db, t, at.as_ref(), PAGE)?;
                     for k in &s.messages {
                         if let Some(l) = message_line(&db, t, json, k)? {
                             let _ = wake.send(l);
@@ -248,7 +378,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
                 }
             }
             drop(wake);
-            let r = crate::cmd::stream(ctx, rx, count, "line", false, |_, l| (l, true));
+            let r = stream(ctx, rx, count, "line", false, |_, l| (l, true));
             drop(sub);
             let why = ended.lock().unwrap_or_else(|e| e.into_inner()).take();
             match why {
@@ -256,13 +386,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
                 _ => r,
             }
         }
-        ChatCmd::Edit { chat, id: i, text } => {
+        Cmd::Edit { chat, id: i, text } => {
             let t = ctx.tid(&chat)?;
             let m = parse_id(&i)?;
             osis_chat::edit(&db, t, m, &text)?;
             ctx.one("id", m)
         }
-        ChatCmd::Resend { chat, id: i } => {
+        Cmd::Resend { chat, id: i } => {
             // one's own message turned invalid (`OwnWriteInvalid`), its text, name and reply as a
             // new message; the old one stays, to this account alone
             let t = ctx.tid(&chat)?;
@@ -275,7 +405,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             let new = osis_chat::send(&db, t, &body)?;
             ctx.one("id", new)
         }
-        ChatCmd::Delete { chat, id: i } => {
+        Cmd::Delete { chat, id: i } => {
             // the message and every version of it here
             let t = ctx.tid(&chat)?;
             let k = find(ctx, t, &i)?;
@@ -284,11 +414,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             w.commit()?;
             Ok(())
         }
-        ChatCmd::Leave { chat } => {
+        Cmd::Leave { chat } => {
             db.leave(ctx.me()?, ctx.tid(&chat)?, SetRoleOpts::default())?;
             Ok(())
         }
-        ChatCmd::Participants { chat } => {
+        Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;
             let ways = db.holders(t)?;
             let (m, links) = people_and_links(&ways);
@@ -307,7 +437,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             ]);
             ctx.emit(&text, j)
         }
-        ChatCmd::Disappear { chat, after } => {
+        Cmd::Disappear { chat, after } => {
             // later messages take it, earlier ones keep what they have
             let t = ctx.tid(&chat)?;
             let d = if after == "off" { None } else { Some(parse_dur(&after)?) };

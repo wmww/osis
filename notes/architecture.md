@@ -22,7 +22,8 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | 7 | `osis-engine` | the node's local state (notes/engine.md); `local_peer`, a test harness |
 | 8 | `osis-sync` | sync as one step from inputs to outputs (notes/sync.md), and its tokio driver |
 | 9 | `osis` | the public API |
-| 10 | `osis-cli` | the binary `osis` |
+| 10 | `osis-cli` | the binary `osis`, and what another tool over osis shares with it |
+| 11 | `osis-chat-cli` | the binary `osis-chat` |
 | 10 | `osis-vectors`, `osis-bench` | conformance vectors; benches and size budgets |
 | - | `crdt-model`, `roles-model` | reference models, only ever dev-dependencies |
 

@@ -342,9 +342,6 @@ pub enum Cmd {
     /// Contacts: accounts that read each other's profile by a link, so each may grant the other
     #[command(subcommand)]
     Contact(ContactCmd),
-    /// Group chat
-    #[command(subcommand)]
-    Chat(ChatCmd),
     /// Forks: the side this node is on in each, chosen or by default
     #[command(subcommand)]
     Forks(ForkCmd),
@@ -519,111 +516,6 @@ pub enum LinkCmd {
     Ls { t: Option<String> },
     /// End link ID (a join no writer received yet is undone)
     End { id: String },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum ChatCmd {
-    /// A new chat, this account its admin: prints its tid
-    Create {
-        /// Its name (default: none)
-        #[arg(long)]
-        name: Option<String>,
-        /// Who deletes besides admins: author_or_admin, admin (admins only), writer (anyone in it);
-        /// default: a chat's (osis-chat `Options`)
-        #[arg(long, value_name = "BY")]
-        purge_by: Option<String>,
-        /// What an edit does to the old text: purge, keep, off; default: a chat's
-        #[arg(long)]
-        edit: Option<String>,
-        /// Messages disappear after DUR
-        #[arg(long, value_name = "DUR")]
-        disappear: Option<String>,
-        /// A kicked participant erases what it holds, unless the kick says otherwise
-        #[arg(long)]
-        no_retain_copy: bool,
-    },
-    /// Adds an account (a tid from `contact add`); waits as `grant` does
-    Add {
-        chat: String,
-        account: String,
-        #[arg(long, default_value = "write")]
-        role: String,
-    },
-    /// A link to join by: prints it, as `link make`
-    Link {
-        chat: String,
-        #[arg(long, default_value = "write")]
-        role: String,
-        #[arg(long)]
-        single_use: bool,
-    },
-    /// Joins by link: prints the chat's tid
-    Join { link: String },
-    /// Lets ACCOUNT's nodes carry the chat without reading it: sync on it and on the K of each of
-    /// its links that works (joiners redeem a link where K syncs). Prints what it granted. A link made later needs `relay` again. Waits as `grant` does
-    Relay { chat: String, account: String },
-    /// Removes a participant
-    Kick {
-        chat: String,
-        account: String,
-        /// They erase what they hold, whatever the chat's default
-        #[arg(long)]
-        erase: bool,
-        /// They retain a read-only copy, whatever the chat's default
-        #[arg(long, conflicts_with = "erase")]
-        retain_copy: bool,
-        /// Also erase everything they sent
-        #[arg(long)]
-        purge: bool,
-    },
-    /// Sends a message (TEXT, `@FILE`, or `-` for stdin): prints its id
-    Post {
-        chat: String,
-        text: String,
-        /// A first line before the text
-        #[arg(long)]
-        subject: Option<String>,
-        /// The name to show
-        #[arg(long = "from", env = "OSIS_CHAT_NAME")]
-        from: Option<String>,
-        /// The message it answers
-        #[arg(long, value_name = "ID")]
-        reply_to: Option<String>,
-    },
-    /// Messages, oldest first; the newest MAX, or those after a cursor
-    Read {
-        chat: String,
-        #[arg(long, default_value_t = 50)]
-        max: usize,
-        /// Only older than this message
-        #[arg(long, value_name = "ID", conflicts_with = "after")]
-        before: Option<String>,
-        /// Only what arrived here after this cursor (printed last, as `cursor CURSOR`; empty for
-        /// a `null` one: everything)
-        #[arg(long, value_name = "CURSOR")]
-        after: Option<String>,
-    },
-    /// Changes as they come: first what lies after `--after`, then new ones
-    Watch {
-        chat: String,
-        /// Stop after N
-        #[arg(long)]
-        count: Option<usize>,
-        /// As `read --after`
-        #[arg(long, value_name = "CURSOR")]
-        after: Option<String>,
-    },
-    /// Replaces one's own message (its id stays)
-    Edit { chat: String, id: String, text: String },
-    /// Sends one's own undelivered message again
-    Resend { chat: String, id: String },
-    /// Deletes a message for everyone
-    Delete { chat: String, id: String },
-    Leave { chat: String },
-    /// Who takes part in what role (a link joiner: via its link), the links that work, and the chat's settings
-    Participants { chat: String },
-    /// The disappearing timer: DUR, or `off`
-    Disappear { chat: String, after: String },
 }
 
 #[derive(Subcommand, Debug)]

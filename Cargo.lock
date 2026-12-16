@@ -2812,6 +2812,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "osis-chat-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "osis",
+ "osis-chat",
+ "osis-cli",
+]
+
+[[package]]
 name = "osis-cli"
 version = "0.1.0"
 dependencies = [
@@ -2819,7 +2830,6 @@ dependencies = [
  "clap",
  "osis",
  "osis-account",
- "osis-chat",
  "osis-schema",
  "proptest",
  "signal-hook",
