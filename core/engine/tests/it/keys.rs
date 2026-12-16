@@ -523,3 +523,82 @@ fn whom_a_log_is_named_for() {
     w.nodes[3].engine.log_named(m, t).unwrap();
     assert_eq!(says(&w, 3), [t].into(), "for what a peer named it for, and no more");
 }
+
+/// Two admins of `t`, nodes 0 and 1, removed each other, neither knowing of the other's; nodes 2 and 3 write
+/// it, 2 on the side of node 0 and 3 on that of node 1.
+fn forked() -> World {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    for (to, role) in [("#1", Admin), ("#2", Write), ("#3", Write)] {
+        w.grants(0, "t", to, role);
+    }
+    let t = w.things["t"];
+    for (by, who) in [(1, 0), (0, 1)] {
+        let a = Actor::Thing(w.node(who));
+        w.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain: None }).unwrap();
+    }
+    w.tell();
+    for (i, with) in [(2, 0), (3, 1)] {
+        w.sides(i, with);
+    }
+    w.tell();
+    w
+}
+
+impl World {
+    /// Node `i` takes the side of what node `with` wrote in every fork.
+    fn sides(&mut self, i: usize, with: usize) {
+        let with = self.node(with);
+        assert!(!self.nodes[i].engine.forks(usize::MAX).0.is_empty(), "node {i} holds no fork");
+        for _ in 0..4 {
+            for d in self.nodes[i].engine.forks(usize::MAX).0 {
+                if d.side.map(|s| s.trust) != Some(d.author == with) {
+                    self.nodes[i].engine.choose(d.commit, d.op, d.holder, d.author == with).unwrap();
+                }
+            }
+        }
+    }
+}
+
+// §1 Counts: each side of a fork has its own current keys. Neither's remover opens what the other side writes,
+// both sides come to rest, and one who switches reads the side it came to.
+#[test]
+fn each_side_of_a_fork_has_its_own_keys() {
+    let mut w = forked();
+    let (a, b) = (w.writes(2, "t", "by two").unwrap(), w.writes(3, "t", "by three").unwrap());
+    w.tell();
+    assert!(!w.hears(1, &a) && !w.hears(0, &b), "a party removed on a side opens what it writes");
+    w.sides(3, 0);
+    w.tell();
+    assert_eq!(w.reads(3, "t"), w.reads(2, "t"));
+    let c = w.writes(3, "t", "agreed").unwrap();
+    w.tell();
+    assert_eq!(w.reads(2, "t").as_deref(), Some("agreed"));
+    assert!(!w.hears(1, &c));
+}
+
+// §1 Counts, at any height: the same of a thing the forked actor reads.
+#[test]
+fn each_side_of_a_fork_has_its_own_keys_above() {
+    let mut w = World::new(5);
+    w.make(&["M", "t"]);
+    for (on, to, role) in [("M", "#1", Admin), ("M", "#2", Write), ("M", "#3", Write), ("M", "#4", Read), ("t", "M", Write)] {
+        w.grants(0, on, to, role);
+    }
+    let m = w.things["M"];
+    for (by, who) in [(1, 0), (0, 1)] {
+        let a = Actor::Thing(w.node(who));
+        w.nodes[by].engine.lower(&m, &Lowering { actor: a, new: None, retain: None }).unwrap();
+    }
+    w.tell();
+    for (i, with) in [(2, 0), (3, 1), (4, 0)] {
+        w.sides(i, with);
+    }
+    w.tell();
+    let a = w.writes(2, "t", "by two").unwrap();
+    w.writes(3, "t", "by three").unwrap();
+    w.tell();
+    assert!(!w.hears(1, &a), "removed from M on node 2's side");
+    assert!(w.hears(4, &a));
+    assert_eq!(w.reads(4, "t"), w.reads(2, "t"));
+}
