@@ -24,12 +24,12 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 | engine `rotation/`, `flows/`, `sides.rs`, `apply/keys.rs`, `engine/secrets.rs`, `engine/held.rs` | 7,800 | keys, role flows, forks | the rethink's |
 | engine `local_peer.rs`, `testing.rs`, `explain.rs` | 2,400 | test harness and debug text in product code | |
 | sync | 19,900 | ciphertext, peers, one step | reaches the engine by 205 `Engine` methods, 133 of them the facade's **m**; gives it about 35 commands, 5 pushed facts (`set_found`, `set_kept_at_readers`, `passes_in_flight`...) and drains 3 lists (`take_relays`, `take_refetch`, `take_wanted`) though the notes say it drains none **m** |
-| store | 5,100 | encrypted units, tables, overlay | also holds three tables only sync uses (node log, per-peer records, `changed_at`: 790 lines, 1,114 with comments), which bring its osis-blob dependency **m** |
+| store | 5,100 | encrypted units, tables, overlay | also holds three tables only sync uses (node log, per-peer records, `changed_at`: 790 lines, 1,114 with comments) **m** (Rejected, below) |
 | base | 6,500 | values, CBOR, ids; and the memo system (2,700) | |
 
 ## The shared systems
 - **Memo** (`Memo`, `Cutoff`, `Effects`, `Verdicts`): fits. Engine and sync name them at about 175 places **m** and little goes round it: 30 `unrecorded` reads and 25 whole-container reads in the engine **m**. Three hand-kept edges are left:
-  - *Bare `Stamps` beside a plain map*: 37 fields, 127 hand `wrote` calls; `opens/mod.rs` has 44 of them, `engine/held.rs` 30 **m**. A write without its `wrote` is a stale verdict. `Stamped` and `StampedSet` already exist.
+  - *Bare `Stamps` fields*: 32 outside container code, counted by file and only falling (tools/policy.py `bare_stamps`). The ones at risk of a write nobody stamps sit beside a plain map: `opens/mod.rs` (9) and `engine/held.rs` (10), both the rethink's. At least six others are pure feeds (`store/memory.rs` `fed`, `shreds`, `anew`, `syncs`, `unnamed`; `streams/known.rs`), where no value is kept beside them.
   - *Followed keys dropped by hand*: 51 `unfollow` calls **m**. A `Verdicts` table bound to a feed needs none; `Cutoff` rows and plain `Effects` do.
   - *The transaction's end*: about 40 settle calls placed by hand in 150 lines, with 11 lists cleared by hand between them **m** (issues/verdict-remnants.md, One driver).
 - **Store rows**: one system for facts held whole in memory (`engine/facts.rs`; notes/engine-store.md, Local records). Still written by hand: the keys tables (`k/`, `ou/`, `cs/`, `b/`, `T/`, `K/`, `cl/`, `bs/`, `g/`), which the rethink replaces; the gone list (`v/`: a row holds an aspect's whole list, since one entry may name more counters than a key holds); schemas (`d/`: one parse shared by a schema's AKs); and records with no copy in memory (`c/`, `t/`, `w/`, `p/`, `pn/`, `z/`, `pi/`). The `node/*` tables are written from memory the same way, by a list in `engine/index.rs`; most are the keys'.
@@ -38,17 +38,17 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 - **Test harnesses**: notes/test-design.md owns the plan (one world harness in place of `LocalPeer` and the sync `World`). Nothing to add but item 6.
 
 ## Proposals, by value for cost
-**2. Split `Core` by owner and lifetime.** *Do now. Two or three sessions.*
-Five parts in place of one: facts (each index declared by the module that writes it, writes private to it, as the stored facts already are: `Facts` takes a token only its owner can make), derived values (each memo beside its function), the transaction's work (one struct made at the start, marked and cut back by one rule), test faults (one struct, test builds only), and two groups named for what the rethink replaces (keys and roles; what a unit carries). Deletes `rollback_classes` (198 lines), the 11 hand clears, most of `CoreMark`; net about −300 **g**. The point is not lines: a module's facts become readable in its own file, the compiler holds the ownership that 72 indexes already have, and the rethink replaces two structs, not fields scattered through 141. Risk: wide mechanical churn, so it conflicts with any other engine work in flight; do it in a quiet week, a part per commit. Depends on nothing.
+**2. Split `Core` by owner and lifetime.** *After `content-build` (issues/content-rules.md), which works in the same retention files. Two sessions, a part per commit.*
+- *The transaction's work*, first: one `Work` value for the 17 per-transaction fields (`written`, `wrote_on`, `commits_named`, `killed`, `to_date`, `gone_dirty`...), its lists persistent (`imbl`), so a mark is a clone and a rollback puts it back whole. Then their lines in `CoreMark`, `mark`, `moved_since`, `rollback_to` and `rollback_classes` go, and 9 of the end's 11 hand clears (each list is taken by the step that acts on it; `learned_due` and the five dating lists are still cleared each round). Reset it when a transaction succeeds, not when one begins: a load notes work the first transaction does. `took` and `refetch` outlive a transaction and stay apart.
+- *Facts*: the other indexes written from one module take an owner's token, as `Facts` does.
+- *Derived values* each beside its function; *test faults* in one struct, test builds only; two groups named for what the rethink replaces (keys and roles; what a unit carries).
+- Deletes `rollback_classes` (198 lines); net about −300 **g**. The point is not lines: the compiler holds the ownership 72 indexes already have.
 
-**3. Engine directories named for the model.** *Do now. One session.*
-`sync/units.rs`, `set.rs`, `rows.rs` become `closure/` (the model's node closure, which the engine's own end needs); the rest of `sync/` with `per_unit/` and `evidence/` is "what a unit carries"; `sync/held.rs`, `missing.rs`, `redeliver.rs`, `stranded.rs`, `dial.rs` are waits on peers. Moves only, no line changes inside the keys-shaped files. Net 0. Risk: merge conflicts alone.
+**3. Engine directories named for the model.** *After `content-build`. One session.*
+`sync/units.rs`, `set.rs`, `rows.rs` become `closure/`; `sync/held.rs`, `missing.rs`, `redeliver.rs`, `stranded.rs` become `waits/`; the rest of `sync/` and `evidence/` join `per_unit/`, but for the facade (`sync/mod.rs`) and what a connection proves and dials (`proofs.rs`, `dial.rs`). Moves only. Outside these directories it changes import lines, 15 of them in six retention files. Net 0.
 
-**4. Sync's tables leave osis-store.** *Do now. One session.*
-The node log, per-peer records and `changed_at` move to osis-sync; the store is then the mechanism its doc describes and needs osis-blob only for the ciphertext door's `Unit`. Net 0 to −200 **g**. Risk low: they are `impl Transaction` blocks using catalog rows, so the store must offer catalog rows publicly.
-
-**5. No bare `Stamps` outside container code.** *Do now. Half a session.*
-A policy check with an allowlist of today's 37 fields that only shrinks. `opens` and `held::Timelines` convert when the rethink rewrites them, not before. Then bind `Cutoff` and `Effects` key sets to a feed as `Verdicts` does, so the 51 `unfollow` calls go (one session, −100 **g**).
+**5. Followed keys bound to a feed.** *Any time. One session.*
+`Cutoff` and `Effects` key sets bound to a feed as `Verdicts` is, in osis-base, so the 51 `unfollow` calls go (−100 **g**).
 
 **6. Test support out of product code.** *With notes/test-design.md step 3.*
 `LocalPeer` (1,303 lines, a second copy of how sync delivers), 23 fault fields, at least 83 functions only tests name (about 900 lines) **m**, 96 `doc(hidden)` items. As the world harness takes over, these go or move under `cfg(test)`: about −2,000 implementation lines **g**.
@@ -59,6 +59,7 @@ Its width (205 methods) is the keys design's, not the crate layout's: claims, ce
 **8. One driver for the end's tables.** *When a table is next added or removed (the rethink will).* As issues/verdict-remnants.md says; item 2 makes it smaller. Risk is real: destructive acts (a drop before the addendum that vouches) depend on the order, so each table's stratum must be declared and checked first.
 
 ## Rejected
+- **Sync's tables out of osis-store** (the node log, per-peer records, `changed_at`). The claim that they bring the osis-blob dependency is wrong: the ciphertext door names `Unit` too. Moving them needs the store's raw catalog rows public, the log's mark of having drawn an incarnation still in the pager, and 43 methods declared again in traits, as another crate cannot add methods to `Transaction`: more code and a wider store for a tidier crate list.
 - **Merge engine and sync.** Removes the facade's `pub` and nothing else; loses the compiler's word that sync holds no plaintext.
 - **Split the engine into crates by layer now** (a facts crate under a rules crate). The right end state, but today `engine/mod.rs` alone names upper modules 160 times **m**; cutting first means a facade as wide as sync's. Look again after item 2.
 - **A crate for memo, a crate for paged states.** Both are already clean modules; a crate buys build time only.

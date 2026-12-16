@@ -7,7 +7,8 @@ core/base/testenv-known.txt lists exactly the `OSIS_*` variables the sources nam
 fork queries stay in their places (`fork_types`), no test binds the real LAN port or announces on the
 real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
 test-only (`test_copies`), hooks committing past the writer's rules stay test-only (`hostile_hooks`), only the engine's `apply::checked` vouches for checked delta bytes
-(`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), a pending
+(`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), no new field keeps
+stamps beside a plain value (`bare_stamps`), a pending
 copy leaves the store and `Core::brought` moves only at their chokepoints (`pending_removals`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
 tools/test_cost.txt's lines are well formed, at least its floor and name workspace packages (`test_cost`), an
@@ -404,6 +405,35 @@ def kept_verdicts():
         n = len(FROM_KEPT.findall(code_of(os.path.join(ROOT, rel))))
         if n != want:
             yield f"{rel}: {n} Signed::from_kept uses, want {want}"
+
+# notes/engine.md (Derived values): a write nobody stamps leaves every verdict that read it stale. A
+# container stamps its own writes (`JMap`, `Stamped`, `StampedSet`, `Facts`); a `Stamps` field beside
+# a plain one relies on each writer calling `wrote`. These are the ones left, by file: the count
+# only falls (issues/core-structure.md, Memo).
+BARE_STAMPS = re.compile(r"^\s+(?:pub(?:\([a-z]+\))? )?\w+: (?:(?:osis_base::)?memo::)?Stamps,", re.M)
+BARE_STAMPS_LEFT = {
+    "core/engine/src/engine/held.rs": 10,
+    "core/engine/src/engine/mod.rs": 1,
+    "core/engine/src/engine/tree_refs.rs": 1,
+    "core/engine/src/engine/view.rs": 1,
+    "core/engine/src/evidence/mod.rs": 1,
+    "core/sync/src/opens/mod.rs": 9,
+    "core/sync/src/store/memory.rs": 6,
+    "core/sync/src/streams/known.rs": 1,
+    "core/sync/src/streams/pull.rs": 1,
+    "core/sync/src/streams/want.rs": 1,
+}
+STAMP_CONTAINERS = ("core/base/src/", "core/store/src/", "core/engine/src/engine/maps.rs", "core/engine/src/engine/commits.rs")
+
+def bare_stamps():
+    for path, rel in walk(CODE_TOPS, ".rs"):
+        if rel.startswith(STAMP_CONTAINERS):
+            continue
+        n, want = len(BARE_STAMPS.findall(code_of(path))), BARE_STAMPS_LEFT.get(rel, 0)
+        if n > want:
+            yield f"{rel}: {n} bare `Stamps` fields, at most {want}: keep the value in a container that stamps its writes (`Stamped`, `JMap`)"
+        elif n < want:
+            yield f"{rel}: {n} bare `Stamps` fields, {want} allowed: lower its line in tools/policy.py (bare_stamps)"
 
 # notes/sync-test-harness.md (Determinism): a world replays from its seed, so sync's order never comes
 # from a hash seed. Sync's product code keeps no hashed collection (BTreeMap/BTreeSet).
@@ -812,7 +842,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):
