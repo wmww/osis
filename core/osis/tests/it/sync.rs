@@ -338,7 +338,7 @@ fn an_ended_links_joiner_stays_until_removed() {
     a.end_link(id).unwrap();
     // the joiner: b's node thing, as it named (spec/links.md §2 Redeem)
     let joiner = b.node();
-    let joined = |a: &Osis| a.holders(t).unwrap().into_iter().any(|h| h.thing == joiner);
+    let joined = |a: &Osis| a.actors(t).unwrap().into_iter().any(|h| h.actor == joiner);
     assert!(joined(&a), "the joiner keeps its role");
     a.set_role(t, joiner, None, osis::SetRoleOpts::default()).unwrap();
     assert!(!joined(&a), "removed");
@@ -386,7 +386,7 @@ fn a_redeem_returns_once_joined() {
 // public holds read at most, and removing its grant makes the thing private again.
 #[test]
 fn the_publics_grant_round_trip() {
-    use osis::{GrantOpts, HolderKind, Tid};
+    use osis::{GrantOpts, ActorKind, Tid};
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 48, &c);
@@ -402,20 +402,25 @@ fn the_publics_grant_round_trip() {
     assert!(matches!(a.grant(t, Tid::PUBLIC, Role::Write, GrantOpts::default()), Err(Error::Invalid(_))), "read at most");
     assert!(matches!(a.grant(t, Tid::PUBLIC, Role::Read, GrantOpts { may_grant: true, ..GrantOpts::default() }), Err(Error::Invalid(_))));
     a.grant(t, Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
-    assert!(a.holders(t).unwrap().iter().any(|h| h.thing == Tid::PUBLIC && h.kind == HolderKind::Public && h.role == Role::Read));
+    assert!(a.actors(t).unwrap().iter().any(|h| h.actor == Tid::PUBLIC && h.kind == ActorKind::Public && h.role == Role::Read));
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "every party reads it");
     let link = a.locator(t).unwrap();
     assert_eq!(link.target().unwrap(), t);
     assert_eq!(drive(&net, b.redeem(&link, b.node())).unwrap(), t);
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "a stranger reads it by the link");
     a.set_role(t, Tid::PUBLIC, None, osis::SetRoleOpts::default()).unwrap();
-    assert!(!a.grants(t).unwrap().contains_key(&Tid::PUBLIC));
+    assert!(!a.grants(t).unwrap().contains_key(&osis::Actor::PUBLIC));
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
+}
+
+/// `db` grants the node `to`, a stranger, `role` on `t` (`internals::introduced`).
+fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
+    osis::internals::introduced(to, to.node(), db, || db.grant(t, to.node(), role, Default::default())).unwrap().unwrap();
 }
 
 // spec/links.md §5 Redeeming a locator: the joiner's strong is written once this node reaches the
 // target, also where it reached it before the redeem. B reads S by a locator; H, a holder on S's
-// roster, is followed there as a stub, and B learns its own read on H with it; redeeming H's
+// roster, is followed there, and B learns its own read on H with it; redeeming H's
 // locator then makes B's node thing hold H.
 #[test]
 fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
@@ -430,9 +435,8 @@ fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
     let h = w.create_actor(a.node()).unwrap();
     w.hold(a.node(), h).unwrap();
     w.commit().unwrap();
-    let keys = b.keys(b.node()).unwrap();
     for t in [s, h] {
-        a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
+        grant_stranger(&a, t, &b, Role::Read);
     }
     a.grant(s, h, Role::Read, GrantOpts::default()).unwrap();
     let root = b.node();
@@ -450,7 +454,7 @@ fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
 // went with its removal, so T is outside its node closure until it learns its grant again.
 #[test]
 fn a_reader_removed_and_granted_again_redeems_a_locator() {
-    use osis::{GrantOpts, SetRoleOpts};
+    use osis::SetRoleOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 54, &c);
@@ -463,8 +467,7 @@ fn a_reader_removed_and_granted_again_redeems_a_locator() {
     w.at(t, osis::core::NAME).set(&"v".to_string()).unwrap();
     w.commit().unwrap();
     a.publish_dial_on(&[t]).unwrap();
-    let keys = b.keys(b.node()).unwrap();
-    a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
+    grant_stranger(&a, t, &b, Role::Read);
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
     net.run();
     let bn = b.node();
@@ -472,19 +475,18 @@ fn a_reader_removed_and_granted_again_redeems_a_locator() {
     a.set_role(t, b.node(), None, SetRoleOpts::default()).unwrap();
     net.run();
     assert_eq!(b.role_on(t).unwrap(), None, "removed");
-    a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
+    grant_stranger(&a, t, &b, Role::Read);
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
     net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap(), Some("v".to_string()));
 }
 
-// spec/permissions.md §2, spec/sync-judgement.md §2 Public key record, spec/links.md §2 Redeem: a holder's keys travel under the unit of each thing it holds
-// a role on, and a joiner holds a role on K. A stranger is no grantee (`UnknownKeys`); B redeeming A's link makes B's node a holder of K,
+// spec/permissions.md §2.4, spec/sync-judgement.md §2 Logs, spec/links.md §2 Redeem: an actor is known wherever a thing it holds a role on is
+// read, and a joiner holds a role on K. A stranger is no grantee (`UnknownThing`); B redeeming A's link makes B's node an actor of K,
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
-// role on and refuses a grant to it, whatever keys of B it still holds; keys shown by hand
-// (`grant_keys`) grant it.
+// role on and refuses a grant to it, until B joins by another link, which `wait_known` waits for.
 #[test]
-fn a_grant_needs_the_holders_current_keys() {
+fn a_grant_needs_an_actor_known_here() {
     use osis::{GrantOpts, SetRoleOpts};
     let c = clock();
     let net = ManualNet::new(c.clone());
@@ -499,7 +501,7 @@ fn a_grant_needs_the_holders_current_keys() {
     };
     let (p, t, u) = (held(&a), held(&a), held(&a));
     let bn = b.node();
-    assert!(matches!(a.grant(t, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. } | Error::UnknownKeys { .. })), "a stranger");
+    assert!(matches!(a.grant(t, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. })), "a stranger");
     let link = a.make_link(p, Role::Read, a.node(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
     net.run();
@@ -514,20 +516,27 @@ fn a_grant_needs_the_holders_current_keys() {
     net.run();
     a.set_role(t, bn, None, SetRoleOpts::default()).unwrap();
     net.run();
-    assert!(matches!(a.grant(u, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownKeys { .. })), "no current source of B's keys");
-    let keys = b.keys(bn).unwrap();
-    assert_eq!(a.grant_keys(u, &keys, Role::Read, GrantOpts::default()).unwrap(), bn, "keys shown by hand");
+    assert!(matches!(a.grant(u, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. })), "nothing tells A of B");
+    let known = std::cell::Cell::new(false);
+    let mut wait = std::pin::pin!(async { known.set(a.wait_known(bn).await.is_ok()) });
+    let poll = |w: std::pin::Pin<&mut _>| std::future::Future::poll(w, &mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
+    assert!(!poll(wait.as_mut()), "unknown yet");
+    let link = a.make_link(p, Role::Read, a.node(), LinkOpts::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
+    net.run();
+    assert!(poll(wait.as_mut()) && known.get());
+    a.grant(u, bn, Role::Read, GrantOpts::default()).unwrap();
 }
 
-// spec/sync-set.md §2 (Stubs): a holder on a held thing's roster is followed as a stub, not held;
-// status lists only what this node holds.
+// spec/sync-judgement.md §2 Logs: an actor on a held thing's roster is followed, not held; status lists
+// only what this node holds.
 #[test]
-fn status_lists_no_thing_followed_as_a_stub() {
+fn status_lists_no_actor_only_followed() {
     let (a, b, c) = crate::common::shared();
     let n = osis::internals::create(cfg(9, MemStore::new(), &c)).unwrap();
     crate::common::deliver(&n, &a);
     let g = crate::common::home(&a);
-    crate::common::grant_shown(&a, g, n.node(), Role::Write, Default::default()).unwrap();
+    a.grant(g, n.node(), Role::Write, Default::default()).unwrap();
     a.commit_with(|w| w.unhold(g, n.author())).unwrap();
     let listed: Vec<_> = a.status().unwrap().things.into_keys().collect();
     assert!(listed.contains(&g));

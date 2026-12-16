@@ -209,7 +209,7 @@ fn two_nodes_remote_watch() {
     let t = thing(&a);
     // b reads t
     deliver(&b, &a);
-    crate::common::grant_shown(&a, t, b.author(), Role::Read, Default::default()).unwrap();
+    a.grant(t, b.author(), Role::Read, Default::default()).unwrap();
     { let mut w = b.write(); w.hold(b.node(), t).unwrap(); w.commit().unwrap(); }
     crate::common::told(&a, &b, t);
     deliver(&a, &b);
@@ -245,12 +245,12 @@ fn an_until_passing_tells_a_roster_watcher() {
     deliver(&carol, &alice);
     let (g, h, k) = (thing(&alice), thing(&alice), thing(&alice));
     let until = |ms| osis::GrantOpts { until: Some(osis::Time(T0 + ms)), ..Default::default() };
-    crate::common::grant_shown(&alice, g, bob.author(), osis::Role::Read, until(60_000)).unwrap();
-    crate::common::grant_shown(&alice, k, bob.author(), osis::Role::Read, until(120_000)).unwrap();
+    alice.grant(g, bob.author(), osis::Role::Read, until(60_000)).unwrap();
+    alice.grant(k, bob.author(), osis::Role::Read, until(120_000)).unwrap();
     for t in [g, h, k] {
-        crate::common::grant_shown(&alice, t, carol.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
+        alice.grant(t, carol.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     }
-    crate::common::grant_shown(&alice, h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.grant(h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &carol);
     for t in [g, h, k] {
         { let mut w = carol.write(); w.hold(carol.node(), t).unwrap(); w.commit().unwrap(); }
@@ -268,7 +268,7 @@ fn an_until_passing_tells_a_roster_watcher() {
     carol.settle();
     let first: Vec<_> = rx.try_iter().collect();
     assert_eq!(first.len(), 3, "{first:?}");
-    assert!(first.iter().all(|(_, r)| r.contains_key(&bob.author())));
+    assert!(first.iter().all(|(_, r)| r.contains_key(&bob.author().into())));
     osis::internals::costs::take();
     net.advance(30_000);
     carol.settle();
@@ -280,7 +280,7 @@ fn an_until_passing_tells_a_roster_watcher() {
     let told: Vec<_> = rx.try_iter().collect();
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].0, g);
-    assert!(!told[0].1.contains_key(&bob.author()));
+    assert!(!told[0].1.contains_key(&bob.author().into()));
     assert_eq!(read(&osis::internals::costs::take()), 1, "the one roster the until ended");
     drop(subs.pop());
     net.advance(60_000);
@@ -772,10 +772,10 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     deliver(&bob, &alice);
     crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));
-    crate::common::grant_shown(&alice, grp, client, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
+    alice.grant(grp, client, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
-        crate::common::grant_shown(&alice, x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
+        alice.grant(x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
     }
     alice.set_actor(grp, true).unwrap();
     alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
@@ -786,7 +786,7 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     }
     deliver(&alice, &bob);
     let a = bob.acting_as(client);
-    assert!(a.grants(t).unwrap().contains_key(&grp), "the client reads t's roster through grp");
+    assert!(a.grants(t).unwrap().contains_key(&grp.into()), "the client reads t's roster through grp");
     let (atx, arx) = channel();
     let (ntx, nrx) = channel();
     let _s = (a.on_grants_change(t, move |_, g| atx.send(g.unwrap()).unwrap()).unwrap(), bob.on_grants_change(t, move |_, g| ntx.send(g.unwrap()).unwrap()).unwrap());

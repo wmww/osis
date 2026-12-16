@@ -134,10 +134,6 @@ pub struct Log {
     pub side_removed: BTreeMap<(Tid, usize), usize>,
     /// (forked thing, node): its role changed after the fork, on one side alone.
     pub fork_changed: BTreeSet<(Tid, usize)>,
-    /// (forked thing, read epoch): the side its rotator stood on when it rotated it, where the
-    /// rotator has switched sides since (`choose_side`); an epoch is its rotation's side's. The
-    /// epochs a node held when the thing forked are no side's (`None`).
-    pub rotated_on: BTreeMap<(Tid, osis::internals::crypto::Epoch), Option<usize>>,
     /// Nodes down through a fork (the driver's `Step::Fork`).
     pub forked_down: usize,
     /// (forked thing, node): the party whose side the node's user chooses when it holds the
@@ -265,8 +261,7 @@ impl World {
     /// Node `j` becomes a contact of node `i`: `i` shares read on its home with `j`, so `j` can
     /// dial `i` (the home names where `i` is dialed). Outside the log's roles.
     pub fn contact(&mut self, i: usize, j: usize) -> osis::Result<()> {
-        let keys = self.db(j).keys(self.party(j))?;
-        self.db(i).grant_keys(self.homes[i], &keys, Role::Read, GrantOpts::default())?;
+        self.granting(i, self.homes[i], j, Role::Read, GrantOpts::default())?;
         self.hand(i, self.homes[i], j)?;
         self.log.contacts.insert((i, j));
         Ok(())
@@ -430,12 +425,6 @@ impl World {
     /// Admins `a` and `b` of `t`, cut off, remove each other: neither has seen the other's
     /// removal, so `t` forks (spec/validity.md §5).
     pub fn fork(&mut self, t: Tid, a: usize, b: usize) -> osis::Result<()> {
-        for db in self.nodes.iter().filter_map(|n| n.db.as_ref()) {
-            let held: Vec<_> = osis::internals::with_engine(db, |x| x.epochs(&t).map(|v| v.read.epochs().map(|(e, _)| *e).collect()).unwrap_or_default());
-            for e in held {
-                self.log.rotated_on.insert((t, e), None);
-            }
-        }
         self.online(a, false);
         self.online(b, false);
         // a removal (or lowering) of the other party's that a party still reads as a reader: its
@@ -443,7 +432,7 @@ impl World {
         // the other party it has not received neither, so its side drops that too (`dropped`)
         let mut drops = Vec::new();
         for (p, q) in [(a, b), (b, a)] {
-            let holders: BTreeSet<Tid> = self.db(p).holders(t)?.into_iter().filter(|h| h.role >= Role::Read).map(|h| h.thing).collect();
+            let holders: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
             let unheard: BTreeSet<usize> = self.log.removed.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
             let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q)).collect();
             // read off the party's own roster: one the log has it receiving cannot be void or unseen
@@ -451,12 +440,11 @@ impl World {
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
             let heard = self.log.heard.get(&p);
             assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no holders");
-            // a reader on the party's side whose keys it lacks (a grant received without its
-            // carried keyset) its rotation leaves out, to be re-sealed once they come (spec/keys.md
-            // §12 Seal); on its side only it holds that epoch, so the reader may stay stranded
+            // a reader on the party's side whose keys it lacks its rotation boxes nothing, until a
+            // re-seal (spec/keys.md §6); on its side only it holds that key, so the reader may stay stranded
             // by its rotation until the party is back
             for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
-                if self.db(p).keys(self.party(j)).is_err() {
+                if !osis::internals::with_engine(self.db(p), |e| e.grantable(&self.party(j))) {
                     let by = osis::internals::core_types::StrandedBy { party: osis::Weak(self.party(p)), did: osis::internals::core_types::StrandAct::LeftOut };
                     self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && !x.by.is_empty() && x.by.iter().all(|b| *b == by)));
                 }
@@ -507,29 +495,20 @@ impl World {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
         forks.into_iter().find_map(|f| {
-            let osis::Fork { target, author, holder, side, .. } = f;
+            let osis::Fork { target, author, removed, side, .. } = f;
             let side = side?;
-            (target == t && [(pa, pb), (pb, pa)].contains(&(author, holder))).then(|| if (side == osis::core::ForkSide::Author) == (author == pa) { a } else { b })
+            (target == t && [(pa, pb), (pb, pa)].iter().any(|(x, y)| *x == author && removed == *y)).then(|| if (side == osis::core::ForkSide::Author) == (author == pa) { a } else { b })
         })
     }
 
     /// Node `j` takes fork party `side`'s side of `t`'s fork (`choose_side`) and re-reads.
     pub fn choose_side(&mut self, j: usize, t: Tid, side: usize) {
         let (a, b) = self.log.forks[&t];
-        if let Some(&old) = self.log.sides[&t].get(&j).filter(|s| **s != side) {
-            let me = self.party(j);
-            let mine: Vec<_> = osis::internals::with_engine(self.db(j), |x| {
-                x.epochs(&t).map(|v| v.read.epochs().filter(|(_, info)| info.rotations.keys().any(|c| x.header(c).is_some_and(|h| h.author == me))).map(|(e, _)| *e).collect()).unwrap_or_default()
-            });
-            for e in mine {
-                self.log.rotated_on.entry((t, e)).or_insert(Some(old));
-            }
-        }
         let (forks, _) = self.db(j).forks().unwrap();
         for f in forks {
             let osis::Fork { target, author, .. } = f.clone();
             if target == t {
-                let by = if author == self.party(side) { osis::core::ForkSide::Author } else { osis::core::ForkSide::Holder };
+                let by = if author == self.party(side) { osis::core::ForkSide::Author } else { osis::core::ForkSide::Removed };
                 self.db(j).choose_side(f.id, by).unwrap();
             }
         }
@@ -679,12 +658,16 @@ impl World {
         self.hand(i, t, j)
     }
 
-    /// Node `i` grants node `j` `role` on `t` with `o`, sealing to `j`'s keys as `j` shows them:
-    /// no peer needed. The log takes the role once the grant returns: a locator `j` fails to
+    /// `grant`'s call, node `i` knowing node `j` as a stranger `j` is introduced.
+    pub fn granting(&self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
+        let j_ = self.party(j);
+        osis::internals::introduced(self.db(j), j_, self.db(i), || self.db(i).grant(t, j_, role, o))?
+    }
+
+    /// Node `i` grants node `j` `role` on `t` with `o`: no peer needed. The log takes the role once the grant returns: a locator `j` fails to
     /// redeem leaves it granted.
     pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
-        let keys = self.db(j).keys(self.party(j))?;
-        self.db(i).grant_keys(t, &keys, role, o)?;
+        self.granting(i, t, j, role, o)?;
         self.given(i, t, j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
@@ -814,21 +797,8 @@ impl World {
                 for (s, st) in status.iter().filter(|(s, _)| s.tid == t) {
                     let _ = writeln!(out, "    {s:?}: {st:?}");
                 }
-                let Some(v) = e.epochs(&t) else { continue };
-                for role in [Role::Read, Role::Write, Role::Sync, Role::Admin] {
-                    let r = v.role(role);
-                    let current = r.current();
-                    for (x, info) in r.epochs() {
-                        let secret = match (info.secret.is_some(), r.is_reading_only(x)) {
-                            (false, _) => "no secret",
-                            (true, true) => "reading-only",
-                            (true, false) => "secret held",
-                        };
-                        let est = if r.is_established(x) { "established" } else { "not established" };
-                        let cur = if current.contains(x) { ", current" } else { "" };
-                        let _ = writeln!(out, "    {role:?} {}.{}: {est}{cur}, {secret}", x.n(), osis::internals::base::hex::encode(&x.nonce()[..3]));
-                    }
-                }
+                let (current, opens, due, missing) = e.keys_stand(&t);
+                let _ = writeln!(out, "    opens {opens} of {current} current keys, {}{missing} boxes to add", if due { "owes a rotation, " } else { "" });
             }
             out
         })
@@ -837,8 +807,7 @@ impl World {
     /// The read secrets of `t` node `i` holds now, current or not, which open content (not its
     /// roles secrets, which open role entries: a test-only probe of state).
     pub fn read_secrets(&self, i: usize, t: Tid) -> Vec<osis::internals::Secret32> {
-        let e = osis::internals::with_engine(self.db(i), |e| e.epochs(&t));
-        e.map(|e| e.role(Role::Read).held_newest_first().into_iter().map(|(_, x)| x.secret().clone()).collect()).unwrap_or_default()
+        osis::internals::with_engine(self.db(i), |e| e.secrets_held(&t)).reads
     }
 
     /// The entries node `i` holds under `t`'s units (its own, and its blind stores' bag), and of
@@ -961,7 +930,6 @@ fn a_copied_node_holds_its_store() {
 
 /// The units a message names (`World::hold`), `None` for a kind naming none.
 fn units_of(m: &osis::internals::proto::Msg) -> Option<Vec<osis::internals::blob::UnitName>> {
-    use osis::internals::engine::sync::Unit;
     use osis::internals::proto::Msg;
     Some(match m {
         Msg::Stream(x) => x.events.iter().map(|e| e.0).collect(),
@@ -970,7 +938,7 @@ fn units_of(m: &osis::internals::proto::Msg) -> Option<Vec<osis::internals::blob
         Msg::Fetch { ids, .. } => ids.iter().map(|x| x.0).collect(),
         Msg::Want { ids, .. } => ids.iter().map(|x| x.0).collect(),
         Msg::Delete { unit, .. } => vec![*unit],
-        Msg::Units { tid, units, .. } => units.iter().map(|u| u.0).chain([Unit::thing(*tid).name()]).collect(),
+        Msg::Units { units, .. } => units.iter().map(|u| u.unit).collect(),
         _ => return None,
     })
 }
