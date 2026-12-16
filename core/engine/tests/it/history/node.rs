@@ -44,6 +44,16 @@ pub struct Node<'a> {
     source: Vec<Package>,
     keeps_every_body: bool,
     fell: Fell,
+    /// What an app listening to it last read (`listens`), and the events since.
+    read: Option<Read>,
+}
+
+/// What an app may listen to: the value of each aspect, what each listed part reads, who refers to each thing.
+#[derive(Default)]
+struct Read {
+    values: BTreeMap<(Tid, Ak), String>,
+    parts: BTreeMap<(Tid, Ak, CommitId), String>,
+    links: BTreeMap<(Tid, Ak), String>,
 }
 
 /// The things an ephemeral part fell on at a node, as sync follows them.
@@ -101,12 +111,19 @@ impl Played {
     fn gone(&self, whole: &mut Node, at: Time) -> Vec<(String, Vec<u8>)> {
         let shown = whole.shown();
         let replaced = |n: &Named| !shown.get(&format!("{} {} read", self.name(&n.on.0), n.on.1.as_str())).is_some_and(|x| self.values.iter().any(|(v, m)| m.commit == n.commit && x.contains(&format!("{v:?}"))));
+        // a write that ends sooner replaces nothing (spec/crdt.md §4.8 When)
+        let end = |n: &Named| n.expires.map_or(u64::MAX, |t| t.0);
+        let place = |n: &Named| self.made.iter().position(|x| x.pack.id == n.commit);
+        let outlasted = |n: &Named| {
+            let mut later = self.values.values().filter(|m| m.on == n.on && place(m) > place(n)).peekable();
+            later.peek().is_none() || later.any(|m| end(m) >= end(n))
+        };
         let undone = |v: &str| self.made.iter().any(|x| self.undos.contains(&x.pack.id) && contains(&x.pack.bytes, &osis_base::encode(&s(v))));
         let stands = |whole: &Node, c: &CommitId| {
             let e = &whole.peer.engine;
             e.header(c).is_some_and(|h| h.aspects.iter().all(|a| e.body_valid(c, &a.tid, &a.ak) == Some(true)))
         };
-        let ended = self.values.iter().filter(|(_, n)| !whole.peer.engine.closure_holds(&n.on.0) || n.expires.is_some_and(|t| t <= at) || n.purges.iter().any(|c| stands(whole, c)) || n.on_replace && !n.on.1.signal() && replaced(n));
+        let ended = self.values.iter().filter(|(_, n)| !whole.peer.engine.closure_holds(&n.on.0) || n.expires.is_some_and(|t| t <= at) || n.purges.iter().any(|c| stands(whole, c)) || n.on_replace && !n.on.1.signal() && replaced(n) && outlasted(n));
         ended.filter(|(v, _)| !undone(v)).map(|(v, n)| (v.clone(), n.bytes(v))).collect()
     }
 
@@ -208,7 +225,7 @@ impl<'a> Node<'a> {
     fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
         let peer = of.reader.borrow_mut().copy().unwrap();
         record(&peer);
-        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false }
+        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false, read: None }
     }
 
     /// A node that came by the history `way`; `None` where that is no different from another.
@@ -220,6 +237,9 @@ impl<'a> Node<'a> {
         let h_now = h.now;
         match way {
             Way::Live | Way::Restarted => {
+                if way == Way::Live {
+                    n.listen();
+                }
                 for &i in &order {
                     n.peer.clock.set(h.made[i].at);
                     n.due();
@@ -232,9 +252,11 @@ impl<'a> Node<'a> {
                         (0..=i).filter(|j| is_ephemeral(&h.made[*j].pack)).for_each(|j| n.give(&[j]));
                     }
                     n.settle();
+                    n.listens();
                 }
                 n.peer.clock.set(h.now);
                 n.settle();
+                n.listens();
                 return Some(n);
             }
             Way::Writer => {
@@ -264,7 +286,13 @@ impl<'a> Node<'a> {
                     return None;
                 }
                 n.source.extend(late);
-                order = (0..n.source.len()).collect();
+                n.peer.clock.set(h.now);
+                n.listen();
+                for i in 0..n.source.len() {
+                    n.give(&[i]);
+                    n.listens();
+                }
+                order.clear();
             }
             Way::Junk => {
                 n.peer.clock.set(h.now);
@@ -318,6 +346,67 @@ impl<'a> Node<'a> {
         n.give(&order);
         n.settle();
         Some(n)
+    }
+
+    /// The value, listed parts and backlinks of everything the history writes.
+    fn reads(&mut self) -> Read {
+        let e = &mut self.peer.engine;
+        let on: Vec<(Tid, Ak)> = self.of.things.values().flat_map(|t| [REGISTER, TAG_SET, ITEMS, LINES, BOOK, WORDS, SIGNAL, STATUS, STREAM, NOTICE, "holds.0"].map(|a| (*t, ak(a)))).collect();
+        let mut out = Read::default();
+        for (t, a) in on {
+            out.values.extend(e.get(&t, &a).unwrap().map(|v| ((t, a.clone()), format!("{v:?}"))));
+            for p in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
+                let row = e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap();
+                for r in row.iter().flat_map(|r| &r.parts).filter(|r| r.tid == t && r.ak == a) {
+                    out.parts.insert((t, a.clone(), p.id), format!("{:?} {}", r.body, r.valid));
+                }
+            }
+        }
+        for t in self.of.things.values() {
+            for r in e.references_to(t).unwrap() {
+                out.links.entry((*t, r.ak.clone())).or_default().push_str(&format!("{:?} {:?} ", r.source, r.kind));
+            }
+        }
+        out
+    }
+
+    fn listen(&mut self) {
+        self.peer.engine.listen_commits(std::sync::Arc::new(|_| true));
+        self.peer.engine.watch_references();
+        self.peer.drain_events();
+        self.read = Some(self.reads());
+    }
+
+    /// Whoever listens was told of all that reads otherwise since the last time: each value, each listed part
+    /// (one that came, went, or turned), each backlink. Telling more is allowed.
+    fn listens(&mut self) {
+        let Some(was) = self.read.take() else { return };
+        let now = self.reads();
+        let (mut values, mut parts, mut links) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        for e in self.peer.drain_events() {
+            match e {
+                Event::Applied { changed, .. } | Event::Changed { changed, .. } | Event::Ephemeral { changed, .. } => values.extend(changed),
+                Event::Commits(x) => parts.extend(x.iter().map(|c| (c.tid, c.ak.clone(), c.id))),
+                Event::References(x) => links.extend(x.iter().cloned()),
+                _ => {}
+            }
+        }
+        fn untold<K: Ord + Clone>(was: &BTreeMap<K, String>, now: &BTreeMap<K, String>, told: &BTreeSet<K>) -> Vec<K> {
+            was.keys().chain(now.keys()).filter(|k| was.get(k) != now.get(k) && !told.contains(k)).cloned().collect()
+        }
+        let name = |t: &Tid| self.of.name(t);
+        if let Some((t, a)) = untold(&was.values, &now.values, &values).pop() {
+            panic!("no listener is told that {} {} reads {:?}, and not {:?}", name(&t), a.as_str(), now.values.get(&(t, a.clone())), was.values.get(&(t, a.clone())));
+        }
+        // one not held leaves untold (issues/a-part-not-held-leaves-untold.md)
+        let bare = |k: &(Tid, Ak, CommitId)| !now.parts.contains_key(k) && was.parts.get(k).is_some_and(|x| x.starts_with("NotFetched") || x.starts_with("Purged"));
+        if let Some(k) = untold(&was.parts, &now.parts, &parts).into_iter().find(|k| !bare(k)) {
+            panic!("no listener is told that a part on {} {} reads {:?}, and not {:?}", name(&k.0), k.1.as_str(), now.parts.get(&k), was.parts.get(&k));
+        }
+        if let Some(k) = untold(&was.links, &now.links, &links).pop() {
+            panic!("no listener is told that {} is referred to on {} by {:?}, and not {:?}", name(&k.0), k.1.as_str(), now.links.get(&k), was.links.get(&k));
+        }
+        self.read = Some(now);
     }
 
     /// The history's commits as this node gives them on: without what it dropped, one that waits as
@@ -454,7 +543,8 @@ impl<'a> Node<'a> {
                         PartBody::Purged(by) => format!("purged by {}", named(by)),
                         x => format!("{x:?}"),
                     };
-                    listed.push(format!("{}: {body}", named(&p.id)));
+                    let version = r.version.map_or_else(String::new, |v| format!(" as {}", named(&v.id)));
+                    listed.push(format!("{}{version}: {body}", named(&p.id)));
                 }
             }
             if !listed.is_empty() {
@@ -575,6 +665,14 @@ impl<'a> Node<'a> {
     pub fn lists(&mut self, v: &str) -> bool {
         let shown = self.shown();
         shown.iter().any(|(k, x)| k.ends_with(" history") && x.contains(&format!("{v:?}")))
+    }
+
+    /// What the signal of `THING` lists, oldest first, by the values it reads.
+    pub fn signals(&mut self) -> Vec<String> {
+        let on = [(self.thing(THING), ak(SIGNAL))];
+        let e = &mut self.peer.engine;
+        let rows = e.places(&on, CommitFrom::Oldest, usize::MAX).into_iter().filter_map(|p| e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap()).collect::<Vec<_>>();
+        rows.iter().flat_map(|r| &r.parts).filter_map(|p| if let PartBody::Held(Some(Value::Str(v))) = &p.body { Some(v.to_string()) } else { None }).collect()
     }
 
     /// Whether the app heard that the register of `THING` changed as writes turned valid or invalid.

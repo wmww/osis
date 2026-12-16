@@ -15,6 +15,7 @@
 mod ephemeral;
 mod erased;
 mod hostile;
+mod kept;
 mod needed;
 mod nested;
 mod node;
@@ -22,6 +23,7 @@ mod pairs;
 mod parts;
 mod removals;
 mod rules;
+mod signals;
 
 use crate::common::*;
 use osis_base::{Ak, CommitId, PurgeBy, Role, Strong, Tid, Time, Value};
@@ -134,6 +136,8 @@ struct Part {
     expires: Option<Option<u64>>,
     on_replace: Option<bool>,
     purge_by: Option<PurgeBy>,
+    /// The fire it is a version of.
+    replaces: Option<String>,
     bytes: Bytes,
 }
 
@@ -202,7 +206,7 @@ impl Who {
     }
 
     fn write(self, aspect: &'static str, name: Option<&str>, path: Vec<PathSeg>, op: Op) -> Step {
-        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, expires: None, on_replace: None, purge_by: None, bytes: Bytes::Good }]))
+        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, expires: None, on_replace: None, purge_by: None, replaces: None, bytes: Bytes::Good }]))
     }
 
     /// Sets the register: each value replaces the one before.
@@ -499,6 +503,11 @@ impl Step {
         self.says(|p| p.on_replace = Some(true))
     }
 
+    /// A version of the fire of `v`, read in its place.
+    pub fn in_place_of(self, v: &str) -> Step {
+        self.says(|p| p.replaces = Some(v.into()))
+    }
+
     pub fn purgeable_by(self, who: PurgeBy) -> Step {
         self.says(|p| p.purge_by = Some(who))
     }
@@ -737,6 +746,9 @@ impl Run {
                     if let Some(by) = p.purge_by {
                         m.purge_by(t, &a, by)?;
                     }
+                    if let Some(of) = &p.replaces {
+                        m.replaces(t, &a, self.p.values[of].commit)?;
+                    }
                     names.extend(p.name.clone().map(|n| (n, (t, a))));
                 }
                 if let Some(entry) = x.setting {
@@ -766,6 +778,11 @@ impl Run {
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), ..Default::default() })?;
+                if x.anyway {
+                    let made = e.commit_hostile(m)?;
+                    self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
+                    return Ok(made.is_some());
+                }
                 e.commit(m)?.is_some()
             }
             What::Purge(v) => {
