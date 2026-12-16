@@ -1,8 +1,7 @@
 //! The client port (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6,
 //! notes/client-port.md): the `osis` API over a sync connection. `serve`: a node answers the
 //! requests its connections carry, as itself for a main session or as a client's thing;
-//! `client`: a process uses a node it is a client of (a thin client, `Osis::connect`, or a
-//! node's sync unit source, `Osis::connect_node`); `codec`: the values both sides exchange.
+//! `client`: a thin client uses its node (`Osis::connect`); `codec`: the values both sides exchange.
 
 pub(crate) mod client;
 pub(crate) mod codec;
@@ -146,7 +145,7 @@ pub mod filter {
     pub const BACKLINKS: u64 = 7;
 }
 
-/// Ops of one write through another node (notes/client-port.md §2 Decoder limits): a write's
+/// Ops of one thin client's write (notes/client-port.md §2 Decoder limits): a write's
 /// cost at the node, which serves its clients one request at a time, is bounded by it.
 /// Restrictive (an app splits a larger write into several commits). At 0 nothing is written
 /// through a node; at infinity one client's write stalls every other client of the node for as

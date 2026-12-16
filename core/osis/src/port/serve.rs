@@ -320,33 +320,15 @@ fn call(db: &ReadOnly, conn: ConnId, max_reply: u64, method: u64, args: Vec<Valu
     reply(outcome)
 }
 
-/// A thing a row names: one this node reads at another node is no answer of its own (the port
-/// never waits on another node, notes/client-port.md §8): a main session's row is
-/// `Unsupported`; a client's thing reads it as unknown (`readable_by` denies it).
-fn here(h: &crate::Osis, t: Tid) -> Result<Tid> {
-    match h.source(t)? {
-        crate::sources::Source::Node(_) if h.acting.is_none() => Err(Error::Unsupported("a thing this node reads at another node: not through its port".into())),
-        _ => Ok(t),
-    }
-}
-
 /// What a client session asking for a row of the node's own state hears (spec/wire.md
 /// §11.2: code 11).
 fn main_only() -> Error {
     Error::Unsupported("not for a client's thing: the node's own state".into())
 }
 
-/// `here` for each of `things`.
-fn here_all(h: &crate::Osis, things: &[Tid]) -> Result<()> {
-    things.iter().try_for_each(|t| here(h, *t).map(drop))
-}
-
-/// Runs `f` on the thing `args` names (`here`), read as the session's thing.
+/// Runs `f` on the thing `args` names, read as the session's thing.
 fn thing<R: Form>(h: &crate::Osis, args: Value, f: impl FnOnce(&mut Reader<'_>, Tid) -> Result<R>) -> Result<Value> {
-    on(args, |(t,)| {
-        let t = here(h, t)?;
-        h.read_local(|r| f(r, t))
-    })
+    on(args, |(t,)| h.read_local(|r| f(r, t)))
 }
 
 /// Runs `f` on `args` decoded as its arguments; its result encoded.
@@ -360,10 +342,7 @@ fn on<A: Form, R: Form>(args: Value, f: impl FnOnce(A) -> Result<R>) -> Result<V
 fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value> {
     match method {
         method::WHOAMI => on(args, |()| Ok((h.author(), h.node(), h.settings_thing()?))),
-        method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| {
-            here(h, t)?;
-            Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))
-        }),
+        method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
         method::ASPECTS => thing(h, args, |r, t| r.aspects(t)),
         method::HAS_CONTENT => thing(h, args, |r, t| r.knows(t)),
         method::GRANTS => thing(h, args, |r, t| Ok(r.grants(t))),
@@ -371,10 +350,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::HOLDERS => thing(h, args, |r, t| Ok(crate::share::holders_in(r, t))),
         method::CREATED => thing(h, args, |r, t| Ok(r.created(t))),
         method::CHANGED => thing(h, args, |r, t| Ok(r.changed(t))),
-        method::UNDO_TARGET | method::REDO_TARGET => on(args, |(scope,): (crate::Scope,)| {
-            here_all(h, &Address::Writes(scope.clone()).things())?;
-            if method == method::UNDO_TARGET { h.undo_target(&scope) } else { h.redo_target(&scope) }
-        }),
+        method::UNDO_TARGET | method::REDO_TARGET => on(args, |(scope,): (crate::Scope,)| if method == method::UNDO_TARGET { h.undo_target(&scope) } else { h.redo_target(&scope) }),
         method::STATUS => on(args, |()| h.locked(|l| crate::syncing::status_in(l, h.acting))),
         method::NOW => on(args, |()| h.now()),
         // every Notify for what changed before this goes before its Reply
@@ -382,26 +358,20 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
             h.settle_here();
             Ok(())
         }),
-        method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| {
-            here_all(h, &a.things())?;
-            Ok(fitted(h.listing_here(&a, &q, limit)?, limit))
-        }),
-        method::LISTED_COMMIT => on(args, |(a, id): (Address, crate::CommitId)| {
-            here_all(h, &a.things())?;
-            h.commit_told_here(&a, id, None)
-        }),
+        method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(h.listing_here(&a, &q, limit)?, limit))),
+        method::LISTED_COMMIT => on(args, |(a, id): (Address, crate::CommitId)| h.commit_told_here(&a, id, None)),
         method::MAKE_LINK => on(args, |(t, role, admin, until, single_use): (Tid, crate::Role, Tid, Option<crate::Time>, bool)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,): (Tid,)| h.locator(t)),
-        method::BACKLINKS => on(args, |(t, q): (Tid, crate::BacklinkQuery)| h.backlinks(here(h, t)?, &q)),
-        method::HOLDS => on(args, |(holder, t): (Tid, Tid)| h.holds(here(h, holder)?, t)),
+        method::BACKLINKS => on(args, |(t, q): (Tid, crate::BacklinkQuery)| h.backlinks(t, &q)),
+        method::HOLDS => on(args, |(holder, t): (Tid, Tid)| h.holds(holder, t)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
         method::DROP_RETAINED_COPY => on(args, |(t,): (Tid,)| h.drop_retained_copy(t)),
-        method::GRANT => on(args, |(t, holder, role, o): (Tid, Tid, crate::Role, crate::GrantOpts)| h.grant(here(h, t)?, holder, role, o)),
-        method::SET_ROLE => on(args, |(t, holder, role, o): (Tid, Tid, Option<crate::Role>, crate::SetRoleOpts)| h.set_role(here(h, t)?, holder, role, o)),
-        method::LEAVE => on(args, |(holder, t, o): (Tid, Tid, crate::SetRoleOpts)| h.leave(holder, here(h, t)?, o)),
+        method::GRANT => on(args, |(t, holder, role, o): (Tid, Tid, crate::Role, crate::GrantOpts)| h.grant(t, holder, role, o)),
+        method::SET_ROLE => on(args, |(t, holder, role, o): (Tid, Tid, Option<crate::Role>, crate::SetRoleOpts)| h.set_role(t, holder, role, o)),
+        method::LEAVE => on(args, |(holder, t, o): (Tid, Tid, crate::SetRoleOpts)| h.leave(holder, t, o)),
         method::KEYS => on(args, |(t,): (Tid,)| h.keys(t)),
-        method::SET_ACTOR => on(args, |(t, actor): (Tid, bool)| h.set_actor(here(h, t)?, actor)),
-        method::GRANT_KEYS => on(args, |(t, k, role, o): (Tid, crate::Keys, crate::Role, crate::GrantOpts)| h.grant_keys(here(h, t)?, &k, role, o)),
+        method::SET_ACTOR => on(args, |(t, actor): (Tid, bool)| h.set_actor(t, actor)),
+        method::GRANT_KEYS => on(args, |(t, k, role, o): (Tid, crate::Keys, crate::Role, crate::GrantOpts)| h.grant_keys(t, &k, role, o)),
         method::LINKS => on(args, |()| h.links()),
         method::END_LINK => on(args, |(id,): (crate::LinkId,)| h.end_link(id)),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
@@ -713,13 +683,9 @@ fn run_write(h: &crate::Osis, method: u64, args: Vec<Value>) -> Result<Value> {
     match method {
         method::WRITE => {
             let w = crate::write::Write::from_wire(h, args)?;
-            here_all(h, &w.things())?;
             Ok(w.commit()?.to_wire())
         }
-        method::UNDO | method::REDO => on(Value::List(args), |(scope,): (crate::Scope,)| {
-            here_all(h, &Address::Writes(scope.clone()).things())?;
-            if method == method::UNDO { h.undo(&scope) } else { h.redo(&scope) }
-        }),
+        method::UNDO | method::REDO => on(Value::List(args), |(scope,): (crate::Scope,)| if method == method::UNDO { h.undo(&scope) } else { h.redo(&scope) }),
         _ => on(Value::List(args), |(c,): (crate::CommitId,)| h.revert(c)),
     }
 }
@@ -734,16 +700,9 @@ fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply
         Err(e) => return refuse(reply(outcome_of(&e))),
     };
     let h = handle(db, who);
-    let checked = match &w {
-        Watched::Value(t, ..) | Watched::Thing(t) | Watched::Grants(t) | Watched::Backlinks(t, _) => here(&h, *t).map(drop),
-        Watched::Commits(a) => here_all(&h, &a.things()),
-        Watched::Status => Ok(()),
-        // the node's own state (spec/wire.md §11.2: main only)
-        Watched::Wait(..) if who != Who::Main => Err(main_only()),
-        Watched::Wait(..) => Ok(()),
-    };
-    if let Err(e) = checked {
-        return refuse(reply(outcome_of(&e)));
+    // the node's own state (spec/wire.md §11.2: main only)
+    if who != Who::Main && matches!(w, Watched::Wait(..)) {
+        return refuse(reply(outcome_of(&main_only())));
     }
     if let Watched::Wait(m, args) = w {
         return start_wait(db, conn, id, &h, m, args, answer);

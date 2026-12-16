@@ -425,15 +425,14 @@ impl Osis {
     /// a client with a thing of its own. An `until` on the last admin whose grant has none is
     /// `LeavesNoAdmin` unless `GrantOpts::leave_adminless` says it is meant (`set_role`).
     pub fn grant(&self, target: Tid, holder: Tid, role: Role, opts: GrantOpts) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::GRANT, (target, holder, role, opts));
+        if !self.has_store() {
+            return self.forward(crate::port::method::GRANT, (target, holder, role, opts));
         }
         self.grant_checked(target, holder, role, opts, true)
     }
 
     /// `grant`, checking `holder`'s keys are current here unless `keys` is false (shown by hand).
     fn grant_checked(&self, target: Tid, holder: Tid, role: Role, opts: GrantOpts, keys: bool) -> Result<()> {
-        self.local_at(target, "grant")?;
         if !self.has_record(target) {
             return Err(Error::UnknownThing { tid: target });
         }
@@ -494,13 +493,11 @@ impl Osis {
     /// leaving) is `LeavesNoAdmin` unless `SetRoleOpts::leave_adminless` says it is meant: nobody
     /// can change the grants of such a thing again, nor delete it; its holders keep their roles.
     ///
-    /// `Unsupported` on a client with a thing of its own, and on a thing this node reads at another node: move it
-    /// back here first (`set_source`). A removal written to the copy here would never leave it.
+    /// `Unsupported` on a client with a thing of its own.
     pub fn set_role(&self, target: Tid, holder: Tid, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::SET_ROLE, (target, holder, role, o));
+        if !self.has_store() {
+            return self.forward(crate::port::method::SET_ROLE, (target, holder, role, o));
         }
-        self.local_at(target, "set_role")?;
         retain_only_on_removal(role, o)?;
         self.change_role(target, holder, role, o)
     }
@@ -572,10 +569,9 @@ impl Osis {
     /// own, for any `holder` but that thing. `LeavesNoAdmin` when `holder` is the last admin
     /// of `target` (`SetRoleOpts::leave_adminless` means it).
     pub fn leave(&self, holder: Tid, target: Tid, o: SetRoleOpts) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::LEAVE, (holder, target, o));
+        if !self.has_store() {
+            return self.forward(crate::port::method::LEAVE, (holder, target, o));
         }
-        self.local_at(target, "leave")?;
         let own = holder == self.author();
         // the flow below runs with the node's authority: a client ends only its own thing's role
         if self.acting.is_some() && !own {
@@ -627,8 +623,8 @@ impl Osis {
     /// with a thing of its own, those it reads). A copy reads as before, and nothing syncs or writes it.
     /// `drop_retained_copy` erases one.
     pub fn retained_copies(&self) -> Result<Vec<Tid>> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::RETAINED_COPIES, ());
+        if !self.has_store() {
+            return self.forward(crate::port::method::RETAINED_COPIES, ());
         }
         Ok(self.engine(|e| {
             let mut v = e.kept_copies();
@@ -642,8 +638,8 @@ impl Osis {
 
     /// Erases the retained copy of `thing`, and what only it retained: its disk space is this user's.
     pub fn drop_retained_copy(&self, thing: Tid) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::DROP_RETAINED_COPY, (thing,));
+        if !self.has_store() {
+            return self.forward(crate::port::method::DROP_RETAINED_COPY, (thing,));
         }
         self.engine(|e| e.forget_lost(osis_engine::rotation::LostScope::Kept(&[thing])))?;
         Ok(())
@@ -656,10 +652,9 @@ impl Osis {
     /// ends it (`links`, `end_link`). A person's links take their account, so each of its
     /// nodes sees and ends them.
     pub fn make_link(&self, target: Tid, role: Role, admin: Tid, opts: LinkOpts) -> Result<Link> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::MAKE_LINK, (target, role, admin, opts.until, opts.single_use));
+        if !self.has_store() {
+            return self.forward(crate::port::method::MAKE_LINK, (target, role, admin, opts.until, opts.single_use));
         }
-        self.local_at(target, "make_link")?;
         let peers = self.link_peers();
         let spec = flows::LinkSpec { target, role, until: opts.until.map(|t| osis_base::Time(t.0)), peers, single_use: opts.single_use };
         let (link, _, _) = self.engine(|e| e.create_link(&admin, &spec))?;
@@ -672,10 +667,9 @@ impl Osis {
     /// new node, a grantee told of its grant) at any node reading it. `Invalid` while `target`'s
     /// record is not held here.
     pub fn locator(&self, target: Tid) -> Result<Link> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::LOCATOR, (target,));
+        if !self.has_store() {
+            return self.forward(crate::port::method::LOCATOR, (target,));
         }
-        self.local_at(target, "locator")?;
         let peers = self.link_peers();
         let link = self.engine(|e| e.locator(&target, peers))?;
         let link = link.ok_or_else(|| Error::Invalid(format!("{target} is not held here")))?;
@@ -692,8 +686,8 @@ impl Osis {
     /// held: `t` is no actor known here (`Write::create_actor` mints one, `set_actor` makes one).
     /// `Unsupported` on a client with a thing of its own.
     pub fn keys(&self, t: Tid) -> Result<Keys> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::KEYS, (t,));
+        if !self.has_store() {
+            return self.forward(crate::port::method::KEYS, (t,));
         }
         let certs = self.engine(|e| e.holder_keys(&t))?;
         if certs.commits.is_empty() {
@@ -707,8 +701,8 @@ impl Osis {
     /// tid. `Invalid` when they hold no keys of it that this node judges valid. `Unsupported` on a
     /// client with a thing of its own.
     pub fn grant_keys(&self, target: Tid, keys: &Keys, role: Role, opts: GrantOpts) -> Result<Tid> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::GRANT_KEYS, (target, keys.clone(), role, opts));
+        if !self.has_store() {
+            return self.forward(crate::port::method::GRANT_KEYS, (target, keys.clone(), role, opts));
         }
         let t = keys.thing;
         // the keys and the grant naming their thing are judged together, once the call returns
@@ -733,10 +727,9 @@ impl Osis {
     /// it included. Needs admin on `t`. A node's own thing is minted one;
     /// `Write::create_actor` mints a thing as one.
     pub fn set_actor(&self, t: Tid, actor: bool) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::SET_ACTOR, (t, actor));
+        if !self.has_store() {
+            return self.forward(crate::port::method::SET_ACTOR, (t, actor));
         }
-        self.local_at(t, "set_actor")?;
         self.engine(|e| e.set_actor(&t, actor))?;
         Ok(())
     }
@@ -751,8 +744,8 @@ impl Osis {
     /// joins nothing: `joiner` holds the thing by its strong, written once the thing is
     /// found public or this node is found to hold a role on it.
     pub async fn redeem(&self, link: &Link, joiner: Tid) -> Result<Tid> {
-        if let Some(at) = self.process_at()? {
-            return self.remote_wait(&at, crate::port::method::REDEEM, (link.clone(), joiner))?.await;
+        if !self.has_store() {
+            return self.remote_wait(crate::port::method::REDEEM, (link.clone(), joiner))?.await;
         }
         self.redeeming(link, joiner)?.await
     }
@@ -792,8 +785,8 @@ impl Osis {
     /// `LinkInfo::target`. `Unsupported` on a client with a thing of its own, which is also why a node
     /// connected with a client secret adds none.
     pub fn links(&self) -> Result<Vec<LinkInfo>> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::LINKS, ());
+        if !self.has_store() {
+            return self.forward(crate::port::method::LINKS, ());
         }
         self.engine(|e| {
             let held = e.held_links()?.to_vec();
@@ -821,8 +814,8 @@ impl Osis {
     /// writer received stands, as `set_role` says). `Permission` unless this node is an admin of
     /// the link's `admin` (`make_link`); `Unsupported` on a client with a thing of its own.
     pub fn end_link(&self, id: LinkId) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::END_LINK, (id,));
+        if !self.has_store() {
+            return self.forward(crate::port::method::END_LINK, (id,));
         }
         match self.link_key(id.0)? {
             Some(l) => {

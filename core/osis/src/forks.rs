@@ -77,8 +77,8 @@ impl Osis {
     /// are listed (always those a side was chosen in): the second value is how many were left out.
     /// `Unsupported` on a client with a thing of its own.
     pub fn forks(&self) -> Result<(Vec<Fork>, usize)> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::FORKS, ());
+        if !self.has_store() {
+            return self.forward(crate::port::method::FORKS, ());
         }
         self.locked(|l| {
             let (ds, left) = l.engine().forks(LIST_MAX);
@@ -91,8 +91,8 @@ impl Osis {
     /// removal. Switching may re-read everything the fork touches and is slow on a long
     /// history. `Invalid` when no such removal is held; `Unsupported` on a client with a thing of its own.
     pub fn choose_side(&self, id: ForkId, side: ForkSide) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::CHOOSE_SIDE, (id, side));
+        if !self.has_store() {
+            return self.forward(crate::port::method::CHOOSE_SIDE, (id, side));
         }
         let ForkId { commit, op, holder } = id;
         self.locked(|l| Ok(l.engine().choose(commit, op, osis_base::Holder::Thing(holder), side == ForkSide::Author)?))

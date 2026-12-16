@@ -9,7 +9,7 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 - **Daemon**: when the store is locked, the command runs inside the process holding it, over its socket, with the same output and exit codes (notes/client-port.md).
   - It tries once. The holder may be an app that serves no socket, and retrying would make every such call wait.
   - `--timeout` does not cover reaching the daemon, so a loaded machine never turns a command into "in use".
-  - `source`, `inspect`, `serve`, `init` and `pair join` cannot run this way.
+  - `inspect`, `serve`, `init` and `pair join` cannot run this way.
 - **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. Only a command that stays up looks for nodes on the LAN. `--dial ADDR` adds an address for that run.
 - **Closing**: every command ends with `Osis::close`, which waits until the store is free.
 - **Futures**: a command that waits on other nodes races `--timeout`, 30 s by default, and exits 6. `--timeout 0` means no limit. A link that could not be checked in time says trying again is safe, since nothing says it is bad.

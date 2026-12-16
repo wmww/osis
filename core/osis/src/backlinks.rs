@@ -94,8 +94,8 @@ impl ReadOnly {
     /// depth), each with the aspect and the kind, a page at a time. Only what this node holds and the handle may read counts, never
     /// history. `tid` itself need not be known here.
     pub fn backlinks(&self, tid: Tid, q: &BacklinkQuery) -> Result<BacklinkPage> {
-        if let Some(at) = self.remote(tid, "backlinks")? {
-            return self.forward(&at, crate::port::method::BACKLINKS, (tid, q.clone()));
+        if self.remote("backlinks")? {
+            return self.forward(crate::port::method::BACKLINKS, (tid, q.clone()));
         }
         if self.tracking.is_some() {
             self.engine(|e| e.watch_references());
@@ -110,8 +110,8 @@ impl ReadOnly {
     /// reference looked up, never the whole set; a tracked read hears only a reference to `t` in a
     /// `holds.0` appearing or going. `false` when the handle may not read `holder`.
     pub fn holds(&self, holder: Tid, t: Tid) -> Result<bool> {
-        if let Some(at) = self.remote(holder, "holds")? {
-            return self.forward(&at, crate::port::method::HOLDS, (holder, t));
+        if self.remote("holds")? {
+            return self.forward(crate::port::method::HOLDS, (holder, t));
         }
         if self.tracking.is_some() {
             self.engine(|e| e.watch_references());
@@ -134,12 +134,12 @@ impl Reader<'_> {
 
 impl Osis {
     /// Calls `f` with `backlinks(tid, q)` now (through the dispatcher), then each time it reads
-    /// otherwise after a change, whatever caused it; an error always. Fails `Network` when `tid`
-    /// is at a node that cannot be reached now; a live watch hears a lost connection as an `Err`,
-    /// and the page again once it is back.
+    /// otherwise after a change, whatever caused it; an error always. On a thin client it
+    /// fails `Network` when the node cannot be reached now; a live watch hears a lost connection as
+    /// an `Err`, and the page again once it is back.
     pub fn on_backlinks_change(&self, tid: Tid, q: &BacklinkQuery, f: impl FnMut(&Osis, Result<BacklinkPage>) + Send + 'static) -> Result<Subscription> {
-        if let Some(at) = self.remote(tid, "on_backlinks_change")? {
-            return self.remote_watch_whole(&at, (crate::port::filter::BACKLINKS, tid, q.clone()).to_wire(), f);
+        if self.remote("on_backlinks_change")? {
+            return self.remote_watch_whole((crate::port::filter::BACKLINKS, tid, q.clone()).to_wire(), f);
         }
         let q = q.clone();
         self.engine(|e| e.watch_references());

@@ -193,12 +193,6 @@ pub(crate) fn wait_bound(g: &Global) -> anyhow::Result<Option<Duration>> {
     timeout_of(g, Some(DEFAULT_WAIT))
 }
 
-/// The connection `--connect ADDR --connect-secret FILE` asks for.
-fn connect_flags(g: &Global) -> anyhow::Result<Option<osis::NodeLogin>> {
-    let (Some(addr), Some(file)) = (&g.connect, &g.connect_secret) else { return Ok(None) };
-    Ok(Some(osis::NodeLogin::Client { addr: addr.parse()?, secret: read_secret(file)? }))
-}
-
 /// A client's secret file: 64 hex digits.
 fn read_secret(file: &Path) -> anyhow::Result<osis::ClientSecret> {
     let text = std::fs::read_to_string(file).map_err(|e| exit(8, format!("{}: {e}", file.display())))?;
@@ -229,20 +223,10 @@ fn open(sel: &Store, g: &Global, net: Network, use_daemon: bool) -> anyhow::Resu
     match sel {
         Store::Dir(d) => {
             existing(d)?;
-            let login = connect_flags(g)?;
-            let db = match Osis::open(sel.clone(), config(g, net)?) {
-                Ok(db) => db,
-                Err(Error::InUse) if use_daemon => return daemon(d, g),
-                Err(e) => return Err(e.into()),
-            };
-            if let Some(l) = login {
-                match crate::cmd::within(wait_bound(g)?, db.connect_node(&l)) {
-                    // a node down fails what goes there, as `Network`; the rest of the store works
-                    Err(Error::Network(_)) | Ok(()) => {}
-                    Err(e) => return Err(e.into()),
-                }
+            match Osis::open(sel.clone(), config(g, net)?) {
+                Err(Error::InUse) if use_daemon => daemon(d, g),
+                r => Ok(r?),
             }
-            Ok(db)
         }
         Store::Memory(_) => Osis::open(sel.clone(), config(g, net)?).map_err(|e| match e {
             Error::Storage(m) if m.contains("not an osis store") => exit(8, "no store (run osis init)"),

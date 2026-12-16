@@ -55,13 +55,6 @@ pub struct Global {
     /// The file holding the thin client's secret (64 hex digits, as `clients add` printed it)
     #[arg(long = "client-secret", global = true, value_name = "FILE", requires = "node")]
     pub client_secret: Option<PathBuf>,
-    /// Beside this store, connect to this node as its client (URL#KEY; needs --connect-secret):
-    /// for the things whose `source` it is
-    #[arg(long, global = true, value_name = "ADDR", requires = "connect_secret", conflicts_with = "node")]
-    pub connect: Option<String>,
-    /// The file holding that client's secret (64 hex digits)
-    #[arg(long = "connect-secret", global = true, value_name = "FILE", requires = "connect")]
-    pub connect_secret: Option<PathBuf>,
 }
 
 /// When the commit expires (the write flags).
@@ -366,10 +359,6 @@ pub enum Cmd {
         #[arg(long, value_name = "T")]
         thing: Option<String>,
     },
-    /// Where thing T is read and written: shows it, or moves it to TO: `local`, or ADDR (URL#KEY) of
-    /// the node connected by --connect; held in the store. Local: this store syncs it, and it is
-    /// caught up before calls come back here
-    Source { t: String, to: Option<String> },
     /// Engine internals (format not stable)
     #[command(subcommand)]
     Inspect(InspectCmd),

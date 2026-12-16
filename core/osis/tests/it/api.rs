@@ -807,8 +807,6 @@ fn waiting_calls_are_send() {
         send(db.redeem(&link, t));
         send(db.set_role(t, t, None, o));
         send(db.end_link(id));
-        send(db.connect_node(&login));
-        send(db.set_source(t, osis::Source::Local));
         send(Osis::connect(&login, osis::AppConfig::default()));
     }
     let _ = all;

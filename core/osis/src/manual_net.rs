@@ -222,7 +222,7 @@ impl ManualNet {
 
     /// Node `i` listens at the client sockets among `urls` too.
     pub(crate) fn listen_sockets(&self, i: usize, urls: &[String]) {
-        lock(&self.0).sockets.extend(urls.iter().filter(|u| crate::sources::is_socket(u)).map(|u| (u.clone(), i)));
+        lock(&self.0).sockets.extend(urls.iter().filter(|u| crate::thin::is_socket(u)).map(|u| (u.clone(), i)));
     }
 
     pub(crate) fn queue(&self, from: usize, out: Vec<Out>) {

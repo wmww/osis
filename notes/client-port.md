@@ -1,21 +1,24 @@
 # Client port: the API over a connection
-> Summary: Using the `osis` API from another process or machine: who a session acts as, which node answers a call, the wire choices, clients' things, the unix socket, moving a sync unit between nodes, rejected designs. Code: `core/osis/src/port/`, `core/osis/src/sources.rs`.
+> Summary: Using the `osis` API from another process or machine: who a session acts as, the wire choices, clients' things, the unix socket, rejected designs. Code: `core/osis/src/port/`, `core/osis/src/thin.rs`.
 
-A **client** is anything using the client protocol. A **thin client** is one that is no node: it holds no keys or store and signs nothing. A node may be a client too. The wire rules are spec/wire.md §11.2 and spec/sync-transport.md §6. What is left to build: issues/cli-proxy.md.
+A **client** is anything using the client protocol. A **thin client** is one that is no node: it holds no keys or store and signs nothing. A handle is a node with a store or a thin client of one node, never both: a program wanting both holds two handles. The wire rules are spec/wire.md §11.2 and spec/sync-transport.md §6. What is left to build: issues/cli-proxy.md.
 
 **Principle: one API, wherever the data is.** API requests and encrypted sync share one transport and one connection, and a remote call gives what the local call would. Nothing is faked: what cannot be done from here fails.
 
-A row of the protocol is one API call, run on the session's handle, with each type encoded by one `codec::Form` on both sides. To add a row: a line in `serve::row` and the method's own source branch. It serves main sessions only, unless `method::for_client` lists it.
+A row of the protocol is one API call, run on the session's handle, with each type encoded by one `codec::Form` on both sides. To add a row: a line in `serve::row` and the method's own thin-client branch. It serves main sessions only, unless `method::for_client` lists it.
 
 ## 0. Who acts
 - **A main session is the node.** A process of the daemon's user on its unix socket acts as the node itself. That is default policy, not a rule of the model.
 - **A client session** holds a bearer secret and acts as its client's thing, whose roles decide every read and write.
 - A commit from either is signed by the node. A client's thing is on the commit's path.
 
-## 1. Handle: sources
-Each call resolves its thing to `Source::Local` or `Source::Node(connection)`. A `Write` touches one source.
+## 1. Handle
+A thin client's every call goes to its node. With the node down a call fails `Network` at once: there are no stale reads.
+- **It stands on an in-memory scratch node** that no call reads. It carries the connection and runs the watches.
+- **One API type**: a separate client crate would duplicate the surface. A build without a store is not built.
+- **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you read there.
 - **Per process**, not per thing: peers, clients, keys, links, forks, policies. A client session gets `Unsupported` for these.
-- **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `connect_node`, `set_source`, `edit_text`, `keep_alive`, opening or making a store, pairing.
+- **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `edit_text`, `keep_alive`, opening or making a store, pairing.
 - **Watches**: remote and local callbacks run on one thread, in order of arrival.
 - **Errors**: one `Error` enum on both sides. A transport failure is `Network` from every call; no read answers a default.
 
@@ -51,25 +54,7 @@ Each call resolves its thing to `Source::Local` or `Source::Node(connection)`. A
 - **Path sockets only**, never Linux's abstract namespace: it ignores file modes and mount namespaces. The directory is made private and checked.
 - A `unix://` address published by a peer is never dialed, so nobody can point the sync driver at a local socket.
 
-## 6. Mixing per sync unit
-- **Moving**: `db.set_source(t, Source)` moves a thing and what it holds. Sources persist without any secret; `connect_node` brings the credentials after each open.
-- **Offline**: a call on a thing sourced at a node that is down fails `Network` at once. There are no stale reads.
-- **A thin client** stands on an in-memory scratch node that no call reads. It carries the connections and runs the watches.
-- **One API type**: a separate client crate would duplicate the surface. A build without a store is not built.
-
-## 8. Design details
-
-### Sources
-- **The rule** (`sources::decide`): a thing in a unit sourced at another node goes to that node, connected or not. Anything else is read here. A thin client has one node, and every call goes to it. Decided per call, with no cache.
-- **Split**: a thing sourced at a node may also be held by a unit that syncs here. It reads at its source, and writes are refused naming both units, as a write through the source may never reach the other unit. It has to be a state checked at each write, because another writer can add such a reference at any time.
-- **Hand-off**: moving away answers at once. Moving back syncs the unit here while still reading at its node, and answers once caught up (`Engine::caught_up`). Rejected: judging that by `wait_synced`, which never ends while any possible holder is away.
-- A move ends each watch whose source changes with one `Err(Network)`: watch again.
-- **Catching up**: a client's thing finds a thing on its way home unknown, so it reads nothing stale.
-- **Sharing calls** on a thing sourced elsewhere are `Unsupported`: run here they would write to a copy that does not sync.
-- **The worker never waits on another node**, else one silent connection would stall every client for minutes. So a main-session call on a thing sourced elsewhere is `Unsupported` through a daemon.
-- **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you do not hold.
-
-### Reconnect
+## 6. Reconnect
 - **`Error::OutcomeUnknown`**: the write may have applied. Read, and repeat if it is absent.
 - A resend is marked as one, else a forgotten session would make an old nonce look new.
 

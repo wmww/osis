@@ -994,7 +994,7 @@ impl Engine {
     /// followed as a stub, where the role commits behind a loss come; never a kept unit, whose
     /// pass is never noted): in the sync set, or left the node closure and not released yet
     /// (its units wait to stop by the release's timing, spec/sync-set.md §3 Stopping, so its own
-    /// writes there are served first). None once released or sourced away, whatever secrets of
+    /// writes there are served first). None once released, whatever secrets of
     /// it are held, as no pass of them comes (spec/keys.md §15 Lost access: a node syncing none
     /// drops at once).
     pub(crate) fn opened_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {

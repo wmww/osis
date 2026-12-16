@@ -64,8 +64,8 @@ impl Osis {
     /// steps, admin-only); an `until` not in the future is `Invalid`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn add_client(&self, admin: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::ADD_CLIENT, (admin, until));
+        if !self.has_store() {
+            return self.forward(crate::port::method::ADD_CLIENT, (admin, until));
         }
         let now = self.now()?;
         if until.is_some_and(|u| u <= now) {
@@ -102,8 +102,8 @@ impl Osis {
     /// The clients registered with `add_client`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn clients(&self) -> Result<Vec<Client>> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::CLIENTS, ());
+        if !self.has_store() {
+            return self.forward(crate::port::method::CLIENTS, ());
         }
         Ok(self.at(self.inner.node, ct::CLIENTS).get()?.unwrap_or_default().into_iter().map(|(thing, c)| Client { thing: thing.into(), until: c.until }).collect())
     }
@@ -114,13 +114,11 @@ impl Osis {
     ///
     /// Unlike `set_role` and `remove_node`, this takes no options and never waits: all a client
     /// wrote went through this node, so there is nothing elsewhere to catch up on, and a client's
-    /// thing has no node to keep a copy. A role this node may not remove fails here, as does one
-    /// on a thing this node reads at another node (`Unsupported`, the sessions ended, the entry
-    /// staying: move it back here (`set_source`) and call this again).
+    /// thing has no node to keep a copy. A role this node may not remove fails here.
     /// `Unsupported` on a client with a thing of its own.
     pub fn remove_client(&self, thing: Tid) -> Result<bool> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::REMOVE_CLIENT, (thing,));
+        if !self.has_store() {
+            return self.forward(crate::port::method::REMOVE_CLIENT, (thing,));
         }
         let node = self.inner.node;
         let Some(e) = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&osis_base::Weak(thing)) else { return Ok(false) };
@@ -144,8 +142,8 @@ impl Osis {
     /// thing and its grants stay. `Invalid` when there is no entry.
     /// `Unsupported` on a client with a thing of its own.
     pub fn rotate_client_secret(&self, thing: Tid) -> Result<ClientSecret> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::ROTATE_CLIENT_SECRET, (thing,));
+        if !self.has_store() {
+            return self.forward(crate::port::method::ROTATE_CLIENT_SECRET, (thing,));
         }
         let node = self.inner.node;
         let e = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&osis_base::Weak(thing)).ok_or_else(|| Error::Invalid(format!("no client {thing}")))?;

@@ -528,9 +528,6 @@ fn sharing_commands_local_plan_cli_4() {
     let st = s.ok(&["--json", "status"]).line().to_string();
     assert!(st.starts_with("{\"things\":[") && st.ends_with("\"connected\":0}"), "{st}");
     assert_eq!(s.ok(&["status"]).out.lines().next(), Some("connected 0"));
-    // CLI `source T`: shows where T's sync unit's calls go
-    assert_eq!(s.ok(&["source", &g]).out, "local\n");
-    assert_eq!(s.ok(&["--json", "source", &g]).line(), "{\"source\":\"local\"}");
     // notes/api.md (The last admin), notes/cli.md Exit codes: `leave` leaves as me,
     // the account, g's only admin
     let o = s.call(&["leave", &g], "");

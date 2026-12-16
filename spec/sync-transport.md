@@ -91,5 +91,4 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - A node that holds no write outcomes for that session answers such a write code 12 and does not run it, as it does every later marked write it does not remember until the session's next unmarked one.
   - One that holds them answers a nonce it remembers with its first result.
   - A session's write outcomes do not outlive the node process.
-- **Client connection**: a connection a node or a local client dials to use another node's client port sends no Prove: it proves nothing, keeps no record and opens nothing (spec/sync-opens.md §2-§3), and its Notifies (kind 29) are the dialer's alone.
-- **Source**: a thing read and written through a node one is a client of: spec/sync-set.md §4.
+- **Client connection**: a connection a client dials to use a node's client port sends no Prove: it proves nothing, keeps no record and opens nothing (spec/sync-opens.md §2-§3), and its Notifies (kind 29) are the dialer's alone.

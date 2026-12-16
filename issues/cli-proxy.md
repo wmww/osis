@@ -1,5 +1,5 @@
 # Client port: what is left
-> Summary: The API over a connection (notes/client-port.md) is built. Left: a build without a store, sharing calls and schemas for thin clients, stalls and deadlines, and calls on things read at another node.
+> Summary: The API over a connection (notes/client-port.md) is built. Left: a build without a store, sharing calls and schemas for thin clients, stalls and deadlines.
 > Priority: low
 > Tags: api, cli, proto, transport, security
 
@@ -13,5 +13,3 @@
 - **A removed client's thing stays**, with its secrets.
 - **Stalls**: one worker serves every connection, and a big write holds the engine lock throughout.
 - **No deadline on a call**: the stall timer counts any bytes, so a node that trickles them holds the caller. A deadline must not fail an honest large reply on a slow link.
-- **Things read at another node**: such a call through a daemon is `Unsupported`, and `source` needs the daemon stopped.
-- **Moving a thing away can read behind**: a read may miss a write acknowledged here until the new source has pulled it. Needs a check that the node holds that commit.

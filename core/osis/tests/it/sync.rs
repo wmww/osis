@@ -519,10 +519,6 @@ fn a_grant_needs_the_holders_current_keys() {
     assert_eq!(a.grant_keys(u, &keys, Role::Read, GrantOpts::default()).unwrap(), bn, "keys shown by hand");
 }
 
-// ---- leaving (spec/sync-set.md §3) ----
-
-// ---- sync unit sources: the hand-off (spec/sync-set.md §4) ----
-
 // spec/sync-set.md §2 (Stubs): a holder on a held thing's roster is followed as a stub, not held;
 // status lists only what this node holds.
 #[test]

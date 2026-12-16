@@ -303,10 +303,10 @@ fn merge(db: &Osis, s: &Session) {
 
 impl<K: ValueKey> PathRef<'_, '_, K> {
     /// Opens a text session on the string here. An absent position starts empty. `Unsupported`
-    /// through a connected node.
+    /// on a thin client.
     pub fn edit_text(&self) -> Result<TextSession> {
         let (db, tid, key, path) = self.parts();
-        db.local_at(tid, "edit_text")?;
+        db.local("edit_text")?;
         let seq = matches!(crate::large::type_of(key, path)?, Some(Type::Text));
         let key = crate::DynamicAspectKey { ak: ak_of(key)?, schema: key.schema().map(|s| Arc::new(s.clone())) };
         let now = match db.read_local(|r| r.get_path(tid, &key, path))? {

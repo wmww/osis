@@ -74,13 +74,13 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
     }
     let locked = {
         let l = crate::watch::lock(&inner.eng);
-        if !l.remotes.is_empty() || !l.port.unused() || !l.out.is_empty() {
-            return Err(crate::Error::Invalid("copy: a node with no client, client port or output pending".into()));
+        if !l.port.unused() || !l.out.is_empty() {
+            return Err(crate::Error::Invalid("copy: a node with no client port or output pending".into()));
         }
         let mut node = l.node.test_copy(clock.clone()).map_err(crate::handle::sync_err)?;
         let events = node.engine().subscribe();
         let secret = osis_transport::StaticSecret::from_bytes(*l.secret.as_bytes());
-        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, secret, port: Default::default(), remotes: Vec::new(), unit_sources: l.unit_sources.clone(), moving_back: l.moving_back.clone(), notify_at: l.notify_at }
+        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, secret, port: Default::default(), remote: None, notify_at: l.notify_at }
     };
     let copy = Arc::new(Inner {
         eng: Mutex::new(locked),
@@ -97,7 +97,6 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         store_dir: None,
         waiters: Mutex::new(Vec::new()),
         thin: std::sync::OnceLock::new(),
-        has_sources: std::sync::atomic::AtomicBool::new(inner.has_sources.load(std::sync::atomic::Ordering::SeqCst)),
         life: LifeGuard(Arc::default()),
     });
     copy.dispatch.start(Arc::downgrade(&copy))?;
@@ -237,7 +236,7 @@ pub struct Knobs {
     pub driver_step: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// A test network in place of the transports: the node joins it and nothing else.
     pub net: Option<ManualNet>,
-    /// A thin client's scratch node (`sources::scratch`): it dials its node's socket.
+    /// A thin client's scratch node (`thin::scratch`): it dials its node's socket.
     pub(crate) thin: bool,
     /// The node neither listens for other nodes nor finds them on the local network: it syncs
     /// only with those it dials (`Config::dial`): a thin client's scratch node, and a test that
@@ -363,5 +362,5 @@ pub mod checks {
 }
 
 /// The client socket's directory and path rules (`socket_url`).
-pub use crate::sources::{socket_dir, socket_path_under};
+pub use crate::thin::{socket_dir, socket_path_under};
 pub use osis_transport::unix::{MAX_PATH as SOCKET_MAX_PATH, own_uid};

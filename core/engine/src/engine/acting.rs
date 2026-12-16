@@ -33,12 +33,9 @@ impl Engine {
         self.judged(|st| st.role_now(thing, t))
     }
 
-    /// Whether a client of this node, `thing`, reads `t` here now (`State::readable_by`), and this
-    /// node's copy is current: not in a sync unit read at another node, or still catching up as it
-    /// moves back, where it is stale here and this node would serve it to a client as if current
-    /// (notes/client-port.md §6).
+    /// Whether a client of this node, `thing`, reads `t` here now (`State::readable_by`).
     pub fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        !self.core.sourced_elsewhere.contains(t) && self.judged(|st| st.readable_by(thing, t))
+        self.judged(|st| st.readable_by(thing, t))
     }
 
 

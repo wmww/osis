@@ -66,13 +66,11 @@ impl Lineage {
 }
 
 impl Engine {
-    /// The things the sync set is judged over: the node closure (spec/sync-set.md §2) walked
-    /// through no thing sourced at another node (§4, `Closure::synced`), with the links being
-    /// redeemed. A memo of
-    /// the whole, for a listing: per thing `in_sync_things`, entering `things_entered`.
+    /// The things the sync set is judged over: the node closure (spec/sync-set.md §2), stubs
+    /// included, with the links being redeemed. A memo of the whole, for a listing: per thing `in_sync_things`, entering `things_entered`.
     pub fn sync_things(&mut self) -> Result<Arc<BTreeSet<Tid>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.sync_things, &(), |e| {
-            let mut out: BTreeSet<Tid> = e.core.ix.closure.synced_things().copied().collect();
+            let mut out: BTreeSet<Tid> = e.core.ix.closure.things().copied().collect();
             osis_base::costs::count("sync: things walked", out.len() as u64);
             let fl = &e.core.followed_links;
             out.extend(fl.all().keys().chain(fl.targets().keys()).filter(|k| crate::per_unit::heads::followable(&e.core, k)).copied());
@@ -84,18 +82,18 @@ impl Engine {
     /// `sync_things`'s answer for `t` alone: reads only `t`'s rows.
     pub fn in_sync_things(&mut self, t: &Tid) -> Result<bool> {
         let cl = &self.core.ix.closure;
-        Ok(crate::per_unit::heads::followable(&self.core, t) || cl.synced(t))
+        Ok(crate::per_unit::heads::followable(&self.core, t) || cl.holds_any(t))
     }
 
     /// The things that may have entered `sync_things` since `f`'s last read (its first: every
-    /// one): each that entered the sync set's walk since, and each link followed since (a link
+    /// one): each the node came to hold since, and each link followed since (a link
     /// stays followable from its follow until K is made as no link's, so one followed before
     /// that left enters again only by being followed again). Leaving needs no feed:
     /// `in_sync_things` moves.
     pub(crate) fn things_entered(&mut self, f: &mut super::ThingsFeed) -> Result<Vec<Tid>> {
         let Some(at) = f.0.as_mut() else {
             let ix = &self.core.ix;
-            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), links: self.core.followed_links.followed_feed(), found: self.core.found.by.feed() });
+            f.0 = Some(super::Entered { held: ix.closure.things_feed(), links: self.core.followed_links.followed_feed(), found: self.core.found.by.feed() });
             return Ok(self.sync_things()?.iter().copied().collect());
         };
         let mut out = at.held.added();
@@ -105,18 +103,6 @@ impl Engine {
         out.extend(at.found.added());
         osis_base::costs::count("sync: things entered", out.len() as u64);
         Ok(out)
-    }
-
-    /// Sets the sync units the handle reads and writes at another node (spec/sync-set.md §4):
-    /// `elsewhere`, of which those also in `moving_back` (moving back, catching up) sync here; the
-    /// others `sync_things` walks no path through, the node thing aside: it is never away. A
-    /// client of this node reads nothing of any of them (`readable_by`). Between transactions.
-    pub fn set_sourced(&mut self, elsewhere: BTreeSet<Tid>, moving_back: &BTreeSet<Tid>) -> Result<()> {
-        let n = self.core.tid();
-        let away: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| **g != n).copied().collect();
-        self.core.st.ix.closure.set_away(n, away)?;
-        self.core.sourced_elsewhere = std::sync::Arc::new(elsewhere);
-        self.moved_between()
     }
 
     /// The things that may have come to be wanted since each feed's last read (spec/sync-set.md
@@ -217,36 +203,6 @@ impl Engine {
     /// The things `set_kept_at_readers` set.
     pub fn kept_at_readers(&self) -> Vec<Tid> {
         self.core.kept_at_readers.iter().copied().collect()
-    }
-
-    /// Whether sync unit `g` syncs here (spec/sync-set.md §4): the sync set's walk reaches it and
-    /// it is synced under a unit of its own. Reads only `g`'s rows.
-    pub fn syncs_here(&mut self, g: &Tid) -> Result<bool> {
-        Ok(self.in_sync_things(g)? && matches!(self.thing_sync(g)?, ThingSync::Read(ids) | ThingSync::Unread(ids) if !ids.is_empty()))
-    }
-
-    /// spec/sync-set.md §4 (Moving back): history is complete here for sync unit `g` and each
-    /// thing of it the sync set holds (spec/sync-status.md §3): each unit of the sync set
-    /// carrying one of them, read here, has a complete pass noted. True when none does. A memo
-    /// per sync unit.
-    pub fn caught_up(&mut self, g: &Tid) -> Result<bool> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.caught_up, g, |e| e.caught_up_fresh(g))
-    }
-
-    fn caught_up_fresh(&mut self, g: &Tid) -> Result<bool> {
-        let mut ids = self.carrying_now(g, true)?;
-        for x in self.sync_unit(g)?.iter() {
-            if self.in_sync_things(x)? {
-                ids.extend(self.carrying_now(x, true)?);
-            }
-        }
-        for s in ids {
-            // history is the content's: a unit held as a stub carries none of it here
-            if self.sync_holder(&s)? == Some(Holding::Read) && !self.core.ix.passes.contains_key(&s) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     /// How this node syncs thing `t` of `sync_things` (spec/sync-set.md §2 Sync set): its thing

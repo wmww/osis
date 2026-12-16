@@ -1291,8 +1291,6 @@ pub struct Core {
     pub(crate) own_commits: crate::sync::own::OwnCommits,
     /// `Engine::held_links` (`memo`).
     pub(crate) links: memo::Memo<(), std::sync::Arc<Vec<crate::flows::HeldLink>>>,
-    /// `Engine::caught_up` per sync unit (`memo`).
-    pub(crate) caught_up: memo::Memo<Tid, bool>,
     /// The follower of the node closure's out-lists (`sync::units::settle`).
     pub(crate) closure_follow: crate::sync::units::Follow,
     /// `Engine::sync_unit` per thing (`memo`).
@@ -1300,9 +1298,6 @@ pub struct Core {
     /// The things the running transaction's own commits made or wrote, each held at its end as
     /// it says (spec/sync-set.md §2 Writing, Minting a thing).
     pub(crate) wrote_on: Vec<Written>,
-    /// Sync units the handle reads and writes at another node (`osis` sources): what is here of them
-    /// may be behind, syncing or not (`readable_by`). `Engine::set_sourced` sets it.
-    pub(crate) sourced_elsewhere: Arc<BTreeSet<Tid>>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
     pub(crate) kept_scopes: crate::sync::KeptScopes,
 }
@@ -2032,7 +2027,6 @@ impl Core {
             // derived from secrets alone: true whatever is undone
             claim_keys: _,
             claim_page: _,
-            caught_up: _,
             unit_of: _,
             closure_follow: _,
             part_bounds: _,
@@ -2089,7 +2083,6 @@ impl Core {
             forge_bad,
             held_link_keys,
             list_bound,
-            sourced_elsewhere,
             kept_scopes: _,
             batch,
             own_wait,
@@ -2140,7 +2133,7 @@ impl Core {
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless, batch, own_wait),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
+                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, list_bound, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
                 (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
@@ -2419,11 +2412,9 @@ impl Core {
             read_things: memo::Cutoff::new("sync: read things"),
             own_commits: Default::default(),
             links: memo::Memo::new("held links"),
-            caught_up: memo::Memo::new("sync: caught up"),
             closure_follow: Default::default(),
             unit_of: memo::Memo::new("sync: unit of"),
             wrote_on: Vec::new(),
-            sourced_elsewhere: Arc::default(),
             kept_scopes: Default::default(),
             pend: None,
             walk_table: None,
@@ -3497,7 +3488,7 @@ impl Engine {
         r
     }
 
-    /// What sync states between transactions moved (`Engine::passes_in_flight`, `set_sourced`,
+    /// What sync states between transactions moved (`Engine::passes_in_flight`,
     /// ...): a transaction runs where a table acting at a transaction's end may be due, and the
     /// step ends (`step_end`).
     pub(crate) fn moved_between(&mut self) -> Result<()> {
@@ -3717,8 +3708,6 @@ impl Engine {
         // things to fetch again (a superset is harmless; no open derives them)
         fresh.refetch = std::mem::take(&mut self.core.refetch);
         fresh.pulled_anew = self.core.pulled_anew.take();
-        // the sync units' sources are the handle's, set between transactions (`set_sourced`)
-        fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {
             fresh.kept_scopes.fx.want(t);
@@ -3736,7 +3725,6 @@ impl Engine {
             fresh.unchecked_rows.extend(std::mem::take(&mut self.core.unchecked_rows));
         }
         // and so is what the sync set's walk takes no path through: the fresh closure is built with the same things away
-        fresh.ix.closure.set_away(self.core.tid(), self.core.ix.closure.away().iter().copied().collect())?;
         self.core = fresh;
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;

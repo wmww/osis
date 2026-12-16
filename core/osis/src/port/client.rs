@@ -1,7 +1,7 @@
-//! The client port, client side (spec/sync-transport.md §6, notes/client-port.md §1, §8): this
-//! process's connections to nodes it is a client of (`Remote`, in `Locked::remotes`), each a
-//! client connection of this node's sync (`osis_sync::Node::connect`): it proves nothing and
-//! shares nothing, and carries the calls `crate::sources` sends there. A call blocks until its
+//! The client port, client side (spec/sync-transport.md §6, notes/client-port.md §1, §6): a
+//! thin client's connection to its node (`Remote`, in `Locked::remote`), a client connection of
+//! its scratch node's sync (`osis_sync::Node::connect`): it proves nothing and shares nothing, and
+//! carries every call. A call blocks until its
 //! Reply; a watch is a subscription whose Reply and Notifies enter this handle's dispatcher queue
 //! (`Msg::Deliver`), so its callbacks run on the dispatcher like local ones.
 //!
@@ -16,7 +16,7 @@
 //! - a watch: `Err(Network)` when it drops, then the value again once back;
 //! - a node that refuses the session (Auth answered Error): `Refused` from every call, for good.
 //!
-//! State, per connection, in memory, all of it this process's: the calls and writes out (each
+//! State, in memory, all of it this process's: the calls and writes out (each
 //! a caller blocked on it, so bounded by the callers), the live watches (each a `Subscription`
 //! the app holds; one dropped goes at its next Notify, with an Unsub).
 
@@ -109,7 +109,7 @@ pub(crate) enum Pushed {
     Failed(Error),
 }
 
-/// One node this process is a client of.
+/// The node a thin client is of.
 pub(crate) struct Remote {
     pub addr: Address,
     /// The bearer secret; none for a main session (the unix transport).
@@ -128,7 +128,7 @@ pub(crate) struct Remote {
     /// The rows that wait, by local id (the last one given in `waited`).
     waits: BTreeMap<u64, Waiter>,
     waited: u64,
-    /// `add_remote` waiting for it to come up.
+    /// `log_in` waiting for it to come up.
     ready: Vec<tokio::sync::oneshot::Sender<Result<()>>>,
 }
 
@@ -147,11 +147,12 @@ struct Cx<'a> {
     seq: &'a mut u64,
 }
 
-/// Runs `f` on remote `i`, with what it reaches; `None` when there is no such remote.
-fn with<R>(db: &ReadOnly, l: &mut Locked, i: usize, f: impl FnOnce(&mut Cx<'_>, &mut Remote) -> R) -> Option<R> {
-    let Locked { node, out, seq, remotes, .. } = l;
-    let r = remotes.get_mut(i)?;
-    Some(f(&mut Cx { db, node, out, seq }, r))
+/// Runs `f` on the node this thin client is of, with what it reaches; `None` on a node.
+fn with<R>(db: &ReadOnly, f: impl FnOnce(&mut Cx<'_>, &mut Remote) -> R) -> Option<R> {
+    db.locked(|l| {
+        let Locked { node, out, seq, remote, .. } = l;
+        Some(f(&mut Cx { db, node, out, seq }, remote.as_mut()?))
+    })
 }
 
 impl Cx<'_> {
@@ -279,29 +280,18 @@ impl Cx<'_> {
     }
 }
 
-fn index(l: &Locked, conn: ConnId) -> Option<usize> {
-    l.remotes.iter().position(|r| r.conn == Some(conn))
-}
-
-fn by_addr(l: &Locked, at: &Address) -> Result<usize> {
-    l.remotes.iter().position(|r| r.addr == *at).ok_or_else(|| Error::Network(format!("not connected to {at}")))
-}
-
 /// Runs `f` on the remote holding client connection `conn`.
 fn on_conn(db: &ReadOnly, conn: ConnId, f: impl FnOnce(&mut Cx<'_>, &mut Remote)) {
-    db.locked(|l| {
-        if let Some(i) = index(l, conn) {
-            with(db, l, i, f);
+    with(db, |cx, r| {
+        if r.conn == Some(conn) {
+            f(cx, r);
         }
     });
 }
 
-/// Runs `f` on the remote at `at`; `Network` when there is none.
-fn on_addr<R>(db: &ReadOnly, at: &Address, f: impl FnOnce(&mut Cx<'_>, &mut Remote) -> Result<R>) -> Result<R> {
-    db.locked(|l| {
-        let i = by_addr(l, at)?;
-        with(db, l, i, f).unwrap_or_else(|| Err(Error::Network(format!("not connected to {at}"))))
-    })
+/// Runs `f` on this thin client's node; `Network` when there is none.
+fn on_node<R>(db: &ReadOnly, f: impl FnOnce(&mut Cx<'_>, &mut Remote) -> Result<R>) -> Result<R> {
+    with(db, f).unwrap_or_else(|| Err(Error::Network("not connected".into())))
 }
 
 /// A client connection is up: its Auth goes.
@@ -406,19 +396,19 @@ pub(crate) fn closed(db: &ReadOnly, conn: ConnId) {
         }
         cx.fail_all(r, &net, &Error::OutcomeUnknown);
         if !r.watches.is_empty() {
-            redial_later(db, r.addr.clone());
+            redial_later(db);
         }
     });
 }
 
-/// Dials the node at `at` again after `REDIAL_MS`, for its watches (with a runtime).
-fn redial_later(db: &ReadOnly, at: Address) {
+/// Dials the node again after `REDIAL_MS`, for its watches (with a runtime).
+fn redial_later(db: &ReadOnly) {
     let weak = crate::WeakOsis(std::sync::Arc::downgrade(&db.inner));
     db.inner.after(
         std::time::Duration::from_millis(REDIAL_MS),
         Box::new(move || {
             let Some(db) = weak.hold() else { return };
-            let _ = on_addr(&db, &at, |cx, r| {
+            let _ = on_node(&db, |cx, r| {
                 if !r.watches.is_empty() {
                     cx.dial(r);
                 }
@@ -477,28 +467,28 @@ impl ReadOnly {
         crate::net::blocking(|| rx.recv()).unwrap_or_else(|_| Err(Error::Network("connection closed".into())))
     }
 
-    /// Calls `method` at the node at `at`.
-    pub(crate) fn remote_call(&self, at: &Address, method: u64, args: Vec<Value>, max_reply: u64) -> Result<Value> {
+    /// Calls `method` at the node.
+    pub(crate) fn remote_call(&self, method: u64, args: Vec<Value>, max_reply: u64) -> Result<Value> {
         let (tx, rx) = channel();
-        on_addr(self, at, |cx, r| {
+        on_node(self, |cx, r| {
             cx.usable(r)?;
             cx.request(r, Msg::Call { id: 0, max_reply, method, args }, Asked::Call(tx)).map(drop)
         })?;
         self.wait_for(rx)
     }
 
-    /// API call `method` at the node at `at`: `args` and its result in their `Form`s.
-    pub(crate) fn forward<A: Form, R: Form>(&self, at: &Address, method: u64, args: A) -> Result<R> {
+    /// API call `method` at the node: `args` and its result in their `Form`s.
+    pub(crate) fn forward<A: Form, R: Form>(&self, method: u64, args: A) -> Result<R> {
         let args = list(args.to_wire(), "arguments")?;
-        R::from_wire(self.remote_call(at, method, args, super::VALUE_REPLY)?)
+        R::from_wire(self.remote_call(method, args, super::VALUE_REPLY)?)
     }
 
-    /// Write row `method` at the node at `at` under the next nonce (`args` after it), as
+    /// Write row `method` at the node under the next nonce (`args` after it), as
     /// `forward`: a write, undo, redo or revert.
-    pub(crate) fn remote_write<A: Form, R: Form>(&self, at: &Address, method: u64, args: A) -> Result<R> {
+    pub(crate) fn remote_write<A: Form, R: Form>(&self, method: u64, args: A) -> Result<R> {
         let args = list(args.to_wire(), "arguments")?;
         let (tx, rx) = channel();
-        on_addr(self, at, |cx, r| {
+        on_node(self, |cx, r| {
             cx.usable(r)?;
             r.nonce += 1;
             let n = r.nonce;
@@ -512,72 +502,31 @@ impl ReadOnly {
         R::from_wire(self.wait_for(rx)?)
     }
 
-    /// The value at `path` of `tid`'s `ak` at the node at `at`, untyped.
-    pub(crate) fn remote_get(&self, at: &Address, tid: Tid, ak: &Ak, path: &Path) -> Result<Option<Value>> {
-        self.forward(at, method::GET, (tid, ak.clone(), path.clone()))?
-    }
-
-    /// The nodes this process is connected to (as a thin client, or for things read there).
-    pub(crate) fn remote_addrs(&self) -> Vec<Address> {
-        self.locked(|l| l.remotes.iter().map(|r| r.addr.clone()).collect())
-    }
-
-    /// Who this process is at the node at `at`.
-    pub(crate) fn remote_who(&self, at: &Address) -> Option<Thin> {
-        self.locked(|l| l.remotes.iter().find(|r| r.addr == *at).and_then(|r| r.who))
+    /// The value at `path` of `tid`'s `ak` at the node, untyped.
+    pub(crate) fn remote_get(&self, tid: Tid, ak: &Ak, path: &Path) -> Result<Option<Value>> {
+        self.forward(method::GET, (tid, ak.clone(), path.clone()))?
     }
 
     /// Connects to the node at `addr` (`secret`: as a client's thing; none: a main session), and
     /// waits until it is up or refused.
-    pub(crate) async fn add_remote(&self, addr: Address, secret: Option<crate::ClientSecret>) -> Result<Thin> {
+    pub(crate) async fn log_in(&self, addr: Address, secret: Option<crate::ClientSecret>) -> Result<Thin> {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
-        self.locked(|l| {
-            if l.remotes.iter().any(|r| r.addr == addr) {
-                return Err(Error::Invalid(format!("already connected to {addr}")));
-            }
-            let mut session = [0u8; 16];
-            osis_crypto::RngCore::fill_bytes(&mut osis_crypto::OsRng, &mut session);
-            let mut r = Remote::new(addr.clone(), secret, session);
-            r.ready.push(tx);
-            l.remotes.push(r);
-            self.inner.has_sources.store(true, std::sync::atomic::Ordering::Release);
-            let i = l.remotes.len() - 1;
-            with(self, l, i, |cx, r| cx.dial(r));
-            Ok(())
-        })?;
-        let r = match &self.inner.net {
+        let mut session = [0u8; 16];
+        osis_crypto::RngCore::fill_bytes(&mut osis_crypto::OsRng, &mut session);
+        let mut r = Remote::new(addr, secret, session);
+        r.ready.push(tx);
+        self.locked(|l| l.remote = Some(r));
+        with(self, |cx, r| cx.dial(r));
+        let none = || Error::Network("no answer".into());
+        match &self.inner.net {
             crate::net::Net::Manual { net, .. } => {
                 net.deliver();
-                rx.try_recv().unwrap_or_else(|_| Err(Error::Network("no answer".into())))
+                rx.try_recv().unwrap_or_else(|_| Err(none()))
             }
             // a oneshot receiver is a future any executor polls
-            _ => rx.await.unwrap_or_else(|_| Err(Error::Network("no answer".into()))),
-        };
-        match r.and_then(|()| self.remote_who(&addr).ok_or_else(|| Error::Network("no answer".into()))) {
-            Ok(w) => Ok(w),
-            Err(e) => {
-                self.drop_remote(&addr);
-                Err(e)
-            }
-        }
-    }
-
-    /// Ends the connection to `at`; `false`: there was none.
-    pub(crate) fn drop_remote(&self, at: &Address) -> bool {
-        self.locked(|l| {
-            let Ok(i) = by_addr(l, at) else { return false };
-            let gone = Error::Network(format!("disconnected from {at}"));
-            with(self, l, i, |cx, r| cx.fail_all(r, &gone, &Error::OutcomeUnknown));
-            let r = l.remotes.remove(i);
-            if let Some(c) = r.conn {
-                let o = l.node.disconnect(c);
-                l.out.extend(o);
-            }
-            if l.remotes.is_empty() && l.unit_sources.is_empty() {
-                self.inner.has_sources.store(false, std::sync::atomic::Ordering::Release);
-            }
-            true
-        })
+            _ => rx.await.unwrap_or_else(|_| Err(none())),
+        }?;
+        with(self, |_, r| r.who).flatten().ok_or_else(none)
     }
 }
 
@@ -595,10 +544,10 @@ fn unreachable(s: &Status) -> Status {
 }
 
 impl crate::Osis {
-    /// A subscription under `filter` at the node at `at`; `f` hears what it pushes. `wait`: the
+    /// A subscription under `filter` at the node; `f` hears what it pushes. `wait`: the
     /// call waits for the Reply and fails as the Sub does; else a node not up is told as
     /// `Pushed::Failed` and subscribed once it comes up.
-    fn remote_sub(&self, at: &Address, filter: Value, wait: bool, mut f: impl FnMut(&crate::Osis, Pushed) + Send + 'static) -> Result<Subscription> {
+    fn remote_sub(&self, filter: Value, wait: bool, mut f: impl FnMut(&crate::Osis, Pushed) + Send + 'static) -> Result<Subscription> {
         let sub = self.inner.dispatch.register(
             0,
             Filter::Remote,
@@ -611,7 +560,7 @@ impl crate::Osis {
         );
         let local = sub.id().unwrap_or(0);
         let (tx, rx) = channel();
-        on_addr(self, at, |cx, r| {
+        on_node(self, |cx, r| {
             let up = cx.usable(r);
             if wait {
                 up.clone()?;
@@ -633,12 +582,12 @@ impl crate::Osis {
         Ok(sub)
     }
 
-    /// A value watch at the node at `at`: `f` hears the value at `path` of `tid`'s `ak` once,
+    /// A value watch at the node: `f` hears the value at `path` of `tid`'s `ak` once,
     /// then each time it reads otherwise (a lost connection as an `Err`, then the value again).
-    pub(crate) fn remote_watch(&self, at: &Address, tid: Tid, ak: Ak, path: &Path, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
+    pub(crate) fn remote_watch(&self, tid: Tid, ak: Ak, path: &Path, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
         let filter = (super::filter::VALUE, tid, ak.clone(), path.clone()).to_wire();
         let mut last = None;
-        self.remote_sub(at, filter, true, move |db, got| {
+        self.remote_sub(filter, true, move |db, got| {
             let (value, origin) = match got {
                 Pushed::Initial(v) => (Read::from_wire(v).and_then(|r| r), Origin::Initial),
                 Pushed::Delivery(v) => match Form::from_wire(v) {
@@ -657,12 +606,12 @@ impl crate::Osis {
         })
     }
 
-    /// `on_thing_change` at the node at `at`: each aspect once, then each change; a lost
+    /// `on_thing_change` at the node: each aspect once, then each change; a lost
     /// connection as an `Err` for each aspect it told, then each that reads otherwise once back.
-    pub(crate) fn remote_thing_watch(&self, at: &Address, tid: Tid, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
+    pub(crate) fn remote_thing_watch(&self, tid: Tid, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
         let filter = (super::filter::THING, tid).to_wire();
         let mut last: BTreeMap<Ak, Option<crate::watch::Digest>> = BTreeMap::new();
-        self.remote_sub(at, filter, true, move |db, got| {
+        self.remote_sub(filter, true, move |db, got| {
             let told: Result<Vec<Told>> = match got {
                 // every aspect now; one told before and absent now is told absent
                 Pushed::Initial(v) => Vec::<(Ak, Read)>::from_wire(v).map(|all| {
@@ -683,11 +632,11 @@ impl crate::Osis {
         })
     }
 
-    /// `watch_whole` at the node at `at`: what `filter` watches once, then each time it reads
+    /// `watch_whole` at the node: what `filter` watches once, then each time it reads
     /// otherwise; a lost connection as an `Err`, then the answer again once back.
-    pub(crate) fn remote_watch_whole<R: Form + PartialEq + Clone + Send + 'static>(&self, at: &Address, filter: Value, mut f: impl FnMut(&crate::Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
+    pub(crate) fn remote_watch_whole<R: Form + PartialEq + Clone + Send + 'static>(&self, filter: Value, mut f: impl FnMut(&crate::Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
         let mut last = None;
-        self.remote_sub(at, filter, true, move |db, got| {
+        self.remote_sub(filter, true, move |db, got| {
             let now = match got {
                 Pushed::Initial(v) | Pushed::Delivery(v) => R::from_wire(v),
                 Pushed::TooLarge(source) => Err(Error::TooLarge { limit: limit_of(&source) }),
@@ -699,9 +648,9 @@ impl crate::Osis {
 
     /// `on_status_change` at this thin client's node: its status once and on each change. While
     /// it cannot be reached, nothing is connected and each thing it told is `NotConnected`.
-    pub(crate) fn remote_status_watch(&self, at: &Address, mut f: impl FnMut(&crate::Osis, Status) + Send + 'static) -> Result<Subscription> {
+    pub(crate) fn remote_status_watch(&self, mut f: impl FnMut(&crate::Osis, Status) + Send + 'static) -> Result<Subscription> {
         let mut last: Option<Status> = None;
-        self.remote_sub(at, (super::filter::STATUS,).to_wire(), false, move |db, got| {
+        self.remote_sub((super::filter::STATUS,).to_wire(), false, move |db, got| {
             let now = match got {
                 Pushed::Initial(v) | Pushed::Delivery(v) => Status::from_wire(v).ok(),
                 Pushed::TooLarge(_) | Pushed::Failed(_) => None,
@@ -719,7 +668,6 @@ impl crate::Osis {
 /// before that, it ends the wait at the node (an Unsub).
 pub(crate) struct RemoteWait<R> {
     db: crate::WeakOsis,
-    at: Address,
     local: u64,
     rx: tokio::sync::oneshot::Receiver<Result<Value>>,
     done: bool,
@@ -752,7 +700,7 @@ impl<R> Drop for RemoteWait<R> {
         }
         let Some(db) = self.db.hold() else { return };
         let local = self.local;
-        let _ = on_addr(&db, &self.at, |cx, r| {
+        let _ = on_node(&db, |cx, r| {
             if let Some(Waiter { sub: sub_id, .. }) = r.waits.remove(&local) {
                 cx.send(r, Msg::Unsub { id: 0, sub_id }, Asked::Unsub);
             }
@@ -762,13 +710,13 @@ impl<R> Drop for RemoteWait<R> {
 }
 
 impl ReadOnly {
-    /// Row `method` that waits, at the node at `at` (a Sub `[filter::WAIT, method, args]`): its
+    /// Row `method` that waits, at the node (a Sub `[filter::WAIT, method, args]`): its
     /// outcome once the node has it. A connection lost first is `Network`; what was done at the
     /// node stays done, and nothing is sent again.
-    pub(crate) fn remote_wait<A: Form, R: Form>(&self, at: &Address, method: u64, args: A) -> Result<RemoteWait<R>> {
+    pub(crate) fn remote_wait<A: Form, R: Form>(&self, method: u64, args: A) -> Result<RemoteWait<R>> {
         let filter = (super::filter::WAIT, method, args.to_wire()).to_wire();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let local = on_addr(self, at, |cx, r| {
+        let local = on_node(self, |cx, r| {
             cx.usable(r)?;
             r.waited += 1;
             let local = r.waited;
@@ -777,18 +725,18 @@ impl ReadOnly {
             r.waits.insert(local, Waiter { sub, tx });
             Ok(local)
         })?;
-        Ok(RemoteWait { db: crate::WeakOsis(std::sync::Arc::downgrade(&self.inner)), at: at.clone(), local, rx, done: false, _r: std::marker::PhantomData })
+        Ok(RemoteWait { db: crate::WeakOsis(std::sync::Arc::downgrade(&self.inner)), local, rx, done: false, _r: std::marker::PhantomData })
     }
 }
 
 impl crate::Osis {
-    /// A commit listener at the node at `at` (`on_write`, `on_fire`): each commit event as the
+    /// A commit listener at the node (`on_write`, `on_fire`): each commit event as the
     /// node tells it; a lost connection and its coming back, a resubscription and a commit too
     /// large to push are `Reread`; a node refusing the subscription again ends it.
-    pub(crate) fn remote_commits_watch(&self, at: &Address, a: &crate::commits::Address, mut f: crate::watch::CallbackOf<crate::CommitEvent>) -> Result<Subscription> {
+    pub(crate) fn remote_commits_watch(&self, a: &crate::commits::Address, mut f: crate::watch::CallbackOf<crate::CommitEvent>) -> Result<Subscription> {
         let filter = (super::filter::COMMITS, a.clone()).to_wire();
         let mut first = true;
-        self.remote_sub(at, filter, true, move |db, got| {
+        self.remote_sub(filter, true, move |db, got| {
             let e = match got {
                 Pushed::Initial(_) if std::mem::take(&mut first) => return,
                 Pushed::Delivery(v) => match crate::CommitEvent::from_wire(v) {

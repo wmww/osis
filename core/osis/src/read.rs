@@ -456,33 +456,32 @@ impl ReadOnly {
         self.thing_read(tid, "aspects", crate::port::method::ASPECTS, thing(tid), move |r| r.aspects(tid))
     }
 
-    /// A read of thing `tid` (`what`): through method row `method` at the node it is read at, else
+    /// A read of thing `tid` (`what`): through method row `method` on a thin client, else
     /// `read` here, listened to at `at` on a tracking handle.
     pub(crate) fn thing_read<R: crate::port::codec::Form + std::fmt::Debug>(&self, tid: Tid, what: &'static str, method: u64, at: Filter, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + Sync + 'static) -> Result<R> {
-        if let Some(node) = self.remote(tid, what)? {
-            return self.forward(&node, method, (tid,));
+        if self.remote(what)? {
+            return self.forward(method, (tid,));
         }
         self.read_answer(|| thing_key(what, tid), at, read)
     }
 
-    /// Where a read of `t` goes when not here: the node's address. A tracked read (`tracking`)
-    /// of a thing at another node is not built: `Unsupported`, named `what`.
-    pub(crate) fn remote(&self, t: Tid, what: &str) -> Result<Option<crate::share::Address>> {
-        match self.source(t)? {
-            crate::sources::Source::Local => Ok(None),
-            crate::sources::Source::Node(_) if self.tracking.is_some() => Err(Error::Unsupported(format!("a tracked {what} of a thing at another node"))),
-            crate::sources::Source::Node(a) => Ok(Some(a)),
+    /// Whether a read goes to this thin client's node. A tracked one (`tracking`) is not built:
+    /// `Unsupported`, named `what`.
+    pub(crate) fn remote(&self, what: &str) -> Result<bool> {
+        if !self.has_store() && self.tracking.is_some() {
+            return Err(Error::Unsupported(format!("a tracked {what} through a connection")));
         }
+        Ok(!self.has_store())
     }
 
     /// The value at `path` of `tid`'s `key` at the node at `at`: read there untyped, projected
     /// here through the key's schema (typing is the client's), as `Reader::get_path` reads it.
-    pub(crate) fn remote_path<K: AspectKey>(&self, at: &crate::share::Address, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
+    pub(crate) fn remote_path<K: AspectKey>(&self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
         let ak = ak_of(key)?;
-        let (Some(s), Some(ty)) = (key.schema(), key.ty()) else { return self.remote_get(at, tid, &ak, path) };
+        let (Some(s), Some(ty)) = (key.schema(), key.ty()) else { return self.remote_get(tid, &ak, path) };
         type_at(s, ty, path)?;
         let (from, field) = remote_path_parts(s, ty, path);
-        let Some(v) = self.remote_get(at, tid, &ak, &from)? else { return Ok(None) };
+        let Some(v) = self.remote_get(tid, &ak, &from)? else { return Ok(None) };
         Ok(project(s, ty, &from, field, tid, &ak, &v))
     }
 
@@ -546,8 +545,7 @@ impl Osis {
     /// reached.
     pub fn now(&self) -> Result<Time> {
         if !self.has_store() {
-            let at = self.locked(|l| l.remotes.first().map(|r| r.addr.clone())).ok_or_else(|| Error::Network("not connected".into()))?;
-            return self.forward(&at, crate::port::method::NOW, ());
+            return self.forward(crate::port::method::NOW, ());
         }
         Ok(self.engine(|e| e.wall()))
     }
@@ -567,11 +565,11 @@ impl Osis {
     /// once per present aspect (`Origin::Initial`, through the dispatcher). Like every
     /// callback, `f` gets a handle reading as this one, so it need not capture one (a captured clone in
     /// a detached callback keeps the node open; capture `Osis::downgrade()` instead).
-    /// Fails `Network` when `tid` is at a node that cannot be reached now. A live watch hears a
-    /// lost connection as an `Err` value, and the aspects again once it is back.
+    /// On a thin client it fails `Network` when the node cannot be reached now. A live watch hears
+    /// a lost connection as an `Err` value, and the aspects again once it is back.
     pub fn on_thing_change(&self, tid: Tid, mut f: impl FnMut(&Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
-        if let Some(at) = self.remote(tid, "on_thing_change")? {
-            return self.remote_thing_watch(&at, tid, f);
+        if self.remote("on_thing_change")? {
+            return self.remote_thing_watch(tid, f);
         }
         let mut failed = None;
         let sub = self.subscribe(Filter::Thing(tid), true, |r| {
@@ -600,12 +598,12 @@ impl Osis {
         failed.map_or(Ok(sub), Err)
     }
 
-    /// Calls `f` with `grants(thing)` now (through the dispatcher) and on every change. Fails
-    /// `Network` when `thing` is at a node that cannot be reached now; a live watch hears a lost
+    /// Calls `f` with `grants(thing)` now (through the dispatcher) and on every change. On a
+    /// thin client it fails `Network` when the node cannot be reached now; a live watch hears a lost
     /// connection as an `Err`, and the grants again once it is back.
     pub fn on_grants_change(&self, thing: Tid, f: impl FnMut(&Osis, Result<Grants>) + Send + 'static) -> Result<Subscription> {
-        if let Some(at) = self.remote(thing, "on_grants_change")? {
-            return self.remote_watch_whole(&at, (crate::port::filter::GRANTS, thing).to_wire(), f);
+        if self.remote("on_grants_change")? {
+            return self.remote_watch_whole((crate::port::filter::GRANTS, thing).to_wire(), f);
         }
         self.watch_whole(Filter::Grants(thing), move |r| Ok(r.grants(thing)), f)
     }
@@ -631,7 +629,7 @@ impl Osis {
     }
 }
 
-/// Where a typed path read at another node reads: the path, or for a struct field its struct
+/// Where a thin client's typed path read reads: the path, or for a struct field its struct
 /// (an absent field reads as its default, spec/versioning.md §5), and the field.
 fn remote_path_parts(s: &Schema, ty: &Type, path: &Path) -> (Path, Option<u64>) {
     match path.0.split_last() {
@@ -674,9 +672,9 @@ impl<'d, K, H: Borrow<ReadOnly>> AspectRef<'d, K, H> {
 impl<'d, K: ValueKey, H: Borrow<ReadOnly>> AspectRef<'d, K, H> {
     /// The value now; `None` when it is absent or does not read as the key's type.
     pub fn get(&self) -> Result<Option<K::T>> {
-        if let Some(at) = self.ro().remote(self.tid, "get")? {
+        if self.ro().remote("get")? {
             let ak = ak_of(&self.key)?;
-            let v = self.ro().remote_get(&at, self.tid, &ak, &Path::root())?;
+            let v = self.ro().remote_get(self.tid, &ak, &Path::root())?;
             return Ok(v.and_then(|x| lenient(self.tid, &ak, self.key.decode(&x), |_| {})));
         }
         if self.ro().tracking.is_none() {
@@ -707,8 +705,8 @@ impl<K: ValueKey + Clone + Send + 'static> AspectRef<'_, K> {
     /// every later one arrive in order, with no gap between reading and subscribing.
     pub fn on_change(&self, mut f: impl FnMut(&Osis, Change<K::T>) + Send + 'static) -> Result<Subscription> {
         let (tid, ak, key) = (self.tid, ak_of(&self.key)?, self.key.clone());
-        if let Some(at) = self.db.remote(tid, "watch")? {
-            return self.db.remote_watch(&at, tid, ak, &Path::root(), move |db, ch| {
+        if self.db.remote("watch")? {
+            return self.db.remote_watch(tid, ak, &Path::root(), move |db, ch| {
                 let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, key.decode(&x), |_| {})));
                 f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
             });
@@ -723,8 +721,7 @@ impl<K: ValueKey + Clone + Send + 'static> AspectRef<'_, K> {
 }
 
 impl Osis {
-    /// A value watch at `path` of `tid`'s `ak`: `read` here, the node's path read at a
-    /// connected node. `f` hears the value once, then each time it reads otherwise.
+    /// A value watch of `tid`'s `ak`, read by `read`. `f` hears the value once, then each time it reads otherwise.
     fn watch_value(&self, tid: Tid, ak: Ak, read: ReadAt, mut f: impl FnMut(&Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
         Ok(self.subscribe(Filter::Aspect(tid, ak.clone(), read.clone()), true, move |r| {
             let first = read.0(r);
@@ -770,8 +767,8 @@ impl<'d, K: ValueKey + Clone + Send + 'static, H: Borrow<ReadOnly>> PathRef<'_, 
     /// The untyped value at the path (typed projection when the key has a schema).
     fn value(&self) -> Result<Option<Value>> {
         let (db, tid, ak) = (self.a.ro(), self.a.tid, ak_of(&self.a.key)?);
-        if let Some(at) = db.remote(tid, "get")? {
-            return db.remote_path(&at, tid, &self.a.key, &self.path);
+        if db.remote("get")? {
+            return db.remote_path(tid, &self.a.key, &self.path);
         }
         if db.tracking.is_none() {
             return db.read_local(|r| r.get_path(tid, &self.a.key, &self.path));
@@ -800,7 +797,7 @@ impl<K: ValueKey + Clone + Send + 'static> PathRef<'_, '_, K> {
         if let (Some(s), Some(ty)) = (key.schema(), key.ty()) {
             type_at(s, ty, &self.path)?;
         }
-        if let Some(at) = db.remote(tid, "watch")? {
+        if db.remote("watch")? {
             // read there untyped, projected here as `remote_path` projects it
             let typed = key.schema().zip(key.ty()).map(|(s, ty)| (Arc::new(s.clone()), ty.clone()));
             let (from, field) = match &typed {
@@ -808,7 +805,7 @@ impl<K: ValueKey + Clone + Send + 'static> PathRef<'_, '_, K> {
                 None => (self.path.clone(), None),
             };
             let at_path = from.clone();
-            return db.remote_watch(&at, tid, ak, &at_path, move |db, ch| {
+            return db.remote_watch(tid, ak, &at_path, move |db, ch| {
                 let projected = |v: Value| match &typed {
                     Some((s, ty)) => project(s, ty, &from, field, ch.tid, &ch.ak, &v),
                     None => Some(v),

@@ -14,7 +14,7 @@ Vocabulary is vision's and notes/terms.md. Units, epochs and compaction are inte
 - Without a `runtime` everything local works, and calls that wait for another node fail `Network`. `Config::dial` is a list of nodes to try: never a filter, never stored.
 - `node()` is the node thing; `author()` is what a handle writes as. There is no `me`: a person's is their account, which is a library's concept.
 - `Time` is the one public time type. `now()` is the node's clock, which stamps commits.
-- Clients and other sources of data: notes/client-port.md.
+- Clients: notes/client-port.md.
 
 ## Keys
 - The API takes a typed key, never a bare name: a generated constant, or a `DynamicAspectKey` typed by a schema registered at run time. A read through a typed key cannot be mistyped, and a write is checked against the writer's schema.

@@ -171,10 +171,9 @@ impl<'d> Write<'d> {
         self
     }
 
-    /// `t`, failing `UnknownThing` when it is not held; one at another node is that node's to
-    /// judge, at commit.
+    /// `t`, failing `UnknownThing` when it is not held; a thin client's node judges it at commit.
     fn known(&self, t: Tid) -> Result<Tid> {
-        if self.created.contains(&t) || matches!(self.db.source(t)?, crate::sources::Source::Node(_)) || self.db.has_record(t) { Ok(t) } else { Err(Error::UnknownThing { tid: t }) }
+        if self.created.contains(&t) || !self.db.has_store() || self.db.has_record(t) { Ok(t) } else { Err(Error::UnknownThing { tid: t }) }
     }
 
     /// The things the ops name: where the write goes.
@@ -235,7 +234,7 @@ impl<'d> Write<'d> {
         use crate::port::codec::Form;
         let (acts_as, aks, ops, expires): (Tid, Vec<Ak>, Vec<WriteOp>, Option<Expiry>) = Form::from_wire(Value::List(args))?;
         if ops.len() > crate::port::MAX_WRITE_OPS {
-            return Err(Error::Invalid(format!("a write through another node has at most {} ops", crate::port::MAX_WRITE_OPS)));
+            return Err(Error::Invalid(format!("a write through a connection has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
         let mut w = db.write();
         w.acts_as = acts_as;
@@ -366,19 +365,15 @@ impl<'d> Write<'d> {
     /// Writes every op as one commit (two for what `Write` names); `None` when it writes none (nothing
     /// changes). Fails before anything applies
     /// with `Permission`, `UnknownThing`, or `Invalid` (also when the ops cannot share a commit:
-    /// `Write`, or past 1024 ops through another node); `OutcomeUnknown`, only through another node,
+    /// `Write`, or past 1024 ops on a thin client); `OutcomeUnknown`, only on a thin client,
     /// may have applied: read before repeating it.
     pub fn commit(self) -> Result<Option<Commit>> {
         if let Some(e) = self.refused {
             return Err(e);
         }
         let db = self.db;
-        // a handle acting for a client of this node never writes through another node (the port
-        // never waits on one): what it may not read here is unknown to it, below
-        if db.acting.is_none()
-            && let crate::sources::Source::Node(at) = db.source_of_all(&self.things())?
-        {
-            let c: Option<Commit> = db.remote_write(&at, crate::port::method::WRITE, self.wire())?;
+        if !db.has_store() {
+            let c: Option<Commit> = db.remote_write(crate::port::method::WRITE, self.wire())?;
             return Ok(c.map(|c| c.reporting(db)));
         }
         let ra = db.read_as();
@@ -392,9 +387,6 @@ impl<'d> Write<'d> {
             (a, b) => a.or(b),
         };
         db.locked(|l| {
-            // the source invariant's second half: under the lock this commit takes, every thing it
-            // writes is still this engine's. A write decided Local before a move fails here, never
-            // lands in a sync unit that no longer syncs (crate::sources)
             let e = l.engine();
             if let Some(t) = self.alive
                 && !crate::read::knows_in(e, t)?

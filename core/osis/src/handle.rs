@@ -124,14 +124,8 @@ pub(crate) struct Locked {
     pub secret: osis_transport::StaticSecret,
     /// The client port's sessions (`port`).
     pub port: crate::port::Port,
-    /// The nodes this process is a client of (`Osis::connect`, `connect_node`), in the order
-    /// connected.
-    pub remotes: Vec<crate::port::client::Remote>,
-    /// Sync units read and written at another node (`set_source`), by its address.
-    pub unit_sources: std::collections::BTreeMap<Tid, Address>,
-    /// Of `unit_sources`, the sync units moving back (`set_source`): they sync here while they
-    /// catch up, still read at their node.
-    pub moving_back: std::collections::BTreeSet<Tid>,
+    /// The node this thin client is of (`Osis::connect`).
+    pub remote: Option<crate::port::client::Remote>,
     /// When the armed timer writes the next notification edit due (`ReadOnly::locked`).
     pub notify_at: Option<osis_base::Mono>,
 }
@@ -183,9 +177,6 @@ pub(crate) struct Inner {
     /// A thin client (`Osis::connect`): its node's answers to who it is. Its
     /// own engine is a scratch one no call reads.
     pub thin: std::sync::OnceLock<crate::port::client::Thin>,
-    /// Some node is connected or some sync unit sourced elsewhere: only then is a source looked up
-    /// (no cost on a local call).
-    pub has_sources: std::sync::atomic::AtomicBool,
     /// User handles and whether the store closed (the last field: it drops after `eng`).
     pub life: LifeGuard,
 }
@@ -583,7 +574,7 @@ impl Osis {
         if let crate::net::Net::Manual { net: m, index } = &mut net {
             *index = m.join();
         }
-        let locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remotes: Vec::new(), unit_sources: Default::default(), moving_back: Default::default(), notify_at: None };
+        let locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remote: None, notify_at: None };
         let store_dir = match &store {
             Store::Dir(p) => Some(p.clone()),
             Store::Memory(_) => None,
@@ -603,12 +594,10 @@ impl Osis {
             store_dir,
             waiters: Mutex::new(Vec::new()),
             thin: std::sync::OnceLock::new(),
-            has_sources: std::sync::atomic::AtomicBool::new(false),
             life: LifeGuard(Arc::default()),
         });
         inner.dispatch.start(Arc::downgrade(&inner))?;
         let db = Osis::user(inner);
-        db.load_sources()?;
         db.go_online(cfg, driver)?;
         // the first step settles every module (and dials what the config names)
         db.locked(|l| l.handle(osis_sync::Input::Wrote));
@@ -695,8 +684,7 @@ impl ReadOnly {
     /// thin client, its node's: `Network` when it cannot be reached.
     pub fn settings_thing(&self) -> Result<Option<Tid>> {
         if !self.has_store() {
-            let at = self.locked(|l| l.remotes.first().map(|r| r.addr.clone())).ok_or_else(|| Error::Network("not connected".into()))?;
-            let (_, _, settings): (Tid, Tid, Option<Tid>) = self.forward(&at, crate::port::method::WHOAMI, ())?;
+            let (_, _, settings): (Tid, Tid, Option<Tid>) = self.forward(crate::port::method::WHOAMI, ())?;
             return Ok(settings);
         }
         Ok(self.engine(|e| e.settings_thing())?)
@@ -847,10 +835,9 @@ impl Osis {
         if self.inner.dispatch.shared.on_dispatcher() {
             return;
         }
-        // the nodes this process watches at: their Notifies for commits so far come first
-        let remotes: Vec<Address> = if self.inner.has_sources.load(std::sync::atomic::Ordering::Acquire) { self.remote_addrs() } else { Vec::new() };
-        for a in remotes {
-            let _: Result<()> = self.forward(&a, crate::port::method::SETTLE, ());
+        // a thin client's node tells its watches of commits so far first
+        if !self.has_store() {
+            let _: Result<()> = self.forward(crate::port::method::SETTLE, ());
         }
         self.settle_here();
     }

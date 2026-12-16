@@ -126,8 +126,8 @@ impl ReadOnly {
     /// How sync stands now. On a thin client, at its node: the things its acting thing may read
     /// there, and the connections with one of them open.
     pub fn status(&self) -> Result<Status> {
-        if let Some(at) = self.process_at()? {
-            return self.forward(&at, crate::port::method::STATUS, ());
+        if !self.has_store() {
+            return self.forward(crate::port::method::STATUS, ());
         }
         self.locked(|l| status_in(l, self.acting))
     }
@@ -136,8 +136,8 @@ impl ReadOnly {
 impl Osis {
     /// Calls `f` with the status now and on every change.
     pub fn on_status_change(&self, mut f: impl FnMut(&Osis, Status) + Send + 'static) -> Result<Subscription> {
-        if let Some(at) = self.process_at()? {
-            return self.remote_status_watch(&at, f);
+        if !self.has_store() {
+            return self.remote_status_watch(f);
         }
         let mut last = self.status()?;
         let first = last.clone();
@@ -168,8 +168,8 @@ impl Osis {
     /// hold is unconnected. It fails `Stranded` while a thing in scope is stranded here (naming
     /// them); with no network (`Runtime::None`) one not done at once fails `Network`.
     pub async fn wait_synced(&self, scope: SyncScope) -> Result<()> {
-        if let Some(at) = self.process_at()? {
-            return self.remote_wait(&at, crate::port::method::WAIT_SYNCED, (scope,))?.await;
+        if !self.has_store() {
+            return self.remote_wait(crate::port::method::WAIT_SYNCED, (scope,))?.await;
         }
         self.syncing(scope).await
     }

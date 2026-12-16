@@ -203,7 +203,6 @@ fn needs_net(c: &Cmd) -> bool {
             | Cmd::Chat(_)
             | Cmd::Status { .. }
             | Cmd::Sync { .. }
-            | Cmd::Source { to: Some(_), .. }
     ) || stays_up(c)
 }
 
@@ -589,18 +588,6 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 true => Ok(()),
                 false => Err(Error::Network("timed out".into()).into()),
             }
-        }
-        Cmd::Source { t, to } => {
-            // the source's connection and its secret are in the process that holds the store
-            if !db.has_store() {
-                return Err(exit(1, "source needs the store itself: stop `osis serve` on this store, run it with --connect, start `serve` again"));
-            }
-            let g = ctx.tid(&t)?;
-            let Some(to) = to else {
-                return ctx.one("source", db.sources().get(&g).map_or("local".to_string(), |a| a.to_string()));
-            };
-            let to = if to == "local" { osis::Source::Local } else { osis::Source::Node(to.parse()?) };
-            Ok(within(ctx.timeout()?, db.set_source(g, to))?)
         }
         Cmd::Inspect(i) => inspect(ctx, i),
         Cmd::Notifications { follow } => notifications(ctx, follow, false),

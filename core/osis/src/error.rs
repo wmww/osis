@@ -29,7 +29,7 @@ pub enum Error {
     /// register it wrote is no longer its winner). Nothing older is undone instead.
     NotUndoable { commit: CommitId, reason: NotUndoableReason },
     /// These things are stranded here: they cannot catch up, and waiting would not help
-    /// (`wait_synced`, `set_source`).
+    /// (`wait_synced`).
     Stranded { things: Vec<Tid> },
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.

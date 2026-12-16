@@ -97,7 +97,7 @@ pub enum CommitEvent {
     /// Events may have been missed: a connection to the node dropped or came back, or a commit
     /// did not fit. Read the pages shown again; the subscription goes on.
     Reread,
-    /// The subscription is over (its thing moved to another source, or the node ended it): subscribe again.
+    /// The subscription is over (a thin client's node ended it): subscribe again.
     Ended(Error),
 }
 
@@ -214,12 +214,12 @@ impl Commit {
         })
     }
 
-    /// A commit read through another node (`port::codec`).
+    /// A commit a thin client reads (`port::codec`).
     pub(crate) fn of(stamp: Stamp, kind: CommitKind, reverts: Option<CommitId>, reverted_by: Vec<CommitId>, in_effect: bool, parts: Vec<(Tid, Ak, Part<Value>)>) -> Commit {
         Commit { stamp, kind, reverts, reverted_by, in_effect, parts, report: Reporter::default() }
     }
 
-    /// Reports mismatches at `db`'s node (a commit read through another node).
+    /// Reports mismatches at `db`'s node (a commit a thin client read).
     pub(crate) fn reporting(mut self, db: &ReadOnly) -> Commit {
         self.report = Reporter(Some(std::sync::Arc::downgrade(&db.inner)));
         self
@@ -364,8 +364,8 @@ impl ReadOnly {
     }
 
     fn target(&self, scope: &Scope, redo: bool) -> Result<Option<Commit>> {
-        if let Some(at) = self.scope_at(scope)? {
-            let c: Option<Commit> = self.forward(&at, if redo { method::REDO_TARGET } else { method::UNDO_TARGET }, (scope.clone(),))?;
+        if self.remote("undo target")? {
+            let c: Option<Commit> = self.forward(if redo { method::REDO_TARGET } else { method::UNDO_TARGET }, (scope.clone(),))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
         self.track_commits(&Address::Writes(scope.clone()), None)?;
@@ -404,10 +404,10 @@ impl ReadOnly {
         Ok(c.map(|c| c.reporting(self)))
     }
 
-    /// Commit `id` as listed at `a` now, wherever it is read; `None` when it is not listed there.
+    /// Commit `id` as listed at `a` now; `None` when it is not listed there.
     fn listed_commit(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
-        if let Some(at) = self.remote_of(&a.things(), "commit")? {
-            let c: Option<Commit> = self.forward(&at, method::LISTED_COMMIT, (a.clone(), id))?;
+        if self.remote("commit")? {
+            let c: Option<Commit> = self.forward(method::LISTED_COMMIT, (a.clone(), id))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
         self.track_commits(a, Some(id))?;
@@ -416,10 +416,10 @@ impl ReadOnly {
 }
 
 impl Osis {
-    /// Calls `f` for each commit that reads otherwise at `a`, wherever it is read.
+    /// Calls `f` for each commit that reads otherwise at `a`.
     fn on_commits(&self, a: Address, mut f: crate::watch::CallbackOf<CommitEvent>) -> Result<Subscription> {
-        if let Some(at) = self.remote_of(&a.things(), "commit listener")? {
-            return self.remote_commits_watch(&at, &a, f);
+        if self.remote("commit listener")? {
+            return self.remote_commits_watch(&a, f);
         }
         Ok(self.subscribe(Filter::Commits(a.clone()), false, move |_| {
             Box::new(move |db, d| {
@@ -472,8 +472,8 @@ impl Osis {
     /// Reverts any held commit or revert, durable or ephemeral, this node may write (an admin
     /// reverting someone else's).
     pub fn revert(&self, id: CommitId) -> Result<Commit> {
-        if let Some(at) = self.process_at()? {
-            return self.remote_write(&at, method::REVERT, (id,)).map(|c: Commit| c.reporting(self));
+        if !self.has_store() {
+            return self.remote_write(method::REVERT, (id,)).map(|c: Commit| c.reporting(self));
         }
         let _g = lock(&self.inner.undo);
         self.revert_one(id)
@@ -481,8 +481,8 @@ impl Osis {
 
     /// Undo or redo, serialized under one lock: choose by query, then revert.
     fn step(&self, scope: &Scope, redo: bool) -> Result<Option<Commit>> {
-        if let Some(at) = self.scope_at(scope)? {
-            let c: Option<Commit> = self.remote_write(&at, if redo { method::REDO } else { method::UNDO }, (scope.clone(),))?;
+        if !self.has_store() {
+            let c: Option<Commit> = self.remote_write(if redo { method::REDO } else { method::UNDO }, (scope.clone(),))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
         let _g = lock(&self.inner.undo);
@@ -499,11 +499,6 @@ impl Osis {
             let c = target.0;
             // a commit the acting thing reads none of is unknown, before anything else is said of it
             let h = e.header(&c).filter(|h| self.acting.is_none_or(|a| h.aspects.iter().any(|x| e.readable_by(&a, &x.tid)))).ok_or_else(|| Error::Invalid("unknown commit".into()))?;
-            // what it touched at another node is that node's to revert
-            if h.aspects.iter().any(|x| crate::sources::sourced_in(l, x.tid).is_some()) {
-                return Err(Error::Unsupported("revert of a commit on things read at another node: not through a connection".into()));
-            }
-            let e = l.engine();
             if h.kind != Kind::Content {
                 return Err(Error::Invalid("only changes and reverts are reverted".into()));
             }
@@ -596,10 +591,10 @@ impl<K: SignalKey> AspectRef<'_, K> {
 }
 
 impl crate::handle::ReadOnly {
-    /// A page of the commits listed at `a`, wherever it is read.
+    /// A page of the commits listed at `a`.
     pub(crate) fn listing(&self, a: &Address, q: &CommitQuery) -> Result<CommitPage> {
-        if let Some(at) = self.remote_of(&a.things(), "commit listing")? {
-            let mut p: CommitPage = self.forward(&at, method::LISTING, (a.clone(), q.clone()))?;
+        if self.remote("commit listing")? {
+            let mut p: CommitPage = self.forward(method::LISTING, (a.clone(), q.clone()))?;
             p.commits = p.commits.into_iter().map(|c| c.reporting(self)).collect();
             return Ok(p);
         }
@@ -610,22 +605,6 @@ impl crate::handle::ReadOnly {
         };
         self.track_commits(a, only)?;
         self.listing_here(a, q, usize::MAX)
-    }
-
-    /// The node `scope`'s undo goes to, when not here: where all its things are (`Invalid` when
-    /// at two sources). A tracking handle's is `Unsupported`. A client of this node (acting) is
-    /// always answered here, before any source is looked at: it reads nothing this node reads at
-    /// another (`readable_by`), so what is sourced elsewhere is unknown to it, not refused.
-    fn scope_at(&self, scope: &Scope) -> Result<Option<crate::share::Address>> {
-        if self.acting.is_some() {
-            return Ok(None);
-        }
-        let things = Address::Writes(scope.clone()).things();
-        match self.source_of_all(&things)? {
-            crate::sources::Source::Local => Ok(None),
-            crate::sources::Source::Node(_) if self.tracking.is_some() => Err(Error::Unsupported("a tracked undo target at another node".into())),
-            crate::sources::Source::Node(a) => Ok(Some(a)),
-        }
     }
 
     fn target_id(&self, scope: &Scope, redo: bool) -> Result<Option<CommitId>> {
