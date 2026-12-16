@@ -28,9 +28,11 @@
   - an actor its own commit marks closed (§6) is not closed (spec/permissions.md §1.5);
   - a key that a box of its own commit is sealed to does not count.
 - The keys that do not count are the least set these give: each fails for a reason that ends at an invalid part, a fallen end or a false mark. So keys sealed to each other, in a ring of readers or by a writer of both on purpose, count, and such a pair's boxes to each other open for nobody. A key whose record the node does not hold counts: nothing held says it does not.
+- **Frozen**: while a key's commit pends, or a commit it rests on does (spec/commits.md §4), the key neither counts nor fails: it supersedes nothing, no box is added at it and no history carries it, whatever names it. It opens what was written under it. So a commit that cannot be judged yet, its evidence held back or never made, gives nobody a key and stops nobody: the node rotates and writes as if it had not come.
 - A box or history entry that a later part adds at a key is **there** where that part is valid and every key the box is sealed to counts. It never decides whether its key counts: no later writer unmakes a key.
 - What is said below of records, boxes, history and what a header supersedes is said of keys that count and of boxes and entries that are there. So a key made on one side of a fork is nothing on the other, and neither is a key of a thing above that is sealed to it, at any height: each side has its own current keys of everything the forked actor reads, and supersedes only its own.
 - **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
+- **What `keys.0` says of `secrets.0`**, the keys a box is sealed to and the keys an entry carries, is its writer's word. A node that opens the key checks it: a box that does not open by the keys named, or to another key than its record's, and a secret an entry names and does not hold, are not there, and whoever may adds them as any missing one (§6 Re-seal, §7). A node that cannot open reads what is said. So a false word costs its readers a wait for the next writer's pass, never a rotation.
 - **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors that grant writes of its own commit, applied in the timeline, give read or above, with what Freezing (§2) adds for them.
 
 ## 2. Derived keys
@@ -89,7 +91,7 @@ One rule decides every box, whoever writes it and whatever for.
 - A rotation's entry carries every other key of X its writer holds that it **may** carry, and the roles secret of each whose floor alone forbids it. It may carry a key where:
   - the key's floor is at least the new key's (§8);
   - every end the key rests on is one the new key rests on, or is **void for good**: standing on no side of any fork the node holds (spec/validity.md §5.2). So a history never hands one side's keys to a party that side removed;
-  - the key counts, or a held section names it (spec/wire.md §4): a writer that had not heard of a removal wrote under it, or one on a side that lost.
+  - the key counts, or it is not frozen (§1) and a held section names it (spec/wire.md §4): a writer that had not heard of a removal wrote under it, or one on a side that lost.
 - A writer that holds a key of X that is no tip and that no tip carries adds it, when a pass of the thing ends, in an entry at the newest current key that may carry it.
 - A reader opens every entry at each key it holds.
 

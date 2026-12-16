@@ -35,6 +35,7 @@ The walk is a run of passes, each taking the parts in key order and skipping the
 - A commit's parts take effect one at a time, each judged with the earlier ones in effect.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), applies nowhere.
 - Any other part, a lowering with no verdict or a void one, **applies** at its point where, each hop read as it gives at the part's `ts`:
+  - never, where it is a write on a grant its commit's header does not name as an end and would take that grant as restored down (spec/commits.md §2);
   - **by admin**: every grant of its path, the key hop included, gives admin. A grant write that is no self-removal and no finalize then applies as **explicit**; a self-removal applies where it lowers (spec/permissions.md §2.3 Self-removal); a closing part closes its thing;
   - **as a may-grant grant**: a grant write that does not apply by admin, where spec/permissions.md §2.3 May-grant grant holds;
   - **as a finalize**: where spec/permissions.md §2.3 Finalize holds.

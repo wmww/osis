@@ -131,6 +131,8 @@ Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default
 
 **`log_counts.py`** (`python3 log_counts.py [LEN]`): a follower judging an actor's keys from what its log shows against a holder, over every run of LEN role commits (3: 98,304 readings; 4 by hand, 30 s: 3,145,728) in three readings, a fork among them, by a simplified walk. `shown` passes `Same`; a plain reader's end as a header alone, or a writer's grant, **fails**.
 
+**`withheld.py`**: a role commit held without its `roles.0` part, with a hostile signer and a hostile server. Stopping every writer (`untold`) **fails** `Live`; reading the part as absent **fails** `NoGain` (the removed party is boxed at the key made after its removal); the header naming its ends, with the key of a pending commit frozen, passes 702 showings; without the freeze it **fails** `NoGain` where the grant of the remover's admin is held back.
+
 **`log_served.py`**: who is served a log. Any shared thing reaching the actor (`reach`) and followers relaying for any thing (`relay`) **fail** `NoLeak` to the admin of a trap thing; only holders that act through the actor (`used`) **fails** `Live` two hops from a member; `for` passes, a removed member served only by a peer not holding its removal.
 
 **`HostileRot.tla`**: a hostile writer of actor M under A under G. `Live`, `Heal`, `Work`.
