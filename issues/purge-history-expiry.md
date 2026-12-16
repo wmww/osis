@@ -67,14 +67,18 @@ A miniature of spec/crdt.md's merge in Python (stamps, later wins, resets prune,
 
 The script (520 lines) is on the local branch `purge-design-model` and is not kept: its checks belong in crdt-model's and the engine's tests once built. Not modelled: who may purge, fires, sets, bags, enums, moves, slots, validity, blind stores, rule 11.
 
-## Left open by History
+## Left open by History: what a write purged on replace had replaced
 Two nodes holding the same commits list different history (engine `history::pairs`, shorter history + purge on replace), minimal:
 `A.keeps(HOUR), B.sets("one"), B.sets("two").purged_on_replace(), wait(2 * HOUR), B.sets("three")`.
-A node there all along dates "one" as replaced at "two", so it left history an hour ago. A node given the commits last made first drops "two" on arrival (a snapshot covers it), dates "one" as replaced at "three", and lists it for another hour. Cause (read): spec/history.md §1 judges replaced-at from the bodies held, and "two" is rightly held nowhere. With "two" expiring instead, nodes agree. Undo has the same hole (read): a node that never heard of "two" would undo "three" to "one", one that did refuses. Ways looked at:
-- headers date `one`: a header says which aspect a write touched, not which entry, so an untouched map entry would count as replaced;
-- a marked write dates nothing: what it replaced then stays in history until an unmarked write comes, for good where the setting marks every write;
-- the cover of "two" states what "two" replaced and when: a hostile writer's false date throws out history only an admin may purge, unless checked against "two"'s header, which would have to stay as long as what it replaced is in history.
-The last is bounded (one header per delta in history that a marked write replaced) and the only one I found no argument against: not modelled. A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
+A node there all along dates "one" as replaced at "two", so it left history an hour ago. A node that came later holds no "two", dates "one" as replaced at "three" and lists it for another hour. Undo has the same hole (read): that node would undo "three" to "one", the other refuses.
+
+**The cover stating what "two" replaced, and when, does not hold** (modelled: one register, up to 4 writes, every arrival order at two nodes, 370 of 4,980 cases differ; the smallest run in the engine). "one" may arrive after "two" was purged: `A.keeps(HOUR), apart(C), C.sets("one"), B.sets("two").purged_on_replace(), wait(2 * HOUR), B.sets("three"), meet()`. The cover was written by a node that had never seen "one", so it states nothing of it, and a node that held both dates it at "two".
+
+**No rule dates it exactly without a trace of each purged write** (proved): a write that arrives late may be stamped between any two purged ones, and its date is the next one's stamp. So nodes would keep, for every write purged on replace, its stamp and the places it wrote for as long as history reaches back: for good under keep forever. Headers alone name the aspect, not the place, so an untouched map entry would count as replaced.
+
+**A marked write dates nothing** holds (modelled: the same cases, none differs) and is the smaller rule: history takes no notice of a write purged on replace, for dates and for undo alike, so an undo of "three" gives "one" and spec/history.md §14's rule on marked deltas goes, with the stamp a node keeps for it. Its price departs from vision (history "for a duration after the committed value is replaced"): the last ordinary value of a place stays listed until D after the next ordinary write there, for good where the setting marks every write. An admin's purge of it, or a setting keeping no history, ends it. Question 5.
+
+A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
 
 ## What falls away
 | | falls? | why |
@@ -92,7 +96,13 @@ A commit is one blob today, but already exists as several where a unit takes a p
 - **Cost**: the header once more per extra expiry per unit (about 400 bytes), and one field per aspect entry in place of one per commit. A reader refuses a blob holding a delta whose expiry is not the prefix's.
 - **"Applied at once"** holds as far as it does today: two deltas of one commit in two blobs can apply a moment apart at a receiver, as two things in two units already can.
 - **Splitting into several commits** is worse: one could turn invalid or be undone alone, so an app would see half a write for good.
-- Found by `content-build` (read): a write holding a setting and content takes purge on replace from that setting but its default expiry only from a setting already held. One rule should give both.
+- **A write that also writes the setting** takes purge on replace from that setting but its default expiry only from one already held (found by `content-build`, read). Both should come from its own setting, so that a thing made with a setting and its first content is under it. That waits for this step: the setting's own delta would not expire with the content, which one expiry per commit refuses (read).
+- **What else turns on it** (read, for the build):
+  - A unit's body of a commit is named by commit and copy (engine `sync::BodyId`) and has one expiry (`BodyMeta`). It becomes one body per expiry, named so too. Then sync's judgement of a body stays as it is.
+  - About 70 places read the header's expiry. Nearly all judge one part and ask for that part's instead.
+  - The prefix check reads the aspect list, so with the list by link it waits until that resolves. The list's chunks end with the last delta, not with the commit.
+  - A request's delta on its thing can be a `purge.0` write without an expiry in any commit, so "a request with an `expires` reaches only deltas ending no later" goes (spec/history.md §8), and `place_requests` with it.
+  - An undo gives each delta its own expiry, so it is refused only where one delta's values end apart (§14 Undo expiry).
 - Guessed: an ephemeral commit mixing writes with and without an expiry needs both session nonces in its header (spec/crdt.md §2.1), or commit form.
 
 ## The build
@@ -110,3 +120,4 @@ Each step lands alone. Lines are rough.
 2. May purged text and list elements leave their places, as deleted ones do?
 3. May the purge's own commit be the only record that something was purged? Today the purged edit stays listed as purged, for good under keep forever.
 4. A purge of everything replaced also reaches the deltas current then: replaced later, they go at once and are never history. "Replaced before the purge", as vision has it, cannot be dated alike at every node, since when a write was replaced is read from the bodies held (modelled: nodes listed differently). Acceptable?
+5. Where a write purged on replace replaced an ordinary one, when does the ordinary one leave history? Nodes can only agree if either the purged write leaves its time and place behind while history reaches back, or it counts for nothing and the older value stays in history until an ordinary write replaces it (Left open by History). I propose the second.

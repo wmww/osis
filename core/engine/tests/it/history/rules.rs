@@ -58,3 +58,11 @@ fn undoing_the_first_value_empties_only_where_there_was_none() {
     assert_eq!(h.refused.len(), 1, "the thing is older than its history: there may have been one");
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("one")));
 }
+
+// spec/history.md Final: what left history stays out when the rest of it is replaced too.
+#[test]
+#[ignore = "issues/history-of-a-half-replaced-delta.md"]
+fn replacing_the_rest_brings_nothing_back() {
+    let h = play(&[A.keeps(HOUR), B.puts("k", "entry"), C.counts("k", 7), C.snapshots(), wait(2 * HOUR), B.takes_out("k")]);
+    check(&h, |n| assert!(!n.lists("entry")));
+}
