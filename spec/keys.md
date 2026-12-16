@@ -90,7 +90,7 @@ One rule decides every box, whoever writes it and whatever for.
   - the **roles secrets** (spec/crypto.md §3) of others, which open no content (spec/sync-store.md §2 Wraps).
 - A rotation's entry carries every other key of X its writer holds that it **may** carry, and the roles secret of each whose floor alone forbids it. It may carry a key where:
   - the key's floor is at least the new key's (§8);
-  - every end the key rests on is one the new key rests on, or is **void for good**: standing on no side of any fork the node holds (spec/validity.md §5.2). Here a key rests besides on the ends of every key its own commit's boxes seal it to, and a derived key on its base's. So a history never hands one side's keys to a party that side removed, from the thing or from an actor that reads it;
+  - every end the key rests on is one the new key rests on, or is **void for good**: standing on no side of any fork the node holds (spec/validity.md §5.2). Here a key rests besides on the ends of every key its own commit's boxes seal it to, and a derived key on its base's; and a key marking an actor closed (§6) is carried only by one that marks it too. So a history never hands one side's keys to a party that side removed, from the thing or from an actor that reads it;
   - the key counts, or it is not frozen (§1) and a held section names it (spec/wire.md §4): a writer that had not heard of a removal wrote under it, or one on a side that lost.
 - A writer that holds a key of X that is no tip and that no tip carries adds it, when a pass of the thing ends, in an entry at the newest current key that may carry it.
 - A reader opens every entry at each key it holds.

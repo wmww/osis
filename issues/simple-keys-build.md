@@ -264,6 +264,12 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 - **No route**: issues/removed-party-reads-until-actors-rotate.md, 4.
 - **A fork holds up a purge at a store**: no side deletes there what a writer of the other stamped (spec/sync-store.md, Properties).
 - **Un-making an actor** stays: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it. Vision does not name it (issues/vision-inconsistencies.md should).
+- **A statement shows one member**: a member that takes T up through M alone, and writes nothing else there, signs a role commit on T with no part: T's holders, stores included, see the thing and key it signs as. Without it only a peer's word could say M is used on T, and a word leaks M's log to whoever administers a thing a follower holds (`log_served.py`).
+
+**Logs by what the thing shows: what the code must change**
+- **osis-commit**: a role commit may have no aspect (a statement); any other commit with none stays bad input.
+- **engine**: `used(T, M)` from held data: T's record chain, or a held role commit of T whose stated path runs through M and gives a role now, or through a thing between. A node holding T by M alone, T not showing M used, writes a statement; again when the path of the one that stood ends. A statement gives (is kept and logged) while its path gives a role.
+- **sync**: a log unit is named to a peer while a shared thing reaches the actor and shows it used; nothing a peer says about logs is recorded or acted on ("named for", the list of things in a name, the per-log set of things all go). Past the end of the last path that showed it, serve the log as far as the commits ending that path.
 
 **Not fixed; each can wait until the branch has landed**
 - **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know, and a thing nobody writes keeps M's old rotation with its box per reader. Storage only: nothing reads wrongly.
