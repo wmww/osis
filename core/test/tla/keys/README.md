@@ -125,6 +125,8 @@ Not modelled: floors, derived keys, history, nodes that hold only some of an act
 
 Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default sides, the walk itself (a reading is a set of applied removals).
 
+**`fork_above.py`** (`python3 fork_above.py`): a thing T written through a forked actor M by a member on each side. By the rule (a key of T counts by T's ends alone) it **fails** `Bounded`: each side's box is sealed to a key of M that does not count on the other, so each rotates T against the other for as long as the fork stands. A key counting only where every key its boxes are sealed to counts passes `Bounded`, `NoOpen` and `Reads` (11 states). Open: issues/simple-keys-build.md, Found by review.
+
 **`HostileRot.tla`**: a hostile writer of actor M under A under G. `Live`, `Heal`, `Work`.
 
 | cfg | setting | result | states |
