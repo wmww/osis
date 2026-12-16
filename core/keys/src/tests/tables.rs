@@ -262,6 +262,10 @@ fn refused_parts() {
     assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Suite(2)));
 }
 
+fn writes(k: &Keys, s: &Secrets, granted: &BTreeSet<Actor>, admin: Tid) -> bool {
+    needs_write(k, &s.boxes.keys().copied().collect(), &s.history.keys().copied().collect(), granted, Some(admin))
+}
+
 // spec/keys.md §1 Who adds: a part needs only read where all it adds is for actors its commit grants read
 #[test]
 fn what_needs_write() {
@@ -272,7 +276,7 @@ fn what_needs_write() {
         let sealed_to = a.thing().map(|_| (at, ids(&[20]))).into_iter().collect();
         (Keys { sealed_to, ..Keys::default() }, Secrets { boxes: BTreeMap::from([(at, osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() })
     };
-    let needs = |(k, s): &(Keys, Secrets), g: &BTreeSet<Actor>| needs_write(k, s, g, Some(ADMIN));
+    let needs = |(k, s): &(Keys, Secrets), g: &BTreeSet<Actor>| writes(k, s, g, ADMIN);
     let grantee = one(key(1), person(7));
     assert!(!needs(&grantee, &granted), "the grantee's box");
     assert!(needs(&grantee, &BTreeSet::new()), "a re-seal");
@@ -289,10 +293,10 @@ fn what_needs_write() {
     secrets.boxes = secrets.boxes.into_iter().map(|(mut k, v)| { moved(&mut k); (k, v) }).collect();
     let (c, h) = (keys.carries.remove(&id).unwrap(), secrets.history.remove(&id).unwrap());
     (keys.carries, secrets.history) = (BTreeMap::from([(frozen, c.clone())]), BTreeMap::from([(frozen, h)]));
-    assert!(!needs_write(&keys, &secrets, &granted, Some(ADMIN)));
-    assert!(needs_write(&keys, &secrets, &granted, Some(tid(3))), "a box to a thing that is no mint admin");
+    assert!(!writes(&keys, &secrets, &granted, ADMIN));
+    assert!(writes(&keys, &secrets, &granted, tid(3)), "a box to a thing that is no mint admin");
     keys.carries.insert(key(1), c);
-    assert!(needs_write(&keys, &secrets, &granted, Some(ADMIN)), "history at another key");
+    assert!(writes(&keys, &secrets, &granted, ADMIN), "history at another key");
 }
 
 // the records a world is read from: parts in any order give one world, an actor's boxes read from either half

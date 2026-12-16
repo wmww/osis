@@ -154,7 +154,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     let seals = granted(&after, &X, &guest, 0, |k| ring.holds(k));
     s.world = after;
     s.writer(X).boxes(&mut out, seals).unwrap();
-    assert!(!crate::needs_write(&out.keys, &out.secrets, &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
+    assert!(!crate::needs_write(&out.keys, &out.secrets.boxes.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
     s.world.remove(&X);
     s.add(X, out);
     let reads = s.opened_by(&person(5));

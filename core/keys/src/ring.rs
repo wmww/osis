@@ -26,6 +26,14 @@ impl Ring {
     pub fn key(&self, id: &KeyId) -> Option<&ReadKey> {
         self.keys.get(id).map(|x| &x.0)
     }
+    /// Every key held, with the rest of its ID's hash.
+    pub fn keys(&self) -> impl Iterator<Item = (&KeyId, &ReadKey, &[u8; 32])> {
+        self.keys.iter().map(|(id, (k, rest))| (id, k, rest))
+    }
+    /// Every roles secret held of a key that is not.
+    pub fn roles_alone(&self) -> impl Iterator<Item = (&KeyId, &Secret32, &[u8; 32])> {
+        self.roles.iter().map(|(id, (s, rest))| (id, s, rest))
+    }
     pub fn holds(&self, id: &KeyId) -> bool {
         self.keys.contains_key(id)
     }
@@ -50,7 +58,8 @@ impl Ring {
         }
         new
     }
-    fn take_roles(&mut self, thing: &Tid, id: &KeyId, roles: Secret32, rest: [u8; 32]) -> bool {
+    /// Holds `roles` as the roles secret of key `id` of `thing`, not held whole, where it is that one.
+    pub fn take_roles(&mut self, thing: &Tid, id: &KeyId, roles: Secret32, rest: [u8; 32]) -> bool {
         let new = !self.holds(id) && !self.roles.contains_key(id) && id_of(&roles_check(&roles, thing), &rest) == *id;
         if new {
             self.roles.insert(*id, (roles, rest));

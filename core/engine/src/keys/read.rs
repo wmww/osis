@@ -1,0 +1,399 @@
+//! What is derived of things' keys (spec/keys.md §1, §2, §4): per thing, the role commits held as their
+//! bases name each other, its keys as what counts leaves them, its roster as keys read it, and the
+//! keys this node opens there. Every answer is a function of the state, kept while what it read
+//! stands.
+
+use super::{Part, Secret};
+use crate::engine::{State, thing_run};
+use osis_base::memo::{Cutoff, Memo};
+use osis_base::{Actor, CommitId, KeyId, Role, Tid};
+use osis_commit::RoleHead;
+use osis_crypto::{ReadKey, Secret32};
+use osis_keys::{Heard, Readers, RoleLog, Roster, Seal, ThingKeys, Why, World};
+use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
+use std::sync::Arc;
+
+crate::engine::group::derived! {
+shared
+/// What is kept of each thing's keys as read.
+pub(crate) struct Views {
+    /// `State::role_reading`.
+    readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
+    /// `State::thing_keys`: a row, as the things above an actor read its.
+    rows: Cutoff<Tid, Arc<ThingKeys>> = "keys: row",
+    /// `State::key_readers`.
+    readers: Cutoff<Tid, Arc<Readers>> = "keys: readers",
+    /// `State::derived_keys`.
+    derived: Memo<Tid, Arc<BTreeMap<KeyId, (KeyId, ReadKey)>>> = "keys: derived",
+    /// `State::rotation_why`.
+    whys: Cutoff<Tid, Option<Why>> = "keys: due",
+}
+}
+
+/// The held role commits of one thing as this node reads them.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Reading {
+    log: RoleLog,
+    /// The ends among them that do not stand.
+    fallen: BTreeSet<CommitId>,
+    /// What they say of keys.
+    heard: Arc<Heard>,
+    /// The commit of each key a held record is of, counting or not.
+    made: BTreeMap<KeyId, CommitId>,
+}
+
+impl PartialEq for Reading {
+    fn eq(&self, o: &Reading) -> bool {
+        self.heard == o.heard && self.fallen == o.fallen && self.made == o.made && format!("{:?}", self.log) == format!("{:?}", o.log)
+    }
+}
+
+/// An answer that cannot fail.
+fn sure<T>(r: Result<T, Infallible>) -> T {
+    match r {
+        Ok(v) => v,
+        Err(e) => match e {},
+    }
+}
+
+impl State {
+    /// The held role commits on `t`, with the index of each one's parts.
+    fn role_commits(&self, t: &Tid) -> impl Iterator<Item = (CommitId, &crate::engine::Meta)> {
+        self.on_thing(t).collect::<Vec<_>>().into_iter().filter_map(|c| Some((c, self.ix.commits.get(&c)?))).filter(|(_, m)| m.header.role.is_some())
+    }
+
+    /// Whether held role commit `c` on `t` is an end (spec/commits.md §2 Basis), and whether it stands.
+    fn role_end(&self, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> Option<bool> {
+        let closes: Vec<u32> = m.header.aspects.iter().enumerate().filter(|(_, a)| crate::apply::validity::unmaking(self, c, a)).map(|(ai, _)| ai as u32).collect();
+        self.timelines().on(t)?.end(c, &closes)
+    }
+
+    /// What this node reads of `t`'s role commits.
+    pub(crate) fn role_reading(&self, t: &Tid) -> Arc<Reading> {
+        self.keys.readings.get(t, || Arc::new(self.read_roles(t)))
+    }
+
+    fn read_roles(&self, t: &Tid) -> Reading {
+        let mut out = Reading::default();
+        let commits: Vec<(CommitId, &crate::engine::Meta)> = self.role_commits(t).collect();
+        for (c, m) in &commits {
+            let Some(r) = &m.header.role else { continue };
+            let end = self.role_end(t, c, m);
+            out.log.add(*c, r.basis.clone(), r.beside.clone(), end.is_some());
+            if end == Some(false) {
+                out.fallen.insert(*c);
+            }
+        }
+        let mut heard = Heard::default();
+        let derived = self.derived_keys(t);
+        for (c, m) in &commits {
+            let Some(r) = &m.header.role else { continue };
+            let part = self.ix.said.get(c);
+            let Some(ai) = m.view.aspect(t, "keys.0").or_else(|| m.view.aspect(t, "secrets.0")) else { continue };
+            let records = part.map(|p| &p.keys.records).into_iter().flatten();
+            out.made.extend(records.clone().map(|(k, _)| (*k, *c)));
+            // a record of a derived key is the key its holders derive, or nothing
+            let false_one = |(k, r): (&KeyId, &osis_schema::core_types::KeyRecord)| {
+                let mint = self.mint_admin(t);
+                r.base.is_some_and(|b| mint.is_some_and(|m| self.read_key(&m, &b).is_some()) && !derived.get(k).is_some_and(|(_, d)| osis_schema::core_types::KemKey::X25519MlKem768(d.actor_key().as_bytes().to_vec()) == r.kem))
+            };
+            let bounded = records.clone().all(|(_, r)| r.base.is_some() || out.log.bounds(c, r.n) == Some(true));
+            let counts = m.valid_at(ai) && out.log.counts(c, |e| !out.fallen.contains(e)) == Some(true) && bounded && !records.clone().any(false_one);
+            match (counts, part) {
+                (true, Some(p)) => heard.said.push(osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes)),
+                (true, None) => heard.said.push(osis_keys::Said { supersedes: r.supersedes.clone(), ..Default::default() }),
+                (false, _) => heard.void.extend(records.map(|x| *x.0)),
+            }
+        }
+        out.heard = Arc::new(heard);
+        out
+    }
+
+    /// `t`'s keys as what counts leaves them (spec/keys.md §1 Counts). Where an actor's keys come from is
+    /// this function's alone to say.
+    pub(crate) fn thing_keys(&self, t: &Tid) -> Arc<ThingKeys> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.rows, t, |s, t| Ok(s.read_keys(t))))
+    }
+
+    /// `thing_keys` afresh, over everything its boxes are sealed to keys of.
+    pub(crate) fn read_keys(&self, t: &Tid) -> Arc<ThingKeys> {
+        let mut heard: BTreeMap<Tid, Arc<Heard>> = BTreeMap::new();
+        let mut go = vec![*t];
+        while let Some(x) = go.pop() {
+            if !heard.contains_key(&x) {
+                let h = self.role_reading(&x).heard.clone();
+                go.extend(h.sealed_things());
+                heard.insert(x, h);
+            }
+        }
+        osis_keys::world(&heard).remove(t).unwrap_or_default()
+    }
+
+    /// The keys of `things` and of everything their boxes lead to (spec/keys.md §6 Left out).
+    pub(crate) fn key_world(&self, things: impl IntoIterator<Item = Tid>) -> World {
+        let mut out = World::new();
+        let mut go: Vec<Tid> = things.into_iter().filter(|t| !t.is_public()).collect();
+        while let Some(x) = go.pop() {
+            if !out.contains_key(&x) {
+                let k = self.thing_keys(&x);
+                go.extend(k.boxes.values().flatten().filter(|b| !b.1.is_empty()).filter_map(|b| b.0.thing()));
+                out.insert(x, k);
+            }
+        }
+        out
+    }
+
+    /// What judging or writing `t`'s keys reads: its keys, its reading actors' and what those lead to.
+    pub(crate) fn world_of(&self, t: &Tid) -> World {
+        self.key_world(self.key_readers(t).keys().filter_map(Actor::thing).chain([*t]))
+    }
+
+    /// The reading actors of `t`, each with its floor (spec/keys.md §4, §8): read with no clock.
+    pub(crate) fn key_readers(&self, t: &Tid) -> Arc<Readers> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.readers, t, |s, t| Ok(Arc::new(s.read_readers(t)))))
+    }
+
+    pub(crate) fn read_readers(&self, t: &Tid) -> Readers {
+        let Some(on) = self.timelines().on(t) else {
+            return self.created(t).map(|r| (r.actor(), 0)).into_iter().collect();
+        };
+        let reads = |a: &Actor, g: &osis_perm::Grant| g.role >= Role::Read && !g.says_retain() && !a.thing().is_some_and(|m| self.unmade(&m));
+        on.actors().into_iter().filter(|(a, g)| reads(a, g)).map(|(a, _)| (a, on.floor(&a))).collect()
+    }
+
+    /// Whether `t` is shown here to be no actor: it is closed. One whose `actor.0` is not held is not: a
+    /// granter judged it one.
+    fn unmade(&self, t: &Tid) -> bool {
+        !t.is_public() && self.closed(t)
+    }
+
+    /// The mint admin whose keys `t`'s still derive from (spec/keys.md §2); none for a boxed thing, or
+    /// one whose record is not held.
+    pub(crate) fn derives_from(&self, t: &Tid) -> Option<Tid> {
+        let m = self.mint_admin(t)?;
+        let me = Actor::Thing(m);
+        let on = self.timelines().on(t)?;
+        let given = |a: &Actor, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read && !g.says_retain());
+        let boxed = on.applied().any(|(_, o)| o.target == *t && given(&o.actor, &o.grant))
+            || !on.grant_at(&me, None).is_some_and(|g| g.role >= Role::Read && !g.says_retain())
+            || self.unmade(&m)
+            || self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c).map(|p| (c, p))).any(|(c, p)| p.actor == Some(true) && self.part_counts(c, t, "actor.0"))
+            || !self.thing_keys(t).known().is_empty();
+        (!boxed).then_some(m)
+    }
+
+    /// Whether held commit `c`'s part `ak` on `t` is valid.
+    pub(crate) fn part_counts(&self, c: &CommitId, t: &Tid, ak: &str) -> bool {
+        self.ix.commits.get(c).is_some_and(|m| m.view.aspect(t, ak).is_some_and(|ai| m.valid_at(ai)))
+    }
+
+    // ---- the keys held ----
+
+    /// The secrets this node opened of `t`, one derived now aside.
+    pub(crate) fn opened(&self, t: &Tid) -> impl Iterator<Item = (KeyId, &Secret)> {
+        self.ix.opened.run(thing_run(t), (*t, KeyId([0; 32]))..).take_while(move |(k, _)| k.0 == *t).map(|(k, v)| (k.1, v))
+    }
+
+    /// The keys of `t` derived from its mint admin's held here, each with its base (spec/keys.md §2).
+    pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (KeyId, ReadKey)>> {
+        self.keys.derived.get(t, || {
+            let Some(m) = self.mint_admin(t) else { return Arc::default() };
+            let derive = |(base, s): (KeyId, &Secret)| match s {
+                Secret::Key(k, _) => {
+                    let d = k.derive(t);
+                    Some((osis_keys::derived_id(t, &base, &d.check(t)), (base, d)))
+                }
+                Secret::Roles(..) => None,
+            };
+            Arc::new(self.opened(&m).filter_map(derive).collect())
+        })
+    }
+
+    /// Key `id` of `t`, where this node holds it.
+    pub(crate) fn read_key(&self, t: &Tid, id: &KeyId) -> Option<ReadKey> {
+        match self.ix.opened.get(&(*t, *id)) {
+            Some(Secret::Key(k, _)) => Some(k.clone()),
+            _ => self.derived_keys(t).get(id).map(|x| x.1.clone()),
+        }
+    }
+
+    /// The roles secret of key `id` of `t`: held by itself or by the key.
+    pub(crate) fn roles_secret(&self, t: &Tid, id: &KeyId) -> Option<Secret32> {
+        match self.ix.opened.get(&(*t, *id)) {
+            Some(Secret::Roles(s, _)) => Some(s.clone()),
+            _ => self.read_key(t, id).map(|k| k.roles_secret()),
+        }
+    }
+
+    /// Whether this node holds a key of `t`.
+    pub(crate) fn holds_key(&self, t: &Tid) -> bool {
+        self.opened(t).any(|(_, s)| matches!(s, Secret::Key(..))) || !self.derived_keys(t).is_empty()
+    }
+
+    /// Every key of `t` held here, those opened before those derived.
+    pub(crate) fn read_keys_of(&self, t: &Tid) -> Vec<(KeyId, ReadKey)> {
+        let mut out: Vec<(KeyId, ReadKey)> = self.opened(t).filter_map(|(id, s)| if let Secret::Key(k, _) = s { Some((id, k.clone())) } else { None }).collect();
+        let own: BTreeSet<KeyId> = out.iter().map(|x| x.0).collect();
+        out.extend(self.derived_keys(t).iter().filter(|(id, _)| !own.contains(*id)).map(|(id, (_, k))| (*id, k.clone())));
+        out
+    }
+
+    /// The key this node writes `t` under (spec/keys.md §10): its newest current one, or the one derived
+    /// from its mint admin's. None where it does not hold it.
+    pub(crate) fn write_key(&self, t: &Tid) -> Option<(KeyId, ReadKey)> {
+        if let Some(m) = self.derives_from(t) {
+            let (base, k) = self.write_key(&m)?;
+            let d = k.derive(t);
+            return Some((osis_keys::derived_id(t, &base, &d.check(t)), d));
+        }
+        let id = self.thing_keys(t).newest()?;
+        Some((id, self.read_key(t, &id)?))
+    }
+
+    /// The floor a key of `t` has (spec/keys.md §8): 0 for a derived one.
+    pub(crate) fn key_floor(&self, t: &Tid, id: &KeyId) -> u64 {
+        self.thing_keys(t).floor(id).unwrap_or(0)
+    }
+
+    // ---- what is due ----
+
+    /// Whether the node writes `t`'s keys now: write or above by its own key actor, usable, on a thing it
+    /// holds whole that is pending on no fork.
+    pub(crate) fn writes_keys(&self, t: &Tid) -> bool {
+        self.ix.closure.reads_now(t) && !self.fork_pending(t) && self.usable(t, self.own_role(t)) >= Some(Role::Write)
+    }
+
+    /// Why a rotation of `t` is due here (spec/keys.md §4), none for a derived thing, whose keys follow its
+    /// mint admin's.
+    pub(crate) fn rotation_why(&self, t: &Tid) -> Option<Why> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.whys, t, |s, t| Ok(s.read_why(t))))
+    }
+
+    pub(crate) fn read_why(&self, t: &Tid) -> Option<Why> {
+        if self.derives_from(t).is_some() {
+            return None;
+        }
+        let opens = |k: &KeyId| self.read_key(t, k).is_some();
+        self.with_roster(t, |w, r| osis_keys::due(w, r, self.writes_keys(t).then_some(&opens as &dyn Fn(&KeyId) -> bool)))
+    }
+
+    /// The boxes this node may add at `t`'s keys (spec/keys.md §6 Re-seal).
+    pub(crate) fn boxes_missing(&self, t: &Tid) -> Vec<Seal> {
+        self.with_roster(t, |w, r| osis_keys::missing(w, r, |k| self.read_key(t, k).is_some()))
+    }
+
+    fn with_roster<T>(&self, t: &Tid, f: impl FnOnce(&World, &Roster) -> T) -> T {
+        let readers = self.key_readers(t);
+        let author_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| self.role_now(Actor::Key(crate::apply::validity::signing_key(self, &m.view)), t) >= Some(Role::Read));
+        let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads, passed: self.complete_pass(t) };
+        f(&self.world_of(t), &roster)
+    }
+
+    /// Whether the node may encrypt under `t`'s write key (spec/keys.md §10): it holds it, and no
+    /// rotation is due of `t` or of the mint admin it derives from, nor a grant on either to finalize.
+    pub(crate) fn may_encrypt(&self, t: &Tid) -> bool {
+        let at = self.derives_from(t).unwrap_or(*t);
+        self.write_key(t).is_some() && self.rotation_why(&at).is_none() && self.finalizable(&at).is_empty()
+    }
+
+    // ---- what rests on what ----
+
+    /// The ends key `k` of `t` rests on (spec/commits.md §2): a derived key rests on none; one whose
+    /// record went on what a key carrying it does. None where that is not held whole.
+    fn rests(&self, t: &Tid, k: &KeyId) -> Option<BTreeSet<CommitId>> {
+        let r = self.role_reading(t);
+        if let Some(c) = r.made.get(k) {
+            return r.log.ends(c);
+        }
+        if self.derived_keys(t).contains_key(k) {
+            return Some(BTreeSet::new());
+        }
+        let keys = self.thing_keys(t);
+        keys.carries.iter().filter(|(_, c)| c.contains(k)).find_map(|(at, _)| r.log.ends(r.made.get(at)?))
+    }
+
+    /// Whether key `k` of `t` may be carried at a key resting on `at` (spec/keys.md §7).
+    pub(crate) fn may_carry(&self, t: &Tid, k: &KeyId, at: &BTreeSet<CommitId>) -> bool {
+        self.rests(t, k).is_some_and(|e| osis_keys::may_carry(&e, at, |c| self.void_for_good(t, c)))
+    }
+
+    /// Whether end `c` on `t` stands neither here nor on a side of a fork held.
+    fn void_for_good(&self, t: &Tid, c: &CommitId) -> bool {
+        self.role_reading(t).fallen.contains(c) && !self.sides_stand(t, c)
+    }
+
+    /// The ends a key made now on `t` rests on.
+    pub(crate) fn rests_now(&self, t: &Tid) -> BTreeSet<CommitId> {
+        let r = self.role_reading(t);
+        self.role_head(t).map(|h| h.basis.iter().filter_map(|c| r.log.ends(c)).flatten().collect()).unwrap_or_default()
+    }
+
+    /// The ends key `k` of `t` rests on, for an entry added at it.
+    pub(crate) fn rests_of(&self, t: &Tid, k: &KeyId) -> BTreeSet<CommitId> {
+        self.rests(t, k).unwrap_or_default()
+    }
+
+    /// What a role commit written on `t` now names (spec/commits.md §2 Basis), its superseded keys aside.
+    /// None while something a basis would rest on is not held.
+    pub(crate) fn role_head(&self, t: &Tid) -> Option<RoleHead> {
+        let r = self.role_reading(t);
+        let on = self.timelines().on(t);
+        let applied = |c: &CommitId| on.as_ref().is_some_and(|on| on.applied().any(|(x, _)| x.id == *c)) || self.ix.said.get(c).is_some_and(|p| p.actor == Some(false)) && self.part_counts(c, t, "actor.0");
+        let valid = |c: &CommitId| {
+            let m = self.ix.commits.get(c);
+            applied(c) || m.is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() != "roles.0" && m.valid_at(ai)))
+        };
+        let basis = r.log.newest(valid, |e| !r.fallen.contains(e))?;
+        let beside = r.log.beside(&basis, applied);
+        Some(RoleHead { basis, beside, supersedes: Vec::new() })
+    }
+
+    /// Whether this node holds every role commit `h` names (spec/commits.md §4 Pending): those it lacks.
+    pub(crate) fn basis_lacks(&self, h: &RoleHead) -> Vec<CommitId> {
+        h.names().filter(|c| !self.ix.commits.contains_key(c)).copied().collect()
+    }
+
+    // ---- what is kept ----
+
+    /// The unspent keys of `t` (spec/keys.md §9): its tips, and those a box at an unspent key of a thing
+    /// held here is sealed to.
+    pub(crate) fn unspent(&self, t: &Tid) -> BTreeSet<KeyId> {
+        let keys = self.thing_keys(t);
+        let mut out = keys.tips();
+        let mut seen = BTreeSet::from([*t]);
+        // the things `t` reads, and those that read by them, whose boxes may name its keys
+        let mut go: Vec<Tid> = self.ix.held.named_on(t).copied().collect();
+        while let Some(x) = go.pop() {
+            if seen.insert(x) {
+                go.extend(self.ix.held.named_on(x).copied());
+            }
+        }
+        let world = self.key_world(seen);
+        out.extend(osis_keys::unspent(&world).remove(t).unwrap_or_default());
+        // a key that does not count stays while a held section names it and no tip carries it
+        let named = self.role_reading(t).heard.void.iter().filter(|k| self.ix.writes_at.contains_key(&(*t, **k)) && !out.iter().any(|x| keys.carries(x, k))).copied().collect::<Vec<_>>();
+        out.extend(named);
+        out
+    }
+
+    /// Whether what held role commit `c` writes of keys is spent: its parts go (spec/keys.md §9).
+    pub(crate) fn keys_spent(&self, c: &CommitId) -> bool {
+        let Some(p) = self.ix.said.get(c) else { return false };
+        let at = p.at();
+        !at.is_empty() && self.unspent(&p.thing).is_disjoint(&at)
+    }
+
+    /// Whether the keys parts `p` of a commit need write, or read alone (spec/keys.md §1 Who adds), by
+    /// what its own grants as written give.
+    pub(crate) fn keys_need(&self, c: &CommitId, p: &Part) -> Role {
+        let granted = self.granted_by(c);
+        if p.needs_write(&granted, self.mint_admin(&p.thing)) { Role::Write } else { Role::Read }
+    }
+
+    /// The actors the grant writes of held commit `c` give read or above.
+    pub(crate) fn granted_by(&self, c: &CommitId) -> BTreeSet<Actor> {
+        let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
+        ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read && !g.says_retain())).map(|o| o.actor).collect()
+    }
+}

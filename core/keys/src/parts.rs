@@ -3,7 +3,7 @@
 
 use osis_base::{Actor, Classified, ErrorClass, KeyId, Tid, Value, encode, hash::hash};
 use osis_schema::codec::Codec;
-use osis_schema::core_types::{KeyRecord, Keys, Secrets};
+use osis_schema::core_types::{BoxKey, KeyRecord, Keys, Secrets};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,12 +112,13 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
 
 /// Whether a part needs write rather than read (spec/keys.md §1 Who adds): not where all it adds is
 /// for `granted`, the actors that applied grant writes of its own commit give read or above: their boxes, and the recording of a
-/// derived key for them, with its box to the mint admin and its history.
-pub fn needs_write(keys: &Keys, secrets: &Secrets, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
+/// derived key for them, with its box to the mint admin and its history. `boxes` and `history`: what its
+/// `secrets.0` has boxes of and history entries at.
+pub fn needs_write(keys: &Keys, boxes: &BTreeSet<BoxKey>, history: &BTreeSet<KeyId>, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
     let frozen = |k: &KeyId| keys.records.get(k).is_some_and(|r| r.base.is_some());
-    let boxes = keys.sealed_to.keys().chain(secrets.boxes.keys());
+    let boxes = keys.sealed_to.keys().chain(boxes);
     granted.is_empty()
         || keys.records.values().any(|r| r.base.is_none())
         || boxes.into_iter().any(|b| !granted.contains(&b.actor) && !(frozen(&b.key) && b.actor.thing() == mint_admin && mint_admin.is_some()))
-        || keys.carries.keys().chain(secrets.history.keys()).any(|k| !frozen(k))
+        || keys.carries.keys().chain(history).any(|k| !frozen(k))
 }

@@ -1,34 +1,28 @@
-//! Signing identities (spec/permissions.md §1, spec/crypto.md §3): a 32-byte seed that never
-//! leaves the node gives a signing key, and the thing minted with that key is what it signs as:
-//! the node thing (its nonce random, its secrets random from its minting, kept in the node's own
-//! store like every secret it holds) or a link key (its nonce and secrets from the link's seed).
-//! Creation records of new things (spec/data-model.md §1).
+//! Who the node is (spec/permissions.md §1.1, spec/sync-set.md §1): its key actor, a 32-byte seed that
+//! never leaves it, and the node thing minted with it, which it signs as. Creation records of new
+//! things (spec/data-model.md §1).
 
-use osis_base::{CreationRecord, KeyActorId, Tid};
-use osis_crypto::{CryptoRngCore, Secret32, SigningSecret, creation_nonce, signing_key};
-use osis_keys::ThingEpochs;
+use osis_base::{CreationRecord, Tid};
+use osis_crypto::{CryptoRngCore, KeyActor, Secret32};
 
-/// A signing key and the thing minted with it, which this node signs as.
+/// The node's key actor and its node thing.
 #[derive(Clone)]
 pub struct Identity {
     seed: Secret32,
-    signing: SigningSecret,
+    actor: KeyActor,
     record: CreationRecord,
     tid: Tid,
-    /// A link key's secrets, from its seed (none for a node thing): held here, so each KEM key
-    /// pair is derived once.
-    link: Option<ThingEpochs>,
 }
 
 impl Identity {
-    /// The node thing of signing seed `seed`, minted with creation nonce `nonce`.
+    /// The node of seed `seed`, its node thing minted with creation nonce `nonce`.
     pub fn node(seed: Secret32, nonce: [u8; 32]) -> Identity {
-        let signing = signing_key(&seed);
-        let record = CreationRecord::with_key(KeyActorId(signing.verifying_key().to_bytes()), nonce);
-        Identity::of(seed, signing, record)
+        let actor = KeyActor::from_seed(&seed);
+        let record = CreationRecord::with_key(actor.keys().clone(), nonce);
+        Identity { tid: record.tid(), seed, actor, record }
     }
 
-    /// A fresh node thing: a random seed and nonce.
+    /// A fresh node: a random seed and nonce.
     pub fn generate(rng: &mut dyn CryptoRngCore) -> Identity {
         let seed = Secret32::random(rng);
         let mut nonce = [0u8; 32];
@@ -36,55 +30,21 @@ impl Identity {
         Identity::node(seed, nonce)
     }
 
-    /// The link key of a link's seed `seed`, holding a grant on the link's thing `k`
-    /// (spec/links.md §1 Link).
-    pub fn link_key(seed: Secret32, k: Tid) -> Identity {
-        let signing = signing_key(&seed);
-        let record = link_key_record(&seed, k);
-        Identity::of(seed, signing, record)
-    }
-
-    fn of(seed: Secret32, signing: SigningSecret, record: CreationRecord) -> Identity {
-        let tid = record.tid();
-        let link = record.link_key_of().map(|_| ThingEpochs::link_key(&tid, &seed));
-        Identity { seed, signing, record, tid, link }
-    }
-
+    /// The node thing's tid.
     pub fn tid(&self) -> Tid {
         self.tid
     }
+    /// The node thing's record.
     pub fn record(&self) -> &CreationRecord {
         &self.record
     }
-    /// The signing key, the record's key.
-    pub fn signing(&self) -> &SigningSecret {
-        &self.signing
+    pub fn actor(&self) -> &KeyActor {
+        &self.actor
     }
     #[doc(hidden)]
     pub fn seed(&self) -> &Secret32 {
         &self.seed
     }
-    /// A link key's secrets, from its seed alone (spec/crypto.md §3); none for a node thing,
-    /// whose random secrets its minting gave the node's store.
-    pub fn link_epochs(&self) -> Option<ThingEpochs> {
-        self.link.clone()
-    }
-    /// A link key's first read keyset's role secret.
-    pub fn link_read(&self) -> Option<&osis_crypto::RoleSecret> {
-        self.link.as_ref()?.read.held().next().map(|(_, s)| s)
-    }
-}
-
-/// The creation record of the link key of `seed` holding a grant on link's thing `k`
-/// (spec/wire.md §3): its key, its nonce from the seed, K in `link`.
-pub fn link_key_record(seed: &Secret32, k: Tid) -> CreationRecord {
-    let key = KeyActorId(signing_key(seed).verifying_key().to_bytes());
-    CreationRecord { link: Some(k), ..CreationRecord::with_key(key, creation_nonce(seed)) }
-}
-
-/// The tid of the link key of `seed` on `k`.
-pub fn link_key_tid(seed: &Secret32, k: Tid) -> Tid {
-    link_key_record(seed, k).tid()
 }
 
 /// A fresh record for a link's thing K of `admin`, made for `target` (spec/links.md §1 Link).
