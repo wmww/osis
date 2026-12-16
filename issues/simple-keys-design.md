@@ -100,9 +100,12 @@ Blobs are immutable, ciphertext-addressed packages (Blob ID = hash of whole blob
 
 ## 4. Rotation and nested-actor removals
 
-### Lazy `read` rotation
+### `read` rotation (`issues/simpler-nested-removal-keys.md`)
 - Rotates on any removal or lowering below `read`, on a grant without history, or when a thing actor granted `>= read` on `T` rotates its `read` key. Lowering `admin -> write -> read` does not rotate `read`.
-- Any `write` or `admin` actor may rotate `read` lazily before encrypting new content (re-boxing to all current `>= read` actors); `read`-only actors never rotate. A hostile writer leaving an actor out cannot remove it from the roster, and any honest writer heals by rotating again.
+- A removal or lowering below `read` on a thing actor carries the actor's new key in the same commit wherever its author may rotate (so direct removals have no gap).
+- **Thing actors rotate eagerly** as soon as any writer learns a rotation is due (a rotation of an actor granted on it, a reader's self-removal, a closed actor on its roster, or a passed `until`). **Normal things rotate lazily** before encrypting new content once they see an actor's new key.
+- Writers seal to each `>= read` actor's current key (jointly across concurrent keys of that actor) and never leave an actor out for a removal further down the grant chain; peers keep accepting an actor's current KEM key until the actor publishes a newer key (`issues/simpler-nested-removal-keys.md`). This drops left-out records, their causes, re-key duties, and blocked-through-actors, with zero lockout of honest members — at the cost of a window in rare multi-hop/reader-departure cases until a writer of the actor eagerly rotates it.
+- Any `write` or `admin` actor may rotate `read` (re-boxing to all current `>= read` actors); `read`-only actors never rotate. A hostile writer leaving an actor out cannot remove it from the roster, and any honest writer heals by rotating again.
 - Removing a node from account `A` (where `A` holds only `read` on `T`) stops honest peers of `T` from serving the removed node once they receive `A`'s new KEM key (via direct role write/update to `T`'s peers, without writing content to `T`); cryptographic exclusion from new `T` content takes effect once any writer of `T` sees `A`'s new KEM key and rotates `T` lazily before writing.
 
 ### Nested-actor removals (decoupled from `read` rotation)
@@ -134,7 +137,7 @@ See `issues/post-quantum-crypto.md` for algorithm selection and 120-bit `tid` bo
 ## 7. Next steps and open questions
 
 1. **Model first:** a small model of nested actors covering `sync` removals, `write -> read` lowerings, and unseen concurrent grants — comparing **Candidate 1 (signed roster roots)** against **Candidate 2 (encrypted carried removals keyed by actor IDs)** — plus one blind store covering **re-stamping after a writer's removal** and **served-roster loops/forgetting** (`issues/roster-design.md`).
-2. **Rotation machinery for the single `read` key:** check which parts of today's rotation protocol (names, establishment, coverage, left-out records, joint seals, keyless cycle grants) remain required for the single `read` chain and which simplify. A simpler rule for removals inside an actor: `issues/simpler-nested-removal-keys.md`.
+2. **Rotation machinery for the single `read` key:** check which parts of today's rotation protocol (names, establishment, coverage, joint seals, keyless cycle grants) remain required for the single `read` chain now that `issues/simpler-nested-removal-keys.md` drops left-out records, re-keys, and blocked-through-actors.
 3. **Two valid creation records for one `tid`:** decide whether nodes surface a conflict when meeting two valid records for the same 120-bit `tid`.
 4. **Discovery beacons:** decide between creation-nonce beacons (state outsider correlation) vs. a separate fixed beacon secret handed out with the served roster.
 5. **Syncable signing keys:** Tess flagged possibly tying signing keys to a thing so the private half can sync across nodes in principle (needs a separate check on authorship, removals, and forks).
