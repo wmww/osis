@@ -71,6 +71,11 @@ A miniature of spec/crdt.md's merge in Python (stamps, later wins, resets prune,
 
 The script (520 lines) is on the local branch `purge-design-model` and is not kept: its checks belong in crdt-model's and the engine's tests once built. Not modelled: who may purge, fires, sets, bags, enums, moves, slots, validity, blind stores, rule 11.
 
+## Found today by history tests
+Two nodes holding the same commits list different history (engine `history::pairs`, shorter history + purge on replace), minimal:
+`A.keeps(HOUR), B.sets("one"), B.sets("two").purged_on_replace(), wait(2 * HOUR), B.sets("three")`.
+A node there all along dates "one" as replaced at "two", so it left history an hour ago. A node given the commits last made first drops "two" on arrival (a snapshot covers it), dates "one" as replaced at "three", and lists it for another hour. Cause (read): spec/history.md §1 judges replaced-at from the bodies held, and "two" is rightly held nowhere. With "two" expiring instead, nodes agree. Rule 3 needs r alike at both: the snapshot that covers "two" has to say when "two" replaced something, or `one` is dated by headers.
+
 ## What falls away
 | | falls? | why |
 |---|---|---|

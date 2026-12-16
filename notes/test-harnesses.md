@@ -33,6 +33,9 @@ A setup many tests share is built once per process (`osis_base::copying::cached`
 - **The driver** (`promises_hold_of_any_history_plain`) plays seeded histories on three or four nodes, forks included, and checks at each quiet. Replaying and shrinking: notes/test-harnesses.md, Env vars and seeds.
 - **It cannot state**: hostile peers beyond forged commits; boxes sealed to a removed holder; in the driver, grants through things, two forks of one thing, a party switching sides, clocks drifting at a rate; a device failing inside a call (issues/sync-tests-owed.md); a purged part stripped from a stored blob, which osis-sync `deletes::` and engine `sync::tests_facts` check.
 
+## Histories
+The engine's `tests/it/history` (notes/test-design.md, History tests): the first place for a test of what commits do at a node. Add an act to `Who`, or what a write says of itself to `Step`, rather than set a world up by hand. A failure names the `Way`, the aspect and each commit as `#n by B`, n its place in the history. To reduce a failing pair, play its steps alone and take steps out.
+
 ## Hand worlds
 A rule judged by order of arrival (a verdict, a keep bound, a purge) is tested in the engine's `common::hand`. Peers write on one thing, `hand::pack` takes a commit's package, and `Base::fresh(d, order, at)` makes a node handed the packages in the order and at the time given. Named whole histories in named orders: tests/it/order.rs.
 

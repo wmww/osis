@@ -1,0 +1,342 @@
+//! The reader given a history, and `check`.
+
+use super::*;
+use osis_engine::engine::listing::{CommitFrom, PartBody};
+
+/// How a node came by a history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// There all along: each commit as it was made, what is due done in between.
+    Live,
+    /// `Live`, opened again half way.
+    Restarted,
+    /// Everything at the end, last made first.
+    Reversed,
+    /// Everything at the end, as a first sync fetches it: what judging needs, then newest first.
+    Fetched,
+    /// Each commit of several parts with one part first (`last`: its last), the whole of it after
+    /// everything else.
+    Split { last: bool },
+    /// From a node that was `Live`, the writers gone: what it dropped is nowhere.
+    SecondHand,
+}
+
+const WAYS: [Way; 7] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::SecondHand];
+
+/// Past every bound a history sets.
+const LATER: u64 = 1_000 * DAY;
+
+/// A node given a history, as a claim sees it.
+pub struct Node<'a> {
+    peer: Peer,
+    of: &'a Played,
+    /// What those it syncs with hold: where it fetches what it misses.
+    source: Vec<Package>,
+    keeps_every_body: bool,
+}
+
+/// What a node shows: the reads and errors by aspect, the listed history, the rosters, and what
+/// waits.
+type Shown = BTreeMap<String, String>;
+
+/// Gives the history to a node in each `Way`. Each shows what a node keeping every body shows,
+/// now and long after, holds no value that is purged or expired, and satisfies `claim`.
+pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
+    let mut whole = Node::new(h, h.made.iter().map(|x| x.pack.clone()).collect());
+    whole.peer.engine.keep_bodies();
+    whole.keeps_every_body = true;
+    whole.peer.clock.set(h.now);
+    let all: Vec<usize> = (0..h.made.len()).collect();
+    whole.give(&all);
+    whole.settle();
+    let want = whole.shown();
+    let gone = h.gone(&mut whole, &want);
+    claim(&mut whole);
+    whole.pass(LATER);
+    let later = whole.shown();
+    let mut live = Vec::new();
+    for way in WAYS {
+        let Some(mut n) = Node::given(h, way, &live) else { continue };
+        let same = |want: &Shown, got: Shown, when: &str| {
+            for k in want.keys().chain(got.keys()) {
+                assert_eq!(got.get(k), want.get(k), "{way:?}, {when}: {k} (left: this node, right: the node keeping every body)");
+            }
+        };
+        same(&want, n.shown(), "now");
+        if way == Way::Live {
+            live = n.relays();
+        }
+        n.holds_none_of(&gone, way);
+        claim(&mut n);
+        n.pass(LATER);
+        same(&later, n.shown(), "later");
+    }
+}
+
+impl Played {
+    /// The values purged or expired by the history's end that no read or listing shows: a copy an
+    /// undo wrote back is a write of its own.
+    fn gone(&self, whole: &mut Node, shown: &Shown) -> Vec<String> {
+        let stands = |whole: &Node, c: &CommitId| {
+            let e = &whole.peer.engine;
+            e.header(c).is_some_and(|h| h.aspects.iter().all(|a| e.body_valid(c, &a.tid, &a.ak) == Some(true)))
+        };
+        let ended = self.values.iter().filter(|(_, n)| n.expires.is_some_and(|t| t <= self.now) || n.purges.iter().any(|c| stands(whole, c)));
+        ended.map(|x| x.0.clone()).filter(|v| !shown.values().any(|x| x.contains(v))).collect()
+    }
+
+    /// The history's things commit `c` writes on.
+    fn touches(&self, c: &CommitId) -> Vec<Tid> {
+        let b = self.made.iter().find(|x| x.pack.id == *c).map(|x| osis_commit::CommitBlob::decode(&x.pack.bytes).unwrap());
+        b.iter().flat_map(|b| b.header.aspects.iter().map(|a| a.tid)).collect()
+    }
+
+    fn name(&self, t: &Tid) -> String {
+        let things = self.things.iter().map(|(n, t)| (n.clone(), t));
+        let people = self.people.iter().map(|(w, t)| (format!("{w:?}"), t));
+        things.chain(people).find(|x| x.1 == t).map_or_else(|| format!("{t:?}"), |x| x.0)
+    }
+}
+
+impl<'a> Node<'a> {
+    fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
+        Node { peer: of.reader.borrow_mut().copy().unwrap(), of, source, keeps_every_body: false }
+    }
+
+    /// A node that came by the history `way`; `None` where that is no different from another.
+    /// `live`: what the `Way::Live` node relays.
+    fn given(h: &'a Played, way: Way, live: &[Package]) -> Option<Node<'a>> {
+        let packs: Vec<Package> = h.made.iter().map(|x| x.pack.clone()).collect();
+        let mut n = Node::new(h, packs);
+        let mut order: Vec<usize> = (0..h.made.len()).collect();
+        match way {
+            Way::Live | Way::Restarted => {
+                for &i in &order {
+                    n.peer.clock.set(h.made[i].at);
+                    n.due();
+                    n.give(&[i]);
+                    n.settle();
+                    if way == Way::Restarted && i == h.made.len() / 2 {
+                        n.peer.restart(0).unwrap();
+                    }
+                }
+                n.peer.clock.set(h.now);
+                n.due();
+                return Some(n);
+            }
+            Way::Reversed => order.reverse(),
+            Way::Fetched => order.sort_by_cached_key(|&i| {
+                let first = osis_commit::CommitBlob::decode(&n.source[i].bytes).map_or(0, |b| osis_engine::per_unit::fetch_order(&b.header));
+                (first != 0, std::cmp::Reverse(first))
+            }),
+            Way::Split { last } => {
+                let mut late = Vec::new();
+                for pk in &mut n.source {
+                    let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
+                    let Some(keep) = (if last { b.parts.iter().map(|p| p.ai).max() } else { b.parts.iter().map(|p| p.ai).min() }) else { continue };
+                    if b.parts.iter().any(|p| p.ai != keep) {
+                        late.push(pk.clone());
+                        b.parts.retain(|p| p.ai == keep);
+                        pk.bytes = b.encode();
+                    }
+                }
+                if late.is_empty() {
+                    return None;
+                }
+                n.source.extend(late);
+                order = (0..n.source.len()).collect();
+            }
+            Way::SecondHand => {
+                n.source = live.to_vec();
+                order = (0..n.source.len()).collect();
+            }
+        }
+        n.peer.clock.set(h.now);
+        n.give(&order);
+        n.settle();
+        Some(n)
+    }
+
+    /// The history's commits as this node gives them on: without what it dropped.
+    fn relays(&mut self) -> Vec<Package> {
+        let e = &mut self.peer.engine;
+        let mut held: Vec<_> = self.of.made.iter().map(|x| x.pack.id).filter_map(|c| e.header(&c).map(|h| (h.ts, c))).collect();
+        held.sort();
+        held.into_iter().filter_map(|(_, c)| e.package(&c).unwrap()).collect()
+    }
+
+    /// Hands over `source`'s commits in this order. A thing newly held, or held again, is fetched from the start.
+    fn give(&mut self, order: &[usize]) {
+        for &i in order {
+            self.hand(i);
+            let mut rounds = 0;
+            while !std::mem::take(&mut self.peer.pulled_anew).is_empty() {
+                rounds += 1;
+                assert!(rounds <= self.source.len() + 1, "still fetching things from the start");
+                for j in 0..self.source.len() {
+                    if self.peer.given.contains(&self.source[j].id) {
+                        self.hand(j);
+                    }
+                }
+            }
+        }
+    }
+
+    fn hand(&mut self, i: usize) {
+        let pk = &self.source[i];
+        self.peer.receive(&pk.bytes, pk.blobs.clone()).unwrap_or_else(|e| panic!("commit {i} of the history is refused: {e}"));
+    }
+
+    /// Does what is due, and drops what a snapshot covers.
+    fn due(&mut self) {
+        self.peer.tick().unwrap();
+        if !self.keeps_every_body {
+            crate::covered::drop_all_covered(&mut self.peer.engine).unwrap();
+        }
+    }
+
+    /// Ends a sync: what is missing is fetched again from those that hold it, what left is let go.
+    fn settle(&mut self) {
+        self.due();
+        self.upkeep();
+        let mut was = self.missing();
+        while !was.is_empty() {
+            for i in 0..self.source.len() {
+                if was.contains(&self.source[i].id) {
+                    self.give(&[i]);
+                }
+            }
+            self.due();
+            let now = self.missing();
+            if now == was {
+                break;
+            }
+            was = now;
+        }
+        self.upkeep();
+    }
+
+    fn upkeep(&mut self) {
+        let e = &mut self.peer.engine;
+        e.role_duties().unwrap();
+        let left = e.left_closure();
+        e.released(&left).unwrap();
+        e.settle_needs().unwrap();
+    }
+
+    /// The commits this node counts a part of as missing.
+    fn missing(&mut self) -> BTreeSet<CommitId> {
+        let e = &mut self.peer.engine;
+        let mut out: BTreeSet<CommitId> = e.commit_parts_missing().into_iter().filter(|x| !x.1.is_empty()).map(|x| x.0).collect();
+        for c in self.source.iter().map(|x| x.id) {
+            let n = e.header(&c).map_or(0, |h| h.aspects.len());
+            if (0..n).any(|ai| e.part_short(&c, ai).unwrap()) {
+                out.insert(c);
+            }
+        }
+        out
+    }
+
+    fn pass(&mut self, ms: u64) {
+        self.peer.clock.advance(ms);
+        self.settle();
+    }
+
+    fn shown(&mut self) -> Shown {
+        let mut out = Shown::new();
+        let named = |c: &CommitId| self.of.made.iter().position(|x| x.pack.id == *c).map_or_else(|| format!("{c:?}"), |i| format!("#{i} by {:?}", self.of.made[i].by));
+        let e = &mut self.peer.engine;
+        for (t, a) in e.all_aspects().unwrap() {
+            // a node's own thing is its own
+            if !self.of.things.values().any(|x| *x == t) {
+                continue;
+            }
+            let at = format!("{} {}", self.of.name(&t), a.as_str());
+            let read = e.get(&t, &a);
+            if !matches!(read, Ok(None)) {
+                out.insert(format!("{at} read"), format!("{read:?}"));
+            }
+            if !a.as_str().starts_with("t:") {
+                continue;
+            }
+            let mut listed = Vec::new();
+            for p in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
+                let Some(row) = e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap() else { continue };
+                // a snapshot is no one's write
+                if row.kind != osis_commit::Kind::Content {
+                    continue;
+                }
+                for r in row.parts.iter().filter(|r| r.tid == t && r.ak == a) {
+                    let body = match &r.body {
+                        PartBody::Held(v) => format!("{v:?}"),
+                        PartBody::Purged(by) => format!("purged by {}", named(by)),
+                        x => format!("{x:?}"),
+                    };
+                    listed.push(format!("{}: {body}", named(&p.id)));
+                }
+            }
+            if !listed.is_empty() {
+                out.insert(format!("{at} history"), listed.join(", "));
+            }
+        }
+        for (n, t) in &self.of.things {
+            let roster = e.roster(t);
+            if !roster.is_empty() {
+                out.insert(format!("{n} roster"), roster.iter().map(|(h, g)| format!("{}: {g:?}", self.of.name(h))).collect::<Vec<_>>().join(", "));
+            }
+        }
+        for (c, why) in e.pending() {
+            // a commit on things this node does not hold waits for nothing it would show
+            if !self.of.touches(&c).iter().any(|t| e.closure_holds(t)) {
+                continue;
+            }
+            out.insert(format!("{} waits", named(&c)), format!("{why:?}"));
+        }
+        out
+    }
+
+    fn holds_none_of(&mut self, gone: &[String], way: Way) {
+        if gone.is_empty() {
+            return;
+        }
+        let held = plaintexts(&mut self.peer);
+        for v in gone {
+            assert!(!held.iter().any(|x| contains(x, v.as_bytes())), "{way:?}: {v:?} is gone, and its bytes are in the store");
+        }
+    }
+
+    fn thing(&self, t: &str) -> Tid {
+        self.of.things[t]
+    }
+
+    /// The register of `THING`.
+    pub fn read(&mut self) -> Option<String> {
+        self.read_on(THING)
+    }
+
+    /// The register of thing `t`.
+    pub fn read_on(&mut self, t: &str) -> Option<String> {
+        match self.value(t, REGISTER) {
+            Some(Value::Str(v)) => Some(v.to_string()),
+            None => None,
+            x => panic!("{x:?}"),
+        }
+    }
+
+    /// What aspect `a` of `t` reads.
+    pub fn value(&mut self, t: &str, a: &str) -> Option<Value> {
+        let t = self.thing(t);
+        self.peer.engine.get(&t, &ak(a)).unwrap()
+    }
+
+    /// Whether the history of the aspect `v` was written to lists it.
+    pub fn lists(&mut self, v: &str) -> bool {
+        let shown = self.shown();
+        shown.iter().any(|(k, x)| k.ends_with(" history") && x.contains(&format!("{v:?}")))
+    }
+
+    /// Whether `who` holds a role on `THING`, and which.
+    pub fn role(&self, who: Who) -> Option<Role> {
+        self.peer.engine.roster(&self.thing(THING)).get(&self.of.people[&who]).map(|g| g.role)
+    }
+}

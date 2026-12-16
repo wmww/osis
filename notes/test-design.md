@@ -29,17 +29,18 @@ So the tests restate rules. Half of past product faults were wrong rules, and a 
 | kind | boundary | oracle | cost a test | count bounded by |
 |---|---|---|---|---|
 | **Promise** | the public `osis` API on real nodes (the world) | the world's log (`World::check`) and the promise | 1-3 CPU-s **m** | notes/promises.md |
-| **History** | one engine: commits in; reads, listings, rosters, errors and bytes held out | nodes handed the same commits agree; the debug checks; the test's claim | 2.4 G, twice an engine test today **m** | properties and features |
+| **History** | one engine: commits in; reads, listings, rosters, errors and bytes held out | nodes handed the same commits agree; the debug checks; the test's claim | 1.1-1.6 G, about an engine test today **m** | properties and features |
 | **Module** | a module's declared boundary: a sync module's traits over fakes, a plain data structure, osis-crdt and osis-perm against their models | the decisions its spec section states | under 0.1 G **m** | the module's code size |
 | **Count** | either API | work at n and 10n is flat or linear | its fixture | notes/test-scale.md |
 | **Bytes** | encoders, parsers, the store's device | a refusal table; vectors, fuzz, a crash at every write | small | the formats |
 
 Beside them: the debug checks in every test, the oracle for derived state; the world driver, the gate's one random run; planted faults as an audit, never a score. No test reads engine internals (`Core` fields, index rows, memo names): what those guarded belongs to the debug checks or to a count test.
 
-**History tests** (planned; order.rs has the core of it):
-- A history is a list of the model's acts by a few writers: mint, write, grant, lower, remove, set retention, purge, undo, snapshot, wait. Writers take one another's commits as made unless a step holds them apart. The node under test is handed plaintext commits (`Engine::ingest`): the engine's own boundary under decryption, which no keys design shapes. No units, no keys.
-- `check(history, claim)` builds a node for each standing variation: commits as made, reversed, as a first sync fetches them, each commit's parts split and late, a restart midway, and without the bodies its snapshots cover. Each is compared with a node keeping every body (same reads, listings and roster), purged and expired bytes must be in no store, and the claim runs at each.
-- **Pairs**: each feature (expiry, purge by id and by author, purge on replace, a snapshot, an undo, a setting change, a writer removed, a writer granted again, a write nested in another's entry, a commit of two parts, a permanent delta, a signal) is a fragment of steps. One table plays every two together under `check`. Half the wrong rules were where two rules met; the table reaches each meeting on purpose, where the random generators reached them by chance.
+**History tests** (engine `tests/it/history`):
+- A history is a list of the model's acts by three writers (`A` made the thing, `B` and `C` may write it), as methods, so what a write says of itself combines with any write: `B.sets("one").expiring(HOUR)`, `A.mints("note")`, `C.removes(B)`, `wait(DAY)`. A value names its write: `A.purges("one")`. Writers have one another's commits as made, unless `apart(B)` holds one away until `meet()`. No units, no keys.
+- `play` fails if a step is refused or writes nothing. `play_allowing` returns the refused steps, which the test then states.
+- `check(history, claim)` hands the commits, in plaintext, to a reader in each way a node may come by them (`Way`): there all along, the clock moving; the same opened again half way; everything at the end, reversed, or as a first sync fetches it; each commit of several parts with the rest late; and second hand, from the node that was there all along, so what it dropped is nowhere. Each is compared, now and long after, with a node keeping every body (reads, listed history, rosters, what waits), purged and expired values must be in no store, and the claim runs at each.
+- **Pairs** (`history/pairs.rs`): a feature (expiry, purge, undo, a writer removed and so on) is a few steps in two halves. One table plays every two, both first halves and then both second halves, in either order. Half the wrong rules were where two rules met; the table reaches each meeting on purpose, where the random generators reached them by chance. A pair that fails names its issue there, and fails the table once it passes.
 
 **Where a table fits.** A table fits a judgement of one input alone: a row is a valid input with one change and the exact outcome. In the engine that is what a writer is refused for (`Error::Permission`, `NotHeld`, a setting over its bounds), what makes one delta invalid by itself, and a record or entry blob that is bad input. In sync it is each message a module refuses or closes for, with its `Code`, and each entry a store refuses. It does not fit a rule whose outcome turns on other commits, their order or the clock (retention, pending, validity through removals, what a unit carries), nor a module's decisions over several steps. Those are histories; the pairs table is the same form for them, a row being two features, not one change.
 
@@ -73,10 +74,10 @@ A job rewriting tests with no code change plants the same faults before and afte
 - The kinds are closed: a test of none of them is refused in review.
 - A fault's reproducer is a history or fragment in a table that exists, never a new function with its own setup.
 - One test per decision, at the lowest boundary that sees it. A promise test of what a history shows is refused.
-- Planned, in `tools/policy.py`: no test reads `core.` (counted by file and only falling, as `bare_stamps` is); `LocalPeer`'s unit calls only fall; a crate's test lines only fall while its code does not grow.
+- `tools/policy.py` (`test_reach`): the engine tests' reads of `core.` and `LocalPeer`'s unit calls only fall. Planned: a crate's test lines only fall while its code does not grow.
 
 ## Path
-1. **Now**: the history harness in engine `tests/it`, from order.rs's steps, `play` and `check` without `LocalPeer`'s unit calls; the fragments and the pairs table; the policy counts. About 600 new lines **g**.
+1. **Built**: the history harness, the pairs table, the policy counts (about 900 lines).
 2. **With the purge and expiry rewrites** (under way): retention's tests (`retention::` lib tests, shred, setting, expiry_model, covers, covered, resnapshot, half of order: about 8,000 lines **m**) become histories, fragments and counts, about 2,500 **g**: 80 histories at 10 lines (the median of order.rs's `check` tests **m**), a dozen fragments, the counts kept.
 3. **Now, a job per area, no code change**: apply, the node closure, waits, undo, writes and paged states (about 16,000 lines **g**, from file sizes) the same way, to about 5,000 **g**.
 4. **With the keys and permissions rethink**: on the day its build starts, delete every test of the old design, about 45% of engine and sync tests (35,000 lines **r**, from the sample), with `LocalPeer` and the hostile hooks nothing then uses (issues/core-structure.md, item 6). The new design gets promise tests (most exist: they speak of grants and removals, never of keys), module tests no larger than their modules, and a model while its design is open.

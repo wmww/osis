@@ -95,6 +95,8 @@ PLANTS = [
     ("core/sync/src/life.rs", None, "\nfn planted_tag(t: &mut T) { t.record_put_row(&rec, b'z', &s, b\"\", Vec::new()); }\n"),
     # pinned_seeds
     ("core/sync/tests/it/faults.rs", None, "\nfn planted_seed() { let _ = World::new(77); let _ = world(0, 3); let _ = w.history(5); }\n"),
+    # test_reach
+    ("core/engine/tests/it/order.rs", None, "\nfn planted_reach() { " + "e.core.x; " * 30 + "}\n"),
     # doc_refs
     ("notes/build.md", None, "\nSee notes/no-such-planted.md and notes/gate.md, Planted Nonexistent Section.\n"),
     # code_refs: a stale name, a listed name now in the code, a duplicate listed line
@@ -133,6 +135,7 @@ PLANTS = [
 ]
 
 EXPECT = [  # regexes the output must hold
+    r"core/engine: \d+ reads of `Core` in its tests",
     r"core/base: needs \[lints\] workspace = true",
     r"core/test/crdt-model: model needs \[lints.rust\] unsafe_code",
     r"app/android: needs the workspace lints",

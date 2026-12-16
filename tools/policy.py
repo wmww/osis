@@ -8,7 +8,8 @@ fork queries stay in their places (`fork_types`), no test binds the real LAN por
 real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
 test-only (`test_copies`), hooks committing past the writer's rules stay test-only (`hostile_hooks`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), no new field keeps
-stamps beside a plain value (`bare_stamps`), a pending
+stamps beside a plain value (`bare_stamps`), the engine's tests reach past its boundary no more than they do
+(`test_reach`), a pending
 copy leaves the store only at its chokepoints (`pending_removals`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
 tools/test_cost.txt's lines are well formed, at least its floor and name workspace packages (`test_cost`), an
@@ -433,6 +434,29 @@ def bare_stamps():
         elif n < want:
             yield f"{rel}: {n} bare `Stamps` fields, {want} allowed: lower its line in tools/policy.py (bare_stamps)"
 
+# notes/test-design.md (What keeps it small): an engine test reads what a user can, and hands a node
+# commits. These counts of what the tests still do instead only fall, over all of the engine's test
+# code. A count may drift this far below its line before the line must follow.
+TEST_REACH_SLACK = 20
+TEST_REACH = [
+    (re.compile(r"\.core\."), 1096, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
+    (re.compile(r"\blp\.(?:sync_all|tell|refer|sealable|hold|show)\("), 1250, "calls in its tests of what `LocalPeer` imitates of sync: write a history (core/engine/tests/it/history)"),
+]
+
+def test_reach():
+    texts = []
+    for path, rel in walk(("core/engine",), ".rs"):
+        text = code_of(path)
+        if not (rel.startswith("core/engine/tests/") or re.match(r"tests(_\w+)?\.rs$", os.path.basename(rel))):
+            text = text.partition("#[cfg(test)]\nmod ")[2]
+        texts.append(text)
+    for pat, want, what in TEST_REACH:
+        n = sum(len(pat.findall(x)) for x in texts)
+        if n > want:
+            yield f"core/engine: {n} {what} (at most {want}, tools/policy.py TEST_REACH)"
+        elif n < want - TEST_REACH_SLACK:
+            yield f"core/engine: {n} {what}; {want} allowed: lower it in tools/policy.py (TEST_REACH)"
+
 # notes/sync-test-harness.md (Determinism): a world replays from its seed, so sync's order never comes
 # from a hash seed. Sync's product code keeps no hashed collection (BTreeMap/BTreeSet).
 HASHED = re.compile(r"\b(HashMap|HashSet)\b")
@@ -840,7 +864,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, test_reach, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):
