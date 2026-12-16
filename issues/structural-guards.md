@@ -15,13 +15,13 @@ So the guards below are mostly oracles made unconditional, in the way `memo::Che
 
 ## Ranked
 ### 1. The ear: what a party could open, checked at every quiet
-**What.** One `Ear` per party in each world (engine `tests/it/keys.rs`, sync `World`, osis world). It is given every byte the party is delivered and every secret its node ever held. At each quiet it tries every secret on every ciphertext it has (wraps, sections, boxes, history entries, derived and actor keys; `osis_crypto::blob::Trial` exists for this), to a fixpoint, looking nothing up by a name. Then, from the world's own log of grants and removals, never from a node's answer:
+**What.** One ear per party in each world (engine `tests/it/keys.rs`, sync `World`, osis world). It is given every byte the party is delivered and every secret its node ever held. At each quiet it tries every secret on every ciphertext it has (wraps, sections, boxes, history entries, derived and actor keys; `osis_crypto::blob::Trial` exists for this), to a fixpoint, looking nothing up by a name. Then, from the world's own log of grants and removals, never from a node's answer:
 - a party with no role ever, on any side, opens nothing of the thing and is delivered nothing of it;
-- sync alone opens nothing;
+- a party holding the sync role and no more opens nothing;
 - once a removal is told and nothing is due, the removed party opens nothing written after;
 - a grant without history opens nothing from before.
 
-Reach comes with it: a hostile party is a node with an ear; one generator swaps every ID a hostile writer puts in a role or key part for each other ID of its type in the world; a part held back for good is a way of `check`.
+Reach comes with it: a hostile party is a node with an ear; one generator swaps every ID a hostile writer puts in a role commit for each other ID of its type in the world; a part held back for good is a way of `check`.
 
 **Stops.** A secret found by another's name (**d**: with the swap; today's ears open through `Ring::open`, by the names). A part held back hiding a removal (**c**). A reader keeping keys of the side it left, one lowered to sync reading on (**c**). Served through a destroyed actor, or by a role joined from two sides (**d**): by "delivered nothing", where a world makes the fork. **Not**: nonce reuse, loops, cost, bytes on disk.
 **Unknown ones.** Any way a key or a unit reaches the wrong party, whatever the mechanism: it states the promise, so it survives the next keys design.
@@ -30,7 +30,7 @@ Reach comes with it: a hostile party is a node with an ear; one generator swaps 
 **Rots by.** An excuse added to the oracle; each names an issue and fails once that passes, as the pairs table does. A format the ear cannot parse opens nothing: its control (6) is a planted leak.
 
 ### 2. No progress is an error, in release too
-**What.** `LoopGuard::round` returns `Err(NoProgress)` with the loop's name and last rounds in every build; its 17 loops pass it up. The step fails as any fault of its input does, and rolls back. Then, with the one driver of the transaction's end (issues/verdict-remnants.md): `Verdicts` gains "set aside until an input it read moves", so a key still owed after its own act is reported once and not tried at every input. A policy count of unguarded `loop`s only falls (102 `loop`/`while` against 17 guards, **g** by grep).
+**What.** `LoopGuard::round` returns an error with the loop's name and last rounds in every build; its 17 loops pass it up. The step fails as any fault of its input does, and rolls back. Then, with the one driver of the transaction's end (issues/verdict-remnants.md): `Verdicts` gains "set aside until an input it read moves", so a key still owed after its own act is reported once and not tried at every input. A policy count of unguarded `loop`s only falls (102 `loop`/`while` against 17 guards, **g** by grep).
 **Stops.** issues/false-copies-loop-covers.md (critical, open: any writer hangs every other writer inside one transaction, an admin too, again at every open). A floor above every key (**d**: rotations bounded per input instead of endless). issues/read-judgement-loop-unguarded.md. **Not**: loops across nodes or steps (sides rotating against each other, a destroyed thing wanted and let go): those are the models' and the storm check's.
 **Unknown ones.** Every fixpoint hostile input can keep from settling becomes one refused item, not a node dead for good.
 **Costs.** About 80 lines for the guard, the driver as that issue says. A wrong bound now refuses honest work; every debug test already runs the same bound.
