@@ -44,20 +44,25 @@ When synced, a valid purge triggers a prompt, permanent deletion of data. A purg
 A purge-on-replace setting may be applied per-thing or per-aspect (like history). This causes old data to be immediately purged when replaced, can be overridden per-delta and doesn't apply retroactively. Purge-on-replace takes effect regardless of any history setting.
 
 ## `Expiry`
-A delta may have an expiry time. This timestamp is baked into the commit and cannot be edited later, so it and its validity can't become detached from the delta. Like purge, expiry guarantees deletion at the specified time. When a delta that contributes to a current values expires, the value becomes what it would have been if the expired delta had never been made.
+A delta may have an expiry time. This timestamp is baked into the commit and cannot be edited later, so it and its validity can't become detached from the delta. Like purge, expiry guarantees deletion at the specified time. When a delta that contributes to a current value expires, the value becomes what it would have been if the expired delta had never been made.
 
 An expiry setting can be applied per-thing or per-aspect (like history). This causes deltas to have an expiry based on the time they were created, can be overridden per-delta and doesn't apply retroactively.
 
 ## Permissions
-A thing that is an `actor` may hold `role`s on other things. Keys and "the public" may also hold roles. A role allows the `holder` rights to interact with the thing. The act of giving a holder a role is called a `grant`, and a grant is unilateral (just requires admin on the thing with the role granted on it). A thing may have any number of holders with the same or different roles. Each role is a superset of previous roles. The roles are:
+An `actor` may hold `role`s on a thing. There are three types of actors:
+- `Thing actor`: a thing which an admin of that thing has made an actor.
+- `Key actor`: an actor backed by a public/private key pair instead of a thing.
+- `The public`: an actor anyone may act through.
+
+The act of giving an actor a role is called a `grant`, and a grant is unilateral (just requires admin on the thing with the role granted on it). A thing may have any number of grants with the same or different roles. Each role is a superset of previous roles. The roles are:
 - `sync`: allows receiving the data but not decrypting it.
 - `read`: allows decrypting.
 - `write`: allows editing/firing signals.
 - `admin`: allows editing permissions and other admin-only data.
 
-In addition to its role, a holder may be given `may_grant`, which allows that holder to grant other holders up to the same role as itself.
+In addition to its role, an actor may be given `may_grant`, which allows it to grant other actors up to the same role as itself.
 
-Roles may be used indirectly—a holder on a thing which itself has a role on another thing may act on the latter with the minimum role of the chain. Nodes are considered to have a role on a thing if the node root holds that role (including indirectly). Things are minted with one admin, and often require no additional direct grants.
+Roles may be used indirectly—an actor with a role on a thing actor which itself has a role on a thing may act on the final thing with the minimum role of the chain. Nodes are considered to have a role on a thing if the node root holds that role (including indirectly). Things are minted with one admin, and often require no additional direct grants.
 
 ## `Sync`
 Connected nodes sync changes to the things they have in common. Nodes with the `sync` role on a thing sync only metadata and encrypted data, without getting the keys to decrypt it. Things sync along with the subset of their closure they hold at least `read` on, so a node can receive a new thing when a strong reference is added from a thing it already syncs.
