@@ -228,7 +228,7 @@ impl Engine {
                 from = Actor::Thing(*x);
             }
         }
-        Ok((out, self.shown(&seeds)?))
+        Ok((out, self.shown(None, &seeds)?))
     }
 
     /// The thing actors this node reads, whose keys it can show (spec/sync-opens.md §2 Key proof), each with a
@@ -323,18 +323,32 @@ impl Engine {
         })
     }
 
-    /// The role commits of `t` that give this node its role there (spec/sync-opens.md §6 Show).
+    /// The role commits that give this node its role on `t` (spec/sync-opens.md §6 Show): those of `t`, and of
+    /// each actor it holds it through, those giving it that one, making it an actor and making its current keys,
+    /// so whoever holds `t` and never heard of that actor can count this node as it.
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
-            let Some(on) = st.timelines().on(t) else { return BTreeSet::new() };
             let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
-            on.actors().into_iter().filter(|(a, _)| mine(a)).filter_map(|(a, _)| on.in_force(&a)).collect()
+            let (mut out, mut seen, mut go) = (BTreeSet::new(), BTreeSet::from([*t]), vec![*t]);
+            while let Some(x) = go.pop() {
+                if let Some(on) = st.timelines().on(&x) {
+                    let by: Vec<Actor> = on.actors().into_iter().map(|x| x.0).filter(mine).collect();
+                    out.extend(by.iter().filter_map(|a| on.in_force(a)));
+                    go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && seen.insert(*m)));
+                }
+                if x != *t {
+                    let keys = st.thing_keys(&x).current();
+                    out.extend(st.role_commits(&x).filter(|(c, m)| st.gives(c) && (m.view.aspect(&x, "actor.0").is_some() || st.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
+                }
+            }
+            out
         })
     }
 
     /// Held role commits `seeds` as another is shown them: each after the role commits it names, with the grants
-    /// its path rests on, as copies without boxes, and the records of their things.
-    pub fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
+    /// its path rests on, as copies without boxes, and the records of their things. `of`: the thing it is shown
+    /// for; a commit of any other goes as that one's log has it (spec/sync-judgement.md §2 Logs).
+    pub fn shown(&mut self, of: Option<&Tid>, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
         let (mut order, mut seen, mut things) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         let mut go: Vec<(CommitId, bool)> = seeds.iter().map(|c| (*c, false)).collect();
         while let Some((c, named)) = go.pop() {
@@ -366,7 +380,11 @@ impl Engine {
             things.extend(h.things());
             things.insert(h.author);
             let mut blob = (*blob).clone();
-            blob.parts.retain(|p| h.aspects.get(p.ai).is_some_and(|a| a.ak.as_str() != "secrets.0"));
+            let logged = match (of, h.things().into_iter().next()) {
+                (Some(t), Some(x)) if x != *t => Some(self.core.log_parts(&x, &c).unwrap_or_default()),
+                _ => None,
+            };
+            blob.parts.retain(|p| h.aspects.get(p.ai).is_some_and(|a| a.ak.as_str() != "secrets.0") && logged.as_ref().is_none_or(|l| l.contains(&p.ai)));
             out.commits.extend(osis_base::cbor::decode(&blob.encode(), &osis_base::Limits::new(32, osis_base::format::MAX_MESSAGE)).ok());
         }
         out.records = things.iter().filter_map(|t| self.core.created(t).cloned()).collect();

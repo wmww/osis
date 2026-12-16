@@ -658,7 +658,7 @@ impl Opens {
         }
         if let Some(t) = self.set.thing_at(&address) {
             self.founds_due.insert(t);
-            self.stamps.peers.wrote(&Unit::kept(t), true);
+            [Unit::thing(t), Unit::kept(t)].iter().for_each(|s| self.stamps.peers.wrote(s, true));
         }
     }
 

@@ -168,7 +168,7 @@ fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
     strong(&mut w, 0, None, t, false);
     w.run();
     assert_eq!(value(&mut w, 0, &t), None, "Alice let it go");
-    assert_eq!(w.engine(1).roster(&t).get(&bob).map(|e| e.role), Some(Role::Read), "Bob's roster entry stays");
+    assert_eq!(w.engine(1).roster(&t).get(&osis_base::Actor::Thing(bob)).map(|e| e.role), Some(Role::Read), "Bob's roster entry stays");
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("after".into())), "Bob still reads");
     strong(&mut w, 1, None, t, false);
     w.run();
@@ -364,7 +364,7 @@ fn a_self_removal_of_the_only_path_reaches_the_reader() {
     w.told(0, t1, bob, &grant(Role::Read)).unwrap();
     strong(&mut w, 1, None, t1, true);
     w.run();
-    assert!(w.engine(1).roster(&t1).contains_key(&t0), "Bob reads T0's record grant");
+    assert!(w.engine(1).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Bob reads T0's record grant");
     lower_record_grant(&mut w, 0, t1, t0, None);
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
@@ -986,7 +986,7 @@ fn an_ended_way_found_keyless_drops_its_copy() {
     assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept: {}", w.why_role(0, &t0));
     w.heal();
     w.run();
-    assert!(w.engine(0).roster(&t1).contains_key(&t0), "Alice holds the sibling's grant");
+    assert!(w.engine(0).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Alice holds the sibling's grant");
     assert!(w.engine(0).kept_copies().is_empty(), "the copy of T0 goes: {}", w.why_role(0, &t0));
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
@@ -1019,7 +1019,7 @@ fn a_reader_takes_a_concurrent_first_grant(cycle: bool) {
     w.run();
     w.heal();
     w.run();
-    assert!(w.engine(1).roster(&t1).contains_key(&t0), "Bob holds the sibling's grant");
+    assert!(w.engine(1).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Bob holds the sibling's grant");
     let ids: Vec<_> = (0..3).map(|i| w.engine(i).unit_head(&t1).unwrap().map(|_| t1)).collect();
     assert!(ids[0].is_some() && ids.iter().all(|x| *x == ids[0]), "one unit for T1 at every node: {ids:?}");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
@@ -1165,7 +1165,7 @@ fn a_reader_opens_a_deposit_it_takes() {
     w.write(1, |e| e.grant(&t, &profile, &grant(Role::Read))).unwrap();
     w.run();
     for i in [0, 1, 2] {
-        assert!(w.engine(i).roster(&t).contains_key(&profile), "node {i} reads Bob's grant");
+        assert!(w.engine(i).roster(&t).contains_key(&osis_base::Actor::Thing(profile)), "node {i} reads Bob's grant");
     }
 }
 

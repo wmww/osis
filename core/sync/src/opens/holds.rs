@@ -85,8 +85,8 @@ pub trait Holds {
     fn ended(&mut self, t: &Tid, p: &Proven) -> Option<CommitId>;
     /// The role commits of `t` that give this node its role.
     fn given(&mut self, t: &Tid) -> BTreeSet<CommitId>;
-    /// Held role commits as another is shown them, each after those it names.
-    fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates;
+    /// Held role commits as another is shown them for T, each after those it names.
+    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates;
     /// Takes role commits a peer showed.
     fn take(&mut self, shown: &Certificates) -> Result<()>;
     /// A peer named actor `m`'s log for `t`.
@@ -292,8 +292,8 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.role_given_by(t)
     }
 
-    fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {
-        let r = self.cx.engine.shown(seeds).local();
+    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates {
+        let r = self.cx.engine.shown(Some(t), seeds).local();
         crate::types::OrFail::or_fail(r, self.cx.engine, self.cx.store).unwrap_or_default()
     }
 

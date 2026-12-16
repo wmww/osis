@@ -548,6 +548,11 @@ impl crate::Engine {
                 return None;
             }
             let at = st.derives_from(t).unwrap_or(*t);
+            // boxes a commit was shown without may still come: said once it was asked for through a pass
+            let asked = |c: &CommitId| st.ix.asks.get(c).is_some_and(|a| !a.ended);
+            if st.role_commits(&at).any(|(c, m)| m.view.aspect(&at, "secrets.0").is_some_and(|ai| m.missing(ai)) && asked(&c)) {
+                return None;
+            }
             Some(st.stranded_by(&at, &st.thing_keys(&at).current()))
         })
     }

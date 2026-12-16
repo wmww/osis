@@ -1,8 +1,11 @@
 //! What carries a pending commit (spec/commits.md §4 Pending storage): per commit, the set of
-//! its carriers, persisted with it: an entry of it in the sync store, a fact kept as long as it is
-//! true, whether the commit pends or applied: from when a path takes the commit from it
+//! its carriers, persisted with it: an entry of it in the sync store, or the newest stranded
+//! report on a unit whose holder keys carry it. Each is a fact kept as long as it is true,
+//! whether the commit pends or applied: an entry from when a path takes the commit from it
 //! (`Engine::ingest` and its siblings) until sync lets it go (`Engine::release_entry`, once no
-//! entry in its store names a blob of the commit). A commit this node wrote is carried by that (`Own`, from its write while the commit is held or
+//! entry in its store names a blob of the commit); a report until a newer one on its unit is
+//! taken (`report_taken`) or its holder or thing goes (`reports_gone`, beside the re-seal asks).
+//! A commit this node wrote is carried by that (`Own`, from its write while the commit is held or
 //! pends). A memory commit is carried by the memory lane, which keeps it while the node runs: no
 //! row.
 //!
@@ -13,8 +16,10 @@
 //! the transaction its last carrier leaves in, a part waiting again staying while its entry does; the rows of a commit neither held nor
 //! pending go with it.
 //!
-//! Who supplies a carrier: an entry, any peer (unbounded per peer: issues/resource-limits.md). Each
-//! carried commit is bytes of its carrier, so what is kept for carriers is bounded by the entries held.
+//! Who supplies a carrier: an entry, any peer (unbounded per peer: issues/resource-limits.md);
+//! a report, anyone, but it carries only what `take_entry_actors` takes along a current holder's
+//! chain, one report per unit. Each carried commit is bytes of its carrier, so what is kept for
+//! carriers is bounded by the entries and reports held.
 
 use crate::engine::Tx;
 use crate::engine::facts::{Fact, Owner};
@@ -24,13 +29,16 @@ use crate::error::Result;
 use osis_base::{CommitId, Tid, Value};
 
 /// Per pending commit, its carriers: an event, not derived from the commits held. A commit in the
-/// memory lane has none.
+/// memory lane has none. By each report, what it carries.
 pub struct Carriers(());
 
 impl Fact for Carriers {
     const PREFIX: &'static [u8] = b"pc/";
     type Map = JSetMap<CommitId, Carrier>;
-    type By = ();
+    type By = JSetMap<Carrier, CommitId>;
+    fn by((c, k): &(CommitId, Carrier), (): &()) -> Vec<(Carrier, CommitId)> {
+        if matches!(k, Carrier::Report { .. }) { vec![(*k, *c)] } else { Vec::new() }
+    }
 }
 
 /// One carrier of a pending commit (spec/commits.md §4 Pending storage).
@@ -39,23 +47,29 @@ pub enum Carrier {
     /// An entry in the sync store whose blob opened as the commit: the store says when the last
     /// goes (`Engine::release_entry`).
     Entry,
+    /// The newest stranded report taken on a unit of `thing` (a Stranded message), naming
+    /// `holder`, a holder of `thing`: ordered by thing first, so a thing's reports are one range.
+    Report { thing: Tid, holder: Tid },
     /// This node wrote it (`apply::apply_local`): its own write, kept while the commit is.
     Own,
 }
 
-/// Its number, in the order above.
+/// `[0]`, `[1, thing, holder]` or `[2]`, in the order above.
 impl Rec for Carrier {
     fn to(&self) -> Value {
         match self {
-            Carrier::Entry => 0u32,
-            Carrier::Own => 1,
+            Carrier::Entry => vec![0u32.to()],
+            Carrier::Report { thing, holder } => vec![1u32.to(), thing.to(), holder.to()],
+            Carrier::Own => vec![2u32.to()],
         }
         .to()
     }
     fn from(v: &Value) -> Option<Carrier> {
-        match v {
-            Value::Int(0) => Some(Carrier::Entry),
-            Value::Int(1) => Some(Carrier::Own),
+        let Value::List(x) = v else { return None };
+        match x.as_slice() {
+            [Value::Int(0)] => Some(Carrier::Entry),
+            [Value::Int(1), thing, holder] => Some(Carrier::Report { thing: Rec::from(thing)?, holder: Rec::from(holder)? }),
+            [Value::Int(2)] => Some(Carrier::Own),
             _ => None,
         }
     }

@@ -25,7 +25,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
     w.cap = crate::harness::WIDE_CAP;
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept));
+    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
@@ -53,7 +53,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept));
+    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
@@ -280,7 +280,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     let (mut w, t, s) = three(Gives::Reads, 2);
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept));
+    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).unwrap().iter().map(|(e, _)| *e).collect();
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
@@ -385,7 +385,7 @@ fn a_blind_store_judges_role_entries_by_the_thing_units_walk_alone() {
     w.partition(0, 2);
     crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Holder::Public, Syncs), Run]);
     for i in [0, 1, 2] {
-        assert!(w.engine(i).roster(&t).contains_key(&osis_base::Tid::PUBLIC), "node {i} judges node 3's grant");
+        assert!(w.engine(i).roster(&t).contains_key(&osis_base::Actor::Thing(osis_base::Tid::PUBLIC)), "node {i} judges node 3's grant");
     }
     let kept = osis_blob::Unit::kept(t);
     for c in w.engine(0).commit_ids() {
@@ -427,7 +427,7 @@ fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
     for i in [1, 2] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Kept));
+        assert_eq!(w.store(i).synced(&s), Some(Holding::Kept));
     }
     w.partition(0, 2);
     w.partition(1, 2);

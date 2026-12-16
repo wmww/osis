@@ -667,8 +667,10 @@ impl Status {
                         }
                     };
                     self.strandings.insert(s, (by, since));
-                    if !self.passed_since(&s, since) {
-                        self.want_pass(g, s, since, pulls)?;
+                    for u in self.both(&s) {
+                        if !self.passed_since(&u, since) {
+                            self.want_pass(g, u, since, pulls)?;
+                        }
                     }
                 }
                 None => {
@@ -688,7 +690,14 @@ impl Status {
 
     /// Whose writes stranded this node on S, where it is (`strand`).
     pub fn stranded(&self, s: &Unit) -> Option<&BTreeSet<StrandedBy>> {
-        self.strandings.get(s).filter(|(_, since)| self.passed_since(s, *since)).map(|x| &x.0)
+        self.strandings.get(s).filter(|(_, since)| self.both(s).iter().all(|u| self.passed_since(u, *since))).map(|x| &x.0)
+    }
+
+    /// Thing unit S, and its thing's kept unit where this node holds that as a reader: a blind store may be the
+    /// one source of either.
+    fn both(&self, s: &Unit) -> Vec<Unit> {
+        let kept = Unit::kept(s.tid);
+        std::iter::once(*s).chain((self.holding.get(&kept) == Some(&Holding::Read)).then_some(kept)).collect()
     }
 
     fn forget_own(&mut self, s: &Unit) {

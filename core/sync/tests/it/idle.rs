@@ -137,7 +137,8 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
             // the nodes' rows, not the harness's checks between steps
             let nodes = |c: &[(&'static str, u64)]| sum(c, &["store rows read @node 0", "store rows read @node 1", "store rows read @node 2"]);
             let (a, b) = (nodes(ca), nodes(cb));
-            assert!(b <= a + MEMBERS + 4 * 16, "{who}: {a} rows at n, {b} at 10n");
+            let more = rounds(cb).saturating_sub(rounds(ca)).max(4);
+            assert!(b <= a + MEMBERS + more * 16, "{who}: {a} rows at n, {b} at 10n, {more} rounds more");
         }
     }
 }

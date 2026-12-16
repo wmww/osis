@@ -211,9 +211,11 @@ impl crate::engine::State {
         self.read_under(t).is_some()
     }
 
-    /// Whether `t` is read here under a unit a complete pass of which began after place `since`.
+    /// Whether `t` is read here, and a complete pass of each unit of its own it is read under began after place
+    /// `since`: its kept unit too, where this node holds that as a reader, as a blind store may be its one source.
     pub(crate) fn thing_passed_after(&self, t: &Tid, since: u64) -> bool {
-        self.read_under(t).is_some_and(|u| self.ix.passes.get(&u).is_some_and(|b| *b > since))
+        let passed = |u: &Unit| self.ix.passes.get(u).is_some_and(|b| *b > since);
+        self.read_under(t).is_some_and(|u| passed(&u)) && (!self.kept_at_readers.contains(t) || passed(&Unit::kept(*t)))
     }
 
     /// Whether a complete pass of `t`, and one of each actor's log its roster names, ended since the

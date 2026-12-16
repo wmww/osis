@@ -111,7 +111,7 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     w.removes(2, "t", "#1");
     let ended = w.nodes[2].engine.role_ended(&t, &one).expect("it was removed");
     assert_eq!(w.nodes[2].engine.role_ended(&t, &w.proves(0, &[], &[])), None, "one that never had a role by this");
-    let shown = w.nodes[2].engine.shown(&[ended].into()).unwrap();
+    let shown = w.nodes[2].engine.shown(Some(&t), &[ended].into()).unwrap();
     let pass = w.nodes[1].engine.open_pass();
     w.nodes[1].engine.take_shown(&shown).unwrap();
     assert_eq!(w.nodes[1].engine.acting_role(&w.node(1), &t), None);
@@ -122,12 +122,12 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     w.sync(0);
     w.grants_with(0, "t", "#1", Read, History::All);
     let again = w.nodes[0].engine.role_given_by(&t);
-    assert!(again.is_empty() || !w.nodes[0].engine.shown(&again).unwrap().is_empty());
+    assert!(again.is_empty() || !w.nodes[0].engine.shown(Some(&t), &again).unwrap().is_empty());
     w.note();
     w.sync(1);
     assert_eq!(w.nodes[2].engine.peer_role(&t, &one), None);
     let given = w.nodes[1].engine.role_given_by(&t);
-    let shown = w.nodes[1].engine.shown(&given).unwrap();
+    let shown = w.nodes[1].engine.shown(Some(&t), &given).unwrap();
     let pass = w.nodes[2].engine.open_pass();
     w.nodes[2].engine.take_shown(&shown).unwrap();
     assert_eq!(w.nodes[2].engine.peer_role(&t, &one), Some(Read), "shown the newer grant");

@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 /// The grant writes engine `e` trusts (spec/validity.md §5.1 Trust set), read off its forks:
 /// the harness's oracles compare nodes on one side only (`World::unreached_must_holds`).
-pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitId, u32, osis_base::Holder)> {
+pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitId, u32, osis_base::Actor)> {
     e.forks(usize::MAX).0.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).map(|d| (d.commit, d.op, d.holder)).collect()
 }
 
@@ -65,17 +65,17 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let held = |w: &mut World| flood.iter().filter(|f| w.engine(2).holds_commit(f)).count();
     assert_eq!(reads(&mut w, 0), Some(x.clone()), "a reads its own write");
     let roster = w.engine(2).roster(&t);
-    assert!(!roster.contains_key(&a) && roster.contains_key(&b), "c on b's side");
+    assert!(!roster.contains_key(&osis_base::Actor::Thing(a)) && roster.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
     assert_eq!(held(&mut w), flood.len(), "c holds a's flood whole, though it gives nothing");
     let (ds, _) = w.engine(2).forks(usize::MAX);
     assert_eq!(ds.len(), 1, "{ds:?}");
     let d = &ds[0];
     // a's side: trust a's removal of b, or not b's of a
-    let trust = d.holder == osis_base::Holder::from(b);
+    let trust = d.holder == osis_base::Actor::from(b);
     w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
     let roster = w.engine(2).roster(&t);
-    assert!(roster.contains_key(&a) && !roster.contains_key(&b), "c on a's side");
+    assert!(roster.contains_key(&osis_base::Actor::Thing(a)) && !roster.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
     w.run();
     assert_eq!(reads(&mut w, 2), Some(x), "a's write fetched");
 }
@@ -102,7 +102,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
     w.run();
-    assert!(!w.engine(2).roster(&t).contains_key(&b), "c holds a's removal of b");
+    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's removal of b");
     let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
     // c's log of x lost: logged afresh under a's epoch
     let mut st = w.store(2).clone();
@@ -118,10 +118,10 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     assert_eq!(ds.len(), 1, "{ds:?}");
     let d = &ds[0];
     // b's side: trust b's removal of a, or not a's of b
-    let trust = d.holder == osis_base::Holder::from(a);
+    let trust = d.holder == osis_base::Actor::from(a);
     w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
     w.run();
-    assert!(!w.engine(2).roster(&t).contains_key(&a), "c on b's side");
+    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(a)), "c on b's side");
     let now = entries(&mut w);
     assert!(!now.is_empty(), "c logs x");
     for e in &now {
@@ -266,7 +266,7 @@ fn fork_store(seed: u64) {
         }
         w.run();
         let holder = w.node(2).account.unwrap();
-        w.write(c, |e| e.lower(&t, &Lowering { holder, new: None, retain: None })).unwrap();
+        w.write(c, |e| e.lower(&t, &Lowering { actor: holder.into(), new: None, retain: None })).unwrap();
         w.run();
     }
     // a side's reader three rotations behind its head

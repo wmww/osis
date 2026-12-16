@@ -215,7 +215,7 @@ impl Holds for Facts {
         self.roster(x).into_iter().filter(|(a, r)| acts.contains(a) && r.1.is_some()).map(|(_, r)| commit(r.0)).collect()
     }
 
-    fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {
+    fn shown(&mut self, _t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates {
         let all = self.writes.iter().flat_map(|(x, w)| w.iter().map(move |(n, w)| (*x, *n, *w)));
         let value = |(x, n, (a, r)): (Tid, u8, Write)| {
             let actor = match a {

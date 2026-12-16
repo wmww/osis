@@ -797,7 +797,7 @@ impl World {
             if let Some(j) = from {
                 let e = self.engine(j);
                 let on: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&holder))).collect();
-                let shown = e.shown(&on)?;
+                let shown = e.shown(None, &on)?;
                 self.write(i, |e| e.take_shown(&shown))?;
             }
         }
@@ -1443,6 +1443,13 @@ impl World {
     pub fn partition(&mut self, a: usize, b: usize) {
         self.net.cut_off.insert((a.min(b), a.max(b)));
         self.cut(a, b);
+    }
+
+    /// `partition(a, b)` losing what `a` and `b` sent each other that is still on its way.
+    pub fn sever(&mut self, a: usize, b: usize) {
+        let on: BTreeSet<(usize, ConnId)> = self.net.links.iter().filter(|((m, _), (t, _))| (*m, *t) == (a, b) || (*m, *t) == (b, a)).map(|(k, _)| *k).collect();
+        self.net.queue.retain(|(n, i)| !matches!(i, Input::Bytes { conn, .. } if on.contains(&(*n, *conn))));
+        self.partition(a, b);
     }
 
     /// Cuts the connections between `a` and `b`, both ends told; they may dial again.

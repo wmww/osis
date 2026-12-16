@@ -92,7 +92,7 @@ impl Opens {
         for t in std::mem::take(&mut c.show.ended) {
             let Some(write) = ctx.holds.ended(&t, &c.proven) else { continue };
             if c.show.told.insert((t, write)) {
-                for shown in pages(ctx.holds.shown(&BTreeSet::from([write]))) {
+                for shown in pages(ctx.holds.shown(&t, &BTreeSet::from([write]))) {
                     ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
                 }
             }
@@ -109,7 +109,7 @@ impl Opens {
         for t in passing {
             self.pass.sent(&(conn, t));
             if let Some(write) = self.pass.ended.get(&t) {
-                for shown in pages(ctx.holds.shown(&BTreeSet::from([*write]))) {
+                for shown in pages(ctx.holds.shown(&t, &BTreeSet::from([*write]))) {
                     ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
                 }
             }
@@ -118,6 +118,13 @@ impl Opens {
         let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
         let Some(rid) = rid else { return };
         for t in refused {
+            // told its role ended before the statement that the thing is named no more: shown once it came
+            if self.shares(rid, &t) {
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.show.refused.insert(t);
+                }
+                continue;
+            }
             if !self.shows(conn, &t) {
                 continue;
             }
@@ -127,7 +134,7 @@ impl Opens {
             let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && r.shown.get(&t) != Some(&mark)) else { continue };
             r.shown.insert(t, mark);
             self.dirty(rid).shown.insert(t);
-            for shown in pages(ctx.holds.shown(&given)) {
+            for shown in pages(ctx.holds.shown(&t, &given)) {
                 ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
             }
         }

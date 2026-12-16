@@ -21,10 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use Role::*;
 
 mod finalize;
-mod links;
 mod peers;
 mod sides;
-mod stated;
 mod withheld;
 
 /// A commit's parts on the keys of a thing, and what each eavesdropper found of them.
@@ -57,12 +55,6 @@ impl World {
         let mut w = World { ears: ears.collect(), heard: BTreeMap::new(), nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
         w.tell();
         w
-    }
-
-    /// A copy of it as it stands.
-    fn copy(&mut self) -> World {
-        let nodes = osis_base::copying::copying(|| self.nodes.iter_mut().map(|p| p.copy().unwrap()).collect());
-        World { nodes, made: self.made.clone(), sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), ears: self.ears.clone(), heard: self.heard.clone(), things: self.things.clone(), gone: self.gone.clone() }
     }
 
     fn node(&self, i: usize) -> Tid {
@@ -167,27 +159,10 @@ impl World {
                 for u in self.shared(from, i) {
                     self.serve(from, i, &u);
                 }
-                self.says_what_ended(from, i);
             }
         }
-        let e = &mut self.nodes[i].engine;
-        e.close_pass(pass).unwrap();
-        e.passes_in_flight(&BTreeSet::new()).unwrap();
-        let left = e.left_closure();
-        e.released(&left).unwrap();
-    }
-
-    /// Node `from` tells node `to` of the writes that ended its roles on what it holds (spec/sync-opens.md §6).
-    fn says_what_ended(&mut self, from: usize, to: usize) {
-        let e = &self.nodes[to].engine;
-        let signed = [(e.identity().actor().id(), [vec![self.node(to)]].into())].into();
-        let p = osis_engine::sync::Proven { signed, keyed: e.actors_read() };
-        for t in self.things.values().filter(|t| e.closure_holds(t)).copied().collect::<Vec<_>>() {
-            if let Some(c) = self.nodes[from].engine.role_ended(&t, &p) {
-                let shown = self.nodes[from].engine.shown(&[c].into()).unwrap();
-                self.nodes[to].engine.take_shown(&shown).unwrap();
-            }
-        }
+        self.nodes[i].engine.close_pass(pass).unwrap();
+        self.nodes[i].engine.passes_in_flight(&BTreeSet::new()).unwrap();
     }
 
     /// Node `i` is gone for good once everyone has what was noted of its commits.
@@ -199,18 +174,15 @@ impl World {
     /// The units node `from` serves node `to`: each it holds that `to`'s role or its want gives it, and the
     /// logs `to` follows.
     fn shared(&mut self, from: usize, to: usize) -> Vec<Unit> {
-        // itself, and each link's key actor it holds
-        let e = &self.nodes[to].engine;
-        let me: Vec<Actor> = [Actor::Thing(self.node(to))].into_iter().chain(e.core.link_actors.keys().map(|l| Actor::Key(*l))).collect();
-        let gives = |a: &osis_engine::Engine, t: &Tid, role| me.iter().any(|m| a.some_reading_gives(t, m, role));
+        let me = Actor::Thing(self.node(to));
         let mut things: Vec<Tid> = self.things.values().copied().collect();
         things.extend((0..self.nodes.len()).map(|n| self.node(n)));
         let mut out = Vec::new();
         for t in things {
             let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
-            if a.closure_reads(&t) && gives(a, &t, Read) {
+            if a.closure_reads(&t) && a.some_reading_gives(&t, &me, Read) {
                 out.push(Unit::thing(t));
-            } else if a.closure_reads(&t) && gives(a, &t, Sync) {
+            } else if a.closure_reads(&t) && a.some_reading_gives(&t, &me, Sync) {
                 out.push(Unit::kept(t));
             } else if b.follows_log(&t) && !b.closure_holds(&t) {
                 out.push(Unit::log(t));

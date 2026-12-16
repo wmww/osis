@@ -1505,6 +1505,77 @@ impl Engine {
         self.ingest_class(bytes, blobs, records, None, false)
     }
 
+    /// `ingest` of a commit taken only for what it proves here (a fire's carried commit, a
+    /// stranded report's holder keys, spec/sync-status.md §4 Stranded), carried by `from` while it pends
+    /// (`carriers`; `None`: by nothing, so nothing of it pends past this transaction): one that
+    /// applies with a part it brings judged invalid or a grant write not applied
+    /// (`judged_valid`) keeps nothing, as if never received (`None`), and so does one this build
+    /// would park.
+    pub fn ingest_valid(&mut self, bytes: &[u8], from: Option<carriers::Carrier>) -> Result<Option<Ingested>> {
+        self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !judged_valid(core, id, ais)))
+    }
+
+    /// `ingest` keeping nothing of a commit `refuse` objects to (its outcome, judged in the
+    /// transaction, which is then rolled back): `None` for those. One kept is carried by `from`.
+    fn ingest_kept(&mut self, bytes: &[u8], from: Option<carriers::Carrier>, refuse: impl Fn(&crate::engine::Core, &CommitId, &[usize], &Ingested) -> bool) -> Result<Option<Ingested>> {
+        // one step: a fault of its end is no fault of the commit's (`Engine::in_step`)
+        self.in_step(|e| e.ingest_kept_in(bytes, from, refuse))
+    }
+
+    fn ingest_kept_in(&mut self, bytes: &[u8], from: Option<carriers::Carrier>, refuse: impl Fn(&crate::engine::Core, &CommitId, &[usize], &Ingested) -> bool) -> Result<Option<Ingested>> {
+        let blob = match CommitBlob::decode(bytes) {
+            Ok(b) if b.header.ephemeral.is_none() => b,
+            Ok(_) => return Err(Error::BadInput("an ephemeral commit on the durable path")),
+            Err(e) if e.class() == ErrorClass::Parked => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let id = blob.id();
+        let ais: Vec<usize> = blob.parts.iter().map(|p| p.ai).collect();
+        let mut refused = false;
+        // the retry decodes it again
+        let mut first = Some(blob);
+        let mut attempt = |e: &mut Engine, refused: &mut bool| {
+            let blob = match first.take() {
+                Some(b) => b,
+                None => CommitBlob::decode(bytes)?,
+            };
+            e.run(|tx| {
+                let out = arrive(tx, &id, blob, false)?;
+                *refused = refuse(tx.core, &id, &ais, &out);
+                if *refused {
+                    // rolled back
+                    return Err(Error::Misuse("refused"));
+                }
+                crate::per_unit::opened::persist(tx, &id);
+                carriers::taken(tx, &id, from);
+                Ok(out)
+            })
+        };
+        let mut r = attempt(self, &mut refused);
+        // a fault: taken again alone, as `ingest_class` does
+        if !refused && matches!(&r, Err(e) if e.is_fault()) {
+            r = self.alone(|e| attempt(e, &mut refused));
+        }
+        let set_aside = Ingested::Pending(id, Reason::Fault);
+        // (a refusal rolls back by an error of its own)
+        let r = match r {
+            r if refused => r,
+            Err(e) if e.is_fault() && refuse(&self.core, &id, &ais, &set_aside) => {
+                tell_fault(&mut self.core, Some(id), Vec::new(), &e);
+                refused = true;
+                Ok(set_aside)
+            }
+            Err(e) if e.is_fault() => self.set_aside_arrival(&id, Came { bytes, blobs: Vec::new(), records: Vec::new() }, from, &e),
+            r => r,
+        };
+        // written where kept, or nothing of it is kept (`per_unit::opened`)
+        self.openings_done(&id);
+        if refused {
+            return Ok(None);
+        }
+        r.map(Some)
+    }
+
     /// Receives raw creation records (a record blob, spec/sync-judgement.md §2 Logging certificates):
     /// a record proves itself by its hash, so it needs no commit. Returns how many were new.
     pub fn learn_records(&mut self, records: Vec<CreationRecord>) -> Result<usize> {
@@ -2106,6 +2177,14 @@ fn with_chains(st: &crate::engine::State, seeds: Vec<Tid>) -> Vec<CreationRecord
         }
     }
     out
+}
+
+/// Whether applied commit `id` is valid in its parts `ais`, and its grant writes there applied.
+fn judged_valid(st: &crate::engine::State, id: &CommitId, ais: &[usize]) -> bool {
+    let Some(m) = st.ix.commits.get(id) else { return false };
+    let tl = st.timelines().verdicts(id);
+    let ops = st.ix.held.grant_commit(id).map_or(0, |c| c.ops.len() as u32);
+    ais.iter().all(|ai| m.valid_at(*ai)) && (0..ops).all(|i| tl.is_applied(&osis_perm::WriteId(*id, i)))
 }
 
 /// A load is no arrival: what the index replayed wakes nothing.

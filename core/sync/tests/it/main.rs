@@ -12,7 +12,7 @@ mod harness;
 //~mod holding;
 //~mod keep;
 mod leave;
-//~mod links;
+mod links;
 //~mod grants;
 mod session;
 mod share;

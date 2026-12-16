@@ -203,6 +203,8 @@ struct Conn {
     reported: Positions,
     /// The connection of the same pair that stays in place of this one.
     lost_to: Option<ConnId>,
+    /// The peer answered a request of streams: what it states as it runs came before.
+    stated: bool,
 }
 
 impl Conn {
@@ -542,6 +544,15 @@ impl Opens {
         }
     }
 
+    /// `conn`'s peer answered a request of streams, made once it ran: what it had to state as it did is in.
+    pub fn answered_a_pull(&mut self, conn: ConnId) {
+        if let Some(c) = self.conns.get_mut(&conn)
+            && !std::mem::replace(&mut c.stated, true)
+        {
+            self.stamps.peers.wrote("conns", true);
+        }
+    }
+
     /// The kept records sharing S: whom a complete pass of S waits for (spec/sync-status.md §1).
     pub fn records_holding(&self, s: &Unit) -> BTreeSet<RecordId> {
         self.stamps.peers.read(s);
@@ -549,17 +560,19 @@ impl Opens {
     }
 
     /// Whether a peer is to be waited for on S (spec/sync-set.md §3): one sharing it, connected or by its
-    /// record, that the roster held here still gives a role; or one connected that named it, or was named it and did not answer yet; or one connected and not found yet, which its
-    /// stall bounds. `but`: peers the caller does not count, by node thing and connection.
+    /// record, that the roster held here still gives a role; or one connected that named it, or was
+    /// named it and did not answer yet, or did not state yet what it shares, which its stall bounds. `but`: peers the caller does not count, by node thing and connection.
     pub fn waited(&self, s: &Unit, but: impl Fn(Option<Tid>, Option<ConnId>) -> bool) -> bool {
         self.stamps.peers.read(s);
         self.stamps.peers.read("conns");
         self.set.read(s);
         let shares = |id: &RecordId| self.records.get(id).is_some_and(|r| !but(r.node, self.on.get(id).copied()) && self.serves(*id, s));
-        let unfound = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && !c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found);
-        // a store that named S and shares it once this node answered: what it holds stands as the log
-        let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&s.name()) && !r.members.contains_key(s) && !but(r.node, self.on.get(id).copied()));
-        let asked = || s.is_kept() && self.askers.get(&share::split(&s.name()).1).into_iter().flatten().any(named);
+        let unfound = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && !(c.stated && c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found));
+        // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
+        // the log, and may bring what the thing unit lacks
+        let kept = Unit::kept(s.tid);
+        let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(&kept) && !but(r.node, self.on.get(id).copied()));
+        let asked = || s.kind != osis_blob::UnitKind::Log && self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(named);
         // one this side names S to, its answer not read: it may share it
         let naming = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some());
         self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.iter().any(unfound) || self.conns.iter().any(naming)
@@ -667,6 +680,7 @@ impl Opens {
             show: show::Shows::default(),
             reported: Positions::default(),
             lost_to: None,
+            stated: false,
         };
         c.actors = ctx.holds.actors(&c.proven);
         let node = c.node;
