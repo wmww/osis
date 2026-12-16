@@ -23,7 +23,7 @@
 //! carriers is bounded by the entries and reports held.
 
 use crate::engine::Tx;
-use crate::engine::facts::{Fact, durable};
+use crate::engine::facts::{Fact, Owner};
 use crate::engine::maps::JSetMap;
 use crate::engine::rec::Rec;
 use crate::error::Result;
@@ -75,7 +75,7 @@ impl Rec for Carrier {
         }
     }
 }
-durable!(Carrier);
+impl Owner for Carrier {}
 
 /// Commit `c` was taken from `from` (`None`: from nothing): a carrier of it until that goes.
 pub(crate) fn taken(tx: &mut Tx<'_>, c: &CommitId, from: Option<Carrier>) {

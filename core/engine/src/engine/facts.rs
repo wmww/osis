@@ -57,9 +57,16 @@ pub type ValOf<F> = <<F as Fact>::Map as Mirror>::Val;
 
 /// What a row belongs to, as its key names it.
 pub trait Owner {
-    /// Whether its rows are memory; `None`: not known here.
-    fn memory(&self, ix: &Indexes) -> Option<bool>;
+    /// Whether its rows are memory; `None`: not known here. What has no class of its own is
+    /// durable.
+    fn memory(&self, _: &Indexes) -> Option<bool> {
+        Some(false)
+    }
 }
+impl Owner for Tid {}
+impl Owner for BlobId {}
+impl Owner for Ts {}
+impl Owner for crate::sync::Unit {}
 
 impl Owner for Ak {
     fn memory(&self, _: &Indexes) -> Option<bool> {
@@ -71,18 +78,6 @@ impl Owner for CommitId {
         ix.commits.get(self).map(|m| m.view.memory)
     }
 }
-/// `Owner` for what has no class of its own.
-macro_rules! durable {
-    ($($t:ty),* $(,)?) => {
-        $(impl $crate::engine::facts::Owner for $t {
-            fn memory(&self, _: &$crate::engine::Indexes) -> Option<bool> {
-                Some(false)
-            }
-        })*
-    };
-}
-pub(crate) use durable;
-durable!(Tid, BlobId, Ts, crate::sync::Unit);
 impl<A: Owner, B: Owner> Owner for (A, B) {
     fn memory(&self, ix: &Indexes) -> Option<bool> {
         Some(self.0.memory(ix)? || self.1.memory(ix)?)
@@ -242,14 +237,20 @@ impl<F: Fact> Indexed for Facts<F> {
         for k in keys {
             let key = row::<F>(&k);
             let shred = if F::SHRED { Shred::Yes } else { Shred::No };
-            match self.map.at(&k) {
-                Some(v) => {
-                    // a new row holds nothing to shred
-                    let shred = if F::SHRED && txn.get_local(&key)?.is_none() { Shred::No } else { shred };
-                    txn.put_local_in(&key, &enc(v), shred, F::memory(ix, &k, v).unwrap_or(false))?;
-                }
-                None => drop(txn.remove_local(&key, shred)?),
+            let Some(v) = self.map.at(&k) else {
+                txn.remove_local(&key, shred)?;
+                continue;
+            };
+            let mut held = txn.get_local(&key)?.is_some();
+            let here = held && txn.local_in_memory(&key);
+            let memory = F::memory(ix, &k, v).unwrap_or(here);
+            // removed and added again in the other class: it moves there
+            if held && memory != here {
+                txn.remove_local(&key, shred)?;
+                held = false;
             }
+            // a new row holds nothing to shred
+            txn.put_local_in(&key, &enc(v), if held { shred } else { Shred::No }, memory)?;
         }
         Ok(())
     }
@@ -418,5 +419,38 @@ mod tests {
         assert!(d.contains("the store has"), "{d}");
         let d = says(&|t| cut(t, &own), &|t| put(t, &own, false));
         assert!(d.contains("the store has") || d.contains("the store none"), "{d}");
+    }
+
+    /// A test's fact whose rows say their class.
+    struct Classed(());
+    impl Fact for Classed {
+        const PREFIX: &'static [u8] = b"zz/";
+        type Map = JMap<Tid, bool>;
+        type By = ();
+        fn memory(_: &Indexes, _: &Tid, memory: &bool) -> Option<bool> {
+            Some(*memory)
+        }
+    }
+
+    // Stored facts (the module doc). A row removed and added again in the other class within one
+    // transaction (a link freed by a durable body, then by a memory one) is in its new class alone.
+    #[test]
+    fn a_row_added_again_in_the_other_class_moves() {
+        let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
+        let e = &mut lp.peers[0].engine;
+        let k = e.tid();
+        let mut f = Facts::<Classed>::default();
+        for memory in [false, true, false] {
+            e.run(|tx| {
+                f.take(Classed(()), &k);
+                f.put(Classed(()), k, memory);
+                f.store(&tx.core.ix, &mut tx.txn, false)?;
+                f.checked(&tx.core.ix, &mut tx.txn)
+            })
+            .unwrap();
+            f.commit();
+        }
+        f.take(Classed(()), &k);
+        e.run(|tx| f.store(&tx.core.ix, &mut tx.txn, false)).unwrap();
     }
 }

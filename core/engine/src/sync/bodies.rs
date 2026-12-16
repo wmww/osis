@@ -7,7 +7,7 @@
 
 use crate::sync::Unit;
 use super::{BlobOf, BodyFacts, BodyId, BodyMeta, CopyOf, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
-use crate::engine::facts::{Fact, Owner};
+use crate::engine::facts::Fact;
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::rec;
 use crate::engine::{DropFor, Engine, Indexes, Tx};
@@ -30,11 +30,11 @@ impl Fact for BlobRows {
     fn by(b: &BlobId, row: &Arc<BlobOf>) -> Vec<(CommitId, BlobId)> {
         vec![(row.commit, *b)]
     }
-    fn memory(ix: &Indexes, _: &BlobId, row: &Arc<BlobOf>) -> Option<bool> {
-        row.commit.memory(ix)
+    fn memory(_: &Indexes, _: &BlobId, row: &Arc<BlobOf>) -> Option<bool> {
+        Some(row.memory)
     }
 }
-rec!(BlobOf { commit, parts, sealed, copy, unchecked, salt, ais, things, seal });
+rec!(BlobOf { commit, memory, parts, sealed, copy, unchecked, salt, ais, things, seal });
 
 /// Notes blob `b` as this node opened or sealed it (`row`), in place of what an earlier opening
 /// noted (opened again once more is checked, `BlobOf::unchecked`). A blob with a seal is the
@@ -67,14 +67,13 @@ fn put_row(tx: &mut Tx<'_>, b: &BlobId, mut row: BlobOf, named: bool) -> Result<
     {
         match named {
             true => hand_back(tx, b, old)?,
-            false => tx.blobs.unmade(b, None, s.len, tx.is_memory_commit(&old.commit)),
+            false => tx.blobs.unmade(b, None, s.len, old.memory),
         }
     }
-    let memory = tx.is_memory_commit(&row.commit);
     if let Some(s) = &row.seal
         && !old.is_some_and(|o| o.seal.is_some())
     {
-        tx.blobs.made(b, s.len, memory);
+        tx.blobs.made(b, s.len, row.memory);
     }
     tx.core.ix.blob_parts.put(BlobRows(()), *b, Arc::new(row));
     Ok(())
@@ -87,8 +86,7 @@ fn hand_back(tx: &mut Tx<'_>, b: &BlobId, row: &BlobOf) -> Result<()> {
     let Some(seal) = &row.seal else { return Ok(()) };
     let bytes = regenerate_in(tx, b, row)?;
     debug_assert!(bytes.is_some(), "blob {b:?} of {:?} not made again as its seal goes", row.commit);
-    let memory = tx.is_memory_commit(&row.commit);
-    tx.blobs.unmade(b, bytes, seal.len, memory);
+    tx.blobs.unmade(b, bytes, seal.len, row.memory);
     Ok(())
 }
 
@@ -237,8 +235,8 @@ fn whole(record: Option<osis_commit::CommitBlob>, pending: Option<osis_commit::C
 /// access keeps the rows, so its own entries wait for it to open again.
 pub(crate) fn forget(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
     let blobs: Vec<BlobId> = tx.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect();
-    let memory = tx.is_memory_commit(c);
     for b in blobs {
+        let memory = tx.core.ix.blob_parts.get(&b).is_some_and(|r| r.memory);
         unnote_blob(tx, &b)?;
         tx.blobs.forgot(&b, memory);
     }
@@ -875,7 +873,7 @@ impl Engine {
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, b.order)?;
         // a section copied verbatim that this node never opened counts by its bytes, whatever of
         // its parts it holds from another blob (spec/sync-compaction.md §1 Only what the node checked)
-        let mut row = BlobOf { commit: *c, parts: sealed.parts.iter().copied().collect(), sealed: sealed.unopened.clone(), copy: b.to_unit, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), things: BTreeSet::new(), seal: sealed.seal.clone() };
+        let mut row = BlobOf { commit: *c, memory: class == osis_blob::Class::Ephemeral, parts: sealed.parts.iter().copied().collect(), sealed: sealed.unopened.clone(), copy: b.to_unit, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), things: BTreeSet::new(), seal: sealed.seal.clone() };
         if !unopened.is_empty() {
             let env = osis_commit::Envelope::decode(&osis_blob::open_commit(&sealed.blob, &sealed.key)?.1)?;
             for sec in env.sections.iter().filter(|sec| unopened.contains(&sec.digest())) {
@@ -1096,7 +1094,7 @@ impl Engine {
         let Some(w) = self.cert_wrap_secret(t, Some((c, &parts)), Cert::Copy(c))? else { return Ok(None) };
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, meta.order)?;
         let things = self.parts_things(c, &meta.parts);
-        let row = BlobOf { commit: *c, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), things, seal: sealed.seal.clone() };
+        let row = BlobOf { commit: *c, memory: m.view.memory, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), things, seal: sealed.seal.clone() };
         let bid = sealed.id;
         self.run(|tx| note_blob(tx, &bid, row))?;
         Ok(Some((sealed, wrap)))
@@ -1372,7 +1370,7 @@ impl Engine {
         // and opened no section (spec/commits.md §4): it opens again, checked, once they do
         let seal = Some(Arc::new(super::BlobSeal { len: bytes.len() as u64, key: key.clone(), sections: opened.seals.clone(), blocks: opened.blocks.clone() }));
         let things = parts.iter().filter_map(|ai| h.as_ref()?.aspects.get(*ai).map(|a| a.tid)).collect();
-        let row = BlobOf { commit: id, parts, sealed, copy: opened.copy, unchecked: !unchecked.is_empty() || h.is_none(), salt: opened.salt, ais: opened.ais.iter().copied().collect(), things, seal };
+        let row = BlobOf { commit: id, memory: opened.commit.header.ephemeral.is_some(), parts, sealed, copy: opened.copy, unchecked: !unchecked.is_empty() || h.is_none(), salt: opened.salt, ais: opened.ais.iter().copied().collect(), things, seal };
         let b = *blob;
         self.run(|tx| note_blob(tx, &b, row))?;
         Ok(Opened::Commit(id, ingested))

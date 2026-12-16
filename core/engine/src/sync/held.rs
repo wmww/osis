@@ -15,7 +15,7 @@
 
 use crate::sync::Unit;
 use super::ThingSync;
-use crate::engine::facts::{Fact, durable};
+use crate::engine::facts::{Fact, Owner};
 use crate::engine::maps::{JMap, JSet};
 use crate::engine::rec::Rec;
 use crate::engine::{Engine, Indexes, Tx};
@@ -85,7 +85,7 @@ impl Rec for Cause {
         }
     }
 }
-durable!(Cause);
+impl Owner for Cause {}
 
 /// The role aspects whose commits from elsewhere a complete pass must follow.
 const ROLE_ASPECTS: [&str; 3] = ["roles.0", "secrets.0", "keys.0"];

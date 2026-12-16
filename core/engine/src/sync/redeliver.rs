@@ -157,7 +157,7 @@ mod tests {
 
     /// Peer 0 notes blob `b` of `c` as opened, a part on each of `things`, `unchecked` or not.
     fn opened(lp: &mut LocalPeer, b: BlobId, c: CommitId, things: &[Tid], unchecked: bool) {
-        let row = BlobOf { commit: c, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, unchecked, salt: [0; 16], ais: BTreeSet::from([0]), things: things.iter().copied().collect(), seal: None };
+        let row = BlobOf { commit: c, memory: false, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, unchecked, salt: [0; 16], ais: BTreeSet::from([0]), things: things.iter().copied().collect(), seal: None };
         lp.peers[0].engine.run(|tx| note_blob(tx, &b, row)).unwrap();
     }
 
@@ -224,7 +224,7 @@ mod tests {
             let c = e.commit(m).unwrap().unwrap();
             let ai = e.core.ix.commits.get(&c).unwrap().aspect(&t, &k).unwrap();
             let parts: BTreeSet<usize> = if opens { BTreeSet::from([ai]) } else { BTreeSet::new() };
-            let row = BlobOf { commit: c, ais: BTreeSet::from([ai]), parts, sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], things: BTreeSet::from([t]), seal: None };
+            let row = BlobOf { commit: c, memory: false, ais: BTreeSet::from([ai]), parts, sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], things: BTreeSet::from([t]), seal: None };
             e.run(|tx| note_blob(tx, &BlobId([1; 32]), row)).unwrap();
             assert_eq!(e.redeliver_naming(&c), None, "the part held: owed nothing");
             e.run(|tx| {
@@ -259,7 +259,7 @@ mod tests {
             let m = e.core.ix.commits.get(&c)?;
             m.aspect(&g, &k).filter(|ai| m.holds(*ai)).map(|ai| (c, ai))
         }).expect("a held secrets.0 part on g");
-        let row = BlobOf { commit: c, ais: BTreeSet::from([ai]), parts: BTreeSet::from([ai]), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], things: BTreeSet::from([g]), seal: None };
+        let row = BlobOf { commit: c, memory: false, ais: BTreeSet::from([ai]), parts: BTreeSet::from([ai]), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], things: BTreeSet::from([g]), seal: None };
         e.run(|tx| note_blob(tx, &BlobId([1; 32]), row)).unwrap();
         // a loss of g forgets its `secrets.0` parts, as at a node lowered from read
         let lost = BTreeSet::from([g]);
@@ -323,7 +323,7 @@ mod tests {
             e.run(|tx| {
                 for i in 0..n {
                     let (b, c) = (BlobId([i; 32]), CommitId([i; 32]));
-                    let row = BlobOf { commit: c, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: BTreeSet::from([0]), things: BTreeSet::from([t]), seal: None };
+                    let row = BlobOf { commit: c, memory: false, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: BTreeSet::from([0]), things: BTreeSet::from([t]), seal: None };
                     note_blob(tx, &b, row)?;
                 }
                 Ok(())

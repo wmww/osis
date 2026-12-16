@@ -997,6 +997,35 @@ fn memory_commit_waits_only_signed() {
     assert!(e.holds_memory(&pk.id) && !e.memory_pending(&pk.id), "applied once its pages arrive");
 }
 
+/// notes/engine-store.md, Local records (a row's class is its owner's): what opening a memory
+/// commit's blob notes is memory from the start, while the commit still waits for its pages, and
+/// once it applies.
+#[test]
+fn a_waiting_memory_commits_blob_row_is_memory() {
+    let mut w = world(false);
+    let ak = Ak::new("t:big+.0").unwrap();
+    let e = &mut w.lp.peers[1].engine;
+    let mut m = Mutation::new();
+    m.set(w.t, &ak, &Value::Map((0..ENTRIES).map(|i| (Value::Int(i as i64), fat(i, 0))).collect())).unwrap();
+    let c = e.commit_in_memory(m).unwrap().unwrap();
+    let pk = w.lp.peers[1].engine.package(&c).unwrap().unwrap();
+    assert!(!pk.blobs.is_empty(), "paged");
+    let s = crate::sync::Unit::thing(w.t);
+    let e = &mut w.lp.peers[1].engine;
+    let (sealed, wrap) = e.seal_body(&s, &crate::sync::BodyId::unit(pk.id), &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
+    let e = &mut w.lp.peers[3].engine;
+    let out = e.open_entry(&s, &sealed.id, &wrap, &sealed.blob, &[]).unwrap();
+    assert!(matches!(out, crate::sync::Opened::Commit(c, crate::Ingested::Pending(..)) if c == pk.id), "{out:?}");
+    assert!(e.blob_of(&sealed.id).is_some_and(|r| r.memory), "noted as memory while it waits");
+    e.check_index();
+    e.put_memory_blobs(pk.blobs.clone()).unwrap();
+    e.reexamine().unwrap();
+    assert!(e.holds_memory(&pk.id));
+    e.check_index();
+    e.open_entry(&s, &sealed.id, &wrap, &sealed.blob, &[]).unwrap();
+    e.check_index();
+}
+
 /// Hostile paged snapshots with several problems each (a carried write stamped after the
 /// commit, a keyed map removal, an unknown encoding: parked, missing pages: pending) are
 /// refused, parked or pend exactly as when decoded whole, with the same error; a sound one

@@ -1083,8 +1083,7 @@ impl Transaction<'_> {
     // Pending and parked commits.
 
     /// Stores a commit not yet applied, as bytes (header and blob), with its signature's
-    /// verdict if one was reached (`Pending`).
-    /// Keeps the pending copy of `id`, a memory row if it is a memory commit's (`memory`).
+    /// verdict if one was reached (`Pending`): a memory row if it is a memory commit's (`memory`).
     pub fn put_pending(&mut self, id: &CommitId, k: PendingKind, verdict: Option<[u8; 32]>, received: u64, bytes: &[u8], memory: bool) -> Result<(), Error> {
         let tag = match k {
             PendingKind::Pending => 0,

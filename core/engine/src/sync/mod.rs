@@ -86,6 +86,9 @@ impl Dup<'_> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlobOf {
     pub commit: CommitId,
+    /// Whether the commit is a memory commit, as its header says: known while it waits, and once
+    /// it is held here no more.
+    pub memory: bool,
     /// The parts it opened (or sealed) of the commit.
     pub parts: PartSet,
     /// The sections it holds that this node did not open, or opened but could not check a part

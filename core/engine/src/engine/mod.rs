@@ -683,8 +683,7 @@ indexes! {
     /// Per cause a rule waits a complete pass after (`sync::held::Cause`), the place (`Core::place`)
     /// this node first judged it at (`sync::held`): an event, as `passes`.
     pub cause_at: Facts<crate::sync::held::Causes>,
-    /// Per held commit with a missing part, its ask (`sync::missing`): memory only, an event,
-    /// as `passes`.
+    /// Per held commit with a missing part, its ask (`sync::missing`): an event, as `passes`.
     pub asks: Facts<crate::sync::missing::Asks>,
     /// Per commit owed redelivery, what it was owed for when last named (`sync::redeliver`):
     /// memory only, an open names every owed commit again.
