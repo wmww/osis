@@ -577,12 +577,12 @@ fn each_side_of_a_fork_has_its_own_keys() {
     assert!(!w.hears(1, &c));
 }
 
-// §1 Counts, at any height: the same of a thing the forked actor reads.
+// §1 Counts, at any height: the same of an actor the forked one reads, whose rotations wait for no write.
 #[test]
 fn each_side_of_a_fork_has_its_own_keys_above() {
     let mut w = World::new(5);
-    w.make(&["M", "t"]);
-    for (on, to, role) in [("M", "#1", Admin), ("M", "#2", Write), ("M", "#3", Write), ("M", "#4", Read), ("t", "M", Write)] {
+    w.make(&["M", "T"]);
+    for (on, to, role) in [("M", "#1", Admin), ("M", "#2", Write), ("M", "#3", Write), ("M", "#4", Read), ("T", "M", Write)] {
         w.grants(0, on, to, role);
     }
     let m = w.things["M"];
@@ -595,10 +595,10 @@ fn each_side_of_a_fork_has_its_own_keys_above() {
         w.sides(i, with);
     }
     w.tell();
-    let a = w.writes(2, "t", "by two").unwrap();
-    w.writes(3, "t", "by three").unwrap();
+    let a = w.writes(2, "T", "by two").unwrap();
+    w.writes(3, "T", "by three").unwrap();
     w.tell();
     assert!(!w.hears(1, &a), "removed from M on node 2's side");
     assert!(w.hears(4, &a));
-    assert_eq!(w.reads(4, "t"), w.reads(2, "t"));
+    assert_eq!(w.reads(4, "T"), w.reads(2, "T"));
 }
