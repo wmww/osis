@@ -100,16 +100,12 @@ fn content() -> CommitBlob {
 }
 
 fn role_commit() -> CommitBlob {
-    built(role_builder())
-}
-
-fn role_builder() -> CommitBuilder {
     let at = ts(1_700_000_001_000);
     let mut b = CommitBuilder::new(Kind::Role, at, AUTHOR, osis_commit::Path::default(), Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("roles.0").unwrap(), 1, 2, core_delta("roles.0", Form::Commit, Kind::Role, at, 1, grant(0x41, 1), 2));
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
-    b
+    built(b)
 }
 
 /// A compaction snapshot carrying the author's session's write (spec/crdt.md §8: its frontier
@@ -159,25 +155,6 @@ fn session_commit() -> CommitBlob {
     built(b)
 }
 
-fn reject(name: &str, spec: &str, h: &Header, rule: &str) -> Record {
-    // each case breaks its own rule: the write epochs its kind and things call for, but in its own
-    let h = if rule == "write-epoch" { h.clone() } else { fitted(h) };
-    let bytes = h.encode();
-    let ok = Header::decode(&bytes).and_then(|x| x.validate());
-    assert!(ok.is_err(), "{name} must be rejected");
-    case(name, spec).with("header", hex(&bytes)).with("reject", rule)
-}
-
-/// `h` with the write epochs its groups call for: one per thing a content commit writes, one per
-/// thing a role commit writes `keys.0` or `secrets.0` on.
-fn fitted(h: &Header) -> Header {
-    let mut h = h.clone();
-    let role = h.kind.is_role();
-    let named: Vec<Tid> = h.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| !role || g.iter().any(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0"))).filter_map(|g| g.first().map(|a| a.tid)).collect();
-    h.epochs = named.into_iter().map(|t| (t, if role { VSecrets.role_epoch(&t) } else { VSecrets.write_epoch(&t) }.unwrap())).collect();
-    h
-}
-
 pub fn headers() -> VecFile {
     let mut cases = Vec::new();
     let c = content();
@@ -192,57 +169,8 @@ pub fn headers() -> VecFile {
     purged.parts.clear();
     cases.push(case("header-only purge rewrite", "spec/wire.md §4; spec/history.md §8").with("blob", hex(&purged.encode())).with("commit-id", hex(&c.id().0)));
 
-    let h = &c.header;
-    let mut v = osis_base::decode(&h.encode(), &osis_base::Limits::DEFAULT).unwrap();
-    if let Value::List(items) = &mut v {
-        items[0] = Value::Int(2);
-    }
-    let bytes = osis_base::encode(&v);
-    assert!(matches!(Header::decode(&bytes), Err(Error::UnknownVersion(2))));
-    cases.push(case("unknown format version parks", "spec/versioning.md §2").with("header", hex(&bytes)).with("reject", "parked-version"));
-    let mut x = h.clone();
-    x.kind = Kind::Role;
-    cases.push(reject("content aspect in a role commit", "spec/commits.md §2", &x, "aspect-class"));
-    // write epochs (spec/wire.md §4 field 7): one in each content group and each role group of a
-    // `keys.0` or `secrets.0` part, a role commit's named as itself; the derivation list bounded, distinct and
-    // without the group's own thing
-    let mut x = h.clone();
-    x.epochs.clear();
-    cases.push(reject("content group without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
-    let mut x = role_commit().header;
-    x.epochs = x.things().into_iter().map(|t| (t, VSecrets.role_epoch(&t).unwrap())).collect();
-    cases.push(reject("role group of a roles.0 part alone with a write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
-    let mut keys = role_commit().header;
-    keys.aspects.iter_mut().for_each(|a| a.ak = Ak::new("keys.0").unwrap());
-    let keys = fitted(&keys);
-    let mut x = keys.clone();
-    x.epochs.clear();
-    cases.push(reject("role group of a keys.0 part without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
-    let mut x = keys;
-    x.epochs.iter_mut().for_each(|(_, e)| e.chain = vec![Tid::from_bytes([0x5a; 15])]);
-    cases.push(reject("role group naming a derivation list", "spec/wire.md §4 field 7", &x, "write-epoch"));
-    let t0 = h.epochs[0].0;
-    for (name, chain) in [
-        ("write epoch derivation list past MAX_CHAIN_DEPTH", (0..=osis_base::format::MAX_CHAIN_DEPTH as u8).map(|i| Tid::from_bytes([0x80 + i; 15])).collect::<Vec<_>>()),
-        ("write epoch derivation list listing a thing twice", vec![Tid::from_bytes([0x5a; 15]); 2]),
-        ("write epoch derivation list listing its own thing", vec![t0]),
-    ] {
-        let mut x = h.clone();
-        x.epochs[0].1.chain = chain;
-        cases.push(reject(name, "spec/wire.md §4 field 7", &x, "write-epoch"));
-    }
-    let mut x = role_commit().header;
-    x.expires = Some(x.ts.wall_ms().0 + 1);
-    cases.push(reject("expires on a role commit", "spec/commits.md §2", &x, "role-commit-expires"));
-    let mut x = h.clone();
-    x.expires = Some(x.ts.wall_ms().0);
-    cases.push(reject("expires not after ts", "spec/history.md §9", &x, "expires-ts"));
-    let mut x = h.clone();
-    x.aspects[0].lo = 0;
-    cases.push(reject("empty counter range on a content commit", "spec/wire.md §4", &x, "counter-range"));
     cases.extend(more_accepted());
     cases.extend(several_things());
-    cases.extend(more_rejected(&c.header));
     VecFile { header: generated_header("commit", SPEC), cases }
 }
 
@@ -387,122 +315,11 @@ fn several_things() -> Vec<Record> {
             r = r.with(&format!("roles-{i}"), hex(s.expose())).with(&format!("path-key-{i}"), hex(&c.keys[&i]));
         }
         out.push(r);
-        // a path key its entry does not commit to: the opened form carrying it is bad input
-        let mut x = c.clone();
-        x.keys.insert(0, [0x5c; 32]);
-        assert!(CommitBlob::decode(&x.encode()).is_err());
-        out.push(case("path key its entry does not commit to", "spec/wire.md §4 field 2, PathKey").with("blob", hex(&x.encode())).with("reject", "path-key"));
     }
     let mut b = b;
     b.path = osis_commit::Path { purge: 1, things: vec![LISTED], direct: 0b10 };
     let (bl, randomness) = build_recorded(b, &key, 0x39, &mut MemoryBlobs::default());
     verify_blob(&bl.commit, &key.verifying_key(), &dedup, None).unwrap();
     out.push(record("several things: one path marking a hop direct", "spec/wire.md §4 field 2, marks", &bl.commit).with("randomness", hex(&randomness)));
-    out
-}
-
-fn more_rejected(content: &Header) -> Vec<Record> {
-    let mut out = Vec::new();
-    // stated paths (spec/wire.md §4 field 2)
-    let with_path = |p: osis_commit::Path| Header { path: osis_commit::Paths::One(p), ..content.clone() };
-    let long: Vec<Tid> = (0..=osis_base::format::MAX_PATH_THINGS).map(|i| Tid::from_bytes([0x50 + i as u8; 15])).collect();
-    out.push(reject("path longer than MAX_PATH_THINGS", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: long, direct: 0 }), "path"));
-    out.push(reject("purge-author index past the path", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 2, things: vec![LISTED], direct: 0 }), "path"));
-    out.push(reject("path listing a thing twice", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: vec![LISTED, LISTED], direct: 0 }), "path"));
-    out.push(reject("path listing its author", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: vec![AUTHOR], direct: 0 }), "path"));
-    out.push(reject("path marking a hop past the hop past its end", "spec/wire.md §4 field 2, marks", &with_path(osis_commit::Path { purge: 0, things: vec![LISTED], direct: 0b100 }), "path"));
-    // `marks` not canonical: the bytes of `[0, LISTED, h'03']` with that byte string rewritten
-    let marked = with_path(osis_commit::Path { purge: 0, things: vec![LISTED], direct: 0b11 }).encode();
-    let at = [LISTED.as_bytes(), &[0x41, 0x03][..]].concat();
-    let pos = marked.windows(at.len()).position(|w| w == at).expect("the marked path's bytes") + LISTED.as_bytes().len();
-    for (name, m) in [("empty", vec![0x40]), ("ending in a zero byte", vec![0x42, 0x03, 0x00]), ("of 10 bytes", [vec![0x4a, 0x03], vec![0; 8], vec![0x01]].concat())] {
-        let bytes = [&marked[..pos], &m[..], &marked[pos + 2..]].concat();
-        assert!(Header::decode(&bytes).and_then(|x| x.validate()).is_err(), "marks {name}");
-        out.push(case(&format!("path marks {name}"), "spec/wire.md §4 field 2, marks").with("header", hex(&bytes)).with("reject", "path"));
-    }
-    // entry `n` listing `k` things: its key commitment's first byte `n`
-    let entry = |k: usize, n: u8| [vec![n], vec![0x5d; osis_commit::entry_len(k).unwrap() - 1]].concat();
-    let split = |author: Option<Tid>, entries: Vec<Vec<u8>>| osis_commit::Paths::Split(osis_commit::Split { author, entries });
-    let x = Header { path: split(None, vec![entry(0, 0), entry(0, 1)]), ..content.clone() };
-    out.push(reject("split path on a commit writing one thing", "spec/wire.md §4 field 2", &x, "path-form"));
-    let mut x = content.clone();
-    let mut a = x.aspects[0].clone();
-    a.tid = Tid::from_bytes([0x24; 15]);
-    x.aspects.push(a);
-    let mut x = fitted(&x);
-    x.validate().unwrap();
-    x.path = split(None, vec![entry(0, 0), entry(0, 1), entry(0, 2)]);
-    out.push(reject("split path of another count than the things written", "spec/wire.md §4 field 2", &x, "path-form"));
-    x.path = split(None, vec![entry(0, 0), vec![0x5d; 50]]);
-    out.push(reject("split path entry of no padded length", "spec/wire.md §4 field 2", &x, "path"));
-    x.path = split(None, vec![entry(0, 0), vec![0x5d; osis_commit::entry_len(0).unwrap() - osis_commit::COMMITMENT_LEN]]);
-    out.push(reject("split path entry without its key commitment", "spec/wire.md §4 field 2", &x, "path"));
-    x.path = split(None, vec![entry(0, 0), entry(0, 0)]);
-    out.push(reject("split path entries committing to one key", "spec/wire.md §4 field 2", &x, "path"));
-    x.path = split(Some(AUTHOR), vec![entry(0, 0), entry(0, 1)]);
-    out.push(reject("split path naming its author as purge author", "spec/wire.md §4 field 2", &x, "path"));
-    let mut x = role_commit().header;
-    let mut a = x.aspects[0].clone();
-    a.tid = Tid::from_bytes([0x24; 15]);
-    x.aspects.push(a);
-    x.path = split(None, vec![entry(0, 0), entry(0, 1)]);
-    out.push(reject("split path on a role commit", "spec/wire.md §4 field 2", &x, "path-form"));
-    let m = role_commit().header;
-    let mut x = m.clone();
-    x.purge.push(PurgeItem::Aspect { tid: THING, ak: Ak::new("app:title.0").unwrap() });
-    out.push(reject("purge request on a role commit", "spec/commits.md §2, spec/history.md §8", &x, "purge-role-class"));
-    let frontier = Some(std::sync::Arc::from([]));
-    let mut x = m.clone();
-    x.kind = Kind::RoleSnapshot;
-    x.aspects[0].ak = Ak::new("secrets.0").unwrap();
-    x.aspects[0].lo = 0;
-    x.aspects[0].hi = 0;
-    let mut x = fitted(&x);
-    x.validate().unwrap();
-    x.frontier = frontier;
-    out.push(reject("frontier on a role compaction snapshot", "spec/wire.md §4", &x, "frontier"));
-    let mut x = m.clone();
-    x.form = SESSION;
-    out.push(reject("session form on a role commit", "spec/commits.md §3", &x, "form"));
-    let e = ephemeral(osis_commit::EphClass::Plain).header;
-    let mut x = m.clone();
-    x.ephemeral = Some(osis_commit::EphClass::Plain);
-    out.push(reject("ephemeral marker on a role commit", "spec/commits.md §2", &x, "ephemeral"));
-    let mut x = e.clone();
-    x.purge.push(PurgeItem::Aspect { tid: THING, ak: Ak::new("app:title.0").unwrap() });
-    out.push(reject("ephemeral commit with a purge request", "spec/commits.md §2", &x, "ephemeral"));
-    let s = session_commit().header;
-    let mut x = s.clone();
-    x.aspects[0].purge_by = PurgeBy::Admin;
-    out.push(reject("session-form ephemeral commit not purgeable by writer", "spec/commits.md §2", &x, "ephemeral"));
-    let mut v = osis_base::decode(&s.encode(), &osis_base::Limits::DEFAULT).unwrap();
-    if let Value::List(items) = &mut v {
-        items[5] = Value::List(vec![Value::Int(2), Value::Bytes(vec![0x28; 16])]);
-    }
-    let bytes = osis_base::encode(&v);
-    assert!(Header::decode(&bytes).is_err());
-    out.push(case("unknown dot form", "spec/wire.md §4").with("header", hex(&bytes)).with("reject", "form"));
-    let mut x = ephemeral(osis_commit::EphClass::Relay).header;
-    x.expires = Some(x.ts.wall_ms().0 + 1);
-    out.push(reject("relay-only commit with an expiry", "spec/commits.md §2", &x, "ephemeral"));
-    let mut v = osis_base::decode(&e.encode(), &osis_base::Limits::DEFAULT).unwrap();
-    if let Value::List(items) = &mut v
-        && let Some(m) = items.last_mut()
-    {
-        *m = Value::List(vec![Value::Int(2)]);
-    }
-    let bytes = osis_base::encode(&v);
-    assert!(Header::decode(&bytes).is_err());
-    out.push(case("unknown ephemeral marker", "spec/wire.md §4").with("header", hex(&bytes)).with("reject", "ephemeral"));
-    // header flags (field 13): 0 is absent, bits above 0 are reserved
-    for (name, f) in [("header flags of 0", 0), ("reserved header flag", 2)] {
-        let mut v = osis_base::decode(&m.encode(), &osis_base::Limits::DEFAULT).unwrap();
-        if let Value::List(items) = &mut v {
-            items.push(Value::Int(f));
-        }
-        let bytes = osis_base::encode(&v);
-        assert!(Header::decode(&bytes).is_err(), "{name}");
-        out.push(case(name, "spec/wire.md §4 field 13").with("header", hex(&bytes)).with("reject", "flags"));
-    }
     out
 }

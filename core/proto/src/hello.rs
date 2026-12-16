@@ -1,7 +1,7 @@
 //! Hello and version negotiation (spec/wire.md §11.1), clock offset estimation (spec/sync-streams.md §1).
 
 use crate::Error;
-use crate::dec::{Fields, uint};
+use crate::dec::{self, uint};
 use crate::limits::{MAX_HELLO_FRAME, MAX_HELLO_VERSIONS};
 use osis_base::{Limits, Value, cbor};
 
@@ -47,23 +47,21 @@ impl Hello {
             return Err(Error::Cap("hello"));
         }
         let v = cbor::decode(body, &Limits::new(2, body.len()))?;
-        let mut f = Fields::exact(v, 4, "hello")?;
-        match f.next()? {
-            Value::Str(s) if s == "osis" => {}
-            _ => return Err(Error::Malformed("hello magic")),
-        }
-        let mut versions = Vec::new();
-        for v in f.list(1, MAX_HELLO_VERSIONS, "hello versions")? {
-            let v = uint(v, "hello versions")?;
-            if versions.last().is_some_and(|l| *l >= v) {
-                return Err(Error::Malformed("hello versions"));
+        dec::tuple(v, "hello", |f| {
+            match f.next()? {
+                Value::Str(s) if s == "osis" => {}
+                _ => return Err(Error::Malformed("hello magic")),
             }
-            versions.push(v);
-        }
-        let wall_ms = f.uint()?;
-        let challenge = f.fixed()?;
-        f.end()?;
-        Ok(Hello { versions, wall_ms, challenge })
+            let mut versions = Vec::new();
+            for v in f.list(1, MAX_HELLO_VERSIONS, "hello versions")? {
+                let v = uint(v, "hello versions")?;
+                if versions.last().is_some_and(|l| *l >= v) {
+                    return Err(Error::Malformed("hello versions"));
+                }
+                versions.push(v);
+            }
+            Ok(Hello { versions, wall_ms: f.uint()?, challenge: f.fixed()? })
+        })
     }
 }
 

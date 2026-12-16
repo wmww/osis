@@ -3,27 +3,24 @@
 use crate::Error;
 use osis_base::Value;
 
-/// Positions of one array, read front to back. `end` checks nothing is left.
+/// Positions of one array, read front to back (`tuple`).
 pub(crate) struct Fields {
     items: std::vec::IntoIter<Value>,
     what: &'static str,
 }
 
+/// Array `v` as `read` reads its positions: all of them, or it is malformed. The one way to read an
+/// array's positions, so no layout can leave an item unread.
+pub(crate) fn tuple<T>(v: Value, what: &'static str, read: impl FnOnce(&mut Fields) -> Result<T, Error>) -> Result<T, Error> {
+    let mut f = Fields { items: list_of(v, what)?.into_iter(), what };
+    let out = read(&mut f)?;
+    if f.remaining() > 0 {
+        return Err(Error::Malformed(what));
+    }
+    Ok(out)
+}
+
 impl Fields {
-    /// An array of exactly `n` items, or at most `max` with `Fields::at_most` (a reader of fewer
-    /// than it needs fails at `next`).
-    pub(crate) fn exact(v: Value, n: usize, what: &'static str) -> Result<Fields, Error> {
-        Fields::at_most(v, n, what)
-    }
-
-    pub(crate) fn at_most(v: Value, max: usize, what: &'static str) -> Result<Fields, Error> {
-        let items = list_of(v, what)?;
-        if items.len() > max {
-            return Err(Error::Malformed(what));
-        }
-        Ok(Fields { items: items.into_iter(), what })
-    }
-
     pub(crate) fn remaining(&self) -> usize {
         self.items.len()
     }
@@ -56,13 +53,14 @@ impl Fields {
         list(self.next()?, min, max, what)
     }
 
+    /// A list (`list`) of arrays read by position (`tuple`).
+    pub(crate) fn tuples<T>(&mut self, min: usize, max: usize, what: &'static str, mut read: impl FnMut(&mut Fields) -> Result<T, Error>) -> Result<Vec<T>, Error> {
+        self.list(min, max, what)?.into_iter().map(|v| tuple(v, what, &mut read)).collect()
+    }
+
     /// `Opt(X) := [] | [X]`.
     pub(crate) fn opt(&mut self) -> Result<Option<Value>, Error> {
         opt(self.next()?, self.what)
-    }
-
-    pub(crate) fn end(self) -> Result<(), Error> {
-        if self.items.len() == 0 { Ok(()) } else { Err(Error::Malformed(self.what)) }
     }
 }
 

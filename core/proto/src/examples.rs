@@ -1,12 +1,12 @@
 //! A fixed unit (its head, keys) from fixed seeds, one message of
-//! every kind built on it and one rejection per kind (spec/wire.md §8, §11.2), shared by tests,
+//! every kind built on it (spec/wire.md §8, §11.2), shared by tests,
 //! conformance vectors and fuzz seeds. Fixed inputs only, so construction cannot fail on data.
 #![allow(clippy::expect_used)]
 
 use crate::api::{Outcome, Payload};
 use crate::msg::*;
 use crate::{Proof, Prover};
-use osis_base::{BlobId, CreationRecord, Tid, Value, cbor};
+use osis_base::{BlobId, CreationRecord, Tid, Value};
 use osis_crypto::{RoleKey, SeededRng, Secret32, SigningSecret, X25519Secret, role_key};
 use osis_blob::{Head, HeadSync, Prefix, sign_stamp};
 
@@ -160,111 +160,12 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("units size", Msg::Units { tid: l, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: None }),
         ("units list", Msg::Units { tid: l, kind: UnitsKind::List, n: 0, round: 1, units: vec![(u, Some(SourceClass::Reader)), (other, Some(SourceClass::Store))], more: false, at: None }),
+        ("units name", Msg::Units { tid: l, kind: UnitsKind::Name, n: 0, round: 0, units: vec![(u, None)], more: true, at: None }),
         ("units answer", Msg::Units { tid: l, kind: UnitsKind::Answer, n: 0, round: 0, units: vec![(u, Some(SourceClass::Stub))], more: false, at: Some(RecordAt { inc: [0x3a; 16], count: 3 }) }),
         ("units open", Msg::Units { tid: l, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: false, at: Some(RecordAt { inc: [0x3b; 16], count: 4 }) }),
         ("wants", Msg::Wants { id: 3, whole: false, items: vec![([3; 32], true), ([4; 32], false)] }),
         ("wants whole", Msg::Wants { id: 3, whole: true, items: vec![([3; 32], true)] }),
         ("found", Msg::Found { id: 4, items: vec![([3; 32], l, vec![l])] }),
         ("head moved", Msg::HeadMoved { unit_tid: l }),
-    ]
-}
-
-/// The body of `m` with item `i` of its top array replaced by `v` (`None`: removed).
-fn with(m: &Msg, i: usize, v: Option<Value>) -> Vec<u8> {
-    let Value::List(mut items) = m.to_value() else { return vec![] };
-    match v {
-        Some(v) => {
-            if let Some(slot) = items.get_mut(i) {
-                *slot = v;
-            }
-        }
-        None => {
-            items.remove(i);
-        }
-    }
-    cbor::encode(&Value::List(items))
-}
-
-fn list(items: Vec<Value>) -> Value {
-    Value::List(items)
-}
-
-fn bytes(n: usize, b: u8) -> Value {
-    Value::Bytes(vec![b; n])
-}
-
-/// One rejected body per kind (and a few more): `(name, rule, body)`, `rule` naming the layout
-/// rule of spec/wire.md §11 it breaks: `cbor`, `id`, `count`, `size`, `range`, `order`,
-/// `shape`, `depth`.
-pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    let ms: std::collections::BTreeMap<&str, Msg> = messages().into_iter().collect();
-    let m = |n: &str| ms.get(n).cloned().expect("an example");
-    let int = Value::uint;
-    let deep = (0..70).fold(Value::uint(0), |v, _| list(vec![v]));
-    let event_in = |name: &str, pos: usize, e: Value| {
-        let Value::List(mut items) = m(name).to_value() else { return vec![] };
-        if let Some(slot) = items.get_mut(pos) {
-            *slot = list(vec![list(vec![bytes(15, 0x0a), e])]);
-        }
-        cbor::encode(&list(items))
-    };
-    vec![
-        ("non-canonical id", "cbor", vec![0x82, 0x01, 0x18, 0x01]),
-        ("trailing byte", "cbor", vec![0x82, 0x01, 0x01, 0x00]),
-        ("indefinite array", "cbor", vec![0x9f, 0x01, 0x01, 0xff]),
-        ("id at 2^32", "id", cbor::encode(&list(vec![int(2), int(1 << 32), int(0)]))),
-        ("error with a field more", "shape", cbor::encode(&list(vec![int(0), int(1), int(8), int(0)]))),
-        ("ok with id 0", "id", with(&m("ok"), 1, Some(int(0)))),
-        ("ping with id 0", "id", with(&m("ping"), 1, Some(int(0)))),
-        ("pong without wall_ms", "shape", with(&m("pong"), 2, None)),
-        ("status of no codes", "count", with(&m("status"), 2, Some(list(vec![])))),
-        ("head with a tid of 14 bytes", "size", with(&m("head"), 2, Some(bytes(14, 1)))),
-        ("head reply with a sync key of 31 bytes", "size", with(&m("head reply"), 2, Some(list(vec![list(vec![bytes(31, 1), list(vec![])])])))),
-        ("delete of no items", "count", with(&m("delete"), 3, Some(list(vec![])))),
-        ("delete item of two items", "shape", with(&m("delete"), 3, Some(list(vec![list(vec![bytes(32, 1), bytes(64, 3)])])))),
-        ("delete item with a salt of 15 bytes", "size", with(&m("delete"), 3, Some(list(vec![list(vec![bytes(32, 1), list(vec![bytes(15, 2)]), bytes(64, 3)])])))),
-        ("fetch with max_reply below SMALL_REPLY", "range", with(&m("fetch"), 2, Some(int(16_383)))),
-        ("fetch of no groups", "count", with(&m("fetch"), 3, Some(list(vec![])))),
-        ("fetch of a group of no ids", "count", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![])])])))),
-        ("fetch naming a blob twice", "shape", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![bytes(32, 0xb2)])]), list(vec![bytes(15, 0x0b), list(vec![bytes(32, 0xb2)])])])))),
-        ("fetch reply with a stamp of 63 bytes", "size", with(&m("fetch reply"), 2, Some(list(vec![list(vec![bytes(32, 1), list(vec![list(vec![bytes(10, 0), bytes(57, 0), list(vec![bytes(63, 0)])])])])])))),
-        ("want naming a commit twice under one unit", "shape", with(&m("want"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![bytes(32, 0xc1), bytes(32, 0xc1)])])])))),
-        ("wanted with a commit ID of 31 bytes", "size", with(&m("wanted"), 2, Some(list(vec![list(vec![bytes(31, 1), list(vec![])])])))),
-        ("auth with a secret of 31 bytes", "size", with(&m("auth of a client's thing"), 2, Some(list(vec![bytes(31, 1)])))),
-        ("call with a value 70 deep", "depth", with(&m("call"), 4, Some(list(vec![deep.clone()])))),
-        ("reply with an unknown outcome", "shape", with(&m("reply"), 2, Some(list(vec![int(2), int(0)])))),
-        ("sub with max_reply above REPLY_BUDGET", "range", with(&m("sub"), 2, Some(int(crate::limits::REPLY_BUDGET as u64 + 1)))),
-        ("unsub of subscription 0", "id", with(&m("unsub"), 2, Some(int(0)))),
-        ("notify with an id", "id", with(&m("notify"), 1, Some(int(27)))),
-        ("stranded with a holder as a weak", "size", with(&m("stranded"), 3, Some(Value::Weak(Tid::from_bytes([0x0d; 15]))))),
-        ("prove with a key of 31 bytes", "size", with(&m("prove"), 2, Some(list(vec![list(vec![proof(1).record.to_value(), bytes(31, 0), bytes(64, 0)])])))),
-        ("proved as a push", "id", with(&m("proved"), 1, Some(int(0)))),
-        ("resume with a tag of 31 bytes", "size", with(&m("resume"), 3, Some(list(vec![bytes(31, 0)])))),
-        ("resumed with two tags", "shape", with(&m("resumed"), 3, Some(list(vec![bytes(32, 0), bytes(32, 0)])))),
-        ("beacons without the top bit", "id", with(&m("beacons"), 1, Some(int(36)))),
-        ("beacons of width 31", "range", with(&m("beacons"), 4, Some(int(31)))),
-        ("beacons with a value past hi", "range", with(&m("beacons"), 6, Some(int(300)))),
-        ("beacons with a zero byte of padding", "shape", with(&m("beacons additions"), 7, Some(bytes(1, 0)))),
-        ("offer of no items", "count", with(&m("offer"), 2, Some(list(vec![])))),
-        ("offer deposit with a wrap of 48 bytes", "size", with(&m("offer"), 2, Some(list(vec![list(vec![int(2), bytes(15, 1), bytes(1, 1), bytes(48, 0), bytes(64, 0)])])))),
-        ("offer of an unknown item", "shape", with(&m("offer"), 2, Some(list(vec![list(vec![int(5), bytes(32, 1)])])))),
-        ("shared refusal carrying a tag", "shape", with(&m("shared"), 2, Some(list(vec![list(vec![int(14), list(vec![bytes(32, 0)]), list(vec![]), int(0)])])))),
-        ("shared with a sig and no tag", "shape", with(&m("shared"), 2, Some(list(vec![list(vec![int(0), list(vec![]), list(vec![bytes(64, 0)]), int(0)])])))),
-        ("no record with another id", "id", with(&m("no record"), 1, Some(int(u64::from(crate::limits::TOP_BIT | 1))))),
-        ("pull with max_reply 0", "range", with(&m("pull"), 6, Some(int(0)))),
-        ("pull reply with a full event", "shape", event_in("pull reply", 2, list(vec![int(2), Value::Bool(true)]))),
-        ("stream with a cursor and a refused event", "shape", event_in("stream", 2, list(vec![int(4), bytes(32, 1), int(9)]))),
-        ("stream with no cursor and a seq", "shape", with(&m("stream with no cursor"), 5, Some(int(1)))),
-        ("stream refusing for room", "shape", event_in("stream with no cursor", 2, list(vec![int(4), bytes(32, 1), int(12)]))),
-        ("applied with a cursor of 257 bytes", "size", with(&m("applied"), 2, Some(bytes(257, 0)))),
-        ("units size with units", "layout", with(&m("units list"), 3, Some(int(0)))),
-        ("units open at level 3", "range", with(&m("units open"), 4, Some(int(3)))),
-        ("units size with a record position", "layout", with(&m("units size"), 8, Some(list(vec![list(vec![bytes(16, 0), int(4)])])))),
-        ("units answer naming a unit gone", "shape", with(&m("units answer"), 6, Some(list(vec![list(vec![bytes(33, 0), int(255)])])))),
-        ("stream with no cursor carrying an ended event", "shape", event_in("stream with no cursor", 2, list(vec![int(5), Value::Bool(true)]))),
-        ("wants with an address of 31 bytes", "size", with(&m("wants"), 3, Some(list(vec![list(vec![bytes(31, 0), Value::Bool(true)])])))),
-        ("wants whole naming an address no longer wanted", "layout", with(&m("wants"), 2, Some(Value::Bool(true)))),
-        ("found with a chain tid of 16 bytes", "size", with(&m("found"), 2, Some(list(vec![list(vec![bytes(32, 0), bytes(15, 0), list(vec![bytes(16, 0)])])])))),
-        ("head moved with a unit of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
     ]
 }

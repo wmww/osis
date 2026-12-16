@@ -107,10 +107,7 @@ impl RecordAt {
     }
 
     fn of(v: Value) -> Result<RecordAt, Error> {
-        let mut f = Fields::exact(v, 2, "record position")?;
-        let at = RecordAt { inc: f.fixed()?, count: f.uint()? };
-        f.end()?;
-        Ok(at)
+        dec::tuple(v, "record position", |f| Ok(RecordAt { inc: f.fixed()?, count: f.uint()? }))
     }
 }
 
@@ -417,7 +414,7 @@ impl Rejected {
     /// cannot be read is answered by Error (with its id, or 0); a malformed reply or push is
     /// dropped (spec/wire.md §11.1).
     pub fn answered(&self) -> bool {
-        !self.read || matches!(self.error, Error::UnknownKind(_)) || flow(self.kind).is_none_or(|f| f == Flow::Request)
+        !self.read || flow(self.kind).is_none_or(|f| f == Flow::Request)
     }
 }
 
@@ -619,109 +616,94 @@ fn check_id(kind: u64, id: Id) -> Result<(), Error> {
 
 fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
     check_id(kind, id)?;
-    let mut f = Fields::at_most(v, usize::MAX, "message")?;
+    dec::tuple(v, "message", |f| message(kind, id, f))
+}
+
+fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
     f.next()?;
     f.next()?;
-    let msg = match kind {
+    Ok(match kind {
         0 => Msg::Error { id, code: Code(f.uint()?) },
         1 => Msg::Ok { id },
         2 => Msg::Ping { id, wall_ms: f.uint()? },
         3 => Msg::Pong { id, wall_ms: f.uint()? },
         11 => Msg::Status { id, codes: f.list(1, MAX_DELETE_ITEMS, "status codes")?.into_iter().map(|v| dec::uint(v, "code").map(Code)).collect::<Result<_, _>>()? },
         14 => {
-            let unit = unit(&mut f)?;
+            let unit = unit(f)?;
             let items = f.list(1, MAX_DELETE_ITEMS, "delete items")?.iter().map(DeleteItem::from_value).collect::<Result<_, _>>()?;
             Msg::Delete { id, unit, items }
         }
-        19 => Msg::Fetch { id, max_reply: max_reply(&mut f)?, ids: fetch_ids(f.list(1, MAX_FETCH_IDS, "fetch groups")?)? },
+        19 => Msg::Fetch { id, max_reply: max_reply(f)?, ids: fetch_ids(f)? },
         20 => Msg::FetchReply { id, items: f.list(0, MAX_FETCH_IDS, "fetch items")?.into_iter().map(fetched).collect::<Result<_, _>>()? },
-        47 => Msg::Want { id, max_reply: max_reply(&mut f)?, ids: want_ids(f.list(1, MAX_FETCH_IDS, "want groups")?)? },
+        47 => Msg::Want { id, max_reply: max_reply(f)?, ids: want_ids(f)? },
         48 => Msg::Wanted {
             id,
             items: f.list(0, MAX_FETCH_IDS, "wanted items")?.into_iter().map(|v| item_entry(v, "wanted item").map(|(c, entry)| WantedItem { commit: CommitId(c), entry })).collect::<Result<_, _>>()?,
         },
         24 => Msg::Auth { id, secret: f.opt()?.map(|v| dec::fixed::<CLIENT_SECRET_LEN>(v, "client secret").map(osis_crypto::Secret32::from_bytes)).transpose()?, session_id: f.fixed()? },
-        25 => Msg::Call { id, max_reply: max_reply(&mut f)?, method: f.uint()?, args: f.list(0, usize::MAX, "args")?.into_iter().map(value).collect::<Result<_, _>>()? },
+        25 => Msg::Call { id, max_reply: max_reply(f)?, method: f.uint()?, args: f.list(0, usize::MAX, "args")?.into_iter().map(value).collect::<Result<_, _>>()? },
         26 => Msg::Reply { id, outcome: Outcome::from_value(f.next()?)? },
-        27 => Msg::Sub { id, max_reply: max_reply(&mut f)?, filter: value(f.next()?)? },
-        28 => Msg::Unsub { id, sub_id: sub_id(&mut f)? },
-        29 => Msg::Notify { sub_id: sub_id(&mut f)?, payload: Payload::from_value(f.next()?)? },
+        27 => Msg::Sub { id, max_reply: max_reply(f)?, filter: value(f.next()?)? },
+        28 => Msg::Unsub { id, sub_id: sub_id(f)? },
+        29 => Msg::Notify { sub_id: sub_id(f)?, payload: Payload::from_value(f.next()?)? },
         30 => {
-            let unit_tid = unit_tid(&mut f)?;
+            let unit_tid = unit_tid(f)?;
             let holder = Tid::from_bytes(f.fixed()?);
             let (commits, records) = (f.next()?, f.next()?);
             Msg::Stranded { id, unit_tid, holder, keys: Certificates::from_values(&commits, &records, usize::MAX)? }
         }
         32 => {
-            let (proofs, copies) = proofs(&mut f)?;
+            let (proofs, copies) = proofs(f)?;
             Msg::Prove { id, proofs, copies }
         }
         33 => {
-            let (proofs, copies) = proofs(&mut f)?;
+            let (proofs, copies) = proofs(f)?;
             Msg::Proved { id, proofs, copies }
         }
         34 => Msg::Resume {
             id,
             nonce: f.fixed()?,
-            tags: f
-                .list(0, MAX_RESUME_TAGS, "resume tags")?
-                .into_iter()
-                .map(|v| {
-                    let mut g = Fields::exact(v, 2, "resume item")?;
-                    let item = (g.fixed()?, g.opt()?.map(RecordAt::of).transpose()?);
-                    g.end()?;
-                    Ok(item)
-                })
-                .collect::<Result<_, Error>>()?,
+            tags: f.tuples(0, MAX_RESUME_TAGS, "resume tags", |g| Ok((g.fixed()?, g.opt()?.map(RecordAt::of).transpose()?)))?,
         },
         35 => Msg::Resumed { id, nonce: f.fixed()?, tag: f.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?, at: f.opt()?.map(RecordAt::of).transpose()? },
-        36 => beacons(id, &mut f)?,
+        36 => beacons(id, f)?,
         37 => Msg::Offer { id, items: f.list(1, MAX_OFFER_ITEMS, "offer items")?.into_iter().map(offer_item).collect::<Result<_, _>>()? },
         39 => Msg::Shared { id, items: f.list(1, MAX_OFFER_ITEMS, "shared items")?.into_iter().map(shared_item).collect::<Result<_, _>>()?, at: f.opt()?.map(RecordAt::of).transpose()? },
         40 => Msg::NoRecord { id },
         41 => Msg::Pull(Box::new(Pull {
             id,
-            cursor: opt_cursor_of(&mut f)?,
-            joins: joins(f.list(0, usize::MAX, "joins")?)?,
+            cursor: opt_cursor_of(f)?,
+            joins: joins(f)?,
             inline_limit: f.uint()?,
-            max_reply: max_reply(&mut f)?,
+            max_reply: max_reply(f)?,
             follow: f.bool()?,
             ephemeral: f.bool()?,
-            anchor: opt_cursor_of(&mut f)?,
+            anchor: opt_cursor_of(f)?,
         })),
         42 => {
-            let events = events(f.list(0, usize::MAX, "events")?)?;
+            let events = events(f)?;
             if events.iter().any(|(_, e)| cursorless_only(e)) {
                 return Err(Error::Malformed("full or refused event outside a Stream with no cursor"));
             }
-            Msg::PullReply(Box::new(PullReply { id, events, cursor: opt_cursor_of(&mut f)?, whole: f.bool()?, trimmed: f.bool()?, more: f.bool()?, report: f.bool()?, joins: joins(f.list(0, usize::MAX, "joins")?)? }))
+            Msg::PullReply(Box::new(PullReply { id, events, cursor: opt_cursor_of(f)?, whole: f.bool()?, trimmed: f.bool()?, more: f.bool()?, report: f.bool()?, joins: joins(f)? }))
         }
         43 => {
-            let st = Stream { events: events(f.list(0, usize::MAX, "events")?)?, cursor: opt_cursor_of(&mut f)?, report: f.bool()?, seq: f.uint()? };
+            let st = Stream { events: events(f)?, cursor: opt_cursor_of(f)?, report: f.bool()?, seq: f.uint()? };
             let ok = match st.cursor {
                 Some(_) => !st.events.iter().any(|(_, e)| cursorless_only(e)),
-                None => st.seq == 0 && !st.report && !st.events.iter().any(|(_, e)| matches!(e, Event::Outdated(_) | Event::Began)),
+                None => st.seq == 0 && !st.report && st.events.iter().all(|(_, e)| cursorless_only(e) || matches!(e, Event::Added { .. })),
             };
             if !ok {
                 return Err(Error::Malformed("stream"));
             }
             Msg::Stream(Box::new(st))
         }
-        44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(&mut f)? },
-        51 => Msg::HeadMoved { unit_tid: unit_tid(&mut f)? },
-        52 => units_msg(&mut f)?,
+        44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(f)? },
+        51 => Msg::HeadMoved { unit_tid: unit_tid(f)? },
+        52 => units_msg(f)?,
         53 => {
             let whole = f.bool()?;
-            let items: Vec<([u8; 32], bool)> = f
-                .list(0, MAX_UNITS, "wants")?
-                .into_iter()
-                .map(|v| {
-                    let mut g = Fields::exact(v, 2, "wants item")?;
-                    let r = (g.fixed()?, g.bool()?);
-                    g.end()?;
-                    Ok(r)
-                })
-                .collect::<Result<_, Error>>()?;
+            let items: Vec<([u8; 32], bool)> = f.tuples(0, MAX_UNITS, "wants", |g| Ok((g.fixed()?, g.bool()?)))?;
             // a whole Wants names what is wanted, nothing else
             if whole && items.iter().any(|(_, wanted)| !wanted) {
                 return Err(Error::Malformed("wants"));
@@ -730,23 +712,12 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         }
         54 => Msg::Found {
             id,
-            items: f
-                .list(0, MAX_UNITS, "found")?
-                .into_iter()
-                .map(|v| {
-                    let mut g = Fields::exact(v, 3, "found item")?;
-                    let r = (g.fixed()?, unit_tid(&mut g)?, g.list(0, usize::MAX, "found chain")?.into_iter().map(|t| dec::fixed(t, "tid").map(Tid::from_bytes)).collect::<Result<_, Error>>()?);
-                    g.end()?;
-                    Ok(r)
-                })
-                .collect::<Result<_, Error>>()?,
+            items: f.tuples(0, MAX_UNITS, "found", |g| Ok((g.fixed()?, unit_tid(g)?, g.list(0, usize::MAX, "found chain")?.into_iter().map(|t| dec::fixed(t, "tid").map(Tid::from_bytes)).collect::<Result<_, Error>>()?)))?,
         },
-        49 => Msg::Head { id, unit_tid: unit_tid(&mut f)? },
+        49 => Msg::Head { id, unit_tid: unit_tid(f)? },
         50 => Msg::HeadReply { id, head: head(f.next()?)? },
         _ => return Err(Error::UnknownKind(kind)),
-    };
-    f.end()?;
-    Ok(msg)
+    })
 }
 
 /// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
@@ -764,20 +735,14 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     };
     let n = f.uint()?;
     let round = f.uint()?;
-    let units = f
-        .list(0, MAX_UNITS, "units")?
-        .into_iter()
-        .map(|v| {
-            let mut g = Fields::exact(v, 2, "units item")?;
-            let name = unit(&mut g)?;
-            let class = match g.uint()? {
-                255 => None,
-                c => Some(SourceClass::of(c)?),
-            };
-            g.end()?;
-            Ok((name, class))
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
+    let units = f.tuples(0, MAX_UNITS, "units", |g| {
+        let name = unit(g)?;
+        let class = match g.uint()? {
+            255 => None,
+            c => Some(SourceClass::of(c)?),
+        };
+        Ok((name, class))
+    })?;
     let more = f.bool()?;
     let at = f.opt()?.map(RecordAt::of).transpose()?;
     let ok = (at.is_none() || kind != UnitsKind::Size) && match kind {
@@ -864,14 +829,11 @@ fn head(v: Value) -> Result<WireHead, Error> {
 }
 
 fn offer_item(v: Value) -> Result<OfferItem, Error> {
-    let mut f = Fields::at_most(v, 5, "offer item")?;
-    let item = match (f.uint()?, f.remaining()) {
-        (0, 3) => OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, level: Level::of(f.uint()?)? },
-        (2, 4) => OfferItem::Deposit(DepositItem { unit: unit(&mut f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) }),
-        _ => return Err(Error::Malformed("offer item")),
-    };
-    f.end()?;
-    Ok(item)
+    dec::tuple(v, "offer item", |f| match f.uint()? {
+        0 => Ok(OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, level: Level::of(f.uint()?)? }),
+        2 => Ok(OfferItem::Deposit(DepositItem { unit: unit(f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) })),
+        _ => Err(Error::Malformed("offer item")),
+    })
 }
 
 fn offer_item_value(i: &OfferItem) -> Value {
@@ -883,14 +845,15 @@ fn offer_item_value(i: &OfferItem) -> Value {
 }
 
 fn shared_item(v: Value) -> Result<SharedItem, Error> {
-    let mut g = Fields::exact(v, 4, "shared item")?;
-    let item = SharedItem {
-        code: Code(g.uint()?),
-        tag: g.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?,
-        sig: g.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?,
-        level: Level::of(g.uint()?)?,
-    };
-    let carries = item.tag.is_some() || item.sig.is_some() || item.level != Level::Sync;
+    let item = dec::tuple(v, "shared item", |g| {
+        Ok(SharedItem {
+            code: Code(g.uint()?),
+            tag: g.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?,
+            sig: g.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?,
+            level: Level::of(g.uint()?)?,
+        })
+    })?;
+    let carries = item.tag.is_some() || item.level != Level::Sync;
     if (item.code != Code::OK && carries) || (item.sig.is_some() && item.tag.is_none()) {
         return Err(Error::Malformed("shared item"));
     }
@@ -911,19 +874,8 @@ type ItemEntry = (Vec<u8>, Wrap, Option<Stamp>);
 
 /// A FetchReply or Wanted item: `[id, Opt([blob, wrap, Opt(stamp)])]`.
 fn item_entry(v: Value, what: &'static str) -> Result<([u8; 32], Option<ItemEntry>), Error> {
-    let mut f = Fields::exact(v, 2, what)?;
-    let id = f.fixed()?;
-    let entry = match f.opt()? {
-        None => None,
-        Some(v) => {
-            let mut e = Fields::exact(v, 3, "item entry")?;
-            let r = (e.bytes(MAX_BLOB)?, e.fixed()?, e.opt()?.map(|v| dec::fixed(v, "stamp").map(Signature)).transpose()?);
-            e.end()?;
-            Some(r)
-        }
-    };
-    f.end()?;
-    Ok((id, entry))
+    let entry = |v| dec::tuple(v, "item entry", |e| Ok((e.bytes(MAX_BLOB)?, e.fixed()?, e.opt()?.map(|v| dec::fixed(v, "stamp").map(Signature)).transpose()?)));
+    dec::tuple(v, what, |f| Ok((f.fixed()?, f.opt()?.map(entry).transpose()?)))
 }
 
 fn entry_item(id: &[u8; 32], entry: Option<&ItemEntry>) -> Value {
@@ -941,27 +893,26 @@ fn fetched_value(f: &Fetched) -> Value {
 }
 
 fn event(v: Value) -> Result<Event, Error> {
-    let mut f = Fields::at_most(v, 5, "event")?;
-    let e = match (f.uint()?, f.remaining()) {
-        (0, 4) => Event::Added {
-            blob_id: BlobId(f.fixed()?),
-            blob: f.opt()?.map(|v| dec::bytes(v, MAX_BLOB, "blob")).transpose()?,
-            wrap: f.fixed()?,
-            stamp: f.opt()?.map(|v| dec::fixed(v, "stamp").map(Signature)).transpose()?,
-        },
-        (1, 1) => Event::Deleted(BlobId(f.fixed()?)),
-        (2, 1) => Event::Full(f.bool()?),
-        (3, 1) => Event::Head(head(f.next()?)?),
-        (5, 1) => Event::Outdated(f.bool()?),
-        (6, 0) => Event::Began,
-        (4, 2) => match (BlobId(f.fixed()?), Code(f.uint()?)) {
-            (_, Code::OK | Code::STORAGE_CAP) => return Err(Error::Malformed("refused event code")),
-            (b, c) => Event::Refused(b, c),
-        },
-        _ => return Err(Error::Malformed("event")),
-    };
-    f.end()?;
-    Ok(e)
+    dec::tuple(v, "event", |f| {
+        Ok(match f.uint()? {
+            0 => Event::Added {
+                blob_id: BlobId(f.fixed()?),
+                blob: f.opt()?.map(|v| dec::bytes(v, MAX_BLOB, "blob")).transpose()?,
+                wrap: f.fixed()?,
+                stamp: f.opt()?.map(|v| dec::fixed(v, "stamp").map(Signature)).transpose()?,
+            },
+            1 => Event::Deleted(BlobId(f.fixed()?)),
+            2 => Event::Full(f.bool()?),
+            3 => Event::Head(head(f.next()?)?),
+            4 => match (BlobId(f.fixed()?), Code(f.uint()?)) {
+                (_, Code::OK | Code::STORAGE_CAP) => return Err(Error::Malformed("refused event code")),
+                (b, c) => Event::Refused(b, c),
+            },
+            5 => Event::Outdated(f.bool()?),
+            6 => Event::Began,
+            _ => return Err(Error::Malformed("event")),
+        })
+    })
 }
 
 fn event_value(e: &Event) -> Value {
@@ -994,15 +945,8 @@ pub fn stream_event_len(e: &Event) -> usize {
     1 + bstr(osis_blob::UNIT_NAME_LEN) + event
 }
 
-fn events(vs: Vec<Value>) -> Result<Vec<(UnitName, Event)>, Error> {
-    vs.into_iter()
-        .map(|v| {
-            let mut g = Fields::exact(v, 2, "stream event")?;
-            let s = unit(&mut g)?;
-            let e = event(g.next()?)?;
-            Ok((s, e))
-        })
-        .collect()
+fn events(f: &mut Fields) -> Result<Vec<(UnitName, Event)>, Error> {
+    f.tuples(0, usize::MAX, "events", |g| Ok((unit(g)?, event(g.next()?)?)))
 }
 
 fn events_value(es: &[(UnitName, Event)]) -> Value {
@@ -1019,49 +963,40 @@ fn opt_cursor_of(f: &mut Fields) -> Result<Option<Cursor>, Error> {
 
 /// A Fetch's groups: a unit and its blob IDs, at most `MAX_FETCH_IDS` blob IDs in all, each
 /// blob ID once (a FetchReply item names its blob ID alone).
-fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(UnitName, Vec<BlobId>)>, Error> {
-    let mut left = MAX_FETCH_IDS;
+fn fetch_ids(f: &mut Fields) -> Result<Vec<(UnitName, Vec<BlobId>)>, Error> {
+    let groups = id_groups(f, "fetch ids", BlobId)?;
     let mut seen = std::collections::BTreeSet::new();
-    vs.into_iter()
-        .map(|v| {
-            let mut g = Fields::exact(v, 2, "fetch group")?;
-            let s = unit(&mut g)?;
-            let ids: Vec<BlobId> = g.list(1, left, "fetch ids")?.into_iter().map(|v| dec::fixed(v, "blob id").map(BlobId)).collect::<Result<_, _>>()?;
-            left -= ids.len();
-            if !ids.iter().all(|b| seen.insert(*b)) {
-                return Err(Error::Malformed("fetch: a blob ID twice"));
-            }
-            Ok((s, ids))
-        })
-        .collect()
+    if !groups.iter().flat_map(|(_, ids)| ids).all(|b| seen.insert(*b)) {
+        return Err(Error::Malformed("fetch: a blob ID twice"));
+    }
+    Ok(groups)
+}
+
+/// `[[unit, [id+]]+]`, at most `MAX_FETCH_IDS` IDs in all.
+fn id_groups<T>(f: &mut Fields, what: &'static str, id: fn([u8; 32]) -> T) -> Result<Vec<(UnitName, Vec<T>)>, Error> {
+    let mut left = MAX_FETCH_IDS;
+    // a group holds an ID or more, so the IDs left bound the groups too
+    f.tuples(1, usize::MAX, what, |g| {
+        let s = unit(g)?;
+        let ids: Vec<T> = g.list(1, left, what)?.into_iter().map(|v| dec::fixed(v, what).map(id)).collect::<Result<_, _>>()?;
+        left -= ids.len();
+        Ok((s, ids))
+    })
 }
 
 /// A Want's groups: a unit and its commit IDs, at most `MAX_FETCH_IDS` in all, each commit ID
 /// once per unit.
-fn want_ids(vs: Vec<Value>) -> Result<Vec<(UnitName, Vec<CommitId>)>, Error> {
-    let mut left = MAX_FETCH_IDS;
-    vs.into_iter()
-        .map(|v| {
-            let mut g = Fields::exact(v, 2, "want group")?;
-            let s = unit(&mut g)?;
-            let ids: Vec<CommitId> = g.list(1, left, "want ids")?.into_iter().map(|v| dec::fixed(v, "commit id").map(CommitId)).collect::<Result<_, _>>()?;
-            left -= ids.len();
-            let mut seen = std::collections::BTreeSet::new();
-            if !ids.iter().all(|c| seen.insert(*c)) {
-                return Err(Error::Malformed("want: a commit ID twice under one unit"));
-            }
-            Ok((s, ids))
-        })
-        .collect()
+fn want_ids(f: &mut Fields) -> Result<Vec<(UnitName, Vec<CommitId>)>, Error> {
+    let groups = id_groups(f, "want ids", CommitId)?;
+    let mut seen = std::collections::BTreeSet::new();
+    if !groups.iter().flat_map(|(s, ids)| ids.iter().map(move |c| (s, c))).all(|x| seen.insert(x)) {
+        return Err(Error::Malformed("want: a commit ID twice under one unit"));
+    }
+    Ok(groups)
 }
 
-fn joins(vs: Vec<Value>) -> Result<Vec<Join>, Error> {
-    vs.into_iter()
-        .map(|v| {
-            let mut g = Fields::exact(v, 2, "join")?;
-            Ok((unit(&mut g)?, opt_cursor_of(&mut g)?))
-        })
-        .collect()
+fn joins(f: &mut Fields) -> Result<Vec<Join>, Error> {
+    f.tuples(0, usize::MAX, "joins", |g| Ok((unit(g)?, opt_cursor_of(g)?)))
 }
 
 fn joins_value(js: &[Join]) -> Value {

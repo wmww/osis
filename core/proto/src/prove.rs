@@ -7,7 +7,7 @@
 //! the thing, and what the path gives, is the verifier's judgement (osis-engine), not this layer's.
 
 use crate::Error;
-use crate::dec::Fields;
+use crate::dec;
 use osis_base::format::MAX_PATH_THINGS;
 use osis_base::{CreationRecord, Tid, Value};
 use osis_crypto::{Domain, Signature, SigningSecret, VerifyingKey, proof_digest};
@@ -57,18 +57,18 @@ impl Proof {
     }
 
     pub fn from_value(v: Value) -> Result<Proof, Error> {
-        let mut f = Fields::exact(v, 4, "proof")?;
-        let record = CreationRecord::from_value(&f.next()?).ok_or(Error::Malformed("proof record"))?;
-        let key = f.fixed()?;
-        let sig = Signature(f.fixed()?);
-        let path: Vec<Tid> = f.list(0, MAX_PATH_THINGS, "proof path")?.into_iter().map(|t| crate::dec::fixed(t, "path tid").map(Tid::from_bytes)).collect::<Result<_, _>>()?;
-        f.end()?;
-        let me = record.tid();
-        let mut seen = std::collections::BTreeSet::new();
-        if path.iter().any(|t| *t == me || !seen.insert(*t)) {
-            return Err(Error::Malformed("proof path"));
-        }
-        Ok(Proof { record, key, sig, path })
+        dec::tuple(v, "proof", |f| {
+            let record = CreationRecord::from_value(&f.next()?).ok_or(Error::Malformed("proof record"))?;
+            let key = f.fixed()?;
+            let sig = Signature(f.fixed()?);
+            let path: Vec<Tid> = f.list(0, MAX_PATH_THINGS, "proof path")?.into_iter().map(|t| dec::fixed(t, "path tid").map(Tid::from_bytes)).collect::<Result<_, _>>()?;
+            let me = record.tid();
+            let mut seen = std::collections::BTreeSet::new();
+            if path.iter().any(|t| *t == me || !seen.insert(*t)) {
+                return Err(Error::Malformed("proof path"));
+            }
+            Ok(Proof { record, key, sig, path })
+        })
     }
 }
 

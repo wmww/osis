@@ -143,9 +143,9 @@ fn event(v: &Value, cursorless: bool) -> R {
             b(&a[3], 57)?;
             opt_of(&a[4], |x| b(x, 64))
         }
-        (Some(1), 2) => b(&a[1], 32),
+        (Some(1), 2) => ok(!cursorless, "deleted in a cursorless stream").and(b(&a[1], 32)),
         (Some(2), 2) => ok(cursorless, "full outside a cursorless stream").and(boolean(&a[1])),
-        (Some(3), 2) => head(&a[1]),
+        (Some(3), 2) => ok(!cursorless, "a head in a cursorless stream").and(head(&a[1])),
         // "for anything but room": not 0 (taken) and not 12 (room is told by Full)
         (Some(4), 3) => ok(cursorless, "refused outside a cursorless stream").and(b(&a[1], 32)).and(ok(uint(&a[2]).is_some_and(|c| c != 0 && c != 12), "refused code")),
         (Some(5), 2) => ok(!cursorless, "ended in a cursorless stream").and(boolean(&a[1])),
@@ -384,17 +384,17 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             }, "units")
         }),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
-            // groups of a unit and its commit IDs, each once per group, 1024 IDs in all
-            let total = std::cell::Cell::new(0usize);
+            // groups of a unit and its commit IDs, each once per unit, 1024 IDs in all
+            let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
                 unit(&p[0])?;
                 list(&p[1], 1, 1024, |x| b(x, 32))?;
-                let ids = arr(&p[1])?;
-                total.set(total.get() + ids.len());
-                ok(total.get() <= 1024, "want ids")?;
-                let distinct: std::collections::BTreeSet<String> = ids.iter().map(|x| format!("{x:?}")).collect();
-                ok(distinct.len() == ids.len(), "a commit ID twice")
+                let mut seen = seen.borrow_mut();
+                for x in arr(&p[1])? {
+                    ok(seen.insert(format!("{g:?} {x:?}", g = p[0])), "a commit ID twice")?;
+                }
+                ok(seen.len() <= 1024, "want ids")
             })
         }),
         // Head: a unit; HeadReply: a `head`

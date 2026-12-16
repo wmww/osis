@@ -5,7 +5,7 @@
 //! error codes.
 
 use crate::Error;
-use crate::dec::Fields;
+use crate::dec;
 use osis_base::Value;
 use osis_base::format::MAX_VALUE_DEPTH;
 
@@ -38,22 +38,17 @@ impl Outcome {
     }
 
     pub fn from_value(v: Value) -> Result<Outcome, Error> {
-        let mut f = Fields::at_most(v, usize::MAX, "reply outcome")?;
-        Ok(match f.uint()? {
-            0 => {
-                let value = value(f.next()?)?;
-                f.end()?;
-                Outcome::Ok { value }
-            }
+        dec::tuple(v, "reply outcome", |f| match f.uint()? {
+            0 => Ok(Outcome::Ok { value: value(f.next()?)? }),
             1 => {
                 let code = f.uint()?;
                 let mut detail = Vec::new();
                 while f.remaining() > 0 {
                     detail.push(value(f.next()?)?);
                 }
-                Outcome::Err { code, detail }
+                Ok(Outcome::Err { code, detail })
             }
-            _ => return Err(Error::Malformed("reply outcome")),
+            _ => Err(Error::Malformed("reply outcome")),
         })
     }
 
@@ -84,15 +79,12 @@ impl Payload {
     }
 
     pub(crate) fn from_value(v: Value) -> Result<Payload, Error> {
-        let mut f = Fields::at_most(v, 2, "notify payload")?;
-        let p = match (f.uint()?, f.remaining()) {
-            (0, 1) => Payload::Delivery { value: value(f.next()?)? },
-            (1, 0) => Payload::Lapsed,
-            (2, 1) => Payload::TooLarge { source: value(f.next()?)? },
-            _ => return Err(Error::Malformed("notify payload")),
-        };
-        f.end()?;
-        Ok(p)
+        dec::tuple(v, "notify payload", |f| match f.uint()? {
+            0 => Ok(Payload::Delivery { value: value(f.next()?)? }),
+            1 => Ok(Payload::Lapsed),
+            2 => Ok(Payload::TooLarge { source: value(f.next()?)? }),
+            _ => Err(Error::Malformed("notify payload")),
+        })
     }
 }
 

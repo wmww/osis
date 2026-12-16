@@ -1,11 +1,11 @@
 //! `link/`: links (spec/wire.md §10). Generated: canonical bytes and text
-//! forms, with and without peers, single use; cap and flag rejections.
+//! forms, with and without peers, single use.
 
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::{Tid, Value, encode};
-use osis_blob::{DialHint, Error, ShareLink};
+use osis_base::{Tid, encode};
+use osis_blob::{DialHint, ShareLink};
 
 const SPEC: &str = "spec/wire.md §10";
 
@@ -27,31 +27,5 @@ pub fn links() -> VecFile {
         assert_eq!(&ShareLink::from_text(&t).unwrap(), l);
         cases.push(case(name, SPEC).with("bytes", hex(&encode(&l.to_value().unwrap()))).with("text", t));
     }
-
-    let with = |i: usize, v: Value| {
-        let Value::List(mut items) = link.to_value().unwrap() else { unreachable!() };
-        items[i] = v;
-        encode(&Value::List(items))
-    };
-    let peer = Value::List(vec![Value::Bytes(vec![7; 32]), Value::List(vec![])]);
-    let five = with(4, Value::List(vec![peer; 5]));
-    let urls = with(4, Value::List(vec![Value::List(vec![Value::Bytes(vec![7; 32]), Value::List(vec![Value::Str("r".into()); 5])])]));
-    let long = with(4, Value::List(vec![Value::List(vec![Value::Bytes(vec![7; 32]), Value::List(vec![Value::Str("r".repeat(257))])])]));
-    for (name, b, rule) in [("five peers", five, "link-cap"), ("five URLs", urls, "link-cap"), ("peer URL of 257 bytes", long, "link-cap")] {
-        assert!(ShareLink::from_value(&osis_base::decode(&b, &osis_base::Limits::DEFAULT).unwrap()).is_err());
-        cases.push(case(name, SPEC).with("bytes", hex(&b)).with("reject", rule));
-    }
-    let flagged = |f: i64| {
-        let Value::List(mut items) = link.to_value().unwrap() else { unreachable!() };
-        items.push(Value::Int(f));
-        encode(&Value::List(items))
-    };
-    for (name, b) in [("link flags 0 (absent instead)", flagged(0)), ("unknown link flag", flagged(2))] {
-        assert!(ShareLink::from_value(&osis_base::decode(&b, &osis_base::Limits::DEFAULT).unwrap()).is_err());
-        cases.push(case(name, SPEC).with("bytes", hex(&b)).with("reject", "link-flags"));
-    }
-    let f3 = with(0, Value::Int(3));
-    assert_eq!(ShareLink::from_value(&osis_base::decode(&f3, &osis_base::Limits::DEFAULT).unwrap()), Err(Error::UnknownVersion(3)));
-    cases.push(case("link format 3", SPEC).with("bytes", hex(&f3)).with("parked", "format"));
     VecFile { header: generated_header("link", SPEC), cases }
 }

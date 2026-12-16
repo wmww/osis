@@ -96,22 +96,17 @@ pub fn pages(values: &[u64], f: u8, max_bytes: usize) -> Vec<Page> {
 }
 
 /// The values of a page over `[lo, hi)`, ascending, each below `hi`, read one at a time: a
-/// value past `hi`, a gap running off the end, or bytes left over that are more than fewer than
-/// 8 zero padding bits, is an error (and ends the iteration).
+/// value past `hi`, or bits left over that are no whole gap nor fewer than 8 zero padding bits, is
+/// an error, after which nothing is read.
 struct Values<'a> {
     gcs: &'a [u8],
     pos: usize,
     prev: u64,
     hi: u64,
-    done: bool,
 }
 
 impl Values<'_> {
-    fn fail(&mut self, what: &'static str) -> Option<Result<u64, Error>> {
-        self.done = true;
-        Some(Err(Error::Malformed(what)))
-    }
-
+    /// Bit `i`, 0 past the end.
     fn bit(&self, i: usize) -> u8 {
         (self.gcs.get(i / 8).copied().unwrap_or(0) >> (7 - (i % 8))) & 1
     }
@@ -120,22 +115,18 @@ impl Values<'_> {
 impl Iterator for Values<'_> {
     type Item = Result<u64, Error>;
     fn next(&mut self) -> Option<Result<u64, Error>> {
-        if self.done {
+        const GAP: Error = Error::Malformed("filter gap");
+        let total = self.gcs.len() * 8;
+        if total - self.pos < 8 && (self.pos..total).all(|p| self.bit(p) == 0) {
             return None;
         }
-        let total = self.gcs.len() * 8;
-        if total - self.pos <= BEACON_P as usize {
-            self.done = true;
-            let padded = total - self.pos < 8 && (self.pos..total).all(|p| self.bit(p) == 0);
-            return (!padded).then_some(Err(Error::Malformed("filter padding")));
-        }
         let mut q = 0u64;
-        while self.pos < total && self.bit(self.pos) == 1 {
+        while self.bit(self.pos) == 1 {
             q += 1;
             self.pos += 1;
         }
         if total - self.pos < 1 + BEACON_P as usize {
-            return self.fail("filter gap");
+            return Some(Err(GAP));
         }
         self.pos += 1;
         let mut r = 0u64;
@@ -143,9 +134,9 @@ impl Iterator for Values<'_> {
             r = (r << 1) | u64::from(self.bit(self.pos));
             self.pos += 1;
         }
-        let Some(v) = q.checked_mul(1 << BEACON_P).and_then(|x| x.checked_add(r)).and_then(|gap| self.prev.checked_add(gap)) else { return self.fail("filter gap") };
+        let Some(v) = q.checked_mul(1 << BEACON_P).and_then(|x| x.checked_add(r)).and_then(|gap| self.prev.checked_add(gap)) else { return Some(Err(GAP)) };
         if v >= self.hi {
-            return self.fail("filter value outside its range");
+            return Some(Err(Error::Malformed("filter value outside its range")));
         }
         self.prev = v;
         Some(Ok(v))
@@ -153,7 +144,7 @@ impl Iterator for Values<'_> {
 }
 
 fn values(gcs: &[u8], lo: u64, hi: u64) -> Values<'_> {
-    Values { gcs, pos: 0, prev: lo, hi, done: false }
+    Values { gcs, pos: 0, prev: lo, hi }
 }
 
 /// Decodes the values of a page over `[lo, hi)` (spec/wire.md §11.2 Beacons).
@@ -275,7 +266,7 @@ impl Run {
     /// Appends the values of a page over `[lo, hi)` (`decode_gcs`'s checks), each at least the
     /// last value: pages of one generation come in ascending ranges.
     pub fn extend_from_gcs(&mut self, gcs: &[u8], lo: u64, hi: u64) -> Result<(), Error> {
-        if self.n > 0 && lo < self.last {
+        if lo < self.last {
             return Err(Error::Malformed("filter page below the run"));
         }
         for v in values(gcs, lo, hi) {

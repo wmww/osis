@@ -1,7 +1,7 @@
 //! spec/wire.md §11.1, §11.2, §12: message layouts, ids, caps, rejections.
 
 use super::*;
-use crate::examples::{messages, rejections};
+use crate::examples::{messages, proof};
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 
@@ -29,20 +29,133 @@ fn every_kind_round_trips() {
     assert_eq!(kinds, KINDS.into_iter().collect());
 }
 
-// spec/wire.md §11.2: every kind has a rejection of a canonical-form or layout rule, answered 2
-// when it is a request and dropped otherwise
-#[test]
-fn every_kind_has_a_canonical_rejection() {
-    let mut kinds = BTreeSet::new();
-    for (name, rule, body) in rejections() {
-        let r = Msg::decode(&body).expect_err(name);
-        assert_eq!(r.code(), Code::MALFORMED, "{name} ({rule}): {:?}", r.error);
-        assert_eq!(r.answered(), !r.read || flow(r.kind).is_none_or(|f| f == Flow::Request), "{name}");
-        if let Some((kind, _)) = peek_head(&body) {
-            kinds.insert(kind);
-        }
+/// `m`'s fields with the one at `at` (a place in each array down) set to `v`.
+fn with(m: &Msg, at: &[usize], v: Value) -> Value {
+    let mut out = m.to_value();
+    let mut x = &mut out;
+    for i in at {
+        let Value::List(l) = x else { panic!("no array on the way") };
+        x = &mut l[*i];
     }
-    assert_eq!(kinds, KINDS.into_iter().collect(), "a rejection per kind");
+    *x = v;
+    out
+}
+
+fn list(items: &[Value]) -> Value {
+    Value::List(items.to_vec())
+}
+
+// spec/wire.md §11: one change to a valid message per rule of its layout, each refused by that rule;
+// a malformed request is answered 2, a malformed reply or push dropped, an unknown kind answered 11.
+// The sizes and counts every list and byte string shares are `dec`'s, so one row each stands for
+// them; `differential` (tests/it) holds each message's own.
+#[test]
+fn rejections() {
+    const ID: Error = Error::Malformed("id");
+    const UNITS: Error = Error::Malformed("units");
+    const STREAM: Error = Error::Malformed("stream");
+    const REPLY: Error = Error::Malformed("max_reply");
+    const CURSORLESS: Error = Error::Malformed("full or refused event outside a Stream with no cursor");
+    const BLOB: fn(&'static str) -> Error = |what| Error::Blob(osis_blob::Error::Malformed(what));
+    const GAP: Error = Error::Malformed("filter gap");
+    let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
+    let (int, yes, none) = (Value::uint, Value::Bool(true), list(&[]));
+    let bytes = |n: usize| Value::Bytes(vec![1; n]);
+    let top = u64::from(crate::limits::TOP_BIT);
+    let unit = Value::Bytes(vec![0; 33]);
+    let group = |u: u8, id: u8| list(&[Value::Bytes([vec![0], vec![u; 32]].concat()), list(&[Value::Bytes(vec![id; 32])])]);
+    let deep = (0..70).fold(int(0), |v, _| list(&[v]));
+    let (full, refused, at) = (list(&[int(2), yes.clone()]), |code| list(&[int(4), bytes(32), int(code)]), list(&[list(&[bytes(16), int(1)])]));
+    let gone = list(&[list(&[unit.clone(), int(255)])]);
+    let me = proof(0x32);
+    let tid = |t: Tid| Value::bytes(t.as_bytes());
+    let records = list(&[proof(1).record.to_value(), proof(1).record.to_value()]);
+    for (name, at, v, want) in [
+        ("ok", &[1][..], int(0), ID),
+        ("ping", &[1], int(0), ID),
+        ("notify", &[1], int(27), ID),
+        ("beacons", &[1], int(36), ID),
+        ("no record", &[1], int(top | 1), ID),
+        ("status", &[2], none.clone(), Error::Malformed("status codes")),
+        ("head", &[2], bytes(14), Error::Malformed("message")),
+        ("head reply", &[2, 0], list(&[list(&[bytes(31), none.clone()])]), BLOB("head sync key")),
+        ("delete", &[2], bytes(32), Error::Malformed("message")),
+        ("delete", &[2], Value::Bytes(vec![2; 33]), Error::Malformed("unit kind")),
+        ("delete", &[3], none.clone(), Error::Malformed("delete items")),
+        ("fetch", &[2], int(SMALL_REPLY as u64 - 1), REPLY),
+        ("sub", &[2], int(REPLY_BUDGET as u64 + 1), REPLY),
+        ("fetch", &[3], none.clone(), Error::Malformed("fetch ids")),
+        ("fetch", &[3, 0, 1], none.clone(), Error::Malformed("fetch ids")),
+        ("fetch", &[3], list(&[group(1, 7), group(2, 7)]), Error::Malformed("fetch: a blob ID twice")),
+        ("want", &[3], list(&[group(1, 7), group(1, 7)]), Error::Malformed("want: a commit ID twice under one unit")),
+        ("fetch reply", &[2, 0, 1], list(&[list(&[bytes(10), bytes(56), none.clone()])]), Error::Malformed("item entry")),
+        ("auth of a client's thing", &[2], list(&[bytes(31)]), Error::Malformed("client secret")),
+        ("call", &[4], list(std::slice::from_ref(&deep)), Error::Malformed("value too deep")),
+        ("sub", &[3], deep.clone(), Error::Malformed("value too deep")),
+        ("reply", &[2, 0], int(2), Error::Malformed("reply outcome")),
+        ("notify", &[3, 0], int(3), Error::Malformed("notify payload")),
+        ("unsub", &[2], int(0), Error::Malformed("sub id 0")),
+        ("unsub", &[2], int(1 << 32), Error::Malformed("sub id")),
+        ("prove", &[2, 0, 3], list(&[tid(me.thing())]), Error::Malformed("proof path")),
+        ("prove", &[2, 0, 3], list(&[bytes(15), bytes(15)]), Error::Malformed("proof path")),
+        ("prove", &[3], list(&[int(1)]), BLOB("certificate commits")),
+        ("prove", &[4], records, BLOB("creation records not sorted by tid")),
+        ("resumed", &[3], list(&[bytes(32), bytes(32)]), Error::Malformed("message")),
+        ("beacons", &[4], int(31), Error::Malformed("filter width")),
+        ("beacons", &[4], int(7), Error::Malformed("filter width")),
+        ("beacons additions", &[6], int(513), Error::Malformed("filter page range")),
+        ("beacons additions", &[6], int(0), Error::Malformed("filter page range")),
+        ("beacons", &[6], int(300), Error::Malformed("filter value outside its range")),
+        ("beacons additions", &[7], Value::bytes(&[0]), GAP),
+        ("beacons additions", &[7], Value::bytes(&[0x80]), GAP),
+        ("offer", &[2], none.clone(), Error::Malformed("offer items")),
+        ("offer", &[2, 0, 0], int(5), Error::Malformed("offer item")),
+        ("offer", &[2, 0, 3], int(2), Error::Malformed("level")),
+        ("shared", &[2], none.clone(), Error::Malformed("shared items")),
+        ("shared", &[2, 1, 1], list(&[bytes(32)]), Error::Malformed("shared item")),
+        ("shared", &[2, 1, 3], int(1), Error::Malformed("shared item")),
+        ("shared on a claim", &[2, 0, 1], none.clone(), Error::Malformed("shared item")),
+        ("pull", &[2], list(&[bytes(257)]), Error::Cap("cursor")),
+        ("pull reply", &[2, 0, 1], full.clone(), CURSORLESS),
+        ("stream", &[2, 0, 1], refused(9), STREAM),
+        ("stream with no cursor", &[2, 0, 1], refused(0), Error::Malformed("refused event code")),
+        ("stream with no cursor", &[2, 0, 1], refused(12), Error::Malformed("refused event code")),
+        ("stream with no cursor", &[2, 0, 1], list(&[int(1), bytes(32)]), STREAM),
+        ("stream with no cursor", &[2, 0, 1], list(&[int(5), yes.clone()]), STREAM),
+        ("stream with no cursor", &[2, 0, 1], list(&[int(7)]), Error::Malformed("event")),
+        ("stream with no cursor", &[4], yes.clone(), STREAM),
+        ("stream with no cursor", &[5], int(1), STREAM),
+        ("units size", &[3], int(5), Error::Malformed("units kind")),
+        ("units size", &[5], int(0), UNITS),
+        ("units size", &[6], list(&[list(&[unit.clone(), int(0)])]), UNITS),
+        ("units size", &[7], yes.clone(), UNITS),
+        ("units size", &[8], at, UNITS),
+        ("units list", &[4], int(1), UNITS),
+        ("units list", &[5], int(0), UNITS),
+        ("units list", &[6], gone.clone(), UNITS),
+        ("units list", &[6, 0, 1], int(3), Error::Malformed("class")),
+        ("units answer", &[4], int(1), UNITS),
+        ("units answer", &[5], int(1), UNITS),
+        ("units answer", &[6], gone.clone(), UNITS),
+        ("units answer", &[7], yes.clone(), UNITS),
+        ("units name", &[4], int(1), UNITS),
+        ("units name", &[5], int(1), UNITS),
+        ("units open", &[4], int(3), UNITS),
+        ("units open", &[5], int(1), UNITS),
+        ("units open", &[6], gone, UNITS),
+        ("units open", &[7], yes.clone(), UNITS),
+        ("wants", &[2], yes, Error::Malformed("wants")),
+        ("found", &[2, 0, 2], list(&[bytes(16)]), Error::Malformed("tid")),
+    ] {
+        let r = rejected(with(&ms[name], at, v));
+        assert_eq!(r.error, want, "{name} {at:?}");
+        assert_eq!((r.code(), r.answered()), (Code::MALFORMED, ms[name].flow() == Flow::Request), "{name} {at:?}");
+    }
+    for kind in (0..64).filter(|k| !KINDS.contains(k)).chain([1 << 40]) {
+        let r = rejected(list(&[int(kind), int(7), none.clone()]));
+        assert_eq!((r.id, r.code(), r.error.clone(), r.answered()), (7, Code::UNSUPPORTED, Error::UnknownKind(kind), true));
+        assert_eq!(flow(kind), None);
+    }
 }
 
 // spec/wire.md §1 (an array with exactly those positions): a message of every kind takes exactly its layout's
@@ -92,34 +205,14 @@ fn ids() {
     let r = Msg::decode(&[0x82, 0x01, 0x18, 0x05]).expect_err("non-canonical");
     assert_eq!((r.kind, r.id, r.answered()), (1, 5, false), "a reply whose head reads is dropped");
     assert!(Msg::decode(&enc(Value::List(vec![Value::Int(0), Value::Int(0), Value::Int(2)]))).is_ok());
+    assert!(Msg::decode(&enc(Value::List(vec![Value::Int(1), Value::uint(u64::from(Id::MAX))]))).is_ok());
 }
 
-// spec/wire.md §11.2: a kind version 1 does not name is unknown: a request of it is answered
-// Error 11 with its id
-#[test]
-fn unknown_kinds() {
-    for kind in (0..64).filter(|k| !KINDS.contains(k)).chain([99, 1 << 40]) {
-        for n in 2..=8 {
-            let mut items = vec![Value::uint(kind), Value::Int(7)];
-            items.resize(n, Value::Int(0));
-            let r = rejected(Value::List(items));
-            assert_eq!((r.id, r.code(), r.error.clone(), r.answered()), (7, Code::UNSUPPORTED, Error::UnknownKind(kind), true), "kind {kind}");
-        }
-        assert_eq!(flow(kind), None);
-        assert!(!KINDS.contains(&kind));
-    }
-}
-
-/// `m`'s encoding with the list at position `pos` (or at field `inner.1` of its item `inner.0`)
+/// `m`'s encoding with the list at position `pos`
 /// holding `n` copies of its first element.
-fn grown(m: &Msg, pos: usize, inner: Option<(usize, usize)>, n: usize) -> Value {
+fn grown(m: &Msg, pos: usize, n: usize) -> Value {
     let Value::List(mut items) = m.to_value() else { unreachable!() };
-    let mut l = &mut items[pos];
-    if let Some((at, i)) = inner {
-        let Value::List(outer) = l else { unreachable!() };
-        let Value::List(item) = &mut outer[at] else { unreachable!() };
-        l = &mut item[i];
-    }
+    let l = &mut items[pos];
     let Value::List(l) = l else { unreachable!() };
     let first = l[0].clone();
     *l = vec![first; n];
@@ -131,26 +224,31 @@ fn grown(m: &Msg, pos: usize, inner: Option<(usize, usize)>, n: usize) -> Value 
 #[test]
 fn list_caps() {
     use crate::limits::*;
-    let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
-    type Case<'a> = (&'a str, usize, Option<(usize, usize)>, usize);
-    let cases: [Case; 9] = [
-        ("delete", 3, None, MAX_DELETE_ITEMS),
-        ("status", 2, None, MAX_DELETE_ITEMS),
-        ("fetch reply", 2, None, MAX_FETCH_IDS),
-        ("wanted", 2, None, MAX_FETCH_IDS),
-        ("offer", 2, None, MAX_OFFER_ITEMS),
-        ("shared", 2, None, MAX_OFFER_ITEMS),
-        ("prove", 2, None, MAX_PROOFS),
-        ("prove", 3, None, MAX_PROOF_COPIES),
-        ("resume", 3, None, MAX_RESUME_TAGS),
+    let mut ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
+    // the least item, so a message has room for one past the cap
+    ms.insert("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x36; 32], None)] });
+    let cases = [
+        ("delete", 3, MAX_DELETE_ITEMS),
+        ("status", 2, MAX_DELETE_ITEMS),
+        ("fetch reply", 2, MAX_FETCH_IDS),
+        ("wanted", 2, MAX_FETCH_IDS),
+        ("offer", 2, MAX_OFFER_ITEMS),
+        ("shared", 2, MAX_OFFER_ITEMS),
+        ("prove", 2, MAX_PROOFS),
+        ("prove", 3, MAX_PROOF_COPIES),
+        ("resume", 3, MAX_RESUME_TAGS),
+        ("units list", 6, MAX_UNITS),
+        ("wants", 3, MAX_UNITS),
+        ("found", 2, MAX_UNITS),
     ];
-    for (name, pos, inner, cap) in cases {
+    for (name, pos, cap) in cases {
         let m = &ms[name];
-        let at = enc(grown(m, pos, inner, cap));
+        let at = enc(grown(m, pos, cap));
         assert!(at.len() <= MAX_MESSAGE, "{name}: {} bytes at its cap", at.len());
         assert!(Msg::decode(&at).is_ok(), "{name} at its cap");
-        // past the cap: refused as over it, or (Resume, whose cap fills a message) as too large
-        assert_eq!(rejected(grown(m, pos, inner, cap + 1)).code(), Code::MALFORMED, "{name} past its cap");
+        // past the cap: refused as over it (copies, a list of osis-blob's, as malformed)
+        let e = rejected(grown(m, pos, cap + 1)).error;
+        assert!(matches!(e, Error::Cap(_)) || e == Error::Blob(osis_blob::Error::Malformed("certificate commits")), "{name} past its cap: {e}");
     }
     // a Fetch names each blob ID once: its cap of distinct ones
     let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![({ let mut n = [0x0a; 33]; n[0] = 0; osis_blob::UnitName(n) }, (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };
@@ -273,51 +371,6 @@ fn each_request_kind_has_its_answers() {
             assert_eq!(answers(req, rep), pairs.contains(&(req, rep)), "{req} {rep}");
         }
     }
-}
-
-// spec/wire.md §11.2: each layout rule a message's fields answer to together (PullReply, Stream,
-// Units, Beacons, a unit's kind), shown by one change to a valid example
-#[test]
-fn field_rules() {
-    let ms: std::collections::BTreeMap<&str, Msg> = messages().into_iter().collect();
-    let refused = |m: Msg| Msg::decode(&m.encode()).expect_err("decoded").error;
-    let full = |m: &mut Vec<(osis_blob::UnitName, Event)>| m[0].1 = Event::Full(true);
-    // Full and Refused only in a Stream with no cursor; Outdated, report and seq only in one with one
-    let Msg::PullReply(mut r) = ms["pull reply"].clone() else { unreachable!() };
-    full(&mut r.events);
-    assert_eq!(refused(Msg::PullReply(r)), Error::Malformed("full or refused event outside a Stream with no cursor"));
-    let Msg::Stream(s) = ms["stream"].clone() else { unreachable!() };
-    let mut x = s.clone();
-    full(&mut x.events);
-    assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
-    let Msg::Stream(s) = ms["stream with no cursor"].clone() else { unreachable!() };
-    let mut x = s.clone();
-    x.events.push((x.events[0].0, Event::Outdated(true)));
-    assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
-    let mut x = s.clone();
-    x.report = true;
-    assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
-    // Units: `more` only in a list or a name, class 255 (gone) only in a name, no record position in a size
-    let Msg::Units { tid, n, round, units, .. } = ms["units list"].clone() else { unreachable!() };
-    let gone = vec![(units[0].0, None)];
-    for m in [
-        Msg::Units { tid, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: true, at: None },
-        Msg::Units { tid, kind: UnitsKind::List, n, round, units: gone.clone(), more: false, at: None },
-        Msg::Units { tid, kind: UnitsKind::Answer, n, round: 0, units: gone.clone(), more: false, at: None },
-        Msg::Units { tid, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: true, at: None },
-        Msg::Units { tid, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: Some(RecordAt { inc: [1; 16], count: 1 }) },
-    ] {
-        assert_eq!(refused(m.clone()), Error::Malformed("units"), "{m:?}");
-    }
-    Msg::decode(&Msg::Units { tid, kind: UnitsKind::Name, n: 0, round: 0, units: gone, more: true, at: None }.encode()).unwrap();
-    // a unit's kind byte is 0 or 1
-    let mut bad = units[0].0;
-    bad.0[0] = 2;
-    assert_eq!(refused(Msg::Units { tid, kind: UnitsKind::List, n, round, units: vec![(bad, Some(SourceClass::Reader))], more: false, at: None }), Error::Malformed("unit kind"));
-    // a Beacons page covers a range of at least one value
-    let Msg::Beacons { id, generation, base, f, .. } = ms["beacons additions"].clone() else { unreachable!() };
-    assert_eq!(refused(Msg::Beacons { id, generation, base, f, lo: 5, hi: 5, gcs: vec![], more: false }), Error::Malformed("filter page range"));
-    Msg::decode(&Msg::Beacons { id, generation, base, f, lo: 5, hi: 6, gcs: vec![], more: false }.encode()).unwrap();
 }
 
 // spec/wire.md §11.1: a message head is an array of two items or more; a one-item array shows
