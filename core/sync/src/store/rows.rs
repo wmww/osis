@@ -112,9 +112,8 @@ pub(crate) mod tag {
     pub(crate) const ANCHOR: u8 = b'g';
     // streams: the class a member's position was listed under (`Place::listed`)
     pub(crate) const LISTED: u8 = b'o';
-    // streams: a member whose rows of a source stand still while the connection up lasts (told
-    // outdated there, spec/sync-streams.md §4 Outdated members, or left, spec/sync-opens.md §6
-    // Positions), keyed by that source, until it joins there served whole: a connection's row
+    // streams: a member that left a connection up, whose rows of its source stand still until it joins there
+    // again, keyed by that source: a connection's row
     pub(crate) const STILL: u8 = b't';
 }
 

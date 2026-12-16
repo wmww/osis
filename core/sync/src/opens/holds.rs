@@ -93,13 +93,16 @@ pub trait Holds {
     fn log_named(&mut self, m: Tid, t: Tid) -> Result<()>;
 }
 
+/// The actors this node reads, each with a mark of the keys it opens, and those it knows.
+type ActorsNow = (BTreeMap<Tid, [u8; 32]>, BTreeSet<Tid>);
+
 /// What of the node opens follows: a step settles only the keys whose reads moved.
 pub struct Fx {
     set: crate::set::SyncsFollow,
     wanted: Option<[Feed<Tid>; 2]>,
     wants: Effects<Tid, bool>,
     units: Effects<Unit, Option<Naming>>,
-    actors: Effects<(), (BTreeMap<Tid, [u8; 32]>, BTreeSet<Tid>)>,
+    actors: Effects<(), ActorsNow>,
     keys: Effects<Tid, Vec<[u8; 32]>>,
     proven: BTreeMap<ConnId, Proven>,
     peers: Effects<ConnId, BTreeMap<Actor, Role>>,
@@ -239,8 +242,9 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn proved(&mut self, p: &crate::session::Proven) -> Proven {
-        // evidence that is bad or cannot be judged gives nothing
-        let _ = self.take(&p.copies).map_err(|_| self.cx.store.fail());
+        // evidence that is bad or cannot be judged gives nothing; a store failure closes the node
+        let r = self.take(&p.copies);
+        crate::types::OrFail::or_fail(r, self.cx.engine, self.cx.store);
         p.signed.clone()
     }
 

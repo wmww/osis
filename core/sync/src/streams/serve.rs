@@ -539,7 +539,7 @@ impl Streams {
             }
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             // a listing of S from the start lists S's incarnation whole: its began event says
-            // nothing there (spec/sync-opens.md §6 Incarnations)
+            // nothing there (spec/sync-opens.md §5 Positions)
             NodeEvent::Began(s) if self.serve.get(&conn).is_some_and(|x| x.listing.contains(&s)) => None,
             NodeEvent::Began(s) => Some((s, Event::Began, false)),
         })

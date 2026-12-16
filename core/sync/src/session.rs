@@ -619,7 +619,7 @@ impl Session {
         Ok(())
     }
 
-    /// The dialer's Prove (spec/sync-opens.md §2 Order): its node thing's proofs, then its
+    /// The dialer's Prove (spec/sync-opens.md §2 Signed proof): its node thing's proofs, then its
     /// link keys'; none where its policy proves nothing to this peer (`Policy::identify`).
     fn prove(&mut self, cx: &mut Cx) -> Result<(), Close> {
         let Some(b) = self.binding else { return Ok(()) };

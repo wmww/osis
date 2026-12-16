@@ -35,7 +35,7 @@ fn a(n: usize) -> Actor {
     Actor::Key(key(n))
 }
 
-fn secret(m: &Tid, k: u8) -> KemSecret {
+fn kem_of(m: &Tid, k: u8) -> KemSecret {
     let mut s = [k; 32];
     s[..15].copy_from_slice(m.as_bytes());
     KemSecret::derive(&Secret32::from_bytes(s))
@@ -185,7 +185,7 @@ impl Holds for Facts {
     fn challenge(&mut self, m: &Tid, by: &KeyProof<'_>) -> Option<Asked> {
         let mut out = Asked { sets: Vec::new(), want: Vec::new() };
         for set in self.keys.get(m)? {
-            let pks: Vec<_> = set.iter().map(|k| (kid(*k), secret(m, *k).public().clone())).collect();
+            let pks: Vec<_> = set.iter().map(|k| (kid(*k), kem_of(m, *k).public().clone())).collect();
             let (sent, mac) = by.challenge(&pks.iter().map(|(k, p)| (*k, p)).collect::<Vec<_>>(), &mut self.rng).unwrap();
             out.sets.push(sent);
             out.want.push((osis_base::hash::hash(set), mac));
@@ -196,7 +196,7 @@ impl Holds for Facts {
     /// By this thing's keys alone, as the engine looks them up.
     fn answer(&mut self, m: &Tid, by: &KeyProof<'_>, sets: &[ChallengeSet]) -> Option<(u64, [u8; 32])> {
         (0u64..).zip(sets).find_map(|(i, set)| {
-            let keys: Vec<KemSecret> = set.iter().map(|(k, _)| self.opened.contains(&(*m, k.0[0])).then(|| secret(m, k.0[0]))).collect::<Option<_>>()?;
+            let keys: Vec<KemSecret> = set.iter().map(|(k, _)| self.opened.contains(&(*m, k.0[0])).then(|| kem_of(m, k.0[0]))).collect::<Option<_>>()?;
             let all: Vec<_> = set.iter().zip(&keys).map(|((k, v), s)| (*k, v.clone(), s)).collect();
             Some((i, by.answer(&all).ok()?))
         })
@@ -259,7 +259,7 @@ impl Facts {
     }
 
     /// What proofs give: keys and actors shown by key whatever their grant gives; a thing on a signed path, by
-    /// a grant of sync alone, at most sync.
+    /// a grant of sync and no more, at most sync.
     fn served_as(&self, p: &Proven) -> BTreeMap<Actor, Role> {
         let mut out = BTreeMap::from([(Actor::PUBLIC, Role::Admin)]);
         out.extend(p.keyed.iter().map(|m| (Actor::Thing(*m), Role::Admin)));
@@ -360,7 +360,7 @@ impl Node {
 }
 
 /// Nodes and the links between them; `sent` counts what went by kind.
-struct World {
+struct Nodes {
     nodes: Vec<Node>,
     links: Vec<(usize, usize, ConnId, ConnId)>,
     conns: u64,
@@ -368,13 +368,13 @@ struct World {
     got: Vec<(usize, Msg)>,
 }
 
-impl World {
-    fn new(n: usize) -> World {
+impl Nodes {
+    fn new(n: usize) -> Nodes {
         let node = |i| {
             let store = Store::open(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::default()), Box::new(SeededRng::from_u64(50 + i as u64))).unwrap();
             Node { facts: Facts::new(i), opens: Opens::default(), store, ends: Ends::default(), moved: Vec::new() }
         };
-        World { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new() }
+        Nodes { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new() }
     }
 
     /// Each of `on` holds write `n` of `x`.
@@ -525,7 +525,7 @@ use SourceClass::{Follower, Reader, Store as Blind, Wanted};
 // that store alone; a party with no role shares nothing
 #[test]
 fn what_two_share_is_what_each_roster_gives_the_other() {
-    let mut w = World::new(4);
+    let mut w = Nodes::new(4);
     for (n, i, r) in [(1, 0, Writes), (2, 1, Read), (3, 2, Sync)] {
         w.writes(&[0, 1, 2], t(1), n, (a(i), Some(r)));
     }
@@ -547,7 +547,7 @@ fn what_two_share_is_what_each_roster_gives_the_other() {
 // §3: the public's role serves everyone, and no proof is asked for it
 #[test]
 fn the_public_needs_no_proof() {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (Actor::PUBLIC, Some(Read)));
     w.connect(0, 1);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
@@ -563,7 +563,7 @@ fn the_public_needs_no_proof() {
 #[test]
 fn a_signature_passes_no_grant_above_sync() {
     for (grant, shared) in [(Sync, vec![Unit::kept(t(1))]), (Read, vec![])] {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
         w.writes(&[0, 1], t(1), 2, (Actor::Thing(t(9)), Some(Read)));
         w.writes(&[0, 1], t(9), 3, (a(1), Some(grant)));
@@ -581,8 +581,8 @@ fn a_signature_passes_no_grant_above_sync() {
 
 /// Two readers of actor 9, which reads thing 1; `sides` are its current keys at node 0, which challenges,
 /// `held` at node 1.
-fn through_an_actor(sides: &[&[u8]], held: &[u8]) -> World {
-    let mut w = World::new(2);
+fn through_an_actor(sides: &[&[u8]], held: &[u8]) -> Nodes {
+    let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (Actor::Thing(t(9)), Some(Read)));
     w.keys(&[0], t(9), sides);
     w.keys(&[1], t(9), &[held]);
@@ -617,16 +617,16 @@ fn a_challenge_is_met_by_every_current_key_of_one_side() {
 #[test]
 fn an_answer_short_of_a_set_is_refused() {
     for (set, opens) in [(0, &[1u8][..]), (0, &[2]), (1, &[1]), (1, &[1, 2]), (7, &[1, 2, 3]), (0, &[1, 2])] {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         w.writes(&[0, 1], t(1), 1, (Actor::Thing(t(9)), Some(Read)));
         w.keys(&[0], t(9), &[&[1, 2], &[3]]);
         w.keys(&[1], t(9), &[&[1]]);
         w.opens(&[1], t(9), &[1]);
         let (c1, c0) = w.link(1, 0, [&[], &[]]);
         let bind = w.nodes[1].ends.conns[&c1].bind;
-        let (m, sks) = (t(9), opens.iter().map(|k| secret(&t(9), *k)).collect::<Vec<_>>());
+        let (m, sks) = (t(9), opens.iter().map(|k| kem_of(&t(9), *k)).collect::<Vec<_>>());
         let by = KeyProof { by_listener: true, actor: &m, dialer_challenge: &bind.own_challenge, listener_challenge: &bind.peer_challenge, listener_key: &bind.listener_key };
-        let challenge = |w: &World| w.nodes[0].ends.conns[&c0].out.iter().find_map(|m| if let Msg::Challenge { id, sets, .. } = m { Some((*id, sets.concat())) } else { None });
+        let challenge = |w: &Nodes| w.nodes[0].ends.conns[&c0].out.iter().find_map(|m| if let Msg::Challenge { id, sets, .. } = m { Some((*id, sets.concat())) } else { None });
         // the challenge goes out once the names are in
         let (id, sealed) = loop {
             if let Some(c) = challenge(&w) {
@@ -646,7 +646,7 @@ fn an_answer_short_of_a_set_is_refused() {
 // another actor's key under it gets nothing
 #[test]
 fn a_challenge_is_looked_up_under_the_actor_named() {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     for m in [8, 9] {
         w.keys(&[1], t(m), &[&[1]]);
         w.opens(&[1], t(m), &[1]);
@@ -657,7 +657,7 @@ fn a_challenge_is_looked_up_under_the_actor_named() {
     let name = |m: u8| osis_crypto::actor_name(&t(m), &bind.peer_challenge);
     let mut ask = |named: [u8; 32], bound: Tid, sealed: Tid| {
         let by = KeyProof { by_listener: true, actor: &bound, dialer_challenge: &bind.own_challenge, listener_challenge: &bind.peer_challenge, listener_key: &bind.listener_key };
-        let (set, want) = by.challenge(&[(kid(1), secret(&sealed, 1).public())], &mut SeededRng::from_u64(3)).unwrap();
+        let (set, want) = by.challenge(&[(kid(1), kem_of(&sealed, 1).public())], &mut SeededRng::from_u64(3)).unwrap();
         w.nodes[1].took(c1, Incoming::Request(77, Msg::Challenge { id: 77, name: named, sets: vec![set] }));
         match w.nodes[1].ends.conns.get_mut(&c1).unwrap().out.pop_back() {
             Some(Msg::Answer { shown, .. }) => shown.is_some_and(|(_, mac)| mac == want),
@@ -695,7 +695,7 @@ fn a_proof_ends_with_the_keys_it_was_made_over() {
 // nobody
 #[test]
 fn keys_that_move_under_a_challenge_are_asked_again() {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (Actor::Thing(t(9)), Some(Read)));
     w.keys(&[0, 1], t(9), &[&[1]]);
     w.opens(&[0, 1], t(9), &[1]);
@@ -733,7 +733,7 @@ fn a_reconnect_serves_by_its_own_proofs() {
 // §6: everything a peer sends waits until its proofs are in: a statement before them is answered by them
 #[test]
 fn what_comes_before_the_proofs_waits() {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (Actor::Thing(t(9)), Some(Read)));
     w.keys(&[0, 1], t(9), &[&[1]]);
     w.opens(&[0, 1], t(9), &[1]);
@@ -751,7 +751,7 @@ fn what_comes_before_the_proofs_waits() {
 // changed alone
 #[test]
 fn finding_costs_the_smaller_side_and_a_reconnect_what_changed() {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     for n in 1..=60 {
         w.writes(&[0], t(n), 1, (a(1), Some(Read)));
         w.writes(&[0], t(n), 2, (a(0), Some(Writes)));
@@ -787,7 +787,7 @@ fn finding_costs_the_smaller_side_and_a_reconnect_what_changed() {
 /// Two nodes share `n` things, both restart, and connect again with nothing changed: the bytes of every message
 /// of it.
 pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     for i in 1..=n {
         w.writes(&[0, 1], t(i), 1, (a(0), Some(Writes)));
         w.writes(&[0, 1], t(i), 2, (a(1), Some(Read)));
@@ -808,7 +808,7 @@ pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
 #[test]
 fn a_statement_lost_with_its_connection_is_made_again() {
     for lost in 0..14 {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         for n in 1..=2 {
             w.writes(&[0, 1], t(n), 1, (a(0), Some(Writes)));
             w.writes(&[0, 1], t(n), 2, (a(1), Some(Read)));
@@ -838,12 +838,12 @@ fn a_statement_lost_with_its_connection_is_made_again() {
 // §4 Statements: a name whose answer was lost, its thing let go since, is taken back: the peer may have it shared
 #[test]
 fn a_name_the_peer_may_hold_is_taken_back() {
-    let readers = |w: &mut World, on: &[usize], n: u8| {
+    let readers = |w: &mut Nodes, on: &[usize], n: u8| {
         w.writes(on, t(n), 1, (a(0), Some(Writes)));
         w.writes(on, t(n), 2, (a(1), Some(Read)));
     };
     for lost in 0..4 {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         readers(&mut w, &[0, 1], 1);
         // the peer held it before, and was answered then
         readers(&mut w, &[1], 2);
@@ -867,8 +867,8 @@ fn a_name_the_peer_may_hold_is_taken_back() {
 #[test]
 fn a_restored_store_is_found_again() {
     for (restored, dialer) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-        let (other, mut w) = (1 - restored, World::new(2));
-        let readers = |w: &mut World, on: &[usize], n: u8| {
+        let (other, mut w) = (1 - restored, Nodes::new(2));
+        let readers = |w: &mut Nodes, on: &[usize], n: u8| {
             w.writes(on, t(n), 1, (a(0), Some(Writes)));
             w.writes(on, t(n), 2, (a(1), Some(Writes)));
         };
@@ -895,7 +895,7 @@ fn a_restored_store_is_found_again() {
 #[test]
 fn two_connections_of_a_pair_leave_one() {
     for (x, y) in [((0, 1), (1, 0)), ((0, 1), (0, 1))] {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
         w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
         let one = w.link(x.0, x.1, [&[], &[]]);
@@ -919,7 +919,7 @@ fn two_connections_of_a_pair_leave_one() {
 #[test]
 fn a_wanted_thing_is_found_by_the_role_the_peer_gives() {
     for (role, unit, class) in [(Read, Unit::thing(t(1)), Reader), (Sync, Unit::kept(t(1)), Blind)] {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
         w.writes(&[0], t(1), 2, (a(1), Some(role)));
         w.nodes[1].facts.strongs.insert(t(1));
@@ -940,7 +940,7 @@ fn a_wanted_thing_is_found_by_the_role_the_peer_gives() {
 #[test]
 fn a_log_goes_with_the_thing_it_is_for() {
     let (x, y, m) = (t(1), t(2), t(9));
-    let mut w = World::new(4);
+    let mut w = Nodes::new(4);
     for (n, i) in [(1, 0), (2, 1), (3, 2)] {
         w.writes(&[0, 1, 2], x, n, (a(i), Some(Read)));
     }
@@ -957,7 +957,7 @@ fn a_log_goes_with_the_thing_it_is_for() {
     w.connect(3, 1);
     assert_eq!(w.both(1, 2), [Unit::thing(x), Unit::log(m)], "two hops away");
     assert_eq!(w.both(1, 3), [Unit::thing(y)], "for another thing, nothing");
-    let logs = |w: &World, i: usize| w.got.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.class == Some(Follower)))).count();
+    let logs = |w: &Nodes, i: usize| w.got.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.class == Some(Follower)))).count();
     assert_eq!(logs(&w, 3), 0, "nor is its name said");
     // nor does that one's word for a thing it does not share count
     let c = w.links[2].3;
@@ -979,8 +979,8 @@ fn a_log_goes_with_the_thing_it_is_for() {
 // ---- §6 ----
 
 /// Nodes 0 and 1 read thing 1 and share it; node 0 then holds the end of node 1's role.
-fn ended() -> World {
-    let mut w = World::new(2);
+fn ended() -> Nodes {
+    let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
     w.connect(0, 1);
@@ -1009,7 +1009,7 @@ fn a_party_whose_role_ended_is_told_the_write() {
 #[test]
 fn a_newer_grant_is_shown_to_who_refuses() {
     for lister in [0, 1] {
-        let mut w = World::new(2);
+        let mut w = Nodes::new(2);
         w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
         w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
         w.writes(&[0], t(1), 3, (a(1), None));
@@ -1034,7 +1034,7 @@ fn a_newer_grant_is_shown_to_who_refuses() {
 // and only then may let it go
 #[test]
 fn an_end_of_its_own_role_is_passed_on_before_it_forgets() {
-    let mut w = World::new(3);
+    let mut w = Nodes::new(3);
     for (n, i) in [(1, 0), (2, 1), (3, 2)] {
         w.writes(&[0, 1, 2], t(1), n, (a(i), Some(Read)));
     }
@@ -1058,11 +1058,11 @@ fn an_end_of_its_own_role_is_passed_on_before_it_forgets() {
 // is not
 #[test]
 fn a_peer_is_waited_for_while_the_roster_gives_it_a_role() {
-    let mut w = World::new(2);
+    let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
     w.connect(0, 1);
-    let waited = |w: &World| w.nodes[0].opens.waited(&Unit::thing(t(1)), |_, _| false);
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)), |_, _| false);
     assert!(waited(&w));
     w.cut(0, 1);
     assert!(waited(&w), "away");

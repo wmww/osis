@@ -50,7 +50,7 @@
 - A node keeping T in a blind store holds T's role entries, judges them as a reader does, and reads its own role, every peer's and that of whoever signs a stamp, from them. It judges no content.
 - **Readings**: where it holds forks that reach T, it has one reading of T per side (spec/validity.md §5.2 Sides of its forks) that gives it a role. A question about a role is answered yes where any reading does.
 - **Taken on their own signature**: a role commit, purge-request commit or record blob needs no stamp, whoever offers it, and counts toward no cap: a commit where it gives (spec/validity.md §4 What gives), a record where something held needs it. So a self-removal, a may-grant grant or a link's join reaches every store without a writer.
-- **Roles first**: on every connection, in each direction, the role entries of a unit the receiver lacks, and those of the log units its thing reaches, go before any other entry, stamp or delete of it is sent or judged. A pass of them ended is what "now" means below.
+- **Roles first**: on every connection, in each direction, the role entries of a unit the receiver lacks, and those of the log units its thing reaches, go before any other entry, stamp or delete of it is sent or judged. A stamp is judged once a source showing its entry has listed those units to their end and every role entry it shows of them is here; one that source does not give holds back nothing. That is what "now" means below.
 
 ## 4. Stamps and deletes
 - A **stamp** vouches for one entry (a blob and its wrap) under one unit. It names, as a commit does, the thing and key actor it is signed as, and the path to the unit's thing T, and is signed by that key actor (spec/wire.md §9).

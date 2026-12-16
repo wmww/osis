@@ -42,7 +42,7 @@ pub(crate) fn class_of(t: &Transaction<'_>) -> osis_blob::Class {
 }
 
 pub(crate) fn to_entry(b: BlobId, r: &EntryRow) -> Entry {
-    Entry { blob: b, wrap: r.wrap.clone(), stamp: r.stamp.clone(), own: r.own, class: r.class, expires: r.expires }
+    Entry { blob: b, wrap: r.wrap, stamp: r.stamp.clone(), own: r.own, class: r.class, expires: r.expires }
 }
 
 pub(crate) fn tombstone(t: &mut Transaction<'_>, s: &Unit, b: &BlobId) -> Result<Option<Tombstone>> {

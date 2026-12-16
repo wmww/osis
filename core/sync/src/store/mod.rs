@@ -359,14 +359,14 @@ impl Inner {
         let mut env = Env { now: *now, holdings, caps, policy, mem, total: *total };
         let mut t = if memory { ram.transaction(&mut **rng)? } else { store.transaction(&mut **rng)? };
         t.set_memory(memory);
-        let r = f(&mut t, &mut env).and_then(|r| {
+        
+        f(&mut t, &mut env).and_then(|r| {
             if commit {
                 t.commit()?;
                 *total = env.total;
             }
             Ok(r)
-        });
-        r
+        })
     }
 
     fn write<T>(&mut self, f: impl FnOnce(&mut Transaction<'_>, &mut Env<'_>) -> Result<T>) -> Result<T> {
@@ -497,7 +497,7 @@ impl Store {
     }
 
     /// Runs `f` in a transaction of the node's store, committed: the door through which the
-    /// modules owning other rows of it (peer records: opens, streams; `changed_at`) write them,
+    /// modules owning other rows of it (peer records: opens, streams; the held-set log) write them,
     /// each beside what makes it true. Not inside an engine call.
     pub fn with_tx<T>(&mut self, f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<T, osis_store::Error>) -> Result<T> {
         self.lock().write(|t, _| Ok(f(t)?))
@@ -711,9 +711,8 @@ impl Store {
 
     /// Whether some source's stream shows blob `b` present under a unit synced here (its
     /// presence rows, `streams::known`) and serves that unit whole: not one whose rows of it
-    /// stand still on a connection up, its deletions untold (told outdated there,
-    /// spec/sync-streams.md §4 Outdated members; or S left it there and never joined again,
-    /// spec/sync-opens.md §6 Positions). O(the units synced, and the sources showing it).
+    /// stand still on a connection up, its deletions untold: S left it there and never joined
+    /// again (spec/sync-opens.md §5 Positions). O(the units synced, and the sources showing it).
     pub fn shown_whole(&self, b: &BlobId) -> Result<bool> {
         for s in self.syncs().keys() {
             for m in [true, false] {
@@ -901,7 +900,7 @@ impl Store {
             Err(c) => return Ok(c),
         };
         let size = bytes.len() as u64;
-        let row = EntryRow { wrap: e.wrap.clone(), stamp: e.stamp.clone(), own: false, elsewhere: false, class, expires, size: 0 };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp.clone(), own: false, elsewhere: false, class, expires, size: 0 };
         let short = g.write_in(class == Class::Ephemeral, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
                 return Ok(Ok(Code::TOMBSTONED));
@@ -1199,7 +1198,7 @@ impl Store {
     }
 
     /// Writes `f` (opens' rows of the records in use), then drops the records `dropped` (others
-    /// of a pair, spec/sync-opens.md §3 One record per pair) and those past `budget` that are not
+    /// of a pair, spec/sync-opens.md §5 One record per pair) and those past `budget` that are not
     /// `in_use` (`osis_store::Transaction::records_evict`), all in one transaction. The records
     /// that went.
     pub fn write_records(&mut self, budget: u64, in_use: &BTreeSet<RecordId>, dropped: &BTreeSet<RecordId>, f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<Vec<RecordId>> {

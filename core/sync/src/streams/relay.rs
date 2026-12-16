@@ -72,7 +72,7 @@ impl Streams {
             if !ctx.shared.members(c).get(&s).is_some_and(|m| matches!(m.class, SourceClass::Reader | SourceClass::Store)) {
                 continue;
             }
-            let ev = Event::Added { blob_id: r.blob, blob: Some(r.bytes.clone()), wrap: r.wrap.clone(), stamp: r.stamp.clone() };
+            let ev = Event::Added { blob_id: r.blob, blob: Some(r.bytes.clone()), wrap: r.wrap, stamp: r.stamp.clone() };
             ctx.wire.push(c, Msg::Stream(Box::new(Stream { events: vec![(s.name(), ev)], cursor: None, report: false, seq: 0 })));
         }
     }

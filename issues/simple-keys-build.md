@@ -18,33 +18,30 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 `per_unit/facts.rs`: what an entry is judged by (`BodyFacts`), carriers, how one blob loses to another, `may_log`, `seal_body` and `rewrap`. `per_unit/rows.rs`: those and a commit's units and entries as followed rows (`Engine::follow`). `per_unit/own.rs`: this node's own commits per unit. `closure/units.rs` `Over`: which kept units cover a thing. `sync/peers.rs`: what this node proves, the keys a peer is challenged on (a set per side of a fork), the role proofs give, the write that ended one, what is shown, whom a stamp is signed as, whether a store takes a stamp or a delete. **Tested**: peers.rs (core/engine/tests/it/keys/peers.rs; three of its refusals shown to fail when undone). **Not tested yet**: facts, rows, own, `seal_body` from held sections, `take_unresolved`, the per-side key sets, and that a challenge set lacking a key is not sent. They are main's code carried over in the main, and first run under sync's tests.
 
-### osis-sync: does not compile
-Only `store/` is rewritten, never compiled or run: no heads, claims or deposits; the store judges no stamp (its caller does, by `Engine::stamp_taken` and `Engine::deletes`); an entry no key opened waits under its unit (`store/follow.rs` `Shut`), a shut section is the engine's (`waits/redeliver.rs`). Everything else there, and every sync test, is still of the old design.
+### osis-sync: `opens`, `store`, `streams` and `session` done
+They compile and pass 194 module tests over fakes. `src/lib.rs` and `tests/it/main.rs` hold the rest commented out (`//~mod`): turn a module on, rewrite it, adapt its tests. It is all still of the old design.
 
-**Design of `opens`**, not written:
-- A role splits in two, so it can be indexed: what a peer's proofs make it (actor, and whether at most sync), and a thing's roster (actor to role, the greatest over the readings). The units it may be named are those of its actors, by an index actor to units; `Engine::peer_role` is to be built of the same two.
-- **Held-set log**: one durable row per unit, its position and a digest of its class and roster. A start judges every unit and moves the position of those whose digest differs. A record keeps the position told and the actors proven then; a reconnect judges the units moved since and those of actors that came or went.
-- Nothing is named no more until the peer's first Actors message is in and every name recognized in it is answered, or a reconnect would take back everything named by key and name it again.
-- Every Name page is answered, if with nothing: the answer is the acknowledgement that moves the position told. A statement on a unit not named here is dropped, as naming it later is answered; but not one on a log, which its receiver may not name until it was named it.
-- A log is stated after the things it is for are shared, and is no part of the size that decides who lists.
-- **Wanted**: the asker pulls the unit a peer names for the thing, role entries first (spec/sync-opens.md §4), so the store must hold entries of a unit outside the sync set until its roster gives a role or the want ends. Show is for refusals alone, and one roster's giving commits must fit a message: not bounded yet.
+**`opens`** (its module docs say how):
+- It asks the engine through `opens::Holds` alone. `Opens::live` builds that over `Cx`; the driver keeps the `holds::Fx`.
+- **The driver** gives every message of a connection to `Opens::holds_back` first: one held goes to `hold`, and after each step it hands on what `releasing` and `released` give, to whichever module it is for. `agreed` is false while the peer owes a proof: nothing is served then, streams' pushes included.
+- `founding` before the sync set is followed (`Engine::set_kept_at_readers`); `flush` before the step's sends go; `Moved` to streams, status and dials.
+- `waited(s, but)` is whom a duty waits for; `leavers(s)` the connected peers sharing S that the roster gives nothing; `passed_on(t, write)` whether the write that ended this node's role (`Engine::own_role_ended`) went to whoever shares T: `leave` lets T go only then.
+- A wanted thing's unit that a peer names is a member of own class Wanted: `leave` holds it in the store as `Holding::Wanted` while it is (`Opens::member_at`), and opens ignores that holding in what it names.
 
-**What each other module becomes**, its shape following what opens offers (a shared unit with both classes, the peer's role, a source up or away):
-- `session`: proofs by `Engine::provers`; who a peer is, by `Proof::node`. No claims.
-- `streams`: no heads, claim pages, outdated members or stubs; role entries of a unit, and of the logs its thing reaches, before the rest, and a pass of them ended before a stamp or delete is judged. `want`: on a kept unit, a role entry or one whose stamp is taken now, so a refused stamp is fetched once the roster moves.
-- `read`: `body_units` covers every unit, so no certificates beside it; record blobs of two kinds, open and sealed; log units judged too, and a kept unit's role entries; at a store no head, a role commit never deleted there, `Engine::signer_of` for stamps and deletes. No deposits, promotions or mintings.
-- `unread`: goes. What is left of it is the want, above, and opening role entries, which the store does.
+**`streams`**: role entries are fetched before all else, and a stamp is judged once the source's own role entries are here (`want::roles_in`). `Ground::stamp_taken`, `logs`. Logs go as any unit; `read` logs them.
+
+**What each other module becomes**:
+- `read`: `body_units` covers every unit, so no certificates beside it; record blobs of two kinds, open and sealed; log units judged too, and a kept unit's role entries; at a store no head, a role commit never deleted there, `Engine::signer_of` for stamps and deletes, `Store::take_delete` with `Engine::deletes` for the peer's Delete (`To::Read`). No deposits, promotions or mintings. A stamp goes on an entry a store source lacks, where none it bears would be taken.
 - `leave`: `Engine::lost` and `lose` as passes end; an own self-removal out before its unit stops.
 - `status`: sources by what opens shares; stranded is what this node opens, with nothing sent.
 - `redeem`: links by key actor (`follow_link`), done when the join is held elsewhere.
-- `driver`: reports `passes_in_flight` at each step, or no duty of keys is run; no deposits or stranded.
-- osis-proto: class 3, a log's name with the addresses it is for (spec/wire.md §11.2 Units).
+- `driver`: reports `passes_in_flight` at each step, or no duty of keys is run; `session::claims` in place of `proving`; no deposits, stranded or unread.
 
-**Waits on named-ends**: `BodyFacts::missing` is never true of a role commit, so a log's missing part is not asked for.
+**Not proven yet**: `NodeHolds` and streams' `EngineGround`, the two that join these modules to the engine, have never run. Neither has anything between whole nodes.
 
 **Not checked**: that a commit's `keys.0` and `secrets.0` agree (`osis_keys::well_formed` with both): each part is judged alone. A box named and absent opens for nobody, and the next writer rotates.
 
-**Left for later steps**: §5's steps 4 and 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
+**Left for later steps**: the rest of §5's step 4, and step 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
 
 ### Decided while building
 1. **One comparison.** Due and re-seal are the two halves of comparing a current key's boxes with the roster (spec/keys.md §4). The basis is only for what counts and for handing on.
@@ -74,6 +71,9 @@ Only `store/` is rewritten, never compiled or run: no heads, claims or deposits;
 23. **A derived key is one only of a thing that was derived**: one whose first commit made its own key has none, or its first writer owes a history entry for keys never used.
 
 ### Doubts
+- Every rotation of an actor M makes each connection of its members stop until they answer for the new keys. A member that has not the rotation yet answers out of date, so all it has through M is taken back and named again a moment later, one statement per thing.
+- A refusal cannot be told from a thing not taken up, so a peer granted a role on many things it never took is shown the grants of each, once.
+- `served` gives an actor its greatest role over a fork's sides, and `peer_actors` a path's over them, apart: at a store a path one side gives may meet a grant another gives.
 - A follower that cannot tell what an end ended, or lacks the grant a role commit's path rests on, seals nothing to that actor's keys, so what the actor reads may not be written while a box there is stale. Whoever serves a log can so stop a writer by leaving a grant out, until another peer brings it; its signer can for good (issues/withheld-grant-stops-writers.md).
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
 - A wanted thing's address goes to every peer, as today.

@@ -21,7 +21,7 @@ use osis_proto::limits::{MAX_FETCH_IDS, REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stream};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// Where this node stands in one source's log: what it stored (spec/sync-opens.md §3: the
+/// Where this node stands in one source's log: what it stored (spec/sync-opens.md §5: the
 /// stream's cursor, each member at it or joining from its own position, where members that left
 /// stopped).
 #[derive(Clone, Debug, Default)]
@@ -31,7 +31,7 @@ pub(super) struct Place {
     pub at_stream: StampedSet<Unit>,
     pub joining: Stamped<Unit, Option<Cursor>>,
     pub stopped: BTreeMap<Unit, Option<Cursor>>,
-    /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §6 Positions
+    /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §5 Positions
     /// stopped): it lasts that connection. Row `CLOSED`, so a start finds those a crash left.
     pub closed: BTreeSet<Unit>,
     /// Per member with a position here, the classes its listing was read under, the source's and this side's:
@@ -181,7 +181,7 @@ fn read_cursor(v: &[u8]) -> std::result::Result<Option<Cursor>, osis_store::Erro
 }
 
 /// At a start: where members closed on a connection that ended without letting its record go
-/// (a crash) stopped goes, with what their sources showed (spec/sync-opens.md §6 Positions
+/// (a crash) stopped goes, with what their sources showed (spec/sync-opens.md §5 Positions
 /// stopped: it lasts the connection). O(records), once a start.
 pub(super) fn forget_unkept(mut store: Store) -> crate::types::Result<()> {
     store.with_tx(|t| {
@@ -808,7 +808,7 @@ impl Streams {
 
     /// A member left: its stream stops where it stands (its stored position kept for its rejoin,
     /// a closed one's marked so as long as its connection lasts); one closed keeping nothing of
-    /// where it stopped (spec/sync-opens.md §6 Positions), or a unit the node no longer
+    /// where it stopped (spec/sync-opens.md §5 Positions), or a unit the node no longer
     /// holds, leaves no position and no `known`.
     pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, forgot: bool) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
@@ -1203,9 +1203,9 @@ impl Streams {
             if tomb && holding.is_some_and(|h| !opens(h)) {
                 self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
             } else if let Some(bytes) = blob {
-                self.take_body(ctx, conn, *s, *b, wrap.clone(), stamp.clone(), bytes);
+                self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), bytes);
             } else if !tomb && entry.is_none() && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
-                self.take_body(ctx, conn, *s, *b, wrap.clone(), stamp.clone(), &bytes);
+                self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), &bytes);
             }
         }
         if let Some(p) = self.pull.get_mut(&conn) {
@@ -1734,7 +1734,7 @@ impl Streams {
         };
         let mut ops = Vec::new();
         // a reply from the start ends S's log as this node read it at the source: what that
-        // showed goes before the listing shows S anew (spec/sync-opens.md §6 Incarnations)
+        // showed goes before the listing shows S anew (spec/sync-opens.md §5 Positions)
         if begins {
             for s in &covered {
                 match self.log_ended(src, s) {
@@ -1767,7 +1767,7 @@ impl Streams {
                         ops.push((at, Op::Add(*s, *b, None)));
                         true
                     } else {
-                        ops.push((at, Op::Add(*s, *b, Some((wrap.clone(), stamp.clone())))));
+                        ops.push((at, Op::Add(*s, *b, Some((*wrap, stamp.clone())))));
                         true
                     };
                     // a listing under way keeps only what its end could replace (presence of
@@ -1796,7 +1796,7 @@ impl Streams {
                     }
                 }
                 // S's log at the source began anew: what the old one showed goes
-                // (spec/sync-opens.md §6 Incarnations)
+                // (spec/sync-opens.md §5 Positions)
                 Event::Began if !listing.as_ref().is_some_and(|l| l.contains_key(s)) && !join_listing.contains_key(s) => {
                     match self.log_ended(src, s) {
                         Ok(o) => ops.extend(o),
@@ -1868,7 +1868,7 @@ impl Streams {
                 // a member that left keeps where it stood only against the history it stood in:
                 // a reply from the start may stand on another (a source restored, its log
                 // trimmed past it), so it keeps nothing and joins from the start
-                // (spec/sync-opens.md §6 Incarnations)
+                // (spec/sync-opens.md §5 Positions)
                 let left: Vec<Unit> = place.stopped.keys().filter(|s| !members.contains(*s)).copied().collect();
                 for s in left {
                     place.stopped.remove(&s);

@@ -1146,7 +1146,7 @@ fn a_member_refused_twice_is_not_named_again() {
     assert!(!p.b.streams.caught_up(C, &t), "not in the stream");
 }
 
-// spec/sync-opens.md §6 (Positions), spec/sync-judgement.md §4 (`known`): what a source
+// spec/sync-opens.md §5 (Positions), spec/sync-judgement.md §4 (`known`): what a source
 // showed of S lasts while S is a member there or its stop is kept. Closed keeping its stop, S
 // keeps it and, opened again, rejoins from where it stood (not from the start); closed keeping
 // nothing, it goes; a kept stop goes once its connection ends (at the next tick).
@@ -1178,7 +1178,7 @@ fn what_a_source_showed_lasts_with_its_stop() {
     assert!(!knows(&p.b, src, s, x), "gone with the connection");
 }
 
-// spec/sync-opens.md §6 (Positions: a restart included): a stop kept when the node went
+// spec/sync-opens.md §5 (Positions: a restart included): a stop kept when the node went
 // down (no connection end handled) goes at its start, with what the source showed and the class
 // it was listed under (row `o`).
 #[test]
@@ -1195,7 +1195,7 @@ fn a_start_forgets_a_stop_a_crash_left() {
     assert!(!listed(&p.b), "its listed class too");
 }
 
-// spec/sync-opens.md §3 (A record keeps),
+// spec/sync-opens.md §5 (A record keeps),
 // spec/sync-judgement.md §4 (Deletes: judged from `known` alone, connected or not): whether a
 // source keeps S in a blind store, as it last joined S, lasts with what its stream showed: past its leaving
 // and a restart, moved by a join in the other class, gone with what it showed.
@@ -1749,7 +1749,7 @@ fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused() {
     let e = p.a.store.entry(&k, &refused).unwrap().unwrap();
     let bytes = p.a.store.kept_bytes(&refused).unwrap().unwrap();
     let lacked = BlobId([0x99; 32]);
-    let events = vec![(k.name(), Event::Added { blob_id: refused, blob: Some(bytes), wrap: e.wrap.clone(), stamp: e.stamp.clone() }), (k.name(), Event::Added { blob_id: lacked, blob: None, wrap: e.wrap, stamp: e.stamp })];
+    let events = vec![(k.name(), Event::Added { blob_id: refused, blob: Some(bytes), wrap: e.wrap, stamp: e.stamp.clone() }), (k.name(), Event::Added { blob_id: lacked, blob: None, wrap: e.wrap, stamp: e.stamp })];
     let st = osis_proto::Stream { events, cursor: cursor.borrow().clone(), report: false, seq: 0 };
     p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
     // room grows: S is pulled from the start at C (D silent), its listing names the refused entry
@@ -1785,7 +1785,7 @@ fn a_total_cap_refusal_ends_when_the_total_grows() {
     assert!(!p.a.streams.known().full(C, &k));
 }
 
-// spec/sync-judgement.md §6 (Read and unread move: a node raised to read pulls S anew), a
+// spec/sync-judgement.md §6 (Raised to read: a node raised to read pulls S anew), a
 // restart between the raise and the pull changing nothing: the raise is marked durably, so the
 // restarted node (its modules alone, or its store too) pulls S from the start at its reconnect
 // rather than from its stored place, and once it has, a further restart pulls from the stored
@@ -2769,7 +2769,7 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
     assert!(!knows(&p.a, p.a.src(), s, x), "not counted held at the restored store");
 }
 
-// spec/sync-opens.md §6 (Positions: a position kept only against the history it was taken in),
+// spec/sync-opens.md §5 (Positions: a position kept only against the history it was taken in),
 // as above, with a second unit L whose y b took; on the reconnect L leaves
 // a's stream before the reply from the start comes, which covers no L. L keeps nothing of where it
 // stood at b: a counts b holding y no more and, shared again, L joins from the start (failed:
@@ -3391,7 +3391,7 @@ fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join() {
 }
 
 
-// spec/sync-streams.md §4 (Joining), spec/sync-judgement.md §6 (Read and unread move): S raised
+// spec/sync-streams.md §4 (Joining), spec/sync-judgement.md §6 (Raised to read): S raised
 // to read while its source is away, its record's place held in memory: the record's next take
 // joins S from the start there.
 #[test]
@@ -3480,7 +3480,7 @@ fn a_push_after_the_release_moves_no_cursor() {
     assert!(knows(&p.b, p.b.src(), s, x), "pulled from where the record stood");
 }
 
-// spec/sync-opens.md §6 (Positions: a stop kept lasts the connection it closed on): S
+// spec/sync-opens.md §5 (Positions: a stop kept lasts the connection it closed on): S
 // closed keeping its stop, its connection ends and its record is taken again with S opened on
 // the new connection before the next tick: the stop the old connection kept going at that tick
 // leaves S's place on the new one as it stands.
@@ -3555,7 +3555,7 @@ fn a_source_holding_s_again_is_pulled_from_the_start() {
     assert!(!knows(&p.b, p.b.src(), s, x), "the old incarnation's entry is not counted held there");
 }
 
-// spec/sync-opens.md §6 (Incarnations: a began event ends S's log at the source, and what it
+// spec/sync-opens.md §5 (Positions: a began event ends S's log at the source, and what it
 // showed goes with it): as above, the join from the start held back: the old incarnation's entry
 // is counted held there no more at once, the new one's from the same message is. Fails with what
 // the old log showed kept until the join's listing ends.
@@ -3585,7 +3585,7 @@ fn a_began_event_drops_what_the_old_log_showed() {
     assert!(knows(&p.b, p.b.src(), s, y), "the new log's stays");
 }
 
-// spec/sync-opens.md §6 (Incarnations: of S's log at the source: a began event read outside a
+// spec/sync-opens.md §5 (Positions: of S's log at the source: a began event read outside a
 // listing of S from the start), spec/sync-streams.md §4 (Applying): a began event within a
 // listing of S from the start moves nothing, so a source sending one there (it never should)
 // gets no pull of S from the start again.
@@ -3802,7 +3802,9 @@ fn a_removed_writers_stamp_is_taken_by_no_store_shown_the_removal() {
         }
         if pages {
             p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
-            (0..60).for_each(|n| drop(p.a.stamped(&k, 2000 + n, true)));
+            for n in 0..60 {
+                p.a.stamped(&k, 2000 + n, true);
+            }
         }
         let size = |inline: bool| if inline { 500 } else { INLINE_LIMIT as usize + 500 };
         let mut stamp = BlobId([0; 32]);

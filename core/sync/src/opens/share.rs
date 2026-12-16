@@ -652,7 +652,7 @@ impl Opens {
     /// The unit this side shares with a peer naming `s` as `class`, and its own class there.
     fn fitting(&self, rid: RecordId, s: Unit, class: SourceClass) -> Option<(Unit, SourceClass)> {
         if self.set.wanted(&s.tid) {
-            return Some((s, SourceClass::Wanted)).filter(|_| fits(&s, SourceClass::Wanted, class));
+            return fits(&s, SourceClass::Wanted, class).then_some((s, SourceClass::Wanted));
         }
         let units = if class == SourceClass::Wanted { vec![s, Unit::kept(s.tid)] } else { vec![s] };
         units.into_iter().find_map(|u| self.own(rid, &u).filter(|own| fits(&u, *own, class)).map(|own| (u, own)))

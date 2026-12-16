@@ -159,7 +159,7 @@ fn a_delete_goes_as_its_caller_judges_but_never_of_a_role_entry() {
 }
 
 
-// spec/sync-opens.md §6 (Incarnations: of the class): what S's sources showed counts only under
+// spec/sync-opens.md §5 (Positions): what S's sources showed counts only under
 // the class it was shown under, so S whose class moves while held (raised to read: an entry it
 // refused keeping S in a blind store they show no more; or lowered) is fetched anew (`anew_feed`); a first
 // holding or a unit held as it was is not.
@@ -604,7 +604,7 @@ fn caps_govern_kept_units_and_the_largest_gives_way() {
     let (s1, s2, r) = (unit(10), unit(40), thing(70));
     let mut st = dev.open();
     syncs(&mut st, &[(s1, Holding::Kept), (s2, Holding::Kept), (r, Holding::Read)]);
-    for s in [&s1, &s2] {
+    for _s in [&s1, &s2] {
     }
     st.set_caps(&caps(&[("total_bytes", 12_000), ("memory_bytes", 1500)]));
     let mut first = None;
@@ -736,19 +736,19 @@ const OPS: usize = 13;
 fn ops(st: &mut Store, s: &Unit, rec: RecordId, step: usize) {
     let b = |i: usize| blob(100 + i, Class::Durable, Some(5_000));
     let code = match step {
-        0 => st.take(&s, &entry(s, b(0).0, false), b(0).1, &[]).unwrap(),
+        0 => st.take(s, &entry(s, b(0).0, false), b(0).1, &[]).unwrap(),
         1 => st.take(s, &entry(s, b(1).0, true), b(1).1, &[]).unwrap(),
         2 => delete(st, s, &[del(s, b(0).0, None)])[0],
         3 => {
             let e = Entry { own: true, expires: Some(Time(5_000)), ..entry(s, b(3).0, false) };
-            st.log(&s, e, Some(b(3).1)).unwrap()
+            st.log(s, e, Some(b(3).1)).unwrap()
         }
-        4 => code_of(st.drop_entry(&s, &b(3).0, b"note".to_vec()).unwrap()),
-        5 => code_of(st.lift_tombstone(&s, &b(3).0).unwrap()),
-        6 => code_of(st.unlog_entry(&s, &b(1).0).unwrap()),
-        7 => code_of(st.set_stand(Source::Record(rec), &s, b"body", Some(&Stand { at: Time(0), logged: b(7).0, ground: 0 })).is_ok()),
-        8 => code_of(st.saw_deleted(Source::Record(rec), &s, &b(8).0).is_ok()),
-        9 => st.take(&s, &entry(s, b(9).0, false), b(9).1, &[]).unwrap(),
+        4 => code_of(st.drop_entry(s, &b(3).0, b"note".to_vec()).unwrap()),
+        5 => code_of(st.lift_tombstone(s, &b(3).0).unwrap()),
+        6 => code_of(st.unlog_entry(s, &b(1).0).unwrap()),
+        7 => code_of(st.set_stand(Source::Record(rec), s, b"body", Some(&Stand { at: Time(0), logged: b(7).0, ground: 0 })).is_ok()),
+        8 => code_of(st.saw_deleted(Source::Record(rec), s, &b(8).0).is_ok()),
+        9 => st.take(s, &entry(s, b(9).0, false), b(9).1, &[]).unwrap(),
         10 => {
             // the total cap gives way: S's oldest entries go
             st.set_caps(&caps(&[("total_bytes", 1)]));
@@ -757,7 +757,7 @@ fn ops(st: &mut Store, s: &Unit, rec: RecordId, step: usize) {
             code_of(acted)
         }
         11 => code_of(st.settle_at(Time(TOMBSTONE_LIFETIME_MS + 2_000)).unwrap()),
-        _ => code_of(st.shred(&s).is_ok()),
+        _ => code_of(st.shred(s).is_ok()),
     };
     assert_eq!(code, Code::OK, "op {step}");
 }
@@ -772,11 +772,11 @@ fn observe(st: &Store, s: &Unit, rec: RecordId, n: usize) -> String {
     let mut out = format!("{:?}\n{:?}\n", st.entries(s).unwrap(), events_of(st, s));
     for i in 0..n {
         let (b, _) = blob(100 + i, Class::Durable, Some(5_000));
-        out += &format!("{:?} {:?}\n", st.tombstone(&s, &b).unwrap(), st.kept_bytes(&b).unwrap().map(|v| v.len()));
+        out += &format!("{:?} {:?}\n", st.tombstone(s, &b).unwrap(), st.kept_bytes(&b).unwrap().map(|v| v.len()));
     }
-    out += &format!("{:?}", st.usage(&s).unwrap().0);
+    out += &format!("{:?}", st.usage(s).unwrap().0);
     let b8 = blob(108, Class::Durable, Some(5_000)).0;
-    out += &format!("\n{:?} {:?}", st.stand(Source::Record(rec), &s, b"body").unwrap(), st.seen_deleted(Source::Record(rec), &s, &b8).unwrap());
+    out += &format!("\n{:?} {:?}", st.stand(Source::Record(rec), s, b"body").unwrap(), st.seen_deleted(Source::Record(rec), s, &b8).unwrap());
     // the record's bytes: its rows
     out += &format!(" {}", st.clone().with_tx(|t| t.records_total()).unwrap());
     out
@@ -856,7 +856,7 @@ fn filled(n: usize, k: usize) -> (Store, Unit, Option<Vec<u8>>) {
     for (j, o) in others.iter().enumerate() {
         for i in 0..n {
             let (b, x) = blob(1000 + i + j * 100_000, Class::Durable, None);
-            st.take(&o, &entry(o, b, false), x, &[]).unwrap();
+            st.take(o, &entry(o, b, false), x, &[]).unwrap();
         }
     }
     let cursor = st.read_log(&BTreeSet::from([s]), None, usize::MAX - 1).unwrap().cursor;

@@ -338,7 +338,7 @@ pub struct Streams {
     fault: Option<Error>,
     work: Work,
     /// Sources whose connection ended keeping stops of members closed on it, which go at the
-    /// next tick (spec/sync-opens.md §6 Positions).
+    /// next tick (spec/sync-opens.md §5 Positions).
     unkept: Vec<(Source, Vec<Unit>)>,
     /// The delivery this step takes, by its pass place (`set_delivery`): the messages it holds
     /// and what this side asks while taking it are that delivery's (`deliveries`).
@@ -591,7 +591,7 @@ impl Streams {
     }
 
     /// Wants a Pull from the stream's cursor on `conn` though nothing else is due, sent once any
-    /// under way ends (a complete pass, spec/sync-status.md §1; spec/keys.md §14 Re-seal).
+    /// under way ends (a complete pass, spec/sync-status.md §1; spec/keys.md §6 Re-seal).
     pub fn again(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.again = true;
