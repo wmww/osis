@@ -6,7 +6,7 @@ use crate::handle::{Osis, ReadOnly};
 use std::borrow::Borrow;
 use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, Watch, digest};
 use crate::commit_id::{CommitId, CommitPos};
-use osis_base::{Ak, Role, Tid, Ts, Value, Time};
+use osis_base::{Actor, Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note};
 use osis_schema::{AspectKey, ValueKey};
 use crate::port::codec::Form;
@@ -15,18 +15,18 @@ use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, mis
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// A role granted to one holder (`Osis::grants`).
+/// A role granted to one actor (`Osis::grants`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grant {
     /// The role.
     pub role: Role,
     /// The grant ends at this time.
     pub until: Option<Time>,
-    /// When `until` passes, the holder's nodes retain a read-only copy of what it could read.
+    /// When `until` passes, the actor's nodes retain a read-only copy of what it could read.
     pub retain_copy: bool,
-    /// The holder may add new holders, up to its own role.
+    /// The actor may add new actors, up to its own role.
     pub may_grant: bool,
-    /// The holder reads the values as they stood at its first grant and what was written after,
+    /// The actor reads the values as they stood at its first grant and what was written after,
     /// no earlier commit (`Reads::FromNow`).
     pub from_now: bool,
 }
@@ -71,8 +71,8 @@ fn stamp(c: osis_engine::Creation) -> Stamp {
     Stamp::new(CommitId(c.commit), c.purge_author, c.ts, c.received)
 }
 
-/// The grants on a thing, by holder.
-pub type Grants = BTreeMap<Tid, Grant>;
+/// The grants on a thing, by actor.
+pub type Grants = BTreeMap<Actor, Grant>;
 
 pub(crate) fn ak_of<K: AspectKey>(key: &K) -> Result<Ak> {
     Ak::new(key.ak()).map_err(|_| Error::Invalid(format!("bad AK {:?}", key.ak())))
@@ -349,15 +349,16 @@ impl Reader<'_> {
         Ok(self.e.aspects_within(&tid, Some(self.limit))?)
     }
 
-    /// What kind of holder `t` is, from its creation record.
-    pub(crate) fn holder_kind(&self, t: Tid) -> crate::HolderKind {
+    /// What kind of actor `a` is, a thing's from its creation record.
+    pub(crate) fn actor_kind(&self, a: Actor) -> crate::ActorKind {
+        let Actor::Thing(t) = a else { return crate::ActorKind::Key };
         if t.is_public() {
-            return crate::HolderKind::Public;
+            return crate::ActorKind::Public;
         }
         match self.e.core.created(&t) {
-            Some(r) if r.is_link() => crate::HolderKind::Link,
-            Some(r) if r.key().is_some() => crate::HolderKind::Key,
-            _ => crate::HolderKind::Thing,
+            Some(r) if r.link_target().is_some() => crate::ActorKind::Link,
+            Some(r) if r.key_actor().is_some() => crate::ActorKind::Node,
+            _ => crate::ActorKind::Thing,
         }
     }
 
@@ -371,8 +372,7 @@ impl Reader<'_> {
 
     /// Whether `thing`'s roster is shown here: to a reader of it, or of the target of a link's thing
     /// (its joiners are the target's). A node holds grant writes of things it does not
-    /// read (its holders' chains, the lowerings their keysets carry, spec/keys.md §5 Holders' keysets), which are
-    /// not its to show.
+    /// read (the logs of actors, spec/sync-judgement.md §2 Logs), which are not its to show.
     pub(crate) fn shows_roster(&self, thing: Tid) -> bool {
         if self.hidden(thing) {
             return false;
@@ -380,20 +380,19 @@ impl Reader<'_> {
         if self.acting.is_some() {
             return true;
         }
-        let reads = |t: &Tid| osis_engine::rotation::node_role(&self.e.core, t) >= Some(osis_base::Role::Read);
+        let reads = |t: &Tid| self.e.node_role(t) >= Some(osis_base::Role::Read);
         reads(&thing) || self.e.core.created(&thing).and_then(|r| r.link_target()).is_some_and(|t| reads(&t))
     }
 
     /// This node's effective role on `tid` now (`None`: no access); the acting thing's when
-    /// there is one. A write or admin role reads as read until this node holds the thing's delete
-    /// keys (spec/keys.md §9 Established and current): until then a write is `Permission`.
+    /// there is one. A write or admin role reads as read while a write would be refused
+    /// (`Engine::usable_role`).
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         self.pending(tid)?;
         let role = match self.acting {
             Some(a) => self.e.acting_role(&a, &tid).filter(|_| !self.hidden(tid)),
-            None => self.e.role_on(&tid)?,
+            None => self.e.role_on(&tid),
         };
-        // the engine's one rule for every route to a role (spec/crypto.md §6)
         Ok(self.e.usable_role(&tid, role))
     }
 
@@ -485,16 +484,16 @@ impl ReadOnly {
         Ok(project(s, ty, &from, field, tid, &ak, &v))
     }
 
-    /// The roles granted on `thing`, by holder; empty unless this node reads `thing` (or the
+    /// The roles granted on `thing`, by actor; empty unless this node reads `thing` (or the
     /// target of a link's thing): a node holds others' grants it is not entitled to show.
-    /// Whoever holds through those: `holders`.
+    /// Whoever holds through those: `actors`.
     pub fn grants(&self, thing: Tid) -> Result<Grants> {
         self.thing_read(thing, "grants", crate::port::method::GRANTS, Filter::Grants(thing), move |r| Ok(r.grants(thing)))
     }
 
     /// This node's effective role on `tid` now (`None`: no access). A write or admin role reads as
-    /// read until this node can write the thing: the keys a write needs can arrive after the role
-    /// (on another node of the account, say), and a write before then fails `Permission`.
+    /// read while this node cannot write the thing yet: how the thing keeps its history can arrive
+    /// after the role, and a write before then fails `Permission`.
     pub fn role_on(&self, tid: Tid) -> Result<Option<Role>> {
         self.thing_read(tid, "role_on", crate::port::method::ROLE_ON, Filter::Due(Watch::RoleGraph), move |r| r.role_on(tid))
     }

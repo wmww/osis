@@ -11,11 +11,9 @@ use osis_schema::{Path, PathError};
 // each variant's doc says what its fields are
 #[allow(missing_docs)]
 pub enum Error {
-    /// A write or call names a thing not known here.
+    /// A write or call names a thing not known here, or not well enough yet to grant it a role
+    /// (`Osis::wait_known`).
     UnknownThing { tid: Tid },
-    /// A thing whose current keys are not held here (a grant to it needs them: read something it
-    /// holds a role on, or take its keys by hand).
-    UnknownKeys { tid: Tid },
     /// The thing acting lacks `needs` on `tid`, or this node cannot write `tid` yet (`role_on`
     /// reads `Read` meanwhile). Checked locally before signing.
     Permission { tid: Tid, needs: Role },
@@ -34,7 +32,7 @@ pub enum Error {
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
-    /// A grant, or a `Write::create`, names as holder or admin a thing that is no actor: only an
+    /// A grant, or a `Write::create`, names as actor or admin a thing that is no actor: only an
     /// actor holds a role (`Write::create_actor`, `Osis::set_actor`).
     NotActor { tid: Tid },
     /// This node has no side in a fork that `tid` depends on (its admins removed each other, and
@@ -70,7 +68,6 @@ pub enum Error {
 
 osis_base::impl_error!(Error {
     UnknownThing { tid } => ("unknown thing {tid}"),
-    UnknownKeys { tid } => ("no keys of {tid} known here"),
     Permission { tid, needs } => ("needs {needs:?} on {tid} (or what writing it needs has not synced here yet)"),
     Type { path, reason } => ("type error at {path}: {reason}"),
     TooLarge { limit } => ("value larger than the read limit ({limit} bytes)"),

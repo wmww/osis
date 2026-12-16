@@ -85,6 +85,11 @@ impl Engine {
         })
     }
 
+    /// Whether a client of this node, `thing`, reads the retained copy of `t` (`State::copy_readable_by`).
+    pub fn copy_readable_by(&self, thing: &Tid, t: &Tid) -> bool {
+        self.judged(|st| st.copy_readable_by(thing, t))
+    }
+
     /// The things `actor` holds a current grant on.
     pub fn grants_of(&self, actor: impl Into<Actor>) -> Vec<Tid> {
         let a = actor.into();

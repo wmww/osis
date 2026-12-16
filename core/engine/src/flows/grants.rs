@@ -30,6 +30,16 @@ fn kept_end() -> Grant {
     crate::apply::validity::schema_grant(&PermGrant::kept_end())
 }
 
+/// `g` as a grant entry of `a`: one of a key actor holds its public keys, whatever it says
+/// (spec/permissions.md §2.2 `keys`).
+fn naming(core: &State, a: &Actor, mut g: Grant) -> Result<Grant> {
+    g.keys = match a {
+        Actor::Key(k) => Some(core.keys_of(k).cloned().ok_or(Error::Misuse("the key actor's public keys are not held"))?),
+        Actor::Thing(_) => None,
+    };
+    Ok(g)
+}
+
 /// What `d` writes on the actor's grant on `target`, standing at `old`: `d.new`, or for a removal
 /// saying retain the value that says so.
 fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d: &Lowering) -> Result<Option<Grant>> {
@@ -164,7 +174,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
 }
 
 /// Whether the keys `m` is boxed with are held: the public's are none.
-fn actor_keys_held(st: &State, m: &Tid) -> bool {
+pub(crate) fn actor_keys_held(st: &State, m: &Tid) -> bool {
     m.is_public() || !st.thing_keys(m).current().is_empty()
 }
 
@@ -304,7 +314,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
         removal(tx, &mut m, target, *a)?;
     }
     if let Some(n) = &new {
-        put_grant(&mut m, target, d.actor, n)?;
+        put_grant(&mut m, target, d.actor, &naming(tx.core, &d.actor, n.clone())?)?;
     }
     if !selfr && let Some(f) = frontier {
         m.frontier(f);
@@ -392,7 +402,7 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, target: Tid, ended: &[(Actor, PermGra
     for (a, g) in ended {
         removal(tx, &mut m, target, *a)?;
         if g.retain {
-            put_grant(&mut m, target, *a, &kept_end())?;
+            put_grant(&mut m, target, *a, &naming(tx.core, a, kept_end())?)?;
         }
     }
     // a writer's write on `roles.0`: judged by the finalize authority, not an admin's

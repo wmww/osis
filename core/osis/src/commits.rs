@@ -232,7 +232,7 @@ fn kind_of(k: Kind, reverts: bool) -> CommitKind {
         Kind::Content if reverts => CommitKind::Revert,
         Kind::Content => CommitKind::Content,
         Kind::Role => CommitKind::Role,
-        Kind::ContentSnapshot | Kind::RoleSnapshot => CommitKind::Snapshot,
+        Kind::Snapshot => CommitKind::Snapshot,
     }
 }
 

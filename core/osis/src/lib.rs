@@ -304,9 +304,9 @@
 //!
 //! # Sharing
 //! A role says who may; sync says where the data goes. `grant` gives a thing a role on another and
-//! needs the holder's current keys, which come with reading anything the holder holds a role on
-//! (or by hand: `keys`, `grant_keys`). `set_role` changes or removes a role. A link needs no keys:
-//! redeeming one gives keys both ways. A grant to `Tid::PUBLIC` lets everyone read the thing.
+//! needs the other known here, as anything holding a role on what this node reads is. `set_role`
+//! changes or removes a role. A link needs nobody known: those who redeem one and its maker know
+//! each other from then on. A grant to `Actor::PUBLIC` lets everyone read the thing.
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
 //! # use osis::{Config, GrantOpts, MemStore, Osis, Role, Store};
@@ -320,9 +320,9 @@
 //! w.commit()?;
 //! // grant, and later change or remove with `set_role`
 //! db.grant(g, team, Role::Read, GrantOpts::default())?;
-//! assert_eq!(db.grants(g)?[&team].role, Role::Read);
-//! // who holds `g`, and who holds it through what
-//! assert!(db.holders(g)?.iter().any(|h| h.thing == team && h.through.is_empty()));
+//! assert_eq!(db.grants(g)?[&team.into()].role, Role::Read);
+//! // who holds a role on `g`, and through what
+//! assert!(db.actors(g)?.iter().any(|a| a.actor == team && a.through.is_empty()));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -334,8 +334,8 @@
 //! on, fail `Pending` until a side is chosen.
 //!
 //! Lowering or removing a role writes at once. It keeps what this node and every other writer had
-//! received of the holder's work by then (the writers vouch for it); what reached no writer is undone
-//! until the holder is granted the role again. To keep more, sync first, for at most so long:
+//! received of the actor's work by then (the writers vouch for it); what reached no writer is undone
+//! until the actor is granted the role again. To keep more, sync first, for at most so long:
 //! ```no_run
 //! # use osis::{Osis, Role, SetRoleOpts, SyncScope, Tid};
 //! # use std::time::Duration;
@@ -463,6 +463,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod actor;
 mod backlinks;
 mod commit_id;
 mod clients;
@@ -489,6 +490,7 @@ mod track;
 mod watch;
 mod write;
 
+pub use actor::{Grantee, KeyActor, KeySecret};
 pub use backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 pub use commit_id::{CommitFrom, CommitId, CommitPos};
 pub use clients::{Client, ClientSecret};
@@ -501,7 +503,7 @@ pub use keys::{DynamicAspectKey, core};
 pub use large::ValueStream;
 pub use read::{AspectRef, Grant, Grants, PathRef, Stamp};
 pub use retention::History;
-pub use share::{Address, GrantOpts, Holder, HolderKind, Keys, LinkId, LinkInfo, Link, LinkOpts, Reads, SetRoleOpts, Url};
+pub use share::{Address, ActorKind, ActorRole, GrantOpts, LinkId, LinkInfo, Link, LinkOpts, Reads, SetRoleOpts, Url};
 pub use syncing::{Status, SyncScope, SyncState, ThingSync};
 pub use thin::{NodeLogin, socket_url};
 pub use text::{Splice, TextSession};
@@ -511,7 +513,7 @@ pub use track::ReadSet;
 pub use watch::{Change, DerivedFrom, Dispatcher, Origin, Subscription};
 pub use write::{AspectWrite, Expiry, PathWrite, Purge, SpliceItems, Write};
 
-pub use osis_base::{Ak, Float, Ref, RefKind, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
+pub use osis_base::{Actor, Ak, Float, Ref, RefKind, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
 pub use osis_base::{AkError, Time, TidParseError};
 pub use osis_schema::{Aspect, AspectKey, CaseId, Codec, FieldId, Path, PathError, PathErrorKind, PurgeBy, Signal, SignalKey, Step, ValueKey, p};
 

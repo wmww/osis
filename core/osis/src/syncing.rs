@@ -23,8 +23,8 @@ pub enum SyncState {
     Syncing,
     /// No node is connected with it open: what is written here stays here for now.
     NotConnected,
-    /// This node holds no key to read what its peers hold now (lost, or not given yet), and can
-    /// read nothing new until another holder gives them again.
+    /// This node may read the thing and was not given the means to read what its peers hold now:
+    /// it reads nothing new until someone who writes it gives them again.
     Stranded,
 }
 
@@ -36,11 +36,9 @@ pub struct ThingSync {
     /// Connected nodes with it open that take no more of it for now: full, or refusing what
     /// this node sends. Informational: they are not waited for.
     pub not_taking: usize,
-    /// While `Stranded`: whose writes left it without the keys, and what each did: wrote the box
-    /// it holds that opens nothing, removed its box, or made the keys boxing it none. A writer
-    /// stranding others shows here, as does one that left this node out unknowingly; removing it
-    /// is an admin's call.
-    pub stranded_by: BTreeSet<crate::core::StrandedBy>,
+    /// While `Stranded`: whose writes left it so. A writer stranding others shows here, as does
+    /// one that left this node out unknowingly; removing it is an admin's call.
+    pub stranded_by: BTreeSet<Tid>,
 }
 
 /// How sync stands: connections and each thing this node holds, read or kept in a blind store.
@@ -66,7 +64,7 @@ pub enum SyncScope {
 
 /// A thing's state from its units' (worst first).
 fn state_of(s: &SyncStatus) -> SyncState {
-    if s.stranded {
+    if s.stranded.is_some() {
         SyncState::Stranded
     } else if s.sources.is_empty() {
         SyncState::NotConnected
@@ -79,8 +77,8 @@ fn state_of(s: &SyncStatus) -> SyncState {
 
 /// How sync stands, as `acting` may see it (notes/client-port.md §3 Status): the things it may
 /// read, and the connections with one of them open; everything without one.
-/// A thing is listed where this node holds it, read or kept in a blind store (never one it
-/// follows as a stub, which it does not hold), by the worst state over the units carrying it,
+/// A thing is listed where this node holds it, read or kept in a blind store (never an
+/// actor it only follows, which it does not hold), by the worst state over the units carrying it,
 /// as a wait on it judges (spec/sync-status.md §3).
 pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     use osis_engine::sync::{Holding, UnitKind};
@@ -94,8 +92,8 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     let syncs = l.node.store().syncs();
     let e = l.engine();
     let mut seen = BTreeSet::new();
-    // held: read (its thing unit read) or kept in a blind store (its kept unit held `Unread`)
-    let held = per_id.keys().filter(|s| matches!((s.kind, syncs.get(s)), (UnitKind::Thing, Some(Holding::Read)) | (UnitKind::Kept, Some(Holding::Unread))));
+    // held: read (its thing unit read) or kept in a blind store (its kept unit)
+    let held = per_id.keys().filter(|s| matches!((s.kind, syncs.get(s)), (UnitKind::Thing, Some(Holding::Read)) | (UnitKind::Kept, Some(Holding::Kept))));
     let held: BTreeSet<Tid> = held.map(|s| s.tid).collect();
     for t in held {
         if acting.is_some_and(|a| !e.readable_by(&a, &t)) {
@@ -104,7 +102,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
         for s in e.carrying(&t)? {
             let Some(st) = per_id.get(&s).filter(|_| syncs.contains_key(&s)) else { continue };
             seen.extend(st.sources.keys().copied());
-            let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded_by.clone() };
+            let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded.iter().flatten().map(|b| b.party.0).collect() };
             // carried by several units: the worst state
             things
                 .entry(t)
@@ -186,15 +184,10 @@ impl Osis {
             osis_sync::types::Waiting::Pending => None,
             // a stranded unit fails the wait (notes/api-design.md), naming the things whose
             // units are stranded
-            osis_sync::types::Waiting::Stranded(ids) => Some(db.locked(|l| {
-                let mut things = Vec::new();
-                for s in &ids {
-                    things.extend(l.engine().unit_thing(s)?);
-                }
-                things.sort();
-                things.dedup();
-                Err(Error::Stranded { things })
-            })),
+            osis_sync::types::Waiting::Stranded(ids) => {
+                let things: BTreeSet<Tid> = ids.iter().map(|s| s.tid).collect();
+                Some(Err(Error::Stranded { things: things.into_iter().collect() }))
+            }
             // spec/sync-status.md §3 has no wait sure never to end: sync answers none here
             osis_sync::types::Waiting::Never(why) => Some(Err(Error::Invalid(why.into()))),
         })
