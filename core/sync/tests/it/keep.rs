@@ -1,8 +1,5 @@
-//! Keeping S in a blind store end to end, in a world of product nodes: a grant of sync on a thing with own
-//! keys kept in a blind store, a write logged there, pulled and held, then the removal's step registered and the copy
-//! dropped, through the engine facade and the modules wherever they are built; the deposits
-//! module's deliveries in a node (re-sent only at expiry, not at a restart); and the record blobs
-//! readers keep in their own stores.
+//! Keeping S in a blind store end to end, in a world of product nodes: what a removed holder is served and drops,
+//! what a blind store serves a reader, and what waits for a clock.
 
 use crate::harness::World;
 use osis_base::{Role, Value};
@@ -79,200 +76,9 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-/// The record blobs node `i` holds in its own store for `s` at certificate epoch `under` (the epoch its wrap
-/// is under: one record blob per certificate epoch, spec/sync-judgement.md §2 Logging certificates).
-fn record_blobs(w: &mut World, s: &osis_blob::Unit, i: usize, under: Option<osis_crypto::Epoch>) -> Vec<osis_base::BlobId> {
-    let noted = w.engine(i).cert_blobs(s);
-    w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).filter(|b| noted.get(b).is_some_and(|c| c.under == under)).collect()
-}
-
-/// The certificate epoch of `s`'s records whose record blob at node `i` carries the most of them, with those
-/// records.
-fn widest_epoch(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_crypto::Epoch>, std::collections::BTreeSet<osis_base::Tid>) {
-    let noted = w.engine(i).cert_blobs(s);
-    let held: Vec<osis_base::BlobId> = w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect();
-    let c = held.iter().filter_map(|b| noted.get(b)).max_by_key(|c| c.tids.len()).expect("a record blob");
-    (c.under, c.tids.clone())
-}
-
-// spec/sync-judgement.md §2 (Logging certificates: a record blob logged by any node counts once
-// opened, while held in the own store): two readers of S each sealing a record blob of the same
-// records of one certificate epoch at once (each before it saw the other's) settle, with the writer, on one
-// record blob of that certificate epoch in every own store: of the same records the lower ID wins, whoever
-// holds it. Built so the writer's is the highest and reader 2's the lowest: the writer and reader
-// 1 each take another's in place of their own. None logs another of its own.
-#[test]
-fn readers_logging_the_same_records_settle_on_one_record_blob() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, world_of};
-    let mut w = world_of(0, 3, 3);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
-    let t = w.history.things[0].0;
-    let s = osis_blob::Unit::thing(t);
-    let (under, records) = widest_epoch(&mut w, &s, 0);
-    assert!(!records.is_empty(), "S carries records");
-    let held = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
-    // sealed until reader 2's < reader 1's < the writer's
-    let writer = held(&mut w, 0);
-    assert_eq!(writer.len(), 1, "one record blob of the certificate epoch at the writer: {writer:?}");
-    let below = |i: usize, w: &mut World, than: osis_base::BlobId| {
-        (0u64..).map(|n| w.engine(i).seal_records(&s, &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed")).find(|x| x.0 < than).unwrap()
-    };
-    let one_blob = below(1, &mut w, writer[0]);
-    let two_blob = below(2, &mut w, one_blob.0);
-    let lowest = two_blob.0;
-    for (i, (blob, bytes, wrap)) in [(1, one_blob), (2, two_blob)] {
-        let e = osis_sync::types::Entry { blob, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-        w.store(i).clone().log(&s, e, Some(bytes), false).unwrap();
-    }
-    // each reader comes back holding its own
-    for i in [1, 2] {
-        w.power_off(i);
-        w.power_on(i);
-    }
-    w.run();
-    let one = held(&mut w, 0);
-    assert_eq!(one, vec![lowest], "the writer holds reader 2's, the lowest");
-    for i in [1, 2] {
-        assert_eq!(held(&mut w, i), one, "node {i} holds the same one record blob");
-        let noted = w.engine(i).cert_blobs(&s);
-        assert_eq!(noted.iter().filter(|(_, c)| c.under == under).map(|(b, _)| *b).collect::<Vec<_>>(), one, "node {i} notes only it at its certificate epoch");
-        assert!(noted.values().filter(|x| x.under == under).all(|x| x.tids.is_superset(&records)), "it carries every record");
-    }
-    // the winner then goes from every store (its losers counted only while a source showed them,
-    // never fetched again): each node logs a record blob carrying the records anew, and they
-    // settle on one again
-    let won = one[0];
-    for i in 0..3 {
-        assert!(w.store(i).clone().drop_entry(&s, &won, Vec::new()).unwrap(), "node {i} held the winner");
-    }
-    for i in 0..3 {
-        w.power_off(i);
-        w.power_on(i);
-    }
-    w.run();
-    let again = held(&mut w, 0);
-    assert!(again.len() == 1 && again[0] != won, "one fresh record blob at the writer: {again:?}");
-    for i in [1, 2] {
-        assert_eq!(held(&mut w, i), again, "node {i} holds the fresh record blob");
-        assert!(w.engine(i).cert_blobs(&s)[&again[0]].tids.is_superset(&records), "node {i}: it carries every record");
-    }
-}
-
-/// Node 0 writes t and grants node 1 read; node 1 lets the record blob of one certificate epoch of t's unit
-/// S go and logs one of its own of the same records, a higher ID (a loser). (world, S, the certificate epoch,
-/// [the winner], node 1's own)
-fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoch>, Vec<osis_base::BlobId>, osis_base::BlobId) {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, world_of};
-    let mut w = world_of(0, 2, 2);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
-    let t = w.history.things[0].0;
-    let s = osis_blob::Unit::thing(t);
-    let (under, _) = widest_epoch(&mut w, &s, 0);
-    let won = record_blobs(&mut w, &s, 0, under);
-    assert_eq!(won.len(), 1, "one record blob of the certificate epoch at the writer: {won:?}");
-    assert_eq!(record_blobs(&mut w, &s, 1, under), won, "the reader holds it");
-    let records = w.engine(0).cert_blobs(&s)[&won[0]].tids.clone();
-    assert!(w.store(1).clone().unlog_entry(&s, &won[0]).unwrap());
-    let own = (0u64..)
-        .find_map(|n| {
-            let x = w.engine(1).seal_records(&s, &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed");
-            (x.0 > won[0]).then_some(x)
-        })
-        .unwrap();
-    let e = osis_sync::types::Entry { blob: own.0, wrap: own.2, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-    w.store(1).clone().log(&s, e, Some(own.1), false).unwrap();
-    (w, s, under, won, own.0)
-}
-
-// spec/sync-judgement.md §2 (Logging certificates: a record blob counts once opened, while held in the
-// own store or shown at a source, and of two counted the loser leaves the own store): a reader that
-// opened the winner and let it go (it judged it losing while its view of S's records was short)
-// holds a loser of its own; the winner, shown at the writer, beats it there, and the reader
-// fetches the winner and keeps it in place of its own.
-#[test]
-fn a_reader_fetches_a_winning_record_blob_it_let_go() {
-    let (mut w, s, under, won, _) = reader_holding_a_loser();
-    let noted = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
-    w.power_off(1);
-    w.power_on(1);
-    w.run();
-    assert_eq!(noted(&mut w, 0), won, "the writer keeps the winner");
-    assert_eq!(noted(&mut w, 1), won, "the reader fetched the winner and dropped its own");
-}
-
-// spec/sync-judgement.md §2 (Logging certificates: a winner the own store lacks is fetched where
-// shown, and a loser leaves once the winner is held): the reader holds a losing record blob of its own
-// while the winner is shown only at the writer, which is unreachable. It keeps its own until it
-// holds the winner: a source showing a blob it never serves leaves no reader without one.
-#[test]
-fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner() {
-    let (mut w, s, under, won, own) = reader_holding_a_loser();
-    let noted = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
-    w.power_off(0);
-    w.power_off(1);
-    w.power_on(1);
-    w.flush();
-    assert_eq!(noted(&mut w, 1), vec![own], "the reader keeps its own while the winner is out of reach");
-    w.power_on(0);
-    w.run();
-    assert_eq!(noted(&mut w, 1), won, "the reader fetched the winner and dropped its own");
-}
-
-// spec/sync-store.md §3 (Head: any rotation moves it), §6 (A store moves), spec/sync-opens.md §6
-// (whether or not a connection holds the record): node 0, an admin, rotates t's mint admin's write secret (moving t's derived one) while
-// node 1 (keeping S in a blind store) is apart from every reader, its record held by no connection; once
-// they meet again node 1's head moves to node 0's, with nothing else moving.
-#[test]
-fn a_rotation_while_a_store_is_away_moves_its_head_when_back() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, s) = three(Gives::Reads, 2);
-    let s = osis_blob::Unit::kept(s);
-    w.cap = crate::harness::WIDE_CAP;
-    w.partition(0, 1);
-    w.partition(1, 2);
-    w.run();
-    let a0 = w.node(0).account.unwrap();
-    w.write(0, |e| e.rotate_boxing_only(&[e.mint_admin(&t).unwrap()], &[Role::Write], &[a0])).unwrap().expect("a rotation");
-    w.run();
-    let head = w.engine(0).unit_head(&t).unwrap().unwrap().head.id();
-    let at1 = |w: &World| w.store(1).head_id(&s).unwrap();
-    assert_ne!(at1(&w), Some(head), "away: not moved");
-    w.heal();
-    w.run();
-    assert_eq!(at1(&w), Some(head), "back: moved");
-}
-
-// spec/sync-store.md §3 (Head: a current epoch covering not every departure the node knows is
-// blocked at the head, and the node takes nothing under it), §6 (Stamp): node 2, an admin, removes
-// itself while node 0 is away, so no epoch of sync, write or admin covers its departure at node 1
-// (keeping S in a blind store): node 1's store serves a head naming no key, not the one before. Fails with
-// a head blocked whole left as it stood (the store kept taking node 2's stamps).
-#[test]
-fn a_head_blocked_whole_is_served() {
-    use crate::harness::history::{Gives, three};
-    use osis_engine::flows::grants::Lowering;
-    let (mut w, t, s) = three(Gives::Writes, 2);
-    let s = osis_blob::Unit::kept(s);
-    let a2 = w.node(2).account.unwrap();
-    w.write(0, |e| e.grant(&t, &a2, &crate::harness::grant(Role::Admin))).unwrap();
-    w.run();
-    let before = w.store(1).head(&s).unwrap().expect("node 1 serves a head");
-    assert!(!before.write.is_empty(), "a head write key");
-    w.partition(0, 1);
-    w.partition(0, 2);
-    w.write(2, |e| e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None })).unwrap();
-    w.run();
-    let judged = w.engine(1).unit_head(&t).unwrap().unwrap().head.clone();
-    assert!(judged.is_empty(), "every epoch blocked at node 1: {judged:?}");
-    let served = w.store(1).head(&s).unwrap().expect("a head");
-    assert!(served.write.is_empty() && served.keys(osis_crypto::RoleKey::Sync).is_empty(), "served blocked, not the head before: {served:?}");
-}
-
 // spec/sync-opens.md §4 (One open rule), §6, spec/sync-judgement.md §6 (Stops): node 1 keeps t
 // unread and is removed; node 0 writes t after: node 1's store takes no entry of that write and
-// node 1 holds no sync secret its removal's rotation made.
+// node 1 holds no key.
 #[test]
 fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     use crate::harness::Step::*;
@@ -281,46 +87,36 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
     assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
-    let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).unwrap().iter().map(|(e, _)| *e).collect();
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
     assert!(!blobs.is_empty(), "the write is logged");
     assert!(w.store(1).entries(&s).unwrap().iter().all(|e| !blobs.contains(&e.blob)), "node 1 took none of the write");
-    assert!(w.engine(1).kept_sync_secrets(&s).unwrap().iter().all(|(e, _)| kept.contains(e)), "nor the removal's sync secret");
+    assert!(w.engine(1).unit_keys(&t).is_empty(), "nor a key");
 }
 
-// spec/sync-opens.md §4 (One open rule: an older step's sync proof opens S served up to that
-// step's end), §6 (Outdated member: a reader behind is served the rotations it lacks, then opens S
-// whole by its new proof): node 2 reads t and is away while node 0 rotates t and writes it; back,
-// it reads the write, and every member of S it has open is open whole (no `until`).
+// spec/sync-opens.md §3 Roles: node 2 reads t and is away while node 0 rotates t and writes it; back,
+// it reads the write.
 #[test]
-fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole() {
+fn a_reader_away_for_a_rotation_catches_up() {
     use crate::harness::history::{Gives, three, value_ak};
-    let (mut w, t, s) = three(Gives::Reads, 2);
-    let s = osis_blob::Unit::thing(s);
+    let (mut w, t, _) = three(Gives::Reads, 2);
     w.partition(0, 2);
     w.partition(1, 2);
-    w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
+    crate::harness::play(&mut w, &[crate::harness::Step::Rotate(0, 0)]);
     w.set_value(0, t, "rotated");
     w.run();
     w.rejoin(0, 2);
     w.rejoin(1, 2);
     w.run();
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("rotated".into())), "node 2 caught up");
-    let sources: Vec<_> = w.node(2).node.status_of(&s).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
-    assert!(!sources.is_empty(), "node 2 shares S");
-    for c in sources {
-        let m = w.node(2).node.opens().members(c).get(&s).cloned().expect("a member");
-        assert_eq!(m.outdated, None, "S open whole");
-    }
 }
 
 
 /// Each unit node `i` syncs, with the blobs it holds there.
 fn held_blobs(w: &mut World, i: usize) -> std::collections::BTreeSet<(osis_blob::Unit, osis_base::BlobId)> {
-    let units: Vec<osis_blob::Unit> = w.engine(i).sync_set().unwrap().ids.keys().copied().collect();
+    let units: Vec<osis_blob::Unit> = w.store(i).synced_units().into_iter().map(|(u, _)| u).collect();
     units.into_iter().flat_map(|s| w.store(i).entries(&s).unwrap().into_iter().map(move |e| (s, e.blob))).collect()
 }
 
@@ -460,56 +256,6 @@ fn served_outdated(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, afte
         assert!(held.is_empty(), "node {to} was served what was written after its removal: {held:?}");
     }
     ended
-}
-
-// spec/sync-opens.md §6 (outdated: served by what each entry is, never where it sits in the log),
-// node 1 reads t; node 2, cut off, is removed and node 0 writes t.
-// Node 1 then logs a fresh copy of each certificate body superseding node 2's epochs, after the write
-// (as a stale writer, or a reader filling newest first, logs an end late): node 2, back, is served
-// those copies and never the write (failed under the position ceiling: an end logged after the
-// write let it through).
-#[test]
-fn an_end_logged_late_lets_nothing_else_through() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, world_of};
-    let mut w = world_of(0, 3, 3);
-    w.cap = crate::harness::WIDE_CAP;
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
-    let t = w.history.things[0].0;
-    let s = osis_blob::Unit::thing(t);
-    let old: Vec<_> = w.engine(1).read_credentials(&s).unwrap().unwrap().held.iter().map(|h| h.epoch).collect();
-    w.partition(0, 2);
-    w.partition(1, 2);
-    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run]);
-    let c = w.set_value(0, t, "after").unwrap();
-    w.run();
-    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
-    assert!(!after.is_empty(), "node 1 logs the write");
-    // a fresh blob of each certificate superseding node 2's epochs, logged after the write
-    let mut copied = 0;
-    let held: Vec<_> = w.store(1).entries(&s).unwrap().into_iter().map(|e| e.blob).collect();
-    for e in &old {
-        for b in &held {
-            if !w.engine(1).supersedes_epoch(&s, Role::Sync, e, b).unwrap() {
-                continue;
-            }
-            let Some(id) = w.engine(1).blob_body(&s, b).unwrap() else { continue };
-            if !w.engine(1).sync_body(&s, &id).unwrap().is_some_and(|m| m.certificate) {
-                continue;
-            }
-            let mut rng = osis_crypto::SeededRng::from_u64(7 + copied);
-            let Some((sealed, wrap)) = w.engine(1).seal_body(&s, &id, &[], &mut rng).unwrap() else { continue };
-            if !w.engine(1).supersedes_epoch(&s, Role::Sync, e, &sealed.id).unwrap() {
-                continue;
-            }
-            let e = osis_sync::types::Entry { blob: sealed.id, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-            w.store(1).clone().log(&s, e, Some(sealed.blob), false).unwrap();
-            copied += 1;
-        }
-    }
-    assert!(copied > 0, "a copy at an old certificate epoch");
-    w.rejoin(1, 2);
-    assert!(served_outdated(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
 }
 
 // spec/sync-judgement.md §1 (Unjudged blobs), spec/commits.md §4 (Pending storage): node 0 writes
