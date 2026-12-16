@@ -10,6 +10,9 @@
 //! a `Lie` (`lies`). Fixtures are worlds built once per process through the product's own flows
 //! and copied per test (`fixture`). A hand world is a list of `Step`s (`play`).
 
+// the engine's: what every party could open, judged by who held which role when
+#[path = "../../../../engine/tests/it/common/ear.rs"]
+pub mod ear;
 pub mod history;
 pub mod lies;
 pub mod netmap;
@@ -251,6 +254,10 @@ pub struct Net {
     /// (`fetched`); off, no frame is decoded for it.
     pub count_fetched: bool,
     pub fetched: BTreeMap<(usize, usize), Fetches>,
+    /// Every entry sent since the ears last heard, and each thing one node gave another sealed entries of, with the
+    /// role that takes and when.
+    tapped: Vec<(osis_blob::Wrap, Vec<u8>)>,
+    given: BTreeSet<(usize, usize, Tid, osis_base::Role, Time)>,
     /// Each Fetch out, by its asker's end and id: per blob, how the asker held the unit it
     /// asked it under (`fetched`).
     asks: BTreeMap<(usize, ConnId, u32), BTreeMap<osis_base::BlobId, Option<osis_engine::sync::Holding>>>,
@@ -374,11 +381,15 @@ impl Net {
         *self.between.entry((from, to)).or_default() += bytes.len() as u64;
         let (f, hello) = self.splitters.entry((from, conn)).or_default();
         f.push(bytes);
+        let mut told = Vec::new();
         while let Ok(Some(body)) = f.next_frame() {
             let kind = if std::mem::replace(hello, true) { trace::kind_name(&body) } else { "Hello" };
             let t = self.frames.entry((from, to, kind)).or_default();
             t.0 += 1;
             t.1 += 4 + body.len() as u64;
+            if matches!(kind, "Stream" | "PullReply" | "FetchReply" | "Wanted") {
+                told.push(body.clone());
+            }
             if self.count_fetched && (kind == "Fetch" || kind == "FetchReply") {
                 match osis_proto::Msg::decode(&body) {
                     Ok(osis_proto::Msg::Fetch { id, ids, .. }) => {
@@ -396,6 +407,7 @@ impl Net {
                 }
             }
         }
+        told.iter().for_each(|b| self.tap(from, to, b, store));
         let w = self.written.entry((from, conn)).or_default();
         *w += bytes.len() as u64;
         let total = *w;
@@ -403,6 +415,26 @@ impl Net {
             self.carry(from, conn, to, tc, bytes);
         }
         self.queue.push_back((from, Input::Taken { conn, bytes: total }));
+    }
+
+    /// Keeps the entries message `body` of node `from` gives node `to`, for the ears.
+    fn tap(&mut self, from: usize, to: usize, body: &[u8], store: &Store) {
+        use osis_proto::{Event, Msg};
+        let events = match Msg::decode(body) {
+            Ok(Msg::Stream(s)) => s.events,
+            Ok(Msg::PullReply(r)) => r.events,
+            Ok(Msg::FetchReply { items, .. }) => return self.tapped.extend(items.into_iter().filter_map(|i| i.entry).map(|(b, w, _)| (w, b))),
+            Ok(Msg::Wanted { items, .. }) => return self.tapped.extend(items.into_iter().filter_map(|i| i.entry).map(|(b, w, _)| (w, b))),
+            _ => return,
+        };
+        for (s, e) in events {
+            let Event::Added { blob, wrap, .. } = e else { continue };
+            if let Some(u) = store.unit_named(&s).filter(|u| !wrap.is_open() && u.kind != osis_blob::UnitKind::Log) {
+                let need = if u.kind == osis_blob::UnitKind::Thing { osis_base::Role::Read } else { osis_base::Role::Sync };
+                self.given.insert((from, to, u.tid, need, self.now));
+            }
+            self.tapped.extend(blob.map(|b| (wrap, b)));
+        }
     }
 
     /// `bytes` from `from`'s end `conn` to `to`'s end `tc`, through the faults.
@@ -570,6 +602,9 @@ pub struct World {
     pub id: u32,
     /// The notifications the test expects (`expect`).
     expected: Vec<Expected>,
+    /// What each node could open, and one who is none of them (`heard`), and the commits they know of.
+    pub ears: ear::Ears,
+    known: BTreeSet<osis_base::CommitId>,
     /// Deliveries at the last run's end: the world is still at that quiet while equal.
     quiet_at: Option<u64>,
 }
@@ -646,6 +681,8 @@ impl World {
             tracer: trace::Tracer::from_env().map(Box::new),
             id: next_world(),
             expected: Vec::new(),
+            ears: ear::Ears::new([]),
+            known: BTreeSet::new(),
             quiet_at: None,
         }
     }
@@ -839,6 +876,11 @@ impl World {
 
     /// Node `i` redeems a link of either format for its account (else its node thing).
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
+        // who saw a link's seed has it for good
+        if let osis_blob::Link::Share(l) = link {
+            self.parties();
+            self.ears.acts_as(i, &osis_crypto::KeyActor::from_seed(&l.seed));
+        }
         let n = self.node_mut(i);
         let joiner = n.account.unwrap_or_else(|| n.node.engine().tid());
         let w = n.node.redeem(link, joiner);
@@ -1304,8 +1346,49 @@ impl World {
                 self.pairs_entered();
                 self.must_holds();
                 self.wanted_blobs_in_reach();
+                self.heard();
             });
         }
+    }
+
+    /// An ear for each node that has none yet.
+    fn parties(&mut self) {
+        for i in self.ears.nodes()..self.nodes.len() {
+            let e = self.nodes[i].node.engine();
+            self.ears.joins(e.tid(), e.identity().actor());
+        }
+    }
+
+    /// At quiet, no party opens, holds a key of or was given what the role commits made give it no right to
+    /// (`ear`): of every entry sent by anyone, by every secret it ever had.
+    fn heard(&mut self) {
+        std::mem::take(&mut self.net.tapped).iter().for_each(|(w, b)| self.ears.hears(w, b));
+        let on: Vec<usize> = (0..self.nodes.len()).filter(|i| self.online(*i)).collect();
+        self.parties();
+        for &i in &on {
+            let new: Vec<_> = self.engine(i).commit_ids().into_iter().filter(|c| !self.known.contains(c)).collect();
+            for c in new {
+                if let Some(p) = self.engine(i).package(&c).unwrap() {
+                    let b = osis_commit::CommitBlob::decode(&p.bytes).unwrap();
+                    self.ears.made(&b);
+                    // what one lacks of it another may have
+                    if b.parts.len() == b.header.aspects.len() {
+                        self.known.insert(c);
+                    }
+                }
+            }
+            let (keys, roles) = self.engine(i).all_secrets_held();
+            self.ears.holds(i, &keys, &roles);
+        }
+        let ts = |t: Time| osis_base::Ts::make(t, 0xffff).unwrap();
+        let mut wrong = self.ears.listen();
+        wrong.extend(std::mem::take(&mut self.net.given).into_iter().filter_map(|(from, to, t, need, at)| self.ears.served(from, to, &t, need, ts(at))));
+        let links = self.net.links.iter().map(|((a, _), (b, _))| (*a, *b)).collect();
+        let now = ts(self.now());
+        self.ears.rests(&links, now);
+        let names: Vec<_> = (0..self.nodes.len()).map(|i| (format!("{:?}", self.ears.node(i)), format!("#{i}"))).collect();
+        let said = names.iter().fold(wrong.join("\n"), |s, (t, n)| s.replace(t, n));
+        assert!(wrong.is_empty(), "heard at quiet:\n{said}");
     }
 
     /// From now on, notifications of node `i` of a kind `f` takes are expected: every other one a
@@ -1576,6 +1659,8 @@ impl World {
             tracer: self.tracer.clone(),
             id: next_world(),
             expected: self.expected.clone(),
+            ears: self.ears.clone(),
+            known: self.known.clone(),
             quiet_at: None,
         };
         copy.quiet_at = None;

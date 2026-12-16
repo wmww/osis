@@ -56,6 +56,17 @@ Whole checks run when an engine is dropped, and only where its own work covers t
 
 Do not sample the checks by transaction count: no small test then sees a fault that grows.
 
+## The ears
+`core/engine/tests/it/common/ear.rs`, in the engine's keys `World` and, by path, osis-sync's `World`. One party a node, and one that is nobody.
+- Every party is taken to have every ciphertext made. So a failure "party 2 opens Part(..)" says its secrets open it, not that it was sent it. What it was sent or served by is judged apart (`Ears::served`).
+- The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away.
+- Excuses are the windows of issues/removed-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
+- A world that acts as a party outside its node (a seed seen, a key slipped) says so: `acts_as`, `holds`.
+- After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.
+
+## Opened again
+`common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. A difference names the index or table, the key, and both values. An index no open gives is declared `= session` in its group, with why in its doc. A new field of `Core` does not compile until `Core::standing` places it.
+
 ## Loop guards
 A fixpoint loop ends in an error past a bound computed from its size, in every build (`osis_base::loop_guard::LoopGuard`), naming its last rounds. In the engine that is a fault (`Error::Endless`): a received commit that brings it is set aside, a write that does is refused, one thing's keys wait for the next input. In sync it fails a debug build at once and leaves the loop in a release (`types::restless`).
 

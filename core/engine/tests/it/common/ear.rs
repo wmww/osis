@@ -16,6 +16,9 @@
 //! - **Excused** (`Log::excused`): the windows of issues/removed-party-reads-until-actors-rotate.md, and no
 //!   others, each computed from the log and from who was linked to whom at each quiet.
 
+// osis-sync's World has one too, and each world asks what it needs
+#![allow(dead_code)]
+
 use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid, Ts, Value};
 use osis_blob::Wrap;
 use osis_commit::{CommitBlob, Envelope, Header, Kind};
@@ -124,14 +127,27 @@ pub struct Ears {
 impl Ears {
     /// One party for each node, by its node thing and key actor, and one outsider that is nobody.
     pub fn new<'a>(nodes: impl IntoIterator<Item = (Tid, &'a KeyActor)>) -> Ears {
-        let mut e = Ears::default();
-        for (t, a) in nodes {
-            e.parties.push(Party { node: Some(t), actors: [Actor::PUBLIC, Actor::Thing(t)].into(), ..Party::default() });
-            e.acts_as(e.parties.len() - 1, a);
-        }
-        e.parties.push(Party { actors: [Actor::PUBLIC].into(), ..Party::default() });
-        e.log.parties = e.parties.iter().map(|p| p.actors.clone()).collect();
+        let mut e = Ears { parties: vec![Party { actors: [Actor::PUBLIC].into(), ..Party::default() }], ..Ears::default() };
+        e.log.parties = vec![[Actor::PUBLIC].into()];
+        nodes.into_iter().for_each(|(t, a)| e.joins(t, a));
         e
+    }
+
+    /// One more node: the party after those there, before the outsider.
+    pub fn joins(&mut self, t: Tid, a: &KeyActor) {
+        let n = self.nodes();
+        self.parties.insert(n, Party { node: Some(t), actors: [Actor::PUBLIC, Actor::Thing(t)].into(), ..Party::default() });
+        self.acts_as(n, a);
+    }
+
+    /// How many of its parties are nodes.
+    pub fn nodes(&self) -> usize {
+        self.parties.len() - 1
+    }
+
+    /// The node thing of party `p`, a node.
+    pub fn node(&self, p: usize) -> Tid {
+        self.parties[p].node.expect("a node")
     }
 
     /// Whether party `p` is the node whose node thing is `t`.
@@ -205,6 +221,10 @@ impl Ears {
     /// what it has for the holders of secrets to the rest.
     pub fn made(&mut self, b: &CommitBlob) {
         let (h, id) = (&b.header, b.id());
+        // its lists go by link, which are not here: it says nothing yet
+        if b.parts.iter().any(|p| p.ai >= h.aspects.len()) {
+            return;
+        }
         let after = self.log.quiets.len();
         let new: Vec<usize> = b.parts.iter().map(|p| p.ai).filter(|ai| self.parts.insert((id, *ai))).collect();
         for ai in new.iter().filter(|ai| h.aspects[**ai].ak.as_str() == "created.0") {
@@ -502,12 +522,29 @@ impl Log {
         seen.contains(of)
     }
 
-    /// Pairs of acts whose authors end each other, neither having heard the other.
+    /// Pairs of acts whose authors end each other as admins, by themselves or by an actor they read, neither having
+    /// heard the other.
     fn crossed(&self) -> Vec<(CommitId, CommitId)> {
-        let ends = |a: &Act, b: &Act| a.on == b.on && a.ends.contains(&Actor::Thing(b.by));
+        let ends = |a: &Act, b: &Act, r: &Roster| {
+            let by: BTreeSet<Actor> = [Actor::Thing(b.by)].into();
+            let admin = |r: &Roster| r.role(&by, &a.on, b.ts).is_some_and(|x| x.role == Role::Admin);
+            let mut then = r.clone();
+            then.on.entry(a.on).or_default().retain(|x, _| !a.ends.contains(x));
+            admin(r) && !admin(&then)
+        };
         let mut out = Vec::new();
-        for (i, a) in &self.acts {
-            out.extend(self.acts.iter().filter(|(j, b)| i < j && a.by != b.by && ends(a, b) && ends(b, a) && !self.heard(i, j) && !self.heard(j, i)).map(|(j, _)| (*i, *j)));
+        let acts: Vec<_> = self.acts.iter().filter(|(_, a)| !a.ends.is_empty()).collect();
+        for (n, (i, a)) in acts.iter().enumerate() {
+            for (j, b) in acts.iter().skip(n + 1).filter(|(_, b)| a.on == b.on && a.by != b.by) {
+                if self.heard(i, j) || self.heard(j, i) {
+                    continue;
+                }
+                let first = a.ts.min(b.ts);
+                let before = self.walk_but(&[**i, **j].into(), first, true, |_, _| ());
+                if ends(a, b, &before) && ends(b, a, &before) {
+                    out.push((**i, **j));
+                }
+            }
         }
         out
     }
@@ -518,8 +555,13 @@ impl Log {
     }
 
     /// `replay`, or where not `ends` as if nothing given had ever ended.
-    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, mut each: impl FnMut(Ts, &Roster)) -> Roster {
+    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, each: impl FnMut(Ts, &Roster)) -> Roster {
         let fallen: BTreeSet<CommitId> = side.iter().flat_map(|s| self.crossed().into_iter().filter_map(|(a, b)| if self.acts[&a].by == *s { Some(b) } else { (self.acts[&b].by == *s).then_some(a) })).collect();
+        self.walk_but(&fallen, to, ends, each)
+    }
+
+    /// `walk` of all acts but `fallen`.
+    fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(Ts, &Roster)) -> Roster {
         let mut r = Roster::default();
         for (t, a) in &self.admins {
             r.on.entry(*t).or_default().insert(*a, Given { role: Role::Admin, until: None, may_grant: false, since: None });
