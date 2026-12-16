@@ -21,7 +21,7 @@
 //~mod removal_cost;
 //~mod retention;
 //~mod status;
-//~mod store;
+mod store;
 mod opens;
 //~mod pieces;
 //~mod public;
