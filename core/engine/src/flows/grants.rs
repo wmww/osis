@@ -84,7 +84,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
     if actor == Actor::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
         return Err(Error::Misuse("the public is granted at most read, without may-grant"));
     }
-    let who = tx.core.signer(author)?;
+    let who = tx.core.key_actor_of(author)?;
     let role = tx.core.usable(&target, tx.core.role_now(who, &target));
     let ts = now_ts(tx.core);
     let (old, held, may_grant, author_floor) = match tx.core.timelines().get(&target) {
@@ -279,7 +279,7 @@ struct Lowered {
 }
 
 fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: Option<osis_perm::Frontier>) -> Result<Lowered> {
-    let who = tx.core.signer(author)?;
+    let who = tx.core.key_actor_of(author)?;
     let ts = now_ts(tx.core);
     let tl = tx.core.timelines().get(&target).ok_or(Error::UnknownThing(target))?;
     let grant_of = |a: &Actor| tl.edges_at(None).get(a, &target).copied();
@@ -330,7 +330,7 @@ impl Engine {
     /// trusted, undone after. `None` where its reading gives it admin, or for a self-removal;
     /// `Permission` where trusting it gives none.
     fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: &Option<osis_perm::Frontier>) -> Result<Option<Trusting>> {
-        let who = self.core.signer(author)?;
+        let who = self.core.key_actor_of(author)?;
         let admin = |st: &State| st.usable(&target, st.role_now(who, &target)) == Some(Role::Admin);
         let ts = self.core.peek_ts();
         let old = self.core.timelines().get(&target).and_then(|tl| tl.edges_at(None).get(&d.actor, &target).copied());
@@ -373,7 +373,7 @@ impl Engine {
 
 impl State {
     /// Whom a commit signed as `author` (none: the node thing) acts by: the key actor signing it.
-    pub(crate) fn signer(&self, author: Option<Tid>) -> Result<Actor> {
+    pub(crate) fn key_actor_of(&self, author: Option<Tid>) -> Result<Actor> {
         let s = author.unwrap_or(self.tid());
         let (_, named) = self.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?;
         let key = named.or_else(|| self.created(&s).and_then(|r| r.key_actor()).map(|k| k.id())).unwrap_or(self.id.actor().id());
@@ -443,7 +443,7 @@ impl Engine {
     /// received or not. `then` runs in the same transaction.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, leave: Option<Actor>, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
-        let who = self.core.signer(author)?;
+        let who = self.core.key_actor_of(author)?;
         let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_frontier(&target, actor, Some(grant));
         let (frontier, covers) = match audits {
             true => {
@@ -545,7 +545,7 @@ impl Engine {
     /// the target). Reads the clock up to the next `until` or role commit of the target's and the
     /// actor's components.
     pub fn may_remove(&mut self, target: &Tid, actor: impl Into<Actor>) -> Result<Option<Removal>> {
-        let (actor, who) = (actor.into(), self.core.signer(None)?);
+        let (actor, who) = (actor.into(), self.core.key_actor_of(None)?);
         let _horizon = self.core.bound_to_horizon([*target].into_iter().chain(actor.thing()));
         if crate::apply::validity::self_removal(&self.core, &who, target, &actor, now_ts(&self.core)) {
             return Ok(Some(Removal::SelfRemoval));

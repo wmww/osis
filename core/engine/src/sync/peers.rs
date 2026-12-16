@@ -61,7 +61,7 @@ pub fn key_mark(keys: impl IntoIterator<Item = KeyId>) -> [u8; 32] {
 
 /// Whom a stamp or a delete is signed as.
 #[derive(Clone)]
-pub struct Signer {
+pub struct SignsAs {
     pub by: Arc<Along>,
     pub key: SigningSecret,
 }
@@ -415,14 +415,14 @@ impl Engine {
 
     // ---- stamps and deletes ----
 
-    /// Whether this node writes `t` now, so signs stamps and deletes there (`signer_of`): it moves with its
+    /// Whether this node writes `t` now, so signs stamps and deletes there (`signs_as`): it moves with its
     /// roles, not with the clock.
     pub fn writes(&self, t: &Tid) -> bool {
         self.judged(|st| st.node_role(t) >= Some(Role::Write))
     }
 
     /// The thing and key actor this node signs a stamp or a delete on `t` as, where it writes `t` now.
-    pub fn signer_of(&self, t: &Tid) -> Option<Signer> {
+    pub fn signs_as(&self, t: &Tid) -> Option<SignsAs> {
         self.judged(|st| {
             let me = st.tid();
             if st.node_role(t) < Some(Role::Write) {
@@ -431,7 +431,7 @@ impl Engine {
             let (key, named) = st.key_for(&me)?;
             let ts = crate::flows::ts_at(st.time.now());
             let (things, direct, _) = if *t == me { Default::default() } else { st.timelines().path_now(&me, t, Need::Role(Role::Write), ts)? };
-            Some(Signer { by: Arc::new(Along { author: me, key: named, path: osis_commit::Path { purge: 0, things, direct } }), key: key.clone() })
+            Some(SignsAs { by: Arc::new(Along { author: me, key: named, path: osis_commit::Path { purge: 0, things, direct } }), key: key.clone() })
         })
     }
 

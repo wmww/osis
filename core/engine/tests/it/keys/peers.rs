@@ -149,14 +149,14 @@ fn a_store_takes_content_and_deletes_of_writers_alone() {
     w.sync(5);
     let (t, store) = (w.things["t"], &w.nodes[3].engine);
     let u = osis_blob::Unit::kept(t);
-    let signer = |i: usize| w.nodes[i].engine.signer_of(&t);
-    let writer = signer(1).expect("a writer through A");
+    let signs_as = |i: usize| w.nodes[i].engine.signs_as(&t);
+    let writer = signs_as(1).expect("a writer through A");
     let secret = |i: usize| w.nodes[i].engine.identity().actor().sign().clone();
     let (b, wrap) = (osis_base::BlobId([7; 32]), Wrap::Sealed([1; osis_crypto::WRAP_LEN]));
     let takes = |by: &Along, key: &osis_crypto::SigningSecret| store.stamp_taken(&u, &b, &wrap, &Stamp::sign(key, std::sync::Arc::new(by.clone()), &u.name(), &b, &wrap));
     assert!(takes(&writer.by, &writer.key) && store.deletes(&t, &writer.by, Some(&writer.by)));
     for i in [2, 3, 4] {
-        assert!(signer(i).is_none(), "node {i} signs nothing itself");
+        assert!(signs_as(i).is_none(), "node {i} signs nothing itself");
         let direct = Along { author: w.node(i), key: None, path: osis_commit::Path { things: vec![], ..writer.by.path.clone() } };
         for by in [Along { author: w.node(i), key: None, path: writer.by.path.clone() }, direct] {
             assert!(!takes(&by, &secret(i)), "node {i} stamps as {by:?}");
@@ -178,7 +178,7 @@ fn a_removed_writer_stamps_nothing() {
     w.make(&["A", "t"]);
     w.given(&[("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)]);
     let t = w.things["t"];
-    let by = |w: &World, i: usize| w.nodes[i].engine.signer_of(&t).map(|s| s.by);
+    let by = |w: &World, i: usize| w.nodes[i].engine.signs_as(&t).map(|s| s.by);
     assert!(by(&w, 2).is_none() && by(&w, 3).is_none(), "no writer");
     let one = by(&w, 1).expect("a writer through A");
     let store = |w: &World| (w.nodes[3].engine.stamps(&t, &one), w.nodes[3].engine.deletes(&t, &one, Some(&one)));
@@ -201,7 +201,7 @@ fn a_side_deletes_only_what_its_writers_stamped() {
         w.removes(by, "t", writer);
         w.removes(by, "t", other);
     }
-    let by: Vec<_> = (0..4).map(|i| w.nodes[i].engine.signer_of(&t).map(|s| s.by)).collect();
+    let by: Vec<_> = (0..4).map(|i| w.nodes[i].engine.signs_as(&t).map(|s| s.by)).collect();
     w.note();
     w.sync(4);
     let (zero, one) = (by[0].clone().expect("an admin"), by[1].clone().expect("an admin"));
@@ -384,7 +384,7 @@ fn a_store_that_tried_not_every_side_takes_no_delete_for_them() {
             w.removes(0, m, "#1");
             w.removes(1, m, "#0");
         }
-        let by: Vec<_> = [2, 3].map(|i| w.nodes[i].engine.signer_of(&w.things["t"]).expect("a writer").by).into();
+        let by: Vec<_> = [2, 3].map(|i| w.nodes[i].engine.signs_as(&w.things["t"]).expect("a writer").by).into();
         w.note();
         w.sync(4);
         let (t, e) = (w.things["t"], &w.nodes[4].engine);
@@ -394,7 +394,7 @@ fn a_store_that_tried_not_every_side_takes_no_delete_for_them() {
     }
 }
 
-// spec/permissions.md §1.7, §2 Signed proof: sync on an actor is sync on what the actor has a role on, whether or not
+// spec/permissions.md §1.7, spec/sync-opens.md §2 Signed proof: sync on an actor is sync on what the actor has a role on, whether or not
 // its grant may be granted on; and no more once it is removed.
 #[test]
 fn sync_that_may_grant_goes_along_a_signed_path() {

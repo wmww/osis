@@ -241,7 +241,7 @@ impl Engine {
         let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.keep).collect();
         adders.remove(&d.actor);
         // a stranger may have granted this node itself
-        adders.remove(&self.core.signer(None)?);
+        adders.remove(&self.core.key_actor_of(None)?);
         let others: Vec<Actor> = adders.into_iter().collect();
         self.remove_signed_then(None, k, &d, &others, move |tx| let_seeds_go(tx, &keeps))
     }

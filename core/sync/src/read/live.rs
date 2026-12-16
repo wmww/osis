@@ -153,7 +153,7 @@ impl Live<'_, '_> {
         if !s.is_kept() || wrap.is_open() || !self.cx.engine.writes(&s.tid) {
             return None;
         }
-        let w = self.cx.engine.signer_of(&s.tid)?;
+        let w = self.cx.engine.signs_as(&s.tid)?;
         Some(Stamp::sign(&w.key, w.by, &s.name(), b, wrap))
     }
 
@@ -405,7 +405,7 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.wrap_for(s, &e.blob, &e.wrap)
     }
     fn stamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        let (Some(e), Some(w)) = (self.cx.store.entry(s, b)?, self.cx.engine.signer_of(&s.tid)) else { return Ok(()) };
+        let (Some(e), Some(w)) = (self.cx.store.entry(s, b)?, self.cx.engine.signs_as(&s.tid)) else { return Ok(()) };
         self.cx.store.set_stamp(s, b, Stamp::sign(&w.key, w.by, &s.name(), b, &e.wrap))
     }
     fn own_tombstones(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
@@ -548,7 +548,7 @@ impl Ground for Live<'_, '_> {
         Ok(())
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>> {
-        let Some(w) = self.cx.engine.signer_of(&s.tid) else { return Ok(None) };
+        let Some(w) = self.cx.engine.signs_as(&s.tid) else { return Ok(None) };
         let Some((x, to)) = self.sessions.get_mut(conn).and_then(|x| x.binding().map(|b| b.said(!x.dialer)).map(|to| (x, to))) else { return Ok(None) };
         let item = DeleteItem::sign(&w.key, (*w.by).clone(), &s.name(), &to, *b, salt);
         Ok(Some(x.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))

@@ -13,7 +13,7 @@ use osis_proto::Code;
 
 /// A Delete of `b` under `s` as node `by` signs it now, if it writes the thing.
 fn item(w: &mut World, by: usize, s: &Unit, b: BlobId) -> Option<DeleteItem> {
-    let k = w.engine(by).signer_of(&s.tid)?;
+    let k = w.engine(by).signs_as(&s.tid)?;
     Some(DeleteItem::sign(&k.key, (*k.by).clone(), &s.name(), &[0; 32], b, None))
 }
 

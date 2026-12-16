@@ -66,7 +66,7 @@ impl State {
 
     /// The actors whose grants count for a peer that proved `p` in reading `r`, each with the most it gets by one
     /// (spec/sync-opens.md §3): those it proved, each actor the roster held here of which gives one of them read,
-    /// and, at sync alone, what it stated a path of sync grants to.
+    /// and, at sync and no more, what it stated a path of sync grants to.
     ///
     /// Invariant: who counts as an actor of read reads what that actor reads, so serving it as that actor gives
     /// it no more than it can open here; and a key of an actor changing takes nothing from a peer it is boxed to.

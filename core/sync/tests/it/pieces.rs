@@ -242,7 +242,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let (key, bytes) = osis_blob::frame(&p, &pt, rng).unwrap();
     let framed = osis_blob::blob_id(&bytes);
     let wrap = osis_sync::types::Wrap::Sealed(osis_crypto::wrap(&secret, &framed, &key, order).unwrap());
-    let w0 = e.signer_of(&t).expect("a writer");
+    let w0 = e.signs_as(&t).expect("a writer");
     let stamp = osis_blob::Stamp::sign(&w0.key, w0.by, &s.name(), &framed, &wrap);
     let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), own: false, class: osis_blob::Class::Durable, expires: None };
     w.flush();
