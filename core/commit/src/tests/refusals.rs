@@ -10,7 +10,7 @@ use crate::tests::{Fitted, SESSION, header_value, sample_header, t, ts};
 use crate::*;
 use osis_base::DecodeError::{IntOutOfRange, Shape};
 use osis_base::cbor::Item;
-use osis_base::format::{CHUNK_THRESHOLD, MAX_AUTHOR_ITEMS, MAX_CHAIN_DEPTH, MAX_PATH_THINGS};
+use osis_base::format::{CHUNK_THRESHOLD, MAX_AUTHOR_ITEMS, MAX_CHAIN_DEPTH, MAX_PATH_THINGS, TID_LEN};
 use osis_base::{Ak, CommitId, Link, Tid, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
@@ -263,6 +263,12 @@ fn header_fields() {
         assert_eq!(linked(&groups(tids)), Err(Malformed("aspect groups not sorted and distinct")));
     }
     assert_eq!(linked(&[groups([3, 4]), vec![0]].concat()), Err(Cbor(osis_base::DecodeError::Trailing)));
+    // a derivation list too long is refused by its count, before it is read to where it is cut
+    let mut h = sample_header();
+    h.epochs[0].1.chain = tids(MAX_CHAIN_DEPTH + 1);
+    let b = h.list_bytes(ListField::Aspects).unwrap();
+    let at = b.windows(TID_LEN).position(|w| w == t(110).as_bytes()).unwrap();
+    assert_eq!(linked(&b[..at]), Err(EPOCH_LIST));
     let mut b = encode(&Value::Map([(int(0), Value::Set([bytes(32), Value::Bytes(vec![8; 32])].into()))].into()));
     assert_eq!(frontier_ids(&b).unwrap().len(), 2);
     let at = b.len() - 68;

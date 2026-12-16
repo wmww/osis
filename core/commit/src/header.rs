@@ -175,7 +175,12 @@ impl WriteEpoch {
             return Err(Error::Malformed("write epoch arity"));
         }
         let epoch = Epoch::new(r.uint()?, r.fixed::<32>()?).map_err(|_| Error::Malformed("write epoch n"))?;
-        let chain = (0..r.array()?).map(|_| read_tid(r)).collect::<Result<Vec<_>, _>>()?;
+        // by its count, before any is read: a linked list's bytes may be one chunk repeated
+        let k = r.array()?;
+        if k > osis_base::format::MAX_CHAIN_DEPTH {
+            return Err(Error::Malformed("write epoch derivation list"));
+        }
+        let chain = (0..k).map(|_| read_tid(r)).collect::<Result<Vec<_>, _>>()?;
         let e = WriteEpoch { epoch, chain };
         e.check(t, role)?;
         Ok(e)
