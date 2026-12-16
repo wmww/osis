@@ -52,7 +52,7 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
     - A snapshot stamped no later and covered by another goes the same way.
     - Of covered-equal snapshots the higher commit ID goes (§1).
   - **A snapshot turning invalid**: as §1; a node that may write the aspect and still holds a valid ephemeral part of it also writes a snapshot of the aspect from its state and logs it (a new commit, which a peer's delete tombstone on the old entries, spec/sync-store.md §6, does not stop).
-  - A snapshot's `Frontiers` stop below a body of a session that is invalid or missing at the writer (spec/crdt.md §8), so that session's later bodies are not covered until it is valid and held there.
+  - A snapshot's `Frontiers` stop below a body of a session that is invalid or missing at the writer (spec/crdt.md §8), so a later body of that session is not covered at a node that never received it until that body is valid and held at the writer of a later snapshot (spec/history.md §5 Never received). A held body is covered by the join alone.
   - **New sessions**: a node one of whose session-form writes under its current sessions turns invalid begins new sessions (spec/crdt.md §2.1) for what it writes from then on.
   - **Deleting at a peer that keeps S in a blind store**: a writer of S deletes the entries of a dropped commit at such a peer (spec/sync-store.md §6 Delete) once an entry of a snapshot covering it is held there. One dropped for no coverer (expired, its things freed) goes at once.
     - At a peer full for S a covering snapshot it lacks counts as held there (spec/sync-judgement.md §4 Deletes).
