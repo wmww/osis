@@ -103,6 +103,13 @@ impl Engine {
         Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
+    /// The roles secret of the key this node writes `t` under, by which it seals the path it states
+    /// (tests).
+    #[doc(hidden)]
+    pub fn path_secret(&self, t: &Tid) -> Option<osis_crypto::Secret32> {
+        self.core.write_key(t).map(|k| k.1.roles_secret())
+    }
+
     /// Whether key `k` of `t` is held.
     #[doc(hidden)]
     pub fn opens(&self, t: &Tid, k: &osis_base::KeyId) -> bool {

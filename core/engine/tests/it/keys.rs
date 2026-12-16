@@ -24,6 +24,7 @@ mod finalize;
 mod links;
 mod peers;
 mod sides;
+mod stated;
 mod withheld;
 
 /// A commit's parts on the keys of a thing, and what each eavesdropper found of them.
