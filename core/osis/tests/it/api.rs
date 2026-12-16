@@ -388,7 +388,7 @@ fn tree_in_one_commit() {
         w.at(t, untyped("t:x.0")).set(&Value::Int(i as i64)).unwrap();
     }
     w.commit().unwrap().unwrap();
-    // b reads x, and so y and z by derived epochs, and holds them: content of a thing outside the
+    // b reads x, and so y and z by derived keys, and holds them: content of a thing outside the
     // node closure waits (spec/commits.md §4 Outside the node closure)
     deliver(&b, &a);
     a.grant(x, b.author(), Role::Read, Default::default()).unwrap();

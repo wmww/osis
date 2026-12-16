@@ -67,11 +67,11 @@ fn an_ended_link_is_not_redeemed() {
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }
 
-// spec/links.md §2 (Redeem: the join waits for K's history, then seals K's secrets to the
-// redeemer): accounts 1 and 2 join K0 by node 0's link, account 0 joins K1 by node 1's link; node
+// spec/links.md §2 (Redeem: the join carries a box of K's key to
+// the joiner): accounts 1 and 2 join K0 by node 0's link, account 0 joins K1 by node 1's link; node
 // 2 then redeems node 1's link. Node 2 already shares a stream with node 1, so K1 joins it
-// mid-stream and L's grant (roster) arrives before K1's keyset (fetched last: wrapped under the
-// epoch it supersedes); the join waits for the keyset, never fails for want of it.
+// mid-stream and L's grant (roster) arrives before K1's keys;
+// the join waits for them, never fails for want of them.
 #[test]
 fn a_third_redeemer_sharing_another_link_joins() {
     let mut w = three_nodes();
@@ -235,7 +235,7 @@ fn keyset_refused() -> (World, ShareLink, osis_base::Time) {
 }
 
 // spec/links.md §2 (Redeem): the join is written once K's keys are here; until then the redeem waits with
-// the node open (a refused join would close it at every step). Once the keyset comes (started again, the node fetches it anew) the redeem
+// the node open (a refused join would close it at every step). Once they come (started again, the node fetches them anew) the redeem
 // joins, within the follow time.
 #[test]
 fn a_redeem_whose_keyset_has_not_come_waits_and_joins_once_it_does() {
@@ -252,8 +252,8 @@ fn a_redeem_whose_keyset_has_not_come_waits_and_joins_once_it_does() {
 }
 
 // spec/links.md §2 (A redeemer not joined: only it stops at its node's follow time): a redeem
-// whose keyset never comes ends at its follow time (fails with `Engine::redeemable` blind to the
-// keyset: the redeem tries the join, is refused, and waits for good on what it read).
+// of a K whose keys never come ends at its follow time (fails with `Engine::redeemable` blind to
+// them: the redeem tries the join, is refused, and waits for good on what it read).
 #[test]
 fn a_redeem_whose_keyset_never_comes_ends_at_its_follow_time() {
     let (mut w, link, start) = keyset_refused();
@@ -447,7 +447,7 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account() {
 }
 
 // spec/sync-streams.md §4 (Fill order: an entry opening with a section it cannot open, holding a
-// part that counts missing, opens again as that part's thing's read secrets gain an epoch),
+// part that counts missing, opens again as that part's thing gains a key),
 // spec/links.md §2 (Redeem: wait for K's grant on the target): accounts 1 and 2 join node
 // 0's link, so node 0 holds account 1's creation commit from a certificate copy (its keys only)
 // and shares K0 with two sources (its pulls fetch every body, none inline). Node 0 then redeems
@@ -609,11 +609,9 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
 }
 
 // spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §12 (Lost): the
-// flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
+// flipped race's winner, which dropped K's keys and units, its grant void, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
-// reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only
-// once its grant stands: it reads the finalization's readable excerpt (spec/sync-judgement.md §2
-// Certificate blobs).
+// reads K again (`race_flipped`).
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     let (mut w, link, a1, a2) = race_flipped();
@@ -632,9 +630,8 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
 }
 
-// spec/links.md §1 (Single use), spec/sync-opens.md §6, spec/sync-judgement.md §2 (Certificate
-// blobs): the flipped race's loser holds the finalization that drops its join (`race_flipped`),
-// which lies under an epoch it lacks: it reads its readable excerpt.
+// spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser holds
+// the finalization that drops its join (`race_flipped`).
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();

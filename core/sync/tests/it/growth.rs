@@ -1194,9 +1194,8 @@ fn same_frames_per_make((n, (fp, _)): (&Frames, (u64, u64)), (n10, (fp10, after1
 // covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
 // A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
 // its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's
-// certificates (spec/sync-judgement.md §2 Logging certificates), which nothing makes again. A stub's
-// role entries (the other node's node thing), which the node cannot open, are kept as bytes and
-// left out.
+// certificates (spec/sync-judgement.md §2 Logging certificates), which nothing makes again. The log of
+// the other node's node thing is left out.
 #[test]
 fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
     let mut w = World::paired();
@@ -1281,7 +1280,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
 }
 
 // notes/test-scale.md Scale; notes/thing-cost.md, Over real sync.
-// What a make with derived epochs, a 1-byte change and a make with random epochs cost per make over real sync
+// What a derived make, a 1-byte change and a boxed make cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]
 #[ignore = "by hand: prints notes/thing-cost.md's Over real sync table (three worlds)"]

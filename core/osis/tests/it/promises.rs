@@ -479,7 +479,7 @@ fn a_grant_raced_by_a_rotation_reads_once_resealed() {
     w.quiet();
     w.online(1, false);
     w.remove(1, t, 3).unwrap();
-    // stranded at node 1's epoch until re-sealed
+    // stranded at node 1's key until re-sealed
     w.expect(2, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
     w.share(0, t, 2, Role::Read).unwrap();
     w.quiet();
@@ -1174,8 +1174,7 @@ fn a_writer_removed_and_granted_write_twice_keeps_syncing() {
 
 // promise: convergence
 // An admin lowered to sync is granted admin again while it still waits out its lost-access
-// pass, the sync epoch rotated by a writer's removal meanwhile: its source serves it the next
-// sync key by its older sync proof beside its outdated read proof, so it reads what the admin
+// pass, the key rotated by a writer's removal meanwhile: it reads what the admin
 // wrote meanwhile (seed 44, shrunk).
 #[test]
 fn a_node_lowered_to_sync_and_granted_again_within_its_wait_reads() {
@@ -1311,7 +1310,7 @@ fn a_blind_store_learns_neither_roster_nor_content() {
 // promise: closure-decides-sync
 // Node 1 is granted read on t and told nothing: it holds nothing of t. Redeeming a locator, its
 // strong holds t, which it then reads and syncs; dropping that strong, still granted, it holds
-// nothing of t again. Node 2 holds a strong to t with no role: it holds t as a stub, reading nothing.
+// nothing of t again. Node 2 holds a strong to t with no role: it reads nothing.
 #[test]
 fn a_strong_decides_what_syncs_and_a_role_only_how() {
     let mut w = World::new(28, 3);

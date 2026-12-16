@@ -65,10 +65,8 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // side's dial stays. Where both dial at once, one connection closes with a filter generation
 // unanswered on it.
 //
-// spec/sync-opens.md §5 (Held-set log: how a node may name a unit moves only by its sync set
-// and the sharing points covering it): time passing between meetings re-derives no unit's
-// naming (its covering and stub covering read the clock only up to the next `until` they depend
-// on).
+// spec/sync-opens.md §5 (Held-set log: one entry per unit, at the latest change of how it may be
+// named): time passing between meetings re-derives no unit's naming.
 //
 // spec/sync.md §2 (Work in proportion to change: Each event re-judges only what it touches): the
 // same reconnects judge nothing of a member again: no stranding (S's sources are read only where

@@ -481,7 +481,7 @@ fn a_purge_strips_a_part_dropped_as_covered_from_its_blobs() {
 #[test]
 fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
     let (mut w, t, c, _) = replaced_beside_a_kept_part();
-    // t's epochs derive from the account's: its unit is the account's
+    // t's key derives from the account's: its unit is the account's
     let a = w.node(0).account.unwrap();
     let s = Unit::thing(a);
     let n = w.pair(0);
@@ -657,7 +657,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
 
 // spec/sync-judgement.md §1 (Bodies: a section a node cannot open goes into its
 // fresh encryption only where every held blob of the commit carries it), §3 (Per blob):
-// `Engine::held_sections`. Node 0's commit writes A, B and C, each with random epochs;
+// `Engine::held_sections`. Node 0's commit writes A, B and C, each boxed;
 // node 1 writes A and C, node 2 B and C, node 3 C alone, each cut off from the others. Node 1
 // purges A's part and node 2 B's: each rewrites the blob without its own, the other's section
 // copied as it came. Node 3, opening neither, opens both rewrites, then holds the bytes of the
@@ -747,7 +747,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
     });
     w.set_value(1, t, "v1");
     w.run();
-    // t's epochs derive from the account's: its unit is the account's
+    // t's key derives from the account's: its unit is the account's
     let s = Unit::thing(d);
     assert!(!w.engine(2).holds_commit(&c), "node 2 is cut off");
     w.heal();

@@ -1,6 +1,5 @@
 //! A first sync of many units (spec/sync-streams.md §4 Costs, Joining; spec/sync.md §2): node 0
-//! makes a root with `n` members (each minted with the root as admin, then given random
-//! epochs), node 1's account keeps the root in a blind store; node 2's account is granted read on the root and
+//! makes a root with `n` members (each minted with the root as admin, then boxed), node 1's account keeps the root in a blind store; node 2's account is granted read on the root and
 //! syncs the closure for the first time. Counted at n and 5n members, never timed.
 
 use crate::harness::Step::*;
@@ -15,7 +14,7 @@ const N: usize = 1;
 /// The larger size: growth shows at any size past n, and each member adds to the run.
 const LARGE: usize = 5 * N;
 
-/// Node 0 has made thing 0 (the root) and `n` members minted with it as admin, each with random epochs, node 1 keeps
+/// Node 0 has made thing 0 (the root) and `n` members minted with it as admin, each boxed, node 1 keeps
 /// the root unread, quiet (built on the world of `N` members).
 fn closure(n: usize) -> World {
     fixture(&format!("first closure {n}"), || {
@@ -149,11 +148,8 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 // spec/sync-streams.md §4 (Bodies: only blob IDs its store lacks are fetched; an entry whose
 // blob's bytes it holds under another unit is taken with them; a blob counts as asked while a
 // fetch of it from some source is unanswered): a blob a node keeps, carried under several units
-// (a certificate copy of the root's roles under every member's), is fetched once per holding,
-// whatever the number of units announcing it. Once per holding, as spec/sync-judgement.md §6
-// (Read and unread move: a stub raised to read pulls S anew) has it: the reader follows its grant
-// signal as the root's stub first, and what the stub's sources showed goes with that member, so
-// a record blob it fetched and dropped as a stub it may fetch again as a reader. A blob the node
+// (a record blob, say), is fetched once per holding,
+// whatever the number of units announcing it. A blob the node
 // drops is fetched again where another unit announces it after the drop (its store lacks it; a
 // copy counts only while held, spec/sync-judgement.md §2 Logging certificates): what the minting node fetches back and
 // drops is the next tests' and `a_new_reader_logs_no_copy_of_what_its_source_holds_*`.

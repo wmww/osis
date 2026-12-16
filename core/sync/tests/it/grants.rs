@@ -96,7 +96,7 @@ fn debug_dumps_name_units_commits_and_rounds() {
 
 // spec/sync-set.md §1, §2: a node paired to an account enters the account's profile, though the
 // secrets its account's boxes give read the profile as derived from the account until the
-// profile's keyset arrives: it holds the profile and syncs its unit, across a restart.
+// profile's key records arrive: it holds the profile and syncs its unit, across a restart.
 #[test]
 fn a_paired_node_enters_the_profile() {
     let mut w = crate::harness::siblings();

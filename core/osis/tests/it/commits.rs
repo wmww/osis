@@ -261,8 +261,8 @@ fn changes_on_as_many_things() {
     // per kind summed over the three steps: which step does some work depends on size, not on a
     // per-step cost. The things are minted in four commits of n / 4 (at the floor 500 each), each
     // listing them in home: which make passes home's compaction trigger (a snapshot of its
-    // holds.0, whose apply derives each listed thing's epochs at b) depends on the size, the
-    // epochs derived once per thing either way, and a superlinear step still shows in the sum.
+    // holds.0, whose apply derives each listed thing's key at b) depends on the size, the
+    // keys derived once per thing either way, and a superlinear step still shows in the sum.
     let total = |w: std::collections::BTreeMap<String, u64>| {
         let mut t = std::collections::BTreeMap::<String, u64>::new();
         for (k, n) in w {

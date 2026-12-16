@@ -1,5 +1,5 @@
 # Rows stay after a node releases everything
-> Summary: After a node releases everything, osis-sync's storage tests still find a few rows that a fresh node lacks, where the node was told of a grant by a locator, held a thing with derived epochs, or erased a retained copy.
+> Summary: After a node releases everything, osis-sync's storage tests still find a few rows that a fresh node lacks, where the node was told of a grant by a locator, held a derived thing, or erased a retained copy.
 > Priority: normal
 > Tags: sync, engine, tests
 

@@ -162,8 +162,7 @@ fn a_stranger_redeeming_a_locator_of_a_public_actor_reads_what_it_holds() {
 }
 
 // spec/sync-opens.md §3, spec/keys.md §7 (Roles secrets): X rotates after the public's
-// grant, so the grant's commit is wrapped under an epoch older than the current one. A stranger redeeming a locator of X opens it by the roles secrets the history of the
-// box's epoch carries, holding no role yet, and reads X.
+// grant. A stranger redeeming a locator of X, holding no role but the public's, reads X.
 #[test]
 fn a_stranger_redeems_a_locator_after_a_rotation() {
     let mut w = two_nodes();
@@ -248,9 +247,9 @@ fn the_publics_removal_ends_what_it_alone_gave() {
     assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
 }
 
-// spec/keys.md §12 (Lost), spec/permissions.md §1.2: U, read by node 1's account, strongs P, which the
+// spec/keys.md §12 (Lost), spec/permissions.md §1.1: U, read by node 1's account, strongs P, which the
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
-// grant's epoch, and what is written since.
+// grant, and what is written since.
 #[test]
 fn the_public_granted_again_is_read_again() {
     let mut w = crate::harness::contacts();

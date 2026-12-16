@@ -71,7 +71,7 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
 - **A gone write has no effect on any read** (crdt §4.7), with leftovers, death only by writes lasting as long, and the older value reading again (Failed 1).
 - **`Facts`**: who may purge is baked per delta, and an author must be able to purge its compacted writes.
 - **Dating by the deaths of writes, kept while live, keep bounds per delta**: vision's "a time after the value is replaced" (Failed 4).
-- **One rule for a drop whose reason falls**, and **pending as a cache of what carriers would bring** (notes/pending.md, modelled there). Most reasons a part waits are keys' (evidence, epochs).
+- **One rule for a drop whose reason falls**, and **pending as a cache of what carriers would bring** (notes/pending.md, modelled there). Most reasons a part waits are missing evidence.
 - **Undo's rule** (Failed 5) and **lasting headers** (the audit trail's cost, only under keep-forever).
 
 ## Ideas that failed

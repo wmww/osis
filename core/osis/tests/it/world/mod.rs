@@ -777,8 +777,7 @@ impl World {
 
     /// What node `i` holds, for tracing a seed by hand: each held commit (`Engine::describe_commit`),
     /// each pending one with its reason, and per thing of the log whether it is pending on a fork
-    /// there, how each unit of it stands (`internals::unit_status`), and each epoch of each role
-    /// it knows: established, current, its secret held for its role, for reading only, or not.
+    /// there, how each unit of it stands (`internals::unit_status`), and its keys.
     pub fn dump(&self, i: usize) -> String {
         use std::fmt::Write;
         let things: Vec<Tid> = self.log.things.iter().map(|(t, _)| *t).collect();
@@ -894,7 +893,7 @@ impl World {
         self.replaced(i, t, k, before, true);
         let fork = self.log.forks.get(&t).copied();
         // a write on a side (a party's, or a node's put on one) is read on that side alone; one
-        // by a node on no side yet may be under an epoch both sides share
+        // by a node on no side yet may be under a key both sides share
         if let Some(side) = self.log.sides.get(&t).and_then(|s| s.get(&i)) {
             self.log.fork_writes.insert((t, k, v), *side);
         }

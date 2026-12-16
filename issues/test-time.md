@@ -11,7 +11,7 @@ The gate is CPU-bound: the machine is busy throughout, so only less work shorten
 3. **Work that grows past the change** (issues/derived-state-recomputed.md): read judges every role body again as keys move, and `date_due` is a fifth of a random rotation history.
 4. **Debug checks that cost what is held**: `checked_verdicts` and `check_seals` at every drop. Check what a transaction touched.
 5. A sender's package list in the engine's histories is rebuilt at each move (not measured since).
-6. **Our own allocations**: `Value` trees for epochs and schema reads, fragment clones, a formatted string per derived key.
+6. **Our own allocations**: `Value` trees for schema reads, fragment clones, a formatted string per derived key.
 7. **Each CLI call opens the store** and judges everything held (issues/start-cost-grows-with-held.md), so a test of k calls is square in k.
 8. **Fixed-seed samples among default tests** (`engine::pages` `seq_placement_differential_*`) and properties whose planted faults the default tests catch: keep a hand-written test for what they alone catch, and delete them. Costliest properties: roles-model's two large families, the world driver, `forks::a_store_serves_every_side_of_a_fork_plain`.
 

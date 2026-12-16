@@ -16,7 +16,7 @@ Fix: charge a record to who pays for it, so that one sharing nothing competes on
 - A row for every id a source lists, made up or not.
 - A row for every name a record's peer asks for or names a log by, made up or not; the actor names its signed proofs claim, in memory.
 - A share of a relay's rate per connection: opening more takes more of it.
-- Unbacked epochs, carried in honest history adds.
+- Keys that never counted but that a held write names, carried in honest history entries.
 - Role commits no pass applies, held whole.
 
 ## A removed admin's backdated role commits

@@ -18,7 +18,7 @@ pub struct UnitName(pub [u8; UNIT_NAME_LEN]);
 /// Which unit of a thing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UnitKind {
-    /// The thing's own entries: held by its readers and its stubs.
+    /// The thing's own entries: held by its readers.
     Thing,
     /// The thing's readable closure as one bag: held by its blind stores.
     Kept,

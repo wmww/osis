@@ -49,8 +49,8 @@ pub enum Step {
 pub const HELD: [u64; 9] = [43, 42, 20, 48, 19, 52, 39, 41, 44];
 
 /// Whether a history ends with `World::removed_never_held`. Interim
-/// (issues/removed-holds-what-never-held-lacks.md): off, a removed node is still served its
-/// thing's stub.
+/// (issues/removed-holds-what-never-held-lacks.md): off, a removed node still holds
+/// some of its thing's role commits.
 pub const NEVER_HELD: bool = false;
 
 /// Whether the driver gives admin beside the minting one, forks things (`Step::Fork`) and

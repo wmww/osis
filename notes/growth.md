@@ -40,4 +40,3 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 - **Notifications**: a bounded number per kind and hour, kept 30 days.
 - **Expired and purged parts**: a row of about 33 B each, until a snapshot covers them and the commit is forgotten.
 - **A superseded body at a blind store** stays until somebody with the purge right holds a snapshot covering it.
-- **Claim blocks and boxes** go with their commits once an admin's snapshot covers them and `ROLE_KEEP` has passed, except those of epochs still current or named by a held write.

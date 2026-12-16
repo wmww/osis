@@ -568,7 +568,7 @@ impl Store {
             }
             g.mem.syncs.wrote_added(s, true, true);
             // its class moved: what its sources showed it was shown under the old one (raised,
-            // what it refused kept in a blind store or was not shown as a stub they show no more), so S is
+            // what it refused kept in a blind store they show no more), so S is
             // pulled anew (`anew_feed`)
             if class_moved(was.as_ref(), now.as_ref()) {
                 g.mem.anew.wrote_added(s, true, true);

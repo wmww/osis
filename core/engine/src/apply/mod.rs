@@ -1722,8 +1722,7 @@ impl Engine {
     }
 
     /// The acts that run outside a transaction, at each writer step's end (`Engine::step_end`):
-    /// loose records something now awaits are learned (`promote_loose`), refused boxes read again
-    /// where the reading-only caps have room, and the stored copies whose pend verdict moved
+    /// loose records something now awaits are learned (`promote_loose`), and the stored copies whose pend verdict moved
     /// since the last transaction's end (`pend::due`: an end's drops, the clock, a follow) or
     /// whose slot came to lack nothing, its walk taken on from the held blobs it lacked
     /// (`walks::due`, `walks::round`), judged again, role commits first, until none applies. What moved inside a transaction

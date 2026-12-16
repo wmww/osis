@@ -31,7 +31,6 @@ Restarts and failures:
 Other:
 - A thing synced again after its release reads what a node syncing it for the first time reads, its forks' sides included.
 - A node keeping a thing in a blind store logs a removal before the content announced after it.
-- A node at sync only sends stranded reports and re-seals with no keyset it does not follow.
 - A superseded ephemeral part whose superseder is purged; a dead expiring write covered before its expiry.
 - A record whose creation is invalid at a sweep and valid again later.
 - A refreshed ephemeral value read through a node whose clock is behind.

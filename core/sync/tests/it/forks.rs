@@ -89,7 +89,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     w.run();
     assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's removal of b");
     let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
-    // c's log of x lost: logged afresh under a's epoch
+    // c's log of x lost: logged afresh under a's key
     let mut st = w.store(2).clone();
     for e in entries(&mut w) {
         st.unlog_entry(&s, &e.blob).unwrap();

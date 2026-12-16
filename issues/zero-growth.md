@@ -15,9 +15,6 @@ Each leaves a tombstone, so making and releasing things grows the account's `hol
 ## Sequences
 A deleted element leaves a record of a few bytes, since later elements take their place from it (spec/crdt.md §4.2). Tess left this open, low: ending it needs positions that lean on nothing, at a cost in bytes and interleaving, and a goal that allows a few bytes per deleted element would settle it.
 
-## Keys
-Each rotation leaves a tombstone per box it removes (40 B) and per keyset (50 B per role). They name the commit that wrote the record, which judgements read. Possible: a reset of the field by a rotator once every holder has passed it.
-
 ## Also
 - A purge request stays for good, though one naming deltas by commit reaches nothing once each of them is past its `expires`. Proposed: forget it then, where the node held their headers as it applied (a node without them cannot tell). Not modelled.
 - A removal's list outlives the commits it names (issues/removal-list-cost.md).

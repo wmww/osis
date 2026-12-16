@@ -1212,7 +1212,7 @@ fn a_ground_move_allows_one_more() {
     assert_eq!(w.logs(S, cid(1)), 3);
 }
 
-// spec/sync-judgement.md §5 (fresh encryption) (deposit-storm): logged again as a fresh blob ID
+// spec/sync-judgement.md §5 (fresh encryption): logged again as a fresh blob ID
 // under that unit alone, never the deleted one and never one logged under another unit
 // (HN_fresh). spec/sync-judgement.md §4 (own store): the first logging is of a held blob
 // verbatim where one is (not fresh).
@@ -1409,8 +1409,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
 }
 
 // spec/sync-judgement.md §3 (Per blob: as spare; one carrying a part counting as never received
-// here loses to none), §4 (Dropped bodies): a fetched entry that did not open (a stub holding no
-// sync secret keeps its role entries unopened) stays beside the held entry it would lose to
+// here loses to none), §4 (Dropped bodies): a fetched entry that did not open stays beside the held entry it would lose to
 // while its part counts missing, so the fetch that brought it is not followed by a drop and a
 // fetch again (a removed sync holder fetched and dropped its removal's entry without end). Once
 // the part no longer counts missing it leaves as spare, its tombstone kept and nothing fetched.
@@ -1489,8 +1488,8 @@ fn missing_body_held_here_is_taken_again() {
 
 // spec/sync-judgement.md §4 (The log: an entry under another wrap leaves once the body is logged
 // again): a peer's entry of a body under a wrap that is no wrap for S here is no log of it. Where
-// the node may log the body it is logged afresh and the entry leaves; where it may not (a pending
-// rotation's epoch: it opened the body under none it may pass on), the entry stays; beside
+// the node may log the body it is logged afresh and the entry leaves; where it may not (it
+// opened the body under no key it may pass it on by), the entry stays; beside
 // another entry standing as the log, it leaves.
 #[test]
 fn an_entry_under_another_wrap_leaves_once_the_body_is_logged_again() {
@@ -2566,7 +2565,7 @@ fn starts(n: usize) -> Vec<Start> {
 // (Logging certificates), spec/sync-set.md §3: a start judges what left the sync set by the
 // whole set; a node logs what S must hold while it runs; no per-session growth (notes/growth.md).
 // A start after a session finds nothing owed. A body a node could not wrap for S when
-// first judged (no read epoch of S's thing held yet: a contact's profile read through a redeemed
+// first judged (no key of S's thing held yet: a contact's profile read through a redeemed
 // link) is logged in the session once it can, so a first start logs no body or certificate blob
 // the session left unlogged; it commits the same at n and 10n things shared with a reader and a
 // node keeping them in a blind store; a start with nothing new after it commits nothing.

@@ -335,7 +335,7 @@ fn minting_under_a_thing_rotates_it_not() {
     let (alice, bob) = (db(1), db(2));
     mesh(&[&alice, &bob]);
     let g = alice.commit_with(|w| w.create_held_actor()).unwrap();
-    // G shared: keysets of its own
+    // G shared: a key of its own
     alice.grant(g, bob.author(), Role::Read, Default::default()).unwrap();
     let roles = |db: &osis::Osis| db.engine(|e| e.commit_ids()).into_iter().filter(|id| db.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role())).count();
     let before = roles(&alice);

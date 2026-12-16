@@ -88,12 +88,12 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [nothing-discarded] **Nothing a node cannot read is discarded, refused or crashed on** (§2): holds.
 
 ## Design principles (notes/principles.md)
-- [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on how epochs are kept).
+- [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
 - [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-removed-write), reach-page-linked-twice, walk-open-readings.
-- [no-designated-node] **No designated node**: holds except waits-on-a-designated-node.
+- [no-designated-node] **No designated node**: holds; a box one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant.
-- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, removal-list-cost, history-boxes-grow, told-grantee-storage.
+- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, removal-list-cost, told-grantee-storage.
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-removed-node, field-rows-too-large.
-- [spec-defines] **The spec defines the implementation**: holds except spec-code-gaps, stated-path-certificates, carried-logging-unbuilt. Not testable: checked by the conformance vectors and by the models built from the spec alone.
+- [spec-defines] **The spec defines the implementation**: holds except stated-path-certificates, spec-contradictions. Not testable: checked by the conformance vectors and by the models built from the spec alone.
