@@ -11,7 +11,7 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- A thing's **creation record** names either its mint admin (spec/permissions.md §1.3 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1.3 Record's key), a 32-byte random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
+- A thing's **creation record** names its mint admin, a thing or a key actor (spec/permissions.md §1.3), a 32-byte random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3.
 - A **tid** is the first 120 bits of BLAKE3 over the canonical encoding of the creation record. Text form: 20 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it when it receives the thing's data. A received record hashing to a tid whose different record the node holds is bad input: the node keeps the held one and ignores the new one, never panicking.
 - A thing never changes its record; its admins change by grants. It exists while minted (spec/history.md §11 Destruction).
@@ -101,7 +101,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - A **reference** (ref) is a strong or a weak inside a value. A **strong** makes its target part of the closure of the thing holding it (spec/sync-set.md §2); a **weak** only points. A strong and a weak to one tid are different values.
 - A reference grants nothing (spec/permissions.md §1): whoever may write a value may put any tid in it.
 - **What counts**: a thing's references are those, by the kind written and whether or not any schema types them, at any depth (map keys, set elements, unknown tags' content, chunked values once their chunks are held) of the current value of each of its aspects as an untyped read returns it, `roles.0` as its roster (§9), an ephemeral aspect's while the node holds its value. A gone write (spec/crdt.md §4.7) never counts.
-- **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3 The setting): each reference in a held valid body (spec/history.md §1 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs, while the node holds that body (a strong makes its target part of the closure, a weak brings its stub, spec/sync-set.md §2 Stubs).
+- **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3 The setting): each reference in a held valid body (spec/history.md §1 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs, while the node holds that body (a strong makes its target part of the closure).
 - **Backlinks** of a thing are the references to it in the current values and held fires of the things the node holds and may read, each with its kind, thing and AK; held history adds none.
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references; `tag.0` marks it as one users see.
 
@@ -109,20 +109,22 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable; `notification~0` is the one signal among them.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
+- `keys.0` and `secrets.0` are only added to and read per delta, never as state (spec/keys.md §1).
 - **Role aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
-- A grant in `roles.0` is keyed by its holder, a weak naming a thing (the zero tid, the public) or a `signing_key` value naming a key, and holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain` and `floor` (spec/permissions.md §2); a key's holds no `retain`, no `floor` and no `until` 0.
+- A grant in `roles.0` is keyed by its actor, a weak naming a thing (the zero tid, the public) or a 32-byte blob, a key actor's ID, and holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain`, `floor` and, for a key actor only and always, its public keys (`keys`) (spec/permissions.md §2).
 
 | aspect | owner |
 |---|---|
 | `created.0` | the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
-| `roles.0` | read as the role timeline's roster, key grants included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |
+| `roles.0` | read as the role timeline's roster, key actors included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
-| `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, spec/keys.md §1 Epochs and keysets; spec/sync-store.md §2; box layouts spec/wire.md §7 |
+| `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7; layouts spec/wire.md §7 |
+| `actor.0` | whether the thing is an actor, spec/permissions.md §1.1 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node thing (spec/sync-set.md §1) |
-| `clients^.0` | on the node thing: the clients it serves, by client thing, each an actor (spec/keys.md §1 Actors) acting by its roles (spec/sync-transport.md §6) |
+| `clients^.0` | on the node thing: the clients it serves, by client thing, each an actor (spec/permissions.md §1.1) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
 | `notification~0` | on the node thing: what the node reports to its user, fired by the node alone (spec/sync-set.md §1 Notifications) |
 | `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |

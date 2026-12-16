@@ -5,7 +5,7 @@
 
 ## Properties
 - **Determined**: which parts a node judges valid is a function of the commits it holds and its trust set (§5.1), whatever order they came in. Nodes holding the same commits under the same trust set judge alike.
-- **Stated path**: a part is judged along the path its commit states for its thing (spec/permissions.md §1.4); judging needs no secret.
+- **Stated path**: a part is judged along the path its commit states for its thing (spec/permissions.md §1.4); judging needs no key.
 - **A lowering keeps what it names**: of what rested on a lowered hop before the lowering and needs more than the lowering leaves it, what stays valid is what its list names (§1.7), plain content another writer had received by its `ts` (§2.3), what a valid snapshot carries (§2.6), and what a re-grant restores (§2.5). Every node judges the rest invalid.
 - **A side is local**: a node's side in a fork changes nothing outside what the forked thing reaches (§5).
 - **No lowering unmakes itself**: a lowering whose list keeps what would take its own authority is void at every node.
@@ -14,23 +14,23 @@
 The walk orders every held grant-class part, applies each where its path allows it, and lets a lowering drop the earlier parts resting on its hop that its list does not name.
 
 ### 1.1 Terms
-- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role part (`secrets.0`, `keys.0`) is judged as content (§2), by the role its aspect needs (spec/permissions.md §1.1, spec/keys.md §4 Boxes).
-- A grant write is **on** the grant (holder, target) it writes, a thing's or a key's: its **hop**.
+- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role part (`secrets.0`, `keys.0`) is judged as content (§2), by the role it needs (spec/keys.md §1).
+- A grant write is **on** the grant (actor, target) it writes: its **hop**.
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.
 - **Lowering**: a grant write, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
-- **Grant as restored**, of hop h at a point of a pass: what h gives and lets grant there, each raised to the highest that the values h took in the pass since the last explicit write on it give and let grant (that write's value and the may-grant grants' since), each read with its `until` disregarded. A self-removal or a finalize leaves it as it was. A record grant or record's key (spec/permissions.md §1.3) that no explicit write in the pass has set is admin in both.
+- **Grant as restored**, of hop h at a point of a pass: what h gives and lets grant there, each raised to the highest that the values h took in the pass since the last explicit write on it give and let grant (that write's value and the may-grant grants' since), each read with its `until` disregarded. A self-removal or a finalize leaves it as it was. A record grant (spec/permissions.md §1.3) that no explicit write in the pass has set is admin in both.
 - A write **takes h down** where what its value gives or lets grant at its `ts` is below what h as restored gives or lets grant; it **would raise** h where either is above.
 - A lowering's **list** (§1.7) **names** a part whose commit's ID is in it. Nothing else speaks for a grant-class part a list does not name.
 
 ### 1.2 Order
 Every held grant-class part, over every thing, is ordered by (`ts`, thing signed as, commit ID); its position is its **key**.
-- Within one commit: first its parts on no hop of a path it states, then those on such a hop: its key hop (a key lowering its own grant), or a grant of the path it states for any thing it writes, with that thing as the path's last member (a self-removal of the path's last thing, the record grant a descent ends with).
-- Within each group: by thing (tid, bytewise); on one thing its grant writes by holder tid, then those on a key's grant by key, bytewise, then its closing part.
+- Within one commit: first its parts on no hop of a path it states, then those on such a hop: its key hop (a key actor lowering its own grant), or a grant of the path it states for any thing it writes, with that thing as the path's last member (a self-removal of the path's last thing, the record grant a descent ends with).
+- Within each group: by thing (tid, bytewise); on one thing its grant writes to things and the public by tid, then those to key actors by ID, bytewise, then its closing part.
 
 ### 1.3 Passes
 The walk is a run of passes, each taking the parts in key order and skipping the drop set D.
-- Each pass starts before every part, with each thing's record grant in force, each record's key at admin and no other hop set.
+- Each pass starts before every part, with each thing's record grant in force and no other hop set.
 - D and the **verdict** (applied or void) of each lowering judged carry from pass to pass; nothing else does. D starts as the trust set gives it (§5.1 Seeds; empty for an empty trust set).
 - A commit's parts take effect one at a time, each judged with the earlier ones in effect.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), applies nowhere.
@@ -44,7 +44,7 @@ The walk is a run of passes, each taking the parts in key order and skipping the
 A lowering L of hop h with no applied verdict that applies by admin in a pass and takes h down is judged there.
 - L **puts in question** every held grant-class part of another commit, ordered before L, that rests on h, is not in D, and either is a self-removal of h or has a need at h that the hop as restored met and L's value at L's `ts` does not.
 - A part's **need** at h is what it applied by in this pass: admin by admin, for a may-grant grant its role as what h lets grant, write for a finalize. A part the pass has not applied needs the least it could apply by: a may-grant grant's need for a grant write adding a grant (no self-removal or finalize, its value giving a role at its `ts`), write for a finalize, admin for any other.
-- A self-removal's need at the grant it lowers is that the grant give more than its value leaves the holder: a higher role, or more that it lets grant (a value with an `until` leaves nothing). It decides only where the self-removal applies (spec/permissions.md §2.3): whatever it needs, L puts it in question, so only L's list keeps one ordered before L, and a leave L does not name undoes nothing L keeps.
+- A self-removal's need at the grant it lowers is that the grant give more than its value leaves the actor: a higher role, or more that it lets grant (a value with an `until` leaves nothing). It decides only where the self-removal applies (spec/permissions.md §2.3): whatever it needs, L puts it in question, so only L's list keeps one ordered before L, and a leave L does not name undoes nothing L keeps.
 - L's **drops**: the parts it puts in question that its list does not name, each with every other grant-class part on the same thing of the same commit that is not in D (a commit's grant-class parts on a thing fall together).
 - L is **void** iff `keeps(L)` fails (§1.5): its drops would take its authority. A void lowering does not apply and drops nothing.
 - Otherwise its verdict is **applied**: L applies and its drops join D at once. Where it has any, the pass ends once L's commit has taken effect, and the next pass replays the parts before the earliest drop unchanged.
@@ -56,13 +56,13 @@ A lowering L of hop h with no applied verdict that applies by admin in a pass an
 - pass over L's drops and each drop made in this pass by an earlier part of L's commit;
 - a self-removal is passed over where its value gives admin at W's `ts`; one giving less decides that e does not keep admin;
 - a part that is no lowering and no self-removal (a grant, a finalize) for which `keeps` fails is passed over;
-- the first one left decides: e keeps admin iff its value gives admin at W's `ts`. With none left, e keeps admin iff it is a record grant or a record's key.
+- the first one left decides: e keeps admin iff its value gives admin at W's `ts`. With none left, e keeps admin iff it is a record grant.
 
 Each step reads only parts ordered before the one it checks, in the pass as it stood at L; nothing is walked again.
 
 ### 1.6 The timeline
 - **Settling**: a pass that adds nothing to D ends the walk: the **settled walk**. Nothing is ever undropped. D and the verdicts hold within one walk only.
-- The **role timeline** is the settled walk. Every rule that reads whether a grant-class part applies, or the roles and the keys' grants at a point, reads it. The roster and the keys' grants are its final state.
+- The **role timeline** is the settled walk. Every rule that reads whether a grant-class part applies, or the roles at a point, reads it. The roster is its final state.
 
 ### 1.7 List
 A role commit with lowerings made as explicit writes carries one list for all of them: the commits resting on any hop they lower that its writer's node A had received as of the commit's `ts` T, as commit IDs, never counters. Below, R is such a lowering and h its hop.
@@ -123,10 +123,10 @@ A node writes addenda unasked, for what it had received before a cut that the cu
 
 ### 2.5 Re-grant
 - A path P is **re-granted** for r when every hop of P gives at least r in the timeline's final state, every grant with an `until` counted as removed, and every hop has a first point. Each delta stated along P needing r and ordered after P's **first point** is then valid again, those in the gap and those a cut's list left out included. Grant-class parts in the gap stay dropped.
-- P's first point is the latest of its hops' first points. A hop's first point is the key of the first part the settled walk applies setting it at r or above (its role read with its `until` disregarded); a record grant's and a record's key's is the start.
+- P's first point is the latest of its hops' first points. A hop's first point is the key of the first part the settled walk applies setting it at r or above (its role read with its `until` disregarded); a record grant's is the start.
 
 ### 2.6 Snapshots
-- A snapshot S's delta of an aspect is judged as a delta of that aspect along S's stated path (§2.1), at S's key, needing the strictest role a write it could carry needs: admin for `keys.0`, `secrets.0` and admin-only aspects, else write. `created.0` is always valid.
+- A snapshot S's delta of an aspect is judged as a delta of that aspect along S's stated path (§2.1), at S's key, needing the strictest role a write it could carry needs: admin for admin-only aspects, else write. `created.0` is always valid.
 - **Own cover**: S marked as an own cover (§1.7) is also valid when every hop of its path gave the role S needs just before S's key, and a lowering R the timeline applies as an explicit write (whatever it takes from its hop at the reading node), signed as the thing S is signed as and ordered at or after S, has a list naming S's commit. It then stands while R applies, whatever cuts its path later.
 - A valid S vouches for every write it carries: no carried write is judged along its own commit's path. An invalid S gives nothing: its body joins nothing and covers nothing (spec/history.md §5).
 - **A write's own commit** is the one holding it on that aspect: for a session-form write, the commit whose range holds its dot; for a commit-form one (source `Commit(C)`), C.
@@ -144,13 +144,14 @@ A node writes addenda unasked, for what it had received before a cut that the cu
 A commit's evidence is what a node needs to judge its paths: the grant writes and records they rest on, a function of what the node holds now.
 - **Evidence of a commit** for a thing T it writes, at a node: the least set of what the node holds containing
   - every grant write on the commit's key hop, on each grant of the path it states for T (a descent's record grants included) and on each grant its own grant writes on T set (the creations a removal's resets name among them, spec/permissions.md §2.1): every kind, whatever its validity or order, each whole (its list inside it), each with the other grant writes of its commit on the same thing;
-  - every closing part of the holder of each grant above, each with the other grant-class parts of its commit on that thing;
+  - every closing part of the actor of each grant above, each with the other grant-class parts of its commit on that thing;
   - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
-- Nothing else: no other `keys.0` commit, and no grant of a path the commit does not state.
+- Nothing else: no `keys.0` or `secrets.0` part, and no grant of a path the commit does not state.
 - A commit whose evidence has not arrived is pending (spec/commits.md §4 Unjudgeable).
 - A node that does not sync a thing applies the evidence it holds of it; its timeline for that thing runs over those grant writes.
-- A node keeps another thing's records and grant writes only while evidence it holds needs them, and its key commits only as keys (spec/history.md §12 What a held thing needs).
+- A key actor's public keys come with the grant or record that names it, so the evidence of a commit holds what its signature is checked with.
+- A node keeps another thing's records and grant writes only while evidence it holds needs them, and what a unit carries of an actor (spec/sync-judgement.md §2 Carried).
 
 ## 4. Invalid deltas
 An invalid delta influences nothing; a node keeps of invalid content only what the valid needs, and every role commit whole (What gives).
@@ -161,22 +162,22 @@ An invalid delta influences nothing; a node keeps of invalid content only what t
 - A signal's deltas join no state, so a validity change on one changes only which of them count (spec/history.md §7 Signals).
 - **What gives**: of grant writes, the least set holding those some pass applies of a walk a node's reading reads (the settled walk, §1.3, §1.6; each walk redone before it and each with the other failing writes untrusted, §5.1 Seeds) and the contested writes of other sides (§5.2 Another side's writes), closed under what the kept writes are read through and what it holds names:
   - a role commit creating an entry whose creation a kept role commit's grant writes wait for (spec/permissions.md §2.1 Waiting) gives with it;
-  - a commit **named** by a thing M, one that a held valid `keys.0` body of M names (a keyset it writes carries it or records it as a left-out cause, or a left-out record it writes records it as a cause: spec/keys.md §5 Held keyset, Left-out records), gives while named, whatever its own verdict, with the things its parts are on (spec/history.md §12 What a held thing needs).
-- Every other grant write gives nothing. A node holds every role commit brought to it whole, whatever it gives (spec/history.md §12 Kept); a reader logs a role commit only where it gives (spec/sync-judgement.md §3 may-hold), so what a reader logs carries what its giving writes are read through and what its held keysets name.
+  - on a thing T, a role commit the basis of a giving one reaches (spec/commits.md §2 Basis), and one whose `keys.0` or `secrets.0` part is valid and not spent (spec/keys.md §9).
+- Every other role commit gives nothing. A node holds every role commit brought to it whole, whatever it gives (spec/history.md §12 Kept); a reader logs a role commit only where it gives (spec/sync-judgement.md §3 may-hold), so what a reader logs carries what its giving writes are read through.
 
 ## 5. Forks
-A fork is two lowerings each cutting the other off, neither author having seen the other. Nothing signed orders them, so each node reads by its own **trust set**: roles come from the walk with the trust set (§5.1), keys and content from what that reading defeats (§5.4), and nothing below the walk feeds back into it. Sides are never merged and no side is picked for everyone: each node reports its forks (§5.3) and its user may choose a side (§5.2).
+A fork is two lowerings each cutting the other off, neither author having seen the other. Nothing signed orders them, so each node reads by its own **trust set**: roles come from the walk with the trust set (§5.1), which keys are current from what that reading finds valid (§5.4), and nothing below the walk feeds back into it. Sides are never merged and no side is picked for everyone: each node reports its forks (§5.3) and its user may choose a side (§5.2).
 
 ### 5.1 Trust set
-- A **contested lowering** is a held lowering carrying a list, of a hop whose holder is not the thing it is signed as (a key holder never is).
+- A **contested lowering** is a held lowering carrying a list, of a hop whose actor is not the thing it is signed as (a key actor never is).
 - **Trust set**: the contested lowerings a node records as trusted (§5.2), an input of its walk. It is the node's own: kept across restarts, carried by nothing on the wire, and shared with no other node, one of the same account included.
 - **Seeds** of a trusted write R on hop h: each held grant-class part of another commit, ordered before R, that rests on h, that R's list does not name, that is no self-removal of h, and whose least need at h (§1.4) R's value at R's `ts` does not meet; each with every other held grant-class part on the same thing of its commit ordered before R.
 - D (§1.4) starts, before the first pass, at the seeds of every trusted write. A trusted write the settled walk does not apply **fails**: its seeds then also take each held self-removal of its hop ordered before it that its list does not name, with its commit's other parts on that thing, and the walk is redone. Of the writes still failing, each that the walk does not apply with the other failing ones untrusted is **void**; where none is, every one is. Void writes lose their seeds and the walk is redone from scratch, which writes fail read again, until none fails.
 
 ### 5.2 Sides
 - A **fork** is a contested lowering R and a held seed of R (§5.1, read as if R were trusted). Here and in §5.3–5.4 R's seeds are those, never the self-removals a failing R takes nor their commits' other parts. A lowering **cannot stand beside** R when R's seeds take it, its seeds take R, or it is ordered before R and lowers a hop R rests on.
-- **The counter-removal is a side**: a contested lowering that R's seeds take is R's holder's side of R's fork, not a fork of its own: R not trusted lets it apply as the walk orders it.
-- **Recorded side**: per fork, keyed by (R, R's holder), a node records R trusted, not trusted, or nothing. Recording R trusted drops the side recorded for every lowering that cannot stand beside R. A recorded side stays until the user chooses again or the node no longer holds R.
+- **The counter-removal is a side**: a contested lowering that R's seeds take is the side, in R's fork, of the actor R lowers, not a fork of its own: R not trusted lets it apply as the walk orders it.
+- **Recorded side**: per fork, keyed by R's commit and the actor R lowers, a node records R trusted, not trusted, or nothing. Recording R trusted drops the side recorded for every lowering that cannot stand beside R. A recorded side stays until the user chooses again or the node no longer holds R.
 - A **batch** is what a node takes in handling one input (a message received, a call, a timer). The rules below read the node's reading before and after a batch, never partway through one; neither `ts`, IDs nor arrival order within one batch orders anything.
 - **Its own**: a node records trusted each contested lowering it makes that its walk does not apply as a may-grant grant, and not trusted each R one of whose seeds it made. Its own are the commits it made, not those its key signed: one reaching it from outside is another party's.
 - **Held first**: where a batch brings another party's commit that is a seed of a lowering R held before the batch, the reading before the batch applied R other than as a may-grant grant, and neither R nor any lowering that cannot stand beside R has a recorded side, the node records R trusted. Seeds are read over what it holds after the batch.
@@ -186,16 +187,14 @@ A fork is two lowerings each cutting the other off, neither author having seen t
 - **Another side's writes**: of the grant writes another side applies, only the R of each fork the node recorded (reported, or with a side) gives (§4 What gives), while R is held, so the fork can be listed and chosen.
 - **Sides of its forks** at a thing T: the node's reading under each assignment of trust to the R of the forks reaching T (T in the forked thing's reach), on top of the rest of its trust set, whose trusted R the walk all applies. A node reads by its own trust set; it judges a thing it keeps in a blind store, pending ones among them, by these sides (spec/sync-store.md §3 Readings).
 - **Own writes**: every commit a node writes unasked (addenda, rotations, re-seals, covers, snapshots) it writes on its reading after a batch.
-- **Pending**: a node holds pending each thing reached from an open fork (§5.3) it has recorded no side for, whose forked thing it reads (read or above, in its reading or on some side of the forks reaching it): the forked thing, and each thing a pending thing holds a role on (its record grant among them) in its reading or on some side of the forks reaching that thing; never an own thing (spec/permissions.md §1.2). It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there, for what it keeps (spec/keys.md §15 Lost access), the best any side of the forks reaching it gives. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until a side is recorded.
+- **Pending**: a node holds pending each thing reached from an open fork (§5.3) it has recorded no side for, whose forked thing it reads (read or above, in its reading or on some side of the forks reaching it): the forked thing, and each thing a pending thing holds a role on (its record grant among them) in its reading or on some side of the forks reaching that thing; never an own thing (spec/permissions.md §1.2). It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there the best any side of the forks reaching it gives, and keeps its keys. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until a side is recorded.
 
 ### 5.3 Open forks
-- An **open fork** is a contested lowering R, no self-removal, not in the trust set, not dropped by a trusted write (its seeds or its drops), not applied as a may-grant grant by the walk with R trusted, and whose trust would change the node's reading: which grant-class parts apply, which deltas are valid (§2), or the final roles and keys' grants, read with R added to the trust set.
-- **Reach-back**: where two or more lowerings meeting every clause but the last each drop, in the node's reading, a held lowering of a hop whose holder is not the thing it is signed as, each of them not applied as a may-grant grant with them all trusted is also an open fork where that reading differs from the one with all of them but it trusted.
-- A node reports each open fork once, keyed by (R, holder). The walk reads the trust set alone.
+- An **open fork** is a contested lowering R, no self-removal, not in the trust set, not dropped by a trusted write (its seeds or its drops), not applied as a may-grant grant by the walk with R trusted, and whose trust would change the node's reading: which grant-class parts apply, which deltas are valid (§2), or the final roles, read with R added to the trust set.
+- **Reach-back**: where two or more lowerings meeting every clause but the last each drop, in the node's reading, a held lowering of a hop whose actor is not the thing it is signed as, each of them not applied as a may-grant grant with them all trusted is also an open fork where that reading differs from the one with all of them but it trusted.
+- A node reports each open fork once, keyed by (R, the actor it lowers). The walk reads the trust set alone.
 
-### 5.4 Exclusion
-- **Signed with authority**: a seed of R whose least need at R's hop that hop met just before the seed's key, and a lowering whose path gave admin just before its key, each in the node's reading.
-- **Its forks**, for exclusion: its open forks; with the trusted lowerings that decide its reading together (§5.2 Sides decide together, every trusted one judged) untrusted, the open forks that are one of them or that one of them cannot stand beside; and for each trusted R, with R alone untrusted, the open forks that are R or that R cannot stand beside.
-- **Fork lowerings**: each of its forks' R, each seed of it that is a lowering signed with authority, and every held lowering signed with authority that cannot stand beside such an R. **Defeated**: a fork lowering the node's reading does not apply.
-- A defeated lowering counts as not held to every rule reading what names it: Held keyset and its left-out causes, Taken in (spec/keys.md §5), Established (spec/keys.md §9), the keysets a box, record or re-seal names, Taken in for keys (spec/keys.md §12), a write's epoch (spec/commits.md §4 Apply). A key or content part so not taken in and valid in the node's reading is **excluded**: it waits (spec/commits.md §4), the node's own included; one invalid in that reading is invalid. Grant writes and closing parts name no keys and are never excluded.
-- Exclusion never decides what a key opens: Stale reads every held box (spec/keys.md §5 Stale), and a box in an excluded commit gives its secret for reading only (spec/keys.md §9 Reading-only secrets).
+### 5.4 Keys on a side
+- Every rule of spec/keys.md is read in the node's own reading, so a side has its own current keys: a key made by a party the reading finds without write has no valid record there, and a removal the reading applies is one the keys made without it do not reach (spec/keys.md §4 Due). A node that takes a side rotates as at any removal it learns of.
+- Content is judged by its path alone, whatever side made the key it is under (spec/keys.md §10). A part under a key the node does not hold is one it cannot open, nothing more.
+- A node of one side holds and hands on the other side's role commits that give (§4), and opens nothing by their boxes but what was written under those keys.

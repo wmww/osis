@@ -1,0 +1,128 @@
+# Keys
+> Summary: A thing's one read key and who can open it: key records, derived keys, boxes, current keys, when a rotation is due and what it writes, sealing (joint boxes, leading back), history, floors, dropping spent keys, writing and passing content on, grants without history, taking and losing keys, retained copies.
+
+**Principle:** a thing has one read key at a time, boxed to every actor that reads it; a writer replaces it wherever adding boxes cannot bring it to what the roster asks.
+
+## Properties
+- **Removed readers stop**: once the nodes writing a thing, and those writing each actor that reads it, have synced and acted (§5 When), a removed party opens no current key. Until each has, it may open content written meanwhile.
+- **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open; the next honest writer to act replaces it.
+- **No history without history**: an actor granted without history reads the current state and no commit written before its grant. A write concurrent with the grant reaches it once a writer holding that write syncs.
+- **Lost is dropped**: a node that loses read on a thing drops its keys and content, except a read-only copy it retains.
+- **Growth**: what a thing keeps of its keys grows with the number of its rotations, about a hundred bytes each, and with its actors, never with their product.
+
+## 1. Keys and records
+- The **read key** of a thing is a 32-byte secret. Its content is encrypted under it. Nothing else a role gives is secret. A rotation (§5) makes a new one; the earlier ones still open what was written under them.
+- **Key record** of a key k of thing X (spec/wire.md §7), in X's `keys.0`, in the clear:
+  - `suite`;
+  - `n`: one more than the greatest `n` of the keys it supersedes, 1 where there are none;
+  - `check`: a hash of k by which an opener knows it;
+  - `kem`: the public key of k's **actor key**, the KEM key pair derived from k (spec/crypto.md §3), to which other things' keys are boxed for X;
+  - `supersedes`: the ID of every key of X its writer holds a valid record of, or finds named in one;
+  - `floor` (§8);
+  - `base`, only for a derived key (§2).
+- **Key ID**: the hash of X's tid and the record; a derived key's, of X's tid and its base. A record filed under another ID is bad input.
+- The **commit of** a key is the role commit that wrote its record, named by the write's dot where a snapshot carries it. A record is **valid** where that commit's `keys.0` part is valid (spec/validity.md §2). Nothing else is asked of a key: no earlier key, nor which keys its writer held.
+- **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
+- **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors its own commit grants read or above, with what Freezing (§2) adds for them.
+
+## 2. Derived keys
+A thing read only through its mint admin needs no boxes: its key follows its mint admin's.
+- A thing D minted with a thing as admin M is **derived** until one of these holds at the node, whatever became of it since, and **boxed** from then on:
+  - an applied grant write gave an actor other than M read or above on D;
+  - M's record grant stands below read, or M is closed;
+  - D is an actor (spec/permissions.md §1.1), or was;
+  - D has a valid key record.
+- A thing minted with a key actor is boxed from its first commit, which holds its first key record.
+- While D is derived it has one current key per current key of M, derived from it and D's tid (spec/crypto.md §3), the **base**, and whoever opens M's key derives D's. It has no record and no rotation of its own. M is an actor, so M's keys are never derived.
+- **Freezing**: a grant of read or above on a derived D records D's newest current derived key, its record naming the base, with boxes to the grantee and to M at that base and a history box; it needs no more than the grant does. From then that key is a key of D as any other. A record whose `check` or `kem` is not the derived key's counts for nothing at a node that can derive it. A grant without history (§8) on a derived D freezes too, then supersedes: the earlier content stays in reach of those granted with history later.
+
+## 3. Boxes
+- A **box** gives one key of X to one actor of X. A box to a thing actor M names the keys of M it is **sealed to**, in `keys.0`, in the clear; its bytes are in `secrets.0`. Forms (bytes: spec/wire.md §7):
+  - to a thing actor, sealed to the `kem` of each key named, one inside the other, so that only all of them together open it: a **joint** box where there are several;
+  - to a key actor, sealed to its KEM key;
+  - to the public, the key itself.
+- A box whose content does not match the record's `check` gives nothing.
+
+## 4. Current keys and what the roster asks
+Everything here is judged by each node in its own reading, from the role commits it holds.
+- **Reading actors** of X: the actors whose grant on X gives read or above in the role timeline (spec/validity.md §1.6), the mint admin by its record grant, every `until` disregarded (a grant past its `until` stands until a write ends it), no closed thing.
+- **Current keys** of a boxed X: the keys with a valid record that no valid record supersedes. Concurrent rotations leave several. All of them stand, every reading actor is boxed at each, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
+- **Asked**: at a current key k of X the roster asks for one box for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
+- **Due**: a rotation of X is due at a node while, at some current key k, adding boxes cannot bring k to what is asked:
+  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current;
+  - an actor that does not read X was taken below read by an applied write that the basis of k's commit does not reach (spec/commits.md §2 Basis): it may hold k with no box to show it;
+  - k's floor is below that of a reading actor, so no box may be added for it;
+  - the node writes X, does not hold k, and no actor it reads X through is left out at k.
+  - A boxed X with no current key is due.
+
+## 5. Rotation
+- A **rotation** of X is a role commit by a writer or admin of X that writes a new key's record, superseding every key of X its writer knows, its boxes (§6) and its history box (§7). It needs no earlier key.
+- **When**, at a node that may rotate X:
+  - A write that takes an actor below read (a removal, a lowering, a finalize) carries the rotation in its own commit, also where it closes X to its own author. A self-removal carries none.
+  - Where a rotation of an actor is due, it is made when the sync pass that made it due ends (spec/sync-status.md §1 Complete pass), at once where nothing is being synced.
+  - Where a rotation of any other thing is due, it is made before the node next encrypts under it.
+  - A node that rotates an actor then judges the things that actor reads.
+- A node that may not rotate X encrypts nothing under X's keys while a rotation of X is due there.
+- **Making a thing an actor** writes its `actor.0` true, with a rotation where the thing is derived.
+
+## 6. Sealing
+One rule decides every box, whoever writes it and whatever for.
+- **Seal**: an actor is boxed at a key k of X where k's floor is at least the actor's (§8). A thing actor M is sealed to every current key of M the writer holds a record of, unless M is **left out** at k.
+- **Left out**: M is left out of X while its current keys lead back to a key of X that is not current. A key **leads back** to the keys its boxes are sealed to, and to what those lead back to, by the records held. So two things that read each other are never sealed to keys a party removed from one of them still opens.
+- **Who boxes whom**:
+  - A rotation boxes every reading actor at the new key.
+  - A grant of read or above boxes its grantee at each current key its author holds, and at each other unspent key its author holds (§9). It is written only where the author holds the grantee's current keys.
+  - A **re-seal** does the same for a reading actor that lacks a box: one granted by a node that did not hold the key, or left out until now. A writer holding the key makes it for a thing when a pass of the thing ends.
+- A role commit that boxes a thing actor is logged with the key records it seals to and their evidence (spec/sync-judgement.md §2 Carried).
+
+## 7. History
+- A key's **history boxes** are entries in X's `secrets.0`, each encrypted under that key and naming in the clear the earlier keys it carries. An entry holds:
+  - the secrets of keys of X (a key carries another where an entry at it holds its secret);
+  - the **roles secrets** (spec/crypto.md §3) of others, which open no content (spec/sync-store.md §2 Wraps).
+- A rotation's entry carries every other key of X its writer holds whose floor is at least the new key's, and the roles secret of every one it holds and does not carry. A key with no valid record is among them only while a held section names it (spec/wire.md §4): a writer that had not heard of a removal wrote under it.
+- A writer that holds a key no unspent key carries, where a current key it holds may carry it, adds an entry at that current key when a pass of the thing ends.
+- A reader opens every entry at each key it holds.
+
+## 8. Floors
+A floor keeps earlier keys from an actor granted without history.
+- A **grant without history** rotates X in its own commit. The new key's floor is its own `n`, and the grant's `floor` is that `n`.
+- Any other rotation's key has the greatest floor of the reading actors it boxes.
+- The **floor of an actor** on X is its grant's `floor`, 0 where it has none. A grant's floor counts as at least that of the last grant of the path its writer stated (spec/permissions.md §1.4), so an actor gives no more history than it has.
+- A key is carried by no key of a higher floor (§7) and boxed to no actor of a higher floor (§6).
+
+## 9. Spent keys
+- A key of X is **spent** at a node once all hold:
+  - a valid record supersedes it;
+  - an unspent key of X carries its secret;
+  - no box at an unspent key, of X or of another thing, is sealed to it.
+- A key with no valid record is spent unless a held section names it and no unspent key carries it.
+- A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its grant writes, and hands it on so.
+- So a reading actor reads all it may from the unspent keys alone: each is boxed to it, or its floor forbids it.
+- A spent key needed again, because the rotation that spent it turned invalid, is not looked for: no current key is left, or one is lacking, and the next writer rotates (§4 Due). Its nodes still hold its secret, so its history goes on.
+
+## 10. Writing and passing on
+- A node **encrypts under** a key when it seals a section or a wrap under a secret derived from it (spec/crypto.md §4). It does so only under its newest current key of the thing, and not while a rotation of it is due there.
+- A section names the key it is sealed under. A write's validity is its author's path alone, never its key's: one whose key was made by a removed party stands.
+- **Passing on**: a node encrypts another's content part under a key only where the key's floor is at most that of a key under which it opened the part; its own part only where it is at most that of the key it wrote the part under. A key of floor 0 takes any. A blob is wrapped for a unit by the same rule for each content part it holds, so that its header reaches nobody the part may not.
+- A part that may not be passed on is left out of a fresh encryption, or goes in a held section as it came.
+
+## 11. Granted without history: the state
+- The actor reads the current state as snapshots (spec/commits.md §2). A node that may write a content aspect (no signal) of X, or of a thing whose key derives from X's, owes a snapshot of its whole state while it holds a body of the aspect whose floor (the greatest of a key it was opened under) is below that of X's newest current key and no held valid snapshot of at least that floor covers it. The granter writes them with the grant, another writer when the next pass of the thing ends.
+- A snapshot carries state alone: no fires, replaced bodies or deleted text. It carries the state as the encoding holds it (spec/crdt.md §5).
+- Writes that expire are left out of it. For each expiry T among the owed bodies, the node writes a snapshot ending at T of the writes that end at T, as its state reads just before T.
+- An edit of a fire below the actor's floor is listed nowhere there (spec/history.md §7).
+- The granter then writes X's current `retention^.0` setting again (spec/history.md §3): the actor opens no earlier one.
+
+## 12. Taking and losing keys
+- A node holds the keys of X it can open by X's boxes, history boxes or base, while its role on X is read or above (spec/sync-set.md §2 The node's role). A key from a box in a commit that is not valid there opens what was written under it and is used for nothing else.
+- **Lost**: a node whose role on X falls below read judges the loss again once every pass of X's units under way or begun since has ended, at once where it shares none of them. If the loss stands, it drops X's keys and content in one transaction, its own writes included, as a released thing's (spec/history.md §12), except what it retains (§13). Left with sync, it keeps X in a blind store.
+- **By an `until`**: a loss only an `until` passing brought waits besides until the node's own writes on X are held elsewhere (spec/sync-status.md §2) or no peer is to be waited for (spec/sync-set.md §3), and at most `LOST_HEARD_WAIT_MS` from when the node found it. A renewal held by then ends it.
+- **By its own self-removal**: a node treats a self-removal of an actor it acts through as not applied, for what it holds and shares, until the write is **out**: held elsewhere, and held by every connected peer that keeps X only through the leaving actor; or no peer is to be waited for.
+- Waiting for a pass is only ever for forgetting. A node reads and writes on what it holds, at once.
+
+## 13. Retain
+A node that lost read on X keeps a read-only copy of it where one of its ways to X says retain.
+- A **way** is an actor A through which the node read X: a grant of A on X at read or above that ended saying retain (spec/permissions.md §2.2), the node having read through A just before; or one still standing, where the node lost X by losing A. It counts only while the node is A, reads A, or retains A itself.
+- An ended grant says what the last applied write on it says: a removal for itself, an `until` by its `retain`. Every other ending erases. A default set later changes no earlier ending.
+- **The copy** is the state, the bodies and their timers as held at the loss. X's keys go, and what was held of X's units; the node shares, serves and writes nothing of it, and joins no later part on it. Expiry and retention go on as on any held body. Evidence of it is kept and judged as any other's.
+- The node records the ways a copy hangs on. One no longer counting leaves; a copy with none is erased. A role of read again, with a key, ends the copy: the node holds X as before. The user may erase a copy at any time.

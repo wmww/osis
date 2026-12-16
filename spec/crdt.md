@@ -674,7 +674,6 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
   - A delta whose writes are gone at the writer is applied (Values).
 - **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, as for `ctr`, and whose source occurs in the fragment or that the writer holds with a delta on the aspect.
   - Each entry is the commit ID, then its author's 15-byte tid. Entries are sorted by ID.
-  - It lists no commit writing a live map record the fragment leaves out, as a `secrets.0` snapshot may (spec/keys.md §9 Established and current).
 - **Absence**: a commit the tables do not name left no write in the fragment.
   - A reader takes a commit's absence for that, never for "not received".
   - A `Frontiers` entry of 0 says the writer applied none of the source's writes contiguously.
@@ -701,7 +700,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
   - For a cover (spec/history.md §4 Purge on replace), the fragment is that state whole.
   - Otherwise it is only the writes the writer holds from valid bodies ending at T. A delta expiring at T gives its writes. A snapshot ending at T gives its copies of writes held only from snapshots with an expiry, none ending later.
   - Every `Frontiers` entry of a snapshot with an expiry is 0, and its `Absorbed` is empty.
-  - So a node holding a writer's snapshots of one moment, with and without an expiry, reads at every time what that writer's state reads then, but for later writes. Who writes one with an expiry: spec/keys.md §17 Granted without history.
+  - So a node holding a writer's snapshots of one moment, with and without an expiry, reads at every time what that writer's state reads then, but for later writes. Who writes one with an expiry: spec/keys.md §11.
   - At T every node drops such a snapshot's body whole, read or not. A copy arriving later joins nothing.
 
 ## 9. Structural diff

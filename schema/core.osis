@@ -11,17 +11,28 @@ type signing_key = enum {
     ed25519 1 (blob),
 };
 
+/// A public encryption key. x25519_mlkem768: the X25519 then the ML-KEM-768 public key, 1216 bytes.
+type kem_key = enum {
+    x25519_mlkem768 1 (blob),
+};
+
+/// A key actor's public keys, from one seed (spec/crypto.md §3): the one it signs with and the one
+/// things' keys are sealed to. Its ID is their hash (spec/wire.md §3).
+type actor_keys = struct {
+    sign 0: signing_key,
+    kem 1: kem_key,
+};
+
 /// How a thing was created (spec/wire.md §3). Exactly one of `admin` and `key` is set:
 /// - `admin`: the thing's mint admin;
-/// - `key`: the thing is minted with this public key (a node thing or a share-link key),
-///   which holds admin on it from the start. It has no mint admin.
-/// `link`: beside `admin`, the thing is a share link's thing K, made for this target; beside
-/// `key`, it is the link's key, holding a grant on this K.
+/// - `key`: the thing is minted with this key actor (a node thing with its node's), which holds
+///   admin on it from the start.
+/// `link`, only beside `admin`: the thing is a share link's thing K, made for this target.
 /// `expires`, only beside `admin`: the wall ms the thing ends at, whole, whatever any later
 /// creation of it says.
 type creation = struct {
     admin 0: weak,
-    key 1: signing_key,
+    key 1: actor_keys,
     nonce 2: blob,
     link 3: weak,
     expires 5: timestamp,
@@ -74,24 +85,25 @@ type source = enum {
     session 1 (blob),
 };
 
-/// One grant of a role to one holder (spec/permissions.md §2).
+/// One grant of a role to one actor (spec/permissions.md §2).
 type grant = struct {
     role 0: role,
     /// When the grant ends; absent: never.
     until 1: option<timestamp>,
-    /// The holder may add new holders, up to this grant's role (spec/permissions.md §2).
+    /// The actor may add new actors, up to this grant's role (spec/permissions.md §2).
     may_grant 2: bool,
-    /// With `until`: when it passes, the holder's nodes keep a read-only copy (spec/keys.md
-    /// §16, Retain).
+    /// With `until`: when it passes, the actor's nodes keep a read-only copy (spec/keys.md
+    /// §13 Retain).
     retain 3: bool,
-    /// Granted without earlier history: the holder reads from this change of secrets on
-    /// (spec/keys.md §4 Boxes).
+    /// Granted without earlier history: the actor reads from the key of this `n` on
+    /// (spec/keys.md §8).
     floor 4: option<int>,
+    /// A key actor's public keys: on every grant to one, on no other.
+    keys 5: option<actor_keys>,
 };
 
-/// Who holds which roles on the thing, by holder: a `weak` naming a thing (the zero tid, the
-/// public) or a `signing_key` naming a key, whose grant never holds `retain` or `floor`
-/// (spec/data-model.md §9).
+/// Who holds which roles on the thing, by actor: a `weak` naming a thing (the zero tid, the
+/// public) or a 32-byte `blob`, a key actor's ID (spec/data-model.md §9).
 aspect roles.0: map<any, grant>;
 
 /// A set of 32-byte commit IDs.
@@ -104,118 +116,69 @@ type frontier = struct {
 aspect addenda.0: map<blob, frontier>;
 
 // ---- Keys ----
-// Everything shared is encrypted. Each thing has a secret per role; whoever holds the read
-// secret can read what the thing shares, whoever holds the sync secret can hold and serve it. Changing who holds a role means making new secrets
-// (a new epoch) and giving them to the remaining holders (spec/crypto.md).
-
-/// A public encryption key. x25519_mlkem768: the X25519 then the ML-KEM-768 public key, 1216 bytes.
-type kem_key = enum {
-    x25519_mlkem768 1 (blob),
-};
+// Everything shared is encrypted under the thing's one read key. Whoever the roster lets read gets
+// it in a box. When someone stops reading, a writer makes a new key (a rotation) and boxes it to
+// those who remain (spec/keys.md).
 
 /// Data encrypted to a `kem_key` (spec/wire.md §3).
 type sealed = enum {
     x25519_mlkem768 1 (blob),
 };
 
-/// One generation of a thing's secrets. `nonce`: 32 bytes.
-type epoch = struct {
-    n 0: int,
-    nonce 1: blob,
+/// One read key of the thing, as everyone holding the roster sees it (spec/keys.md §1). Its ID is
+/// the hash of the thing's tid and this record (spec/wire.md §7).
+type key_record = struct {
+    /// Which set of algorithms the key is used with.
+    suite 0: int,
+    /// One more than the greatest of the keys it supersedes.
+    n 1: int,
+    /// 32 bytes by which whoever opens the key knows it.
+    check 2: blob,
+    /// The public half of the KEM key derived from it: other things' keys are boxed to this thing
+    /// with it.
+    kem 3: kem_key,
+    /// The IDs of every earlier key its writer knew.
+    supersedes 4: set<blob>,
+    /// It is given to nobody whose grant has a greater `floor` (spec/keys.md §8).
+    floor 5: int,
+    /// The mint admin's key it derives from, where it does (spec/keys.md §2).
+    base 6: option<blob>,
 };
 
-/// The public keys of one role's secret at one epoch (spec/keys.md §1 Epochs and keysets). `kem_key`: only where
-/// something may seal to it (spec/keys.md §1, Published KEM keys).
-type keyset = struct {
-    epoch 0: epoch,
-    kem_key 1: option<kem_key>,
-    /// Which set of algorithms the secret is used with.
-    suite 2: int,
-    /// The earlier epochs this one replaces.
-    supersedes 3: set<epoch>,
-    /// 32-byte digest of the names this change of secrets records.
-    names 4: blob,
-    /// Per holder this change of secrets left out of the role, the keysets of it it was
-    /// left out at, each with the 32-byte IDs of its causes' commits: it stays left out at a
-    /// keyset while a cause stands (spec/keys.md §12, Left out).
-    left_out 5: map<weak, map<epoch, set<blob>>>,
-    /// 32-byte IDs of other commits lowering a writer or admin of the thing or of a thing
-    /// below it, which travel with the keyset (spec/keys.md §5, Carried lowerings).
-    lowerings 6: set<blob>,
-    /// Whether this keyset's own commit is such a lowering.
-    lowers 7: bool,
-    /// A write keyset's write key (spec/sync-store.md §2); absent in every other keyset.
-    key 12: option<signing_key>,
-    /// A frozen keyset's epoch of the mint admin: the derived epoch it keeps once the role is
-    /// held outside the mint admin (spec/keys.md §3 Derived epochs, Freezing).
-    frozen 14: option<epoch>,
-};
-
-/// A thing's public keys (spec/crypto.md §3).
-aspect keys.0: struct {
-    /// Per role, its current keysets by epoch: a rotation removes the entries of the epochs it
-    /// lists and puts its own (spec/keys.md §1 Epochs and keysets).
-    read 0: map<epoch, keyset> = {},
-    write 1: map<epoch, keyset> = {},
-    admin 2: map<epoch, keyset> = {},
-    sync 7: map<epoch, keyset> = {},
-    /// Per sync epoch and 32-byte public step key, its claim epoch: the read epoch whose roles
-    /// secret its step secret takes, put by a reader whose claims use it (spec/sync-store.md §3).
-    steps 9: map<step_key, epoch> = {},
-    /// Per box a grant leaves out of the thing's secrets, keyed as that box would be, the
-    /// keysets of the holder it is left out at, each with the 32-byte IDs of its causes'
-    /// commits (spec/keys.md §12, Left out).
-    out 10: map<box_key, map<epoch, set<blob>>> = {},
-};
-
-type step_key = struct {
-    epoch 0: epoch,
-    key 1: blob,
-};
-
-/// Whether the thing is an actor: whether roles may be granted to it (spec/keys.md §1 Actors).
-aspect actor.0: bool;
-
+/// One key of the thing, by ID, and the actor it is boxed to, as `roles.0` names it.
 type box_key = struct {
-    holder 0: weak,
-    role 1: role,
-    epoch 2: epoch,
+    key 0: blob,
+    actor 1: any,
 };
 
-/// A role's secret, encrypted for one holder (spec/wire.md §7): to the holder's public key, or
-/// under a secret the holder already has, or to several of the holder's keysets at once (opening
-/// only for a holder of each); to the public, in clear (`open`: the payload's canonical bytes).
-type box = enum {
-    sealed 0 (struct {
-        keyset 0: option<epoch>,
-        suite 1: int,
-        box 2: sealed,
-    }),
-    symmetric 1 (struct {
-        epoch 0: epoch,
-        wrap 1: blob,
-    }),
-    joint 2 (struct {
-        keysets 0: set<epoch>,
-        suite 1: int,
-        box 2: sealed,
-    }),
-    open 3 (blob),
+/// The thing's keys in the clear. Only ever added to, and read per delta (spec/keys.md §1).
+aspect keys.0: struct {
+    /// By key ID.
+    records 0: map<blob, key_record> = {},
+    /// Per box to a thing, the keys of that thing it is sealed to: it takes all of them to open.
+    sealed_to 1: map<box_key, set<blob>> = {},
+    /// Per key, the earlier keys its history entry in the same delta holds.
+    carries 2: map<blob, set<blob>> = {},
 };
 
-type history_key = struct {
-    role 0: role,
-    epoch 1: epoch,
+/// A key's earlier keys, encrypted under it (spec/wire.md §7).
+type history = struct {
+    nonce 0: blob,
+    /// The keys it holds only the roles secrets of.
+    roles 1: set<blob>,
+    box 2: blob,
 };
 
-/// A thing's secrets, encrypted for each holder (spec/keys.md §4 Boxes). `history`: each epoch's
-/// box of the earlier secrets, so a new holder can read what was shared before. `readers`: boxes
-/// any holder of the secret may add, for a holder left without one.
+/// The boxes and the history entries themselves. Only ever added to, with `keys.0`.
 aspect secrets.0: struct {
-    boxes 0: map<box_key, box>,
-    history 1: map<history_key, blob>,
-    readers 2: map<box_key, box> = {},
+    /// A `sealed` value, or for the public the key itself.
+    boxes 0: map<box_key, any> = {},
+    /// By key ID.
+    history 1: map<blob, history> = {},
 };
+
+/// Whether the thing is an actor: whether roles may be granted to it (spec/permissions.md §1.1).
+aspect actor.0: bool;
 
 // ---- Syncing ----
 
@@ -313,10 +276,10 @@ aspect purge.0: timestamp;
 // What a node tells its user (spec/sync-set.md §1): fires on its own node thing, by the node.
 // They name things, actors and commits, never a value of another thing.
 
-/// The side of a fork a node takes (`fork`): the removal's author's, or the removed holder's.
+/// The side of a fork a node takes (`fork`): the removal's author's, or the removed actor's.
 type fork_side = enum {
     author 0,
-    holder 1,
+    removed 1,
 };
 
 /// Why data from another node was refused.
@@ -340,13 +303,11 @@ type store_report = enum {
     unclosed 2,
 };
 
-/// What a party did at a current read epoch a stranded node lacks (spec/sync-status.md §3).
+/// What a party did at a current key a stranded node lacks (spec/sync-status.md §3).
 type strand_act = enum {
     /// Wrote the box there that opens nothing.
     bad_box 0,
-    /// Removed the box there.
-    removed_box 1,
-    /// Rotated to the epoch boxing the node nothing.
+    /// Made the key, boxing the node nothing.
     left_out 2,
 };
 
@@ -358,17 +319,17 @@ type stranded_by = struct {
 
 /// What happened, with what it names.
 type notification_kind = enum {
-    /// A fork found (spec/validity.md §5.1): `author` removed `holder` on `target` in `op` of
+    /// A fork found (spec/validity.md §5.1): `author` removed `actor` on `target` in `op` of
     /// `commit`; `side`: the side this node took.
     fork 0 (struct {
         target 0: weak,
         author 1: weak,
-        holder 2: any,
+        actor 2: any,
         commit 3: blob,
         op 4: int,
         side 5: option<fork_side>,
     }),
-    /// This node can read nothing new of `thing` until a holder gives it the keys; `by`: whose
+    /// This node can read nothing new of `thing` until a writer gives it the keys; `by`: whose
     /// writes stranded it (spec/sync-status.md §3).
     stranded 1 (struct {
         thing 0: weak,

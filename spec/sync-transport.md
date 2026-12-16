@@ -8,7 +8,7 @@
 - A transport handshake has no deadline of its own beyond the transport's idle timeout; a node MAY close a connection whose peer sends no Hello (spec/wire.md §11.1) within a local policy bound.
 - A node **address** is a transport URL plus the node's transport key, which a client MUST check.
 - **Rank**: each connection the transport hands up carries a rank, the same at both ends, lower better: 0 a direct connection whose session protocol is `osis-lan` (a LAN listener's, §3, §4), 1 any other direct connection, 2 a relayed one (§3); a transport added later names its own. It is all sync learns of how a peer is reached (spec/sync-opens.md §1 One connection per pair). **Discovery** (§4) hands up the keys and routes it finds as dial candidates.
-- **Keys and reach**: a node's **dialable key**, its P2P transport key, is separate from its signing key and published only in its `dial.0` entries (spec/sync-set.md §1), with its `peer://` URL (§3), on the things it chooses (its accounts and their profiles), for dialing only, never proof. Other nodes learn a dialable key and addresses from a link, a configured address, a connection, or the `dial.0` of a thing they read. Other addresses are never published; nodes exchange them on a connection (hole punching), or LAN discovery finds them.
+- **Keys and reach**: a node's **dialable key**, its P2P transport key, is separate from its key actor and published only in its `dial.0` entries (spec/sync-set.md §1), with its `peer://` URL (§3), on the things it chooses (its accounts and their profiles), for dialing only, never proof. Other nodes learn a dialable key and addresses from a link, a configured address, a connection, or the `dial.0` of a thing they read. Other addresses are never published; nodes exchange them on a connection (hole punching), or LAN discovery finds them.
 - **Node keys**: a node's dialable key and its LAN transport keys are Ed25519 public keys (RFC 8032), each with a 32-byte seed as its transport secret. A client or a node dials with an ephemeral transport key per connection; a node proves the things it acts for inside the session (spec/sync-opens.md §2).
 
 ## 2. QUIC
@@ -80,7 +80,7 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - A Call or Sub before an Auth answered by Reply is answered Error 1.
 - **End of a client session**: it ends when its entry goes, its `secret_hash` changes or its `until` passes. Each request is checked at the time it runs and does not run if any of those holds.
 - **A client's roles**: every method of a client session runs as its client's thing, by that thing's roles at that time; a main session runs every method as its node.
-  - A thing the client's thing may not read (spec/sync-judgement.md §1, and not a kept copy it reads, spec/keys.md §16 Retain) answers every method as a thing the node does not know.
+  - A thing the client's thing may not read (spec/sync-judgement.md §1, and not a kept copy it reads, spec/keys.md §13 Retain) answers every method as a thing the node does not know.
   - A write it may not make is code 3, a `link` value anywhere in its write code 8.
   - A revert needs its roles on every write it makes and on everything the reverted commit touched, and lists nothing it may not read (code 3).
   - Methods carrying state beyond a thing it may read are for main sessions only, code 11 otherwise.
@@ -91,4 +91,4 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - A node that holds no write outcomes for that session answers such a write code 12 and does not run it, as it does every later marked write it does not remember until the session's next unmarked one.
   - One that holds them answers a nonce it remembers with its first result.
   - A session's write outcomes do not outlive the node process.
-- **Client connection**: a connection a client dials to use a node's client port sends no Prove: it proves nothing, keeps no record and opens nothing (spec/sync-opens.md §2-§3), and its Notifies (kind 29) are the dialer's alone.
+- **Client connection**: a connection a client dials to use a node's client port sends no Prove: it proves nothing, keeps no record and is served nothing (spec/sync-opens.md §2-§3), and its Notifies (kind 29) are the dialer's alone.
