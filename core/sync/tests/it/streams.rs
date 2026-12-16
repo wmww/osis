@@ -116,8 +116,8 @@ impl Ground for Table {
     fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.counted.contains(b)
     }
-    fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<bool> {
-        Ok(self.relay.unwrap_or(false))
+    fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<Option<bool>> {
+        Ok(self.relay)
     }
     fn want(&mut self, _store: &Store, _s: &Unit, c: &osis_engine::sync::BodyId) -> Result<Option<osis_sync::streams::Given>> {
         self.asked += 1;
@@ -3399,6 +3399,20 @@ fn a_node_keeping_s_in_a_blind_store_passes_on_only_a_writers_relay() {
         let (b, st) = relay_stream(&x, n, 61_000, stamp);
         a.with(1_000, |y, c| y.message(c, C, Incoming::Push(st)));
         assert_eq!(relayed(&a, d, b), passed, "blob {n}");
+    }
+}
+
+// spec/sync-store.md §6 (Taken once): a relay-only blob one source gives so that it does not open, as under a false
+// wrap, was not taken: another source giving it as it is has it delivered and passed on.
+#[test]
+fn a_relay_given_falsely_shuts_out_no_other_source() {
+    let x = sid(0x60);
+    let (mut a, d) = relay_side(&x, Holding::Read);
+    let (b, st) = relay_stream(&x, 40, 61_000, Some(1));
+    for (opens, from, on) in [(None, C, d), (Some(true), d, C)] {
+        a.table.relay = opens;
+        a.with(1_000, |y, c| y.message(c, from, Incoming::Push(st.clone())));
+        assert_eq!(relayed(&a, on, b), usize::from(opens.is_some()), "{opens:?}");
     }
 }
 

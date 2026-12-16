@@ -130,9 +130,10 @@ pub trait Ground {
     fn own_relays(&mut self) -> Result<Vec<(Unit, Relay)>> {
         Ok(Vec::new())
     }
-    /// A relay-only blob received under read S, opened and delivered: whether it was new here.
-    fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<bool> {
-        Ok(false)
+    /// A relay-only blob received under read S, opened and delivered: whether it was new here; none where it does
+    /// not open as given.
+    fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<Option<bool>> {
+        Ok(None)
     }
     /// An entry that opened to a pending commit was not kept: the records it carried loose go
     /// (its entry carrier is the store follow's verdict).
@@ -841,8 +842,11 @@ impl Ground for EngineGround<'_> {
         Ok(out)
     }
 
-    fn open_relay(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<bool> {
-        Ok(matches!(crate::store::open_entry(self.engine, s, &e.wrap, bytes)?, Opened::Relayed(true)))
+    fn open_relay(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Option<bool>> {
+        Ok(match crate::store::open_entry(self.engine, s, &e.wrap, bytes)? {
+            Opened::Relayed(new) => Some(new),
+            _ => None,
+        })
     }
 
     fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {

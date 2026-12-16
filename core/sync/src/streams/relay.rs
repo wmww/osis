@@ -46,13 +46,15 @@ impl Streams {
             return;
         }
         let from = self.relay_source(&s, Some(conn));
-        if self.relays.admit(&s.name(), from, &e.blob, bytes.len(), e.expires.map(|t| t.0), ctx.now.0) != RelayVerdict::Push {
+        let ends = e.expires.map(|t| t.0);
+        if self.relays.admit(&s.name(), from, &e.blob, bytes.len(), ends, ctx.now.0) != RelayVerdict::Push {
             return;
         }
         if holding == Holding::Read {
             match ctx.ground.open_relay(&s, &e, &bytes) {
-                Ok(true) => {}
-                Ok(false) => return,
+                Ok(Some(true)) => {}
+                Ok(Some(false)) => return,
+                Ok(None) => return self.relays.untake(&s.name(), &e.blob, ends),
                 Err(err) => return self.failed(Err(err)),
             }
         }

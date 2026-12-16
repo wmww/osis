@@ -134,6 +134,17 @@ impl RelayGate {
         RelayVerdict::Push
     }
 
+    /// Admitted `blob_id` did not open as it was given: another source may give it so that it does. What it took of
+    /// its source's share stays taken.
+    ///
+    /// Invariant: a blob given falsely, under a wrap that is not its own, keeps out no other source's giving of it.
+    pub fn untake(&mut self, unit: &UnitName, blob_id: &BlobId, expiry: Option<u64>) {
+        self.seen.remove(&(*unit, *blob_id));
+        if let Some(t) = expiry {
+            self.by_expiry.remove(&(t, *unit, *blob_id));
+        }
+    }
+
     /// Pairs remembered (tests).
     #[cfg(test)]
     pub fn remembered(&self) -> usize {
