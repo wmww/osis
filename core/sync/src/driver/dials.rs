@@ -17,8 +17,8 @@
 //! followed anew: `Redemptions::follows`), and
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
 //! most once per `REDIAL_MS`. A link or locator followed anew dials at once every hinted and
-//! every quiet candidate (`changed`): a redemption is its user's, and waits on whoever may answer
-//! it. A new address, or acting for a thing a connection did not prove (`redial_now`), dials at
+//! every quiet candidate (`changed`), one dialed or connected already once that ends: a redemption is
+//! its user's, and waits on whoever may answer it. A new address, or acting for a thing a connection did not prove (`redial_now`), dials at
 //! once. Dials go out while fewer than `max_peers` connections share something or are
 //! being dialed, by priority, then the longest undialed first (no candidate starves the others of
 //! slots). A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
@@ -408,16 +408,16 @@ impl Dials {
 
     /// A change this node knows of that could make a peer share something: every quiet
     /// candidate is due again, `REDIAL_MS` after its last dial at the soonest. A link or locator
-    /// followed anew (`redeemed`): every quiet and every idle hinted candidate is due at once.
+    /// followed anew (`redeemed`): every quiet and every hinted candidate is due at once, or at once
+    /// when its dial or connection of now ends.
     pub fn changed(&mut self, now: Mono, redeemed: bool) {
         let hinted: Vec<[u8; 32]> = if redeemed { self.hinted.iter().map(|a| a.key).collect() } else { Vec::new() };
         for key in std::mem::take(&mut self.quiet).into_iter().chain(hinted) {
             let Some(c) = self.cands.get_mut(&key) else { continue };
             c.quiet = false;
-            if c.state != State::Idle {
-                continue;
-            }
             if redeemed {
+                // one dialed or connected already is due at once when that ends: it may fail or be
+                // closed for what came before the redemption
                 c.last = None;
             }
             self.schedule(key, now);

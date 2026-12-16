@@ -2115,3 +2115,18 @@ fn each_history_option_keeps_its_property() {
         assert!(found(&k0), "node {i}: the kept value is held");
     }
 }
+
+// promise: common-synced
+// Node 2, connected to node 1 since a moment ago, redeems its locator. Node 1 comes to act for a
+// thing of node 0's meanwhile, so closes the connection to prove that thing, and has no address to
+// dial node 2 at. The join (`JOIN_MS`) does not wait out node 2's redial pause.
+#[test]
+fn a_join_does_not_wait_out_its_sharers_new_claim() {
+    let mut w = World::strangers(1, 3);
+    w.contact(1, 2).unwrap();
+    let a = w.mint(0).unwrap();
+    w.run();
+    let b = w.mint(1).unwrap();
+    w.share(0, a, 1, Role::Write).unwrap();
+    w.share(1, b, 2, Role::Read).unwrap();
+}

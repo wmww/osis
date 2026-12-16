@@ -84,6 +84,21 @@ fn a_redemption_dials_its_sharer_at_once() {
     assert_eq!(d.dial(T0, MAX_PEERS).len(), 1);
 }
 
+// spec/sync-opens.md §1 (Redial, the same rule): a sharer being dialed as the redemption starts is
+// dialed again at once when that dial fails, once; the next failure waits out the pause.
+#[test]
+fn a_redemption_outlives_the_dial_it_found_under_way() {
+    let mut d = Dials::default();
+    d.hint(&[addr(1)], T0);
+    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.changed(T0, true);
+    assert!(d.dial(T0, MAX_PEERS).is_empty(), "one dial at a time");
+    d.ended(c, None, T0);
+    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.ended(c, None, T0);
+    assert!(d.dial(T0, MAX_PEERS).is_empty(), "waits out the pause");
+}
+
 // spec/sync-opens.md §1 (own key): a node never dials its own key, whatever lists it.
 #[test]
 fn a_node_never_dials_its_own_key() {
