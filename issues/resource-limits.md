@@ -14,6 +14,8 @@ Fix: charge a record to who pays for it, so that one sharing nothing competes on
 - Entries that never open, or that carry commits pending for good.
 - Records nobody needs, in memory (`waits::Loose`).
 - A row for every id a source lists, made up or not.
+- A row for every name a record's peer asks for or names a log by, made up or not; the actor names its signed proofs claim, in memory.
+- A share of a relay's rate per connection: opening more takes more of it.
 - Unbacked epochs, carried in honest history adds.
 - Role commits no pass applies, held whole.
 
