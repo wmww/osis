@@ -23,6 +23,7 @@ A worker does one job from its brief and lands it on main. Read notes/agents/com
 - A failure your landing caused on main is fixed, or its test disabled on an issue, in the same session (notes/gate.md, Failures).
 
 ## Landing
+- A branch several agents share is pushed to with `tools/share BRANCH` only: it rebases, and refuses a push that sets files back to older content. Never `git reset` onto a remote branch to squash: the index may hold an older tree, and the commit then undoes others' work without a conflict.
 - Commit logical chunks. A commit deleting or replacing tests names them (old to new, or what covers them). Messages end with a Co-Authored-By line naming your model.
 - Code, tests included: `tools/merge-branch gate <branch>`, then `tools/merge-branch land <branch>` (notes/gate.md). Notes, issues or spec alone: `tools/land` in your worktree.
 - To squash, reset onto the rebase base by hash, never onto a remote ref: main moves under you, and the commit would undo what landed meanwhile.
