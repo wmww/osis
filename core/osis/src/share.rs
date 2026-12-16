@@ -316,7 +316,8 @@ pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Vec<ActorRo
     let mut queue = std::collections::VecDeque::<(Tid, Option<Role>, Option<Time>, Vec<Tid>)>::from([(target, None, None, Vec::new())]);
     while let Some((at, role, until, through)) = queue.pop_front() {
         for (actor, g) in r.grants(at) {
-            if actor == target || actor.thing().is_some_and(|t| through.contains(&t)) {
+            // a node's own key actor is the node, listed as its thing
+            if actor == target || actor.thing().is_some_and(|t| through.contains(&t)) || at != target && r.key_of_node(at) == Some(actor) {
                 continue;
             }
             let way = ActorRole {

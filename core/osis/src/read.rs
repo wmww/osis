@@ -349,6 +349,11 @@ impl Reader<'_> {
         Ok(self.e.aspects_within(&tid, Some(self.limit))?)
     }
 
+    /// The key actor node thing `t` was minted with; none for any other thing.
+    pub(crate) fn key_of_node(&self, t: Tid) -> Option<Actor> {
+        self.e.core.created(&t).and_then(|r| r.key_actor()).map(|k| Actor::Key(k.id()))
+    }
+
     /// What kind of actor `a` is, a thing's from its creation record.
     pub(crate) fn actor_kind(&self, a: Actor) -> crate::ActorKind {
         let Actor::Thing(t) = a else { return crate::ActorKind::Key };

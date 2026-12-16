@@ -765,10 +765,7 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     let (client, _) = bob.add_client(bob.node(), None).unwrap();
-    // the client a reader of a thing of bob's, so its read keysets carry KEM keys (spec/crypto.md
-    // §3): alice may grant it
-    bob.grant(thing(&bob), client, Role::Read, Default::default()).unwrap();
-    { let mut w = alice.write(); w.hold(alice.node(), client).unwrap(); w.commit().unwrap(); }
+    crate::common::know(&alice, client);
     deliver(&bob, &alice);
     crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));

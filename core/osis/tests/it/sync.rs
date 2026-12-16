@@ -344,9 +344,8 @@ fn an_ended_links_joiner_stays_until_removed() {
     assert!(!joined(&a), "removed");
 }
 
-// spec/links.md §2 Redeem: a share link's redeem returns once its join is written, not once the
-// link key L reads the target. K's keyset kept from B (`Faults::open_fault`), the join waits on it
-// while L's grant is here and L reads t: the redeem waits too.
+// spec/links.md §2 Redeem: a share link's redeem returns once its join is written: at no message
+// before, and at once then, with the link's role.
 #[test]
 fn a_redeem_returns_once_joined() {
     use osis::internals::Internals as _;
@@ -361,24 +360,18 @@ fn a_redeem_returns_once_joined() {
     w.commit().unwrap();
     let link = a.make_link(t, Role::Write, a.node(), LinkOpts::default()).unwrap();
     let k = a.links().unwrap().into_iter().find(|l| l.target == t).unwrap().id.thing();
-    let keys = osis::internals::schema::core_types::KEYS.name();
-    let blobs = a.engine(|e| {
-        let cs: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.tid == k && x.ak == keys))).collect();
-        cs.iter().flat_map(|c| e.commit_blobs(c).unwrap().to_vec()).collect()
-    });
-    b.engine(|e| e.core.faults.open_fault = blobs);
     let mut f = std::pin::pin!(b.redeem(&link, b.node()));
     let mut poll = || f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
     assert!(poll().is_pending());
-    // not to quiet: the redeem gives up at its follow time
-    for _ in 0..60 {
-        if b.role_on(t).unwrap().is_some() {
-            break;
-        }
-        net.advance(1_000);
+    let mut steps = 0;
+    while !b.engine(|e| e.joined_link(&k)) {
+        assert!(poll().is_pending(), "not joined");
+        assert!(net.step(), "never joined");
+        steps += 1;
     }
-    assert!(b.role_on(t).unwrap().is_some(), "L reads t");
-    assert!(poll().is_pending(), "not joined without K's keyset");
+    assert!(steps > 1);
+    assert!(matches!(poll(), std::task::Poll::Ready(Ok(x)) if x == t));
+    assert_eq!(b.role_on(t).unwrap(), Some(Role::Write));
 }
 
 // spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator), interim (notes/representation.md Build order), was (entitlement): a grant to the public lets every party read: a client's thing of the node
@@ -418,12 +411,11 @@ fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
     osis::internals::introduced(to, to.node(), db, || db.grant(t, to.node(), role, Default::default())).unwrap().unwrap();
 }
 
-// spec/links.md §5 Redeeming a locator: the joiner's strong is written once this node reaches the
-// target, also where it reached it before the redeem. B reads S by a locator; H, a holder on S's
-// roster, is followed there, and B learns its own read on H with it; redeeming H's
-// locator then makes B's node thing hold H.
+// spec/links.md §5 Redeeming a locator, spec/sync-set.md §2: B reads S by a locator; H, an actor on S's
+// roster, is followed there, and gives B no role, granted read on it, until B holds it: redeeming
+// H's locator makes B's node thing hold H.
 #[test]
-fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
+fn a_locator_of_a_followed_actor_is_held_by_its_joiner() {
     use osis::GrantOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
@@ -442,11 +434,12 @@ fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
     let root = b.node();
     assert_eq!(drive(&net, b.redeem(&a.locator(s).unwrap(), root)).unwrap(), s);
     net.run();
-    assert_eq!(b.role_on(h).unwrap(), Some(Role::Read), "B reaches H before redeeming its locator");
+    assert_eq!(b.role_on(h).unwrap(), None, "followed, not held");
     assert!(!b.holds(root, h).unwrap());
     assert_eq!(drive(&net, b.redeem(&a.locator(h).unwrap(), root)).unwrap(), h);
     net.run();
     assert!(b.holds(root, h).unwrap(), "the joiner holds H");
+    assert_eq!(b.role_on(h).unwrap(), Some(Role::Read));
 }
 
 // spec/links.md §5 Redeeming a locator: a reader removed and granted again reaches the thing by a

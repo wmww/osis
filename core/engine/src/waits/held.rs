@@ -88,6 +88,11 @@ pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
 }
 
 fn own_self_removal(st: &crate::engine::State, c: &CommitId) -> bool {
+    self_removes(st, c, |a, _| st.has(a))
+}
+
+/// Whether commit `c` holds an applied self-removal below read of an actor and thing `of` is true of.
+pub(crate) fn self_removes(st: &crate::engine::State, c: &CommitId, of: impl Fn(&Actor, &Tid) -> bool) -> bool {
     let (Some(m), Some(rc)) = (st.ix.commits.get(c), st.ix.held.grant_commit(c)) else { return false };
     let tl = st.timelines().verdicts(c);
     (0u32..).zip(&rc.ops).any(|(i, op)| {
@@ -98,7 +103,7 @@ fn own_self_removal(st: &crate::engine::State, c: &CommitId) -> bool {
             Actor::Key(k) => op.target == m.header.author && crate::apply::validity::signing_key(st, &m.view) == k,
         };
         let gone = op.grant.is_none_or(|g| g.says_retain() || g.role < Role::Read);
-        of_itself && gone && st.has(&op.actor) && tl.is_applied(&osis_perm::WriteId(*c, i))
+        of_itself && gone && of(&op.actor, &op.target) && tl.is_applied(&osis_perm::WriteId(*c, i))
     })
 }
 

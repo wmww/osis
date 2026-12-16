@@ -266,6 +266,8 @@ pub fn told(from: &Osis, to: &Osis, t: Tid) {
 /// already.
 pub fn know(db: &Osis, who: Tid) {
     let root = home(db);
+    // granted as one its user showed (spec/permissions.md §2.4)
+    db.engine(|e| e.core.faults.shown.insert(who));
     if who == db.author() || who == root || db.holds(root, who).unwrap() {
         return;
     }

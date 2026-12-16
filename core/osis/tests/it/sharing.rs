@@ -347,11 +347,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     let all = [&alice, &bob, &carol, &erin];
     mesh(&all);
     let m = bob.commit_with(|w| w.create_held()).unwrap();
-    // M a writer of something, so a holder whose keysets up to write carry KEM keys (spec/crypto.md
-    // §3): alice, no writer of M, may grant it
-    let o = bob.commit_with(|w| w.create_held()).unwrap();
     bob.set_actor(m, true).unwrap();
-    bob.grant(o, m, Role::Write, Default::default()).unwrap();
     bob.grant(m, erin.author(), Role::Write, Default::default()).unwrap();
     bob.grant(m, alice.author(), Role::Read, Default::default()).unwrap();
     mesh(&all);
@@ -385,6 +381,11 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     let h = heard.clone();
     let _sub = carol.on_grants_change(m, move |_, r| h.lock().unwrap().push(r.unwrap())).unwrap();
     bob.grant(t, carol.author(), Role::Read, Default::default()).unwrap();
+    // a role counts on what she holds (spec/sync-set.md §2)
+    for x in [t, m] {
+        { let mut w = carol.write(); w.hold(carol.node(), x).unwrap(); w.commit().unwrap(); }
+        crate::common::told(&bob, &carol, x);
+    }
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), Some(Role::Read), "Carol reads M through T");
     assert!(carol.grants(m).unwrap().contains_key(&t.into()), "M's roster shows to its reader");

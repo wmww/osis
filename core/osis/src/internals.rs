@@ -137,7 +137,9 @@ pub fn introduced<R>(from: &Osis, t: crate::Tid, to: &Osis, f: impl FnOnce() -> 
         e.shown(None, &roles)
     })?;
     let p = to.engine(|e| e.open_pass());
+    to.engine(|e| e.core.faults.shown.insert(t));
     let r = to.engine(|e| e.take_shown(&shown)).map(|()| f());
+    to.engine(|e| e.core.faults.shown.remove(&t));
     to.engine(|e| e.close_pass(p))?;
     r
 }

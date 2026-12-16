@@ -630,7 +630,8 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeS
         }
         // the first thing up its chain this commit does not mint: whose key it is written under
         let Some(top) = record_chain(*t, |y| creates.get(y).or_else(|| tx.core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()).find(|x| !creates.contains_key(x)) else { continue };
-        if !tx.core.may_encrypt(&top) && !tx.txn.is_memory() {
+        let keyed = tx.core.derives_from(&top).unwrap_or(top);
+        if !tx.core.may_encrypt(&top) && tx.core.writes_keys(&keyed) && !tx.txn.is_memory() {
             crate::keys::act::ready(tx, top, &mut crate::flows::Done::default())?;
         }
         if !tx.core.may_encrypt(&top) {
@@ -1056,7 +1057,17 @@ pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<Commi
         super::acting::mint_actors_in(tx, actors, &mut crate::flows::Done::default())?;
     }
     let own = node_part(&mut m, tx.core.tid());
-    let id = commit_mutation(tx, m)?;
+    // records alone travel as role commits, which write one thing each (spec/commits.md §2)
+    let records = m.aspects.is_empty() && m.purge.is_empty() && m.undoes.is_none() && m.creates.values().all(|r| r.expires().is_none());
+    let mut id = None;
+    while records && m.creates.len() > 1 {
+        let Some((_, rec)) = m.creates.pop_first() else { break };
+        let mut one = Mutation { author: m.author, ..Mutation::new() };
+        one.create(rec);
+        id = id.or(commit_mutation(tx, one)?);
+    }
+    let last = commit_mutation(tx, m)?;
+    let id = id.or(last);
     let Some(l) = own else { return Ok(id) };
     let other = commit_mutation(tx, l)?;
     Ok(id.or(other))

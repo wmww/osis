@@ -28,6 +28,9 @@ pub struct Faults {
     /// it ran in full (`true`); `steps` has those run.
     pub step_fault: Option<(usize, bool)>,
     pub steps: Vec<super::Step>,
+    /// Actors whose role commits a harness showed this node, as their user would
+    /// (spec/permissions.md §2.4 Granting to a thing).
+    pub shown: BTreeSet<Tid>,
     /// The list bound, instead of `MAX_LIST_BYTES` (`Engine::list_bound`): what `receipt::fit` fits a
     /// frontier to and each listing is cut to; a thing list, written inline only, fits the smaller
     /// of it and `CHUNK_THRESHOLD`.
