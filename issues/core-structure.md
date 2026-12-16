@@ -40,6 +40,16 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 - `Core::pend` and `Core::addenda_owed` go to the groups of apply/ and flows/ once retention's two reads of them may change.
 - `Core` still holds the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into.
 
+What still keeps an agent from working on one part alone, worst first **r**:
+1. *Every function takes the whole `Tx`, `Core` or `Engine`.* Writes have owners, reads have none: `retention/replace.rs` is 259 lines, but its verdict rests on `snapshot`, `bounds` and `purge` (3,400 lines with comments), which read anything. `engine/` holds both the base (maps, records, `Tx`) and what stands on it (write, listing, edits, the end), so it and `retention`, and it and `apply`, name each other over 100 times each way **m**.
+2. *The walk is brought up to date by hand.* Whoever changes what a commit counts for calls `touch_commit`, then `update_timelines`, from 10 files **m**; debug asserts alone find a missed call. `Commits::update` is open to all, and four files set a commit's verdicts through it. One function per change of a verdict, in `engine/filing.rs`, would hold both.
+3. *Forgetting a commit or a thing is a list of calls into every module* (`apply/unindex.rs`, `retention/needed.rs`), in an order that matters. A module that adds state must know to join it.
+4. *The end's order* (item 8): what a table may read depends on which settle ran before it.
+5. *`Indexes::secrets` is written from seven files* **m**: the first index the keys' group should own.
+6. *`waits/` is four separate things* sharing a directory; `waits/held.rs` joins passes to lost access (`rotation::lost`). `closure/set.rs` reaches into what a unit carries for claim keys, through an accessor that gives the whole cache mutably.
+
+`Kept`, `Memos`, `Views` and `Carried` each name several modules' structs.
+
 **5. Followed keys bound to a feed.** *Little left to gain in the engine.*
 Its 14 `unfollow` calls outside tests sit beside the rows they drop, most in `per_unit/rows.rs` and `per_unit/blobs.rs`. Half of them drop a key when sync says it is read no more, which no container's removals say, so binding them needs a stamped set of what sync reads first (item 7). Only the three per-thing rows (`unfollow_thing_rows`) could follow a feed now, and that saves fewer lines than the mechanism costs.
 
