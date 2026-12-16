@@ -301,6 +301,8 @@ pub(super) struct Pulling {
     /// reads them).
     failed: BTreeSet<(Unit, BlobId)>,
     failed_at: Stamps,
+    /// Entries this source was told are refused for their stamp, until announced again.
+    unstamped: BTreeSet<(Unit, BlobId)>,
     retry_at: Option<Mono>,
     inline: u64,
     pub(super) inline_check: bool,
@@ -373,6 +375,7 @@ impl Pulling {
             arrivals: 0,
             failed: BTreeSet::new(),
             failed_at,
+            unstamped: BTreeSet::new(),
             retry_at: None,
             inline: INLINE_LIMIT,
             inline_check: false,
@@ -505,9 +508,15 @@ impl Pulling {
 
     /// What this source serves of entry `b` of S may have changed: asked there again.
     fn lift(&mut self, s: Unit, b: BlobId) {
+        self.unstamped.remove(&(s, b));
         if self.failed.remove(&(s, b)) {
             self.failed_at.wrote(&s, true);
         }
+    }
+
+    /// The role entries the messages in hand show.
+    pub(super) fn roles_in_hand(&self) -> Vec<(Unit, BlobId)> {
+        self.pending.iter().flat_map(|b| b.events.iter()).filter_map(|(s, e)| matches!(e, Event::Added { wrap, .. } if wrap.is_open()).then(|| Some((*s, added(e)?))).flatten()).collect()
     }
 
     /// This source's marks go with it (its connection ended).
@@ -580,6 +589,11 @@ pub(super) fn class(rank: Rank) -> Option<(u8, u64)> {
 /// announcement (`known`). A store read that fails answers no.
 fn held_here(ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
     ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some()
+}
+
+/// The blob an `Added` event names.
+fn added(e: &Event) -> Option<BlobId> {
+    if let Event::Added { blob_id, .. } = e { Some(*blob_id) } else { None }
 }
 
 fn entry_of(b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) -> Entry {
@@ -1163,7 +1177,18 @@ impl Streams {
     /// tells at once the refusal it gives an entry by its tombstone (spec/sync-streams.md §4 Refused).
     fn stage(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = batch.events.iter().map(|(s, _)| *s).filter(|s| ctx.shared.members(conn).contains_key(s)).collect();
-        for (s, e) in &batch.events {
+        // role entries first, whatever order the source logged them in: a stamp beside one waits for it
+        // (spec/sync-store.md §3 Roles first)
+        let role = |e: &Event| matches!(e, Event::Added { wrap, .. } if wrap.is_open());
+        for (s, e) in batch.events.iter().filter(|(s, e)| role(e) && members.contains(s)) {
+            if let Some(b) = added(e)
+                && !held_here(ctx, s, &b)
+                && ctx.store.holding(s).is_some_and(|h| !opens(h))
+            {
+                self.wants.role(*s, b, true);
+            }
+        }
+        for (s, e) in batch.events.iter().filter(|x| role(&x.1)).chain(batch.events.iter().filter(|x| !role(&x.1))) {
             let Event::Added { blob_id: b, blob, wrap, stamp } = e else { continue };
             if !members.contains(s) {
                 continue;
@@ -1350,19 +1375,27 @@ impl Streams {
                     }
                     return;
                 }
-                Ok(Opening::Held | Opening::Pends) => {
-                    let code = ctx.store.take(&s, &e, bytes.to_vec(), &[]);
-                    match code.and_then(|c| if c == Code::OK { Ok(()) } else { ctx.ground.unkept(ctx.store, &b) }) {
-                        Ok(()) => {}
-                        Err(e) => return self.failed(Err(e)),
+                Ok(o) => {
+                    let kept = match o {
+                        Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
+                        _ => Ok(false),
+                    };
+                    // one the store does not keep is known here all the same: nothing waits for it
+                    let r = match kept {
+                        Ok(true) => Ok(()),
+                        Ok(false) => ctx.ground.unkept(ctx.store, &b).and_then(|()| self.known.release(&s, &b)),
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = r {
+                        return self.failed(Err(e));
                     }
+                    self.wants.held(s, b);
                 }
-                Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
             // anything else on its stamp, by the roster once every role entry shown is here (Roles first):
             // until then its row stays, wanting it
-            Some(Holding::Kept) if !self.roles_in(ctx, &s) => {}
+            Some(Holding::Kept) if !self.roles_in(ctx, &s, &b) => {}
             Some(Holding::Kept) if !stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &b, &e.wrap, st)) => self.refused(conn, s, b, Code::NO_STAMP),
             // refused for room, a room mark at each source whose place passes it once settled
             Some(Holding::Kept) => {
@@ -1444,6 +1477,8 @@ impl Streams {
     pub(super) fn refused(&mut self, conn: ConnId, s: Unit, b: BlobId, code: Code) {
         match code {
             Code::OK | Code::DECLINED | Code::STORAGE_CAP => {}
+            // once, until it is announced there again
+            Code::NO_STAMP if !self.pull.get_mut(&conn).is_some_and(|p| p.unstamped.insert((s, b))) => {}
             c => self.tell(conn, s, Event::Refused(b, c)),
         }
     }

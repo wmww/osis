@@ -25,7 +25,7 @@ mod store;
 mod opens;
 //~mod pieces;
 //~mod public;
-//~mod streams;
+mod streams;
 //~mod world;
 //~mod deletes;
 //~mod writer_deletes;
@@ -34,6 +34,7 @@ mod opens;
 //~mod destruction;
 //~mod driver;
 //~mod duties;
+//~mod ephemeral;
 //~mod reach;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).

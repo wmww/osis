@@ -45,9 +45,8 @@ pub(super) struct Wants {
     rows: Feed<Row>,
     /// Keys to place at the next step.
     retry: BTreeSet<(Unit, BlobId)>,
-    /// The role entries wanted and not waiting for a source, per unit, stamped per unit: what `roles_in` reads.
-    roles: StampedSet<(Unit, BlobId)>,
-    roles_at: Stamped<Unit, usize>,
+    /// The role entries to come, per unit: shown, not held, and not waiting for a source. What `roles_in` reads.
+    roles: Stamped<Unit, BTreeSet<BlobId>>,
     /// Keys wanting a fetch that no connection up shows: placed again as S joins a connection.
     /// Bound: as `fx`.
     unplaced: BTreeMap<Unit, BTreeSet<BlobId>>,
@@ -72,7 +71,7 @@ impl Wants {
         for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: announced, roles: StampedSet::default(), roles_at: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted") }
+        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted") }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -93,11 +92,15 @@ impl Wants {
     }
 
     /// Whether role entry `b` of S is to come.
-    fn role(&mut self, s: Unit, b: BlobId, on: bool) {
-        let moved = if on { self.roles.insert((s, b)) } else { self.roles.remove(&(s, b)) };
-        if moved {
-            self.roles_at.update(s, |n| Some(if on { n.unwrap_or(0) + 1 } else { n.unwrap_or(1) - 1 }).filter(|n| *n > 0));
+    pub(super) fn role(&mut self, s: Unit, b: BlobId, on: bool) {
+        if self.roles.get(&s).is_some_and(|x| x.contains(&b)) == on {
+            return;
         }
+        self.roles.update(s, |x| {
+            let mut x = x.unwrap_or_default();
+            if on { x.insert(b) } else { x.remove(&b) };
+            Some(x).filter(|x| !x.is_empty())
+        });
     }
 
     /// The want of entry `b` of S is now `v`.
@@ -168,15 +171,29 @@ fn judge(ctx: &mut Ctx, known: &super::Known, roles_in: impl FnOnce(&mut Ctx) ->
     }
 }
 
-/// Whether every role entry a source shows of S, and of the logs its thing reaches, is here, and none of them
-/// is in a listing not read to its end (spec/sync-store.md §3 Roles first).
+/// Whether a connection showing entry `b` of S has shown its role entries whole, those of S and of the logs its
+/// thing reaches, and each of them is here (spec/sync-store.md §3 Roles first).
 ///
 /// Invariant: a stamp is judged by the roster its source's own role entries make, so one of a writer removed
 /// there is taken by nobody who was shown the removal. An entry its sources do not give holds back nothing
-/// (`Wants::unplaced`).
-fn roles_in(ctx: &mut Ctx, roles_at: &Stamped<Unit, usize>, listing: &Stamped<Unit, usize>, s: &Unit) -> bool {
-    let logs = ctx.ground.logs(s);
-    logs.iter().chain([s]).all(|u| roles_at.get(u).is_none() && listing.get(u).is_none())
+/// (`Wants::unplaced`), and a source that lists without end only what it shows.
+fn roles_in(ctx: &mut Ctx, at: &Roles, s: &Unit, b: &BlobId) -> bool {
+    let mut units = ctx.ground.logs(s);
+    units.push(*s);
+    at.holders.get(s).into_iter().flatten().any(|c| {
+        let Some(src) = at.pull.get(c).map(|p| p.src) else { return false };
+        let shows = |u: &Unit, b: &BlobId| at.known.knows(src, u, b) || at.known.knows(crate::store::Source::Conn(*c), u, b);
+        units.iter().all(|u| !at.listing.contains(&(*c, *u)) && !at.roles.get(u).is_some_and(|rs| rs.iter().any(|r| shows(u, r) || !at.known.present(u, r)))) && (shows(s, b) || !at.known.present(s, b))
+    })
+}
+
+/// What `roles_in` reads of streams.
+pub(super) struct Roles<'a> {
+    roles: &'a Stamped<Unit, BTreeSet<BlobId>>,
+    known: &'a super::Known,
+    listing: &'a StampedSet<(crate::types::ConnId, Unit)>,
+    holders: &'a BTreeMap<Unit, BTreeSet<crate::types::ConnId>>,
+    pull: &'a BTreeMap<crate::types::ConnId, super::pull::Pulling>,
 }
 
 impl Streams {
@@ -192,7 +209,7 @@ impl Streams {
                 self.wants.retry.insert(k);
             }
         }
-        let Streams { wants, known, listing, .. } = self;
+        let Streams { wants, known, listing, holders, pull, .. } = self;
         let mut refused = Vec::new();
         for k in wants.fx.due() {
             // one held now is wanted no more (`Known::settle` tells it too, later in the step)
@@ -200,7 +217,7 @@ impl Streams {
                 wants.held(k.0, k.1);
                 continue;
             }
-            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &wants.roles_at, listing, &k.0), &k.0, &k.1)) {
+            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders, pull }, &k.0, &k.1), &k.0, &k.1)) {
                 wants.note(k.0, k.1, now);
                 wants.role(k.0, k.1, matches!(now, Want::Fetch((0, _)) | Want::Take) && known.announcements(&k.0, &k.1).iter().any(|(_, (w, _))| w.is_open()));
                 if now == Want::Refused {
@@ -226,8 +243,9 @@ impl Streams {
     }
 
     /// `roles_in`, as the wants stand.
-    pub(super) fn roles_in(&self, ctx: &mut Ctx, s: &Unit) -> bool {
-        roles_in(ctx, &self.wants.roles_at, &self.listing, s)
+    pub(super) fn roles_in(&self, ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
+        let at = Roles { roles: &self.wants.roles, known: &self.known, listing: &self.listing.set, holders: &self.holders, pull: &self.pull };
+        roles_in(ctx, &at, s, b)
     }
 
     /// Entry `b` of S, refused for its stamp, told to every connection showing it.
@@ -251,14 +269,14 @@ impl Streams {
 
     /// `k`'s want as it holds now.
     fn want_of(&mut self, ctx: &mut Ctx, k: (Unit, BlobId)) -> Want {
-        let Streams { wants, known, listing, .. } = self;
+        let Streams { wants, known, listing, holders, pull, .. } = self;
         if !wants.fx.wants(&k) {
             return Want::No;
         }
         if let Some(v) = wants.fx.current(&k) {
             return v;
         }
-        match wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &wants.roles_at, listing, &k.0), &k.0, &k.1)) {
+        match wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders, pull }, &k.0, &k.1), &k.0, &k.1)) {
             Some((_, v)) => {
                 wants.note(k.0, k.1, v);
                 v

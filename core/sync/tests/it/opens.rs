@@ -784,6 +784,25 @@ fn finding_costs_the_smaller_side_and_a_reconnect_what_changed() {
     assert!(w.named(0) + w.named(1) <= 4, "{} + {}", w.named(0), w.named(1));
 }
 
+/// Two nodes share `n` things, both restart, and connect again with nothing changed: the bytes of every message
+/// of it.
+pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
+    let mut w = World::new(2);
+    for i in 1..=n {
+        w.writes(&[0, 1], t(i), 1, (a(0), Some(Writes)));
+        w.writes(&[0, 1], t(i), 2, (a(1), Some(Read)));
+    }
+    w.connect(0, 1);
+    w.restart(0);
+    w.restart(1);
+    w.sent.clear();
+    w.nodes[0].moved.clear();
+    w.connect(1, 0);
+    assert!(matches!(w.nodes[0].moved[..], [Moved::Taken(..)]), "no member moves");
+    assert_eq!(w.both(0, 1).len(), usize::from(n));
+    w.sent.iter().map(|(_, m)| m.encode().len()).sum()
+}
+
 // §4 Statements: whatever message the connection ends after, the next one finds what stands now: an answer not
 // read is a statement made again, also a thing let go while away
 #[test]

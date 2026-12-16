@@ -324,10 +324,8 @@ pub struct Streams {
     /// there, an event of S in hand there (this side's part of `busy`), or a listing of S from the
     /// start not read to its end there.
     pulling: PerConn,
-    /// Per unit, the connections on which a listing of it from the start is not read to its end (`want::roles_in`),
-    /// and the units listed per connection.
-    listing: Stamped<Unit, usize>,
-    listed: BTreeMap<ConnId, BTreeSet<Unit>>,
+    /// The members a listing of which from the start is not read to its end on a connection (`want::roles_in`).
+    listing: PerConn,
     /// Per caught-up connection, the place (`pulls_sent`) of the Pull the last reply answered:
     /// status's passes alone read it (`caught_since`), so a Pull answered moves no one else.
     caught_at: Stamped<ConnId, u64>,
@@ -356,7 +354,7 @@ impl Streams {
         let known = Known::new(store.clone());
         let announced = known.announced_all();
         let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: Stamped::new("streams: listing"), listed: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
         st.failed(owed);
         st.failed(unkept);
         st.failed(announced.map(drop));
@@ -614,7 +612,7 @@ impl Streams {
         }
         let listing = self.pull.get(&conn).map(|p| p.listing_now()).unwrap_or_default();
         self.pulling.put(conn, busy.iter().copied().chain(listing.iter().copied()).collect());
-        self.put_listing(conn, listing.into_iter().collect());
+        self.listing.put(conn, listing.into_iter().collect());
         self.served_busy(ctx, conn, &mut busy);
         self.busy.put(conn, busy);
         let now = self.pull.get(&conn).filter(|p| p.caught_up() && self.followed(conn)).map(|p| p.answered_at);
@@ -630,25 +628,18 @@ impl Streams {
         }
     }
 
-    fn put_listing(&mut self, conn: ConnId, now: BTreeSet<Unit>) {
-        let was = self.listed.remove(&conn).unwrap_or_default();
-        for s in now.difference(&was) {
-            self.listing.update(*s, |n| Some(n.unwrap_or(0) + 1));
-        }
-        for s in was.difference(&now) {
-            self.listing.update(*s, |n| n.map(|n| n - 1).filter(|n| *n > 0));
-        }
-        if !now.is_empty() {
-            self.listed.insert(conn, now);
-        }
-    }
-
     /// A connection ended (before opens reports its members left): what lasted it alone goes,
     /// its members' places stay with the record.
     pub fn closed(&mut self, conn: ConnId) {
         self.serve.remove(&conn);
         if let Some(mut p) = self.pull.remove(&conn) {
             p.forget_failed();
+            // a role entry a message in hand showed, and no row does
+            for (s, b) in p.roles_in_hand() {
+                if !self.known.present(&s, &b) {
+                    self.wants.role(s, b, false);
+                }
+            }
             // what was to be fetched here is placed again where another source shows it
             for (s, b) in p.under_way() {
                 self.wants.again(s, b);
@@ -680,7 +671,7 @@ impl Streams {
         self.caught_at.remove(&conn);
         self.busy.put(conn, BTreeSet::new());
         self.pulling.put(conn, BTreeSet::new());
-        self.put_listing(conn, BTreeSet::new());
+        self.listing.put(conn, BTreeSet::new());
     }
 
     /// Record `rid` left opens' memory: its place goes from memory (its rows stay).
