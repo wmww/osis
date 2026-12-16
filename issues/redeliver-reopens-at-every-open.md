@@ -5,4 +5,4 @@
 
 `waits::redeliver` (`Indexes::redeliver_found`). What stays owed: a commit thrown out as bad again, a blob that still opens unchecked, a missing part the blob gives nothing for. The cost is one opening per blob and start.
 
-Direction: write a row for what the last reopening covered, and name a commit only where it owes more than that.
+Direction: a stored fact per commit, what its last reopening covered, which an open takes as `Indexes::redeliver_found`. It is written when sync lets the name go (`Engine::redelivered`), never when the commit is named: names are lost at a restart, so a row written then would leave a reopening cut short unmade. It shrinks and goes with what is owed. About 50 lines (the row, the encoding of `Ground`, a test) that replace none.

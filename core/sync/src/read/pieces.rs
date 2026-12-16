@@ -40,11 +40,12 @@ struct Linked {
 }
 
 impl Linked {
-    /// What the piece calls for: an acting one's judgement's acts, a dormant one's none.
-    fn calls(&self) -> BTreeSet<Act> {
+    /// What the piece calls for: an acting one's judgement's acts, a dormant one's none; a lost
+    /// one's repair by what links it, so one more linker calls for it again.
+    fn calls(&self) -> Calls {
         match &self.judged {
-            Some(j) if !self.by.is_empty() => j.acts.clone(),
-            _ => BTreeSet::new(),
+            Some(j) if !self.by.is_empty() => (j.acts.clone(), if self.lost() { self.by.clone() } else { BTreeSet::new() }),
+            _ => Calls::default(),
         }
     }
     fn kids(&self) -> Arc<Vec<PieceLink>> {
@@ -56,6 +57,9 @@ impl Linked {
 }
 
 pub(crate) type Key = (Unit, BlobId);
+
+/// What a piece calls for: its acts, and what links it while it is lost.
+type Calls = (BTreeSet<Act>, BTreeSet<Linker>);
 
 /// Acts of pieces, each by the piece it is of.
 pub(crate) type PieceActs = Vec<(Key, Act)>;
@@ -69,11 +73,9 @@ pub(crate) struct Pieces {
     linked: Stamped<Key, Linked>,
     /// What each followed piece calls for (`Linked::calls`), judged as its row moves (judged,
     /// woken or gone dormant).
-    calls: Verdicts<Key, BTreeSet<Act>>,
+    calls: Verdicts<Key, Calls>,
     /// The acts taken on each piece since it last woke: the held state `calls` is kept to.
-    done: BTreeMap<Key, BTreeSet<Act>>,
-    /// Lost pieces a linker joined since the last `acts`: repaired in the bodies over them.
-    relinked: BTreeSet<Key>,
+    done: BTreeMap<Key, Calls>,
     /// Per own repair body linking pieces, the blobs it encrypted afresh: never repaired by way
     /// of it.
     fresh: BTreeMap<(Unit, BodyId), Arc<BTreeSet<BlobId>>>,
@@ -85,7 +87,7 @@ impl Default for Pieces {
     fn default() -> Self {
         let linked = Stamped::new("read: pieces linked");
         let calls = Verdicts::new("read: pieces' acts", 0, linked.feed(), linked.removals());
-        Pieces { judged: Effects::new("read: pieces"), linked, calls, done: BTreeMap::new(), relinked: BTreeSet::new(), fresh: BTreeMap::new(), gone: Vec::new() }
+        Pieces { judged: Effects::new("read: pieces"), linked, calls, done: BTreeMap::new(), fresh: BTreeMap::new(), gone: Vec::new() }
     }
 }
 
@@ -166,9 +168,6 @@ impl Pieces {
             if !e.by.insert(by) {
                 continue;
             }
-            if e.lost() {
-                self.relinked.insert(k);
-            }
             if woke {
                 todo.extend(e.kids().iter().map(|kid| (*kid, Linker::Node(k.1))));
             }
@@ -200,7 +199,7 @@ impl Pieces {
     /// Piece `k` is followed no more: the acts taken on it are called for no more.
     fn forget(&mut self, k: &Key) {
         self.linked.remove_fed(k);
-        self.gone.extend(self.done.remove(k).into_iter().flatten().map(|a| (*k, a)));
+        self.gone.extend(self.done.remove(k).into_iter().flat_map(|d| d.0).map(|a| (*k, a)));
         self.judged.unwant(k);
     }
 
@@ -211,21 +210,19 @@ impl Pieces {
     pub fn acts(&mut self) -> (PieceActs, PieceActs, Repairs) {
         let mut out = Vec::new();
         let mut gone = std::mem::take(&mut self.gone);
-        let mut lost = std::mem::take(&mut self.relinked);
+        let mut lost = BTreeSet::new();
         let mut cx = (&self.linked, &self.done);
-        let empty = BTreeSet::new();
+        let empty = Calls::default();
         let due = self.calls.due(&mut cx, |(l, _), k| l.contains_key(k), |(l, _), k| l.get(k).map(Linked::calls).unwrap_or_default(), |(_, d), k, v| d.get(k).unwrap_or(&empty) == v);
         for k in due {
             let Some(now) = self.calls.verdict(&k) else { continue };
             let done = self.done.remove(&k).unwrap_or_default();
-            for a in now.difference(&done) {
-                match a {
-                    Act::Repair(_) => drop(lost.insert(k)),
-                    a => out.push((k, a.clone())),
-                }
+            out.extend(now.0.difference(&done.0).filter(|a| !matches!(a, Act::Repair(_))).map(|a| (k, a.clone())));
+            if !now.1.is_subset(&done.1) {
+                lost.insert(k);
             }
-            gone.extend(done.difference(&now).map(|a| (k, a.clone())));
-            if !now.is_empty() {
+            gone.extend(done.0.difference(&now.0).map(|a| (k, a.clone())));
+            if now != empty {
                 self.done.insert(k, now);
             }
         }

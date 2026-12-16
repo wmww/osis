@@ -37,7 +37,7 @@ A three-state answer (held and yes, held and no, not held) was tried on 8 sites 
 | kind | open | fixed, found | cure |
 |---|---|---|---|
 | **A. A derived value misses an input** | `touch_commit` and `update_timelines` (14 and 17 calls **m**), the "Still by hand" list of notes/engine-verdicts.md, issues/void-grant-secret-status.md | 14 (`secrets-read-stale`, `class-of-row-differs`, `walk-inputs-via-stale`, `addenda-trigger-memo`, `claim-secret-reopen`...) | the memo system: every one was closed by moving into it **r** |
-| **B. An act taken on an event, not reconciled against state** | 1 list sync drains from the engine (`take_relays`), `pass_ended`, `relinked` (issues/verdict-remnants.md), `records_moved` (issues/review-suspects.md) | 12 (`loose-learned-only-at-reexamine`, `purge-resnapshot-owed-lost`, `brought-hand-kept`, `pass-ask-refused`, `claim-key-cache-outlives-unit`...) | a verdict over stamped rows, or `Feed` |
+| **B. An act taken on an event, not reconciled against state** | 1 list sync drains from the engine (`take_relays`), `pass_ended`, `records_moved` (issues/review-suspects.md) | 12 (`loose-learned-only-at-reexamine`, `purge-resnapshot-owed-lost`, `brought-hand-kept`, `pass-ask-refused`, `claim-key-cache-outlives-unit`...) | a verdict over stamped rows, or `Feed` |
 | **C. A timer** | none in the engine; sync's deadlines are computed from state | 6 (`keep-bound-sets-no-wake`, `until-roster-event`, `reopen-order-167395`...) | time as an interval on the answer (notes/engine.md): done |
 | **D. Memory a restart loses or repeats** | issues/redeliver-reopens-at-every-open.md, issues/reload-carries-session-state.md, issues/pass-wait-clock-reset-at-boot.md | 3 (`first-contact-in-memory`...) | store the fact |
 | **E. Only looks alike** | issues/diverged-while-held.md, issues/covered-drop-final.md and the Convergence rows of issues/sync-unbuilt.md (the rule makes a drop final, or was never built) | 5 (`in-question-role-commit-lost`...) | a rule |
@@ -52,10 +52,9 @@ New drained lists are stopped by a count that only falls (policy `drained_lists`
 | `passes_in_flight` to `pass_ended` | on a changed set, `refresh_dial`; a refused write "waits for a later pass's end" | the dial entry as a verdict: owed while missing and writable | keys-shaped in part |
 | `set_kept_at_readers`, `set_found` | sync drains `founding`'s changes and pushes each; the engine unfollows rows by hand | a stamped set sync writes, a table over it | opens: rethink |
 | `touch_commit`, `update_timelines` | 10 files; a debug assert finds a missed call | one function per change (issues/core-structure.md, item 2). A table cannot do it: readers in the same transaction need the walk at once | perm: rethink |
-| `relinked` (`read/pieces.rs`) | an edge in memory, lost to a rollback or restart | a verdict over the `linked` row | free |
-| redelivery's owed parts | in memory: every start opens all their entries | a stored fact | free |
+| redelivery's owed parts | in memory: every start opens all their entries | a stored fact, about 50 lines that replace none (issues/redeliver-reopens-at-every-open.md) | free |
 
-**Removes**: 5 free places and any new drained list. **Leaves**: the 4 rethink-shaped ones, kind E, and what the rules leave. **Run time**: a `Feed` read per settle.
+**Leaves**: the 4 rethink-shaped ones, kind E, and what the rules leave.
 
 **Tried to break it.** The count catches one spelling; a list drained by `drain(..)` or `pop` passes. It is a prompt for a reviewer, not a wall. And nothing here would have caught kind A's 14: they were caches written before the memo system, which `Judge` now refuses at compile time for verdicts, though not for memos and effects that still take `Core`.
 
@@ -65,6 +64,6 @@ New drained lists are stopped by a count that only falls (policy `drained_lists`
 
 ## Order
 Each lands alone.
-5. **`relinked`**, **redelivery's stored fact** (sync, `waits/redeliver.rs`).
+5. **Redelivery's stored fact**, only if the openings at a start prove to cost.
 6. **After `purge-build-2`** (retention/, undo/): delete the safe-default comments there (`freed.rs`, `names.rs`, `pending.rs`), and fix the dedup case of `freed.rs`. The store arms of `needed.rs`, `compact.rs` and `forget_commits` stand around whole transactions: they stay.
 7. **The rethink's, not before**: `end_link`, `chain_to_point` and `set_found`, `set_kept_at_readers`, the walk's touches, the dial verdict, `wrap_secret`'s reasons, a chosen side at a release.
