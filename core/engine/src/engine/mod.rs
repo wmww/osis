@@ -289,7 +289,7 @@ pub struct View {
     pub author: Tid,
     /// The key it names as its signing key (`Header::key`, the second form); `None`: its
     /// author's record's.
-    pub key: Option<osis_base::SignKey>,
+    pub key: Option<osis_base::KeyActorId>,
     /// Its one purge author (`Header::purge_author`), in the clear in either path form: a member
     /// of the path of every thing it writes.
     pub purge_author: Tid,
@@ -615,7 +615,7 @@ pub struct Indexes {
     pub unmakings: Facts<crate::apply::keys::Unmakings>,
     /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
     /// it).
-    pub holder_keys: JMap<(Tid, Dot), (osis_base::Holder, CommitId)>,
+    pub holder_keys: JMap<(Tid, Dot), (osis_base::Actor, CommitId)>,
     /// Per held role commit, the held role commits creating the entries its resets name
     /// (`holder_keys`): what its grant writes are read through (`validity::note_reads`).
     pub reads_from: JSetMap<CommitId, CommitId>,
@@ -1513,7 +1513,7 @@ impl Core {
     /// header names (`None`: `thing`'s record's, the first form): the record's key where this
     /// node holds it, else the first held key holding a grant on `thing` that is alive now. The
     /// walk judges what the grant gives; a key with none here is never used.
-    pub(crate) fn key_for(&self, thing: &Tid) -> Option<(&osis_crypto::SigningSecret, Option<osis_base::SignKey>)> {
+    pub(crate) fn key_for(&self, thing: &Tid) -> Option<(&osis_crypto::SigningSecret, Option<osis_base::KeyActorId>)> {
         let ids = || std::iter::once(&self.id).chain(self.link_keys.values().map(|i| &**i));
         // a record this node made it holds before any commit carries it
         if let Some(i) = ids().find(|i| i.tid() == *thing) {
@@ -1524,7 +1524,7 @@ impl Core {
         let ts = crate::flows::now_ts(self);
         let mut granted = None;
         for s in held {
-            let k = osis_base::SignKey(s.verifying_key().to_bytes());
+            let k = osis_base::KeyActorId(s.verifying_key().to_bytes());
             if Some(k) == record {
                 return Some((s, None));
             }

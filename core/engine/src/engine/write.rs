@@ -11,7 +11,7 @@ use super::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use crate::closure::Written;
 use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, PurgeItem, writer_ctx};
-use osis_base::{Ak, BlobId, ChainStep, CommitId, CreationRecord, Holder, Role, Tid, Ts, Value, Time, record_chain};
+use osis_base::{Ak, BlobId, ChainStep, CommitId, CreationRecord, Actor, Role, Tid, Ts, Value, Time, record_chain};
 use osis_crdt::{AnyView, DeltaBuilder, CounterRange, Delta, Fragment, Op, PathOp, Source, View, Writer, encode_delta};
 use osis_blob::{BlobWriter, Framing};
 use osis_perm::At;
@@ -400,7 +400,7 @@ pub(crate) enum Stated {
 /// read already (`clear_tells_nothing`); else the split form. Never a longer route for one thing
 /// so that one path serves all. A role commit states `role_path`. A commit where no path gives the role on a thing it writes is
 /// refused (past the writer's rules, `skip_writer_rules`, it states `plain_path`). A path listing more than `MAX_PATH_THINGS` things is refused.
-pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Stated> {
+pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Actor, Option<osis_perm::Grant>)]) -> Result<Stated> {
     let (node, acts_for) = (plan.author, plan.acts_for);
     let fallback = Stated::One(plain_path(node, acts_for));
     if plan.kind.is_role() {
@@ -475,23 +475,23 @@ enum RoleWay {
 }
 
 /// The way of `grants` (a role commit's grant writes, (target, holder, new grant)) on thing `t`.
-fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Option<RoleWay> {
-    let on: Vec<(Holder, Option<osis_perm::Grant>)> = grants.iter().filter(|(x, _, _)| x == t).map(|(_, h, e)| (*h, *e)).collect();
+fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Option<osis_perm::Grant>)]) -> Option<RoleWay> {
+    let on: Vec<(Actor, Option<osis_perm::Grant>)> = grants.iter().filter(|(x, _, _)| x == t).map(|(_, h, e)| (*h, *e)).collect();
     let (h, _) = on.first()?;
     let node = plan.author;
-    let old = |m: &Holder| match (core.timelines().get(t), m) {
-        (Some(tl), Holder::Thing(m)) => tl.edges_at(None).get(m, t).copied(),
-        (_, Holder::Key(k)) => core.timelines().key_grant(k, t),
-        (None, Holder::Thing(m)) => (core.mint_admin(t) == Some(*m)).then(|| osis_perm::Grant::new(Role::Admin)),
+    let old = |m: &Actor| match (core.timelines().get(t), m) {
+        (Some(tl), Actor::Thing(m)) => tl.edges_at(None).get(m, t).copied(),
+        (_, Actor::Key(k)) => core.timelines().key_grant(k, t),
+        (None, Actor::Thing(m)) => (core.mint_admin(t) == Some(*m)).then(|| osis_perm::Grant::new(Role::Admin)),
     };
     // a removal of an absent grant lowers (spec/permissions.md §2.3 Self-removal)
     let lowers = on.iter().all(|(m, e)| m == h && osis_perm::types::lowers(e.as_ref(), old(m).as_ref()));
     // a key lowering its own grant on the thing it signs as states no thing (spec/permissions.md §2.3 Self-removal)
     let signing = plan.key.or_else(|| plan.creates.get(&node).or_else(|| core.created(&node)).and_then(CreationRecord::key));
-    let own_key = |k: &osis_base::SignKey| *t == node && Some(*k) == signing;
+    let own_key = |k: &osis_base::KeyActorId| *t == node && Some(*k) == signing;
     match h {
-        Holder::Thing(h) if lowers && (*h == node || crate::apply::validity::self_removal(core, &node, t, h, plan.ts)) => return Some(RoleWay::Leave(*h)),
-        Holder::Key(k) if lowers && own_key(k) => return Some(RoleWay::Leave(node)),
+        Actor::Thing(h) if lowers && (*h == node || crate::apply::validity::self_removal(core, &node, t, h, plan.ts)) => return Some(RoleWay::Leave(*h)),
+        Actor::Key(k) if lowers && own_key(k) => return Some(RoleWay::Leave(node)),
         _ => {}
     }
     let records: Records<'_> = &|x| plan.creates.get(x);
@@ -531,7 +531,7 @@ fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
     tl.ways_capped(t, Need::Role(role), ts, &caps).0.path(tl.records(), &node)
 }
 
-fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {
+fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Actor, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {
     if let Some(p) = &plan.path {
         return Ok(Some(p.clone()));
     }
@@ -562,7 +562,7 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
                     let keys_only = !grants.iter().any(|(x, _, _)| *x == t);
                     keys_only.then(|| keys_path(core, node, &t, plan.ts)).flatten().or_else(|| role_with(core, node, records, &t, plan.ts).and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts)))
                 };
-                let own = grants.iter().any(|(x, h, _)| *x == t && *h == Holder::Thing(node));
+                let own = grants.iter().any(|(x, h, _)| *x == t && *h == Actor::Thing(node));
                 match (found, plan.creates.get(&t).or_else(|| core.created(&t)).and_then(CreationRecord::mint_admin)) {
                     (Some((listed, _, _)), Some(m)) if own && listed.is_empty() && m != node => path_with(core, node, records, &m, Need::Role(Role::Admin), plan.ts).map(|(mut l, marks, _)| {
                         l.push(m);
@@ -955,7 +955,7 @@ pub(crate) struct CommitPlan {
     /// The thing it is signed as: the node, or a thing a key it holds holds a grant on.
     pub author: Tid,
     /// The key it is signed by where that is not `author`'s record's (the header names it).
-    pub key: Option<osis_base::SignKey>,
+    pub key: Option<osis_base::KeyActorId>,
     /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
     /// The own-cover marker (`retention::snapshot::write_own_cover`).

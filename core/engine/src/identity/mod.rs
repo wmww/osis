@@ -4,7 +4,7 @@
 //! store like every secret it holds) or a link key (its nonce and secrets from the link's seed).
 //! Creation records of new things (spec/data-model.md §1).
 
-use osis_base::{CreationRecord, SignKey, Tid};
+use osis_base::{CreationRecord, KeyActorId, Tid};
 use osis_crypto::{CryptoRngCore, Secret32, SigningSecret, creation_nonce, signing_key};
 use osis_keys::ThingEpochs;
 
@@ -24,7 +24,7 @@ impl Identity {
     /// The node thing of signing seed `seed`, minted with creation nonce `nonce`.
     pub fn node(seed: Secret32, nonce: [u8; 32]) -> Identity {
         let signing = signing_key(&seed);
-        let record = CreationRecord::with_key(SignKey(signing.verifying_key().to_bytes()), nonce);
+        let record = CreationRecord::with_key(KeyActorId(signing.verifying_key().to_bytes()), nonce);
         Identity::of(seed, signing, record)
     }
 
@@ -78,7 +78,7 @@ impl Identity {
 /// The creation record of the link key of `seed` holding a grant on link's thing `k`
 /// (spec/wire.md §3): its key, its nonce from the seed, K in `link`.
 pub fn link_key_record(seed: &Secret32, k: Tid) -> CreationRecord {
-    let key = SignKey(signing_key(seed).verifying_key().to_bytes());
+    let key = KeyActorId(signing_key(seed).verifying_key().to_bytes());
     CreationRecord { link: Some(k), ..CreationRecord::with_key(key, creation_nonce(seed)) }
 }
 

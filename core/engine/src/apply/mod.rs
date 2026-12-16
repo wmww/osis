@@ -344,7 +344,7 @@ pub(crate) fn commit_key(h: &Header, author: &CreationRecord) -> Result<Verifyin
 }
 
 /// `commit_key` of a header naming `named` (`None`: the first form).
-fn named_key(named: Option<osis_base::SignKey>, author: &CreationRecord) -> Result<osis_base::SignKey> {
+fn named_key(named: Option<osis_base::KeyActorId>, author: &CreationRecord) -> Result<osis_base::KeyActorId> {
     Ok(match (named, author.key()) {
         (Some(k), Some(r)) if k == r => return Err(Error::BadInput("an author field's second form naming its record's key")),
         (Some(k), _) => k,
@@ -2814,10 +2814,10 @@ mod tests {
     // whole (two encodings of one signing, or none)
     #[test]
     fn a_author_form_names_one_key() {
-        use osis_base::{CreationRecord, SignKey, Tid};
-        let keyed = CreationRecord::with_key(osis_base::SignKey([3; 32]), [0; 32]);
+        use osis_base::{CreationRecord, KeyActorId, Tid};
+        let keyed = CreationRecord::with_key(osis_base::KeyActorId([3; 32]), [0; 32]);
         let minted = CreationRecord::with_admin(Tid::from_bytes([1; 15]), [0; 32]);
-        let (own, other) = (SignKey([3; 32]), SignKey([4; 32]));
+        let (own, other) = (KeyActorId([3; 32]), KeyActorId([4; 32]));
         assert_eq!(super::named_key(None, &keyed).ok(), Some(own));
         assert_eq!(super::named_key(Some(other), &keyed).ok(), Some(other));
         assert_eq!(super::named_key(Some(other), &minted).ok(), Some(other));

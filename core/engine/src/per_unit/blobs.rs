@@ -1251,7 +1251,7 @@ mod tests {
         let made = *e.set_actor(&t, true).unwrap().commits.last().unwrap();
         let own = e.core.epochs(&t).unwrap();
         let grant = osis_schema::core_types::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None };
-        let keyed = *e.grant_key(&t, &osis_base::SignKey([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
+        let keyed = *e.grant_key(&t, &osis_base::KeyActorId([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
         for (c, epochs, ak) in [(made, derived, "keys.0"), (keyed, own, "roles.0")] {
             let body = e.bodies(&c).unwrap().remove(0);
             let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().unwrap();

@@ -9,7 +9,7 @@ use crate::apply::validity::perm_grant;
 use crate::rotation;
 use crate::Mutation;
 use crate::apply::validity::holder_key;
-use osis_base::{CommitId, Holder, Role, Tid, Time};
+use osis_base::{CommitId, Actor, Role, Tid, Time};
 use osis_keys::{Departure, ROLES, box_holder, roles_up_to};
 
 use osis_perm::{At, Grant as PermGrant};
@@ -286,14 +286,14 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, h
 /// walk created (spec/permissions.md §2.1), whatever the `roles.0` state says of it (a void
 /// finalize resets it in the state while the grant stands). At most one: a role commit creates
 /// one entry per holder.
-fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Holder) -> Option<(osis_crdt::Dot, osis_base::Value)> {
+fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Actor) -> Option<(osis_crdt::Dot, osis_base::Value)> {
     let c = tx.core.timelines().get(target)?.in_force(holder, target)?;
     tx.core.ix.holder_keys.iter().find(|((t, _), (m, by))| t == target && m == holder && *by == c).map(|((_, d), (m, _))| (d.clone(), holder_key(m)))
 }
 
 /// Resets `holder`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
 /// every grant write does, so a holder's k-th write carries one reset, not k.
-pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Holder>) -> Result<bool> {
+pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Actor>) -> Result<bool> {
     let holder = holder.into();
     let Some(e) = current_entry(tx, &target, &holder) else { return Ok(false) };
     m.dead_resets.entry((target, super::ak("roles.0")?)).or_default().push(e);
@@ -304,7 +304,7 @@ pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: 
 /// with none (a mint admin's record grant, stored nowhere, or a grant already removed) gets an
 /// entry of this delta reset in it: a removal naming the holder whose creation every reader
 /// holds (spec/permissions.md §2.1), so it applies in any arrival order.
-pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Holder>) -> Result<()> {
+pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Actor>) -> Result<()> {
     let holder = holder.into();
     if !reset_current(tx, m, target, holder)? {
         m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(holder_key(&holder));
@@ -493,8 +493,8 @@ impl Engine {
             Some(tl) => written(&self.core, &target, tl.edges_at(None).get(&d.holder, &target), d)?,
             None => None,
         };
-        let ops: Vec<osis_perm::GrantOp> = std::iter::once((d.holder, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(h, grant)| osis_perm::GrantOp { target, holder: Holder::Thing(h), grant }).collect();
-        let key = self.core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
+        let ops: Vec<osis_perm::GrantOp> = std::iter::once((d.holder, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(h, grant)| osis_perm::GrantOp { target, holder: Actor::Thing(h), grant }).collect();
+        let key = self.core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::KeyActorId([0; 32]));
         let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: who, key, listed: Vec::new(), direct: 0, frontier: Some(std::sync::Arc::new(f.clone())), ops };
         let Some((things, direct, _)) = self.core.trusting_path(r) else { return Err(Error::Permission { tid: target, needs: Role::Admin }) };
         let path = osis_commit::Path { purge: 0, things, direct };
@@ -659,11 +659,11 @@ impl Engine {
     /// this node received of the commits signed as `target`, those `key` signed among them), or a
     /// may-grant grant of a key holding none. Nothing is sealed to a key: no boxes, no rotation, no
     /// delivery. `key` then signs as `target` (`Mutation::sign_as`) where its key store holds it.
-    pub fn grant_key(&mut self, target: &Tid, key: &osis_base::SignKey, grant: Option<&Grant>) -> Result<Done> {
+    pub fn grant_key(&mut self, target: &Tid, key: &osis_base::KeyActorId, grant: Option<&Grant>) -> Result<Done> {
         if grant.is_some_and(|e| !crate::apply::validity::perm_grant(e).fits_key()) {
             return Err(Error::Misuse("a key's grant carries no retain, no floor and no until 0"));
         }
-        let (t, holder) = (*target, Holder::Key(*key));
+        let (t, holder) = (*target, Actor::Key(*key));
         let me = self.core.tid();
         let admin = self.core.role_now(&me, &t) == Some(Role::Admin);
         let (frontier, covers) = match admin && self.needs_frontier_of(&t, &holder, grant) {
@@ -716,7 +716,7 @@ impl Engine {
         let audits = self.core.role_now(&who, &target) == Some(Role::Admin) && self.needs_frontier(&target, &holder, Some(grant));
         let frontier = match audits {
             true => {
-                let ops: Vec<osis_perm::GrantOp> = std::iter::once((holder, new)).chain(leave.then_some((who, None))).map(|(holder, grant)| osis_perm::GrantOp { target, holder: osis_base::Holder::Thing(holder), grant }).collect();
+                let ops: Vec<osis_perm::GrantOp> = std::iter::once((holder, new)).chain(leave.then_some((who, None))).map(|(holder, grant)| osis_perm::GrantOp { target, holder: osis_base::Actor::Thing(holder), grant }).collect();
                 self.lowering_frontier(target, ops)?
             }
             false => (None, Vec::new()),
@@ -737,11 +737,11 @@ impl Engine {
     /// (an `until` alive then takes nothing). The writer rule refuses either way of getting it
     /// wrong (`check_content_rules`).
     pub fn needs_frontier(&self, target: &Tid, holder: &Tid, grant: Option<&Grant>) -> bool {
-        self.needs_frontier_of(target, &Holder::Thing(*holder), grant)
+        self.needs_frontier_of(target, &Actor::Thing(*holder), grant)
     }
 
     /// `needs_frontier` of a thing's grant or a key's.
-    fn needs_frontier_of(&self, target: &Tid, holder: &Holder, grant: Option<&Grant>) -> bool {
+    fn needs_frontier_of(&self, target: &Tid, holder: &Actor, grant: Option<&Grant>) -> bool {
         let new = grant.map(perm_grant);
         new.is_none() || self.core.timelines().get(target).is_some_and(|tl| tl.audits(holder, target, new, self.core.peek_ts()))
     }
@@ -757,7 +757,7 @@ impl Engine {
     /// every thing the lowered authority gave write or role authority on. What a caller syncs
     /// first when it wants the removal to keep more (spec/validity.md §1.8).
     pub fn removal_scope(&self, target: &Tid, holder: &Tid) -> BTreeSet<Tid> {
-        let scope = crate::apply::receipt::scope_of(&self.core, &[(Holder::Thing(*holder), *target)]);
+        let scope = crate::apply::receipt::scope_of(&self.core, &[(Actor::Thing(*holder), *target)]);
         scope.roles.values().chain(scope.content.values()).flatten().copied().collect()
     }
 
@@ -771,7 +771,7 @@ impl Engine {
         if self.core.timelines().get(&target).is_none() {
             return Ok((None, Vec::new()));
         }
-        let grants: Vec<(Holder, Tid)> = ops.iter().map(|o| (o.holder, o.target)).collect();
+        let grants: Vec<(Actor, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
         let scope = crate::apply::receipt::scope_of(&self.core, &grants);
         let mut keep: BTreeSet<CommitId> = BTreeSet::new();
         let mut f = self.frontier_fitted(&scope, as_of, &keep)?;
@@ -797,7 +797,7 @@ impl Engine {
     /// `target` with no untimed admin here, so that it is refused unless meant
     /// (`leaving_adminless`): for a caller writing several commits that checks before the first.
     pub fn leaves_no_admin(&self, target: &Tid, holder: &Tid, new: Option<&Grant>) -> bool {
-        crate::apply::validity::leaves_no_admin(&self.core, target, &[(Holder::Thing(*holder), new.map(perm_grant))])
+        crate::apply::validity::leaves_no_admin(&self.core, target, &[(Actor::Thing(*holder), new.map(perm_grant))])
     }
 
     /// `f` with the grant writes it signs allowed to leave a thing with no untimed admin
@@ -824,7 +824,7 @@ impl Engine {
         };
         let audits = self.needs_frontier(&t, &d.holder, new.as_ref());
         let new = new.as_ref().map(perm_grant);
-        let ops: Vec<osis_perm::GrantOp> = std::iter::once((d.holder, new)).chain(others.iter().map(|x| (*x, None))).map(|(holder, grant)| osis_perm::GrantOp { target: t, holder: osis_base::Holder::Thing(holder), grant }).collect();
+        let ops: Vec<osis_perm::GrantOp> = std::iter::once((d.holder, new)).chain(others.iter().map(|x| (*x, None))).map(|(holder, grant)| osis_perm::GrantOp { target: t, holder: osis_base::Actor::Thing(holder), grant }).collect();
         let (frontier, covers) = if audits { self.lowering_frontier(t, ops)? } else { (None, Vec::new()) };
         let trusting = self.trusting(author, t, d, others, &frontier)?;
         let d = d.clone();

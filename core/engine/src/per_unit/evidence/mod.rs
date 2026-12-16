@@ -225,7 +225,7 @@ where
 /// The edges a part's grant write sets (at most one).
 fn own_edge<T: Copy, H: Copy>(p: &Part<T, H>, on: T) -> Option<Edge<T, H>> {
     match p.kind {
-        Kind::Write(w) => Some((w.holder, on)),
+        Kind::Write(w) => Some((w.actor, on)),
         Kind::Content | Kind::Close => None,
     }
 }

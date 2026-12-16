@@ -705,7 +705,7 @@ impl crate::engine::State {
         let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_keys().collect();
         let mut ever: std::collections::BTreeSet<Tid> = self.created(x).and_then(|r| r.mint_admin()).into_iter().collect();
         if let Some(on) = self.timelines().on(x) {
-            ever.extend(on.applied().filter(|(_, o)| o.grant.as_ref().is_some_and(|g| !g.says_retain())).filter_map(|(_, o)| o.holder.thing()));
+            ever.extend(on.applied().filter(|(_, o)| o.grant.as_ref().is_some_and(|g| !g.says_retain())).filter_map(|(_, o)| o.actor.thing()));
         }
         ever.remove(&Tid::PUBLIC);
         ever.remove(x);
@@ -749,7 +749,7 @@ impl crate::engine::State {
         }
         let m = r.mint_admin();
         let Some(on) = self.timelines().on(t) else { return false };
-        on.applied().any(|(_, o)| o.grant.is_some() && o.holder.thing().is_some_and(|h| Some(h) != m))
+        on.applied().any(|(_, o)| o.grant.is_some() && o.actor.thing().is_some_and(|h| Some(h) != m))
     }
 }
 

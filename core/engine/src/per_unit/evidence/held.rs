@@ -11,7 +11,7 @@ use super::{CopyId, Evidence, Kind, Part, Write};
 use crate::engine::{Core, Tx};
 use crate::error::Result;
 use crate::sync::Unit;
-use osis_base::{CommitId, Holder, Tid};
+use osis_base::{CommitId, Actor, Tid};
 use osis_perm::paths::{Commit, Paths, PartKind};
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,14 +72,14 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
                     if out.insert(x, a).is_some() {
                         break;
                     }
-                    let Holder::Thing(a) = a else { break };
+                    let Actor::Thing(a) = a else { break };
                     x = a;
                 }
             }
             out
         };
         let key = crate::apply::validity::signing_key(core, &m.view);
-        let hops = |t: &Tid, grant_class: bool| -> Option<Vec<(Holder, Tid)>> {
+        let hops = |t: &Tid, grant_class: bool| -> Option<Vec<(Actor, Tid)>> {
             let (along, direct, _) = crate::apply::validity::stated(&h, &m.view, t)?;
             let mint = minted(&mut along.iter().copied().chain([h.author, *t]));
             Some(osis_perm::paths::hops(&mint, key, h.author, &along, direct, *t, None, grant_class))
@@ -95,9 +95,9 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
             if let (Some(rc), false) = (&rc, writes.is_empty()) {
                 for (_, o) in writes {
                     let path = rc.path_to(&t);
-                    let kind = Kind::Write(Write { holder: o.holder });
+                    let kind = Kind::Write(Write { holder: o.actor });
                     let mint = minted(&mut path.iter().copied().chain([rc.author, t]));
-                    let hops = osis_perm::paths::hops(&mint, rc.key, rc.author, path, rc.direct, t, Some(o.holder), true);
+                    let hops = osis_perm::paths::hops(&mint, rc.key, rc.author, path, rc.direct, t, Some(o.actor), true);
                     on.push(Part { kind, hops: Some(hops) });
                 }
                 continue;

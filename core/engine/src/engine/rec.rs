@@ -194,17 +194,17 @@ rec!(Point { ts, node, commit });
 rec!(Grant { role, until, may_grant, retain, floor });
 
 /// A thing by its 15 tid bytes, a key by its 32.
-impl Rec for osis_base::Holder {
+impl Rec for osis_base::Actor {
     fn to(&self) -> Value {
         match self {
-            osis_base::Holder::Thing(t) => t.to(),
-            osis_base::Holder::Key(k) => Value::Bytes(k.0.to_vec()),
+            osis_base::Actor::Thing(t) => t.to(),
+            osis_base::Actor::Key(k) => Value::Bytes(k.0.to_vec()),
         }
     }
     fn from(v: &Value) -> Option<Self> {
         match v {
-            Value::Bytes(b) if b.len() == 32 => Some(osis_base::Holder::Key(osis_base::SignKey(b.as_slice().try_into().ok()?))),
-            v => Some(osis_base::Holder::Thing(Rec::from(v)?)),
+            Value::Bytes(b) if b.len() == 32 => Some(osis_base::Actor::Key(osis_base::KeyActorId(b.as_slice().try_into().ok()?))),
+            v => Some(osis_base::Actor::Thing(Rec::from(v)?)),
         }
     }
 }

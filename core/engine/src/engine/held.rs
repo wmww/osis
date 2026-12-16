@@ -1,5 +1,5 @@
 //! perm's held set (notes/architecture.md §2: the node implements `HeldSet`): applied role
-//! commits by target and `created.0` records, indexed by commit and by holder, persistent (a mark is a clone,
+//! commits by target and `created.0` records, indexed by commit and by actor, persistent (a mark is a clone,
 //! `Held::restore`), and remembering which things' inputs changed since perm last looked
 //! (`take_touched`), so the timelines re-partition only around them. The timelines over it are
 //! persistent too: a rollback puts back both (`Timelines::restore`).
@@ -11,7 +11,7 @@
 use super::maps::Indexed;
 use osis_base::memo::Stamps;
 use imbl::{OrdMap, OrdSet};
-use osis_base::{CommitId, CreationRecord, Holder, RecordLink, Role, Tid};
+use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KeyActorId, Role, Tid};
 use osis_perm::{Point, RoleCommit};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -21,16 +21,20 @@ pub struct Held {
     /// (Target, commit) -> each grant commit with a write on the target.
     commits: OrdMap<(Tid, CommitId), Arc<RoleCommit>>,
     created: OrdMap<Tid, CreationRecord>,
-    /// Holder -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
-    holders: OrdMap<Tid, OrdMap<Tid, usize>>,
-    /// Holder -> things a grant write names it on, with counts (`holders` less the record
+    /// Actor -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
+    actors: OrdMap<Actor, OrdMap<Tid, usize>>,
+    /// Actor -> things a grant write names it on, with counts (`actors` less the record
     /// namings): `granted_on`.
-    granted: OrdMap<Tid, OrdMap<Tid, usize>>,
-    /// Thing -> holders named on it (the same pairs as `holders`).
-    named: OrdMap<Tid, OrdSet<Tid>>,
-    /// Thing -> holder (a thing or a key) -> the points of the commits writing that grant (grants and removals), with
+    granted: OrdMap<Actor, OrdMap<Tid, usize>>,
+    /// Thing -> actors named on it (the same pairs as `actors`).
+    named: OrdMap<Tid, OrdSet<Actor>>,
+    /// Thing -> actor -> the points of the commits writing that grant (grants and removals), with
     /// counts: what a part's path wait reads (`validity::unreached`).
-    writes: OrdMap<Tid, OrdMap<Holder, OrdMap<Point, usize>>>,
+    writes: OrdMap<Tid, OrdMap<Actor, OrdMap<Point, usize>>>,
+    /// The public keys of each key actor a held record or grant names, with how many do.
+    keys: OrdMap<KeyActorId, (ActorKeys, usize)>,
+    /// Those each held grant commit names.
+    keys_of: OrdMap<CommitId, Arc<[ActorKeys]>>,
     /// Mint admin -> the things whose creation record names it: the record chain's
     /// links down (spec/permissions.md §1.3 Mint admin).
     mint_admin_of: OrdMap<Tid, OrdSet<Tid>>,
@@ -54,13 +58,13 @@ pub struct Held {
     records_read: HeldStamps,
     /// Stamps everything else, per key of each map (`Row`).
     rest: HeldStamps,
-    /// Stamps each (holder, thing) pair of `holders` as it comes or goes (`pairs_feed`).
+    /// Stamps each (actor, thing) pair of `actors` as it comes or goes (`pairs_feed`).
     pairs: HeldStamps,
 }
 
 impl std::fmt::Debug for Held {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids)
+        write!(f, "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.actors, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids, self.keys)
     }
 }
 
@@ -85,11 +89,12 @@ impl std::ops::Deref for HeldStamps {
 /// A key of `Held`'s maps, as `Held::rest` stamps it.
 #[derive(Hash)]
 enum Row<'a> {
-    /// The holders named on anything (`holders`): moved as one comes or goes.
-    Holders,
+    /// The actors named on anything (`actors`): moved as one comes or goes.
+    Actors,
     Commits(&'a Tid),
-    Holder(&'a Tid),
-    Granted(&'a Tid),
+    Actor(&'a Actor),
+    Granted(&'a Actor),
+    Keys(&'a KeyActorId),
     Named(&'a Tid),
     Writes(&'a Tid),
     MintAdminOf(&'a Tid),
@@ -97,10 +102,9 @@ enum Row<'a> {
     Id(&'a CommitId),
 }
 
-/// The grants of things a role commit writes, as (holder, target): key grants name no holder of
-/// a role (spec/permissions.md §1.7 Effective role).
-fn named(c: &RoleCommit) -> Vec<(Tid, Tid)> {
-    c.ops.iter().filter_map(|o| Some((o.holder.thing()?, o.target))).collect()
+/// The grants a role commit writes, as (actor, target).
+fn named(c: &RoleCommit) -> Vec<(Actor, Tid)> {
+    c.ops.iter().map(|o| (o.actor, o.target)).collect()
 }
 
 impl Held {
@@ -108,6 +112,25 @@ impl Held {
     pub fn created(&self, t: &Tid) -> Option<&CreationRecord> {
         self.records_read.read(t);
         self.created.get(t)
+    }
+    /// Key actor `k`'s public keys, where a held record or grant names it.
+    pub fn actor_keys(&self, k: &KeyActorId) -> Option<&ActorKeys> {
+        self.rest.read(&Row::Keys(k));
+        self.keys.get(k).map(|x| &x.0)
+    }
+    fn count_keys(&mut self, ks: &[ActorKeys], add: bool) {
+        for k in ks {
+            let id = k.id();
+            let n = match (self.keys.get(&id).map_or(0, |x| x.1), add) {
+                (n, true) => n + 1,
+                (n, false) => n.saturating_sub(1),
+            };
+            match n {
+                0 => self.keys.remove(&id),
+                n => self.keys.insert(id, (k.clone(), n)),
+            };
+            self.rest.wrote(&Row::Keys(&id), n > 0);
+        }
     }
     /// Every thing whose record is held.
     pub fn things(&self) -> impl Iterator<Item = &Tid> {
@@ -121,10 +144,9 @@ impl Held {
         self.mint_admin_of.get(t).into_iter().flatten()
     }
     /// The things whose record names `t` as mint admin that are no leaf: a leaf holds no grant
-    /// write naming it (`granted_on`), names no mint admin, is minted with no key and holds no
-    /// grant write naming a thing other than its mint admin (so it is no sharing point, by any
-    /// validity). A leaf reaches nothing and is reached only through its mint admin, which holds
-    /// admin there: what reaches only sharing points needs no leaf (`reach_branching`).
+    /// write naming it (`granted_on`), names no mint admin and holds no
+    /// grant write naming another than its mint admin, by any validity. A leaf reaches nothing and
+    /// is reached only through its mint admin, which holds admin there (`reach_branching`).
     pub fn branches_of(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
         self.rest.read(&Row::Branching(t));
         self.branching.get(t).into_iter().flatten()
@@ -136,11 +158,11 @@ impl Held {
         walk(from, |t, s| s.extend(self.branches_of(t).chain(self.granted_on(t))))
     }
 
-    /// The things named as a holder on some thing (grant writes, a creation record naming its
+    /// The things named as a actor on some thing (grant writes, a creation record naming its
     /// mint admin).
-    pub fn holders(&self) -> impl Iterator<Item = &Tid> {
-        self.rest.read(&Row::Holders);
-        self.holders.keys()
+    pub fn actors(&self) -> impl Iterator<Item = &Actor> {
+        self.rest.read(&Row::Actors);
+        self.actors.keys()
     }
     /// Role commits with a write on `t`, of any validity.
     pub fn commits_on(&self, t: &Tid) -> impl DoubleEndedIterator<Item = &Arc<RoleCommit>> {
@@ -151,17 +173,19 @@ impl Held {
     fn commits_on_any(&self, t: &Tid) -> bool {
         self.commits.range((*t, CommitId([0; 32]))..=(*t, CommitId([0xff; 32]))).next().is_some()
     }
-    /// Things `holder` is named on as a holder (grant writes, a creation record naming its mint admin).
-    pub fn named_on(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
-        self.rest.read(&Row::Holder(holder));
-        self.holders.get(holder).into_iter().flat_map(|m| m.keys())
+    /// Things `actor` is named on as a actor (grant writes, a creation record naming its mint admin).
+    pub fn named_on(&self, actor: impl Into<Actor>) -> impl Iterator<Item = &Tid> {
+        let actor = actor.into();
+        self.rest.read(&Row::Actor(&actor));
+        self.actors.get(&actor).into_iter().flat_map(|m| m.keys())
     }
 
-    /// Things a grant write names `holder` on (`named_on` less its mint admin namings): O(those),
+    /// Things a grant write names `actor` on (`named_on` less its mint admin namings): O(those),
     /// however many things name it as mint admin.
-    pub fn granted_on(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
-        self.rest.read(&Row::Granted(holder));
-        self.granted.get(holder).into_iter().flat_map(|m| m.keys())
+    pub fn granted_on(&self, actor: impl Into<Actor>) -> impl Iterator<Item = &Tid> {
+        let actor = actor.into();
+        self.rest.read(&Row::Granted(&actor));
+        self.granted.get(&actor).into_iter().flat_map(|m| m.keys())
     }
 
     /// A cursor over the things whose record is held from now on (`created`).
@@ -174,69 +198,71 @@ impl Held {
         self.records_read.removals()
     }
 
-    /// A reader's cursor over the (holder, thing) pairs a naming is added to from now on: one
+    /// A reader's cursor over the (actor, thing) pairs a naming is added to from now on: one
     /// named and then undone is given too.
-    pub fn pairs_feed(&self) -> osis_base::memo::Feed<(Tid, Tid)> {
+    pub fn pairs_feed(&self) -> osis_base::memo::Feed<(Actor, Tid)> {
         self.pairs.feed()
     }
 
-    /// Holders named on `thing` (grant writes, a creation record naming its mint admin).
-    pub fn holders_of(&self, thing: &Tid) -> impl Iterator<Item = &Tid> {
+    /// Actors named on `thing` (grant writes, a creation record naming its mint admin).
+    pub fn actors_of(&self, thing: &Tid) -> impl Iterator<Item = &Actor> {
         self.rest.read(&Row::Named(thing));
         self.named.get(thing).into_iter().flatten()
     }
 
     /// The points of the commits with a grant write (a grant or a removal, of any validity) on
-    /// `holder`'s grant on `thing`, ascending, those after `after` alone where given.
-    pub fn writes_on(&self, holder: Holder, thing: &Tid, after: Option<&Point>) -> impl Iterator<Item = &Point> {
+    /// `actor`'s grant on `thing`, ascending, those after `after` alone where given.
+    pub fn writes_on(&self, actor: Actor, thing: &Tid, after: Option<&Point>) -> impl Iterator<Item = &Point> {
         use std::ops::Bound::{Excluded, Unbounded};
         self.rest.read(&Row::Writes(thing));
         let from = after.map_or(Unbounded, Excluded);
-        self.writes.get(thing).and_then(|m| m.get(&holder)).into_iter().flat_map(move |m| m.range::<_, Point>((from, Unbounded)).map(|(p, _)| p))
+        self.writes.get(thing).and_then(|m| m.get(&actor)).into_iter().flat_map(move |m| m.range::<_, Point>((from, Unbounded)).map(|(p, _)| p))
     }
 
     /// `from` and everything authority flows to from them: what they own, the things they are
-    /// named on as holders, transitively (spec/permissions.md §1.7 Effective role: paths climb record links and
+    /// named on as actors, transitively (spec/permissions.md §1.7 Effective role: paths climb record links and
     /// role grants). A change of authority at `from` changes it only there.
     pub fn reach(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
         walk(from, |t, s| s.extend(self.mint_admin_of(t).chain(self.named_on(t))))
     }
 
-    /// `from` and everything authority comes to them from: their mint admins and the
-    /// holders named on them, transitively (the search `reach` answers forward). A changed grant
-    /// to holder `z` changes the roles only of `upstream({z})`.
-    pub fn upstream(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
-        walk(from, |t, s| s.extend(self.created(t).and_then(CreationRecord::mint_admin).into_iter().chain(self.holders_of(t).copied())))
+    /// `from` and every actor authority comes to them from: their mint admins and the actors named
+    /// on them, transitively (the search `reach` answers forward). A changed grant to actor `z`
+    /// changes the roles only of `upstream(z)`.
+    pub fn upstream(&self, from: Actor) -> BTreeSet<Actor> {
+        walk(&BTreeSet::from([from]), |a, s| {
+            if let Some(t) = a.thing() {
+                s.extend(self.created(&t).map(CreationRecord::actor).into_iter().chain(self.actors_of(&t).copied()));
+            }
+        })
     }
 
-    /// Who named whom on `t` with `role` or above, as (author, holder), of any validity and whatever
+    /// Who named whom on `t` with `role` or above, as (author, actor), of any validity and whatever
     /// followed, by grant writes.
-    fn named_with(&self, t: &Tid, role: Role) -> impl Iterator<Item = (Tid, Tid)> {
-        self.commits_on(t).flat_map(move |r| r.ops.iter().filter(move |o| o.target == *t && o.grant.as_ref().is_some_and(|e| e.role >= role)).filter_map(|o| Some((r.author, o.holder.thing()?))))
+    fn named_with(&self, t: &Tid, role: Role) -> impl Iterator<Item = (Tid, Actor)> {
+        self.commits_on(t).flat_map(move |r| r.ops.iter().filter(move |o| o.target == *t && o.grant.as_ref().is_some_and(|e| e.role >= role)).map(|o| (r.author, o.actor)))
     }
 
     /// `t`'s possible admins (spec/commits.md §4): the least set holding `t` and, with each member, its
-    /// mint admin and any holder named with admin on it by a grant write a member signed; of any validity and whatever followed. So a forger is in it only if a
+    /// mint admin and any actor named with admin on it by a grant write a member signed; of any validity and whatever followed. So a forger is in it only if a
     /// member named it, and held inputs only grow, so it does, whatever the order: use it where
     /// "could this author ever have been admin" must not depend on arrival (a timeline read does).
-    /// A member need not hold admin on the thing it signs for: it could as well have named the holder
+    /// A member need not hold admin on the thing it signs for: it could as well have named the actor
     /// on `t`. Linear in the role writes on its members.
-    pub fn ever_admins(&self, t: &Tid) -> BTreeSet<Tid> {
-        let mut set = BTreeSet::from([*t]);
+    pub fn ever_admins(&self, t: &Tid) -> BTreeSet<Actor> {
+        let mut set = BTreeSet::from([Actor::Thing(*t)]);
         let mut todo = vec![*t];
-        // holders named by an author not (yet) in the set
-        let mut waiting: BTreeMap<Tid, Vec<Tid>> = BTreeMap::new();
+        // actors named by an author not (yet) in the set
+        let mut waiting: BTreeMap<Tid, Vec<Actor>> = BTreeMap::new();
         while let Some(c) = todo.pop() {
             let mut named = waiting.remove(&c).unwrap_or_default();
-            if let Some(RecordLink::Admin(x)) = self.created(&c).map(CreationRecord::record_link) {
-                named.push(x);
-            }
+            named.extend(self.created(&c).map(CreationRecord::actor));
             for (by, h) in self.named_with(&c, Role::Admin) {
-                if set.contains(&by) { named.push(h) } else { waiting.entry(by).or_default().push(h) }
+                if set.contains(&Actor::Thing(by)) { named.push(h) } else { waiting.entry(by).or_default().push(h) }
             }
             for h in named {
                 if set.insert(h) {
-                    todo.push(h);
+                    todo.extend(h.thing());
                 }
             }
         }
@@ -244,25 +270,18 @@ impl Held {
     }
 
     /// `t`'s possible writers: the least set holding the possible admins of `t` and of each member,
-    /// and any holder named with write or above on `t` or a member by one of that thing's possible
+    /// and any actor named with write or above on `t` or a member by one of that thing's possible
     /// admins, of any validity (a member's writers reach `t` through it). Monotone as `ever_admins`
     /// is, so a forger is in it only if a possible admin named it.
-    pub fn ever_writers(&self, t: &Tid) -> BTreeSet<Tid> {
-        let (mut set, mut todo, mut seen) = (BTreeSet::new(), vec![*t], BTreeSet::from([*t]));
+    pub fn ever_writers(&self, t: &Tid) -> BTreeSet<Actor> {
+        let (mut set, mut todo, mut seen) = (BTreeSet::new(), vec![*t], BTreeSet::from([Actor::Thing(*t)]));
         while let Some(c) = todo.pop() {
             let admins = self.ever_admins(&c);
-            for (by, h) in self.named_with(&c, Role::Write) {
-                if admins.contains(&by) {
-                    set.insert(h);
-                    if seen.insert(h) {
-                        todo.push(h);
-                    }
-                }
-            }
-            for a in admins {
+            let named: Vec<Actor> = self.named_with(&c, Role::Write).filter(|(by, _)| admins.contains(&Actor::Thing(*by))).map(|x| x.1).collect();
+            for a in named.into_iter().chain(admins) {
                 set.insert(a);
                 if seen.insert(a) {
-                    todo.push(a);
+                    todo.extend(a.thing());
                 }
             }
         }
@@ -315,8 +334,11 @@ impl Held {
             return old;
         }
         // a thing's mint admin is named on it by its record (spec/permissions.md §1.3 Mint admin)
-        let minted_by = |r: Option<&CreationRecord>| r.and_then(CreationRecord::mint_admin).map(|a| (a, t)).into_iter().collect::<Vec<_>>();
+        let minted_by = |r: Option<&CreationRecord>| r.map(|r| (r.actor(), t)).into_iter().collect::<Vec<_>>();
         let (was, now) = (minted_by(old.as_ref()), minted_by(self.created.get(&t)));
+        let keys = |r: Option<&CreationRecord>| r.and_then(|r| r.key_actor().cloned()).into_iter().collect::<Vec<_>>();
+        self.count_keys(&keys(self.created.get(&t).cloned().as_ref()), true);
+        self.count_keys(&keys(old.as_ref()), false);
         if was != now {
             self.count(was, false, false);
             self.count(now, true, false);
@@ -326,7 +348,7 @@ impl Held {
     }
 
     /// Adds or takes one naming of each pair, by a grant write where `grant` (else a record).
-    fn count(&mut self, pairs: Vec<(Tid, Tid)>, add: bool, grant: bool) {
+    fn count(&mut self, pairs: Vec<(Actor, Tid)>, add: bool, grant: bool) {
         for (m, t) in pairs {
             if grant {
                 let g = self.granted.entry(m).or_default();
@@ -343,12 +365,14 @@ impl Held {
                     self.granted.remove(&m);
                 }
                 self.rest.wrote(&Row::Granted(&m), self.granted.contains_key(&m));
-                self.rebranch(m);
+                if let Some(m) = m.thing() {
+                    self.rebranch(m);
+                }
             }
-            if !self.holders.contains_key(&m) {
-                self.rest.wrote(&Row::Holders, true);
+            if !self.actors.contains_key(&m) {
+                self.rest.wrote(&Row::Actors, true);
             }
-            let e = self.holders.entry(m).or_default();
+            let e = self.actors.entry(m).or_default();
             let n = e.entry(t).or_default();
             if add {
                 *n += 1;
@@ -375,19 +399,19 @@ impl Held {
                 }
             }
             if e.is_empty() {
-                self.holders.remove(&m);
-                self.rest.wrote(&Row::Holders, true);
+                self.actors.remove(&m);
+                self.rest.wrote(&Row::Actors, true);
             }
-            self.rest.wrote(&Row::Holder(&m), self.holders.contains_key(&m));
+            self.rest.wrote(&Row::Actor(&m), self.actors.contains_key(&m));
             self.rest.wrote(&Row::Named(&t), self.named.contains_key(&t));
         }
     }
 
     fn count_writes(&mut self, c: &RoleCommit, add: bool) {
         for o in &c.ops {
-            let holder = o.holder;
+            let actor = o.actor;
             let on = self.writes.entry(o.target).or_default();
-            let by = on.entry(holder).or_default();
+            let by = on.entry(actor).or_default();
             let n = by.entry(c.point()).or_default();
             if add {
                 *n += 1;
@@ -398,7 +422,7 @@ impl Held {
                 }
             }
             if by.is_empty() {
-                on.remove(&holder);
+                on.remove(&actor);
             }
             if on.is_empty() {
                 self.writes.remove(&o.target);
@@ -412,9 +436,8 @@ impl Held {
     /// nowhere otherwise: called on each change of what that reads.
     fn rebranch(&mut self, t: Tid) {
         let Some(up) = self.created.get(&t).and_then(CreationRecord::mint_admin) else { return };
-        let keyed = self.created.get(&t).is_some_and(|r| r.key().is_some());
-        let shares = self.writes.get(&t).is_some_and(|w| w.keys().any(|h| h.thing().is_some_and(|h| h != up)));
-        let branch = keyed || shares || self.granted.contains_key(&t) || self.mint_admin_of.contains_key(&t);
+        let shares = self.writes.get(&t).is_some_and(|w| w.keys().any(|h| *h != Actor::Thing(up)));
+        let branch = shares || self.granted.contains_key(&Actor::Thing(t)) || self.mint_admin_of.contains_key(&t);
         let s = self.branching.entry(up).or_default();
         let moved = if branch { s.insert(t).is_none() } else { s.remove(&t).is_some() };
         if s.is_empty() {
@@ -425,8 +448,10 @@ impl Held {
         }
     }
 
-    fn put_commit(&mut self, c: Arc<RoleCommit>) {
+    fn put_commit(&mut self, c: Arc<RoleCommit>, keys: Arc<[ActorKeys]>) {
         self.changes += 1;
+        self.count_keys(&keys, true);
+        self.keys_of.insert(c.id, keys);
         let targets: BTreeSet<Tid> = c.ops.iter().map(|o| o.target).collect();
         for t in &targets {
             self.commits.insert((*t, c.id), c.clone());
@@ -445,6 +470,9 @@ impl Held {
     fn take(&mut self, id: &CommitId) -> Option<Arc<RoleCommit>> {
         self.changes += 1;
         let c = self.ids.remove(id)?;
+        if let Some(keys) = self.keys_of.remove(id) {
+            self.count_keys(&keys, false);
+        }
         self.touched_commits.insert(*id);
         self.rest.wrote(&Row::Id(id), false);
         for o in &c.ops {
@@ -469,10 +497,11 @@ impl Held {
         self.set_created(*t, None);
     }
 
-    pub fn add_commit(&mut self, c: RoleCommit) {
+    /// Holds grant commit `c`, its grants to key actors naming `keys`.
+    pub fn add_commit(&mut self, c: RoleCommit, keys: Vec<ActorKeys>) {
         // an ID is held once: a re-derived commit replaces the earlier
         self.take(&c.id);
-        self.put_commit(Arc::new(c));
+        self.put_commit(Arc::new(c), keys.into());
     }
 
     /// The grant commit held under this ID: what the timeline reads.
@@ -587,24 +616,20 @@ impl Held {
 
 /// perm's timeline over the held set (`Core::timelines`), its reads stamped at the grain each
 /// sees (`Read`): the whole of it (`get`), what is written on a thing's grants (`on`), the roles
-/// on a thing (`roles_on`, `role`), each moved only by what it can see; and the keyless
-/// grants over it (`keyless`), kept up to date at each update. Persistent: a rollback puts back
-/// a mark's (`mark`, `restore`).
+/// on a thing (`roles_on`, `role`), each moved only by what it can see. Persistent: a rollback puts
+/// back a mark's (`mark`, `restore`).
 #[derive(Clone, Default)]
 pub struct Timelines {
     of: osis_perm::Timeline,
     /// Its count of changes: equal at a mark and now, nothing changed between.
     changes: u64,
     stamps: TlStamps,
-    /// The keyless grants (target, holder) (`rotation::members::keyless_in`, spec/keys.md
-    /// §2 Key access).
-    keyless: Arc<BTreeSet<(Tid, Tid)>>,
     /// The ways into a thing (`osis_perm::Timeline::ways_now`) searched since a grant or record
     /// into what they reach changed.
     ways: Now<(Tid, osis_perm::Need), Arc<osis_perm::graph::Ways>>,
-    /// Every holder's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
+    /// Every actor's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
     /// walked since a grant or record into what it reaches changed.
-    roles: Now<Tid, Arc<BTreeMap<Tid, Role>>>,
+    roles: Now<Tid, Arc<BTreeMap<Actor, Role>>>,
     /// The held commits with deltas in the walk, each with the hops they are stated through and
     /// its receipt (`stated_to`).
     stated_by: OrdMap<CommitId, Arc<BTreeSet<Stated>>>,
@@ -615,17 +640,16 @@ pub struct Timelines {
     placed: OrdSet<Placed>,
 }
 
-/// A grant (holder, target) and a place (`ts`) of its history (`Timelines::placed`).
-type Placed = ((Holder, Tid), u64);
+/// A grant (actor, target) and a place (`ts`) of its history (`Timelines::placed`).
+type Placed = ((Actor, Tid), u64);
 
-/// A hop (holder, target) and a receipt (wall-clock ms) a held delta is stated through
+/// A hop (actor, target) and a receipt (wall-clock ms) a held delta is stated through
 /// (`Timelines::stated_to`).
-type Stated = ((Holder, Tid), u64);
+type Stated = ((Actor, Tid), u64);
 
 /// A point `Timelines::restore` puts the timeline back to.
 pub(crate) struct TlMark {
     of: osis_perm::Timeline,
-    keyless: Arc<BTreeSet<(Tid, Tid)>>,
     stated_by: OrdMap<CommitId, Arc<BTreeSet<Stated>>>,
     stated_at: OrdMap<Stated, u32>,
     placed: OrdSet<Placed>,
@@ -684,7 +708,6 @@ struct TlStamps {
     held: Stamps,
     things: Stamps,
     known: Stamps,
-    keyless: Stamps,
     closed: Stamps,
     verdicts: Stamps,
     /// Each grant's history by key `ts` (`Timelines::history_to`), ordered range stamps.
@@ -702,7 +725,6 @@ impl Default for TlStamps {
             held: Stamps::named("timelines: held").restored(),
             things: Stamps::named("timelines: things").restored(),
             known: Stamps::named("timelines: known").restored(),
-            keyless: Stamps::named("timelines: keyless").restored(),
             closed: Stamps::named("timelines: closed").restored(),
             verdicts: Stamps::named("timelines: verdicts").restored(),
             history: Stamps::named("timelines: history").restored(),
@@ -719,13 +741,12 @@ impl TlStamps {
             Read::Held(_) => &self.held,
             Read::Things => &self.things,
             Read::Known(_) => &self.known,
-            Read::Keyless => &self.keyless,
             Read::Closed(_) => &self.closed,
             Read::Verdicts(_) => &self.verdicts,
         }
     }
-    fn all(&self) -> [&Stamps; 10] {
-        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.keyless, &self.closed, &self.verdicts, &self.history, &self.stated]
+    fn all(&self) -> [&Stamps; 9] {
+        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.verdicts, &self.history, &self.stated]
     }
     fn read(&self, r: &Read) {
         self.of(r).read(r);
@@ -760,8 +781,6 @@ enum Read {
     Things,
     /// Whether the timeline knows a thing (its record or a grant write on it held).
     Known(Tid),
-    /// `Timelines::keyless`: moved when it changes.
-    Keyless,
     /// Whether a closing part closes a thing (`osis_perm::paths::Changed::closes`).
     Closed(Tid),
     /// The walk's verdicts on a held commit's parts: moved by what `Core::timelines_changed`
@@ -778,7 +797,7 @@ impl std::ops::Deref for Timelines {
 }
 
 /// A thing's grants in the timeline (`Timelines::on`): what is read of them depends on the
-/// history of the grants on it alone (spec/validity.md §1: its roster, each holder's
+/// history of the grants on it alone (spec/validity.md §1: its roster, each actor's
 /// standing, the writes applied on them), and on the grant writes held on it (`held`).
 pub struct On<'a> {
     tl: &'a osis_perm::Timeline,
@@ -806,44 +825,46 @@ impl<'a> On<'a> {
         let (tl, thing) = (self.tl, self.thing);
         tl.held_on_owned(thing)
     }
-    /// Those of holder `h` (`Timeline::held_on_by`).
-    pub fn held_by(&self, h: Tid) -> impl Iterator<Item = (osis_perm::WriteId, &'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
+    /// Those of actor `h` (`Timeline::held_on_by`).
+    pub fn held_by(&self, h: Actor) -> impl Iterator<Item = (osis_perm::WriteId, &'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.held_on_by(self.thing, h)
     }
-    /// The things one of them ever named as holder (`Timeline::holders_into`).
-    pub fn holders_held(&self) -> impl Iterator<Item = &'a Tid> + 'a {
+    /// The actors one of them ever named (`Timeline::actors_into`).
+    pub fn actors_held(&self) -> impl Iterator<Item = &'a Actor> + 'a {
         self.stamps.read(&Read::Held(self.thing));
-        self.tl.holders_into(&self.thing)
+        self.tl.actors_into(&self.thing)
     }
     /// Whether one of them applies (`Timeline::is_applied`).
     pub fn is_applied(&self, w: &osis_perm::WriteId) -> bool {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.is_applied(w)
     }
-    /// `holder`'s grant on it just before `point` (`None`: now).
-    pub fn grant_at(&self, holder: &Tid, point: Option<osis_perm::Point>) -> Option<osis_perm::Grant> {
-        self.tl.edges_at(point).get(holder, &self.thing).copied()
+    /// `actor`'s grant on it just before `point` (`None`: now).
+    pub fn grant_at(&self, actor: &Actor, point: Option<osis_perm::Point>) -> Option<osis_perm::Grant> {
+        self.tl.edges_at(point).get(actor, &self.thing).copied()
     }
-    /// `holder`'s grant on it as the commit at `point` leaves it, its own grant writes applied
-    /// (its record grant where nothing wrote it), none where a closing part closed `holder` there.
-    pub fn grant_after(&self, holder: &Tid, point: osis_perm::Point) -> Option<osis_perm::Grant> {
-        self.stamps.read(&Read::Closed(*holder));
+    /// `actor`'s grant on it as the commit at `point` leaves it, its own grant writes applied
+    /// (its record grant where nothing wrote it), none where a closing part closed `actor` there.
+    pub fn grant_after(&self, actor: &Actor, point: osis_perm::Point) -> Option<osis_perm::Grant> {
+        if let Some(a) = actor.thing() {
+            self.stamps.read(&Read::Closed(a));
+        }
         let k = osis_perm::paths::Key { part: u32::MAX, ..osis_perm::timeline::key_of(point) };
         let paths = self.tl.paths();
-        paths.value_before(&osis_base::Holder::Thing(*holder), &self.thing, &k).filter(|_| !paths.closed_by_part(holder, Some((&k, k.ts))))
+        paths.value_before(actor, &self.thing, &k).filter(|_| !actor.thing().is_some_and(|a| paths.closed_by_part(&a, Some((&k, k.ts)))))
     }
-    /// Its holders by their current grants, its record grant included while it stands.
-    pub fn holders(&self) -> Vec<(Tid, osis_perm::Grant)> {
-        self.tl.edges_at(None).holders(&self.thing).map(|(m, e)| (*m, *e)).collect()
+    /// Its actors by their current grants, its record grant included while it stands.
+    pub fn actors(&self) -> Vec<(Actor, osis_perm::Grant)> {
+        self.tl.edges_at(None).actors(&self.thing).map(|(m, e)| (*m, *e)).collect()
     }
     /// Its roster at `at` (`Timeline::roster`).
-    pub fn roster(&self, at: osis_perm::At) -> BTreeMap<Tid, osis_perm::Grant> {
+    pub fn roster(&self, at: osis_perm::At) -> BTreeMap<Actor, osis_perm::Grant> {
         self.tl.roster(&self.thing, at)
     }
-    /// The grant write on it in force for `holder` (`Timeline::in_force`).
-    pub fn in_force(&self, holder: &Tid) -> Option<osis_base::CommitId> {
-        self.tl.in_force(&osis_base::Holder::Thing(*holder), &self.thing)
+    /// The grant write on it in force for `actor` (`Timeline::in_force`).
+    pub fn in_force(&self, actor: &Actor) -> Option<osis_base::CommitId> {
+        self.tl.in_force(actor, &self.thing)
     }
     /// The applied grant writes on it (`Timeline::applied_on`).
     pub fn applied(&self) -> impl Iterator<Item = (&'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
@@ -851,17 +872,24 @@ impl<'a> On<'a> {
         let (tl, thing) = (self.tl, self.thing);
         tl.held_on_owned(thing).filter(move |(w, _, _)| tl.is_applied(w)).map(|(_, c, o)| (c, o))
     }
-    /// The holders whose grant on it ended by `ts` (`Timeline::ended`).
-    pub fn holders_gone(&self, ts: osis_base::Ts) -> BTreeMap<Tid, (bool, Option<osis_perm::Point>, Role)> {
+    /// The actors whose grant on it ended by `ts` (`Timeline::ended`).
+    pub fn actors_gone(&self, ts: osis_base::Ts) -> BTreeMap<Actor, (bool, Option<osis_perm::Point>, Role)> {
         self.tl.ended(&self.thing, ts)
     }
-    /// The holders whose grant on it is lowered at `ts` (`Timeline::lowered`).
-    pub fn holders_lowered(&self, ts: osis_base::Ts) -> BTreeSet<Tid> {
+    /// The actors whose grant on it is lowered at `ts` (`Timeline::lowered`).
+    pub fn actors_lowered(&self, ts: osis_base::Ts) -> BTreeSet<Actor> {
         self.tl.lowered(&self.thing, ts)
     }
-    /// `Timeline::tenure_since` of it.
-    pub fn tenure_since(&self) -> BTreeMap<Tid, Option<osis_perm::Point>> {
-        self.tl.tenure_since(&self.thing)
+    /// The floor of `actor`'s grant on it (`Timeline::floor`).
+    pub fn floor(&self, actor: &Actor) -> u64 {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.floor(actor, &self.thing)
+    }
+    /// Whether held commit `id`, its parts `closes` closing ones, is an end, and whether it stands
+    /// (`Timeline::end`).
+    pub fn end(&self, id: &CommitId, closes: &[u32]) -> Option<bool> {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.end(id, closes)
     }
 }
 
@@ -891,11 +919,11 @@ impl Timelines {
         &self.of
     }
 
-    /// The timeline for the history of grant `e` (holder, target) up to and at key `ts`: which of
+    /// The timeline for the history of grant `e` (actor, target) up to and at key `ts`: which of
     /// its writes there apply and what each found (`Timeline::applied`, whether it cuts), with
     /// the record grant of its target. Read as a range of its keys (`Stamps::read_range`): a
     /// change of its history at a later key moves nothing here.
-    pub fn history_to(&self, e: &(Holder, Tid), ts: osis_base::Ts) -> &osis_perm::Timeline {
+    pub fn history_to(&self, e: &(Actor, Tid), ts: osis_base::Ts) -> &osis_perm::Timeline {
         self.stamps.history.read_range(e, 0, ts.to_u64());
         self.stamps.history.read(&Record(e.1));
         &self.of
@@ -904,14 +932,14 @@ impl Timelines {
     /// The held deltas stated through hop `e` (`osis_perm::paths::Paths::through`) received at
     /// or before `ms` (wall clock), as a range by receipt: one received later moves nothing
     /// here. The facts of each (its header, its stated path, its receipt) are its commit's own.
-    pub fn stated_to(&self, e: &(Holder, Tid), ms: u64) -> BTreeSet<CommitId> {
+    pub fn stated_to(&self, e: &(Actor, Tid), ms: u64) -> BTreeSet<CommitId> {
         self.stamps.stated.read_range(e, 0, ms);
         self.of.paths().through(&e.0, &e.1)
     }
 
     /// Commit `id`'s deltas came into the walk stated through `hops`, received at `ms`
     /// (`stated_to`).
-    pub(crate) fn stated_came(&mut self, id: CommitId, hops: &[(Holder, Tid)], ms: u64) {
+    pub(crate) fn stated_came(&mut self, id: CommitId, hops: &[(Actor, Tid)], ms: u64) {
         let mut set = self.stated_by.get(&id).map(|s| (**s).clone()).unwrap_or_default();
         for e in hops {
             if set.insert((*e, ms)) {
@@ -978,36 +1006,26 @@ impl Timelines {
         Some(On { tl: &self.of, thing: *thing, stamps: &self.stamps })
     }
 
-    /// Every node's effective role on `thing` at `at` over the grants not in `skip`, each named
-    /// (target, holder) (`Timeline::roles_on`): a walk back from it reads the grants on each
-    /// node that reaches it and nothing else, so the answer moves with those alone.
-    pub fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, Role>> {
+    /// Every actor's effective role on `thing` at `at` (`Timeline::roles_on`): a walk back from it
+    /// reads the grants on each thing that reaches it and nothing else, so the answer moves with
+    /// those alone.
+    pub fn roles_on(&self, thing: &Tid, at: osis_perm::At) -> Arc<BTreeMap<Actor, Role>> {
         let roles = match (at.point, at.ts) {
-            (None, Some(ts)) => {
-                let all = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts)).0;
-                // the walk (`thing` among its keys) follows a grant only from a thing it reached:
-                // skipping grants from none of them changes nothing
-                match skip.iter().any(|(t, _)| all.contains_key(t)) {
-                    false => all,
-                    true => Arc::new(self.of.roles_on_without(thing, at, skip)),
-                }
-            }
-            _ => Arc::new(self.of.roles_on_without(thing, at, skip)),
+            (None, Some(ts)) => self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts)).0,
+            _ => self.of.roles_on(thing, at),
         };
-        for t in roles.keys() {
-            self.stamps.read(&Read::Into(*t));
-        }
+        self.read_into(thing, &roles);
         roles
     }
 
-    /// `node`'s effective role on `thing` on the current grants at `ts`, and the earliest `until`
-    /// before which the answer holds (`Timeline::roles_on_now`), read as `roles_on` is.
-    pub fn role_now(&self, node: &Tid, thing: &Tid, ts: osis_base::Ts) -> (Option<Role>, Option<osis_base::Time>) {
-        let (roles, until) = self.roles_now(thing, ts);
-        (roles.get(node).copied(), until)
+    /// Notes a read of the grants on `thing` and on each thing among `roles`.
+    fn read_into(&self, thing: &Tid, roles: &BTreeMap<Actor, Role>) {
+        for t in roles.keys().filter_map(Actor::thing).chain([*thing]) {
+            self.stamps.read(&Read::Into(t));
+        }
     }
 
-    /// The path from `node` into `thing` giving `need` on the current grants at `ts`
+    /// The path from thing `node` into `thing` giving `need` on the current grants at `ts`
     /// (`osis_perm::Timeline::ways_now`): the things listed, the hops marked direct, and whether
     /// its last hop is a record grant.
     pub fn path_now(&self, node: &Tid, thing: &Tid, need: osis_perm::Need, ts: osis_base::Ts) -> Option<(Vec<Tid>, osis_base::format::PathMarks, bool)> {
@@ -1020,25 +1038,17 @@ impl Timelines {
         ways.path(self.of.records(), node)
     }
 
-    /// Every holder's effective role on `thing` on the current grants at `ts`, and the earliest
+    /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
     /// `until` before which they hold, read as `roles_on` is.
-    pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, Role>>, Option<osis_base::Time>) {
+    pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>) {
         let (roles, until) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts));
-        for t in roles.keys().chain([thing]) {
-            self.stamps.read(&Read::Into(*t));
-        }
+        self.read_into(thing, &roles);
         (roles, until)
     }
 
-    /// `node`'s effective role on `thing` at `at` (`roles_on`).
-    pub fn role(&self, node: &Tid, thing: &Tid, at: osis_perm::At) -> Option<Role> {
-        self.roles_on(thing, at, &BTreeSet::new()).get(node).copied()
-    }
-
-    /// The keyless grants held, (target, holder) (`rotation::members::key_access`).
-    pub fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
-        self.stamps.read(&Read::Keyless);
-        self.keyless.clone()
+    /// `actor`'s effective role on `thing` at `at` (`roles_on`).
+    pub fn role(&self, actor: &Actor, thing: &Tid, at: osis_perm::At) -> Option<Role> {
+        self.roles_on(thing, at).get(actor).copied()
     }
 
     /// Every thing the timeline knows, read as a set.
@@ -1060,7 +1070,7 @@ impl Timelines {
         let into: BTreeSet<Tid> = c.created.iter().copied().chain(c.grants().map(|(_, t)| t)).collect();
         if !into.is_empty() {
             self.ways.retain(|(t, _), w| !into.iter().any(|x| x == t || w.reaches(x)));
-            self.roles.retain(|t, r| !into.iter().any(|x| x == t || r.contains_key(x)));
+            self.roles.retain(|t, r| !into.iter().any(|x| x == t || r.contains_key(&Actor::Thing(*x))));
         }
         // the grant writes held on a thing, and which of them apply: a write that came or went
         // (`held`), one whose standing moved (`ops`). A commit moves nothing of its author's.
@@ -1088,21 +1098,13 @@ impl Timelines {
         if !c.known.is_empty() {
             self.stamps.wrote(&Read::Things, true);
         }
-        // a keyless grant closes a cycle of grants (spec/keys.md §2 Key access): judged
-        // anew where a holder's grant moved or a record came or went other than a new leaf's
-        // (its record grant is in no cycle: it holds nothing)
-        let records = self.of.records();
-        let leaf = |t: &Tid| records.link(t).is_some() && records.mint_admin_of(t).is_empty() && !self.of.holds_grant(t);
-        if c.grants().next().is_some() || c.created.iter().any(|t| !leaf(t)) {
-            self.rekey();
-        }
     }
 
     /// Grant `e`'s history changed from `ts` on: stamps `ts`, moving what read it up to a later
     /// key. A stamped place goes once no applied write holds it, which a change at or before it
     /// reports (`osis_perm::paths::Changed::grants`): it is stamped again, so an interval holding
     /// no place is stamped a removal and the stamps follow the places held (`Stamps::wrote_at`).
-    fn placed(&mut self, e: &(Holder, Tid), ts: osis_base::Ts) {
+    fn placed(&mut self, e: &(Actor, Tid), ts: osis_base::Ts) {
         let paths = self.of.paths();
         let holds = |p: u64| osis_base::Ts::from_u64(p).is_some_and(|ts| paths.writes_at(&e.0, &e.1, ts));
         let at = ts.to_u64();
@@ -1120,15 +1122,6 @@ impl Timelines {
         }
     }
 
-    /// Brings `keyless` up to date with the grant state.
-    fn rekey(&mut self) {
-        let new = crate::rotation::members::keyless_in(&self.of);
-        if *self.keyless != new {
-            self.keyless = Arc::new(new);
-            self.stamps.wrote(&Read::Keyless, true);
-        }
-    }
-
     /// Brings the timeline up to the held set (`osis_perm::Timeline::update`): `commits` whose
     /// reading may have changed, `touched` things whose held inputs did.
     pub fn update(&mut self, held: &dyn osis_perm::HeldSet, commits: &BTreeSet<osis_base::CommitId>, touched: &BTreeSet<Tid>) -> osis_perm::Changed {
@@ -1139,14 +1132,13 @@ impl Timelines {
     }
 
     /// The timeline changed by `f` in a way that may move any thing's (a trust set switched):
-    /// every read moves and `keyless` is judged anew.
+    /// every read moves.
     pub fn change<T>(&mut self, f: impl FnOnce(&mut osis_perm::Timeline) -> T) -> T {
         self.changes += 1;
         self.stamps.wrote_all();
         self.ways.clear();
         self.roles.clear();
         let out = f(&mut self.of);
-        self.keyless = Arc::new(crate::rotation::members::keyless_in(&self.of));
         // any history may have changed: each place no write holds now goes
         let paths = self.of.paths();
         let gone: Vec<Placed> = self.placed.iter().filter(|(e, p)| !osis_base::Ts::from_u64(*p).is_some_and(|ts| paths.writes_at(&e.0, &e.1, ts))).copied().collect();
@@ -1166,7 +1158,7 @@ impl Timelines {
 
     /// A point to put the timeline back to (`restore`): a clone of what it holds.
     pub(crate) fn mark(&self) -> TlMark {
-        TlMark { of: self.of.clone(), keyless: self.keyless.clone(), stated_by: self.stated_by.clone(), stated_at: self.stated_at.clone(), placed: self.placed.clone(), changes: self.changes }
+        TlMark { of: self.of.clone(), stated_by: self.stated_by.clone(), stated_at: self.stated_at.clone(), placed: self.placed.clone(), changes: self.changes }
     }
 
     /// Puts back the timeline of mark `m` (the held set put back beside it, `Held::restore`),
@@ -1176,16 +1168,16 @@ impl Timelines {
         if m.changes == self.changes {
             return;
         }
-        (self.of, self.keyless, self.stated_by, self.stated_at, self.placed, self.changes) = (m.of, m.keyless, m.stated_by, m.stated_at, m.placed, m.changes);
+        (self.of, self.stated_by, self.stated_at, self.placed, self.changes) = (m.of, m.stated_by, m.stated_at, m.placed, m.changes);
         self.ways.clear();
         self.roles.clear();
     }
 }
 
-/// `from` and everything `next` (pushing the next steps from a thing) leads to, transitively.
-fn walk(from: &BTreeSet<Tid>, next: impl Fn(&Tid, &mut Vec<Tid>)) -> BTreeSet<Tid> {
+/// `from` and everything `next` (pushing the next steps from one) leads to, transitively.
+fn walk<T: Ord + Copy>(from: &BTreeSet<T>, next: impl Fn(&T, &mut Vec<T>)) -> BTreeSet<T> {
     let mut out = BTreeSet::new();
-    let mut stack: Vec<Tid> = from.iter().copied().collect();
+    let mut stack: Vec<T> = from.iter().copied().collect();
     while let Some(t) = stack.pop() {
         if out.insert(t) {
             next(&t, &mut stack);
@@ -1198,24 +1190,14 @@ fn walk(from: &BTreeSet<Tid>, next: impl Fn(&Tid, &mut Vec<Tid>)) -> BTreeSet<Ti
 /// side's (`SideWalk`). Roles depend on the walk and the trust set alone (notes/forks-principle.md,
 /// The idea: nothing below feeds the walk), so the same rules read either.
 pub(crate) trait Walk {
-    /// Every holder's effective role on `thing` on the current grants at `ts`, and the earliest
+    /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
     /// `until` before which they hold (`Timeline::roles_on_now`).
-    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, osis_base::Role>>, Option<osis_base::Time>);
-    /// Every holder's role on `thing` at `at` over the grants not in `skip` (`Timeline::roles_on`).
-    fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, osis_base::Role>>;
-    /// The keyless grants of this walk (`rotation::members::keyless_in`).
-    fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>>;
+    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>);
 }
 
 impl Walk for Timelines {
-    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, osis_base::Role>>, Option<osis_base::Time>) {
+    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>) {
         Timelines::roles_now(self, thing, ts)
-    }
-    fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, osis_base::Role>> {
-        Timelines::roles_on(self, thing, at, skip)
-    }
-    fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
-        Timelines::keyless(self)
     }
 }
 
@@ -1230,12 +1212,12 @@ mod tests {
         CreationRecord::with_admin(admin, [n; 32])
     }
     fn keyed(n: u8) -> CreationRecord {
-        CreationRecord::with_key(osis_base::SignKey([n; 32]), [n; 32])
+        CreationRecord::with_key(osis_base::KeyActorId([n; 32]), [n; 32])
     }
     fn grant(id: u64, by: Tid, on: Tid, to: Tid, role: Role) -> RoleCommit {
         let mut c = [0; 32];
         c[..8].copy_from_slice(&id.to_be_bytes());
-        RoleCommit { id: CommitId(c), ts: Ts::make(osis_base::Time(1), 0).unwrap(), author: by, key: osis_base::SignKey([0; 32]), listed: Vec::new(), direct: 0, frontier: None, ops: vec![GrantOp { target: on, holder: Holder::Thing(to), grant: Some(Grant::new(role)) }] }
+        RoleCommit { id: CommitId(c), ts: Ts::make(osis_base::Time(1), 0).unwrap(), author: by, key: osis_base::KeyActorId([0; 32]), listed: Vec::new(), direct: 0, frontier: None, ops: vec![GrantOp { target: on, actor: Actor::Thing(to), grant: Some(Grant::new(role)) }] }
     }
 
     /// The held set alone as the walk reads it: each counting grant commit along the empty path.
@@ -1251,7 +1233,7 @@ mod tests {
             let c = self.0.held_commit(id)?;
             // signed by its author's record's key (`grant` names none); the walk reads nothing of
             // it until that record is held
-            let key = self.0.created(&c.author).and_then(CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
+            let key = self.0.created(&c.author).and_then(CreationRecord::key).unwrap_or(osis_base::KeyActorId([0; 32]));
             Some(osis_perm::Held { id: *id, ts: c.ts, author: c.author, key, parts: Vec::new(), role: Some(c), carriers: Vec::new() })
         }
     }
@@ -1279,7 +1261,7 @@ mod tests {
                     next.insert(x);
                 }
                 for r in h.commits_on(c).filter(|r| set.contains(&r.author)) {
-                    next.extend(r.ops.iter().filter(|o| o.target == *c && o.grant.as_ref().is_some_and(|e| e.role >= Role::Admin)).filter_map(|o| o.holder.thing()));
+                    next.extend(r.ops.iter().filter(|o| o.target == *c && o.grant.as_ref().is_some_and(|e| e.role >= Role::Admin)).filter_map(|o| o.actor.thing()));
                 }
             }
             if next == set {
@@ -1306,9 +1288,9 @@ mod tests {
             match r {
                 0 => ids(&h.commits_on(t).cloned().collect::<Vec<_>>()),
                 1 => ids(&h.grant_commits(t)),
-                2 => tids(&mut h.holders_of(t)),
+                2 => tids(&mut h.actors_of(t)),
                 3 => tids(&mut h.named_on(t)),
-                4 => at.iter().flat_map(|x| h.writes_on(Holder::Thing(*x), t, None)).map(|p| p.commit.0).collect(),
+                4 => at.iter().flat_map(|x| h.writes_on(Actor::Thing(*x), t, None)).map(|p| p.commit.0).collect(),
                 _ => tids(&mut h.mint_admin_of(t)),
             }
         };
@@ -1343,7 +1325,7 @@ mod tests {
         h.add_commit(c2.clone());
         check(&h);
         // what reads g alone (and the mint admins, unnamed on either commit) stays
-        assert_eq!(runs(), 5, "of t: its commits (twice), holders and grants; its new holder's things");
+        assert_eq!(runs(), 5, "of t: its commits (twice), actors and grants; its new actor's things");
         let s = osis_base::memo::Undoable::start();
         let m = h.clone();
         h.remove(&c1.id);
@@ -1369,7 +1351,7 @@ mod tests {
         type Answer = Vec<String>;
         let read = |tl: &Timelines, (r, t): &(u8, Tid)| -> Answer {
             match r {
-                0 => tl.on(t).map(|o| o.holders()).iter().map(|x| format!("{x:?}")).collect(),
+                0 => tl.on(t).map(|o| o.actors()).iter().map(|x| format!("{x:?}")).collect(),
                 1 => tl.on(t).map(|o| o.roster(At::END)).iter().map(|x| format!("{x:?}")).collect(),
                 2 => tl.on(t).map(|o| o.tenure_since()).iter().map(|x| format!("{x:?}")).collect(),
                 3 => vec![format!("{:?}", tl.roles_on(t, At::KEYS, &tl.keyless()))],
@@ -1410,7 +1392,7 @@ mod tests {
         h.add_commit(grant(2, at[0], g2.tid(), at[2], Role::Write));
         update(&mut h, &mut tl);
         check(&tl);
-        // g2's holders, roster, standings, roles on it (twice) and writes held; nothing of g1
+        // g2's actors, roster, standings, roles on it (twice) and writes held; nothing of g1
         // or a1, nor of its author (no write held on it came, went or changed its standing)
         assert_eq!(runs(), 6, "a grant on g2");
         // a write by a party without authority applies nothing: held on g1, nothing else moves
@@ -1461,11 +1443,11 @@ mod tests {
         let read = |tl: &Timelines, (r, t): &(u8, Tid)| -> String {
             let on = || tl.on(t);
             match r {
-                0 => format!("{:?}", on().map(|o| o.holders())),
+                0 => format!("{:?}", on().map(|o| o.actors())),
                 1 => format!("{:?}", on().map(|o| o.roster(At::END))),
                 2 => format!("{:?}", on().map(|o| o.roster(now))),
                 3 => format!("{:?}", on().map(|o| o.tenure_since())),
-                4 => format!("{:?}", on().map(|o| o.held().map(|(w, c, op)| (w, c.id, op.clone(), o.is_applied(&w), op.holder.thing().and_then(|h| o.grant_at(&h, Some(c.point()))))).collect::<Vec<_>>())),
+                4 => format!("{:?}", on().map(|o| o.held().map(|(w, c, op)| (w, c.id, op.clone(), o.is_applied(&w), op.actor.thing().and_then(|h| o.grant_at(&h, Some(c.point()))))).collect::<Vec<_>>())),
                 5 => format!("{:?}", tl.roles_on(t, At::END, &BTreeSet::new())),
                 6 => format!("{:?}", tl.roles_on(t, At::KEYS, &BTreeSet::new())),
                 7 => format!("{:?}", tl.roles_on(t, now, &BTreeSet::new())),
@@ -1542,7 +1524,7 @@ mod tests {
                 let mut grants = Vec::new();
                 for (t, on) in full.tenure_since_all(None) {
                     for (m, since) in on {
-                        grants.push(osis_keys::Grant { order: (1u8, since), target: t, holder: m });
+                        grants.push(osis_keys::Grant { order: (1u8, since), target: t, actor: m });
                     }
                 }
                 assert_eq!(*tl.keyless(), osis_keys::key_access(grants), "world {world} step {step}: keyless grants");

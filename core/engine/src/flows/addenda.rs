@@ -357,7 +357,7 @@ fn gather(st: &State, r: &CommitId, me: Tid) -> Option<Gathered> {
     let frontier = m.view.frontier.clone()?;
     let rc = st.ix.held.grant_commit(r)?;
     let tls = st.timelines();
-    let applied = |k: u32, op: &osis_perm::GrantOp| tls.history_to(&(op.holder, op.target), m.view.ts).applied(&osis_perm::WriteId(*r, k));
+    let applied = |k: u32, op: &osis_perm::GrantOp| tls.history_to(&(op.actor, op.target), m.view.ts).applied(&osis_perm::WriteId(*r, k));
     // R not applying (dropped, or its author's authority in fork) owes nothing; it may come
     // to apply, and then its grant's history moves at its key
     out.applies = (0u32..).zip(&rc.ops).any(|(k, op)| applied(k, op).is_some());
@@ -375,7 +375,7 @@ fn gather(st: &State, r: &CommitId, me: Tid) -> Option<Gathered> {
         if cuts.is_empty() {
             continue;
         }
-        let hop = (op.holder, op.target);
+        let hop = (op.actor, op.target);
         // the content commits with a delta stated along a path with that hop
         for c in tls.stated_to(&hop, upto) {
             osis_base::costs::count("addenda: commits scanned", 1);

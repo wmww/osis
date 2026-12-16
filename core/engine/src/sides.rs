@@ -15,7 +15,7 @@ use crate::engine::{records, Core, Tx};
 use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_schema::core_types::{ForkFound, ForkSide};
-use osis_base::{CommitId, Holder, Tid, Value, Weak};
+use osis_base::{CommitId, Actor, Tid, Value, Weak};
 use crate::engine::rec::Rec;
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,7 +67,7 @@ pub struct ForkInfo {
     pub commit: CommitId,
     pub op: u32,
     /// A thing, or a key (a fork over a key's grant, spec/permissions.md §2.4 Key grants).
-    pub holder: Holder,
+    pub holder: Actor,
     pub target: Tid,
     pub author: Tid,
     /// The side taken here, if any (none: the walk's, nothing recorded).
@@ -78,11 +78,11 @@ pub struct ForkInfo {
 /// transaction changed any). `None`: the fork was told and no side is recorded (no order).
 #[derive(Clone, Default)]
 pub struct Sides {
-    map: JMap<(WriteId, Holder), Option<Side>>,
+    map: JMap<(WriteId, Actor), Option<Side>>,
     /// The sides recorded before their fork was found (Its own at write, held first of no fork
     /// yet): told once it is. True once a seed of R was held: judged again at every update and
     /// choice (`tell_untold`).
-    untold: JMap<(WriteId, Holder), bool>,
+    untold: JMap<(WriteId, Actor), bool>,
 }
 
 impl Sides {
@@ -96,7 +96,7 @@ impl Sides {
                 [Value::Bytes(c), Value::Int(op), holder @ Value::Bytes(_), Value::Int(flags)] => {
                     let commit = CommitId(c.as_slice().try_into().map_err(|_| bad())?);
                     let op = u32::try_from(*op).map_err(|_| bad())?;
-                    let holder = <Holder as Rec>::from(holder).ok_or_else(bad)?;
+                    let holder = <Actor as Rec>::from(holder).ok_or_else(bad)?;
                     let side = (flags & 4 == 0).then_some(Side { trust: flags & 1 == 1, chosen: flags & 2 == 2 });
                     map.insert((WriteId(commit, op), holder), side);
                     if flags & 8 != 0 {
@@ -112,7 +112,7 @@ impl Sides {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let flags = |k: &(WriteId, Holder), s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1) | i64::from(self.untold.contains_key(k)) << 3 | i64::from(self.untold.get(k) == Some(&true)) << 4;
+        let flags = |k: &(WriteId, Actor), s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1) | i64::from(self.untold.contains_key(k)) << 3 | i64::from(self.untold.get(k) == Some(&true)) << 4;
         let items: Vec<Value> = self.map.iter().map(|(k @ (w, m), s)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(k, s))])).collect();
         Value::List(items).to_bytes()
     }
@@ -124,11 +124,11 @@ impl Sides {
 
     /// Whether a side recorded trusts `op`.
     fn trust_of(&self, op: &WriteId) -> bool {
-        self.map.range((*op, Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))..).take_while(|(k, _)| k.0 == *op).any(|(_, s)| s.is_some_and(|s| s.trust))
+        self.map.range((*op, Actor::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))..).take_while(|(k, _)| k.0 == *op).any(|(_, s)| s.is_some_and(|s| s.trust))
     }
 
     /// The side recorded in fork (R, holder).
-    pub(crate) fn get(&self, op: WriteId, holder: Holder) -> Option<Side> {
+    pub(crate) fn get(&self, op: WriteId, holder: Actor) -> Option<Side> {
         self.map.get(&(op, holder)).copied().flatten()
     }
 
@@ -138,13 +138,13 @@ impl Sides {
     }
 
     /// Whether fork (R, holder) was told.
-    fn told(&self, op: WriteId, holder: Holder) -> bool {
+    fn told(&self, op: WriteId, holder: Actor) -> bool {
         self.map.contains_key(&(op, holder)) && !self.untold.contains_key(&(op, holder))
     }
 
     /// Records `side` in fork (`op`, `holder`); a side recorded in a fork not yet told stays
     /// untold until `tell`.
-    fn set(&mut self, op: WriteId, holder: Holder, side: Option<Side>) {
+    fn set(&mut self, op: WriteId, holder: Actor, side: Option<Side>) {
         if side.is_some() && !self.map.contains_key(&(op, holder)) {
             self.untold.insert((op, holder), false);
         }
@@ -153,29 +153,29 @@ impl Sides {
 
     /// A seed of `op` is held: each untold side recorded in its forks is judged from now on.
     fn seeded(&mut self, op: WriteId) {
-        let ks: Vec<(WriteId, Holder)> = self.untold.range((op, Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))..).take_while(|(k, _)| k.0 == op).filter(|(_, s)| !**s).map(|(k, _)| *k).collect();
+        let ks: Vec<(WriteId, Actor)> = self.untold.range((op, Actor::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))..).take_while(|(k, _)| k.0 == op).filter(|(_, s)| !**s).map(|(k, _)| *k).collect();
         for k in ks {
             self.untold.insert(k, true);
         }
     }
 
     /// Fork (`op`, `holder`) is told.
-    fn tell(&mut self, op: WriteId, holder: Holder) {
+    fn tell(&mut self, op: WriteId, holder: Actor) {
         self.untold.remove(&(op, holder));
         if !self.map.contains_key(&(op, holder)) {
             self.map.insert((op, holder), None);
         }
     }
 
-    fn forget(&mut self, k: &(WriteId, Holder)) {
+    fn forget(&mut self, k: &(WriteId, Actor)) {
         self.map.remove(k);
         self.untold.remove(k);
     }
 }
 
 /// The least key of commit `c`'s forks.
-fn first_of(c: &CommitId) -> (WriteId, Holder) {
-    (WriteId(*c, 0), Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))
+fn first_of(c: &CommitId) -> (WriteId, Actor) {
+    (WriteId(*c, 0), Actor::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))
 }
 
 impl Sides {
@@ -286,13 +286,13 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
 }
 
 /// Tells fork (`op`, `holder`): recorded told, and a `fork` notification where shown.
-fn tell(core: &mut Core, op: WriteId, holder: Holder) {
+fn tell(core: &mut Core, op: WriteId, holder: Actor) {
     let Some((author, _, target)) = core.timelines().grant_op(&op) else { return };
     let side = core.sides.get(op, holder);
     core.sides.tell(op, holder);
     core.judge_gives([op.0]);
     if core.shows_fork(&target) {
-        let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
+        let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Removed });
         let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), holder, commit: op.0, op: op.1 as u64, side });
         core.events.notify(n, core.mono);
     }
@@ -312,7 +312,7 @@ fn tell(core: &mut Core, op: WriteId, holder: Holder) {
 /// to learn the untold seeded sides decide nothing together, else per round a switch per such
 /// side; and per such side a switch per counter-removal. A side whose seed never came is not read.
 fn tell_untold(core: &mut Core) -> bool {
-    let pending: BTreeMap<WriteId, Holder> = core.sides.untold.iter().filter(|(k, seeded)| **seeded && core.sides.get(k.0, k.1).is_some_and(|s| s.trust)).map(|(k, _)| (k.0, k.1)).collect();
+    let pending: BTreeMap<WriteId, Actor> = core.sides.untold.iter().filter(|(k, seeded)| **seeded && core.sides.get(k.0, k.1).is_some_and(|s| s.trust)).map(|(k, _)| (k.0, k.1)).collect();
     if pending.is_empty() {
         return false;
     }
@@ -484,7 +484,7 @@ pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
 /// lowering that cannot stand beside it (spec/validity.md §5.2 A side is an answer), whatever
 /// side it took.
 /// Whether a recorded side was dropped.
-fn record(core: &mut Core, w: WriteId, holder: Holder, side: Side) -> bool {
+fn record(core: &mut Core, w: WriteId, holder: Actor, side: Side) -> bool {
     let mut gone = Vec::new();
     if side.trust {
         let against = core.timelines_mut().aside().cannot_stand_beside(&w);
@@ -530,7 +530,7 @@ fn feed_with(core: &mut Core, dropped: bool, ops: &BTreeSet<WriteId>) {
 /// Commit `c` is forgotten: the sides recorded in its forks go with it (a side's owner is its
 /// removal R; a node holding R again judges its side as one that never held it).
 pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
-    let gone: Vec<((WriteId, Holder), bool)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
+    let gone: Vec<((WriteId, Actor), bool)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
     let trusted = gone.iter().any(|(_, t)| *t);
     let any = !gone.is_empty();
     for (k, _) in gone {
@@ -562,7 +562,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
 /// (spec/validity.md §5.2 A side is an answer): recorded, fed to the walk, the defeated set read
 /// again, and every judgement letting a part in judged again in this transaction (`apply::take_in`): a part
 /// the side excludes waits, one it takes in joins, whatever came first.
-pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> Result<()> {
+pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Actor, bool)]) -> Result<()> {
     for (w, holder, trust) in sides {
         record(tx.core, *w, *holder, Side { trust: *trust, chosen: true });
     }
@@ -687,7 +687,7 @@ impl Readings {
 
 /// One fork: a contested lowering R (its grant write and the holder it lowers) and the thing it
 /// is on.
-pub(crate) type Fork = (WriteId, Holder, Tid);
+pub(crate) type Fork = (WriteId, Actor, Tid);
 
 /// One side's walk: this node's timeline with the trust set of one assignment of trust to the
 /// forks listed (`State::side_walks`). Read only through the memo that made it, which read the
@@ -1016,7 +1016,7 @@ impl crate::engine::Engine {
                 if served.is_empty() {
                     continue;
                 }
-                let trial: Vec<(WriteId, Holder, bool)> = forks.iter().zip(&w.trust).map(|((op, h, _), t)| (*op, *h, *t)).collect();
+                let trial: Vec<(WriteId, Actor, bool)> = forks.iter().zip(&w.trust).map(|((op, h, _), t)| (*op, *h, *t)).collect();
                 // a trial refusing sets its things aside, each judged by no reading
                 let Some(r) = self.trial_sides(&trial, |tx| trial_reading(tx, &served))? else {
                     out.refused.extend(served);
@@ -1050,7 +1050,7 @@ impl crate::engine::Engine {
 impl crate::engine::State {
     /// `Engine::forks`.
     pub(crate) fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
-        let mut out: BTreeMap<(WriteId, Holder), ForkInfo> = BTreeMap::new();
+        let mut out: BTreeMap<(WriteId, Actor), ForkInfo> = BTreeMap::new();
         let mut tl: osis_perm::Timeline = (**self.timelines()).clone();
         let open = tl.forks();
         let left = open.len().saturating_sub(max);
@@ -1097,7 +1097,7 @@ impl crate::engine::Engine {
     /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
     /// One input move (`choose_in`): the transaction leaves the node reading the side chosen.
     /// `UnknownCommit` when no held grant write is that.
-    pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
+    pub fn choose(&mut self, commit: CommitId, op: u32, holder: Actor, trust: bool) -> Result<()> {
         let w = self.fork_op(commit, op, holder)?;
         self.run(|tx| choose_in(tx, &[(w, holder, trust)]))
     }
@@ -1112,7 +1112,7 @@ impl crate::engine::Engine {
     /// its refusal (any error but the store's, in the switch or in `f`) is no fault of the
     /// caller's but the trial's, told and `None`, so no peer's data makes a read that trials
     /// fail (notes/sync-driver.md, Failures). Invariant (security): `Err` is a store failure.
-    pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<Option<T>> {
+    pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Actor, bool)], f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<Option<T>> {
         let planted = self.core.faults.trial_fault;
         let r = self.undone(|tx| {
             choose_in(tx, sides)?;
@@ -1157,7 +1157,7 @@ impl crate::engine::Engine {
     }
 
     /// Grant write `op` of `commit`, if it lowers `holder`.
-    fn fork_op(&self, commit: CommitId, op: u32, holder: Holder) -> Result<WriteId> {
+    fn fork_op(&self, commit: CommitId, op: u32, holder: Actor) -> Result<WriteId> {
         let w = WriteId(commit, op);
         match self.core.timelines().grant_op(&w) {
             Some((_, h, _)) if h == holder => Ok(w),
@@ -1181,7 +1181,7 @@ impl crate::engine::Engine {
     }
     /// The grant write and holder of the fork listed over commit `c`.
     #[cfg(test)]
-    pub(crate) fn fork_of(&self, c: CommitId) -> Option<(u32, Holder)> {
+    pub(crate) fn fork_of(&self, c: CommitId) -> Option<(u32, Actor)> {
         self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).map(|d| (d.op, d.holder))
     }
     /// The side recorded in the fork listed over commit `c`.
@@ -1209,7 +1209,7 @@ mod tests {
     use crate::flows::Lowering;
     use crate::local_peer::LocalPeer;
     use crate::rotation::tests::{grant, synced, target_thing};
-    use osis_base::{Holder, Role, Tid};
+    use osis_base::{Actor, Role, Tid};
 
     // notes/forks-principle.md, The store (`SIDES_MAX`, a resource bound): the sides a store
     // tries are every assignment of trust to its forks, those trusting fewest first, distinct;
@@ -1335,7 +1335,7 @@ mod tests {
         counter_removal(&mut lp, 1, g, tids[2]);
         lp.sync_all().unwrap();
         let listed = |lp: &LocalPeer, i: usize| lp.peers[i].engine.forks(64).0.into_iter().map(|d| (d.author, d.holder, d.side.map(|s| s.trust))).collect::<Vec<_>>();
-        let r = |side| vec![(tids[1], Holder::Thing(tids[2]), side)];
+        let r = |side| vec![(tids[1], Actor::Thing(tids[2]), side)];
         assert_eq!((listed(&lp, 0), listed(&lp, 1), listed(&lp, 2)), (r(None), r(Some(true)), r(Some(false))));
         let d = lp.peers[1].engine.forks(64).0.remove(0);
         lp.peers[1].engine.choose(d.commit, d.op, d.holder, false).unwrap();
@@ -1396,7 +1396,7 @@ mod tests {
         counter_removal(&mut lp, 1, g, tids[2]);
         let e = &mut lp.peers[1].engine;
         assert!(e.roster(&g).contains_key(&tids[1]), "H stands on its own side");
-        e.choose(l[0], 0, Holder::Thing(tids[1]), true).unwrap();
+        e.choose(l[0], 0, Actor::Thing(tids[1]), true).unwrap();
         let ds = e.forks(64).0;
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "R's side dropped: {ds:?}");
         let r = e.roster(&g);
@@ -1478,7 +1478,7 @@ mod tests {
         assert_eq!(addenda(e), 0, "none written while pending");
         let d = e.forks(64).0.into_iter().find(|d| d.target == g).unwrap();
         // trust X's removal of H, or not H's of X
-        let trust = d.holder == osis_base::Holder::from(tids[1]);
+        let trust = d.holder == osis_base::Actor::from(tids[1]);
         e.choose(d.commit, d.op, d.holder, trust).unwrap();
         assert!(!e.core.fork_pending(&g) && !e.roster(&g).contains_key(&tids[1]), "X's side");
         assert_eq!(addenda(e), 1, "the addendum written once a side is chosen");
@@ -1614,14 +1614,14 @@ mod tests {
                 tx.core.ix.reads_from.insert(y, x);
                 tx.core.ix.read_by.insert(x, y);
             }
-            tx.core.sides.set(w, osis_base::Holder::Thing(tids[1]), None);
+            tx.core.sides.set(w, osis_base::Actor::Thing(tids[1]), None);
             tx.core.judge_gives([a]);
             Ok(())
         })
         .unwrap();
         assert!(e.gives(&a).unwrap() && e.gives(&b).unwrap(), "a told, b read through by a");
         e.run(|tx| {
-            tx.core.sides.map.remove(&(w, osis_base::Holder::Thing(tids[1])));
+            tx.core.sides.map.remove(&(w, osis_base::Actor::Thing(tids[1])));
             tx.core.judge_gives([a]);
             Ok(())
         })

@@ -143,6 +143,18 @@ impl From<Tid> for Actor {
     }
 }
 
+impl From<&Tid> for Actor {
+    fn from(t: &Tid) -> Actor {
+        Actor::Thing(*t)
+    }
+}
+
+impl From<&Actor> for Actor {
+    fn from(a: &Actor) -> Actor {
+        *a
+    }
+}
+
 impl From<KeyActorId> for Actor {
     fn from(k: KeyActorId) -> Actor {
         Actor::Key(k)

@@ -196,7 +196,7 @@ pub(crate) fn own_steps(core: &Core, a: &Tid, also: &[osis_crypto::Epoch]) -> st
 /// A new entry holding `holder`'s whole grant on `target` (spec/crdt.md §5.6 `put_new`): never
 /// written into a held entry. The reset of the holder's current entry is the caller's
 /// (`grants::reset_current`, spec/permissions.md §2.1).
-pub(crate) fn put_grant(m: &mut Mutation, target: Tid, holder: impl Into<osis_base::Holder>, e: &ct::Grant) -> Result<()> {
+pub(crate) fn put_grant(m: &mut Mutation, target: Tid, holder: impl Into<osis_base::Actor>, e: &ct::Grant) -> Result<()> {
     let holder = holder.into();
     let path = vec![PathSeg::Key(crate::apply::validity::holder_key(&holder))];
     m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;

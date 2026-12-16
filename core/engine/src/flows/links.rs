@@ -250,7 +250,7 @@ impl Engine {
         let joiner = |h: &Tid| *h == me || core.role_now(&me, h) == Some(Role::Admin);
         core.on_thing(k).filter_map(|c| tl.role_commit(&c)).any(|mc| {
             core.created(&mc.author).is_some_and(|r| r.link_key_of() == Some(*k))
-                && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.holder.thing().is_some_and(|h| h != mc.author && joiner(&h)))
+                && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.actor.thing().is_some_and(|h| h != mc.author && joiner(&h)))
                 && tl.lowered_unaudited(&mc.author, k)
         })
     }
@@ -327,7 +327,7 @@ impl Engine {
                 // the last write on L's grant not explicit: a self-removal, a finalize, or a
                 // may-grant grant over it once expired or removed (a seed holder's own, which
                 // would otherwise keep L live past its end)
-                let unaudited: Vec<Tid> = ls.iter().filter(|l| tl.paths().last(&osis_base::Holder::Thing(**l), k).is_some_and(|(_, a)| !a.explicit)).copied().collect();
+                let unaudited: Vec<Tid> = ls.iter().filter(|l| tl.paths().last(&osis_base::Actor::Thing(**l), k).is_some_and(|(_, a)| !a.explicit)).copied().collect();
                 self.core.time.at(|now| {
                     let ts = super::ts_at(now);
                     let due = edges.iter().filter(|(l, e)| unaudited.contains(l) || e.is_some_and(|e| !e.alive_at(Some(ts)))).map(|(l, _)| *l).collect();

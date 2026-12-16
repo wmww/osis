@@ -9,7 +9,7 @@ use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, Tx, View};
 use crate::error::{Error, Result};
 use osis_commit::{Decoded, Header, Kind};
-use osis_base::{Ak, CommitId, CreationRecord, Holder, Role, SignKey, Tid, Value};
+use osis_base::{Ak, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Value};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind};
 use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
@@ -53,18 +53,18 @@ pub(crate) fn grant_ak(ak: &str) -> bool {
 
 /// The holder a `roles.0` entry key names: a weak a thing, a `signing_key` value a key
 /// (spec/data-model.md §9); `None`: no holder (bad input as a created entry's key).
-pub(crate) fn holder_of(k: &Value) -> Option<Holder> {
-    <Holder as osis_schema::Codec>::from_value(k).ok()
+pub(crate) fn holder_of(k: &Value) -> Option<Actor> {
+    <Actor as osis_schema::Codec>::from_value(k).ok()
 }
 
 /// The `roles.0` entry key naming `h`.
-pub(crate) fn holder_key(h: &Holder) -> Value {
+pub(crate) fn holder_key(h: &Actor) -> Value {
     osis_schema::Codec::to_value(h)
 }
 
 /// Whether `h` may hold grant `e`: any thing; a key as `Grant::fits_key`.
-fn fits(h: &Holder, e: &Grant) -> bool {
-    matches!(h, Holder::Thing(_)) || e.fits_key()
+fn fits(h: &Actor, e: &Grant) -> bool {
+    matches!(h, Actor::Thing(_)) || e.fits_key()
 }
 
 /// Whether `ak`'s writes reach perm instead of a state: grant writes and creation records.
@@ -203,7 +203,7 @@ fn entries(f: &Fragment) -> Vec<(Dot, Option<Value>, Option<Fragment>)> {
 /// A grant aspect's entry as perm's adaptation reads it: dot, the holder its key names (`None`:
 /// a key naming no holder), and the grant its fragment reads (`None`: no fragment, an entry
 /// reset; a fragment reading no grant is bad input, `check_holders_parts`).
-pub(crate) type Entry = (Dot, Option<Holder>, Option<Grant>);
+pub(crate) type Entry = (Dot, Option<Actor>, Option<Grant>);
 
 /// What perm's adaptation reads of a role commit's held `roles.0` parts, by part index: a
 /// function of the commit record, persisted per commit in the index (`engine::index`,
@@ -270,7 +270,7 @@ fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet
         if !grant_ak(a.ak.as_str()) {
             continue;
         }
-        let live_puts: BTreeSet<&Holder> = es.iter().filter(|(d, _, v)| own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain())).filter_map(|(_, m, _)| m.as_ref()).collect();
+        let live_puts: BTreeSet<&Actor> = es.iter().filter(|(d, _, v)| own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain())).filter_map(|(_, m, _)| m.as_ref()).collect();
         for (d, _, _) in es.iter().filter(|(d, k, v)| v.is_none() && !own.owns(d.origin()) && !k.as_ref().is_some_and(|k| live_puts.contains(k))) {
             if let Some((_, by)) = core.ix.holder_keys.get(&(a.tid, d.clone())).filter(|(_, by)| by != id) {
                 out.insert(*by);
@@ -326,7 +326,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
 /// commit applies nothing yet (`add_role_commit`). A reset beside a put of a live grant for its
 /// key decides nothing: the put sets the grant whatever it replaces.
 fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, bool) {
-    let mut per: BTreeMap<Holder, Option<Grant>> = BTreeMap::new();
+    let mut per: BTreeMap<Actor, Option<Grant>> = BTreeMap::new();
     for (d, k, v) in es {
         if let (Some(m), Some(e)) = (k, v)
             && own.is_some_and(|o| o.owns(d.origin()))
@@ -334,9 +334,9 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
             per.insert(*m, Some(*e));
         }
     }
-    let live_put = |m: &Holder| per.get(m).is_some_and(|e| e.is_some_and(|e| !e.says_retain()));
+    let live_put = |m: &Actor| per.get(m).is_some_and(|e| e.is_some_and(|e| !e.says_retain()));
     let mut known = true;
-    let mut removed: BTreeSet<Holder> = BTreeSet::new();
+    let mut removed: BTreeSet<Actor> = BTreeSet::new();
     for (d, k, v) in es {
         // a nested write into another's entry is no grant write (bad input on receipt)
         if v.is_some() {
@@ -361,7 +361,7 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Optio
 
 /// Holders whose grant on `target` a `roles.0` delta writes: an entry it creates names
 /// its key, an entry reset the holder its creation keyed (known here or not named).
-pub(crate) fn grant_holders(core: &Core, target: &Tid, f: &Fragment) -> Vec<Holder> {
+pub(crate) fn grant_holders(core: &Core, target: &Tid, f: &Fragment) -> Vec<Actor> {
     entries(f)
         .into_iter()
         .filter_map(|(d, k, v)| match (k, v) {
@@ -483,14 +483,14 @@ pub(crate) enum Place {
 
 /// A grant write's place among its commit's (spec/validity.md §1.2): on a grant of a
 /// path the commit states or not, then thing, then holder.
-pub(crate) type WritePlace = (bool, Tid, Holder);
+pub(crate) type WritePlace = (bool, Tid, Actor);
 
 /// The key that signed held commit `h` (spec/wire.md §4 field 1): the one its header names, else
 /// its author's record's: what `apply::commit_key` verified its signature with (its invariant).
 /// A commit is held only once that check passed; where the record is not held the zero key
 /// stands in, which no record holds and no grant names.
-pub(crate) fn signing_key(core: &crate::engine::State, h: &View) -> SignKey {
-    h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key)).unwrap_or(SignKey([0; 32]))
+pub(crate) fn signing_key(core: &crate::engine::State, h: &View) -> KeyActorId {
+    h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key)).unwrap_or(KeyActorId([0; 32]))
 }
 
 impl Place {
@@ -511,7 +511,7 @@ impl Place {
 /// where it is on `target`'s, so a write on a record grant down to a thing the commit writes other
 /// than by grant writes may sit apart from the walk's place for it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, target: Tid, holder: Holder) -> WritePlace {
+pub(crate) fn write_place(mint: &BTreeMap<Tid, Actor>, key: KeyActorId, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, target: Tid, holder: Actor) -> WritePlace {
     let stated = osis_perm::paths::hops(mint, key, author, along, direct, target, None, true).contains(&(holder, target));
     (stated, target, holder)
 }
@@ -525,10 +525,10 @@ pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, author: Ti
 /// judged as it is. `record`: the records held, or carried by the commit. No other path is read:
 /// one that would also lead to `t` judges nothing (§1.4 Paths).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn unreached(core: &State, author: Tid, key: Option<SignKey>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
-    let holder = leaves.then(|| Holder::Thing(along.last().copied().unwrap_or(author)));
+pub(crate) fn unreached(core: &State, author: Tid, key: Option<KeyActorId>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
+    let holder = leaves.then(|| Actor::Thing(along.last().copied().unwrap_or(author)));
     // the key its signature verified with (`apply::commit_key`)
-    let key = key.or_else(|| record(&author).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
+    let key = key.or_else(|| record(&author).and_then(|r| r.key())).unwrap_or(KeyActorId([0; 32]));
     Reach::new(core, record).unreached(key, author, along, direct, *t, grant_class, holder, at)
 }
 
@@ -541,13 +541,13 @@ struct Reach<'a> {
     record: &'a dyn Fn(&Tid) -> Option<CreationRecord>,
     /// A grant (holder, thing) -> its writes judged: the first not itself unjudgeable (`Ok`), or the
     /// last of those before it judged so far (`Err`), all unjudgeable.
-    first: BTreeMap<(Holder, Tid), std::result::Result<Point, Point>>,
+    first: BTreeMap<(Actor, Tid), std::result::Result<Point, Point>>,
 }
 
 /// The record chains of `members` (`record` the records read), each record's holder: what a
 /// path's descents and record grants read, a record's key included.
-fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> BTreeMap<Tid, Holder> {
-    let mut mint: BTreeMap<Tid, Holder> = BTreeMap::new();
+fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> BTreeMap<Tid, Actor> {
+    let mut mint: BTreeMap<Tid, Actor> = BTreeMap::new();
     for start in members {
         // a thing noted already was walked up from: the walk ends there
         osis_base::record_chain(start, |t| {
@@ -565,7 +565,7 @@ impl<'a> Reach<'a> {
         Reach { core, record, first: BTreeMap::new() }
     }
 
-    fn mint(&self, members: impl IntoIterator<Item = Tid>) -> BTreeMap<Tid, Holder> {
+    fn mint(&self, members: impl IntoIterator<Item = Tid>) -> BTreeMap<Tid, Actor> {
         chains(members, self.record)
     }
 
@@ -573,7 +573,7 @@ impl<'a> Reach<'a> {
     /// is no record grant with no held grant write before `at`, the key hop among them (a key
     /// granted on `author` waits for its grant as any holder does).
     #[allow(clippy::too_many_arguments)]
-    fn unreached(&mut self, key: SignKey, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, t: Tid, grant_class: bool, holder: Option<Holder>, at: Place) -> bool {
+    fn unreached(&mut self, key: KeyActorId, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, t: Tid, grant_class: bool, holder: Option<Actor>, at: Place) -> bool {
         let mint = self.mint([author, t].into_iter().chain(along.iter().copied()));
         let hops = osis_perm::paths::hops(&mint, key, author, along, direct, t, holder, grant_class);
         hops.into_iter().any(|(p, q)| mint.get(&q) != Some(&p) && !self.arrived(p, q, at))
@@ -581,7 +581,7 @@ impl<'a> Reach<'a> {
 
     /// Whether a held grant write on `p`'s grant on `q`, not itself unjudgeable, is ordered before
     /// `at`: whether the first such is.
-    fn arrived(&mut self, p: Holder, q: Tid, at: Place) -> bool {
+    fn arrived(&mut self, p: Actor, q: Tid, at: Place) -> bool {
         let core: &'a State = self.core;
         loop {
             let after = match self.first.get(&(p, q)) {
@@ -606,7 +606,7 @@ impl<'a> Reach<'a> {
     }
 
     /// Whether the write of `c` (held, at `w`) on `p`'s grant on `q` is ordered before `at`.
-    fn before(&self, c: Option<&RoleCommit>, w: &Point, p: Holder, q: Tid, at: Place) -> bool {
+    fn before(&self, c: Option<&RoleCommit>, w: &Point, p: Actor, q: Tid, at: Place) -> bool {
         at.after(w, || {
             let Some(c) = c else { return (true, q, p) };
             let along = c.path_to(&q);
@@ -615,7 +615,7 @@ impl<'a> Reach<'a> {
     }
 
     /// Whether the held grant write of `c` on `holder`'s grant on `target` is itself unjudgeable.
-    fn write_unreached(&mut self, c: &RoleCommit, holder: Holder, target: Tid) -> bool {
+    fn write_unreached(&mut self, c: &RoleCommit, holder: Actor, target: Tid) -> bool {
         let along = c.path_to(&target);
         let end = along.last().copied().unwrap_or(c.author);
         let mint = self.mint([c.author, target].into_iter().chain(along.iter().copied()));
@@ -626,10 +626,10 @@ impl<'a> Reach<'a> {
     /// The holder whose grant a grant write of `key`'s commit as `author` on `holder`'s grant
     /// leaves (its path ending at it, spec/permissions.md §2.3 Self-removal): a thing at the path's
     /// end, or the signing key itself on the author along the empty path (stating no hop).
-    fn leaving(key: SignKey, author: Tid, end: &Tid, along: &[Tid], holder: &Holder) -> Option<Holder> {
+    fn leaving(key: KeyActorId, author: Tid, end: &Tid, along: &[Tid], holder: &Actor) -> Option<Actor> {
         match holder {
-            Holder::Thing(h) => (h == end).then_some(*holder),
-            Holder::Key(k) => (*k == key && along.is_empty() && *end == author).then_some(*holder),
+            Actor::Thing(h) => (h == end).then_some(*holder),
+            Actor::Key(k) => (*k == key && along.is_empty() && *end == author).then_some(*holder),
         }
     }
 }
@@ -650,15 +650,15 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
         false => Vec::new(),
     };
     // the key its signature verified with (`apply::commit_key`)
-    let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
+    let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key())).unwrap_or(KeyActorId([0; 32]));
     let mut reach = Reach::new(core, record);
     if ops.is_empty() {
         return reach.unreached(key, h.author, along, p.direct, a.tid, true, None, Place::Write(point, None));
     }
     let mint = chains([h.author, a.tid].into_iter().chain(along.iter().copied()), record);
     ops.iter().all(|o| {
-        let at = Place::Write(point, Some(write_place(&mint, key, h.author, along, p.direct, a.tid, o.holder)));
-        reach.unreached(key, h.author, along, p.direct, a.tid, true, Reach::leaving(key, h.author, &end, along, &o.holder), at)
+        let at = Place::Write(point, Some(write_place(&mint, key, h.author, along, p.direct, a.tid, o.actor)));
+        reach.unreached(key, h.author, along, p.direct, a.tid, true, Reach::leaving(key, h.author, &end, along, &o.actor), at)
     })
 }
 
@@ -1297,8 +1297,8 @@ pub(crate) fn self_removal(core: &crate::engine::State, author: &Tid, target: &T
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
 /// grant)` once (`None`: removed): a change is a reset and a put of one entry, the put the
 /// holder's new grant.
-pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Holder, Option<Grant>)> {
-    let mut changed: Vec<(Tid, Holder, Option<Grant>)> = Vec::new();
+pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Actor, Option<Grant>)> {
+    let mut changed: Vec<(Tid, Actor, Option<Grant>)> = Vec::new();
     for (t, ak, f) in parts {
         if !grant_ak(ak.as_str()) {
             continue;
@@ -1315,7 +1315,7 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
         }
     }
     // a change is remove + put of one entry: the put is the holder's new grant
-    let mut net: BTreeMap<(Tid, Holder), Option<Grant>> = BTreeMap::new();
+    let mut net: BTreeMap<(Tid, Actor), Option<Grant>> = BTreeMap::new();
     for (t, m, e) in changed {
         let slot = net.entry((t, m)).or_insert(None);
         if e.is_some() {
@@ -1331,24 +1331,24 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
 /// has them. Reads `t`'s own grants alone: an audit a write makes drops none of the writes its
 /// writer holds (its frontier lists them, `Engine::lowering_frontier`), so it leaves no other
 /// thing so at the writer.
-pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Grant>)]) -> bool {
+pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Actor, Option<Grant>)]) -> bool {
     let untimed = |e: &Grant| e.role == Role::Admin && e.until.is_none();
     // the things' grants and the keys' (a key's grant is an untimed admin as any: notes/api.md, The last admin)
-    let mut now: Vec<(Holder, Grant)> = match core.timelines().on(t) {
-        Some(on) => on.holders().into_iter().map(|(m, e)| (Holder::Thing(m), e)).collect(),
-        None => core.mint_admin(t).map(|a| (Holder::Thing(a), Grant::new(Role::Admin))).into_iter().collect(),
+    let mut now: Vec<(Actor, Grant)> = match core.timelines().on(t) {
+        Some(on) => on.holders().into_iter().map(|(m, e)| (Actor::Thing(m), e)).collect(),
+        None => core.mint_admin(t).map(|a| (Actor::Thing(a), Grant::new(Role::Admin))).into_iter().collect(),
     };
-    now.extend(core.timelines().key_grants(t, None).into_iter().map(|(k, e)| (Holder::Key(k), e)));
-    let lowered = |m: &Holder| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
+    now.extend(core.timelines().key_grants(t, None).into_iter().map(|(k, e)| (Actor::Key(k), e)));
+    let lowered = |m: &Actor| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
     let after = now.iter().filter_map(|(m, e)| lowered(m).unwrap_or(Some(*e))).chain(writes.iter().filter_map(|(_, e)| *e));
     now.iter().any(|(_, e)| untimed(e)) && !after.into_iter().any(|e| untimed(&e))
 }
 
 /// The first thing grant writes `changed` leave with no untimed admin (`leaves_no_admin`).
-fn left_adminless(core: &Core, changed: &[(Tid, Holder, Option<Grant>)]) -> Option<Tid> {
+fn left_adminless(core: &Core, changed: &[(Tid, Actor, Option<Grant>)]) -> Option<Tid> {
     let targets: BTreeSet<Tid> = changed.iter().map(|c| c.0).collect();
     targets.into_iter().find(|t| {
-        let writes: Vec<(Holder, Option<Grant>)> = changed.iter().filter(|c| c.0 == *t).map(|c| (c.1, c.2)).collect();
+        let writes: Vec<(Actor, Option<Grant>)> = changed.iter().filter(|c| c.0 == *t).map(|c| (c.1, c.2)).collect();
         leaves_no_admin(core, t, &writes)
     })
 }
@@ -1367,10 +1367,10 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     // the key it is signed by (`apply::commit_key`): a write on that key's grant on its author is
     // the key's self-removal
     let key = h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key));
-    let me = Holder::Thing(h.author);
-    let selfr = |target: &Tid, m: &Holder| match m {
-        Holder::Thing(m) => self_removal(core, &h.author, target, m, h.ts),
-        Holder::Key(k) => Some(*k) == key && *target == h.author,
+    let me = Actor::Thing(h.author);
+    let selfr = |target: &Tid, m: &Actor| match m {
+        Actor::Thing(m) => self_removal(core, &h.author, target, m, h.ts),
+        Actor::Key(k) => Some(*k) == key && *target == h.author,
     };
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
@@ -1386,8 +1386,8 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
         for (target, m, new) in &changed {
             let Some(tl) = core.timelines().get(target) else { continue };
             let old = match m {
-                Holder::Thing(m) => tl.edges_at(None).get(m, target).copied(),
-                Holder::Key(k) => tl.key_grant(k, target),
+                Actor::Thing(m) => tl.edges_at(None).get(m, target).copied(),
+                Actor::Key(k) => tl.key_grant(k, target),
             };
             let selfr = selfr(target, m);
             let removes = *m != me && new.as_ref().is_none_or(|e| e.says_retain()) && !selfr;

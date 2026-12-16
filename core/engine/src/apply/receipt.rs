@@ -5,7 +5,7 @@
 
 use crate::engine::{Core, Engine};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Holder, Tid, Time};
+use osis_base::{Ak, CommitId, Actor, Tid, Time};
 use osis_schema::core_types::{Frontier, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,14 +139,14 @@ impl Engine {
         let core = &self.core;
         let who = core.tid();
         // the lowerings: a self-removal beside them ends its own hop, so has no span to keep
-        let lowering: Vec<bool> = ops.iter().map(|o| o.holder != Holder::Thing(who)).collect();
+        let lowering: Vec<bool> = ops.iter().map(|o| o.actor != Actor::Thing(who)).collect();
         if !lowering.contains(&true) {
             return list;
         }
         // as the lowering will be stamped: after everything held
         let ts = core.peek_ts();
         let none: crate::engine::write::Records<'_> = &|_| None;
-        let key = core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
+        let key = core.created(&who).and_then(osis_base::CreationRecord::key).unwrap_or(osis_base::KeyActorId([0; 32]));
         let tl = core.timelines();
         let (mut classed, base): (Vec<CommitId>, Vec<CommitId>) = list.into_iter().partition(|c| tl.role_commit(c).is_some());
         classed.sort_by_key(|c| (core.ix.commits.get(c).map(|m| m.received), *c));
@@ -256,7 +256,7 @@ pub struct LoweringScope {
 /// there along other paths, which a list names to no effect.
 ///
 /// A key's grant (k, S) holds up only commits signed by k as S (its key hop): their author is S.
-pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Holder, Tid)]) -> LoweringScope {
+pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Actor, Tid)]) -> LoweringScope {
     let mut scope = LoweringScope::default();
     for (holder, target) in grants {
         for c in core.timelines().paths().resting(holder, target) {
@@ -267,8 +267,8 @@ pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Holder, Tid)]) -> Lowe
         }
         let below = core.ix.held.reach(&BTreeSet::from([*target]));
         let authors = match holder {
-            osis_base::Holder::Thing(h) => core.ix.held.upstream(&BTreeSet::from([*h])),
-            osis_base::Holder::Key(_) => BTreeSet::from([*target]),
+            osis_base::Actor::Thing(h) => core.ix.held.upstream(&BTreeSet::from([*h])),
+            osis_base::Actor::Key(_) => BTreeSet::from([*target]),
         };
         for author in authors {
             scope.roles.entry(author).or_default().extend(below.iter().copied());
