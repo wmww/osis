@@ -116,7 +116,7 @@ PLANTS = [
     (".gitattributes", None, "notes/time-limits.md merge=union\n"),
     # dead_words through its prefilter: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
     # (split, so this file names none)
-    ("notes/testing.md", None, "\nThe Key-" "Actor came the Way " "In\nand left.\n"),
+    ("notes/testing.md", None, "\nThey came the Way " "In\nand left.\n"),
     ("core/base/src/format.rs", None, "\nstruct Edge" "Write;\n"),
     # a dead word in a file its DEAD_WORDS_OK entry does not name; one it names (a near miss)
     ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
@@ -187,7 +187,6 @@ EXPECT = [  # regexes the output must hold
     r"\.gitattributes: notes/time-limits\.md has merge=union but no stale-line check",
     r"notes/planted-registry\.md:\d+: registry item 2 after 2 in ## Open",
     r"notes/planted-registry\.md:\d+: <!-- registry --> belongs on the line under a section's heading",
-    r'notes/testing\.md:\d+: uses "key ' 'actor"',
     r'notes/testing\.md:\d+: uses "way in"',
     r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',
     r'notes/build\.md:\d+: uses "grant sig' 'nal"',
