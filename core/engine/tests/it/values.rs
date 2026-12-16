@@ -358,3 +358,78 @@ fn strongs_to_what_is_not_held_are_named() {
     assert_eq!(e.not_held_from(&z).unwrap(), []);
     assert_eq!(nodes[0].engine.not_held_from(&x).unwrap(), []);
 }
+
+// spec/sync-store.md §1 Repair: chunks a peer deleted that an own write links are written again, and nothing else is:
+// the value reads as before, at who lost them too; what they end with is the own write's; none where a commit waits on
+// the aspect, where the node may not write, or where only a replaced value held them.
+#[test]
+fn a_chunk_lost_at_a_peer_is_written_again() {
+    let mut nodes = Nodes::new(2, 10).peers;
+    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let blob = osis_schema::Aspect::<Value>::new("t:blob.0", &TEST);
+    let bytes = |seed: u64| { let mut b = vec![0u8; 1 << 20]; SeededRng::from_u64(seed).fill_bytes(&mut b); b };
+    for (role, ends) in [(osis_base::Role::Write, None), (osis_base::Role::Write, Some(3_600_000)), (osis_base::Role::Read, None)] {
+        let mut m = Mutation::new();
+        let t = nodes[0].engine.new_thing(&mut m, who[0]);
+        m.set(t, &blob, &Value::Bytes(bytes(1))).unwrap();
+        nodes[0].commit(m).unwrap();
+        nodes[0].engine.grant(&t, who[1], &grant(role)).unwrap();
+        nodes[1].engine.hold(osis_base::Strong(t)).unwrap();
+        let hand = |nodes: &mut Vec<Peer>, from: usize, to: usize| {
+            let has = nodes[to].engine.commit_ids();
+            let mut ids: Vec<_> = nodes[from].engine.commit_ids().into_iter().filter(|c| !has.contains(c)).map(|c| (nodes[from].engine.header(&c).unwrap(), c)).filter(|(h, _)| h.aspects.iter().any(|a| a.tid == t)).map(|(h, c)| (h.kind != osis_commit::Kind::Role, h.ts, c)).collect();
+            ids.sort();
+            for (.., c) in ids {
+                let pk = nodes[from].engine.package(&c).unwrap().unwrap();
+                nodes[to].receive(&pk).unwrap();
+            }
+            nodes[to].engine.passes_in_flight(&Default::default()).unwrap();
+        };
+        hand(&mut nodes, 0, 1);
+        let writer = usize::from(role == osis_base::Role::Write);
+        // the writer changes a byte, so its commit links the rest of the first value's chunks
+        let mut now = bytes(1);
+        now[700_000] ^= 1;
+        let old = nodes[writer].engine.live_trees(&t).unwrap().blobs;
+        let mut m = Mutation::new();
+        m.set(t, &blob, &Value::Bytes(now.clone())).unwrap();
+        let end = ends.map(|ms| osis_base::Time(nodes[writer].engine.wall().0 + ms));
+        if let Some(at) = end {
+            m.expires(t, &blob, at).unwrap();
+        }
+        nodes.iter().for_each(|p| p.clock.advance(1_000));
+        nodes[writer].commit(m).unwrap();
+        hand(&mut nodes, writer, 1 - writer);
+        let live = nodes[writer].engine.live_trees(&t).unwrap().blobs;
+        let (kept, replaced): (Vec<_>, Vec<_>) = old.into_iter().partition(|b| live.contains(b));
+        assert!(kept.len() > 2 && !replaced.is_empty());
+        if role == osis_base::Role::Read {
+            assert_eq!(nodes[1].engine.relink(&kept.iter().copied().collect(), &[t].into()).unwrap(), None, "a reader");
+        }
+        let e = &mut nodes[writer].engine;
+        assert_eq!(e.relink(&replaced.into_iter().collect(), &[t].into()).unwrap(), None, "of a replaced value alone");
+        let lost: std::collections::BTreeSet<_> = kept[..2].iter().copied().collect();
+        let mut waiting = nodes[writer].copy().unwrap();
+        let c = nodes[writer].engine.relink(&lost, &[t].into()).unwrap().expect("a repair");
+        assert_eq!(nodes[writer].engine.header(&c).unwrap().ends(0), end.map(|t| t.0));
+        let after = nodes[writer].engine.live_trees(&t).unwrap().blobs;
+        assert!(lost.iter().all(|b| !after.contains(b)));
+        assert!(live.iter().filter(|b| after.contains(b)).count() + lost.len() + 2 >= live.len(), "the rest is linked as it was");
+        hand(&mut nodes, writer, 1 - writer);
+        for p in &mut nodes {
+            assert_eq!(p.engine.get_full(&t, &blob.name()).unwrap(), Some(Value::Bytes(now.clone())));
+        }
+        if writer == 1 {
+            // one more write of the other, ahead of this node's clock, waits on the aspect
+            let mut far = nodes[0].copy().unwrap();
+            far.clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
+            let mut m = Mutation::new();
+            m.set(t, &blob, &Value::Bytes(bytes(2))).unwrap();
+            let c = far.commit(m).unwrap().unwrap();
+            let pk = far.engine.package(&c).unwrap().unwrap();
+            waiting.receive(&pk).unwrap();
+            assert!(waiting.engine.pends(&c));
+            assert_eq!(waiting.engine.relink(&lost, &[t].into()).unwrap(), None);
+        }
+    }
+}
