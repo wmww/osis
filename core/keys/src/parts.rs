@@ -111,7 +111,7 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
 }
 
 /// Whether a part needs write rather than read (spec/keys.md §1 Who adds): not where all it adds is
-/// for `granted`, the actors its own commit grants read or above: their boxes, and the recording of a
+/// for `granted`, the actors that applied grant writes of its own commit give read or above: their boxes, and the recording of a
 /// derived key for them, with its box to the mint admin and its history.
 pub fn needs_write(keys: &Keys, secrets: &Secrets, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
     let frozen = |k: &KeyId| keys.records.get(k).is_some_and(|r| r.base.is_some());

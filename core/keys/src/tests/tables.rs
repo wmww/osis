@@ -150,6 +150,18 @@ fn a_gap_in_the_basis_is_not_passed_over() {
     assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all)), (Some(BTreeSet::from([commit(2)])), Some(true)));
 }
 
+// spec/keys.md §1: a record's `n` is at most one above the number of role commits its basis reaches, each
+// counted once
+#[test]
+fn a_keys_number_is_bounded_by_its_basis() {
+    let mut log = RoleLog::default();
+    for (c, basis) in [(1, vec![]), (2, vec![1]), (3, vec![1]), (4, vec![2, 3]), (6, vec![5])] {
+        log.add(commit(c), basis.into_iter().map(commit).collect(), false);
+    }
+    assert_eq!([(1, 1), (1, 2), (4, 4), (4, 5)].map(|(c, n)| log.bounds(&commit(c), n)), [Some(true), Some(false), Some(true), Some(false)]);
+    assert_eq!([2, 3].map(|n| log.bounds(&commit(6), n)), [Some(true), None], "its basis not held whole");
+}
+
 // spec/keys.md §9: what is kept is the tips and what their boxes are sealed to
 #[test]
 fn spent_keys() {
