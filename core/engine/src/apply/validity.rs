@@ -835,7 +835,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
     let void = core.ix.void.contains(id);
     let none = |a: &osis_commit::AspectEntry| Part { on: a.tid, path: Vec::new(), direct: 0, kind: PartKind::None };
     let mut parts = Vec::with_capacity(h.aspects.len());
-    for (ai, a) in h.aspects.iter().enumerate() {
+    for (_ai, a) in h.aspects.iter().enumerate() {
         let ak = a.ak.as_str();
         let read = !void && !perm_ak(ak);
         let Some((path, direct, purge_author)) = stated(h, view, &a.tid).filter(|_| read) else {

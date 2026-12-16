@@ -152,7 +152,7 @@ fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, m: &crate
 /// drop as covered by time and waits: every path making one (node-sync's
 /// `Engine::covered_drops` and `Engine::drop_body`, `memory::drop_covered`, `replace`'s settle)
 /// and the drop verdict (`retention::drops`) ask it, so none makes a drop another undoes.
-pub(crate) fn cover_due(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize, keep: u64) -> bool {
+pub(crate) fn cover_due(core: &crate::engine::State, _c: &CommitId, m: &crate::engine::Meta, _ai: usize, keep: u64) -> bool {
     !m.view.kind.is_role() && keep < osis_commit::FOREVER && core.time.reached(keep)
 }
 

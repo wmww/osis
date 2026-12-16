@@ -17,7 +17,7 @@ use super::{Core, Meta, Tx, records, scan_table};
 use osis_store::Transaction;
 use crate::error::{Error, Result};
 use crate::events::Origin;
-use osis_base::{BlobId, CommitId, Role, Tid, Ts, Value, Time};
+use osis_base::{BlobId, CommitId, Tid, Ts, Time};
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -246,7 +246,7 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
 /// decodes the header for that): the part count, a byte per part, a request's grades its purges
 /// were last judged by (`Meta::rights`: a count, a byte each), and in a split commit what is
 /// decided here of each thing's path (`View::paths`).
-pub(super) fn meta_row(core: &Core, id: &CommitId, m: &Meta) -> Vec<u8> {
+pub(super) fn meta_row(_core: &Core, _id: &CommitId, m: &Meta) -> Vec<u8> {
     let rights = m.rights();
     let mut out = Vec::with_capacity(12 + m.parts() + rights.len());
     out.extend_from_slice(&(m.parts() as u32).to_be_bytes());

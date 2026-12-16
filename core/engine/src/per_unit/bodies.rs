@@ -8,7 +8,6 @@ use crate::engine::rec::rec;
 use crate::engine::{DropFor, Engine, Indexes, Tx};
 use crate::error::Result;
 use osis_base::{BlobId, CommitId};
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Each blob of a commit as opened or sealed here; by commit. A seal's keys open the blob's bytes

@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::events::{Cause, Event, Origin};
 use crate::retention::Killed;
 use osis_commit::{CommitBlob, Decoded, Header};
-use osis_base::{Ak, CommitId, CreationRecord, Tid, Value, Time};
+use osis_base::{Ak, CommitId, CreationRecord, Tid, Time};
 use osis_crdt::{Changes, Fragment};
 use osis_store::Shred;
 use std::cell::RefCell;

@@ -27,7 +27,7 @@ use crate::engine::records;
 use crate::engine::{Core, State, DropFor, Tx};
 use crate::error::Result;
 use crate::events::{Cause, Event};
-use osis_commit::{CommitBlob, Header};
+use osis_commit::CommitBlob;
 use osis_base::{Ak, CommitId, Tid};
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};

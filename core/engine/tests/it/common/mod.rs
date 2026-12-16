@@ -2,7 +2,7 @@
 //! What the histories are played with: a test schema with one aspect per encoding, nodes that met, and
 //! commits built by hand.
 
-use osis_base::{Ak, CommitId, Role, Tid, Time, Value};
+use osis_base::{Ak, Role, Tid, Time, Value};
 use osis_commit::Kind;
 use osis_engine::peer::{Package, Peer};
 use osis_schema::core_types as ct;

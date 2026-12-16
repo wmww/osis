@@ -24,7 +24,6 @@ use osis_commit::{Header, Kind};
 use osis_base::memo::Memo;
 use osis_base::{Ak, CommitId, Tid};
 use osis_crdt::Fragment;
-use osis_schema::core_types::is_role_class;
 use osis_store::Shred;
 use std::collections::BTreeSet;
 

@@ -5,12 +5,9 @@
 use crate::engine::filing;
 use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;
-use crate::engine::records;
 use crate::engine::Tx;
 use crate::error::Result;
 use osis_base::{CommitId, Tid};
-use osis_store::Shred;
-use std::collections::BTreeSet;
 
 /// Per aspect, the newest `ts` of a delta purged on replace whose commit was forgotten, gone with
 /// the thing: an undo of a later one may have replaced it (`undo::history_tells`).
@@ -150,6 +147,9 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
 /// commit's reading moves with it, the caller giving it to the walk.
 pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usize) {
     let Some(ak) = core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai)).map(|a| a.ak.clone()) else { return };
+    if !osis_schema::core_types::is_role_class(ak.as_str()) {
+        return;
+    }
     crate::keys::forget_part(&mut core.st.ix, c, ak.as_str());
     core.ix.held.touch_commit(*c);
 }

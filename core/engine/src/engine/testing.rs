@@ -414,11 +414,11 @@ impl Engine {
         self.core.faults.rebuilds
     }
 
-    /// Every applied durable commit with its parts not received here (`commit_ids` with
+    /// Every applied commit with its parts not received here (`commit_ids` with
     /// `Hold::Missing`): two nodes holding one commit may hold different parts of it.
     #[doc(hidden)]
     pub fn commit_parts_missing(&self) -> BTreeMap<CommitId, std::collections::BTreeSet<usize>> {
-        self.core.ix.commits.iter().filter(|(_, m)| !m.view.memory).map(|(id, m)| (*id, m.missing_parts().collect())).collect()
+        self.core.ix.commits.iter().map(|(id, m)| (*id, m.missing_parts().collect())).collect()
     }
 
     /// The indexes open rebuilds, field by field (tests: a load from the persisted index equals a

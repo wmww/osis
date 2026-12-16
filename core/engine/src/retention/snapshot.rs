@@ -9,7 +9,6 @@ use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::{Form, Header, Kind};
 use osis_crdt::{Fragment, Frontiers};
-use osis_schema::core_types::{is_content, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a held snapshot carries (spec/crdt.md §4.7 Gone writes, spec/validity.md §2.6 Copies): per
@@ -1043,7 +1042,7 @@ fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Optio
 /// writes here (`write::may_write_held`: minting, setting, destruction, a fork pending). A thing whose snapshot
 /// may only `Later` waits (`Indexes::cover_waiting`) on this one rule, the may-write table's
 /// verdict (`replace::wake_covers`).
-pub(crate) fn snapshot_waits<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<MayWrite> {
+pub(crate) fn snapshot_waits<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, _ak: &Ak) -> Result<MayWrite> {
     Ok(crate::engine::write::may_write_held(tx.st(), tid))
 }
 

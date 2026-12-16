@@ -4,7 +4,7 @@ use super::{Batched, listing::Listed};
 use crate::retention::dating::Dating;
 use imbl::{OrdSet, Vector};
 use osis_base::{Ak, CommitId, Tid};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The running transaction's work lists: each noted as it changes something, taken by the step
 /// of its end that acts on it (`Engine::run_tx`). Dropped when it commits, put back whole to

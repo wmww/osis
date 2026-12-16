@@ -17,7 +17,6 @@ pub(crate) mod filing;
 pub(crate) mod group;
 pub(crate) mod checks;
 pub(crate) mod held;
-pub(crate) use held::On;
 pub mod listing;
 pub mod facts;
 pub(crate) mod index;
@@ -914,9 +913,7 @@ impl Core {
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
-        let x = osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))));
-        if let Some(c) = x { eprintln!("PROBE {:?}\n was {}", crate::apply::validity::reading(self, &c), self.timelines().probe(&c)); }
-        x
+        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))))
     }
 
     /// The walk to change in place (`sides`), brought up to the held set first.

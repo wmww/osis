@@ -7,8 +7,7 @@ use super::testing::family;
 use super::{Core, Engine};
 use crate::error::Result;
 use crate::retention::needed::{self, Need, Root};
-use osis_base::{CommitId, Role, Tid};
-use std::collections::BTreeMap;
+use osis_base::{CommitId, Tid};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 

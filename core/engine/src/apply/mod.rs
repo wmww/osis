@@ -18,7 +18,7 @@ pub(crate) mod paths;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use pend::Await;
-pub(crate) use waits::{awaited, awaits_record, loose_table, set_pending, Loose, LooseTable};
+pub(crate) use waits::{awaited, loose_table, set_pending, Loose, LooseTable};
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
 pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_valid_piece, rebuild, rejudged, remove_in_place, run_batched, shred_covered, remove_gone_writes};
@@ -685,7 +685,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // tests let a local writer break the writer rules, to test receivers
     let rules = !(tx.core.faults.skip_writer_rules && h.author == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
-    let mut fault: Option<Error> = None;
+    let fault: Option<Error> = None;
     let mut aside = Aside::default();
     for (t, rec) in &carried {
         if let Some(held) = tx.core.created(t)

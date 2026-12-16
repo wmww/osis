@@ -5,7 +5,7 @@
 
 use crate::engine::{Core, Engine};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Actor, Tid, Time};
+use osis_base::{Ak, CommitId, Tid, Time};
 use osis_schema::core_types::{Frontier, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 

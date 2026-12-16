@@ -39,10 +39,10 @@ fn an_ephemeral_write_needs_the_role() {
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("alice")));
 }
 
-// spec/commits.md §4 Apply: one made after a removal waits, as a durable one does, until the
-// removal is held.
+// spec/keys.md §10: one sealed under the key a removal made is judged by its path alone, whichever of the two
+// comes first.
 #[test]
-fn an_ephemeral_write_ahead_of_a_removal_waits_for_it() {
+fn an_ephemeral_write_ahead_of_a_removal() {
     let h = play(&[B.shows("bob"), A.removes(B), C.shows("carol")]);
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("carol")));
 }
