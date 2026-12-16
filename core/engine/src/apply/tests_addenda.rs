@@ -111,89 +111,6 @@ fn addenda(lp: &LocalPeer, peer: usize, t: Tid) -> Vec<(Tid, CommitId)> {
     core.ix.addenda.keys().filter(|(th, _)| *th == t).map(|(_, c)| (core.ix.commits.get(c).unwrap().view.author, *c)).collect()
 }
 
-// spec/validity.md §2.3 (Addenda), §2.4 Writing addenda: Alice removes Bob without having received his edit.
-// Received before the removal by a writer (Carol), the edit stays everywhere: her addendum lists
-// it. Received by a reader alone it is undone everywhere: readers vouch for nothing.
-#[test]
-fn unsynced_removal_witnessed_by_a_writer() {
-    for carol_saw in [true, false] {
-        let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Read]);
-        let e = write(&mut lp, 1, t, "x:e.0", 7);
-        lp.sync(1, if carol_saw { 2 } else { 3 }).unwrap();
-        let r = remove(&mut lp, 0, t, 1);
-        assert!(!lp.peers[0].engine.core.ix.commits.get(&r).unwrap().view.frontier.as_ref().unwrap().covers(&e), "not listed: never received");
-        lp.sync_all().unwrap();
-        for p in [0, 2, 3] {
-            assert_eq!(valid(&lp, p, &e, t, "x:e.0"), carol_saw, "peer {p}, carol saw {carol_saw}");
-            assert_eq!(reads(&mut lp, p, t, "x:e.0"), carol_saw.then_some(Value::Int(7)), "peer {p}");
-        }
-        let carol = lp.peers[2].engine.tid();
-        let by_carol = addenda(&lp, 0, t).into_iter().filter(|(a, _)| *a == carol).count();
-        assert_eq!(by_carol, usize::from(carol_saw), "Carol vouches iff she received it in time");
-        assert!(addenda(&lp, 0, t).iter().all(|(a, _)| *a == carol), "nobody else saw it: no other addendum");
-    }
-}
-
-// spec/validity.md §2.4 (addenda; writing; received in R's window): an edit a writer
-// received only after the removal's `ts` is not vouched for; nor one received after the removal
-// itself, though before its `ts` (Alice's clock runs ahead, so the removal reaches Carol early).
-#[test]
-fn received_after_the_removal_is_not_vouched_for() {
-    for early in [false, true] {
-        let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
-        let e = write(&mut lp, 1, t, "x:e.0", 7);
-        if early {
-            lp.peers[0].clock.advance(10_000);
-        }
-        let r = remove(&mut lp, 0, t, 1);
-        // Carol gets the removal first when it is early, else the edit after the removal's stamp
-        let order = if early { [(0, 2), (1, 2)] } else { [(1, 2), (0, 2)] };
-        for (a, b) in order {
-            lp.sync(a, b).unwrap();
-        }
-        if early {
-            let got = lp.peers[2].engine.core.ix.commits.get(&e).unwrap().received;
-            assert!(got.0 <= lp.peers[0].engine.header(&r).unwrap().ts.wall_ms().0, "the edit reached Carol by the removal's ts");
-        }
-        lp.advance(20_000);
-        lp.sync_all().unwrap();
-        // an open judges every removal again
-        lp.peers[2].restart(7).unwrap();
-        lp.sync_all().unwrap();
-        assert!(lp.peers[2].engine.core.ix.commits.contains_key(&r));
-        assert!(addenda(&lp, 2, t).is_empty(), "nothing to vouch for, early {early}");
-        assert!(!valid(&lp, 2, &e, t, "x:e.0"));
-        assert!(!valid(&lp, 0, &e, t, "x:e.0"));
-    }
-}
-
-// spec/validity.md §2.3 (addenda; plain content), §2.4 (candidate): Carol vouched for Bob's edit;
-// Alice then removes Carol without having received Carol's addendum. Dave received the addendum
-// before Carol's removal, but no addendum vouches for an addendum: Dave writes none for it, and
-// the addendum falls everywhere, the edit with it.
-#[test]
-fn a_witness_addendum_falls_with_the_witness() {
-    let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Write]);
-    let e = write(&mut lp, 1, t, "x:e.0", 7);
-    lp.sync(1, 2).unwrap();
-    remove(&mut lp, 0, t, 1);
-    lp.sync(0, 2).unwrap();
-    let carol = lp.peers[2].engine.tid();
-    let (_, a) = addenda(&lp, 2, t).into_iter().find(|(x, _)| *x == carol).unwrap();
-    // Dave receives Carol's addendum (and the edit), Alice does not
-    lp.sync(2, 3).unwrap();
-    assert!(valid(&lp, 3, &e, t, "x:e.0"), "vouched for while Carol writes");
-    lp.advance(1000);
-    let rc = remove(&mut lp, 0, t, 2);
-    lp.sync_all().unwrap();
-    let dave = lp.peers[3].engine.tid();
-    assert!(!addenda(&lp, 3, t).iter().any(|(x, c)| *x == dave && lp.peers[3].engine.core.ix.addenda.get(&(t, *c)).is_some_and(|l| l.entries.iter().any(|(rm, _)| *rm == rc))), "Dave answers Carol's removal with nothing");
-    for p in holding(&lp, t) {
-        assert!(!valid(&lp, p, &a, t, ct::ADDENDA_AK), "peer {p}: Carol's addendum falls");
-        assert!(!valid(&lp, p, &e, t, "x:e.0"), "peer {p}: the edit with it");
-    }
-}
-
 // spec/validity.md §2.3 (addenda; gives write just before a's key): a reader's addendum vouches for nothing, however it
 // got written.
 #[test]
@@ -239,29 +156,6 @@ fn a_long_frontier_overflows_into_the_removers_addenda() {
         for (a, id) in &es {
             assert!(valid(&lp, p, id, t, a), "peer {p}: {a}");
         }
-    }
-}
-
-// spec/validity.md §2.5 (re-grant): an edit no writer saw is undone at every node that
-// applied the removal; a re-grant makes it valid again everywhere, from the bodies kept.
-#[test]
-fn regrant_restores_what_no_writer_saw() {
-    let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
-    let e = write(&mut lp, 1, t, "x:e.0", 7);
-    remove(&mut lp, 0, t, 1);
-    // Carol receives the edit after the removal's stamp: she vouches for nothing
-    lp.advance(1000);
-    lp.sync(1, 2).unwrap();
-    lp.sync(0, 2).unwrap();
-    assert!(!valid(&lp, 2, &e, t, "x:e.0"));
-    assert_eq!(reads(&mut lp, 2, t, "x:e.0"), None);
-    let bob = lp.peers[1].engine.tid();
-    lp.peers[0].engine.grant(&t, &bob, &grant(Role::Write)).unwrap();
-    lp.advance(1000);
-    lp.sync_all().unwrap();
-    for p in [0, 1, 2] {
-        assert!(valid(&lp, p, &e, t, "x:e.0"), "peer {p}");
-        assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "peer {p}");
     }
 }
 
@@ -520,25 +414,6 @@ fn a_removed_writers_invalid_commits_are_forgotten() {
     assert_eq!(reads(&mut lp, 0, t, "x:e.0"), Some(Value::Int(29)));
 }
 
-// spec/history.md §10 (Invalid deltas: fetched again from any holder), spec/history.md §12
-// (Forgetting): hostile order. Bob learns his removal, so every node judges his edits invalid;
-// Alice forgets them; a re-grant still brings them back from Bob, who keeps his own invalid
-// commits (his user is told the write was refused), judged valid at Alice.
-#[test]
-fn a_regrant_after_everyone_judged_them_invalid_brings_them_back() {
-    let (mut lp, t, edits, _) = removed_writer_writes(3);
-    lp.sync(0, 1).unwrap();
-    let last = *edits.last().unwrap();
-    assert!(!valid(&lp, 1, &last, t, "x:e.0"), "Bob judges his edit invalid too");
-    assert!(lp.peers[1].engine.commit_bytes(&last).unwrap().is_some(), "Bob keeps his own body");
-    let bob = lp.peers[1].engine.tid();
-    lp.peers[0].engine.grant(&t, &bob, &grant(Role::Write)).unwrap();
-    lp.advance(1000);
-    lp.sync_all().unwrap();
-    assert!(valid(&lp, 0, &last, t, "x:e.0"), "received again and judged valid");
-    assert_eq!(reads(&mut lp, 0, t, "x:e.0"), Some(Value::Int(2)));
-}
-
 // spec/overview.md Convergence, spec/validity.md §2.1 (Position), §2.3 (Addenda), §2.6 (compaction
 // snapshot): Bob writes in the very `ts` of his removal, Alice not having it. Carol received it
 // first and compacts the register over it, or Bob compacts in that `ts` himself (a snapshot, no
@@ -662,35 +537,6 @@ fn a_write_at_its_authors_grants_ts_is_before_the_grant() {
     }
 }
 
-// spec/history.md §5 (Covered: by a valid snapshot the node holds), §12 (Forgetting), spec/validity.md
-// §2.6: a snapshot its writer made after a removal it had not received is invalid where the
-// removal is held, so it drops nothing there and nothing becomes forgettable; a remaining
-// writer's snapshot of the same state does drop the body.
-#[test]
-fn a_removed_writers_later_snapshot_drops_nothing() {
-    let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
-    let e = write(&mut lp, 1, t, "x:e.0", 7);
-    lp.sync_all().unwrap();
-    write(&mut lp, 1, t, "x:e.0", 8);
-    remove(&mut lp, 0, t, 1);
-    lp.sync(0, 2).unwrap();
-    // peer 1, not holding its removal, compacts what it holds
-    let snap = lp.peers[1].engine.snapshot(&t, &ak("x:e.0")).unwrap().unwrap();
-    lp.advance(1000);
-    let pk = lp.peers[1].engine.package(&snap).unwrap().unwrap();
-    lp.deliver(2, &pk).unwrap();
-    assert!(lp.peers[2].engine.core.ix.commits.get(&snap).is_some_and(|m| m.aspect(&t, &ak("x:e.0")).is_some_and(|ai| !m.valid_at(ai))), "the snapshot is invalid at peer 2");
-    assert!(valid(&lp, 2, &e, t, "x:e.0"));
-    assert!(lp.peers[2].engine.covered_drops(&e).unwrap().is_empty(), "an invalid snapshot drops nothing");
-    assert!(!lp.peers[2].engine.forgettable(&e).unwrap());
-    // control: peer 0's snapshot of the same state covers it
-    let ours = lp.peers[0].engine.snapshot(&t, &ak("x:e.0")).unwrap().unwrap();
-    lp.advance(1000);
-    let pk = lp.peers[0].engine.package(&ours).unwrap().unwrap();
-    lp.deliver(2, &pk).unwrap();
-    assert_eq!(lp.peers[2].engine.covered_drops(&e).unwrap(), vec![(t, ak("x:e.0"))]);
-}
-
 /// Peer `p` covers `(t, a)` with a snapshot of its own and forgets every held commit of
 /// `author` there that it covers (spec/history.md §12 Forgetting): what a list can no longer name.
 fn forget_under_own_snapshot(lp: &mut LocalPeer, p: usize, author: usize, t: Tid, a: &str) -> CommitId {
@@ -794,92 +640,6 @@ fn own_cover_stands_with_its_removal() {
     for p in [0, 2] {
         assert!(lp.peers[p].engine.core.ix.commits.get(&own[0]).is_some_and(|m| m.valid_at(0)), "peer {p}: the own cover stands with the removal");
         assert_eq!(lp.peers[p].engine.get(&t, &a).unwrap(), Some(Value::Int(7)), "peer {p}");
-    }
-}
-
-// spec/validity.md §1.7 (Own cover), spec/history.md §5 (Covered): a removal voided later
-// leaves every other holder as it was. Alice forgot Bob's edit under her own snapshot, so her
-// removal of Bob names her own cover of it; Dave holds the edit and receives both. He keeps its
-// body under that cover (only its writer drops under it) and his addendum lists it all the same.
-// Carol, never holding the removal, removes Alice: the removal falls, its own cover with it, and
-// Dave and Carol read the edit from Dave's copy, Bob gone.
-#[test]
-fn a_voided_removal_leaves_holders_as_they_were() {
-    let (mut lp, t) = world(4, &[Role::Write, Role::Admin, Role::Write]);
-    let a = ak("x:e.0");
-    let e = write(&mut lp, 1, t, "x:e.0", 7);
-    lp.sync(1, 0).unwrap();
-    lp.sync(1, 3).unwrap();
-    forget_under_own_snapshot(&mut lp, 0, 1, t, "x:e.0");
-    let r = remove(&mut lp, 0, t, 1);
-    let (_, own) = frontier_of(&lp, 0, &r);
-    assert_eq!(own.len(), 1, "Alice's own cover");
-    for c in [own[0], r] {
-        let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-        lp.deliver(3, &pk).unwrap();
-    }
-    let d = &mut lp.peers[3].engine;
-    assert_eq!(d.covered(&own[0], &e, &t, &a).unwrap(), Some(true), "the own cover covers Dave's copy");
-    assert!(d.own_kept_under(&own[0], &e, &t, &a).unwrap(), "Dave keeps it: only Alice drops under her own cover");
-    let dave = lp.peers[3].engine.tid();
-    let by_dave: Vec<CommitId> = addenda(&lp, 3, t).into_iter().filter(|(x, _)| *x == dave).map(|(_, c)| c).collect();
-    assert_eq!(by_dave.len(), 1, "Dave answers the removal");
-    let lists = lp.peers[3].engine.core.ix.addenda.get(&(t, by_dave[0])).unwrap().clone();
-    assert!(lists.entries.iter().any(|(rm, l)| *rm == r && l.contains(&e)), "listed though the own cover carries it: {lists:?}");
-    remove(&mut lp, 2, t, 0);
-    for _ in 0..2 {
-        for (x, y) in [(0, 2), (2, 3), (0, 3)] {
-            lp.sync(x, y).unwrap();
-            lp.sync(y, x).unwrap();
-        }
-    }
-    for p in [2, 3] {
-        assert!(!lp.peers[p].engine.core.ix.commits.get(&own[0]).is_some_and(|m| m.valid_at(0)), "peer {p}: the own cover fell with its removal");
-        assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "peer {p}: Dave's copy");
-    }
-}
-
-// spec/history.md §4 (Keep bounds), §14, spec/validity.md §1.7 (Own cover): undo across a
-// removal on kept history. Held: Alice's removal of Bob lists his kept edit by ID and writes no own
-// cover; her later undo of her own write over it brings it back everywhere. Forgotten before the
-// thing kept history: her removal names her own cover of the aspect, which drops no kept body
-// (their keep bound is still ahead), and Carol's undo of her write made after it brings Bob's edit
-// back from that cover everywhere.
-#[test]
-fn undo_across_a_removal_on_kept_history() {
-    for forgot in [false, true] {
-        let (mut lp, t) = world(3, &[Role::Write, Role::Admin]);
-        let a = ak("x:e.0");
-        let b = write(&mut lp, 1, t, "x:e.0", 7);
-        lp.sync_all().unwrap();
-        if forgot {
-            forget_under_own_snapshot(&mut lp, 0, 1, t, "x:e.0");
-        }
-        // the setting from Alice, nothing sent to her: what she forgot stays forgotten
-        keep_history_from(&mut lp, 0, t);
-        let (undoer, mine) = if forgot {
-            let r = remove(&mut lp, 0, t, 1);
-            let (f, own) = frontier_of(&lp, 0, &r);
-            assert!(!f.contains(&b) && own.len() == 1, "forgotten: the own cover");
-            lp.sync_all().unwrap();
-            (2, write(&mut lp, 2, t, "x:e.0", 9))
-        } else {
-            let mine = write(&mut lp, 0, t, "x:e.0", 8);
-            lp.sync_all().unwrap();
-            let r = remove(&mut lp, 0, t, 1);
-            let (f, own) = frontier_of(&lp, 0, &r);
-            assert!(f.contains(&b) && own.is_empty(), "held: listed by ID, no own cover");
-            (0, mine)
-        };
-        lp.sync_all().unwrap();
-        for p in [0, 2] {
-            assert!(lp.peers[p].engine.drop_from(&mine, &t, &a).unwrap() > lp.peers[p].engine.wall().0, "forgot {forgot}: peer {p}: the kept write stays to its bound");
-        }
-        lp.peers[undoer].engine.revert(&mine).unwrap().unwrap();
-        lp.sync_all().unwrap();
-        for p in [0, 2] {
-            assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "forgot {forgot}: peer {p}: Bob's edit back");
-        }
     }
 }
 
@@ -1011,30 +771,6 @@ fn purge_on_replace_keeps_what_an_own_cover_covers() {
     }
 }
 
-// spec/validity.md §2.4 (addenda; writing; holding the role again): Carol, a
-// reader, received Bob's edit before Alice removed Bob without it; Alice then grants Carol write.
-// Carol writes her addendum then, by the state rule (answering once, as Carol applied the removal
-// without the role, loses the edit), and the edit stands at every node.
-#[test]
-fn a_witness_granted_write_after_the_removal_writes_its_addendum_then() {
-    let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
-    let e = write(&mut lp, 1, t, "x:e.0", 7);
-    lp.sync(1, 2).unwrap();
-    lp.advance(1);
-    remove(&mut lp, 0, t, 1);
-    lp.sync(0, 2).unwrap();
-    assert!(addenda(&lp, 2, t).is_empty(), "a reader writes none");
-    let carol = lp.peers[2].engine.tid();
-    lp.peers[0].engine.grant(&t, &carol, &grant(Role::Write)).unwrap();
-    lp.advance(1000);
-    lp.sync(0, 2).unwrap();
-    assert_eq!(addenda(&lp, 2, t).iter().filter(|(a, _)| *a == carol).count(), 1, "Carol writes once she holds write");
-    lp.sync_all().unwrap();
-    for p in holding(&lp, t) {
-        assert!(valid(&lp, p, &e, t, "x:e.0"), "peer {p}: the edit stands");
-    }
-}
-
 /// Peer 0 (Alice) lowers Bob (peer 1, an admin) on `t` to `to` (`None`: removes him), a second
 /// after everything so far.
 fn lower_to(lp: &mut LocalPeer, t: Tid, to: Option<Role>) -> CommitId {
@@ -1044,31 +780,6 @@ fn lower_to(lp: &mut LocalPeer, t: Tid, to: Option<Role>) -> CommitId {
     let id = *lp.peers[0].engine.lower(&t, &d).unwrap().commits.last().unwrap();
     lp.advance(1000);
     id
-}
-
-// spec/validity.md §2.3 (addenda; gives write just before a's key, and admin where the
-// delta needs admin): Bob, an admin, writes admin-only content; Alice removes him, or lowers him
-// to write, without it. Carol, an admin who received it, writes her addendum by the state rule
-// and it keeps Bob's write at every node; Dave, a writer who received it too, owes none.
-#[test]
-fn admin_only_content_is_kept_by_an_admin_witness() {
-    for to in [None, Some(Role::Write)] {
-        let (mut lp, t) = world(4, &[Role::Admin, Role::Admin, Role::Write]);
-        let e = write(&mut lp, 1, t, "x:p^.0", 7);
-        for p in [2, 3] {
-            lp.sync(1, p).unwrap();
-        }
-        lp.advance(1);
-        lower_to(&mut lp, t, to);
-        lp.sync_all().unwrap();
-        let (carol, dave) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
-        let by: Vec<Tid> = addenda(&lp, 0, t).into_iter().map(|(a, _)| a).collect();
-        assert!(by.contains(&carol), "Carol, an admin, writes one ({to:?})");
-        assert!(!by.contains(&dave), "Dave, a writer, owes none ({to:?})");
-        for p in holding(&lp, t) {
-            assert!(valid(&lp, p, &e, t, "x:p^.0"), "peer {p} ({to:?}): Bob's admin-only write stands");
-        }
-    }
 }
 
 // spec/validity.md §2.3 (addenda; gives write just before a's key, and admin where the
@@ -1157,32 +868,6 @@ fn an_edit_applying_in_its_removals_round_is_vouched_for() {
     lp.sync_all().unwrap();
     for p in holding(&lp, t) {
         assert!(valid(&lp, p, &e, t, "x:e.0"), "peer {p}: the edit stands");
-    }
-}
-
-// spec/validity.md §2.4 (addenda; writing), spec/sync-set.md §2 Writing: Bob mints t2 with admin t,
-// held by a strong on t in a commit of his own, and writes on t2; Carol receives both, Alice
-// removes Bob from t (and so t2) without them. Applying the removal, Carol drops the strong, so t2
-// is outside her node closure and the addendum owed there waits; her addendum on t makes the
-// strong count again and brings t2 back in, and she writes the one on t2 in the same transaction.
-#[test]
-fn a_thing_an_addendum_brings_into_the_closure_gets_its_addendum_then() {
-    let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
-    let (t2, _) = lp.peers[1].engine.create_with_admin(&t).unwrap();
-    lp.advance(1000);
-    let e = write(&mut lp, 1, t2, "x:e.0", 7);
-    lp.sync(1, 2).unwrap();
-    lp.advance(1);
-    remove(&mut lp, 0, t, 1);
-    lp.sync(0, 2).unwrap();
-    let carol = lp.peers[2].engine.tid();
-    let by_carol = |lp: &LocalPeer, x: Tid| addenda(lp, 2, x).iter().filter(|(a, _)| *a == carol).count();
-    assert_eq!(by_carol(&lp, t), 1, "Carol vouches for the strong on t");
-    assert!(lp.peers[2].engine.closure_holds(&t2), "the strong counts: t2 is in Carol's node closure");
-    assert_eq!(by_carol(&lp, t2), 1, "and the edit on t2 in the same transaction");
-    lp.sync_all().unwrap();
-    for p in holding(&lp, t2) {
-        assert!(valid(&lp, p, &e, t2, "x:e.0"), "peer {p}: the edit stands");
     }
 }
 

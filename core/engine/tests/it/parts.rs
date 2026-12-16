@@ -420,15 +420,6 @@ fn cuts(played: &Played, i: usize) -> Vec<Vec<u8>> {
         .collect()
 }
 
-// spec/commits.md §4: the differential's histories play through a write that changes nothing (no
-// commit): the same values written twice. `play` panics on it.
-#[test]
-fn history_plays_past_a_no_op_write() {
-    use Step::*;
-    let write = || Three { by: 0, a: 0, b: 1, c: 2, v: 1 };
-    play(&[NewTop { by: 0 }, NewTop { by: 0 }, write(), write()]);
-}
-
 // spec/commits.md §4: a commit on two synced things, the H part expired with its pages away. It holds
 // nothing back, in either order.
 #[test]

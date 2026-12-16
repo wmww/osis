@@ -439,8 +439,8 @@ def bare_stamps():
 # code. A count may drift this far below its line before the line must follow.
 TEST_REACH_SLACK = 20
 TEST_REACH = [
-    (re.compile(r"\.core\."), 1096, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
-    (re.compile(r"\blp\.(?:sync_all|tell|refer|sealable|hold|show)\("), 1250, "calls in its tests of what `LocalPeer` imitates of sync: write a history (core/engine/tests/it/history)"),
+    (re.compile(r"\.core\."), 1088, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
+    (re.compile(r"\blp\.(?:sync_all|tell|refer|sealable|hold|show)\("), 1197, "calls in its tests of what `LocalPeer` imitates of sync: write a history (core/engine/tests/it/history)"),
 ]
 
 def test_reach():

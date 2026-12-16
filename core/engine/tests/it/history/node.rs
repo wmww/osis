@@ -98,6 +98,35 @@ impl Played {
     }
 }
 
+/// Lets go of what `p` need not keep: the bodies a snapshot covers and, once no node knows of them
+/// (spec/history.md §12 Forgetting), the commits nothing is left of.
+pub fn compact(p: &mut Peer) {
+    crate::covered::drop_all_covered(&mut p.engine).unwrap();
+    let before = p.engine.wall().0.saturating_sub(osis_base::format::TOMBSTONE_LIFETIME_MS);
+    let old = |p: &mut Peer, c: &CommitId| p.engine.header(c).is_some_and(|h| h.ts.wall_ms().0 < before) && p.engine.forgettable(c).unwrap();
+    let done: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| old(p, c)).collect();
+    p.engine.forget_commits(&done).unwrap();
+}
+
+/// The commits of `source` that `p` does not hold, forgotten ones among them, or counts a part of
+/// as missing: a sync brings them again.
+pub fn missing(p: &mut Peer, source: &[Package]) -> BTreeSet<CommitId> {
+    let e = &mut p.engine;
+    let mut out: BTreeSet<CommitId> = e.commit_parts_missing().into_iter().filter(|x| !x.1.is_empty()).map(|x| x.0).collect();
+    out.retain(|c| source.iter().any(|x| x.id == *c));
+    let pending: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
+    for c in source.iter().map(|x| x.id) {
+        if e.header(&c).is_none() && !pending.contains(&c) {
+            out.insert(c);
+        }
+        let n = e.header(&c).map_or(0, |h| h.aspects.len());
+        if (0..n).any(|ai| e.part_short(&c, ai).unwrap()) {
+            out.insert(c);
+        }
+    }
+    out
+}
+
 impl<'a> Node<'a> {
     fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
         Node { peer: of.reader.borrow_mut().copy().unwrap(), of, source, keeps_every_body: false }
@@ -202,11 +231,13 @@ impl<'a> Node<'a> {
         self.peer.receive(&pk.bytes, pk.blobs.clone()).unwrap_or_else(|e| panic!("commit {i} of the history is refused: {e}"));
     }
 
-    /// Does what is due, and drops what a snapshot covers.
+    /// Does what is due, takes the same side in a fork as every other node here, and drops what a
+    /// snapshot covers.
     fn due(&mut self) {
         self.peer.tick().unwrap();
+        crate::forks::walk_sides(&mut self.peer);
         if !self.keeps_every_body {
-            crate::covered::drop_all_covered(&mut self.peer.engine).unwrap();
+            compact(&mut self.peer);
         }
     }
 
@@ -214,7 +245,7 @@ impl<'a> Node<'a> {
     fn settle(&mut self) {
         self.due();
         self.upkeep();
-        let mut was = self.missing();
+        let mut was = missing(&mut self.peer, &self.source);
         while !was.is_empty() {
             for i in 0..self.source.len() {
                 if was.contains(&self.source[i].id) {
@@ -222,7 +253,7 @@ impl<'a> Node<'a> {
                 }
             }
             self.due();
-            let now = self.missing();
+            let now = missing(&mut self.peer, &self.source);
             if now == was {
                 break;
             }
@@ -237,19 +268,6 @@ impl<'a> Node<'a> {
         let left = e.left_closure();
         e.released(&left).unwrap();
         e.settle_needs().unwrap();
-    }
-
-    /// The commits this node counts a part of as missing.
-    fn missing(&mut self) -> BTreeSet<CommitId> {
-        let e = &mut self.peer.engine;
-        let mut out: BTreeSet<CommitId> = e.commit_parts_missing().into_iter().filter(|x| !x.1.is_empty()).map(|x| x.0).collect();
-        for c in self.source.iter().map(|x| x.id) {
-            let n = e.header(&c).map_or(0, |h| h.aspects.len());
-            if (0..n).any(|ai| e.part_short(&c, ai).unwrap()) {
-                out.insert(c);
-            }
-        }
-        out
     }
 
     fn pass(&mut self, ms: u64) {

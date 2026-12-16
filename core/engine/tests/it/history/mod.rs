@@ -71,6 +71,7 @@ enum What {
     Mint,
     Grant(Who, Role),
     Remove(Who),
+    Lower(Who, Role),
     Keep(RetentionEntry),
     Purge(String),
     PurgeAspect,
@@ -177,6 +178,11 @@ impl Who {
     /// Takes `who`'s role away, keeping what this writer has seen of its writes.
     pub fn removes(self, who: Who) -> Step {
         self.step(What::Remove(who))
+    }
+
+    /// Lowers `who` to `role`, as `removes`.
+    pub fn lowers(self, who: Who, role: Role) -> Step {
+        self.step(What::Lower(who, role))
     }
 
     /// Sets the thing's history: every aspect's replaced writes are kept for `ms` (`u64::MAX`: for good,
@@ -386,7 +392,7 @@ impl Run {
         if let What::Mint = x.what {
             let e = &mut self.lp.peers[i].engine;
             let mut m = Mutation::new();
-            let t = e.new_actor_in(&mut m, self.p.things[THING]);
+            let t = e.new_thing(&mut m, self.p.things[THING]);
             self.p.things.insert(x.on.clone(), t);
             return Ok(e.commit(m)?.is_some());
         }
@@ -425,6 +431,7 @@ impl Run {
             }
             What::Grant(to, role) => !e.grant(&t, &self.p.people[to], &grant(*role))?.commits.is_empty(),
             What::Remove(who) => !e.lower(&t, &Lowering { holder: self.p.people[who], new: None, retain: None })?.commits.is_empty(),
+            What::Lower(who, role) => !e.lower(&t, &Lowering { holder: self.p.people[who], new: Some(grant(*role)), retain: None })?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), ..Default::default() })?;
@@ -490,7 +497,7 @@ impl Run {
     }
 
     /// Notes what was just written, and gives every writer not apart what the others not apart
-    /// have, until nothing new is written on the way.
+    /// have, what came to be missing again, until nothing new is written on the way.
     fn spread(&mut self) {
         loop {
             for (i, who) in [A, B, C].into_iter().enumerate() {
@@ -515,8 +522,14 @@ impl Run {
                         moved = true;
                     }
                 }
+                let have: Vec<Package> = self.p.made.iter().filter(|x| !self.apart.contains(&x.by)).map(|x| x.pack.clone()).collect();
+                let lacks = node::missing(&mut self.lp.peers[i], &have);
+                for x in have.iter().filter(|x| lacks.contains(&x.id)) {
+                    self.lp.peers[i].receive(&x.bytes, x.blobs.clone()).unwrap();
+                }
             }
             if !moved {
+                self.lp.peers.iter_mut().for_each(node::compact);
                 return;
             }
         }

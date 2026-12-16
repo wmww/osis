@@ -125,8 +125,8 @@ fn a_destruction_by_a_removed_admin_destroys_nothing() {
     check(&h, |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
 }
 
-// spec/permissions.md §1: who holds a role on a thing holds it on the things minted under it, and
-// loses both at once.
+// spec/permissions.md §1: who holds a role on a thing holds it on the things minted with it as admin,
+// and loses both at once.
 #[test]
 fn a_removal_reaches_the_things_below() {
     let h = play(&[A.mints("note"), B.sets("seen").on("note"), apart(B), B.sets("unseen").on("note"), A.removes(B), meet()]);
@@ -149,4 +149,111 @@ fn a_removed_writer_undoes_nothing() {
     let h = play_allowing(&[A.keeps(DAY), A.sets("one"), B.sets("two"), A.removes(B), B.undoes("two")]);
     assert_eq!(h.refused.len(), 1, "{:?}", h.refused);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("two")));
+}
+
+// spec/validity.md §2.1: a lowering to read undoes as a removal does, and the writer still reads.
+#[test]
+fn a_lowering_to_read_undoes_what_its_author_had_not_seen() {
+    let h = play(&[B.adds("seen"), apart(B), B.adds("unseen"), A.lowers(B, Read), meet()]);
+    check(&h, |n| {
+        assert_eq!(n.tags(), ["seen"]);
+        assert_eq!(n.role(B), Some(Read));
+    });
+}
+
+// spec/validity.md §2.2: a lowering to write undoes only what needed admin: here a setting, without
+// which the replaced write is no history.
+#[test]
+fn a_lowered_admin_keeps_its_content_and_loses_its_settings() {
+    let h = play(&[A.grants(C, Admin), apart(C), C.keeps(DAY), C.sets("one"), C.sets("two"), A.lowers(C, Write), meet()]);
+    check(&h, |n| {
+        assert_eq!(n.read().as_deref(), Some("two"));
+        assert!(!n.lists("one"));
+        assert_eq!(n.role(C), Some(Write));
+    });
+}
+
+// spec/validity.md §2.3: an admin vouches for what needed admin, a writer does not.
+#[test]
+fn only_an_admin_vouches_for_a_setting() {
+    for role in [Write, Admin] {
+        let mut steps = vec![A.grants(C, Admin)];
+        steps.extend((role == Admin).then(|| A.grants(B, Admin)));
+        steps.extend([apart(A), C.keeps(DAY), A.removes(C), meet(), A.sets("one"), A.sets("two")]);
+        check(&play(&steps), |n| assert_eq!(n.lists("one"), role == Admin, "a witness of role {role:?}"));
+    }
+}
+
+// spec/validity.md §2.4 Writing addenda: a reader who had an edit in time vouches for it once it may
+// write.
+#[test]
+fn a_reader_made_a_writer_vouches_for_what_it_had_in_time() {
+    for granted in [false, true] {
+        let mut steps = vec![A.lowers(C, Read), apart(A), B.adds("witnessed"), A.removes(B), meet()];
+        steps.extend(granted.then(|| A.grants(C, Write)));
+        check(&play(&steps), |n| assert_eq!(n.tags(), if granted { vec!["witnessed"] } else { vec![] }));
+    }
+}
+
+// spec/validity.md §2.4 Writing addenda: a thing whose strong was undone comes back with the word of
+// a witness, and what was written on it.
+#[test]
+fn a_thing_minted_before_a_removal_stays_with_a_witness() {
+    for witnessed in [false, true] {
+        let away = if witnessed { A } else { B };
+        let h = play(&[apart(away), B.mints("note"), B.sets("text").on("note"), A.removes(B), meet()]);
+        check(&h, |n| assert_eq!(n.read_on("note").as_deref(), witnessed.then_some("text")));
+    }
+}
+
+// spec/validity.md §1.7 List: a removal lists what its author had, replaced, compacted or not.
+#[test]
+fn a_removal_keeps_the_history_its_author_had() {
+    let h = play(&[A.keeps(DAY), B.sets("one"), B.sets("two"), C.snapshots(), A.removes(B)]);
+    check(&h, |n| {
+        assert!(n.lists("one") && n.lists("two"));
+        assert_eq!(n.read().as_deref(), Some("two"));
+    });
+}
+
+// spec/validity.md §2.6 A snapshot that turns invalid: an older snapshot that lacks the write does
+// not stand in for the one that carried it.
+#[test]
+fn a_fallen_snapshot_brings_back_the_one_it_covered() {
+    let h = play(&[A.adds("old"), A.snapshots(), B.adds("new"), A.snapshots(), apart(C), C.snapshots(), A.removes(C), meet()]);
+    check(&h, |n| assert_eq!(n.tags(), ["new", "old"]));
+}
+
+// spec/validity.md §1: two admins removing each other, neither having seen it: a fork. Every node
+// on one side reads alike.
+#[test]
+fn a_write_by_either_side_of_a_fork_reads_alike() {
+    let h = play(&[A.grants(B, Admin), apart(B), A.adds("a"), B.adds("b"), A.removes(B), B.removes(A), meet()]);
+    check(&h, |_| {});
+}
+
+// spec/validity.md §1.4: removed, granted again and removed again, each unseen write judged by the
+// removal that follows it.
+#[test]
+fn each_removal_judges_what_came_before_it() {
+    let h = play(&[apart(B), B.adds("one"), A.removes(B), meet(), A.grants(B, Write), B.adds("two"), apart(B), B.adds("three"), A.removes(B), meet()]);
+    check(&h, |n| assert_eq!(n.tags(), ["one", "two"]));
+}
+
+// spec/validity.md §1.7 Own cover: what a remover compacted so long ago that it forgot the commit
+// stays too, and stays still where the removal then falls with its author.
+#[test]
+fn a_removal_keeps_what_its_author_had_forgotten() {
+    let long = 60 * DAY;
+    let h = play(&[B.adds("old"), A.snapshots(), wait(long), A.removes(B)]);
+    check(&h, |n| assert_eq!(n.tags(), ["old"]));
+    let h = play(&[A.grants(C, Admin), B.adds("old"), A.snapshots(), wait(long), apart(C), A.removes(B), C.removes(A), meet()]);
+    check(&h, |n| assert_eq!(n.tags(), ["old"]));
+}
+
+// spec/history.md §14: an undo after a removal brings back what the removed writer had written.
+#[test]
+fn an_undo_across_a_removal_restores_the_removed_writers_value() {
+    let h = play(&[A.keeps(DAY), B.sets("bob"), A.sets("alice"), A.removes(B), A.undoes("alice")]);
+    check(&h, |n| assert_eq!(n.read().as_deref(), Some("bob")));
 }
