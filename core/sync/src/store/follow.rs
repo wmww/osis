@@ -299,8 +299,11 @@ impl Follow {
                 engine.forget_pass(s).local()?;
             }
             if now.is_some() && was != now {
-                // held from now on, or as another class: each entry held is opened as that class opens it
-                self.shut.insert(*s, store.entries(s)?.into_iter().map(|e| e.blob).collect());
+                // held from now on, or as another class: each entry that class opens and nothing opened yet is
+                // opened (what one opened before may still bring is redelivery's)
+                for e in store.entries(s)? {
+                    note(engine, store, &mut self.shut, *s, e.blob)?;
+                }
                 self.keys.want(*s);
                 acted |= open_shut(engine, store, &mut self.shut, s)?;
             }
