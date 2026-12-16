@@ -24,6 +24,9 @@ pub struct Made {
 pub struct Rotation<'a> {
     /// Every reading actor after the commit, with its floor.
     pub readers: &'a Readers,
+    /// The things with a grant of read or above that are closed: the key says so, as it counts only
+    /// where they are (spec/keys.md §6).
+    pub closed: &'a BTreeSet<Tid>,
     /// For a grant without history (spec/keys.md §8).
     pub anew: bool,
 }
@@ -62,6 +65,7 @@ impl KeyWriter<'_> {
         for (actor, to) in boxes {
             self.boxed(&mut out, &key, Seal { key: id, actor, to })?;
         }
+        out.keys.sealed_to.extend(r.closed.iter().map(|m| (BoxKey { key: id, actor: Actor::Thing(*m) }, BTreeSet::new())));
         let earlier: BTreeSet<KeyId> = self.held().known().union(self.earlier.written).copied().collect();
         self.history(&mut out, &id, floor, &earlier)?;
         Ok((id, out))

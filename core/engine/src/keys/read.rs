@@ -99,7 +99,8 @@ impl State {
                 r.base.is_some_and(|b| mint.is_some_and(|m| self.read_key(&m, &b).is_some()) && !derived.get(k).is_some_and(|(_, d)| osis_schema::core_types::KemKey::X25519MlKem768(d.actor_key().as_bytes().to_vec()) == r.kem))
             };
             let bounded = records.clone().all(|(_, r)| r.base.is_some() || out.log.bounds(c, r.n) == Some(true));
-            let counts = m.valid_at(ai) && out.log.counts(c, |e| !out.fallen.contains(e)) == Some(true) && bounded && !records.clone().any(false_one);
+            let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| self.closed(&x)));
+            let counts = m.valid_at(ai) && closed && out.log.counts(c, |e| !out.fallen.contains(e)) == Some(true) && bounded && !records.clone().any(false_one);
             match (counts, part) {
                 (true, Some(p)) => heard.said.push(osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes)),
                 (true, None) => heard.said.push(osis_keys::Said { supersedes: r.supersedes.clone(), ..Default::default() }),

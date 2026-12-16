@@ -1,7 +1,7 @@
 //! Each judgement and each refusal alone.
 
 use super::{commit, key, of, person, take, thing, tid};
-use crate::{Error, Readers, Record, RoleLog, Roster, Seal, Sealing, ThingKeys, Why, World, due, key_id, may_carry, missing, needs_write, plan, seal_at, unspent, well_formed};
+use crate::{Error, Readers, Record, RoleLog, Roster, Said, Seal, Sealing, ThingKeys, Why, World, closed, due, key_id, may_carry, missing, needs_write, plan, seal_at, unspent, well_formed};
 use osis_base::{Actor, CommitId, KeyId, Tid};
 use osis_schema::core_types::{BoxKey, HistoryBox, KemKey, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -237,7 +237,8 @@ fn refused_parts() {
         ("two new keys", |k, _| { let mut other = k.clone(); refiled(&mut other, |r| r.n = 7); k.records.extend(other.records) }),
         ("a derived key's record", |k, _| refiled(k, |r| r.base = Some(key(1)))),
         ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.n, r.floor) = (Some(key(1)), 1, 1))),
-        ("what a box is sealed to", |k, _| k.sealed_to.values_mut().for_each(BTreeSet::clear)),
+        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: thing(3) }, BTreeSet::new()))),
+        ("boxes and what they are sealed to", |k, _| k.sealed_to.values_mut().for_each(BTreeSet::clear)),
         ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: person(7) }, ids(&[20])))),
         ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: Actor::PUBLIC }, ids(&[20])))),
         ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: thing(1) }, ids(&[20])))),
@@ -257,6 +258,11 @@ fn refused_parts() {
         change(&mut k, &mut s);
         assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Malformed(what)), "row {i}");
     }
+    // an actor left out as closed: named at the new key, with no box
+    let (mut k, s, id) = part();
+    k.sealed_to.insert(BoxKey { key: id, actor: thing(3) }, BTreeSet::new());
+    assert_eq!((well_formed(&tid(1), &[], &k, Some(&s)), closed(&k).collect::<Vec<_>>()), (Ok(()), vec![tid(3)]));
+    assert!(Said::of(commit(1), &[], &k, &[]).boxes.iter().all(|b| b.1 != thing(3)), "no box");
     let (mut k, s, _) = part();
     refiled(&mut k, |r| r.suite = 2);
     assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Suite(2)));

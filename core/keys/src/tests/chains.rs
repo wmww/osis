@@ -42,7 +42,7 @@ impl Scene {
         self.parts.push((thing, m.keys, m.secrets));
     }
     fn rotate(&mut self, thing: Tid, readers: &Readers, anew: bool) -> KeyId {
-        let (id, made) = self.writer(thing).rotate(Rotation { readers, anew }).unwrap();
+        let (id, made) = self.writer(thing).rotate(Rotation { readers, closed: &BTreeSet::new(), anew }).unwrap();
         self.add(thing, made);
         id
     }

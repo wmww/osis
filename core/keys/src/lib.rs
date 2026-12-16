@@ -21,7 +21,7 @@ pub use counts::{Heard, Said, world};
 pub use held::{Record, ThingKeys, World, leads_back, unspent};
 pub use judge::{Plan, Roster, Seal, Sealing, Why, due, missing, plan, seal_at};
 pub use make::{Earlier, Made, KeyWriter, Rotation, granted};
-pub use parts::{Error, derived_id, key_id, needs_write, rest, well_formed};
+pub use parts::{Error, closed, derived_id, key_id, needs_write, rest, well_formed};
 pub use ring::Ring;
 
 /// The roster a history entry's floor is judged by, by actor: every reading actor of a thing with its

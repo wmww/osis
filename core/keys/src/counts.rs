@@ -29,7 +29,7 @@ impl Said {
         Said {
             supersedes: supersedes.to_vec(),
             records: keys.records.iter().map(|(id, r)| (*id, record(r))).collect(),
-            boxes: keys.sealed_to.iter().map(|(b, to)| (b.key, b.actor, to.clone())).chain(plain.map(|b| (b.key, b.actor, BTreeSet::new()))).collect(),
+            boxes: keys.sealed_to.iter().filter(|b| !b.1.is_empty()).map(|(b, to)| (b.key, b.actor, to.clone())).chain(plain.map(|b| (b.key, b.actor, BTreeSet::new()))).collect(),
             carries: keys.carries.clone(),
         }
     }
@@ -40,7 +40,7 @@ impl Said {
 pub struct Heard {
     pub said: Vec<Said>,
     /// The keys a held record shows that count for nothing by their own commit: its part invalid, its
-    /// `n` out of bounds, or an end it rests on fallen.
+    /// `n` out of bounds, an end it rests on fallen, or an actor it marks closed not closed.
     pub void: BTreeSet<KeyId>,
 }
 

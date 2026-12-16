@@ -94,20 +94,26 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
             return bad("a derived key's record");
         }
     }
+    let made = keys.records.iter().find(|(_, r)| r.base.is_none()).map(|x| x.0);
     for (b, to) in &keys.sealed_to {
-        if to.is_empty() || !matches!(b.actor, Actor::Thing(t) if t != Tid::PUBLIC && t != *thing) {
+        if to.is_empty() && made != Some(&b.key) || !matches!(b.actor, Actor::Thing(t) if t != Tid::PUBLIC && t != *thing) {
             return bad("what a box is sealed to");
         }
     }
     let Some(secrets) = secrets else { return Ok(()) };
     let things: BTreeSet<_> = secrets.boxes.keys().filter(|b| matches!(b.actor, Actor::Thing(t) if t != Tid::PUBLIC)).collect();
-    if !things.into_iter().eq(keys.sealed_to.keys()) {
+    if !things.into_iter().eq(keys.sealed_to.iter().filter(|b| !b.1.is_empty()).map(|b| b.0)) {
         return bad("boxes and what they are sealed to");
     }
     if keys.carries.keys().any(|k| !secrets.history.contains_key(k)) {
         return bad("history named and not held");
     }
     Ok(())
+}
+
+/// The actors a part's new key leaves out as closed (spec/keys.md §6): it counts only where each is.
+pub fn closed(keys: &Keys) -> impl Iterator<Item = Tid> + '_ {
+    keys.sealed_to.iter().filter(|b| b.1.is_empty()).filter_map(|b| b.0.actor.thing())
 }
 
 /// Whether a part needs write rather than read (spec/keys.md §1 Who adds): not where all it adds is
