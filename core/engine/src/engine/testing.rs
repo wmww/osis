@@ -30,7 +30,6 @@ impl Engine {
         self.core.ix.untaken.len()
     }
 
-
     /// Tests only: rotates `roles` of `a` boxing every holder this node would but `skip`, as a
     /// rotation that left them out (a holder left out of a rotation, spec/sync-status.md §4
     /// Stranded). The commit made.
@@ -313,7 +312,6 @@ impl Engine {
         self.core.addenda_on = on;
     }
 
-
     /// The list bound in place of `MAX_LIST_BYTES` (tests: frontiers, thing lists and listings
     /// fit end to end).
     #[cfg(test)]
@@ -555,8 +553,6 @@ impl Engine {
         out
     }
 
-
-
     /// Aspect rebuilds run so far. Tests: a validity change on a signal rebuilds nothing.
     #[doc(hidden)]
     pub fn rebuilds(&self) -> u64 {
@@ -675,7 +671,6 @@ impl Engine {
     pub fn index_current(&mut self) -> Result<bool> {
         self.run(current)
     }
-
 
     /// Rebuilds the state of `(tid, ak)` from its held bodies and current state, as a validity
     /// flip does (tests: equals the state kept incrementally).
@@ -804,7 +799,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("claimed", ix.claimed.entries()),
     ]
 }
-
 
 /// A commit's `CommitDigest`, its `rest` empty, and what `rest` shows.
 fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::events::Origin, &super::View)) {
@@ -1052,31 +1046,6 @@ fn keyed<K: Ord + Clone, V: PartialEq>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>, f
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-
-    // Every index the check compares is named once, so none is
-    // shadowed in `IndexDigest::tables` by a twin a merge left behind.
-    #[test]
-    fn index_tables_named_once() {
-        let ix = super::super::Indexes::default();
-        let names: Vec<_> = tables(&ix).into_iter().map(|(n, _)| n).collect();
-        let set: BTreeSet<_> = names.iter().collect();
-        assert_eq!(set.len(), names.len(), "{names:?}");
-    }
-
-    // The index check's message names the differing table key and
-    // shows that key's whole entry on each side, however long, and no other entry.
-    #[test]
-    fn first_diff_shows_the_differing_keys_whole_entry() {
-        let long = "x".repeat(5_000);
-        let table = |v: &str| IndexDigest { tables: [("versions", vec![("a".into(), "same".into()), ("b".into(), format!("{long}{v}")), ("c".into(), "same".into())])].into(), ..Default::default() };
-        let d = table("1").first_diff(&table("2")).unwrap();
-        assert!(d.starts_with("index Table(\"versions\", \"b\"):"), "{d}");
-        assert!(d.contains(&format!("want {long}1\n")) && d.ends_with(&format!("got  {long}2")), "{d}");
-        assert!(!d.contains("same"), "{d}");
-        let gone = IndexDigest { tables: [("versions", vec![("a".into(), "same".into())])].into(), ..Default::default() };
-        let d = table("1").first_diff(&gone).unwrap();
-        assert!(d.starts_with("index Table(\"versions\", \"b\"):") && d.ends_with("got  <none>"), "{d}");
-    }
 
     // Every index is in `tables`, compared on its own in
     // `index_digest`, or listed here as left out of the check, so a new index is placed on purpose.

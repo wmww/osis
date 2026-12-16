@@ -668,17 +668,6 @@ thread_local! {
 thread_local! {
     /// Containers undoing their own writes on this thread (`undoing`).
     static UNDOING: Cell<usize> = const { Cell::new(0) };
-    /// The entries the undo check kept on this thread (`undoable_writes_noted`).
-    static NOTED: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Debug builds: the keys of undoable containers written in each `Undoable` stretch ended on
-/// this thread so far, each counted once per stretch (the undo check's work; 0 in release builds).
-pub fn undoable_writes_noted() -> u64 {
-    #[cfg(debug_assertions)]
-    return NOTED.get();
-    #[cfg(not(debug_assertions))]
-    0
 }
 
 /// Runs `f`, a container undoing its own writes (a store transaction's rows undone): debug
@@ -828,7 +817,6 @@ impl Undoable {
             return;
         };
         #[cfg(debug_assertions)]
-        NOTED.set(NOTED.get() + stretch.undone.len() as u64);
         #[cfg(debug_assertions)]
         {
             let mut left: Vec<String> = stretch.undone.iter().filter(|(_, (t, d))| !d && { let t = lock(t); undo(&t) && !t.restored }).map(|((_, k), (t, _))| {

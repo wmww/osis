@@ -1753,51 +1753,6 @@ impl Engine {
         })
     }
 
-    /// Whether copy `copy` of commit `id` holds a part that went from the node (spec/history.md §8:
-    /// dropped from the applied commit or held as its leftover while gone, held pending past
-    /// its expiry, or gone while pending for a request, `retention::strip_purged`)
-    /// and nothing a copy may still be needed for:
-    /// its every other part went too, is applied, or, where parts of it wait, is in the pending copy
-    /// alike, or provably does not hash to its header entry. Node-sync then forgets the copy's blob and key; one holding a true copy the
-    /// node lacks stays, as does every copy of a commit named for redelivery.
-    pub fn spent_copy(&mut self, id: &CommitId, copy: &CommitBlob) -> Result<bool> {
-        if self.core.redeliver.contains_key(id) {
-            return Ok(false);
-        }
-        self.read(|tx| {
-            let meta = tx.core.ix.commits.get(id).cloned();
-            let pending = if tx.core.ix.pending.contains_key(id) { tx.txn.get_pending(id)?.and_then(|p| CommitBlob::decode_stored(&p.bytes).ok()) } else { None };
-            let Some(h) = meta.as_ref().map(|m| (*m.header).clone()).or_else(|| pending.as_ref().map(|b| b.header.clone())) else { return Ok(false) };
-            let applied: BTreeSet<usize> = match &meta {
-                Some(_) => tx.get_commit(id)?.map(|b| b.parts.iter().map(|p| p.ai).collect()).unwrap_or_default(),
-                None => BTreeSet::new(),
-            };
-            let mut gone = false;
-            for p in &copy.parts {
-                if meta.as_ref().is_some_and(|m| m.is_dropped(p.ai) || m.stripped(p.ai) && crate::retention::is_gone(tx.core, id, p.ai)) || pending.is_some() && (crate::retention::pending_expired(tx, &h, p.ai) || pending.as_ref().map(|b| crate::retention::waiting_stripped(tx, b, id, p.ai)).transpose()?.unwrap_or(false) || pending.as_ref().is_some_and(|b| !b.parts.iter().any(|q| q.ai == p.ai)) && crate::retention::known_purged(&mut crate::engine::judge::Judge::of(tx), &h, id, p.ai)?) {
-                    gone = true;
-                    continue;
-                }
-                // applied, or nothing of the commit waits: no copy of it is needed
-                let Some(held) = pending.as_ref().filter(|_| !applied.contains(&p.ai)) else { continue };
-                if held.parts.iter().any(|q| q.ai == p.ai && q.delta == p.delta) {
-                    continue;
-                }
-                // junk; one on a thing whose record is away may be the true copy of a slot the
-                // pending copy holds unchecked
-                let junk = match h.aspects.get(p.ai).map(|a| (a, tx.core.created(&a.tid))) {
-                    None => true,
-                    Some((_, None)) => false,
-                    Some((a, Some(r))) => osis_crypto::delta_hash(&dedup_secret(r.nonce()), &p.delta) != a.hash,
-                };
-                if !junk {
-                    return Ok(false);
-                }
-            }
-            Ok(gone)
-        })
-    }
-
     /// Receives a commit blob's plaintext (`CommitBlobPlaintext`, spec/wire.md §4) with the page,
     /// chunk and header-list blobs it references (ciphertexts by ID). Bad input is reported as
     /// a notification and returned as an error; nothing of it is stored.
@@ -2255,7 +2210,6 @@ impl Engine {
     pub fn commit_purge_author(&self, id: &CommitId) -> Option<Tid> {
         self.core.ix.commits.get(id).map(|m| m.view.purge_author)
     }
-
 
     /// The header of an applied commit.
     pub fn header(&self, id: &CommitId) -> Option<Arc<Header>> {

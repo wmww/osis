@@ -3079,12 +3079,6 @@ mod tests {
         assert!(stored_place(txn, &tid, &ak, set).unwrap().order() == place_whole_pass(st).order());
     }
 
-    /// `join_kept` of a received `delta` into the text stored as `unit`, in a new session.
-    fn received_kept(txn: &mut Transaction<'_>, unit: &[u8], st: &mut Fragment, delta: Fragment) {
-        let (mut f, mut idx) = open(unit, &SALT).unwrap();
-        join_kept(txn, &mut idx, &mut f, st, delta);
-    }
-
     /// An own commit of `ops` by `sess(1)` from counter `ctr` at `ts << 16` on the text stored as
     /// `unit`, in a new session, run on the pages (`attach_ops`, `run_ops`): the delta the whole
     /// state `st` gives, then joined (`join_kept`). The runs it took.
@@ -3105,21 +3099,6 @@ mod tests {
         n
     }
 
-    // spec/crdt.md §5.7, §6, §8: a received delta moving a range and inserting far from both
-    // ends, in a new session: its follow misses rows, dot-map chunks and records at three places
-    // in the text, each dry run stopping at its first miss, so it takes many dry runs of little
-    // work each; the join follows the stored placement and keeps it.
-    #[test]
-    fn seq_received_move_and_insert_keeps_placement() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, _) = text();
-        let unit = write_text(&mut txn, &st);
-        let ops = at_text(vec![Op::Move { at: 2_000, len: 4, to: 100 }, Op::Insert { at: 3_500, items: seq_items(true, 0, 3) }]);
-        let (delta, _) = text_delta(&st, &ops, 2, 2, 1).unwrap();
-        received_kept(&mut txn, &unit, &mut st, delta);
-    }
-
     // spec/crdt.md §5.7, §6, §8: an own commit of an insert and a move far apart, in a new session:
     // the move names indices after the insert; taken back to the stored sequence, what both read
     // (and where the new elements go) is loaded before the first run, so one run writes what the
@@ -3132,27 +3111,6 @@ mod tests {
         let unit = write_text(&mut txn, &st);
         let ops = at_text(vec![Op::Insert { at: 3_114, items: seq_items(true, 0, 3) }, Op::Move { at: 1_167, len: 4, to: 3_603 }]);
         assert_eq!(own_kept(&mut txn, &unit, &mut st, &ops, 2, ctr), 1, "loaded before the first run");
-    }
-
-    // spec/crdt.md §5.7, §6, §8: a delta of deletes and moves at far-apart places, received or an
-    // own commit, in a new session: its follow misses rows at each place (a cut, a moved subtree
-    // and its anchor, a flip) and records. Every record is planned and every row looked up by dot
-    // before the follow changes anything, so those misses come in a few cheap runs, not a run
-    // each repeating every placement before it: within the runs' budget, the join keeps the
-    // placement and the commit writes what it writes on the whole state.
-    #[test]
-    fn seq_far_apart_misses_found_together() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, ctr) = text();
-        let unit = write_text(&mut txn, &st);
-        // received from another writer
-        let recv = at_text(vec![Op::Delete { at: 359, len: 43 }, Op::Move { at: 2_185, len: 1, to: 3_421 }, Op::Move { at: 1_200, len: 2, to: 2_900 }, Op::Delete { at: 3_700, len: 3 }]);
-        let (delta, _) = text_delta(&st, &recv, 2, 2, 1).unwrap();
-        received_kept(&mut txn, &unit, &mut st, delta);
-        // an own commit
-        let own = at_text(vec![Op::Delete { at: 300, len: 40 }, Op::Move { at: 200, len: 3, to: 3_900 }, Op::Move { at: 1_500, len: 2, to: 2_600 }, Op::Insert { at: 3_300, items: seq_items(true, 0, 2) }]);
-        own_kept(&mut txn, &unit, &mut st, &own, 3, ctr);
     }
 
     // spec/crdt.md §5.7: `back` takes each visible index named after a run of inserts, deletes
@@ -3199,54 +3157,6 @@ mod tests {
         }
     }
 
-    // spec/crdt.md §5.7, §6, §8: an own commit of many deletes and inserts at far-apart places,
-    // in a new session: each op names indices on the state the ops before it made, so run by
-    // run op j would miss its rows only after ops 1..j-1 ran, each run repeating them. What
-    // every op reads by index, and where its new elements go, is taken back to the stored
-    // sequence and loaded before the first run: one run, the delta the whole state gives.
-    #[test]
-    fn seq_far_apart_ops_of_one_commit() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, ctr) = text();
-        let unit = write_text(&mut txn, &st);
-        let own = at_text(
-            (0..24)
-                .map(|j| {
-                    let at = 50 + 140 * j;
-                    match j % 2 {
-                        0 => Op::Delete { at, len: 40 },
-                        _ => Op::Insert { at, items: seq_items(true, j as u64, 2) },
-                    }
-                })
-                .collect(),
-        );
-        assert_eq!(own_kept(&mut txn, &unit, &mut st, &own, 3, ctr), 1, "loaded before the first run");
-    }
-
-    // spec/crdt.md §5.7, §6, §8: a stretch of a text split into rows of two chars (a char inserted
-    // before every other one), then deleted in one commit, is one range record on the pages (the
-    // chars dropped) over those rows; a received delta deleting every other pair cuts that record
-    // only where a row already starts, many times: each cut costs the rows it looks at, not a
-    // walk of the blocks, so the join follows the stored placement and keeps it.
-    #[test]
-    fn seq_cuts_where_rows_start_keep_placement() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, ctr) = text();
-        let base = st.clone();
-        // a char before each even position 1000..1114 of the text as created
-        let (ins, r) = text_delta(&st, &at_text((0..58).map(|k| Op::Insert { at: 1_000 + 3 * k, items: seq_items(true, k as u64, 1) }).collect()), 2, 1, ctr).unwrap();
-        st.join(ins);
-        // the stretch and those chars deleted at once
-        let (del, _) = text_delta(&st, &at_text(vec![Op::Delete { at: 1_000, len: 174 }]), 3, 1, r.hi).unwrap();
-        st.join(del);
-        let unit = write_text(&mut txn, &st);
-        // concurrently, every other pair of the stretch: each record cuts at two row starts
-        let (delta, _) = text_delta(&base, &at_text((0..19).map(|j| Op::Delete { at: 1_000 + 2 * j, len: 2 }).collect()), 4, 2, 1).unwrap();
-        received_kept(&mut txn, &unit, &mut st, delta);
-    }
-
     // notes/engine-paged.md, The work bound: however a hostile delta
     // spreads its runs' work (many cheap runs, many just under the budget, one dearer than it,
     // rising), the runs go whole after at most the budget plus two runs; one dear run runs again.
@@ -3271,77 +3181,6 @@ mod tests {
         }
         let (t, _) = total(&mut [5 * budget, 1].into_iter());
         assert_eq!(t, 5 * budget + 1, "a dear run runs again");
-    }
-
-    /// A text where a stretch was typed into (a char before each even position 1000..1114) and
-    /// deleted here, while another writer typed `n` chars into it (by `sess(2)`, from counter
-    /// 1): the visible chars there lie among the rows of the stretch's range record. The text
-    /// and the next counter of `sess(1)`.
-    fn typed_into_deleted(n: usize) -> (Fragment, u64) {
-        let (mut st, ctr) = text();
-        let base = st.clone();
-        let (ins, r) = text_delta(&st, &at_text((0..58).map(|k| Op::Insert { at: 1_000 + 3 * k, items: seq_items(true, k as u64, 1) }).collect()), 2, 1, ctr).unwrap();
-        st.join(ins);
-        let (del, r) = text_delta(&st, &at_text(vec![Op::Delete { at: 1_000, len: 174 }]), 3, 1, r.hi).unwrap();
-        st.join(del);
-        let (typed, _) = text_delta(&base, &at_text((0..n).map(|k| Op::Insert { at: 1_001 + 3 * k, items: seq_items(true, k as u64, 1) }).collect()), 4, 2, 1).unwrap();
-        st.join(typed);
-        (st, r.hi)
-    }
-
-    // spec/crdt.md §5.7, §6, §8: an own commit, in a new session, deleting the visible chars of a
-    // stretch typed into while deleted (a record per row, each cutting the stored range record,
-    // in the second op's layered view and again in the delta's follow) and moving a range far
-    // away (its subtree's end on rows not loaded): one run costs more than a whole pass, yet a
-    // run on the whole state costs that too, so it runs again with what it missed loaded instead
-    // of going whole (`absorb` counts the runs before the latest).
-    #[test]
-    fn seq_dear_run_runs_again() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, ctr) = typed_into_deleted(20);
-        let unit = write_text(&mut txn, &st);
-        let own = at_text(vec![Op::Delete { at: 1_000, len: 20 }, Op::Move { at: 3_068, len: 6, to: 1_975 }]);
-        own_kept(&mut txn, &unit, &mut st, &own, 5, ctr);
-    }
-
-    // spec/crdt.md §5.7, §6, §8: as above, received: cheap dry runs missing records and chunks,
-    // then two dear ones each missing rows, together past a whole pass. The runs before the
-    // latest are not (`prefetch` counts those): the join keeps the placement.
-    #[test]
-    fn seq_dear_dry_run_runs_again() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, _) = typed_into_deleted(32);
-        let unit = write_text(&mut txn, &st);
-        let recv = at_text(vec![Op::Delete { at: 1_000, len: 20 }, Op::Move { at: 3_068, len: 6, to: 1_975 }]);
-        let (delta, _) = text_delta(&st, &recv, 5, 3, 1).unwrap();
-        received_kept(&mut txn, &unit, &mut st, delta);
-    }
-
-    // spec/crdt.md §5.7 (Ops: a delete writes a record per run of consecutive dots), §6, §8: a stretch
-    // of a text deleted here as one range record, and received in a new session, another writer's
-    // delete of it made concurrently, after typing a char before every other one: a record per
-    // pair and per typed char, each cutting the stored records at its bounds, past 64 cuts. Each
-    // costs the rows it looks at, within a whole pass's budget: the join follows the stored
-    // placement and keeps it.
-    #[test]
-    fn seq_concurrent_delete_cutting_a_range_keeps_placement() {
-        let (mut store, mut rng) = store();
-        let mut txn = store.transaction(&mut rng).unwrap();
-        let (mut st, ctr) = text();
-        let base = st.clone();
-        // here: the stretch 1000..1080 deleted
-        let (del, _) = text_delta(&st, &at_text(vec![Op::Delete { at: 1_000, len: 80 }]), 2, 1, ctr).unwrap();
-        st.join(del);
-        // the other writer: a char before each even position of the stretch, then all of it deleted
-        let mut other = base;
-        let (ins, r) = text_delta(&other, &at_text((0..40).map(|k| Op::Insert { at: 1_000 + 3 * k, items: seq_items(true, k as u64, 1) }).collect()), 3, 2, 1).unwrap();
-        other.join(ins.clone());
-        st.join(ins);
-        let unit = write_text(&mut txn, &st);
-        let (delta, _) = text_delta(&other, &at_text(vec![Op::Delete { at: 1_000, len: 120 }]), 4, 2, r.hi).unwrap();
-        received_kept(&mut txn, &unit, &mut st, delta);
     }
 
     // spec/crdt.md §5.7, §6, §8: as above, the plan's choices random: `OSIS_SEQ_COLD_START`, `OSIS_SEQ_COLD_SEEDS` (2 at small

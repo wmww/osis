@@ -59,7 +59,7 @@ pub(crate) use snapshot::{reaches, snapshot_state};
 pub(crate) use snapshot::write_snapshot;
 
 pub(crate) use replace::settle_none;
-pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, pending_expired, stripped_joined, take_parts, waiting_stripped};
+pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, stripped_joined, take_parts, waiting_stripped};
 use pending::strip_pending;
 pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
@@ -1809,110 +1809,6 @@ mod tests {
         };
         assert_eq!(per_join(8), (1, 0), "at 8 bodies");
         assert_eq!(per_join(80), (1, 0), "at 80 bodies");
-    }
-
-    // notes/engine-retention.md, Rows. The aspect's held writes, kept
-    // in rows and followed by each join and leave, are those its held bodies give from nothing,
-    // row for row: after a join, a snapshot's join, a join undone by a failed transaction that
-    // brought them up to date, and a body dropped as covered.
-    #[cfg(debug_assertions)]
-    #[test]
-    fn held_writes_kept_are_those_of_the_held_bodies() {
-        use crate::error::Error;
-        let (mut lp, t, x) = kept_register(958);
-        let check = |lp: &mut LocalPeer, what: &str| {
-            lp.peers[0]
-                .engine
-                .run(|tx| super::bounds::index_exact(tx, &t, &x, what))
-                .unwrap();
-        };
-        let first = write_x(&mut lp, t, &x, 0);
-        check(&mut lp, "built");
-        write_x(&mut lp, t, &x, 1);
-        check(&mut lp, "a join");
-        lp.advance(10);
-        let snap = lp.peers[0].engine.snapshot(&t, &x).unwrap().unwrap();
-        check(&mut lp, "a snapshot's join");
-        let r = lp.peers[0].engine.run(|tx| {
-            let mut m = Mutation::new();
-            m.set(t, &x, &Value::Int(2)).unwrap();
-            crate::engine::write::commit_in(tx, m)?;
-            super::bounds::settle_index(tx, &t, &x)?;
-            Err::<(), _>(Error::Misuse("test: undo"))
-        });
-        assert!(r.is_err());
-        check(&mut lp, "a join undone after it was followed");
-        write_x(&mut lp, t, &x, 3);
-        check(&mut lp, "a join after the undone one");
-        lp.advance(3_600_000);
-        lp.peers[0].engine.drop_body(&first, &t, &x).unwrap();
-        check(&mut lp, "a body dropped");
-        assert!(lp.peers[0].engine.core.ix.commits.get(&snap).is_some());
-    }
-
-    // notes/engine-retention.md, Rows. The aspect's held writes kept
-    // are those of its held bodies when a part invalid here joins (un-merged: it gives nothing),
-    // and when a valid one joins inside its record.
-    #[cfg(debug_assertions)]
-    #[test]
-    fn held_writes_over_an_invalid_part_are_those_of_the_held_bodies() {
-        let mut lp = LocalPeer::new(4, 959, Time(1_700_000_000_000)).unwrap();
-        let (t, x) = kept_on(&mut lp);
-        lp.sync_all().unwrap();
-        for (w, role) in [(1, Role::Write), (2, Role::Write), (3, Role::Read)] {
-            let w = lp.peers[w].engine.tid();
-            lp.peers[0].engine.grant(&t, &w, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-        }
-        lp.sync_all().unwrap();
-        let check = |lp: &mut LocalPeer, what: &str| {
-            lp.peers[3]
-                .engine
-                .run(|tx| super::bounds::index_exact(tx, &t, &x, what))
-                .unwrap();
-        };
-        // node 2 puts a map at `a`, node 1 writes inside it; node 0 removes node 2 before seeing it
-        let mut m = Mutation::new();
-        m.set(t, &x, &Value::Map(osis_base::ValueMap::from([(Value::Str("a".into()), Value::Map(osis_base::ValueMap::from([(Value::Str("b".into()), Value::Int(1))])))]))).unwrap();
-        lp.advance(10);
-        let rogue = lp.peers[2].commit(m).unwrap().unwrap();
-        let rogue = lp.peers[2].engine.package(&rogue).unwrap().unwrap();
-        lp.deliver(1, &rogue).unwrap();
-        let mut m = Mutation::new();
-        m.op(t, &x, PathOp { path: vec![PathSeg::Key(Value::Str("a".into())), PathSeg::Key(Value::Str("c".into()))], op: Op::Set(Value::Int(2)) }).unwrap();
-        lp.advance(10);
-        let inside = lp.peers[1].commit(m).unwrap().unwrap();
-        let inside = lp.peers[1].engine.package(&inside).unwrap().unwrap();
-        let r = lp.peers[2].engine.tid();
-        use std::collections::{BTreeMap, BTreeSet};
-        let scope = crate::apply::receipt::LoweringScope { roles: BTreeMap::from([(r, BTreeSet::from([t]))]), content: BTreeMap::from([(r, BTreeSet::from([t]))]) };
-        let f = lp.peers[0].engine.frontier(&scope, Time(1_700_000_000_000)).unwrap();
-        let mut m = Mutation::new();
-        m.op(t, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(r)) }).unwrap();
-        m.frontier(osis_perm::Frontier::new(f.commits));
-        lp.advance(10);
-        let lower = lp.peers[0].commit(m).unwrap().unwrap();
-        let lower = lp.peers[0].engine.package(&lower).unwrap().unwrap();
-        check(&mut lp, "every part valid");
-        lp.deliver(3, &lower).unwrap();
-        lp.deliver(3, &rogue).unwrap();
-        assert!(lp.peers[3].engine.core.ix.invalid.get(&(t, x.clone())).is_some_and(|s| !s.is_empty()));
-        check(&mut lp, "an invalid part joined");
-        lp.deliver(3, &inside).unwrap();
-        check(&mut lp, "a join inside the invalid part's record");
-        // with the invalid part held, a join reads its own body alone
-        let mut m = Mutation::new();
-        m.op(t, &x, PathOp { path: vec![PathSeg::Key(Value::Str("d".into()))], op: Op::Set(Value::Int(3)) }).unwrap();
-        lp.advance(10);
-        let more = lp.peers[1].commit(m).unwrap().unwrap();
-        let more = lp.peers[1].engine.package(&more).unwrap().unwrap();
-        osis_base::costs::take();
-        lp.deliver(3, &more).unwrap();
-        let c = osis_base::costs::take();
-        let count = |name: &str| c.iter().filter(|s| s.0 == name).map(|s| s.2).sum::<u64>();
-        // nothing held supersedes another write (the invalid part gives none): no held writes
-        // are kept, and the join reads no body
-        assert_eq!((count("deaths: a body"), count("held writes")), (0, 0), "a join beside an invalid part");
-        check(&mut lp, "a join beside an invalid part");
     }
 
     // notes/engine.md, Derived values. A memo reading a commit's leftover

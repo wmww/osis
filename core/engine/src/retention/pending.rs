@@ -80,7 +80,7 @@ fn strip_carried_waiting(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit:
     }
     leftover::put(tx, &a.tid, &a.ak, id, ai, &l)?;
     tx.core.touch();
-    // node-sync forgets the blobs holding it (`Engine::spent_copy`)
+    // node-sync drops the entries whose blobs hold it
     rewrite_stored(tx, id, |b| empty_slot(b, ai))?;
     Ok(())
 }
@@ -222,7 +222,7 @@ fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBl
         blob.parts.retain(|p| p.ai != ai);
     }
     tx.core.touch();
-    // node-sync forgets the blobs holding it (`Engine::spent_copy`)
+    // node-sync drops the entries whose blobs hold it
     rewrite_stored(tx, id, |b| if done { empty_slot(b, ai) } else { take_slot(b, ai) })?;
     Ok(())
 }

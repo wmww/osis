@@ -1380,39 +1380,6 @@ fn pending_part_awaiting_its_record_is_judged_with_it() {
     }
 }
 
-// spec/commits.md §4 (Unjudgeable), spec/history.md §12: an applied commit with a purged part, a part waiting for its
-// pages and a part on a thing whose record is away: a copy of it holds nothing the node needs (the
-// parts that wait are in its pending copy), so node-sync forgets it (`spent_copy`).
-#[test]
-fn copy_of_a_purged_part_beside_an_unjudgeable_one_is_spent() {
-    let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
-    let mut lp = net2();
-    let (t, h, q) = (new_shared(&mut lp, 0), new_shared(&mut lp, 0), new_shared(&mut lp, 0));
-    lp.sync(0, 1).unwrap();
-    let t2 = new_shared(&mut lp, 0);
-    lp.advance(5);
-    let mut m = Mutation::new();
-    m.set(t, &REG, &s("SECRET-C7d2")).unwrap();
-    m.set(h, &BIG, &Value::Map(map)).unwrap();
-    m.set(t2, &REG, &s("other")).unwrap();
-    let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-    assert!(!pk.blobs.is_empty(), "paged");
-    lp.advance(5);
-    let mut m = Mutation::new();
-    m.set(q, &REG, &s("q")).unwrap();
-    m.purge_commit(c, t, ak("t:reg.0"));
-    let p = lp.peers[0].commit(m).unwrap().unwrap();
-    let pp = lp.peers[0].engine.package(&p).unwrap().unwrap();
-    lp.deliver(1, &pp).unwrap();
-    lp.peers[1].receive(&pk.bytes, Vec::new()).unwrap();
-    let e = &mut lp.peers[1].engine;
-    assert!(e.commit_ids().contains(&c) && e.pending().iter().any(|x| x.0 == c), "applied, its paged part waiting");
-    let copy = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-    assert!(e.spent_copy(&c, &copy).unwrap(), "nothing of it needed");
-    assert!(!recoverable(&mut lp.peers[1], b"SECRET-C7d2"));
-}
-
 // spec/history.md §9 (A waiting part past its expiry: goes at T, counts as never received), spec/commits.md §4 (Judged again: the clock reaching its expiry): commit `c` overwrites `t`'s register, pending for its `ts`, its
 // expiry T past that `ts`. Past T, ticked at T or not, the node examines it again: the part went at
 // T, so the register reads its older value, as at a node that applied it before T (spec/crdt.md

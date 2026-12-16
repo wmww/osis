@@ -257,37 +257,6 @@ fn replacing_a_whole_position_holds_a_page_at_a_time() {
     }
 }
 
-/// Debug builds' undo check (`memo::Undoable`) at n entries of a paged map (`big_map`): the
-/// writes it noted in an edit, and in a transaction writing 10 rows then rolled back.
-fn undo_check(n: usize) -> [u64; 2] {
-    let (mut lp, t) = big_map(n, false);
-    let noted = osis_base::memo::undoable_writes_noted;
-    let n0 = noted();
-    edit_entry(&mut lp, t, n / 2, false, "x");
-    let n1 = noted();
-    let r = lp.peers[0].engine.run(|tx| {
-        for i in 0..10u8 {
-            tx.txn.put_local(&[b'u', i], b"x", osis_store::Shred::No)?;
-        }
-        Err::<(), _>(osis_engine::Error::BadInput("rolled back"))
-    });
-    assert!(r.is_err());
-    [n1 - n0, noted() - n1]
-}
-
-// Debug builds' check that an undone transaction left every container marked undoable as it was
-// (`memo::Undoable`) costs per key a transaction wrote, not per
-// key the store or an index holds: an edit of a paged map of n and 10n entries, and a rolled-back
-// transaction writing 10 rows (each row noted, and its family's table whole).
-#[cfg(debug_assertions)]
-#[test]
-fn the_undo_check_costs_what_was_written() {
-    let (small, big) = (undo_check(100), undo_check(1000));
-    flat("edit: undoable writes noted", small[0], big[0]);
-    flat("rolled back: undoable writes noted", small[1], big[1]);
-    assert!((10..=30).contains(&small[1]), "10 rows written: {} noted", small[1]);
-}
-
 /// A covered drop at n entries of a paged map (`big_map`): two one-entry edits (one replacing the
 /// other's write, one live), a snapshot covering both, then each dropped as covered: (bytes
 /// handed to the store, pages written) per drop. Not the backend's bytes: every write also seals
@@ -1479,7 +1448,6 @@ fn kept_overwrite_dates_what_it_replaces() {
     assert_eq!((a.n("replaced at"), b.n("replaced at")), (2, 2), "two bodies dated");
     all_flat("an overwrite of a kept register", &a, &b);
 }
-
 
 /// one before, and a snapshot over them (a chat turned disappearing): peer 1 given the commits
 /// newest first and the snapshot before them. The work of peer 0's tick as the first expiring
