@@ -93,7 +93,7 @@ fn a_blob_of_deltas_ending_apart_is_refused() {
         let s = e.seal(&b, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
         osis_commit::Envelope::decode(&osis_blob::open(&s.blob, &s.key).unwrap().1).unwrap()
     });
-    let [never, soon] = <[_; 2]>::try_from(opened.collect::<Vec<_>>()).ok().expect("a blob per end");
+    let Ok([never, soon]) = <[_; 2]>::try_from(opened.collect::<Vec<_>>()) else { panic!("a blob per end") };
     let mut both = never.clone();
     both.sections.extend(soon.sections.clone());
     both.sections.sort_by(|a, b| a.ais.cmp(&b.ais));
