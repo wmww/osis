@@ -358,7 +358,7 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     }
 }
 
-// spec/sync-opens.md §6 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S in a blind store ends the
+// spec/sync-opens.md §5 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S in a blind store ends the
 // readers' opens by the old sync key, and each reader opens S again by the new one: both sides
 // rejoin from where they stopped, so what a reader and the store send each other per head move
 // does not grow with the n entries of S (no listing from the start either way), at n and 10n.
@@ -939,7 +939,7 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "forked");
 }
 
-// Its retained copy arm (spec/keys.md §16 Retain: the user may erase a copy at any time,
+// Its retained copy arm (spec/keys.md §13 Retain: the user may erase a copy at any time,
 // with what is kept only through it): node 0 removes node 1's account from thing 0 saying
 // retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
 // fresh world's.
@@ -1032,7 +1032,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
 // logging a record blob of the same records every round leave a store holding S as many
 // entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
 // thing 0, node 1 keeps it in a blind store and follows S, its thing unit (a kept unit carries no records:
-// spec/sync-judgement.md §2 Copies); each round every writer seals a record blob
+// spec/sync-judgement.md §2 Certificate); each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
 #[test]
@@ -1067,7 +1067,7 @@ fn record_blobs_at_a_store_stay_flat() {
 
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
-/// (spec/sync-judgement.md §2 Public key record). (bytes every other node sent it, distinct blobs fetched, fetches.)
+/// (spec/sync-judgement.md §2 Logs). (bytes every other node sent it, distinct blobs fetched, fetches.)
 fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     let mut w = world_of(0, 3, 3);
     let mut steps = Vec::new();
@@ -1095,7 +1095,7 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
 }
 
-// spec/sync-judgement.md §2 (Copies: one blob per distinct excerpt), spec/sync-judgement.md §2 (Public key
+// spec/sync-judgement.md §2 (Certificate: one blob per distinct excerpt), spec/sync-judgement.md §2 (Public key
 // record): a reader of
 // k things another account holds a role on fetches that account's public key record once, not
 // once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without

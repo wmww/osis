@@ -50,7 +50,7 @@ fn a_link_text_never_moves_another_things_unit() {
     w.write(1, |e| e.follow_link(&as_k)).unwrap();
     w.write(1, |_| ());
     assert_eq!(w.store(1).syncs(), set, "a held thing named as K syncs as before, and the link's is nobody's here");
-    w.write(1, |e| e.unfollow_link(&t));
+    w.write(1, |e| e.unfollow_link(&t)).unwrap();
     assert_eq!(w.store(1).syncs(), set, "the sync set is as before");
 }
 
@@ -473,7 +473,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
     assert!(w.engine(1).roster(&links[1].k).contains_key(&osis_base::Actor::Thing(a0)), "node 0's join held at node 1");
 }
 
-// spec/sync-judgement.md §2 (Public key record: a holder's keys go under the unit of each thing
+// spec/sync-judgement.md §2 (Logs: a holder's keys go under the unit of each thing
 // it holds a role on, its mint admin's by the record grant), spec/links.md §2 Redeem: node 1 redeems node 0's link to
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
@@ -609,7 +609,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     (w, (link, a1, a2))
 }
 
-// spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §15 (No secret taken back): the
+// spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §12 (Lost): the
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only

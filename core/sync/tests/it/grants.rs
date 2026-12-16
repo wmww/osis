@@ -186,19 +186,6 @@ fn a_reader_granted_again_reads_again() {
     }
 }
 
-/// Node 0 makes T and grants node 1's account read on it, telling it or not; run.
-fn granted_told(tell: bool) -> (World, Tid) {
-    let mut w = contacts();
-    let t = make(&mut w, 0, "hi");
-    let bob = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant(&t, &bob, &grant(Role::Read))).unwrap();
-    if tell {
-        w.tell(0, t, bob);
-    }
-    w.run();
-    (w, t)
-}
-
 // spec/sync-opens.md §4 Wanted: a grant needs no telling: Bob, holding T by a strong, wants it, and Alice's
 // node names it to him by his role.
 #[test]

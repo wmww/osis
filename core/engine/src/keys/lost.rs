@@ -108,10 +108,9 @@ impl State {
         let mut ways: BTreeMap<Tid, BTreeMap<Actor, Way>> = BTreeMap::new();
         let mut go: Vec<Tid> = of.iter().copied().collect();
         while let Some(a) = go.pop() {
-            if !ways.contains_key(&a) {
-                let to = self.ways(&a);
+            if let std::collections::btree_map::Entry::Vacant(e) = ways.entry(a) {
+                let to = e.insert(self.ways(&a));
                 go.extend(to.keys().filter_map(Actor::thing).filter(|m| self.ix.kept.contains_key(m) || self.loss(m).is_some()));
-                ways.insert(a, to);
             }
         }
         let read_then = |m: &Actor, end: Option<Point>| {

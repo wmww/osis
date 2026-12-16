@@ -83,7 +83,7 @@ pub(crate) fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_
 /// The node a history write is made by.
 fn writer(s: &Step) -> Option<usize> {
     match s {
-        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) | Step::Redeem(i, _) => Some(*i),
+        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) => Some(*i),
         _ => None,
     }
 }
@@ -126,7 +126,6 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Unstrong(_, from, k) => strong(w, i, *from, *k, false),
         Step::Pair(_) => Ok(format!("node {}", w.pair(i))),
         Step::Unpair(_, j) => unpair(w, i, *j),
-        Step::Redeem(_, k) => redeem(w, i, *k),
         _ => return String::new(),
     };
     r.unwrap_or_else(|e| format!("refused: {e}"))

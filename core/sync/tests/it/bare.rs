@@ -1,5 +1,4 @@
-//! Nothing is answered to a bare name (spec/sync-opens.md §4 What a request is answered,
-//! spec/sync-opens.md What a peer learns): a peer that knows only a thing's tid, proving nothing, learns from a
+//! Nothing is answered to a bare name (spec/sync-opens.md §3): a peer that knows only a thing's tid, proving nothing, learns from a
 //! node holding the thing nothing a random tid would not tell it: not whether the node holds it,
 //! nor any of its activity.
 
@@ -113,7 +112,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
         .collect()
 }
 
-// spec/sync-opens.md §4 (What a request is answered), spec/sync-opens.md What a peer learns: a peer proving
+// spec/sync-opens.md §3: a peer proving
 // nothing that knows T's tid asks a reader of T and a node keeping T in a blind store for a
 // Delete, a Fetch, a Want and a Pull joining T: every answer is the one a
 // random tid gets, also once the public holds a role on T.

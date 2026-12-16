@@ -5,15 +5,9 @@ use crate::harness::World;
 use osis_base::{Role, Value};
 use osis_engine::sync::Holding;
 
-// spec/sync-store.md §6 (A store moves), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync
-// ID S unread and node 2 reads it. Node 0 removes node 1's account while cut off from node 1, so
-// only node 2, learning the removal from node 0, can tell node 1: it serves node 1 the removal's
-// role commits, and node 1 drops its copy.
-//
-// spec/sync-status.md §1 (the sources of S: peers with S open on a connection up now): node 2
-// ends S toward node 1 and closes it once node 1 reports reaching its end (a close opens makes on
-// a report, not on a message): at quiet neither node counts the other a source of S on a
-// connection where S is no member (`World::run` checks every node).
+// spec/sync-opens.md §6 Telling, Passing it on: node 1 keeps t in a blind store and node 2 reads it. Node 0 removes
+// node 1's account while cut off from it, so only node 2, learning the removal from node 0, can tell it: node 1
+// drops its copy. At quiet neither counts the other a source of t on a connection that shares it no more.
 #[test]
 fn a_reader_moves_a_removed_store_past_its_keys() {
     use crate::harness::Step::*;
@@ -33,12 +27,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
     }
 }
 
-// spec/sync-opens.md §4 (Admissible: a reader shows the sync proof of each distinct sync key on
-// its path), spec/sync-store.md §6 (Test; A store moves): node 1 keeps t's unit S in a blind store, fetched from node 0 alone, and node 2 reads
-// it. Node 0 removes node 1 while cut off from it; node 2, learning the removal, has never shown
-// node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
-// showing every recorded step lets node 1's Hit on its step open S there to be moved past its
-// keys.
+// spec/sync-opens.md §6 Telling: as above, node 2 never having met node 1 before the removal.
 #[test]
 fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     use crate::harness::Step::*;
@@ -59,10 +48,8 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-// spec/sync-store.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
-// reader source there; node 1 then keeps S in a blind store at the lowering's step and cannot read the
-// removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S outdated at node
-// 0, which serves it the steps past its keys, and node 1 drops its copy.
+// spec/sync-opens.md §6 Telling: node 0 lowers node 1 from write to sync and removes it at once, while node 1 is
+// still a reader source there: node 1 drops its copy.
 #[test]
 fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     use crate::harness::Step::*;
@@ -76,9 +63,8 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-// spec/sync-opens.md §4 (One open rule), §6, spec/sync-judgement.md §6 (Stops): node 1 keeps t
-// unread and is removed; node 0 writes t after: node 1's store takes no entry of that write and
-// node 1 holds no key.
+// spec/sync-opens.md §3 Roles: node 1 keeps t in a blind store and is removed; node 0 writes t after: node 1's store
+// takes no entry of that write, and node 1 holds no key.
 #[test]
 fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     use crate::harness::Step::*;
@@ -311,7 +297,7 @@ fn a_pending_copy_kept_by_a_showing_goes_with_it_across_a_restart() {
 // spec/commits.md §4 (Pending storage): a showing carries a pending copy only from a source
 // serving its unit whole. Node 1 reads t and keeps node 0's write from a day ahead, its entry
 // gone after a pass, by node 0's showing alone; node 0 then removes it and serves it t outdated,
-// its deletions untold (spec/sync-streams.md §4 Outdated members): the copy goes (else kept for
+// its deletions untold (spec/sync-opens.md §6): the copy goes (else kept for
 // good: world seed 839452309669).
 #[test]
 fn a_pending_copy_kept_by_a_showing_goes_once_its_source_serves_it_outdated() {

@@ -124,7 +124,7 @@ fn a_member_that_is_behind_catches_up() {
     check(&mut w);
 }
 
-// spec/sync-store.md §3 (Stores serve every side): two admins remove each other while a blind store stands
+// spec/sync-store.md §3: two admins remove each other while a blind store stands
 // between; each reads on what its own side writes, by the store, and neither what the other writes since.
 #[test]
 fn a_fork_with_a_blind_store_goes_on_at_each_side() {

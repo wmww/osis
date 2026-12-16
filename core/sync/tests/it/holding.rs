@@ -220,13 +220,10 @@ fn a_key_change_keeps_a_sync_only_holder() {
     assert!(w.store(1).entries(&s).unwrap().len() > before, "the store takes what came after");
 }
 
-// spec/keys.md §15 (Lost access: what was read goes), spec/keys.md §7 (a reader tries each
-// live entry of a history key): Bob reads T across Carol's removal from it (a rotation whose
-// history box lists what the new epoch supersedes and who departed); Alice lowers him to sync.
-// He keeps T's sync secrets, and what he holds of their history is what a fresh load of his
-// store reads.
+// spec/keys.md §12 Lost: Bob reads T across Carol's removal from it; Alice lowers him to sync. He keeps T in a blind
+// store, and what he holds is what a fresh load of his store reads.
 #[test]
-fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them() {
+fn a_reader_lowered_to_sync_holds_what_a_load_reads() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
     w.expect_lost(1);
     let t = make(&mut w, 0, None, "hi");
@@ -283,7 +280,7 @@ fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, Tid) {
 }
 
 /// Alice's T0 and T1, their epochs derived (minted with admin T0 when `of_t0`, else with her account), T0 -> T1; Bob
-/// granted read on T1 and holding it; T1 granted read on T0, its first grant (T0 given random epochs).
+/// granted read on T1 and holding it; T1 granted read on T0, its first grant.
 fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
     let mut w = contacts();
     let (t0, t1, bob) = t0_holding_t1(&mut w, of_t0);
@@ -306,8 +303,8 @@ fn a_reader_of_a_thing_reads_what_it_is_granted() {
     assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Read));
 }
 
-// spec/keys.md §15 (Lost access), spec/sync-set.md §3 (Lowering from read to sync): Alice
-// mints T1 with admin T0 and grants Bob write on T1 (T1 given random epochs); she then lowers T0's record grant
+// spec/keys.md §12 (Lost), spec/sync-set.md §3 (Lowering from read to sync): Alice
+// mints T1 with admin T0 and grants Bob write on T1; she then lowers T0's record grant
 // on T1 to sync, her only path to a role on T1. She loses read access to T1: she reads none of
 // it and keeps it in a blind store by the sync secret T0's sync role gives; Bob still reads it.
 #[test]
@@ -327,7 +324,7 @@ fn lowering_the_only_path_to_sync_keeps_the_thing_in_a_blind_store() {
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps it in a blind store at sync");
 }
 
-// spec/sync-judgement.md §6 (Read and unread move), spec/sync.md §3 (Held sync secrets): Alice,
+// spec/sync-judgement.md §6 (Lowered to sync): Alice,
 // T1's only reader, grants Bob read on it and lowers T0's record grant on T1 to sync. She keeps
 // T1 unread by the sync secret held from her own reading, its store kept: Bob, holding it only
 // then, reads T1 from it.
@@ -347,7 +344,7 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob holds it later and reads");
 }
 
-// spec/keys.md §15 (Own self-removal: a node that lost read through its own self-removal
+// spec/keys.md §12 (By its own self-removal: a node that lost read through its own self-removal
 // drops once the commit is out): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
 // She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's
 // secrets and store until Bob holds the removal, so Bob's roster loses T0 as the reference's.
@@ -367,7 +364,7 @@ fn a_self_removal_of_the_only_path_reaches_the_reader() {
     assert_eq!(roster, vec![bob.into()], "Bob holds the removal");
 }
 
-// spec/sync-set.md §3 (Release; Stopping), spec/keys.md §15 (Own self-removal): as above,
+// spec/sync-set.md §3 (Release; Stopping), spec/keys.md §12 (By its own self-removal): as above,
 // but Alice removes the record grant while cut off from Bob, so T1's unit has no source: she still
 // keeps syncing it until Bob, back, holds the removal.
 #[test]
@@ -390,7 +387,7 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
     assert_eq!(roster, vec![bob.into()], "Bob holds the removal");
 }
 
-// spec/keys.md §15 (Lost access; No secret taken back): Bob mints T1 with admin T0 and grants
+// spec/keys.md §12 (Lost): Bob mints T1 with admin T0 and grants
 // Alice read on T0, so she reads T1 through T0. Cut off from his sibling, one of Bob's nodes
 // removes her from T0 while the other grants her sync on T1, still boxing her T1's read secret;
 // Alice holds T1. Her role there shows only sync, so she keeps T1 in a blind store and reads none of it.
@@ -423,10 +420,10 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
     t2
 }
 
-// spec/keys.md §15 (Lost access: a node drops every local unit it can no longer read),
+// spec/keys.md §12 (Lost: a node drops every local unit it can no longer read),
 // spec/sync.md §3: Bob's node 2 mints T0 and grants Alice read; his node 1 mints T1 with admin T0;
 // Alice holds both. Node 1 removes Alice from T0 while node 2, not yet knowing, grants her sync
-// on T1 (T1 given random epochs). Alice holds only sync on T1 and nothing on T0: she reads neither.
+// on T1. Alice holds only sync on T1 and nothing on T0: she reads neither.
 #[test]
 fn a_reader_removed_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
     let mut w = siblings();
@@ -642,8 +639,7 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
 // §15 (Own self-removal: the derived epochs a self-removal of the record grant lapses stay current
 // at its author until it is out), spec/sync-set.md §3 (To be waited for: a peer with no role on
 // T2 is none for that self-removal): Bob's node 1 makes T0 and grants Alice read on it; his node 2
-// mints T2 with admin T0 (its value sealed under T0's epochs), grants Alice sync on T2 (T2 given
-// random epochs) and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
+// mints T2 with admin T0 (its value sealed under T0's epochs), grants Alice sync on T2 and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
 // its mint admin account's nodes included, and every entry under T0's unit filed again after the
 // loss by a writer of T0 (who holds them all) gives none of T2's content back.
 #[test]
@@ -669,12 +665,9 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
     }
 }
 
-// spec/sync-set.md §2 (Stubs: a record naming the unit's thing its mint admin brings the stub),
-// spec/sync-set.md §2 (Stub: the record grant's writes): Bob's node 1 makes T0 and grants Alice
-// read on it; his node 2 mints T2 with admin T0, grants Alice sync on T2, untold (T2 given
-// random epochs), and removes T0's record grant (`to` None) or lowers it to sync. Only once that
-// settled does Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's
-// carrying T2's stub with the record grant's writes. She reads T0, and none of T2.
+// spec/permissions.md §1.3, spec/sync-set.md §2: Bob's node 1 makes T0 and grants Alice read on it; his node 2
+// mints T2 with admin T0, grants Alice sync on T2, untold, and removes T0's record grant (`to` None) or lowers it to
+// sync. Only then does Alice hold T0, whose unit carries T2's minting: she reads T0, and none of T2.
 fn later_reader_reads_nothing(to: Option<Role>) {
     let mut w = siblings();
     for i in 0..3 {
@@ -732,7 +725,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("t".into())), "Alice reads T");
 }
 
-// spec/keys.md §15 (Lost access), spec/sync-set.md §2 (T's keys open): Bob makes T0 and grants Alice read on it; his node 2 mints T2 with admin T0, grants his account
+// spec/keys.md §12 (Lost), spec/sync-set.md §2 (T's keys open): Bob makes T0 and grants Alice read on it; his node 2 mints T2 with admin T0, grants his account
 // admin on T2 and removes T0's record grant. Alice, reading T2 only through T0, reads it no more,
 // whatever T0's unit still carries (Bob's node 2 files its entries again). Bob grants T0 read on
 // T2 again: she reads T2 again, and only then.
@@ -756,7 +749,7 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
 }
 
 /// Bob's node 1 makes T0 and grants Alice read on it; Alice holds T0. Node 1 mints T1 with admin T0
-/// (given random epochs by a grant of Bob's admin when `key1`), then T2 with admin T1, given them so. Each record grant
+/// (with a key of its own by a grant of Bob's admin when `key1`), then T2 with admin T1. Each record grant
 /// stands: (world, T0, T1, T2). Built once per process per `key1` (`fixture_with`).
 fn record_chain_of_three(key1: bool) -> (World, Tid, Tid, Tid) {
     let (w, (t0, t1, t2)) = fixture_with(&format!("holding record chain {key1}"), || record_chain_built(key1));
@@ -796,7 +789,7 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants() {
     }
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/keys.md §15 (Lost access): as above, T1's epochs random; Bob
+// spec/sync-set.md §2 (T's keys open), spec/keys.md §12 (Lost): as above, T1's epochs random; Bob
 // lowers T1's record grant on T2 to sync, or removes it (Alice then holds no secret of T2 by any
 // box: she read it by derivation alone). T0 reads T2 by no chain: Alice reads T2 no more and holds
 // none of its content, whatever T0's and T1's units carry (node 2 files them again), while
@@ -822,7 +815,7 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
 }
 
 // spec/sync-set.md §3 (Lowering from read to sync is no release: S becomes kept in a blind store with its
-// store), spec/keys.md §15 (Lost access): Bob reads T; lowered to sync he reads nothing and
+// store), spec/keys.md §12 (Lost): Bob reads T; lowered to sync he reads nothing and
 // keeps T in a blind store, holding none of its content, and so across a restart.
 #[test]
 fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
@@ -847,7 +840,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     assert_eq!(value(&mut w, 1, &t), None);
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/keys.md §15 (Lost access): Alice reads T0;
+// spec/sync-set.md §2 (T's keys open), spec/keys.md §12 (Lost): Alice reads T0;
 // Bob's T2, minted with admin T0, has random epochs and Alice granted sync on T2 directly, holding it from her root too.
 // She reads T2 through T0. Bob removes T0's record grant: she keeps T2 in a blind store by her own sync
 // grant and holds none of its content.
@@ -872,8 +865,7 @@ fn a_thing_read_through_one_unit_and_kept_in_a_blind_store_directly() {
 }
 
 // spec/sync-judgement.md §1 (Sealed sections), §3 (must-hold): Alice reads T0; Bob's node 2 mints
-// T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 given
-// random epochs) and she holds it: she reads T2's minting value, and holds every part her siblings
+// T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 and she holds it: she reads T2's minting value, and holds every part her siblings
 // judge must-hold.
 #[test]
 fn a_grantee_reads_the_minting_value_of_a_thing_given_random_epochs() {
@@ -904,7 +896,7 @@ fn one_removed_by_one_way_reads_on_by_another() {
     }
 }
 
-// spec/keys.md §16 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
+// spec/keys.md §13 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
 // his own, the grant with key access) and Alice read on T1 only; she holds both. Bob removes her from T1
 // saying retain: she keeps a copy of T1, and of T0 by T1's live grant.
 #[test]
@@ -968,7 +960,7 @@ fn a_reader_takes_a_concurrent_first_grant_through_a_rotation() {
     a_reader_takes_a_concurrent_first_grant(true);
 }
 
-// spec/keys.md §16 (Retain: an ended way by a grant with key access just before its removal
+// spec/keys.md §13 (Retain: an ended way by a grant with key access just before its removal
 // keeps): Bob grants T1 read on T0 (both his own, the grant with key access) and Alice read on T1 only; she
 // holds both. Bob removes T1's grant saying retain: she keeps a copy of T0 and still reads T1.
 #[test]
@@ -984,7 +976,7 @@ fn an_ended_keyed_grant_keeps_a_copy() {
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
-// spec/keys.md §16 (Retain: a direct grant ended saying retain keeps a read-only copy that
+// spec/keys.md §13 (Retain: a direct grant ended saying retain keeps a read-only copy that
 // reads as before): Bob grants Alice read on T, which she holds; Bob removes her saying retain. She
 // keeps a copy of T and reads its value (chat's kick: the kicked keeps the messages).
 #[test]
@@ -1003,7 +995,7 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads");
 }
 
-// spec/permissions.md §2.2 (`retain`: an `until` passing saying retain), spec/keys.md §16 (Retain), spec/sync-set.md
+// spec/permissions.md §2.2 (`retain`: an `until` passing saying retain), spec/keys.md §13 (Retain), spec/sync-set.md
 // §3 (Release: a retained copy is excepted): Bob grants Alice read on T until a time, saying
 // retain; she holds T. The `until` passes while the two are cut off, so the release waits on no
 // pass and the timed loss's drop on hearing T's unit out: she keeps a copy of T that reads at
@@ -1029,7 +1021,7 @@ fn an_until_passing_saying_retain_keeps_a_copy_that_reads() {
 }
 
 // spec/sync-set.md §3 (Release: the node's own writes are served in the pass in flight before
-// it drops), spec/keys.md §15 (When it learns it: a node syncing a unit of the thing keeps syncing it,
+// it drops), spec/keys.md §12 (Lost: a node syncing a unit of the thing keeps syncing it,
 // until a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
 // strong before syncing. Her write reaches Bob before she lets T go.
 #[test]
@@ -1056,15 +1048,11 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("alice".into())), "Bob holds Alice's write");
 }
 
-// spec/sync-deposits.md §1 (opens a deposit it takes): Bob's node 1 reads T, which Alice let him
-// grant read on, and grants his profile read there, by deposit (he does not write T). Its sibling,
-// node 2, also reads T and declares it keeps T in a blind store, so node 1 offers it the Deposit item; Alice
-// promotes the deposit in place. Node 2 holds the blob's bytes from the deposit, so the stamp
-// fetches nothing: it reads the grant only because it opened the deposit it took.
+// spec/permissions.md §2.2 (may grant): Bob reads T, which Alice let him grant read on, and grants his profile
+// read there though he does not write T: his own node, Alice's and his sibling all read the grant.
 #[test]
-fn a_reader_opens_a_deposit_it_takes() {
+fn one_who_may_grant_and_not_write_grants() {
     let mut w = siblings();
-    w.lie(2, Some(crate::harness::lies::Lie::Declare(osis_proto::SourceClass::Store)));
     let t = make(&mut w, 0, None, "hi");
     let bob = w.node(1).account.unwrap();
     let profile = w.node(1).profile.unwrap();
@@ -1102,12 +1090,8 @@ fn a_thing_read_through_an_actor_not_held_is_read_once_it_is() {
     assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice holds T0 and reads T1");
 }
 
-// spec/crypto.md §4 (Who wraps under what: a certificate blob goes as a commit giving the newest
-// read epoch does), spec/sync-opens.md §6 (outdated: a removed holder is served its removal): Bob's node 1
-// mints T0 and grants Alice read; his node 2, whose record Alice lacks, removes her. She judges the
-// removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
-// Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
-// rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs whose certificate epoch is hers).
+// spec/sync-opens.md §6 Telling: Bob's node 1 mints T0 and grants Alice read; his node 2, whose record Alice lacks,
+// removes her. She judges the removal from what she is told, and reads T0 no more.
 #[test]
 fn a_reader_judges_its_removal_by_a_author_new_to_it() {
     let mut w = siblings();
@@ -1164,10 +1148,8 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps T1 in a blind store");
 }
 
-// spec/crypto.md §4 (Who wraps under what), spec/sync-opens.md §6 (outdated: a removed holder is
-// served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
-// 2 (an author new to her) removes her and node 1 then removes K. Back, she judges her removal:
-// its evidence opens under an epoch she holds though another rotation followed it.
+// spec/sync-opens.md §6 Telling: as above, Alice away meanwhile, and node 1 removing K after. Back, she judges her
+// removal though another rotation followed it.
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation() {
     let mut w = siblings();
@@ -1193,7 +1175,7 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation() {
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
 
-// spec/sync-set.md §3 (Release), spec/keys.md §15 (Lost
+// spec/sync-set.md §3 (Release), spec/keys.md §12 (Lost
 // access: a loss by an `until` alone): Alice lets T go, Bob holding it; until its release T is
 // no loss by time at her node (`lost_timed`), so no drop for one, which would keep a copy of
 // what she let go, races the release. Failed when only the release asked whether the role ended:

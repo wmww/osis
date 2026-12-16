@@ -40,13 +40,6 @@ pub const RULE_CAP: u64 = 2_000;
 /// storm in one hangs the test instead of failing it in seconds.
 pub const WIDE_CAP: u64 = 10_000;
 
-/// Deliveries one `run` of a wide hand world may make before it panics as a storm: over 3x the
-/// most one run made in any history it was set from (4,455, a lossy three-account history; a
-/// history's median run 10). A run is bounded in time by its horizon, so what is paced by time (redials toward an
-/// unreachable peer) stays under it, however many runs a history has. At 0 every history storms;
-/// at infinity a livelock runs until the seed timeout (600 CPU-s) instead of failing in seconds.
-pub const STORM_CAP: u64 = 15_000;
-
 /// Own commits the nodes of a world may write in one `run` with its clock standing (no wake
 /// fired between them) before it panics as a storm: duties undoing each other, writing without
 /// end. Such a loop grows what every later delivery reads, so it passed the seed timeout (600
@@ -802,7 +795,7 @@ impl World {
             }
         }
         let done = self.write(i, |e| {
-            // only an actor is granted a role (spec/permissions.md §2.5): made one where node `i` may
+            // only an actor is granted a role (spec/permissions.md §1.1): made one where node `i` may
             if holder != Tid::PUBLIC && e.role_on(&holder) >= Some(osis_base::Role::Write) {
                 e.set_actor(&holder, true)?;
             }
@@ -1047,10 +1040,6 @@ impl World {
             self.deliver(i, Input::Wrote);
         }
         t
-    }
-
-    pub fn status(&self, i: usize) -> std::collections::BTreeMap<Unit, osis_sync::status::SyncStatus> {
-        self.node(i).node.status()
     }
 
     /// Node `i`'s address: its dialable key and what its `peer://` URL lists.
@@ -1684,11 +1673,6 @@ pub fn bare_pair() -> World {
     })
 }
 
-/// Store caps of these policy entries, the rest default.
-pub fn caps(policy: &[(&str, u64)]) -> osis_engine::sync::Caps {
-    osis_engine::sync::Caps { policy: policy.iter().map(|(k, v)| (k.to_string(), *v)).collect(), ..Default::default() }
-}
-
 /// One step of a scripted run (`play`; `use crate::harness::script::*` brings every name a step uses).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -1704,8 +1688,6 @@ pub enum Step {
     PowerOn(usize),
     /// The network's faults from now on.
     Lossy(Loss),
-    /// A node's device does this at its n-th durable write from now.
-    Disk(usize, u64, DiskFault),
     /// The differential's writes (`history`), each by node i: mints a thing with its account as admin
     /// (`New`) or with thing k as admin (`NewIn`), a value written, held by a strong from where it
     /// was made; writes thing k; gives a holder a role on thing k (`Give`: nothing more);
@@ -1726,9 +1708,6 @@ pub enum Step {
     Unstrong(usize, Option<usize>, usize),
     Pair(usize),
     Unpair(usize, usize),
-    /// Node i redeems a locator of thing k for its account (`Node::redeem`), the link made at
-    /// an online node where the public reads it, preferably the node that minted the thing.
-    Redeem(usize, usize),
 }
 
 /// Every name a script uses.
@@ -1755,8 +1734,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::PowerOff(i) => w.power_off(*i),
         Step::PowerOn(i) => w.power_on(*i),
         Step::Lossy(l) => w.net.loss = *l,
-        Step::Disk(i, n, f) => w.disk_fault(*i, *n, *f),
-        Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) | Step::Redeem(..) => return history::step(w, s),
+        Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) => return history::step(w, s),
     }
     String::new()
 }
