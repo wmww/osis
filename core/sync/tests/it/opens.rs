@@ -594,6 +594,7 @@ fn through_an_actor(sides: &[&[u8]], held: &[u8]) -> Nodes {
     w
 }
 
+// promise: own-proof-opens
 // §2 Key proof, over every key current on one side: whoever opens them all is served what the actor reads; one
 // key of two, or a key no longer current, is out of date
 #[test]
@@ -614,6 +615,7 @@ fn a_challenge_is_met_by_every_current_key_of_one_side() {
     }
 }
 
+// promise: own-proof-opens
 // §2: an answer made of fewer secrets than the set has, or for another set, shows nothing, whatever index it
 // names: the verifier's own check, whoever answers
 #[test]
@@ -711,6 +713,7 @@ fn keys_that_move_under_a_challenge_are_asked_again() {
     assert_eq!(w.both(0, 1), []);
 }
 
+// promise: own-proof-opens
 // §5: a record's shared set is served to nobody before this connection's proofs give it: what a peer no longer
 // proves is shared at no moment of the next connection, and what it proves is taken back at none
 #[test]

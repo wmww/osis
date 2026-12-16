@@ -34,7 +34,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
 - [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, backdated-rewrite-takes-an-epoch, dial-candidates, claim-page-owner-overwritten, resource-limits, freed-row-held-by-foreign-entry.
-- [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader; and whoever holds the deposit key can fill the deposit budget or deposit junk, so others wait for a writer (rules: spec/sync-deposits.md; waits-on-a-designated-node).
+- [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader.
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds; one that misbehaves is untested end to end (sync-tests-owed).
 - [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-removed-write, removed-key-writes-show-far.
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
@@ -76,11 +76,11 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [holding-deletes-nothing] **Holding a thing never lets a party delete its entries at a node**: holds, but a current writer can, until its lowering reaches the store, and cert-blob-hostile-delete (rules: spec/sync-store.md).
 - [transport-blind] **Nothing above the transport depends on how a peer is reached**: holds.
 - [body-leaves-for-a-reason] **A body leaves a reader's store only for a reason every holder sees after one exchange** (spec/sync-judgement.md): holds except covered-drop-final.
-- [deposits-only] **A deposit is the one way a non-writer adds an entry** (spec/sync-deposits.md): holds.
+- [only-writers-add] **Only a writer adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds.
 - [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, perm-eval-cost, local-engine-calls-without-set-aside, stall-rule-reads-one-connection; and a message's work grows with the peer's filter (rule: spec/sync-opens.md). No total bound is promised (resource-limits).
-- [store-verifies] **A store takes only what verifies under its own head** (spec/sync-store.md): holds.
+- [store-verifies] **A store takes only what verifies, by the roster it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.
-- [own-proof-opens] **Each side opens a thing only on its own proof** (spec/sync-opens.md): holds (spec-code-gaps: an answer given before the peer states its open).
+- [own-proof-opens] **A peer is served a thing only by what it proved on this connection** (spec/sync-opens.md): holds.
 - [status-true-now] **Status says only what is true now** (spec/sync-status.md): holds except sync-unbuilt (Status and API), waits-skip-kept-units-carrying.
 
 ## Versioning (spec/versioning.md)

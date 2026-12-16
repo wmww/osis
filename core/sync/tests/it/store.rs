@@ -105,6 +105,7 @@ fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
     st.read_sync(s, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
+// promise: store-verifies
 // spec/sync-store.md §6 Taking an entry: a node keeping S in a blind store refuses an expired blob (7), an
 // oversized one (3), bytes of another blob (2), and takes the rest as it came, stamp and wrap
 #[test]
@@ -138,6 +139,7 @@ fn a_wanted_unit_takes_role_entries_alone() {
     }
 }
 
+// promise: holding-deletes-nothing
 // spec/sync-store.md §6 Delete: an item is judged by its caller's roster, given the stamp of the entry it names;
 // a role entry is never deleted, whoever signs; one refused changes nothing, and the rest are judged alone
 #[test]

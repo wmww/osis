@@ -132,6 +132,39 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     w.nodes[2].engine.close_pass(pass).unwrap();
 }
 
+// promise: holding-deletes-nothing, store-verifies, only-writers-add
+// spec/sync-store.md §4 Judged: whoever holds or reads the thing, or only claims a writer's path, has no stamp and no
+// delete taken at a store; nor has a writer's stamp of another entry, wrap or unit, or one another key made.
+#[test]
+fn a_store_takes_content_and_deletes_of_writers_alone() {
+    use osis_blob::{Along, Stamp, Wrap};
+    let mut w = World::new(6);
+    w.make(&["A", "t"]);
+    w.given(&[("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)]);
+    w.sync(5);
+    let (t, store) = (w.things["t"], &w.nodes[3].engine);
+    let u = osis_blob::Unit::kept(t);
+    let signer = |i: usize| w.nodes[i].engine.signer_of(&t);
+    let writer = signer(1).expect("a writer through A");
+    let secret = |i: usize| w.nodes[i].engine.identity().actor().sign().clone();
+    let (b, wrap) = (osis_base::BlobId([7; 32]), Wrap::Sealed([1; osis_crypto::WRAP_LEN]));
+    let takes = |by: &Along, key: &osis_crypto::SigningSecret| store.stamp_taken(&u, &b, &wrap, &Stamp::sign(key, std::sync::Arc::new(by.clone()), &u.name(), &b, &wrap));
+    assert!(takes(&writer.by, &writer.key) && store.deletes(&t, &writer.by, Some(&writer.by)));
+    for i in [2, 3, 4] {
+        assert!(signer(i).is_none(), "node {i} signs nothing itself");
+        let direct = Along { author: w.node(i), key: None, path: osis_commit::Path { things: vec![], ..writer.by.path.clone() } };
+        for by in [Along { author: w.node(i), key: None, path: writer.by.path.clone() }, direct] {
+            assert!(!takes(&by, &secret(i)), "node {i} stamps as {by:?}");
+            assert!(!store.deletes(&t, &by, Some(&writer.by)) && !store.deletes(&t, &by, None), "node {i} deletes as {by:?}");
+        }
+        assert!(!takes(&writer.by, &secret(i)), "node {i} signs in the writer's name");
+    }
+    let good = Stamp::sign(&writer.key, writer.by.clone(), &u.name(), &b, &wrap);
+    assert!(!store.stamp_taken(&u, &osis_base::BlobId([8; 32]), &wrap, &good), "another entry");
+    assert!(!store.stamp_taken(&u, &b, &Wrap::Sealed([2; osis_crypto::WRAP_LEN]), &good), "another wrap");
+    assert!(!store.stamp_taken(&osis_blob::Unit::thing(t), &b, &wrap, &good), "another unit");
+}
+
 // spec/sync-store.md §4 Judged, Properties (a removed writer stops): a stamp and a delete are judged by the
 // roster held now, at any depth of the path.
 #[test]
