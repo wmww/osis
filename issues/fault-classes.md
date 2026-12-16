@@ -1,5 +1,5 @@
 # Two fault classes: what a system could remove
-> Summary: Design study. "An absence read as an answer" and "a judgement not made again" are each several different things; one part of each is structural. Built: a failed store read fails its transaction whatever the code does with it. Proposed: a count of drained lists that may only fall. The rest is a list of places and one review rule. No new type or boundary system.
+> Summary: Design study. "An absence read as an answer" and "a judgement not made again" are each several different things; one part of each is structural. Built: a failed store read fails its transaction whatever the code does with it. A count of drained lists may only fall. The rest is a list of places and one review rule. No new type or boundary system.
 > Priority: normal
 > Tags: engine, sync, store, osis
 
@@ -23,7 +23,7 @@ Code under an engine transaction or read may take a failed read as any default: 
 - Code around a whole transaction or read meets an `Err` it must return, and 4 places in osis drop one (Order).
 
 ### B and C: no system
-A three-state answer (held and yes, held and no, not held) was tried on 8 sites and fits 2. The reasons are usually three or more and particular (`wrap_secret`: stranded, epoch not held, may not pass on), so each wants its own enum; and the engine has 111 `is_none_or`, 574 `is_some_and` and 202 `unwrap_or_default` **m**, nearly all on maps where no entry is the state. A general wrapper would be unwrapped by habit. So: fix the places, and add one line to notes/principles.md: **an act that cannot be taken back rests on a held fact, never on the lack of one**.
+A three-state answer (held and yes, held and no, not held) was tried on 8 sites and fits 2. The reasons are usually three or more and particular (`wrap_secret`: stranded, epoch not held, may not pass on), so each wants its own enum; and the engine has 111 `is_none_or`, 574 `is_some_and` and 202 `unwrap_or_default` **m**, nearly all on maps where no entry is the state. A general wrapper would be unwrapped by habit. So: fix the places, by the rule of notes/principles.md (An act that cannot be taken back).
 
 | site | now | after |
 |---|---|---|
@@ -44,7 +44,7 @@ A three-state answer (held and yes, held and no, not held) was tried on 8 sites 
 
 A to C are one thing: an answer kept with no record of what it rested on. The system that removes it exists and fits (issues/core-structure.md, The shared systems). What is left is code outside it. The engine and sync boundary needs no form of its own: `Feed` is already one reader's cursor that nobody drains, and a facade value is already a memo. So: **no new system; move the places in, and stop new ones**.
 
-**The one device**: a policy count that may only fall, as `bare_stamps` is, of `mem::take` on a field of `self` or `Core` outside the transaction's `Work`: 61 in the engine (most inside `Work`: to split when written), 24 in sync **m**. A drained list is the form kind B takes when written new.
+New drained lists are stopped by a count that only falls (policy `drained_lists`: `mem::take` of a field).
 
 | site | now | after | whose |
 |---|---|---|---|
@@ -58,17 +58,16 @@ A to C are one thing: an answer kept with no record of what it rested on. The sy
 | `keep.rs` `renew` | checks `alive`, then waits for the write lock | lock, then check | free; kind E |
 | redelivery's owed parts | in memory: every start opens all their entries | a stored fact | free |
 
-**Removes**: 5 free places and any new drained list. **Leaves**: the 4 rethink-shaped ones, kind E, and what the rules leave. **Lines**: +25 policy, the conversions about even **g**. **Run time**: a `Feed` read per settle.
+**Removes**: 5 free places and any new drained list. **Leaves**: the 4 rethink-shaped ones, kind E, and what the rules leave. **Run time**: a `Feed` read per settle.
 
 **Tried to break it.** The count catches one spelling; a list drained by `drain(..)` or `pop` passes. It is a prompt for a reviewer, not a wall. And nothing here would have caught kind A's 14: they were caches written before the memo system, which `Judge` now refuses at compile time for verdicts, though not for memos and effects that still take `Core`.
 
 ## Judgement
-- **Marginal**: the drained-list count, and the five free conversions as the code is next touched.
+- **Marginal**: the free conversions as the code is next touched.
 - **Not worth a system**: B, C and the boundary. Of the issues priorities lists under "answers from an absence", a hand fix closes one (in code the rethink replaces), and four are not this class. Total volume does not fall: about +50 lines **g**. Both classes are mostly rules the code followed (notes/studies/bug-causes.md).
 
 ## Order
 Each lands alone.
-2. **The principle line and the drained-list count** (notes, tools).
 3. **osis by hand**: `keep.rs`, the body error in `commits.rs`, the 4 dropped read errors.
 4. **`take_wanted` and `take_refetch`** (`apply/walks.rs`, `apply/memory.rs`, sync `store/follow.rs`, `driver/mod.rs`): apply's code, not its tests.
 5. **`relinked`**, **redelivery's stored fact** (sync, `waits/redeliver.rs`).

@@ -8,7 +8,7 @@ fork queries stay in their places (`fork_types`), no test binds the real LAN por
 real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
 test-only (`test_copies`), hooks committing past the writer's rules stay test-only (`hostile_hooks`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), no new field keeps
-stamps beside a plain value (`bare_stamps`), the engine's tests reach past its boundary no more than they do
+stamps beside a plain value (`bare_stamps`), no new list is drained (`drained_lists`), the engine's tests reach past its boundary no more than they do
 (`test_reach`), a pending
 copy leaves the store only at its chokepoints (`pending_removals`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
@@ -400,6 +400,21 @@ def bare_stamps():
             yield f"{rel}: {n} bare `Stamps` fields, at most {want}: keep the value in a container that stamps its writes (`Stamped`, `JMap`)"
         elif n < want:
             yield f"{rel}: {n} bare `Stamps` fields, {want} allowed: lower its line in tools/policy.py (bare_stamps)"
+
+# notes/engine-verdicts.md (The rule): a list one side fills and another takes whole is an act on an
+# event: lost to a failure between, and nothing reconciles it. Write a verdict over stamped rows, or
+# read a container's `Feed`. These are the takes of a field left, by crate (modules lent out and put
+# back among them; a transaction's `Work`, which rolls back whole, aside): the count only falls.
+DRAINED = re.compile(r"mem::take\(&mut (?:self|core|tx\.core|e\.core)\.(?!(?:core\.)?(?:work|faults|checks|unchecked)\b)")
+DRAINED_LEFT = {"core/engine/src/": 50, "core/sync/src/": 24}
+
+def drained_lists():
+    for crate, want in DRAINED_LEFT.items():
+        n = len(list(product_lines(DRAINED, lambda rel: not rel.startswith(crate))))
+        if n > want:
+            yield f"{crate}: {n} fields taken whole (`mem::take`), at most {want}: a verdict over stamped rows, or a `Feed` (drained_lists)"
+        elif n < want:
+            yield f"{crate}: {n} fields taken whole, {want} allowed: lower its number in tools/policy.py (drained_lists)"
 
 # notes/test-design.md (What keeps it small): an engine test reads what a user can, and hands a node
 # commits. These counts of what the tests still do instead only fall, over all of the engine's test
@@ -831,7 +846,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, test_reach, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, drained_lists, test_reach, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):

@@ -92,6 +92,7 @@ PLANTS = [
     ("core/sync/src/life.rs", None, '\nconst PLANTED_ROW: &[u8] = b"zq/";\nconst PLANTED_SUB: &[u8] = b"zq/x";\nfn planted_inline() -> &\'static [u8] { b"zr/k" }\n'),
     # record_tags
     ("core/sync/src/store/rows.rs", "    pub(crate) const REFUSED: u8 = b'r';", "    pub(crate) const REFUSED: u8 = b'r';\n    pub(crate) const PLANTED_TAG: u8 = b'r';"),
+    ("core/sync/src/life.rs", None, "\nfn planted_take(&mut self) { std::mem::take(&mut self.list); }\n"),
     ("core/sync/src/life.rs", None, "\nfn planted_tag(t: &mut T) { t.record_put_row(&rec, b'z', &s, b\"\", Vec::new()); }\n"),
     # pinned_seeds
     ("core/sync/tests/it/faults.rs", None, "\nfn planted_seed() { let _ = World::new(77); let _ = world(0, 3); let _ = w.history(5); }\n"),
@@ -135,6 +136,7 @@ PLANTS = [
 ]
 
 EXPECT = [  # regexes the output must hold
+    r"core/sync/src/: \d+ fields taken whole \(`mem::take`\), at most",
     r"core/engine: \d+ reads of `Core` in its tests",
     r"core/base: needs \[lints\] workspace = true",
     r"core/test/crdt-model: model needs \[lints.rust\] unsafe_code",
