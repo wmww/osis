@@ -5,7 +5,7 @@
 Branch `ballast-simple-keys`: one read key a thing, actors, rosters served by what they say (vision/crypto.md, vision/abstract-model.md Permissions; spec/keys.md). Where it stands: issues/simple-keys-build.md §0. Nothing else is built beside it.
 
 It lands when all of this holds:
-1. **Ordinary use works by hand**: two running apps create, share, remove and join again by a link; the dogfood script passes whole, its relay included (issues/relay-refuses-a-joined-member.md).
+1. **Ordinary use works by hand**: two running apps create, share, remove and join again by a link; the dogfood script passes whole, its relay included.
 2. **Every promise** in notes/promises.md is tested and passes, or is disabled on a named issue.
 3. **The security review says yes** to "would you let this sync your own data?": all of osis-sync read as an attacker would (done; what it left open is in the issues tagged `security`), and the guards run where the worlds run: the ear, the AEAD ledger, loops that end, reopening (issues/structural-guards.md).
 4. **The rules are read once more to be cut**: what later fixes made needless in spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2.
