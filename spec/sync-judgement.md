@@ -24,9 +24,9 @@ Everything here is a function of what a node holds now, computed again as that c
 - **T's roster**: every role commit on T that gives (spec/validity.md §4), or that the basis of one that gives reaches, and T's creation record. A role commit goes only with what its basis names, and a node serves them in that order.
 - **Evidence**: the evidence (spec/validity.md §3) of each role commit on T, of each stamp and delete path (spec/sync-store.md §4), and of each body under S for each thing of S's scope it has a part on.
 - **Carried**: for each thing actor M on T's roster, and each on the roster of an M so carried, at any role:
-  - M's creation record;
+  - M's creation record, and the closing part that closed it;
   - M's unspent key records with the keys their boxes are sealed to (spec/keys.md §9), and, for each key of M a box at an unspent key is sealed to that is no longer current, a header superseding it;
-  - each applied write on M that takes down an actor which any applied write had given sync and no more, or write or above: whoever could show such a grant again;
+  - each applied write on M that takes down an actor which any applied write had given sync and no more, write or above, or the may-grant flag: whoever could show such a grant again, or a grant it made;
   - the evidence of each.
   The removal of one that only ever read is carried by nothing but the new key it makes. So a node holding T knows at once every end inside an actor that a signature or a path could still claim against, and by the keys alone every other.
 - **Who logs them**: any node holding one that S needs logs it under S, as it logs bodies (§4 Own store), waiting for no author. A node holding both T and M logs M's newer ones under T's units as it comes to hold them.
