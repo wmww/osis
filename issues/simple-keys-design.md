@@ -134,7 +134,7 @@ See `issues/post-quantum-crypto.md` for algorithm selection and 120-bit `tid` bo
 ## 7. Next steps and open questions
 
 1. **Model first:** a small model of nested actors covering `sync` removals, `write -> read` lowerings, and unseen concurrent grants — comparing **Candidate 1 (signed roster roots)** against **Candidate 2 (encrypted carried removals keyed by actor IDs)** — plus one blind store covering **re-stamping after a writer's removal** and **served-roster loops/forgetting** (`issues/roster-design.md`).
-2. **Rotation machinery for the single `read` key:** check which parts of today's rotation protocol (names, establishment, coverage, left-out records, joint seals, keyless cycle grants) remain required for the single `read` chain and which simplify.
+2. **Rotation machinery for the single `read` key:** check which parts of today's rotation protocol (names, establishment, coverage, left-out records, joint seals, keyless cycle grants) remain required for the single `read` chain and which simplify. A simpler rule for removals inside an actor: `issues/simpler-nested-removal-keys.md`.
 3. **Two valid creation records for one `tid`:** decide whether nodes surface a conflict when meeting two valid records for the same 120-bit `tid`.
 4. **Discovery beacons:** decide between creation-nonce beacons (state outsider correlation) vs. a separate fixed beacon secret handed out with the served roster.
 5. **Syncable signing keys:** Tess flagged possibly tying signing keys to a thing so the private half can sync across nodes in principle (needs a separate check on authorship, removals, and forks).
