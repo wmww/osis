@@ -3,7 +3,7 @@
 //!
 //! - `State::carried`: the entries of a commit under a unit, a function of what is held: content bodies, one
 //!   per time their deltas end; a role commit whole under its own thing's units; what an actor's log shows
-//!   of it under its log, and under a kept unit whose store judges by it.
+//!   of it under its log, and under a kept unit whose readers judge by it.
 //! - `Engine::seal_entry`: such an entry as a fresh blob with its wrap. Content goes under each thing's newest
 //!   current key and only where this node may encrypt by it; a section that may not be made goes as it came
 //!   in a held blob, or not at all.
@@ -11,9 +11,11 @@
 
 use super::bodies::note_blob;
 use crate::Ingested;
-use crate::engine::{Engine, State};
+use crate::engine::facts::Fact;
+use crate::engine::maps::JMap;
+use crate::engine::{Engine, Hold, State};
 use crate::error::{Error, Result};
-use crate::sync::{BlobOf, BlobSeal, PartSet, Unit, UnitKind, Wrap};
+use crate::sync::{BlobOf, BlobSeal, Holding, PartSet, Unit, UnitKind, Wrap};
 use osis_base::{BlobId, Classified, CommitId, CreationRecord, ErrorClass, KeyId, Tid, Time};
 use osis_commit::{CommitBlob, Envelope, Section};
 use osis_crypto::{BlobKey, NodeRng, Secret32};
@@ -43,12 +45,26 @@ pub enum Form {
     Certificate,
 }
 
+/// Per record blob opened or sealed here, the things whose records it holds.
+pub struct RecordBlobs(());
+
+impl Fact for RecordBlobs {
+    const PREFIX: &'static [u8] = b"rb/";
+    type Map = JMap<BlobId, BTreeSet<Tid>>;
+    type By = ();
+}
+
 /// A blob made for a unit.
 #[derive(Clone, Debug)]
 pub struct Made {
     pub id: BlobId,
     pub bytes: Vec<u8>,
     pub wrap: Wrap,
+}
+
+/// The key each part in `sections`, none opened here, is under.
+fn shut_under<'a>(sections: impl IntoIterator<Item = &'a Section>) -> BTreeMap<usize, KeyId> {
+    sections.into_iter().filter_map(|s| Some((s, s.under?))).flat_map(|(s, k)| s.ais.iter().map(move |ai| (*ai, k))).collect()
 }
 
 /// One blob under each unit it goes under.
@@ -69,59 +85,121 @@ pub enum Opened {
     Bad,
 }
 
+/// What names an entry among a commit's under a unit, whatever blob holds it: its commit, when its deltas
+/// end, and whether it is the header alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BodyId {
+    pub commit: CommitId,
+    pub ends: Option<Time>,
+    pub header: bool,
+}
+
+impl BodyId {
+    /// `c`'s body of its deltas ending at `ends`.
+    pub fn of(commit: CommitId, ends: Option<Time>) -> BodyId {
+        BodyId { commit, ends, header: false }
+    }
+    /// `c`'s header alone, which never ends.
+    pub fn header(commit: CommitId) -> BodyId {
+        BodyId { commit, ends: None, header: true }
+    }
+    /// The least ID of the commit's.
+    pub fn first(commit: CommitId) -> BodyId {
+        BodyId::of(commit, None)
+    }
+}
+
+impl Entry {
+    pub fn id(&self) -> BodyId {
+        BodyId { commit: self.commit, ends: self.ends, header: self.parts.is_empty() }
+    }
+    /// Its blob is one section under the blob key, holding what this entry holds and no more.
+    pub fn copy(&self) -> bool {
+        self.form != Form::Shared
+    }
+    /// It is of a role commit, or a header others judge by: whoever holds the unit needs it, whatever
+    /// covers its commit.
+    pub fn judges(&self) -> bool {
+        matches!(self.form, Form::Role | Form::Certificate)
+    }
+}
+
+/// A commit's entries under one unit, in order of their IDs: one or two, so no map.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bodies(Box<[Entry]>);
+
+impl Bodies {
+    pub fn get(&self, id: &BodyId) -> Option<&Entry> {
+        self.0.iter().find(|e| e.id() == *id)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &Entry> {
+        self.0.iter()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<Vec<Entry>> for Bodies {
+    fn from(mut v: Vec<Entry>) -> Bodies {
+        v.sort_by_key(Entry::id);
+        Bodies(v.into())
+    }
+}
+
 impl State {
-    /// The entries commit `c` has under `u`, whose scope is `scope`.
-    pub(crate) fn carried(&self, u: &Unit, scope: &BTreeSet<Tid>, c: &CommitId) -> Vec<Entry> {
+    /// The entries commit `c` has under `u`, whose things are `things` (`Covers`; its own alone for a unit
+    /// that is no kept unit), for a node holding `u` as `h`: those its record gives, a lasting header aside. A
+    /// content entry names the parts it is of, held here or not; a role commit's, those held.
+    pub(crate) fn carried(&self, u: &Unit, h: Holding, things: &BTreeMap<Tid, bool>, c: &CommitId) -> Vec<Entry> {
         let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
         let entry = |ends, parts, form| Entry { commit: *c, ends, parts, form };
         if m.view.kind.is_role() {
             let Some(t) = m.view.aspects.first().map(|a| a.tid) else { return Vec::new() };
             let own = t == u.tid && u.kind != UnitKind::Log;
+            let whole = || (0..m.parts()).filter(|ai| m.holds(*ai)).collect();
             // a thing of the scope: whole, as its boxes are how the unit's readers open it
-            let parts = match own || u.kind == UnitKind::Kept && scope.contains(&t) {
-                true => self.gives(c).then(|| (0..m.parts()).filter(|ai| m.holds(*ai)).collect()),
-                false if t == u.tid || u.kind == UnitKind::Kept && self.judged_under(u, scope, &t) => self.log_parts(&t, c),
-                false => None,
+            let parts = match (u.kind, things.get(&t)) {
+                // a reader keeps one that gives nothing as it came (spec/sync-judgement.md §3)
+                _ if own => (h == Holding::Read || self.gives(c)).then(whole),
+                (UnitKind::Kept, Some(true)) => self.gives(c).then(whole),
+                (UnitKind::Kept, Some(false)) => self.log_parts(&t, c),
+                (UnitKind::Log, _) if t == u.tid => self.log_parts(&t, c),
+                _ => None,
             };
             let form = if u.kind == UnitKind::Kept && !own { Form::Certificate } else { Form::Role };
             return parts.map(|p| entry(None, p, form)).into_iter().collect();
         }
         if u.kind == UnitKind::Log {
-            return Vec::new();
+            // what destroyed the actor: the headers it is judged by
+            let shows = crate::retention::destroy::judged_destroyed(self, &u.tid, c);
+            return shows.then(|| entry(None, PartSet::new(), Form::Role)).into_iter().collect();
         }
         let mut out = Vec::new();
         // a request's header is for every node holding the unit of what it drops from
         if m.header.purge.iter().any(|i| *i.tid() == u.tid) {
             out.push(entry(None, PartSet::new(), Form::Role));
         }
-        let mut by: BTreeMap<Option<Time>, PartSet> = BTreeMap::new();
-        for ai in (0..m.parts()).filter(|ai| m.holds(*ai)) {
-            by.entry(m.header.ends(ai).map(Time)).or_default().insert(ai);
+        if h != Holding::Read {
+            return out;
         }
-        let on = |ai: &usize| m.view.aspects.get(*ai).is_some_and(|a| scope.contains(&a.tid));
-        for (ends, parts) in by {
-            let mine: PartSet = parts.iter().copied().filter(|ai| on(ai)).collect();
-            if mine.is_empty() {
-                continue;
+        let mut by: BTreeMap<Option<Time>, PartSet> = BTreeMap::new();
+        for (ai, a) in m.view.aspects.iter().enumerate() {
+            if things.get(&a.tid) == Some(&true) && matches!(m.hold(ai), Some(Hold::Body | Hold::Missing(_) | Hold::Dropped(_))) {
+                by.entry(m.header.ends(ai).map(Time)).or_default().insert(ai);
             }
-            out.push(match u.kind == UnitKind::Kept && mine.len() < parts.len() {
-                true => entry(ends, mine, Form::Copy),
-                false => entry(ends, parts, Form::Shared),
-            });
+        }
+        for (ends, parts) in by {
+            // a destroyed thing's boxes are gone: the unit's readers open none of its sections
+            let shut = parts.iter().filter_map(|ai| m.view.aspects.get(*ai)).any(|a| a.tid != u.tid && self.destroyed(&a.tid));
+            out.push(entry(ends, parts, if shut { Form::Copy } else { Form::Shared }));
         }
         out
     }
 
-    /// Whether a store of kept unit `u` is given `t`'s role commits sealed (spec/sync-judgement.md §2 Inside a
-    /// kept unit): `t` is in its scope or reached from there, and its thing does not reach it, whose log says
-    /// so in the clear.
-    fn judged_under(&self, u: &Unit, scope: &BTreeSet<Tid>, t: &Tid) -> bool {
-        *t != u.tid && (scope.contains(t) || scope.iter().any(|x| self.reaches_thing(x, t))) && !self.reaches_thing(&u.tid, t)
-    }
-
     /// The secrets an entry under a unit of `t` is tried with (spec/wire.md §5 Wrap): `t`'s keys, the newest
     /// first, each with its roles secret, then the roles secrets held alone; each with its key.
-    fn unit_secrets(&self, t: &Tid) -> Vec<(Secret32, Option<KeyId>)> {
+    pub(super) fn unit_secrets(&self, t: &Tid) -> Vec<(Secret32, Option<KeyId>)> {
         let mut keys = self.read_keys_of(t);
         let held = self.thing_keys(t);
         keys.sort_by_key(|(id, _)| std::cmp::Reverse(held.records.get(id).map(|r| r.n)));
@@ -130,7 +208,7 @@ impl State {
     }
 
     /// The key part `ai` of `c` on `t` goes under afresh, where this node may encrypt it so.
-    fn sealing_key(&self, c: &CommitId, ais: &[usize], t: &Tid) -> Option<(Secret32, Option<KeyId>)> {
+    pub(super) fn sealing_key(&self, c: &CommitId, ais: &[usize], t: &Tid) -> Option<(Secret32, Option<KeyId>)> {
         let m = self.ix.commits.get(c)?;
         let (id, k) = self.write_key(t).filter(|_| self.may_encrypt(t))?;
         let floor = self.key_floor(t, &id);
@@ -140,24 +218,51 @@ impl State {
 }
 
 impl Engine {
-    /// The entries commit `c` has under `u`.
+    /// The entries commit `c` has under `u` as held here: what another holder of `u` is given of it.
     pub fn unit_entries(&mut self, u: &Unit, c: &CommitId) -> Result<Vec<Entry>> {
-        let scope = self.scope(u)?;
-        Ok(self.judged(|st| st.carried(u, &scope, c)))
+        let (all, gives) = (self.bodies_as(u, Holding::Read, c)?, self.gives(c));
+        let Some(m) = self.core.ix.commits.get(c) else { return Ok(Vec::new()) };
+        let held = |e: &Entry| Entry { parts: e.parts.iter().copied().filter(|ai| m.holds(*ai)).collect(), ..e.clone() };
+        Ok(all.iter().filter(|_| gives || !m.view.kind.is_role()).map(|e| (e, held(e))).filter(|(e, h)| e.parts.is_empty() || !h.parts.is_empty() || e.judges()).map(|x| x.1).collect())
+    }
+
+    /// The entries commit `c` has under `u` at a node holding `u` as `h` (`State::carried`), and the header of
+    /// one lasting on a thing of the unit that no body of it stays for (spec/history.md §8).
+    pub(crate) fn bodies_as(&mut self, u: &Unit, h: Holding, c: &CommitId) -> Result<Bodies> {
+        let things = self.things_of(u)?;
+        let mut out = self.judged(|st| st.carried(u, h, &things, c));
+        if h == Holding::Read && u.kind != UnitKind::Log && !out.iter().any(|e| e.ends.is_none()) && self.may_last(c) {
+            let on = |_: &crate::engine::Core, t: &Tid| things.get(t) == Some(&true);
+            if self.read(|tx| crate::retention::lasting(tx, c, &on))? {
+                out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Shared });
+            }
+        }
+        Ok(out.into())
+    }
+
+    /// Whether commit `c` is one that may last (spec/history.md §8 Lasting): a content commit of a request or
+    /// of a delta that never leaves history.
+    fn may_last(&self, c: &CommitId) -> bool {
+        let Some(m) = self.core.ix.commits.get(c).filter(|m| !m.view.kind.is_role() && !m.view.memory) else { return false };
+        m.view.purges || m.header.aspects.iter().any(|a| crate::retention::history::permanent(&self.core, &m.header, a))
+    }
+
+    /// The things whose commits `u` carries: all it covers for a kept unit, its own for another.
+    pub(crate) fn things_of(&mut self, u: &Unit) -> Result<Arc<BTreeMap<Tid, bool>>> {
+        match u.kind {
+            UnitKind::Kept => self.covers(u),
+            UnitKind::Thing | UnitKind::Log => Ok(Arc::new(BTreeMap::from([(u.tid, true)]))),
+        }
     }
 
     /// The creation records `u` carries beside its commits: in the clear its own thing's, which its role
     /// entries are judged by, and, of a kept unit, sealed, those of the things its certificates are on.
     pub fn unit_records(&mut self, u: &Unit) -> Result<(Vec<CreationRecord>, Vec<CreationRecord>)> {
-        let scope = self.scope(u)?;
+        let things = self.things_of(u)?;
+        let own = |t: &Tid| *t == u.tid;
         Ok(self.judged(|st| {
-            let held = |t: &Tid| st.created(t).cloned();
-            let mut more: Vec<CreationRecord> = match u.kind {
-                UnitKind::Kept => st.ix.held.all_things().iter().filter(|t| st.judged_under(u, &scope, t)).filter_map(held).collect(),
-                _ => Vec::new(),
-            };
-            more.sort_by_key(CreationRecord::tid);
-            (held(&u.tid).into_iter().collect(), more)
+            let held = |of: bool| things.keys().filter(|t| own(t) == of).filter_map(|t| st.created(t).cloned()).collect();
+            (held(true), held(false))
         }))
     }
 
@@ -168,18 +273,30 @@ impl Engine {
         let (key, bytes) = osis_blob::frame(&prefix, &osis_commit::record_blob::encode_record_blob(records), rng)?;
         let id = osis_blob::blob_id(&bytes);
         let form = if open { Form::Role } else { Form::Certificate };
-        Ok(self.wrap(u, form, &id, &key, 0)?.map(|wrap| Made { id, bytes, wrap }))
+        let Some(wrap) = self.wrap(u, form, &id, &key, 0)? else { return Ok(None) };
+        self.note_records(&id, records.iter().map(CreationRecord::tid).collect())?;
+        Ok(Some(Made { id, bytes, wrap }))
     }
 
     /// Entry `e` of `u` as a fresh blob, `held` the sections of held blobs of its commit, which go as they
     /// came where this node may not make one afresh (spec/keys.md §10 Passing on). None where a part of it
     /// can go neither way, or no wrap may be made.
     pub fn seal_entry(&mut self, u: &Unit, e: &Entry, held: &[Section], rng: &mut dyn NodeRng) -> Result<Option<Made>> {
+        self.seal_with(u, e, held, Vec::new(), rng)
+    }
+
+    /// `seal_entry` with `more`, parts of the commit its record holds no body of.
+    pub(super) fn seal_with(&mut self, u: &Unit, e: &Entry, held: &[Section], more: Vec<osis_commit::Part>, rng: &mut dyn NodeRng) -> Result<Option<Made>> {
         let c = e.commit;
         let Some(blob) = self.read(|tx| tx.get_commit(&c))? else { return Ok(None) };
         let Some(h) = self.header(&c) else { return Ok(None) };
         let mut blob = (*blob).clone();
-        blob.parts.retain(|p| e.parts.contains(&p.ai));
+        blob.parts.extend(more);
+        blob.parts.sort_by_key(|p| p.ai);
+        blob.parts.dedup_by_key(|p| p.ai);
+        // a shared blob takes every part held that ends then
+        let shared = e.form == Form::Shared && !e.parts.is_empty();
+        blob.parts.retain(|p| e.parts.contains(&p.ai) || shared && h.ends(p.ai).map(Time) == e.ends);
         let key = BlobKey::fresh(rng);
         let (env, sections) = if e.parts.is_empty() {
             osis_commit::seal_header_only_keyed(&blob, &h, key.secret(), rng)?
@@ -205,17 +322,18 @@ impl Engine {
             return Ok(None);
         }
         let Some(wrap) = self.wrap(u, e.form, &id, &key, order)? else { return Ok(None) };
-        let sealed = env.sections.iter().filter(|s| !s.ais.iter().any(|ai| blob.part(*ai).is_some())).map(Section::digest).collect();
+        let kept: Vec<&Section> = env.sections.iter().filter(|s| !s.ais.iter().any(|ai| blob.part(*ai).is_some())).collect();
+        let (sealed, shut) = (kept.iter().map(|s| s.digest()).collect(), shut_under(kept));
         let things = e.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
         let seal = Some(Arc::new(BlobSeal { len: bytes.len() as u64, key, sections }));
-        let row = BlobOf { commit: c, memory: h.ephemeral.is_some(), parts: blob.parts.iter().map(|p| p.ai).filter(|ai| ais.contains(ai)).collect(), sealed, copy: e.form != Form::Shared, ends: e.ends, unchecked: false, salt, ais, things, seal };
+        let row = BlobOf { commit: c, memory: h.ephemeral.is_some(), parts: blob.parts.iter().map(|p| p.ai).filter(|ai| ais.contains(ai)).collect(), sealed, shut, copy: e.copy(), ends: e.ends, unchecked: false, salt, ais, things, seal };
         self.run(|tx| note_blob(tx, &id, row))?;
         Ok(Some(Made { id, bytes, wrap }))
     }
 
     /// Whether `u`'s readers may be given entry `e`'s header and content parts on `u`'s thing by its newest key
     /// (spec/keys.md §10).
-    fn passes_to(&self, u: &Unit, e: &Entry) -> bool {
+    pub(super) fn passes_to(&self, u: &Unit, e: &Entry) -> bool {
         self.judged(|st| {
             let floor = st.write_floor(&u.tid);
             let Some(m) = st.ix.commits.get(&e.commit) else { return false };
@@ -225,7 +343,7 @@ impl Engine {
 
     /// Blob `id`'s key under `u`: in the clear for a role entry, under the roles secret of the unit's newest
     /// key for a certificate, under that key for the rest. None where this node may not encrypt by it.
-    fn wrap(&mut self, u: &Unit, form: Form, id: &BlobId, key: &Secret32, order: u64) -> Result<Option<Wrap>> {
+    pub(super) fn wrap(&mut self, u: &Unit, form: Form, id: &BlobId, key: &Secret32, order: u64) -> Result<Option<Wrap>> {
         if form == Form::Role {
             return Ok(Some(Wrap::Open(osis_crypto::open_wrap(key, order))));
         }
@@ -249,6 +367,7 @@ impl Engine {
         let Some((by, key)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), &id, wrap) else { return Ok(Opened::Shut) };
         let (prefix, plain) = osis_blob::open(bytes, &key)?;
         if let Ok(records) = osis_commit::record_blob::decode_record_blob(&plain) {
+            self.note_records(&id, records.iter().map(CreationRecord::tid).collect())?;
             let (now, later): (Vec<CreationRecord>, Vec<CreationRecord>) = records.into_iter().partition(|r| crate::apply::awaits_record(&self.core.st, &r.tid()));
             for r in later {
                 if self.core.created(&r.tid()).is_none() {
@@ -258,7 +377,7 @@ impl Engine {
             return Ok(Opened::Records(self.learn_records(now)?));
         }
         let env = Envelope::decode(&plain)?;
-        let Some(h) = self.held_resolved(env.header.clone())? else { return Ok(Opened::Shut) };
+        let Some(h) = self.held_resolved(env.header.clone())? else { return self.take_unresolved(env, &prefix, id) };
         let ais = env.ais();
         if ais.iter().any(|ai| *ai >= h.aspects.len()) {
             return Err(Error::BadInput("part index out of range"));
@@ -299,6 +418,7 @@ impl Engine {
             memory: h.ephemeral.is_some(),
             things: parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect(),
             sealed: opened.sealed.iter().map(Section::digest).collect(),
+            shut: shut_under(&opened.sealed),
             parts,
             copy,
             ends: prefix.expiry(),
@@ -313,9 +433,44 @@ impl Engine {
         Ok(Opened::Commit(c, took))
     }
 
-    /// No entry here names record blob `b` any more: what it alone brought and nothing awaited goes.
-    pub fn record_blob_gone(&mut self, b: &BlobId) {
+    fn note_records(&mut self, b: &BlobId, tids: BTreeSet<Tid>) -> Result<()> {
+        if self.core.ix.record_blobs.contains_key(b) {
+            return Ok(());
+        }
+        self.run(|tx| {
+            tx.core.ix.record_blobs.put(RecordBlobs(()), *b, tids);
+            Ok(())
+        })
+    }
+
+    /// The things whose records blob `b` holds, where it is a record blob opened or sealed here.
+    pub fn record_blob(&self, b: &BlobId) -> Option<&BTreeSet<Tid>> {
+        self.core.ix.record_blobs.get(b)
+    }
+
+    /// Nothing here names record blob `b` any more: what it alone brought and nothing awaited goes.
+    pub fn record_blob_gone(&mut self, b: &BlobId) -> Result<()> {
         self.core.st.loose.forget(b);
+        if !self.core.ix.record_blobs.contains_key(b) {
+            return Ok(());
+        }
+        self.run(|tx| {
+            tx.core.ix.record_blobs.take(RecordBlobs(()), b);
+            Ok(())
+        })
+    }
+
+    /// Takes blob `b` (`env`), whose header's lists are not held: its header alone, which pends for them, the
+    /// blob opened again once they are (`BlobOf::unchecked`).
+    fn take_unresolved(&mut self, env: Envelope, prefix: &osis_blob::Prefix, b: BlobId) -> Result<Opened> {
+        if env.header.ephemeral == Some(osis_commit::EphClass::Relay) {
+            return Err(Error::BadInput("a relay-only commit with linked lists"));
+        }
+        let c = env.id();
+        let row = BlobOf { commit: c, memory: env.header.ephemeral.is_some(), parts: PartSet::new(), sealed: env.sections.iter().map(Section::digest).collect(), shut: BTreeMap::new(), copy: env.sections.iter().any(|s| s.under.is_none()), ends: prefix.expiry(), unchecked: true, salt: *prefix.salt(), ais: env.ais().into_iter().collect(), things: BTreeSet::new(), seal: None };
+        let took = self.take_opened(&CommitBlob { header: env.header, sigs: env.sigs, parts: Vec::new(), keys: BTreeMap::new() })?;
+        self.run(|tx| note_blob(tx, &b, row))?;
+        Ok(Opened::Commit(c, took))
     }
 
     /// The ephemeral signals this node fired and has not sent, each commit sealed for every unit its parts

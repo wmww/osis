@@ -184,15 +184,6 @@ impl Engine {
         Ok(osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)))
     }
 
-    /// Whether part `ai` of `c`, held as a snapshot's leftover, lacks a write no longer gone: it counts as
-    /// never received whole until a copy replaces it (spec/history.md §8 Falling).
-    #[doc(hidden)]
-    pub fn part_short(&mut self, c: &CommitId, ai: usize) -> Result<bool> {
-        let Some(a) = self.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) else { return Ok(false) };
-        let list = self.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
-        self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(list.members()))))
-    }
-
     /// How many parts of commit `id` are gone while they wait (`retention::strip_purged`).
     #[doc(hidden)]
     pub fn stripped_count(&mut self, id: &osis_base::CommitId) -> Result<usize> {

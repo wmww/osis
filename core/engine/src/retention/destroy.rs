@@ -166,6 +166,12 @@ pub fn witness(core: &crate::engine::State, t: &Tid) -> Option<Minting> {
     highest(&mintings(core, t))
 }
 
+/// Whether held commit `c` is one a destroyed thing `t` is judged so by: its witness, or a request
+/// dropping a minting of it. Its header goes where `t`'s log does (spec/sync-judgement.md §2 Logs).
+pub(crate) fn judged_destroyed(core: &crate::engine::State, t: &Tid, c: &CommitId) -> bool {
+    core.destroyed(t) && (witness(core, t).is_some_and(|w| w.commit == *c) || creation_requests(core, t).any(|r| r.0 == *c))
+}
+
 /// The witness among `ms` (a thing's held mintings): the last in order, ties by the lowest
 /// commit ID.
 pub fn highest(ms: &[Minting]) -> Option<Minting> {

@@ -1,0 +1,220 @@
+//! This node's own commits per unit (spec/sync-status.md §2, `Engine::own_commits`),
+//! kept as rows moved by what changed: each (unit, commit) candidate is followed alone
+//! (`Effects`), new candidates come from the commits added (`Feed`s) and from a unit's scope
+//! moving, so a pass costs what moved, never every own commit again. The rows
+//! are (unit, commit) pairs with a feed of those that come and go (`Engine::own_feed`), so a
+//! reader follows one more own commit as one pair, never the unit's set handed over whole.
+
+use crate::sync::{Unit, UnitKind};
+use crate::Engine;
+use crate::error::Result;
+use osis_base::memo::{Effects, Feed, Quiet, Removals, StampedSet, Unrecorded};
+use osis_base::{CommitId, Tid};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// What decides a unit's candidates: the things whose commits it carries whole, and the authors this node
+/// writes as.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Scope {
+    members: BTreeSet<Tid>,
+    authors: BTreeSet<Tid>,
+}
+
+/// Cursors over the (unit, own commit) pairs that come (`Feed`) and go (`Removals`).
+pub type OwnFeed = (Feed<(Unit, CommitId)>, Removals<(Unit, CommitId)>);
+
+/// The commits held and the self-removals waiting, each from now on.
+type Feeds = (Feed<CommitId>, Feed<CommitId>);
+
+/// The own commits of each unit asked (`own_commits`). Bounded by the candidates: an own
+/// commit on a thing of a followed unit's sync unit, or a self-removal waiting; a unit read
+/// here no more takes its rows with it.
+#[derive(Clone)]
+pub(crate) struct OwnCommits {
+    /// Per followed unit, its scope (`None`: not read here).
+    scope: Effects<Unit, Option<Scope>>,
+    /// Per candidate, whether it is an own commit with a body under the unit.
+    pairs: Effects<(Unit, CommitId), bool>,
+    /// The candidates of each followed unit, and the scope they were found in.
+    candidates: BTreeMap<Unit, (Option<Scope>, BTreeSet<CommitId>)>,
+    /// Commits held and self-removals waiting from now on; `None` until the first follow.
+    feeds: Option<Feeds>,
+    /// The rows: each followed unit with each of its own commits.
+    rows: StampedSet<(Unit, CommitId)>,
+    /// The follow's fixed point.
+    quiet: Quiet,
+}
+
+impl Default for OwnCommits {
+    fn default() -> Self {
+        OwnCommits { scope: Effects::new("own: scope"), pairs: Effects::new("own: commits"), candidates: BTreeMap::new(), feeds: None, rows: StampedSet::default(), quiet: Quiet::default() }
+    }
+}
+
+impl OwnCommits {
+    fn want(&mut self, s: Unit, c: CommitId) {
+        if let Some((_, cs)) = self.candidates.get_mut(&s)
+            && cs.insert(c)
+        {
+            self.pairs.want((s, c));
+        }
+    }
+
+    fn set(&mut self, s: &Unit, c: &CommitId, own: bool) {
+        let _u = Unrecorded::start();
+        if own {
+            self.rows.insert((*s, *c));
+        } else {
+            self.rows.remove(&(*s, *c));
+        }
+    }
+
+    /// Stops following `s`, held here no more: nothing of it stays.
+    pub(crate) fn unfollow(&mut self, s: &Unit) {
+        self.drop_unit(s);
+        self.scope.unwant(s);
+    }
+
+    /// Stops following `s`'s candidates: they and its row go.
+    fn drop_unit(&mut self, s: &Unit) {
+        for c in self.candidates.remove(s).map(|x| x.1).unwrap_or_default() {
+            self.pairs.unwant(&(*s, c));
+            self.rows.remove(&(*s, c));
+        }
+    }
+
+}
+
+impl Engine {
+
+    /// `s`'s scope, the authors this node itself and the links it redeems (spec/links.md §2 Redeem). None where
+    /// `s` is not held, or is a log: what a node made is held elsewhere by its thing's own units.
+    fn own_scope(&mut self, s: &Unit) -> Result<Option<Scope>> {
+        if s.kind == UnitKind::Log || self.sync_held(s)?.is_none() {
+            return Ok(None);
+        }
+        let members = self.things_of(s)?.iter().filter(|x| *x.1).map(|x| *x.0).collect();
+        let authors = std::iter::once(self.core.tid()).chain(self.core.followed.link_actors().copied()).collect();
+        Ok(Some(Scope { members, authors }))
+    }
+
+    /// Whether `c` is an own commit with an entry under `s` (spec/sync-status.md §2): written here, or a
+    /// self-removal sync waits on, a sibling node's among them.
+    fn own_under(&mut self, s: &Unit, c: &CommitId) -> Result<bool> {
+        let own = self.core.ix.held_wait.contains(c) || self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local);
+        Ok(own && !self.unit_bodies(s, c)?.is_empty())
+    }
+
+    /// The commits on `x` by `authors`.
+    fn authored_on(&self, x: &Tid, authors: &BTreeSet<Tid>) -> Vec<CommitId> {
+        authors.iter().flat_map(|a| self.core.ix.by_thing.get(&(*x, *a)).into_iter().flatten().copied()).collect()
+    }
+
+    /// Brings the own commits of each followed unit up to date: work in proportion to the
+    /// commits added, the things entering a sync unit and the candidates whose reads moved.
+    pub fn follow_own(&mut self) -> Result<()> {
+        let o = &self.core.units.own_commits;
+        if o.quiet.holds(o.scope.idle() && o.pairs.idle()) {
+            return Ok(());
+        }
+        let _u = Unrecorded::start();
+        let from = Quiet::begin();
+        let mut o = std::mem::take(&mut self.core.units.own_commits);
+        let r = self.follow_own_in(&mut o);
+        o.quiet.ended(from, r.is_ok());
+        self.core.units.own_commits = o;
+        r
+    }
+
+    fn follow_own_in(&mut self, o: &mut OwnCommits) -> Result<()> {
+        // scopes: a unit followed afresh, its scope moved, or written as other authors, finds
+        // its candidates in its scope whole
+        for s in o.scope.due() {
+            let Some((_, now)) = o.scope.try_settle(&s, || self.own_scope(&s))? else { continue };
+            let Some(now) = now else {
+                // read here no more: nothing of it is kept
+                o.unfollow(&s);
+                continue;
+            };
+            let was = o.candidates.get(&s).and_then(|x| x.0.clone());
+            let mut found: Vec<CommitId> = Vec::new();
+            if was.as_ref() != Some(&now) {
+                for x in &now.members {
+                    found.extend(self.authored_on(x, &now.authors));
+                }
+            }
+            if was.is_none() {
+                found.extend(self.core.ix.held_wait.iter().copied());
+            }
+            o.candidates.entry(s).or_default().0 = Some(now);
+            for c in found {
+                o.want(s, c);
+            }
+        }
+        // commits held and removals waiting since: candidates of each unit whose sync unit
+        // holds one of their things
+        let (held, waits) = o.feeds.as_mut().map(|(h, w)| (h.added(), w.added())).unwrap_or_default();
+        if !held.is_empty() || !waits.is_empty() {
+            let ids: Vec<(Unit, BTreeSet<Tid>)> = o.candidates.iter().filter_map(|(s, (sc, _))| sc.as_ref().map(|sc| (*s, sc.members.clone()))).collect();
+            for c in held {
+                let things: Vec<Tid> = self.core.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
+                for (s, ms) in &ids {
+                    if things.iter().any(|x| ms.contains(x)) {
+                        o.want(*s, c);
+                    }
+                }
+            }
+            for c in waits {
+                for (s, _) in &ids {
+                    o.want(*s, c);
+                }
+            }
+        }
+        for (s, c) in o.pairs.due() {
+            let Some((was, now)) = o.pairs.try_settle(&(s, c), || self.own_under(&s, &c))? else { continue };
+            if now || was.is_some() {
+                o.set(&s, &c, now);
+            }
+            // gone: a copy held again comes through the feed
+            if !now && !self.core.ix.commits.contains_key(&c) && !self.core.ix.held_wait.contains(&c) {
+                o.pairs.unwant(&(s, c));
+                if let Some((_, cs)) = o.candidates.get_mut(&s) {
+                    cs.remove(&c);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// This node's commits and the own self-removals sync waits on with a body under `s`
+    /// (spec/sync-status.md §2, `own_under`): its pairs, followed from its first ask, moved by
+    /// `follow_own` (here and at `Engine::follow`).
+    pub fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>> {
+        {
+            let o = &mut self.core.units.own_commits;
+            if o.feeds.is_none() {
+                o.feeds = Some((self.core.st.ix.commits.feed(), self.core.st.ix.held_wait.feed()));
+            }
+            if !o.candidates.contains_key(s) {
+                o.candidates.insert(*s, (None, BTreeSet::new()));
+                o.scope.want(*s);
+            }
+        }
+        self.follow_own()?;
+        let lo = (*s, CommitId([0; 32]));
+        Ok(Arc::new(self.core.units.own_commits.rows.range(lo..=(*s, CommitId([0xff; 32]))).map(|x| x.1).collect()))
+    }
+
+    /// Whether `c` is among `own_commits(s)` as last followed: a read of that pair alone.
+    pub fn own_has(&self, s: &Unit, c: &CommitId) -> bool {
+        self.core.units.own_commits.rows.contains(&(*s, *c))
+    }
+
+    /// Cursors over the (unit, own commit) pairs that come and go from now on (`own_commits`'
+    /// rows, moved by `follow_own`): a reader follows each own commit by itself.
+    pub fn own_feed(&self) -> OwnFeed {
+        let r = &self.core.units.own_commits.rows;
+        (r.feed(), r.removals())
+    }
+}

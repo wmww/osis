@@ -5,16 +5,18 @@
 pub(crate) mod dial;
 
 pub use crate::per_unit::pieces::PieceLink;
-pub use crate::per_unit::units::{Entry, Form, Made, Opened, Sent};
+pub use crate::per_unit::facts::BodyFacts;
+pub use crate::per_unit::own::OwnFeed;
+pub use crate::per_unit::units::{Bodies, BodyId, Entry, Form, Made, Opened, Sent};
 pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
 
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;
-use osis_base::{BlobId, CommitId, Tid, Time};
+use osis_base::{BlobId, CommitId, KeyId, Tid, Time};
 use osis_blob::Address;
 use osis_crypto::Secret32;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 crate::engine::group::derived! {
@@ -79,6 +81,8 @@ pub struct BlobOf {
     /// The sections it holds that this node did not open, or opened but could not check a part
     /// of against the header (its thing's record not held): by their bytes alone.
     pub sealed: SealedSet,
+    /// The key each part in a section it did not open is under.
+    pub shut: BTreeMap<usize, KeyId>,
     /// A per-unit copy (spec/sync-judgement.md §1).
     pub copy: bool,
     /// Its prefix expiry: when each delta it holds ends.
@@ -110,12 +114,58 @@ pub struct BlobSeal {
     pub sections: Vec<osis_commit::SectionSeal>,
 }
 
+impl BlobOf {
+    /// Of the kind `copy`: a header alone is of either.
+    pub(crate) fn of_kind(&self, copy: bool) -> bool {
+        self.copy == copy || self.ais.is_empty()
+    }
+}
+
+/// A blob held, with an entry's wrap of it: what a fresh encryption copies sections from (`Engine::seal_body`).
+#[derive(Clone, Debug)]
+pub struct HeldBlob {
+    pub unit: Unit,
+    pub wrap: Wrap,
+    pub bytes: Vec<u8>,
+}
+
+/// How a held blob of a commit loses to another of it (`Engine::blob_loses`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Loss {
+    /// A duplicate, or fewer sections this node did not open: it leaves the own log only.
+    Spare,
+    /// The other carries a part only a blob carries that it lacks: must-not-hold.
+    Needed,
+}
+
+/// A held blob as a strip leaves it (`Engine::strip_of`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Strip {
+    /// Its parts held here: each must be carried there by another blob of the commit.
+    pub live: PartSet,
+    /// Per part it strips as covered, the held valid snapshots reaching it: one of each must be shown there.
+    pub covers: Vec<BTreeSet<BodyId>>,
+    /// Deleted there no earlier than this wall ms.
+    pub from: u64,
+}
+
+/// What forgetting and covers make of a held commit (`Engine::held_fate`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldFate {
+    /// It may be forgotten once no entry of it is known (`Engine::forgettable`).
+    pub forgettable: bool,
+    /// Its held parts that drop as covered now.
+    pub drops: Arc<Vec<(Tid, osis_base::Ak)>>,
+}
+
 impl Engine {
     /// Brings up to date the values kept per key that sync's effects read: only to keep work small, as each
     /// refreshes itself when read. The driver runs it once per settle round, before its modules' dues.
-    pub fn follow(&mut self) {
+    pub fn follow(&mut self) -> Result<()> {
         crate::keys::read::Views::follow(&self.core.st);
         self.follow_units();
+        self.follow_rows()?;
+        self.follow_own()
     }
 
     /// Whether held commit `c` gives anything held (spec/validity.md §4 What gives), on some reading of its

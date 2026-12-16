@@ -20,6 +20,7 @@ use crate::sync::{Holding, Unit};
 use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
 use osis_base::{Actor, CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// Per actor whose log is held, the things peers named that log for.
 pub struct Named(());
@@ -57,6 +58,15 @@ impl State {
         self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
     }
 
+    /// What the things of `from` reach.
+    fn reached_from(&self, from: impl IntoIterator<Item = Tid>) -> BTreeSet<Tid> {
+        let (mut out, mut go) = (BTreeSet::new(), from.into_iter().collect::<Vec<_>>());
+        while let Some(x) = go.pop() {
+            go.extend(self.reaches(&x).into_iter().filter(|m| out.insert(*m)));
+        }
+        out
+    }
+
     /// Whether a thing this node holds or wants reaches `m`, so its log is in the sync set: a wanted thing's
     /// roster is judged by the logs it reaches before it gives this node a role.
     pub(crate) fn follows_log(&self, m: &Tid) -> bool {
@@ -82,11 +92,6 @@ impl State {
             }
         }
         false
-    }
-
-    /// Whether `t` reaches `m` (spec/sync-judgement.md §2 Reach).
-    pub(crate) fn reaches_thing(&self, t: &Tid, m: &Tid) -> bool {
-        self.reached_by(m, &mut |x| x == t)
     }
 
     /// The held things for which this node may name `m`'s log to whom it shares them with
@@ -233,12 +238,90 @@ impl SyncRows {
     }
 }
 
+/// What a kept unit read here covers: each thing of its scope (true), whose commits it carries whole, and
+/// each the scope reaches that its thing does not (false), whose log it carries sealed
+/// (spec/sync-judgement.md §2 Inside a kept unit).
+pub(crate) type Covers = Arc<BTreeMap<Tid, bool>>;
+
+/// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or logs
+/// move costs its own covers.
+#[derive(Clone)]
+pub(crate) struct Over {
+    units: Effects<Tid, Covers>,
+    over: Stamped<Tid, BTreeMap<Unit, bool>>,
+    feed: Option<Feed<Tid>>,
+}
+
+impl Default for Over {
+    fn default() -> Over {
+        Over { units: Effects::new("sync: kept covers"), over: Stamped::new("sync: kept over"), feed: None }
+    }
+}
+
 impl Engine {
     /// Brings the sync set up to date with what moved.
     pub(crate) fn follow_units(&mut self) {
         let mut r = std::mem::take(&mut self.core.closure.sync_rows);
         r.follow(&self.core.st);
         self.core.closure.sync_rows = r;
+    }
+
+    /// Brings `Over` up to date.
+    pub(crate) fn follow_kept(&mut self) -> Result<()> {
+        let mut o = std::mem::take(&mut self.core.closure.over);
+        let r = self.follow_kept_in(&mut o);
+        self.core.closure.over = o;
+        r
+    }
+
+    fn follow_kept_in(&mut self, o: &mut Over) -> Result<()> {
+        let _u = Unrecorded::start();
+        match &mut o.feed {
+            Some(f) => f.added().into_iter().for_each(|t| o.units.want(t)),
+            None => {
+                o.feed = Some(self.core.kept_at_readers.feed());
+                self.core.kept_at_readers.iter().for_each(|t| o.units.want(*t));
+            }
+        }
+        for t in o.units.due() {
+            let Some((was, now)) = o.units.try_settle(&t, || self.covers_now(&t))? else { continue };
+            let (u, was) = (Unit::kept(t), was.unwrap_or_default());
+            for x in was.keys().filter(|x| !now.contains_key(*x)) {
+                o.over.update(*x, |m| m.map(|mut m| { m.remove(&u); m }).filter(|m| !m.is_empty()));
+            }
+            for (x, whole) in now.iter().filter(|(x, w)| was.get(*x) != Some(*w)) {
+                o.over.update(*x, |m| { let mut m = m.unwrap_or_default(); m.insert(u, *whole); Some(m) });
+            }
+            if now.is_empty() {
+                o.units.unwant(&t);
+            }
+        }
+        Ok(())
+    }
+
+    /// `Covers` of `t`'s kept unit, nothing while it is not held as a reader's.
+    fn covers_now(&mut self, t: &Tid) -> Result<Covers> {
+        if !self.core.st.holdings(t).contains(&(Unit::kept(*t), Holding::Read)) {
+            return Ok(Arc::default());
+        }
+        self.covers(&Unit::kept(*t))
+    }
+
+    /// What kept unit `u` covers, as a reader of its thing has it.
+    pub(crate) fn covers(&mut self, u: &Unit) -> Result<Covers> {
+        let scope = self.scope(u)?;
+        let st = &self.core.st;
+        let own = st.reached_from([u.tid]);
+        let mut out: BTreeMap<Tid, bool> = scope.iter().map(|x| (*x, true)).collect();
+        for x in st.reached_from(scope.iter().copied()).difference(&own) {
+            out.entry(*x).or_insert(false);
+        }
+        Ok(Arc::new(out))
+    }
+
+    /// The kept units read here that cover `t`, each with whether it has `t` in its scope.
+    pub(crate) fn kept_over(&self, t: &Tid) -> BTreeMap<Unit, bool> {
+        self.core.closure.over.over.get(t).cloned().unwrap_or_default()
     }
 
     /// How this node holds unit `u`, where the sync set has it (spec/sync-set.md §2 Sync set).

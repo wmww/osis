@@ -32,6 +32,8 @@ pub(crate) struct Kept {
     unit_of: Memo<Tid, Arc<BTreeSet<Tid>>> = "sync: unit of",
     /// The sync set per unit (`units`), followed per thing.
     sync_rows: units::SyncRows,
+    /// What the kept units read here cover.
+    over: units::Over,
     /// The follower of the node closure's out-lists (`settle`).
     closure_follow: Follow,
     /// The (context, thing) members entering the node closure since the pend table's acts last

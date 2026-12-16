@@ -334,6 +334,12 @@ impl State {
         Some((id, self.read_key(t, &id)?))
     }
 
+    /// Whether key `id` of `t` counts here (spec/keys.md §1), as one whose record is not held does.
+    pub(crate) fn key_counts(&self, t: &Tid, id: &KeyId) -> bool {
+        let mut said = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c));
+        !said.any(|p| p.keys.records.contains_key(id)) || self.thing_keys(t).records.contains_key(id)
+    }
+
     /// The floor a key of `t` has (spec/keys.md §8): a derived one's is its base's.
     pub(crate) fn key_floor(&self, t: &Tid, id: &KeyId) -> u64 {
         match self.derived_keys(t).get(id) {

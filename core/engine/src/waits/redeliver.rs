@@ -1,8 +1,9 @@
 //! Redelivery (spec/commits.md §4 Copies; spec/sync-streams.md §4 Fill order): the entries of a
 //! commit that a blob of it opened here are opened again, by sync (`Engine::redeliver_feed`),
 //! while the node lacks something they may bring:
-//! - a part a blob of it opened, missing from the held commit, on a thing held whole now (taken
-//!   out as outside the node closure, its thing entered since);
+//! - a part a blob of it opened, or holds in a section shut then and opening now, missing from the held
+//!   commit, on a thing held whole now (taken out as outside the node closure, its thing entered since; or
+//!   its key came since);
 //! - a thing a blob of it opened a part on, held whole now, the commit neither held nor pending
 //!   (forgotten to pend again, `apply::atomic::pend_again`; thrown out as bad);
 //! - a blob of it opened short of a check (`BlobOf::unchecked`), the commit no longer pending:
@@ -68,7 +69,8 @@ pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     }
     match st.ix.commits.get(c) {
         Some(m) => {
-            let opened = rows.iter().flat_map(|(_, r)| r.parts.iter().copied());
+            let opens = |r: &crate::sync::BlobOf| r.shut.iter().filter(|(ai, k)| m.view.aspects.get(**ai).is_some_and(|a| whole(&a.tid) && st.read_key(&a.tid, k).is_some())).map(|x| *x.0).collect::<Vec<_>>();
+            let opened = rows.iter().flat_map(|(_, r)| r.parts.iter().copied().chain(opens(r)));
             for (ai, a) in opened.filter(|ai| m.missing(*ai)).filter_map(|ai| Some((ai, m.view.aspects.get(ai)?))) {
                 if whole(&a.tid) {
                     owed.insert(Ground::Part(ai));

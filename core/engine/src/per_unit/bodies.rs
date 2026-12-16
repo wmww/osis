@@ -1,13 +1,15 @@
 //! Each blob of a commit as this node opened or sealed it (`BlobRows`), its seal, by which the blob is
 //! made again from the commit as held, and which parts a blob still carries that are gone here.
 
+use super::units::BodyId;
 use crate::sync::{BlobOf, PartSet};
 use crate::engine::facts::Fact;
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::rec;
 use crate::engine::{DropFor, Engine, Indexes, Tx};
 use crate::error::Result;
-use osis_base::{BlobId, CommitId};
+use osis_base::{BlobId, CommitId, Tid, Time};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// Each blob of a commit as opened or sealed here; by commit. A seal's keys open the blob's bytes
@@ -26,7 +28,7 @@ impl Fact for BlobRows {
         Some(row.memory)
     }
 }
-rec!(BlobOf { commit, memory, parts, sealed, copy, ends, unchecked, salt, ais, things, seal });
+rec!(BlobOf { commit, memory, parts, sealed, shut, copy, ends, unchecked, salt, ais, things, seal });
 
 /// Notes blob `b` as this node opened or sealed it (`row`), in place of what an earlier opening
 /// noted (opened again once more is checked, `BlobOf::unchecked`). A blob with a seal is the
@@ -250,20 +252,25 @@ pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {
 /// Whether part `ai` of `c` (meta `m`), dropped as covered and not marked to strip, strips now
 /// (the purge-on-replace verdict marks it, `retention::replace`, `Dropped::strips`): it is purged on
 /// replace and a held valid snapshot of it reaches the part by
-/// its tables (`reached`): a node that never held it then counts it covered too, not missing
+/// its tables (`reachers`): a node that never held it then counts it covered too, not missing
 /// (spec/history.md §5 Covered). Elsewhere its blobs keep it: a new reader joins it and judges the
 /// cover itself, as a snapshot covering the reacher may name no session left without a write
 /// (spec/crdt.md §8 Absence), so tables prove nothing for good.
 pub(crate) fn strip_due(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips) && m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace) && reached(core, c, m, ai)
+    m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips) && m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace) && !reachers(core, c, m, ai).is_empty()
 }
 
-/// Whether a held valid snapshot of part `ai`'s aspect reaches it by its tables (`snapshot::reaches`):
-/// what a node lacking the part counts it covered by.
-fn reached(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    let Some(a) = m.header.aspects.get(ai) else { return false };
+/// The entry of held commit `c` holding its delta on `(tid, ak)`.
+pub(crate) fn holding(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &osis_base::Ak) -> BodyId {
+    BodyId::of(*c, core.ix.commits.get(c).and_then(|m| m.header.ends(m.aspect(tid, ak)?)).map(Time))
+}
+
+/// The held valid snapshots of part `ai`'s aspect that reach it by their tables (`snapshot::reaches`): what a
+/// node lacking the part counts it covered by.
+pub(crate) fn reachers(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> BTreeSet<BodyId> {
+    let Some(a) = m.header.aspects.get(ai) else { return BTreeSet::new() };
     let carries = |s: &CommitId| core.ix.commits.get(s).is_some_and(|sm| sm.view.kind.is_compaction() && sm.aspect(&a.tid, &a.ak).is_some_and(|sai| sm.valid_at(sai) && !sm.body_gone(sai) && !sm.missing(sai)));
-    core.held_snapshots(&(a.tid, a.ak.clone())).any(|x| x.1 != *c && carries(&x.1) && crate::retention::snapshot::reaches((&x.2, &x.3), &m.header, c, a))
+    core.held_snapshots(&(a.tid, a.ak.clone())).filter(|x| x.1 != *c && carries(&x.1) && crate::retention::snapshot::reaches((&x.2, &x.3), &m.header, c, a)).map(|x| holding(core, &x.1, &a.tid, &a.ak)).collect()
 }
 
 impl Engine {

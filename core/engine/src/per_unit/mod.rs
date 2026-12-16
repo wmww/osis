@@ -1,10 +1,14 @@
 //! Blobs of commits as this node opened or sealed them (`bodies`), the key each part came under
-//! (`opened`), what a body links (`pieces`), and the marks a body's judgement moves by (`ground`).
+//! (`opened`), what a body links (`pieces`), the marks a body's judgement moves by (`ground`), what a unit
+//! carries of a commit (`units`, followed as `rows`), what judges it (`facts`), and this node's own (`own`).
 
 pub(crate) mod bodies;
+pub(crate) mod facts;
 pub(crate) mod ground;
 pub(crate) mod opened;
+pub(crate) mod own;
 pub(crate) mod pieces;
+pub(crate) mod rows;
 pub(crate) mod units;
 
 use osis_base::CommitId;
@@ -19,6 +23,10 @@ pub(crate) struct Carried {
     pieces_below: Memo<crate::sync::PieceLink, Option<Arc<Vec<crate::sync::PieceLink>>>> = "pieces: below",
     /// `Engine::piece_roots` per (commit, parts): a body's links, decoded once while held.
     piece_roots: Memo<(CommitId, crate::sync::PartSet), Arc<Vec<crate::sync::PieceLink>>> = "pieces: roots",
+    /// What each unit carries of each commit followed.
+    pub(crate) rows: rows::Rows,
+    /// `Engine::own_commits`, followed by what moved.
+    pub(crate) own_commits: own::OwnCommits,
     /// What the parts of commits on their way in came under (`opened`).
     openings: BTreeMap<CommitId, opened::Under>,
 }
