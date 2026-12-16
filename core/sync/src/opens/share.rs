@@ -7,7 +7,8 @@
 use super::{Ctx, Due, Member, Moved, LeftAt, Naming, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
-use osis_base::{Actor, Role, Tid};
+use osis_base::{Role, Tid};
+use osis_engine::sync::{By, Roles};
 use osis_blob::UnitKind;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
 use osis_proto::{Msg, Named, RecordAt, UnitsKind};
@@ -19,7 +20,7 @@ pub(super) struct Set {
     naming: Stamped<Unit, Naming>,
     /// The things of `naming`, by address.
     things: BTreeMap<[u8; 32], Tid>,
-    by_actor: BTreeMap<Actor, BTreeSet<Unit>>,
+    by_actor: BTreeMap<By, BTreeSet<Unit>>,
     /// The things wanted.
     wants: BTreeSet<Tid>,
     /// The held-set log: each unit's position, and the units by it. Logs have none.
@@ -71,7 +72,7 @@ impl Set {
             Some(n) => self.naming.insert(s, n.clone()),
             None => self.naming.remove(&s),
         };
-        let actors = |n: &Option<Naming>| n.iter().flat_map(|n| n.to.keys().copied()).collect::<BTreeSet<Actor>>();
+        let actors = |n: &Option<Naming>| n.iter().flat_map(|n| n.to.keys().copied()).collect::<BTreeSet<By>>();
         let fors = |n: &Option<Naming>| n.iter().flat_map(|n| n.fors.iter().copied()).collect::<BTreeSet<Tid>>();
         let ((a, b), (f, g)) = ((actors(&was), actors(&now)), (fors(&was), fors(&now)));
         for x in a.difference(&b) {
@@ -129,7 +130,7 @@ fn unit_of(kind: u8, t: Tid) -> Unit {
 /// This side's class for S toward a peer served as `actors`, where it names it: the role the roster gives
 /// them is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to anyone; a log
 /// for what is shared alone (`log_fors`).
-fn named_to(n: Option<&Naming>, s: &Unit, actors: &BTreeMap<Actor, Role>) -> Option<SourceClass> {
+fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass> {
     let n = n?;
     let need = if s.kind == UnitKind::Thing { Role::Read } else { Role::Sync };
     match n.class {
@@ -140,7 +141,7 @@ fn named_to(n: Option<&Naming>, s: &Unit, actors: &BTreeMap<Actor, Role>) -> Opt
 }
 
 /// The role a peer served as `actors` has by `n`'s roster.
-fn role_of(n: &Naming, actors: &BTreeMap<Actor, Role>) -> Option<Role> {
+fn role_of(n: &Naming, actors: &Roles) -> Option<Role> {
     actors.iter().filter_map(|(a, most)| n.to.get(a).map(|r| *r.min(most))).max()
 }
 
@@ -171,7 +172,7 @@ struct Sent {
     list: Option<(u64, bool)>,
     names: Vec<Named>,
     /// Read answered, the peer was told up to this position, as these actors.
-    ack: Option<(u64, BTreeMap<Actor, Role>)>,
+    ack: Option<(u64, Roles)>,
 }
 
 /// One connection's statements.
@@ -196,7 +197,7 @@ pub(super) struct Sharing {
     names: BTreeSet<UnitName>,
     logs: BTreeSet<Unit>,
     /// The actors the peer was served as at the last statement; `again`: they may have moved.
-    stated_as: BTreeMap<Actor, Role>,
+    stated_as: Roles,
     again: bool,
 }
 
@@ -228,7 +229,7 @@ impl Sharing {
 impl Opens {
     // ---- what is read of the two sides ----
 
-    pub(super) fn actors_of(&self, rid: RecordId) -> Option<&BTreeMap<Actor, Role>> {
+    pub(super) fn actors_of(&self, rid: RecordId) -> Option<&Roles> {
         match self.on.get(&rid).and_then(|c| self.conns.get(c)) {
             Some(c) => Some(&c.actors),
             None => self.records.get(&rid).map(|r| &r.actors),
@@ -260,7 +261,7 @@ impl Opens {
     }
 
     /// `serves`, were the peer served as `actors`.
-    pub(super) fn serves_as(&self, rid: RecordId, actors: &BTreeMap<Actor, Role>, s: &Unit) -> bool {
+    pub(super) fn serves_as(&self, rid: RecordId, actors: &Roles, s: &Unit) -> bool {
         match s.kind {
             UnitKind::Log => self.set.naming.get(s).is_some() && self.records.get(&rid).is_some_and(|r| r.members.contains_key(s)),
             _ => self.set.wanted(&s.tid) || named_to(self.set.naming.get(s), s, actors).is_some(),
@@ -397,7 +398,7 @@ impl Opens {
     }
 
     /// The units this side may name to a peer served as `actors`, as reader or store.
-    fn listable(&self, actors: &BTreeMap<Actor, Role>) -> Vec<Unit> {
+    fn listable(&self, actors: &Roles) -> Vec<Unit> {
         let all: BTreeSet<Unit> = actors.keys().filter_map(|a| self.set.by_actor.get(a)).flatten().copied().collect();
         all.into_iter().filter(|s| named_to(self.set.naming.get(s), s, actors).is_some_and(|c| c != SourceClass::Wanted)).collect()
     }
@@ -563,7 +564,7 @@ impl Opens {
         }
     }
 
-    fn told(&mut self, rid: RecordId, (at, actors): (u64, BTreeMap<Actor, Role>)) {
+    fn told(&mut self, rid: RecordId, (at, actors): (u64, Roles)) {
         let Some(r) = self.records.get_mut(&rid) else { return };
         if (r.told, &r.actors) != (at, &actors) {
             (r.told, r.actors) = (at, actors);

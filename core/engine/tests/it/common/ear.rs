@@ -8,8 +8,9 @@
 //! - **Opening** (`Ears`): the secrets of all parties are tried on all ciphertexts once. Each that opens is a
 //!   `Step`: what it takes, what it gives. A party's reach is what the steps give from its own secrets.
 //! - **The log** (`Log`): the role commits made, read in the clear, replayed by a few lines of their own.
-//! - **Judged**: a party opens a content part, or holds a key, only where the log has it reading the thing at
-//!   some time since the part or key was made, and, where its grant gave no history, from before it.
+//! - **Judged**: a party opens a content part, or holds a key by which it could, only where the log has it
+//!   reading the thing at some time since the part or key was made, and, where its grant gave no history, from
+//!   before it. Who made a key, or wrote, and by what right, is no matter.
 //! - **Served** (`Ears::served`): a party is taken to hold a role on a thing only while the log, as far as whoever
 //!   takes it so had heard it, gives it that role in one whole reading.
 //! - **Excused** (`Log::excused`): the windows of issues/removed-party-reads-until-actors-rotate.md, and no
@@ -576,14 +577,15 @@ impl Log {
         }
         let by: BTreeSet<Actor> = [Actor::Thing(o.by)].into();
         let mut why = None;
-        for side in self.readings(&o.by) {
+        // the readings its writer may have written in; one no reading gives the right, in any
+        let sides = self.readings(&o.by);
+        let wrote = |side: &Option<Tid>| self.replay(*side, o.ts, |_, _| ()).role(&by, &o.on, o.ts).is_some_and(|x| x.role >= Role::Write);
+        let some = sides.iter().any(wrote);
+        for side in sides.into_iter().filter(|s| !some || wrote(s)) {
             let mut may = false;
-            let reads = |r: &Roster, at: Ts| r.role(who, &o.on, at).is_some_and(|x| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
+            // by one way alone: one that gives sync and all of history adds nothing to one that reads from a point on
+            let reads = |r: &Roster, at: Ts| r.ways(who, &o.on, at).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
             let then = self.replay(side, o.ts, |_, _| ());
-            if then.role(&by, &o.on, o.ts).is_none_or(|x| x.role < Role::Write) {
-                why = why.or(Some(format!("its writer has no right to write it, in the reading of {side:?}")));
-                continue;
-            }
             may |= reads(&then, o.ts);
             self.replay(side, Ts::MAX, |at, r| may |= at >= o.ts && reads(r, at));
             if may || self.excused(side, who, o) {
@@ -692,12 +694,16 @@ impl Given {
 
 impl Roster {
     /// What whoever is all of `who` holds on `t`: the greatest role of any way there, with the earliest it may
-    /// read from by one.
+    /// read from by one that reads.
     fn role(&self, who: &BTreeSet<Actor>, t: &Tid, at: Ts) -> Option<Given> {
         self.ways(who, t, at).into_iter().map(|w| w.1).reduce(|a, b| Given {
             role: a.role.max(b.role),
             may_grant: a.may_grant || b.may_grant,
-            since: a.since.zip(b.since).map(|(x, y)| x.min(y)),
+            since: match (a.role >= Role::Read, b.role >= Role::Read) {
+                (true, false) => a.since,
+                (false, true) => b.since,
+                _ => a.since.zip(b.since).map(|(x, y)| x.min(y)),
+            },
             until: None,
         })
     }

@@ -5,7 +5,7 @@
 use osis_base::{Actor, CommitId, KeyActorId, KeyId, Role, Tid, Value};
 use osis_blob::{Certificates, Unit};
 use osis_crypto::{KemSecret, KeyProof, NodeRng, Secret32, SeededRng};
-use osis_engine::sync::Proven;
+use osis_engine::sync::{By, Proven, Roles};
 use osis_proto::msg::Flow;
 use osis_proto::{ChallengeSet, Id, Msg, SourceClass, UnitsKind};
 use osis_store::{MemoryBackend, MemoryRoot};
@@ -72,7 +72,7 @@ struct Was {
     units: BTreeMap<Unit, Naming>,
     reads: BTreeMap<Tid, [u8; 32]>,
     keys: BTreeMap<Tid, Vec<[u8; 32]>>,
-    peers: BTreeMap<ConnId, BTreeMap<Actor, Role>>,
+    peers: BTreeMap<ConnId, Roles>,
     lost: BTreeMap<Tid, u8>,
 }
 
@@ -105,7 +105,7 @@ impl Facts {
         let mut out = BTreeMap::new();
         let of = |class, to, fors| Naming { class, to, fors };
         for x in &self.strongs {
-            let to: BTreeMap<Actor, Role> = self.roster(x).into_iter().filter_map(|(a, (_, r))| Some((a, r?))).collect();
+            let to: Roles = self.roster(x).into_iter().filter_map(|(a, (_, r))| Some((By::Actor(a), r?))).collect();
             match self.role(x) {
                 Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store, to, BTreeSet::new()))),
                 Some(_) => {
@@ -114,7 +114,7 @@ impl Facts {
                     }
                     out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeSet::new()));
                 }
-                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, BTreeMap::new(), BTreeSet::new()))),
+                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, Roles::new(), BTreeSet::new()))),
                 // its role ended: held as it was until let go
                 None => drop(out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeSet::new()))),
             }
@@ -161,7 +161,7 @@ impl Holds for Facts {
         p.signed.clone()
     }
 
-    fn actors(&mut self, p: &Proven) -> BTreeMap<Actor, Role> {
+    fn actors(&mut self, p: &Proven) -> Roles {
         self.served_as(p)
     }
 
@@ -204,10 +204,10 @@ impl Holds for Facts {
 
     fn ended(&mut self, x: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
         let (roster, as_) = (self.roster(x), self.served_as(p));
-        if as_.keys().any(|a| roster.get(a).is_some_and(|r| r.1.is_some())) {
+        if roster.iter().any(|(a, r)| as_.contains_key(&By::Actor(*a)) && r.1.is_some()) {
             return BTreeSet::new();
         }
-        roster.iter().filter(|(a, r)| as_.contains_key(a) && r.1.is_none()).map(|(_, r)| (*x, commit(r.0))).collect()
+        roster.iter().filter(|(a, r)| as_.contains_key(&By::Actor(**a)) && r.1.is_none()).map(|(_, r)| (*x, commit(r.0))).collect()
     }
 
     fn given(&mut self, x: &Tid) -> BTreeSet<CommitId> {
@@ -260,14 +260,14 @@ impl Facts {
 
     /// What proofs give: keys and actors shown by key whatever their grant gives; a thing on a signed path, by
     /// a grant of sync and no more, at most sync.
-    fn served_as(&self, p: &Proven) -> BTreeMap<Actor, Role> {
-        let mut out = BTreeMap::from([(Actor::PUBLIC, Role::Admin)]);
-        out.extend(p.keyed.keys().map(|m| (Actor::Thing(*m), Role::Admin)));
+    fn served_as(&self, p: &Proven) -> Roles {
+        let mut out = Roles::from([(By::Actor(Actor::PUBLIC), Role::Admin)]);
+        out.extend(p.keyed.keys().map(|m| (By::Actor(Actor::Thing(*m)), Role::Admin)));
         for (k, paths) in &p.signed {
-            out.insert(Actor::Key(*k), Role::Admin);
+            out.insert(By::Actor(Actor::Key(*k)), Role::Admin);
             for x in paths.iter().flatten() {
                 if self.roster(x).get(&Actor::Key(*k)).is_some_and(|r| r.1 == Some(Role::Sync)) {
-                    out.entry(Actor::Thing(*x)).or_insert(Role::Sync);
+                    out.entry(By::Actor(Actor::Thing(*x))).or_insert(Role::Sync);
                 }
             }
         }
@@ -643,7 +643,7 @@ fn an_answer_short_of_a_set_is_refused() {
         let shown: Vec<_> = opens.iter().zip(&sks).map(|(k, sk)| (kid(*k), sealed.iter().find(|x| x.0 == kid(*k)).unwrap().1.clone(), sk)).collect();
         let mac = by.answer(&shown).unwrap();
         w.nodes[0].took(c0, Incoming::Reply(To::Opens, id, Msg::Answer { id, shown: Some((set, mac)) }));
-        let served = w.nodes[0].opens.peer(c0).unwrap().1.contains_key(&Actor::Thing(t(9)));
+        let served = w.nodes[0].opens.peer(c0).unwrap().1.contains_key(&By::Actor(Actor::Thing(t(9))));
         assert_eq!(served, set == 0 && opens == [1, 2], "set {set} answered with {opens:?}");
     }
 }

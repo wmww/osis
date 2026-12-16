@@ -31,7 +31,8 @@ use crate::session::{Incoming, Proven, Sessions};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Cx, Position, RecordId, Result, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamps;
-use osis_base::{Actor, Role, Tid};
+use osis_base::Tid;
+use osis_engine::sync::Roles;
 use osis_crypto::NodeRng;
 use osis_crypto::kdf::{connection_order, pair_key, resume_tag, resumed_tag};
 use osis_proto::limits::{MAX_MESSAGE, MAX_RESUME_TAGS, NO_RECORD_ID, WINDOW};
@@ -156,7 +157,7 @@ struct Record {
     found: bool,
     /// The held-set log position up to which the peer was told, and the actors it was served as then.
     told: u64,
-    actors: BTreeMap<Actor, Role>,
+    actors: Roles,
     members: BTreeMap<Unit, Member>,
     /// Names stated, or owed as gone, whose answer was not read: what the peer holds of each is unknown.
     owing: BTreeSet<UnitName>,
@@ -194,7 +195,7 @@ struct Conn {
     rec: Option<RecordId>,
     prove: prove::Proofs,
     /// The actors the peer is served as, each with the most it gets by one.
-    actors: BTreeMap<Actor, Role>,
+    actors: Roles,
     /// What waits until the connection runs, and its size.
     held: VecDeque<Incoming>,
     held_bytes: usize,
@@ -520,7 +521,7 @@ impl Opens {
     }
 
     /// The node thing `conn`'s peer proved, and the actors it is served as.
-    pub fn peer(&self, conn: ConnId) -> Option<(Option<Tid>, &BTreeMap<Actor, Role>)> {
+    pub fn peer(&self, conn: ConnId) -> Option<(Option<Tid>, &Roles)> {
         self.conns.get(&conn).map(|c| (c.node, &c.actors))
     }
 

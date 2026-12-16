@@ -229,7 +229,10 @@ impl World {
         let mut out = Vec::new();
         for t in things {
             let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
-            let role = a.peer_role(&t, &p);
+            // as sync puts the two together
+            let (actors, given) = (a.peer_actors(&p), a.served(&t));
+            let role = actors.iter().filter_map(|(by, most)| given.get(by).map(|r| *r.min(most))).max();
+            assert!(!a.closure_holds(&t) || role == a.peer_role(&t, &p), "{t:?} at node {from}");
             // a reader of an actor is served as the actor: what that gives it is read (spec/sync-opens.md §3)
             if let Some(r) = role {
                 let now = osis_base::Clock::now_wall_ms(&*self.nodes[from].clock);
@@ -372,6 +375,29 @@ fn the_ears_hear() {
             let served = w.ears.served(0, to, &w.things["t"], Read, osis_base::Ts::MAX);
             assert_eq!(served.is_some(), wrong, "{served:?}");
         }
+    }
+}
+
+// §10: an admin removed and not knowing it removes a reader and makes a key; a writer that has heard only that writes
+// under it. Whoever may read reads it, and whoever it was that made the key is no matter to the ears.
+#[test]
+fn a_write_under_the_key_of_one_removed() {
+    let mut w = World::new(5);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read), ("t", "#4", Read)]);
+    w.gone.extend([1, 2]);
+    w.removes(0, "t", "#1");
+    w.tell();
+    w.gone.clear();
+    w.removes(1, "t", "#3");
+    w.gone.extend([0, 3, 4]);
+    w.tell();
+    let c = w.writes(2, "t", "two").unwrap();
+    w.gone.clear();
+    w.tell();
+    for i in [0, 2, 3, 4] {
+        assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "node {i}");
+        assert!(w.hears(i, &c), "node {i}");
     }
 }
 
@@ -949,6 +975,8 @@ fn a_history_naming_another_things_key() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Read), ("t", "M", Read), ("t", "#2", Write), ("t", "#3", Read)]);
+    w.writes(0, "M", "the actor's own").unwrap();
+    w.tell();
     let (of_m, at) = (w.current("M"), w.current("t"));
     let mut f = Forged::default();
     f.keys.carries.insert(at, [of_m].into());

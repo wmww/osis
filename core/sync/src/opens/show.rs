@@ -6,6 +6,7 @@ use crate::types::{ConnId, SourceClass, Unit};
 use osis_base::memo::Stamps;
 use osis_base::{Actor, CommitId, Tid};
 use osis_blob::Certificates;
+use osis_engine::sync::By;
 use osis_proto::Msg;
 use osis_proto::limits::REPLY_BUDGET;
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,7 +148,7 @@ impl Opens {
     fn shows(&self, conn: ConnId, t: &Tid) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
         [Unit::thing(*t), Unit::kept(*t)].iter().any(|s| {
-            self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && c.actors.keys().any(|a| *a != Actor::PUBLIC && n.to.contains_key(a)))
+            self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && c.actors.keys().any(|a| *a != By::Actor(Actor::PUBLIC) && n.to.contains_key(a)))
         }) && !c.rec.is_some_and(|r| self.shares(r, t))
     }
 

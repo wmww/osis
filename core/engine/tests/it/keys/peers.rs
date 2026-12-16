@@ -194,6 +194,29 @@ fn a_role_joins_no_two_sides() {
     w.tell();
 }
 
+// spec/sync-opens.md §3: a node that reads a thing serves it by its own reading alone, whatever role another side gives
+// a peer on an actor it keeps in a blind store.
+#[test]
+fn a_reader_serves_by_its_own_side_what_an_actor_it_keeps_reads() {
+    let mut w = World::new(3);
+    w.make(&["M", "t"]);
+    w.given(&[("M", "#1", Admin), ("M", "#2", Sync), ("t", "M", Read), ("t", "#2", Read)]);
+    let t = w.things["t"];
+    w.removes(0, "M", "#1");
+    w.note();
+    w.sync(2);
+    w.removes(1, "M", "#0");
+    w.note();
+    w.sync(2);
+    let e = &w.nodes[2].engine;
+    assert!(!e.roster(&w.things["M"]).contains_key(&w.actor("#1")), "by node 2's reading it is out");
+    let p = w.proves(1, &[], &["M", "#1"]);
+    assert_eq!(e.peer_role(&t, &p), None);
+    let (actors, served) = (e.peer_actors(&p), e.served(&t));
+    let role = actors.iter().filter_map(|(a, most)| served.get(a).map(|r| *r.min(most))).max();
+    assert_eq!(role, None, "{actors:?} {served:?}");
+}
+
 // spec/sync-judgement.md §2 The log, spec/history.md §11: a follower of a destroyed actor's log judges it
 // destroyed, by its witness's header and the request's, so challenges nobody on it and seals nothing to it.
 #[test]

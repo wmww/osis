@@ -6,6 +6,7 @@ use super::{Member, RecPos, Record};
 use crate::store::rows::tag::{ASKED, LOGS, LOG_SAID, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
 use osis_base::{Actor, KeyActorId, Role, Tid};
+use osis_engine::sync::By;
 use osis_proto::RecordAt;
 use osis_store::{Error, R, Transaction, W};
 use std::collections::BTreeSet;
@@ -47,10 +48,8 @@ fn encode_core(r: &Record) -> Vec<u8> {
     let mut w = W::new();
     w.u8(u8::from(r.found)).u64(r.told);
     for (a, role) in &r.actors {
-        match a {
-            Actor::Thing(t) => w.u8(0).raw(t.as_bytes()),
-            Actor::Key(k) => w.u8(1).raw(&k.0),
-        };
+        let (kind, id) = a.parts();
+        w.u8(kind).raw(id);
         w.u8(byte_of(&ROLES, role));
     }
     w.take()
@@ -61,8 +60,9 @@ fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     (r.found, r.told) = (d.u8()? == 1, d.u64()?);
     while !d.is_empty() {
         let a = match d.u8()? {
-            0 => Actor::Thing(Tid::from_bytes(d.array()?)),
-            1 => Actor::Key(KeyActorId(d.array()?)),
+            0 => By::Actor(Actor::Thing(Tid::from_bytes(d.array()?))),
+            1 => By::Actor(Actor::Key(KeyActorId(d.array()?))),
+            2 => By::Sides(Tid::from_bytes(d.array()?)),
             _ => return Err(corrupt()),
         };
         r.actors.insert(a, of_byte(&ROLES, d.u8()?)?);

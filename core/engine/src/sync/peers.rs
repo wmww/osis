@@ -43,6 +43,33 @@ impl Proven {
     }
 }
 
+/// By what a peer has a role on a thing here.
+///
+/// Invariant: a role is had in one reading. What one reading gives a peer on an actor says nothing of another's
+/// grants to that actor, so a role on a thing that sides judge is the peer's own, and stands for no actor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum By {
+    /// An actor it counts as, in this node's own reading.
+    Actor(Actor),
+    /// This thing, which forks reach: the greatest role a reading of it gives the peer, each judged whole.
+    Sides(Tid),
+}
+
+impl By {
+    /// Its kind and the ID it is of, as what keeps one writes it.
+    pub fn parts(&self) -> (u8, &[u8]) {
+        match self {
+            By::Actor(Actor::Thing(t)) => (0, t.as_bytes()),
+            By::Actor(Actor::Key(k)) => (1, &k.0),
+            By::Sides(t) => (2, t.as_bytes()),
+        }
+    }
+}
+
+/// What a peer is served as, and what a thing is served to (`Engine::peer_actors`, `Engine::served`): the peer's
+/// role is the greatest of the lesser of the two at one `By`.
+pub type Roles = BTreeMap<By, Role>;
+
 /// The mark of a set of keys (`Engine::challenge_keys`).
 pub fn key_mark(keys: impl IntoIterator<Item = KeyId>) -> [u8; 32] {
     osis_base::hash::hash(&keys.into_iter().collect::<BTreeSet<_>>().into_iter().flat_map(|k| k.0).collect::<Vec<u8>>())
@@ -148,26 +175,23 @@ impl State {
     }
 
     /// What `Engine::peer_actors` gives: `counts_as` in this node's reading, and for each thing here that forks
-    /// reach, the thing itself with the peer's role on it (`served_now`).
-    fn peer_actors_now(&self, p: &Proven) -> BTreeMap<Actor, Role> {
-        let mut out = self.counts_as(&Reading::Own, p);
+    /// reach the peer's role on it (`served_now`).
+    fn peer_actors_now(&self, p: &Proven) -> Roles {
+        let mut out: Roles = self.counts_as(&Reading::Own, p).into_iter().map(|(a, r)| (By::Actor(a), r)).collect();
         if !self.forks_held().is_empty() {
             for t in self.ix.closure.things().copied().filter(|t| self.read_by_sides(t)).collect::<Vec<_>>() {
-                match self.peer_role_now(&t, p) {
-                    Some(r) => drop(out.insert(Actor::Thing(t), r)),
-                    None => drop(out.remove(&Actor::Thing(t))),
-                }
+                out.extend(self.peer_role_now(&t, p).map(|r| (By::Sides(t), r)));
             }
         }
         out
     }
 
-    /// Each actor `t`'s roster gives a role, with it. A thing forks reach names itself alone: a peer's role on it
-    /// is judged side by side (`peer_role_now`), which no map of actors to roles can say.
-    fn served_now(&self, t: &Tid) -> BTreeMap<Actor, Role> {
+    /// Each actor `t`'s roster gives a role, with it; where forks reach `t`, whoever a side of it gives one
+    /// (`peer_role_now`).
+    fn served_now(&self, t: &Tid) -> Roles {
         match self.read_by_sides(t) {
-            true => BTreeMap::from([(Actor::Thing(*t), Role::Admin)]),
-            false => self.roster_of(t).into_iter().map(|(a, g)| (a, g.role)).collect(),
+            true => Roles::from([(By::Sides(*t), Role::Admin)]),
+            false => self.roster_of(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
         }
     }
 
@@ -312,12 +336,12 @@ impl Engine {
     // ---- what a peer is served as ----
 
     /// The actors a peer that proved `p` is served as, each with the most it gets by one: read against `served`.
-    pub fn peer_actors(&self, p: &Proven) -> BTreeMap<Actor, Role> {
+    pub fn peer_actors(&self, p: &Proven) -> Roles {
         self.judged(|st| st.peer_actors_now(p))
     }
 
     /// The actors `t` is served to, each with its role: read against `peer_actors`.
-    pub fn served(&self, t: &Tid) -> BTreeMap<Actor, Role> {
+    pub fn served(&self, t: &Tid) -> Roles {
         self.judged(|st| st.served_now(t))
     }
 
@@ -334,7 +358,7 @@ impl Engine {
     pub fn roles_ended(&self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
         let role = self.peer_role(t, p);
         self.judged(|st| {
-            let counted: BTreeSet<Actor> = st.peer_actors_now(p).into_keys().filter(|a| *a != Actor::PUBLIC).collect();
+            let counted: BTreeSet<Actor> = st.counts_as(&Reading::Own, p).into_keys().filter(|a| *a != Actor::PUBLIC).collect();
             if role >= Some(Role::Read) {
                 return BTreeSet::new();
             }

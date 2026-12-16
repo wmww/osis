@@ -3,10 +3,10 @@
 
 use crate::types::{ConnId, Cx, FromEngine, Holding, Result, SourceClass, Unit, class_of};
 use osis_base::memo::{Effects, Feed};
-use osis_base::{Actor, CommitId, KeyId, Role, Tid, Value};
+use osis_base::{CommitId, KeyId, Tid, Value};
 use osis_blob::{Certificates, UnitKind};
 use osis_crypto::{KeyProof, NodeRng};
-use osis_engine::sync::{Proven, key_mark};
+use osis_engine::sync::{Proven, Roles, key_mark};
 use osis_proto::ChallengeSet;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Naming {
     pub class: SourceClass,
     /// The actors its thing's roster gives a role, with it: of a wanted thing, as far as it is held.
-    pub to: BTreeMap<Actor, Role>,
+    pub to: Roles,
     /// Of a log, the things it may be named for.
     pub fors: BTreeSet<Tid>,
 }
@@ -25,10 +25,9 @@ impl Naming {
     pub fn digest(&self) -> [u8; 32] {
         let mut b = vec![self.class as u8];
         for (a, r) in &self.to {
-            match a {
-                Actor::Thing(t) => b.extend([&[0], t.as_bytes().as_slice()].concat()),
-                Actor::Key(k) => b.extend([&[1], k.0.as_slice()].concat()),
-            }
+            let (kind, id) = a.parts();
+            b.push(kind);
+            b.extend(id);
             b.push(*r as u8);
         }
         osis_base::hash::hash(&b)
@@ -72,7 +71,7 @@ pub trait Holds {
     /// What a connection's signed proofs prove, their evidence taken.
     fn proved(&mut self, p: &crate::session::Proven) -> Proven;
     /// The actors a peer that proved `p` is served as, each with the most it gets by one.
-    fn actors(&mut self, p: &Proven) -> BTreeMap<Actor, Role>;
+    fn actors(&mut self, p: &Proven) -> Roles;
     /// `due.peers` names `conn` as `actors` of `p` may move; none: no more.
     fn follow(&mut self, conn: ConnId, p: Option<Proven>);
     /// The marks of the sets of keys a peer reading `m` may show it opens, one per side.
@@ -105,7 +104,7 @@ pub struct Fx {
     actors: Effects<(), ActorsNow>,
     keys: Effects<Tid, Vec<[u8; 32]>>,
     proven: BTreeMap<ConnId, Proven>,
-    peers: Effects<ConnId, BTreeMap<Actor, Role>>,
+    peers: Effects<ConnId, Roles>,
     lost: Effects<Tid, Option<CommitId>>,
 }
 
@@ -244,7 +243,7 @@ impl Holds for NodeHolds<'_, '_> {
         p.signed.clone()
     }
 
-    fn actors(&mut self, p: &Proven) -> BTreeMap<Actor, Role> {
+    fn actors(&mut self, p: &Proven) -> Roles {
         self.cx.engine.peer_actors(p)
     }
 

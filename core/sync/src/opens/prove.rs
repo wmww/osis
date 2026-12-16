@@ -6,6 +6,7 @@ use super::{Bind, Conn, Ctx, Due, Opens};
 use crate::types::ConnId;
 use osis_base::Tid;
 use osis_crypto::{KeyProof, actor_name, answers};
+use osis_engine::sync::{By, Roles};
 use osis_proto::limits::MAX_UNITS;
 use osis_proto::{ChallengeSet, Id, Msg};
 use std::collections::{BTreeMap, BTreeSet};
@@ -186,9 +187,9 @@ impl Opens {
         let open = |a: &Ask| *a == Ask::Due || *a == Ask::Counts && c.prove.moved;
         let open: Vec<Tid> = c.prove.asks.iter().filter(|(_, a)| open(a)).map(|(m, _)| *m).collect();
         let rest = osis_engine::sync::Proven { keyed: c.proven.keyed.iter().filter(|(m, _)| !open.contains(m)).map(|(m, k)| (*m, *k)).collect(), ..c.proven.clone() };
-        let counts = if open.is_empty() { BTreeMap::new() } else { ctx.holds.actors(&rest) };
+        let counts = if open.is_empty() { Roles::new() } else { ctx.holds.actors(&rest) };
         for m in open {
-            if counts.get(&osis_base::Actor::Thing(m)) == Some(&osis_base::Role::Admin) {
+            if counts.get(&By::Actor(osis_base::Actor::Thing(m))) == Some(&osis_base::Role::Admin) {
                 c.prove.moved |= c.proven.keyed.remove(&m).is_some();
                 c.prove.moved |= c.prove.asks.insert(m, Ask::Counts) != Some(Ask::Counts);
                 continue;
