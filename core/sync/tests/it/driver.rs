@@ -527,6 +527,18 @@ fn max_peers_counts_sharing_connections() {
     assert_eq!(d.dial(T0, 1).len(), 1, "sharing nothing: the slot is free");
 }
 
+// spec/sync-opens.md §1 (whom to dial): connections others made take no slot, whatever they share: strangers that
+// dial in and name a thing this node wants leave it dialing whom it would.
+#[test]
+fn who_dials_in_takes_no_slot() {
+    let mut d = Dials::default();
+    for n in 1..=3 {
+        d.sharing(ConnId(ConnId::ACCEPTED | n), true);
+    }
+    d.configure(&[addr(1)], T0);
+    assert_eq!(d.dial(T0, 1).len(), 1);
+}
+
 // spec/sync-opens.md §1 (redial; keep or close): a candidate not connected is due `REDIAL_MS`
 // after its last dial; one whose connection closed sharing nothing only after a change, and
 // still no sooner than `REDIAL_MS` after its last dial, so changes on every step dial it at most

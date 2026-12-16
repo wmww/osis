@@ -18,9 +18,10 @@
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
 //! most once per `REDIAL_MS`. A link or locator followed anew dials at once every hinted and
 //! every quiet candidate (`changed`), one dialed or connected already once that ends: a redemption is
-//! its user's, and waits on whoever may answer it. A new address dials at once. Dials go out while fewer than `max_peers` connections share something or are
+//! its user's, and waits on whoever may answer it. A new address dials at once. Dials go out while fewer than
+//! `max_peers` connections it dialed share something or are
 //! being dialed, by priority, then the longest undialed first (no candidate starves the others of
-//! slots). A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
+//! slots). Connections others made take none of them. A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
 //! does not dial that peer while the winner lasts.
 //!
 //! Work follows change: the due candidates wait in priority order, the waiting ones by time, the
@@ -261,7 +262,7 @@ pub struct Dials {
     in_flight: BTreeSet<ConnId>,
     /// Candidates held by a connection that won their pair.
     held: BTreeMap<ConnId, BTreeSet<[u8; 32]>>,
-    /// Connections whose shared set has a member.
+    /// Connections this node dialed whose shared set has a member.
     sharing: BTreeSet<ConnId>,
     /// Quiet candidates: due after the next change.
     quiet: BTreeSet<[u8; 32]>,
@@ -436,8 +437,11 @@ impl Dials {
         out
     }
 
-    /// Dials this node may still make: `max_peers` less the connections sharing something and
+    /// Dials this node may still make: `max_peers` less the connections it dialed that share something and
     /// the dials in flight (spec/sync-opens.md §1 Whom to dial: never candidates).
+    ///
+    /// Invariant (security): nobody but this node takes a slot. A stranger shares something for the asking, as a
+    /// thing this node wants is named to every peer, so one that dialed in often enough would leave it dialing nobody.
     pub fn room(&self, max_peers: usize) -> usize {
         max_peers.saturating_sub(self.sharing.len() + self.in_flight.len())
     }
@@ -549,9 +553,10 @@ impl Dials {
         }
     }
 
-    /// Whether a connection's shared set has a member (opens' word after each member moved).
+    /// Whether a connection's shared set has a member (opens' word after each member moved): of one this node
+    /// dialed, which takes a slot by it.
     pub fn sharing(&mut self, conn: ConnId, shares: bool) {
-        if shares {
+        if shares && self.conns.contains_key(&conn) {
             self.sharing.insert(conn);
         } else {
             self.sharing.remove(&conn);

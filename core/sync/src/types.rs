@@ -289,8 +289,8 @@ pub(crate) fn restless(e: osis_base::loop_guard::Endless) {
     tracing::error!("{e}");
 }
 
-/// `max_peers` by default (spec/sync-opens.md §1, local policy): connections that share
-/// something with this node, or are being dialed, before it dials no more. Resource bound: at 0
+/// `max_peers` by default (spec/sync-opens.md §1, local policy): connections this node dialed that share
+/// something with it, or are being dialed, before it dials no more. Resource bound: at 0
 /// the node dials nobody (it only serves); at infinity it dials every candidate at once.
 pub const MAX_PEERS: usize = 32;
 
@@ -302,7 +302,7 @@ pub struct SyncConfig {
     /// Configured dial candidates (spec/sync-opens.md §1): never a filter, never stored as data.
     pub dial: Vec<Address>,
     /// `max_peers` (spec/sync-opens.md §1): this node dials while fewer connections than this
-    /// share something with it or are being dialed (`MAX_PEERS` by default).
+    /// that it dialed share something with it or are being dialed (`MAX_PEERS` by default).
     pub max_peers: usize,
     pub policy: Policy,
 }
