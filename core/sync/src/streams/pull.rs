@@ -1252,7 +1252,9 @@ impl Streams {
                 self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
             } else if let Some(bytes) = blob {
                 self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), bytes);
-            } else if !tomb && entry.as_ref().is_none_or(|e| e.wrap != *wrap && holding == Some(Holding::Read) && !ctx.ground.holds(b) && ctx.ground.rank(s, b, &e.wrap) == Rank::Unopened && ctx.ground.rank(s, b, wrap) != Rank::Unopened) && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
+            // or held, and opened again where it may give something now: an ephemeral one whose commit went as
+            // superseded, shown as what superseded it fell (`ephemeral_again`), or one under a wrap that opens
+            } else if !tomb && entry.as_ref().is_none_or(|e| holding == Some(Holding::Read) && e.class == Class::Ephemeral || e.wrap != *wrap && holding == Some(Holding::Read) && !ctx.ground.holds(b) && ctx.ground.rank(s, b, &e.wrap) == Rank::Unopened && ctx.ground.rank(s, b, wrap) != Rank::Unopened) && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
                 self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), &bytes);
             }
         }
