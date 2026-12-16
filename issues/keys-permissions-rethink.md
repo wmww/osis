@@ -20,6 +20,8 @@ Agents filled these in with rules in the spec. About half of a sample of past pr
 - Nobody can act on a removal they have not seen. Reading offline works.
 - A commit's path never names a thing twice. Things may hold roles on each other.
 
+What today's rules do in concrete cases reads easily in core/engine/tests/it/history/removals.rs: each test is a few acts by three writers and what everyone then reads.
+
 ## Open
 1. **The roster is locked by a secret it controls.** A node may need a secret to learn that it lost the right to that secret. Claims, outdated opens, certificate epochs and lasting stubs exist to get round this. The candidate design: a node serves a roster by looking the asker up in it (issues/roster-design.md).
 2. **How a removed node forgets.** If it forgets its removal too, a peer that has not heard can serve it the old grant again, over and over (notes/never-held.md, notes/studies/joint-promises.md).
