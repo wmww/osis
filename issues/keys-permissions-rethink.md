@@ -3,7 +3,7 @@
 > Priority: critical
 > Tags: tess-call, keys, perm, sync, spec, keys-rethink
 
-Tess is rethinking keys and permissions with an agent and writing the result into vision/. Until it lands, no design below is to be built, and *Removed is never held* stays paused and undecided.
+Tess is rethinking keys and permissions with an agent and writing the result into vision/ (current proposal: `issues/simple-keys-design.md`; PQ algorithms: `issues/post-quantum-crypto.md`). Until it lands, no design below is to be built, and *Removed is never held* stays paused and undecided.
 
 ## What vision leaves out
 Vision states roles, grants, actors acting through things, blind stores and forks. It does not say:

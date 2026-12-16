@@ -584,7 +584,6 @@ def ignore_issues():
 # text may use it again. The registry itself and history logs are exempt. ASCII patterns (`re.A`), so
 # `prefilter` can lower the text.
 DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
-    "key actor": r"(?i)\bkey[ _-]?actors?\b",
     "account root": r"(?i)\baccount[ _-]?roots?\b",
     "node root": r"(?i)\bnode[ _-]?roots?\b",
     "account side": r"(?i)\baccount[ _-]?sides?\b",

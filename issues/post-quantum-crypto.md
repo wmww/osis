@@ -38,6 +38,13 @@ Used for commits, grants and removals, blind-store stamps and deletes, and trans
 - **Peer authentication:** replace raw Ed25519 keys with the chosen PQ signature algorithm, and pin a **hash** of the transport public key (32 or 48 bytes) in `peer://` URLs and LAN announcements so addresses stay compact.
 
 ## Protocol impacts of PQ signature sizes
-- Reference signing keys by ID/hash rather than embedding ~2–2.6 KB public keys in commits or removals.
-- Batch blind-store stamps and deletes (and bursts of small or ephemeral commits where helpful) under one signature or Merkle root rather than paying ~3–5 KB per tiny item.
+- **Per-commit overhead is substantial with ML-DSA-87:** 4,627 B per signature (vs. 64 B for Ed25519) means ~4.6 GB of commit signatures per million small commits (such as chat messages) before stamps. This is a real cost to weigh against FN-DSA (~666 B–1.28 KB), batching bursts where possible, or migrating later if a compact NIST Round-3 signature standardizes.
+- Reference signing keys by `tid` or grant ID rather than embedding ~2–2.6 KB public keys in commits or removals.
+- Batch blind-store stamps and deletes using a structure that still verifies after individual entries are deleted (such as a signed Merkle root with an inclusion path per entry), rather than paying ~4.6 KB per tiny blob.
 - Links stay compact: a 32-byte link seed deterministically derives both ML-DSA and ML-KEM keys.
+
+## 120-bit `tid` security bound
+`tid`s stay at 120 bits (20 base64 URL characters in `vision/abstract-model.md`). Because a `tid` is the first 120 bits of BLAKE3 over a thing's creation record:
+- **Accidental collisions:** no risk.
+- **Hostile author collision (~2^60 hashes):** feasible classically today. A hostile author can craft two distinct creation records with the same `tid`; today's spec keeps whichever record a node sees first (`spec/data-model.md` §1), so nodes can disagree permanently on initial admin with no fork shown (e.g. a removed author presenting newcomers with a different record under the same `tid`). Open improvement: surface a conflict whenever a node sees two valid creation records for one `tid` rather than silently ignoring the second.
+- **Taking over someone else's `tid` (~2^120 classical / ~2^60 sequential quantum steps):** not realistic.
