@@ -698,7 +698,7 @@ fn a_store_on_a_concurrent_epoch_is_moved_past_its_removal() {
     w.heal();
     w.run();
     assert_eq!(head(&mut w, 0), head(&mut w, 2), "the readers judge one head");
-    let _ = crate::harness::play(&mut w, &[crate::harness::script::Write(2, 0), crate::harness::script::Run], String::new());
+    crate::harness::play(&mut w, &[crate::harness::script::Write(2, 0), crate::harness::script::Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
 
@@ -710,7 +710,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
     use crate::harness::script::{Grant, New, Run, Strong, Syncs, Write};
     crate::harness::fixture_with("deposits concurrent epochs", || {
         let mut w = world_of(0, 2, 3);
-        let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
+        crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run]);
         let t = w.history.things[0].0;
         let s = Unit::kept(t);
         assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S in a blind store");
@@ -755,7 +755,7 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal() {
     use osis_base::Role;
     for removed in [true, false] {
         let mut w = world_of(0, 3, 3);
-        let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
+        crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run]);
         let t = w.history.things[0].0;
         let s = Unit::kept(t);
         let c = w.node(2).account.unwrap();
@@ -800,7 +800,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
     use crate::harness::script::{Grant, New, Run, Syncs, Write};
     use osis_base::Role;
     let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Syncs), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Syncs), Run]);
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
     for i in [1, 2] {
@@ -836,7 +836,7 @@ fn a_flood_of_role_commits_no_side_applies_is_held_whole_and_unlogged_at_a_reade
     use osis_schema::core_types as ct;
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Reads), Grant(0, 0, 2, Writes), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Reads), Grant(0, 0, 2, Writes), Run]);
     let t = w.history.things[0].0;
     let s = Unit::thing(t);
     let c = w.node(2).account.unwrap();

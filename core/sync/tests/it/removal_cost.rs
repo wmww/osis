@@ -16,7 +16,7 @@ fn org(r: usize) -> (World, Vec<CommitId>, Vec<CommitId>) {
     let mut removals = vec![];
     let w = fixture(&format!("removal cost org {r}"), || {
         let mut w = world_of(0, 2 + r, 2 + r);
-        let _ = play(&mut w, &[New(0), New(0), Give(0, 1, Holder::Thing(0), Gives::Writes), Write(0, 1), Write(0, 1), Run], String::new());
+        play(&mut w, &[New(0), New(0), Give(0, 1, Holder::Thing(0), Gives::Writes), Write(0, 1), Write(0, 1), Run]);
         w
     });
     let mut w = w;
@@ -24,7 +24,7 @@ fn org(r: usize) -> (World, Vec<CommitId>, Vec<CommitId>) {
         for (step, out) in [(Give(0, 0, Holder::Node(2 + j), Gives::Writes), &mut grants), (Remove(0, 0, Holder::Node(2 + j)), &mut removals)] {
             let before: BTreeSet<CommitId> = w.engine(0).commit_ids().into_iter().collect();
             let label = format!("{step:?}");
-            let _ = play(&mut w, &[step], String::new());
+            play(&mut w, &[step]);
             let o = w.history.things[0].0;
             let d = w.history.things[1].0;
             let e = w.engine(0);
@@ -41,7 +41,7 @@ fn org(r: usize) -> (World, Vec<CommitId>, Vec<CommitId>) {
             out.push(new[0]);
         }
     }
-    let _ = play(&mut w, &[Run], String::new());
+    play(&mut w, &[Run]);
     (w, grants, removals)
 }
 
@@ -62,7 +62,7 @@ fn copy_size(w: &mut World, c: &CommitId, on: &osis_base::Tid) -> (usize, usize,
 /// Node 1's first sync of D: bytes every node sent it, and bytes it sent.
 fn first_read(w: &mut World) -> (u64, u64) {
     let before = w.net.frames.clone();
-    let _ = play(w, &[Grant(0, 1, 1, Gives::Reads), Run], String::new());
+    play(w, &[Grant(0, 1, 1, Gives::Reads), Run]);
     if std::env::var_os("REMOVAL_COST").is_some() {
         for (k, v) in &w.net.frames {
             let b = before.get(k).copied().unwrap_or_default();

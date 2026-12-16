@@ -1179,10 +1179,10 @@ fn a_reader_opens_a_deposit_it_takes() {
 fn a_thing_nobody_carries_into_a_unit_is_not_held() {
     use crate::harness::script::*;
     let mut w = contacts();
-    let _ = crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)], String::new());
+    crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)]);
     let (t0, alice) = (w.history.things[0].0, w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t0, &alice, &grant(Role::Write))).unwrap();
-    let _ = crate::harness::play(&mut w, &[New(1), Strong(1, Some(2), 1), Run], String::new());
+    crate::harness::play(&mut w, &[New(1), Strong(1, Some(2), 1), Run]);
     let t1 = w.history.things[1].0;
     assert!(crate::harness::history::reads(w.engine(0), &t1).value.is_some(), "Bob reads T1");
     assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "nothing carries T1 to Alice");

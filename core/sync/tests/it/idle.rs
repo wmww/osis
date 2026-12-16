@@ -145,7 +145,7 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
 /// The named counters' sum over one small commit by node 0 on thing 0, run to quiet.
 fn commit(w: &mut World, named: &[&str]) -> u64 {
     exact();
-    let _ = play(w, &[Write(0, 0), Run], String::new());
+    play(w, &[Write(0, 0), Run]);
     osis_base::costs::take().into_iter().filter(|(k, ..)| named.contains(k)).map(|(.., n)| n).sum()
 }
 
@@ -193,7 +193,7 @@ fn probe_counts() {
             }
         }
         exact();
-        let _ = play(&mut w, &[Write(0, 0), Run], String::new());
+        play(&mut w, &[Write(0, 0), Run]);
         for (k, _, v) in osis_base::costs::take() {
             println!("  C{n} {k} {v}");
         }

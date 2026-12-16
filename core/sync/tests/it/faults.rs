@@ -4,7 +4,6 @@
 //! script. What a fault does to sync is the simulations' (sims, convergence); these check the faults themselves on what runs today: connections, Hello,
 //! proofs and pings between world nodes.
 
-use crate::harness::history::Gives;
 use crate::harness::lies::Lie;
 use crate::harness::{DiskFault, Loss, Seen, Step, World, bare_pair, play, two_nodes};
 use osis_base::{Ak, Value, Time};
@@ -117,7 +116,7 @@ fn faults_replay_from_the_seed_and_script() {
         w.add_bare_node();
         w.add_bare_node();
         w.trace = true;
-        play(&mut w, &script, "faults::faults_replay_from_the_seed_and_script".into());
+        play(&mut w, &script);
         for to in [1, 2] {
             let a = w.address(to);
             w.apply_as(0, vec![Out::Dial(ConnId(to as u64), a)]);
@@ -243,35 +242,5 @@ fn a_lie_leaves_other_frames_as_sent() {
     let honest = run(None);
     for lie in [Lie::Withhold, Lie::Forget, Lie::Full, Lie::RefuseRoles] {
         assert_eq!(run(Some(lie)), honest, "{lie:?}");
-    }
-}
-
-// Shrinking reaches a fixpoint: every simpler form of a step is
-// smaller by a measure that cannot fall forever.
-#[test]
-fn simpler_steps_are_smaller() {
-    let size = |s: &Step| -> u128 {
-        match s {
-            Step::Advance(ms) => u128::from(*ms),
-            Step::Lossy(l) => u128::from(l.drop) + u128::from(l.dup) + u128::from(l.delay) + u128::from(l.delay_ms),
-            Step::Skew(_, ms) => u128::from(ms.unsigned_abs()),
-            Step::Disk(_, n, f) => u128::from(*n) * 3 + *f as u128,
-            Step::Grant(_, _, _, g) | Step::Give(_, _, _, g) => *g as u128,
-            _ => 0,
-        }
-    };
-    let steps = [
-        Step::Advance(1 << 40),
-        Step::Lossy(Loss { drop: 1000, dup: 7, delay: 1000, delay_ms: 1 << 30 }),
-        Step::Skew(0, -(1 << 40)),
-        Step::Disk(0, 1 << 30, DiskFault::Crash),
-        Step::Disk(0, 0, DiskFault::Unsynced),
-        Step::Grant(0, 0, 1, Gives::Writes),
-        Step::Run,
-    ];
-    for s in steps {
-        for x in s.simpler() {
-            assert!(size(&x) < size(&s), "{x:?} is no smaller than {s:?}");
-        }
     }
 }

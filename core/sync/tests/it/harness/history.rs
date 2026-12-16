@@ -40,14 +40,6 @@ impl Gives {
         }
     }
 
-    /// The next role down (shrinking).
-    pub fn lesser(self) -> Option<Gives> {
-        match self {
-            Gives::Writes => Some(Gives::Reads),
-            Gives::Reads => Some(Gives::Syncs),
-            Gives::Syncs => None,
-        }
-    }
 }
 
 /// Who a grant names: node j's account, thing k (thing k's readers hold the role through it),
@@ -402,8 +394,6 @@ pub(crate) fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_
     Ok(())
 }
 
-
-
 /// The node a history write is made by.
 fn writer(s: &Step) -> Option<usize> {
     match s {
@@ -699,7 +689,7 @@ pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::Tid) {
         let mut w = world_of(0, 3, 3);
         let mut steps = vec![Step::New(0), Step::Grant(0, 0, 1, Gives::Syncs), Step::Grant(0, 0, 2, gives)];
         steps.extend(std::iter::repeat_n(Step::Run, runs));
-        let _ = super::play(&mut w, &steps, String::new());
+        let _ = super::play(&mut w, &steps);
         let t = w.history.things[0].0;
         let s = t;
         (w, (t, s))
@@ -720,7 +710,7 @@ pub fn shared(n: usize) -> World {
             steps.push(Step::Run);
         }
         steps.extend([Step::Cut(0, 1), Step::Run, Step::Cut(0, 2), Step::Run, Step::Cut(1, 2), Step::Run]);
-        let _ = super::play(&mut w, &steps, String::new());
+        let _ = super::play(&mut w, &steps);
         w
     })
 }

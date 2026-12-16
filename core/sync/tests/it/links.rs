@@ -515,7 +515,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     use osis_engine::Mutation;
     use osis_schema::core_types as ct;
     let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let link = w.make_link(0, t, Role::Read);
     let a1 = w.node(1).account.unwrap();

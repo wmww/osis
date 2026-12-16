@@ -21,7 +21,7 @@ fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
         let mut w = world_of(0, 3, 3);
         // `run` looks a minute ahead, never to the keep bound: only `advance` passes it
         w.horizon_ms = 60_000;
-        let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+        play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
         let t = w.history.things[0].0;
         let s = osis_engine::sync::Unit::kept(t);
         let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() })].into_iter().collect();
@@ -102,12 +102,12 @@ fn a_covered_body_leaves_by_time_alone() {
 #[test]
 fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
+    play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run]);
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     let s = osis_engine::sync::Unit::thing(t);
     let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "keys.0"))).collect();
     assert!(!writes.is_empty(), "u's unit is written");
-    let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());
+    play(&mut w, &[Unstrong(0, Some(0), 1), Run]);
     assert!(w.engine(0).core.created(&u).is_none(), "node 0 forgot u");
     for c in &writes {
         assert!(w.engine(1).holds_commit(c), "node 1 holds u's keys.0 write {c:?}");
@@ -125,7 +125,7 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
 #[test]
 fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let thing = w.history.things[0].0;
     let mut n = 0u64;
     let mut chat = |w: &mut World| {

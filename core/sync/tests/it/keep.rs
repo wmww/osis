@@ -28,7 +28,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
     for i in 1..3 {
         let sources: Vec<_> = w.node(i).node.status_of(&s).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
@@ -50,15 +50,15 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     w.expect_lost(1);
     w.cap = crate::harness::WIDE_CAP;
     w.partition(1, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     w.rejoin(1, 2);
-    let _ = crate::harness::play(&mut w, &[Run], String::new());
+    crate::harness::play(&mut w, &[Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
@@ -72,10 +72,10 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 2, 2);
     w.expect_lost(1);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    let _ = crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run], String::new());
+    crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
@@ -106,7 +106,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::thing(t);
     let (under, records) = widest_epoch(&mut w, &s, 0);
@@ -166,7 +166,7 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     let mut w = world_of(0, 2, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::thing(t);
     let (under, _) = widest_epoch(&mut w, &s, 0);
@@ -282,7 +282,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     let s = osis_blob::Unit::kept(s);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).unwrap().iter().map(|(e, _)| *e).collect();
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
@@ -343,7 +343,7 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
         let mut steps = vec![Partition(1, 2), New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Holder::Thing(0), Reads)];
         steps.extend(std::iter::repeat_n(Write(0, 1), k));
         steps.push(Run);
-        let _ = crate::harness::play(&mut w, &steps, String::new());
+        crate::harness::play(&mut w, &steps);
         let (t, x) = (w.history.things[0].0, w.history.things[1].0);
         let kept = osis_blob::Unit::kept(t);
         let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
@@ -352,7 +352,7 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
         let xu = osis_blob::Unit::thing(x);
         let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, None)).is_some_and(|m| !m.certificate)).collect();
         let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
-        let _ = crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run], String::new());
+        crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run]);
         let (after1, after2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
         assert!(!after2.iter().any(|(s, _)| *s == kept), "k {k}: node 2 holds no kept unit");
         let new2 = commits_of(&mut w, 0, after2.difference(&before2).map(|(_, b)| *b));
@@ -383,7 +383,7 @@ fn a_blind_store_judges_role_entries_by_the_thing_units_walk_alone() {
     let (mut w, t, _) = crate::harness::history::three(Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
     w.partition(0, 2);
-    let _ = crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Holder::Public, Syncs), Run], String::new());
+    crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Holder::Public, Syncs), Run]);
     for i in [0, 1, 2] {
         assert!(w.engine(i).roster(&t).contains_key(&osis_base::Tid::PUBLIC), "node {i} judges node 3's grant");
     }
@@ -406,7 +406,7 @@ fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers(
     let mut w = crate::harness::history::world_of(0, 4, 4);
     w.cap = crate::harness::WIDE_CAP;
     let steps = [New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Holder::Thing(0), Reads), Strong(0, Some(0), 1), Grant(0, 1, 3, Writes), Run, Partition(2, 0), Partition(2, 3), Pair(3), Partition(2, 4), Run, Write(4, 1), Run];
-    let _ = crate::harness::play(&mut w, &steps, String::new());
+    crate::harness::play(&mut w, &steps);
     let d = w.history.things[1].0;
     let want = crate::harness::history::reads(w.engine(4), &d).value;
     assert_eq!(crate::harness::history::reads(w.engine(0), &d).value, want, "node 0 reads node 4's write");
@@ -423,7 +423,7 @@ fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
     for i in [1, 2] {
@@ -431,13 +431,13 @@ fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
     }
     w.partition(0, 2);
     w.partition(1, 2);
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run]);
     let moved = w.store(1).head(&s).unwrap();
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");
-    let _ = crate::harness::play(&mut w, &[Rotate(0, 0), Run], String::new());
+    crate::harness::play(&mut w, &[Rotate(0, 0), Run]);
     assert_ne!(w.store(1).head(&s).unwrap(), moved, "node 1's head moved again");
     w.rejoin(1, 2);
     // node 2 stops at its removal and leaves S: node 1 serves it outdated throughout
@@ -474,13 +474,13 @@ fn an_end_logged_late_lets_nothing_else_through() {
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::thing(t);
     let old: Vec<_> = w.engine(1).read_credentials(&s).unwrap().unwrap().held.iter().map(|h| h.epoch).collect();
     w.partition(0, 2);
     w.partition(1, 2);
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
@@ -525,7 +525,7 @@ fn readers_pending_an_entry_let_it_go_and_take_it_back_once_it_applies() {
     use crate::harness::history::{Gives, world_of};
     const DAY: u64 = 86_400_000;
     let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::thing(t);
     w.partition(0, 1);
@@ -571,7 +571,7 @@ fn a_pending_copy_kept_by_a_showing_goes_with_it_across_a_restart() {
     use crate::harness::history::{Gives, world_of};
     const DAY: u64 = 86_400_000;
     let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     w.partition(0, 1);
     w.skew(0, DAY as i64);
@@ -604,13 +604,13 @@ fn a_pending_copy_kept_by_a_showing_goes_once_its_source_serves_it_outdated() {
     use crate::harness::history::{Gives, Holder, world_of};
     const DAY: u64 = 86_400_000;
     let mut w = world_of(0, 2, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     w.skew(0, DAY as i64);
     let c = w.set_value(0, t, "ahead").expect("written");
     w.run();
     let b = w.engine(1).commit_blobs(&c).unwrap()[0];
     assert!(w.engine(1).pends(&c) && !w.store(1).named(&b).unwrap(), "node 1 keeps the copy, its entry gone");
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     assert!(!w.engine(1).pends(&c), "node 1 let the copy go");
 }

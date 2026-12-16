@@ -2237,7 +2237,7 @@ fn a_sources_class_follows_what_the_peer_holds() {
     let all = |w: &mut crate::harness::World| [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)].map(|(i, j)| ((i, j), classes(w, i, j, &s)));
     let want = |two: SourceClass| [((0, 1), vec![Store]), ((0, 2), vec![two]), ((1, 0), vec![Reader]), ((1, 2), vec![two]), ((2, 0), vec![Reader]), ((2, 1), vec![Store])];
     assert_eq!(all(&mut w), want(Store), "both keep S in a blind store");
-    let _ = crate::harness::play(&mut w, &[Grant(0, 0, 2, Gives::Writes), Run], String::new());
+    crate::harness::play(&mut w, &[Grant(0, 0, 2, Gives::Writes), Run]);
     assert_eq!(all(&mut w), want(Reader), "node 2 reads S");
     w.cut(1, 2);
     w.run();
@@ -2329,7 +2329,7 @@ fn served_at_reconnect(w: &mut crate::harness::World, s: &Unit, blobs: &std::col
 
 /// Node 0 removes node 2's account from t.
 fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
-    let _ = crate::harness::play(w, &[crate::harness::Step::Remove(0, 0, crate::harness::history::Holder::Node(2))], String::new());
+    crate::harness::play(w, &[crate::harness::Step::Remove(0, 0, crate::harness::history::Holder::Node(2))]);
     w.run();
 }
 
@@ -2343,7 +2343,7 @@ fn a_removal_from_the_mint_admin_while_away_serves_nothing_after_it() {
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     assert_eq!(w.history.things.len(), 2, "D minted with M");
     let (m, d) = (w.history.things[0].0, w.history.things[1].0);
     let s = Unit::kept(m);
@@ -2352,7 +2352,7 @@ fn a_removal_from_the_mint_admin_while_away_serves_nothing_after_it() {
     assert_eq!(w.engine(2).get(&d, &crate::harness::history::value_ak()).ok().flatten(), Some(osis_base::Value::Int(1)), "node 2 reads D");
     w.partition(0, 2);
     w.partition(1, 2);
-    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2))], String::new());
+    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2))]);
     w.run();
     let after = write_value(&mut w, d, &s, 2);
     w.run();
@@ -2375,7 +2375,7 @@ fn a_removed_reader_meeting_a_reader_first_takes_its_removal_alone() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.partition(1, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = Unit::thing(t);
     let before = write_value(&mut w, t, &s, 1);

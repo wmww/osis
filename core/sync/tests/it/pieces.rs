@@ -218,7 +218,7 @@ fn a_write_is_one_blob_however_many_read_it() {
 #[test]
 fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = Unit::thing(t);
     // the framed blob logged newest at node 0, so the reader fetches it first (spec/sync-streams.md
@@ -261,7 +261,7 @@ fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
     w.run();
     assert_eq!(read_big(w, 2, &t), Some(Value::Bytes(v)), "read whole at node 2");
     osis_base::costs::take();
-    let _ = play(w, &[Rotate(0, 0), Run], String::new());
+    play(w, &[Rotate(0, 0), Run]);
     let taken = osis_base::costs::take();
     (taken.iter().filter(|(k, _, _)| *k == "store: parked examined").map(|(_, _, n)| n).sum(), live(w, 0, &t).len())
 }

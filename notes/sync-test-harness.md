@@ -23,8 +23,8 @@ The sync core does no I/O (`Node::handle(Input) -> Vec<Out>`); `trait Links` car
 - Each `run` ends with quiet checks (`harness/quiet.rs`): every body that must be held reaches each caught-up reader.
 - A test of one node's duty silences the others sharing it (`Lie::Withhold`), or the first to act hides whether this one would.
 
-## Scripts, shrinking, replay
-A random layer generates a `Vec<Step>`, and a failure prints seed, script and replay call. `OSIS_SYNC_SHRINK=1` shrinks it, under `tools/heavy`. Any byte change moves which seeds fail, so the thing to keep in an issue is the script. The shrunk script is a debugging aid, never the test (notes/principles.md, Never pin a seed).
+## Scripts
+A hand world plays a `&[Step]` by `play` (`use crate::harness::script::*` names every step); with `OSIS_NODE_TRACE` set each step is printed as it plays. Whether a world fails can move with any byte change (worlds and IDs come from commit bytes): the trigger is constructed, never a seed (notes/principles.md, Never pin a seed).
 
 ## The reference check
 `history.rs` judges hand worlds at quiet. Each account has a twin handed every commit. A node reads a thing only as its account's twin reads it, a removed node reads and keeps nothing, and some node holds a body of each value read. A node holding or reading too little is caught only where a test asserts it. A test calling `check` builds its world with `oracle_world`; others pay nothing for the reference.

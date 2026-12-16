@@ -212,7 +212,7 @@ fn each_write_crosses_each_pair_on_one_connection() {
     let writes = |w: &mut World, n: usize| {
         let d = w.deliveries;
         for _ in 0..n {
-            let _ = play(w, &[Write(0, 0), Run], String::new());
+            play(w, &[Write(0, 0), Run]);
         }
         w.deliveries - d
     };
@@ -238,7 +238,7 @@ fn lowered() -> (World, (Tid, CommitId)) {
     fixture_with("growth lowered", || {
         let mut w = world_of(0, 3, 3);
         w.cap = crate::harness::WIDE_CAP;
-        let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+        play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
         let t = w.history.things[0].0;
         let note = Ak::new("u:n.0").unwrap();
         let mine = w.write(1, |e| {
@@ -350,7 +350,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
 fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
     let mut w = world_of(0, 4, 4);
     w.cap = crate::harness::WIDE_CAP;
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Syncs), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     // two islands: {0, 2} hear the lowering, {1, 3} the write
     for (a, b) in [(0, 1), (0, 3), (1, 2), (2, 3)] {
@@ -394,7 +394,7 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     let mut w = world_of(0, 2, 2);
     // its write made while lowered falls
     w.expect_fallen(1);
-    let _ = play(&mut w, &[New(0), New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 1, 1, Gives::Writes), Run], String::new());
+    play(&mut w, &[New(0), New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 1, 1, Gives::Writes), Run]);
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     let y = Ak::new("u:y.0").unwrap();
     let mine = Some(Value::Str("mine".into()));
@@ -446,7 +446,7 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
 fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     w.expect_lost(3);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
     let head_move = |w: &mut World, n: usize| {
@@ -463,7 +463,7 @@ fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
         let head = |w: &World| w.store(1).head_id(&s).unwrap();
         let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
         let (before, was) = (sent(w), head(w));
-        let _ = play(w, &[Remove(0, 0, crate::harness::history::Holder::Node(3)), Run], String::new());
+        play(w, &[Remove(0, 0, crate::harness::history::Holder::Node(3)), Run]);
         assert_ne!(head(w), was, "the store's head moved");
         let after = sent(w);
         (after.0 - before.0, after.1 - before.1, entries)
@@ -837,7 +837,7 @@ fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
         steps.push(Unstrong(1, None, k));
     }
     steps.extend([Unstrong(0, None, k), Run]);
-    let _ = play(w, &steps, String::new());
+    play(w, &steps);
     w.advance(1_000);
 }
 
@@ -923,7 +923,7 @@ fn redeem_round(w: &mut World) {
             _ => None,
         }).collect()
     };
-    let _ = play(w, &[New(0), Write(0, 0), Run], String::new());
+    play(w, &[New(0), Write(0, 0), Run]);
     let t = w.history.things[0].0;
     let before = strongs(w, 0);
     let link = w.make_link(0, t, Role::Read);
@@ -933,7 +933,7 @@ fn redeem_round(w: &mut World) {
     w.redeem(1, &link);
     w.run();
     assert_eq!(w.redeem(1, &link), osis_sync::types::Waiting::Done, "redeemed");
-    let _ = play(w, &[Write(0, 0), Run], String::new());
+    play(w, &[Write(0, 0), Run]);
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
     w.write(0, |e| {
         e.finalize_link(&link.k, &l)?;
@@ -1088,10 +1088,10 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
 fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     use osis_schema::core_types as ct;
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let c = w.set_value(0, t, "purged").unwrap();
-    let _ = play(&mut w, &[Run, Write(0, 0), Run], String::new());
+    play(&mut w, &[Run, Write(0, 0), Run]);
     w.write(0, |e| {
         let mut m = Mutation::new();
         let now = e.wall();
@@ -1101,7 +1101,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     });
     w.run();
     assert_eq!(w.engine(1).value_held_of(&c, &t, &value_ak()).unwrap(), None, "the purged write is gone at the reader");
-    let _ = play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run], String::new());
+    play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
     two_as_fresh(w, 2, "purged");
 }
 
@@ -1112,14 +1112,14 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let (a0, a1) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t, &a1, &grant(Role::Admin))).unwrap();
-    let _ = play(&mut w, &[Run, Partition(0, 1)], String::new());
+    play(&mut w, &[Run, Partition(0, 1)]);
     w.write(0, |e| e.lower(&t, &Lowering { holder: a1, new: None, retain: None })).unwrap();
     w.write(1, |e| e.lower(&t, &Lowering { holder: a0, new: None, retain: None })).unwrap();
-    let _ = play(&mut w, &[Run, Heal, Run, Unstrong(1, None, 0), Unstrong(0, None, 0), Run], String::new());
+    play(&mut w, &[Run, Heal, Run, Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
     two_as_fresh(w, 2, "forked");
 }
 
@@ -1131,13 +1131,13 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
 #[ignore = "issues/told-grantee-storage.md: the erased copy's thing stays held"]
 fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let a1 = w.node(1).account.unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { holder: a1, new: None, retain: Some(true) })).unwrap();
     w.run();
     assert_eq!(w.engine(1).kept_copies(), vec![t], "node 1 keeps a copy");
-    let _ = play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run], String::new());
+    play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
     w.write(1, |e| e.forget_lost(osis_engine::rotation::LostScope::Kept(&[t]))).unwrap();
     w.run();
     assert!(w.engine(1).kept_copies().is_empty(), "the copy erased");
@@ -1152,17 +1152,17 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());
+    play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run]);
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     assert!(w.engine(1).closure_holds(&u), "node 1 holds U");
-    let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());
+    play(&mut w, &[Unstrong(0, Some(0), 1), Run]);
     assert!(w.engine(1).closure_holds(&t) && !w.engine(1).closure_holds(&u), "U left, thing 0 stays");
     #[cfg(debug_assertions)]
     {
         let named: Vec<String> = w.rows(1, "", Some(&u)).into_iter().filter(|(_, r)| r.key.contains(&format!("t:{u}"))).map(|(d, r)| format!("{d} {}{}", r.family, r.key)).collect();
         assert!(named.is_empty(), "rows naming U at node 1: {named:?}\n{}", why_kept(&mut w, 1, &u));
     }
-    let _ = play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run], String::new());
+    play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
     two_as_fresh(w, 2, "minted with another");
 }
 
@@ -1265,7 +1265,7 @@ fn record_blobs_at_a_store_stay_flat() {
 fn record_blobs_at_a_store_stay_flat_across_rotations() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
     let k = w.node(2).account.unwrap();
@@ -1296,12 +1296,12 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
         }
     }
     steps.push(Run);
-    let _ = play(&mut w, &steps, String::new());
+    play(&mut w, &steps);
     let sum = |f: &BTreeMap<(usize, usize, &'static str), (u64, u64)>| f.iter().filter(|((a, b, _), _)| *b == 1 && *a != 1).map(|(_, v)| v.1).sum::<u64>();
     let before = sum(&w.net.frames);
     w.net.count_fetched = true;
     let grants: Vec<_> = (0..k).map(|t| Grant(0, t, 1, Gives::Reads)).chain([Run]).collect();
-    let _ = play(&mut w, &grants, String::new());
+    play(&mut w, &grants);
     let mut per_blob: BTreeMap<osis_base::BlobId, u64> = BTreeMap::new();
     for ((_, to), m) in &w.net.fetched {
         if *to == 1 {

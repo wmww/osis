@@ -36,11 +36,11 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
-    let _ = crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run], String::new());
+    crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
     w.run();
@@ -60,7 +60,7 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
             })
         })
         .collect();
-    let _ = crate::harness::play(&mut w, &[Run, Heal, Run], String::new());
+    crate::harness::play(&mut w, &[Run, Heal, Run]);
     let reads = |w: &mut World, i: usize| w.engine(i).get(&t, &value_ak()).unwrap();
     let held = |w: &mut World| flood.iter().filter(|f| w.engine(2).holds_commit(f)).count();
     assert_eq!(reads(&mut w, 0), Some(x.clone()), "a reads its own write");
@@ -92,13 +92,13 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let s = osis_engine::sync::Unit::thing(t);
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
     let x = write_own(&mut w, 2, t, 0);
-    let _ = crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run], String::new());
+    crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
     w.run();
@@ -113,7 +113,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     w.run();
     let under_a = entries(&mut w);
     assert!(!under_a.is_empty(), "c logs x again");
-    let _ = crate::harness::play(&mut w, &[Heal, Run], String::new());
+    crate::harness::play(&mut w, &[Heal, Run]);
     let (ds, _) = w.engine(2).forks(usize::MAX);
     assert_eq!(ds.len(), 1, "{ds:?}");
     let d = &ds[0];
@@ -188,7 +188,7 @@ fn a_refused_trial_sets_its_thing_aside_and_the_store_stays_open() {
 /// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and removes it.
 fn rotate_once(w: &mut World, i: usize) {
     let k = w.history.things.len();
-    let _ = crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Remove(i, 0, Holder::Thing(k)), Run], String::new());
+    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Remove(i, 0, Holder::Thing(k)), Run]);
 }
 
 /// The fork every history of `a_store_serves_every_side_of_a_fork_plain` starts from, built once
@@ -199,7 +199,7 @@ fn fork() -> (World, (Tid, Tid, Tid)) {
     let mut w = world_of(0, 3, 5);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
@@ -283,7 +283,7 @@ fn fork_store(seed: u64) {
         w.rejoin(m, 2);
     }
     // past every dial's backoff from the partitions
-    let _ = crate::harness::play(&mut w, &[Advance(3_600_000), Run], String::new());
+    crate::harness::play(&mut w, &[Advance(3_600_000), Run]);
     act(&mut w, &mut made, &mut draw);
     w.run();
     // a member with no side takes its account's (spec/validity.md §5.2 Pending)

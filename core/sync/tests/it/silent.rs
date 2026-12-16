@@ -67,7 +67,7 @@ fn a_peer_that_never_answers_a_naming_is_closed_at_the_stall_bound() {
     let at3 = between(&w, 3, 2);
     assert!(!before.is_empty(), "writers 2 and 3 are connected");
     // a new thing writer 2 and 3 both hold: each names it to the other
-    let _ = crate::harness::play(&mut w, &[crate::harness::Step::New(0), crate::harness::Step::Grant(0, 1, 2, crate::harness::history::Gives::Writes), crate::harness::Step::Grant(0, 1, 3, crate::harness::history::Gives::Writes)], String::new());
+    crate::harness::play(&mut w, &[crate::harness::Step::New(0), crate::harness::Step::Grant(0, 1, 2, crate::harness::history::Gives::Writes), crate::harness::Step::Grant(0, 1, 3, crate::harness::history::Gives::Writes)]);
     w.advance(2 * STALL_TIMEOUT_MS);
     assert!(before.iter().all(|c| !to3(&w).contains(c)), "the connection closed");
     assert!(w.seen.iter().any(|s| matches!(s, Seen::Closed { node: 3, conn } if at3.contains(conn))), "writer 2 closed it");

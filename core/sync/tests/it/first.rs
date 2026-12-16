@@ -28,7 +28,7 @@ fn closure(n: usize) -> World {
             steps.extend([NewIn(0, 0), Rotate(0, k)]);
         }
         steps.extend([Run, Cut(0, 1), Run]);
-        let _ = play(&mut w, &steps, String::new());
+        play(&mut w, &steps);
         w
     })
 }
@@ -72,7 +72,7 @@ fn first(w: &mut World) -> Cost {
     let (d, frames) = (w.deliveries, w.net.frames.clone());
     w.net.count_fetched = true;
     w.net.fetched.clear();
-    let _ = play(w, &[Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    play(w, &[Grant(0, 0, 2, Gives::Reads), Run]);
     let mut out = w.net.frames.clone();
     for (k, (n, b)) in frames {
         let e = out.get_mut(&k).unwrap();
@@ -213,7 +213,7 @@ fn a_node_holding_an_entry_of_s_has_its_head_logged() {
 fn cut_off() -> (World, osis_base::Tid) {
     fixture_with("first cut off", || {
         let mut w = world_of(0, 2, 3);
-        let _ = play(&mut w, &[New(2), Run, Partition(0, 2)], String::new());
+        play(&mut w, &[New(2), Run, Partition(0, 2)]);
         let t = w.history.things[0].0;
         (w, t)
     })
@@ -224,7 +224,7 @@ fn cut_off() -> (World, osis_base::Tid) {
 /// from it too, before its first sync of S ends: its log of node 2's bodies under S waits for a
 /// complete pass, which waits for node 1, recorded holding S. S.
 fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
-    let _ = play(w, &[Grant(0, 0, 1, Gives::Syncs)], String::new());
+    play(w, &[Grant(0, 0, 1, Gives::Syncs)]);
     let s = osis_engine::sync::Unit::kept(t);
     let mut steps = 0;
     while !w.node(0).node.status_of(&s).is_some_and(|x| !x.sources.is_empty()) {

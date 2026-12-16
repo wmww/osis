@@ -88,7 +88,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     use crate::harness::Step::*;
     use crate::harness::history::{value_ak, world_of};
     let mut w = world_of(0, 2, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), Write(0, 0), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Write(0, 0), Run]);
     let t = w.history.things[0].0;
     let before: Vec<(String, osis_base::CommitId)> = w.history.values.clone().into_iter().collect();
     assert_eq!(before.len(), 2, "two writes before the grant");
@@ -97,7 +97,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None)).unwrap();
     w.tell(0, t, a1);
     w.run();
-    let _ = crate::harness::play(&mut w, &[Strong(1, None, 0), Run], String::new());
+    crate::harness::play(&mut w, &[Strong(1, None, 0), Run]);
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(now), "the current state");
     for (v, c) in &before {
         let e = w.engine(1);
@@ -127,15 +127,15 @@ fn a_reader_joining_after_role_compaction_judges_alike() {
     use crate::harness::history::{Gives, check, oracle_world, value_ak};
     let mut w = oracle_world(0, 4, 4);
     w.expect_lost(1);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Write(2, 0), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Write(2, 0), Run]);
     let t = w.history.things[0].0;
     let secrets = osis_base::Ak::new("secrets.0").unwrap();
     let before = w.engine(0).held_bodies(&t, &secrets);
     w.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
     w.run();
-    let _ = crate::harness::play(&mut w, &[Write(0, 0), Run], String::new());
+    crate::harness::play(&mut w, &[Write(0, 0), Run]);
     assert!(w.engine(0).held_bodies(&t, &secrets) < before, "node 0 dropped replaced `secrets.0` bodies");
-    let _ = crate::harness::play(&mut w, &[Grant(0, 0, 3, Gives::Reads), Run, Strong(3, None, 0), Run], String::new());
+    crate::harness::play(&mut w, &[Grant(0, 0, 3, Gives::Reads), Run, Strong(3, None, 0), Run]);
     assert_eq!(w.engine(3).get(&t, &value_ak()).unwrap(), w.engine(0).get(&t, &value_ak()).unwrap(), "node 3 reads t");
     check(&mut w);
 }

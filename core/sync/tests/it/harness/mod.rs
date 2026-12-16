@@ -8,9 +8,7 @@
 //! loses, repeats and delays sends (`Loss`), partitions and cuts; a node's device fails a durable
 //! write (`DiskFault`) or loses power; a hostile node is an honest one whose frames pass through
 //! a `Lie` (`lies`). Fixtures are worlds built once per process through the product's own flows
-//! and copied per test (`fixture`). Random layers write a `Vec<Step>` and replay it with `play`;
-//! a failure prints the script, `OSIS_SYNC_SHRINK=1` shrinks it.
-
+//! and copied per test (`fixture`). A hand world is a list of `Step`s (`play`).
 
 pub mod history;
 pub mod lies;
@@ -21,7 +19,6 @@ pub mod sid;
 pub mod trace;
 
 use lies::{Lie, Liar};
-use osis_base::testenv::Script;
 use osis_base::{Clock, ManualClock, Tid, Time};
 use osis_crypto::{RngCore, SeededRng};
 use osis_engine::Engine;
@@ -1109,10 +1106,6 @@ impl World {
         self.deliveries += 1;
         *self.delivered.entry(i).or_default() += 1;
         let run = self.deliveries - self.run_from;
-        MOST.set(MOST.get().max(run));
-        if CANDIDATE_CAP.get().is_some_and(|c| run > c && c < self.cap) {
-            std::panic::panic_any(Capped);
-        }
         if run > self.cap {
             self.storm(&format!("past the cap of {} deliveries in one run (counted from the last `run`'s start: deliveries outside a run add to it; `World::cap` raises it, `flush()` delivers without firing wakes)", self.cap));
         }
@@ -1178,11 +1171,6 @@ impl World {
         if traced {
             self.traced(i);
         }
-    }
-
-    /// Stops this world's trace (`OSIS_SYNC_TRACE`): a replay that would print it again.
-    pub fn untrace(&mut self) {
-        self.tracer = None;
     }
 
     /// Debug builds, traced: hands the trace the lines the engines and nodes noted
@@ -1678,7 +1666,6 @@ pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
     osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None }
 }
 
-
 /// Two nodes, each with an account of its own, quiet.
 pub fn two_nodes() -> World {
     fixture("two_nodes", || {
@@ -1730,9 +1717,7 @@ pub fn caps(policy: &[(&str, u64)]) -> osis_engine::sync::Caps {
     osis_engine::sync::Caps { policy: policy.iter().map(|(k, v)| (k.to_string(), *v)).collect(), ..Default::default() }
 }
 
-/// One step of a scripted run: what a random layer generates and `play` replays. Printed as
-/// Rust on failure (`osis_base::testenv::Script`; `use crate::harness::script::*` brings every
-/// name a printed step uses).
+/// One step of a scripted run (`play`; `use crate::harness::script::*` brings every name a step uses).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Run to quiet.
@@ -1747,8 +1732,6 @@ pub enum Step {
     PowerOn(usize),
     /// The network's faults from now on.
     Lossy(Loss),
-    /// A node's clock runs this many ms ahead of the world's (behind when negative).
-    Skew(usize, i64),
     /// A node's device does this at its n-th durable write from now.
     Disk(usize, u64, DiskFault),
     /// The differential's writes (`history`), each by node i: mints a thing with its account as admin
@@ -1776,7 +1759,7 @@ pub enum Step {
     Redeem(usize, usize),
 }
 
-/// Every name a printed script uses.
+/// Every name a script uses.
 #[allow(unused_imports)]
 pub mod script {
     pub use super::DiskFault::*;
@@ -1787,60 +1770,8 @@ pub mod script {
     pub use super::lies::Lie::*;
 }
 
-impl Step {
-    /// Simpler forms of this step, for shrinking: shorter times, fewer faults, a later device
-    /// fault, a smaller skew, a lesser role.
-    pub fn simpler(&self) -> Vec<Step> {
-        match self {
-            Step::Advance(ms) if *ms > 1 => vec![Step::Advance(ms / 2)],
-            Step::Lossy(l) if !l.none() => {
-                let mut v = Vec::new();
-                for (i, f) in [l.drop, l.dup, l.delay].into_iter().enumerate() {
-                    if f > 0 {
-                        let mut x = *l;
-                        let half = f / 2;
-                        match i {
-                            0 => x.drop = half,
-                            1 => x.dup = half,
-                            _ => x.delay = half,
-                        }
-                        v.push(Step::Lossy(x));
-                    }
-                }
-                if l.delay_ms > 1 {
-                    v.push(Step::Lossy(Loss { delay_ms: l.delay_ms / 2, ..*l }));
-                }
-                v
-            }
-            Step::Skew(i, ms) if *ms != 0 => vec![Step::Skew(*i, ms / 2)],
-            Step::Disk(i, n, f) => {
-                let mut v: Vec<Step> = (*f != DiskFault::Fail).then_some(Step::Disk(*i, *n, DiskFault::Fail)).into_iter().collect();
-                if *n > 0 {
-                    v.push(Step::Disk(*i, n / 2, *f));
-                }
-                v
-            }
-            Step::Grant(i, k, j, g) => g.lesser().map(|x| Step::Grant(*i, *k, *j, x)).into_iter().collect(),
-            Step::Give(i, k, h, g) => g.lesser().map(|x| Step::Give(*i, *k, *h, x)).into_iter().collect(),
-            _ => Vec::new(),
-        }
-    }
-}
-
-/// The variable that shrinks a failing script.
-pub const SHRINK_VAR: &str = "OSIS_SYNC_SHRINK";
-
 /// Plays one step on `w`; a note of what it did (empty: nothing to say).
 pub fn step(w: &mut World, s: &Step) -> String {
-    // a node a shrunk script no longer makes (its `Pair` dropped) is skipped, as history steps are
-    let named = match s {
-        Step::Partition(a, b) | Step::Cut(a, b) => vec![*a, *b],
-        Step::PowerOff(i) | Step::PowerOn(i) | Step::Skew(i, _) | Step::Disk(i, ..) => vec![*i],
-        _ => Vec::new(),
-    };
-    if named.iter().any(|i| *i >= w.len()) {
-        return "skipped: no such node".into();
-    }
     match s {
         Step::Run => {
             w.run();
@@ -1853,86 +1784,18 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::PowerOff(i) => w.power_off(*i),
         Step::PowerOn(i) => w.power_on(*i),
         Step::Lossy(l) => w.net.loss = *l,
-        Step::Skew(i, ms) => w.skew(*i, *ms),
         Step::Disk(i, n, f) => w.disk_fault(*i, *n, *f),
         Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) | Step::Redeem(..) => return history::step(w, s),
     }
     String::new()
 }
 
-/// Plays `steps` on `w`, recording each so a failure prints the script with `replay` (the call
-/// that replays it). The script is returned: held while the caller checks the outcome, a failed
-/// check prints it too.
-pub fn play(w: &mut World, steps: &[Step], replay: String) -> Script<Step> {
-    let mut script = Script::new("crate::harness::script", SHRINK_VAR, replay);
+/// Plays `steps` on `w`.
+pub fn play(w: &mut World, steps: &[Step]) {
     for (k, s) in steps.iter().enumerate() {
-        if w.tracer.is_some() && !osis_base::testenv::quiet() {
-            eprintln!("w{} step {k}: {s:?}", w.id);
-        }
-        script.push(s.clone(), String::new());
         let note = step(w, s);
-        if !note.is_empty() {
-            script.note(note);
+        if w.tracer.is_some() {
+            eprintln!("w{} step {k}: {s:?} {note}", w.id);
         }
     }
-    script
-}
-
-/// A shrink candidate (`shrinking`) that makes more than this many times the most deliveries in
-/// one run of the history it shrinks counts as not failing: a storm the shrink made, not the
-/// failure (a failing run that storms meets its world's own cap first). At 1 a candidate that only delivers in another
-/// order may be cut; at infinity a livelocked candidate runs to its world's cap (`STORM_CAP`).
-pub const SHRINK_STORM: u64 = 3;
-
-thread_local! {
-    /// The most deliveries any world on this thread has made in one run (`shrinking` measures
-    /// the history it shrinks by it).
-    static MOST: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The delivery cap of the shrink candidate this thread plays (`capped`).
-    static CANDIDATE_CAP: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
-}
-
-/// The panic of a world past its candidate cap (`capped`).
-struct Capped;
-
-/// `f` with every world on this thread capped at `cap` deliveries in one run, as its own cap
-/// counts: `None` when one went past it (its world's own cap, when lower, panics as a storm as
-/// ever).
-pub fn capped<T>(cap: u64, f: impl FnOnce() -> T) -> Option<T> {
-    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-    let prev = CANDIDATE_CAP.replace(Some(cap));
-    let r = catch_unwind(AssertUnwindSafe(f));
-    CANDIDATE_CAP.set(prev);
-    match r {
-        Ok(t) => Some(t),
-        Err(e) if e.is::<Capped>() => None,
-        Err(e) => resume_unwind(e),
-    }
-}
-
-/// Runs `run` (which plays a script with `play`); with `OSIS_SYNC_SHRINK` set, a failure is
-/// shrunk (`osis_base::testenv::shrinking`): each candidate played once by `replay(steps,
-/// false)` under a delivery cap of `SHRINK_STORM` times the most any world of `run` made in one
-/// run (`capped`; past it the candidate does not fail), the shrunk run by `replay(steps, true)`.
-/// Each of `elsewhere` plays the shrunk script under the same cap and says whether it fails the
-/// same way (`reference::holds_on`: on seed 0's world).
-pub fn shrinking(run: impl FnOnce(), replay: impl Fn(&[Step], bool), elsewhere: &[osis_base::testenv::Elsewhere<'_, Step>]) {
-    MOST.set(0);
-    let base = std::cell::Cell::new(None);
-    // the run shrunk is measured before its first candidate plays
-    let cap = || {
-        let most = base.get().unwrap_or_else(|| MOST.get());
-        base.set(Some(most));
-        most.saturating_mul(SHRINK_STORM).max(1)
-    };
-    let candidate = |steps: &[Step], last: bool| {
-        if last {
-            return replay(steps, true);
-        }
-        let _ = capped(cap(), || replay(steps, false));
-    };
-    type Capped<'a> = Box<dyn Fn(&[Step]) + 'a>;
-    let capped_plays: Vec<(&str, Capped)> = elsewhere.iter().map(|&(name, play)| (name, Box::new(move |steps: &[Step]| { capped(cap(), || play(steps)); }) as Capped)).collect();
-    let elsewhere: Vec<osis_base::testenv::Elsewhere<Step>> = capped_plays.iter().map(|(name, play)| (*name, &**play)).collect();
-    osis_base::testenv::shrinking(SHRINK_VAR, run, candidate, Step::simpler, &elsewhere);
 }
