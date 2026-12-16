@@ -40,6 +40,8 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 16. **Role entries go under an open wrap**: the blob's key in the clear. The same blob goes sealed under another thing's unit.
 17. **Stubs, sharing points, filters and heads are gone**; a strong to a thing whose roster is not held makes it **wanted**.
 
+18. **A signature proves a thing actor at sync only where its path gives sync and no more**, and Carried takes the end of anyone **ever** given sync alone, or write or above. Else a party granted sync, raised to read and then removed shows its first grant alone and is served: its removal from read travels nowhere. Argued, not modelled (`ActorRemovals` has no raise).
+
 ### Doubts
 - `n` is its writer's word: a hostile writer signing the greatest one leaves every later floor equal, so a grant without history made after it protects nothing made since.
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.

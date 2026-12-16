@@ -24,8 +24,7 @@
 ## 2. Proofs
 Each side proves on each connection the actors it acts through, over both sides' challenges and the listener's transport key (spec/wire.md §11.2). A proof shows a third party nothing.
 - **Signed proof** of a key actor k: k's signature, with a thing k is granted on and the path claimed on from it (spec/permissions.md §1.4; its node thing, and [A] for its account A). It carries the role commits and records that judge the path, taken as received evidence.
-  - It proves k itself, for what k is granted directly, and each thing on the path.
-  - A thing so proven counts at no more than **sync**, whatever the path gives: a reader removed from an actor is known to the things above only by the actor's new key.
+  - It proves k itself, for what k is granted directly, and each thing on the path up to which the path gives **sync and no more**. A path giving more proves nothing: its party shows the actor's key. For a reader removed from an actor is known to the things above by the actor's new key alone, and would pass by its signature.
   - The dialer proves first (Prove), the listener answers with its own (Proved). Its node's proof comes first, then its other own things' by ascending tid. The verifier stops at the first that does not verify; those before it stand.
 - **Key proof** of a thing actor M, that the peer reads M:
   - Each side sends the **actor names** of the thing actors it reads, each M's tid hashed with the verifier's challenge, so that only a party knowing M recognizes it. It sends more as it comes to read more.
@@ -41,7 +40,7 @@ Each side proves on each connection the actors it acts through, over both sides'
 ## 3. What a peer is served as
 - A peer's **role** on thing T at a node is the greatest that T's roster, in the node's reading at its own clock, gives:
   - a thing actor proven by key proof, or a key actor proven by signature: its grant's role;
-  - a thing proven by signature: its grant's role, at most sync;
+  - a thing proven by signature: sync, where its grant gives a role;
   - the public.
   A node keeping T in a blind store takes the greatest over its readings (spec/sync-store.md §3).
 - A role of sync or above gives T's whole roster with what judges it; sync gives T's kept unit, read its thing unit besides (spec/sync-set.md §2).
