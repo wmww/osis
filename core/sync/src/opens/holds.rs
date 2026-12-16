@@ -97,7 +97,7 @@ type ActorsNow = (BTreeMap<Tid, [u8; 32]>, BTreeSet<Tid>);
 #[derive(Clone)]
 pub struct Fx {
     set: crate::set::SyncsFollow,
-    wanted: Option<[Feed<Tid>; 2]>,
+    wanted: Option<[Feed<Tid>; 3]>,
     wants: Effects<Tid, bool>,
     units: Effects<Unit, Option<Naming>>,
     actors: Effects<(), ActorsNow>,
@@ -160,6 +160,7 @@ impl Holds for NodeHolds<'_, '_> {
     fn due(&mut self) -> Due {
         let (cx, fx) = (&mut *self.cx, &mut *self.fx);
         let mut out = Due::default();
+        cx.engine.follow_units();
         let moved = fx.set.settle(cx.store);
         for (s, ..) in moved {
             fx.units.want(s);

@@ -102,7 +102,6 @@ Settled by running them:
 - **A refusal** looks like a thing not taken up: such a peer is shown what gives the shower its role once per thing, and nothing on later connections.
 
 Open:
-- A node whose role comes through an actor it does not hold is told it was left out: issues/stranded-without-the-actor.md.
 - A lowering of one's own grant that leaves write, its part held back for good, freezes what its author writes after. Its own doing, and it stops nobody else.
 - A frozen key lasts while the part is held back: content under it is read by whom it boxes and handed to nobody else. Its signer can hold it back for good.
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
@@ -279,6 +278,7 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 **Left open by it**
 - An admin of a thing a node holds can grant M a role there and then take away the role the node had it by: the node has it by M alone, says so unasked, and M's log goes to that admin. The node cannot tell this from an honest change of who has the thing.
 - A node granted a thing through two of its actors at once shows one of them, whichever path is found first.
+- A plain reader of M that holds T and only wants M (spec/sync-set.md §2) and is the last member to hold T states on T, but not on M, as it writes nothing there. M's log then hides its grant, so T's holders outside M cannot judge the statement and hear nothing more of M. Stating on a wanted actor too would close it.
 
 **Not fixed; each can wait until the branch has landed**
 - **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know, and a thing nobody writes keeps M's old rotation with its box per reader. Storage only: nothing reads wrongly.

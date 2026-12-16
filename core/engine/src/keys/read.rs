@@ -32,8 +32,8 @@ pub(crate) struct Views {
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
     /// `State::hop_gives`.
     pub(crate) hops: Cutoff<(Actor, Tid), bool> = "used: hops",
-    /// `State::has_role`.
-    pub(crate) roles: Cutoff<Tid, bool> = "used: own role",
+    /// `State::role_there`.
+    pub(crate) roles: Cutoff<Tid, Option<Role>> = "used: own role",
     /// `State::uses`.
     pub(crate) uses: Cutoff<Tid, Arc<BTreeSet<Actor>>> = "used: by a thing",
 }
@@ -65,7 +65,7 @@ impl Views {
     /// none of them then judges none of its things again.
     pub(crate) fn follow_used(st: &State) {
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.hops, |s, h| Ok(s.read_hop(h))));
-        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_has_role(t))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_role_there(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.uses, |s, t| Ok(Arc::new(s.read_uses(t)))));
     }
 }

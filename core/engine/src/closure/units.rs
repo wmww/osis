@@ -38,6 +38,36 @@ impl State {
         out
     }
 
+    /// Whether `m`, an actor not held, is wanted for what it gives: this node reads a thing by it and by no actor it
+    /// holds, so the keys it opens that thing with are in `m`'s role commits (spec/sync-set.md §2 Wanted).
+    ///
+    /// Invariant: an actor held already gives the thing wants none, so a grant another makes on it brings the node to
+    /// name no other actor it reads.
+    pub(crate) fn on_way(&self, m: &Tid) -> bool {
+        let (mut seen, mut go) = (BTreeSet::from([*m]), vec![*m]);
+        while let Some(y) = go.pop() {
+            if m.is_public() || self.ix.closure.reaches(&y) || !self.has_read(&y) {
+                continue;
+            }
+            for x in self.ix.held.named_on(y).filter(|x| self.way(x) == Some(y)) {
+                if self.ix.closure.reads_now(x) {
+                    return true;
+                }
+                go.extend(Some(*x).filter(|x| seen.insert(*x)));
+            }
+        }
+        false
+    }
+
+    /// The actor this node reads `t` by where it holds none it reads it by: one of them, the first by tid.
+    fn way(&self, t: &Tid) -> Option<Tid> {
+        let by: Vec<Tid> = self.standing(t).into_iter().filter(|x| x.1 >= osis_base::Role::Read).filter_map(|(a, _)| a.thing()).collect();
+        if by.iter().any(|a| a.is_public() || *a == self.tid() || self.ix.closure.reads_now(a)) {
+            return None;
+        }
+        by.into_iter().filter(|a| self.has_read(a)).min()
+    }
+
     /// The things `t` reaches in one step.
     fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
         self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
@@ -107,17 +137,19 @@ pub(crate) struct SyncRows {
     ids: StampedSet<Unit>,
     /// Per actor, the things judged here that name it or show it used, with whether they show it.
     on: Stamped<Tid, BTreeMap<Tid, bool>>,
+    /// The actors wanted for what they give (`State::on_way`).
+    pub(crate) ways: StampedSet<Tid>,
     /// The things newly reached by strongs, held, redeemed, and kept for stores.
     feeds: Option<[Feed<Tid>; 4]>,
 }
 
 /// A thing's units, and, while the logs it reaches are followed, the actors it names or shows used, with whether
-/// it shows each; none while they are not.
-type Judged = (Vec<(Unit, Holding)>, Option<BTreeMap<Tid, bool>>);
+/// it shows each; none while they are not. And whether it is wanted for what it gives.
+type Judged = (Vec<(Unit, Holding)>, Option<BTreeMap<Tid, bool>>, bool);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
-        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: logs on"), feeds: None }
+        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: logs on"), ways: StampedSet::default(), feeds: None }
     }
 }
 
@@ -146,9 +178,13 @@ impl SyncRows {
                         let named = st.reaches(&t).into_iter().map(|m| (m, false));
                         named.chain(uses.iter().filter_map(Actor::thing).map(|m| (m, true))).collect()
                     });
-                    (units, on)
+                    (units, on, st.on_way(&t))
                 };
-                let Some((was, (units, on))) = self.things.settle(&t, judge) else { continue };
+                let Some((was, (units, on, way))) = self.things.settle(&t, judge) else { continue };
+                match way {
+                    true => drop(self.ways.insert(t)),
+                    false => drop(self.ways.remove(&t)),
+                }
                 if on.is_none() {
                     self.things.unwant(&t);
                 }
@@ -206,7 +242,7 @@ impl Default for Over {
 
 impl Engine {
     /// Brings the sync set up to date with what moved.
-    pub(crate) fn follow_units(&mut self) {
+    pub fn follow_units(&mut self) {
         let mut r = std::mem::take(&mut self.core.closure.sync_rows);
         r.follow(&self.core.st);
         self.core.closure.sync_rows = r;
@@ -290,21 +326,22 @@ impl Engine {
     }
 
     /// The things this node wants (spec/sync-opens.md §4 Wanted): each a strong, a link or a locator
-    /// names, whose roster it does not hold or that gives it no role.
+    /// names, whose roster it does not hold or that gives it no role; or an actor it reads a held thing by.
     pub fn wants(&self, t: &Tid) -> bool {
-        self.core.ix.closure.wants(t) || self.core.followed.is_locator_target(t) && !self.core.ix.closure.holds(t)
+        self.core.closure.sync_rows.ways.contains(t) || self.core.ix.closure.wants(t) || self.core.followed.is_locator_target(t) && !self.core.ix.closure.holds(t)
     }
 
     /// Every thing `wants` is true of.
     pub fn wanted(&self) -> Vec<Tid> {
         let mut out: BTreeSet<Tid> = self.core.ix.closure.wanted().into_iter().collect();
         out.extend(self.core.followed.locator_targets().filter(|t| !self.core.ix.closure.holds(t)));
+        out.extend(self.core.closure.sync_rows.ways.iter());
         out.into_iter().collect()
     }
 
     /// Cursors over the things that may have come to be wanted.
-    pub fn wanted_feed(&self) -> [Feed<Tid>; 2] {
-        [self.core.ix.closure.reached_feed(), self.core.followed.feed()]
+    pub fn wanted_feed(&self) -> [Feed<Tid>; 3] {
+        [self.core.ix.closure.reached_feed(), self.core.followed.feed(), self.core.closure.sync_rows.ways.feed()]
     }
 
     /// The things held, wanted or followed here that name actor `m` or show it used, each with whether it shows it

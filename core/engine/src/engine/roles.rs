@@ -84,8 +84,8 @@ impl State {
     /// actors and the public hold, where `a`'s grants count.
     pub(crate) fn role_here_in(&self, w: &impl Walk, a: &Tid) -> Option<Role> {
         let roles = self.roles_in(w, a);
-        let own = self.key_actors().map(|k| Actor::Key(k.id())).filter(|_| self.grants_count(a));
-        own.chain([Actor::PUBLIC]).filter_map(|x| roles.get(&x).copied()).max()
+        let own = self.key_actors().filter_map(|k| roles.get(&Actor::Key(k.id())).copied()).max().filter(|_| self.grants_count(a));
+        own.max(roles.get(&Actor::PUBLIC).copied())
     }
 
     /// The node's role on `a`: by its own reading, and where that gives none, sync where some side's
@@ -113,11 +113,11 @@ impl State {
     }
 
     /// Whether the grants the node holds of `a` count for its role: a strong of the node closure names
-    /// it, it is leaving, or a link or locator being redeemed names it. A grant of any other thing is
+    /// it, it is leaving, a link or locator being redeemed names it, or the node reads a held thing by it. A grant of any other thing is
     /// held as another's evidence and gives nothing.
     pub(crate) fn grants_count(&self, a: &Tid) -> bool {
         let cl = &self.ix.closure;
-        *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a)
+        *a == self.tid() || cl.reaches(a) || cl.left_at(a).is_some() || self.followed.contains(a) || self.on_way(a)
     }
 
     /// Whether `tid` is an actor here (spec/permissions.md §1.1): its `actor.0` is true and it is not

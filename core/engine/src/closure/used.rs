@@ -113,7 +113,7 @@ impl State {
         if *t == me || self.created(t).is_none() {
             return None;
         }
-        let mine = |a: &Tid| *a == me || self.has_role(a);
+        let mine = |a: &Tid| *a == me || self.role_there(a).is_some();
         let by: Vec<Tid> = self.standing(t).into_iter().filter_map(|(a, _)| a.thing()).filter(|a| !a.is_public() && mine(a)).collect();
         if by.is_empty() || by.iter().any(|a| self.shows_used(t, a)) || self.fork_pending(t) {
             return None;
@@ -137,13 +137,17 @@ impl State {
         (alone || self.flights.none() || self.complete_pass(t)).then_some(path)
     }
 
-    /// Whether this node's own thing has a role on actor `a`.
-    fn has_role(&self, a: &Tid) -> bool {
-        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_has_role(a))))
+    /// This node's own thing's role on actor `a`, whether or not it counts here (`grants_count`).
+    fn role_there(&self, a: &Tid) -> Option<Role> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_role_there(a))))
     }
 
-    pub(crate) fn read_has_role(&self, a: &Tid) -> bool {
-        self.role_now(self.tid(), a).is_some()
+    pub(crate) fn read_role_there(&self, a: &Tid) -> Option<Role> {
+        self.role_now(self.tid(), a)
+    }
+
+    pub(super) fn has_read(&self, a: &Tid) -> bool {
+        self.role_there(a) >= Some(Role::Read)
     }
 
     fn side_gives(&self, t: &Tid, hops: &[(Actor, Tid)]) -> bool {

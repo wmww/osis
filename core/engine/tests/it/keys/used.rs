@@ -145,3 +145,23 @@ fn what_ended_a_use_shows_nothing_since() {
     let shown: BTreeSet<CommitId> = e.shown(Some(&t), &ends).unwrap().commits.iter().map(|c| CommitBlob::decode(&osis_base::encode(c)).unwrap().id()).collect();
     assert!(shown.is_superset(&ends) && since.iter().all(|c| !shown.contains(c)), "what M did since");
 }
+
+// spec/sync-set.md §2 Wanted: an actor a thing is read by, not held, is wanted: but not where another actor held
+// gives the thing, so whoever grants `M` a role on it learns nothing by being told what the node wants.
+#[test]
+fn an_actor_read_by_is_wanted_where_it_alone_gives() {
+    let mut w = World::new(3);
+    w.make(&["M", "N", "t", "u"]);
+    w.given(&[("M", "#1", Read), ("N", "#1", Read), ("t", "M", Read), ("u", "N", Read), ("u", "M", Read)]);
+    let [m, t, u] = ["M", "t", "u"].map(|n| w.things[n]);
+    assert!(w.nodes[1].engine.closure_reads(&t) && w.nodes[1].engine.closure_reads(&u));
+    let wants = |w: &mut World| {
+        w.nodes[1].engine.follow_units();
+        w.nodes[1].engine.wants(&m)
+    };
+    assert!(!wants(&mut w), "held");
+    w.nodes[1].engine.unhold(Strong(m)).unwrap();
+    assert!(wants(&mut w), "it reads t by M alone");
+    w.nodes[1].engine.unhold(Strong(t)).unwrap();
+    assert!(!wants(&mut w), "u comes by N, which it holds");
+}

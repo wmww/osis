@@ -1068,26 +1068,32 @@ fn one_who_may_grant_and_not_write_grants() {
     }
 }
 
-// spec/sync-set.md §2 Node closure, spec/sync-status.md §4: Bob makes T0 and T1 (minted with admin T0, held
-// from T0) and gives Alice's account write on T0, untold, which it holds no strong to; Alice makes T2 and
-// writes T2 -> T1. Her role reaches T1 through T0, whose boxes she does not hold: she is stranded on T1
-// (issues/stranded-without-the-actor.md), and reads it once she holds T0.
+// spec/sync-set.md §2 Wanted: Bob makes T0, an actor, with T1 in it (its keys T0's), and gives Alice's account write
+// on T0, which she holds no strong to; she makes T2 and writes T2 -> T1. She reads T1 by T0 alone, so wants T0: its
+// role commits and keys come, and none of its content; once she lets T1 go, T0 goes too, its keys with it.
 #[test]
-fn a_thing_read_through_an_actor_not_held_is_read_once_it_is() {
+fn a_thing_read_through_an_actor_not_held_is_read() {
     use crate::harness::script::*;
     let mut w = contacts();
-    w.expect_stranded(1);
     crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)]);
     let (t0, alice) = (w.history.things[0].0, w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t0, alice, &grant(Role::Write))).unwrap();
     crate::harness::play(&mut w, &[New(1), Strong(1, Some(2), 1), Run]);
-    let t1 = w.history.things[1].0;
+    let (t1, t2) = (w.history.things[1].0, w.history.things[2].0);
     let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
     assert!(bobs.is_some(), "Bob reads T1");
-    assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "no key of T1 has come to Alice");
-    strong(&mut w, 1, None, t0, true);
+    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice reads T1");
+    assert!(w.engine(1).wants(&t0) && !w.engine(1).closure_holds(&t0));
+    assert!(crate::harness::history::reads(w.engine(1), &t0).value.is_none(), "nothing of T0's content");
+    // T0's key moves on: so does what she reads
+    crate::harness::play(&mut w, &[Rotate(0, 0)]);
+    w.set_value(0, t1, "later").unwrap();
     w.run();
-    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice holds T0 and reads T1");
+    let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
+    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs);
+    strong(&mut w, 1, Some(t2), t1, false);
+    w.run();
+    assert!(!w.engine(1).wants(&t0) && !w.engine(1).keyed_things().contains(&t0), "let go with T1");
 }
 
 // spec/sync-opens.md §6 Telling: Bob's node 1 mints T0 and grants Alice read; his node 2, whose record Alice lacks,
@@ -1109,7 +1115,7 @@ fn a_reader_judges_its_removal_by_a_author_new_to_it() {
 }
 
 // Bob grants Alice read on T0 and sync on T1 (T0 its mint admin) and tells her; she keeps T0 by a
-// weak: she reads T1 through T0, holding T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
+// weak: she reads T1 through T0, holding of T0 its role commits alone (spec/sync-set.md §2 Wanted). Away while Bob's node 2 removes her from T0 and node 1 then
 // grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
 // she is served T0's unit up to her removal and judges it.
 #[test]
@@ -1124,7 +1130,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     w.told(1, t1, alice, &grant(Role::Sync)).unwrap();
     strong(&mut w, 0, None, t1, true);
     w.run();
-    // she keeps T0 by a weak alone, its stub logged under her account
+    // she keeps T0 by a weak alone
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Weak(t0)) }).unwrap();
@@ -1133,7 +1139,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     });
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("v2".into())), "Alice reads T1 through T0");
-    assert_eq!(holding(&mut w, 0, &t0), None, "she holds none of T0");
+    assert_eq!(holding(&mut w, 0, &t0), Some(Holding::Wanted), "of T0 what it gives her alone");
     w.partition(0, 1);
     w.partition(0, 2);
     w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
