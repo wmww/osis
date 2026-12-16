@@ -21,7 +21,7 @@
 
 ## 2. What a unit carries besides its bodies
 Everything here is a function of what a node holds now, computed again as that changes. Nothing is carried for having been carried: an entry leaves with the last held thing needing it, and verdicts never decide it. T is S's thing.
-- **T's roster**: every role commit on T that gives (spec/validity.md §4), or that the basis of one that gives reaches, and T's creation record. A role commit goes only with what its basis names, and a node serves them in that order.
+- **T's roster**: every role commit on T that gives (spec/validity.md §4), or that one that gives reaches by what it names, and T's creation record. A role commit goes only with what it names, its basis and what it holds beside it (spec/commits.md §2), and a node serves them in that order.
 - **Evidence**: the evidence (spec/validity.md §3) of each role commit on T, of each stamp and delete path (spec/sync-store.md §4), and of each body under S for each thing of S's scope it has a part on.
 - **Carried**: for each thing actor M on T's roster, and each on the roster of an M so carried, at any role:
   - M's creation record, and the closing part that closed it;

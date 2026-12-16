@@ -55,7 +55,7 @@ A node pulls every member of its shared set from its peer by one stream, whoever
   - A reader keeps each pulled entry that opens to a commit it holds as it came (spec/sync-judgement.md §4 Own store judges it as any entry of the body).
 - **Want** (spec/sync-judgement.md §4 Asked by ID): between two nodes reading S, a node asks for bodies of S by commit ID and expiry; the answerer gives for each, in request order, an entry of S's body it holds or makes (blob, wrap, its stamp where its store's entry has one), or none, as a prefix within `max_reply`; the requester asks the rest again. Entries given are taken as fetched ones (Bodies, above); the answerer's stream and the requester's `known` record nothing of them.
 - **Fill order**: by the order of the wraps (spec/crypto.md §4), newest first within each class:
-  1. role entries (spec/sync-store.md §2), before anything else is asked; a commit's basis before it;
+  1. role entries (spec/sync-store.md §2), before anything else is asked; what a commit names (spec/commits.md §2 Basis) before it;
   2. the rest of order 0;
   3. the highest order first;
   4. the rest of what does not open, ranked again as keys arrive.

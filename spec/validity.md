@@ -162,7 +162,7 @@ An invalid delta influences nothing; a node keeps of invalid content only what t
 - A signal's deltas join no state, so a validity change on one changes only which of them count (spec/history.md §7 Signals).
 - **What gives**: of grant writes, the least set holding those some pass applies of a walk a node's reading reads (the settled walk, §1.3, §1.6; each walk redone before it and each with the other failing writes untrusted, §5.1 Seeds) and the contested writes of other sides (§5.2 Another side's writes), closed under what the kept writes are read through and what it holds names:
   - a role commit creating an entry whose creation a kept role commit's grant writes wait for (spec/permissions.md §2.1 Waiting) gives with it;
-  - on a thing T, a role commit the basis of a giving one reaches (spec/commits.md §2 Basis), and one whose `keys.0` or `secrets.0` part is valid and not spent (spec/keys.md §9).
+  - on a thing T, a role commit that a giving one reaches by what it names (spec/commits.md §2 Basis, Held beside), and one whose `keys.0` or `secrets.0` part is valid and not spent (spec/keys.md §9).
 - Every other role commit gives nothing. A node holds every role commit brought to it whole, whatever it gives (spec/history.md §12 Kept); a reader logs a role commit only where it gives (spec/sync-judgement.md §3 may-hold), so what a reader logs carries what its giving writes are read through.
 
 ## 5. Forks
