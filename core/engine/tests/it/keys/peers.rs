@@ -105,10 +105,11 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     w.grants(0, "t", "#2", Admin);
     let t = w.things["t"];
     let one = w.proves(1, &[], &["#1"]);
-    assert_eq!(w.nodes[0].engine.role_ended(&t, &one), None, "a role that stands");
+    assert_eq!(w.nodes[0].engine.roles_ended(&t, &one), [].into(), "a role that stands");
     w.removes(2, "t", "#1");
-    let ended = w.nodes[2].engine.role_ended(&t, &one).expect("it was removed");
-    assert_eq!(w.nodes[2].engine.role_ended(&t, &w.proves(0, &[], &[])), None, "one that never had a role by this");
+    let (on, ended) = *w.nodes[2].engine.roles_ended(&t, &one).first().expect("it was removed");
+    assert_eq!(on, t);
+    assert_eq!(w.nodes[2].engine.roles_ended(&t, &w.proves(0, &[], &[])), [].into(), "one that never had a role by this");
     let shown = w.nodes[2].engine.shown(Some(&t), &[ended].into()).unwrap();
     let pass = w.nodes[1].engine.open_pass();
     w.nodes[1].engine.take_shown(&shown).unwrap();

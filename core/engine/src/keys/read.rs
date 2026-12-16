@@ -285,19 +285,26 @@ impl State {
     }
 
     /// The keys of `t` derived from its mint admin's held here, each with its base (spec/keys.md §2): none of
-    /// a thing whose first commit made it a key of its own, as it never was derived.
+    /// a thing whose first commit made it a key of its own, as it never was derived. The mint admin's are those
+    /// opened and those derived themselves: one frozen on it is a key of it as any other.
     pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (KeyId, ReadKey)>> {
         self.keys.derived.get(t, || {
-            let own = self.mintings(t).any(|(c, _)| self.ix.commits.get(&c).is_some_and(|m| m.view.aspect(t, "keys.0").is_some()));
-            let Some(m) = self.mint_admin(t).filter(|_| !own) else { return Arc::default() };
-            let derive = |(base, s): (KeyId, &Secret)| match s {
-                Secret::Key(k, _) => {
-                    let d = k.derive(t);
-                    Some((osis_keys::derived_id(t, &base, &d.check(t)), (base, d)))
-                }
-                Secret::Roles(..) => None,
-            };
-            Arc::new(self.opened(&m).filter_map(derive).collect())
+            let own = |t: &Tid| self.mintings(t).any(|(c, _)| self.ix.commits.get(&c).is_some_and(|m| m.view.aspect(t, "keys.0").is_some()));
+            // up the mint admins, then down again: as long as others make it, so no recursion
+            let mut chain = vec![*t];
+            while let Some(m) = chain.last().filter(|x| !own(x)).and_then(|x| self.mint_admin(x)) {
+                chain.push(m);
+            }
+            let mut held: BTreeMap<KeyId, (KeyId, ReadKey)> = BTreeMap::new();
+            for (m, d) in chain.iter().zip(chain.iter().skip(1)).map(|(d, m)| (m, d)).rev() {
+                let opened = self.opened(m).filter_map(|(id, s)| if let Secret::Key(k, _) = s { Some((id, k.clone())) } else { None });
+                let keys: BTreeMap<KeyId, ReadKey> = held.into_iter().map(|(id, x)| (id, x.1)).chain(opened).collect();
+                held = keys.into_iter().map(|(base, k)| {
+                    let x = k.derive(d);
+                    (osis_keys::derived_id(d, &base, &x.check(d)), (base, x))
+                }).collect();
+            }
+            Arc::new(held)
         })
     }
 

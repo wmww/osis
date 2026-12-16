@@ -82,7 +82,7 @@ pub trait Holds {
     fn answer(&mut self, m: &Tid, by: &KeyProof<'_>, sets: &[ChallengeSet]) -> Option<(u64, [u8; 32])>;
 
     /// The write by which the role `p` gave on `t` ended, where one did and none stands.
-    fn ended(&mut self, t: &Tid, p: &Proven) -> Option<CommitId>;
+    fn ended(&mut self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)>;
     /// The role commits of `t` that give this node its role.
     fn given(&mut self, t: &Tid) -> BTreeSet<CommitId>;
     /// Held role commits as another is shown them for T, each after those it names.
@@ -284,8 +284,8 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.answer_challenge(m, by, sets)
     }
 
-    fn ended(&mut self, t: &Tid, p: &Proven) -> Option<CommitId> {
-        self.cx.engine.role_ended(t, p)
+    fn ended(&mut self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
+        self.cx.engine.roles_ended(t, p)
     }
 
     fn given(&mut self, t: &Tid) -> BTreeSet<CommitId> {

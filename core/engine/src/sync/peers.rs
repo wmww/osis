@@ -175,16 +175,15 @@ impl State {
         signed.chain(p.keyed.keys().map(|t| Actor::Thing(*t))).chain([Actor::PUBLIC])
     }
 
-    /// The last write that ended the grant on `t` of an actor `of`, or, where `role` is still left of what they
-    /// gave, that took one of them below read. None where `role` is read or above.
-    fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> Option<CommitId> {
-        let on = self.timelines().on(t)?;
-        let at = match role {
-            Some(r) if r >= Role::Read => None,
-            Some(_) => on.actors_below_read().into_iter().filter(|(a, _)| of(a)).map(|x| x.1).max(),
-            None => on.actors_gone(crate::flows::ts_at(self.time.now())).into_iter().filter(|(a, _)| of(a)).filter_map(|x| x.1.1).max(),
+    /// Per actor `of` whose grant on `t` ended, the write that did it; or, where `role` is still left of what they
+    /// gave, per one that fell below read. None where `role` is read or above.
+    fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> impl Iterator<Item = CommitId> {
+        let ends: Vec<(Actor, osis_perm::Point)> = match (self.timelines().on(t), role) {
+            (None, _) | (_, Some(Role::Read | Role::Write | Role::Admin)) => Vec::new(),
+            (Some(on), Some(_)) => on.actors_below_read().into_iter().collect(),
+            (Some(on), None) => on.actors_gone(crate::flows::ts_at(self.time.now())).into_iter().filter_map(|(a, x)| Some((a, x.1?))).collect(),
         };
-        at.map(|p| p.commit)
+        ends.into_iter().filter(|(a, _)| of(a)).map(|x| x.1.commit).collect::<Vec<_>>().into_iter()
     }
 
     /// The least role of the grants the path `by` states to `t` rests on, in reading `r`; none where one gives
@@ -309,13 +308,26 @@ impl Engine {
         self.judged(|st| st.peer_role_now(t, p))
     }
 
-    /// The write by which the role `p` gave on `t` ended, or fell below read, where one did and no role, or none of
-    /// read, stands (spec/sync-opens.md §6 Telling).
-    pub fn role_ended(&self, t: &Tid, p: &Proven) -> Option<CommitId> {
+    /// The writes by which the role `p` gave on `t` ended or fell below read, where none of read stands, each with
+    /// the thing it is on: `t`, or an actor the role on `t` came through (spec/sync-opens.md §6 Telling).
+    pub fn roles_ended(&self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
         let role = self.peer_role(t, p);
         self.judged(|st| {
-            let counted: BTreeSet<Actor> = State::peer_actors(p).chain(st.peer_actors_now(p).into_keys()).collect();
-            st.ended_by(t, role, |a| counted.contains(a))
+            let counted: BTreeSet<Actor> = State::peer_actors(p).chain(st.peer_actors_now(p).into_keys()).filter(|a| *a != Actor::PUBLIC).collect();
+            if role >= Some(Role::Read) {
+                return BTreeSet::new();
+            }
+            let mut out: BTreeSet<(Tid, CommitId)> = st.ended_by(t, role, |a| *a == Actor::PUBLIC || counted.contains(a)).map(|c| (*t, c)).collect();
+            let (mut seen, mut go) = (BTreeSet::from([*t]), vec![*t]);
+            while let Some(x) = go.pop() {
+                for m in st.roster_of(&x).into_iter().filter(|(a, g)| g.role >= Role::Read && !counted.contains(a)).filter_map(|(a, _)| a.thing()) {
+                    if !m.is_public() && seen.insert(m) {
+                        out.extend(st.ended_by(&m, Some(Role::Sync), |a| counted.contains(a)).map(|c| (m, c)));
+                        go.push(m);
+                    }
+                }
+            }
+            out
         })
     }
 
@@ -323,7 +335,7 @@ impl Engine {
     /// (spec/sync-opens.md §6 Passing it on).
     pub fn own_role_ended(&self, t: &Tid) -> Option<CommitId> {
         self.judged(|st| {
-            st.ended_by(t, st.role_here(t), |a| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some()))
+            st.ended_by(t, st.role_here(t), |a| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some())).max_by_key(|c| st.ix.commits.get(c).map(|m| (m.header.ts, *c)))
         })
     }
 

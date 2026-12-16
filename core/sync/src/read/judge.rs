@@ -606,6 +606,9 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
         if x.own.is_some() {
             if !wins {
                 acts.insert(Act::DropBlob(*b));
+            } else if x.awaited {
+                // opened here before what awaits its record did, or before the record was forgotten
+                acts.insert(Act::Take(*b));
             }
         } else if wins && (x.awaited || !x.tombstoned) && !blobs.iter().any(|(o, y)| !x.awaited && !y.shown.is_empty() && !y.tombstoned && beats(o, b)) {
             if x.tombstoned && !x.shown.is_empty() {

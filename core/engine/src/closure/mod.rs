@@ -612,15 +612,23 @@ pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// The readable closure of `t` (spec/sync-set.md §2): `t`, and each thing reached from it by
-/// strongs through things `t`'s keys open, that they open. The scope of `t`'s kept unit.
+/// strongs through things `t`'s keys open, that they open, or that may, its record forgotten here while a commit
+/// minting it is held. The scope of `t`'s kept unit.
 fn readable(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<Tid>> {
     let mut seen = BTreeSet::from([*t]);
     let mut todo = vec![*t];
     while let Some(x) = todo.pop() {
         for y in strongs_of(tx, &x)? {
-            if !seen.contains(&y) && tx.core.keys_open(t, &y) {
+            if seen.contains(&y) {
+                continue;
+            }
+            if tx.core.keys_open(t, &y) {
                 seen.insert(y);
                 todo.push(y);
+            } else if tx.core.created(&y).is_none() && tx.core.mintings(&y).any(|(c, ai)| !tx.core.minting_gone(&c, ai)) {
+                // released here and reached again: whether the keys open it is in the record that went with it,
+                // which what this unit carries of it brings back
+                seen.insert(y);
             }
         }
     }

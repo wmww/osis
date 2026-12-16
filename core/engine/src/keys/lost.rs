@@ -102,8 +102,18 @@ impl State {
     /// The copies to keep of the things in `of`, each with the actors it hangs on (spec/keys.md §13): an
     /// actor this node has, or retains a copy of, whose way to the thing stands or ended saying
     /// retain, read through just before. The least such set, so copies never keep each other.
+    ///
+    /// An actor lost too, and not acted on yet, is judged with them: whichever goes first, the copies are the same.
     fn copies(&self, of: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeSet<Actor>> {
-        let ways: BTreeMap<Tid, BTreeMap<Actor, Way>> = of.iter().map(|a| (*a, self.ways(a))).collect();
+        let mut ways: BTreeMap<Tid, BTreeMap<Actor, Way>> = BTreeMap::new();
+        let mut go: Vec<Tid> = of.iter().copied().collect();
+        while let Some(a) = go.pop() {
+            if !ways.contains_key(&a) {
+                let to = self.ways(&a);
+                go.extend(to.keys().filter_map(Actor::thing).filter(|m| self.ix.kept.contains_key(m) || self.loss(m).is_some()));
+                ways.insert(a, to);
+            }
+        }
         let read_then = |m: &Actor, end: Option<Point>| {
             let (Some(p), Some(t)) = (end, m.thing()) else { return true };
             self.acts_as(m) || self.timelines().on(&t).is_some() && self.key_actors().any(|k| self.timelines().role(&Actor::Key(k.id()), &t, At::before(p)) >= Some(Role::Read))
@@ -120,6 +130,7 @@ impl State {
                 }
             }
             if !grew {
+                kept.retain(|a, _| of.contains(a));
                 return kept;
             }
         }

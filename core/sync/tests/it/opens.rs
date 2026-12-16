@@ -202,12 +202,12 @@ impl Holds for Facts {
         })
     }
 
-    fn ended(&mut self, x: &Tid, p: &Proven) -> Option<CommitId> {
+    fn ended(&mut self, x: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
         let (roster, as_) = (self.roster(x), self.served_as(p));
         if as_.keys().any(|a| roster.get(a).is_some_and(|r| r.1.is_some())) {
-            return None;
+            return BTreeSet::new();
         }
-        roster.iter().filter(|(a, r)| as_.contains_key(a) && r.1.is_none()).map(|(_, r)| commit(r.0)).max()
+        roster.iter().filter(|(a, r)| as_.contains_key(a) && r.1.is_none()).map(|(_, r)| (*x, commit(r.0))).collect()
     }
 
     fn given(&mut self, x: &Tid) -> BTreeSet<CommitId> {

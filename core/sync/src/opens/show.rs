@@ -90,10 +90,12 @@ impl Opens {
     pub(super) fn show_ended(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for t in std::mem::take(&mut c.show.ended) {
-            let Some(write) = ctx.holds.ended(&t, &c.proven) else { continue };
-            if c.show.told.insert((t, write)) {
-                for shown in pages(ctx.holds.shown(&t, &BTreeSet::from([write]))) {
-                    ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
+            for (on, write) in ctx.holds.ended(&t, &c.proven) {
+                // one on an actor ends a role on every thing had through it, and goes once
+                if c.show.told.insert((on, write)) {
+                    for shown in pages(ctx.holds.shown(&on, &BTreeSet::from([write]))) {
+                        ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
+                    }
                 }
             }
         }

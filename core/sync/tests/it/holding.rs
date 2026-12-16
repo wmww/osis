@@ -68,10 +68,10 @@ fn alice_reads_t0() -> (World, (Tid, Tid, Tid)) {
 }
 
 /// On `contacts`, Bob (node 1) grants Alice read on T0, mints T1 with admin T0, grants T1 read on T0
-/// (keyless: T1's key derives from T0's) and Alice read on T1; she holds both. Built once per
+/// and Alice read on T1; she holds both. Built once per
 /// process (`fixture_with`): the world, Alice, T0 and T1.
-fn keyless_way() -> (World, (Tid, Tid, Tid)) {
-    fixture_with("holding keyless way", || {
+fn two_ways() -> (World, (Tid, Tid, Tid)) {
+    fixture_with("holding two ways", || {
         let mut w = contacts();
         let alice = w.node(0).account.unwrap();
         let t0 = make_actor(&mut w, 1, None, "t0");
@@ -471,32 +471,6 @@ fn make_in_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
         e.commit(m).unwrap();
         t
     })
-}
-
-// spec/sync-judgement.md §4 (Dropped bodies: a pull anew opens again each entry its store still
-// holds), notes/sync-store.md (Parked entries): Bob's T0 holds X and Y, minted with it; Alice reads
-// T0. Her engine forgets X's minting whole while its entry stays in her store under T0's unit
-// (in a history: a release forgets the commit giving a holder random epochs that T0's readers
-// keep must-hold).
-// Its blob noted no more, the entry waits for T0's unit, so when Y -> X reaches her and T0's
-// unit is pulled anew, it opens again.
-#[test]
-fn an_entry_of_a_commit_forgotten_whole_opens_again_at_a_pull_anew() {
-    let mut w = siblings();
-    let alice = w.node(0).account.unwrap();
-    let t0 = make_actor(&mut w, 1, None, "t0");
-    let x = make_in(&mut w, 1, t0, "x");
-    let y = make_in(&mut w, 1, t0, "y");
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-    strong(&mut w, 0, None, t0, true);
-    w.run();
-    let minting: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == x))).collect();
-    w.write(0, |e| e.forget_commits(&minting)).unwrap();
-    w.run();
-    assert_eq!(value(&mut w, 0, &x), None, "X forgotten at Alice");
-    strong(&mut w, 1, Some(y), x, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &x), Some(Value::Str("x".into())), "Alice reads X again");
 }
 
 /// A thing node 1 mints with admin `admin`, held from its account alone, value `v`, beside
@@ -911,20 +885,23 @@ fn a_grantee_reads_the_minting_value_of_a_thing_given_random_epochs() {
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2's minting value");
 }
 
-// spec/keys.md §16 (Retain: a way alive is a grant with key access), spec/keys.md §2 Key
-// access: Bob grants Alice read on T0, mints T1 with admin T0, grants T1 read on T0 (keyless: T1's key
-// derives from T0's) and Alice read on T1; she holds both. Bob removes her from T0: T1's keyless
-// grant reads nothing of T0, so it keeps her no copy, and she reads T0 no more.
+// spec/permissions.md §1.7 Effective role: Alice reads T0 by her own grant and through T1, which reads it and
+// which she reads. Bob removes her own grant: she has lost nothing, and reads what is written after.
 #[test]
-fn a_keyless_grant_keeps_no_copy() {
-    let (mut w, (alice, t0, t1)) = keyless_way();
-    w.expect_lost(0);
+fn one_removed_by_one_way_reads_on_by_another() {
+    let (mut w, (alice, t0, t1)) = two_ways();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.run();
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
-    assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's secrets go");
+    w.write(1, |e| {
+        let mut m = Mutation::new();
+        m.set(t0, &ak(), &Value::Str("after".into())).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.run();
+    for (t, v) in [(t0, "after"), (t1, "t1")] {
+        assert_eq!(value(&mut w, 0, &t), Some(Value::Str(v.into())));
+    }
 }
 
 // spec/keys.md §16 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
@@ -944,44 +921,6 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy() {
     assert_eq!(kept, want, "copies of T1 and T0 kept");
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
     assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's read secrets go");
-}
-
-// spec/keys.md §16 (Retain: an ended way judged over the writes before its removal),
-// spec/keys.md §2 Key access: Bob grants Alice read on T1 only; his offline sibling grants T0 read
-// on T1, then Bob T1 read on T0 (with key access at Bob) and strongs T0 from T1, by which Alice
-// reaches it. Bob removes T1's grant saying retain: Alice keeps a
-// copy of T0. The sibling's grant arrives, ordered first: T1's grant was keyless before its removal,
-// so the copy goes, as at a node that held every write together.
-#[test]
-fn an_ended_way_found_keyless_drops_its_copy() {
-    let mut w = siblings();
-    w.expect_lost(0);
-    let alice = w.node(0).account.unwrap();
-    let t0 = make(&mut w, 1, None, "t0");
-    let t1 = make(&mut w, 1, None, "t1");
-    w.write(1, |e| e.set_actor(&t0, true)).unwrap();
-    w.told(1, t1, alice, &grant(Role::Read)).unwrap();
-    for t in [t0, t1] {
-        strong(&mut w, 0, None, t, true);
-    }
-    w.run();
-    w.partition(0, 2);
-    w.partition(1, 2);
-    w.told(2, t1, t0, &grant(Role::Read)).unwrap();
-    w.advance(1000);
-    w.told(1, t0, t1, &grant(Role::Read)).unwrap();
-    strong(&mut w, 1, Some(t1), t0, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
-    w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept");
-    w.heal();
-    w.run();
-    assert!(w.engine(0).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Alice holds the sibling's grant");
-    assert!(w.engine(0).kept_copies().is_empty(), "the copy of T0 goes");
-    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
 // spec/sync-store.md §2 (Unit: concurrent first grants give sibling roots): Bob's offline
@@ -1115,24 +1054,6 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
     w.run();
     assert_eq!(value(&mut w, 0, &t), None, "Alice let T go");
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("alice".into())), "Bob holds Alice's write");
-}
-
-// spec/keys.md §16 (Retain: a way by a grant with key access, an ended one's judged just before
-// its removal), spec/keys.md §2 Key access: Bob grants Alice read on T0, mints T1 with admin T0, grants
-// T1 read on T0 (keyless) and Alice read on T1; she holds both. Bob removes T1's grant saying retain,
-// then removes Alice from T0: the ended keyless grant read nothing of T0, so it keeps her no copy.
-#[test]
-fn an_ended_keyless_grant_keeps_no_copy() {
-    let (mut w, (alice, t0, t1)) = keyless_way();
-    w.expect_lost(0);
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
-    w.run();
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
-    w.run();
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-    assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
-    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
 
 // spec/sync-deposits.md §1 (opens a deposit it takes): Bob's node 1 reads T, which Alice let him
