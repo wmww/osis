@@ -24,8 +24,8 @@ pub fn prefixes() -> VecFile {
     let base = Prefix::new(salt, None).unwrap();
     let mut cases = vec![prefix_case("no expiry", &base)];
     cases.push(prefix_case("expiry", &Prefix::new(salt, Some(Time(1_700_000_000_000))).unwrap()));
-    cases.push(prefix_case("ephemeral class", &base.clone().with_class(osis_blob::Class::Ephemeral)));
-    cases.push(prefix_case("relay-only class", &base.clone().with_class(osis_blob::Class::Relay)));
+    cases.push(prefix_case("ephemeral class", &base.with_class(osis_blob::Class::Ephemeral)));
+    cases.push(prefix_case("relay-only class", &base.with_class(osis_blob::Class::Relay)));
     VecFile { header: generated_header("blob", SPEC), cases }
 }
 

@@ -12,20 +12,8 @@ use osis_schema::{PurgeBy};
 
 const SPEC: &str = "spec/wire.md §4";
 
-struct VSecrets;
-
-impl Secrets for VSecrets {
-    fn dedup(&self, _: &Tid) -> Option<Secret32> {
-        Some(s32(0x30))
-    }
-    // derived through one mint admin from its random epoch at n 2
-    fn write_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
-        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(2, [0x31; 32]).unwrap(), chain: vec![Tid::from_bytes([0x5a; 15])] })
-    }
-    // the thing's own sync epoch at n 1
-    fn role_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
-        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(1, [0x32; 32]).unwrap(), chain: Vec::new() })
-    }
+fn dedup(_: &Tid) -> Option<Secret32> {
+    Some(s32(0x30))
 }
 
 const AUTHOR: Tid = Tid::from_bytes([0x21; 15]);
@@ -69,8 +57,7 @@ fn grant(m: u8, role: u64) -> Value {
 
 fn built(b: CommitBuilder) -> CommitBlob {
     let key = SigningSecret::from_seed(&s32(0x35));
-    let c = b.build(&key, &VSecrets, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&BLIND])).unwrap().commit;
-    let dedup = |_: &Tid| Some(s32(0x30));
+    let c = b.build(&key, &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&BLIND])).unwrap().commit;
     verify_blob(&c, &key.verifying_key(), &dedup, None).unwrap();
     c
 }
@@ -116,8 +103,8 @@ fn snapshot() -> CommitBlob {
     let fragment = create(&mut w, &AnyView, &Value::Str("hello".into())).unwrap();
     let frontiers = Frontiers { sessions: [(osis_crdt::Session { node: AUTHOR, nonce: NONCE }, 1)].into_iter().collect() };
     let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [4; 16], fragment, frontiers };
-    let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::ContentSnapshot, at, AUTHOR, 0, 0), None).unwrap();
-    let mut b = CommitBuilder::new(Kind::ContentSnapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
+    let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::Snapshot, at, AUTHOR, 0, 0), None).unwrap();
+    let mut b = CommitBuilder::new(Kind::Snapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 0, 0, bytes);
     a.purge_by = retention::snapshot_purge_by("app:title.0");
     b.aspects.push(a);
@@ -133,8 +120,8 @@ fn ephemeral(class: osis_commit::EphClass) -> CommitBlob {
     let fragment = create(&mut w, &AnyView, &Value::Str("typing".into())).unwrap();
     let frontiers = Frontiers { sessions: [(session, 1)].into_iter().collect() };
     let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [6; 16], fragment, frontiers };
-    let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::ContentSnapshot, at, AUTHOR, 0, 0), None).unwrap();
-    let mut b = CommitBuilder::new(Kind::ContentSnapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
+    let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::Snapshot, at, AUTHOR, 0, 0), None).unwrap();
+    let mut b = CommitBuilder::new(Kind::Snapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:state.0").unwrap(), 0, 0, bytes);
     a.purge_by = PurgeBy::Writer;
     b.aspects.push(a);
@@ -160,7 +147,7 @@ pub fn headers() -> VecFile {
     let c = content();
     cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c));
     cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit()));
-    cases.push(record("content compaction snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot()));
+    cases.push(record("content snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot()));
     let e = ephemeral(osis_commit::EphClass::Plain);
     cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e));
     cases.push(record("relay-only commit", "spec/wire.md §4; spec/commits.md §2", &ephemeral(osis_commit::EphClass::Relay)));
@@ -178,8 +165,8 @@ pub fn headers() -> VecFile {
 /// built again from just those bytes, it is the same commit.
 fn build_recorded(b: CommitBuilder, key: &SigningSecret, seed: u8, sink: &mut MemoryBlobs) -> (Built, Vec<u8>) {
     let mut rec = Recording(osis_crypto::SeededRng::from_seed([seed; 32]), Vec::new());
-    let first = b.clone().build(key, &VSecrets, &mut MemoryBlobs::default(), &mut rec).unwrap();
-    let again = b.build(key, &VSecrets, sink, &mut FixedRng::new(&[&rec.1])).unwrap();
+    let first = b.clone().build(key, &dedup, &mut MemoryBlobs::default(), &mut rec).unwrap();
+    let again = b.build(key, &dedup, sink, &mut FixedRng::new(&[&rec.1])).unwrap();
     assert_eq!(first.commit, again.commit);
     (again, rec.1)
 }
@@ -249,21 +236,21 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(purge_delta(at));
     b.purge = vec![PurgeItem::Commit { tid: THING, ak: Ak::new("app:msg~0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2f; 32])) }];
     out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b)));
-    // role commit with a frontier
+    // a role commit with a basis and a list
     let at = ts(1_700_000_006_000);
     let mut b = CommitBuilder::new(Kind::Role, at, AUTHOR, osis_commit::Path::default(), Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("roles.0").unwrap(), 1, 2, core_delta("roles.0", Form::Commit, Kind::Role, at, 1, grant(0x41, 0), 9));
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
+    b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], supersedes: vec![] });
     b.frontier = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
-    out.push(record("role lowering with a frontier", "spec/wire.md §4; spec/validity.md §1.7", &built(b)));
+    out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b)));
     // a linked aspect list (above CHUNK_THRESHOLD)
     let at = ts(1_700_000_007_000);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
     let long = "x".repeat(990);
     for i in 0..140u32 {
         let mut a = AspectWrite::new(THING, Ak::new(format!("app:{long}{i:03}.0")).unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Int(i64::from(i)), 10));
-        // the commit lists a level-2 key, which its list blobs commit to alone
         a.purge_by = PurgeBy::AuthorOrAdmin;
         b.aspects.push(a);
     }
@@ -290,7 +277,7 @@ fn more_accepted() -> Vec<Record> {
 
 /// A content commit writing two things along one listed thing: one `path` for both, in the clear
 /// (spec/wire.md §4 field 2); and with the second thing's path differing (`[A, LISTED]`, purge
-/// author LISTED): the split form, each entry sealed under its thing's path key from the read roles
+/// author LISTED): the split form, each entry sealed under its thing's path key from the roles
 /// secret given (`roles-i`), the second marking its hop into the thing direct (`marks`), the opened
 /// form carrying each key; and one path in the clear marking the hop past LISTED direct. The
 /// randomness is the header blind.
@@ -302,7 +289,6 @@ fn several_things() -> Vec<Record> {
         b.aspects.push(AspectWrite::new(t, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str(format!("t{i}")), 12 + i as u8)));
     }
     let key = SigningSecret::from_seed(&s32(0x35));
-    let dedup = |_: &Tid| Some(s32(0x30));
     let roles = [(THING, s32(0x3a), vec![LISTED], 0), (other, s32(0x3b), vec![Tid::from_bytes([0x26; 15]), LISTED], 0b100)];
     let mut out = Vec::new();
     for split in [false, true] {

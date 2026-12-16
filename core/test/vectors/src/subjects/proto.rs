@@ -25,10 +25,10 @@ pub fn messages() -> VecFile {
     let f = Fixture::new(0x10);
     cases.push(
         case("fixture", "spec/wire.md §8, §11.2")
-            .with("about", "the unit of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., the step key from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
-            .with("tid", hex(f.unit_tid.as_bytes()))
+            .with("about", "the unit of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., its writer's seed 11.., signing as 12.. through 13..); proofs are over the challenge and transport key below")
+            .with("tid", hex(f.tid.as_bytes()))
             .with("unit", hex(&f.unit.0))
-            .with("head", hex(&osis_base::cbor::encode(&osis_blob::wire_head_value(&f.head.wire()))))
+            .with("writer", hex(&f.writer.id().0))
             .with("challenge", hex(&CHALLENGE))
             .with("transport-key", hex(&TRANSPORT_KEY)),
     );

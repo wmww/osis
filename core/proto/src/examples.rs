@@ -26,7 +26,7 @@ pub struct Fixture {
     pub unit: osis_blob::UnitName,
     pub writer: KeyActor,
     /// How it signs: as its node thing, through an account.
-    pub by: Along,
+    pub by: std::sync::Arc<Along>,
 }
 
 impl Fixture {
@@ -38,7 +38,7 @@ impl Fixture {
             tid: t(b),
             unit: osis_blob::Unit::thing(t(b)).name(),
             writer: KeyActor::from_seed(&s32(b + 1)),
-            by: Along { author: t(b + 2), key: None, path: Path { purge: 0, things: vec![t(b + 3)], direct: 0 } },
+            by: Along { author: t(b + 2), key: None, path: Path { purge: 0, things: vec![t(b + 3)], direct: 0 } }.into(),
         }
     }
 
@@ -88,10 +88,10 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
     let entry = f.entry(Fixture::blob(1));
     let added = Event::Added { blob_id: osis_blob::blob_id(&entry.0), blob: Some(entry.0), wrap: entry.1, stamp: Some(entry.2) };
     let role_wrap = Wrap::Open(osis_crypto::open_wrap(&s32(0x79), 0));
-    let kems = [1, 2].map(|b| KemSecret::derive(&s32(b)));
+    let kem = |b: u8| (KeyId([b; 32]), KemSecret::derive(&s32(b)));
     let proof_of = KeyProof { by_listener: false, actor: &Tid::from_bytes([0x25; 15]), dialer_challenge: &CHALLENGE, listener_challenge: &CHALLENGE, listener_key: &TRANSPORT_KEY };
-    let set = |ids: &[u8]| proof_of.challenge(&ids.iter().map(|i| (KeyId([*i; 32]), kems[usize::from(*i) - 1].public())).collect::<Vec<_>>(), &mut SeededRng::from_seed([0x25; 32])).expect("a set of keys");
-    let (both, one) = (set(&[1, 2]), set(&[2]));
+    let set = |keys: &[(KeyId, KemSecret)]| proof_of.challenge(&keys.iter().map(|(k, s)| (*k, s.public())).collect::<Vec<_>>(), &mut SeededRng::from_seed([0x25; 32])).expect("a set of keys");
+    let (both, one) = (set(&[kem(1), kem(2)]), set(&[kem(2)]));
     vec![
         ("error", Msg::Error { id: 1, code: Code::DECLINED }),
         ("error answering an unreadable id", Msg::Error { id: 0, code: Code::MALFORMED }),
@@ -99,7 +99,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NO_STAMP] }),
-        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(f.writer.sign(), f.by.clone(), &u, id(0xd1), None), DeleteItem::sign(f.writer.sign(), f.by.clone(), &u, id(0xd2), Some([0xd3; 16]))] }),
+        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, id(0xd1), None), DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, id(0xd2), Some([0xd3; 16]))] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(u, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), role_wrap, None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
         ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![crate::msg::WantId { commit: osis_base::CommitId([0xc1; 32]), ends: None }, crate::msg::WantId { commit: osis_base::CommitId([0xc4; 32]), ends: Some(77) }])] }),

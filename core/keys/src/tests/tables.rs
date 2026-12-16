@@ -198,17 +198,20 @@ fn refused_parts() {
         ("history named and not held", |_, s| s.history.clear()),
     ];
     let (k, s, _) = part();
-    assert_eq!(well_formed(&tid(1), &k, Some(&s)), Ok(()));
-    assert_eq!(well_formed(&tid(1), &k, None), Ok(()), "a copy, without its secrets");
-    assert!(well_formed(&tid(2), &k, Some(&s)).is_err(), "another thing's record");
+    assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Ok(()));
+    assert_eq!(well_formed(&tid(1), &[], &k, None), Ok(()), "a copy, without its secrets");
+    assert!(well_formed(&tid(2), &[], &k, Some(&s)).is_err(), "another thing's record");
+    let old = [KeyId([7; 32])];
+    assert_eq!(well_formed(&tid(1), &old, &k, Some(&s)), Ok(()));
+    assert_eq!(well_formed(&tid(1), &old, &Keys::default(), None), Err(Error::Malformed("superseded keys without a new one")));
     for (i, (what, change)) in table.iter().enumerate() {
         let (mut k, mut s, _) = part();
         change(&mut k, &mut s);
-        assert_eq!(well_formed(&tid(1), &k, Some(&s)), Err(Error::Malformed(what)), "row {i}");
+        assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Malformed(what)), "row {i}");
     }
     let (mut k, s, _) = part();
     refiled(&mut k, |r| r.suite = 2);
-    assert_eq!(well_formed(&tid(1), &k, Some(&s)), Err(Error::Suite(2)));
+    assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Suite(2)));
 }
 
 // spec/keys.md §1 Who adds: a part needs only read where all it adds is for actors its commit grants read

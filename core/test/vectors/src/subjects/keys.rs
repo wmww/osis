@@ -1,62 +1,51 @@
-//! `keys/`: keys derived from seeds and secrets (spec/crypto.md §3, §5, spec/sync-store.md §2, spec/sync-transport.md §4,
-//! spec/wire.md §6, §8). Generated. Ed25519 keys are RFC 8032 keys from the 32-byte seed shown
+//! `keys/`: key actors, read keys, key IDs and content hashes (spec/crypto.md §3, §5, spec/wire.md §6,
+//! §7). Generated. Ed25519 keys are RFC 8032 keys from the 32-byte seed shown
 //! or derived as stated.
 
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::{Tid, Role, encode};
+use osis_base::{Tid, encode};
 use osis_crypto::*;
 
 pub fn seed() -> VecFile {
     let seed = s32(0x05);
-    let signing = signing_key(&seed);
     let mut cases = Vec::new();
-    let mut c = case("signing key and link key from seed", "spec/crypto.md §3")
-        .with("seed", hex(seed.expose()))
-        .with("ed25519-public", hex(&signing.verifying_key().to_bytes()))
-        .with("signing-key-value", hex(&encode(&signing.verifying_key().to_value())))
-        .with("creation-nonce", hex(&creation_nonce(&seed)));
-    for (n, r) in [("read", Role::Read), ("write", Role::Write), ("admin", Role::Admin)] {
-        c = c.with(&format!("link-role-secret-{n}"), hex(link_key_role_secret(&seed, r).expose()));
-    }
-    let kem = role_kem(&link_key_role_secret(&seed, Role::Read));
-    c = c.with("link-read-kem-public", hex(kem.public().as_bytes())).with("kem-key-value", hex(&encode(&kem.public().to_value()))).with("x25519-public", hex(&kem.public().x25519()));
-    cases.push(c);
-
-    let tid = Tid::from_bytes([0x01; 15]);
-    let mut c = case("derived epoch secrets", "spec/crypto.md §3").with("base-secret", hex(seed.expose())).with("tid", hex(tid.as_bytes()));
-    for (n, r) in [("read", Role::Read), ("write", Role::Write), ("admin", Role::Admin)] {
-        c = c.with(&format!("thing-secret-{n}"), hex(thing_role_secret(&seed, r, &tid).expose()));
-    }
-    c = c.with("read-kem-public", hex(role_kem(&thing_role_secret(&seed, Role::Read, &tid)).public().as_bytes()));
-    cases.push(c);
-
-    let unit_tid = Tid::from_bytes([0x0a; 15]);
-    let (sync_secret, roles) = (s32(0x06), roles_secret(&s32(0x08)));
-    let ss = osis_crypto::step_secret(&sync_secret, &roles);
-    let step_key = ss.public();
-    let holder = claim_key(&ss, &kem.public().x25519(), &unit_tid, &step_key).unwrap();
-    let by_holder = claim_key(kem.x25519(), &step_key, &unit_tid, &step_key).unwrap();
-    assert_eq!(holder.verifying_key(), by_holder.verifying_key(), "both sides derive one claim key");
+    let a = KeyActor::from_seed(&seed);
     cases.push(
-        case("step secret and claim key", "spec/wire.md §8")
-            .with("holder-read-secret", hex(link_key_role_secret(&seed, Role::Read).expose()))
-            .with("sync-secret", hex(sync_secret.expose()))
-            .with("roles-secret", hex(roles.expose()))
-            .with("step-key", hex(&step_key))
-            .with("unit", hex(unit_tid.as_bytes()))
-            .with("claim-key-public", hex(&holder.verifying_key().to_bytes()))
-            .with("public-claim-key", hex(&public_claim_key(&unit_tid, &step_key).verifying_key().to_bytes())),
+        case("key actor from a seed", "spec/crypto.md §3, spec/wire.md §3")
+            .with("seed", hex(seed.expose()))
+            .with("ed25519-public", hex(&a.keys().sign))
+            .with("kem-public", hex(a.keys().kem()))
+            .with("actor-keys", hex(&encode(&a.keys().to_value())))
+            .with("id", hex(&a.id().0)),
     );
-    {
-        let mut c = case("role keys", "spec/sync-store.md §2").with("secret", hex(seed.expose()));
-        for (n, r) in [("sync", RoleKey::Sync), ("write", RoleKey::Write), ("deposit", RoleKey::Deposit)] {
-            c = c.with(&format!("{n}-public"), hex(&role_key(r, &seed).verifying_key().to_bytes()));
-        }
-        c = c.with("sync-proof", hex(&osis_crypto::kdf::sync_proof(&osis_crypto::role_key_seed(RoleKey::Sync, &seed))));
-        cases.push(c);
-    }
+    let (tid, derived) = (Tid::from_bytes([0x01; 15]), Tid::from_bytes([0x02; 15]));
+    let k = ReadKey::new(seed.clone());
+    let d = k.derive(&derived);
+    cases.push(
+        case("read key", "spec/crypto.md §3")
+            .with("key", hex(seed.expose()))
+            .with("thing", hex(tid.as_bytes()))
+            .with("actor-key-public", hex(k.actor_key().as_bytes()))
+            .with("roles-secret", hex(k.roles_secret().expose()))
+            .with("check", hex(&k.check(&tid)))
+            .with("derived-thing", hex(derived.as_bytes()))
+            .with("derived-key", hex(d.secret().expose())),
+    );
+    // key IDs (spec/wire.md §7): of a record, and of a derived key by its base
+    let kem = osis_schema::core_types::KemKey::X25519MlKem768(k.actor_key().as_bytes().to_vec());
+    let record = osis_schema::core_types::KeyRecord { suite: 1, n: 2, check: k.check(&tid), kem, floor: 1, base: None };
+    let id = osis_keys::key_id(&tid, &record);
+    cases.push(
+        case("key ids", "spec/wire.md §7")
+            .with("thing", hex(tid.as_bytes()))
+            .with("record", hex(&encode(&osis_schema::Codec::to_value(&record))))
+            .with("id", hex(&id.0))
+            .with("derived-thing", hex(derived.as_bytes()))
+            .with("derived-check", hex(&d.check(&derived)))
+            .with("derived-id", hex(&osis_keys::derived_id(&derived, &id, &d.check(&derived)).0)),
+    );
 
     let d = s32(0x07);
     let (a, b) = (link_hash(&d, b"chunk a"), link_hash(&d, b"chunk b"));

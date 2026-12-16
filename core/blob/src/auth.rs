@@ -8,6 +8,7 @@ use osis_base::cbor::encode;
 use osis_base::{BlobId, KeyActorId, Tid, Value};
 use osis_commit::Path;
 use osis_crypto::{Domain, Signature, SigningSecret, VerifyingKey};
+use std::sync::Arc;
 
 /// Whom something is signed as, by which key actor, along which path to the unit's thing: a header's
 /// fields 1 and 2, the path naming its author as purge author.
@@ -58,7 +59,8 @@ impl Along {
 /// A stamp `[author, path, sig]`: it vouches for one entry, a blob and its wrap, under one unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
-    pub by: Along,
+    /// Shared: a writer stamps its entries of a unit alike.
+    pub by: Arc<Along>,
     pub sig: Signature,
 }
 
@@ -67,7 +69,7 @@ impl Stamp {
         by.digest(unit, [Value::bytes(&blob.0), Value::bytes(wrap.as_bytes())])
     }
 
-    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Stamp {
+    pub fn sign(key: &SigningSecret, by: Arc<Along>, unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Stamp {
         let sig = key.sign(Domain::Stamp, &Stamp::digest(&by, unit, blob, wrap));
         Stamp { by, sig }
     }
@@ -82,7 +84,7 @@ impl Stamp {
     }
 
     pub fn from_value(v: &Value) -> Result<Stamp, Error> {
-        signed_from(v).map(|(by, sig)| Stamp { by, sig })
+        signed_from(v).map(|(by, sig)| Stamp { by: Arc::new(by), sig })
     }
 }
 
@@ -179,18 +181,18 @@ mod tests {
     fn a_stamp_binds_what_it_says() {
         let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), Wrap::Sealed([2; 57]));
         let vk = key(1).verifying_key();
-        let s = Stamp::sign(&key(1), along(), &u, &b, &w);
+        let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &w);
         s.verify(&vk, &u, &b, &w).unwrap();
         assert!(s.verify(&key(2).verifying_key(), &u, &b, &w).is_err(), "another's key");
         assert!(s.verify(&vk, &Unit::thing(t(3)).name(), &b, &w).is_err(), "another unit");
         assert!(s.verify(&vk, &u, &BlobId([2; 32]), &w).is_err(), "another blob");
         assert!(s.verify(&vk, &u, &b, &Wrap::Sealed([3; 57])).is_err(), "another wrap");
-        for by in others() {
+        for by in others().map(Arc::new) {
             assert!(Stamp { by: by.clone(), ..s.clone() }.verify(&vk, &u, &b, &w).is_err(), "{by:?}");
             let own = Stamp::sign(&key(1), by, &u, &b, &w);
             assert_eq!(Stamp::from_value(&own.to_value()).unwrap(), own);
         }
-        let purged = Stamp { by: Along { path: Path::through(t(2)), ..along() }, ..s };
+        let purged = Stamp { by: Arc::new(Along { path: Path::through(t(2)), ..along() }), ..s };
         assert!(Stamp::from_value(&purged.to_value()).is_err(), "a path naming a purge author");
     }
 
@@ -212,7 +214,7 @@ mod tests {
                 assert!(DeleteItem { by, ..d.clone() }.verify(&vk, &u).is_err());
             }
         }
-        let s = Stamp::sign(&key(1), along(), &u, &b, &Wrap::Open([0; 41]));
-        assert!(DeleteItem { blob: b, salt: None, by: s.by, sig: s.sig }.verify(&vk, &u).is_err(), "a stamp");
+        let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &Wrap::Open([0; 41]));
+        assert!(DeleteItem { blob: b, salt: None, by: along(), sig: s.sig }.verify(&vk, &u).is_err(), "a stamp");
     }
 }

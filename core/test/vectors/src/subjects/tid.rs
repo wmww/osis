@@ -30,7 +30,7 @@ pub fn thing() -> VecFile {
         })
         .collect();
     // Field numbers of spec/wire.md §3: 0 admin, 1 key, 2 nonce, 5 expires.
-    let key = Value::Enum(1, Some(Box::new(Value::Bytes(vec![3; 32]))));
+    let key = osis_base::ActorKeys::new([3; 32], [4; osis_base::KEM_KEY_LEN]).to_value();
     let keyed_expiry = BTreeMap::from([(Value::Int(1), key.clone()), (Value::Int(2), Value::Bytes(nonce.to_vec())), (Value::Int(5), Value::Int(1))]);
     let both = BTreeMap::from([
         (Value::Int(0), Value::Weak(admin)),
@@ -47,31 +47,20 @@ pub fn thing() -> VecFile {
     VecFile { header: generated_header("tid", SPEC), cases }
 }
 
-/// Records of things minted with a key: a node thing (signing key from seed 03 via
-/// `kdf("sign", seed)`, random nonce 04*32) and a link key (same seed, nonce `kdf("creation
-/// nonce", seed, "")`, field 3 its K, 05*15).
+/// The record of a thing minted with a key actor (seed 03*32), random nonce 04*32, and one naming a
+/// link's target (field 3, only beside an admin).
 pub fn key() -> VecFile {
     let seed = osis_crypto::Secret32::from_bytes([3; 32]);
-    let key = osis_base::SignKey(osis_crypto::signing_key(&seed).verifying_key().to_bytes());
-    let k = Tid::from_bytes([5; 15]);
+    let actor = osis_crypto::KeyActor::from_seed(&seed);
+    let (admin, target) = (Tid::from_bytes([1; 15]), Tid::from_bytes([5; 15]));
+    let node = CreationRecord::with_key(actor.keys().clone(), [4; 32]);
+    let link = CreationRecord { link: Some(target), ..CreationRecord::with_admin(admin, [4; 32]) };
     let mut cases = Vec::new();
-    for (name, nonce, link) in [("node thing", [4u8; 32], None), ("link key", osis_crypto::creation_nonce(&seed), Some(k))] {
-        let rec = CreationRecord { link, ..CreationRecord::with_key(key, nonce) };
+    for (name, rec) in [("minted with a key actor", node), ("a link's thing", link)] {
         let bytes = encode(&rec.to_value());
         let tid = rec.tid();
         assert_eq!(CreationRecord::from_value(&rec.to_value()), Some(rec.clone()));
-        cases.push(
-            Record::new()
-                .with("case", name)
-                .with("spec", SPEC)
-                .with("seed", hex(seed.expose()))
-                .with("signing-key", hex(&key.0))
-                .with("nonce", hex(&nonce))
-                .with("record", hex(&bytes))
-                .with("tid", hex(tid.as_bytes()))
-                .with("text", tid.to_string())
-                .with("uri", tid.to_uri()),
-        );
+        cases.push(Record::new().with("case", name).with("spec", SPEC).with("seed", hex(seed.expose())).with("key-actor", hex(&actor.id().0)).with("record", hex(&bytes)).with("tid", hex(tid.as_bytes())).with("text", tid.to_string()).with("uri", tid.to_uri()));
     }
     VecFile { header: generated_header("tid", SPEC), cases }
 }

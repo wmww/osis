@@ -1,156 +1,75 @@
-//! `box/`: hybrid sealed boxes, `secrets.0` boxes in both forms, history boxes and box names
-//! (spec/crypto.md §1, spec/keys.md §4 Boxes, spec/wire.md §7). Generated. Randomness a box
-//! draws is listed in draw order: `ephemeral` (X25519 private key), then `mlkem-m`.
+//! `box/`: hybrid sealed boxes, the boxes of a read key in each form, history entries (spec/crypto.md
+//! §1, spec/keys.md §3, §7, spec/wire.md §7). Generated. Randomness a box draws is listed in draw
+//! order: per layer `ephemeral` (X25519 private key), then `mlkem-m`.
 
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{Role, Tid, Value, encode};
+use osis_base::{Actor, KeyActorId, KeyId, Tid, Value, encode};
 use osis_crypto::*;
 
 const EPH: [u8; 32] = [0x0c; 32];
 const M: [u8; 32] = [0x0d; 32];
 
-/// A nonce standing for an epoch nothing checks (a keyset or epoch of s).
-fn epoch(n: u64) -> Epoch {
-    Epoch::new(n, [n as u8; 32]).unwrap()
-}
-
-/// The epoch secret `s` of `thing`'s `role` names at `n` (spec/keys.md §1 Epochs and keysets).
-fn named(thing: &Tid, role: Role, n: u64, s: &Secret32) -> Epoch {
-    Epoch::derive(thing, role, n, s).unwrap()
-}
-
-fn role_int(r: Role) -> i64 {
-    match r {
-        Role::Sync => 3,
-        Role::Read => 0,
-        Role::Write => 1,
-        Role::Admin => 2,
+fn actor_bytes(a: &Actor) -> Vec<u8> {
+    match a {
+        Actor::Thing(t) => t.as_bytes().to_vec(),
+        Actor::Key(k) => k.0.to_vec(),
     }
 }
 
-/// Box payload `[role, n, secret]`, encoded here independently of osis-crypto.
-fn payload(i: &BoxItem) -> Vec<u8> {
-    encode(&Value::List(vec![Value::Int(role_int(i.role)), Value::Int(i.epoch.n() as i64), Value::Bytes(i.secret.expose().to_vec())]))
-}
-
-fn randomness(r: Record) -> Record {
-    r.with("ephemeral", hex(&EPH)).with("mlkem-m", hex(&M))
-}
-
-fn secrets_slot(r: Record, thing: &Tid, holder: &Tid, role: Role, e: &Epoch) -> Record {
-    r.with("thing", hex(thing.as_bytes()))
-        .with("holder", hex(holder.as_bytes()))
-        .with("role", role_int(role).to_string())
-        .with("n", e.n().to_string())
-        .with("nonce", hex(e.nonce()))
-}
-
-fn epoch_fields(r: Record, prefix: &str, e: Option<&Epoch>) -> Record {
-    match e {
-        Some(e) => r.with(&format!("{prefix}-n"), e.n().to_string()).with(&format!("{prefix}-nonce"), hex(e.nonce())),
-        None => r.with(prefix, "none"),
-    }
+/// `[thing, key, actor, [key*]]`, encoded here independently of osis-crypto.
+fn ad(s: &BoxSlot) -> Vec<u8> {
+    let to = s.to.iter().map(|k| Value::bytes(&k.0)).collect();
+    encode(&Value::List(vec![Value::bytes(s.thing.as_bytes()), Value::bytes(&s.key.0), Value::Bytes(actor_bytes(s.actor)), Value::List(to)]))
 }
 
 pub fn boxes() -> VecFile {
-    let kem_seed = s32(0x05);
-    let recipient = KemSecret::derive(&kem_seed);
-    let (thing, holder) = (Tid::from_bytes([0x01; 15]), Tid::from_bytes([0x02; 15]));
+    let seeds = [s32(0x05), s32(0x06)];
+    let [one, two] = [0, 1].map(|i| KemSecret::derive(&seeds[i]));
     let mut cases = Vec::new();
 
-    // The nonce rule: kdf("epoch", kdf("roles", s), thing || role byte || le64(n)).
-    let e = named(&thing, Role::Write, 4, &s32(0x09));
-    let mut input = thing.as_bytes().to_vec();
-    input.push(1);
-    input.extend(4u64.to_le_bytes());
-    let roles = kdf::kdf(kdf::ROLES, s32(0x09).expose(), b"");
-    assert_eq!(e.nonce(), kdf::kdf(kdf::EPOCH, roles.expose(), &input).expose());
-    cases.push(case("epoch nonce", "spec/crypto.md §3 Derivations").with("thing", hex(thing.as_bytes())).with("role", "1").with("n", "4").with("secret", hex(s32(0x09).expose())).with("roles-secret", hex(roles.expose())).with("nonce", hex(e.nonce())));
-
-    let sealed = seal_with(recipient.public(), b"ad", b"payload", &Secret32::from_bytes(EPH), &M).unwrap();
-    cases.push(
-        randomness(case("hybrid sealed box", "spec/crypto.md §1").with("recipient-kem-seed", hex(kem_seed.expose())).with("recipient-public", hex(recipient.public().as_bytes())))
-            .with("ad", hex(b"ad"))
-            .with("payload", hex(b"payload"))
-            .with("sealed", hex(&sealed))
-            .with("sealed-value", hex(&encode(&osis_schema::Codec::to_value(&osis_schema::core_types::Sealed::X25519MlKem768(sealed.clone()))))),
-    );
+    let sealed = seal_with(one.public(), b"ad", b"payload", &Secret32::from_bytes(EPH), &M).unwrap();
+    let hybrid = |name: &str| case(name, "spec/crypto.md §1").with("recipient-kem-seed", hex(seeds[0].expose()));
+    cases.push(hybrid("hybrid sealed box").with("recipient-public", hex(one.public().as_bytes())).with("ephemeral", hex(&EPH)).with("mlkem-m", hex(&M)).with("ad", hex(b"ad")).with("payload", hex(b"payload")).with("sealed", hex(&sealed)));
     let mut t = sealed.clone();
     *t.last_mut().unwrap() ^= 1;
-    assert_eq!(open_sealed(&recipient, b"ad", &t), Err(Error::Decrypt));
-    cases.push(case("hybrid sealed box tampered", "spec/crypto.md §1").with("recipient-kem-seed", hex(kem_seed.expose())).with("ad", hex(b"ad")).with("sealed", hex(&t)).with("reject", "decrypt"));
-    assert_eq!(open_sealed(&recipient, b"ae", &sealed), Err(Error::Decrypt));
-    cases.push(case("hybrid sealed box wrong ad", "spec/crypto.md §1").with("recipient-kem-seed", hex(kem_seed.expose())).with("ad", hex(b"ae")).with("sealed", hex(&sealed)).with("reject", "decrypt"));
+    assert_eq!(open_sealed(&one, b"ad", &t), Err(Error::Decrypt));
+    cases.push(hybrid("hybrid sealed box tampered").with("ad", hex(b"ad")).with("sealed", hex(&t)).with("reject", "decrypt"));
+    assert_eq!(open_sealed(&one, b"ae", &sealed), Err(Error::Decrypt));
+    cases.push(hybrid("hybrid sealed box wrong ad").with("ad", hex(b"ae")).with("sealed", hex(&sealed)).with("reject", "decrypt"));
 
-    // A sealed secrets.0 box names its holder's keyset.
-    let ew = named(&thing, Role::Write, 4, &s32(0x09));
-    let item = BoxItem { role: Role::Write, epoch: ew, secret: s32(0x09) };
-    {
-        let keyset = Some(epoch(3));
-        let slot = BoxSlot { thing, holder, role: Role::Write, epoch: ew };
-        let form = BoxForm::Sealed { keyset, suite: 1 };
-        let ad = slot.ad(form).unwrap();
-        let b = seal_box(recipient.public(), &slot, keyset, &item, &mut FixedRng::new(&[&EPH, &M])).unwrap();
-        assert_eq!(open_box(&recipient, &slot, form, &b).unwrap(), item);
-        assert_eq!(&open_sealed(&recipient, &ad, &b).unwrap()[..], &payload(&item)[..]);
-        let r = secrets_slot(case("secrets box sealed", "spec/wire.md §7").with("recipient-kem-seed", hex(kem_seed.expose())), &thing, &holder, Role::Write, &ew);
-        let r = epoch_fields(r, "keyset", keyset.as_ref()).with("suite", "1").with("ad", hex(&ad));
-        cases.push(randomness(r).with("payload", hex(&payload(&item))).with("sealed", hex(&b)));
+    // a box to each kind of actor, and a joint one, opened by all its keys together alone
+    let (thing, key, secret) = (Tid::from_bytes([1; 15]), KeyId([2; 32]), s32(9));
+    let (m, k) = (Actor::Thing(Tid::from_bytes([3; 15])), Actor::Key(KeyActorId([4; 32])));
+    let (a, b) = (KeyId([5; 32]), KeyId([6; 32]));
+    for (name, actor, to, with) in [("box to a key actor", k, vec![], vec![&one]), ("box to a thing actor", m, vec![a], vec![&one]), ("joint box", m, vec![a, b], vec![&one, &two])] {
+        let slot = BoxSlot { thing: &thing, key: &key, actor: &actor, to: &to };
+        let draws: Vec<&[u8]> = with.iter().flat_map(|_| [&EPH[..], &M[..]]).collect();
+        let v = seal_box(&slot, &with.iter().map(|s| s.public()).collect::<Vec<_>>(), &secret, &mut FixedRng::new(&draws)).unwrap();
+        assert_eq!(open_box(&slot, &with, &v).unwrap(), secret);
+        let mut r: Record = case(name, "spec/wire.md §7").with("thing", hex(thing.as_bytes())).with("key", hex(&key.0)).with("actor", hex(&actor_bytes(&actor)));
+        for (i, s) in seeds.iter().take(with.len()).enumerate() {
+            r = r.with(&format!("kem-seed-{i}"), hex(s.expose())).with(&format!("ephemeral-{i}"), hex(&EPH)).with(&format!("mlkem-m-{i}"), hex(&M));
+        }
+        for (i, x) in to.iter().enumerate() {
+            r = r.with(&format!("sealed-to-{i}"), hex(&x.0));
+        }
+        cases.push(r.with("ad", hex(&ad(&slot))).with("read-key", hex(secret.expose())).with("box", hex(&encode(&v))));
     }
+    cases.push(case("box to the public", "spec/wire.md §7").with("read-key", hex(secret.expose())).with("box", hex(&encode(&public_box(&secret)))));
 
-    // A box whose item names another epoch than its key's is refused.
-    let slot = BoxSlot { thing, holder, role: Role::Write, epoch: ew };
-    let form = BoxForm::Sealed { keyset: Some(epoch(3)), suite: 1 };
-    let ad = slot.ad(form).unwrap();
-    let lie = encode(&Value::List(vec![Value::Int(1), Value::Int(4), Value::Bytes(s32(0x0a).expose().to_vec())]));
-    let b = seal_with(recipient.public(), &ad, &lie, &Secret32::from_bytes(EPH), &M).unwrap();
-    assert!(matches!(open_box(&recipient, &slot, form, &b), Err(Error::Malformed(_))));
-    let r = secrets_slot(case("secrets box naming another epoch", "spec/keys.md §4 Boxes").with("recipient-kem-seed", hex(kem_seed.expose())), &thing, &holder, Role::Write, &ew);
-    cases.push(epoch_fields(r, "keyset", Some(&epoch(3))).with("suite", "1").with("ad", hex(&ad)).with("payload", hex(&lie)).with("sealed", hex(&b)).with("reject", "malformed"));
-
-    // Symmetric form.
-    let e1 = named(&thing, Role::Read, 1, &s32(0x09));
-    let slot = BoxSlot { thing, holder, role: Role::Read, epoch: e1 };
-    let ad = slot.ad(BoxForm::Symmetric { epoch_s: epoch(7) }).unwrap();
-    let w = wrap_symmetric_box(&s32(0x0b), &slot, epoch(7), &s32(0x09)).unwrap();
-    assert_eq!(open_symmetric_box(&s32(0x0b), &slot, epoch(7), &w), Ok(s32(0x09)));
-    let r = epoch_fields(secrets_slot(case("secrets box symmetric", "spec/wire.md §7"), &thing, &holder, Role::Read, &e1), "s-epoch", Some(&epoch(7)));
-    cases.push(r.with("ad", hex(&ad)).with("s", hex(s32(0x0b).expose())).with("secret", hex(s32(0x09).expose())).with("wrap", hex(&w)));
-    assert_eq!(open_symmetric_box(&s32(0x0c), &slot, epoch(7), &w), Err(Error::Decrypt));
-    cases.push(case("secrets box symmetric wrong s", "spec/wire.md §7").with("ad", hex(&ad)).with("s", hex(s32(0x0c).expose())).with("wrap", hex(&w)).with("reject", "decrypt"));
-
-    // History box.
-    let e3 = named(&thing, Role::Read, 3, &s32(0x09));
-    let mut earlier = vec![(named(&thing, Role::Read, 1, &s32(0x21)), s32(0x21)), (named(&thing, Role::Read, 2, &s32(0x22)), s32(0x22))];
-    earlier.sort_by_key(|(e, _)| *e);
-    // names (spec/wire.md §7): one name [thing, ts, node, commit], the departs mark [ts, node]
-    let name = Value::List(vec![Value::Bytes(thing.as_bytes().to_vec()), Value::Int(1_700_000_000_000 << 16), Value::Bytes(vec![0x31; 15]), Value::Bytes(vec![0x32; 32])]);
-    let departs = Value::List(vec![Value::Int(1_700_000_000_001 << 16), Value::Bytes(vec![0x31; 15])]);
-    let names = Value::List(vec![Value::List(vec![name.clone()]), Value::List(vec![departs])]);
-    // a roles secret carried apart (spec/keys.md §7, Roles secrets)
-    let r23 = osis_crypto::roles_secret(&s32(0x23));
-    let roles = vec![(named(&thing, Role::Read, 2, &s32(0x23)), r23)];
-    let entry = osis_crypto::HistoryEntry { earlier: earlier.clone(), names: names.clone(), floor: 2, roles: roles.clone() };
-    let h = seal_history(&s32(0x09), &thing, Role::Read, &e3, &entry).unwrap();
-    assert_eq!(open_history(&s32(0x09), &thing, Role::Read, &e3, &h).unwrap(), entry);
-    let list = |v: &[(osis_crypto::Epoch, osis_crypto::Secret32)]| Value::List(v.iter().map(|(e, s)| Value::List(vec![Value::Int(e.n() as i64), Value::Bytes(s.expose().to_vec())])).collect());
-    let pt = encode(&Value::List(vec![list(&earlier), names, Value::Int(2), list(&roles)]));
-    let ad = encode(&Value::List(vec![Value::Bytes(thing.as_bytes().to_vec()), Value::Int(0), Value::Int(3), Value::Bytes(e3.nonce().to_vec())]));
-    cases.push(
-        case("history box", "spec/wire.md §7")
-            .with("secret", hex(s32(0x09).expose()))
-            .with("thing", hex(thing.as_bytes()))
-            .with("role", "0")
-            .with("n", "3")
-            .with("nonce", hex(e3.nonce()))
-            .with("ad", hex(&ad))
-            .with("plaintext", hex(&pt))
-            .with("box", hex(&h)),
-    );
-    assert_eq!(open_history(&s32(0x09), &thing, Role::Write, &e3, &h), Err(Error::Decrypt));
-    cases.push(case("history box wrong role", "spec/wire.md §7").with("secret", hex(s32(0x09).expose())).with("thing", hex(thing.as_bytes())).with("role", "1").with("n", "3").with("nonce", hex(e3.nonce())).with("box", hex(&h)).with("reject", "decrypt"));
+    // a history entry: one key's secret, then another's roles secret
+    let nonce = [0x0b; HISTORY_NONCE_LEN];
+    let carried = [([0x21; 32], s32(0x22)), ([0x23; 32], s32(0x24))];
+    let (n, h) = seal_history(&thing, &key, &secret, &carried, &mut FixedRng::new(&[&nonce])).unwrap();
+    assert_eq!(n, nonce);
+    assert_eq!(open_history(&thing, &key, &secret, &nonce, 2, &h).unwrap().len(), 2);
+    let entry = |name: &str, at: &KeyId| case(name, "spec/wire.md §7").with("thing", hex(thing.as_bytes())).with("key", hex(&at.0)).with("read-key", hex(secret.expose())).with("nonce", hex(&nonce));
+    let pt: Vec<u8> = carried.iter().flat_map(|(rest, s)| [*rest, *s.expose()].concat()).collect();
+    cases.push(entry("history entry", &key).with("plaintext", hex(&pt)).with("box", hex(&h)));
+    assert!(open_history(&thing, &a, &secret, &nonce, 2, &h).is_err());
+    cases.push(entry("history entry at another key", &a).with("box", hex(&h)).with("reject", "decrypt"));
 
     VecFile { header: generated_header("box", "spec/wire.md §7"), cases }
 }

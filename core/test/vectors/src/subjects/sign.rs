@@ -1,10 +1,9 @@
-//! `sign/`: Ed25519 signatures over `domain || digest` for every signature domain, and the unit
-//! open signature (spec/crypto.md §2, spec/wire.md §11.2). Generated.
+//! `sign/`: Ed25519 signatures over `domain || digest` for every signature domain, and connection
+//! proofs (spec/crypto.md §2, spec/wire.md §11.2). Generated.
 
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::Tid;
 use osis_crypto::*;
 
 const SPEC: &str = "spec/crypto.md §2";
@@ -26,17 +25,17 @@ pub fn signatures() -> VecFile {
                 .with("signature", hex(&sig.0)),
         );
     }
-    let (l, c, s) = (Tid::from_bytes([0x0a; 15]), [0x18u8; 32], [0x19u8; 32]);
-    for (name, by_listener) in [("sync open by dialer", false), ("sync open by listener", true)] {
+    let (c, s) = ([0x18u8; 32], [0x19u8; 32]);
+    for (name, by_listener) in [("proof by a dialer", false), ("proof by a listener", true)] {
+        let digest = proof_digest(by_listener, &c, &s);
         cases.push(
             case(name, "spec/wire.md §11.2")
                 .with("seed", hex(s32(0x08).expose()))
                 .with("side", if by_listener { "1" } else { "0" })
-                .with("unit", hex(l.as_bytes()))
                 .with("challenge", hex(&c))
                 .with("transport-key", hex(&s))
-                .with("digest", hex(&open_digest(by_listener, &l, &c, &s)))
-                .with("signature", hex(&sign_open(&sk, by_listener, &l, &c, &s).0)),
+                .with("digest", hex(&digest))
+                .with("signature", hex(&sk.sign(Domain::ConnectionProof, &digest).0)),
         );
     }
     VecFile { header: generated_header("sign", SPEC), cases }

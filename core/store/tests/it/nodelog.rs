@@ -287,11 +287,9 @@ fn forgetting_a_unit_logs_no_deletion_and_keeps_others() {
         t.log_added(l(1), b(n)).unwrap();
     }
     t.log_deleted(l(1), b(999), 7).unwrap();
-    t.log_head(l(1), &[1; 32]).unwrap();
     t.log_added(l(2), b(1)).unwrap();
     t.log_forget(l(1)).unwrap();
     assert_eq!(t.log_read(None, 10_000).unwrap().events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(2), b(1))]);
-    assert!(t.log_heads().unwrap().is_empty());
     assert!(!t.log_sweep(u64::MAX / 2).unwrap());
 }
 
@@ -309,22 +307,6 @@ fn a_began_event_is_logged_once_per_incarnation() {
     assert!(t.log_began(l(1)).unwrap(), "a new incarnation");
     let e = t.log_read(None, 10_000).unwrap().events;
     assert_eq!(e.iter().map(|e| (e.event, e.pos)).collect::<Vec<_>>(), [(NodeEvent::Began(l(1)), 3)]);
-}
-
-#[test]
-fn a_head_is_logged_only_when_it_moves_and_keeps_one_event() {
-    let (d, mut rng, mut s) = fresh(cfg());
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert!(t.log_head(l(1), &[1; 32]).unwrap());
-    assert!(!t.log_head(l(1), &[1; 32]).unwrap());
-    assert!(t.log_head(l(1), &[2; 32]).unwrap());
-    t.commit().unwrap();
-    assert_eq!(events(&mut s, &mut rng), [NodeEvent::Head(l(1))]);
-    drop(s);
-    let mut s = reopen(&d);
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.log_heads().unwrap(), [(l(1), [2; 32])]);
-    assert!(!t.log_head(l(1), &[2; 32]).unwrap(), "an unchanged head after a restart logs nothing");
 }
 
 // `changed_at` (spec/sync-opens.md §3): a sequence of its own, never given twice,
@@ -398,17 +380,15 @@ fn a_join_reads_one_unit_alone() {
     for n in 0..40 {
         t.log_added(l(1 + (n % 4) as u8), b(n)).unwrap();
     }
-    t.log_head(l(2), &[7; 32]).unwrap();
     let r = t.log_read_sync(&l(2), None, 5).unwrap();
     assert!(r.whole && r.more && r.events.len() == 5);
     assert!(r.events.iter().all(|e| e.event.unit() == l(2)));
     let rest = t.log_read_sync(&l(2), r.cursor.as_deref(), 100).unwrap();
     assert!(!rest.whole && !rest.more);
-    assert_eq!(rest.events.len(), 6, "ten entries and the head in all");
-    assert_eq!(rest.events.last().unwrap().event, NodeEvent::Head(l(2)));
+    assert_eq!(rest.events.len(), 5, "ten entries in all");
     // a later event of an entry moves it in the index too
     t.log_added(l(2), b(1)).unwrap();
     let again = t.log_read_sync(&l(2), rest.cursor.as_deref(), 100).unwrap();
     assert_eq!(again.events.iter().map(|e| e.event).collect::<Vec<_>>(), [NodeEvent::Added(l(2), b(1))]);
-    assert_eq!(t.log_read_sync(&l(2), None, 100).unwrap().events.len(), 11, "compacted: one event per subject");
+    assert_eq!(t.log_read_sync(&l(2), None, 100).unwrap().events.len(), 10, "compacted: one event per subject");
 }

@@ -2999,6 +2999,7 @@ dependencies = [
  "osis-commit",
  "osis-crdt",
  "osis-crypto",
+ "osis-keys",
  "osis-proto",
  "osis-schema",
  "osis-transport",

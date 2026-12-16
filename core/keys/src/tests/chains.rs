@@ -37,7 +37,7 @@ impl Scene {
         KeyWriter { thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, earlier: Earlier { written: &self.written, allowed: &|_| true }, rng: &mut self.rng }
     }
     fn add(&mut self, thing: Tid, m: Made) {
-        assert_eq!(well_formed(&thing, &m.keys, Some(&m.secrets)), Ok(()));
+        assert_eq!(well_formed(&thing, &m.supersedes, &m.keys, Some(&m.secrets)), Ok(()));
         self.world.entry(thing).or_default().add(commit(self.parts.len() as u8), &m.supersedes, &m.keys, Some(&m.secrets));
         self.parts.push((thing, m.keys, m.secrets));
     }

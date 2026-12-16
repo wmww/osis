@@ -69,10 +69,14 @@ pub fn derived_id(thing: &Tid, base: &KeyId, check: &[u8; 32]) -> KeyId {
     id_of(check, &derived_rest(thing, base))
 }
 
-/// Refuses a part that breaks a rule of its layout. `secrets` is none for a copy, which travels
-/// without it (spec/sync-judgement.md §2).
-pub fn well_formed(thing: &Tid, keys: &Keys, secrets: Option<&Secrets>) -> Result<(), Error> {
+/// Refuses a part that breaks a rule of its layout, `supersedes` what its commit's header says its
+/// new key supersedes. `secrets` is none for a copy, which travels without it
+/// (spec/sync-judgement.md §2).
+pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>) -> Result<(), Error> {
     let bad = |what| Err(Error::Malformed(what));
+    if !supersedes.is_empty() && !keys.records.values().any(|r| r.base.is_none()) {
+        return bad("superseded keys without a new one");
+    }
     if keys.records.values().filter(|r| r.base.is_none()).count() > 1 {
         return bad("two new keys");
     }

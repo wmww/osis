@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(none.to_bytes()[17..25], [0; 8]);
         assert_eq!(Prefix::parse(&none.to_bytes()).unwrap().expiry(), None);
         for c in [Class::Ephemeral, Class::Relay] {
-            let e = none.clone().with_class(c);
+            let e = none.with_class(c);
             assert_eq!(e.to_bytes()[25], c as u8);
             assert_eq!(Prefix::parse(&e.to_bytes()).unwrap().class(), c);
         }
@@ -284,9 +284,9 @@ mod tests {
         let mut rng = SeededRng::from_u64(0);
         let p = Prefix::new(Prefix::random_salt(&mut rng), Some(Time(5))).unwrap();
         let (k, blob) = frame(&p, b"chunk", &mut rng).unwrap();
-        assert_eq!(open(&blob, &k).unwrap(), (p.clone(), b"chunk".to_vec()));
+        assert_eq!(open(&blob, &k).unwrap(), (p, b"chunk".to_vec()));
         assert_eq!(blob_id(&blob).0, osis_base::hash::hash(&blob));
-        assert_eq!(clear_prefix(&blob), Ok(Some(p.clone())));
+        assert_eq!(clear_prefix(&blob), Ok(Some(p)));
         let mut t = blob.clone();
         t[20] ^= 1;
         assert!(open(&t, &k).is_err());

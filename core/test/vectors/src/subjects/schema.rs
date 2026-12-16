@@ -4,7 +4,7 @@
 use super::generated_header;
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{CommitId, CreationRecord, Limits, Role, Tid, Value, Time, decode, encode};
+use osis_base::{Actor, CreationRecord, KeyId, Limits, Role, Tid, Value, Time, decode, encode};
 use osis_schema::core_types::*;
 use osis_schema::{RawKey, Schema, Type, core_schema, validate_write};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,38 +14,32 @@ const SPEC: &str = "spec/data-model.md §9";
 fn tid(n: u8) -> Tid {
     Tid::from_bytes([n; 15])
 }
-fn epoch(n: u64) -> Epoch {
-    Epoch { n, nonce: [8; 32] }
-}
 /// (case, AK, value) per core aspect a commit writes; inputs are repeated bytes.
 fn samples() -> Vec<(&'static str, &'static str, Value)> {
-    let holders: Holders = BTreeMap::from([
-        (tid(5).into(), Grant { role: Role::Write, until: Some(Time(1_700_000_000_000)), may_grant: true, retain: false, floor: None }),
-        (tid(7).into(), Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None }),
-        (osis_base::Holder::Key(osis_base::SignKey([9; 32])), Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }),
+    let actor = osis_base::ActorKeys::new([3; 32], [4; osis_base::KEM_KEY_LEN]);
+    let grant = |role| Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None };
+    let roster: Roster = BTreeMap::from([
+        (Actor::Thing(tid(5)), Grant { until: Some(Time(1_700_000_000_000)), may_grant: true, floor: Some(3), ..grant(Role::Write) }),
+        (Actor::PUBLIC, grant(Role::Read)),
+        (Actor::Key(actor.id()), Grant { keys: Some(actor.clone()), ..grant(Role::Admin) }),
     ]);
+    let key = |n| KeyId([n; 32]);
+    let record = |n, floor, base| KeyRecord { suite: 1, n, check: [8; 32], kem: KemKey::X25519MlKem768(vec![9; 1216]), floor, base };
+    let box_to = |actor| BoxKey { key: key(1), actor };
     let keys = Keys {
-        read: BTreeMap::from([(epoch(1), Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, key: None, frozen: None })]),
-        write: BTreeMap::from([(epoch(2), Keyset { epoch: epoch(2), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: Some(SigningKey::Ed25519(vec![8; 32])), frozen: None })]),
-        sync: BTreeMap::from([(epoch(3), Keyset { epoch: epoch(3), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: None, frozen: Some(epoch(4)) })]),
-        steps: BTreeMap::from([(StepKey { epoch: epoch(3), key: [17; 32] }, epoch(1))]),
-        ..Keys::default()
+        records: BTreeMap::from([(key(1), record(2, 1, None)), (key(2), record(1, 0, Some(key(3))))]),
+        sealed_to: BTreeMap::from([(box_to(Actor::Thing(tid(13))), BTreeSet::from([key(4), key(5)]))]),
+        carries: BTreeMap::from([(key(1), BTreeSet::from([key(6)]))]),
     };
     let secrets = Secrets {
-        boxes: BTreeMap::from([
-            (
-                BoxKey { holder: tid(13).into(), role: Role::Read, epoch: epoch(2) },
-                SecretBox::Sealed(SealedBox { keyset: Some(epoch(1)), suite: 1, sealed: Sealed::X25519MlKem768(vec![15; 40]) }),
-            ),
-            (BoxKey { holder: tid(13).into(), role: Role::Write, epoch: epoch(2) }, SecretBox::Symmetric(SymmetricBox { epoch: epoch(1), wrap: vec![16; 48] })),
-        ]),
-        history: BTreeMap::from([(HistoryKey { role: Role::Read, epoch: epoch(1) }, vec![17; 64])]),
-        readers: BTreeMap::new(),
+        boxes: BTreeMap::from([(box_to(Actor::Thing(tid(13))), Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))))), (box_to(Actor::PUBLIC), Value::Bytes(vec![16; 32]))]),
+        history: BTreeMap::from([(key(1), HistoryBox { nonce: [7; 16], roles: BTreeSet::from([key(7)]), boxed: vec![17; 64] })]),
     };
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
-        ("created with a key", "created.0", CREATED.encode(&CreationRecord::with_key(osis_base::SignKey([3; 32]), [4; 32]))),
-        ("holders", "roles.0", ROLES.encode(&holders)),
+        ("created with a key", "created.0", CREATED.encode(&CreationRecord::with_key(actor, [4; 32]))),
+        ("roster", "roles.0", ROLES.encode(&roster)),
+        ("actor", "actor.0", ACTOR.encode(&true)),
         ("keys", "keys.0", KEYS.encode(&keys)),
         ("secrets", "secrets.0", SECRETS.encode(&secrets)),
         ("name", "name.0", NAME.encode(&"Trip".to_string())),
@@ -63,6 +57,7 @@ fn through_key(ak: &str, v: &Value) -> Value {
     match ak {
         "created.0" => CREATED.encode(&CREATED.decode(v).unwrap()),
         "roles.0" => ROLES.encode(&ROLES.decode(v).unwrap()),
+        "actor.0" => ACTOR.encode(&ACTOR.decode(v).unwrap()),
         "keys.0" => KEYS.encode(&KEYS.decode(v).unwrap()),
         "secrets.0" => SECRETS.encode(&SECRETS.decode(v).unwrap()),
         "name.0" => NAME.encode(&NAME.decode(v).unwrap()),

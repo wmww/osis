@@ -5,7 +5,7 @@
 //! everything at or below that position. So:
 //! - Every event gets the next position; a position is never reused by this history.
 //! - Retention is compaction, never trimming by position: a slot holds a subject's one latest
-//!   event (an entry's add or stamp, its deletion, a unit's head or its began event), so an earlier event of
+//!   event (an entry's add or stamp, its deletion, a unit's began event), so an earlier event of
 //!   the subject goes when a later one is logged; a deletion event goes `TOMBSTONE_LIFETIME`
 //!   after it was logged. A listing from the start is then the live set plus recent deletions.
 //! - An incarnation is a run of positions of one store history. The first log append after a
@@ -21,7 +21,7 @@
 //! `e pos` an event; `I unit pos` the same event indexed by its unit, so one unit's events
 //! read without the others' (a join from the start costs that unit's events, not the log's);
 //! `i unit blob` an entry's slot (its latest event's position and the
-//! position it was first logged at); `h unit` a head's slot; `b unit` the slot of the unit's
+//! position it was first logged at); `b unit` the slot of the unit's
 //! began event (the start of its incarnation here, `log_began`); `d at pos` the deletion events by
 //! when they were logged, for the sweep. Whether this open of the store has
 //! drawn is the pager's `Meta::log_drawn`, memory only and carried in the transaction, so a
@@ -59,11 +59,10 @@ const EVENT: &[u8] = &[kind::LOG, b'e'];
 /// An event by its unit: `I unit pos`, empty.
 const BY_SYNC: &[u8] = &[kind::LOG, b'I'];
 const ENTRY_SLOT: &[u8] = &[kind::LOG, b'i'];
-const HEAD_SLOT: &[u8] = &[kind::LOG, b'h'];
 const BEGAN_SLOT: &[u8] = &[kind::LOG, b'b'];
 const DELETED: &[u8] = &[kind::LOG, b'd'];
 
-/// What a node log event says of its unit. The entry's wrap and stamp, or the head's step,
+/// What a node log event says of its unit. The entry's wrap and stamp
 /// are read from what the node holds when the event is served.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeEvent {
@@ -72,8 +71,6 @@ pub enum NodeEvent {
     Added(Unit, BlobId),
     /// An entry left the node. `at` (wall ms) only ages the event.
     Deleted { unit: Unit, blob: BlobId, at: u64 },
-    /// The unit's head moved.
-    Head(Unit),
     /// The store began holding the unit: the unit's log here starts a new incarnation, nothing
     /// of an earlier one kept (spec/sync-streams.md §3).
     Began(Unit),
@@ -125,10 +122,6 @@ fn entry_slot(l: &Unit, b: &BlobId) -> Vec<u8> {
     [ENTRY_SLOT, &l.to_bytes(), &b.0].concat()
 }
 
-fn head_slot(l: &Unit) -> Vec<u8> {
-    [HEAD_SLOT, &l.to_bytes()].concat()
-}
-
 fn began_slot(l: &Unit) -> Vec<u8> {
     [BEGAN_SLOT, &l.to_bytes()].concat()
 }
@@ -162,7 +155,6 @@ fn encode_event(e: &NodeEvent) -> Vec<u8> {
     match e {
         NodeEvent::Added(l, b) => W::new().u8(0).raw(&l.to_bytes()).raw(&b.0).take(),
         NodeEvent::Deleted { unit, blob, at } => W::new().u8(1).raw(&unit.to_bytes()).raw(&blob.0).u64(*at).take(),
-        NodeEvent::Head(l) => W::new().u8(2).raw(&l.to_bytes()).take(),
         NodeEvent::Began(l) => W::new().u8(3).raw(&l.to_bytes()).take(),
     }
 }
@@ -177,7 +169,6 @@ fn decode_event(v: &[u8]) -> Result<NodeEvent, Error> {
     let e = match r.u8()? {
         0 => NodeEvent::Added(unit(r.array::<UNIT_LEN>()?)?, BlobId(r.array()?)),
         1 => NodeEvent::Deleted { unit: unit(r.array::<UNIT_LEN>()?)?, blob: BlobId(r.array()?), at: r.u64()? },
-        2 => NodeEvent::Head(unit(r.array::<UNIT_LEN>()?)?),
         3 => NodeEvent::Began(unit(r.array::<UNIT_LEN>()?)?),
         _ => return Err(Error::Corrupt("node log event")),
     };
@@ -189,7 +180,7 @@ impl NodeEvent {
     /// The unit the event is of.
     pub fn unit(&self) -> Unit {
         match self {
-            NodeEvent::Added(l, _) | NodeEvent::Head(l) | NodeEvent::Began(l) => *l,
+            NodeEvent::Added(l, _) | NodeEvent::Began(l) => *l,
             NodeEvent::Deleted { unit, .. } => *unit,
         }
     }
@@ -301,8 +292,7 @@ impl Transaction<'_> {
     }
 
     /// The position an entry was first logged at, kept while its slot is (its later events move
-    /// only the latest): `None` with none in the log. What a member ended at `until` is served
-    /// (spec/sync-opens.md §6).
+    /// only the latest): `None` with none in the log.
     pub fn log_entry_first(&mut self, l: &Unit, b: &BlobId) -> Result<Option<u64>, Error> {
         let Some(v) = self.cat_get(&entry_slot(l, b))? else { return Ok(None) };
         Ok(Some(pos_value(v.get(8..).ok_or(Error::Corrupt("node log slot"))?)?))
@@ -323,16 +313,6 @@ impl Transaction<'_> {
         Ok(true)
     }
 
-    /// Logs a head event only if `head` is not the head last logged for `l`. Whether it did.
-    pub fn log_head(&mut self, l: Unit, head: &[u8; 32]) -> Result<bool, Error> {
-        let slot = head_slot(&l);
-        if self.cat_get(&slot)?.is_some_and(|v| v.get(8..) == Some(head.as_slice())) {
-            return Ok(false);
-        }
-        self.log_place(slot, NodeEvent::Head(l), |_, _| head.to_vec())?;
-        Ok(true)
-    }
-
     /// Logs that the store began holding `l`, once per incarnation of `l`'s log here: nothing
     /// while its began event stands (`log_forget` drops it). Whether it logged.
     pub fn log_began(&mut self, l: Unit) -> Result<bool, Error> {
@@ -344,17 +324,6 @@ impl Transaction<'_> {
         Ok(true)
     }
 
-    /// Every unit's last logged head.
-    pub fn log_heads(&mut self) -> Result<Vec<(Unit, [u8; 32])>, Error> {
-        let mut out = Vec::new();
-        self.cat_each(HEAD_SLOT, |_, k, v| {
-            let head: [u8; 32] = v.get(8..).and_then(|x| x.try_into().ok()).ok_or(Error::Corrupt("node log slot"))?;
-            out.push((unit(tail::<UNIT_LEN>(&k)?)?, head));
-            Ok(())
-        })?;
-        Ok(out)
-    }
-
     /// Drops a unit's every event and slot, with no deletion event: the node stopped holding
     /// it, which says nothing of the entries.
     pub fn log_forget(&mut self, l: Unit) -> Result<(), Error> {
@@ -362,11 +331,10 @@ impl Transaction<'_> {
             t.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
             t.cat_remove(&k, Shred::Yes).map(drop)
         })?;
-        for slot in [head_slot(&l), began_slot(&l)] {
-            if let Some(v) = self.cat_get(&slot)? {
-                self.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
-                self.cat_remove(&slot, Shred::Yes)?;
-            }
+        let slot = began_slot(&l);
+        if let Some(v) = self.cat_get(&slot)? {
+            self.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
+            self.cat_remove(&slot, Shred::Yes)?;
         }
         Ok(())
     }
