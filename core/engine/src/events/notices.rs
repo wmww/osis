@@ -8,7 +8,7 @@
 
 use osis_base::{CommitId, Mono, Tid, Weak};
 use osis_schema::core_types::NotificationKind as K;
-use osis_schema::core_types::{About, ForkFound, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Stranded, StrandedBy, Things};
+use osis_schema::core_types::{About, ForkFound, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Stranded, Things};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `things` as weaks.
@@ -84,8 +84,8 @@ impl Note {
     }
 
     /// Stranded on `thing`; `by`: whose writes stranded it.
-    pub fn stranded(thing: Tid, by: &BTreeSet<StrandedBy>) -> Note {
-        Note::new(K::Stranded(Stranded { thing: Weak(thing), by: by.clone() }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
+    pub fn stranded(thing: Tid, by: &BTreeSet<Tid>) -> Note {
+        Note::new(K::Stranded(Stranded { thing: Weak(thing), by: by.iter().map(|t| Weak(*t)).collect() }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
     }
 
     /// This node's clock and a peer's differ.

@@ -50,11 +50,10 @@ use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Holding, Position, RecordId, Result, Scope, SourceClass, Unit, Waiting};
 use osis_base::memo::{Clock, Effects, Stamped, StampedSet};
-use osis_base::{BlobId, CommitId, Mono, Time};
+use osis_base::{BlobId, CommitId, Mono, Tid, Time};
 use osis_blob::UnitKind;
 use osis_engine::sync::BodyId;
 use osis_proto::limits::PASS_WAIT_MS;
-use osis_schema::core_types::StrandedBy;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -115,7 +114,7 @@ pub struct SyncStatus {
     pub settling: bool,
     /// Stranded here (spec/sync-status.md §4): whose writes left it so, as it sees, whom an admin may remove
     /// where one was hostile.
-    pub stranded: Option<BTreeSet<StrandedBy>>,
+    pub stranded: Option<BTreeSet<Tid>>,
     /// While a complete pass of S waits: the recorded peers it waits for.
     pub pass_waits: Option<BTreeSet<RecordId>>,
     /// This node's own commits under S not held elsewhere yet (none: not known yet).
@@ -252,7 +251,7 @@ pub trait Ground: Net {
     }
     /// Whose writes left this node with no current key it opens of the thing of read S; none where it opens
     /// one (`Engine::stranded`).
-    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<StrandedBy>>;
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<Tid>>;
     /// The pass place now (`Engine::pass_place`).
     fn place(&mut self) -> u64;
     /// The complete passes read wants, each after its judgements outside S's required set
@@ -266,7 +265,7 @@ pub trait Ground: Net {
         Arc::default()
     }
     /// This node became stranded on read S (a `stranded` notification), by `by`.
-    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<StrandedBy>);
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>);
 }
 
 /// The units this node syncs, and how.
@@ -368,10 +367,10 @@ pub struct Status {
     passes: Stamped<Unit, Pass>,
     pass_fx: Effects<Unit, PassNow>,
     /// Per thing unit read: whose writes left it with no current key opened.
-    stranding_fx: Effects<Unit, Option<BTreeSet<StrandedBy>>>,
+    stranding_fx: Effects<Unit, Option<BTreeSet<Tid>>>,
     /// Those so, each with the pass place it was found so at: stranded, and told, once a complete pass begun
     /// after it ended with it still so (spec/sync-status.md §4).
-    strandings: Stamped<Unit, (BTreeSet<StrandedBy>, u64)>,
+    strandings: Stamped<Unit, (BTreeSet<Tid>, u64)>,
     told: BTreeSet<Unit>,
     /// Per S held, the place (`Engine::pass_place`) of its last complete pass here: what read
     /// waits on. Goes with S.
@@ -679,7 +678,7 @@ impl Status {
                 }
             }
         }
-        let new: Vec<(Unit, BTreeSet<StrandedBy>)> = self.strandings.iter().filter(|(s, _)| !self.told.contains(*s)).filter_map(|(s, _)| Some((*s, self.stranded(s)?.clone()))).collect();
+        let new: Vec<(Unit, BTreeSet<Tid>)> = self.strandings.iter().filter(|(s, _)| !self.told.contains(*s)).filter_map(|(s, _)| Some((*s, self.stranded(s)?.clone()))).collect();
         for (s, by) in new {
             g.stranded_now(&s, &by);
             self.told.insert(s);
@@ -689,7 +688,7 @@ impl Status {
     }
 
     /// Whose writes stranded this node on S, where it is (`strand`).
-    pub fn stranded(&self, s: &Unit) -> Option<&BTreeSet<StrandedBy>> {
+    pub fn stranded(&self, s: &Unit) -> Option<&BTreeSet<Tid>> {
         self.strandings.get(s).filter(|(_, since)| self.both(s).iter().all(|u| self.passed_since(u, *since))).map(|x| &x.0)
     }
 

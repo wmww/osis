@@ -10,7 +10,6 @@ use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
-use osis_schema::core_types::StrandedBy;
 use osis_sync::status::{Ground, Net, Src, Status, Syncs, Up};
 use osis_sync::store::Source;
 use osis_sync::types::{ConnId, Position, RecordId, Scope, SourceClass, Waiting};
@@ -102,7 +101,7 @@ struct Fake {
     /// Calls to `stamped` (lacking counts taken).
     stamped_reads: u64,
     /// The engine's `stranded` per read S.
-    strandings: Stamped<Unit, BTreeSet<StrandedBy>>,
+    strandings: Stamped<Unit, BTreeSet<Tid>>,
     /// Each S this node became stranded on (`stranded_now`: a notification).
     stranded_told: Vec<Unit>,
 }
@@ -226,14 +225,14 @@ impl Ground for Fake {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         self.leave.get(&()).cloned().unwrap_or_default()
     }
-    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<StrandedBy>> {
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<Tid>> {
         self.strandings.get(s).cloned()
     }
     /// The fake's places are its ms: a pass begun in this one counts for what happened in it.
     fn place(&mut self) -> u64 {
         self.now - 1
     }
-    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<StrandedBy>) {
+    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<Tid>) {
         self.stranded_told.push(*s);
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
@@ -1107,7 +1106,7 @@ fn self_removal_judged_only_on_change() {
     assert_eq!(t.st.work().removals, n + 1);
 }
 
-fn stranding() -> BTreeSet<StrandedBy> {
+fn stranding() -> BTreeSet<Tid> {
     BTreeSet::new()
 }
 

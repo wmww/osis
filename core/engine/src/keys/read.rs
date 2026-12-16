@@ -638,7 +638,7 @@ impl crate::Engine {
 
     /// Who left this node without a current key of `t` it opens, while its role there is read or above
     /// (spec/sync-status.md §3 Who stranded, §4): none where it opens one.
-    pub fn stranded(&self, t: &Tid) -> Option<BTreeSet<osis_schema::core_types::StrandedBy>> {
+    pub fn stranded(&self, t: &Tid) -> Option<BTreeSet<Tid>> {
         self.judged(|st| {
             if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) {
                 return None;
@@ -662,8 +662,7 @@ impl crate::Engine {
 impl State {
     /// The writer of each box at `keys` of `t` this node should open and does not, and of each key with none for
     /// it, as its signed commits say: what it sees, no verdict.
-    fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<osis_schema::core_types::StrandedBy> {
-        use osis_schema::core_types::{StrandAct, StrandedBy};
+    fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<Tid> {
         let reads = |a: &Actor| *a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read));
         let mut out = BTreeSet::new();
         for k in keys {
@@ -679,8 +678,8 @@ impl State {
                 }
             }
             match bad.is_empty() {
-                true => out.extend(rotator.map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::LeftOut })),
-                false => out.extend(bad.into_iter().map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::BadBox })),
+                true => out.extend(rotator),
+                false => out.extend(bad),
             }
         }
         out

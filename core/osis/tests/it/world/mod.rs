@@ -445,7 +445,7 @@ impl World {
             // by its rotation until the party is back
             for j in self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !unseen.contains(j)) {
                 if !osis::internals::with_engine(self.db(p), |e| e.grantable(&self.party(j))) {
-                    let by = osis::internals::core_types::StrandedBy { party: osis::Weak(self.party(p)), did: osis::internals::core_types::StrandAct::LeftOut };
+                    let by = osis::Weak(self.party(p));
                     self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t && !x.by.is_empty() && x.by.iter().all(|b| *b == by)));
                 }
             }

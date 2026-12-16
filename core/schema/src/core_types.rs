@@ -390,21 +390,10 @@ codec_struct! {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ForkFound { 0 target: Weak, 1 author: Weak, 2 actor: Actor, 3 commit: CommitId, 4 op: u64, 5 side: Option<ForkSide> }
 }
-codec_enum! {
-    /// What a party did at a current key a stranded node lacks (spec/sync-status.md §3):
-    /// wrote the box there that opens nothing, or made the key, boxing the node nothing.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    pub enum StrandAct { 0 BadBox, 2 LeftOut }
-}
-codec_struct! {
-    /// A party whose signed write stranded a node, and what it did.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    pub struct StrandedBy { 0 party: Weak, 1 did: StrandAct }
-}
 codec_struct! {
     /// Stranded on `thing`; `by`: whose writes stranded it.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Stranded { 0 thing: Weak, 1 by: BTreeSet<StrandedBy> }
+    pub struct Stranded { 0 thing: Weak, 1 by: BTreeSet<Weak> }
 }
 codec_struct! {
     /// A thing (`lost_access`, `mismatch`, `unreadable`).

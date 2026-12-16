@@ -102,7 +102,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
         for s in e.carrying(&t)? {
             let Some(st) = per_id.get(&s).filter(|_| syncs.contains_key(&s)) else { continue };
             seen.extend(st.sources.keys().copied());
-            let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded.iter().flatten().map(|b| b.party.0).collect() };
+            let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded.clone().unwrap_or_default() };
             // carried by several units: the worst state
             things
                 .entry(t)

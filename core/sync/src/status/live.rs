@@ -6,11 +6,10 @@ use crate::read::{Read, Verdict};
 use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Entry, FromEngine, Position, RecordId, Result, Unit};
-use osis_base::{BlobId, CommitId, Time};
+use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_store::Shred;
 use osis_base::Role;
 use osis_engine::sync::BodyId;
-use osis_schema::core_types::StrandedBy;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -186,10 +185,10 @@ impl Ground for Live<'_, '_> {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::new(self.leave.passes_wanted())
     }
-    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<StrandedBy>> {
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<Tid>> {
         self.cx.engine.stranded(&s.tid)
     }
-    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<StrandedBy>) {
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>) {
         self.cx.engine.notify(osis_engine::Note::stranded(s.tid, by));
     }
     fn begin_pass(&mut self) -> u64 {
