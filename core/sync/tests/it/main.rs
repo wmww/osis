@@ -1,7 +1,6 @@
 //! osis-sync's one test binary: the harness (notes/sync-test-harness.md) and every sync test on it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-//~mod reference;
 //~mod forks;
 //~mod faults;
 //~mod flows;
@@ -9,7 +8,7 @@
 //~mod idle;
 //~mod memory;
 //~mod first;
-//~mod harness;
+mod harness;
 //~mod holding;
 //~mod keep;
 //~mod leave;
@@ -17,6 +16,7 @@
 //~mod grants;
 mod joint;
 mod session;
+mod share;
 //~mod silent;
 //~mod read;
 //~mod removal_cost;
@@ -27,7 +27,7 @@ mod opens;
 //~mod pieces;
 //~mod public;
 mod streams;
-//~mod world;
+mod world;
 //~mod deletes;
 //~mod writer_deletes;
 //~mod again;

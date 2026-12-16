@@ -553,6 +553,7 @@ impl Opens {
     /// to end: one leaving by a self-removal is waited for until it holds it (spec/keys.md §12).
     pub fn leavers(&self, s: &Unit) -> Vec<ConnId> {
         self.stamps.peers.read(s);
+        self.stamps.peers.read("conns");
         self.set.read(s);
         self.stamps.held.get(s).into_iter().flatten().filter(|id| !self.serves(**id, s)).filter_map(|id| self.on.get(id).copied()).collect()
     }

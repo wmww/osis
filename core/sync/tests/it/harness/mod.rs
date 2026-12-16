@@ -14,8 +14,6 @@ pub mod history;
 pub mod lies;
 pub mod netmap;
 mod quiet;
-pub mod scripted;
-pub mod sid;
 pub mod trace;
 
 use lies::{Lie, Liar};
@@ -568,7 +566,7 @@ pub struct World {
     /// Nodes closed by a failed durable write (`DiskFault`), each opened again after a power
     /// loss (`reopen_closed`), so far.
     pub closes: u64,
-    /// The differential's state: things minted, values written, commits handed to the reference.
+    /// What steps made: things minted, values written.
     pub history: history::Made,
     /// The fixture this world is a copy of, live in this test.
     fixture: Option<String>,
@@ -579,8 +577,8 @@ pub struct World {
     pub id: u32,
     /// The notifications the test expects (`expect`).
     expected: Vec<Expected>,
-    /// What moved since the must-hold checks last ran (`quiet`).
-    moved: quiet::Moved,
+    /// Deliveries at the last run's end: the world is still at that quiet while equal.
+    quiet_at: Option<u64>,
 }
 
 /// A notification a test expects: of the node and the kind given.
@@ -604,9 +602,7 @@ fn next_world() -> u32 {
 
 impl Drop for World {
     fn drop(&mut self) {
-        // the must-hold checks whole, once, at the last run's quiet (`quiet`)
         if osis_base::testenv::end_checks() && !std::thread::panicking() {
-            osis_base::costs::paused(|| self.must_holds_at_end());
             // spec/validity.md §5.2 Own writes: none partway through an input
             for (i, n) in self.nodes.iter_mut().enumerate() {
                 let k = n.node.engine().own_written_partway();
@@ -657,7 +653,7 @@ impl World {
             tracer: trace::Tracer::from_env().map(Box::new),
             id: next_world(),
             expected: Vec::new(),
-            moved: quiet::Moved::default(),
+            quiet_at: None,
         }
     }
 
@@ -687,15 +683,14 @@ impl World {
         self.rng.next_u64()
     }
 
-    /// A new node with an account of its own (`osis_engine::local_peer::make_account`, as the account library's
-    /// `Osis::create`), on LAN segment 0 with a public address, listening under a fresh key and
+    /// A new node with an account of its own (`make_account`), on LAN segment 0 with a public address, listening under a fresh key and
     /// publishing where (`publish`). Settled once.
     pub fn add_node(&mut self) -> usize {
         let i = self.add_bare_node();
-        let acc = self.write(i, osis_engine::local_peer::make_account).expect("an account");
+        let (account, profile) = self.write(i, make_account).expect("an account");
         if let Some(n) = self.nodes.get_mut(i) {
-            n.account = Some(acc.thing);
-            n.profile = Some(acc.profile);
+            n.account = Some(account);
+            n.profile = Some(profile);
         }
         self.publish(i);
         i
@@ -711,22 +706,21 @@ impl World {
     }
 
     /// A new node paired at admin as a node of node `i`'s account (notes/accounts.md
-    /// Pairing, as osis-account's `Account::offer_pairing`/`Offering::accept`): it shows its node
-    /// thing's public key record, node `i` grants it and hands back A's locator, which it
-    /// redeems for its node thing; then it publishes where it is dialed.
+    /// Pairing, its offer's link aside): node `i` is shown its node thing and grants it, and hands
+    /// back A's locator, which it redeems for its node thing; then it publishes where it is dialed.
     pub fn pair(&mut self, i: usize) -> usize {
         let j = self.add_bare_node();
         let (acc, profile) = (self.node(i).account.expect("an account"), self.node(i).profile);
-        let (node, keys) = self.write(j, |e| (e.tid(), e.node_keys().expect("node keys")));
-        let pair = |e: &mut Engine| e.pair(&acc, &node, &keys, osis_base::Role::Admin);
-        match self.write(i, pair) {
-            Err(osis_engine::Error::Store(_)) => drop(self.write(i, pair).expect("pairing again after a store failure")),
-            r => drop(r.expect("pair")),
-        }
+        let node = self.engine(j).tid();
+        self.grants(i, acc, node, &grant(osis_base::Role::Admin)).expect("pair");
         // A's locator, naming where the pairer is dialed: the new node redeems it for its
         // node thing, entering A by its role at the pairer
         let link = self.locator(i, acc).expect("A's locator");
-        self.write(j, |e| e.take_pairing(&acc)).expect("name the account");
+        self.write(j, |e| {
+            let (n, mut m) = (e.tid(), osis_engine::Mutation::new());
+            m.set(n, &osis_schema::core_types::SETTINGS, &osis_base::Weak(acc)).unwrap();
+            e.commit(m)
+        }).expect("name the account");
         let root = self.engine(j).tid();
         let n = self.node_mut(j);
         assert!(!matches!(n.node.redeem(&link, root), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
@@ -754,7 +748,7 @@ impl World {
                 continue;
             }
             let e = self.engine(j);
-            assert!(e.closure_holds(&a) && e.role_on(&a).unwrap().is_some(), "node {j}, paired by node {i}, holds no role on its account at quiet");
+            assert!(e.closure_holds(&a) && e.role_on(&a).is_some(), "node {j}, paired by node {i}, holds no role on its account at quiet");
             self.pairing.remove(&j);
         }
     }
@@ -782,19 +776,38 @@ impl World {
     /// while the thing `target`'s epochs derive from owns no unit at node `i`.
     pub fn locator(&mut self, i: usize, target: Tid) -> Option<osis_blob::Link> {
         let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
-        self.write(i, |e| e.locator(&target, peers)).expect("a locator").map(osis_blob::Link::Locator)
+        self.write(i, |e| e.locator(&target, peers)).map(osis_blob::Link::Locator)
     }
 
-    /// Node `i` grants `holder` `grant` on `t`, then tells it (`tell`), as a grantee handed a
-    /// locator is told (core tells no grantee, spec/permissions.md §2.5).
-    pub fn told(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
-        // only an actor is granted a role (spec/permissions.md §2.5): made one where node `i` may
-        let done = self.write(i, |e| {
-            if holder != Tid::PUBLIC {
-                let _ = e.set_actor(&holder, true);
+    /// Node `i` grants `holder` `grant` on `t`, shown `holder`'s role commits first where it follows none of them
+    /// (spec/permissions.md §2.4: a granter holds the grantee's current keys).
+    pub fn grants(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+        let pass = self.engine(i).open_pass();
+        if holder != Tid::PUBLIC && self.engine(i).challenge_keys(&holder).is_empty() {
+            let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&holder));
+            if let Some(j) = from {
+                let e = self.engine(j);
+                let on: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&holder))).collect();
+                let shown = e.shown(&on)?;
+                self.engine(i).take_shown(&shown)?;
             }
-            e.grant(&t, &holder, grant)
-        })?;
+        }
+        let done = self.write(i, |e| {
+            // only an actor is granted a role (spec/permissions.md §2.5): made one where node `i` may
+            if holder != Tid::PUBLIC && e.role_on(&holder) >= Some(osis_base::Role::Write) {
+                e.set_actor(&holder, true)?;
+            }
+            e.grant(&t, holder, grant)
+        });
+        if !self.node_mut(i).node.engine().closed() {
+            self.engine(i).close_pass(pass)?;
+        }
+        done
+    }
+
+    /// `grants`, then the grantee is told (`tell`), as one handed a locator is (core tells no grantee).
+    pub fn told(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+        let done = self.grants(i, t, holder, grant)?;
         self.tell(i, t, holder);
         Ok(done)
     }
@@ -911,43 +924,9 @@ impl World {
         self.node(i).disks.store.0.blob_len(b).ok().flatten().is_some()
     }
 
-    /// Debug builds: why node `i` still holds `t` (`Engine::why_kept`; notes/test-harnesses.md,
-    /// Why kept and row dumps).
-    #[cfg(debug_assertions)]
-    pub fn why_kept(&mut self, i: usize, t: &Tid) -> String {
-        self.engine(i).why_kept(t)
-    }
-
-    /// Debug builds: node `i`'s role on `t` and its secrets (`Engine::why_role`;
-    /// notes/test-harnesses.md, Why kept and row dumps).
-    #[cfg(debug_assertions)]
-    pub fn why_role(&mut self, i: usize, t: &Tid) -> String {
-        self.engine(i).why_role(t)
-    }
-
-    /// Debug: per node, how it syncs thing `t`, one line each: the units its sync store syncs
-    /// with `t` among their things and how (`Store::syncs`), `t`'s own unit where it has a head
-    /// (`Engine::unit_head`, "hint" where not established) and those carrying it (`Engine::carrying`). Units as
-    /// the trace prints them, so a reader syncing another unit than its writers shows at once.
-    pub fn unit_tids_of(&mut self, t: &Tid) -> String {
-        (0..self.nodes.len()).map(|i| self.sync_line(i, t)).collect::<Vec<_>>().join("\n")
-    }
-
-    /// Node `i`'s line of `unit_tids_of`.
-    fn sync_line(&mut self, i: usize, t: &Tid) -> String {
-        let s = trace::short;
-        let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).map(|(x, h)| format!("{} {h:?}", s(&x))).collect();
-        let e = self.engine(i);
-        osis_base::costs::paused(|| {
-            let owned: Vec<String> = e.unit_head(t).map(|v| v.iter().map(|o| format!("{}{}", s(&Unit::thing(*t)), if !o.established { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
-            let carrying: Vec<String> = e.carrying(t).map(|v| v.iter().map(s).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
-            format!("n{i}: syncs [{}]; owns [{}]; carrying [{}]", synced.join(", "), owned.join(", "), carrying.join(", "))
-        })
-    }
-
     /// Debug builds: node `i`'s view of thing `t`, for a sync failure that would otherwise need
     /// prints across engine and osis-sync: the roster it reads, each held commit writing `t`
-    /// (`describe_commit`), how it syncs `t` (`unit_tids_of`'s line) and its open members of
+    /// (`describe_commit`), how it syncs `t` and its open members of
     /// `t`'s units (`members_of`'s lines). Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
     #[cfg(debug_assertions)]
     pub fn view(&mut self, i: usize, t: &Tid) -> String {
@@ -963,13 +942,13 @@ impl World {
         let mut out = vec![format!("n{i}'s view of {}:", name(t.to_string()))];
         let roster = self.engine(i).roster(t);
         out.push(format!("  roster ({}):", roster.len()));
-        out.extend(roster.iter().map(|(h, e)| name(format!("    {h}: {e:?}"))));
+        out.extend(roster.iter().map(|(h, e)| name(format!("    {h:?}: {e:?}"))));
         let on = t.to_string();
         let e = self.engine(i);
         let commits: Vec<String> = e.commit_ids().iter().filter_map(|c| e.describe_commit(c)).filter(|d| d.split_once(" on [").is_some_and(|(_, parts)| parts.contains(&on))).collect();
         out.push(format!("  held commits writing it ({}):", commits.len()));
         out.extend(commits.into_iter().map(|d| name(format!("    {d}"))));
-        out.push(format!("  {}", self.sync_line(i, t)));
+        out.push(format!("  syncs {:?}", self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).collect::<Vec<_>>()));
         let ss: BTreeSet<Unit> = self.store(i).syncs().into_keys().filter(|x| x.tid == *t).collect();
         let members = self.open_members(i, &ss);
         out.push(format!("  open members ({}):", members.len()));
@@ -1027,18 +1006,6 @@ impl World {
             d = d.replace(&tid, &format!("{tid} ({name})"));
         }
         d
-    }
-
-    /// Debug builds: node `i`'s local rows, its engine's (`"engine"`) and its sync store's
-    /// (`"store"`), described by its engine (`Engine::describe_rows`), where the family starts
-    /// with `prefix` and, with `tid`, the row names it.
-    #[cfg(debug_assertions)]
-    pub fn rows(&mut self, i: usize, prefix: &str, tid: Option<&Tid>) -> Vec<(&'static str, osis_engine::engine::Row)> {
-        let store = self.store(i).with_read(|t| t.scan_local(b"", b"", usize::MAX)).expect("scan").into_iter().map(|kv| (kv.0, kv.1)).collect();
-        let e = self.engine(i);
-        let mut out: Vec<_> = e.rows(prefix.as_bytes(), tid).expect("rows").into_iter().map(|r| ("engine", r)).collect();
-        out.extend(e.describe_rows(store, prefix.as_bytes(), tid).into_iter().map(|r| ("store", r)));
-        out
     }
 
     /// Node `i`'s store, for reads.
@@ -1127,7 +1094,7 @@ impl World {
             match &input {
                 Input::Bytes { conn, bytes } => {
                     let nodes = &self.nodes;
-                    l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().unit_named(s).is_some_and(|u| n.node.store().entry(&u, b).ok().flatten().is_some_and(|e| e.role))));
+                    l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().unit_named(s).is_some_and(|u| n.node.store().entry(&u, b).ok().flatten().is_some_and(|e| e.role()))));
                 }
                 Input::Closed { conn } | Input::Down { conn, .. } => l.closed(*conn),
                 _ => {}
@@ -1337,7 +1304,7 @@ impl World {
                 self.notified_as_expected();
                 self.sources_are_members();
                 self.pairs_entered();
-                self.must_holds_moved();
+                self.must_holds();
                 self.wanted_blobs_in_reach();
             });
         }
@@ -1438,33 +1405,6 @@ impl World {
             format!("{b:?}; pending at node {j}:\n  {}", waiting.join("\n  "))
         }).unwrap_or_default();
         assert!(stalled.is_empty(), "commits waiting at quiet for a blob in reach (node, holder, S and whether caught up there, blob): {stalled:?}\nthe first: {first}");
-    }
-
-    /// What holder `i` and reader `j` each hold of commit `c` under `s`, for a failing must-hold
-    /// check: the reader's verdict and read facts, the commit's missing parts, and per blob each
-    /// side's entry and whether the engine holds the body.
-    fn lost_body(&mut self, i: usize, j: usize, s: &Unit, id: &osis_engine::sync::BodyId) -> String {
-        let c = &id.commit;
-        let mut out = format!("\n  body {id:?}");
-        if let Some(h) = self.engine(i).header(c) {
-            let parts: Vec<String> = h.aspects.iter().enumerate().map(|(ai, a)| format!("{ai} {:?} {}", a.tid, a.ak.as_str())).collect();
-            out += &format!("\n  {:?} by {:?}: {}; synced at the reader {:?}", h.kind, h.author, parts.join(", "), self.store(j).syncs().get(s));
-        }
-        for (who, n) in [("holder", i), ("reader", j)] {
-            let held = self.engine(n).holds_commit(c);
-            let verdict = self.node(n).node.read().verdict(s, id);
-            let facts = if held { format!("{:?}", self.engine(n).read_facts(s, id)) } else { "-".into() };
-            let missing = self.engine(n).commit_parts_missing().get(c).cloned();
-            out += &format!("\n  {who} {n}: holds commit {held}, verdict {verdict:?}, missing parts {missing:?}, facts {facts}");
-            for b in self.engine(i).commit_blobs(c).unwrap().iter() {
-                let entry = self.store(n).entry(s, b).unwrap().is_some();
-                let body = self.engine(n).holds_body(s, b).unwrap();
-                let tomb = self.store(n).tombstone(s, b).unwrap();
-                let shown = self.node(n).node.streams().known().shown_at(s, b);
-                out += &format!("\n    blob {b:?}: entry {entry}, holds body {body}, tombstone {tomb:?}, shown by {shown:?}");
-            }
-        }
-        out
     }
 
     /// Moves the clock by `ms` (tests about time only) and runs every wake up to then.
@@ -1573,7 +1513,6 @@ impl World {
         let cfg = n.node.config().clone();
         n.store = store.clone();
         n.node = Node::open(engine, store, cfg, Box::new(SeededRng::from_u64(seed ^ 2)));
-        self.reopened(i);
     }
 
     pub fn power_on(&mut self, i: usize) {
@@ -1627,9 +1566,9 @@ impl World {
             tracer: self.tracer.clone(),
             id: next_world(),
             expected: self.expected.clone(),
-            moved: quiet::Moved::default(),
+            quiet_at: None,
         };
-        self.moved_for_copy(&mut copy);
+        copy.quiet_at = None;
         copy
     }
 }
@@ -1661,9 +1600,26 @@ pub fn fixture_with<T: Clone + Send + 'static>(key: &str, build: impl FnOnce() -
     (w, x)
 }
 
+/// Makes an account on `e`, a node acting for none, as the account library's `Account::make` does, the realm's own
+/// aspects left out: A, its mint admin the node, and its profile, its mint admin A. A and the profile.
+fn make_account(e: &mut Engine) -> osis_engine::Result<(Tid, Tid)> {
+    use osis_schema::core_types as ct;
+    let node = e.tid();
+    let mut m = osis_engine::Mutation::new();
+    let a = e.new_actor_in(&mut m, node);
+    let profile = e.new_actor_in(&mut m, a);
+    for (holder, t) in [(node, a), (a, profile)] {
+        history::strong_in(&mut m, holder, t, true)?;
+    }
+    m.set(node, &ct::SETTINGS, &osis_base::Weak(a))?;
+    e.commit(m)?;
+    e.publish_dial_on(&[a, profile])?;
+    Ok((a, profile))
+}
+
 /// A plain grant of `role`: no `until`, may-grant flag, retain or floor.
 pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
-    osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None }
+    osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }
 }
 
 /// Two nodes, each with an account of its own, quiet.
@@ -1775,7 +1731,6 @@ pub fn step(w: &mut World, s: &Step) -> String {
     match s {
         Step::Run => {
             w.run();
-            history::ran(w);
         }
         Step::Advance(ms) => w.advance(*ms),
         Step::Partition(a, b) => w.partition(*a, *b),
