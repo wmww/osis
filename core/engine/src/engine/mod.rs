@@ -835,7 +835,8 @@ impl Core {
         }
         for c in &down {
             let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
-            if self.ix.commits.get(c).is_some() {
+            // a role commit reads through its thing's whole role history: write what moved alone
+            if self.ix.commits.get(c).is_some_and(|m| m.kept() != g) {
                 self.ix.commits.update(c, |m| m.set_kept(g));
             }
         }

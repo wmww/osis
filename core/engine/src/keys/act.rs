@@ -62,6 +62,11 @@ impl State {
     /// other thing waits for its next write. All of it waits for a pass under way that may bring
     /// what makes it needless.
     fn keys_owed(&self, t: &Tid) -> Owed {
+        // a thing of a derived key, no actor: its boxes and rotations are its mint admin's. Asked first, as who
+        // reads it is whoever reads that actor, and an account's change would judge all its things
+        if !self.is_actor(t) && self.derives_from(t).is_some() && self.states_behind(t).is_empty() {
+            return Owed::default();
+        }
         if !self.writes_keys(t) || !(self.flights.none() || self.complete_pass(t)) {
             return Owed::default();
         }
