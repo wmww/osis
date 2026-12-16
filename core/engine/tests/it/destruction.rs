@@ -120,7 +120,7 @@ fn a_destruction_after_a_purge_leaves_no_row() {
     let t = thing_of(&mut lp, 0, ps[0]);
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() }), ..Default::default() }).unwrap();
+    m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() }), ..Default::default() }).unwrap();
     e.commit(m).unwrap();
     for v in ["one", "two"] {
         let mut m = Mutation::new();

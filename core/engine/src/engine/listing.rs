@@ -3,13 +3,10 @@
 //! `(ts, ID)` off `by_aspect` (a page costs the places it walks, no walk of the rest); and which
 //! commits changed (`tell_changed`).
 //!
-//! The listing rule, one at every address: a part is listed while it is in its aspect's read (a
-//! write of its own live, `delta_live`) or kept by its own aspect's history until its keep bound
-//! (`body_history_keep`), a purged part while a body of it replaced at its own `ts` would be
-//! in history (by its header and the setting alone, never past its expiry), or this node's own
-//! invalid write. Replaced with no history kept, expired, dropped (compacted), another node's
-//! invalid write: not listed, whatever this node still holds. So every node holding the same
-//! commits lists the same ones.
+//! The listing rule, one at every address (spec/history.md §13): a part is listed while it is in
+//! accessible history (`bounds::in_history`), a purged part while it would be had it been replaced
+//! at its own `ts` (`purged_keep`), and this node's own invalid write. By the settings and stamps
+//! alone, so every node holding the same commits lists the same ones.
 
 use super::judge::Judge;
 use super::{Core, Engine, State, Tx};
@@ -18,7 +15,7 @@ use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
 use osis_commit::{Header, Kind};
 use crate::events::{CommitChange, Event};
-use imbl::{OrdMap, OrdSet};
+use imbl::OrdSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::ops::Bound::{Excluded, Unbounded};
@@ -142,20 +139,6 @@ fn part_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize) -> Result<
     })
 }
 
-/// Whether part `ai` of `c` on `(tid, ak)` is in accessible history at wall ms `now`: a write of it in
-/// the aspect's read (`delta_live`: its own writes, never another part's of its body, which keeps
-/// the bytes, not this part's listing) or kept by its own aspect's history
-/// (`body_history_keep`). By headers and the state alone.
-pub(crate) fn in_accessible_history(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
-    let Some(written) = tx.core.ix.commits.get(c).filter(|m| m.aspect(tid, ak).is_some()).map(|m| m.view.ts) else { return Ok(false) };
-    let on_replace = tx.core.ix.on_replace.contains(&(*tid, ak.clone()), &(written, *c));
-    if !on_replace && crate::retention::history::of(tx.core, tid, ak).kept_whenever_replaced(written, now) {
-        return Ok(true);
-    }
-    // its history first: a row read, where liveness may read the body
-    Ok(crate::retention::bounds::body_history_keep(tx, c, tid, ak)? > now || crate::retention::bounds::delta_live(tx, c, tid, ak)?)
-}
-
 /// Part `ai` of `c` as listed, `None` when it is not (the listing rule, above). `itself`: an
 /// original or an honored version read as its own write, as a list of a fire's versions shows it.
 fn listed_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize, itself: bool) -> Result<Option<PartRow>> {
@@ -188,7 +171,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     let me = tx.core.tid();
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
     let Some(a) = m.view.aspects.get(ai) else { return Ok(None) };
-    let (tid, ak, valid, own) = (a.tid, a.ak.clone(), m.valid_at(ai), m.view.author == me);
+    let (tid, ak, valid, own) = (a.tid, a.ak.clone(), m.valid_at(ai), m.view.author == me && !m.view.kind.is_compaction());
     let edits = a.replaces.map(|o| (o, a.original_floor));
     if !valid && !own {
         return Ok(None);
@@ -209,7 +192,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
         Here::Dropped => false,
         _ if !valid => true,
         Here::Purged(_) => now < purged_keep(tx.core, c, ai),
-        _ => in_accessible_history(tx, c, &tid, &ak, now)?,
+        _ => crate::retention::bounds::in_history(tx, c, ai, now)?,
     };
     Ok(kept.then_some((valid, here)))
 }
@@ -232,7 +215,7 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
     let Some(m) = core.ix.commits.get(c) else { return 0 };
     let Some(a) = m.view.aspects.get(ai) else { return 0 };
     let purged = m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace);
-    let keep = if purged { 0 } else { crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(m.view.ts)) };
+    let keep = if purged { 0 } else { crate::retention::history::of(core, &a.tid, &a.ak).leaves(m.view.ts, Some(m.view.ts)) };
     let h = &m.header;
     let due = h.expires.into_iter().chain(h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| crate::retention::signal_bound(core, h, a))).min();
     due.map_or(keep, |t| keep.min(t))
@@ -241,9 +224,8 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
 /// The listing ends table (notes/engine-verdicts.md, stratum 5): per drop table subject
 /// (`retention::drops::subject`), the latest of the times past which its listing may end with
 /// nothing held changing (`end`), which `tell_changed` would not see: its commit's expiry
-/// (a purged part, gone already, is listed no more), a purge request's floor (a part it keeps
-/// listed past its history), and a purged fire's listing end (`purged_keep`: one its floor keeps
-/// held past it). Each read through the memo clock, so no timer: the act tells the commit's
+/// (a purged part, gone already, is listed no more) and a purged fire's listing end
+/// (`purged_keep`). Each read through the memo clock, so no timer: the act tells the commit's
 /// listeners at each, and the versions of a fire read again (`edits::time_passed`). Places
 /// leaving history by the setting alone are told by `retention::leaving`.
 pub(crate) type Ends = Verdicts<(CommitId, usize), Option<u64>>;
@@ -279,9 +261,8 @@ fn end(st: &State, k: &(CommitId, usize)) -> Option<u64> {
     let m = st.ix.commits.get(&k.0)?;
     let a = m.view.aspects.get(k.1)?;
     let h = &m.header;
-    let floor = osis_commit::retention::purge_keep_until(h);
     let fire = super::edits::durable_signal(&a.ak).then(|| purged_keep(st, &k.0, k.1));
-    h.expires.into_iter().chain(floor).chain(fire).filter(|t| *t < osis_commit::FOREVER && st.time.reached(*t)).max()
+    h.expires.into_iter().chain(fire).filter(|t| *t < osis_commit::FOREVER && st.time.reached(*t)).max()
 }
 
 /// Tells each part whose listing bound the clock passed since it was last told (`Ends`). A
@@ -312,28 +293,6 @@ pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The commits listed on `(tid, ak)` whose listing a change of its state may turn: every one
-/// but those kept by an absolute bound (a setting keeping history until a time, or for good), whose
-/// listing no state decides. Costs the commits held there, and a liveness read of each of the
-/// rest.
-fn listed_by_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTreeSet<CommitId>> {
-    let now = tx.now().0;
-    let on: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
-    let mut out = BTreeSet::new();
-    let kept = crate::retention::history::of(tx.core, tid, ak);
-    for c in on {
-        drop(osis_base::costs::span("listing: commit judged"));
-        let Some(m) = tx.core.ix.commits.get(&c) else { continue };
-        let Some(ai) = m.aspect(tid, ak) else { continue };
-        let on_replace = tx.core.ix.on_replace.contains(&(*tid, ak.clone()), &(m.view.ts, c));
-        let fixed = !on_replace && kept.kept_whenever_replaced(m.view.ts, now);
-        if !fixed && listed(tx, &c, ai)?.is_some() {
-            out.insert(c);
-        }
-    }
-    Ok(out)
-}
-
 /// Who listens to commit changes.
 #[derive(Clone, Default)]
 pub(crate) struct Listeners {
@@ -351,11 +310,6 @@ pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 pub(crate) struct Listed {
     /// Parts reading otherwise by a change no meta shows (`Core::commits_named`).
     told: OrdSet<(Tid, Ak, CommitId)>,
-    /// Per listened aspect rebuilt whole (a validity flip, an un-merge, a drop), the commits
-    /// listed there by state before it (`before_rebuild`).
-    before: OrdMap<(Tid, Ak), BTreeSet<CommitId>>,
-    /// Commits with a write a join superseded, on listened aspects (`note_killed`).
-    killed: OrdSet<(Tid, Ak, CommitId)>,
 }
 
 impl Core {
@@ -437,51 +391,6 @@ pub(crate) fn listened(core: &Core, tid: &Tid, ak: &Ak) -> bool {
     on(tid)
 }
 
-/// Before the state of `(tid, ak)` is written whole (a rebuild): the commits
-/// listed there by it, when a commit listener may be on it (`listing_moved` compares them at the
-/// end). The rare path, O(commits held there), as the rebuild itself is.
-pub(crate) fn before_rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    let k = (*tid, ak.clone());
-    if tx.core.work.listed.before.contains_key(&k) || !listened(tx.core, tid, ak) {
-        return Ok(());
-    }
-    let l = listed_by_state(tx, tid, ak)?;
-    tx.core.work.listed.before.insert(k, l);
-    Ok(())
-}
-
-/// A join on `(tid, ak)` superseded a write of each of `on` (`retention::mark_killed`), judged
-/// once the transaction ends.
-pub(crate) fn note_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, on: &BTreeSet<CommitId>) {
-    if listened(tx.core, tid, ak) {
-        tx.core.work.listed.killed.extend(on.iter().map(|c| (*tid, ak.clone(), *c)));
-    }
-}
-
-/// At the end of a transaction: the commits on listened aspects whose listing it may have turned
-/// are told (`Core::commits_named`). A join only takes writes away, so it can only make the
-/// commits it superseded leave: each of those is told when it is listed no more. (A snapshot on
-/// the aspect may carry a superseded write, so each is judged too; a stale one is told again, as
-/// any event repeating a page is harmless.) A commit leaving when a later write replaces it
-/// changes no meta of its own, which is why this exists. A rebuild can bring writes back, so it
-/// compares the whole listing with the one before (`before_rebuild`).
-pub(crate) fn listing_moved(tx: &mut Tx<'_>) -> Result<()> {
-    for ((tid, ak), before) in std::mem::take(&mut tx.core.work.listed.before) {
-        let after = listed_by_state(tx, &tid, &ak)?;
-        for c in before.symmetric_difference(&after) {
-            tx.core.commits_named(tid, ak.clone(), *c);
-        }
-    }
-    for (tid, ak, c) in std::mem::take(&mut tx.core.work.listed.killed) {
-        drop(osis_base::costs::span("listing: commit judged"));
-        let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(&tid, &ak)) else { continue };
-        if listed(tx, &c, ai)?.is_none() {
-            tx.core.commits_named(tid, ak.clone(), c);
-        }
-    }
-    Ok(())
-}
-
 /// Whether part `ai` of `h` is past its expiry or, a signal's, its keep bound: no read shows it,
 /// held or not (this engine's next tick drops it).
 fn past_due(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
@@ -525,11 +434,9 @@ impl Engine {
         self.core.listeners.on = true;
     }
 
-    /// `f` says whether a commit listener is on a thing: at the end of
-    /// each transaction the listing of each of their aspects it touched is judged
-    /// (`listing_moved`), and a part leaving history by time alone is told
-    /// (`retention::leaving`). Nothing to arm per listener: the history rows are kept whoever
-    /// listens.
+    /// `f` says whether a commit listener is on a thing: a part coming into history or leaving it
+    /// there is told (`retention::leaving`). Nothing to arm per listener: the history rows are kept
+    /// whoever listens.
     pub fn listen_commits(&mut self, f: CommitListeners) {
         self.core.listeners.on = true;
         self.core.listeners.of = Some(f);

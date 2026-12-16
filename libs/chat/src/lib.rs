@@ -64,7 +64,7 @@ pub fn create(db: &Osis, o: &Options, holder: Tid) -> Result<Tid> {
         PurgeBy::Admin => Some(schema::Deletes::Admins),
         PurgeBy::Writer => Some(schema::Deletes::Anyone),
     };
-    let msg = RetentionEntry { history: Some(History::FOREVER), expires: o.disappear, refuse_replace: o.edit.is_none(), purge_on_replace: false };
+    let msg = RetentionEntry { history: Some(History::Forever), expires: o.disappear, refuse_replace: o.edit.is_none(), purge_on_replace: false };
     let setting = RetentionSetting { rules: BTreeMap::from([(MSG.name(), msg)]), default: None, retain_copies: o.retain_copies, history_holds_targets: false };
     let mut w = db.write();
     let c = w.create(holder, None)?;

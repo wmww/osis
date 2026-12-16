@@ -13,7 +13,7 @@
 
 ## The commit
 One `Commit` type for every commit the API shows. `commit.at(t, k)` gives its part there, decoded only when asked.
-- **A part is listed** while it is in its aspect's read, or in kept history, or purged where it would otherwise be listed, or is this node's own invalid write. Anything else is listed nowhere, whatever this node still happens to hold. So every synced node lists the same commits.
+- **A part is listed** while it is in accessible history (spec/history.md §3; the current value's writes too, and nothing on an aspect without history), or purged where it would otherwise be listed, or is this node's own invalid write. Anything else is listed nowhere, whatever this node still happens to hold. So every synced node lists the same commits.
 - A commit is listed at an address while it has a listed part there.
 
 ## Key types
@@ -21,7 +21,7 @@ One `Commit` type for every commit the API shows. `commit.at(t, k)` gives its pa
 
 ## Undo touches only kept history
 **Undo, redo and `revert` work only on a commit the thing's setting keeps in history, and take content only from kept history.** Otherwise they answer `NotKept`, whether or not the bytes are still here. So compaction, arrival order and timing cannot change what undo does, and it is the same on every node.
-- An operation that only added something needs only itself kept. A replacing one needs what it replaced kept too. A write does not record what it overwrote, so every earlier part counts, unless a kept write or snapshot supersedes it.
+- An operation that only added something needs only itself in history. A replacing one needs what it replaced there too. A write does not record what it overwrote, so the place it wrote must have been written in history before it, or the thing must have had history since it was made. So set history in the commit making a thing: set later, the first write to each place cannot be undone, rather than emptying what may have been there.
 - Reverting a signal, a setting, or a thing's creation needs no history.
 - By default no history is promised, so nothing is undone. Kit and the app set a day of history on what they create.
 - Undo is per author.

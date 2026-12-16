@@ -49,7 +49,7 @@ pub enum CommitKind {
     /// Who holds which role, and what keeps that working.
     Role,
     /// Older commits tidied into one, which then stands in for them. It names who made it, not who
-    /// wrote what it carries: commits known only from it are not listed.
+    /// wrote what it carries: commits known only from it are not listed, nor is it itself.
     Snapshot,
 }
 

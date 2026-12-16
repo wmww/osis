@@ -10,7 +10,7 @@ use super::{State, Tx};
 use super::judge::Judge;
 use crate::error::Result;
 use osis_base::{Ak, BlobId, CommitId, Tid};
-use osis_crdt::{Fragment, HeldWrite, Won};
+use osis_crdt::{Fragment, Won};
 use osis_commit::CommitBlob;
 use std::sync::Arc;
 
@@ -40,7 +40,7 @@ pub(crate) trait Reads {
     fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool>;
     /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`
     /// (`retention::bounds::held_write`).
-    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>>;
+    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<osis_base::Ts>>>;
     /// When held valid part `(tid, ak)` of `c` was replaced, on a dated aspect
     /// (`retention::bounds::held_date`).
     fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>>;
@@ -86,7 +86,7 @@ impl Reads for Tx<'_> {
         crate::retention::bounds::settle_index(self, tid, ak)?;
         crate::retention::bounds::followed(self, tid, ak)
     }
-    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>> {
+    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<osis_base::Ts>>> {
         crate::retention::bounds::settle_index(self, tid, ak)?;
         crate::retention::bounds::held_write(self, tid, ak, w, ends)
     }
@@ -140,7 +140,7 @@ impl Reads for Judge<'_, '_> {
     fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool> {
         Judge::held_kept(self, tid, ak)
     }
-    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>> {
+    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<osis_base::Ts>>> {
         Judge::held_write(self, tid, ak, w, ends)
     }
     fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>> {

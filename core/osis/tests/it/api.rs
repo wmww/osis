@@ -866,6 +866,7 @@ fn commit_places_and_text_forms_api_design() {
     let k = db.aspect_key("t:x.0").unwrap();
     let mut w = db.write();
     let t = w.create_held().unwrap();
+    w.at(t, osis::core::RETENTION).set(&crate::common::setting(&[("t:x.0", osis::History::Forever)])).unwrap();
     w.at(t, k.clone()).set(&Value::Int(1)).unwrap();
     let done = w.commit().unwrap().unwrap();
     assert_eq!(done.stamp.id.to_string().parse::<osis::CommitId>().unwrap(), done.stamp.id);
@@ -949,7 +950,7 @@ aspect t:when.0: stamp;
 // notes/api-design.md No leaks: what a public signature shows can be named: a type in a public field or a call's error is exported
 #[test]
 fn what_public_signatures_show_can_be_named_api_design() {
-    let h = osis::History::Keep { until: osis::Time(0), after_replaced: std::time::Duration::ZERO };
+    let h = osis::History::AfterReplaced(std::time::Duration::ZERO);
     let _: osis::core::RetentionEntry = osis::core::RetentionEntry { history: Some(h), expires: None, refuse_replace: false, purge_on_replace: false };
     let _: osis::PathErrorKind = osis::PathError::new(osis::Path::root(), osis::PathErrorKind::Mismatch { expected: "x" }).kind;
     let _: Result<osis::Ak, osis::AkError> = osis::Ak::new("t:x.0");

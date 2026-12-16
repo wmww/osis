@@ -266,9 +266,8 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
         }
         w = w.u64(d.peer_delete_from);
         w = match d.dated {
-            super::Dating::Live => w.u8(0),
-            super::Dating::Replaced(r, x) => w.u8(1).u64(r.to_u64()).u8(u8::from(x)),
-            super::Dating::Undated(at) => w.u8(2).u64(at.to_u64()),
+            None => w.u8(0),
+            Some(r) => w.u8(1).u64(r.to_u64()),
         };
         w = match &d.setting {
             Some((ts, s)) => w.u8(1).u64(ts.to_u64()).bytes(&osis_schema::codec::Codec::to_value(&**s).to_bytes()),
@@ -413,9 +412,8 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
         let peer_delete_from = r.u64()?;
         let ts = |n| Ts::from_u64(n).ok_or(Error::Corrupt("dropped part's date"));
         let dated = match r.u8()? {
-            0 => super::Dating::Live,
-            1 => super::Dating::Replaced(ts(r.u64()?)?, r.u8()? != 0),
-            2 => super::Dating::Undated(ts(r.u64()?)?),
+            0 => None,
+            1 => Some(ts(r.u64()?)?),
             _ => return Err(Error::Corrupt("dropped part's date")),
         };
         let setting = match r.u8()? {

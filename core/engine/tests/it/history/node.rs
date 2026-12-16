@@ -297,10 +297,6 @@ impl<'a> Node<'a> {
             let mut listed = Vec::new();
             for p in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
                 let Some(row) = e.commit_row(&p.id, &|_, _| true, usize::MAX).unwrap() else { continue };
-                // a snapshot is no one's write
-                if row.kind != osis_commit::Kind::Content {
-                    continue;
-                }
                 for r in row.parts.iter().filter(|r| r.tid == t && r.ak == a) {
                     let body = match &r.body {
                         PartBody::Held(v) => format!("{v:?}"),
@@ -318,6 +314,14 @@ impl<'a> Node<'a> {
             let roster = e.roster(t);
             if !roster.is_empty() {
                 out.insert(format!("{n} roster"), roster.iter().map(|(h, g)| format!("{}: {g:?}", self.of.name(h))).collect::<Vec<_>>().join(", "));
+            }
+        }
+        // whether each write can be undone here, and would change anything
+        for (i, x) in self.of.made.iter().enumerate() {
+            if e.header(&x.pack.id).is_some_and(|h| h.kind == osis_commit::Kind::Content)
+                && matches!(e.check_revertible(&x.pack.id), Ok(true))
+            {
+                out.insert(format!("undo of #{i} by {:?}", x.by), "goes through".into());
             }
         }
         for (c, why) in e.pending() {

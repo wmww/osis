@@ -12,7 +12,8 @@ use osis_base::{CommitId, Tid};
 use osis_store::Shred;
 use std::collections::BTreeSet;
 
-/// Per aspect, the newest `ts` of a commit forgotten on it, gone with the thing.
+/// Per aspect, the newest `ts` of a delta purged on replace whose commit was forgotten, gone with
+/// the thing: an undo of a later one may have replaced it (`undo::history_tells`).
 pub struct Forgotten(());
 
 impl Fact for Forgotten {
@@ -107,7 +108,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         // nor does a fire: a signal reads absent before and after any write (spec/history.md §14);
         // nor a part on a thing whose record is not held (a release forgot it): the row goes with
         // the thing, so none is written for one gone
-        if marks && m.valid_at(ai) && !a.ak.signal() && core.created(&a.tid).is_some() && core.ix.forgotten.get(&k).is_none_or(|t| *t < v.ts) {
+        if marks && m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace) && m.valid_at(ai) && !a.ak.signal() && core.created(&a.tid).is_some() && core.ix.forgotten.get(&k).is_none_or(|t| *t < v.ts) {
             core.ix.forgotten.put(Forgotten(()), k, v.ts);
         }
     }
@@ -194,9 +195,8 @@ pub(crate) fn forgotten_table(marks: &crate::engine::maps::JMap<(Tid, osis_base:
 
 /// Whether the forgotten mark on `(tid, ak)` stays. A mark's owner is the aspect's held bodies
 /// an undo could revert (a part with own writes held here, `undo::undone_parts`): only an undo of
-/// one walks the aspect's history past what was forgotten (`undo::replaced_kept`), so the mark
-/// goes with the last of them. A body written after is stamped after every forgotten one, whose
-/// live writes the held snapshots it walks carry; one arriving late is judged as at a node that
+/// one walks the aspect's history past what was forgotten (`undo::history_tells`), so the mark
+/// goes with the last of them. One arriving late is judged as at a node that
 /// never held the forgotten ones.
 fn forgotten_stays(st: &crate::engine::State, k: &(Tid, osis_base::Ak)) -> bool {
     // scale checks: judged only as what it reads moves

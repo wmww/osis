@@ -155,7 +155,7 @@ pub struct Dropped {
     /// §4 Fetched back). No earlier than holders holding more judge it (spec/history.md §1
     /// Replaced at): at worst a body out of history at them is fetched back and judged again on
     /// arrival. Goes with the header.
-    pub dated: Dating,
+    pub dated: Option<osis_base::Ts>,
     /// A `retention^.0` part dropped as covered: the setting it read as and its timeline stamp
     /// (`validity::note_settings`), so it stays in its thing's timeline (spec/history.md §3
     /// In force). Goes with the header.
@@ -177,19 +177,6 @@ pub struct Dropped {
     /// while a setting purges on replace, or by a purge request standing on it
     /// (`retention::purge::purge_one`), so a strip is an event of the transaction making it true.
     pub strips: bool,
-}
-
-/// When a part dropped as covered was replaced, as judged while it was held (`Dropped::dated`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Dating {
-    /// Not replaced (or no drop as covered).
-    #[default]
-    Live,
-    /// Replaced at `.0`; `.1`: under purge on replace (`retention::bounds::purged_on_replace`).
-    Replaced(osis_base::Ts, bool),
-    /// Dropped at the clock `.0` where no setting accessible history for its aspect, so no date was judged:
-    /// replaced no later than that, if at all (`retention::bounds::cover_bounds`).
-    Undated(osis_base::Ts),
 }
 
 impl Dropped {
@@ -504,9 +491,8 @@ pub struct Indexes {
     /// Per forgotten coverer a held part still names, the covers its parts dropped under
     /// (`retention::handed`): the chain of covers runs past it.
     pub handed: Facts<crate::retention::handed::Hands>,
-    /// Per aspect the newest `ts` of a commit forgotten here with a valid part on it
-    /// (`apply::unindex_commit`): what stands for the forgotten parts an undo may have replaced
-    /// (`undo::replaced_kept`).
+    /// Per aspect the newest `ts` of a valid delta purged on replace whose commit was forgotten here
+    /// (`apply::unindex_commit`): an undo may have replaced it (`undo::history_tells`).
     pub forgotten: Facts<crate::apply::unindex::Forgotten>,
     /// Per aspect, the commits forgotten here whose writes a held snapshot of it still carries,
     /// each with its stamp and purge facts from its header (`retention::names`): what a purge names it by and judges it by.
@@ -1884,7 +1870,6 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::names::settle(tx));
     r = then(r, || crate::apply::settle_forgotten(tx));
     r = then(r, || crate::retention::handed::settle(tx));
-    r = then(r, || listing::listing_moved(tx));
     // the node closure follows every change above (spec/sync-set.md §2), and holds
     // what this transaction made
     r = then(r, || crate::closure::settle(tx).and_then(|()| crate::closure::check_written(tx)));

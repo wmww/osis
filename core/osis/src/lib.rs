@@ -259,7 +259,7 @@
 //! let t = w.create(db.node(), None)?;
 //! # w.hold(db.node(), t)?;
 //! // what is replaced stays a day, so an undo can write it back
-//! let day = History::Keep { until: Time(0), after_replaced: Duration::from_secs(86_400) };
+//! let day = History::AfterReplaced(Duration::from_secs(86_400));
 //! let entry = RetentionEntry { history: Some(day), ..Default::default() };
 //! w.at(t, RETENTION).set(&RetentionSetting { default: Some(entry), ..Default::default() })?;
 //! w.at(t, k.clone()).set(&Value::Int(1))?;
@@ -399,7 +399,7 @@
 //! # use osis::{Body, CommitQuery, Config, MemStore, Osis, Store, Value};
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! // the thing keeps its fires for good
-//! let keep = osis::core::RetentionEntry { history: Some(osis::History::FOREVER), ..Default::default() };
+//! let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
 //! let mut w = db.write();
 //! let t = w.create(db.node(), None)?;
 //! # w.hold(db.node(), t)?;

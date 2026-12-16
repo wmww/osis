@@ -54,7 +54,7 @@ fn create_is_one_whole_commit() {
     assert_eq!((s.name.as_str(), s.purge), ("room", Some(Deletes::Admins)));
     let r = db.at(c, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];
-    assert_eq!((e.history, e.expires, e.refuse_replace, r.retain_copies), (Some(History::FOREVER), Some(day), true, false));
+    assert_eq!((e.history, e.expires, e.refuse_replace, r.retain_copies), (Some(History::Forever), Some(day), true, false));
     let d = create(&db, &Options::default(), db.node()).unwrap();
     let r = db.at(d, RETENTION).get().unwrap().unwrap();
     let e = &r.rules[&MSG.name()];

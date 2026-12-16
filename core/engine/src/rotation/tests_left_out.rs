@@ -170,7 +170,7 @@ fn a_grant_boxing_a_keyset_not_held_seals_its_holder_nowhere() {
     assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
 }
 
-/// spec/keys.md §12 Taken in for keys, spec/history.md §3 Kept while live: as above, but Dave
+/// spec/keys.md §12 Taken in for keys, spec/history.md §3 Accessible history: as above, but Dave
 /// first rotates Y while the grant waits (leaving X out: the grant's box leaves Y's state), then
 /// snapshots Y's `secrets.0` and passes `ROLE_KEEP`. The grant's part stays, naming a keyset Dave
 /// lacks, so his next rotation still boxes X nowhere (failed: the part dropped under the

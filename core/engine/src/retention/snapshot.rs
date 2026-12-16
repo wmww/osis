@@ -984,10 +984,10 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
 /// commit-form write's author is unknown without its header, so any such write counts). What a
 /// removal's frontier can no longer name by ID (spec/validity.md §1.7 Own cover). Only
 /// writes stamped from `since` on (or whose stamp the state does not carry). Read only where a
-/// cover can stand for a commit: a forgotten one noted, or a snapshot held.
+/// cover can stand for a commit: a snapshot held.
 pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid) -> bool, since: Option<Ts>) -> Result<bool> {
     let k = (*tid, ak.clone());
-    if !tx.core.ix.forgotten.contains_key(&k) && tx.core.ix.snapshots.get(&k).is_none() {
+    if tx.core.ix.snapshots.get(&k).is_none() {
         return Ok(false);
     }
     let live = tx.state(tid, ak)?.map(|st| st.writes()).unwrap_or_default();

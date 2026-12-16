@@ -14,7 +14,7 @@
 //! replace. `leftover`: the rows.
 //!
 //! Each part of a body is judged on its own: its keep bound by its own aspect (`bounds::part_keep`),
-//! whether it is live by its own writes (`replace::replaced`, `bounds::live_keep`); a part drops alone, and the blob is
+//! whether it is live by its own writes (`replace::replaced`); a part drops alone, and the blob is
 //! rewritten without it (`drop_part_for`).
 
 use crate::engine::{Core, State, DropFor, Dropped, Engine, Hold, Missing, Owned, Tx};
@@ -54,7 +54,7 @@ pub(crate) mod memory;
 pub(crate) mod names;
 pub(crate) mod gone;
 pub(crate) mod handed;
-pub(crate) use snapshot::{reaches, snapshot_state};
+pub(crate) use snapshot::snapshot_state;
 #[cfg(test)]
 pub(crate) use snapshot::write_snapshot;
 
@@ -85,7 +85,7 @@ pub(crate) struct Derived {
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
 pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
-    let t = history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts)).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
+    let t = history::of(core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts)).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
     (t < osis_commit::FOREVER).then_some(t)
 }
 
@@ -109,7 +109,7 @@ fn known_part(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<(usize, 
     Ok((m.aspect(tid, ak).ok_or(Error::UnknownCommit(*c))?, m.header.clone()))
 }
 
-/// Whether the bodies of `(tid, ak)` have a relative keep bound (spec/history.md §3 Keeps): only then is
+/// Whether the bodies of `(tid, ak)` have a relative keep bound (spec/history.md §3 Accessible history): only then is
 /// when a body was replaced asked (`bounds::part_replaced_at`).
 pub(crate) fn bounded(core: &State, tid: &Tid, ak: &Ak) -> bool {
     history::of(core, tid, ak).dated()
@@ -253,7 +253,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let keep = if why == DropFor::Cover { bounds::part_keep(tx, c, &a.tid, &a.ak)? } else { 0 };
     let peer_delete_from = bounds::peer_delete_from(keep);
     // what its drop as covered rests on: when it was replaced (spec/history.md §4 Fetched back)
-    let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { crate::engine::Dating::Live };
+    let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { None };
     // a setting dropped as covered stays in its thing's timeline, its entries kept with the drop
     // (spec/history.md §3 In force); dropped otherwise, it is none
     let mut setting = None;
@@ -964,7 +964,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         // while its setting keeps it (`leaving`), then by its commit's purge floor if later (the
         // drop table, `drops::judge`)
         if a.ak.signal() {
-            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts)) > tx.now().0 {
+            if history::of(tx.core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts)) > tx.now().0 {
                 leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id));
             } else if past_signal_bound(tx.core, h, ai, tx.now().0) {
                 drop_part(tx, id, ai)?;
@@ -1363,7 +1363,7 @@ mod tests {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
         let x = Ak::new("x:a.0").unwrap();
-        let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(1_000) }), ..Default::default() };
+        let keep = ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(1_000)), ..Default::default() };
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, me);
         m.set(t, &ct::RETENTION, &[(x.clone(), keep)].into_iter().collect::<ct::RetentionSetting>()).unwrap();
@@ -1399,7 +1399,7 @@ mod tests {
     // one dated aspect judges that aspect's cursor alone, at 4 and 40 aspects with cursors.
     #[test]
     fn an_edit_judges_its_own_aspects_cursor() {
-        let keep = osis_schema::History::Keep { until: None, after: Some(1_000_000) };
+        let keep = osis_schema::History::AfterReplaced(1_000_000);
         let (small, _) = judged_by_an_edit(4, keep, "leaving: judged");
         let (big, _) = judged_by_an_edit(40, keep, "leaving: judged");
         assert!(small > 0 && big == small, "cursors judged by one edit: {small} of 4 aspects, {big} of 40");
@@ -1425,7 +1425,7 @@ mod tests {
         let a = lp.peers[0].engine.tid();
         let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
         let (log, reg) = (Ak::new("t:log~0").unwrap(), Ak::new("t:reg.0").unwrap());
-        let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR) }), ..Default::default() };
+        let keep = ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(HOUR)), ..Default::default() };
         let mut m = Mutation::new();
         m.set(t, &ct::RETENTION, &ct::RetentionSetting::from(std::collections::BTreeMap::from([(log.clone(), keep)]))).unwrap();
         m.set(t, &reg, &Value::Int(0)).unwrap();
@@ -1530,40 +1530,6 @@ mod tests {
         assert_eq!(floor_kept(true), (true, false, true), "the same across a restart");
     }
 
-    // spec/history.md §12 Forgetting, §14: a forgotten commit's mark (`f/`) stays while the aspect
-    // holds a body an undo could revert (an undo of it may have replaced what was forgotten) and
-    // goes with the last of them: storage as a node's that never held the forgotten commit
-    // (`apply::settle_forgotten`; sync `growth::releasing_own_things_*`).
-    #[test]
-    fn a_forgotten_mark_goes_with_the_last_revertible_body() {
-        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let me = lp.peers[0].engine.tid();
-        let x = Ak::new("x:a.0").unwrap();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        lp.peers[0].commit(m).unwrap();
-        let cs: Vec<CommitId> = (0..3)
-            .map(|v| {
-                lp.advance(1000);
-                let mut m = Mutation::new();
-                m.set(t, &x, &Value::Int(v)).unwrap();
-                lp.peers[0].commit(m).unwrap().unwrap()
-            })
-            .collect();
-        let e = &mut lp.peers[0].engine;
-        e.snapshot(&t, &x).unwrap().unwrap();
-        e.drop_body(&cs[0], &t, &x).unwrap();
-        e.forget_commits(&[cs[0]]).unwrap();
-        let k = (t, x.clone());
-        assert!(e.core.ix.forgotten.get(&k).is_some(), "an undo of a later held body counts it");
-        assert!(e.local_census().unwrap().contains_key("f/"), "its row");
-        for c in &cs[1..] {
-            e.drop_body(c, &t, &x).unwrap();
-        }
-        assert_eq!(e.core.ix.forgotten.get(&k), None, "no body left to revert");
-        assert!(!e.local_census().unwrap().contains_key("f/"), "no row");
-    }
-
     // spec/history.md §1 (replaced), scale: a reset killing every write of a filled map dates
     // the fill and a snapshot of it walking each held part a few times for its winners, never
     // once per death: the same count for 10 times the writes.
@@ -1576,15 +1542,13 @@ mod tests {
             m.set(t, &x, &Value::Map((0..n).map(|i| (Value::Str(format!("k{i}")), Value::Int(i as i64))).collect())).unwrap();
             let fill = lp.peers[0].commit(m).unwrap().unwrap();
             lp.advance(10);
-            let snap = lp.peers[0].engine.snapshot(&t, &x).unwrap().unwrap();
-            lp.advance(10);
             let mut m = Mutation::new();
             m.set(t, &x, &Value::Int(0)).unwrap();
             osis_base::costs::take();
             let reset = lp.peers[0].commit(m).unwrap().unwrap();
             let e = &mut lp.peers[0].engine;
             let at = Some(e.header(&reset).unwrap().ts);
-            assert_eq!([e.replaced_at(&fill, &t, &x).unwrap(), e.replaced_at(&snap, &t, &x).unwrap()], [at, at]);
+            assert_eq!(e.replaced_at(&fill, &t, &x).unwrap(), at);
             osis_base::costs::take().iter().filter(|c| c.0 == "death walks").map(|c| c.2).sum::<u64>()
         };
         let w = walks(20);
@@ -1661,7 +1625,7 @@ mod tests {
         lp.sync_all().unwrap();
         lp.advance(10);
         let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(reg.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })).unwrap();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(reg.clone(), osis_schema::History::AfterReplaced(3_600_000))).unwrap();
         let s = lp.peers[0].commit(m).unwrap().unwrap();
         let whole = lp.peers[0].engine.package(&s).unwrap().unwrap();
         let mut header_only = whole.clone();
@@ -1683,7 +1647,7 @@ mod tests {
         let x = Ak::new("x:m.0").unwrap();
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, a);
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })).unwrap();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::AfterReplaced(3_600_000))).unwrap();
         lp.peers[0].commit(m).unwrap();
         lp.hold(t);
         (t, x)
@@ -2165,7 +2129,7 @@ mod tests {
     #[test]
     fn a_superseder_judged_invalid_later_moves_its_victims_date_back() {
         let reg = Ak::new("x:a.0").unwrap();
-        let (mut lp, t) = admin_writer_reader(Some(ct::RetentionSetting::of(reg.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })));
+        let (mut lp, t) = admin_writer_reader(Some(ct::RetentionSetting::of(reg.clone(), osis_schema::History::AfterReplaced(3_600_000))));
         let w = lp.peers[1].engine.tid();
         let set = |lp: &mut LocalPeer, p: usize, v: i64| {
             lp.advance(10);
@@ -2193,61 +2157,6 @@ mod tests {
         assert_eq!(e.get(&t, &reg).unwrap(), Some(Value::Int(1)));
         assert_eq!(e.replaced_at(&c1, &t, &reg).unwrap(), None, "C1 live again");
         assert_eq!(e.core.ix.leaving.by().get(&(c1, t, reg.clone())), None, "its row gone");
-    }
-
-    // spec/history.md §3 (The setting: only held valid settings make the timeline), notes/engine-verdicts.md
-    // (history cursors): reader R holds admin W's setting keeping a register's history and A's
-    // body C1 replaced by writer V's under it, so the register is dated (a cursor, C1's row in
-    // history); A's removal of W, written before the setting, reaches R last: the setting turns
-    // invalid, the register undated, its row and cursor go and C1 is told leaving history.
-    #[test]
-    fn an_aspect_turning_undated_loses_its_rows_and_cursor() {
-        let reg = Ak::new("x:a.0").unwrap();
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let [a, w, v, r] = [0, 1, 2, 3].map(|i| lp.peers[i].engine.tid());
-        let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
-        lp.hold(t);
-        for (who, role) in [(w, Role::Admin), (v, Role::Write), (r, Role::Read)] {
-            lp.peers[0].engine.grant(&t, &who, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-        }
-        let set = |lp: &mut LocalPeer, p: usize, val: i64| {
-            lp.advance(10);
-            let mut m = Mutation::new();
-            m.set(t, &reg, &Value::Int(val)).unwrap();
-            lp.peers[p].commit(m).unwrap().unwrap()
-        };
-        let c1 = set(&mut lp, 0, 1);
-        lp.sync_all().unwrap();
-        lp.advance(10);
-        let d = lp.peers[0].engine.lower(&t, &Lowering { holder: w, new: None, retain: None }).unwrap();
-        let ds: Vec<_> = d.commits.iter().map(|c| lp.peers[0].engine.package(c).unwrap().unwrap()).collect();
-        lp.advance(10);
-        let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(reg.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })).unwrap();
-        let s = lp.peers[1].commit(m).unwrap().unwrap();
-        let sp = lp.peers[1].engine.package(&s).unwrap().unwrap();
-        lp.deliver(3, &sp).unwrap();
-        lp.deliver(2, &sp).unwrap();
-        let c2 = set(&mut lp, 2, 2);
-        let c2p = lp.peers[2].engine.package(&c2).unwrap().unwrap();
-        lp.deliver(3, &c2p).unwrap();
-        let k = (t, reg.clone());
-        let e = &mut lp.peers[3].engine;
-        assert_eq!(e.core.ix.leave_from.get(&k), Some(&None), "dated: a cursor, nothing out");
-        assert!(e.core.ix.leaving.by().contains_key(&(c1, t, reg.clone())), "C1 replaced: its row");
-        e.listen_commits(std::sync::Arc::new(move |y: &osis_base::Tid| *y == t));
-        lp.peers[3].drain_events();
-        for d in &ds {
-            lp.deliver(3, d).unwrap();
-        }
-        let told = lp.peers[3].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|c| c.id == c1)));
-        let e = &mut lp.peers[3].engine;
-        assert!(!e.core.ix.commits.get(&s).unwrap().valid_at(0), "the setting fell with W's removal");
-        assert_eq!(e.core.ix.leave_from.get(&k), None, "undated: no cursor");
-        assert!(e.core.ix.leaving.get(&k).is_none_or(|s| s.is_empty()) && !e.core.ix.leaving.by().contains_key(&(c1, t, reg.clone())), "no row");
-        assert!(told, "C1 told leaving history");
-        e.check_index();
     }
 
     // spec/validity.md §2.6, spec/history.md §12 Forgetting: a coverer forgotten while a body
@@ -2637,7 +2546,7 @@ mod tests {
         // `x` keeps history for good at peer 0: a drop as invalid leaves no lasting header (an
         // invalid delta shows nothing)
         let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::FOREVER)).unwrap();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Forever)).unwrap();
         lp.peers[0].commit(m).unwrap();
         // its write as it holds write on `t` and admin on `u`, stamped after the lowering: its
         // part on `t` invalid at peer 0
@@ -2680,7 +2589,7 @@ mod tests {
         let (mut lp, t, u, _) = lowered_writer();
         let (x, y) = (Ak::new("x:m.0").unwrap(), Ak::new("x:y.0").unwrap());
         let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::FOREVER)).unwrap();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Forever)).unwrap();
         lp.peers[0].commit(m).unwrap();
         let mut m = Mutation::new();
         m.set(t, &x, &Value::Int(1)).unwrap();

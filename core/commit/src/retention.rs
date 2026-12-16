@@ -62,14 +62,14 @@ pub fn write_purge_by(ak: &str, defaults: Option<&AspectDefaults>, set: Option<P
 }
 
 /// Whether a setting's entry is one a writer can follow (spec/history.md §3 The setting): an
-/// expiry above 0 and below forever, a `keep` with at least one bound, each within range
-/// (`until` at most `FOREVER`, `after` below it).
+/// expiry and a history's duration each above 0 and below forever.
 pub fn entry_fits(e: &RetentionEntry) -> bool {
+    let fits = |d: u64| d > 0 && d < FOREVER;
     let history = match e.history {
-        Some(History::Keep { until, after }) => (until.is_some() || after.is_some()) && until.is_none_or(|t| t <= FOREVER) && after.is_none_or(|d| d < FOREVER),
+        Some(History::AfterReplaced(d)) => fits(d),
         _ => true,
     };
-    history && e.expires.is_none_or(|d| d > 0 && d < FOREVER)
+    history && e.expires.is_none_or(fits)
 }
 
 /// Purge-by of a snapshot delta (spec/history.md §2): an aspect of fixed retention
@@ -101,22 +101,12 @@ pub fn purge_keep_until(h: &Header) -> Option<u64> {
     (!h.purge.is_empty()).then(|| h.ts.wall_ms().0.saturating_add(ROLE_KEEP_MS).min(h.expires.unwrap_or(u64::MAX)))
 }
 
-/// What a setting's entry says of an AK's replaced bodies (spec/history.md §3 The setting).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Opt {
-    /// No history promised.
-    None,
-    /// Kept `after` ms past replaced and/or until wall ms `until`, the later (a missing bound
-    /// counts as 0; `until` `FOREVER`: for good).
-    Keep { after: u64, until: u64 },
-}
-
-impl Opt {
-    /// What entry `e` says (none: no history promised).
-    pub fn of(e: Option<&RetentionEntry>) -> Opt {
-        match e.and_then(|e| e.history) {
-            Some(History::Keep { until, after }) => Opt::Keep { after: after.unwrap_or(0), until: until.unwrap_or(0) },
-            None => Opt::None,
-        }
+/// For how many ms after it is replaced a setting's entry keeps a write (`FOREVER`: for good; 0,
+/// as with no entry: no history; spec/history.md §3 The setting).
+pub fn keeps(e: Option<&RetentionEntry>) -> u64 {
+    match e.and_then(|e| e.history) {
+        Some(History::Forever) => FOREVER,
+        Some(History::AfterReplaced(d)) => d,
+        None => 0,
     }
 }

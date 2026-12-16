@@ -76,7 +76,7 @@ pub const BIGMAP: Aspect<Value> = Aspect::new("t:big.0", &TEST);
 pub const LISTTEXT: Aspect<Value> = Aspect::new("t:listtext.0", &TEST);
 
 /// Kept a day after replaced: what an undo writing back replaced content needs (spec/history.md §14).
-pub const DAY: osis_schema::History = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+pub const DAY: osis_schema::History = osis_schema::History::AfterReplaced(86_400_000);
 
 /// What `TEST`'s things keep (spec/history.md §3 The setting): `t:gone*` purged on replace, `t:kept*`
 /// a day after replaced, nothing elsewhere. Written where the helpers create a thing.

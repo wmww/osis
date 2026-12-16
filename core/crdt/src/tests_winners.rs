@@ -352,7 +352,7 @@ fn lifetimes_check(bodies: &[Fragment], r: &mut crate::testutil::SeedRng) {
             let long = |s: &Raw| lasts(lives[&s.w], min);
             let undeleted = held.iter().map(|x| &x.1).filter(|s| s.w.kind == Kind::Undelete && s.w.path == w.w.path && long(s)).map(|s| &s.w.stamp).max();
             let want = held.iter().map(|x| &x.1).filter(|s| long(s) && kills(s, w) && !(w.text_creation && s.w.kind == Kind::Delete && undeleted.is_some_and(|u| s.w.stamp < *u))).map(|s| s.w.stamp.ts).min();
-            assert_eq!(ix.held(&w.w, min).unwrap().map(|x| x.0), Some(want), "{w:?} held by a body ending at {min:?}: the earliest write lasting as long superseding it");
+            assert_eq!(ix.held(&w.w, min).unwrap(), Some(want), "{w:?} held by a body ending at {min:?}: the earliest write lasting as long superseding it");
         }
     }
     for _ in 0..4 {
@@ -1046,7 +1046,7 @@ fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     let mut ix = Held::new(MemRows::default());
     ix.join(&at(0, None), &BodyWrites::of(&a, true), &[]).unwrap();
     ix.join(&at(2, Some(10)), &BodyWrites::of(&b, true), &[]).unwrap();
-    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap().0, None, "a lasting write only an expiring one supersedes lives");
+    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), None, "a lasting write only an expiring one supersedes lives");
     assert_eq!(ix.date(&body(0).c).unwrap(), None);
     assert_eq!(ix.alive(&body(0).c).unwrap(), 1, "its write is live");
     assert!(!ix.take_revived());
@@ -1054,9 +1054,9 @@ fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     assert!(ix.take_revived(), "the expiring write's leaving revives the lasting one");
     ix.join(&at(2, Some(10)), &BodyWrites::of(&b, true), &[]).unwrap();
     ix.join(&at(4, None), &BodyWrites::of(&c, true), &[]).unwrap();
-    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap().0, Some(sc.ts), "a lasting superseder dates it");
+    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), Some(sc.ts), "a lasting superseder dates it");
     assert_eq!(ix.alive(&body(0).c).unwrap(), 0);
-    assert_eq!(ix.held(&w(&sb), Some(10)).unwrap().unwrap().0, Some(sc.ts));
+    assert_eq!(ix.held(&w(&sb), Some(10)).unwrap().unwrap(), Some(sc.ts));
     ix.take_revived();
     ix.leave(&at(2, Some(10))).unwrap();
     assert!(!ix.take_revived(), "still superseded by a lasting write: nothing reads again");
@@ -1066,10 +1066,10 @@ fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     ix.join(&at(0, None), &BodyWrites::of(&a, true), &[]).unwrap();
     ix.join(&at(2, Some(10)), &BodyWrites::of(&b, true), &[]).unwrap();
     ix.join(&at(1, None), &BodyWrites::of(&b, true), &[]).unwrap();
-    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap().0, Some(sb.ts), "a write lasts as long as its longest holder");
+    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), Some(sb.ts), "a write lasts as long as its longest holder");
     assert_eq!(ix.date(&body(0).c).unwrap(), Some(sb.ts));
     ix.leave(&at(1, None)).unwrap();
-    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap().0, None);
+    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), None);
     assert_eq!(ix.date(&body(0).c).unwrap(), None);
     assert_eq!(ix.check().unwrap(), Ok(()));
 }

@@ -62,7 +62,7 @@ impl CoverPass<'_> {
             }
             // out of history any held valid writer's cover drops it (spec/history.md §4)
             let due = self.engine.drop_from(&c, t, ak)?;
-            // not due yet (kept for good while live too: spec/history.md §3 Kept while live)
+            // not due yet (kept for good while live too: spec/history.md §3 Accessible history)
             if due > now.0 {
                 continue;
             }

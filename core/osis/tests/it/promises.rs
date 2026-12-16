@@ -1405,12 +1405,11 @@ fn status_says_what_is_true_now() {
 // promise: history-verified
 // t keeps the history of one aspect for good and none of the other. Two writers write each twice:
 // a reader lists every write at the first, each valid (its author verified) and by the author that
-// made it, and at the second
-// none of the writes replaced, though they reached it.
+// made it, and at the second nothing, though every write reached it.
 #[test]
 fn history_is_listed_only_where_retention_keeps_it() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
-    let keep = crate::common::setting(&[(crate::world::ASPECTS[0], osis::History::FOREVER)]);
+    let keep = crate::common::setting(&[(crate::world::ASPECTS[0], osis::History::Forever)]);
     crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, osis::core::RETENTION).set(&keep)).unwrap();
     w.quiet();
     let mut by = Vec::new();
@@ -1431,7 +1430,7 @@ fn history_is_listed_only_where_retention_keeps_it() {
         l
     };
     assert_eq!(listed(0), by.iter().map(|(a, v)| (*a, v[0])).collect::<Vec<_>>(), "every write, by its author");
-    assert_eq!(listed(1), by[3..].iter().map(|(a, v)| (*a, v[1])).collect::<Vec<_>>(), "the current write alone");
+    assert_eq!(listed(1), vec![], "no history: nothing, the current write included");
 }
 
 // promise: fork-side-or-pending
@@ -2086,9 +2085,9 @@ fn a_node_thing_is_shared_like_any_thing() {
 fn each_history_option_keeps_its_property() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     let (kept, gone) = (crate::common::untyped("w:k.0"), crate::common::untyped("w:p.0"));
-    let mut x = crate::common::setting(&[("w:k.0", osis::History::FOREVER)]);
+    let mut x = crate::common::setting(&[("w:k.0", osis::History::Forever)]);
     // whatever the history promised beside it
-    x.rules.insert(crate::common::ak("w:p.0"), osis::core::RetentionEntry { history: Some(osis::History::FOREVER), purge_on_replace: true, ..Default::default() });
+    x.rules.insert(crate::common::ak("w:p.0"), osis::core::RetentionEntry { history: Some(osis::History::Forever), purge_on_replace: true, ..Default::default() });
     crate::common::TestWrites::commit_with(w.db(0), |c| c.at(t, osis::core::RETENTION).set(&x)).unwrap();
     w.quiet();
     for i in 0..3 {

@@ -638,7 +638,7 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held() {
     }
     let sig = crate::common::ak("t:f~0");
     let holds_ak = crate::common::ak("holds.0");
-    let keep = osis_schema::History::Keep { until: None, after: Some(10 * 60_000) };
+    let keep = osis_schema::History::AfterReplaced(10 * 60_000);
     let setting = |holds| ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: holds, ..Default::default() };
     for fire in [false, true] {
         for (holds, end) in [(false, End::FlagOff), (true, End::FlagOff), (true, End::Purged), (true, End::Covered)] {
@@ -780,7 +780,7 @@ fn a_strong_in_held_history_needs_its_target() {
     let e0 = &mut lp.peers[0].engine;
     let d0 = e0.tid();
     let t = make_own(e0, d0);
-    let keep = osis_schema::History::Keep { until: None, after: Some(10 * 60_000) };
+    let keep = osis_schema::History::AfterReplaced(10 * 60_000);
     let mut m = Mutation::new();
     m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: true, ..Default::default() }).unwrap();
     e0.commit(m).unwrap();

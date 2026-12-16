@@ -150,7 +150,7 @@ fn aspect_of(op: u8) -> Ak {
 /// after replaced, or purge on replace (`Step::Setting`, `base_setting`).
 fn keep_of(op: u8) -> RetentionEntry {
     match op % OPS {
-        16 | 21..=26 | 30 | 35 | 36 => History::Keep { until: None, after: Some(HOUR / 2) }.into(),
+        16 | 21..=26 | 30 | 35 | 36 => History::AfterReplaced(HOUR / 2).into(),
         17..=20 | 31 => RetentionEntry::PURGE_ON_REPLACE,
         _ => RetentionEntry::default(),
     }
@@ -162,15 +162,13 @@ fn by_of(op: u8) -> Option<PurgeBy> {
 }
 
 /// The setting a thing the harness makes as its admin starts with (spec/history.md §3 The
-/// setting): the kept aspects, the map and the text 30 min after replaced, the gone ones purged on
-/// replace, the list until half an hour after `now` (a bound passing while held), messages for
-/// good, the signal for good or 30 min after each fire (`odd`).
-fn base_setting(now: Time, odd: bool) -> osis_schema::core_types::RetentionSetting {
-    let d = History::Keep { until: None, after: Some(HOUR / 2) };
-    let until = History::Keep { until: Some(now.0 + HOUR / 2), after: None };
+/// setting): the kept aspects, the map, the list and the text 30 min after replaced, the gone ones purged
+/// on replace, messages for good, the signal for good or 30 min after each fire (`odd`).
+fn base_setting(odd: bool) -> osis_schema::core_types::RetentionSetting {
+    let d = History::AfterReplaced(HOUR / 2);
     let on = |a: &str, h: History| (ak(a), RetentionEntry::from(h));
     let gone = |a: &str| (ak(a), RetentionEntry::PURGE_ON_REPLACE);
-    [on("t:kept.0", d), on("t:keptset.0", d), on("t:keptmap.0", d), on("t:map.0", d), on("t:text.0", d), gone("t:gone.0"), gone("t:gonemap.0"), on("t:list.0", until), on(msg().as_str(), History::FOREVER), on(sig().as_str(), if odd { d } else { History::FOREVER })].into_iter().collect()
+    [on("t:kept.0", d), on("t:keptset.0", d), on("t:keptmap.0", d), on("t:map.0", d), on("t:text.0", d), gone("t:gone.0"), gone("t:gonemap.0"), on("t:list.0", d), on(msg().as_str(), History::Forever), on(sig().as_str(), if odd { d } else { History::Forever })].into_iter().collect()
 }
 
 /// The aspect `Step::Message` writes: kept for good by `base_setting` (a permanent delta).
@@ -480,7 +478,7 @@ fn setup() -> (LocalPeer, (Vec<Tid>, Tid)) {
     let mut m = Mutation::new();
     let g = m.create(lp.peers[0].engine.held_record(ids[0]).unwrap());
     m.set(g, &REG, &s("g")).unwrap();
-    m.set(g, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.wall(), false)).unwrap();
+    m.set(g, &osis_schema::core_types::RETENTION, &base_setting(false)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(g);
     lp.peers[0].engine.set_actor(&g, true).unwrap();
@@ -913,7 +911,7 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                 let mut m = Mutation::new();
                 let t = m.create(held_record(&mut lp, by, &mut seen));
                 m.set(t, &REG, &s("top")).unwrap();
-                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.wall(), things.len() % 2 == 1)).unwrap();
+                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(things.len() % 2 == 1)).unwrap();
                 let id = lp.peers[by].commit(m).unwrap().expect("a creation writes");
                 things.push(t);
                 made_by.insert(t, (by, id));
@@ -932,7 +930,7 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                     _ => every(keep),
                 };
                 // messages stay kept for good
-                rules.rules.entry(msg()).or_insert(RetentionEntry { history: Some(History::FOREVER), ..RetentionEntry::default() });
+                rules.rules.entry(msg()).or_insert(RetentionEntry { history: Some(History::Forever), ..RetentionEntry::default() });
                 let m = {
                     let mut m = Mutation::new();
                     m.set(th(t), &osis_schema::core_types::RETENTION, &rules).unwrap();
@@ -1642,7 +1640,7 @@ fn register_death_skips_a_purged_killer() {
     let mut m = Mutation::new();
     let t = lp.peers[0].engine.new_thing(&mut m, me);
     m.set(t, &REG, &s("g")).unwrap();
-    m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.wall(), false)).unwrap();
+    m.set(t, &osis_schema::core_types::RETENTION, &base_setting(false)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(t);
     grant_fresh(&mut lp, 0, t);

@@ -296,50 +296,6 @@ fn tracked_commit_hears_its_commit_alone() {
     assert_eq!(fired(&db, &n), 1, "it, purged");
 }
 
-// listing_moved judges only commits a join touched: at n and 10n commits held on the listened
-// aspect, one replacing write judges the same few commits, never the whole history.
-#[test]
-fn listing_moved_counts_touched_commits_at_n_and_10n() {
-    let judged = |n: i64| {
-        let db = pumped(0);
-        let t = thing(&db);
-        typed_any(&db, &["t:k.0"]);
-        // kept history: the n commits stay held (no compaction snapshot stands for them)
-        keep_day(&db, t, &["t:k.0"]);
-        let k = kept(&db, &ak("t:k.0"));
-        for i in 0..n {
-            db.commit_set(t, k.clone(), &Value::Int(i)).unwrap();
-        }
-        let _s = db.on_write(&Scope::Thing(t), |_, _| {}).unwrap();
-        db.settle();
-        costs::take();
-        db.commit_set(t, k.clone(), &Value::Int(-1)).unwrap();
-        let cs = costs::take();
-        count(&cs, "listing: commit judged") + count(&cs, "listing: keep bound armed")
-    };
-    let (small, large) = (judged(20), judged(200));
-    assert_eq!(small, large, "commits touched by a join, whatever is held");
-}
-
-// a replaced commit with no history kept still leaves its listing and is told (nothing regressed by
-// judging only what a join touched).
-#[test]
-fn replaced_commit_without_history_is_told_leaving() {
-    let db = pumped(0);
-    let t = thing(&db);
-    let c0 = commit_with(&db, |w| w.at(t, untyped("t:a.0")).set(&Value::Int(1))).stamp.id;
-    let told: Arc<std::sync::Mutex<Vec<(osis::CommitId, bool)>>> = Arc::default();
-    let r = told.clone();
-    let _s = db.on_write(&one(t, &untyped("t:a.0")), move |_, ev| {
-        if let osis::CommitEvent::Commit { id, commit } = ev {
-            r.lock().unwrap().push((id, commit.is_some()));
-        }
-    }).unwrap();
-    db.commit_set(t, untyped("t:a.0"), &Value::Int(2)).unwrap();
-    db.settle();
-    assert!(told.lock().unwrap().contains(&(c0, false)), "{:?}", told.lock().unwrap());
-}
-
 // One node reading one address twice is what a harness finds through `read_counts`: reads per
 // address per pass, starting over at `sweep`; each read is one engine read.
 #[test]

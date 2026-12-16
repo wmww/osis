@@ -974,7 +974,7 @@ fn a_lasting_header_stays_only_where_its_permanent_part_was() {
     use osis_engine::sync::Unit;
     let (mut lp, d, _) = hand::world();
     let e = new_thing(&mut lp, 0);
-    set_setting(&mut lp, 0, d, &setting(&[("t:reg.0", osis_schema::History::FOREVER)]));
+    set_setting(&mut lp, 0, d, &setting(&[("t:reg.0", osis_schema::History::Forever)]));
     lp.advance(1_000);
     let mut m = Mutation::new();
     for t in [d, e] {

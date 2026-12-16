@@ -249,7 +249,7 @@ impl<'j, 'a> Judge<'j, 'a> {
 
     /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`, from the rows as the
     /// writer last settled them (`bounds::settle_changed`).
-    pub(crate) fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &osis_crdt::Won, ends: Option<u64>) -> crate::error::Result<Option<osis_crdt::HeldWrite>> {
+    pub(crate) fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &osis_crdt::Won, ends: Option<u64>) -> crate::error::Result<Option<Option<osis_base::Ts>>> {
         crate::retention::bounds::held_write_in(self.rows, tid, ak, w, ends)
     }
 

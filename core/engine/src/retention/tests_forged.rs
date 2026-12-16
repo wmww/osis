@@ -22,7 +22,7 @@ fn ak() -> Ak {
 /// aspect's history (so deaths date bodies, `bounds::dated_replaced_at`).
 fn world() -> (LocalPeer, Tid) {
     LocalPeer::cached("retention::tests_forged::world", || {
-        let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+        let day = osis_schema::History::AfterReplaced(86_400_000);
         let (mut lp, t) = super::tests::admin_writer_reader(Some(ct::RetentionSetting::of(ak(), day)));
         lp.sync_all().unwrap();
         lp.advance(60_000);
@@ -259,73 +259,5 @@ fn a_register_write_joining_a_text_holding_its_embedding_is_stored() {
         lp.peers[p].restart(p as u64).unwrap();
         assert_eq!(lp.peers[p].engine.get(&t, &ak()).unwrap(), Some(Value::Str("qac".into())), "peer {p}");
     }
-}
-
-// spec/crdt.md §4.8 When, §5.5, spec/history.md §1 (nodes holding the same bodies judge alike;
-// one holding more judges no later): a value removal hiding a set element's write (t3, removal t15) dates its
-// death, though a later reset of the element (t29) prunes the write from the state: in each of the
-// six arrival orders, at each step holding the write, peers 0 and 2 date it by the held set alone:
-// t15 holding the removal, t29 holding the reset alone, not replaced holding neither. Fails with
-// the removals hiding a write read from the state as joined (a pruned write hidden by none).
-#[test]
-fn a_removal_dates_a_write_a_later_reset_prunes() {
-    use crdt_model::state::{Composite, Elem as MElem, Removal};
-    let strong = crdt_model::value::Value::Strong([2; 15]);
-    let set = |e: MElem| MFrag::Set { c: Composite::default(), elems: [(if e.gone.is_some() { mdot(7) } else { mdot(1) }, e)].into_iter().collect() };
-    let w = set(MElem { reset: None, frag: Some(Box::new(MFrag::Register { reset: None, write: Some((mstamp(3, 1), strong.clone())) })), gone: None });
-    let r = set(MElem { reset: None, frag: None, gone: Some(Removal { stamp: mstamp(15, 7), value: strong, seen: vec![(mdot(1), 3)] }) });
-    let x = set(MElem { reset: Some(mstamp(29, 9)), frag: None, gone: None });
-    let (mut lp, t) = world();
-    let made: Vec<CommitId> = [w, r, x].iter().map(|f| {
-        let c = forge(&mut lp, t, carried(f).expect("a wire form")).expect("the forger makes it");
-        lp.advance(10);
-        c
-    }).collect();
-    let at = |s: u64| Some(Ts::from_u64(mstamp(s, 0).ts).unwrap());
-    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
-        let mut lp = lp.copy().unwrap();
-        let mut held = [false; 3];
-        for i in order {
-            held[i] = true;
-            for p in [0, 2] {
-                deliver(&mut lp, p, &made[i]);
-                if held[0] {
-                    let want = if held[1] { at(15) } else if held[2] { at(29) } else { None };
-                    assert_eq!(lp.peers[p].engine.replaced_at(&made[0], &t, &ak()).unwrap(), want, "peer {p}, order {order:?}, holding {held:?}");
-                }
-            }
-        }
-    }
-}
-
-// spec/history.md §1, spec/crdt.md §4.8 When: a node holding a set element's write (W) gets one
-// body holding a value removal hiding it (an hour after W) and a reset of the element (three
-// hours after W) that prunes it in the join: W's body is replaced at the removal, never at the
-// reset. Both are stamped before the setting, so none was in force when it was replaced and it
-// leaves history at once (spec/history.md §3 In history): told in the transaction that replaced
-// it. Fails with the hiders of the apply not noted from the state before the join (the pruned
-// write's value not read).
-#[test]
-fn a_kill_by_a_removal_and_a_reset_in_one_body_is_told_at_the_removal() {
-    use crdt_model::state::{Composite, Elem as MElem, Removal};
-    const HOUR: u64 = 3_600_000;
-    let strong = crdt_model::value::Value::Strong([2; 15]);
-    let (mut lp, t) = world();
-    let base = osis_base::Clock::now_wall_ms(&*lp.peers[0].clock).0 - 10 * HOUR;
-    let set = |es: Vec<(u64, MElem)>| MFrag::Set { c: Composite::default(), elems: es.into_iter().map(|(c, e)| (mdot(c), e)).collect() };
-    let w = set(vec![(1, MElem { reset: None, frag: Some(Box::new(MFrag::Register { reset: None, write: Some((mstamp(base, 1), strong.clone())) })), gone: None })]);
-    let rx = set(vec![
-        (1, MElem { reset: Some(mstamp(base + 3 * HOUR, 9)), frag: None, gone: None }),
-        (7, MElem { reset: None, frag: None, gone: Some(Removal { stamp: mstamp(base + HOUR, 7), value: strong, seen: vec![(mdot(1), 3)] }) }),
-    ]);
-    let cw = forge(&mut lp, t, carried(&w).expect("a wire form")).expect("the forger makes it");
-    let crx = forge(&mut lp, t, carried(&rx).expect("a wire form")).expect("the forger makes it");
-    deliver(&mut lp, 2, &cw);
-    lp.peers[2].engine.listen_commits(std::sync::Arc::new(move |x: &Tid| *x == t));
-    lp.peers[2].drain_events();
-    deliver(&mut lp, 2, &crx);
-    assert_eq!(lp.peers[2].engine.replaced_at(&cw, &t, &ak()).unwrap(), Some(Ts::from_u64(mstamp(base + HOUR, 0).ts).unwrap()));
-    let told = lp.peers[2].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|x| x.id == cw)));
-    assert!(told, "W's body is told leaving history when replaced");
 }
 

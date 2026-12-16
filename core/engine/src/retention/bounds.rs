@@ -4,7 +4,7 @@ use super::{aspect_index, bounded, held_part, known_part, writes_of};
 #[cfg(test)]
 use super::oracle;
 use crate::engine::reads::Reads;
-use crate::engine::{Core, Dating, Engine, Tx};
+use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::Memo;
 use osis_base::{Ak, CommitId, Tid, Ts};
@@ -24,12 +24,6 @@ pub(crate) struct Memos {
 }
 }
 
-/// `Engine::delta_live` in `tx` (`Memos::live`).
-pub(crate) fn delta_live(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let key = (*c, *tid, ak.clone());
-    Memo::get_in(tx, |tx| &tx.core.bounds.live, &key, |tx| delta_live_read(tx, &key))
-}
-
 /// `delta_live` read anew: an unknown commit counts live (its apply may change nothing here).
 fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Result<bool> {
     let Some(ai) = aspect_index(tx.core, c, tid, ak) else { return Ok(true) };
@@ -39,27 +33,28 @@ fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Resul
     Ok(r)
 }
 
-/// Before which wall ms delta `a` of `h` (of commit `c`) leaves only by purge request or expiry
-/// (spec/history.md §4 Keep bounds; 0: no bound): the latest of when it leaves history
-/// (`history::Kept::leaves_at`, replaced at `replaced`, `None`: not replaced;
-/// at once where `purged`, `purged_on_replace`), for a setting no longer current while the timeline keeps it
-/// (`history::setting_kept_until`), and the purge-request floor.
-pub(crate) fn kept_until(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, replaced: Option<Ts>, purged: bool) -> u64 {
+/// Before which wall ms part `ai` of commit `m`, replaced at `replaced` (`None`: live, or not held
+/// so not known: bound as live), is in accessible history (spec/history.md §3; 0: not in it).
+/// Never a snapshot, nor one purged on replace.
+pub(crate) fn in_history_until(core: &crate::engine::State, m: &crate::engine::Meta, ai: usize, replaced: Option<Ts>) -> u64 {
+    let Some(a) = m.header.aspects.get(ai).filter(|a| m.valid_at(ai) && !a.purge_on_replace && !m.header.kind.is_compaction()) else { return 0 };
+    let k = super::history::of(core, &a.tid, &a.ak);
+    k.leaves(m.header.ts, if a.ak.signal() { Some(m.header.ts) } else { replaced })
+}
+
+/// What but history keeps delta `a` of commit `c` from a drop as covered (wall ms, 0: nothing):
+/// its thing's setting timeline, and its commit's purge request (spec/history.md §4).
+fn other_keep(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry) -> u64 {
     // settings go oldest first (spec/history.md §3 Settings kept): one with an older held is kept
     // for good, the last too (else the older would read as in force over its interval, by its
     // stamp: a snapshot's own orders it no earlier than its setting)
-    let timeline = match a.ak.as_str() == osis_commit::retention::RETENTION {
-        true if crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts && crate::apply::validity::setting_body_held(core, &a.tid, &p.commit)) => super::history::NEVER,
-        true => super::history::setting_kept_until(core, &a.tid, c),
-        false => 0,
-    };
-    let history = if purged { 0 } else { super::history::of(core, &a.tid, &a.ak).leaves_at(replaced) };
-    history.max(timeline).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0))
+    let older = || crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts && crate::apply::validity::setting_body_held(core, &a.tid, &p.commit));
+    let timeline = a.ak.as_str() == osis_commit::retention::RETENTION && (older() || super::history::setting_kept(core, &a.tid, c));
+    if timeline { super::history::NEVER } else { osis_commit::retention::purge_keep_until(h).unwrap_or(0) }
 }
 
 /// Whether replaced part `ai` of `c` is under purge on replace (spec/history.md §3): a delta whose
-/// header says so; a snapshot where one of the dead writes that date it (`dating_deaths`) is of a
-/// commit its `Facts` say so of.
+/// header says so; a snapshot where a dead write it holds is of a commit its `Facts` say so of.
 pub(crate) fn purged_on_replace<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize) -> Result<bool> {
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     if !h.kind.is_compaction() {
@@ -69,7 +64,7 @@ pub(crate) fn purged_on_replace<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &C
     if marked.is_empty() {
         return Ok(false);
     }
-    Ok(dating_deaths(tx, h, c, ai, &a.tid, &a.ak)?.iter().any(|w| marked.contains(&(w.stamp.ts, osis_crdt::fact_source(&w.stamp.dot.src)))))
+    Ok(lasting_deaths(tx, h, c, ai, &a.tid, &a.ak)?.iter().any(|w| marked.contains(&(w.stamp.ts, osis_crdt::fact_source(&w.stamp.dot.src)))))
 }
 
 /// Whether `s` is a snapshot whose part on `(tid, ak)` this node holds whole (received, not
@@ -96,79 +91,63 @@ pub(crate) fn part_keep<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, tid: &Tid, 
     Ok(at_clock(tx.st(), b))
 }
 
-/// What history and the purge floor keep of part `(tid, ak)` of `c` (its own aspect's setting at
-/// its own replacement, without `at_clock`): what a listing shows of it (spec/history.md §13
-/// Listed parts).
-pub(crate) fn body_history_keep(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<u64> {
-    let (ai, h) = known_part(tx.core, c, tid, ak)?;
+/// Whether part `ai` of `c` is in accessible history at wall ms `now`, its body held or not
+/// (spec/history.md §3): what a listing shows and an undo may restore.
+pub(crate) fn in_history<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, now: u64) -> Result<bool> {
+    let st = tx.st();
+    let Some(m) = st.ix.commits.get(c) else { return Ok(false) };
+    // a role body is kept, not history (spec/history.md §2 Fixed retention)
+    let role = m.header.aspects.get(ai).is_none_or(|a| osis_commit::retention::role_kept(a.ak.as_str()));
+    if role || in_history_until(st, m, ai, None) <= now {
+        return Ok(false);
+    }
+    // replaced when it was written it would leave first: in history then, it is whenever it was
+    if in_history_until(st, m, ai, Some(m.header.ts)) > now {
+        return Ok(true);
+    }
+    // one to be fetched has no date yet
+    if m.missing(ai) {
+        return Ok(false);
+    }
+    let h = m.header.clone();
     osis_base::costs::count("replaced reads", 1);
     let r = part_replaced_at(tx, &h, c, ai)?;
-    let w = purged_on_replace(tx, &h, c, ai)?;
-    Ok(h.aspects.get(ai).map_or(0, |a| kept_until(tx.core, &h, c, a, r, w)))
+    let st = tx.st();
+    Ok(st.ix.commits.get(c).is_some_and(|m| in_history_until(st, m, ai, r) > now))
 }
 
-/// When held part `ai` of `c` was replaced (`part_replaced_at`) and whether it is under purge on replace,
-/// what a drop as covered keeps of it (`Dropped::dated`): undated, at the clock, where no setting
-/// keeps history for its aspect (a date there reads the held writes for nothing).
-pub(crate) fn drop_date(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Dating> {
+/// When held part `ai` of `c` was replaced, what a drop as covered keeps of it (`Dropped::dated`).
+pub(crate) fn drop_date(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<Ts>> {
     let h = tx.core.ix.commits.get(c).ok_or(Error::UnknownCommit(*c))?.header.clone();
-    let Some(a) = h.aspects.get(ai) else { return Ok(Dating::Live) };
-    if !a.ak.signal() && !bounded(tx.core, &a.tid, &a.ak) {
-        return Ok(Dating::Undated(Ts::make(tx.now(), 0).unwrap_or(h.ts)));
-    }
-    let Some(r) = part_replaced_at(tx, &h, c, ai)? else { return Ok(Dating::Live) };
-    Ok(Dating::Replaced(r, purged_on_replace(tx, &h, c, ai)?))
+    part_replaced_at(tx, &h, c, ai)
 }
 
-/// Whether part `ai` of `c` is in accessible history by its thing's setting alone at wall ms `now`
-/// (spec/history.md §14 Undo): replaced, while in history (`Kept::leaves_at`); live, while kept
-/// while live (`live_keep`). Neither the purge floor nor the clock counts, nor whether the body
-/// is still held: what undo may take back is the setting's alone.
-pub(crate) fn setting_keeps(tx: &mut Tx<'_>, c: &CommitId, ai: usize, now: u64) -> Result<bool> {
-    let h = tx.core.ix.commits.get(c).ok_or(Error::UnknownCommit(*c))?.header.clone();
-    let Some(a) = h.aspects.get(ai) else { return Ok(false) };
-    let until = match part_replaced_at(tx, &h, c, ai)? {
-        Some(_) if purged_on_replace(tx, &h, c, ai)? => 0,
-        Some(r) => super::history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(r)),
-        None => live_keep(tx.core, c, ai, a),
-    };
-    Ok(until > now)
-}
-
-/// The keep bound of part `ai` of `c` but for the clock: its own aspect's current setting at its own
-/// replacement (`part_replaced_at`, spec/history.md §4 Dated per delta), and
-/// that replacement (wall ms, 0: none) for `at_clock`. A part's date and keep read only its
-/// aspect's writes and setting, so no other part of its commit keeps it (a purge-on-replace part
-/// goes under its cover whatever its commit's kept parts keep), a covered drop on one aspect
-/// moves no other part's bound, and a part on an aspect no setting keeps has none. A part not
-/// replaced is kept while live where its aspect's setting says so (`live_keep`).
+/// The keep bound of part `ai` of `c` but for the clock (spec/history.md §4), and when it was
+/// replaced (wall ms, 0: not) for `at_clock`. A part's bound reads only its own aspect's writes
+/// and setting. One neither held nor to come has none of history.
 fn part_bounds<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize) -> Result<(u64, u64)> {
-    let Some(a) = h.aspects.get(ai) else { return Ok((0, 0)) };
-    let w = purged_on_replace(tx, h, c, ai)?;
-    // kept for good, live or replaced: when it was replaced decides nothing, so it is not dated
-    // (a date reads the aspect's state and held writes, which every write to it moves)
-    let live = live_keep(tx.st(), c, ai, a);
-    if !w && super::history::of(tx.st(), &a.tid, &a.ak).forever_bound(h.ts) == Some(live) {
-        return Ok(cover_bounds(tx.st(), h, c, a, Dating::Live, live));
+    let st = tx.st();
+    let (Some(a), Some(m)) = (h.aspects.get(ai), st.ix.commits.get(c)) else { return Ok((0, 0)) };
+    if !m.missing(ai) && (!m.holds(ai) || m.own_gone(ai)) {
+        return Ok((other_keep(st, h, c, a), 0));
+    }
+    // never leaving, whenever replaced: not dated (a date reads the aspect's state and held
+    // writes, which every write to it moves)
+    if in_history_until(st, m, ai, Some(h.ts)) >= osis_commit::FOREVER {
+        return Ok((super::history::NEVER, 0));
     }
     let r = part_replaced_at(tx, h, c, ai)?;
-    Ok(cover_bounds(tx.st(), h, c, a, r.map_or(Dating::Live, |r| Dating::Replaced(r, w)), live))
+    let st = tx.st();
+    Ok(st.ix.commits.get(c).map_or((0, 0), |m| cover_bounds(st, h, c, m, ai, r)))
 }
 
-/// What keeps a part of commit `c` (header `h`, aspect `a`) from a drop as covered but for the
-/// clock, and when it was replaced (wall ms, 0: not), for `at_clock`: dated (replaced at `r`, `w`
-/// whether under purge on replace), its own aspect's setting at its replacement (`kept_until`); else
-/// that and `live`, what keeps it while live. The one bound: node-sync's covered drops read it
-/// with the date judged from the held bodies and `live_keep` (`part_bounds`), the drop verdict
-/// with the date its drop kept (`Dropped::dated`) and what kept it while held (`cover_keep`),
-/// both through `cover_due`.
-pub(crate) fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, dated: Dating, live: u64) -> (u64, u64) {
-    match dated {
-        Dating::Replaced(r, w) => (kept_until(core, h, c, a, Some(r), w), r.wall_ms().0),
-        Dating::Live => (kept_until(core, h, c, a, None, false).max(live), 0),
-        // replaced no later than `at`, if at all: kept as replaced then, or while live
-        Dating::Undated(at) => (kept_until(core, h, c, a, Some(at), a.purge_on_replace).max(live), at.wall_ms().0),
-    }
+/// What keeps part `ai` of commit `c` (`m`), replaced at `r`, from a drop as covered but for the
+/// clock, and `r` in wall ms for `at_clock`. The one bound: node-sync's covered drops read it with
+/// the date judged from the held bodies (`part_bounds`), the drop verdict with the date its drop
+/// kept (`Dropped::dated`, `cover_keep`), both through `cover_due`.
+fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, m: &crate::engine::Meta, ai: usize, r: Option<Ts>) -> (u64, u64) {
+    let other = h.aspects.get(ai).map_or(0, |a| other_keep(core, h, c, a));
+    (in_history_until(core, m, ai, r).max(other), r.map_or(0, |r| r.wall_ms().0))
 }
 
 /// Whether a cover may drop part `ai` of commit `c` (`m`) now by what keeps it, `keep` its keep
@@ -181,38 +160,10 @@ pub(crate) fn cover_due(core: &crate::engine::State, c: &CommitId, m: &crate::en
     !super::cover_waits(core, m, ai) && keep < osis_commit::FOREVER && core.time.reached(keep) && !super::role_keeps(core, c, m, ai)
 }
 
-/// `cover_bounds` on the clock (`at_clock`) of dropped part `ai` of `m` (commit `c`, aspect `a`)
-/// dated `dated` (its drop's record), what kept it while held its live bound
-/// (`live_until_of`): what the drop verdict reads through `cover_due`.
-pub(crate) fn cover_keep(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize, a: &osis_commit::AspectEntry, dated: Dating) -> u64 {
-    at_clock(core, cover_bounds(core, &m.header, c, a, dated, live_until_of(core, m, ai, a)))
-}
-
-/// Until when part `ai` of `c` (`a`), not dated as replaced, is kept while live (spec/history.md
-/// §3 Kept while live): its aspect's `history::Kept::live_until` for a held valid delta with
-/// values, not a snapshot's or a signal's; 0 for any other. On an aspect some setting keeps
-/// history (`bounded`), a part `part_replaced_at` dates nothing of is live; on any other
-/// `live_until` is 0 but for fixed retention, whose parts are dated (role) or never out.
-/// A valid part missing here, snapshot or not, has no date: it is bound as if replaced now
-/// (spec/history.md §4 Not held), so no cover drops a body that may be in history at its
-/// holders before it arrives and is judged (a body fetched back, one never received).
-pub(crate) fn live_keep(core: &crate::engine::State, c: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> u64 {
-    let Some(m) = core.ix.commits.get(c) else { return 0 };
-    if !m.missing(ai) && (!m.holds(ai) || m.own_gone(ai)) {
-        return 0;
-    }
-    live_until_of(core, m, ai, a)
-}
-
-/// `live_keep` of part `ai` of `m` (`a`) whatever is held of it: a valid delta's, a missing
-/// snapshot's too, its aspect's `history::Kept::live_until`; 0 for a signal, one purged on replace, an invalid part or a
-/// snapshot held (what a part dropped as covered undated was kept while live by,
-/// `retention::drops`).
-pub(crate) fn live_until_of(core: &crate::engine::State, m: &crate::engine::Meta, ai: usize, a: &osis_commit::AspectEntry) -> u64 {
-    if a.ak.signal() || a.purge_on_replace || !m.valid_at(ai) || m.view.kind.is_compaction() && !m.missing(ai) {
-        return 0;
-    }
-    super::history::of(core, &a.tid, &a.ak).live_until(m.view.ts)
+/// `cover_bounds` on the clock (`at_clock`) of dropped part `ai` of `m` (commit `c`), replaced at
+/// `r` (its drop's record): what the drop verdict reads through `cover_due`.
+pub(crate) fn cover_keep(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize, r: Option<Ts>) -> u64 {
+    at_clock(core, cover_bounds(core, &m.header, c, m, ai, r))
 }
 
 /// A keep bound and replacement (`part_bounds`) at the node's clock: a body replaced after the
@@ -256,9 +207,6 @@ fn part_replaced_at<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai:
     if a.ak.signal() {
         return Ok(Some(h.ts));
     }
-    if !bounded(tx.st(), &a.tid, &a.ak) {
-        return Ok(None);
-    }
     dated_replaced_at(tx, h, c, ai)
 }
 
@@ -274,10 +222,17 @@ pub(super) fn dated_replaced_at<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &C
         return Ok(Some(h.ts));
     }
     let (tid, ak) = (a.tid, a.ak.clone());
-    if !judged(tx.st(), c, ai, &tid, &ak) || !bounded(tx.st(), &tid, &ak) {
+    if !judged(tx.st(), c, ai, &tid, &ak) || !datable(tx.st(), h, &tid, &ak) {
         return Ok(None);
     }
     tx.replaced_at(c, &tid, &ak)
+}
+
+/// Whether when the bodies of commit `h` on `(tid, ak)` were replaced decides anything: a delta
+/// that may be in history (spec/history.md §3), or a role body. Never a snapshot.
+pub(super) fn datable(core: &crate::engine::State, h: &Header, tid: &Tid, ak: &Ak) -> bool {
+    let k = super::history::of(core, tid, ak);
+    !h.kind.is_compaction() && k.dated() && (!k.keeps() || k.may_hold(h.ts))
 }
 
 /// Whether part `ai` of `c` on `(tid, ak)` is dated at all: held whole or with its own writes
@@ -290,9 +245,7 @@ fn judged(core: &crate::engine::State, c: &CommitId, ai: usize, tid: &Tid, ak: &
 /// to date (`settle_index`; spec/crdt.md §4.8 When): a winner of the part is dead when a held
 /// valid write lasting at least as long as the part supersedes it, and died at the earliest
 /// `ts` among those, a write dated by its own stamp whichever body holds it. The part is
-/// replaced at the latest of its writes' deaths, a snapshot's leaving out those a held valid
-/// snapshot after it in cover order (`osis_crdt::covers_after`) holds as winners (that one keeps their history); `None`: no write
-/// dead. So a cover dropping a body redates nothing in history
+/// replaced at the latest of its writes' deaths; `None`: no write dead. So a cover dropping a body redates nothing in history
 /// (notes/engine-retention.md, When a body was replaced), and a node holding more bodies dates no later.
 /// One row read: the index keeps each body's deaths by date.
 pub(crate) fn held_date(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts>> {
@@ -301,10 +254,9 @@ pub(crate) fn held_date(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Re
     index(tx, tid, ak, Shred::No)?.date(c)
 }
 
-/// When held write `w` of `(tid, ak)` died for a holder ending at `ends` and the snapshots
-/// holding it winning (`osis_crdt::Held::held`), by the aspect's held writes as last settled
+/// When held write `w` of `(tid, ak)` died for a holder ending at `ends` (`osis_crdt::Held::held`), by the aspect's held writes as last settled
 /// (`settle_index`).
-pub(crate) fn held_write(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<osis_crdt::HeldWrite>> {
+pub(crate) fn held_write(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<Ts>>> {
     index(tx, tid, ak, Shred::No)?.held(w, ends)
 }
 
@@ -316,8 +268,7 @@ pub(super) fn unseen<R>(tx: &mut Tx<'_>, f: impl FnOnce(&mut Tx<'_>) -> R) -> R 
 
 /// `held_date` by the state, for each of `parts` (commit, part index) of `(tid, ak)`: the part's
 /// winners the state as the part is judged against supersedes (`snapshot::outlived`: without
-/// the writes ending sooner, spec/crdt.md §4.8), a snapshot's leaving out those a held valid
-/// snapshot after it in cover order (`osis_crdt::covers_after`) holds as winners, each dated by the held writes (one not held, or held
+/// the writes ending sooner, spec/crdt.md §4.8), each dated by the held writes (one not held, or held
 /// undated: `Error::Corrupt`). The debug check of the rows a transaction wrote: the state's pages
 /// the parts touch are read once for them all, and what outlives each life once, so its cost is
 /// that of the parts.
@@ -347,21 +298,12 @@ fn whole_date(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Tid, a
     let mine = winners_of(&f);
     st.join(f);
     let dead = mine.minus(&winners_of(&st));
-    let dead = not_carried_later(tx, h, c, tid, ak, dead)?;
     let mut out: Option<Ts> = None;
     for w in &dead {
-        let d = held_write(tx, tid, ak, w, h.expires)?.and_then(|x| x.0).ok_or(Error::Corrupt("a dead write no held body supersedes"))?;
+        let d = held_write(tx, tid, ak, w, h.expires)?.flatten().ok_or(Error::Corrupt("a dead write no held body supersedes"))?;
         out = out.max(Some(d));
     }
     Ok(out)
-}
-
-/// The dead writes that date held valid part `ai` of `c`: its winners superseded by writes
-/// lasting at least as long (spec/crdt.md §4.8), a snapshot's leaving out those a held valid
-/// snapshot after it in cover order (`osis_crdt::covers_after`) holds as winners (that one keeps their history).
-fn dating_deaths<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<BTreeSet<Won>> {
-    let dead = lasting_deaths(tx, h, c, ai, tid, ak)?;
-    not_carried_later(tx, h, c, tid, ak, dead)
 }
 
 /// The winners of held valid part `ai` of `c` superseded by writes lasting at least as long
@@ -379,7 +321,7 @@ fn lasting_deaths<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: u
     }
     let mut kept = BTreeSet::new();
     for w in dead {
-        if tx.held_write(tid, ak, &w, h.expires)?.is_some_and(|x| x.0.is_some()) {
+        if tx.held_write(tid, ak, &w, h.expires)?.is_some_and(|x| x.is_some()) {
             kept.insert(w);
         }
     }
@@ -393,22 +335,6 @@ pub(super) fn dead<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Re
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     let (tid, ak) = (a.tid, a.ak.clone());
     Ok(!lasting_deaths(tx, &h, c, ai, &tid, &ak)?.is_empty())
-}
-
-/// Dead writes `dead` of part `(tid, ak)` of `c` but, of a snapshot's, those a held valid
-/// snapshot after it in cover order (`osis_crdt::covers_after`) holds as winners.
-fn not_carried_later<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, tid: &Tid, ak: &Ak, dead: BTreeSet<Won>) -> Result<BTreeSet<Won>> {
-    if !h.kind.is_compaction() || dead.is_empty() || !bounded(tx.st(), tid, ak) {
-        return Ok(dead);
-    }
-    let mut kept = BTreeSet::new();
-    for w in dead {
-        let carried = tx.held_write(tid, ak, &w, h.expires)?.is_some_and(|x| x.1.iter().any(|(t, x)| osis_crdt::covers_after((*t, x), (h.ts, c))));
-        if !carried {
-            kept.insert(w);
-        }
-    }
-    Ok(kept)
 }
 
 /// How a held valid part is held, which decides the writes its body gives: as a leftover
@@ -487,7 +413,7 @@ impl Rows for IndexRows<'_, '_> {
 /// When held write `w` of `(tid, ak)` died for a holder ending at `ends` (`held_write`), read
 /// from the rows alone, as the writer last settled them (`settle_changed`): a reader's
 /// (`Reads::held_write`), each page read stamped by the store.
-pub(crate) fn held_write_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<osis_crdt::HeldWrite>> {
+pub(crate) fn held_write_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<Ts>>> {
     let Some(table) = txn.table(tid, ak, HELD_TABLE)? else { return Ok(None) };
     let rows = IndexRows { txn, tid: *tid, ak: ak.clone(), table: Some(table), shred: Shred::No };
     Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).held(w, ends)
@@ -875,21 +801,17 @@ pub(crate) fn deaths_and_whole(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak
     Ok(Some((at, oracle::deaths(tx, c, ai, tid, ak)?)))
 }
 
-/// The writes joins on an aspect superseded (spec/crdt.md §4.8), by dot, for listing
-/// (`mark_killed`). Noted join by join (a whole delta, each of its pieces, a paged reset's
-/// skeleton and each page): the reaches together are the whole join's.
+/// Whether a join on an aspect superseded a write (spec/crdt.md §4.8), noted join by join (a
+/// whole delta, each of its pieces, a paged reset's skeleton and each page).
 #[derive(Debug, Default)]
-pub(crate) struct Killed {
-    pub dots: BTreeSet<osis_crdt::Dot>,
-}
+pub(crate) struct Killed(pub bool);
 
 impl Killed {
     /// Notes the writes the join of `d` into `st` superseded: `before` (`Killed::before`) against
     /// `st` after the join, at the same records of each key (`Fragment::reach_after`: a record
     /// the join took out of `d`'s reach is no death).
     pub(crate) fn note(&mut self, before: &KillBefore, st: &Fragment, d: &Fragment) {
-        let reach = st.reach_after(d, &before.reach);
-        self.dots.extend(before.winners.minus(&reach.winners()).into_iter().map(|w| w.stamp.dot));
+        self.0 = self.0 || !before.winners.minus(&st.reach_after(d, &before.reach).winners()).is_empty();
     }
     /// What `note` compares with: the winners `st ⊔ d` may supersede (of `st` at `d`'s reach,
     /// and of `d`), and that reach.
@@ -907,28 +829,19 @@ pub(crate) struct KillBefore {
     winners: Winners,
 }
 
-/// A join on `(tid, ak)` superseded `dead`: listeners are told of the commits it may have
-/// replaced (the dying writes' own commits, and the aspect's snapshots, which may carry them).
-/// Their dates follow from the held set (`leaving::date_due`).
+/// Whether a join on `(tid, ak)` superseded a write (`dead`): the aspect's held writes are kept
+/// from its first death (`settle_index`).
 pub(crate) fn mark_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, dead: &Killed) {
-    if dead.dots.is_empty() {
-        return;
-    }
-    // the aspect's held writes are kept from its first death (`settle_index`)
-    if bounded(tx.core, tid, ak) {
+    if dead.0 && bounded(tx.core, tid, ak) {
         tx.core.work.dating.death((*tid, ak.clone()));
     }
-    let core = &*tx.core;
-    let mut on: BTreeSet<CommitId> = dead.dots.iter().filter_map(|d| core.commit_of(tid, ak, d)).collect();
-    on.extend(core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1));
-    crate::engine::listing::note_killed(tx, tid, ak, &on);
 }
 
 /// The state of `(tid, ak)` was rebuilt (a validity flip, an un-merge, a drop): every held
 /// body's date is judged again (`leaving::date_due`), as writes may have left the held set.
 pub(crate) fn mark_bounded(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
     if bounded(tx.core, tid, ak) {
-        tx.core.work.dating.rebuild((*tid, ak.clone()), false);
+        tx.core.work.dating.rebuild((*tid, ak.clone()));
     }
 }
 

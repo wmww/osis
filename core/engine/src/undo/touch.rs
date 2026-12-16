@@ -1,7 +1,7 @@
 //! The undo index: per aspect, which held parts write each position (`osis_crdt::touches`), so
 //! the state before a commit is joined from the parts writing the undone delta's positions
 //! (`undo::kept_before`) and a restoring undo finds the aspect's parts not fetched yet without
-//! walking its history (`undo::replaced_kept`). Derived from held bodies, built for an aspect at
+//! walking its history (`undo::history_tells`). Derived from held bodies, built for an aspect at
 //! its first undo check and kept up to date from there: every change of a commit's `Meta`
 //! (`Core::put_meta`, `take_meta`) marks the commit due on the indexed aspects it lists, and the
 //! next check reads what is due again. A cache: what it says is a superset, each part re-judged
@@ -129,7 +129,6 @@ fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<()> {
     let Some(ai) = m.aspect(&k.0, &k.1) else { return Ok(()) };
     let (snap, missing, holds) = (m.view.kind.is_compaction(), m.missing(ai), m.holds(ai));
     let Some(a) = tx.core.touches.aspects.get_mut(k) else { return Ok(()) };
-    // a snapshot not fetched yet blocks a restoring undo too (`undo::replaced_kept`)
     if missing {
         a.missing.insert(place);
     }
@@ -194,8 +193,9 @@ pub(crate) fn inside(core: &Core, tid: &Tid, ak: &Ak, p: &[Seg]) -> BTreeSet<Pla
     below(&a.by_pos, p).flat_map(|(_, s)| s.iter().copied()).chain(a.snaps.iter().copied()).collect()
 }
 
-/// Whether a valid part of `(tid, ak)` ordered before `at` is not fetched yet (`ensure` first).
-pub(crate) fn missing_before(core: &Core, tid: &Tid, ak: &Ak, at: Place) -> bool {
+/// Whether a delta of `(tid, ak)` in history, stamped from `since` on and ordered before `at` is not
+/// fetched yet (`ensure` first).
+pub(crate) fn missing_before(core: &Core, tid: &Tid, ak: &Ak, since: Ts, at: Place) -> bool {
     let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return true };
-    a.missing.range(..at).any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai) && m.missing(ai))))
+    a.missing.range((since, CommitId([0; 32]))..at).any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.missing(ai) && crate::retention::bounds::in_history_until(core, m, ai, None) > 0)))
 }

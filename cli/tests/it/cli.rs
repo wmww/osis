@@ -72,7 +72,7 @@ impl S {
     /// A thing whose setting (`retention^.0`, written in its creating commit) keeps every
     /// aspect's history for good.
     fn kept_thing(&self) -> String {
-        let keep = "{history: #some(#keep({until: #some(9223372036854775807), after: #none})), expires: #none, final: false, purge_on_replace: false}";
+        let keep = "{history: #some(#forever), expires: #none, final: false, purge_on_replace: false}";
         let setting = format!("{{rules: {{}}, retain: false, default: #some({keep}), history_holds_targets: false}}");
         self.ok(&["create", "t:made.0", "true", "retention^.0", &setting]).line().to_string()
     }
@@ -232,7 +232,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     ok(&["unhold", &t]);
     ok(&["hold", &t]);
     assert!(held.holds(held.node(), osis::Tid::parse(&t).unwrap()).unwrap());
-    assert!(!ok(&["writes", "--thing", &t]).is_empty());
+    assert!(!ok(&["writes", "--thing", &s.kept_thing()]).is_empty());
     // a one-node account's thing: nothing of it is held by another node (spec/sync-status.md §3)
     ok(&["sync", "--thing", &t, "--timeout", "60s"]);
     // a contact link names this node as where to find the profile: it waits for no other node
@@ -626,7 +626,7 @@ fn inspect_and_diag_plan_cli_4() {
     assert!(shown.contains("created\t"), "{shown}");
     assert!(!s.ok(&["now"]).out.trim().is_empty());
     assert!(s.ok(&["inspect", "thing", "me"]).out.contains("\nepochs Some("));
-    let id = id_of(&s.ok(&["writes", "--thing", &t]).out).to_string();
+    let id = id_of(&s.ok(&["writes", "--thing", &s.kept_thing()]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));
     s.ok(&["notifications"]);
 }

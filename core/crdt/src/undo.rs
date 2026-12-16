@@ -351,3 +351,49 @@ fn restores_at(u: &Undone, o: &Fragment) -> bool {
         Fragment::Slots(_) => true,
     }
 }
+
+/// Whether `before`, joined from some of the writes made before `u`, holds all that undoing `u`
+/// writes back, whatever the others wrote: at or above each place `u` replaced content it holds a
+/// write that leaves nothing older standing there (a register or case write, a reset, the
+/// creation of the record or element).
+pub fn tells_before(u: &Undone, before: &Fragment) -> bool {
+    tells_at(u, u.delta, Some(before))
+}
+
+fn tells_at(u: &Undone, o: &Fragment, b: Option<&Fragment>) -> bool {
+    if !restores_at(u, o) {
+        return true;
+    }
+    let chosen = chosen(b);
+    let b = chosen.as_ref();
+    let based = match b {
+        Some(Fragment::Register(r)) => r.reset.is_some() || r.write.is_some(),
+        Some(Fragment::Enum(e)) => e.meta.reset.is_some() || e.case.is_some(),
+        Some(f) => f.reset().is_some(),
+        None => false,
+    };
+    if based {
+        return true;
+    }
+    if o.meta().is_some_and(|m| m.reset.is_some()) {
+        return false;
+    }
+    match (o, b) {
+        (Fragment::Bag(x), Some(Fragment::Bag(b))) => x.elems.iter().filter(|(d, e)| e.reset.is_some() && !u.made(d)).all(|(d, _)| b.elems.get(d).is_some_and(|e| e.frag.is_some())),
+        (Fragment::Set(x), Some(Fragment::Set(b))) => x.elems.iter().all(|(d, e)| {
+            let removed = e.reset.is_none() || u.made(d) || b.elems.get(d).is_some_and(|e| e.frag.is_some());
+            let value = |g: &crate::fragment::Removal| b.elems.iter().any(|(pd, el)| g.seen.iter().any(|s| s.covers(pd)) && el.frag.as_deref().and_then(Fragment::read).as_ref() == Some(&g.value));
+            removed && e.gone.as_ref().is_none_or(value)
+        }),
+        (Fragment::Map(x), Some(Fragment::Map(b))) => x.entries.iter().filter(|(id, _)| !u.made(&id.dot)).all(|(id, e)| {
+            b.of_dot(&id.dot).any(|(_, e)| e.created.is_some())
+                || e.reset.is_none() && e.frag.as_deref().is_none_or(|f| id.key().is_some_and(|k| tells_at(u, f, entry_frag(b, id, k).as_ref())))
+        }),
+        (Fragment::Struct(x), Some(b @ Fragment::Struct(_))) => x.fields.iter().all(|(id, f)| tells_at(u, f, b.step(&Step::Field(*id)))),
+        (Fragment::Enum(x), Some(b @ Fragment::Enum(_))) => x.case.is_none() && x.payloads.iter().all(|(id, f)| tells_at(u, f, b.step(&Step::Case(*id)))),
+        (Fragment::Seq(x), Some(Fragment::Seq(b))) => crate::seq_span::expand(x.elems().clone()).iter().all(|(d, el)| {
+            el.created.is_some() && u.made(d) || crate::seq_span::find(b.elems(), d).is_some_and(|(_, e)| e.created.is_some())
+        }),
+        _ => false,
+    }
+}

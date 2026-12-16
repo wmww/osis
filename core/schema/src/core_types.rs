@@ -249,16 +249,16 @@ impl Codec for osis_base::PurgeBy {
 impl Codec for crate::History {
     fn to_value(&self) -> Value {
         match self {
-            crate::History::Keep { until, after } => rt::enum_value(0, Some(rt::struct_value(vec![(0, until.to_value()), (1, after.to_value())]))),
+            crate::History::Forever => rt::enum_value(0, None),
+            crate::History::AfterReplaced(d) => rt::enum_value(1, Some(d.to_value())),
         }
     }
     fn from_value(v: &Value) -> Result<crate::History, PathError> {
         match v {
-            Value::Enum(0, p) => {
-                let m: &Value = p.as_deref().ok_or_else(|| PathError::new(Path::root(), PathErrorKind::MissingPayload(0)))?;
-                let m = rt::struct_map(m).map_err(|e| e.within(crate::Step::Case(0)))?;
-                let f = |id| rt::field::<Option<u64>>(m, id).map_err(|e| e.within(crate::Step::Case(0)));
-                Ok(crate::History::Keep { until: f(0)?, after: f(1)? })
+            Value::Enum(0, None) => Ok(crate::History::Forever),
+            Value::Enum(1, p) => {
+                let d: &Value = p.as_deref().ok_or_else(|| PathError::new(Path::root(), PathErrorKind::MissingPayload(1)))?;
+                u64::from_value(d).map(crate::History::AfterReplaced).map_err(|e| e.within(crate::Step::Case(1)))
             }
             _ => Err(rt::unknown_case(v)),
         }

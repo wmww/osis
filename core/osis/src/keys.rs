@@ -126,7 +126,7 @@ pub mod core {
 /// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
-/// # let keep = osis::core::RetentionEntry { history: Some(osis::History::FOREVER), ..Default::default() };
+/// # let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
 /// # w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { rules: [(osis::Ak::new("t:ping~0").unwrap(), keep)].into(), ..Default::default() }).unwrap();
 /// // what each kind takes
 /// w.at(t, N).set(&1).unwrap();

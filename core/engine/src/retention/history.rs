@@ -1,34 +1,30 @@
-//! The one door to a body's history (spec/history.md §3 The setting, History): what history keeps
-//! of a replaced body of an aspect of a thing, and until when. Every reader of a body's history
-//! asks here: keep bounds and when a body was replaced (`bounds`), listing, undo, purge on
-//! replace (`replace`), memory compaction, permanence, and node-sync's kept bodies (through
-//! `Engine::part_keeps`, `permanent`). Its source is the AK's setting timeline: the thing's held
-//! valid settings (`validity::settings`) in key order, each in force from its own `ts` until the
-//! next one's, read for the AK (`Kept`, a memo of what it read: `Core::timelines`). A body is in
-//! history only while every setting in force since its replacement kept it, and never where a dead
-//! write of it is purged on replace, as its header says; so leaving history is final, whatever is
-//! set later. Replaced settings are kept while the timeline needs them
-//! (`setting_kept_until`). A fixed-retention aspect has no setting: `ROLE_KEEP` after replaced for a
-//! role aspect or `addenda.0` (compactor policy), no history for `purge.0`.
+//! Accessible history (spec/history.md §3): when a delta of an aspect leaves it, by the thing's
+//! settings and stamps alone. The one door: keep bounds (`bounds`), listing, undo, the compaction
+//! trigger, permanence and node-sync's kept bodies all ask here.
+//!
+//! A delta is in history while every setting in force since its own `ts` keeps it: so only the
+//! run of settings keeping the AK's history up to the current one counts (`Kept::run`), and one
+//! made before that run is out for good, whatever is set later. Role aspects and `addenda.0`
+//! have no setting: each body is kept `ROLE_KEEP` (compactor policy, not history); `purge.0` has
+//! none.
 
 use crate::engine::State;
 use crate::engine::Core;
 use osis_base::format::ROLE_KEEP_MS;
 use osis_base::{Ak, CommitId, Tid, Time, Ts};
 use osis_commit::FOREVER;
-use osis_commit::retention::Opt;
 use std::sync::Arc;
 
 /// When a body never leaves history.
 pub(crate) const NEVER: u64 = u64::MAX;
 
-/// What history keeps of the bodies of one aspect of a thing (`of`): its setting timeline.
+/// What history keeps of one aspect of a thing (`of`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Kept {
-    /// The entry governing the AK in each held valid setting, from the setting's `ts` until the
-    /// next one's (the last from then on); before the first no setting is in force. Runs of one
-    /// entry are one step.
-    steps: Arc<[(Ts, Opt)]>,
+    /// The settings in force from the last one that kept no history of the AK (or from the first)
+    /// up to the current one: from when each, and how long after it is replaced it keeps a write
+    /// (`osis_commit::retention::keeps`; `FOREVER`: for good). Empty: no history.
+    run: Arc<[(Ts, u64)]>,
     /// Fixed retention: `ROLE_KEEP` after replaced (role-class, `addenda.0`).
     role: bool,
 }
@@ -52,137 +48,108 @@ fn timeline(core: &crate::engine::State, tid: &Tid, ak: &Ak) -> Kept {
     steps_of(&all, |s| s.entry(ak))
 }
 
-/// The timeline of the entries `entry` picks from each of `all`, in order.
+/// The run of the entries `entry` picks from each of `all`, in order.
 fn steps_of(all: &crate::apply::validity::Settings, entry: impl Fn(&osis_schema::core_types::RetentionSetting) -> Option<&osis_schema::core_types::RetentionEntry>) -> Kept {
-    let mut steps: Vec<(Ts, Opt)> = Vec::new();
+    let mut run: Vec<(Ts, u64)> = Vec::new();
     for (p, s) in all.iter() {
-        let o = Opt::of(entry(s));
-        if steps.last().is_none_or(|l| l.1 != o) {
-            steps.push((p.ts, o));
+        match osis_commit::retention::keeps(entry(s)) {
+            0 => run.clear(),
+            d if run.last().is_some_and(|l| l.1 == d) => {}
+            d => run.push((p.ts, d)),
         }
     }
-    Kept { steps: steps.into(), role: false }
+    Kept { run: run.into(), role: false }
 }
 
 /// Whether delta `a` of `h` is permanent (spec/history.md §8): durable, no expiry, an aspect with
-/// no fixed retention, and a body of it replaced now would never leave history. It leaves by
+/// no fixed retention, and never leaving history whenever it is replaced. It leaves by
 /// purge request, and leaves its header behind for good.
 pub(crate) fn permanent(core: &Core, h: &osis_commit::Header, a: &osis_commit::AspectEntry) -> bool {
     h.ephemeral.is_none() && h.expires.is_none() && !a.purge_on_replace && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && of(core, &a.tid, &a.ak).forever(h.ts)
 }
 
-/// Until when valid replaced setting `c` of `tid`, held or dropped as covered (its entries kept,
-/// `Dropped::setting`), is kept for the timeline (wall ms; 0: neither, or not replaced;
-/// spec/history.md §3 Settings kept): for good while an older valid setting is held as a body
-/// (`validity::setting_body_held`), so settings go oldest first and the timeline never has a gap; else
-/// while a body replaced at the end of its interval would be in history under some AK's timeline
-/// (each AK a held setting names, and the default for every other). Whether a held body was replaced in the interval never matters, so a body arriving later,
-/// replaced there, finds the setting it is judged by wherever settings are held alike. O(settings
-/// x named AKs).
-pub(crate) fn setting_kept_until(core: &crate::engine::State, tid: &Tid, c: &CommitId) -> u64 {
+/// Whether valid replaced setting `c` of `tid`, held or dropped as covered (its entries kept,
+/// `Dropped::setting`), is kept for the timeline (spec/history.md §3 Settings kept): while an
+/// older valid setting is held as a body (`validity::setting_body_held`), so settings go oldest
+/// first and the timeline never has a gap, and while it is in the run of some AK (each AK a held
+/// setting names, and the default for every other), as a delta written under it may still be in
+/// history. O(settings x named AKs).
+pub(crate) fn setting_kept(core: &crate::engine::State, tid: &Tid, c: &CommitId) -> bool {
     let all = crate::apply::validity::settings(core, tid);
-    let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return 0 };
-    let Some(next) = all.get(j + 1).map(|n| n.0.ts) else { return 0 };
+    let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return false };
+    let Some(next) = all.get(j + 1).map(|n| n.0.ts) else { return false };
     if all.iter().take(j).any(|(p, _)| crate::apply::validity::setting_body_held(core, tid, &p.commit)) {
-        return NEVER;
+        return true;
     }
     let named: std::collections::BTreeSet<Ak> = all.iter().flat_map(|(_, s)| s.rules.keys().cloned()).filter(|ak| osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()).collect();
-    let mut until = 0;
-    for ak in &named {
-        until = until.max(of(core, tid, ak).end_kept(next));
-    }
+    let within = |k: &Kept| k.since().is_some_and(|s| s < next);
     // AKs no held setting names: under the default, whatever they are
-    until.max(steps_of(&all, |s| s.default.as_ref()).end_kept(next))
+    named.iter().any(|ak| within(&of(core, tid, ak))) || within(&steps_of(&all, |s| s.default.as_ref()))
 }
 
 impl Kept {
-    /// When a body replaced just before `end` leaves history: the latest any
-    /// body replaced in an interval ending at `end` does (`leaves_at` is monotone in replaced-at).
-    fn end_kept(&self, end: Ts) -> u64 {
-        let Some(r) = end.to_u64().checked_sub(1).and_then(Ts::from_u64) else { return 0 };
-        self.leaves_at(Some(r))
+    /// Since when every setting in force keeps history: a delta stamped before is in none.
+    /// `None`: the current setting keeps none, or has none.
+    pub(crate) fn since(&self) -> Option<Ts> {
+        self.run.first().map(|s| s.0)
     }
 
-    /// The wall ms before which a body replaced at `replaced`, not under purge on replace, is in
-    /// history (0: never in it, as when replaced under no setting or no history); `None`: not replaced, so in no history (a live body is in the state).
-    /// It leaves at the first moment from its replacement at which the setting in force does not
-    /// keep it, so a later setting keeps nothing that left. Monotone in `replaced`: bodies leave
-    /// in replaced order.
-    pub(crate) fn leaves_at(&self, replaced: Option<Ts>) -> u64 {
-        let Some(r) = replaced else { return 0 };
-        let rw = r.wall_ms().0;
+    /// Whether a delta written at `written` may be in history.
+    pub(crate) fn may_hold(&self, written: Ts) -> bool {
+        self.since().is_some_and(|s| s <= written)
+    }
+
+    /// The wall ms before which a delta written at `written` and replaced at `replaced` (`None`:
+    /// live; a fire: its own `ts`) is in history; 0: not in it. A role body: until when it is
+    /// kept.
+    pub(crate) fn leaves(&self, written: Ts, replaced: Option<Ts>) -> u64 {
         if self.role {
-            return rw.saturating_add(ROLE_KEEP_MS);
+            return replaced.unwrap_or(written).wall_ms().0.saturating_add(ROLE_KEEP_MS);
         }
-        let k = self.steps.partition_point(|(t, _)| *t <= r);
-        if k == 0 {
-            return 0;
+        match replaced {
+            _ if !self.may_hold(written) => 0,
+            None => NEVER,
+            Some(r) => self.out_at(r),
         }
-        for (j, &(from, o)) in self.steps.iter().enumerate().skip(k - 1) {
-            let first = j + 1 == k;
-            let start = if first { r } else { from };
-            let d = match o {
-                Opt::Keep { after, until } => rw.saturating_add(after).max(until),
-                _ => 0,
-            };
-            if d <= start.wall_ms().0 {
-                return if first { 0 } else { start.wall_ms().0 };
-            }
-            match self.steps.get(j + 1) {
-                None => return d,
-                Some((e, _)) if Ts::make(Time(d), 0).is_some_and(|t| t < *e) => return d,
-                Some(_) => {}
-            }
-        }
-        0
     }
 
-    /// Until when a live body of the aspect written at `ts` `written` is kept (spec/history.md
-    /// §3 Kept while live; 0: not kept, so a cover drops it at once): while a body of it replaced
-    /// now would be, by the setting in force now. A role-class body: `ROLE_KEEP` from `written`
-    /// (the keys' own keeps are `retention::role_keeps`).
-    pub(crate) fn live_until(&self, written: Ts) -> u64 {
+    /// When a delta of the run replaced at `r` leaves: the first moment from `r` at which the
+    /// setting in force keeps it no more, so a later setting keeps nothing that left. Monotone:
+    /// deltas leave in replaced order.
+    pub(super) fn out_at(&self, r: Ts) -> u64 {
         if self.role {
-            return written.wall_ms().0.saturating_add(ROLE_KEEP_MS);
+            return r.wall_ms().0.saturating_add(ROLE_KEEP_MS);
         }
-        match self.steps.last().map(|s| s.1) {
-            Some(Opt::Keep { after, .. }) if after > 0 => NEVER,
-            Some(Opt::Keep { until, .. }) => until,
-            _ => 0,
+        let k = self.run.partition_point(|(t, _)| *t <= r).saturating_sub(1);
+        for (j, &(from, d)) in self.run.iter().enumerate().skip(k) {
+            let until = r.wall_ms().0.saturating_add(d);
+            // a shorter setting, past its time as it comes
+            let start = from.max(r).wall_ms().0;
+            let next = self.run.get(j + 1).map(|s| s.0);
+            if d < FOREVER && next.is_none_or(|e| Ts::make(Time(until.max(start)), 0).is_some_and(|t| t < e)) {
+                return until.max(start);
+            }
+        }
+        match self.run.is_empty() {
+            true => 0,
+            false => NEVER,
         }
     }
 
-    /// Whether when a body leaves depends on when it was replaced (only then is it dated,
-    /// `bounds::part_replaced_at`): role bodies, or some setting of the timeline keeps history.
+    /// Whether when a body was replaced decides anything of it (only then is it dated,
+    /// `bounds::part_replaced_at`).
     pub(crate) fn dated(&self) -> bool {
         self.role || self.keeps()
     }
 
-    /// Whether some setting of the timeline keeps history (`dated`, but for role bodies' fixed keep).
+    /// Whether the aspect has history.
     pub(crate) fn keeps(&self) -> bool {
-        self.steps.iter().any(|s| matches!(s.1, Opt::Keep { .. }))
+        !self.run.is_empty()
     }
 
-    /// Whether a body written at `ts` `written` is in history at wall ms `now` whenever it was
-    /// replaced by then (it is replaced no earlier than written; bodies leave in replaced
-    /// order, so replaced at `written` it leaves first). Judged without dating it.
-    pub(crate) fn kept_whenever_replaced(&self, written: Ts, now: u64) -> bool {
-        self.leaves_at(Some(written)) > now
-    }
-
-    /// Whether a body written at `ts` `written`, replaced at any time, would never leave
-    /// history.
+    /// Whether a delta written at `written` never leaves history, whenever it is replaced.
     pub(crate) fn forever(&self, written: Ts) -> bool {
-        self.leaves_at(Some(written)) >= FOREVER
-    }
-
-    /// `leaves_at` of a body written at `ts` `written` replaced at any time, where that is one
-    /// bound whenever it was replaced: kept for good (`forever`; a role body's setting keeps none).
-    pub(crate) fn forever_bound(&self, written: Ts) -> Option<u64> {
-        match self.steps.last().map(|s| s.1) {
-            Some(Opt::Keep { until, .. }) if self.forever(written) => Some(until),
-            _ => None,
-        }
+        self.leaves(written, Some(written)) >= FOREVER
     }
 }
 
@@ -194,57 +161,38 @@ mod tests {
         Ts::make(Time(w), l).unwrap()
     }
 
-    fn kept(steps: &[(Ts, Opt)]) -> Kept {
-        Kept { steps: steps.into(), role: false }
+    fn kept(run: &[(Ts, u64)]) -> Kept {
+        Kept { run: run.into(), role: false }
     }
 
     const DAY: u64 = 86_400_000;
 
-    #[test]
-    fn role_bodies_keep_role_keep() {
-        let role = Kept { role: true, ..Kept::default() };
-        assert!(role.dated() && !role.keeps());
-        assert_eq!(role.leaves_at(Some(ts(20, 0))), 20 + ROLE_KEEP_MS);
-        assert_eq!(role.leaves_at(None), 0);
-        assert_eq!(role.live_until(ts(20, 0)), 20 + ROLE_KEEP_MS);
-    }
-
-    // spec/history.md §3 In history: one setting keeps a body replaced at r while t < max(r + D, T)
+    // spec/history.md §3 Accessible history: live, for good; replaced at r, until r + D; never one
+    // written before the run
     #[test]
     fn one_setting() {
-        let z = Ts::ZERO;
-        let k = kept(&[(ts(1, 0), Opt::Keep { until: 100, after: 50 })]);
-        assert_eq!(k.leaves_at(None), 0);
-        assert_eq!(k.live_until(z), NEVER);
-        assert_eq!(k.leaves_at(Some(ts(20, 0))), 100);
-        assert_eq!(k.leaves_at(Some(ts(70, 0))), 120);
-        // replaced before any setting: no setting was in force, so never in history
-        assert_eq!(k.leaves_at(Some(ts(0, 5))), 0);
+        let k = kept(&[(ts(10, 0), 50)]);
+        assert_eq!(k.leaves(ts(20, 0), None), NEVER);
+        assert_eq!(k.leaves(ts(20, 0), Some(ts(70, 0))), 120);
+        assert_eq!((k.leaves(ts(5, 0), None), k.leaves(ts(5, 0), Some(ts(70, 0)))), (0, 0));
+        assert_eq!(kept(&[]).leaves(ts(20, 0), None), 0);
+        let role = Kept { role: true, ..Kept::default() };
+        assert_eq!((role.leaves(ts(5, 0), None), role.leaves(ts(5, 0), Some(ts(70, 0)))), (5 + ROLE_KEEP_MS, 70 + ROLE_KEEP_MS));
     }
 
-    // spec/history.md §3 In history: leaving history is final. Replaced on day 1 under two days of
-    // history, set to forever on day 4: out on day 3, whatever is set later; set to forever on day
-    // 2 (heard when it may be), kept for good. Shrinking acts at once.
+    // spec/history.md §3: leaving is final; a setting that shortens acts at once; deltas leave in
+    // replaced order
     #[test]
     fn leaving_is_final() {
-        let two = Opt::Keep { after: 2 * DAY, until: 0 };
-        let forever = Opt::Keep { after: 0, until: FOREVER };
-        let r = Some(ts(DAY, 0));
-        let grown_late = kept(&[(ts(0, 0), two), (ts(4 * DAY, 0), forever)]);
-        assert_eq!(grown_late.leaves_at(r), 3 * DAY);
-        let grown_in_time = kept(&[(ts(0, 0), two), (ts(2 * DAY, 0), forever)]);
-        assert_eq!(grown_in_time.leaves_at(r), FOREVER);
-        let shrunk = kept(&[(ts(0, 0), forever), (ts(2 * DAY, 0), Opt::None)]);
-        assert_eq!(shrunk.leaves_at(r), 2 * DAY);
-        let shrunk_to_window = kept(&[(ts(0, 0), forever), (ts(2 * DAY, 0), Opt::Keep { after: DAY / 2, until: 0 })]);
-        assert_eq!(shrunk_to_window.leaves_at(r), 2 * DAY, "past its window by then: out at once");
-        assert_eq!(shrunk_to_window.leaves_at(Some(ts(2 * DAY - 1, 0))), 2 * DAY + DAY / 2 - 1);
-        // bodies leave in replaced order
-        let mut last = 0;
-        for d in 0..6 * DAY / 1000 {
-            let l = grown_late.leaves_at(Some(ts(d * 1000, 0)));
-            assert!(l >= last || l == 0);
-            last = last.max(l);
-        }
+        let r = ts(DAY, 0);
+        let grown_late = kept(&[(ts(0, 0), 2 * DAY), (ts(4 * DAY, 0), FOREVER)]);
+        assert_eq!(grown_late.out_at(r), 3 * DAY);
+        let grown_in_time = kept(&[(ts(0, 0), 2 * DAY), (ts(2 * DAY, 0), FOREVER)]);
+        assert_eq!(grown_in_time.out_at(r), NEVER);
+        let shorter = kept(&[(ts(0, 0), FOREVER), (ts(2 * DAY, 0), DAY / 2)]);
+        assert_eq!(shorter.out_at(r), 2 * DAY, "past its time as the setting comes");
+        assert_eq!(shorter.out_at(ts(2 * DAY - 1, 0)), 2 * DAY + DAY / 2 - 1);
+        let out: Vec<u64> = (0..6 * 24).map(|h| grown_late.out_at(ts(h * DAY / 24, 0))).collect();
+        assert!(out.is_sorted());
     }
 }

@@ -82,7 +82,7 @@ pub fn typed_any(db: &Osis, aks: &[&str]) {
 
 /// Kept a day after replaced: what an undo writing back a replaced value needs (spec/history.md
 /// §14 Undo).
-pub const DAY: osis::History = osis::History::Keep { until: osis::Time(0), after_replaced: std::time::Duration::from_secs(86_400) };
+pub const DAY: osis::History = osis::History::AfterReplaced(std::time::Duration::from_secs(86_400));
 
 /// A thing's setting keeping each of `entries`' history (spec/history.md §3 The setting).
 pub fn setting(entries: &[(&str, osis::History)]) -> osis::core::RetentionSetting {

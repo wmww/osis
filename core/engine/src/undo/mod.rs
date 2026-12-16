@@ -1,13 +1,11 @@
-//! Revert, an undo commit (spec/history.md §14), of a durable or an ephemeral
-//! commit alike: stacks, scopes and redo live in the `osis` crate (`held_commits`). An undo
-//! commit's deltas come from osis-crdt's `undo` against the current state and the state before
-//! the undone commit as accessible history gives it (`kept_before`): never from a body held but not
-//! kept, so whether an undo works and what it writes is alike at every node holding the same
-//! commits. It reverts every part of the commit or none: a part it inverts that is not in kept
-//! history by its thing's setting (`bounds::setting_keeps`, held or not) or whose body is not
-//! held (purged, not fetched yet) is `NotKept`, as is an inverse writing back replaced content
-//! (`osis_crdt::restores`, by the writes' kinds) where a part it may have replaced is not kept
-//! (`replaced_kept`). Both read only the parts that matter to the undone delta (`touch`).
+//! Revert, an undo commit (spec/history.md §14), of a durable or an ephemeral commit alike:
+//! stacks, scopes and redo live in the `osis` crate (`held_commits`). An undo commit's deltas
+//! come from osis-crdt's `undo` against the current state and the state before the undone commit
+//! as accessible history gives it (`kept_before`): never from a body held but out of history, so
+//! whether an undo works and what it writes is alike at every node holding the same commits. It
+//! reverts every part of the commit or none: `NotKept` where a part is not in history
+//! (`bounds::in_history`) or not held, and where it replaced what history does not tell
+//! (`history_tells`), so an undo never empties what it cannot restore.
 
 pub(crate) mod touch;
 
@@ -33,13 +31,6 @@ pub enum Reverted {
     NotKept,
 }
 
-/// Whether part `a`'s history would be kept at wall ms `now` had a write stamped by `h`
-/// replaced it: its thing's setting timeline counted from `h`'s `ts` (spec/history.md §3). By the
-/// setting alone, never by what is held.
-fn keeps_now(core: &Core, h: &Header, a: &osis_commit::AspectEntry, now: u64) -> bool {
-    crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts)) > now
-}
-
 /// The valid parts of `(tid, ak)` ordered before `at` whose headers are held, oldest first, each
 /// as `(ts, commit, part index)`.
 fn parts_before(core: &Core, tid: &Tid, ak: &Ak, at: (Ts, CommitId)) -> Vec<(Ts, CommitId, usize)> {
@@ -47,14 +38,9 @@ fn parts_before(core: &Core, tid: &Tid, ak: &Ak, at: (Ts, CommitId)) -> Vec<(Ts,
     ids.filter_map(|(ts, c)| core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak).filter(|ci| m.valid_at(*ci))).map(|ci| (*ts, *c, ci))).collect()
 }
 
-/// Whether part `ci` of `c` on `(tid, ak)` is in accessible history at wall ms `now`: held, and in
-/// the aspect's read (a write of its own live, `delta_live`) or kept by its history until its
-/// bound (`body_history_keep`), so listed (notes/listeners.md).
-fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
-    if !tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) {
-        return Ok(false);
-    }
-    crate::engine::listing::in_accessible_history(tx, c, tid, ak, now)
+/// Whether part `ci` of `c` is held and in accessible history at wall ms `now`.
+fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, now: u64) -> Result<bool> {
+    Ok(tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) && crate::retention::bounds::in_history(tx, c, ci, now)?)
 }
 
 /// Strips what an undo must not write back from a state before (`undo_writes`).
@@ -81,7 +67,7 @@ impl Before {
         }
         let ci = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak).filter(|ci| m.valid_at(*ci)));
         let Some(ci) = ci.filter(|_| (ts, c) < self.at && self.seen.insert(c)) else { return Ok(true) };
-        if kept(tx, &c, ci, tid, ak, now)? {
+        if kept(tx, &c, ci, now)? {
             let delta = tx.core.ix.commits.get(&c).is_some_and(|m| !m.view.kind.is_compaction());
             let at = match read.filter(|x| x.found_by_dot()) {
                 Some(x) if crate::apply::stored_page_index(tx, &c, ci)?.is_some() => Some(x),
@@ -198,7 +184,7 @@ fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Stri
     let now = tx.now().0;
     let mut f = Fragment::default();
     for (_, c, ci) in parts_before(tx.core, tid, ak, at) {
-        if kept(tx, &c, ci, tid, ak, now)?
+        if kept(tx, &c, ci, now)?
             && let Some(d) = crate::apply::held_part(tx, &c, ci)?
         {
             f.join(d.into_fragment());
@@ -208,59 +194,39 @@ fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Stri
     Ok(f)
 }
 
-/// Whether every part the restoring part `a` of commit `h` (ID `id`) may have replaced is kept
-/// at wall ms `now`, judged by each part's own retention and age (spec/history.md §14), never by
-/// the undone part's own. A write does not record what it overwrote, so the valid parts of the
-/// aspect ordered before it count, newest first. A part is excused only by a kept part that
-/// supersedes it: a delta resetting the aspect whole stamped after it (`snapshot::replaces`; the walk
-/// stops there), or a snapshot whose tables reach it (`retention::reaches`: what of it was still
-/// live is in that snapshot). A snapshot part is excused only by a later reset: tables name
-/// only commits with writes of their own, and a node may hold a snapshot without the parts that
-/// wrote it. Any other part counts unless it is `kept` or, held or dropped, its retention would
-/// keep it now had this write replaced it (then, not kept, it was replaced earlier). A part not
-/// fetched yet counts (notes/listeners.md), and so does a commit forgotten here
-/// (`Indexes::forgotten`: memory, or durable once covered) unless a reset
-/// stamped after it is kept: its header is gone, so no snapshot can be shown to reach it. By headers and accessible history
-/// alone, never by a body held but not kept.
-fn replaced_kept(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, now: u64) -> Result<bool> {
-    let k = (a.tid, a.ak.clone());
-    // where this write's retention would keep what it replaced, a part not kept was replaced
-    // earlier, so only a part not fetched yet, forgotten or purged on replace counts: none, and
-    // nothing is walked
-    if keeps_now(tx.core, h, a, now) && tx.core.ix.forgotten.get(&k).is_none() && !tx.core.ix.on_replace.contains_key(&k) {
-        touch::ensure(tx, &a.tid, &a.ak)?;
-        if !touch::missing_before(tx.core, &a.tid, &a.ak, (h.ts, *id)) {
-            return Ok(true);
-        }
+/// Whether accessible history tells what `undone`, the part on `a` of commit `h` (ID `id`),
+/// replaced, `pre` the state before it as history gives it (spec/history.md §14 What an undo
+/// needs). By stamps, settings and history alone:
+/// - what was replaced at `h`'s `ts` is in history still, and none of it is still to be fetched;
+/// - where the aspect has had history since before the thing was made, every delta before it was
+///   in history; else what it replaced must have been written in history
+///   (`osis_crdt::tells_before`);
+/// - no delta purged on replace lies between that and it.
+fn history_tells(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, undone: &Undone<'_>, pre: &Fragment, now: u64) -> Result<bool> {
+    if !osis_crdt::restores(undone) {
+        return Ok(true);
     }
-    // the `ts` of the newest kept reset met: older parts are covered by it
-    let mut floor: Option<Ts> = None;
-    // the kept snapshots met
-    let mut snaps: Vec<CommitId> = Vec::new();
-    for (ts, c, ci) in parts_before(tx.core, &a.tid, &a.ak, (h.ts, *id)).into_iter().rev() {
-        if floor.is_some_and(|f| ts < f) {
-            break;
-        }
-        if kept(tx, &c, ci, &a.tid, &a.ak, now)? {
-            if tx.core.ix.commits.get(&c).is_some_and(|m| m.view.kind.is_compaction()) {
-                snaps.push(c);
-            } else if floor.is_none() && crate::apply::held_root(tx, &c, ci)?.is_some_and(|f| crate::retention::snapshot::replaces(&f)) {
-                floor = Some(ts);
-            }
-            continue;
-        }
-        let Some(m) = tx.core.ix.commits.get(&c) else { return Ok(false) };
-        let Some(p) = m.header.aspects.get(ci) else { return Ok(false) };
-        let held = tx.core.held_snapshots(&k);
-        if held.filter(|x| snaps.contains(&x.1)).any(|x| crate::retention::reaches((&x.2, &x.3), &m.header, &c, p.hi)) {
-            continue;
-        }
-        if m.missing(ci) || tx.core.ix.on_replace.contains(&k, &(ts, c)) || !keeps_now(tx.core, h, p, now) {
-            return Ok(false);
-        }
+    let (k, at) = ((a.tid, a.ak.clone()), (h.ts, *id));
+    let history = crate::retention::history::of(tx.core, &a.tid, &a.ak);
+    let Some(since) = history.since().filter(|_| history.leaves(h.ts, Some(h.ts)) > now) else { return Ok(false) };
+    touch::ensure(tx, &a.tid, &a.ak)?;
+    if touch::missing_before(tx.core, &a.tid, &a.ak, since, at) {
+        return Ok(false);
     }
-    let forgotten = tx.core.ix.forgotten.get(&k);
-    Ok(forgotten.is_none_or(|t| floor.is_some_and(|f| *t < f)))
+    let ix = &tx.core.ix;
+    let made = ix.by_aspect.get(&(a.tid, CREATED.name())).and_then(|s| s.iter().next().map(|x| x.0));
+    if made.is_none_or(|t| t < since) && !osis_crdt::tells_before(undone, pre) {
+        return Ok(false);
+    }
+    // a register's write, as a reset, leaves nothing older standing
+    let reset = match pre {
+        Fragment::Register(_) => pre.written(),
+        _ => pre.reset(),
+    }
+    .map(|s| s.ts);
+    let hidden = |ts: Ts| ts < h.ts && reset.is_none_or(|r| ts > r);
+    let marked = ix.on_replace.get(&k).into_iter().flatten().any(|(ts, c)| hidden(*ts) && ix.commits.get(c).is_some_and(|m| m.aspect(&a.tid, &a.ak).is_some_and(|ai| m.valid_at(ai))));
+    Ok(!marked && !ix.forgotten.get(&k).is_some_and(|ts| hidden(*ts)))
 }
 
 /// The expiry of the write dotted `d` in `(tid, ak)` an undo copies back (`undo_expiring`): its
@@ -340,8 +306,8 @@ pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Opti
 /// when it writes nothing (everything it wrote was superseded since). It expires with the writes
 /// it copies back, refused while those expire differently (`copy_expiry`); an ephemeral one
 /// copying back an expiring value is under the open's expiring session (spec/crdt.md §2.1).
-/// `NotKept` when a part is not in accessible history or its inverse writes back replaced content not
-/// kept (`undone_parts`).
+/// `NotKept` when a part is not in accessible history (`undone_parts`) or replaced what history does
+/// not tell (`history_tells`).
 fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<Resolved>, [u8; osis_crdt::SESSION_NONCE_LEN])>> {
     let m = tx.core.ix.commits.get(&target).cloned().ok_or(Error::UnknownCommit(target))?;
     let h = m.header.clone();
@@ -363,6 +329,10 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
             f.remove_gone(&|d| copied_expiry(core, &tid, &ak, &held, d).is_some_and(|t| t <= wall));
         };
         let pre = kept_before(tx, &a.tid, &a.ak, (h.ts, target), &delta, &strip)?;
+        let undone = Undone { delta: &delta, source: &source, range: CounterRange { lo: a.lo, hi: a.hi } };
+        if !history_tells(tx, &h, &target, &a, &undone, &pre, wall)? {
+            return Err(Error::NotKept(target));
+        }
         #[cfg(debug_assertions)]
         let whole = if compared() { Some(osis_base::costs::paused(|| kept_all(tx, &a.tid, &a.ak, (h.ts, target), &strip))?) } else { None };
         parts.push(Undoing { a, delta, source, pre, carried, #[cfg(debug_assertions)] whole });
@@ -391,10 +361,8 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
 /// on a thing the commit mints, its creation record included: the undo writes nothing on those
 /// (spec/history.md §14), so the thing leaves the closure once the strong to it is reverted. Every
 /// other part is reverted, or there is no undo (`NotKept`): it is not
-/// received yet; or it is not in accessible history by its thing's setting at the undo's `ts`
-/// (spec/history.md §14: `bounds::setting_keeps`, whatever is held, so an undo is the same on
-/// every node whatever compaction did) or its body is gone (purged, expired); or it writes back
-/// replaced content (`osis_crdt::restores`) not kept (`replaced_kept`).
+/// received yet; or it is not in accessible history at the undo's `ts` (`bounds::in_history`) or
+/// its body is gone (purged, expired).
 fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Inverted>> {
     let m = tx.core.ix.commits.get(target).cloned().ok_or(Error::UnknownCommit(*target))?;
     let h = m.header.clone();
@@ -416,15 +384,11 @@ fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Invert
         if m.missing(ai) {
             return Err(Error::NotKept(*target));
         }
-        if m.body_gone(ai) || !crate::retention::bounds::setting_keeps(tx, target, ai, now)? {
+        if m.body_gone(ai) || !crate::retention::bounds::in_history(tx, target, ai, now)? {
             return Err(Error::NotKept(*target));
         }
         let Some(Decoded::Delta(d)) = crate::apply::held_part(tx, target, ai)? else { return Err(Error::Corrupt("content part held without its delta")) };
         let source = h.form.own_source(h.author, *target);
-        let undone = Undone { delta: &d.fragment, source: &source, range: CounterRange { lo: a.lo, hi: a.hi } };
-        if osis_crdt::restores(&undone) && !replaced_kept(tx, &h, target, a, now)? {
-            return Err(Error::NotKept(*target));
-        }
         parts.push((a.clone(), d.fragment, source));
     }
     Ok(parts)
@@ -620,7 +584,7 @@ mod tests {
         let mut m = Mutation::new();
         let n = m.create(lp.peers[0].engine.held_record(a).unwrap());
         m.set(n, &x, &Value::Int(1)).unwrap();
-        m.set(n, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Keep { until: None, after: Some(86_400_000) })).unwrap();
+        m.set(n, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::AfterReplaced(86_400_000))).unwrap();
         let made = lp.peers[0].commit(m).unwrap().unwrap();
         let first = set(&mut lp, 0, 1);
         lp.sync_all().unwrap();
@@ -678,7 +642,7 @@ mod tests {
         static TS: osis_schema::StaticSchema = osis_schema::StaticSchema::new("t.osis", "revision 1; purge_by(author, admin) aspect k:t.0: text;\n");
         let key: osis_schema::Aspect<Value> = osis_schema::Aspect::new("k:t.0", &TS);
         let x = Ak::new(if shape == "map" { "x:m.0" } else { "k:t.0" }).unwrap();
-        let history = if shape == "whole" { osis_schema::History::Keep { until: Some(4_000_000_000_000), after: None } } else { osis_schema::History::Keep { until: None, after: Some(86_400_000) } };
+        let history = if shape == "whole" { osis_schema::History::Forever } else { osis_schema::History::AfterReplaced(86_400_000) };
         let keep = osis_schema::PurgeBy::Writer;
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let a = lp.peers[0].engine.tid();
@@ -784,7 +748,7 @@ mod tests {
             let (t, _) = lp.peers[0].engine.create_with_admin(&me).unwrap();
             lp.hold(t);
             let mut m = Mutation::new();
-            m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Keep { until: Some(4_000_000_000_000), after: None })).unwrap();
+            m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Forever)).unwrap();
             lp.peers[0].commit(m).unwrap();
             let step = |lp: &mut LocalPeer, ops: Vec<PathOp>| {
                 lp.advance(10);
@@ -896,16 +860,17 @@ mod tests {
         lp.sync_all().unwrap();
         let [a, c] = [0, 1].map(|i| lp.peers[i].engine.tid());
         let keep = osis_schema::PurgeBy::Writer;
-        let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
-        lp.hold(t);
-        lp.peers[0].engine.grant(&t, &c, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         // history kept a day after replaced on `x:m.0` and `x:r.0`
-        let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+        let day = osis_schema::History::AfterReplaced(86_400_000);
         let mut setting = ct::RetentionSetting::of(Ak::new("x:m.0").unwrap(), day);
         setting.rules.insert(Ak::new("x:r.0").unwrap(), ct::RetentionEntry { history: Some(day), ..Default::default() });
+        // from the thing's making, so a first write undoes to nothing (spec/history.md §14)
         let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, a);
         m.set(t, &ct::RETENTION, &setting).unwrap();
         lp.peers[0].commit(m).unwrap();
+        lp.hold(t);
+        lp.peers[0].engine.grant(&t, &c, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         lp.sync_all().unwrap();
         lp.advance(10);
         (lp, t, Ak::new("x:m.0").unwrap(), keep)
@@ -918,65 +883,6 @@ mod tests {
         m.op(t, x, PathOp { path: Vec::new(), op: Op::Remove(Value::Str("k".into())) }).unwrap().purge_by(t, x, keep).unwrap();
         let rm = lp.peers[0].commit(m).unwrap().unwrap();
         lp.peers[0].engine.revert(&rm)
-    }
-
-    // A removes entry `k` of `x:n.0`, which no setting keeps yet, then a setting keeps it a
-    // millisecond (`two`'s rules plus `x:n.0`), and that passes: the parts the removal replaced
-    // are out of history, the removal live and kept, so only a kept part superseding them lets
-    // its undo restore (spec/history.md §14). The undo.
-    fn remove_k_then_keep(lp: &mut LocalPeer, t: osis_base::Tid, x: &Ak, keep: osis_schema::PurgeBy) -> crate::error::Result<Option<osis_base::CommitId>> {
-        lp.advance(10);
-        let mut m = Mutation::new();
-        m.op(t, x, PathOp { path: Vec::new(), op: Op::Remove(Value::Str("k".into())) }).unwrap().purge_by(t, x, keep).unwrap();
-        let rm = lp.peers[0].commit(m).unwrap().unwrap();
-        lp.advance(10);
-        let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
-        let mut setting = ct::RetentionSetting::of(Ak::new("x:m.0").unwrap(), day);
-        setting.rules.insert(Ak::new("x:r.0").unwrap(), ct::RetentionEntry { history: Some(day), ..Default::default() });
-        setting.rules.insert(Ak::new("x:n.0").unwrap(), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(1) }), ..Default::default() });
-        let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &setting).unwrap();
-        lp.peers[0].commit(m).unwrap();
-        lp.advance(10);
-        lp.peers[0].engine.revert(&rm)
-    }
-
-    // spec/history.md §14: a part out of history is excused by a snapshot reaching it only
-    // while the snapshot is in accessible history itself, alike whether or not the node holds the part.
-    // C puts `k` (after writing `j` in its own delta, when `live`) and snapshots; A, holding C's
-    // put or only the snapshot, removes `k`, and a setting comes after, so the put is out of
-    // history: the undo writes `k` back from the snapshot while `j` keeps it live (with the put's
-    // header held, only the snapshot's reach excuses it), and is `NotKept` once the removal
-    // replaced all of the snapshot.
-    #[test]
-    fn unkept_snapshot_without_its_writers() {
-        for (live, headers) in [(true, true), (true, false), (false, true), (false, false)] {
-            let (mut lp, t, _, keep) = two();
-            let x = Ak::new("x:n.0").unwrap();
-            if live {
-                let mut m = Mutation::new();
-                m.set(t, &x, &map_of(&[("j", 1)])).unwrap();
-                lp.peers[1].commit(m).unwrap().unwrap();
-                lp.advance(10);
-            }
-            let mut m = Mutation::new();
-            m.op(t, &x, PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str("k".into()))], op: Op::Put(Value::Int(2)) }).unwrap();
-            let d = lp.peers[1].commit(m).unwrap().unwrap();
-            lp.advance(10);
-            lp.peers[1].engine.snapshot(&t, &x).unwrap().unwrap();
-            for pk in lp.packages_for(1, 0).unwrap() {
-                if headers || pk.id != d {
-                    lp.deliver(0, &pk).unwrap();
-                }
-            }
-            let r = remove_k_then_keep(&mut lp, t, &x, keep);
-            if live {
-                r.unwrap().unwrap();
-                assert_eq!(lp.peers[0].engine.get(&t, &x).unwrap(), Some(map_of(&[("j", 1), ("k", 2)])), "headers {headers}");
-            } else {
-                assert!(matches!(r, Err(Error::NotKept(_))), "headers {headers}");
-            }
-        }
     }
 
     // spec/crdt.md §4.6 (exactly the writes of invalid deltas are removed), spec/history.md §12
@@ -995,7 +901,7 @@ mod tests {
         let r = lp.peers[1].engine.tid();
         lp.peers[0].engine.grant(&t, &r, &ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         let x = Ak::new("x:m.0").unwrap();
-        let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+        let day = osis_schema::History::AfterReplaced(86_400_000);
         let mut m = Mutation::new();
         m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), day)).unwrap();
         lp.peers[0].commit(m).unwrap();
@@ -1042,18 +948,21 @@ mod tests {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let [a, b] = [0, 1].map(|i| lp.peers[i].engine.tid());
-        let ts: Vec<_> = (0..n).map(|_| lp.peers[0].engine.create_with_admin(&a).unwrap().0).collect();
-        for t in &ts {
-            lp.hold(*t);
-        }
-        // history kept a day after replaced on every aspect: only kept writes are undone
-        let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+        // history kept a day after replaced on every aspect, from the thing's making
+        let day = osis_schema::History::AfterReplaced(86_400_000);
         let setting = ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(day), ..Default::default() }), ..Default::default() };
+        let ts: Vec<_> = (0..n)
+            .map(|_| {
+                let mut m = Mutation::new();
+                let t = lp.peers[0].engine.new_thing(&mut m, a);
+                m.set(t, &ct::RETENTION, &setting).unwrap();
+                lp.peers[0].commit(m).unwrap();
+                lp.hold(t);
+                t
+            })
+            .collect();
         for t in &ts {
             lp.peers[0].engine.grant(t, &b, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-            let mut m = Mutation::new();
-            m.set(*t, &ct::RETENTION, &setting).unwrap();
-            lp.peers[0].commit(m).unwrap();
         }
         lp.sync_all().unwrap();
         lp.advance(10);
@@ -1081,40 +990,6 @@ mod tests {
         let a = &mut lp.peers[0].engine;
         a.revert(&t).unwrap().unwrap();
         assert_eq!((a.get(&p, &x).unwrap(), a.get(&q, &y).unwrap()), (None, None));
-    }
-
-    // spec/history.md §14, spec/crdt.md §8: a snapshot holds an expiring delta's writes
-    // gone, so reaching it excuses nothing. A writes `j`; C puts `k` (expiring or not) and
-    // snapshots the map (kept: `j` lives in it); A removes `k`, and a setting comes after, so
-    // C's put is out of history: the undo writes `k` back from the snapshot only where `k` does
-    // not expire.
-    #[test]
-    fn snapshot_excuses_no_expiring_part() {
-        for expiring in [false, true] {
-            let (mut lp, t, _, keep) = two();
-            let x = Ak::new("x:n.0").unwrap();
-            let mut m = Mutation::new();
-            m.set(t, &x, &map_of(&[("j", 1)])).unwrap().purge_by(t, &x, keep).unwrap();
-            lp.peers[0].commit(m).unwrap().unwrap();
-            lp.sync(0, 1).unwrap();
-            lp.advance(10);
-            let mut m = Mutation::new();
-            m.op(t, &x, PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str("k".into()))], op: Op::Put(Value::Int(2)) }).unwrap();
-            if expiring {
-                m.expires(t, &x, Time(1_800_000_000_000)).unwrap();
-            }
-            lp.peers[1].commit(m).unwrap().unwrap();
-            lp.advance(10);
-            lp.peers[1].engine.snapshot(&t, &x).unwrap().unwrap();
-            lp.sync(1, 0).unwrap();
-            let r = remove_k_then_keep(&mut lp, t, &x, keep);
-            if expiring {
-                assert!(matches!(r, Err(Error::NotKept(_))));
-            } else {
-                r.unwrap().unwrap();
-                assert_eq!(lp.peers[0].engine.get(&t, &x).unwrap(), Some(map_of(&[("j", 1), ("k", 2)])));
-            }
-        }
     }
 }
 

@@ -60,17 +60,6 @@ pub struct Corrupt(pub &'static str);
 /// A row: key and value.
 pub type Row = (Vec<u8>, Vec<u8>);
 
-/// When a held write died (`None`: not dead) and the snapshots holding it winning, by (`ts`,
-/// commit) (`Held::held`).
-pub type HeldWrite = (Option<Ts>, Vec<(Ts, CommitId)>);
-
-/// Whether snapshot `o` (stamp, commit) comes after snapshot `s` in cover order: stamped later,
-/// or at the same stamp with a lower commit ID (of two covering each other only the lower
-/// covers, spec/sync-compaction.md §1).
-pub fn covers_after(o: (Ts, &CommitId), s: (Ts, &CommitId)) -> bool {
-    o.0 > s.0 || o.0 == s.0 && o.1 < s.1
-}
-
 /// An ordered byte-keyed store.
 pub trait Rows {
     type Err: From<Corrupt>;
@@ -670,10 +659,9 @@ impl Cell {
         self.deaths = lives.into_iter().map(|e| (e, self.death(e))).collect();
         new
     }
-    /// The holders it dates (spec/history.md §1): those it wins in, a snapshot only when no
-    /// snapshot after it in cover order holds it winning (that one keeps its history).
+    /// The holders it dates (spec/history.md §1): those it wins in.
     fn dated(&self) -> impl Iterator<Item = &Holder> {
-        self.holders.iter().filter(|h| h.wins && !(h.body.snap && self.holders.iter().any(|o| o.wins && o.body.snap && covers_after((o.body.ts, &o.body.c), (h.body.ts, &h.body.c)))))
+        self.holders.iter().filter(|h| h.wins)
     }
     fn add(&mut self, h: Holder) {
         self.holders.retain(|x| x.body.c != h.body.c);
@@ -1034,14 +1022,14 @@ impl<R: Rows> Held<R> {
     }
 
     /// When held write `w` died for a holder ending at `ends` (`None`: not held; `Some(None)`:
-    /// not dead), and the snapshots holding it winning, by (`ts`, commit).
-    pub fn held(&mut self, w: &Won, ends: End) -> Result<Option<HeldWrite>, R::Err> {
+    /// not dead).
+    pub fn held(&mut self, w: &Won, ends: End) -> Result<Option<Option<Ts>>, R::Err> {
         let pos = pos_of(&w.path);
         let cell = match item_of(&pos) {
             Some((bucket, ctr)) => self.bucket(bucket)?.get(ctr, w.kind, &w.stamp).cloned(),
             None => self.point(&pos, w.kind, &w.stamp)?.map(|x| x.1),
         };
-        Ok(cell.map(|c| (c.death(ends), c.holders.iter().filter(|h| h.wins && h.body.snap).map(|h| (h.body.ts, h.body.c)).collect())))
+        Ok(cell.map(|c| c.death(ends)))
     }
 
     /// The write of kind `kind` stamped `s` at point `pos`, with its end: looked for under each

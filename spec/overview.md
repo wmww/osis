@@ -74,7 +74,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Write**: the smallest unit of authorship, carrying a stamp (spec/crdt.md §1).
 
 ### Commits and history
-- **Accessible history**: what is in history or kept while live, with the parts live in the state (spec/history.md §3).
+- **Accessible history**, or **in history**: the valid deltas every setting since they were made keeps, the current value's among them; **out of history** once not, for good (spec/history.md §3).
 - **Author** of a commit: the thing it is signed as (spec/commits.md §1).
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1 Bodies and deaths).
 - **Carrier**: what keeps a pending commit stored: an entry or a stranded report (spec/commits.md §4 Pending storage).
@@ -82,7 +82,6 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Relay-only** commit: one of ephemeral signals, delivered and never held (spec/commits.md §2).
 - **Forget** a commit: drop it, header and ID included, where that changes no read (spec/history.md §12).
 - **Header lists**: a header's aspect list, purge list and lowerings' list, each inline or by link (spec/commits.md §1).
-- **In history**: a replaced body every setting in force since its replacement kept; **out of history** once not, for good (spec/history.md §3).
 - **Judged again**: every judgement is made again whenever an input it reads moves (spec/commits.md §4).
 - **Keep bound**: how long history keeps a body from being dropped as covered (spec/history.md §4).
 - **Lasting** commit: one whose header every unit holding its thing keeps for good (spec/history.md §8 Lasting).

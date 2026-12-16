@@ -20,14 +20,32 @@ Run with admin, author, reader and another writer, none keeping history, H's alt
 
 So the rule changes no read while the author's node is there, and keeps the proof, and the way back, at every node. The last row is a fault of its own, and happens with today's rules: once an honest writer compacted, the altered text stands in the author's name after H's removal too, at nodes holding the original.
 
-**Direction** (argued, not built). Both cases have one cause: a snapshot's copy of a write counts although the write's own commit, held here, says otherwise. If the copy had no effect wherever the commit is held, as a gone write's has none (spec/crdt.md §4.7):
+Both cases have one cause: a snapshot's copy of a write counts although the write's own commit, held here, says otherwise. If the copy had no effect wherever the commit is held, as a gone write's has none (spec/crdt.md §4.7):
 - an honest snapshot would carry the true content, and the last row of the table would read true;
 - reads would turn on whether the commit is held, as a late joiner holds only snapshots. That is the open choice of issues/forged-copy-undetected.md.
 
-**Candidate** (not modelled; try to break it): the altered copy matters differently with and without history, as vision shows who wrote something only where history is kept.
-- **No history**: H altering the value through a copy is no more than H editing it, which its role allows, and nobody is shown the author's name. A cover could count there without the payload rule, if nothing else leans on the copy being the author's.
-- **History kept**: the author's delta is in accessible history, so every node holds or fetches the signed commit and nothing may drop it. There the commit decides, and a copy contradicting it counts for nothing, judged alike at every node (notes/principles.md, History is verified or absent).
+## What a model says
+Every sequence of up to six acts (H's false snapshot, an honest one, dropping what is covered, history ended, H removed, the expiry passing) over one write, read at a node that compacts, one that never does and one that joins last; with history kept and without. Script: local branch `false-copies-model`.
 
-To test: whether every node tells the two cases apart alike (a setting heard late; a delta leaving history while the false copy stands); whether a snapshot a held signed commit contradicts can simply be invalid; whether that ends both loops.
+| rule | loops | reads differ between nodes |
+|---|---|---|
+| today | yes, both kinds | yes: an expired write's lasting copy reads at a node without its header alone |
+| **Candidate**: in history the held signed commit decides and a contradicting copy counts for nothing; without history the copy is H's edit and a cover is judged by the join alone | none | **yes, as a write leaves history** |
+| the join alone, always: no payload rule, and an expired write's lasting copy stays | none | none |
+| the latest snapshot that applied a write decides it, its silence too | none | none |
+
+The candidate's smallest counterexamples:
+- **Altered**: history kept, W writes `a`, H snapshots it as `b`, an honest snapshot carries `a`, node 1 drops H's as covered (its copy counts for nothing), a setting ends history. Node 1 reads `a`; node 2, which had not compacted, and a node joining now read `b`.
+- **Lasting**: the same with W's write expiring at T and H's copy lasting; past T the commit decides nothing, so node 2 and the newcomer read the value, node 1 nothing.
+
+So whether the commit decides may not change during a write's life, and history's does.
+
+**The join alone** is the smallest rule that held: the payload rule goes, and with it the loop, as the state holds one copy, so an honest cover carries it and covers every holder. Its price:
+- Without history every node but the author's drops the original under an altered copy, so removing H no longer heals the thing (the table above). With history every node holds the signed commits anyway.
+- An expired write's lasting copy stays as H's edit, where spec/crdt.md §4.7 takes it away at nodes holding the header. A node without the header reads it already.
+
+**Not chosen: it waits on when a replaced body may go at all** (notes/studies/removal-reach.md, a question for Tess). Under its Hold answer nothing is dropped under a write that can still be cancelled, and a snapshot carries only what is settled, which changes both what H's copy can do and when an original goes. Whether Hold ends the loops and the differing reads is not modelled: the script here has no receipts. Until then the payload rule stays.
+
+**Wrong whatever is chosen**: with history kept, a user today reads H's `b` as the value while the listing shows W's `a`, with nothing saying H changed it (the table above, argued; not run through the listing).
 
 Too narrow: leaving the copy out of the covered test alone loses `d` when H's snapshot, its only holder here, then drops; stopping after one cover still owes one at each other writer's cover arriving; letting a cover with another payload cover only at the node that wrote it has nodes judge one body differently, so one deletes at stores what another logs again (spec/sync-judgement.md §3).

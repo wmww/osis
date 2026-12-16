@@ -7,6 +7,7 @@ What each deletion promises users: notes/deletion.md. Deleting at other nodes: n
 A body leaves in one of four ways: covered and past what keeps it, expired, purged, or invalid (spec/history.md §1). Apart from those, a thing's bodies go whole with lost read access, with the thing itself, or, for ephemeral data, when superseded.
 - The setting only limits when a covered body may go. It never decides who may drop one, nor deletes promptly. Out of history, any held valid writer's snapshot drops a body, whoever may purge it.
 - A node reads the same before and after a covered or invalid drop.
+- **A delta is history by the settings and stamps alone** (`history.rs`): every setting since it was written keeps the aspect's history, and it is live or replaced less than that long ago. So nothing written before the last setting that kept none is history, and a snapshot never is.
 - **Replaced** means a write of the body is dead and the body joins into the state changing nothing. Deaths alone are not enough: a root reset is kept by canonical form though dead, and covers of it would chase each other.
 - Listing and dropping judge each part of a commit alone, by its own aspect. The blob is rewritten without a dropped part.
 - "Held" reads the stored blob: during a join a commit is indexed before it is stored.
@@ -54,23 +55,23 @@ A writer compacts once what a snapshot would free passes twice the snapshot's si
 - A failed weighing costs its aspect alone and is tried again once the estimate has doubled. A failed step would close every connection.
 
 ## When a body was replaced
-A body kept for D goes no earlier than D after the earliest valid write replacing it that the node holds. The date is a function of the held bodies (`bounds::held_date`), never of arrival.
-- A dead write dies at the stamp of the earliest held write that supersedes it and lasts at least as long: the write's own stamp, never that of the snapshot carrying it. A body dates at the latest death of the dead writes it alone holds.
-- **A valid covered drop moves no date of a body in history.** Only arrivals and the clock do.
+A body kept for D goes D after the earliest valid write replacing it that the node holds. The date is a function of the held bodies (`bounds::held_date`), never of arrival.
+- A dead write dies at the stamp of the earliest held write that supersedes it and lasts at least as long: the write's own stamp, never that of the snapshot carrying it. A delta dates at the latest death of its writes.
+- A cover drops a replacing delta no sooner than what it replaced left history, so no covered drop moves a date in history. A replacing delta purged on replace is the exception (issues/purge-history-expiry.md, Left open by History).
 - Rejected: dates recorded at arrival (replays and late flips then disagree), and dating by the superseder the state holds now (a register changing often would keep its old bodies for good).
-- Only aspects whose setting keeps history are dated.
+- Only deltas that may be in history, and role bodies, are dated.
 - Other nodes' copies are deleted `MAX_DRIFT` later, once every clock agrees.
 
 ### Rows
 Each replaced part on a dated aspect has a row, and the aspect's held writes are kept in pages (`osis_crdt::PagedRows`) from its first death, so a restart dates nothing. An early date drops a body still in history and a late one only keeps storage, but rows must be exact: debug builds compare them with rows built from nothing.
 
 ### Leaving history
-Bodies of an aspect leave in the order they were replaced, so each aspect keeps a cursor. The clock wakes the node at the first place past it, and a setting change walks only the places it moves (`leaving.rs`).
+Deltas of an aspect leave in the order they were replaced, so each aspect keeps a cursor, with since when its settings keep history. The clock wakes the node at the first place past it. A setting change walks the places it moves, and where it moves the since, the deltas written between, live ones too (`leaving.rs`).
 
 ## The setting
-A body is in history only while every setting in force since its replacement kept it. So leaving history is final, a late longer setting keeps only what was still in, and shrinking acts at once. Everything reads the setting through `history::of`.
+Everything reads the setting through `history::of`. Leaving history is final, a late longer setting keeps only what was still in, and shrinking acts at once.
 - **Purge on replace is in the write**, as its expiry is: its writer fills it from the setting it holds. So nothing depends on which settings a node holds or when it hears them. What a writer that never held the purging setting wrote is plain content without history.
-- **Old settings are kept** while a body could have been replaced in their time, oldest dropped first, so the timeline has no gap.
+- **Old settings are kept** while a delta written in their time could be in history, so as long as the aspect has history throughout, oldest dropped first, so the timeline has no gap.
 - Purge rights, purge on replace, `final` and the default expiry are the writer's defaults, not validity rules: a commit is valid with what it carries.
 - **Signals** are in no state, so nothing covers them. They count as replaced when written and go at their keep bound.
 
@@ -87,4 +88,4 @@ An expired or purged write has no effect on the read. It is removed from every h
 - A part that is pending loses its purged writes too, once its thing's record is held.
 
 ## Undo
-Every part an undo would restore or revert must be kept by the setting at the undo's time (`undo/`), so no node's compaction changes the answer. An untyped write with no history blocks undo there until a kept snapshot follows; lifting that needs writes to record what they overwrote.
+Every part an undo would revert must be in history, and what it would restore must be told by history (`undo::history_tells`), so no node's compaction changes the answer. A write does not record what it overwrote: the place it wrote has to have been written in history before it, or the thing to have had history since it was made. Otherwise the undo is refused: there may have been an older value, and emptying the place would lose it unseen.

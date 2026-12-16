@@ -39,6 +39,10 @@ pub(crate) type Place = (Ts, CommitId);
 /// An aspect's cursor (`Indexes::leave_from`): the last place out of history (`None`: none).
 pub(crate) type From = Option<Place>;
 
+/// What an aspect's cursor stands by: since when its settings keep history (`history::Kept::since`;
+/// a signal's or a role aspect's: zero, its fires and bodies all in order), and where it is.
+pub(crate) type Cursor = (Ts, From);
+
 /// History rows: per aspect, its replaced bodies' places; by body, when it was replaced.
 pub struct Leaving(());
 
@@ -56,19 +60,15 @@ pub struct LeaveFrom(());
 
 impl Fact for LeaveFrom {
     const PREFIX: &'static [u8] = b"hf/";
-    type Map = JMap<(Tid, Ak), From>;
+    type Map = JMap<(Tid, Ak), Cursor>;
     type By = ();
 }
 
-/// When a body of `k` replaced at `ts` leaves history (wall ms): the first time at or after its
-/// replacement at which the setting in force does not keep it (spec/history.md §3 In history), so
-/// places leave in replaced order whatever the clock (`leaves_at` is monotone in replaced-at).
-/// `leaves_at` reads one replaced under no history as out at once (0), also when replaced ahead of
-/// the clock; here it leaves at its replacement, which only tells it late, never early. A body
-/// under purge on replace (out when replaced) is scheduled as one that is not, so told late,
-/// never early: the order stays one cursor.
+/// When a body of `k` replaced at `ts` leaves history (wall ms), no earlier than it is replaced:
+/// places leave in replaced order whatever the clock (`history::Kept::out_at` is monotone). A body
+/// purged on replace, never in history, is scheduled as one that is not: the order stays one cursor.
 fn leaves(k: &history::Kept, ts: Ts) -> u64 {
-    k.leaves_at(Some(ts)).max(ts.wall_ms().0)
+    k.out_at(ts).max(ts.wall_ms().0)
 }
 
 fn put_row(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) {
@@ -84,7 +84,7 @@ fn remove_row(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) {
 }
 
 /// Sets `(tid, ak)`'s cursor (`None`: the aspect has none: nothing of it leaves in order).
-fn set_from(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: Option<From>) {
+fn set_from(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: Option<Cursor>) {
     let k = (*tid, ak.clone());
     match f {
         Some(out) => drop(tx.core.ix.leave_from.put(LeaveFrom(()), k, out)),
@@ -101,7 +101,7 @@ fn places<'a>(core: &'a State, tid: &Tid, ak: &Ak) -> Option<crate::engine::maps
 /// Whether value part `(tid, ak)` of `c` is out of history: its row at or before the cursor.
 pub(crate) fn out_of_history(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(ts) = core.ix.leaving.by().get(&(*c, *tid, ak.clone())) else { return false };
-    core.ix.leave_from.get(&(*tid, ak.clone())).copied().flatten().is_some_and(|last| (*ts, *c) <= last)
+    core.ix.leave_from.get(&(*tid, ak.clone())).and_then(|x| x.1).is_some_and(|last| (*ts, *c) <= last)
 }
 
 /// The first place of `(tid, ak)` past `out`.
@@ -162,19 +162,20 @@ pub(crate) fn unplaced(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
 pub(crate) fn fire_held(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) {
     let k = history::of(tx.core, tid, ak);
     let now = tx.now().0;
-    if leaves(&k, p.0) <= now || tx.core.ix.leave_from.contains_key(&(*tid, ak.clone())) {
+    if k.leaves(p.0, Some(p.0)) <= now || tx.core.ix.leave_from.contains_key(&(*tid, ak.clone())) {
         return;
     }
     let out = places(tx.core, tid, ak).and_then(|s| s.range(..p).next_back().copied());
-    set_from(tx, tid, ak, Some(out));
+    set_from(tx, tid, ak, Some((Ts::ZERO, out)));
 }
 
 /// The row of value part `(tid, ak)` of `c`: a held valid part, its own writes live, at its replaced-at
-/// (`bounds::held_date`), a purged one at its own `ts`; `None`: no row (not held, invalid, live).
+/// (`bounds::held_date`), a purged one at its own `ts`; `None`: no row (not held, invalid, live,
+/// never in history).
 fn row_at(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts>> {
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
     let Some(ai) = m.aspect(tid, ak) else { return Ok(None) };
-    if !m.valid_at(ai) {
+    if !m.valid_at(ai) || !super::bounds::datable(tx.core, &m.header, tid, ak) {
         return Ok(None);
     }
     let h = m.header.clone();
@@ -182,6 +183,11 @@ fn row_at(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts
         return super::bounds::held_date(tx, c, tid, ak);
     }
     Ok(super::purged_by(&mut crate::engine::judge::Judge::of(tx), &h, c, ai)?.map(|_| h.ts))
+}
+
+/// Since when `k` keeps history (`Cursor`).
+fn since(k: &history::Kept) -> Ts {
+    k.since().unwrap_or(Ts::ZERO)
 }
 
 /// What of a part its aspect's rows follow: held, valid, and its form (`bounds::Form`: as a
@@ -206,14 +212,14 @@ pub(crate) fn dating_due(core: &Core, tid: &Tid, ak: &Ak) -> bool {
 /// costs its own writes and those whose death it moves), and the parts rowed again are the
 /// changed ones and those whose date that moved (`Dating::moved`): O(what the change
 /// supersedes), whatever the aspect's history. Where the aspect was rebuilt (`Dating::rebuild`: a
-/// validity flip, an un-merge) or turned dated (`true`, also on a dated aspect with no cursor
-/// yet: a row landing in history is told), every part is rowed again: O(the aspect's parts) row
-/// reads, no body read but to build held writes it has none of. A row that moves is marked for
-/// node-sync, and told where it crosses the clock; the cursor follows by its verdict (`judge`). A transaction's end dates twice: the held
+/// validity flip, an un-merge) or turned dated (also: it has no cursor yet), every part is rowed
+/// again: O(the aspect's parts) row reads, no body read but to build held writes it has none of.
+/// A part whose new date takes it out of history, or back, is told; the cursor follows by its
+/// verdict (`judge`). A transaction's end dates twice: the held
 /// writes say which bodies they hold, so a later pass follows what changed since the earlier.
 /// Debug builds check the rows written against the state (`check_rows`).
 pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
-    // per aspect: whole (telling rows landing in history), or the changed commits
+    // per aspect: whole, or the changed commits
     let whole = tx.core.work.dating.take_whole();
     let mut changed: BTreeMap<(Tid, Ak), BTreeSet<CommitId>> = BTreeMap::new();
     for (id, old) in tx.core.st.ix.commits.before() {
@@ -234,7 +240,7 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
     for (k, c) in tx.core.work.dating.bodies().filter(|x| !x.0.1.signal()) {
         changed.entry(k.clone()).or_default().insert(*c);
     }
-    let keys: BTreeSet<(Tid, Ak)> = whole.keys().chain(changed.keys()).cloned().collect();
+    let keys: BTreeSet<(Tid, Ak)> = whole.iter().chain(changed.keys()).cloned().collect();
     let now = tx.now().0;
     for (tid, ak) in keys {
         let k = history::of(tx.core, &tid, &ak);
@@ -242,7 +248,6 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
         // kept by a setting with no cursor: turned dated in this transaction (before the
         // leaving table gave it one, `settle`), its rows not kept so far
         let fresh = k.keeps() && !tx.core.ix.leave_from.contains_key(&key);
-        let tell = if fresh { Some(true) } else { whole.get(&key).copied() };
         let every = |core: &Core| -> BTreeSet<CommitId> {
             let mut on: BTreeSet<CommitId> = core.ix.by_aspect.get(&key).into_iter().flatten().map(|x| x.1).collect();
             on.extend(core.ix.leaving.get(&key).into_iter().flatten().map(|p| p.1));
@@ -251,7 +256,7 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
         super::bounds::settle_index(tx, &tid, &ak)?;
         let on: BTreeSet<CommitId> = if !k.dated() {
             tx.core.ix.leaving.get(&key).into_iter().flatten().map(|p| p.1).collect()
-        } else if tell.is_some() {
+        } else if fresh || whole.contains(&key) {
             every(tx.core)
         } else {
             let mut on = changed.remove(&key).unwrap_or_default();
@@ -271,19 +276,14 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
             if k.dated() {
                 checks.push((c, new));
             }
-            // a part replaced or dropped is told by its own change (`listing_moved`,
-            // `commit_changes`); a row dated anew, where it crosses the clock
-            let was = old.is_some_and(|o| leaves(&k, o) > now);
-            let crossed = (old.is_some() || tell == Some(true)) && was != new.is_some_and(|n| leaves(&k, n) > now);
+            // with no row it is live, in history
+            let listed = |r: Option<Ts>| r.is_none_or(|r| leaves(&k, r) > now);
+            let crossed = listed(old) != listed(new);
             if let Some(t) = old {
                 remove_row(tx, &tid, &ak, (t, c));
             }
             if let Some(t) = new {
                 put_row(tx, &tid, &ak, (t, c));
-                // an aspect with a row has a cursor, its verdict placing it (`judge`)
-                if !tx.core.ix.leave_from.contains_key(&key) {
-                    set_from(tx, &tid, &ak, Some(None));
-                }
             }
             if crossed && crate::engine::listing::listened(tx.core, &tid, &ak) {
                 tx.core.commits_named(tid, ak.clone(), c);
@@ -291,8 +291,9 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
         }
         #[cfg(debug_assertions)]
         check_rows(tx, &tid, &ak, &checks)?;
-        if fresh && !tx.core.ix.leave_from.contains_key(&key) {
-            set_from(tx, &tid, &ak, Some(None));
+        // an aspect with rows has a cursor; its verdict places it and tells what came into history
+        if !tx.core.ix.leave_from.contains_key(&key) && (k.keeps() || tx.core.ix.leaving.get(&key).is_some_and(|s| !s.is_empty())) {
+            set_from(tx, &tid, &ak, Some((if k.keeps() { Ts::MAX } else { Ts::ZERO }, None)));
         }
     }
     Ok(())
@@ -311,7 +312,7 @@ fn check_rows(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, rows: &[(CommitId, Option<Ts>
     for (c, new) in rows {
         let Some(m) = tx.core.ix.commits.get(c) else { continue };
         let Some(ai) = m.aspect(tid, ak) else { continue };
-        if m.valid_at(ai) && m.holds(ai) && !m.own_gone(ai) {
+        if m.valid_at(ai) && m.holds(ai) && !m.own_gone(ai) && super::bounds::datable(tx.core, &m.header, tid, ak) {
             parts.push((*c, ai));
             want.push(*new);
         }
@@ -340,6 +341,7 @@ fn rows_exact_on(tx: &mut Tx<'_>, key: &(Tid, Ak), when: &str) -> Result<()> {
     on.extend(tx.core.ix.leaving.get(key).into_iter().flatten().map(|p| p.1));
     for c in on {
         let want = match (&fresh, tx.core.ix.commits.get(&c).and_then(|m| Some((m, m.aspect(tid, ak)?)))) {
+            (Some(_), Some((m, _))) if !super::bounds::datable(tx.core, &m.header, tid, ak) => None,
             (Some(f), Some((m, ai))) if m.valid_at(ai) && m.holds(ai) && !m.own_gone(ai) => f.date(&c),
             (Some(_), Some((m, ai))) if m.valid_at(ai) => {
                 let h = m.header.clone();
@@ -389,7 +391,7 @@ pub(crate) fn forget_aspects(tx: &mut Tx<'_>, keys: impl IntoIterator<Item = (Ti
             remove_row(tx, &tid, &ak, p);
         }
         set_from(tx, &tid, &ak, None);
-        tx.core.work.dating.rebuild((tid, ak), false);
+        tx.core.work.dating.rebuild((tid, ak));
     }
     Ok(())
 }
@@ -399,7 +401,7 @@ const STRATUM: u8 = 5;
 
 /// The leaving table (`Tables::leaving`): whether each aspect has a cursor, and where it stands
 /// now.
-pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), Option<From>>;
+pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), Option<Cursor>>;
 
 /// A new table, its subjects the aspects with a cursor (`Indexes::leave_from`) and those with
 /// held commits (`Indexes::by_aspect`).
@@ -407,23 +409,23 @@ pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
     osis_base::memo::Verdicts::new("leaving", STRATUM, ix.leave_from.feed(), ix.leave_from.removals()).also(ix.by_aspect.feed(), ix.by_aspect.removals())
 }
 
-/// Aspect `k`'s cursor now (`None`: it has none). A value aspect has one while its setting
-/// timeline dates its bodies (`history::Kept::dated`); a signal while a fire is held kept
-/// (`fire_held`, `unplaced`). It stands at the last of its places in replaced order that left
-/// history by the setting now, the time read through the memo clock (`leaves` is monotone in
-/// replaced-at, so the places out are a prefix, whichever place the walk starts from). Read from
-/// the cursor held, back while it is in history, then on while the next place left: O(the
-/// places it passes), and one confirming judgement after each act moves it.
-fn judge(st: &State, k: &(Tid, Ak)) -> Option<From> {
+/// Aspect `k`'s cursor now (`None`: it has none). A value aspect has one while its settings date
+/// its bodies (`history::Kept::dated`); a signal while a fire is held kept (`fire_held`,
+/// `unplaced`). It stands at the last of its places in replaced order that left history by the
+/// settings now, the time read through the memo clock (the places out are a prefix, whichever
+/// place the walk starts from). Read from the cursor held, back while it is in history, then on
+/// while the next place left: O(the places it passes), and one confirming judgement after each
+/// act moves it.
+fn judge(st: &State, k: &(Tid, Ak)) -> Option<Cursor> {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("leaving: judged", 1);
     let (tid, ak) = (&k.0, &k.1);
     let kept = history::of(st, tid, ak);
     let held = st.ix.leave_from.get(k).copied();
-    let mut out = match ak.signal() {
+    let (from, mut out) = match ak.signal() {
         true => held?,
         false if !kept.dated() => return None,
-        false => held.flatten(),
+        false => (since(&kept), held.and_then(|x| x.1)),
     };
     // a place never leaving reads no time
     let left = |p: &Place| {
@@ -436,16 +438,14 @@ fn judge(st: &State, k: &(Tid, Ak)) -> Option<From> {
     while let Some(p) = first_after(st, tid, ak, out).filter(|p| left(p)) {
         out = Some(p);
     }
-    Some(out)
+    Some((from, out))
 }
 
 /// Moves every cursor whose verdict moved there (`judge`): each place it passes forward left
-/// history (`left`), each it passes back came back (`moved`, told). A value aspect turning dated
-/// gets a cursor before its first place, every held part dated (`date_due`, a rare path: O(the
-/// aspect's history)) and, under a setting, a row landing in history told; one turning undated
-/// loses its rows (those in history told, as they leave) and its cursor. A memory transaction
-/// acts on an ephemeral aspect alone (it writes no durable row): the rest are given again at the
-/// next.
+/// history (`left`), each it passes back came back (`moved`, told). Where since when the settings
+/// keep history moved, the deltas written between come into history or go for good: each is told
+/// and dated again (`date_due`), O(those). A memory transaction acts on an ephemeral aspect alone
+/// (it writes no durable row): the rest are given again at the next.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut t) = tx.core.tables.leaving.take() else { return Ok(()) };
     if !t.may_be_due() {
@@ -454,24 +454,30 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     }
     let keys = t.due(tx, |tx, k| tx.core.ix.leave_from.contains_key(k) || tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k) == v.as_ref());
     let memory_only = tx.txn.is_memory();
-    let due: Vec<((Tid, Ak), Option<From>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    let due: Vec<((Tid, Ak), Option<Cursor>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.leaving = Some(t);
     let now = tx.now().0;
     for ((tid, ak), to) in due {
         #[cfg(debug_assertions)]
         tx.core.unchecked.rows.insert((tid, ak.clone()));
         let key = (tid, ak.clone());
-        let Some(to) = to else {
+        let was = tx.core.ix.leave_from.get(&key).copied();
+        if was.map(|x| x.0) != to.map(|x| x.0) {
+            let (a, b) = (was.map_or(Ts::MAX, |x| x.0), to.map_or(Ts::MAX, |x| x.0));
+            let between: Vec<CommitId> = tx.core.ix.by_aspect.get(&key).into_iter().flat_map(|s| s.range((a.min(b), CommitId([0; 32]))..(a.max(b), CommitId([0; 32])))).map(|x| x.1).collect();
+            for c in &between {
+                moved(tx, &tid, &ak, c);
+            }
+            tx.core.work.dating.moved(&key, between);
+        }
+        let Some((since, to)) = to else {
             undated(tx, &tid, &ak);
             continue;
         };
-        let from = match tx.core.ix.leave_from.get(&key).copied() {
-            Some(f) => f,
+        let from = match was {
+            Some((_, f)) => f,
             None => {
-                if history::of(tx.core, &tid, &ak).keeps() {
-                    tx.core.work.dating.rebuild(key.clone(), true);
-                }
-                set_from(tx, &tid, &ak, Some(None));
+                tx.core.work.dating.rebuild(key.clone());
                 None
             }
         };
@@ -491,21 +497,15 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
                 moved(tx, &tid, &ak, &p.1);
             }
         }
-        set_from(tx, &tid, &ak, Some(to));
+        set_from(tx, &tid, &ak, Some((since, to)));
     }
     Ok(())
 }
 
-/// Value aspect `(tid, ak)` turned undated: its rows go, those in history told as they leave,
-/// and its cursor.
+/// Value aspect `(tid, ak)` has no history any more: its rows and its cursor go.
 fn undated(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
-    let key = (*tid, ak.clone());
-    let Some(out) = tx.core.ix.leave_from.get(&key).copied() else { return };
-    let rows: Vec<Place> = tx.core.ix.leaving.get(&key).into_iter().flatten().copied().collect();
+    let rows: Vec<Place> = tx.core.ix.leaving.get(&(*tid, ak.clone())).into_iter().flatten().copied().collect();
     for p in rows {
-        if out.is_none_or(|o| p > o) {
-            moved(tx, tid, ak, &p.1);
-        }
         remove_row(tx, tid, ak, p);
     }
     set_from(tx, tid, ak, None);

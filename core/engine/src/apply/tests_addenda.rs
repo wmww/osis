@@ -65,7 +65,7 @@ fn keep_history(lp: &mut LocalPeer, t: Tid) {
 
 /// `keep_history` written by peer `from`, sent from it to the others only.
 fn keep_history_from(lp: &mut LocalPeer, from: usize, t: Tid) {
-    let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+    let day = osis_schema::History::AfterReplaced(86_400_000);
     let setting = ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(day), ..Default::default() }), ..Default::default() };
     let mut m = Mutation::new();
     m.set(t, &ct::RETENTION, &setting).unwrap();

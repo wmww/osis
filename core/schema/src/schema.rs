@@ -38,20 +38,16 @@ pub struct AspectDef {
     pub doc: Option<String>,
 }
 
-/// Wall ms meaning forever in `History::Keep::until` (spec/wire.md §4).
+/// No time is as late: the bound of every time and duration (spec/wire.md §4).
 pub const FOREVER: u64 = i64::MAX as u64;
 
 /// What a thing's setting keeps of an aspect's replaced writes (spec/history.md §3 The setting).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum History {
-    /// Kept until wall ms `until` (`FOREVER`: for good) and for `after` ms after the write is
-    /// replaced, the later counting (a missing bound counts as 0).
-    Keep { until: Option<u64>, after: Option<u64> },
-}
-
-impl History {
     /// Kept for good.
-    pub const FOREVER: History = History::Keep { until: Some(FOREVER), after: None };
+    Forever,
+    /// Kept for this many ms after the write is replaced.
+    AfterReplaced(u64),
 }
 
 /// Per-AK write defaults.

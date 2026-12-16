@@ -1279,7 +1279,7 @@ fn long_aspect(n: usize) -> [Work; 3] {
     [one, recv, fall]
 }
 
-// notes/test-scale.md, Scale (no operation O(history)); spec/history.md §3 (kept while live): keep forever: one
+// notes/test-scale.md, Scale (no operation O(history)); spec/history.md §3 (Accessible history): keep forever: one
 // aspect of n and 10n kept writes by several writers (a chat's messages): a write and its
 // arrival do flat work; removing a writer, whose writes fall, at most linear.
 #[test]
@@ -1358,7 +1358,7 @@ fn role_history_join_is_linear() {
 /// the listener as a span.
 fn history_moves(n: usize) -> [Work; 3] {
     const DAY_MS: u64 = 86_400_000;
-    let two = osis_schema::History::Keep { until: None, after: Some(2 * DAY_MS) };
+    let two = osis_schema::History::AfterReplaced(2 * DAY_MS);
     let mut lp = net(1, 0);
     let t = crate::common::new_thing_keeping(&mut lp, 0, &[("t:log~0", crate::common::DAY)]);
     let (kept, log) = (ak("t:kept.0"), ak("t:log~0"));
@@ -1396,7 +1396,7 @@ fn history_moves(n: usize) -> [Work; 3] {
     let listed = |lp: &mut LocalPeer, c: &osis_base::CommitId, k: &Ak| lp.peers[0].engine.listed_at(c, &[(t, k.clone())]).unwrap();
     assert!(!listed(&mut lp, &vals[0], &kept) && !listed(&mut lp, &fires[0], &log) && !listed(&mut lp, &fires[1], &log), "left history");
     assert!(listed(&mut lp, &vals[1], &kept) && listed(&mut lp, &fires[2], &log), "still in history");
-    let short = osis_schema::History::Keep { until: None, after: Some(2 * DAY_MS - 60_000) };
+    let short = osis_schema::History::AfterReplaced(2 * DAY_MS - 60_000);
     let mut x = crate::common::test_setting();
     x.rules.extend(crate::common::setting(&[("t:kept.0", short), ("t:log~0", short)]).rules);
     let shorten = step(&mut lp, &|lp| { crate::common::set_setting(lp, 0, t, &x); });
@@ -1583,7 +1583,7 @@ fn lost_forget(n: usize) -> (u64, u64) {
     let mine = thing_of(&mut lp, 1, ps[1]);
     let e = &mut lp.peers[1].engine;
     let mut m = Mutation::new();
-    m.set(mine, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() }), ..Default::default() }).unwrap();
+    m.set(mine, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() }), ..Default::default() }).unwrap();
     e.commit(m).unwrap().unwrap();
     let tomorrow = osis_base::Time(e.wall().0 + 86_400_000);
     for v in 0..n {
@@ -1694,53 +1694,6 @@ fn set_adds(n: usize) -> Work {
 fn a_set_grown_one_element_a_write_writes_what_it_gained() {
     let (small, big) = (set_adds(150), set_adds(1500));
     flat("an add: store bytes written", small.io.written_bytes, big.io.written_bytes);
-}
-
-/// A fresh reader gets n commits each replacing the last on a kept register (`t:kept.0`, dated),
-/// all before the thing's record and its grant (they pend), then those, waking them in one
-/// transaction two days on (past the day each is kept, so a listing reads each one's date), the
-/// reader listening to commits: its work.
-fn kept_backlog(n: usize) -> Work {
-    use crate::common::KEPT;
-    let (mut lp, (t, base)) = reader_net();
-    for i in 0..n {
-        let mut m = Mutation::new();
-        m.set(t, &KEPT, &s(&format!("v{i}"))).unwrap();
-        lp.peers[0].commit(m).unwrap().unwrap();
-    }
-    lp.advance(2 * 24 * 3_600_000);
-    let pks = crate::common::packages_to(&mut lp, 0, 1);
-    // the grant's fire comes with the grant: it carries the thing's record and the grant
-    lp.hold_tells(true);
-    for p in pks.iter().filter(|p| !base.contains(&p.id)) {
-        lp.deliver(1, p).unwrap();
-    }
-    // a listener reads each woken part's keep bound in the transaction (its listing)
-    lp.peers[1].engine.listen_commits(std::sync::Arc::new(|_: &Tid| true));
-    let (_, w) = measured_at(&mut lp, 1, |lp| {
-        lp.hold_tells(false);
-        for p in pks.iter().filter(|p| base.contains(&p.id)) {
-            lp.deliver(1, p).unwrap();
-        }
-    });
-    let k = ak("t:kept.0");
-    assert_eq!(lp.peers[1].engine.get(&t, &k).unwrap(), Some(s(&format!("v{}", n - 1))));
-    w
-}
-
-// spec/history.md §1 (when a body was replaced); notes/test-scale.md, Scale (no operation
-// O(history)): a transaction applying n and 10n commits on a dated aspect reads each replaced
-// part's date inside it, and a read asks whether the transaction changed the aspect in one lookup: the
-// transaction's change log is read a fixed number of times, not once per date read.
-#[test]
-fn a_dated_read_in_a_transaction_reads_no_change_log() {
-    let (a, b) = (kept_backlog(30), kept_backlog(300));
-    let (ra, rb) = (a.n("replaced reads"), b.n("replaced reads"));
-    // each woken part but the live one: a live write's listing reads its state, no keep bound
-    // (`listing::keep_bound`)
-    assert!(ra >= 29 && rb >= 299, "a date read per commit replaced: {ra}, {rb}");
-    flat("change log entries read per date read", a.n("commits log entries read") / ra, b.n("commits log entries read") / rb);
-    all_linear("a kept backlog woken", &a, &b);
 }
 
 /// A text kept a day after replaced, written whole n times, one commit each (each write a reset,

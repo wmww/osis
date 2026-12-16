@@ -1196,7 +1196,6 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
         return Ok(());
     }
     let _s = osis_base::costs::span("rebuild");
-    crate::engine::listing::before_rebuild(tx, tid, ak)?;
     let listed = tx.core.work.gone.contains(&k).then(|| tx.core.ix.gone.of(&k).iter().cloned().collect::<Vec<_>>()).filter(|l| !l.is_empty());
     let mut carriers = Vec::new();
     let st = rebuilt(tx, tid, ak, listed.as_deref().map(|l| (l, &mut carriers)))?;

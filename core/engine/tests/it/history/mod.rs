@@ -190,8 +190,8 @@ impl Who {
     pub fn keeps(self, ms: u64) -> Step {
         let history = match ms {
             0 => None,
-            u64::MAX => Some(History::FOREVER),
-            _ => Some(History::Keep { until: None, after: Some(ms) }),
+            u64::MAX => Some(History::Forever),
+            _ => Some(History::AfterReplaced(ms)),
         };
         self.step(What::Keep(RetentionEntry { history, ..Default::default() }))
     }

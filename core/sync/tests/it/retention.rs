@@ -24,7 +24,7 @@ fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
         play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
         let t = w.history.things[0].0;
         let s = osis_engine::sync::Unit::kept(t);
-        let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() })].into_iter().collect();
+        let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(HOUR_MS)), ..Default::default() })].into_iter().collect();
         let set = |w: &mut World, v: &str| w.set_value(0, t, v).unwrap();
         w.write(0, |e| {
             let mut m = Mutation::new();

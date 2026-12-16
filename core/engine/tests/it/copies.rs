@@ -26,7 +26,7 @@ fn history() -> (LocalPeer, Tid, Ak) {
     let (t, _) = lp.peers[0].engine.create_with_admin(&me).unwrap();
     lp.hold(t);
     // history kept, so the further steps' undo has a kept write to revert
-    let day = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
+    let day = osis_schema::History::AfterReplaced(86_400_000);
     let mut m = Mutation::new();
     m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), day)).unwrap();
     lp.peers[0].commit(m).unwrap();

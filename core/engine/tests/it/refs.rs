@@ -295,7 +295,7 @@ const HOUR: u64 = 3_600_000;
 /// R2's setting: replaced writes kept an hour, replaced fires a second, history holding its
 /// strongs' targets where `holds`.
 fn r2_setting(holds: bool) -> ct::RetentionSetting {
-    let keep = |ms| ct::RetentionEntry { history: Some(History::Keep { until: None, after: Some(ms) }), ..Default::default() };
+    let keep = |ms| ct::RetentionEntry { history: Some(History::AfterReplaced(ms)), ..Default::default() };
     ct::RetentionSetting { default: Some(keep(HOUR)), rules: [(ak(SIG), keep(1_000))].into_iter().collect(), history_holds_targets: holds, ..Default::default() }
 }
 

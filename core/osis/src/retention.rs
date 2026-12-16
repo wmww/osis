@@ -1,7 +1,7 @@
 //! What a thing keeps of replaced content (its setting), in the API's time types; the engine's
 //! counts in plain milliseconds.
 
-use osis_base::{Ak, Time, Value};
+use osis_base::{Ak, Value};
 use osis_schema::{Codec, PathError};
 use std::time::Duration;
 
@@ -9,38 +9,28 @@ fn ms(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// What a thing keeps of a write once something replaces it (`RetentionEntry::history`).
+/// How long a thing keeps its writes as history (`RetentionEntry::history`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum History {
-    /// Kept, and listed (`Osis::writes`), until `until` and for `after_replaced` after something
-    /// replaces the write, whichever is later; earlier it goes only by a purge or its expiry. A
-    /// zero or a past bound keeps nothing: with both, this is no promise, written as `None`.
-    Keep {
-        /// Until this time.
-        until: Time,
-        /// For this long after the write is replaced.
-        after_replaced: Duration,
-    },
-}
-
-impl History {
-    /// Kept for good: who wrote each change, and when, stays provable until a purge.
-    pub const FOREVER: History = History::Keep { until: Time(osis_commit::FOREVER), after_replaced: Duration::ZERO };
+    /// For good: who wrote each change, and when, stays provable until a purge.
+    Forever,
+    /// For this long after something replaces the write; a fire, after it is made. Zero keeps
+    /// nothing, and is written as `None`.
+    AfterReplaced(Duration),
 }
 
 fn history_from(h: osis_schema::History) -> History {
     match h {
-        osis_schema::History::Keep { until, after } => History::Keep { until: Time(until.unwrap_or(0)), after_replaced: Duration::from_millis(after.unwrap_or(0)) },
+        osis_schema::History::Forever => History::Forever,
+        osis_schema::History::AfterReplaced(d) => History::AfterReplaced(Duration::from_millis(d)),
     }
 }
 
-/// Canonical: a `Keep` with both bounds zero is `None`.
+/// Canonical: a zero duration is `None`.
 fn history_into(h: History) -> Option<osis_schema::History> {
     match h {
-        History::Keep { until, after_replaced } => {
-            let (until, after) = (Some(until.0).filter(|t| *t > 0), Some(ms(after_replaced)).filter(|d| *d > 0));
-            (until.is_some() || after.is_some()).then_some(osis_schema::History::Keep { until, after })
-        }
+        History::Forever => Some(osis_schema::History::Forever),
+        History::AfterReplaced(d) => Some(ms(d)).filter(|d| *d > 0).map(osis_schema::History::AfterReplaced),
     }
 }
 
@@ -48,8 +38,9 @@ fn history_into(h: History) -> Option<osis_schema::History> {
 /// (`RetentionSetting`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetentionEntry {
-    /// What history keeps of a replaced write: `None`, the default, promises nothing; a replaced
-    /// write is held only while convenient and is not listed.
+    /// How long the aspect's writes are history, listed by `Osis::writes` and open to undo: `None`,
+    /// the default, not at all. A write is history only if every setting since it was made keeps
+    /// it: one made under `None` never is, whatever is set later.
     pub history: Option<History>,
     /// How long after it is written a write expires unless it says otherwise; none: the schema's
     /// default. Only the writer reads it: a write keeps the expiry it was written with.
@@ -78,10 +69,9 @@ impl From<&osis_schema::core_types::RetentionEntry> for RetentionEntry {
 }
 
 /// What a thing keeps of replaced content and what a removal from it leaves behind: the value of
-/// `core::RETENTION`, written whole and read like any aspect by an admin of the thing. The newest
-/// decides what history keeps of every replaced write a node still holds, so a longer one may
-/// bring back what a node has not dropped; what was written under purge on replace never comes
-/// back.
+/// `core::RETENTION`, written whole and read like any aspect by an admin of the thing. What
+/// is in history when it changes stays for as long as the new one says; what has left history, or
+/// was never in it, does not come back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RetentionSetting {
     /// The entry for each aspect named.

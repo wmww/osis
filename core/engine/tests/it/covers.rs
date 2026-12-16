@@ -72,56 +72,6 @@ fn writes_after_a_purged_and_forgotten_one_are_compacted() {
     }
 }
 
-// spec/history.md §12 Forgetting, §14: what a forgotten durable commit stands for (`ix.forgotten`,
-// read by `undo::replaced_kept`) is the same after a restart and after an index rebuild.
-#[test]
-fn forgotten_survives_restart() {
-    let (mut lp, t) = thing();
-    let a = ak("x:a.0");
-    let c = replaces(&mut lp, t, &a, 0..1)[0];
-    replaces(&mut lp, t, &a, 1..3);
-    let e = &mut lp.peers[0].engine;
-    e.snapshot(&t, &a).unwrap().unwrap();
-    e.drop_body(&c, &t, &a).unwrap();
-    assert!(e.forgettable(&c).unwrap());
-    e.forget_commits(&[c]).unwrap();
-    let before = e.core.ix.forgotten.get(&(t, a.clone())).copied();
-    assert!(before.is_some());
-    lp.peers[0].restart(0).unwrap();
-    assert_eq!(lp.peers[0].engine.core.ix.forgotten.get(&(t, a.clone())).copied(), before, "after a restart");
-    lp.peers[0].engine.rebuild_index().unwrap();
-    assert_eq!(lp.peers[0].engine.core.ix.forgotten.get(&(t, a.clone())).copied(), before, "after a rebuild");
-}
-
-// spec/history.md §12 Forgetting: what a node keeps of a forgotten commit goes with its thing, as
-// at a node that never held it (no row per destroyed thing).
-#[test]
-fn forgotten_goes_with_its_thing() {
-    let mut lp = LocalPeer::fresh(1, T0);
-    let e = &mut lp.peers[0].engine;
-    let me = e.tid();
-    let mut m = Mutation::new();
-    // the creating commit's expiry is its thing's (spec/history.md §11 Destruction)
-    let t = e.new_expiring_thing(&mut m, me, Some(osis_base::Time(T0.0 + 100_000)));
-    m.set(t, &ak("x:b.0"), &Value::Int(0)).unwrap();
-    m.expires_all(osis_base::Time(T0.0 + 100_000));
-    e.commit(m).unwrap();
-    let a = ak("x:a.0");
-    let c = replaces(&mut lp, t, &a, 0..1)[0];
-    replaces(&mut lp, t, &a, 1..3);
-    let e = &mut lp.peers[0].engine;
-    e.snapshot(&t, &a).unwrap().unwrap();
-    e.drop_body(&c, &t, &a).unwrap();
-    e.forget_commits(&[c]).unwrap();
-    assert!(e.local_census().unwrap().contains_key("f/"), "the forgotten row");
-    lp.advance(200_000);
-    lp.peers[0].tick().unwrap();
-    let e = &mut lp.peers[0].engine;
-    assert_eq!(e.get(&t, &a).unwrap(), None, "destroyed");
-    assert!(!e.core.ix.forgotten.contains_key(&(t, a.clone())));
-    assert!(!e.local_census().unwrap().contains_key("f/"), "gone with the thing");
-}
-
 // spec/sync-judgement.md §3, spec/sync-compaction.md §1 (carriers): only a blob carries a delta kept or holding a live write: a delta's
 // liveness is its own writes', whatever its commit's other deltas hold: C writes x:a and x:b in
 // one body; once x:a is replaced, C's x:a delta has no live write while its x:b delta still has.

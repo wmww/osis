@@ -526,7 +526,7 @@ impl Osis {
         let sync = sync_store(&store, &cfg, 0)?;
         let mut engine = Engine::create(b, r, sync.cipher(), osis_engine::Config::default(), clock.clone(), rng(&cfg, 0))?;
         // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
-        let keep = osis_schema::History::Keep { until: None, after: Some(NOTIFICATION_KEEP_MS) };
+        let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
         let mut m = osis_engine::Mutation::new();
         m.set(engine.tid(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
         engine.write(m)?;

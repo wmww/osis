@@ -3,6 +3,7 @@
 //! and the client socket's directory rules. Real timers run here; no assert is on wall time.
 
 use crate::common::*;
+use osis::internals::Internals as _;
 use osis::{Error, Osis, Runtime, Store, Value};
 use std::time::Duration;
 
@@ -82,7 +83,7 @@ fn keep_alive_rewrites_until_dropped() {
     let ka = db.at(t, on.clone()).keep_alive(&Value::Int(1)).unwrap();
     let get = || db.at(t, on.clone()).get().unwrap();
     // the commit the value reads from: a rewrite is a new one
-    let newest = || db.writes(&one(t, &on), &osis::CommitQuery::default()).unwrap().commits.first().map(|k| k.stamp.id);
+    let newest = || db.engine(|e| e.places(&[(t, on.name())], osis_engine::engine::listing::CommitFrom::Newest, 1).first().map(|p| p.id));
     assert_eq!(get(), Some(Value::Int(1)));
     // after each rewrite seen the clock moves 20 ms: five moves outlast the first write's 60 ms
     for _ in 0..5 {

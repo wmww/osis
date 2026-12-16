@@ -12,8 +12,8 @@ type On = (Tid, Ak);
 #[derive(Clone, Default)]
 pub(crate) struct Dating {
     /// Dated aspects whose every part's replaced-at may have moved, dated whole at the
-    /// transaction's end. `true`: turned dated, a row landing in history told.
-    whole: OrdMap<On, bool>,
+    /// transaction's end.
+    whole: OrdSet<On>,
     /// Every aspect ever in `whole` in this transaction.
     rebuilt: OrdSet<On>,
     /// The bodies whose replaced-at the held writes' changes may have moved.
@@ -49,12 +49,11 @@ impl Dating {
         self.notes != m.notes || self.rewritten.len() != m.rewritten.len() || self.moved != m.moved || self.whole != m.whole
     }
 
-    /// The state of `k` was rebuilt, or it turned dated (`tell`): every part is dated again.
-    pub(super) fn rebuild(&mut self, k: On, tell: bool) {
+    /// The state of `k` was rebuilt, or it turned dated: every part is dated again.
+    pub(super) fn rebuild(&mut self, k: On) {
         self.notes += 1;
         self.rebuilt.insert(k.clone());
-        let t = self.whole.get(&k).is_some_and(|t| *t) || tell;
-        self.whole.insert(k, t);
+        self.whole.insert(k);
     }
     /// A join on `k` superseded a write.
     pub(super) fn death(&mut self, k: On) {
@@ -108,11 +107,11 @@ impl Dating {
         self.moved.range((k.clone(), CommitId([0; 32]))..).take_while(move |x| x.0 == *k).map(|x| x.1)
     }
     /// The aspects to date whole, emptied.
-    pub(super) fn take_whole(&mut self) -> OrdMap<On, bool> {
+    pub(super) fn take_whole(&mut self) -> OrdSet<On> {
         std::mem::take(&mut self.whole)
     }
     /// Whether `k` is to be dated whole.
     pub(super) fn is_whole(&self, k: &On) -> bool {
-        self.whole.contains_key(k)
+        self.whole.contains(k)
     }
 }

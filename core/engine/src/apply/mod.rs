@@ -2727,20 +2727,6 @@ impl PartAt {
     }
 }
 
-/// The root of the held part of commit `id` on aspect `ai`: its skeleton, no page read (a
-/// stripped part's leftover whole). What its root's own writes read (a whole reset).
-pub(crate) fn held_root<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
-    let mut root = None;
-    let none = |_: &[osis_crdt::Step], _: &[usize]| false;
-    let held = each_held_page(tx, id, ai, Some(&none), &mut |_, p| {
-        if let osis_crdt::Piece::Skeleton(f) = p {
-            root = Some(f);
-        }
-        Ok(())
-    })?;
-    Ok(held.and(root))
-}
-
 fn page_index_key(id: &CommitId, ai: usize) -> Vec<u8> {
     [crate::engine::records::PAGE_INDEX, &id.0[..], &(ai as u32).to_be_bytes()].concat()
 }

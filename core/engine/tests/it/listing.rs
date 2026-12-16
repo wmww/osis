@@ -420,7 +420,7 @@ fn purge_any_order() {
             let r = by;
             let base = all(&mut lp, 0);
             let mut m = Mutation::new();
-            m.set(d, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() }), ..Default::default() }).unwrap();
+            m.set(d, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() }), ..Default::default() }).unwrap();
             let setting = lp.peers[0].commit(m).unwrap().unwrap();
             let setting = pack(&mut lp, 0, &setting);
             lp.sync_all().unwrap();
@@ -539,62 +539,4 @@ fn undo_over_not_fetched_kept_part_waits() {
     m.undo(mine);
     lp.peers[1].engine.write(m).unwrap();
     assert_eq!(lp.peers[1].engine.get(&d, &reg()).unwrap(), Some(s("alice")));
-}
-
-// spec/history.md §14: with history kept, a first set undoes to what it
-// replaced: Bob's earlier-stamped set held first comes back. One arriving only after the undo is
-// below the undo's reset: both nodes read absent alike (the SHOULD's concurrent writes arriving
-// later are wiped).
-#[test]
-fn first_set_undo_with_concurrent_set() {
-    let none = || PurgeBy::Writer;
-    let kept = |lp: &mut LocalPeer, d: Tid| {
-        crate::common::set_setting(lp, 0, d, &crate::common::setting(&[("t:reg.0", crate::common::DAY)]));
-        lp.sync_all().unwrap();
-    };
-    let (mut lp, d, _) = setup();
-    kept(&mut lp, d);
-    write(&mut lp, 1, d, none(), "bob");
-    lp.sync_all().unwrap();
-    let a = write(&mut lp, 0, d, none(), "alice");
-    let mut m = Mutation::new();
-    m.undo(a);
-    lp.peers[0].engine.write(m).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&d, &reg()).unwrap(), Some(s("bob")), "bob's set held and kept");
-    let (mut lp, d, _) = setup();
-    kept(&mut lp, d);
-    write(&mut lp, 1, d, none(), "bob");
-    let a = write(&mut lp, 0, d, none(), "alice");
-    let mut m = Mutation::new();
-    m.undo(a);
-    lp.peers[0].engine.write(m).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&d, &reg()).unwrap(), None);
-    lp.sync_all().unwrap();
-    for i in [0, 1] {
-        assert_eq!(lp.peers[i].engine.get(&d, &reg()).unwrap(), None, "peer {i}");
-    }
-}
-
-// spec/history.md §8 Purge, notes/api.md Commits: a part of a commit carrying a purge request,
-// replaced on an aspect no setting keeps, is listed to the commit's purge floor and told leaving
-// the listing then, to a listener added after the replacement too.
-#[test]
-fn purge_floor_part_told_at_its_floor() {
-    let (mut lp, d, _) = setup();
-    let other = write(&mut lp, 0, d, PurgeBy::AuthorOrAdmin, "other");
-    let mut m = Mutation::new();
-    m.set(d, &reg(), &s("x")).unwrap();
-    let now = lp.peers[0].engine.wall();
-    m.set(d, &ct::PURGE, &now).unwrap();
-    m.purge_commit(other, d, reg());
-    let c = lp.peers[0].commit(m).unwrap().unwrap();
-    lp.advance(1_000);
-    write(&mut lp, 0, d, PurgeBy::AuthorOrAdmin, "y");
-    assert!(held(&mut lp.peers[0], d, &c).body != PartBody::Dropped, "kept to its floor");
-    // a listener added after the replacement
-    lp.peers[0].engine.listen_commits(std::sync::Arc::new(|_: &Tid| true));
-    lp.peers[0].drain_events();
-    lp.advance(osis_base::format::ROLE_KEEP_MS + 10_000);
-    lp.peers[0].tick().unwrap();
-    assert!(told_of(&mut lp.peers[0], d).contains(&c), "left the listing at its floor");
 }

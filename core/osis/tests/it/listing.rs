@@ -23,7 +23,7 @@ fn db_at(n: u64) -> Osis {
 
 /// A thing keeping `msg` and the signal `t:log~0` for good, `t:kept.0` and `t:big.0` a day.
 fn thing(db: &Osis) -> Tid {
-    thing_keeping(db, &[("t:msg.0", osis::History::FOREVER), ("t:log~0", osis::History::FOREVER), ("t:kept.0", DAY), ("t:big.0", DAY)])
+    thing_keeping(db, &[("t:msg.0", osis::History::Forever), ("t:log~0", osis::History::Forever), ("t:kept.0", DAY), ("t:big.0", DAY)])
 }
 
 /// A write of `x` on `t`'s `msg`, its history kept for good: every one stays listed.
@@ -89,7 +89,7 @@ fn page_and_listener() {
     assert!(none.commits.is_empty() && !none.more);
 }
 
-// spec/history.md §13 (Listed parts), §3 Kept while live, spec/sync-compaction.md §1 trigger, notes/api.md
+// spec/history.md §13 (Listed parts), §3 Accessible history, spec/sync-compaction.md §1 trigger, notes/api.md
 // Commits: a register keeping no history lists only its live write, and once the trigger compacts
 // it (no setting keeps it while live) only the snapshot carrying it; one keeping history, declared
 // or per write, lists every write until its keep bound, then only the live one again; a signal key
@@ -104,21 +104,14 @@ fn listed_while_in_read_or_kept_api_commits() {
     let held = |v: &str| Body::Held(Some(s(v)));
     for v in ["a", "b", "c"] {
         db.commit_set(t, key(plain.clone()), &s(v)).unwrap();
-        if v == "a" {
-            assert_eq!(bodies(&db, t, &plain), vec![held("a")], "no history: the live write alone");
-        }
+        assert_eq!(bodies(&db, t, &plain), vec![], "no history: nothing is listed");
         db.commit_set(t, kept(&db, &decl), &s(v)).unwrap();
         say(&db, t, v);
     }
-    // the trigger compacted `plain` (three whole writes): its live value is listed as the snapshot's
-    assert_eq!(bodies(&db, t, &plain), vec![], "no history: the live write compacted away");
-    let all = CommitQuery { kinds: vec![CommitKind::Content, CommitKind::Revert, CommitKind::Snapshot], ..page(CommitFrom::Oldest, 100) };
-    let listed: Vec<(CommitKind, Body<Value>)> = db.writes(&one(t, &key(plain.clone())), &all).unwrap().commits.iter().map(|x| (x.kind, part(x, t, &plain).body)).collect();
-    assert_eq!(listed, vec![(CommitKind::Snapshot, held("c"))], "the snapshot carrying the live write");
     assert_eq!(bodies(&db, t, &decl), vec![held("a"), held("b"), held("c")], "kept a day");
     assert_eq!(bodies(&db, t, &msg()), vec![held("a"), held("b"), held("c")], "kept for good");
     c.advance(2 * 86_400_000);
-    assert_eq!(bodies(&db, t, &decl), vec![held("c")], "past the bound: the live write alone");
+    assert_eq!(bodies(&db, t, &decl), vec![held("c")], "past the bound: the current write alone");
     assert_eq!(bodies(&db, t, &msg()).len(), 3, "forever");
     // listing an aspect whose writes keep no history is no error; nor a crossing of kinds
     assert!(db.writes(&one(t, &key(ak("t:log~0"))), &CommitQuery::default()).unwrap().commits.is_empty());
@@ -167,33 +160,6 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b"))), Body::Held(Some(s("d")))]);
 }
 
-// spec/history.md §13 (Listed parts), §8 Purge (a request's header keeps its commit's parts to
-// its purge floor), notes/api.md Commits (listeners): a register write beside a purge request,
-// replaced with no history kept, stays listed to the request's floor; as the clock passes it the
-// listener is told it left, though nothing held changed (`listing::Ends`).
-#[test]
-fn a_part_kept_by_its_purge_floor_is_told_leaving_at_the_floor() {
-    let c = clock();
-    let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
-    let t = thing(&db);
-    let reg = ak("t:reg.0");
-    let z = say(&db, t, "z");
-    let (_sub, rx) = watch(&db, t, reg.clone());
-    let a = commit_with(&db, |w| {
-        w.at(t, key(reg.clone())).set(&s("a"))?;
-        w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(z))
-    })
-    .stamp
-    .id;
-    commit_with(&db, |w| w.at(t, key(reg.clone())).set(&s("b")));
-    assert_eq!(bodies(&db, t, &reg), vec![Body::Held(Some(s("a"))), Body::Held(Some(s("b")))], "a kept to its floor");
-    heard(&db, &rx);
-    c.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
-    db.engine(|e| e.tick().unwrap());
-    assert_eq!(ids(&heard(&db, &rx)), vec![(a, false)], "told leaving at its floor");
-    assert_eq!(bodies(&db, t, &reg), vec![Body::Held(Some(s("b")))]);
-}
-
 // spec/history.md §13 (Listed parts: a purged part is listed while a body of it replaced at its own
 // `ts` would be in history): a replaced part past its keep bound has left the listing; a purge
 // naming it then lists nothing again; a live part written before the
@@ -232,7 +198,7 @@ fn a_commit_shows_every_part_api_commits() {
     let db = db(0);
     db.register_schema("n.osis", "revision 1;\naspect t:n.0: int;\n").unwrap();
     let n = db.aspect_key("t:n.0").unwrap();
-    let (a, b) = (thing(&db), thing(&db));
+    let (a, b) = (thing(&db), crate::common::thing_keeping(&db, &[("t:n.0", DAY)]));
     let mut w = db.write();
     w.at(a, untyped("t:msg.0")).set(&s("on a")).unwrap();
     w.at(b, n.clone()).set(&Value::Int(5)).unwrap();
@@ -282,7 +248,6 @@ fn purge_commit_is_delete_for_everyone() {
     // a register's live write purged, no history kept: it leaves no trace, listed nowhere
     // (spec/history.md §13 Listed parts), and the register reads what it replaced
     let x = commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).set(&s("x")));
-    assert_eq!(bodies(&db, t, &ak("t:reg.0")), vec![Body::Held(Some(s("x")))]);
     commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).purge(osis::Purge::Commit(x.stamp.id)));
     assert_eq!(bodies(&db, t, &ak("t:reg.0")), vec![], "not listed");
     assert_eq!(db.at(t, untyped("t:reg.0")).get().unwrap(), None);
@@ -374,7 +339,7 @@ fn purge_takes_no_setting_expiry() {
     let a = say(&db, t, "x");
     let minute = Some(Duration::from_secs(60));
     let rules = RetentionSetting {
-        rules: [(msg(), RetentionEntry { history: Some(osis::History::FOREVER), expires: minute, refuse_replace: false, purge_on_replace: false })].into(),
+        rules: [(msg(), RetentionEntry { history: Some(osis::History::Forever), expires: minute, refuse_replace: false, purge_on_replace: false })].into(),
         default: Some(RetentionEntry { history: None, expires: minute, refuse_replace: false, purge_on_replace: false }),
         ..Default::default()
     };
@@ -399,7 +364,7 @@ fn purge_takes_no_setting_expiry() {
 
 // notes/api.md (the setting): `core::RETENTION` and the engine's `ct::RETENTION` are
 // one aspect in one form, each reading what the other wrote; a `Duration` past what the store counts
-// is refused, not stored as something else; `History::FOREVER` stands; a `Keep` keeping nothing
+// is refused, not stored as something else; `History::Forever` stands; a `Keep` keeping nothing
 // is written as no history.
 #[test]
 fn settings_are_one_aspect_under_both_keys() {
@@ -409,7 +374,7 @@ fn settings_are_one_aspect_under_both_keys() {
     let ak = |s: &str| osis::Ak::new(s).unwrap();
     let rule = |history, expires| osis::core::RetentionEntry { history, expires, refuse_replace: false, purge_on_replace: false };
     let rules = osis::core::RetentionSetting {
-        rules: [(ak("app:a.0"), rule(Some(osis::History::FOREVER), None)), (ak("app:b.0"), rule(None, Some(Duration::from_secs(60))))].into(),
+        rules: [(ak("app:a.0"), rule(Some(osis::History::Forever), None)), (ak("app:b.0"), rule(None, Some(Duration::from_secs(60))))].into(),
         default: Some(rule(None, Some(Duration::from_secs(1)))),
         retain_copies: true,
         history_holds_targets: true,
@@ -419,20 +384,20 @@ fn settings_are_one_aspect_under_both_keys() {
     let engine = db.at(t, ct::RETENTION).get().unwrap().unwrap();
     assert!(engine.retain && engine.history_holds_targets);
     assert_eq!(engine.rules[&ak("app:b.0")].expires, Some(60_000));
-    assert_eq!(engine.rules[&ak("app:a.0")].history, Some(osis::internals::schema::History::FOREVER));
+    assert_eq!(engine.rules[&ak("app:a.0")].history, Some(osis::internals::schema::History::Forever));
     assert_eq!(engine.default.and_then(|d| d.expires), Some(1_000));
     db.commit_set(t, ct::RETENTION, &ct::RetentionSetting { retain: false, ..engine }).unwrap();
     assert!(!db.at(t, osis::core::RETENTION).get().unwrap().unwrap().retain_copies);
     let too_long = |d| osis::core::RetentionSetting { rules: [(ak("app:c.0"), d)].into(), default: None, retain_copies: false, history_holds_targets: false };
     let held = db.at(t, osis::core::RETENTION).get().unwrap();
-    for bad in [rule(None, Some(Duration::MAX)), rule(Some(osis::History::Keep { until: osis::Time(0), after_replaced: Duration::MAX }), None)] {
+    for bad in [rule(None, Some(Duration::MAX)), rule(Some(osis::History::AfterReplaced(Duration::MAX)), None)] {
         let mut w = db.write();
         w.at(t, osis::core::RETENTION).set(&too_long(bad)).unwrap();
         let r = w.commit();
         assert!(matches!(r, Err(Error::Invalid(_))), "{bad:?}: {r:?}");
     }
     assert_eq!(db.at(t, osis::core::RETENTION).get().unwrap(), held, "nothing written");
-    let nothing = Some(osis::History::Keep { until: osis::Time(0), after_replaced: Duration::ZERO });
+    let nothing = Some(osis::History::AfterReplaced(Duration::ZERO));
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&too_long(rule(nothing, None)))).unwrap();
     assert_eq!(db.at(t, osis::core::RETENTION).get().unwrap().unwrap().rules[&ak("app:c.0")].history, None);
 }
@@ -458,8 +423,7 @@ fn purge_goes_under_its_thing_and_reaches_what_it_names() {
     w.at(t, key(ak("t:other.0"))).set(&s("z")).unwrap();
     w.at(u, key(ak("t:other.0"))).set(&s("q")).unwrap();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
-    let done = w.commit().unwrap().unwrap();
-    assert!(done.parts().any(|(x, _, _)| x == t), "a delta on the purged thing: {done:?}");
+    w.commit().unwrap().unwrap();
     assert!(matches!(bodies(&db, t, &msg())[..], [Body::Purged { .. }]));
 }
 

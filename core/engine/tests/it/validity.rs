@@ -1062,9 +1062,9 @@ fn greater_forged_copy_keeps_original_body() {
     let e = &mut lp.peers[0].engine;
     assert_eq!(e.get(&d, &kept).unwrap(), Some(s("zzz forged")), "the greater copy wins");
     // the greater copy covers nothing (judged by the join with the copies under X's dots
-    // stripped); X's live write is kept history anyway (spec/history.md §3 Kept while live)
+    // stripped); X's live write is kept history anyway (spec/history.md §3 Accessible history)
     assert_eq!(e.covered(&f, &c, &d, &kept).unwrap(), Some(false), "the forged copy does not cover X's body");
-    assert!(e.drop_from(&c, &d, &kept).unwrap() > e.wall().0, "kept while live");
+    assert!(e.drop_from(&c, &d, &kept).unwrap() > e.wall().0, "in history while live");
     assert!(e.body_not_dropped(&c, &d, &kept), "X's body kept");
     let fr = osis_schema::core_types::Frontier { commits: BTreeSet::new() };
     set_grant(&mut lp.peers[0].engine, d, w, None, Some(fr.clone()));

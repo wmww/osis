@@ -484,6 +484,7 @@ fn a_login_matches_its_scheme() {
 fn a_write_whose_answer_was_lost_applies_once() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
+    crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
     let listed = || w.a.writes(&osis::Scope::Thing(w.t), &osis::CommitQuery::default()).unwrap().commits.into_iter().map(|c| c.stamp.id).collect::<Vec<_>>();
     let before = listed();
     w.net.lose_next_bytes_to(1);
@@ -611,6 +612,8 @@ fn undo_through_a_thin_client() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
+    // what an undo restores was written under history
+    w.a.commit_with(|x| x.at(w.t, v()).overwrite(&Value::Int(5))).unwrap();
     let scope = osis::Scope::Thing(w.t);
     assert_eq!(cl.undo(&scope).unwrap(), None, "the node's own write is no undo of the client's");
     let mut x = cl.write();
@@ -634,6 +637,8 @@ fn undo_through_a_thin_client() {
 fn undo_resends_run_once() {
     let w = world(Some(Role::Write));
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
+    // what an undo restores was written under history
+    w.a.commit_with(|x| x.at(w.t, v()).overwrite(&Value::Int(5))).unwrap();
     let scope = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes())]);
     let row = |nonce: u64, method: u64, arg: Value| Msg::Call { id: 3, max_reply: 1 << 20, method, args: vec![Value::uint(nonce), arg] };
     let (undo, redo, revert) = (osis::internals::port_method::UNDO, osis::internals::port_method::REDO, osis::internals::port_method::REVERT);
@@ -778,7 +783,7 @@ fn text(x: &str) -> Value {
 /// A thing keeping its signal's fires and `x:v.0`'s writes for good: `x:v.0` set twice, the
 /// signal fired twice and its first fire replaced; the first fire's id.
 fn history(db: &Osis) -> (Tid, osis::CommitId) {
-    let keep = crate::common::setting(&[("x:log~0", osis::History::FOREVER), ("x:v.0", osis::History::FOREVER)]);
+    let keep = crate::common::setting(&[("x:log~0", osis::History::Forever), ("x:v.0", osis::History::Forever)]);
     let t = db
         .commit_with(|w| {
             let t = w.create_held()?;

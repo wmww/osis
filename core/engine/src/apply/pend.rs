@@ -306,7 +306,7 @@ mod tests {
         let a = lp.peers[0].engine.tid();
         let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
         let log = Ak::new("t:log~0").unwrap();
-        let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR) }), ..Default::default() };
+        let keep = ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(HOUR)), ..Default::default() };
         let mut m = Mutation::new();
         m.set(t, &ct::RETENTION, &ct::RetentionSetting::from(BTreeMap::from([(log.clone(), keep)]))).unwrap();
         lp.peers[0].commit(m).unwrap();

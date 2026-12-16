@@ -92,9 +92,11 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 /// holder judges alike), the epochs' waits, the destructions, the setting timelines and the clock.
 /// Each is a function of the held set, so nodes holding the same keep the same drops.
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
-    let Some(a) = m.header.aspects.get(ai) else { return true };
+    if ai >= m.header.aspects.len() {
+        return true;
+    }
     match d.why {
-        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && st.ix.drops.chained.contains(&(*c, ai)),
+        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, d.dated)) && st.ix.drops.chained.contains(&(*c, ai)),
         DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
         why => other_stands(st, c, m, ai, why),
     }

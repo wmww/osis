@@ -63,7 +63,7 @@ fn build(seed: u64) -> (LocalPeer, Tid) {
     let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
     let mut m = Mutation::new();
     // a relative bound on `big` and `mix` (when replaced is judged), purge on replace on `reg`
-    let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(3_600_000) }), ..Default::default() };
+    let keep = ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(3_600_000)), ..Default::default() };
     let purge = ct::RetentionEntry::PURGE_ON_REPLACE;
     let [big, mix, _, reg] = aks();
     m.set(t, &ct::RETENTION, &ct::RetentionSetting::from(BTreeMap::from([(big, keep), (mix, keep), (reg, purge)]))).unwrap();
@@ -873,10 +873,10 @@ fn failed_streamed_apply_leaves_nothing() {
     assert_eq!(read(&mut w.lp.peers[3]), want);
 }
 
-/// spec/history.md §1 (when a body was replaced): when replaced, never of paging: a snapshot of a map whose `big` entry
+/// spec/history.md §1 (when a body was replaced): when replaced, never of paging: the write of a map whose `big` entry
 /// holds a paged map streams `big`'s creation on every page's path. A root reset kills every
 /// write of it, then a register write replaces the map. Each write died once, at the reset: the
-/// snapshot is replaced there, as its fill delta is, not at the register write.
+/// write is replaced there, not at the register write.
 #[test]
 fn death_on_many_pages_dated_once() {
     let mut w = world(false);
@@ -886,27 +886,24 @@ fn death_on_many_pages_dated_once() {
         m.set(t, &a, &Value::Map(osis_base::ValueMap::from([(Value::Str("big".into()), big), (Value::Str("x".into()), Value::Int(0))]))).unwrap();
     });
     w.lp.advance(10);
-    let snap = w.lp.peers[0].engine.snapshot(&t, &a).unwrap().unwrap();
-    w.lp.advance(10);
     let reset = w.commit(0, |m| {
         m.replace(t, &a, &Value::Map(osis_base::ValueMap::from([(Value::Str("x".into()), Value::Int(1))]))).unwrap();
     });
     w.lp.advance(10);
     w.commit(0, |m| { m.replace(t, &a, &Value::Int(2)).unwrap(); });
     let e = &mut w.lp.peers[0].engine;
-    let ai = e.header(&snap).unwrap().aspects.iter().position(|x| x.ak == a).unwrap();
+    let ai = e.header(&fill).unwrap().aspects.iter().position(|x| x.ak == a).unwrap();
     let pieces = e.run(|tx| {
         let mut n = 0;
-        crate::apply::each_held_piece(tx, &snap, ai, &mut |_, _| {
+        crate::apply::each_held_piece(tx, &fill, ai, &mut |_, _| {
             n += 1;
             Ok(())
         })?;
         Ok(n)
     });
-    let pieces = pieces.unwrap(); assert!(pieces > 2, "{pieces}: the snapshot's `big` pages under one path");
+    let pieces = pieces.unwrap(); assert!(pieces > 2, "{pieces}: the fill's `big` pages under one path");
     let at = Some(e.header(&reset).unwrap().ts);
     assert_eq!(e.replaced_at(&fill, &t, &a).unwrap(), at);
-    assert_eq!(e.replaced_at(&snap, &t, &a).unwrap(), at);
 }
 
 /// Retention reads a paged body a piece at a time (notes/engine-paged.md, Streamed readers): node

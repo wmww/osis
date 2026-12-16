@@ -38,7 +38,7 @@ fn net_with_built(n: usize) -> (LocalPeer, Tid, Vec<Tid>) {
     let mut m = Mutation::new();
     let d = lp.peers[0].engine.new_thing(&mut m, ids[0]);
     // the thing keeps its signal's fires for good
-    m.set(d, &ct::RETENTION, &setting(&[(log().as_str(), History::FOREVER)])).unwrap();
+    m.set(d, &ct::RETENTION, &setting(&[(log().as_str(), History::Forever)])).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
     lp.hold(d);
     for x in &ids[1..] {
@@ -181,7 +181,7 @@ fn a_valid_edit_of_an_invalid_original_stands_alone() {
     let ids = [0, 1].map(|i| lp.peers[i].engine.tid());
     let mut m = Mutation::new();
     let d = lp.peers[0].engine.new_thing(&mut m, ids[0]);
-    keep_in(&mut m, d, &setting(&[(log().as_str(), History::FOREVER)]));
+    keep_in(&mut m, d, &setting(&[(log().as_str(), History::Forever)]));
     lp.peers[0].commit(m).unwrap().unwrap();
     lp.hold(d);
     set_grant(&mut lp.peers[0].engine, d, ids[1], Some(grant(Role::Read)), None);
@@ -350,7 +350,7 @@ fn an_edit_takes_its_originals_expiry() {
 #[test]
 fn an_original_past_its_keep_frees_its_versions() {
     let (mut lp, d, _) = setup();
-    set_setting(&mut lp, 0, d, &setting(&[(log().as_str(), History::Keep { until: None, after: Some(2 * HOUR) })]));
+    set_setting(&mut lp, 0, d, &setting(&[(log().as_str(), History::AfterReplaced(2 * HOUR))]));
     lp.advance(1_000);
     let o = fire(&mut lp, 0, d, purgeable(), "one");
     lp.advance(HOUR);
@@ -369,7 +369,7 @@ fn final_is_a_writer_default() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
-    let rules: ct::RetentionSetting = BTreeMap::from([(log(), ct::RetentionEntry { history: Some(History::FOREVER), r#final: true, ..Default::default() })]).into();
+    let rules: ct::RetentionSetting = BTreeMap::from([(log(), ct::RetentionEntry { history: Some(History::Forever), r#final: true, ..Default::default() })]).into();
     let mut m = Mutation::new();
     m.set(d, &ct::RETENTION, &rules).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();

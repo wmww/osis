@@ -16,7 +16,7 @@ const HOUR: u64 = 3_600_000;
 const A: &str = "t:reg.0";
 
 fn keep(after: u64) -> History {
-    History::Keep { until: None, after: Some(after) }
+    History::AfterReplaced(after)
 }
 
 /// The hand world (`hand::world`) without its base.
@@ -56,7 +56,7 @@ fn listed(p: &mut Peer, c: &CommitId, d: Tid) -> bool {
 fn setting_itself_ordinary() {
     assert_eq!(fixed_purge_by("retention^.0"), None);
     let (mut lp, d) = setup();
-    let c = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let c = set(&mut lp, 0, d, &setting(&[(A, History::Forever)]));
     let h = lp.peers[0].engine.header(&c).unwrap();
     assert_eq!(h.aspects.iter().find(|a| a.ak.as_str() == "retention^.0").unwrap().purge_by, PurgeBy::Admin);
     assert!(lp.peers[0].engine.snapshot(&d, &ak("retention^.0")).unwrap().is_some(), "compacted as any aspect");
@@ -77,7 +77,7 @@ fn setting_itself_ordinary() {
 #[test]
 fn writers_setting_keeps_nothing() {
     let (mut lp, d) = setup();
-    let x = setting(&[(A, History::FOREVER)]);
+    let x = setting(&[(A, History::Forever)]);
     let mut m = Mutation::new();
     m.set(d, &ct::RETENTION, &x).unwrap();
     assert!(matches!(lp.peers[1].commit(m), Err(osis_engine::Error::Permission { .. })));
@@ -102,11 +102,11 @@ fn writers_setting_keeps_nothing() {
 #[test]
 fn setting_over_its_bounds_is_none() {
     let n = osis_base::format::MAX_RETENTION_ENTRIES;
-    let entry = ct::RetentionEntry { history: Some(History::FOREVER), ..Default::default() };
+    let entry = ct::RetentionEntry { history: Some(History::Forever), ..Default::default() };
     let many: ct::RetentionSetting = (0..=n).map(|i| (ak(&format!("t:n{i}.0")), entry)).collect();
     let fits: ct::RetentionSetting = (0..n).map(|i| (ak(&format!("t:n{i}.0")), entry)).collect();
     assert!(ct::setting_fits(&fits) && !ct::setting_fits(&many));
-    let Value::Map(mut no_ak) = setting(&[(A, History::FOREVER)]).to_value() else { panic!() };
+    let Value::Map(mut no_ak) = setting(&[(A, History::Forever)]).to_value() else { panic!() };
     no_ak.insert(Value::Int(0), Value::Map([(s("t:reg"), entry.to_value())].into_iter().collect()));
     let raw = osis_schema::Aspect::<Value>::new("retention^.0", &osis_schema::CORE);
     for over in [many.to_value(), Value::Map(no_ak)] {
@@ -126,13 +126,13 @@ fn setting_over_its_bounds_is_none() {
     }
 }
 
-// spec/history.md §3 The setting: a writer writes no entry a write could not follow: a `keep`
-// with neither bound, a zero expiry
+// spec/history.md §3 The setting: a writer writes no entry a write could not follow: a history
+// of no duration, a zero expiry
 #[test]
 fn setting_entry_no_write_follows_refused() {
     let (mut lp, d) = setup();
     for entry in [
-        ct::RetentionEntry { history: Some(History::Keep { until: None, after: None }), ..Default::default() },
+        ct::RetentionEntry { history: Some(History::AfterReplaced(0)), ..Default::default() },
         ct::RetentionEntry { expires: Some(0), ..Default::default() },
     ] {
         let x: ct::RetentionSetting = [(ak(A), entry)].into_iter().collect();
@@ -174,7 +174,7 @@ fn leaving_history_is_final() {
     lp.sync_all().unwrap();
     assert!(listed(&mut lp.peers[2], &v1, d));
     lp.advance(3 * DAY);
-    set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    set(&mut lp, 0, d, &setting(&[(A, History::Forever)]));
     lp.sync_all().unwrap();
     for i in 0..3 {
         assert!(!listed(&mut lp.peers[i], &v1, d), "peer {i}: left on day 3, stays out");
@@ -189,10 +189,10 @@ fn leaving_history_is_final() {
     assert!(!listed(&mut lp.peers[2], &v3, d), "shortened: out at once");
 }
 
-// spec/history.md §3 Settings kept: a replaced setting is kept while a body replaced at the end of
-// its interval could be in history, whether or not one is held. Alice holds no body replaced
+// spec/history.md §3 Settings kept: a replaced setting is kept while a delta written under it could be in
+// history, whether or not one is held. Alice holds no body replaced
 // under S0, yet keeps S0 (covered by her own snapshot), so `v1`, replaced under S0 and reaching
-// her later, is listed as at Bob; once nothing replaced then can be in history, S0 goes.
+// her later, is listed as at Bob; once a setting keeps nothing, S0 goes.
 #[test]
 fn a_setting_is_kept_for_bodies_not_held() {
     let (mut lp, d) = setup();
@@ -216,7 +216,9 @@ fn a_setting_is_kept_for_bodies_not_held() {
     let now = lp.peers[0].engine.wall();
     lp.peers[0].engine.set_now(now);
     assert!(!listed(&mut lp.peers[0], &v1, d));
-    assert_eq!(lp.peers[0].engine.covered_drops(&s0).unwrap(), vec![(d, ak("retention^.0"))], "nothing replaced under it is in history any more");
+    assert!(lp.peers[0].engine.covered_drops(&s0).unwrap().is_empty(), "a value written under it and still current is in history");
+    set(&mut lp, 0, d, &ct::RetentionSetting::default());
+    assert_eq!(lp.peers[0].engine.covered_drops(&s0).unwrap(), vec![(d, ak("retention^.0"))], "nothing written under it is in history any more");
 }
 
 // spec/history.md §3 Settings kept: settings go oldest first, so the timeline has no gap. Carol's
@@ -225,10 +227,10 @@ fn a_setting_is_kept_for_bodies_not_held() {
 #[test]
 fn settings_go_oldest_first() {
     let (mut lp, d) = setup();
-    set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    set(&mut lp, 0, d, &setting(&[(A, History::Forever)]));
     lp.sync_all().unwrap();
     let s1 = set(&mut lp, 2, d, &ct::RetentionSetting::default());
-    set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
+    set(&mut lp, 2, d, &setting(&[(A, History::Forever)]));
     lp.sync_all().unwrap();
     lp.advance(DAY);
     let now = lp.peers[0].engine.wall();
@@ -251,7 +253,7 @@ fn heard_late() -> (LocalPeer, Tid, CommitId, Package) {
         lp.deliver(0, &pk).unwrap();
     }
     lp.advance(DAY);
-    let x = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
+    let x = set(&mut lp, 2, d, &setting(&[(A, History::Forever)]));
     let px = hand::pack(&mut lp, 2, &x);
     lp.deliver(1, &px).unwrap();
     lp.advance(2 * DAY);
@@ -551,15 +553,15 @@ fn what_a_write_says_decides_whether_replacing_purges_it() {
         assert_eq!(h.aspects.iter().find(|a| a.ak == ak(A)).unwrap().purge_on_replace, marked, "{v}");
         writes.push((c, marked, hand::pack(lp, i, &c)));
     };
-    let keeps = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let keeps = set(&mut lp, 0, d, &setting(&[(A, History::Forever)]));
     write(&mut lp, 0, None, false);
-    let both = ct::RetentionEntry { purge_on_replace: true, ..History::FOREVER.into() };
+    let both = ct::RetentionEntry { purge_on_replace: true, ..History::Forever.into() };
     let purges = set(&mut lp, 0, d, &setting(&[(A, both)]));
     write(&mut lp, 0, None, true);
     // its writer lacks the setting
     write(&mut lp, 1, None, false);
     write(&mut lp, 0, Some(false), false);
-    let again = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let again = set(&mut lp, 0, d, &setting(&[(A, History::Forever)]));
     write(&mut lp, 0, None, false);
     write(&mut lp, 0, Some(true), true);
     write(&mut lp, 0, None, false);
@@ -618,10 +620,10 @@ fn purge_on_replace_never_listed_ahead_of_the_clock() {
 fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     let (mut lp, d, base) = hand::world();
     // v1 is purged on replace: out at its replacement, but dated (a setting keeps history)
+    let k = set(&mut lp, 0, d, &setting(&[(A, keep(10 * HOUR))]));
+    lp.advance(1_000);
     let v1 = put_saying(&mut lp, 1, d, "one", true);
     let p1 = hand::pack(&mut lp, 1, &v1);
-    lp.advance(1_000);
-    let k = set(&mut lp, 0, d, &setting(&[(A, keep(10 * HOUR))]));
     lp.advance(1_000);
     let v2 = put(&mut lp, 1, d, "two");
     let pks = [p1, hand::pack(&mut lp, 0, &k), hand::pack(&mut lp, 1, &v2)];
@@ -661,7 +663,7 @@ fn a_replacement_ahead_of_the_clock_shortens_no_later_keep() {
 // spec/history.md §4 Dated per delta: each part of a body is dated by its own
 // writes and kept by its own aspect's setting alone. One commit writes the register (kept an
 // hour) and another aspect (no history). Replacing only the other aspect dates nothing: the kept
-// part is current, kept while live, and the unkept part has no bound; spec/history.md §13 Listed
+// part is current, in history while live, and the unkept part has no bound; spec/history.md §13 Listed
 // parts: the unkept part is not listed (current by its own writes only). Replacing the kept part
 // then keeps that part an hour from its own replacement, and the other part none.
 #[test]
@@ -677,7 +679,7 @@ fn a_part_keeps_by_its_own_aspect() {
         lp.advance(1_000);
         let live = |e: &mut osis_engine::Engine| e.header(&c).unwrap().aspects.iter().map(|a| if a.ak == ak(kept) { u64::MAX } else { 0 }).collect::<Vec<_>>();
         let want = live(&mut lp.peers[1].engine);
-        assert_eq!(lp.peers[1].engine.part_keeps(&c).unwrap(), want, "{kept}: the kept part kept while live, the other none");
+        assert_eq!(lp.peers[1].engine.part_keeps(&c).unwrap(), want, "{kept}: the kept part in history while live, the other none");
         let mut m = Mutation::new();
         m.set(d, &ak(other), &s("y")).unwrap();
         lp.peers[1].commit(m).unwrap().unwrap();
@@ -963,7 +965,7 @@ fn an_unkept_part_dates_no_other_part() {
     assert!(e.covered(&snap, &b, &d, &ak(other)).unwrap() == Some(true) && e.drop_from(&b, &d, &ak(other)).unwrap() <= e.wall().0);
     let before = (e.part_keeps(&w).unwrap(), e.replaced_at(&w, &d, &ak(kept)).unwrap(), e.replaced_at(&w, &d, &ak(other)).unwrap());
     let live: Vec<u64> = e.header(&w).unwrap().aspects.iter().map(|a| if a.ak == ak(kept) { u64::MAX } else { 0 }).collect();
-    assert_eq!(before, (live, None, None), "W's kept part current (kept while live), its other part undated");
+    assert_eq!(before, (live, None, None), "W's kept part current (in history while live), its other part undated");
     e.drop_body(&b, &d, &ak(other)).unwrap();
     assert_eq!((e.part_keeps(&w).unwrap(), e.replaced_at(&w, &d, &ak(kept)).unwrap(), e.replaced_at(&w, &d, &ak(other)).unwrap()), before, "a covered drop moved W");
 }
@@ -1063,36 +1065,13 @@ fn first_keeping_setting_arriving_late_shows_and_tells() {
     watch(&mut lp.peers[0]);
     lp.deliver(0, &pk).unwrap();
     assert!(listed(&mut lp.peers[0], &v1, d), "in history from the setting's stamp");
-    assert!(told(&mut lp.peers[0], d).contains(&v1), "told as it shows");
+    let shown = told(&mut lp.peers[0], d);
+    assert!(listed(&mut lp.peers[0], &v2, d) && shown.contains(&v1) && shown.contains(&v2), "told as they show, the current one too");
     lp.advance(11 * HOUR);
     lp.peers[0].tick().unwrap();
     assert!(!listed(&mut lp.peers[0], &v1, d) && told(&mut lp.peers[0], d).contains(&v1), "and as it leaves");
-}
-
-// notes/engine-retention.md Leaving history, notes/api.md Commits (listeners): a snapshot whose
-// carried write a later write kills leaves the listing at its keep bound, and is told then.
-#[test]
-fn a_snapshot_is_told_leaving_history() {
-    let (mut lp, d) = setup();
-    set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
-    let x1 = put(&mut lp, 0, d, "one");
-    let s = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    lp.advance(1_000);
-    lp.peers[0].engine.listen_commits(std::sync::Arc::new(|_: &Tid| true));
-    put(&mut lp, 0, d, "two");
-    assert!(listed(&mut lp.peers[0], &x1, d) && listed(&mut lp.peers[0], &s, d), "in history");
-    lp.peers[0].drain_events();
-    lp.advance(11 * 60_000);
-    lp.peers[0].tick().unwrap();
-    let mut told = Vec::new();
-    for e in lp.peers[0].drain_events() {
-        if let osis_engine::Event::Commits(ch) = e {
-            told.extend(ch.iter().filter(|x| x.tid == d).map(|x| x.id));
-        }
-    }
-    for c in [x1, s] {
-        assert!(!listed(&mut lp.peers[0], &c, d) && told.contains(&c), "{c:?} left history, told");
-    }
+    set(&mut lp, 0, d, &ct::RetentionSetting::default());
+    assert!(!listed(&mut lp.peers[0], &v2, d) && told(&mut lp.peers[0], d).contains(&v2), "the current one as history ends");
 }
 
 // spec/history.md §3 The setting: a body leaves history when the current setting stops keeping
@@ -1261,57 +1240,6 @@ fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_fo
     assert!(!lp.peers[0].engine.own_kept_under(&v2, &r, &d, &ak(A)).unwrap(), "a lasting write implies a later reset");
 }
 
-// spec/history.md §4 Fetched back: a snapshot dropped as covered while no held setting kept
-// history for its aspect, then a setting stamped before it was replaced heard, keeping it: it is
-// back in history, fetched and listed as at a node that heard the setting first (its drop's date
-// is bounded by when it dropped, `Dating::Undated`; a snapshot has no keep while live).
-#[test]
-fn a_drop_made_before_any_setting_is_fetched_back_by_one_stamped_earlier() {
-    let (mut lp, d, base) = hand::world();
-    let x = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
-    let b1 = put(&mut lp, 1, d, "v1");
-    lp.sync_all().unwrap();
-    let s1 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    let b2 = put(&mut lp, 1, d, "v2");
-    lp.sync_all().unwrap();
-    let s2 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    let at = lp.peers[0].engine.wall();
-    let [px, p1, ps1, p2, ps2] = [x, b1, s1, b2, s2].map(|c| hand::pack(&mut lp, 0, &c));
-    let mut p = base.fresh(d, &[&p1, &ps1, &p2, &ps2], at);
-    assert!(p.engine.covered_drops(&s1).unwrap().contains(&(d, ak(A))), "no setting held: covered, nothing keeps it");
-    p.engine.drop_body(&s1, &d, &ak(A)).unwrap();
-    assert!(!listed(&mut p, &s1, d));
-    p.engine.ingest(&px.bytes, px.blobs.clone()).unwrap();
-    p.engine.ingest(&ps1.bytes, ps1.blobs.clone()).unwrap();
-    assert!(listed(&mut p, &s1, d), "the setting heard puts it back in history, fetched again");
-}
-
-// spec/history.md §1 Replaced at: of two snapshots at one stamp carrying the same writes, the
-// lower ID covers the other (spec/sync-compaction.md §1) and so keeps their history: the other
-// is not dated by their deaths and drops under it, as it does at a node that dropped it before
-// they died.
-#[test]
-fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
-    let (mut lp, d, base) = hand::world();
-    let x = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
-    let b1 = put(&mut lp, 1, d, "v1");
-    lp.sync_all().unwrap();
-    lp.advance(1_000);
-    let s0 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    let s2 = lp.peers[2].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    let ts = |lp: &mut LocalPeer, c: &CommitId| lp.peers[0].engine.header(c).unwrap_or_else(|| lp.peers[2].engine.header(c).unwrap()).ts;
-    assert_eq!(ts(&mut lp, &s0), ts(&mut lp, &s2), "one stamp");
-    let b2 = put(&mut lp, 1, d, "v2");
-    lp.sync_all().unwrap();
-    let at = lp.peers[0].engine.wall();
-    let packs: Vec<Package> = [x, b1, s0, s2, b2].iter().map(|c| hand::pack(&mut lp, 0, c)).collect();
-    let mut p = base.fresh(d, &packs.iter().collect::<Vec<_>>(), at);
-    let (lo, hi) = (s0.min(s2), s0.max(s2));
-    assert!(p.engine.covered_drops(&hi).unwrap().contains(&(d, ak(A))), "the lower keeps its history: it drops");
-    assert!(p.engine.covered_drops(&lo).unwrap().is_empty(), "the lower is kept, replaced");
-    assert!(listed(&mut p, &lo, d));
-}
-
 // spec/history.md §3 In force: a setting dropped as covered stays in its thing's timeline by
 // the entries its drop keeps (`Dropped::setting`), also as the store is loaded afresh, so a
 // setting heard later finds the interval it ends as at a node that held the dropped one.
@@ -1331,13 +1259,13 @@ fn a_setting_dropped_as_covered_stays_in_the_timeline() {
 
 // spec/history.md §3 Settings kept (settings go oldest first): the newest setting, live and
 // covered by a snapshot of the setting, stays held while an older setting is: node-sync's covered
-// drop and the drop verdict read one keep bound (`bounds::kept_until`), so neither drops it
+// drop and the drop verdict read one keep bound (`bounds::cover_bounds`), so neither drops it
 // (notes/engine-verdicts.md, The tables: one rule for every covered drop).
 #[test]
 fn the_newest_setting_stays_while_an_older_is_held() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
-    let s2 = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let s2 = set(&mut lp, 0, d, &setting(&[(A, History::Forever)]));
     let r = ak("retention^.0");
     lp.advance(1_000);
     let e = &mut lp.peers[0].engine;

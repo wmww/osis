@@ -801,7 +801,7 @@ fn a_repair_after_a_grant_without_history_passes_on_live_state_alone() {
     let key: osis_schema::Aspect<osis_base::Value> = osis_schema::Aspect::new("k:b.0", &BIG);
     let ak = osis_base::Ak::new("k:b.0").unwrap();
     let mut m = crate::Mutation::new();
-    m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(ak.clone(), osis_schema::History::Keep { until: Some(4_000_000_000_000), after: None })).unwrap();
+    m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(ak.clone(), osis_schema::History::Forever)).unwrap();
     lp.peers[0].commit(m).unwrap();
     let mut v = vec![0u8; 256 << 10];
     osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(9), &mut v);

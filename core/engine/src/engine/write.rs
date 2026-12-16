@@ -1526,7 +1526,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
             // a fire is history from its own `ts`: one the settings held would not keep would be
             // in no history at all
-            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(ts)) <= ts.wall_ms().0 {
+            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves(ts, Some(ts)) <= ts.wall_ms().0 {
                 return Err(Error::Misuse(FIRE_IN_NO_HISTORY));
             }
         }

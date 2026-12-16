@@ -220,7 +220,7 @@ fn purged_part_lists_until_its_expiry() {
     typed_any(&db, &["t:x.0"]);
     let k = ak("t:x.0");
     let t = db.commit_with(|w| w.create_held()).unwrap();
-    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::History::FOREVER)]))).unwrap();
+    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::History::Forever)]))).unwrap();
     let set = |v: i64, expires: bool| {
         let mut w = db.write();
         if expires {

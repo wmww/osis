@@ -130,7 +130,7 @@ fn several_writers_grow_nothing() {
 /// passes (a role-class body's keep bound): the `keys.0` and `secrets.0` bodies of thing 0 each
 /// node holds then, and what reading S's head costs there (`head_reads`). Each node then holds
 /// of `keys.0` and `secrets.0` those of the current epochs' rotation alone (spec/history.md §3
-/// Kept while live, §4 Kept for keys).
+/// Accessible history, §4 Kept for keys).
 fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64>) {
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
@@ -176,7 +176,7 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
     out
 }
 
-// spec/history.md §2 Fixed retention and Covered, §3 Kept while live, spec/keys.md §9
+// spec/history.md §2 Fixed retention and Covered, §3 Accessible history, spec/keys.md §9
 // Established, spec/sync-compaction.md §1 (trigger): thing 0 rotated 1 and 10 more times by its
 // admin, synced by node 1 (kept in a blind store) and read by node 2. Each rotation replaces the keysets
 // and boxes before it; the admin's snapshots cover them, live or replaced, and past `ROLE_KEEP`
@@ -732,7 +732,7 @@ fn history_round(w: &mut World) {
         let op = if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) };
         m.op(from, &HOLDS, osis_crdt::PathOp { path: vec![], op }).unwrap();
     };
-    let keep = osis_schema::History::Keep { until: None, after: Some(10 * 60_000) };
+    let keep = osis_schema::History::AfterReplaced(10 * 60_000);
     let setting = ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: true, ..Default::default() };
     let (a, b) = w.write(0, |e| {
         let mut m = Mutation::new();
