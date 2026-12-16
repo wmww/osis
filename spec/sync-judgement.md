@@ -43,7 +43,7 @@ An actor's role commits reach the nodes that judge by them and do not hold it as
 - **Follows**: a node follows the log of each thing that it does not hold itself and that a thing it holds or wants (spec/sync-set.md §2) reaches, for as long. A wanted thing's roster is judged by the logs it reaches before it gives the node a role.
 - **The log** of M holds:
   - M's creation record;
-  - each role commit of M that gives, or that one that gives reaches by what it names (spec/validity.md §4), as a copy: its header always;
+  - each role commit of M that gives, a statement aside, or that one that gives reaches by what it names (spec/validity.md §4), as a copy: its header always. A statement on M writes nothing a follower judges M's keys by, and would show the grants of whoever made it: it stays in M's own units. So a follower reads M as showing a thing used only by M's other role commits;
   - its `keys.0` part, where a key it writes at is unspent (spec/keys.md §9);
   - its `actor.0` part;
   - its `roles.0` part only as evidence (Evidence, above) of a role commit of M the log holds, or where its header carries a mark of an actor shown so: a party that signs a role commit of M shows its grants on M to every follower. No other grant write shows whom it grants or what;
