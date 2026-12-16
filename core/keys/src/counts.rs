@@ -92,7 +92,9 @@ pub fn world(heard: &BTreeMap<Tid, Arc<Heard>>) -> World {
                 let to = s.boxes.iter().filter_map(|b| b.1.thing().map(|m| (m, &b.2))).flat_map(|(m, to)| to.iter().map(move |k| (m, *k)));
                 // frozen before failed: what cannot be judged yet is kept
                 let to: BTreeSet<Stands> = to.map(|(m, k)| key(&said, &m, &k)).collect();
-                next.entry(*t).or_default()[i] = *[Stands::Frozen, Stands::No].iter().find(|x| to.contains(x)).unwrap_or(&Stands::Yes);
+                if let Some(x) = next.get_mut(t).and_then(|v| v.get_mut(i)) {
+                    *x = [Stands::Frozen, Stands::No].into_iter().find(|x| to.contains(x)).unwrap_or(Stands::Yes);
+                }
             }
         }
         if next == said {
@@ -104,7 +106,7 @@ pub fn world(heard: &BTreeMap<Tid, Arc<Heard>>) -> World {
     let read = |t: &Tid, h: &Heard| {
         let shown = h.said.iter().flat_map(|s| s.records.keys()).chain(&h.frozen);
         let mut out = ThingKeys { frozen: shown.filter(|k| key(&said, t, k) == Stands::Frozen).copied().collect(), ..ThingKeys::default() };
-        for (s, stands) in h.said.iter().zip(&said[t]) {
+        for (s, stands) in h.said.iter().zip(said.get(t).into_iter().flatten()) {
             out.add(s, *stands == Stands::Yes, counts);
         }
         out
