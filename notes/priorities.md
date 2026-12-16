@@ -52,7 +52,7 @@ The bar: dogfood runs on current main and is used; every promise is tested; ever
 Most important first; each issue gives the choice and its cost. None blocks the keys branch.
 1. **Which writes a revocation may cancel** (notes/studies/removal-reach.md): of the coherent answers only one is left, that a write another writer took in stands for good. Its price: two revoked parties can go on vouching for each other.
 2. **May-grant that cannot be passed on**, beside the one that can: vision's words for it.
-3. **What is fixed in a thing**: vision says only its tid; today also an expiry and a link's target (issues/vision-inconsistencies.md).
+3. **A link's target**: fixed when the link is made today. Should it be changeable?
 4. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone (a list kept for good), changing keys (a box per holder). Allowed, or a goal to build to?
 5. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess): may a node refuse a busy writer past its fair share, though it then no longer has everything?
 6. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back? vision/perf.md (Zero growth) promises none and leaves the deeper cases open.

@@ -34,6 +34,7 @@ What today's rules do in concrete cases reads easily in core/engine/tests/it/his
 
 ## What any design must face
 - A removal that cancels writes others already took in cannot go with dropping replaced data, unless what users see depends on compaction (issues/content-rules.md, What waits for the keys rethink). The coherent choices, each as a user would meet it, and a model of them: notes/studies/removal-reach.md.
+- To weigh with "a write another writer took in stands for good" (the study's First receipt): its price is that two removed parties can vouch for each other for ever. The study judged commits wherever they came from. Under the new keys design a removed party is refused by peers and stores that know (spec/sync-opens.md, spec/sync-store.md), so such a write seems to reach honest nodes only by a member that has not heard, or one that helps and could write it itself. If so the price ends once everyone has heard. Argued, not modelled.
 - Equal admins, no coordinator and final removals cannot all hold with everyone able to read: that is the fork. Ranking admins does not avoid it.
 - A node cannot tell "no removal exists" from "nobody has told me".
 - Keys flow through holders. When a party leaves a holder, every thing that holder reads needs new keys, and whoever makes them must learn of the departure.

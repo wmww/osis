@@ -14,7 +14,7 @@ Tess is rewriting the parts on keys and permissions (issues/keys-permissions-ret
 - **Purging everything replaced** (abstract-model.md, Purge): vision says what "has been replaced before the purge". Nodes cannot all date that alike, so the purge also marks the deltas current then: once replaced, they go at once and never enter history.
 - **A delta replaced in part** (abstract-model.md, History): vision speaks of whole deltas. One can be half replaced, and its replaced part leaves history on its own (issues/history-of-a-half-replaced-delta.md).
 
-- **What is fixed in a thing** (abstract-model.md, Thing): vision says nothing but its tid. The creation record also fixes an expiry that destroys the thing and a link's target (spec/data-model.md §1, spec/history.md §11); neither can be changed later. The mint admin it names is no such thing: its grant can be taken away.
+- **What is fixed in a thing** (abstract-model.md, Thing): vision says nothing but its tid. An expiry set when it is made (spec/history.md §11) cannot be changed either, and stays so: vision is to say it. A link's target is fixed today too; whether it should be is open.
 
 **Contradictions in vision**
 - "Node state converges once they sync the same set of commits" (abstract-model.md, Commit) is not so for nodes on different sides of a fork (forks.md).
