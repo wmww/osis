@@ -17,16 +17,18 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 ### Key records and rotation
 - **Key record** of thing X, in X's roster, in the clear: its KEM public key (an actor only); `supersedes`, the ID of every key of X current at its writer; and its **boxes**, one per actor it is sealed to. A box to a thing actor names the key records of that actor it is sealed to; more than one is a **joint** box, opened only with all of them. A box to a key actor names nothing; the public's is the key itself. The record's ID is its hash.
 - A key record is written by a **rotation**: a role commit by a writer or admin. It is valid where its commit is (the walk). A rotation needs no earlier secret.
-- **Basis**: every role commit names the newest role commits of its thing that its author held. A node hands a role commit on only with what its basis names. So a node holding a rotation holds every removal its rotator held.
-- **Current keys** of X at a node: X's valid key records that no valid one supersedes. Concurrent ones all stand; nothing rotates for having several.
+- **Basis**: every role commit names the newest role commits of its thing that its author held applied. A node hands a role commit on only with what its basis names; one whose basis never arrives has not arrived. So a node holding a rotation holds every removal its rotator held.
+- **Counts**: a key record counts at a node (is current, supersedes) only where its own commit and every role commit its basis reaches are applied in that node's reading. So a key made on one side of a fork, by anyone, is nothing on the other, and a key resting on a write that later falls is nothing.
+- **Current keys** of X at a node: X's key records that count there and that none counting there supersedes. Concurrent ones all stand; nothing rotates for having several.
 - **Due**: a rotation of X is due at a node when, for some current key k of X:
   1. the node holds applied a write taking an actor of X below read (a removal, lowering, self-removal, finalize, a closed actor) that the basis of k's commit does not reach; or
   2. a box of k names an actor key the node holds superseded; or
-  3. the node holds write on X and the secret of no current key of X.
+  3. the node holds write on X and cannot open k, unless k leaves out, as Seal still asks, every actor the node would open it through.
 - **Who and when**: any writer or admin of X. A write taking an actor below read, by a node that may rotate, carries the rotation in its own commit. Otherwise a thing actor is rotated when the sync pass that made it due ends; any other thing before its writer next encrypts under it.
 - **Seal**: a rotation boxes every actor holding read or above in its writer's timeline, a thing actor M jointly at every current key of M the writer holds. **But** it leaves M out while M's current keys lead back, through the boxes of the key records the writer holds, to a key of X that the rotation supersedes.
 - **Re-seal**: a writer of X holding a current key's secret adds the box of an actor that holds read and has none there (granted without the rotation, or left out), once M's current keys lead back to no superseded key of X. A grant of read or above boxes its grantee at the current keys its author holds; that is the only box a non-writer writes.
-- **History**: each key's history box, under that key, carries the earlier keys its writer holds that floors allow, and `kdf("roles", key)` of every earlier key. A key whose rotation commit is invalid is never current, but is kept and handed on while a held write names it.
+- **Paired**: a node that rotates X leaving out an actor M through which it reaches X itself (so it writes M) rotates M next and seals each to the other's new key.
+- **History**: each key's history box, under that key, carries the earlier keys its writer holds that floors allow, and `kdf("roles", key)` of every earlier key. A key that does not count is never current, but is kept while a held write names it. A history carries a key only where every removal that key's basis reaches is applied in the carrying key's reading, or is void for good (a fork that ended). Any member holding a current key and such an earlier key that a held write names adds it.
 - **A write names the key it is under.** Its validity is its author's path, never the key's.
 - **Derived keys**, floors and grants without history: as today, for the one key (spec/keys.md §3, §8). A derived key that anyone is boxed at is from then an ordinary key.
 
@@ -66,6 +68,15 @@ As issues/simple-keys-design.md §3: one signed header, a section per thing unde
 | `StoreStamps` (2 stores, 3 hostile acts) | a writer's removal | holds with: stamps judged by the roster held now, writers stamping what a store lacks, roles first. Each fails without one: by claimed time, store to store unjudged, no re-stamping, content before roles. |
 | `RosterServed` (6 writes) | two who cannot meet | showing the newer grant lets them meet. Its cost, as the study expected: a party truly removed is shown one later grant (`RSC_shown_later`). |
 
+Second round:
+
+| model | question | result |
+|---|---|---|
+| `ForkKeys` (two admins removing each other, a third that takes sides, switches or stays pending; 6 keys, 2 writes) | forks with one key | holds with Counts and the History rule: nobody opens a write made where it is removed, the third writes on both sides, and after the fork ends the winner reads what was written on the losing side. Without Counts the sides rotate against each other without end. A history carrying every key its writer opens lets a node that switched hand one side's key to the other. |
+| `HostileRot` (a hostile writer of M, M read by A, A by G; 3 records, 4 by hand: 8.2M states) | what it can force | its removal heals; honest members read whenever nothing is due; M is rotated once per record it signs, each thing above at most twice. That needs Due 3 as "cannot open **some** current key": with "no current key", one concurrent record boxing nobody locks M's members out of every joint box and challenge. |
+| `KeyRot`, Due from the basis | | same results as from boxes. Without "handed on only with its basis" a writer holding a rotation but not its removal boxes the removed party again (`KRC_noclosed`). |
+| `KeyRot`, a ring whose X is written only through Y | the builder's ping-pong | real, and not counting keys the rule leaves Y out of does not end it (`KRC_ringw_excl`): each strand rotation of X leaves Y out again. **Paired** ends it. |
+
 **Still needed**: joint seals, the basis (which replaces names, covers and establishment), re-seal, history boxes, floors, derived keys, the rotation commit kept while its key is current or named.
 **Not needed**: per-role secrets and keysets, tenures, key access, keyless grants, taint, left-out records and causes, the re-key, blocked epochs, judging by order, the departs mark, reader boxes, orphaned and withdrawn epochs, reading-only secrets, claims, step keys, certificate epochs, outdated opens.
 
@@ -84,6 +95,11 @@ As issues/simple-keys-design.md §3: one signed header, a section per thing unde
    - *Beacons*: from the creation nonce. A separate secret is one derivation to swap.
    - *Re-seals by readers*: a left-out actor waits for a writer.
 8. **A write is judged by its author's path alone.** The rules for a write under a key whose rotation falls (spec/keys.md §9 Taken in for writes) reduce to keeping that key.
+
+## 3a. Found by the builder, answered by reasoning (not modelled)
+- **`supersedes` and skipped records.** Naming every earlier key the writer holds still fails once superseded records are dropped: k1, k2, k3; N joins M holding only k3 and rotates to k4 naming k3; a node boxed at k1 that receives k4 alone sees k1 as current. Fix: M's roster keeps a grow-only set of superseded key IDs (32 bytes a rotation), which snapshots keep whole; a rotation names current keys only; Carried brings the entries for the keys a thing's boxes name. Reading is never at stake: a member boxed at the current key reaches the old ones through history boxes, whatever records were dropped.
+- **Due as one comparison** (the boxes of each current key against those the roster asks for now). It ends and covers the four missed cases, on five conditions: (1) the roster is read with no clock, a grant past its `until` counting until its finalize, or two nodes whose clocks differ re-seal and rotate against each other; (2) a box wanted and absent is a re-seal, only a box present and not wanted, or naming a key not current, is a rotation; (3) the boxes of a current key are never dropped, and a removed one still counts as present; (4) a key's writer counts as boxed; (5) Counts stays, since on the two sides of a fork the roster asks for different boxes for good. The basis is then needed only for Counts and for handing on.
+- **One thing per role commit**: no model here assumed otherwise. A removal and its rotation are on one thing. Paired is three commits; a node seeing the first alone waits by Due 3's exception.
 
 ## 4. What breaks or changes hands
 - **A hostile writer of an actor M**, new or sharper than today:
@@ -129,9 +145,9 @@ Rough lines are non-test Rust, from `tools/loc.py`.
 5. API, links, account library, apps. The gate.
 
 ## 6. Unproved
-- **Forks with one key**: only opens were modelled. That each side's removal carries its rotation, and that validity alone keeps the sides apart, is argued. The fork models of the old rules go; a small one of the new rules is owed before step 3.
-- **Due read from the basis**: `KeyRot` reads it from boxes; that the basis says the same is argued.
-- **Hostile writers in rotation**: `KeyRot` has honest writers only.
+- **Forks**: a ring of three removals is argued only (every current key's basis reaches every applied removal once nothing is due, whatever the reading). At a blind store, a Delete should count only where the path it is signed along holds on every side on which the entry's stamp holds; argued.
+- **Paired** is modelled as one step.
+- **Hostile writers**: honest writers there see everything at once. With several writer nodes each rotates once per cause, so the work is times the nodes awake. A false basis, boxes made to lead back and a hostile reader are argued (README).
 - **Floors, derived keys and freezing** with one key: carried over, not modelled.
 - **The served roster with actors inside actors**: `RosterServed` has one thing, `OpenKem` one actor.
 - **Cost of "leads back"**: one walk of the actors' boxes per rotation.

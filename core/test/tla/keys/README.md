@@ -1,5 +1,5 @@
 # Key models (TLA+)
-> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md); a design study of a roster served by the roster (`RosterServed.tla`); the four models of the simple keys design (issues/simple-keys-build.md): `ActorRemovals.tla`, `KeyRot.tla`, `OpenKem.tla`, `StoreStamps.tla`.
+> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md); a design study of a roster served by the roster (`RosterServed.tla`); the four models of the simple keys design (issues/simple-keys-build.md): `ActorRemovals.tla`, `KeyRot.tla`, `OpenKem.tla`, `StoreStamps.tla`, `ForkKeys.tla`, `HostileRot.tla`.
 
 Run: `../run.sh cutepoch`, `../run.sh neverheld`. A model goes once the design it checks is built and default tests carry its controls (notes/principles.md, Model before building).
 
@@ -53,7 +53,7 @@ The rule of notes/never-held.md and the rules it replaces; the module header say
 A thing's role entries open to whoever holds them, and a source judges by its own roster whom it serves. `NeverHeld.tla` rules `served`, `servedEager`, `servedNow` (`../run.sh neverserved`): one source. `RosterServed.tla` (`../run.sh rosterserved`): four nodes, each holding part of the roster. Settings and controls: the module headers and the comments in `../run.sh`. Open findings: `RS_line_given`, `RSC_saw`.
 
 ## Simple keys (issues/simple-keys-build.md)
-Each module's header says what is modelled. Run: `../run.sh actorremovals|keyrot|openkem|storestamps`. Distinct states; "by hand" configs are not in `run.sh`'s list.
+Each module's header says what is modelled. Run: `../run.sh actorremovals|keyrot|openkem|storestamps|forkkeys|hostilerot`. Distinct states; "by hand" configs are not in `run.sh`'s list.
 
 **`ActorRemovals.tla`**: how an end inside an actor that makes no key reaches a thing above. `HeardStops` (no party accepted against what carriers held when they synced), `SeenStops` (the same once the store held a write on the party), `NeverRefused`, `Private`.
 
@@ -84,7 +84,12 @@ The measure compares with the role writes, so it does not fit candidate 1's safe
 | KRC_cycle3_one | looking one box deep | **fails** `NoRegress` | |
 | KRC_cycle_race | rule "reach" | **fails** `NoRegress`: a finding. A writer of X that has not heard seals X to Y's old key after Y rotated; the window ends when X rotates | |
 
-Not modelled: hostile writers, floors, derived keys, forks, history. Two spurious rotations with two rotators did not finish in 12 minutes at 6 workers.
+| KR_ringw (by hand: 2,370 CPU-s; 8 keys a thing) | a ring whose X is written only through Y, rule "pair" | pass | 345,987 |
+| KRC_ringw_plain, KRC_ringw_excl (by hand, the same 8 keys: 600 CPU-s) | any key a writer cannot open is due; but those the rule leaves Y out of | **fail** `Bounded`: the second is a finding | |
+| KRC_noclosed | role commits handed on without their basis | **fails** `NoUndo` | |
+
+Due is read from the basis (`knew`). `NoUndo`: no rotation supersedes a key made holding the removal without holding it. "pair" is one step in the model; in the build it is three commits.
+Not modelled: floors, derived keys, history, nodes that hold only some of an actor's records (issues/simple-keys-build.md §3a). Two spurious rotations with two rotators did not finish in 12 minutes at 6 workers.
 
 **`OpenKem.tla`**: whom a peer serves by a challenge to an actor's keys. `NoWrong`, `GetsIn` at rest.
 
@@ -108,3 +113,23 @@ Not modelled: hostile writers, floors, derived keys, forks, history. Two spuriou
 | SSC_norestamp, SSC_date, SSC_relay, SSC_rolesafter | each rule dropped | **fail** | |
 
 **`RosterServed.tla`**, `ShowNewer`: RS_line_shown passes (the two who could not meet do), RSC_shown_later fails `NoLater` (a node truly removed is shown one later grant).
+
+**`ForkKeys.tla`**: one read key through a fork. `NoOpen`, `EndKeeps` at rest, `Bounded`.
+
+| cfg | setting | result | states |
+|---|---|---|---|
+| FK_rule | Counts by base, a history carrying its own side or a side void for good; 6 keys, 2 writes | pass | 3,927 |
+| FKC_any | a key record counts wherever its writer does | **fails** `Bounded` | |
+| FKC_carryall | a history carries every key its writer opens | **fails** `NoOpen` | |
+| FKC_carrycounts | ... only keys that count | **fails** `EndKeeps` | |
+
+Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default sides, the walk itself (a reading is a set of applied removals).
+
+**`HostileRot.tla`**: a hostile writer of actor M under A under G. `Live`, `Heal`, `Work`.
+
+| cfg | setting | result | states |
+|---|---|---|---|
+| HR_rule, HR_rule4 (by hand: 420 s at 6 workers) | 3 and 4 records | pass | 198,403; 8,210,766 |
+| HRC_all | a writer rotates only when it opens no current key | **fails** `Live` | |
+
+Argued, not modelled: a basis naming what does not exist (the record never arrives); a basis leaving a removal out (Due 1: one honest rotation); a box made to lead back (it names a superseded key: Due 2, one honest rotation of M); a reader of M (it signs nothing that counts; it answers challenges for M until M rotates).

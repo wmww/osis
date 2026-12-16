@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved, actorremovals, keyrot, openkem, storestamps
+#   <module>: unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved, actorremovals, keyrot, openkem, storestamps, forkkeys, hostilerot
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker);
 #   with cfg names: those instances instead
@@ -174,6 +174,7 @@ instances=(
   "keyrot keys KeyRot KRC_cycle_race.cfg fail:NoRegress" # finding: a writer of X that has not heard seals X to Y's old key after Y rotated: P opens Y's new key until X rotates
   "keyrot keys KeyRot KR_cycle3.cfg pass"                 # a ring of three
   "keyrot keys KeyRot KRC_cycle3_one.cfg fail:NoRegress"  # negative control: looking one box deep
+  "keyrot keys KeyRot KRC_noclosed.cfg fail:NoUndo"       # negative control: a rotation handed on without its basis: a writer holding it boxes the removed party again
   "keyrot keys KeyRot KRC_probe.cfg fail:Probe"           # probe: the cycle comes to rest
   "openkem keys OpenKem OK_sides.cfg pass"                  # issues/simple-keys-build.md, Opens: a party answering for every current key of the actor on one side is served, nobody else
   "openkem keys OpenKem OK_fork.cfg pass"                   # ... the actor forked: each side's members are served
@@ -192,6 +193,15 @@ instances=(
   "storestamps keys StoreStamps SSC_relay.cfg fail:NoLateTake" # negative control: a store takes from another store whatever that one holds
   "storestamps keys StoreStamps SSC_rolesafter.cfg fail:GenBound" # negative control: content judged before the role writes are handed over: W deletes again and again
   "storestamps keys StoreStamps SSC_probe.cfg fail:Probe"   # probe: the world comes to rest
+  "forkkeys keys ForkKeys FK_rule.cfg pass"                # issues/simple-keys-build.md, Forks: a key record counts only where its base is applied; a history carries a key of its own side, or of a side void for good
+  "forkkeys keys ForkKeys FKC_any.cfg fail:Bounded"        # negative control: a key record counts wherever its writer does: the sides rotate against each other without end
+  "forkkeys keys ForkKeys FKC_carryall.cfg fail:NoOpen"    # negative control: a node that switched sides carries the other side's keys in its history
+  "forkkeys keys ForkKeys FKC_carrycounts.cfg fail:EndKeeps" # negative control: only keys that count are carried: the winner never reads what was written on the side that ended
+  "forkkeys keys ForkKeys FKC_probe_both.cfg fail:ProbeBoth" # probe: C writes on both sides
+  "forkkeys keys ForkKeys FKC_probe_end.cfg fail:ProbeEnd"  # probe: a fork ends at rest with a write made on the losing side
+  "hostilerot keys HostileRot HR_rule.cfg pass"            # issues/simple-keys-build.md, a hostile writer of an actor: honest members read whenever nothing is due, its removal heals, at most two rotations of each thing above per record it signs
+  "hostilerot keys HostileRot HRC_all.cfg fail:Live"       # negative control: a writer rotates only when it opens no current key: a concurrent record boxing nobody locks the members out of every joint box
+  "hostilerot keys HostileRot HRC_probe.cfg fail:Probe"    # probe: W spends its records, is removed, and the things come to rest
   "rosterserved keys RosterServed RS_full.cfg pass"
   "rosterserved keys RosterServed RS_line.cfg pass"
   "rosterserved keys RosterServed RS_star.cfg pass"
@@ -241,7 +251,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|actorremovals|keyrot|openkem|storestamps [cfg...]" >&2
+  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|actorremovals|keyrot|openkem|storestamps|forkkeys|hostilerot [cfg...]" >&2
   exit 2
 fi
 
