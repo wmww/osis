@@ -2392,7 +2392,7 @@ fn a_removed_reader_meeting_a_reader_first_takes_its_removal_alone() {
     assert!(!w.engine(2).roster(&t).contains_key(&a2), "node 2 took its removal");
 }
 
-// spec/sync-opens.md §3 (records), notes/sync-opens.md (Memory, writes, eviction): a record no connection holds
+// spec/sync-opens.md §3 (records), notes/sync-opens.md (One connection, one record per pair): a record no connection holds
 // stays in memory only while it has a member: a dialer proving a fresh account each time, with no
 // role on S, leaves nothing in memory once gone; a reader of S, its record with its member.
 #[test]
