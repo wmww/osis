@@ -14,6 +14,8 @@ Tess is rewriting the parts on keys and permissions (issues/keys-permissions-ret
 - **Network-wide resolution** (forks.md): not built, and its model has two gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
 - **What removing a holder promises** (abstract-model.md, Permissions): vision says nothing on its earlier writes or what it may still read.
 - **Node root** (abstract-model.md): the project says **node thing**. And a node also acts through keys it holds (a link's, or an unlinked account's), not only through roles its node thing holds.
+- **Purge on replace** (abstract-model.md, History): vision bakes it into commits, as it does expiry. The spec reads it from the settings a node holds (spec/history.md §3), so it holds only at a node holding the purging setting. Agents' design, made before vision said so (issues/content-rules.md, 1).
+- **Kinds of history** (abstract-model.md, History): vision offers "a duration after a commit". The spec has that only for fires, and for values offers keep until a time T, which vision does not name (spec/history.md §3, §7). Agents' design.
 
 **Contradictions in vision**
 - "Node state converges once they sync the same set of commits" (abstract-model.md, Commit) is not so for nodes on different sides of a fork (forks.md).
