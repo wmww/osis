@@ -16,7 +16,7 @@ mod ring;
 #[cfg(test)]
 mod tests;
 
-pub use basis::{Counts, RoleLog, may_carry};
+pub use basis::{Counts, Ground, RoleLog, may_carry};
 pub use counts::{Heard, Said, world};
 pub use held::{Record, ThingKeys, World, leads_back, unspent};
 pub use judge::{Plan, Roster, Seal, Sealing, Why, due, missing, plan, seal_at};

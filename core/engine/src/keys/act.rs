@@ -10,7 +10,7 @@ use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
 use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_keys::{Earlier, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
+use osis_keys::{Earlier, Ground, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -90,7 +90,7 @@ impl State {
     fn history_missing(&self, t: &Tid) -> BTreeSet<KeyId> {
         let keys = self.thing_keys(t);
         let tips = keys.tips();
-        let at: Vec<(u64, BTreeSet<CommitId>)> = keys.current().iter().filter(|k| self.read_key(t, k).is_some()).map(|k| (self.key_floor(t, k), self.rests_of(t, k))).collect();
+        let at: Vec<(u64, BTreeSet<Ground>)> = keys.current().iter().filter(|k| self.read_key(t, k).is_some()).map(|k| (self.key_floor(t, k), self.rests_of(t, k))).collect();
         let lost = |k: &KeyId| !tips.contains(k) && !tips.iter().any(|x| keys.carries(x, k)) && self.read_key(t, k).is_some();
         self.earlier_keys(t, &keys).into_iter().filter(lost).filter(|k| at.iter().any(|(f, e)| self.key_floor(t, k) >= *f && self.may_carry(t, k, e))).collect()
     }
@@ -110,10 +110,9 @@ impl State {
     }
 
     /// The things granted read or above on `t` that are closed: a key made now says so.
-    fn closed_readers(&self, t: &Tid) -> BTreeSet<Tid> {
-        let reads = |g: &osis_perm::Grant| g.role >= Role::Read && !g.says_retain();
-        let on = self.timelines().on(t).map(|on| on.actors()).unwrap_or_default();
-        on.into_iter().filter(|(_, g)| reads(g)).filter_map(|(a, _)| a.thing()).filter(|m| !m.is_public() && self.closed(m)).collect()
+    pub(super) fn closed_readers(&self, t: &Tid) -> BTreeSet<Tid> {
+        let on = self.timelines().on(t).map(|on| on.grants_of_closed()).unwrap_or_default();
+        on.into_iter().filter(|(_, g)| g.role >= Role::Read && !g.says_retain()).map(|x| x.0).collect()
     }
 
     /// The public keys of the key actors among `readers`.
@@ -144,7 +143,7 @@ impl KeyWrite {
     }
 
     /// The same of an entry added at a key resting on `ends`.
-    fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<CommitId>) -> KeyWrite {
+    fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<Ground>) -> KeyWrite {
         let mut readers = Readers::clone(&st.key_readers(&t));
         change(&mut readers);
         let world = st.key_world(readers.keys().filter_map(Actor::thing).chain([t]).chain(st.mint_admin(&t)), |x| st.thing_keys(x));

@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use Role::*;
 
+mod carried;
 mod finalize;
 mod leaving;
 mod links;

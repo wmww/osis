@@ -858,6 +858,12 @@ impl<'a> On<'a> {
     pub fn actors(&self) -> Vec<(Actor, osis_perm::Grant)> {
         self.tl.edges_at(None).actors(&self.thing).map(|(m, e)| (*m, *e)).collect()
     }
+    /// The grants on it of things that closed, but for that (`Timeline::grants_of_closed`).
+    pub fn grants_of_closed(&self) -> Vec<(Tid, osis_perm::Grant)> {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.actors_into(&self.thing).filter_map(Actor::thing).for_each(|m| self.stamps.read(&Read::Closed(m)));
+        self.tl.grants_of_closed(&self.thing)
+    }
     /// Its roster at `at` (`Timeline::roster`).
     pub fn roster(&self, at: osis_perm::At) -> BTreeMap<Actor, osis_perm::Grant> {
         self.tl.roster(&self.thing, at)

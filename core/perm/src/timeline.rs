@@ -680,6 +680,13 @@ impl<S: Store> Timeline<S> {
         v.filter(|_| !h.thing().is_some_and(|h| self.paths.closed_by_part(&h, at)))
     }
 
+    /// The grants on `thing` of the things a closing part closed, each as it would stand but for that.
+    pub fn grants_of_closed(&self, thing: &Tid) -> Vec<(Tid, Grant)> {
+        let named: BTreeSet<Actor> = self.into.get(thing).into_iter().flatten().copied().chain(self.records.actor(thing)).collect();
+        let shut = named.into_iter().filter_map(|h| Some((h, h.thing().filter(|m| self.paths.closed_by_part(m, None))?)));
+        shut.filter_map(|(h, m)| Some((m, self.paths.last(&h, thing).map_or_else(|| self.records.is_record_grant(&h, thing).then_some(RECORD_GRANT), |x| x.1.value)?))).collect()
+    }
+
     /// The grants at the end, each grant whose last write is a finalize (spec/permissions.md
     /// §2.3 Finalize) as it stood just before it: what an `until` passing alone ended (spec/keys.md §12).
     pub fn edges_unfinalized(&self) -> EdgesAt<'_> {

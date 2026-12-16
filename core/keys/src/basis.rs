@@ -1,7 +1,7 @@
 //! Role commits of one thing by what their writers held (spec/commits.md §2 Basis), and which keys count
 //! in a reading (spec/keys.md §1; Counts): what keeps the sides of a fork apart.
 
-use osis_base::CommitId;
+use osis_base::{CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A held role commit of a thing.
@@ -110,9 +110,18 @@ impl RoleLog {
     }
 }
 
+/// What says whom a key was kept from (spec/keys.md §7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ground {
+    /// An end it rests on.
+    End(CommitId),
+    /// An actor it marks closed: a close may stand on one side of a fork alone, and is no end of this thing.
+    Closed(Tid),
+}
+
 /// Whether a key resting on `earlier` may be carried at one resting on `at` (spec/keys.md §7), `void`
 /// the ends that stand on no side of any fork. Invariant: who opens a key was let read by every end it rests
 /// on, so a history never hands one side's keys to whom that side removed.
-pub fn may_carry(earlier: &BTreeSet<CommitId>, at: &BTreeSet<CommitId>, void: impl Fn(&CommitId) -> bool) -> bool {
+pub fn may_carry<G: Ord>(earlier: &BTreeSet<G>, at: &BTreeSet<G>, void: impl Fn(&G) -> bool) -> bool {
     earlier.iter().all(|e| at.contains(e) || void(e))
 }
