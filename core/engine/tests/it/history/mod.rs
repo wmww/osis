@@ -31,7 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use Who::*;
 pub use node::check;
 
-pub const HOUR: u64 = 3_600_000;
+pub const MINUTE: u64 = 60_000;
+pub const HOUR: u64 = 60 * MINUTE;
 pub const DAY: u64 = 24 * HOUR;
 
 /// The thing every history starts with.
@@ -79,6 +80,7 @@ enum What {
     Undo(String),
     Snapshot,
     Wait(u64),
+    Ahead(u64),
     Apart,
     Meet,
 }
@@ -157,6 +159,11 @@ impl Who {
     /// Deletes `len` characters of the text at `at`.
     pub fn deletes(self, at: usize, len: usize) -> Step {
         self.write(WORDS, None, vec![], Op::Delete { at, len })
+    }
+
+    /// This writer's clock runs `ms` ahead of the others' from now on.
+    pub fn ahead(self, ms: u64) -> Step {
+        self.step(What::Ahead(ms))
     }
 
     /// Fires the signal.
@@ -276,6 +283,8 @@ struct Named {
     on: (Tid, Ak),
     /// When it is gone by its own expiry.
     expires: Option<Time>,
+    /// Purged once it is replaced.
+    on_replace: bool,
     /// The commits purging it.
     purges: Vec<CommitId>,
 }
@@ -286,11 +295,13 @@ pub struct Played {
     things: BTreeMap<String, Tid>,
     people: BTreeMap<Who, Tid>,
     values: BTreeMap<String, Named>,
+    /// The commits undoing another: what one writes back is a write of its own.
+    undos: BTreeSet<CommitId>,
     now: Time,
-    /// The things whose setting keeps history at the end.
-    keeps: BTreeSet<Tid>,
     /// A reader of the thing, holding what it held before the history.
     reader: std::cell::RefCell<Peer>,
+    /// `A`'s own node at the end.
+    writer: std::cell::RefCell<Option<Peer>>,
     /// The steps refused where the history allowed it (`play_allowing`).
     pub refused: Vec<String>,
 }
@@ -345,6 +356,8 @@ pub fn play(steps: &[Step]) -> Played {
 /// `play`, naming the steps refused (`Played::refused`) instead of failing.
 pub fn play_allowing(steps: &[Step]) -> Played {
     let (Stage { lp, thing }, reader) = stage();
+    // what `check` looks through at `A`'s node
+    node::record(&lp.peers[0]);
     let people = [A, B, C].into_iter().zip(&lp.peers).map(|(w, p)| (w, p.engine.tid())).collect();
     let seen = lp.peers.iter().flat_map(|p| p.engine.commit_ids()).collect();
     let mut run = Run {
@@ -352,7 +365,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
         given: vec![BTreeSet::new(); lp.peers.len()],
         apart: BTreeSet::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), now: T0, keeps: BTreeSet::new(), reader: reader.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), now: T0, reader: reader.into(), writer: None.into(), refused: Vec::new() },
     };
     for x in steps {
         // a step on a write that was refused is refused with it
@@ -372,6 +385,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
     }
     assert!(run.apart.is_empty(), "the history ends with {:?} apart", run.apart);
     run.p.now = run.lp.peers[0].engine.wall();
+    *run.p.writer.borrow_mut() = Some(run.lp.peers.swap_remove(0));
     run.p
 }
 
@@ -424,7 +438,7 @@ impl Run {
                 }
                 let Some(commit) = e.commit(m)? else { return Ok(false) };
                 for (n, on) in names {
-                    let was = self.p.values.insert(n.clone(), Named { commit, on, expires, purges: Vec::new() });
+                    let was = self.p.values.insert(n.clone(), Named { commit, on, expires, on_replace: x.on_replace, purges: Vec::new() });
                     assert!(was.is_none(), "{n:?} names two writes");
                 }
                 true
@@ -435,15 +449,13 @@ impl Run {
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), ..Default::default() })?;
-                let wrote = e.commit(m)?.is_some();
-                if entry.history.is_some() { self.p.keeps.insert(t) } else { self.p.keeps.remove(&t) };
-                wrote
+                e.commit(m)?.is_some()
             }
             What::Purge(v) => {
                 let n = self.p.values[v].clone();
                 let mut m = Mutation::new();
                 m.purge_commit(n.commit, n.on.0, n.on.1);
-                self.purge(i, t, m, |name, _| name == v)?
+                self.purge(i, t, m, |name, _| name == v)? && !self.p.values[v].purges.is_empty()
             }
             What::PurgeAspect => {
                 let mut m = Mutation::new();
@@ -457,7 +469,9 @@ impl Run {
             }
             What::Undo(v) => {
                 let c = self.p.values[v].commit;
-                e.revert(&c)?.is_some()
+                let undo = e.revert(&c)?;
+                self.p.undos.extend(undo);
+                undo.is_some()
             }
             What::Snapshot => {
                 let on: Vec<Ak> = e.all_aspects()?.into_iter().filter(|(x, a)| *x == t && a.as_str().starts_with("t:") && !a.signal()).map(|x| x.1).collect();
@@ -472,6 +486,10 @@ impl Run {
                 for p in &mut self.lp.peers {
                     p.tick()?;
                 }
+                true
+            }
+            What::Ahead(ms) => {
+                self.lp.peers[i].clock.advance(*ms);
                 true
             }
             What::Apart => self.apart.insert(x.by),

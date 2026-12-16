@@ -2,13 +2,14 @@
 
 use super::*;
 use osis_engine::engine::listing::{CommitFrom, PartBody};
+use osis_engine::{Cause, Event, Reason};
 
 /// How a node came by a history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Way {
     /// There all along: each commit as it was made, what is due done in between.
     Live,
-    /// `Live`, opened again half way.
+    /// `Live`, opened again after every commit.
     Restarted,
     /// Everything at the end, last made first.
     Reversed,
@@ -19,9 +20,11 @@ enum Way {
     Split { last: bool },
     /// From a node that was `Live`, the writers gone: what it dropped is nowhere.
     SecondHand,
+    /// `A`'s own node, which made its commits and received the others', while it has a role.
+    Writer,
 }
 
-const WAYS: [Way; 7] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::SecondHand];
+const WAYS: [Way; 8] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::SecondHand, Way::Writer];
 
 /// Past every bound a history sets.
 const LATER: u64 = 1_000 * DAY;
@@ -50,10 +53,17 @@ pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
     whole.give(&all);
     whole.settle();
     let want = whole.shown();
-    let gone = h.gone(&mut whole, &want);
+    assert!(!want.keys().any(|k| k.ends_with(" waits")), "given everything, a commit waits: {want:#?}");
+    let gone = h.gone(&mut whole, h.now);
+    // what reads is found in the store: the search for what is gone finds what is there
+    let held = plaintexts(&mut whole.peer);
+    for v in h.values.keys().filter(|v| want.iter().any(|(k, x)| k.ends_with(" read") && x.contains(&format!("{v:?}")))) {
+        assert!(held.iter().any(|x| contains(x, &osis_base::encode(&s(v)))), "{v:?} reads, and is not found in the store");
+    }
     claim(&mut whole);
     whole.pass(LATER);
     let later = whole.shown();
+    let gone_later = h.gone(&mut whole, Time(h.now.0 + LATER));
     let mut live = Vec::new();
     for way in WAYS {
         let Some(mut n) = Node::given(h, way, &live) else { continue };
@@ -70,19 +80,22 @@ pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
         claim(&mut n);
         n.pass(LATER);
         same(&later, n.shown(), "later");
+        n.holds_none_of(&gone_later, way);
     }
 }
 
 impl Played {
-    /// The values purged or expired by the history's end that no read or listing shows: a copy an
-    /// undo wrote back is a write of its own.
-    fn gone(&self, whole: &mut Node, shown: &Shown) -> Vec<String> {
+    /// The values purged or expired by `at`, but those an undo wrote back: a write of its own.
+    fn gone(&self, whole: &mut Node, at: Time) -> Vec<String> {
+        let shown = whole.shown();
+        let replaced = |n: &Named| !shown.get(&format!("{} {} read", self.name(&n.on.0), n.on.1.as_str())).is_some_and(|x| self.values.iter().any(|(v, m)| m.commit == n.commit && x.contains(&format!("{v:?}"))));
+        let undone = |v: &str| self.made.iter().any(|x| self.undos.contains(&x.pack.id) && contains(&x.pack.bytes, &osis_base::encode(&s(v))));
         let stands = |whole: &Node, c: &CommitId| {
             let e = &whole.peer.engine;
             e.header(c).is_some_and(|h| h.aspects.iter().all(|a| e.body_valid(c, &a.tid, &a.ak) == Some(true)))
         };
-        let ended = self.values.iter().filter(|(_, n)| n.expires.is_some_and(|t| t <= self.now) || n.purges.iter().any(|c| stands(whole, c)));
-        ended.map(|x| x.0.clone()).filter(|v| !shown.values().any(|x| x.contains(v))).collect()
+        let ended = self.values.iter().filter(|(_, n)| n.expires.is_some_and(|t| t <= at) || n.purges.iter().any(|c| stands(whole, c)) || n.on_replace && !n.on.1.signal() && replaced(n));
+        ended.map(|x| x.0.clone()).filter(|v| !undone(v)).collect()
     }
 
     /// The history's things commit `c` writes on.
@@ -127,9 +140,17 @@ pub fn missing(p: &mut Peer, source: &[Package]) -> BTreeSet<CommitId> {
     out
 }
 
+/// Keeps what `p`'s device is written from now on: what `Node::holds_none_of` looks through.
+pub fn record(p: &Peer) {
+    p.backend.record_history();
+    p.blob_disk.0.record_history();
+}
+
 impl<'a> Node<'a> {
     fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
-        Node { peer: of.reader.borrow_mut().copy().unwrap(), of, source, keeps_every_body: false }
+        let peer = of.reader.borrow_mut().copy().unwrap();
+        record(&peer);
+        Node { peer, of, source, keeps_every_body: false }
     }
 
     /// A node that came by the history `way`; `None` where that is no different from another.
@@ -145,12 +166,18 @@ impl<'a> Node<'a> {
                     n.due();
                     n.give(&[i]);
                     n.settle();
-                    if way == Way::Restarted && i == h.made.len() / 2 {
+                    if way == Way::Restarted {
                         n.peer.restart(0).unwrap();
                     }
                 }
                 n.peer.clock.set(h.now);
-                n.due();
+                n.settle();
+                return Some(n);
+            }
+            Way::Writer => {
+                n.peer = h.writer.borrow_mut().take().unwrap();
+                n.peer.engine.roster(&h.things[THING]).get(&h.people[&A])?;
+                n.settle();
                 return Some(n);
             }
             Way::Reversed => order.reverse(),
@@ -268,6 +295,13 @@ impl<'a> Node<'a> {
         let left = e.left_closure();
         e.released(&left).unwrap();
         e.settle_needs().unwrap();
+        // what came of a destroyed thing waits while its entry is there, and no peer keeps one
+        // (spec/commits.md §4 Pending storage)
+        for (c, why) in e.pending() {
+            if matches!(why, Reason::UnknownCreated(t) if e.destroyed(&t)) {
+                e.release_entry(&c).unwrap();
+            }
+        }
     }
 
     fn pass(&mut self, ms: u64) {
@@ -289,9 +323,7 @@ impl<'a> Node<'a> {
             if !matches!(read, Ok(None)) {
                 out.insert(format!("{at} read"), format!("{read:?}"));
             }
-            // where no history is kept, a current write is listed until it is compacted
-            // (issues/purge-history-expiry.md)
-            if !a.as_str().starts_with("t:") || !self.of.keeps.contains(&t) {
+            if !a.as_str().starts_with("t:") {
                 continue;
             }
             let mut listed = Vec::new();
@@ -340,7 +372,7 @@ impl<'a> Node<'a> {
         }
         let held = plaintexts(&mut self.peer);
         for v in gone {
-            assert!(!held.iter().any(|x| contains(x, v.as_bytes())), "{way:?}: {v:?} is gone, and its bytes are in the store");
+            assert!(!held.iter().any(|x| contains(x, &osis_base::encode(&s(v)))), "{way:?}: {v:?} is gone, and its bytes are in the store");
         }
     }
 
@@ -390,6 +422,12 @@ impl<'a> Node<'a> {
     pub fn lists(&mut self, v: &str) -> bool {
         let shown = self.shown();
         shown.iter().any(|(k, x)| k.ends_with(" history") && x.contains(&format!("{v:?}")))
+    }
+
+    /// Whether the app heard that the register of `THING` changed as writes turned valid or invalid.
+    pub fn told_undone(&mut self) -> bool {
+        let on = (self.thing(THING), ak(REGISTER));
+        self.peer.drain_events().iter().any(|e| matches!(e, Event::Changed { cause: Cause::Validity, changed } if changed.contains(&on)))
     }
 
     /// Whether `who` holds a role on `THING`, and which.

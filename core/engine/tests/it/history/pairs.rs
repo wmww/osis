@@ -1,8 +1,9 @@
 //! Every two features together: half the wrong rules found in osis were where two rules met.
 //!
 //! A feature is a few steps in two halves. A pair plays both first halves, then both second
-//! halves, under `check`, in either order. A pair here claims nothing of its own: that every
-//! node shows the same and holds nothing purged or expired is the test.
+//! halves, under `check`, in either order. Most features write the register; one that writes
+//! elsewhere brings the other's writes there (`meet_at`). A pair here claims nothing of its own:
+//! that every node shows the same and holds nothing purged or expired is the test.
 
 use super::*;
 
@@ -38,12 +39,41 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("removed", "undo", 2),
     ("removed", "removed", 1),
     ("removed", "permanent", 1),
+    // the entry went with the put that made it (issues/put-over-an-expiring-entry.md)
+    ("purge", "write in another's entry", 1),
+    ("expiry", "write in another's entry", 1),
 ];
 
 /// Pairs that fail, each with its issue: one that passes again is taken out.
 const FAILING: &[(&str, &str, &str)] = &[
     ("shorter history", "purge on replace", "issues/purge-history-expiry.md"),
+    ("snapshot", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
+    ("commit of two parts", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
 ];
+
+/// The steps `steps` of feature `other`, writing where feature `name` (of values ending in `n`) does:
+/// in its map entry, as fires of its signal, or on the thing it destroys.
+fn meet_at(name: &str, n: &str, other: &str, steps: Vec<Step>) -> Vec<Step> {
+    let write = |mut x: Step, to: fn(&str) -> Step| {
+        if let What::Write(parts) = &mut x.what
+            && !parts.iter().any(|p| p.aspect == ITEMS)
+        {
+            for p in parts.iter_mut().filter(|p| p.aspect == REGISTER) {
+                let What::Write(mut there) = to(p.name.as_deref().unwrap()).what else { unreachable!() };
+                *p = there.remove(0);
+            }
+        }
+        x
+    };
+    let there = |x: Step| match name {
+        "write in another's entry" => write(x, |v| A.puts("k", v)),
+        // undoing a fire writes nothing
+        "signal" if other != "undo" && x.on == THING => write(x, |v| A.fires(v)),
+        "destroyed" if x.on == THING && matches!(x.what, What::Write(_) | What::Keep(_) | What::Purge(_) | What::Snapshot) => x.on(&v("note", n)),
+        _ => x,
+    };
+    steps.into_iter().map(there).collect()
+}
 
 /// Plays `name` with every feature: its halves first, and the other's between and after.
 fn with_every(name: &str) {
@@ -54,7 +84,15 @@ fn with_every(name: &str) {
         let refused = REFUSED.iter().find(|x| (x.0, x.1) == (f.0, g.0)).map_or(0, |x| x.2);
         let issue = FAILING.iter().find(|x| (x.0, x.1) == (f.0, g.0)).map(|x| x.2);
         let r = std::panic::catch_unwind(|| {
-            let h = play_allowing(&[vec![A.keeps(DAY)], a, b, x, y].concat());
+            let [a, x] = [a, x].map(|s| meet_at(g.0, "22", f.0, s));
+            // what follows a destruction finds nothing to write on
+            let [b, y] = [b, y].map(|s| if f.0 == "destroyed" { s } else { meet_at(f.0, "1", g.0, s) });
+            let mut steps = [vec![A.keeps(DAY)], a, b, x, y].concat();
+            if g.0 == "destroyed" && f.0 != "destroyed" {
+                steps.retain(|s| !matches!(s.what, What::Mint));
+                steps.splice(0..0, [A.mints("note22"), A.keeps(DAY).on("note22")]);
+            }
+            let h = play_allowing(&steps);
             assert_eq!(h.refused.len(), refused, "refused: {:#?}", h.refused);
             check(&h, |_| {});
         });

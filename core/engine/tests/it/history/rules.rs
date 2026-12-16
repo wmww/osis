@@ -66,3 +66,41 @@ fn replacing_the_rest_brings_nothing_back() {
     let h = play(&[A.keeps(HOUR), B.puts("k", "entry"), C.counts("k", 7), C.snapshots(), wait(2 * HOUR), B.takes_out("k")]);
     check(&h, |n| assert!(!n.lists("entry")));
 }
+
+// spec/history.md §8 Purge: a purged write is gone from reads and listings, and what it replaced
+// reads again.
+#[test]
+fn a_purged_write_is_gone() {
+    let h = play(&[A.keeps(DAY), B.sets("first"), B.sets("second"), A.purges("second")]);
+    check(&h, |n| {
+        assert_eq!(n.read().as_deref(), Some("first"));
+        assert!(n.lists("first") && !n.lists("second"));
+    });
+}
+
+// spec/history.md §9 Expiry: the same of a write past its expiry.
+#[test]
+fn an_expired_write_is_gone() {
+    let h = play(&[A.keeps(DAY), B.sets("first"), B.sets("second").expiring(HOUR), wait(2 * HOUR)]);
+    check(&h, |n| {
+        assert_eq!(n.read().as_deref(), Some("first"));
+        assert!(n.lists("first") && !n.lists("second"));
+    });
+}
+
+// spec/history.md §3: a write purged on replace is no history once it is replaced.
+#[test]
+fn a_write_purged_on_replace_is_no_history() {
+    let h = play(&[A.keeps(DAY), B.sets("first").purged_on_replace(), B.sets("second")]);
+    check(&h, |n| {
+        assert_eq!(n.read().as_deref(), Some("second"));
+        assert!(!n.lists("first") && n.lists("second"));
+    });
+}
+
+// spec/history.md §11 Destruction: nothing of a destroyed thing reads, whoever wrote on it.
+#[test]
+fn a_destroyed_thing_is_gone() {
+    let h = play(&[A.mints("note"), B.sets("text").on("note"), A.destroys("note")]);
+    check(&h, |n| assert_eq!(n.read_on("note"), None));
+}

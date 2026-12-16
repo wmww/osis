@@ -15,6 +15,15 @@ fn a_removal_undoes_what_its_author_had_not_seen() {
     });
 }
 
+// What a removal undoes is told as a change by validity: an app names it so to its user.
+#[test]
+fn a_removal_tells_what_it_undid() {
+    let h = play(&[apart(B), B.sets("unseen"), A.removes(B), meet()]);
+    let mut told = Vec::new();
+    check(&h, |n| told.push(n.told_undone()));
+    assert!(told[0], "the first node had the write before the removal");
+}
+
 // spec/validity.md §2.5: granted again, the writer has all it wrote back, the gap included.
 #[test]
 fn a_grant_after_a_removal_gives_back_what_it_undid() {
@@ -256,4 +265,38 @@ fn a_removal_keeps_what_its_author_had_forgotten() {
 fn an_undo_across_a_removal_restores_the_removed_writers_value() {
     let h = play(&[A.keeps(DAY), B.sets("bob"), A.sets("alice"), A.removes(B), A.undoes("alice")]);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("bob")));
+}
+
+// spec/crdt.md §5.7: a removal that comes after a delete undoes it, the node opened again between:
+// the character comes back.
+#[test]
+fn an_undone_delete_gives_its_text_back() {
+    let h = play(&[A.types(0, "abc"), apart(B), B.deletes(1, 1), A.removes(B), meet()]);
+    check(&h, |n| assert_eq!(n.text(), "abc"));
+}
+
+// spec/history.md §12 Forgetting: what every node judged invalid so long ago that it forgot it
+// still comes back with a grant.
+#[test]
+fn a_grant_gives_back_what_was_forgotten_since() {
+    let h = play(&[apart(B), B.adds("unseen"), A.removes(B), meet(), wait(60 * DAY), A.grants(B, Write)]);
+    check(&h, |n| assert_eq!(n.tags(), ["unseen"]));
+}
+
+// spec/validity.md §2.4 Writing addenda: a writer that had the removal already vouches for nothing
+// that comes after it, though stamped before: its clock behind the remover's.
+#[test]
+fn a_writer_that_had_the_removal_vouches_for_nothing_after_it() {
+    let h = play(&[apart(B), B.adds("unseen"), A.ahead(30 * MINUTE), A.removes(B), wait(MINUTE), meet()]);
+    check(&h, |n| assert_eq!(n.tags(), [] as [&str; 0]));
+}
+
+// spec/commits.md §4: a commit of several parts undone, a part of it late.
+#[test]
+fn a_commit_of_two_parts_is_undone_whole() {
+    let h = play(&[A.sets("alice"), apart(B), B.sets("bob").with(B.adds("unseen")), A.removes(B), meet()]);
+    check(&h, |n| {
+        assert_eq!(n.read().as_deref(), Some("alice"));
+        assert_eq!(n.tags(), [] as [&str; 0]);
+    });
 }
