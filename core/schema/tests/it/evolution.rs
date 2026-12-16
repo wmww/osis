@@ -160,5 +160,5 @@ fn value_form_and_codegen_bytes_pinned() {
     let src = include_str!("../example.osis");
     let s = parse("example.osis", src).unwrap();
     let code = generate(&s, "example.osis", src).unwrap().code;
-    assert_eq!((hex(&s.canonical_bytes()).as_str(), hex(code.as_bytes()).as_str()), ("be5b337935e33078", "58199fa67db5db9a"));
+    assert_eq!((hex(&s.canonical_bytes()).as_str(), hex(code.as_bytes()).as_str()), ("b99d3df839c5a798", "8da7ba01fa492565"));
 }

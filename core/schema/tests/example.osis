@@ -23,7 +23,7 @@ type task = struct {
     priority 4: option<priority>, // option defaults to none
     weight 8: float = 1.0,        // numbers in any order
     due 6: option<timestamp>,
-    status 7: option<status> succeeds 2, // new form for `done`
+    status 7: option<status>, // new form for `done`
     reserved 5,
 };
 
@@ -38,7 +38,7 @@ aspect note:body.0: markdown;
 
 aspect note:title.0: string;
 
-/// A new version of `note:title.0`, which it succeeds.
+/// A new version of `note:title.0`.
 aspect note:title.1: text;
 
 aspect note:tasks.0: list<task>;

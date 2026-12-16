@@ -68,17 +68,13 @@ type field_def = struct {
     name 0: string,
     type 1: type_expr,
     default 2: option<any>,
-    /// The fields this one replaces.
-    succeeds 3: set<int>,
-    doc 4: option<string>,
+    doc 3: option<string>,
 };
 
 type case_def = struct {
     name 0: string,
     payload 1: option<type_expr>,
-    /// The cases this one replaces.
-    succeeds 2: set<int>,
-    doc 3: option<string>,
+    doc 2: option<string>,
 };
 
 // ---- Aspects ----
@@ -96,7 +92,5 @@ type aspect_def = struct {
     purge_by 1: purge_by,
     /// Default expiry, after the write.
     expires 2: option<duration>,
-    /// The AKs this one replaces.
-    succeeds 3: set<string>,
-    doc 4: option<string>,
+    doc 3: option<string>,
 };

@@ -44,7 +44,6 @@ pub struct Field {
     /// Declared constant default. An `option` field without one defaults to `none`
     /// (`Schema::default_of`).
     pub default: Option<Value>,
-    pub succeeds: BTreeSet<u64>,
     pub doc: Option<String>,
 }
 
@@ -58,7 +57,6 @@ pub struct EnumType {
 pub struct Case {
     pub name: String,
     pub payload: Option<Type>,
-    pub succeeds: BTreeSet<u64>,
     pub doc: Option<String>,
 }
 
@@ -79,8 +77,8 @@ impl Type {
     /// `option<T>` = `enum { none 0, some 1 (T) }`.
     pub fn option_body(t: Type) -> Type {
         let mut cases = BTreeMap::new();
-        cases.insert(0, Case { name: "none".into(), payload: None, succeeds: BTreeSet::new(), doc: None });
-        cases.insert(1, Case { name: "some".into(), payload: Some(t), succeeds: BTreeSet::new(), doc: None });
+        cases.insert(0, Case { name: "none".into(), payload: None, doc: None });
+        cases.insert(1, Case { name: "some".into(), payload: Some(t), doc: None });
         Type::Enum(EnumType { cases, reserved: BTreeSet::new() })
     }
     /// The type expressions directly inside this one: element, key and value types, named

@@ -46,7 +46,6 @@ fn checker_refuses_unvalidated_irregular_schemas() {
                 name: "a".into(),
                 ty: Type::List(Box::new(Type::Named("t".into(), vec![Type::List(Box::new(Type::Param("T".into())))]))),
                 default: None,
-                succeeds: BTreeSet::new(),
                 doc: None,
             },
         )]),

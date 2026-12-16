@@ -17,7 +17,6 @@ fn example_schema_parses_items() {
     let Type::Struct(task) = &s.types["task"].body else { panic!() };
     assert_eq!(s.types["task"].doc.as_deref(), Some("A task inside a note."));
     assert!(task.reserved.contains(&5));
-    assert_eq!(task.fields[&7].succeeds.iter().copied().collect::<Vec<_>>(), vec![2]);
     assert_eq!(task.fields[&8].default, Some(Value::float(1.0)));
     assert_eq!(s.default_of(&task.fields[&4]), Some(Value::Enum(0, None)), "option defaults to none");
     assert_eq!(s.default_of(&task.fields[&1]), None);
@@ -26,7 +25,6 @@ fn example_schema_parses_items() {
     assert_eq!(s.aspects["note:body.0"].doc.as_deref(), Some("Markdown; not guaranteed valid."));
     assert_eq!(s.aspects["note:aliases.0"].purge_by, PurgeBy::AuthorOrAdmin);
     assert_eq!(s.aspects["note:cursor+^.0"].expires, Some(30_000));
-    assert!(s.aspects["note:title.1"].succeeds.is_empty(), "a higher version succeeds the lower implicitly");
     assert_eq!(s.types["tagged"].params, vec!["T".to_string()]);
 }
 
@@ -72,12 +70,11 @@ fn trailing_commas_docs_and_recursion() {
     let s = app(
         "/// A tree.\ntype tree = struct { kids 0: list<tree>, name 1: string, };\n\
          type e = enum { a 0, b 1 (int), reserved (2, 3,), };\n\
-         aspect x:t.0: tree;\naspect x:old.0: int;\naspect x:new.0: int succeeds (x:old.0,);",
+         aspect x:t.0: tree;",
     )
     .unwrap();
     let Type::Enum(e) = &s.types["e"].body else { panic!() };
     assert_eq!(e.reserved.len(), 2);
-    assert!(s.aspects["x:new.0"].succeeds.contains("x:old.0"));
 }
 
 #[test]
@@ -131,7 +128,6 @@ fn validation_rules() {
         ("type x = struct { a 0: int, reserved 0 };", "both declared and reserved"),
         ("type x = struct { a 0: int, b 0: int };", "duplicate field ID 0"),
         ("type x = struct { a 0: int, a 1: int };", "duplicate field name a"),
-        ("type x = struct { a 0: int succeeds 9 };", "succeeds unknown"),
         ("type x = struct { a 0: int = \"s\" };", "does not fit"),
         ("type x = enum { a 0 } ; type y = struct { f 0: x = b };", "unknown case b"),
         ("type option = int;", "invalid type name"),
@@ -153,14 +149,9 @@ fn validation_rules() {
         let e = err(src);
         assert!(e.msg.contains(needle), "{src}: {e}");
     }
-    // a bad or missing AK after `succeeds` is reported at that token
-    for (src, col) in [("aspect x:a.0: int succeeds ();", 29), ("aspect x:a.0: int succeeds (x:b.0 7);", 35), ("aspect x:a.0: int succeeds 7;", 28)] {
-        let e = err(src);
-        assert_eq!((e.line, e.col), (2, col), "{src}: {e}");
-    }
-    // a tid-prefixed app key, its successor version, a marker run (spec/data-model.md §2)
-    let s = app("aspect :AAAAAAAAAAAAAAAAAAAA:x:a.0: int; ephemeral admin aspect :AAAAAAAAAAAAAAAAAAAA:x:a+^.1: text succeeds (x:b.0, y:c.0);").unwrap();
-    assert_eq!(s.aspects[":AAAAAAAAAAAAAAAAAAAA:x:a+^.1"].succeeds.len(), 2);
+    // tid-prefixed app keys, a marker run (spec/data-model.md §2)
+    let s = app("aspect :AAAAAAAAAAAAAAAAAAAA:x:a.0: int; ephemeral admin aspect :AAAAAAAAAAAAAAAAAAAA:x:a+^.1: text;").unwrap();
+    assert_eq!(s.aspects.len(), 2);
     // one name segment after a tid is a core key form, never an app's
     assert!(app("aspect x:b.0: int; aspect :AAAAAAAAAAAAAAAAAAAA:a.0: int;").is_err());
     // ephemeral and signal are the key's markers (spec/data-model.md §2), no flag; the form round-trips
@@ -202,18 +193,13 @@ fn keywords_match_markers() {
     }
 }
 
-// Versions of one name ascend in file order; a higher one succeeds the lower implicitly, so
-// `succeeds` names other names only (spec/data-model.md §2).
+// Versions of one name ascend in file order (spec/data-model.md §2).
 #[test]
-fn versions_ascend_and_succeed_implicitly() {
-    let s = app("aspect x:a.0: int; aspect x:b.0: int; aspect x:a.2: text; ephemeral aspect x:a+.3: int; aspect x:c.0: int succeeds x:a.0;").unwrap();
-    assert!(s.aspects["x:a.2"].succeeds.is_empty());
-    assert!(osis_base::Ak::new("x:a+.3").unwrap().successor_of(&osis_base::Ak::new("x:a.2").unwrap()));
+fn versions_ascend() {
+    app("aspect x:a.0: int; aspect x:b.0: int; aspect x:a.2: text; ephemeral aspect x:a+.3: int;").unwrap();
     let e = err("aspect x:a.2: int; aspect x:b.0: int; aspect x:a.1: int;");
     assert!(e.msg.contains("x:a.1 after x:a.2: versions of one name are declared in ascending order"), "{e}");
     assert!(err("ephemeral aspect x:a+.2: int; aspect x:a.1: int;").msg.contains("ascending order"));
-    let e = err("aspect x:a.0: int; aspect x:a.1: int succeeds x:a.0;");
-    assert!(e.msg.contains("succeeds the lower ones already"), "{e}");
     // markers change only with a new version
     assert!(err("aspect x:a.0: int; ephemeral aspect x:a+.0: int;").msg.contains("only in markers"));
 }

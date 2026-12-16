@@ -35,7 +35,6 @@ pub struct AspectDef {
     pub purge_by: PurgeBy,
     /// Default expiry, ms after the write (spec/history.md §9).
     pub expires: Option<u64>,
-    pub succeeds: BTreeSet<String>,
     pub doc: Option<String>,
 }
 
@@ -223,15 +222,6 @@ impl Schema {
             if markers.signal && markers.ephemeral && def.expires.is_some() {
                 bad(&item, "an ephemeral signal is held by nobody: nothing to expire".into());
             }
-            for s in &def.succeeds {
-                match Ak::new(s.as_str()) {
-                    Ok(a) if s != ak && a.unmarked() == name => {
-                        bad(&item, format!("succeeds {s}: a higher version succeeds the lower ones already; `succeeds` names other names"))
-                    }
-                    Ok(_) if s != ak => {}
-                    _ => bad(&item, format!("invalid succeeds {s}")),
-                }
-            }
         }
         // Semantic rules only on a syntactically sound schema with regular recursion (so the set
         // of named instances is finite); one walk shared by every root, memoized per instance.
@@ -295,9 +285,9 @@ impl Schema {
             }
             Type::Param(p) if !params.contains(p) => bad(format!("unbound type parameter {p}")),
             Type::Struct(StructType { fields, reserved }) => {
-                check_ids("field", fields.keys().copied(), reserved, fields.values().map(|f| (&f.name, &f.succeeds)), bad)
+                check_ids("field", fields.keys().copied(), reserved, fields.values().map(|f| &f.name), bad)
             }
-            Type::Enum(EnumType { cases, reserved }) => check_ids("case", cases.keys().copied(), reserved, cases.values().map(|c| (&c.name, &c.succeeds)), bad),
+            Type::Enum(EnumType { cases, reserved }) => check_ids("case", cases.keys().copied(), reserved, cases.values().map(|c| &c.name), bad),
             _ => {}
         }
         for c in ty.children() {
@@ -486,7 +476,7 @@ fn check_ids<'a>(
     what: &str,
     ids: impl Iterator<Item = u64>,
     reserved: &BTreeSet<u64>,
-    items: impl Iterator<Item = (&'a String, &'a BTreeSet<u64>)>,
+    items: impl Iterator<Item = &'a String>,
     bad: &mut dyn FnMut(String),
 ) {
     let ids: BTreeSet<u64> = ids.collect();
@@ -499,15 +489,10 @@ fn check_ids<'a>(
         }
     }
     let mut names = BTreeSet::new();
-    for ((name, succeeds), id) in items.zip(ids.iter()) {
+    for name in items {
         // `reserved` in an enum body starts a reservation
         if !names.insert(name) || !is_ident(name) || (what == "case" && name == "reserved") {
             bad(format!("invalid or duplicate {what} name {name}"));
-        }
-        for s in succeeds {
-            if s == id || !(ids.contains(s) || reserved.contains(s)) {
-                bad(format!("{what} {name} succeeds unknown {what} {s}"));
-            }
         }
     }
 }

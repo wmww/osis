@@ -5,12 +5,12 @@
 //! ```text
 //! file    := innerdoc* "revision" INT ";" item*
 //! item    := doc* ( "type" IDENT ("<" IDENT,+ ">")? "=" type ";"
-//!                 | mod* "ephemeral"? "admin"? ("aspect" | "signal") AK ":" type succeeds? ";" )
+//!                 | mod* "ephemeral"? "admin"? ("aspect" | "signal") AK ":" type ";" )
 //! mod     := "purge_by" "(" IDENT ("," IDENT)? ")" | "expires" "(" DUR ")"
 //! type    := IDENT ("<" type,+ ">")? | "struct" "{" field,* "}" | "enum" "{" case,* "}"
-//! field   := doc* (IDENT INT ":" type ("=" lit)? succeeds? | "reserved" ids)
-//! case    := doc* (IDENT INT ("(" type ")")? succeeds? | "reserved" ids)
-//! ids     := INT | "(" INT,+ ")"          succeeds := "succeeds" (ids | AK | "(" AK,+ ")")
+//! field   := doc* (IDENT INT ":" type ("=" lit)? | "reserved" ids)
+//! case    := doc* (IDENT INT ("(" type ")")? | "reserved" ids)
+//! ids     := INT | "(" INT,+ ")"
 //! lit     := "-"? INT | "-"? FLOAT | STR | HEX | "true" | "false" | IDENT ("(" lit ")")?
 //!          | "[" lit,* "]" | "{" (lit ":" lit),* "}"
 //! ```
@@ -185,7 +185,7 @@ impl<'a> Parser<'a> {
                 }
                 Tok::Ident(k) if k == "revision" => return self.err_at(at, "duplicate revision"),
                 Tok::Ident(_) => {
-                    let mut def = AspectDef { ty: Type::Any, purge_by: PurgeBy::default(), expires: None, succeeds: BTreeSet::new(), doc: item_doc };
+                    let mut def = AspectDef { ty: Type::Any, purge_by: PurgeBy::default(), expires: None, doc: item_doc };
                     self.modifiers(&mut def)?;
                     let (ephemeral, admin) = (self.eat_kw("ephemeral"), self.eat_kw("admin"));
                     let kat = self.here();
@@ -213,9 +213,6 @@ impl<'a> Parser<'a> {
                     versions.insert(name, (version, ak.clone()));
                     self.expect(':')?;
                     def.ty = self.ty()?;
-                    if self.eat_kw("succeeds") {
-                        def.succeeds = self.succeeds_aks()?;
-                    }
                     let key = format!("aspect {ak}");
                     if s.aspects.insert(ak, def).is_some() {
                         return self.err_at(at, format!("duplicate {key}"));
@@ -292,15 +289,6 @@ impl<'a> Parser<'a> {
 
     fn ids(&mut self) -> Result<BTreeSet<u64>, ParseError> {
         Ok(if self.eat('(') { self.list(')', |p| p.int("an ID"))?.into_iter().collect() } else { BTreeSet::from([self.int("an ID")?]) })
-    }
-
-    fn succeeds_aks(&mut self) -> Result<BTreeSet<String>, ParseError> {
-        let ak = |p: &mut Self| p.want("an AK", |t| if let Tok::Ak(a) = t { Some(a.clone()) } else { None });
-        // One AK, or a parenthesized list of at least one (an empty one fails at its `)`).
-        if !self.eat('(') || self.is(')') {
-            return Ok(BTreeSet::from([ak(self)?]));
-        }
-        Ok(self.list(')', ak)?.into_iter().collect())
     }
 
     fn ty(&mut self) -> Result<Type, ParseError> {
@@ -381,10 +369,6 @@ impl<'a> Parser<'a> {
         Ok((items, reserved))
     }
 
-    fn succeeds_ids(&mut self) -> Result<BTreeSet<u64>, ParseError> {
-        if self.eat_kw("succeeds") { self.ids() } else { Ok(BTreeSet::new()) }
-    }
-
     fn struct_body(&mut self) -> Result<StructType, ParseError> {
         let (fields, reserved) = self.body("field", |p, doc| {
             let name = p.ident("a field name or `reserved`")?;
@@ -402,7 +386,7 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            Ok((id, Field { name, ty, default, succeeds: p.succeeds_ids()?, doc }))
+            Ok((id, Field { name, ty, default, doc }))
         })?;
         Ok(StructType { fields, reserved })
     }
@@ -418,7 +402,7 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
-            Ok((id, Case { name, payload, succeeds: p.succeeds_ids()?, doc }))
+            Ok((id, Case { name, payload, doc }))
         })?;
         Ok(EnumType { cases, reserved })
     }

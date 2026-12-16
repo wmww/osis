@@ -461,12 +461,6 @@ impl Ak {
         let ephemeral = b.get(i.wrapping_sub(1)) == Some(&b'+');
         Markers { ephemeral, admin_only, signal }
     }
-    /// Whether this key is a later version of `other`: the same tid and name segments, a higher
-    /// version, any markers.
-    pub fn successor_of(&self, other: &Ak) -> bool {
-        let (p, q) = (self.parsed(), other.parsed());
-        self.0.get(..p.end) == other.0.get(..q.end) && p.version > q.version
-    }
     /// Sorts before every key, valid none: the start of a range over one thing's aspects.
     #[doc(hidden)]
     pub const MIN: Ak = Ak(String::new());
@@ -777,11 +771,6 @@ mod tests {
         for bad in ["x@~0", "x@.0", "x@~", "@~0"] {
             assert_eq!(Ak::new(bad), Err(AkError), "{bad}");
         }
-        assert!(Ak::new("note:body.1").unwrap().successor_of(&a));
-        assert!(Ak::new("note:body+.1").unwrap().successor_of(&a));
-        assert!(Ak::new("note:body+~1").unwrap().successor_of(&a));
-        assert!(!Ak::new("note:body+.0").unwrap().successor_of(&a));
-        assert!(!a.successor_of(&a) && !Ak::new("note:bod.1").unwrap().successor_of(&a) && !Ak::new(format!(":{t}:note:body.1")).unwrap().successor_of(&a));
         let max = format!("x.{}", u64::MAX);
         assert_eq!(Ak::new(max).unwrap().version(), u64::MAX);
         for bad in [

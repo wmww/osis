@@ -45,13 +45,13 @@ fn type_value(t: &Type) -> Value {
         Type::Map(k, v) => case(10, st(vec![b(k), b(v)])),
         Type::Struct(s) => {
             let fields = s.fields.iter().map(|(id, f)| {
-                (id.to_value(), st(vec![f.name.to_value(), b(&f.ty), f.default.to_value(), f.succeeds.to_value(), f.doc.to_value()]))
+                (id.to_value(), st(vec![f.name.to_value(), b(&f.ty), f.default.to_value(), f.doc.to_value()]))
             });
             case(11, st(vec![Value::Map(fields.collect()), s.reserved.to_value()]))
         }
         Type::Enum(e) => {
             let cases = e.cases.iter().map(|(id, c)| {
-                (id.to_value(), st(vec![c.name.to_value(), c.payload.as_ref().map(b).to_value(), c.succeeds.to_value(), c.doc.to_value()]))
+                (id.to_value(), st(vec![c.name.to_value(), c.payload.as_ref().map(b).to_value(), c.doc.to_value()]))
             });
             case(12, st(vec![Value::Map(cases.collect()), e.reserved.to_value()]))
         }
@@ -68,7 +68,7 @@ impl Schema {
     pub fn to_value(&self) -> Value {
         let types = self.types.iter().map(|(n, d)| (n.to_value(), st(vec![d.params.to_value(), type_value(&d.body), d.doc.to_value()])));
         let aspects = self.aspects.iter().map(|(ak, a)| {
-            (ak.to_value(), st(vec![type_value(&a.ty), a.purge_by.to_value(), a.expires.to_value(), a.succeeds.to_value(), a.doc.to_value()]))
+            (ak.to_value(), st(vec![type_value(&a.ty), a.purge_by.to_value(), a.expires.to_value(), a.doc.to_value()]))
         });
         st(vec![self.revision.to_value(), Value::Map(types.collect()), Value::Map(aspects.collect()), self.doc.to_value()])
     }
@@ -89,7 +89,7 @@ impl Schema {
         }
         for (ak, a) in f.get::<BTreeMap<String, Value>>(2)? {
             let a = Fields::of(&a)?;
-            let def = AspectDef { ty: read_type(a.val(0)?)?, purge_by: a.get(1)?, expires: a.get(2)?, succeeds: a.get(3)?, doc: a.get(4)? };
+            let def = AspectDef { ty: read_type(a.val(0)?)?, purge_by: a.get(1)?, expires: a.get(2)?, doc: a.get(3)? };
             s.aspects.insert(ak, def);
         }
         s.doc = f.get(3)?;
@@ -151,7 +151,7 @@ fn read_type(v: &Value) -> Result<Type, Error> {
             let mut fields = BTreeMap::new();
             for (id, fd) in f.get::<BTreeMap<u64, Value>>(0)? {
                 let fd = Fields::of(&fd)?;
-                let field = Field { name: fd.get(0)?, ty: read_type(fd.val(1)?)?, default: fd.get(2)?, succeeds: fd.get(3)?, doc: fd.get(4)? };
+                let field = Field { name: fd.get(0)?, ty: read_type(fd.val(1)?)?, default: fd.get(2)?, doc: fd.get(3)? };
                 fields.insert(id, field);
             }
             Type::Struct(StructType { fields, reserved: f.get(1)? })
@@ -162,7 +162,7 @@ fn read_type(v: &Value) -> Result<Type, Error> {
             for (id, cd) in f.get::<BTreeMap<u64, Value>>(0)? {
                 let cd = Fields::of(&cd)?;
                 let payload = cd.get::<Option<Value>>(1)?.as_ref().map(read_type).transpose()?;
-                cases.insert(id, Case { name: cd.get(0)?, payload, succeeds: cd.get(2)?, doc: cd.get(3)? });
+                cases.insert(id, Case { name: cd.get(0)?, payload, doc: cd.get(2)? });
             }
             Type::Enum(EnumType { cases, reserved: f.get(1)? })
         }

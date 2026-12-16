@@ -11,7 +11,7 @@ The core does four things (spec/versioning.md): IDs are never reused, structs ar
 - Defaults are never written and never change.
 
 ## Transitions
-A **transition** is an old form, a new form, and conversions both ways, declared by `succeeds` from the new items to the old. The conversions live in app code.
+A **transition** is an old form, a new form, and conversions both ways, all in app code: the schema says nothing of it, beyond a comment.
 - **Additive change**: new IDs, no transition.
 - **New representation**: add items with new IDs. Both forms stay writable.
 - **Which one to read**: the new form, unless the old carries a newer timestamp, as an old app has then written since. This is deterministic, so it converges. A new form equal to its default has no timestamp and reads as "use the old form".
@@ -28,9 +28,9 @@ Two nodes deciding differently leave a mix that reads correctly. Where the new f
 ## Hard changes
 - **Inline data that becomes things** (tasks): a read cannot mint. Add a field holding a reference, and convert an element when a user edits or shares it, never in bulk.
 - **Whole redesign**: an import, once its writers have moved on.
-- **Enums**: cases are never removed. A new case is a value old readers cannot express, so where they matter it goes into a succeeding item.
+- **Enums**: cases are never removed. A new case is a value old readers cannot express, so where they matter it goes into a new item.
 - **The same ID with a new meaning**: never. No checker can catch it.
-- **A new required field**: give it a default, or make a succeeding struct.
+- **A new required field**: give it a default, or make a new struct.
 
 ## Worked example
 v1 has `task { 1 title: string, 2 done: bool }`. v2 wants a status enum and shareable tasks.
@@ -44,4 +44,4 @@ v1 has `task { 1 title: string, 2 done: bool }`. v2 wants a status enum and shar
 - A type hash in each delta: a node types a key by the schema it holds.
 
 ## What is built
-The DSL (notes/data-model.md) and the additive checker, which nothing runs on a schema file yet (issues/schema-compat-check.md). No code reads `succeeds`: the read rule and the choice of form to write are not built.
+The DSL (notes/data-model.md) and the additive checker, which nothing runs on a schema file yet (issues/schema-compat-check.md). The read rule and the choice of form to write are not built.
