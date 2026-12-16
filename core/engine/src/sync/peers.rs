@@ -89,13 +89,16 @@ impl State {
     ///
     /// Invariant: who counts as an actor of read reads what that actor reads, so serving it as that actor gives
     /// it no more than it can open here; and a key of an actor changing takes nothing from a peer it is boxed to.
+    /// Invariant: a key proof counts in the reading alone whose keys it showed: a member of one side of a fork is
+    /// none of the other.
     /// Invariant: a thing is proven by signature only along grants giving sync and no more. One removed from an
     /// actor it read is known to the things above by the actor's new key alone, and would pass by its
     /// signature.
     fn counts_as(&self, r: &Reading<'_>, p: &Proven) -> BTreeMap<Actor, Role> {
         let keyed = p.keyed.iter().filter(|(m, mark)| match r {
-            Reading::Own => true,
-            Reading::Side(w) => self.forks_reaching(m).is_empty() || key_mark(self.keys_on(w, m).current()) == **mark,
+            _ if self.forks_reaching(m).is_empty() => true,
+            Reading::Own => key_mark(self.thing_keys(m).current()) == **mark,
+            Reading::Side(w) => key_mark(self.keys_on(w, m).current()) == **mark,
         });
         let shown = p.signed.keys().map(|k| Actor::Key(*k)).chain(keyed.map(|(m, _)| Actor::Thing(*m))).chain([Actor::PUBLIC]);
         let mut out: BTreeMap<Actor, Role> = shown.map(|a| (a, Role::Admin)).collect();

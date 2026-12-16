@@ -177,6 +177,8 @@ pub(super) struct Sharing {
     own: Vec<Unit>,
     upto: u64,
     peer: Option<u64>,
+    /// The units the peer's list gave so far, whatever they are.
+    listed: u64,
     /// The round ended, or none was needed.
     own_found: bool,
     /// The units the peer's list named so far.
@@ -387,6 +389,7 @@ impl Opens {
         let n = own.len() as u64;
         (c.share.round, c.share.own, c.share.upto, c.share.peer, c.share.own_found) = (round, own, upto, None, false);
         c.share.seen.clear();
+        c.share.listed = 0;
         c.share.stated_as = c.actors.clone();
         if let Some(rid) = c.rec
             && let Some(r) = self.records.get_mut(&rid)
@@ -573,8 +576,13 @@ impl Opens {
                 }
                 let at = self.record_write(ctx, rid);
                 ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Answer, n: 0, round: 0, units: answer, more: false, at });
-                if let Some(c) = self.conns.get_mut(&conn) {
-                    c.share.answers += 1;
+                // Invariant: only what the peer owes is progress: names it states unasked, or a list longer than the
+                // size it gave, keep nobody waiting on it (spec/sync-streams.md §1 Stall)
+                if let Some(c) = self.conns.get_mut(&conn).filter(|_| list && counts) {
+                    c.share.listed += p.units.len() as u64;
+                    if !p.units.is_empty() && c.share.peer.is_some_and(|n| c.share.listed <= n) {
+                        c.share.answers += 1;
+                    }
                 }
                 if list && counts && !p.more {
                     self.round_found(conn, true, moved);

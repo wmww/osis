@@ -381,13 +381,11 @@ impl Opens {
             Incoming::Request(id, Msg::Challenge { name, sets, .. }) => self.challenged(ctx, conn, id, &name, &sets),
             Incoming::Request(id, _) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::UNSUPPORTED }),
             Incoming::Reply(_, _, Msg::Resumed { nonce, tag, at, .. }) => self.resumed(ctx, conn, nonce, tag, at),
-            Incoming::Reply(_, id, Msg::Answer { shown, .. }) => self.answered(conn, id, shown),
+            Incoming::Reply(_, id, Msg::Answer { shown, .. }) => drop(self.answered(conn, id, shown)),
             Incoming::Reply(_, id, _) => {
-                // an Error to the Resume: no record; to a challenge: not answered
-                if matches!(self.conns.get(&conn).map(|c| &c.phase), Some(Phase::Resuming { .. })) {
+                // an Error to a challenge: not answered; to the Resume: no record
+                if !self.answered(conn, id, None) && matches!(self.conns.get(&conn).map(|c| &c.phase), Some(Phase::Resuming { .. })) {
                     self.no_record(ctx, conn);
-                } else {
-                    self.answered(conn, id, None);
                 }
             }
             Incoming::Push(Msg::Actors { names }) => self.heard(conn, names),

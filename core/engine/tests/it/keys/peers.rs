@@ -229,3 +229,25 @@ fn what_gives_a_role_shows_no_actor_granted_beside_it() {
     assert!(shown.commits.iter().all(|c| !on(c).contains(&m)), "M's role commits");
     assert!(shown.records.iter().all(|r| r.tid() != m), "M's record");
 }
+
+// §2 Challenge, §3: a node that reads a thing answers by its own reading of the actors it follows. A member of the
+// other side of an actor's fork shows that side's keys, and is served nothing the actor reads.
+#[test]
+fn a_reader_serves_no_member_of_the_other_side() {
+    let mut w = World::new(3);
+    w.make(&["M", "t"]);
+    w.given(&[("M", "#1", Admin), ("t", "M", Write), ("t", "#2", Read)]);
+    let (m, t) = (w.things["M"], w.things["t"]);
+    w.removes(0, "M", "#1");
+    w.note();
+    w.sync(2);
+    w.removes(1, "M", "#0");
+    w.note();
+    w.sync(2);
+    let e = &w.nodes[2].engine;
+    assert!(!e.forks(usize::MAX).0.is_empty() || e.follows_log(&m));
+    assert!(!e.roster(&m).contains_key(&w.actor("#1")), "by node 2's reading it is out");
+    assert!(e.challenge_keys(&m).len() > 1, "both sides are asked for");
+    assert!(w.answers(2, 1, "M"), "it opens its own side's");
+    assert_eq!(e.peer_role(&t, &w.proves(1, &[], &["M"])), None);
+}

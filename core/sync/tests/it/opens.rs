@@ -1351,6 +1351,56 @@ fn a_list_in_pages_is_found_whole_and_each_page_is_an_answer() {
     assert_eq!(w.both(0, 1).len(), usize::from(many));
 }
 
+// spec/sync-streams.md §1 Stall: only what the peer owes moves what is waited for: not names it states unasked, nor
+// pages of nothing or past the size it gave
+#[test]
+fn a_peer_owing_its_list_gains_no_time_by_other_pages() {
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    w.reads(0, 1, 2);
+    w.writes(&[0], t(3), 1, (a(0), Some(Writes)));
+    w.writes(&[0], t(3), 2, (a(1), Some(Read)));
+    // node 0 names one more, so node 1 lists
+    let (c0, c1) = w.link(0, 1, [&[], &[]]);
+    let lists = |w: &Nodes| w.nodes[1].ends.conns[&c1].out.iter().position(|m| matches!(m, Msg::Units { kind: UnitsKind::List, .. }));
+    while lists(&w).is_none() {
+        assert!(w.deliver(0, 1, c0, c1) | w.deliver(1, 0, c1, c0), "it lists");
+    }
+    while lists(&w) != Some(0) {
+        w.deliver(1, 0, c1, c0);
+    }
+    let owed = w.nodes[0].opens.owed(c0);
+    assert!(owed.is_some());
+    let named = osis_proto::Named::new(Unit::thing(t(77)).name(), Some(Reader));
+    for (kind, round, units) in [(UnitsKind::Name, 0, vec![named.clone()]), (UnitsKind::List, 1, Vec::new()), (UnitsKind::List, 1, vec![named; 9])] {
+        w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind, n: 0, round, units, more: true, at: None }));
+        assert_eq!(w.nodes[0].opens.owed(c0), owed, "{kind:?}");
+    }
+}
+
+// §2 Key proof: a challenge refused while the dialer's Resume is out is a challenge not answered, and leaves the
+// connection neither waiting for it nor without its record
+#[test]
+fn a_challenge_refused_before_the_record_is_agreed_ends() {
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 2);
+    w.writes(&[0, 1], t(1), 1, (Actor::Thing(t(9)), Some(Read)));
+    w.keys(&[0, 1], t(9), &[&[1]]);
+    w.opens(&[0, 1], t(9), &[1]);
+    let (c0, c1) = w.link(0, 1, [&[], &[]]);
+    // node 1's names, and nothing else yet
+    let challenge = |w: &Nodes| w.nodes[0].ends.conns[&c0].out.iter().find_map(|m| if let Msg::Challenge { id, .. } = m { Some(*id) } else { None });
+    while challenge(&w).is_none() {
+        assert!(w.deliver(1, 0, c1, c0), "challenged");
+    }
+    let id = challenge(&w).unwrap();
+    w.nodes[0].ends.conns.get_mut(&c0).unwrap().asked.remove(&id);
+    w.nodes[0].took(c0, Incoming::Reply(To::Opens, id, Msg::Error { id, code: osis_proto::Code::REFUSED }));
+    w.run();
+    assert!(w.nodes[0].opens.agreed(c0), "nothing waits");
+    assert_eq!(w.both(0, 1), [Unit::thing(t(2))]);
+}
+
 // §4 Cost: one change is one statement to each peer it concerns, whatever the two share
 #[test]
 fn a_change_costs_its_own_statement_alone() {

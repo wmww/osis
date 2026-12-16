@@ -222,14 +222,14 @@ impl Opens {
         }
     }
 
-    /// The peer's answer to challenge `id`: none, out of date or refused.
-    pub(super) fn answered(&mut self, conn: ConnId, id: Id, shown: Option<(u64, [u8; 32])>) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+    /// The peer's answer to challenge `id`: none, out of date or refused. Whether `id` is one.
+    pub(super) fn answered(&mut self, conn: ConnId, id: Id, shown: Option<(u64, [u8; 32])>) -> bool {
+        let Some(c) = self.conns.get_mut(&conn) else { return false };
         let Some((m, want, again)) = c.prove.asks.iter().find_map(|(m, a)| match a {
             Ask::Out { id: i, want, again } if *i == id => Some((*m, want.clone(), *again)),
             _ => None,
         }) else {
-            return;
+            return false;
         };
         // Invariant: the answer shows every secret of one set held, so every key current on that side
         let held = shown.and_then(|(i, mac)| want.get(usize::try_from(i).ok()?).filter(|(_, w)| answers(w, &mac)));
@@ -244,6 +244,7 @@ impl Opens {
             }
         };
         c.prove.asks.insert(m, if again { Ask::Due } else { now });
+        true
     }
 
     /// The peer's challenge on the actor this side named `name`.
