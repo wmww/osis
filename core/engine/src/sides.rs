@@ -1541,7 +1541,7 @@ mod tests {
         lp.sync_all().unwrap();
         let e = &mut lp.peers[3].engine;
         assert!(e.core.ix.commits.get(&c).is_some_and(|m| !m.gives()) && e.gives(&c).unwrap(), "gives on H's side alone");
-        let f = e.body_facts(&crate::sync::Unit::thing(g), &crate::sync::BodyId { commit: c, on: None }).unwrap();
+        let f = e.body_facts(&crate::sync::Unit::thing(g), &crate::sync::BodyId { commit: c, ends: None, on: None }).unwrap();
         assert!(f.required && !f.idle, "must-hold at the store: {f:?}");
     }
 

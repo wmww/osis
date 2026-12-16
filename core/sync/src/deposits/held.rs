@@ -214,24 +214,24 @@ pub enum Promotion {
 }
 
 /// spec/sync-deposits.md §2 Promotion: whether this node, a writer of S, promotes deposited entry
-/// `b` of commit `c`: the engine's word (`Engine::promotable`: applied, a body S must hold, its
+/// `b` of body `id`: the engine's word (`Engine::promotable`: applied, a body S must hold, its
 /// author held write at its `ts`), the deposit adds a delta (`adds_delta`), and the commit's
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
 /// deposit from clearing.
-pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, c: &CommitId, b: &BlobId) -> Result<Promotion> {
+pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, id: &osis_engine::sync::BodyId, b: &BlobId) -> Result<Promotion> {
     if !store.holding(s).is_some_and(Holding::opens) || engine.signing_keys(s).local()?.stamp.is_none() {
         return Ok(Promotion::No);
     }
-    let ev = match engine.promotable(s, c).local()? {
+    let ev = match engine.promotable(s, id).local()? {
         Promote::Never => return Ok(Promotion::No),
         Promote::NotYet => return Ok(Promotion::Wait),
         Promote::Yes { evidence } => evidence,
     };
-    let need = engine.sync_body(s, &osis_engine::sync::BodyId::unit(*c)).local()?.map(|m| m.parts).unwrap_or_default();
+    let need = engine.sync_body(s, id).local()?.map(|m| m.parts).unwrap_or_default();
     let judged = |o: Arc<osis_engine::sync::BlobOf>| Judged { parts: o.parts.clone(), sealed: o.sealed.clone() };
     let mine = engine.blob_of(b).map(judged).unwrap_or_default();
     let mut others = Vec::new();
-    for x in engine.commit_blobs(c).local()?.iter().filter(|x| *x != b) {
+    for x in engine.commit_blobs(&id.commit).local()?.iter().filter(|x| *x != b) {
         if store.entry(s, x)?.is_some_and(|e| !e.deposited)
             && let Some(held) = engine.blob_of(x)
         {
@@ -325,7 +325,8 @@ fn judge(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, k: &Key)
     // commit would pend is refused at its open, `deposit_commit` none)
     if holding.is_some_and(Holding::opens)
         && let Some(c) = deposit_commit(engine, store, taken, s, &e)?
-        && promotion(engine, store, s, &c, b)? == Promotion::Yes
+        && let ends = engine.blob_of(b).and_then(|o| o.ends)
+        && promotion(engine, store, s, &osis_engine::sync::BodyId::unit(c, ends), b)? == Promotion::Yes
     {
         return Ok(Act::Promote);
     }

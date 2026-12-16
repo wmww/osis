@@ -39,7 +39,7 @@ Vocabulary is vision's and notes/terms.md. Units, epochs and compaction are inte
 `db.tracking(&set)` gives a `ReadOnly` whose every read also subscribes at its own address. The caller makes that handle: nothing subscribes by itself.
 
 ## Writes
-A `Write` gathers operations, and `commit()` makes one commit of them, of any size, or fails `Invalid` naming what clashed, before anything applies. It never splits. What clashes: two expiries, durable beside ephemeral.
+A `Write` gathers operations, and `commit()` makes one commit of them, of any size, or fails `Invalid` naming what clashed, before anything applies. It never splits. What clashes: durable beside ephemeral. What a write says of one aspect (`purge_by`, `expires`, `purge_on_replace`, on `at`) is that aspect's alone, over the thing's setting and the key's default.
 - `set` makes the value equal, by a diff against what is stored, so an untouched field that differs is written back. It is for derived data and imports.
 - **`edit(&base, &new)`** writes only what the user changed since the app showed `base`: the rule for anything a user edits.
 - `overwrite` always writes the whole value.

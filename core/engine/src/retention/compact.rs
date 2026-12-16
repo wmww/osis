@@ -346,7 +346,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<Vec<Candid
         .filter_map(|c| {
             let m = tx.core.ix.commits.get(&c)?;
             let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai) && super::drops_as_covered(tx.core, &c, m, *ai, now))?;
-            m.header.aspects.get(ai).filter(|_| m.header.expires.is_none())?;
+            m.header.aspects.get(ai).filter(|a| a.expires.is_none())?;
             Some((c, ai, m.view.kind.is_compaction()))
         })
         .collect();

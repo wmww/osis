@@ -114,9 +114,9 @@ impl Ground for Table {
     fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
         Ok(self.relay.unwrap_or(osis_engine::sync::RelayOpened::NotOpen))
     }
-    fn want(&mut self, _store: &Store, _s: &Unit, c: &osis_base::CommitId) -> Result<Option<osis_sync::streams::Given>> {
+    fn want(&mut self, _store: &Store, _s: &Unit, c: &osis_engine::sync::BodyId) -> Result<Option<osis_sync::streams::Given>> {
         self.asked += 1;
-        Ok(self.bodies.get(c).map(|b| (b.clone(), [7; WRAP_LEN], None)))
+        Ok(self.bodies.get(&c.commit).map(|b| (b.clone(), [7; WRAP_LEN], None)))
     }
 }
 
@@ -532,7 +532,7 @@ fn no_shared_set_yet_answers_pull_fetch_want_14() {
     let asks = [
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 1, ..plain_pull(None, vec![(s, None)], 32_768) })),
         Msg::Fetch { id: TOP_BIT | 2, max_reply: 32_768, ids: vec![(s.name(), vec![BlobId([1; 32])])] },
-        Msg::Want { id: TOP_BIT | 3, max_reply: 32_768, ids: vec![(s.name(), vec![osis_base::CommitId([1; 32])])] },
+        Msg::Want { id: TOP_BIT | 3, max_reply: 32_768, ids: vec![(s.name(), vec![osis_proto::WantId { commit: osis_base::CommitId([1; 32]), ends: None }])] },
     ];
     for m in asks {
         let (id, kind) = (m.id(), m.kind());
@@ -1551,9 +1551,9 @@ fn a_body_no_stream_shows_comes_when_asked_by_id() {
         let lacking = osis_base::CommitId([0xee; 32]);
         let now = p.now;
         for (c, _) in &asked {
-            p.b.with(now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(*c)));
+            p.b.with(now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::unit(*c, None))));
         }
-        p.b.with(now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(lacking)));
+        p.b.with(now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::unit(lacking, None))));
         p.run();
         for (_, b) in &asked {
             assert!(p.b.table.opened.contains(b), "a body asked for by ID taken");

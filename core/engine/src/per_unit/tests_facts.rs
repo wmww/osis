@@ -19,7 +19,7 @@ fn ak(s: &str) -> Ak {
 /// Peer `i` notes blob `b` of `c` holding `parts` as opened (a shared blob unless `copy`).
 fn opened(lp: &mut LocalPeer, i: usize, b: u8, c: &CommitId, parts: &[usize], copy: bool) -> BlobId {
     let (id, c, ps) = (BlobId([b; 32]), *c, parts.iter().copied().collect::<PartSet>());
-    lp.peers[i].engine.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps, sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: Default::default(), things: Default::default(), seal: None })).unwrap();
+    lp.peers[i].engine.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps, sealed: Default::default(), copy, ends: None, unchecked: false, salt: [0; 16], ais: Default::default(), things: Default::default(), seal: None })).unwrap();
     id
 }
 
@@ -40,7 +40,7 @@ fn two_nodes() -> (LocalPeer, Tid) {
 }
 
 // spec/sync-store.md §1 (Prefix of a commit encryption: a node opening a blob refuses one whose
-// prefix expiry is not the commit's): a blob of an expiring commit framed again under a later
+// prefix expiry is not its deltas'): a blob of an expiring commit framed again under a later
 // expiry, or none, is refused; framed again under the commit's own it opens.
 #[test]
 fn a_blob_under_another_expiry_is_refused() {
@@ -55,7 +55,7 @@ fn a_blob_under_another_expiry_is_refused() {
     m.set(t, &ak("x:a.0"), &Value::Int(1)).unwrap();
     m.expires(t, &ak("x:a.0"), expires).unwrap();
     let c = e.commit(m).unwrap().unwrap();
-    let body = e.body(&c).unwrap().expect("a body");
+    let body = e.bodies(&c).unwrap().remove(0);
     let rng = &mut osis_crypto::SeededRng::from_u64(7);
     let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
     let (prefix, pt) = osis_blob::open(&sealed.blob, &sealed.key).unwrap();
@@ -94,7 +94,7 @@ fn a_header_alone_holds_a_header_only_body_of_either_kind() {
     lp.sync_all().unwrap();
     let e = &mut lp.peers[0].engine;
     let s = crate::sync::Unit::thing(d);
-    let body = e.sync_body(&s, &crate::sync::BodyId::unit(made)).unwrap().expect("X's minting under D's unit");
+    let body = e.sync_body(&s, &crate::sync::BodyId::unit(made, None)).unwrap().expect("X's minting under D's unit");
     assert!(body.header_only && body.copy, "a header-only copy");
     for (b, copy) in [(7, true), (8, false)] {
         let id = opened(&mut lp, 0, b, &made, &[], copy);
@@ -122,7 +122,7 @@ fn wide_commit(lp: &mut LocalPeer, d: Tid, n: usize) -> (Tid, CommitId) {
 /// (else as sealed), with its wrap for D (peer 1 reads D): (blob ID, wrap, bytes).
 fn framed_entry(lp: &mut LocalPeer, d: Tid, c: &CommitId, junk: bool) -> (BlobId, crate::sync::Wrap, Vec<u8>) {
     let e = &mut lp.peers[0].engine;
-    let body = e.body(c).unwrap().expect("a body");
+    let body = e.bodies(c).unwrap().remove(0);
     let rng = &mut osis_crypto::SeededRng::from_u64(9);
     let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
     let (key, bytes) = if junk {
@@ -212,14 +212,14 @@ fn a_blob_loses_to_another_by_what_each_carries() {
     let (t, c) = wide_commit(&mut lp, d, 2);
     let e = &mut lp.peers[0].engine;
     let s = crate::sync::Unit::thing(t);
-    let copy = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S").copy;
+    let copy = e.sync_body(&s, &crate::sync::BodyId::unit(c, None)).unwrap().expect("a body under S").copy;
     let h = e.header(&c).unwrap();
     let on = |k: &str| h.aspects.iter().position(|a| a.tid == t && a.ak.as_str() == k).unwrap();
     let (p0, p1) = (on("x:a0.0"), on("x:a1.0"));
     let mut noted = |b: u8, parts: &[usize], sealed: &[u8]| {
         let (id, ps) = (BlobId([b; 32]), parts.iter().copied().collect::<PartSet>());
         let sealed = sealed.iter().map(|k| [*k; 32]).collect();
-        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed, copy, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed, copy, ends: None, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
         id
     };
     let (b1, b2, b3, b4, b5, b6, b7, b8) = (noted(1, &[p0], &[]), noted(2, &[p0], &[]), noted(3, &[p0], &[9]), noted(4, &[p0], &[]), noted(5, &[p0, p1], &[9]), noted(6, &[p0], &[]), noted(7, &[p0], &[]), noted(8, &[p0, p1], &[]));
@@ -252,11 +252,11 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate() {
     let c = *done.commits.iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0")).expect("the grant");
     let s = crate::sync::Unit::kept(d);
     assert!(e.scope(&s).unwrap().contains(&t), "T in D's kept unit's scope");
-    let body = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S");
+    let body = e.sync_body(&s, &crate::sync::BodyId::unit(c, None)).unwrap().expect("a body under S");
     assert!(body.copy, "a grant's body is a per-unit copy");
     let mut noted = |b: u8, copy: bool| {
         let id = BlobId([b; 32]);
-        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: body.parts.clone(), sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: body.parts.clone(), things: Default::default(), seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: body.parts.clone(), sealed: Default::default(), copy, ends: None, unchecked: false, salt: [0; 16], ais: body.parts.clone(), things: Default::default(), seal: None })).unwrap();
         id
     };
     let (shared, copy) = (noted(1, false), noted(2, true));
@@ -298,7 +298,7 @@ fn a_strip_names_its_live_parts_and_covers() {
     let noted = |e: &mut crate::Engine, b: u8, c: CommitId, t: Tid| {
         let ps: PartSet = e.header(&c).unwrap().aspects.iter().enumerate().filter(|(_, a)| a.tid == t).map(|(i, _)| i).collect();
         let id = BlobId([b; 32]);
-        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed: Default::default(), copy: false, ends: None, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
         id
     };
     let part = |e: &crate::Engine, c: &CommitId, t: Tid, k: &str| e.header(c).unwrap().aspects.iter().position(|a| a.tid == t && a.ak.as_str() == k).unwrap();
@@ -343,7 +343,7 @@ fn a_covered_part_kept_in_history_does_not_strip() {
     let c = e.commit(m).unwrap().unwrap();
     let ps: PartSet = e.header(&c).unwrap().aspects.iter().enumerate().filter(|(_, a)| a.tid == u && a.ak.as_str() == "x:v.0").map(|(i, _)| i).collect();
     let id = BlobId([1; 32]);
-    e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
+    e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed: Default::default(), copy: false, ends: None, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
     let mut m = Mutation::new();
     m.set(u, &ak("x:v.0"), &Value::Int(2)).unwrap();
     e.commit(m).unwrap();
@@ -369,7 +369,7 @@ fn a_stripping_blob_carrying_a_missing_part_gives_it() {
     let (p0, p1) = (on("x:a0.0"), on("x:a1.0"));
     let noted = |e: &mut crate::Engine, b: u8, parts: &[usize]| {
         let (id, ps) = (BlobId([b; 32]), parts.iter().copied().collect::<PartSet>());
-        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, crate::sync::BlobOf { commit: c, memory: false, parts: ps.clone(), sealed: Default::default(), copy: false, ends: None, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
         id
     };
     let (both, purged) = (noted(e, 1, &[p0, p1]), noted(e, 2, &[p1]));
@@ -405,7 +405,7 @@ fn a_seal_is_kept_only_for_the_blob_it_makes() {
     let e = &mut lp.peers[0].engine;
     let s = crate::sync::Unit::thing(d);
     let mut rng = osis_crypto::SeededRng::from_u64(1);
-    let (sealed, _) = e.seal_body(&s, &crate::sync::BodyId::unit(c), &[], &mut rng).unwrap().expect("sealed");
+    let (sealed, _) = e.seal_body(&s, &crate::sync::BodyId::unit(c, None), &[], &mut rng).unwrap().expect("sealed");
     let b = sealed.id;
     let row = (*e.blob_of(&b).expect("noted")).clone();
     assert!(row.seal.is_some(), "a fresh encryption keeps its seal");

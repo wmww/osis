@@ -170,3 +170,40 @@ fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
     assert!(w.step_or_wake(), "control: node 0 still sends");
     assert!(gone, "T, which nothing at node 1 needs, goes while node 0 still sends");
 }
+
+// spec/sync-judgement.md §1 Bodies, spec/history.md §9 Expiry: a commit's deltas ending apart are a
+// blob each, so a node keeping the thing in a blind store deletes each at its own time, alone; a
+// reader that was away takes what is left, reads what the ended one had replaced, and misses nothing.
+#[test]
+fn a_blind_store_deletes_each_delta_at_its_own_time() {
+    let mut w = world_of(0, 3, 3);
+    w.horizon_ms = 60_000;
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
+    let t = w.history.things[0].0;
+    let s = osis_engine::sync::Unit::kept(t);
+    let lasting = osis_base::Ak::new("u:lasting.0").unwrap();
+    let text = |v: &str| osis_base::Value::Str(v.into());
+    let before = w.engine(2).get(&t, &value_ak()).unwrap();
+    assert!(before.is_some(), "control: the brief write replaces a value");
+    w.power_off(2);
+    let c = w.write(0, |e| {
+        let mut m = Mutation::new();
+        let ends = osis_base::Time(e.wall().0 + HOUR_MS);
+        m.set(t, &value_ak(), &text("brief")).unwrap().expires(t, &value_ak(), ends).unwrap();
+        m.set(t, &lasting, &text("stays")).unwrap();
+        e.commit(m).unwrap().unwrap()
+    });
+    w.run();
+    let held = entries_of(&mut w, 1, &s, &c);
+    let ends = |w: &World| held.iter().filter_map(|b| w.store(1).entry(&s, b).unwrap()).map(|e| e.expires.is_some()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!((held.len(), ends(&w)), (2, [false, true].into()), "a blob per time its deltas end");
+    w.power_off(0);
+    w.advance(HOUR_MS + 1_000);
+    w.run();
+    assert_eq!(ends(&w), [false].into(), "the ended one went, with nobody else on");
+    w.power_on(2);
+    w.run();
+    let e = w.engine(2);
+    assert_eq!((e.get(&t, &lasting).unwrap(), e.get(&t, &value_ak()).unwrap()), (Some(text("stays")), before));
+    assert!(e.commit_parts_missing().get(&c).is_none_or(|x| x.is_empty()), "nothing of it is missing");
+}

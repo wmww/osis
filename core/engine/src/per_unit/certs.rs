@@ -505,7 +505,7 @@ impl Engine {
         Ok(Some(Body {
             commit: id,
             parts: excerpt.parts.iter().map(|p| p.ai).collect(),
-            expires: osis_commit::blob_expiry(&resolved),
+            expires: osis_commit::blob_end(&resolved, &excerpt.parts.iter().map(|p| p.ai).collect::<Vec<_>>())?,
             blind: excerpt.header.blind,
             plaintext: excerpt.encode(),
             order: super::fetch_order(&resolved),

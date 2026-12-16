@@ -1164,7 +1164,7 @@ fn purge_rejudge(n: usize) -> [Work; 3] {
 // spec/history.md §2 (a request holds role r exactly where);
 // notes/test-scale.md, Scale: on an aspect of n and 10n kept commits with n/10 named purge requests,
 // a join with no request does flat work; the requester's removal and re-grant, which make every
-// request fall or rise together, rebuild the aspect once (after every verdict, not once per
+// request fall or rise together, rebuild the aspect and the requests' `purge.0` once each (after every verdict, not once per
 // request), and every counted phase (bodies read by that rebuild, commits re-judged, store
 // bytes) grows at most linearly.
 #[test]
@@ -1172,7 +1172,7 @@ fn purge_rejudge_is_linear_in_requests() {
     let (a, b) = (purge_rejudge(30), purge_rejudge(300));
     all_flat("a join", &a[0], &b[0]);
     for (k, what) in [(1, "the requests falling"), (2, "the requests rising")] {
-        assert_eq!((a[k].n("rebuild"), b[k].n("rebuild")), (1, 1), "{what}: rebuilds at n, 10n");
+        assert_eq!((a[k].n("rebuild"), b[k].n("rebuild")), (2, 2), "{what}: rebuilds at n, 10n");
         all_linear(what, &a[k], &b[k]);
     }
 }
@@ -1598,7 +1598,6 @@ fn lost_forget(n: usize) -> (u64, u64) {
         let c = e.commit(m).unwrap().unwrap();
         let mut m = Mutation::new();
         m.purge(e.purge_item(&c, mine, big.clone()).unwrap());
-        m.set(mine, &ct::PURGE, &e.wall()).unwrap();
         e.commit(m).unwrap().unwrap();
         lp.advance(1);
     }

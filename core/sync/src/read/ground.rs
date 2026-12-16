@@ -103,7 +103,7 @@ pub trait Ground {
     /// carry it (spec/sync-compaction.md §1 Carriers, `Engine::carriers`): one of each set must
     /// be held where the body leaves. Empty: none needed. Asked only where an entry of the body
     /// would leave: it moves with every snapshot extending the body's chain of covers.
-    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>>;
+    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<BodyId>>>;
     /// `c`'s judgement under S went idle: what `facts` keeps of it may go (`Engine::unfollow_facts`).
     fn unfollow_facts(&mut self, s: &Unit, c: &BodyId) {
         let _ = (s, c);
@@ -253,7 +253,7 @@ pub trait Ground {
     fn fetch(&mut self, conn: ConnId, s: &Unit, b: &BlobId) -> Result<()>;
     /// Commit `c`'s body under S asked for by ID on `conn` (streams' Want, spec/sync-judgement.md
     /// §4 Asked by ID): a body counting missing.
-    fn want(&mut self, conn: ConnId, s: &Unit, c: &osis_base::CommitId) -> Result<()>;
+    fn want(&mut self, conn: ConnId, s: &Unit, c: &BodyId) -> Result<()>;
     /// The Delete of commit blob `b` this node can sign for a source on `head` (`Live::delete_item`):
     /// by the head's write key. `None`: it holds none, and the entry stays there until a writer
     /// connects or it expires.

@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 /// Whether part `ai` of a commit (header `h`), held while it waits, is past its expiry: it goes
 /// from the node (spec/history.md §9).
 pub(crate) fn pending_expired(tx: &Tx<'_>, h: &Header, ai: usize) -> bool {
-    h.aspects.get(ai).and(h.expires).is_some_and(|t| t <= tx.now().0)
+    h.ends(ai).is_some_and(|t| t <= tx.now().0)
 }
 
 /// Parts of commit `id` held pending (stored as `blob`, header `h`) whose expiry has passed count
@@ -171,7 +171,7 @@ pub(crate) fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_c
     osis_base::costs::count("waiting snapshot: decoded", 1);
     let mut interner = osis_crdt::Interner::new();
     let mut blobs = j.blobs();
-    let mut paged = osis_blob::BlobReader::judging(dedup, h, &mut blobs);
+    let mut paged = osis_blob::BlobReader::judging(dedup, h, part.ai, &mut blobs);
     let reader: &mut dyn osis_crdt::PageSource = &mut paged;
     match osis_commit::verify_part(h, id, part, dedup, &mut interner, Some(reader)) {
         Ok(d) => Ok(Some(d)),

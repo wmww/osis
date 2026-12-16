@@ -75,9 +75,8 @@ pub struct Step {
     by: Who,
     what: What,
     on: String,
-    expires: Option<u64>,
-    on_replace: bool,
-    purge_by: Option<PurgeBy>,
+    /// The thing's setting, written in the same commit.
+    setting: Option<RetentionEntry>,
     /// Signed whatever its writer may do.
     anyway: bool,
     /// In the same millisecond as the step before.
@@ -92,8 +91,8 @@ enum What {
     Write(Vec<Part>),
     /// The thing named holds a new one, so named, by a strong.
     Mint(String),
-    /// Writes a strong to the thing so named, or removes it.
-    Strong(String, bool),
+    /// Writes a strong to the thing so named, or removes it; when that write ends, ms after it.
+    Strong(String, bool, Option<u64>),
     Grant(Who, Role),
     Remove(Who),
     Lower(Who, Role),
@@ -127,6 +126,10 @@ struct Part {
     aspect: &'static str,
     name: Option<String>,
     op: PathOp,
+    /// What it says of itself; `None`: as the thing's setting does.
+    expires: Option<Option<u64>>,
+    on_replace: Option<bool>,
+    purge_by: Option<PurgeBy>,
     bytes: Bytes,
 }
 
@@ -183,11 +186,11 @@ fn key(k: &str) -> PathSeg {
 
 impl Who {
     fn step(self, what: What) -> Step {
-        Step { by: self, what, on: THING.into(), expires: None, on_replace: false, purge_by: None, anyway: false, at_once: false, unlinked: false }
+        Step { by: self, what, on: THING.into(), setting: None, anyway: false, at_once: false, unlinked: false }
     }
 
     fn write(self, aspect: &'static str, name: Option<&str>, path: Vec<PathSeg>, op: Op) -> Step {
-        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, bytes: Bytes::Good }]))
+        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, expires: None, on_replace: None, purge_by: None, bytes: Bytes::Good }]))
     }
 
     /// Sets the register: each value replaces the one before.
@@ -288,12 +291,12 @@ impl Who {
 
     /// Holds `t` by a strong from `THING` (`on`: from another).
     pub fn holds(self, t: &str) -> Step {
-        self.step(What::Strong(t.into(), true))
+        self.step(What::Strong(t.into(), true, None))
     }
 
     /// Takes that strong away.
     pub fn lets_go_of(self, t: &str) -> Step {
-        self.step(What::Strong(t.into(), false))
+        self.step(What::Strong(t.into(), false, None))
     }
 
     pub fn grants(self, to: Who, role: Role) -> Step {
@@ -319,6 +322,11 @@ impl Who {
             _ => Some(History::AfterReplaced(ms)),
         };
         self.step(What::Keep(RetentionEntry { history, ..Default::default() }))
+    }
+
+    /// Sets the thing to have each write expire `ms` after it is made.
+    pub fn ends_writes_after(self, ms: u64) -> Step {
+        self.step(What::Keep(RetentionEntry { history: Some(History::Forever), expires: Some(ms), ..Default::default() }))
     }
 
     /// Sets the thing to purge what is replaced.
@@ -417,28 +425,45 @@ impl Step {
         self
     }
 
-    /// The writes of `other` in the same commit.
+    /// The writes of `other` in the same commit, or its setting; what each says of itself stays its own.
     pub fn with(mut self, other: Step) -> Step {
+        if let What::Keep(entry) = other.what {
+            self.setting = Some(entry);
+            return self;
+        }
         let (What::Write(mine), What::Write(more)) = (&mut self.what, other.what) else { panic!("only writes share a commit") };
         mine.extend(more.into_iter().map(|p| Part { on: p.on.or(Some(other.on.clone())), ..p }));
         self
     }
 
+    /// Every write of it so far says `f` of itself.
+    fn says(mut self, f: impl Fn(&mut Part)) -> Step {
+        let What::Write(parts) = &mut self.what else { panic!("only a write says so of itself") };
+        parts.iter_mut().for_each(f);
+        self
+    }
+
     /// Expires `ms` after it is made.
     pub fn expiring(mut self, ms: u64) -> Step {
-        self.expires = Some(ms);
-        self
+        if let What::Strong(.., ends) = &mut self.what {
+            *ends = Some(ms);
+            return self;
+        }
+        self.says(|p| p.expires = Some(Some(ms)))
+    }
+
+    /// Never expires, whatever the setting says.
+    pub fn lasting(self) -> Step {
+        self.says(|p| p.expires = Some(None))
     }
 
     /// Purged once it is replaced, whatever the setting says.
-    pub fn purged_on_replace(mut self) -> Step {
-        self.on_replace = true;
-        self
+    pub fn purged_on_replace(self) -> Step {
+        self.says(|p| p.on_replace = Some(true))
     }
 
-    pub fn purgeable_by(mut self, who: PurgeBy) -> Step {
-        self.purge_by = Some(who);
-        self
+    pub fn purgeable_by(self, who: PurgeBy) -> Step {
+        self.says(|p| p.purge_by = Some(who))
     }
 }
 
@@ -614,11 +639,11 @@ impl Run {
                 self.p.things.insert(name.clone(), made);
                 e.commit(m)?.is_some()
             }
-            What::Strong(to, on) => {
+            What::Strong(to, on, ends) => {
                 let to = Value::Strong(self.p.things[to]);
                 let mut m = Mutation::new();
                 m.op(t, &ct::HOLDS, PathOp { path: vec![], op: if *on { Op::Add(to) } else { Op::Remove(to) } })?;
-                if let Some(ms) = x.expires {
+                if let Some(ms) = ends {
                     m.expires(t, &ct::HOLDS, Time(now.0 + ms))?;
                 }
                 e.commit(m)?.is_some()
@@ -628,10 +653,10 @@ impl Run {
                 let ts = self.stamp(i);
                 let form = osis_commit::Form::Session([self.p.made.len() as u8; 16]);
                 let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, self.p.people[&x.by], osis_commit::Path::default(), form);
-                cb.expires = x.expires.map(|ms| now.0 + ms);
                 for p in parts {
                     let mut w = self.hand_write(&cb, t, p, form.own_source(cb.author, CommitId([0; 32])), 1);
-                    w.purge_by = x.purge_by.unwrap_or(PurgeBy::Writer);
+                    w.expires = p.expires.flatten().map(|ms| now.0 + ms);
+                    w.purge_by = p.purge_by.unwrap_or(PurgeBy::Writer);
                     let mark = s(p.name.as_deref().unwrap_or_default());
                     match p.bytes {
                         Bytes::Good => {}
@@ -644,7 +669,7 @@ impl Run {
                 let bytes = seal(&mut self.lp, i, cb, &[t]).encode();
                 let commit = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
                 for p in parts {
-                    let named = Named { commit, on: (t, ak(p.aspect)), expires: x.expires.map(|ms| Time(now.0 + ms)), on_replace: false, purges: Vec::new() };
+                    let named = Named { commit, on: (t, ak(p.aspect)), expires: p.expires.flatten().map(|ms| Time(now.0 + ms)), on_replace: false, purges: Vec::new() };
                     self.p.values.extend(p.name.clone().map(|n| (n, named)));
                 }
                 self.p.garbled.extend(parts.iter().any(|p| p.bytes == Bytes::Bad).then_some(commit));
@@ -652,7 +677,6 @@ impl Run {
             }
             What::Write(parts) => {
                 let mut m = Mutation::new();
-                let expires = x.expires.map(|ms| Time(now.0 + ms));
                 let mut names = Vec::new();
                 for p in parts {
                     let (t, a) = (p.on.as_ref().map_or(t, |n| self.p.things[n]), ak(p.aspect));
@@ -660,16 +684,19 @@ impl Run {
                         Some(k) => m.op(t, k, p.op.clone())?,
                         None => m.op(t, &a, p.op.clone())?,
                     };
-                    if let Some(at) = expires {
-                        m.expires(t, &a, at)?;
+                    if let Some(ms) = p.expires {
+                        m.expires(t, &a, ms.map(|ms| Time(now.0 + ms)))?;
                     }
-                    if x.on_replace {
-                        m.purge_on_replace(t, &a, true)?;
+                    if let Some(on) = p.on_replace {
+                        m.purge_on_replace(t, &a, on)?;
                     }
-                    if let Some(by) = x.purge_by {
+                    if let Some(by) = p.purge_by {
                         m.purge_by(t, &a, by)?;
                     }
                     names.extend(p.name.clone().map(|n| (n, (t, a))));
+                }
+                if let Some(entry) = x.setting {
+                    m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(entry), ..Default::default() })?;
                 }
                 if x.unlinked {
                     m.commit_form();
@@ -681,8 +708,10 @@ impl Run {
                 };
                 let Some(commit) = made else { return Ok(false) };
                 self.forged.extend(e.take_forged(&commit).map(|b| (commit, b)));
+                let h = e.header(&commit).unwrap();
                 for (n, on) in names {
-                    let was = self.p.values.insert(n.clone(), Named { commit, on, expires, on_replace: x.on_replace, purges: Vec::new() });
+                    let a = &h.aspects[h.aspect_index(&on.0, on.1.as_str()).unwrap()];
+                    let was = self.p.values.insert(n.clone(), Named { commit, on, expires: a.expires.map(Time), on_replace: a.purge_on_replace, purges: Vec::new() });
                     assert!(was.is_none(), "{n:?} names two writes");
                 }
                 true
@@ -699,17 +728,17 @@ impl Run {
                 let n = self.p.values[v].clone();
                 let mut m = Mutation::new();
                 m.purge_commit(n.commit, n.on.0, n.on.1);
-                self.purge(i, t, m, |name, _| name == v)? && !self.p.values[v].purges.is_empty()
+                self.purge(i, m, |name, _| name == v)? && !self.p.values[v].purges.is_empty()
             }
             What::PurgeAspect => {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ak(REGISTER) });
-                self.purge(i, t, m, |_, n| n.on == (t, ak(REGISTER)))?
+                self.purge(i, m, |_, n| n.on == (t, ak(REGISTER)))?
             }
             What::Destroy => {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
-                self.purge(i, t, m, |_, n| n.on.0 == t)?
+                self.purge(i, m, |_, n| n.on.0 == t)?
             }
             What::Undo(v) => {
                 let c = self.p.values[v].commit;
@@ -797,10 +826,9 @@ impl Run {
         Ok(true)
     }
 
-    /// Writer `i` commits purge `m` on `t`; the values held there that `named` picks are noted as purged by it.
-    fn purge(&mut self, i: usize, t: Tid, mut m: Mutation, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
+    /// Writer `i` commits purge `m`; the values held there that `named` picks are noted as purged by it.
+    fn purge(&mut self, i: usize, m: Mutation, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
         let p = &mut self.lp.peers[i];
-        m.set(t, &ct::PURGE, &p.engine.wall())?;
         let Some(c) = p.engine.commit(m)? else { return Ok(false) };
         for (name, n) in &mut self.p.values {
             if named(name, n) && p.engine.header(&n.commit).is_some() {

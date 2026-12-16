@@ -670,8 +670,6 @@ fn a_destroyed_thing_owes_no_role_commit() {
     lp.peers[0].engine.grant(&t, &ps[1], &ct::Grant { until: Some(until), ..grant_of(Role::Read) }).unwrap();
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let now = e.wall();
-    m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
     e.commit(m).unwrap().unwrap();
     assert!(!e.knows(&t), "t destroyed");

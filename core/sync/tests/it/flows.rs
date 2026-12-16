@@ -101,7 +101,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(now), "the current state");
     for (v, c) in &before {
         let e = w.engine(1);
-        let parts = e.body(c).unwrap().map(|b| b.parts).unwrap_or_default();
+        let parts = e.bodies(c).unwrap().into_iter().flat_map(|b| b.parts).collect::<Vec<_>>();
         let held = e.header(c).is_some_and(|h| parts.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid == t && a.ak == value_ak())));
         assert!(!held, "node 1 holds the write of {v:?} from before its grant");
     }

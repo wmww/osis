@@ -593,7 +593,7 @@ fn a_write_through_a_keyless_grant_is_reported_and_accepted() {
 // spec/keys.md §11 Writing, §2 Who rotates (keyed): as `a_write_through_a_keyless_grant_is_reported_and_accepted`,
 // with C's account reading T. C removes itself (no rotation) and B learns it: T's epoch is blocked
 // at B, which may not rotate read through the keyless grant, so its write is refused (failed: it
-// named the blocked epoch and sealed later under another, spec/wire.md §4 field 7) and it reports
+// named the blocked epoch and sealed later under another, spec/wire.md §4 field 6) and it reports
 // read meanwhile (failed: write). Once A's admin rotates, B writes, naming the new epoch.
 #[test]
 fn a_keyless_writer_blocked_by_a_known_departure_is_refused_until_a_rotation() {

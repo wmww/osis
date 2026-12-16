@@ -39,7 +39,6 @@ pub fn role_kept(ak: &str) -> bool {
 /// setting governs it.
 pub fn fixed_purge_by(ak: &str) -> Option<PurgeBy> {
     if destroying_request(ak) {
-        // a commit carrying a request carries no `expires` from a setting
         Some(PurgeBy::AuthorOrAdmin)
     } else if role_kept(ak) {
         // an addendum is kept like a role commit: the judgment reads its delta, never a snapshot
@@ -78,14 +77,14 @@ pub fn snapshot_purge_by(ak: &str) -> PurgeBy {
     fixed_purge_by(ak).unwrap_or(PurgeBy::Writer)
 }
 
-/// Expiry of a write: an explicit T, else the schema's default duration from the write's `ts`.
+/// Expiry of a write: the one set (`Some(None)`: never), else the schema's default duration from the write's `ts`.
 /// Aspects with fixed retention never expire. A T above 2^63 - 1 is refused.
-pub fn write_expires(ak: &str, ts: Ts, defaults: Option<&AspectDefaults>, set: Option<u64>) -> Result<Option<u64>, Error> {
+pub fn write_expires(ak: &str, ts: Ts, defaults: Option<&AspectDefaults>, set: Option<Option<u64>>) -> Result<Option<u64>, Error> {
     if fixed_purge_by(ak).is_some() {
         return Ok(None);
     }
     let t = match set {
-        Some(t) => Some(t),
+        Some(t) => t,
         None => defaults.and_then(|d| d.expires).map(|dur| ts.wall_ms().0.checked_add(dur).ok_or(Error::Build("expiry out of range"))).transpose()?,
     };
     if t.is_some_and(|t| t > FOREVER) {
@@ -96,9 +95,9 @@ pub fn write_expires(ak: &str, ts: Ts, defaults: Option<&AspectDefaults>, set: O
 }
 
 /// Floor on keeping the blobs of a commit carrying a purge request: `wall_ms(ts) +
-/// ROLE_KEEP`, whatever its deltas' bounds, ending at the commit's expiry.
+/// ROLE_KEEP`, whatever its deltas' bounds.
 pub fn purge_keep_until(h: &Header) -> Option<u64> {
-    (!h.purge.is_empty()).then(|| h.ts.wall_ms().0.saturating_add(ROLE_KEEP_MS).min(h.expires.unwrap_or(u64::MAX)))
+    (!h.purge.is_empty()).then(|| h.ts.wall_ms().0.saturating_add(ROLE_KEEP_MS))
 }
 
 /// For how many ms after it is replaced a setting's entry keeps a write (`FOREVER`: for good; 0,

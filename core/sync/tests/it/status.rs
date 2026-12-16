@@ -6,7 +6,7 @@
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_blob::{Unit, UnitKind};
-use osis_engine::sync::{Holding, Stranding, SyncSet};
+use osis_engine::sync::{BodyId, Holding, Stranding, SyncSet};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
@@ -80,6 +80,9 @@ struct Fake {
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
     verdicts: Stamped<(Unit, CommitId), Verdict>,
     entries: Stamped<(Unit, CommitId), Vec<BlobId>>,
+    /// When a commit's second body under a unit ends, and the entries of it there.
+    second: Stamped<(Unit, CommitId), Time>,
+    second_entries: Stamped<(Unit, CommitId), Vec<BlobId>>,
     /// Blobs holding a commit's body under a unit that it holds no entry of (`other_bodies`).
     others: Stamped<(Unit, CommitId), Vec<BlobId>>,
     first: Stamped<(Unit, BlobId), Position>,
@@ -189,14 +192,21 @@ impl Ground for Fake {
     fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>> {
         self.removals.get(&()).cloned().unwrap_or_default()
     }
-    fn verdict(&self, s: &Unit, c: &CommitId) -> Option<Verdict> {
-        self.verdicts.get(&(*s, *c)).cloned()
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>> {
+        let also = self.second.get(&(*s, *c)).map(|t| BodyId::unit(*c, Some(*t)));
+        Ok(std::iter::once(BodyId::unit(*c, None)).chain(also).collect())
     }
-    fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
-        Ok(self.entries.get(&(*s, *c)).cloned().unwrap_or_default())
+    fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
+        self.verdicts.get(&(*s, c.commit)).cloned()
     }
-    fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
-        Ok(self.others.get(&(*s, *c)).cloned().unwrap_or_default())
+    fn body_entries(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
+        Ok(match c.ends {
+            None => self.entries.get(&(*s, c.commit)).cloned().unwrap_or_default(),
+            Some(_) => self.second_entries.get(&(*s, c.commit)).cloned().unwrap_or_default(),
+        })
+    }
+    fn other_bodies(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
+        Ok(self.others.get(&(*s, c.commit)).filter(|_| c.ends.is_none()).cloned().unwrap_or_default())
     }
     fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
         Ok(self.first.get(&(*s, *b)).copied())
@@ -495,6 +505,24 @@ fn own_commit_held_elsewhere_by_report() {
     t.g.reported.remove(&(A, S));
     t.settle();
     assert!(t.st.held(&cid(1)), "the record outlives the source");
+}
+
+// spec/sync-status.md §2, spec/sync-judgement.md §1 Bodies: a commit whose deltas end at two times is
+// held elsewhere once each of its bodies is, each recorded on its own entry.
+#[test]
+fn a_commit_of_two_bodies_is_held_once_both_are() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    t.g.second.insert((S, cid(1)), Time(9_000));
+    t.g.second_entries.insert((S, cid(1)), vec![blob(2)]);
+    t.own(S, cid(1), blob(1), 5);
+    t.g.knows.insert((Source::Record(RA), S, blob(1)));
+    t.settle();
+    assert!(!t.st.held(&cid(1)), "the other body is only here");
+    t.g.knows.insert((Source::Record(RA), S, blob(2)));
+    t.settle();
+    assert!(t.st.held(&cid(1)) && [1, 2].iter().all(|b| t.g.elsewhere.contains(&(S, blob(*b)))));
 }
 
 // spec/sync-status.md §2 (never one keeping S in a blind store): a store source: a source keeping S in a blind store holds a writer's entry once

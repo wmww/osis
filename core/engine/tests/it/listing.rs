@@ -58,8 +58,6 @@ fn write(lp: &mut LocalPeer, i: usize, d: Tid, r: PurgeBy, v: &str) -> CommitId 
 
 fn purge(lp: &mut LocalPeer, i: usize, item: PurgeItem) -> CommitId {
     let mut m = Mutation::new();
-    let now = lp.peers[i].engine.wall();
-    m.set(*item.tid(), &ct::PURGE, &now).unwrap();
     m.purge(item);
     // past the writer's own refusal of a request without the right: the receivers judge it
     let c = lp.peers[i].engine.commit_hostile(m).unwrap().unwrap();

@@ -69,7 +69,7 @@ impl CoverPass<'_> {
             match self.engine.covered(&s, &c, t, ak)? {
                 None => continue,
                 Some(false) => {
-                    if h.expires.is_none() || !self.engine.body_not_dropped(&c, t, ak) {
+                    if h.aspect_index(t, ak.as_str()).is_none_or(|ai| h.ends(ai).is_none()) || !self.engine.body_not_dropped(&c, t, ak) {
                         self.covered_judged.insert(k);
                     }
                     continue;

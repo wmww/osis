@@ -626,7 +626,6 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held() {
                 }
                 End::Purged => {
                     let mut m = Mutation::new();
-                    m.set(t, &ct::PURGE, &e.wall()).unwrap();
                     m.purge_commit(body, t, on.clone());
                     e.commit(m).unwrap();
                     assert!(!e.body_not_dropped(&body, &t, &on), "{at}: the body purged");

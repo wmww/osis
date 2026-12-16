@@ -181,11 +181,11 @@ pub trait Ground {
     fn bytes(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
         store.kept_bytes(b)
     }
-    /// An entry of commit `c`'s body under S this node holds or makes, whatever its own judgement
+    /// An entry of body `id` under S this node holds or makes, whatever its own judgement
     /// of the body (spec/sync-judgement.md §4 Asked by ID): its store's entry holding the body,
     /// else a fresh encryption of the body under S; none where it holds no whole body.
-    fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {
-        let _ = (store, s, c);
+    fn want(&mut self, store: &crate::store::Store, s: &Unit, id: &osis_engine::sync::BodyId) -> Result<Option<Given>> {
+        let _ = (store, s, id);
         Ok(None)
     }
 }
@@ -903,15 +903,15 @@ impl Ground for EngineGround<'_> {
         r.or_fail(self.engine, &self.store).flatten().unwrap_or(false)
     }
 
-    fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {
-        let id = osis_engine::sync::BodyId::unit(*c);
-        let Some(meta) = self.engine.sync_body(s, &id).local()? else { return Ok(None) };
+    fn want(&mut self, store: &crate::store::Store, s: &Unit, id: &osis_engine::sync::BodyId) -> Result<Option<Given>> {
+        let c = &id.commit;
+        let Some(meta) = self.engine.sync_body(s, id).local()? else { return Ok(None) };
         let blobs = self.engine.commit_blobs(c).local()?;
         let mut held = Vec::new();
         for b in blobs.iter() {
             let Some(bytes) = crate::store::blob_bytes(self.engine, store, b)? else { continue };
             if let Some(e) = store.entry(s, b)?
-                && self.engine.blob_body(s, b).local()? == Some(id)
+                && self.engine.blob_body(s, b).local()? == Some(*id)
                 && self.engine.body_held_by(&meta, b)
             {
                 return Ok(Some((bytes, e.wrap, e.stamp)));
@@ -925,7 +925,7 @@ impl Ground for EngineGround<'_> {
             }
         }
         // sections as peers sent them: a refusal (one too large, say) gives nothing
-        Ok(self.engine.seal_body(s, &id, &held, &mut *self.rng).isolate()?.flatten().map(|(sealed, wrap)| (sealed.blob, wrap, None)))
+        Ok(self.engine.seal_body(s, id, &held, &mut *self.rng).isolate()?.flatten().map(|(sealed, wrap)| (sealed.blob, wrap, None)))
     }
 }
 

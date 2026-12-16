@@ -417,6 +417,8 @@ form_enum!(WriteOp, "write op", {
     5 => Purge { tid, key },
     6 => PurgeCommit { tid, key, commit },
     7 => PurgeThing(tid),
+    8 => Expires { tid, key, at },
+    9 => PurgeOnReplace { tid, key, on },
 });
 form_enum!(Origin, "origin", { 0 => Initial, 1 => Local(s), 2 => Remote(s), 3 => Derived(d) });
 form_enum!(Body<Value>, "body", { 0 => Held(v), 1 => TooLarge { limit }, 2 => Purged { by, author }, 3 => NotFetched });

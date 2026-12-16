@@ -40,24 +40,23 @@ fn a_backward_move_range_is_invalid() {
     assert!(matches!(w.at(t, osis::DynamicAspectKey::untyped(k)).path(p![]).move_range(back, 0), Err(osis::Error::Invalid(_))));
 }
 
-// spec/history.md §9, notes/api.md Writes: what clashes is judged on what the ops ask, not on what they
-// turn out to write, so the same calls clash whatever the state: a `set` of the value already there
-// counts, and a key's default names itself in the error.
+// notes/api.md Writes: what clashes is judged on what the ops ask, not on what they turn out to
+// write, so the same calls clash whatever the state: a `set` of the value already there counts.
 #[test]
 fn a_clash_is_judged_on_what_is_asked() {
     let db = db(0);
-    db.register_schema("rv.osis", "revision 1;\nexpires(30d) aspect app:d.0: int;\naspect app:p.0: int;").unwrap();
+    db.register_schema("rv.osis", "revision 1;\naspect app:d.0: int;\nephemeral aspect app:p+.0: int;").unwrap();
     let t = db.commit_with(|w| {
         let t = w.create_held()?;
         w.at(t, untyped("app:a.0")).set(&Value::Int(0))?;
         Ok(t)
     })
     .unwrap();
-    let (d, plain) = (db.aspect_key("app:d.0").unwrap(), db.aspect_key("app:p.0").unwrap());
+    let (d, brief) = (db.aspect_key("app:d.0").unwrap(), db.aspect_key("app:p+.0").unwrap());
     db.commit_set(t, d.clone(), &Value::Int(1)).unwrap();
     let mut w = db.write();
     w.at(t, d.clone()).set(&Value::Int(1)).unwrap();
-    w.at(t, plain.clone()).set(&Value::Int(1)).unwrap();
-    assert!(matches!(w.commit(), Err(osis::Error::Invalid(m)) if m.contains("app:d.0") && m.contains("app:p.0")));
-    assert_eq!(db.at(t, plain).get().unwrap(), None);
+    w.at(t, brief.clone()).set(&Value::Int(1)).unwrap();
+    assert!(matches!(w.commit(), Err(osis::Error::Invalid(m)) if m.contains("app:d.0") && m.contains("app:p+.0")));
+    assert_eq!(db.at(t, brief).get().unwrap(), None);
 }

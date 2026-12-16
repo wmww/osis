@@ -244,7 +244,7 @@ fn auth_as(secret: Option<&ClientSecret>, session: u8) -> Msg {
 /// A WRITE of nonce `nonce` overwriting `t`'s `x:v.0` with `n` (an overwrite always writes).
 fn write_call(nonce: u64, thing: Tid, t: Tid, n: i64) -> Msg {
     let op = Value::List(vec![Value::uint(2), Value::bytes(t.as_bytes()), Value::uint(0), Value::List(vec![Value::List(vec![]), Value::List(vec![Value::uint(1), Value::Int(n)])])]);
-    let args = vec![Value::uint(nonce), Value::bytes(thing.as_bytes()), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op]), Value::List(vec![])];
+    let args = vec![Value::uint(nonce), Value::bytes(thing.as_bytes()), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
     Msg::Call { id: 3, max_reply: 1 << 20, method: osis::internals::port_method::WRITE, args }
 }
 
@@ -266,7 +266,8 @@ fn a_malformed_write_is_refused() {
     let run = |nonce, ops| osis::internals::port_answers(&w.a, nonce, true, vec![auth_as(None, 1), write(nonce, ops)]).remove(1);
     for (i, (what, op)) in [
         ("no op", l(vec![])),
-        ("no such op", l(vec![u(8), t()])),
+        ("no such op", l(vec![u(10), t()])),
+        ("an expiry of no form", l(vec![u(8), t(), u(0), l(vec![l(vec![u(2), u(5)])])])),
         ("a field over", l(vec![u(5), t(), u(0), u(0)])),
         ("a field missing", l(vec![u(5), t()])),
         ("a key index past u32", l(vec![u(5), t(), u(1 << 40)])),

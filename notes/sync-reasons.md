@@ -1,5 +1,5 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob per commit, units per thing, stamps, deletes by a store's current writers, wire choices, opens per sharing point, finding what is shared; rejected designs; what is open.
+> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob for every unit, units per thing, stamps, deletes by a store's current writers, wire choices, opens per sharing point, finding what is shared; rejected designs; what is open.
 
 **Principle**: there is one kind of node, and reading is a property of a node and a unit. Everything a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer. Deletion and convergence: notes/sync-convergence.md.
 
@@ -8,7 +8,7 @@
 - No limit on the number of connections (Tess): a count picked from memory per connection would mislead, and refuse nodes of a large roster. A node low on memory should shed load; that is not built.
 
 ## Blobs and units
-- **One commit ID and one blob per commit**, with a random key per blob. Sharing history adds wraps and never encrypts again.
+- **One commit ID and one blob for every unit** (one per time its deltas end), with a random key per blob. Sharing history adds wraps and never encrypts again.
 - **No commit size limit.** Values page, and long header lists go by link, so a write is atomic whatever its size. A limit would add a second, non-atomic kind of edit every app must reason about.
 - **Every thing syncs under its own address.** Units overlap freely. A unit made of a thing and everything minted with it was rejected: notes/sync-unit-scope.md.
 - **Role keys derive from the thing's own secrets**, so each thing's unit has its own.

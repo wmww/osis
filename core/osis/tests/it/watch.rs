@@ -171,8 +171,7 @@ fn derived_change_on_expiry() {
     let t = thing(&db);
     db.commit_set(t, untyped("t:kept.0"), &Value::Int(0)).unwrap();
     let mut w = db.write();
-    w.expires(osis::Expiry::In(Duration::from_secs(5)));
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(1)).unwrap();
+    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).expires(Some(osis::Expiry::In(Duration::from_secs(5)))).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     let (tx, rx) = channel();
     let _s = db.at(t, osis::DynamicAspectKey::untyped(k)).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
@@ -636,8 +635,7 @@ fn path_listener_hears_an_expiry_and_a_purge() {
     let m = || untyped("t:m.0");
     db.commit_with(|w| w.at(t, m()).path(osis::p!["b"]).set(&Value::Int(1))).unwrap();
     let mut w = db.write();
-    w.expires(osis::Expiry::In(Duration::from_secs(5)));
-    w.at(t, m()).path(osis::p!["a"]).set(&Value::Int(1)).unwrap();
+    w.at(t, m()).expires(Some(osis::Expiry::In(Duration::from_secs(5)))).path(osis::p!["a"]).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     let mut w = db.write();
     w.at(t, m()).path(osis::p!["c"]).set(&Value::Int(1)).unwrap();

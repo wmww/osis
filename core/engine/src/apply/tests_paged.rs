@@ -528,7 +528,7 @@ impl osis_crdt::PageSink for Reframing<'_> {
 }
 
 /// spec/commits.md §4 (a page not framed for the delta), spec/wire.md §5: a page's blob prefix is
-/// its delta's framing: its link's salt, the commit's expiry and class. Node 0's paged snapshot
+/// its delta's framing: its link's salt, its expiry and the commit's class. Node 0's paged snapshot
 /// is bad by itself at node 3, nothing of it kept waiting, when its links name another salt or
 /// its pages expire or are ephemeral while the commit neither expires nor is; framed for the
 /// delta it applies. Who writes each input: the snapshot's writer, its pages and their links.
@@ -689,7 +689,7 @@ fn a_waiting_memory_commits_blob_row_is_memory() {
     assert!(!pk.blobs.is_empty(), "paged");
     let s = crate::sync::Unit::thing(w.t);
     let e = &mut w.lp.peers[1].engine;
-    let (sealed, wrap) = e.seal_body(&s, &crate::sync::BodyId::unit(pk.id), &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
+    let (sealed, wrap) = e.seal_body(&s, &crate::sync::BodyId::unit(pk.id, None), &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
     let e = &mut w.lp.peers[3].engine;
     let out = e.open_entry(&s, &sealed.id, &wrap, &sealed.blob, &[]).unwrap();
     assert!(matches!(out, crate::sync::Opened::Commit(c, crate::Ingested::Pending(..)) if c == pk.id), "{out:?}");

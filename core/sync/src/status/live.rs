@@ -11,7 +11,7 @@ use crate::types::{ConnId, Cx, Position, RecordId, Result};
 use crate::unread::Unread;
 use osis_base::{BlobId, CommitId, Time};
 use osis_store::Shred;
-use osis_engine::sync::SyncSet;
+use osis_engine::sync::{BodyId, SyncSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -143,22 +143,25 @@ impl Ground for Live<'_, '_> {
     fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>> {
         self.cx.engine.waiting_removals()
     }
-    fn verdict(&self, s: &Unit, c: &CommitId) -> Option<Verdict> {
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>> {
+        Ok(self.cx.engine.unit_bodies(s, c).local()?.iter().map(|(id, _)| *id).filter(|id| id.on.is_none()).collect())
+    }
+    fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
         self.read.verdict(s, c)
     }
-    fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
+    fn body_entries(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
-        for b in self.cx.engine.commit_blobs(c).local()?.iter() {
-            if self.cx.store.entry(s, b)?.is_some() {
+        for b in self.cx.engine.commit_blobs(&c.commit).local()?.iter() {
+            if self.cx.store.entry(s, b)?.is_some() && self.cx.engine.blob_of(b).is_some_and(|o| o.ends == c.ends) {
                 out.push(*b);
             }
         }
         Ok(out)
     }
-    fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
+    fn other_bodies(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
-        for b in self.cx.engine.commit_blobs(c).local()?.iter() {
-            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.holds_body(s, b).local()? {
+        for b in self.cx.engine.commit_blobs(&c.commit).local()?.iter() {
+            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.blob_of(b).is_some_and(|o| o.ends == c.ends) && self.cx.engine.holds_body(s, b).local()? {
                 out.push(*b);
             }
         }

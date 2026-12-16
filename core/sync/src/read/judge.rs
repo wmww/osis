@@ -12,7 +12,7 @@ use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials, ReadFacts};
+use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Dup, Loss, PieceLink, ReadCredentials, ReadFacts};
 use crate::types::SrcHead;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -190,12 +190,12 @@ pub(crate) enum Mint {
 /// Each minting of `ms` (a thing's held mintings) under S where `held` says which have an entry
 /// there: the witness is logged unless another minting tied with it is held there; the rest
 /// are kept.
-pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId) -> Result<bool>) -> Result<BTreeMap<CommitId, Mint>> {
+pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId, Option<osis_base::Time>) -> Result<bool>) -> Result<BTreeMap<CommitId, Mint>> {
     let mut out = BTreeMap::new();
     let Some(w) = osis_engine::retention::highest(ms) else { return Ok(out) };
     let mut tie = false;
     for m in ms.iter().filter(|m| m.order == w.order && m.commit != w.commit) {
-        tie |= held(&m.commit)?;
+        tie |= held(&m.commit, m.ends)?;
     }
     for m in ms {
         out.insert(m.commit, if m.commit == w.commit && !tie { Mint::Log } else { Mint::Keep });
@@ -204,13 +204,14 @@ pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId) -> Result<boo
 }
 
 /// Thing `t`'s mintings whose header-only copy is in S's required set as a minting of `t`
-/// (`BodyMeta::mints`), each by `rank` over every held minting of `t` and the own store of S.
+/// (`BodyMeta::mints`), each by `rank` over every held minting of `t` and the own store of S (its
+/// header-only copy there, or a body holding it: one ending as the minting does).
 /// Empty: none is (no longer followed).
 pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(Unit, BodyId), BodyMeta>, s: &Unit, t: &Tid) -> Result<Arc<BTreeMap<CommitId, Mint>>> {
     osis_base::costs::count("read: mintings", 1);
     let ms = g.mintings(t);
-    let mut ranked = rank(&ms, |c| Ok(!g.own(s, &BodyId::unit(*c))?.is_empty()))?;
-    ranked.retain(|c, _| metas.get(&(*s, BodyId::unit(*c))).is_some_and(|m| m.mints.contains(t)));
+    let mut ranked = rank(&ms, |c, ends| Ok(!g.own(s, &BodyId::unit(*c, None))?.is_empty() || ends.is_some() && !g.own(s, &BodyId::unit(*c, ends))?.is_empty()))?;
+    ranked.retain(|c, _| metas.get(&(*s, BodyId::unit(*c, None))).is_some_and(|m| m.mints.contains(t)));
     Ok(Arc::new(ranked))
 }
 
@@ -313,7 +314,7 @@ fn classify(mine: &Mine, f: &ReadFacts, s: &Unit, c: &BodyId, meta: &BodyMeta, l
     if f.purged {
         return (Verdict::MustNot(Why::Purged), "purged");
     }
-    if meta.expires.is_some_and(|e| mine.reached(e.0)) {
+    if c.ends.is_some_and(|e| mine.reached(e.0)) {
         return (Verdict::MustNot(Why::Expired), "expired");
     }
     if !f.body.required {
@@ -369,7 +370,7 @@ pub(crate) fn last_why() -> &'static str {
 /// keep-at-least bound, each delta needing a carrier having one held there. A certificate (a
 /// lasting header has no delta to cover) is required whatever snapshot covers it: never dropped
 /// as covered.
-fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &ReadFacts, mut held: impl FnMut(&mut G, &CommitId) -> Result<bool>) -> Result<bool> {
+fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &ReadFacts, mut held: impl FnMut(&mut G, &BodyId) -> Result<bool>) -> Result<bool> {
     if *v != Verdict::May || f.body.covered != Some(true) || f.body.kept || !f.body.closure {
         return Ok(false);
     }
@@ -477,7 +478,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
             let mut later_held = false;
             // one this node judged invalid does not count (never-quiet)
             for (snap, invalid) in &f.later_unheld {
-                if !*invalid && (!g.own(s, &BodyId::unit(*snap))?.is_empty() || g.present_anywhere(s, &BodyId::unit(*snap))?) {
+                if !*invalid && (!g.own(s, snap)?.is_empty() || g.present_anywhere(s, snap)?) {
                     later_held = true;
                     break;
                 }
@@ -572,7 +573,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // own store (spec/sync-judgement.md §4 Own store): it follows this node's judgement alone, no write key needed;
     // carriers are read only where an entry would leave
     let dropped_here = match &f {
-        Some(f) if !live.is_empty() => covered_dropped(g, s, c, &verdict, f, |g, x| Ok(!g.own(s, &BodyId::unit(*x))?.is_empty()))?,
+        Some(f) if !live.is_empty() => covered_dropped(g, s, c, &verdict, f, |g, x| Ok(!g.own(s, x)?.is_empty()))?,
         _ => false,
     };
     // judged invalid here, the body leaves the own store with no tombstone, so the node is no
@@ -895,7 +896,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         // and it waits `MAX_DRIFT` past its keep bound (spec/history.md §4 Keep
         // bound: every node's clock agrees it left history)
         _ => match f {
-            Some(f) => covered_dropped(g, s, c, verdict, f, |g, x| Ok(full || !g.seen(&src.at, s, &BodyId::unit(*x))?.present.is_empty()))? && mine.reached(f.body.peer_delete_from),
+            Some(f) => covered_dropped(g, s, c, verdict, f, |g, x| Ok(full || !g.seen(&src.at, s, x)?.present.is_empty()))? && mine.reached(f.body.peer_delete_from),
             None => false,
         },
     };
@@ -960,7 +961,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
                     if any {
                         break;
                     }
-                    any = !g.seen(&src.at, s, &BodyId::unit(*x))?.present.is_empty();
+                    any = !g.seen(&src.at, s, x)?.present.is_empty();
                 }
                 carried &= any;
             }
@@ -1063,7 +1064,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     // every own entry of it was deleted there or is there short of what only a blob carries:
     // logged again once per change of ground, but not a
     // body expiring within MAX_DRIFT
-    let expires = mine.meta(s, c).and_then(|m| m.expires);
+    let expires = mine.meta(s, c).and(c.ends);
     if expires.is_some_and(|e| mine.reached(e.0.saturating_sub(MAX_DRIFT_MS))) {
         return Ok(());
     }
@@ -1099,7 +1100,7 @@ pub(crate) enum Local {
 /// any other body an entry or tombstone of one is held as (`Ground::known_under`: a body whose
 /// units moved): none in the own store, no own tombstone (it ends `TOMBSTONE_LIFETIME` after the
 /// delete), none a source's stream shows.
-pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: impl FnOnce() -> Vec<(Unit, Option<CopyOf>)>) -> Result<Local> {
+pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: impl FnOnce() -> Vec<(Unit, BodyId)>) -> Result<Local> {
     osis_base::costs::count("read: local judged", 1);
     match g.forgettable(c)? {
         None => return Ok(Local::Gone),
@@ -1110,7 +1111,7 @@ pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: impl FnOnce() -> Vec<
         }
     }
     let at = at();
-    let mut under: BTreeSet<(Unit, BodyId)> = at.iter().map(|(s, on)| (*s, BodyId { commit: *c, on: *on })).collect();
+    let mut under: BTreeSet<(Unit, BodyId)> = at.iter().copied().collect();
     let ids: BTreeSet<Unit> = at.iter().map(|x| x.0).collect();
     under.extend(g.known_under(c, &ids)?);
     for (s, c) in &under {

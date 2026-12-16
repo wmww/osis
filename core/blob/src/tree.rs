@@ -245,7 +245,7 @@ impl Reuse {
     }
 }
 
-/// What a judged delta's pages are framed for: its commit's expiry and class.
+/// What a judged delta's pages are framed for: its expiry and its commit's class.
 struct Judging {
     expiry: Option<Time>,
     class: crate::blob::Class,
@@ -264,13 +264,13 @@ impl<'a> BlobReader<'a> {
         BlobReader { dedup, fetch, judging: None }
     }
 
-    /// A reader of the pages of a delta of a commit headed `h` being judged (spec/commits.md §4,
+    /// A reader of the pages of delta `ai` of a commit headed `h` being judged (spec/commits.md §4,
     /// spec/wire.md §5): a page whose blob prefix does not bear its link's salt, or not the
-    /// commit's expiry and class, is `PageError::Framing`. Invariant: a page applies only where its
+    /// delta's expiry and the commit's class, is `PageError::Framing`. Invariant: a page applies only where its
     /// blob's prefix is its delta's framing, so it expires at stores with its delta. A part already
     /// judged is read again without it.
-    pub fn judging(dedup: &'a Secret32, h: &osis_commit::Header, fetch: &'a mut dyn BlobFetch) -> BlobReader<'a> {
-        let judging = Judging { expiry: osis_commit::blob_expiry(h).map(Time), class: crate::blob::Class::of_marker(h.ephemeral) };
+    pub fn judging(dedup: &'a Secret32, h: &osis_commit::Header, ai: usize, fetch: &'a mut dyn BlobFetch) -> BlobReader<'a> {
+        let judging = Judging { expiry: h.ends(ai).map(Time), class: crate::blob::Class::of_marker(h.ephemeral) };
         BlobReader { dedup, fetch, judging: Some(judging) }
     }
 
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(r.get(&bad), Err(PageError::Missing));
         bad = Link { suite: 2, ..link };
         assert_eq!(r.plaintext(&bad), Err(Error::Crypto(osis_crypto::Error::UnknownSuite(2))), "parked");
-        // spec/commits.md §4: judged, a page bears its link's salt and its commit's expiry and class
+        // spec/commits.md §4: judged, a page bears its link's salt, its delta's expiry and its commit's class
         let mut get = |link: &Link, expiry, class| BlobReader { judging: Some(Judging { expiry, class }), ..BlobReader::new(&dedup, &mut store) }.get(link).map(drop);
         use crate::Class::{Durable, Ephemeral};
         assert_eq!(get(&link, f.expiry, Durable), Ok(()));

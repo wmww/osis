@@ -22,12 +22,13 @@ fn purge_by_rules() {
     let d = AspectDefaults { purge_by: PurgeBy::Writer, expires: Some(100) };
     assert_eq!(write_purge_by("app:x.0", Some(&d), None).unwrap(), d.purge_by);
     assert_eq!(write_expires("app:x.0", ts(10), Some(&d), None).unwrap(), Some(110));
-    assert_eq!(write_expires("app:x.0", ts(10), Some(&d), Some(50)).unwrap(), Some(50));
-    assert_eq!(write_expires("roles.0", ts(10), Some(&d), Some(50)).unwrap(), None);
+    assert_eq!(write_expires("app:x.0", ts(10), Some(&d), Some(Some(50))).unwrap(), Some(50));
+    assert_eq!(write_expires("app:x.0", ts(10), Some(&d), Some(None)).unwrap(), None);
+    assert_eq!(write_expires("roles.0", ts(10), Some(&d), Some(Some(50))).unwrap(), None);
     assert!(write_purge_by("roles.0", None, Some(PurgeBy::Writer)).is_err());
     // past 2^63 - 1: refused, never clamped (spec/wire.md §1)
     assert!(write_expires("app:x.0", ts(10), Some(&AspectDefaults { expires: Some(u64::MAX - 5), ..d }), None).is_err());
-    assert!(write_expires("app:x.0", ts(10), None, Some(FOREVER + 1)).is_err());
+    assert!(write_expires("app:x.0", ts(10), None, Some(Some(FOREVER + 1))).is_err());
     assert_eq!(write_purge_by("retention^.0", None, None).unwrap(), PurgeBy::default());
     // a snapshot is `writer`, its history the thing's setting; fixed retention keeps its own
     assert_eq!(snapshot_purge_by("app:x.0"), PurgeBy::Writer);

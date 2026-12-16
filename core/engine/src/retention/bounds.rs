@@ -277,10 +277,10 @@ pub(super) fn whole_dates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, parts: &[(CommitI
     let mut by: std::collections::BTreeMap<Option<u64>, Option<super::snapshot::Outlived>> = std::collections::BTreeMap::new();
     let r = parts.iter().map(|(c, ai)| {
         let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(None) };
-        if let std::collections::btree_map::Entry::Vacant(e) = by.entry(h.expires) {
-            e.insert(super::snapshot::outlived(tx, tid, ak, h.expires)?);
+        if let std::collections::btree_map::Entry::Vacant(e) = by.entry(h.ends(*ai)) {
+            e.insert(super::snapshot::outlived(tx, tid, ak, h.ends(*ai))?);
         }
-        whole_date(tx, &h, c, *ai, tid, ak, by.get(&h.expires).and_then(Option::as_ref))
+        whole_date(tx, &h, c, *ai, tid, ak, by.get(&h.ends(*ai)).and_then(Option::as_ref))
     }).collect();
     tx.evict_pages(tid, ak);
     r
@@ -300,7 +300,7 @@ fn whole_date(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Tid, a
     let dead = mine.minus(&winners_of(&st));
     let mut out: Option<Ts> = None;
     for w in &dead {
-        let d = held_write(tx, tid, ak, w, h.expires)?.flatten().ok_or(Error::Corrupt("a dead write no held body supersedes"))?;
+        let d = held_write(tx, tid, ak, w, h.ends(ai))?.flatten().ok_or(Error::Corrupt("a dead write no held body supersedes"))?;
         out = out.max(Some(d));
     }
     Ok(out)
@@ -321,7 +321,7 @@ fn lasting_deaths<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: u
     }
     let mut kept = BTreeSet::new();
     for w in dead {
-        if tx.held_write(tid, ak, &w, h.expires)?.is_some_and(|x| x.is_some()) {
+        if tx.held_write(tid, ak, &w, h.ends(ai))?.is_some_and(|x| x.is_some()) {
             kept.insert(w);
         }
     }
@@ -475,7 +475,7 @@ fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Re
     let Some(frag) = crate::apply::held_fragment(tx, x, xai)? else { return Ok(None) };
     drop(osis_base::costs::span("deaths: a body"));
     osis_base::costs::count("death walks", 1);
-    let ends = tx.core.ix.commits.get(x).and_then(|m| m.header.expires);
+    let ends = tx.core.ix.commits.get(x).and_then(|m| m.header.ends(xai));
     Ok(Some((osis_crdt::Body { c: *x, ts, snap, ends }, osis_crdt::BodyWrites::of(&frag, !f.1))))
 }
 
@@ -634,7 +634,7 @@ pub(crate) fn follow(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// Whether a held commit has a part on `(tid, ak)` with an end, valid or not: what keeps its
 /// held writes (`follow`). O(the commits held there).
 fn expiring_held(core: &Core, tid: &Tid, ak: &Ak) -> bool {
-    core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().any(|x| core.ix.commits.get(&x.1).is_some_and(|m| m.header.expires.is_some()))
+    core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().any(|x| core.ix.commits.get(&x.1).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.header.ends(ai).is_some())))
 }
 
 /// Whether the held writes of `(tid, ak)` are kept (`settle_index` follows them).
@@ -883,7 +883,7 @@ pub(super) fn live<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Re
         }
         return Ok(tx.held_alive(&a.tid, &a.ak, c)? > 0);
     }
-    let by = super::snapshot::outlived(tx, &a.tid, &a.ak, h.expires)?;
+    let by = super::snapshot::outlived(tx, &a.tid, &a.ak, a.expires)?;
     Ok(tx.state(&a.tid, &a.ak)?.is_some_and(|mut st| {
         if let Some(o) = &by {
             o.at(&mut st);
@@ -903,7 +903,7 @@ pub(super) fn snapshot_live<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &Commi
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     // by dot: records without a `ts` count too
     let valid = crate::apply::copies::snapshot_valid(tx.st(), c, &a.tid, &a.ak);
-    let by = super::snapshot::outlived(tx, &a.tid, &a.ak, h.expires)?;
+    let by = super::snapshot::outlived(tx, &a.tid, &a.ak, a.expires)?;
     let mut live = false;
     let held = crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
         let carried: BTreeSet<osis_crdt::Dot> = f.writes().into_iter().map(|(d, _)| d).collect();

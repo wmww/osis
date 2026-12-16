@@ -78,7 +78,7 @@ fn replaced_judged(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak)
     if !m.valid_at(ai) {
         return Ok(false);
     }
-    let by = super::snapshot::outlived(tx, tid, ak, m.header.expires)?;
+    let by = super::snapshot::outlived(tx, tid, ak, m.header.ends(ai))?;
     let mut out = false;
     crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
         if out {
@@ -193,7 +193,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             if !super::purge::would_hold_right(j.st(), &me, c, tid, ak) && coverer(j, c, tid, ak, false)?.is_some() {
                 continue;
             }
-            let ends = j.st().ix.commits.get(c).and_then(|m| m.header.expires);
+            let ends = j.st().ix.commits.get(c).and_then(|m| m.header.ends(*ai));
             if ends.is_some_and(|t| j.reached(t)) {
                 continue;
             }

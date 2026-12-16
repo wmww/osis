@@ -3,7 +3,7 @@
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
 use crate::path::{Path, Paths};
-use crate::retention::{CREATED, EPHEMERAL_PURGE_BY, fixed_purge_by};
+use crate::retention::{CREATED, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
 use osis_schema::PurgeBy;
 use osis_schema::core_types::is_role_class;
@@ -68,6 +68,19 @@ impl Header {
             if a.purge_on_replace && (kind != Kind::Content || a.ak.signal() || fixed_purge_by(ak).is_some()) {
                 return Err(Error::Invalid("purge on replace of a delta that is no value's write"));
             }
+            // expiry (spec/history.md §9)
+            if let Some(t) = a.expires {
+                ord(t <= FOREVER, "integer above 2^63 - 1")?;
+                if kind.is_role() {
+                    return Err(Error::Invalid("expires on a role commit"));
+                }
+                if fixed_purge_by(ak).is_some() {
+                    return Err(Error::Invalid("expires on a fixed-retention aspect"));
+                }
+                if t <= wall {
+                    return Err(Error::Invalid("expires not after the commit's ts"));
+                }
+            }
             if let Some(f) = fixed_purge_by(ak) {
                 ord(a.purge_by == f, "purge-by of a fixed-retention aspect")?;
             } else if kind == Kind::ContentSnapshot && a.purge_by != PurgeBy::Writer {
@@ -75,19 +88,6 @@ impl Header {
             } else if ak == CREATED && a.purge_by != PurgeBy::Admin {
                 // only an admin destroys a thing (spec/history.md §11 Destruction)
                 return Err(Error::Invalid("created.0 not purgeable by admin"));
-            }
-        }
-        // expiry: one per commit, on deltas that may expire (spec/history.md §9)
-        if let Some(t) = self.expires {
-            ord(t <= FOREVER, "integer above 2^63 - 1")?;
-            if kind.is_role() {
-                return Err(Error::Invalid("expires on a role commit"));
-            }
-            if self.aspects.iter().any(|a| fixed_purge_by(a.ak.as_str()).is_some()) {
-                return Err(Error::Invalid("expires on a commit with a fixed-retention aspect"));
-            }
-            if t <= wall {
-                return Err(Error::Invalid("expires not after the commit's ts"));
             }
         }
         if !self.purge.is_empty() {
@@ -101,11 +101,15 @@ impl Header {
             if self.purge.iter().any(|p| p.ak().as_str() == CREATED && !matches!(p, PurgeItem::Aspect { .. })) {
                 return Err(Error::Invalid("purge item on created.0 by commit"));
             }
+            // what carries the request to each node its thing goes to (spec/history.md §8 Purge)
+            if self.purge.iter().any(|p| self.aspect_index(p.tid(), PURGE).is_none()) {
+                return Err(Error::Invalid("purge item on a thing without its purge.0"));
+            }
         }
         if self.frontier.is_some() && kind != Kind::Role {
             return Err(Error::Invalid("frontier outside a role commit"));
         }
-        // an own cover is a durable content snapshot (spec/wire.md §4 field 13)
+        // an own cover is a durable content snapshot (spec/wire.md §4 field 12)
         if self.own_cover && (kind != Kind::ContentSnapshot || self.ephemeral.is_some()) {
             return Err(Error::Invalid("own cover not a durable content snapshot"));
         }
@@ -122,7 +126,7 @@ impl Header {
                 return Err(Error::Invalid("ephemeral commit with a purge-by other than writer"));
             }
             // relay-only: snapshot deltas of signals, never stored, so nothing to expire or undo
-            if c == EphClass::Relay && (kind != Kind::ContentSnapshot || self.expires.is_some() || self.undoes.is_some()) {
+            if c == EphClass::Relay && (kind != Kind::ContentSnapshot || self.aspects.iter().any(|a| a.expires.is_some()) || self.undoes.is_some()) {
                 return Err(Error::Invalid("relay-only commit not a content snapshot, or with an expiry or an undo"));
             }
         }

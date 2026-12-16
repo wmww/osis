@@ -39,7 +39,7 @@ pub struct Name {
 impl Name {
     /// The delta it names on `(tid, ak)`, as a request judges it.
     pub(crate) fn target(&self, tid: Tid, ak: Ak) -> Target {
-        Target { tid, ak, ts: self.ts, src: self.src.clone(), fact: self.fact, expires: self.expires, own_writes: true }
+        Target { tid, ak, ts: self.ts, src: self.src.clone(), fact: self.fact, own_writes: true }
     }
 
 }
@@ -59,17 +59,17 @@ impl Fact for Names {
 /// snapshot is held (one may carry them; the names table keeps it only if one does, `judge`).
 pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) {
     let Some((h, purge_author)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.view.purge_author)) else { return };
-    // past its expiry a write has no value for a purge to act on
-    if !h.kind.has_own_writes() || h.expires.is_some_and(|t| t <= tx.now().0) {
+    if !h.kind.has_own_writes() {
         return;
     }
     let src = h.form.own_source(h.author, *id);
     for a in &h.aspects {
         let k = (a.tid, a.ak.clone());
-        if tx.core.ix.snapshots.get(&k).is_none() {
+        // past its expiry a write has no value for a purge to act on
+        if a.expires.is_some_and(|t| t <= tx.now().0) || tx.core.ix.snapshots.get(&k).is_none() {
             continue;
         }
-        let n = Name { ts: h.ts, src: src.clone(), fact: super::snapshot::header_fact(purge_author, a), expires: h.expires };
+        let n = Name { ts: h.ts, src: src.clone(), fact: super::snapshot::header_fact(purge_author, a), expires: a.expires };
         tx.core.ix.forgotten_names.put(Names(()), (k, *id), n);
     }
 }

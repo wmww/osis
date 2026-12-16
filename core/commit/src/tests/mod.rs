@@ -60,7 +60,6 @@ pub(crate) fn sample_header() -> Header {
         kind: Kind::Content,
         ts: ts(1_000_000),
         form: SESSION,
-        expires: Some(2_000_000),
         aspects: vec![AspectEntry {
             tid: t(3),
             ak: Ak::new("app:title.0").unwrap(),
@@ -68,6 +67,7 @@ pub(crate) fn sample_header() -> Header {
             hi: 2,
             purge_by: PurgeBy::AuthorOrAdmin,
             purge_on_replace: false,
+            expires: Some(2_000_000),
             hash: [9; 32],
             replaces: Some(CommitId([8; 32])),
             original_floor: 3,

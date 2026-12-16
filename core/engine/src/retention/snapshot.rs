@@ -266,8 +266,7 @@ fn ending_before<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, life: Option
         .filter_map(|(_, c)| {
             let m = tx.st().ix.commits.get(c)?;
             let ai = m.aspect(tid, ak)?;
-            m.header.aspects.get(ai)?;
-            m.header.expires.filter(|t| sooner(*t))?;
+            m.header.ends(ai).filter(|t| sooner(*t))?;
             Owned::of(&m.header, c, ai)
         })
         .collect();
@@ -439,7 +438,7 @@ pub(crate) fn expiring_carriers(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<B
     for (_, c) in tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten() {
         let Some(m) = tx.core.ix.commits.get(c) else { continue };
         let Some(ai) = m.aspect(tid, ak) else { continue };
-        let Some(t) = m.header.expires.filter(|t| *t > now && !m.header.kind.is_compaction()) else { continue };
+        let Some(t) = m.header.ends(ai).filter(|t| *t > now && !m.header.kind.is_compaction()) else { continue };
         if live_part(tx.core, c, ai) {
             out.entry(t).or_default().extend(Owned::of(&m.header, c, ai));
         }
@@ -469,7 +468,7 @@ pub(crate) fn expiring_copies<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak)
         .filter_map(|x| {
             let m = tx.st().ix.commits.get(&x.1)?;
             let ai = m.aspect(tid, ak)?;
-            let t = m.header.expires;
+            let t = m.header.ends(ai);
             (t.is_none_or(|t| t > now) && live_part(tx.st(), &x.1, ai)).then_some((x.1, ai, t))
         })
         .collect();
@@ -523,7 +522,7 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
     if carriers.is_empty() {
         return Ok(Vec::new());
     }
-    let due: BTreeSet<u64> = owed.iter().filter_map(|c| tx.core.ix.commits.get(c).and_then(|m| m.header.expires)).filter(|t| carriers.contains_key(t)).collect();
+    let due: BTreeSet<u64> = owed.iter().filter_map(|c| tx.core.ix.commits.get(c).and_then(|m| m.header.ends(m.aspect(tid, ak)?))).filter(|t| carriers.contains_key(t)).collect();
     if due.is_empty() {
         return Ok(Vec::new());
     }
@@ -596,19 +595,19 @@ pub(super) fn unseen_by(fr: &osis_crdt::Frontiers, h: &Header, c: &CommitId, hi:
     fr.lists(&src) && fr.of(&src).saturating_add(1) < hi
 }
 
-/// Whether a snapshot's tables `(fr, abs)` show it holds what of commit `c`'s own writes in the
-/// aspect was live to its writer (header `h`, part counters below `hi`; spec/crdt.md §8): its
+/// Whether a snapshot's tables `(fr, abs)` show it holds what of commit `c`'s own writes in
+/// its part `a` was live to its writer (header `h`; spec/crdt.md §8): its
 /// session listed up to them, or the commit absorbed. An unlisted one is not reached: the tables
-/// cannot tell a commit whose writes all died from one the writer never applied. A commit with
+/// cannot tell a commit whose writes all died from one the writer never applied. A delta with
 /// an expiry is never reached: a snapshot carries none of its writes (§8).
-pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c: &CommitId, hi: u64) -> bool {
-    if h.expires.is_some() {
+pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c: &CommitId, a: &osis_commit::AspectEntry) -> bool {
+    if a.expires.is_some() {
         return false;
     }
     if by_id(h.kind, h.form) {
         return abs.iter().any(|x| x.0 == *c);
     }
-    h.form.counted() && fr.lists(&h.form.own_source(h.author, *c)) && !unseen_by(fr, h, c, hi)
+    h.form.counted() && fr.lists(&h.form.own_source(h.author, *c)) && !unseen_by(fr, h, c, a.hi)
 }
 
 /// The frontiers a snapshot of `(tid, ak)` built now carries (spec/crdt.md §8: up to the largest
@@ -715,7 +714,7 @@ fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> Result<osis_
 /// one, whose writes would go here anyway. A part gone for a purge is claimed: its writes have
 /// no effect, and the snapshot carries none of them (spec/crdt.md §4.7).
 pub(crate) fn claims(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-    core.ix.commits.get(c).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai) && (!m.missing(ai) || m.header.expires.is_some())))
+    core.ix.commits.get(c).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai) && (!m.missing(ai) || m.header.ends(ai).is_some())))
 }
 
 /// Whether a commit's own writes are judged by its ID (commit form: a snapshot lists those whose
@@ -724,13 +723,12 @@ pub(super) fn by_id(kind: Kind, form: Form) -> bool {
     form == Form::Commit && kind.has_own_writes()
 }
 
-/// Whether snapshot `s` may cover body `c` by their expiries (spec/history.md §5 Covered): a
+/// Whether a snapshot ending at `s` may cover a body ending at `c` (spec/history.md §5 Covered): a
 /// cover lasts as long as what it covers. A lasting one any; an expiring one, whose copies end
 /// at its expiry, only a body ending no later (so a forged expiry never drops a lasting body
 /// early).
-pub(crate) fn expiry_covers(core: &crate::engine::State, s: &CommitId, c: &CommitId) -> bool {
-    let ends = |x: &CommitId| core.ix.commits.get(x).and_then(|m| m.header.expires);
-    ends(s).is_none_or(|t| ends(c).is_some_and(|e| e <= t))
+fn expiry_covers(s: Option<u64>, c: Option<u64>) -> bool {
+    s.is_none_or(|t| c.is_some_and(|e| e <= t))
 }
 
 /// Whether `c` is a snapshot stamped later than `s`.
@@ -774,9 +772,10 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     if !tx.st().ix.commits.get(s).is_some_and(|m| m.view.kind.is_compaction()) {
         return Ok(Some(false));
     }
+    let ends = |x: &CommitId, ai: usize| tx.st().ix.commits.get(x).and_then(|m| m.header.ends(ai));
     // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2.6); an expiring
     // one only what ends with it (`expiry_covers`)
-    if !crate::apply::copies::snapshot_valid(tx.st(), s, tid, ak) || !expiry_covers(tx.st(), s, c) {
+    if !crate::apply::copies::snapshot_valid(tx.st(), s, tid, ak) || !expiry_covers(ends(s, sai), ends(c, cai)) {
         return Ok(Some(false));
     }
     // a snapshot body is covered only by one stamped no earlier (spec/history.md §5 Covered)
@@ -816,7 +815,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // a snapshot never carries an expiring delta's writes (spec/crdt.md §8): held, the join
     // below judges it (covered once none of its writes lives); not held and not gone, the
     // frontier alone would wrongly say covered
-    if !held && m.header.aspects.get(cai).is_some_and(|_| m.header.expires.is_some()) && !super::is_gone(tx.st(), c, cai) {
+    if !held && m.header.aspects.get(cai).is_some_and(|a| a.expires.is_some()) && !super::is_gone(tx.st(), c, cai) {
         return Ok(Some(false));
     }
     // the snapshot not held: nothing is established
@@ -1100,7 +1099,7 @@ pub(crate) fn write_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, end
 }
 
 /// This node's own cover of durable `(tid, ak)` at a removal (spec/validity.md §1.7, Own
-/// cover): `write_snapshot` marked so (spec/wire.md §4 field 17).
+/// cover): `write_snapshot` marked so (spec/wire.md §4 field 12).
 pub(crate) fn write_own_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<CommitId>> {
     snapshot_from_state(tx, tid, ak, false, None, true)
 }
@@ -1175,8 +1174,8 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, frozen_on: Default::default(), path: None };
-    let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, schema: None, purge_by: Some(purge_by), purge_on_replace: None, expires, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
+    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), own_cover, frozen_on: Default::default(), path: None };
+    let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }
 

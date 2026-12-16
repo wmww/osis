@@ -1452,7 +1452,7 @@ impl World {
         }
         for (who, n) in [("holder", i), ("reader", j)] {
             let held = self.engine(n).holds_commit(c);
-            let verdict = self.node(n).node.read().body_verdict(s, id);
+            let verdict = self.node(n).node.read().verdict(s, id);
             let facts = if held { format!("{:?}", self.engine(n).read_facts(s, id)) } else { "-".into() };
             let missing = self.engine(n).commit_parts_missing().get(c).cloned();
             out += &format!("\n  {who} {n}: holds commit {held}, verdict {verdict:?}, missing parts {missing:?}, facts {facts}");

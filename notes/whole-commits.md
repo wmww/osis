@@ -1,16 +1,16 @@
 # Whole commits
-> Summary: Why a commit travels as one blob with a section per thing, with one expiry, why its parts wait alone, how a part is stripped from a stored blob, why sections of things not held stay sealed, per-unit copies, sizes.
+> Summary: Why a commit travels as one blob with a section per thing, one per time its deltas end, why its parts wait alone, how a part is stripped from a stored blob, why sections of things not held stay sealed, per-unit copies, sizes.
 
-## One blob per commit
-A commit is one blob, with a section per thing under that thing's read secret, shared by every unit it is in (spec/wire.md §4, §5).
+## One blob for every reader
+A commit is one blob per time its deltas end (nearly always one), with a section per thing under that thing's read secret, shared by every unit it is in (spec/wire.md §4, §5).
 - **Why**: with a blob per reader, applying a commit at once meant guessing whether the other part was still coming or had left for good. The header already tells every reader which things a commit touched, so arriving whole shows readers nothing new.
 - **Cost to privacy**: a blind store keeping two units learns that one blob sits under both. A blob per unit would hide that, at a send and a fetch per unit.
-- **One expiry per commit**, in the clear, so every store drops it whole, unattended. A write whose parts want different expiries is refused (`Error::Clash`).
+- **One expiry per blob**, in the clear, so every store drops it whole, unattended, and learns only that two blobs end apart. Deltas of one commit ending apart go in a blob each: a **body** each (engine `sync::BodyId`), which sync judges, logs, asks for and counts held elsewhere alone. Splitting the write into several commits is worse: one could turn invalid or be undone alone. The cost is the header once more per expiry. What a header says of ends is asked in three ways: `Header::ends` (this delta), `blob_end` (a blob of these), `Header::last_end` (the lists' own blobs).
 - **A part waits alone** for its thing's record or its pages, while the rest applies. Otherwise a store withholding one thing's record would hold another thing's part back. So during a first sync one thing's part may show before the other's.
 - **Purge is per part**, by rewriting the blob. Rights are per thing, and compaction needs the rewrite anyway.
 
 ## Per-unit copies
-A unit's body of a commit is the shared blob where the unit's readers can open every section they should read. Otherwise it is one copy sealed for that unit (spec/sync-judgement.md §1). That happens:
+A unit's body is the shared blob where the unit's readers can open every section they should read. Otherwise it is one copy sealed for that unit (spec/sync-judgement.md §1). That happens:
 - for role parts on other things, whose boxes are what gives these readers that thing's secrets;
 - where a thing's epochs derive from a mint admin outside the sync unit, or from a destroyed one. This can start after the shared blob was logged.
 

@@ -578,6 +578,8 @@ fn a_snapshot_dot_names_no_rotation_commit() {
     let o = OBSERVERS[0];
     let raise = lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap().commits;
     send(&mut lp, BOB, A, &raise);
+    // at a time that gives c an ID sorting well inside the table (below)
+    lp.peers[A].clock.advance(10_000);
     let c = lp.peers[A].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();
     let made: Vec<_> = held_by(&lp, A, &[y]).into_iter().filter(|k| k.1 == Role::Write).map(|k| k.2).collect();
     assert!(!made.is_empty(), "a holds the write epoch it made");
@@ -944,7 +946,7 @@ fn a_write_two_rotations_back_keeps_its_epochs_rotation_commit() {
 
 
 // spec/history.md §4 Kept for keys (a held content part naming its write epoch: a content
-// snapshot is one, spec/wire.md §4 field 7): Carol writes y under e0 and compacts it, then rotates
+// snapshot is one, spec/wire.md §4 field 6): Carol writes y under e0 and compacts it, then rotates
 // twice and compacts `keys.0` and `secrets.0`; the write drops as covered and the snapshot alone
 // names e0. Carol keeps e0's rotation commit, so observer 4, handed what she holds, takes the
 // snapshot in. Fails with content snapshots left out of `Indexes::writes_at`.

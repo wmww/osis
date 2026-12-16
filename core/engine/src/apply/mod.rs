@@ -301,9 +301,9 @@ fn minted_record(h: &Header, id: &CommitId, p: &osis_commit::Part, tid: &Tid, in
     if !crate::engine::write::is_minting(&d.fragment, &rec) {
         return Err(Error::BadInput("created.0 is not one minting of its record"));
     }
-    // a minting never extends a thing: its commit ends with the record (spec/history.md §11 Destruction)
-    if rec.expires() != h.expires {
-        return Err(Error::BadInput("created.0 in a commit not expiring with its record"));
+    // a minting never extends a thing: it ends with the record (spec/history.md §11 Destruction)
+    if rec.expires() != h.ends(p.ai) {
+        return Err(Error::BadInput("created.0 not expiring with its record"));
     }
     Ok(rec)
 }
@@ -882,7 +882,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
         minted_record(h, id, p, &a.tid, interner)?;
     }
     let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
-    let mut paged = BlobReader::judging(dedup, h, &mut blobs);
+    let mut paged = BlobReader::judging(dedup, h, p.ai, &mut blobs);
     let reader: &mut dyn osis_crdt::PageSource = &mut paged;
     // a snapshot's carried writes stamped after the commit (spec/crdt.md §8: a node's next stamp
     // exceeds every stamp it holds, §2.2)
@@ -954,7 +954,7 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 /// by its hash (a record blob brings it under no epoch).
 ///
 /// Invariant (security, convergence): a part waits exactly while the epoch its header names for
-/// its thing (spec/wire.md §4 field 7: the random or frozen epoch atop its derivation list, of the
+/// its thing (spec/wire.md §4 field 6: the random or frozen epoch atop its derivation list, of the
 /// list's last thing, the list each hop's mint admin) is not taken in (`RoleEpochs::settle_taken`)
 /// or the list is not the record chain's, a function of held data: the header is the writer's,
 /// signed. An epoch this node does not know is not taken in, a made-up one included, so no box,
@@ -1498,9 +1498,6 @@ fn expire_stored(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     }
     let Some(osis_store::Pending { bytes, .. }) = tx.txn.get_pending(id)? else { return Ok(()) };
     let Ok(old) = CommitBlob::decode_stored(&bytes) else { return Ok(()) };
-    if old.header.expires.is_none_or(|t| t > tx.now().0) {
-        return Ok(());
-    }
     let mut h = match tx.core.ix.commits.get(id) {
         Some(m) => (*m.header).clone(),
         None => old.header.clone(),

@@ -328,8 +328,7 @@ enum Made {
     Parked,
 }
 
-/// Peer 0's signed commit of `parts` (thing, key, what, expiry in ms from now: one per commit,
-/// spec/history.md §9), as no writer here makes it.
+/// Peer 0's signed commit of `parts` (thing, key, what, expiry in ms from now), as no writer here makes it.
 fn forge(f: &mut Forge, parts: &[(Tid, &str, Made, Option<u64>)]) -> CommitBlob {
     forge_with(f, parts, Vec::new())
 }
@@ -351,7 +350,7 @@ fn forge_with(f: &mut Forge, parts: &[(Tid, &str, Made, Option<u64>)], purge: Ve
             // an encoding this build does not know (99), carrying `PARKED_MARK`
             Made::Parked => w.delta = osis_base::encode(&Value::List(vec![Value::Bytes(vec![0; 16]), Value::List(vec![]), Value::List(vec![]), Value::List(vec![Value::Int(99), Value::Bytes(PARKED_MARK.to_vec())])])),
         }
-        cb.expires = cb.expires.or(exp.map(|x| now + x));
+        w.expires = exp.map(|x| now + x);
         cb.aspects.push(w);
     }
     seal(&mut f.lp, 0, cb, &[f.x, f.y, f.z])
@@ -411,7 +410,7 @@ fn purge_whose_only_part_is_parked_applies() {
         m.set(x, &REG, &s("ok")).unwrap();
         let w = f.lp.peers[0].commit(m).unwrap().unwrap();
         let w = f.lp.peers[0].engine.package(&w).unwrap().unwrap();
-        let b = forge_with(&mut f, &[(x, "t:future.0", Made::Parked, None)], vec![osis_commit::PurgeItem::Aspect { tid: x, ak: ak("t:reg.0") }]);
+        let b = forge_with(&mut f, &[(x, "purge.0", Made::Parked, None)], vec![osis_commit::PurgeItem::Aspect { tid: x, ak: ak("t:reg.0") }]);
         // a node holding x, granted read on it: it keeps what it is given of x
         let mut p = f.lp.fresh_reader(0, x, FRESH);
         // what peer 0 sends it: what the units it comes to sync carry
@@ -449,9 +448,7 @@ fn a_lasting_header_stays_only_where_its_permanent_part_was() {
     }
     let c = hand::write(&mut lp, 0, m);
     let mut m = Mutation::new();
-    let now = lp.peers[0].engine.wall();
     for t in [d, e] {
-        m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
         m.purge_commit(c, t, ak("t:reg.0"));
     }
     hand::write(&mut lp, 0, m);

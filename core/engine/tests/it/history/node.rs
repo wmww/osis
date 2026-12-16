@@ -21,13 +21,15 @@ enum Way {
     Split { last: bool },
     /// As made, every blob but the commits' own after everything else.
     PagesLate,
+    /// Everything at the end, as blind stores still hold it: without the deltas that had expired.
+    Stored,
     /// From a node that was `Live`, the writers gone: what it dropped is nowhere.
     SecondHand,
     /// `A`'s own node, which made its commits and received the others', while it has a role.
     Writer,
 }
 
-const WAYS: [Way; 9] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::PagesLate, Way::SecondHand, Way::Writer];
+const WAYS: [Way; 10] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::PagesLate, Way::Stored, Way::SecondHand, Way::Writer];
 
 /// Past every bound a history sets.
 const LATER: u64 = 1_000 * DAY;
@@ -202,6 +204,7 @@ impl<'a> Node<'a> {
         let packs: Vec<Package> = h.made.iter().map(|x| x.pack.clone()).collect();
         let mut n = Node::new(h, packs);
         let mut order: Vec<usize> = (0..h.made.len()).collect();
+        let h_now = h.now;
         match way {
             Way::Live | Way::Restarted => {
                 for &i in &order {
@@ -261,6 +264,21 @@ impl<'a> Node<'a> {
                 n.peer.engine.put_blobs(late).unwrap();
                 n.source.clone_from_slice(&h.made.iter().map(|x| x.pack.clone()).collect::<Vec<_>>());
                 order.clear();
+            }
+            Way::Stored => {
+                let mut any = false;
+                n.source.retain_mut(|pk| {
+                    let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
+                    let (h, held) = (b.header.clone(), b.parts.len());
+                    b.parts.retain(|p| h.ends(p.ai).is_none_or(|t| t > h_now.0));
+                    any |= b.parts.len() < held;
+                    pk.bytes = b.encode();
+                    !b.parts.is_empty()
+                });
+                if !any {
+                    return None;
+                }
+                order = (0..n.source.len()).collect();
             }
             Way::SecondHand => {
                 n.source = live.to_vec();
@@ -380,11 +398,10 @@ impl<'a> Node<'a> {
         let mut out = Shown::new();
         let named = |c: &CommitId| self.of.made.iter().position(|x| x.pack.id == *c).map_or_else(|| format!("{c:?}"), |i| format!("#{i} by {:?}", self.of.made[i].by));
         let e = &mut self.peer.engine;
-        for (t, a) in e.all_aspects().unwrap() {
-            // a node's own thing is its own
-            if !self.of.things.values().any(|x| *x == t) {
-                continue;
-            }
+        // a node's own thing is its own; a signal has no state to find it by
+        let mut on: Vec<(Tid, Ak)> = e.all_aspects().unwrap().into_iter().filter(|x| self.of.things.values().any(|t| *t == x.0)).collect();
+        on.extend(self.of.things.values().map(|t| (*t, ak(SIGNAL))));
+        for (t, a) in on {
             let at = format!("{} {}", self.of.name(&t), a.as_str());
             let read = e.get(&t, &a);
             if !matches!(read, Ok(None)) {

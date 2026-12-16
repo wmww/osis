@@ -29,6 +29,14 @@ pub(crate) fn content(n: usize) -> CommitBuilder {
     b
 }
 
+/// Makes `b` request `item`s, each carried by its thing's one write, a `purge.0`.
+pub(crate) fn purging(b: &mut CommitBuilder, items: Vec<PurgeItem>) {
+    for a in b.aspects.iter_mut().filter(|a| items.iter().any(|p| *p.tid() == a.tid)) {
+        (a.ak, a.purge_by) = (Ak::new(retention::PURGE).unwrap(), PurgeBy::AuthorOrAdmin);
+    }
+    b.purge = items;
+}
+
 /// A role commit writing one `roles.0` delta.
 fn role() -> CommitBuilder {
     let at = ts(1_000_000);
@@ -53,8 +61,7 @@ fn build(b: CommitBuilder, sink: &mut MemoryBlobs) -> Result<Built, Error> {
     b.build(&key(), &TestSecrets, sink, &mut rng())
 }
 
-// spec/commits.md §2, spec/history.md §9: a role commit's `expires` is refused; so is `expires` beside a purge
-// request.
+// spec/commits.md §2, spec/history.md §9: a role commit's `expires` is refused; a purge request's commit is kept.
 #[test]
 fn build_role_commit_and_refusals() {
     let at = ts(1_000_000);
@@ -72,13 +79,11 @@ fn build_role_commit_and_refusals() {
     let built = build(b.clone(), &mut sink).unwrap();
     verify_blob(&built.commit, &key().verifying_key(), &dedup, None).unwrap();
     let mut bad = b.clone();
-    bad.expires = Some(at.wall_ms().0 + 10);
+    bad.aspects[0].expires = Some(at.wall_ms().0 + 10);
     assert!(matches!(build(bad, &mut sink), Err(Error::Build(_))));
     let mut p = content(1);
-    p.expires = Some(at.wall_ms().0 + 10);
-    p.purge.push(PurgeItem::Aspect { tid: t(9), ak: Ak::new("app:title.0").unwrap() });
-    assert_eq!(retention::purge_keep_until(&build(p.clone(), &mut sink).unwrap().commit.header), p.expires);
-    p.expires = None;
+    p.purge.push(PurgeItem::Aspect { tid: p.aspects[0].tid, ak: Ak::new("app:title.0").unwrap() });
+    p.aspects.push(AspectWrite { purge_by: PurgeBy::AuthorOrAdmin, ..AspectWrite::new(p.aspects[0].tid, Ak::new("purge.0").unwrap(), 1, 2, p.aspects[0].delta.clone()) });
     let built = build(p, &mut sink).unwrap();
     assert_eq!(retention::purge_keep_until(&built.commit.header), Some(at.wall_ms().0 + osis_base::format::ROLE_KEEP_MS));
 }
@@ -200,11 +205,11 @@ fn mixed() -> CommitBlob {
             a.purge_by = PurgeBy::Writer;
         }
     }
-    b.expires = Some(9_000_000_000);
+    b.aspects.iter_mut().for_each(|a| a.expires = Some(9_000_000_000));
     build(b, &mut MemoryBlobs::default()).unwrap().commit
 }
 
-// spec/wire.md §4, spec/sync-judgement.md §1: one blob per commit, one section per reader; a
+// spec/wire.md §4, spec/sync-judgement.md §1: one section per reader; a
 // reader opens its section and nothing else (invariant: a non-reader learns only the `ai`
 // list and the size), the opened parts verify alone, a sealed section is copied verbatim into
 // a fresh encryption and still opens there; the prefix groups are the distinct key sets.

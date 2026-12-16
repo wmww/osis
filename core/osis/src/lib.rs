@@ -115,14 +115,15 @@
 //! w.at(t, title.clone()).set(&Value::Str("edited".into()))?;
 //! w.at(t, typing.clone()).set(&Value::Bool(true))?;
 //! assert!(matches!(w.commit(), Err(Error::Invalid(_))));
-//! // a commit has one expiry
+//! // each aspect's write may have an expiry of its own
+//! let soon = Some(Expiry::In(std::time::Duration::from_secs(5)));
 //! let mut w = db.write();
-//! w.expires(Expiry::In(std::time::Duration::from_secs(5)));
-//! w.at(t, typing).set(&Value::Bool(true))?;
+//! w.at(t, title.clone()).expires(soon).set(&Value::Str("for now".into()))?;
+//! w.at(t, db.aspect_key("app:body.0")?).set(&Value::Str("stays".into()))?;
 //! w.commit()?;
-//! // a thing that expires goes whole at every node, and its commit with it
+//! // a thing that expires goes whole at every node, with everything on it
 //! let mut w = db.write();
-//! let brief = w.create(db.node(), Some(Expiry::In(std::time::Duration::from_secs(5))))?;
+//! let brief = w.create(db.node(), soon)?;
 //! # w.hold(db.node(), brief)?;
 //! w.at(brief, title).set(&Value::Str("gone soon".into()))?;
 //! w.commit()?;

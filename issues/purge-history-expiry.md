@@ -1,9 +1,9 @@
 # Bring history, purge and expiry to vision
-> Summary: The design for vision's History, Purge and Expiry: a purge is an edit placed where the purged delta was plus a request that makes replaced content go; the rules as the spec would state them, what a model showed, what falls away, expiry per delta, the build order, questions for Tess.
+> Summary: The design for vision's History, Purge and Expiry: a purge is an edit placed where the purged delta was plus a request that makes replaced content go; the rules as the spec would state them, what a model showed, what falls away, the build order, what the open points come to.
 > Priority: normal
 > Tags: spec, engine, retention, api, crdt, purge
 
-Claims are marked **proved** (argued in full here), **modelled** (bounds under The model), **read** or **guessed**. Built: purge on replace as a bit on the delta, no purge by author, and History (spec/history.md §3, §13, §14: accessible history by settings and stamps alone, no calendar date, nothing listed without history, undo refused where history does not tell what it would restore).
+Claims are marked **proved** (argued in full here), **modelled** (bounds under The model), **read** or **guessed**. Built: purge on replace as a bit on the delta, no purge by author, and History (spec/history.md §3, §13, §14: accessible history by settings and stamps alone, no calendar date, nothing listed without history, undo refused where history does not tell what it would restore), and expiry per delta (spec/history.md §9, spec/sync-judgement.md §1 Bodies; notes/whole-commits.md).
 
 ## Principle
 **A purge is an edit, and a request that what is replaced goes now.** The edit alone decides every read, by the ordinary merge. The request only makes replaced content leave at once and never be history. Dropping replaced content changes no read, so no read turns on who compacted, who could judge the request, or what arrived first.
@@ -36,9 +36,6 @@ An ordinary undo has the first two today. Without the copy the rules lose their 
 8. A node holding the request and a named delta's header marks the delta purged on replace if the request may purge it by its purge-by (spec/history.md §2). With no header it holds no history of the delta and marks its copies so. Where the request may not purge, its edit stands as any edit and the delta is ordinary history.
 9. **Replaced** needs admin. Every delta on the aspect stamped at or before the request is purged on replace. The whole aspect is this request in a commit that resets the aspect's root. `created.0` keeps its own item (spec/history.md §11).
 10. The purger writes the covering snapshot in the same transaction: purge on replace's duty, unchanged (spec/history.md §4).
-
-**Expiry**
-11. `expires` is per delta, in the aspect list. A commit's blob holds deltas of one expiry and carries it in its clear prefix; a commit whose deltas end at different times goes as one blob per expiry.
 
 Against the two tests: rules 1, 2 and 6 act only through the join; rules 8 to 10 drop only covered bodies, and a cover is defined by the join not changing (proved). Count: two request forms for three, one meaning of "deleted now" for two, and expiry the only way a write leaves the merge.
 
@@ -89,28 +86,11 @@ A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
 | Gone by purge (crdt §4.7, half), judging without the header, falling, purge leftovers | yes | a purged delta is a replaced one. A dropped body whose request falls is any drop whose reason fell (§1). Expiry keeps §4.7. A leftover that was the only body of other live writes cannot arise: rule 10 |
 | Lasting headers, "listed as purged", "permanent" (§8, §13) | yes | the purge's commit is the record: it names D's stamp and is history like any delta. |
 | A register's reset only at a root (crdt §3.3) | yes | rule 2 |
-| One expiry per commit, and the refusal of a write whose aspects want different ones (§9) | yes | rule 11 |
-
-## Expiry per delta
-A commit is one blob today, but already exists as several where a unit takes a per-unit copy or a body is rewritten without a dropped delta (read: spec/sync-judgement.md §1, §3), and a node applies a commit without waiting for a part (spec/commits.md, Properties). So rule 11 adds no new state at a reader. A blind store deletes each blob at its own time and learns nothing new but that two blobs end apart.
-- **Cost**: the header once more per extra expiry per unit (about 400 bytes), and one field per aspect entry in place of one per commit. A reader refuses a blob holding a delta whose expiry is not the prefix's.
-- **"Applied at once"** holds as far as it does today: two deltas of one commit in two blobs can apply a moment apart at a receiver, as two things in two units already can.
-- **Splitting into several commits** is worse: one could turn invalid or be undone alone, so an app would see half a write for good.
-- **A write that also writes the setting** takes purge on replace from that setting but its default expiry only from one already held (found by `content-build`, read). Both should come from its own setting, so that a thing made with a setting and its first content is under it. That waits for this step: the setting's own delta would not expire with the content, which one expiry per commit refuses (read).
-- **What else turns on it** (read, for the build):
-  - A unit's body of a commit is named by commit and copy (engine `sync::BodyId`) and has one expiry (`BodyMeta`). It becomes one body per expiry, named so too. Then sync's judgement of a body stays as it is.
-  - About 70 places read the header's expiry. Nearly all judge one part and ask for that part's instead.
-  - The prefix check reads the aspect list, so with the list by link it waits until that resolves. The list's chunks end with the last delta, not with the commit.
-  - A request's delta on its thing can be a `purge.0` write without an expiry in any commit, so "a request with an `expires` reaches only deltas ending no later" goes (spec/history.md §8), and `place_requests` with it.
-  - An undo gives each delta its own expiry, so it is refused only where one delta's values end apart (§14 Undo expiry).
-- Guessed: an ephemeral commit mixing writes with and without an expiry needs both session nonces in its header (spec/crdt.md §2.1), or commit form.
 
 ## The build
 Each step lands alone. Lines are rough.
-1. **Expiry per delta** (rule 11): spec/wire.md, commits.md, sync-store.md §1, history.md §9 ±20; osis-commit, write path, blob prefix check +300 −50.
-2. **Merge** (rules 1, 2): spec/crdt.md +8 −2; crdt-model first, then osis-crdt and the vectors, +300.
-3. **Purge** (rules 5 to 10): spec/history.md §8 from 37 lines to about 12, §12 −5, §13 −2, crdt §4.7 −4, §8 `Facts` −5. Code: `names.rs` −168, `leftover.rs` −67 less what expiry needs, about half of `purge.rs` (967), the purge calls in `resnapshots.rs`, `Facts` judging in osis-crdt, engine and sync −150, tests −600; the edit builder and the two forms +350.
-   The public API gets the per-delta overrides vision names: purge on replace (the engine has `Mutation::purge_on_replace`), purge-by and expiry.
+1. **Merge** (rules 1, 2): spec/crdt.md +8 −2; crdt-model first, then osis-crdt and the vectors, +300.
+2. **Purge** (rules 5 to 10): spec/history.md §8 from 37 lines to about 12, §12 −5, §13 −2, crdt §4.7 −4, §8 `Facts` −5. Code: `names.rs` −168, `leftover.rs` −67 less what expiry needs, about half of `purge.rs` (967), the purge calls in `resnapshots.rs`, `Facts` judging in osis-crdt, engine and sync −150, tests −600; the edit builder and the two forms +350.
 
 ## What a user notices, beyond the questions
 - A write stamped below D that arrives after D's purge still loses, as it lost to D.

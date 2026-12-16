@@ -171,8 +171,7 @@ fn ephemeral_expiry() {
     w.at(t, typing.clone()).set(&Value::Bool(true)).unwrap();
     w.commit().unwrap();
     let mut w = db.write();
-    w.expires(osis::Expiry::In(Duration::from_secs(60)));
-    w.at(t, osis::DynamicAspectKey::untyped(note.clone())).set(&s("bye")).unwrap();
+    w.at(t, osis::DynamicAspectKey::untyped(note.clone())).expires(Some(osis::Expiry::In(Duration::from_secs(60)))).set(&s("bye")).unwrap();
     w.commit().unwrap();
     let before = durable_marks(&db);
     let (tx, rx) = channel();
@@ -189,8 +188,7 @@ fn ephemeral_expiry() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(note.clone())).get().unwrap(), Some(s("bye")));
     // a later write of the same aspect is not touched by the old class
     let mut w = db.write();
-    w.expires(osis::Expiry::In(Duration::from_secs(30)));
-    w.at(t, typing.clone()).set(&Value::Bool(true)).unwrap();
+    w.at(t, typing.clone()).expires(Some(osis::Expiry::In(Duration::from_secs(30)))).set(&Value::Bool(true)).unwrap();
     w.commit().unwrap();
     assert_eq!(db.at(t, typing).get().unwrap(), Some(Value::Bool(true)));
     c.advance(60_000);
@@ -198,9 +196,30 @@ fn ephemeral_expiry() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(note)).get().unwrap(), None);
     assert_eq!(durable_marks(&db), before);
     let mut w = db.write();
-    w.expires(osis::Expiry::In(Duration::ZERO));
-    w.at(t, untyped("app:x+.0")).set(&Value::Int(1)).unwrap();
+    w.at(t, untyped("app:x+.0")).expires(Some(osis::Expiry::In(Duration::ZERO))).set(&Value::Int(1)).unwrap();
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
+}
+
+// spec/history.md §9, §3 Defaults of a write, spec/crdt.md §2.1: one ephemeral write of an aspect the
+// thing's setting ends after a time and one that lasts: each ends alone, and both are written again.
+#[test]
+fn an_ephemeral_write_of_two_ends() {
+    let (db, c) = setup(0);
+    let (brief, stays) = (|| untyped("app:brief+.0"), || untyped("app:stays+.0"));
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let ends = osis::core::RetentionEntry { expires: Some(Duration::from_secs(5)), ..Default::default() };
+    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { rules: [(ak("app:brief+.0"), ends)].into(), ..Default::default() })).unwrap();
+    for n in [1, 2] {
+        db.commit_with(|w| {
+            w.at(t, brief()).set(&Value::Int(n))?;
+            w.at(t, stays()).set(&Value::Int(n))
+        })
+        .unwrap();
+        assert_eq!((db.at(t, brief()).get().unwrap(), db.at(t, stays()).get().unwrap()), (Some(Value::Int(n)), Some(Value::Int(n))));
+        c.advance(6_000);
+        db.engine(|e| e.tick().unwrap());
+        assert_eq!((db.at(t, brief()).get().unwrap(), db.at(t, stays()).get().unwrap()), (None, Some(Value::Int(n))));
+    }
 }
 
 // spec/data-model.md §2 (signal), spec/sync-compaction.md §2: each fire of an ephemeral signal reaches the

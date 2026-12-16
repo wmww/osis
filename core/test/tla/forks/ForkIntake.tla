@@ -69,7 +69,7 @@
 \*   writes), "ub_own" ("ub" reading its keyset's own names alone).
 \* An epoch's name `nm` comes from its box to X at its side's keyset; its
 \* keyset names the side itself (`kn`) only where it leaves X out.
-\* Named (spec/wire.md §4 field 7: what a write under a derived epoch names):
+\* Named (spec/wire.md §4 field 6: what a write under a derived epoch names):
 \*   "skip" (its epoch of M; one the node does not know is not judged),
 \*   "root" (the rule: its epoch of M; one not known waits), "own" (the epoch
 \*   of its own thing).

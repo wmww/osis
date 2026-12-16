@@ -217,13 +217,13 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
     let purged = m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace);
     let keep = if purged { 0 } else { crate::retention::history::of(core, &a.tid, &a.ak).leaves(m.view.ts, Some(m.view.ts)) };
     let h = &m.header;
-    let due = h.expires.into_iter().chain(h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| crate::retention::signal_bound(core, h, a))).min();
+    let due = h.ends(ai).into_iter().chain(h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| crate::retention::signal_bound(core, h, a))).min();
     due.map_or(keep, |t| keep.min(t))
 }
 
 /// The listing ends table (notes/engine-verdicts.md, stratum 5): per drop table subject
 /// (`retention::drops::subject`), the latest of the times past which its listing may end with
-/// nothing held changing (`end`), which `tell_changed` would not see: its commit's expiry
+/// nothing held changing (`end`), which `tell_changed` would not see: its expiry
 /// (a purged part, gone already, is listed no more) and a purged fire's listing end
 /// (`purged_keep`). Each read through the memo clock, so no timer: the act tells the commit's
 /// listeners at each, and the versions of a fire read again (`edits::time_passed`). Places
@@ -262,7 +262,7 @@ fn end(st: &State, k: &(CommitId, usize)) -> Option<u64> {
     let a = m.view.aspects.get(k.1)?;
     let h = &m.header;
     let fire = super::edits::durable_signal(&a.ak).then(|| purged_keep(st, &k.0, k.1));
-    h.expires.into_iter().chain(fire).filter(|t| *t < osis_commit::FOREVER && st.time.reached(*t)).max()
+    h.ends(k.1).into_iter().chain(fire).filter(|t| *t < osis_commit::FOREVER && st.time.reached(*t)).max()
 }
 
 /// Tells each part whose listing bound the clock passed since it was last told (`Ends`). A
@@ -394,7 +394,7 @@ pub(crate) fn listened(core: &Core, tid: &Tid, ak: &Ak) -> bool {
 /// Whether part `ai` of `h` is past its expiry or, a signal's, its keep bound: no read shows it,
 /// held or not (this engine's next tick drops it).
 fn past_due(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
-    h.expires.is_some_and(|t| t <= now) || crate::retention::past_signal_bound(core, h, ai, now)
+    h.ends(ai).is_some_and(|t| t <= now) || crate::retention::past_signal_bound(core, h, ai, now)
 }
 
 /// The read of a held part, its pieces joined up to `budget` bytes.

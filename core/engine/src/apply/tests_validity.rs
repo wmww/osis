@@ -941,8 +941,6 @@ mod close_tests {
         let (mut lp, x, g, [before, _, after]) = writes_around_close(false, |lp, g| {
             let e = &mut lp.peers[0].engine;
             let mut m = Mutation::new();
-            let now = e.wall();
-            m.set(g, &ct::PURGE, &now).unwrap();
             m.purge(osis_commit::PurgeItem::Aspect { tid: g, ak: ct::CREATED.name() });
             e.commit(m).unwrap().unwrap()
         });

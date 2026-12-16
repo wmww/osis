@@ -1086,7 +1086,6 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
-    use osis_schema::core_types as ct;
     let mut w = world_of(0, 2, 2);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
     let t = w.history.things[0].0;
@@ -1094,8 +1093,6 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     play(&mut w, &[Run, Write(0, 0), Run]);
     w.write(0, |e| {
         let mut m = Mutation::new();
-        let now = e.wall();
-        m.set(t, &ct::PURGE, &now).unwrap();
         m.purge_commit(c, t, value_ak());
         e.commit(m).unwrap().unwrap();
     });

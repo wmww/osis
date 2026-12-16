@@ -384,15 +384,20 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             }, "units")
         }),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
-            // groups of a unit and its commit IDs, each once per unit, 1024 IDs in all
+            // groups of a unit and the bodies asked of it (a commit ID, its expiry), each once per
+            // unit, 1024 in all
             let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
                 unit(&p[0])?;
-                list(&p[1], 1, 1024, |x| b(x, 32))?;
+                list(&p[1], 1, 1024, |x| {
+                    let x = tuple(x, 2)?;
+                    b(&x[0], 32)?;
+                    opt_of(&x[1], u)
+                })?;
                 let mut seen = seen.borrow_mut();
                 for x in arr(&p[1])? {
-                    ok(seen.insert(format!("{g:?} {x:?}", g = p[0])), "a commit ID twice")?;
+                    ok(seen.insert(format!("{g:?} {x:?}", g = p[0])), "a body twice")?;
                 }
                 ok(seen.len() <= 1024, "want ids")
             })

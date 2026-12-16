@@ -97,11 +97,8 @@ pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) ->
 pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
     let Some(m) = tx.core.ix.commits.get(id).filter(|m| plain_memory(m)).cloned() else { return Ok(BTreeSet::new()) };
     let mut cands: BTreeSet<CommitId> = [*id].into();
-    let Some(q_exp) = m.header.expires else { return drop_superseded_of(tx, cands, Some(id)) };
     for (ai, a) in m.header.aspects.iter().enumerate() {
-        if !m.holds(ai) {
-            continue;
-        }
+        let Some(q_exp) = a.expires.filter(|_| m.holds(ai)) else { continue };
         let q = joined(tx, id, ai)?;
         let places = index_part(tx, id, ai, &q);
         if !m.valid_at(ai) {
@@ -118,9 +115,9 @@ pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTree
                 .into_iter()
                 .filter(|(ts, x)| *ts < m.view.ts && *x != *id && !cands.contains(x))
                 .filter_map(|&(_, x)| {
-                    let xm = tx.core.ix.commits.get(&x).filter(|xm| plain_memory(xm) && xm.view.author == m.view.author && xm.header.expires.is_some_and(|t| t <= q_exp))?;
-                    let xai = xm.aspect(&a.tid, &a.ak).filter(|xai| xm.holds(*xai))?;
-                    Some((x, xai, xm.header.expires))
+                    let xm = tx.core.ix.commits.get(&x).filter(|xm| plain_memory(xm) && xm.view.author == m.view.author)?;
+                    let xai = xm.aspect(&a.tid, &a.ak).filter(|xai| xm.holds(*xai) && xm.header.ends(*xai).is_some_and(|t| t <= q_exp))?;
+                    Some((x, xai, xm.header.ends(xai)))
                 })
                 .collect();
             for (x, xai, x_exp) in found {
@@ -171,7 +168,7 @@ impl Supersedable {
 fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSet<Vec<osis_crdt::At>> {
     let places = f.places();
     let Some(m) = tx.core.ix.commits.get(c) else { return places };
-    let (Some(a), true) = (m.header.aspects.get(ai), m.header.expires.is_some()) else { return places };
+    let (Some(a), true) = (m.header.aspects.get(ai), m.header.ends(ai).is_some()) else { return places };
     let e = (m.view.ts, *c);
     let key = places.first().map(|p| (a.tid, a.ak.clone(), m.view.author, p.clone()));
     if let Some(old) = tx.core.ix.supersedable.at.get(&(*c, ai)).cloned()
@@ -326,7 +323,7 @@ pub(crate) fn plain_memory(m: &crate::engine::Meta) -> bool {
 /// Judged by the two parts alone, whatever else either commit holds.
 fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
     let Some(m) = tx.core.ix.commits.get(c).filter(|m| plain_memory(m)).cloned() else { return Ok(false) };
-    let (Some(p_exp), Some(a)) = (m.header.expires, m.header.aspects.get(ai)) else { return Ok(false) };
+    let (Some(p_exp), Some(a)) = (m.header.ends(ai), m.header.aspects.get(ai)) else { return Ok(false) };
     if super::history::of(tx.core, &a.tid, &a.ak).keeps() {
         return Ok(false);
     }
@@ -348,9 +345,9 @@ fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
         let Some(x) = step.filter(|x| x.0 > m.view.ts) else { break };
         next = Some(x);
         let x = x.1;
-        let Some((xai, x_exp)) = tx.core.ix.commits.get(&x).filter(|xm| x != *c && plain_memory(xm) && xm.view.author == m.view.author && xm.header.expires.is_some_and(|t| t >= p_exp)).and_then(|xm| {
-            let xai = xm.aspect(&a.tid, &a.ak).filter(|xai| xm.holds(*xai) && xm.valid_at(*xai))?;
-            Some((xai, xm.header.expires))
+        let Some((xai, x_exp)) = tx.core.ix.commits.get(&x).filter(|xm| x != *c && plain_memory(xm) && xm.view.author == m.view.author).and_then(|xm| {
+            let xai = xm.aspect(&a.tid, &a.ak).filter(|xai| xm.holds(*xai) && xm.valid_at(*xai) && xm.header.ends(*xai).is_some_and(|t| t >= p_exp))?;
+            Some((xai, xm.header.ends(xai)))
         }) else {
             continue;
         };
@@ -398,7 +395,7 @@ impl Engine {
         assert_eq!(self.core.ix.supersedable.parts.entries().len(), self.core.ix.supersedable.at.iter().count(), "supersedable: one key per filed part");
         // and each held part of a plain memory commit that expires is filed, under its least
         // place: one left out is never superseded here, though it is at a holder that filed it
-        let parts: Vec<(CommitId, usize)> = self.core.ix.commits.iter().filter(|(_, m)| plain_memory(m) && m.header.expires.is_some()).flat_map(|(c, m)| (0..m.parts()).filter(|ai| m.holds(*ai)).map(move |ai| (*c, ai))).collect();
+        let parts: Vec<(CommitId, usize)> = self.core.ix.commits.iter().filter(|(_, m)| plain_memory(m)).flat_map(|(c, m)| (0..m.parts()).filter(|ai| m.holds(*ai) && m.header.ends(*ai).is_some()).map(move |ai| (*c, ai))).collect();
         for (c, ai) in parts {
             let least = self.read(|tx| joined(tx, &c, ai))?.places().into_iter().next();
             assert_eq!(self.core.ix.supersedable.at.get(&(c, ai)).map(|k| &k.3), least.as_ref(), "supersedable: {c:?} part {ai} filed under its least place");

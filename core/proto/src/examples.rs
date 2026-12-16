@@ -109,7 +109,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(&f.write, &u, id(0xd1), None), DeleteItem::sign(&f.write, &u, id(0xd2), Some([0xd3; 16]))] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(u, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
-        ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![osis_base::CommitId([0xc1; 32]), osis_base::CommitId([0xc4; 32])])] }),
+        ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![crate::msg::WantId { commit: osis_base::CommitId([0xc1; 32]), ends: None }, crate::msg::WantId { commit: osis_base::CommitId([0xc4; 32]), ends: Some(77) }])] }),
         ("wanted", Msg::Wanted { id: top(47), items: vec![crate::WantedItem { commit: osis_base::CommitId([0xc1; 32]), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, crate::WantedItem { commit: osis_base::CommitId([0xc4; 32]), entry: None }] }),
         ("auth of a main session", Msg::Auth { id: 24, secret: None, session_id: [0x24; 16] }),
         ("auth of a client's thing", Msg::Auth { id: 24, secret: Some(s32(0x25)), session_id: [0x24; 16] }),

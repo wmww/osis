@@ -6,15 +6,6 @@ use crate::header::Header;
 use osis_base::cbor::head_len;
 use osis_base::format::{MAX_DRIFT_MS, PREFIX_FIXED_LEN};
 
-/// The prefix expiry of a blob of `h`: the commit's `expires`; for a relay-only commit (which
-/// has none) `relay_end`.
-pub fn blob_expiry(h: &Header) -> Option<u64> {
-    match h.ephemeral {
-        Some(crate::EphClass::Relay) => Some(relay_end(h.ts.wall_ms().0)),
-        _ => h.expires,
-    }
-}
-
 /// The end of the replay window of a relay-only commit at wall ms `ts`, its blob's expiry
 /// (spec/wire.md §5, spec/sync-compaction.md §2 Delivered once): `ts + MAX_DRIFT`; at or past it the
 /// commit is dropped.
@@ -22,11 +13,20 @@ pub fn relay_end(ts: u64) -> u64 {
     ts.saturating_add(MAX_DRIFT_MS)
 }
 
-/// The prefix expiry of a blob of `h` whose sections list `ais`: `blob_expiry`, but none for a
-/// header-only blob (no section: spec/sync-store.md §1), which outlives the commit's expiry (a lasting
-/// header, a minting's copy travelling with its record).
-pub fn prefix_expiry(h: &Header, ais: &[usize]) -> Option<u64> {
-    if ais.is_empty() { None } else { blob_expiry(h) }
+/// The prefix expiry of a blob of `h` whose sections list `ais` (spec/wire.md §5): when its deltas
+/// end, all at one time, else it is no blob of the commit. A relay-only commit's is `relay_end`. A
+/// blob of no section has none: it outlives the deltas (a lasting header, a minting's copy
+/// travelling with its record).
+pub fn blob_end(h: &Header, ais: &[usize]) -> Result<Option<u64>, crate::Error> {
+    let Some(first) = ais.first() else { return Ok(None) };
+    if h.ephemeral == Some(crate::EphClass::Relay) {
+        return Ok(Some(relay_end(h.ts.wall_ms().0)));
+    }
+    let end = h.ends(*first);
+    match ais.iter().all(|ai| h.ends(*ai) == end) {
+        true => Ok(end),
+        false => Err(crate::Error::Invalid("a blob of deltas ending at different times")),
+    }
 }
 
 /// The least claim block (spec/wire.md §5): its sync key, count, two claims and signature.

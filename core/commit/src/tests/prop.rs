@@ -18,8 +18,8 @@ fn tid() -> impl Strategy<Value = Tid> {
 }
 
 fn aspect() -> impl Strategy<Value = AspectEntry> {
-    (tid(), "[a-z]{1,8}", 0u64..100, 0u64..100, purge_by(), any::<[u8; 32]>(), proptest::option::of((any::<[u8; 32]>(), 0u64..3)))
-        .prop_map(|(tid, ak, lo, hi, purge_by, hash, replaces)| AspectEntry { tid, ak: Ak::new(format!("{ak}.0")).unwrap(), lo, hi, purge_by, purge_on_replace: false, hash, replaces: replaces.map(|r| CommitId(r.0)), original_floor: replaces.map_or(0, |r| r.1) })
+    (tid(), "[a-z]{1,8}", 0u64..100, 0u64..100, purge_by(), proptest::option::of(0u64..1 << 50), any::<[u8; 32]>(), proptest::option::of((any::<[u8; 32]>(), 0u64..3)))
+        .prop_map(|(tid, ak, lo, hi, purge_by, expires, hash, replaces)| AspectEntry { tid, ak: Ak::new(format!("{ak}.0")).unwrap(), lo, hi, purge_by, purge_on_replace: false, expires, hash, replaces: replaces.map(|r| CommitId(r.0)), original_floor: replaces.map_or(0, |r| r.1) })
 }
 
 fn link() -> impl Strategy<Value = Link> {
@@ -28,7 +28,7 @@ fn link() -> impl Strategy<Value = Link> {
 
 prop_compose! {
     fn header()(
-        author in tid(), acts_for in tid(), split in proptest::option::of((proptest::option::of(tid()), proptest::collection::vec((0usize..3, any::<u8>()), 2..4))), kind in 0u64..4, wall in 0u64..1 << 46, form in any::<bool>(), expires in proptest::option::of(0u64..1 << 50),
+        author in tid(), acts_for in tid(), split in proptest::option::of((proptest::option::of(tid()), proptest::collection::vec((0usize..3, any::<u8>()), 2..4))), kind in 0u64..4, wall in 0u64..1 << 46, form in any::<bool>(),
         aspects in proptest::collection::vec(aspect(), 0..4),
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
@@ -53,7 +53,6 @@ prop_compose! {
             },
             kind: Kind::from_id(kind).unwrap(), ts: ts(wall).max(ts(0)),
             form: if form { Form::Commit } else { SESSION },
-            expires,
             aspects,
             epochs: Vec::new(),
             purge: purge.into_iter().map(|(c, tid)| match c {
@@ -101,11 +100,11 @@ prop_compose! {
 fn commit(classes: &[(u8, u8)], exp: bool) -> CommitBlob {
     let at = ts(1_000_000);
     let mut b = CommitBuilder::new(Kind::Content, at, t(1), crate::Path::through(t(2)), SESSION);
-    b.expires = exp.then_some(5_000_000);
     for (i, (thing, by)) in classes.iter().enumerate() {
         let by = (*by).clamp(1, 3);
         let mut a = AspectWrite::new(t(10 + thing), Ak::new(format!("app:f{i}.0")).unwrap(), 1, 2, register_delta(t(1), at, 1, &format!("{i}")));
         a.purge_by = PurgeBy::from_id(u64::from(by)).unwrap();
+        a.expires = exp.then_some(5_000_000);
         b.aspects.push(a);
     }
     b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit

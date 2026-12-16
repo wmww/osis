@@ -727,8 +727,8 @@ impl Engine {
             Ok((newest, false))
         })?;
         let (Some((c, ai)), true) = found else { return Ok(None) };
-        let Some((a, expires, snapshot)) = self.core.ix.commits.get(&c).and_then(|m| Some((m.header.aspects.get(ai).cloned()?, m.header.expires, m.header.kind.is_compaction()))) else { return Ok(None) };
-        if expires.is_some_and(|t| t <= now) {
+        let Some((a, snapshot)) = self.core.ix.commits.get(&c).and_then(|m| Some((m.header.aspects.get(ai).cloned()?, m.header.kind.is_compaction()))) else { return Ok(None) };
+        if a.expires.is_some_and(|t| t <= now) {
             return Ok(None);
         }
         // the local schema of the AK, if any (none writes back untyped)
@@ -757,7 +757,7 @@ impl Engine {
         }
         // a snapshot's purge-by is its own (`snapshot_purge_by`): the field's default then
         let purge_by = (!snapshot).then_some(a.purge_by);
-        Ok(Some(super::write::AspectMut { ops, schema, purge_by, expires, ..Default::default() }))
+        Ok(Some(super::write::AspectMut { ops, schema, purge_by, expires: Some(a.expires), ..Default::default() }))
     }
 
     /// The blobs the deltas of a body (`plaintext`: its commit blob plaintext) link, through

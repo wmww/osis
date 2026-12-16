@@ -9,10 +9,10 @@ Every mechanism is one or the other.
 An app that needs data gone for good purges or expires it. The word for a thing leaving is "release"; "drop" is the engine's word for bodies.
 
 ## Gone writes
-A write lives by its own commit. At expiry or purge all the commit's writes go and nothing else does (spec/crdt.md §4.7). What they had replaced reads again wherever a body holding it is held.
+A write lives by its own delta. At its expiry or purge all the delta's writes go and nothing else does (spec/crdt.md §4.7). What they had replaced reads again wherever a body holding it is held.
 - An element whose creation is gone is not created. In a sequence, what was anchored at it moves to the end. Weak support for heavily edited text was preferred to an exception (Tess).
 - It is judged by clock and requests, never by what the node holds. So a node that never held the body reads the same.
-- An undo that copies back an expiring value must expire no later. Only the writer checks that.
+- Each delta of an undo that copies back an expiring value must expire no later. Only the writer checks that.
 
 ## Who may purge
 - Each delta says who may purge it: admins only (the default), its author too, or any writer. **No set leaves out admins**: otherwise a writer could fill a thing with content nobody can remove.
@@ -39,7 +39,7 @@ No purge case is harder than content: every pair of histories nobody can tell ap
 
 ## Destroyed things
 Purging or expiring every minting of a thing destroys it (spec/history.md §11).
-- **A minting never extends or restores a thing.** The expiry is in the record, and so in the tid, so all mintings end together. A disappearing message is one commit that expires with its thing.
+- **A minting never extends or restores a thing.** The expiry is in the record, and so in the tid, so all mintings end together. A disappearing message is a thing that expires.
 - **Only admins destroy**, judged like any purge. With the choice left to the minting's writer, a writer could destroy an admin's thing. The mint admin has no special right: a removed one could destroy it for everyone.
 - Nobody writes a thing after its destruction, except role commits. Those are held whatever their stamp, as they decide whether the destruction counts: dropping them would make the answer depend on arrival order.
 - **What remains**: the record, the headers of its mintings, its role parts and the requests, for as long as the thing is held or needed. Releasing it releases them. Keeping a tid for good was rejected: it grows with what was destroyed.

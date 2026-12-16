@@ -230,9 +230,8 @@ fn versions_return_folded_with_their_original() {
     assert!(!lp.peers[carol].engine.closure_holds(&d), "carol, removed, holds D no more");
 }
 
-fn purge_commit(lp: &mut LocalPeer, i: usize, d: Tid, items: Vec<PurgeItem>) -> CommitId {
+fn purge_commit(lp: &mut LocalPeer, i: usize, items: Vec<PurgeItem>) -> CommitId {
     let mut m = Mutation::new();
-    m.set(d, &ct::PURGE, &lp.peers[i].engine.wall()).unwrap();
     for p in items {
         m.purge(p);
     }
@@ -272,7 +271,7 @@ fn a_purge_takes_only_what_it_names() {
     lp.sync_all().unwrap();
     // purging the newest version: older text does not come back
     let items = vec![named(&lp, d, v)];
-    let rq = purge_commit(&mut lp, 0, d, items);
+    let rq = purge_commit(&mut lp, 0, items);
     lp.sync_all().unwrap();
     assert_eq!(list(&mut lp, 1, d), vec![(o, Some(v), PartBody::Purged(rq))]);
     // an edit's own purge of the original leaves the edit honored
@@ -292,7 +291,7 @@ fn a_purge_takes_only_what_it_names() {
     let (mut lp, d, _) = setup();
     let o = fire(&mut lp, 0, d, r, "one");
     let items = vec![named(&lp, d, o)];
-    let rq = purge_commit(&mut lp, 0, d, items);
+    let rq = purge_commit(&mut lp, 0, items);
     let v = edit(&mut lp, 0, d, r, "two", o);
     lp.sync_all().unwrap();
     assert_eq!(list(&mut lp, 1, d), vec![(o, Some(v), body("two"))]);
@@ -339,7 +338,7 @@ fn an_edit_takes_its_originals_expiry() {
     m.expires_all(Time(t + HOUR));
     let o = lp.peers[0].commit(m).unwrap().unwrap();
     let v = edit(&mut lp, 0, d, r, "two", o);
-    assert_eq!(lp.peers[0].engine.header(&v).unwrap().expires, lp.peers[0].engine.header(&o).unwrap().expires);
+    assert_eq!(lp.peers[0].engine.header(&v).unwrap().ends(0), lp.peers[0].engine.header(&o).unwrap().ends(0));
     lp.advance(HOUR + 1);
     lp.peers[0].tick().unwrap();
     assert_eq!(list(&mut lp, 0, d), vec![], "both end together");
@@ -388,45 +387,6 @@ fn final_is_a_writer_default() {
     assert_eq!(list(&mut lp, 1, d), vec![(o, Some(v), body("two"))], "honored");
 }
 
-// spec/history.md §8 Purge: a request that expires reaches only deltas expiring no later
-#[test]
-fn an_expiring_request_reaches_only_earlier_expiries() {
-    let (mut lp, d, _) = setup();
-    let r = purgeable();
-    let t = lp.peers[0].engine.wall().0;
-    let write = |lp: &mut LocalPeer, v: &str, at: Option<u64>| {
-        let mut m = Mutation::new();
-        m.purge_by(d, &log(), r).unwrap();
-        m.set(d, &log(), &s(v)).unwrap();
-        if let Some(x) = at {
-            m.expires_all(Time(x));
-        }
-        lp.peers[0].commit(m).unwrap().unwrap()
-    };
-    let permanent = write(&mut lp, "kept", None);
-    let brief = write(&mut lp, "brief", Some(t + HOUR));
-    let later = write(&mut lp, "later", Some(t + 3 * HOUR));
-    // peer 1 holds them first: what a sync carries of a commit purged whole is the product's
-    // call (spec/sync-judgement.md §1)
-    lp.sync_all().unwrap();
-    let mut m = Mutation::new();
-    m.purge_by(d, &log(), r).unwrap();
-    m.set(d, &log(), &s("edit")).unwrap();
-    for c in [permanent, brief, later] {
-        m.purge(named(&lp, d, c));
-    }
-    m.expires_all(Time(t + 2 * HOUR));
-    // a writer refuses a request naming what it would not reach: this one is written anyway
-    lp.peers[0].engine.core.faults.skip_writer_rules = true;
-    let rq = lp.peers[0].commit(m).unwrap().unwrap();
-    lp.peers[0].engine.core.faults.skip_writer_rules = false;
-    lp.sync_all().unwrap();
-    let got: BTreeMap<_, _> = list(&mut lp, 1, d).into_iter().map(|x| (x.0, x.2)).collect();
-    assert_eq!(got[&permanent], body("kept"), "no expiry: out of reach");
-    assert_eq!(got[&brief], PartBody::Purged(rq));
-    assert_eq!(got[&later], body("later"), "expires later than the request");
-}
-
 // spec/history.md §7 Signals: listeners hear an edit under the original's place; a version waiting
 // for its original under its own, then gone when it comes
 #[test]
@@ -462,7 +422,7 @@ fn a_folded_version_ending_with_its_fire_is_not_told() {
     let rx = lp.peers[0].engine.subscribe();
     lp.peers[0].engine.watch_commits();
     let items = vec![named(&lp, d, v), named(&lp, d, o)];
-    purge_commit(&mut lp, 0, d, items);
+    purge_commit(&mut lp, 0, items);
     assert_eq!(told(&rx, d), vec![o], "a delete: one change of the fire");
     let (mut lp, d, _) = setup();
     let t = lp.peers[0].engine.wall().0;

@@ -88,6 +88,53 @@ fn an_expired_write_is_gone() {
     });
 }
 
+// spec/history.md §9 Expiry: each delta of a commit ends alone, at its own time; what it had
+// replaced reads again, in a snapshot too.
+#[test]
+fn each_delta_of_a_commit_ends_alone() {
+    let mixed = || B.sets("soon").expiring(HOUR).with(B.puts("k", "late").expiring(3 * HOUR)).with(B.adds("never"));
+    for hours in [0, 2, 4] {
+        let h = play(&[A.keeps(DAY), C.sets("under"), mixed(), C.snapshots(), wait(hours * HOUR + 1)]);
+        check(&h, |n| {
+            assert_eq!(n.read().as_deref(), Some(if hours < 1 { "soon" } else { "under" }));
+            assert_eq!(n.value(THING, ITEMS).is_some(), hours < 3);
+            assert_eq!(n.tags(), ["never"]);
+        });
+    }
+}
+
+// spec/history.md §3 Defaults of a write: what a write does not say comes from the setting its own
+// commit writes, else from the one held; neither touches writes made before it, nor the setting.
+#[test]
+fn a_write_takes_its_defaults_from_its_own_setting() {
+    let h = play(&[A.puts("k", "before"), A.sets("one").with(A.ends_writes_after(HOUR)), B.adds("tag"), B.types(0, "kept").lasting(), wait(2 * HOUR), B.sets("two")]);
+    check(&h, |n| {
+        assert_eq!(n.read().as_deref(), Some("two"));
+        assert!(n.value(THING, ITEMS).is_some() && n.tags().is_empty());
+        assert_eq!(n.text(), "kept");
+    });
+    check(&play(&[A.sets("one").with(A.ends_writes_after(HOUR)), wait(2 * HOUR)]), |n| assert_eq!(n.read(), None));
+    // purge on replace alike: `check` finds "one" in no store
+    let h = play(&[A.keeps(DAY), A.sets("one").with(A.keeps_nothing_replaced()), B.sets("two")]);
+    check(&h, |n| assert!(!n.lists("one")));
+    // a fire alike: the setting held would keep none
+    check(&play(&[A.fires("ping").with(A.keeps(DAY))]), |n| assert!(n.lists("ping")));
+}
+
+// spec/history.md §14 Undo expiry: each delta of an undo ends with what it writes back.
+#[test]
+fn an_undo_gives_each_delta_its_own_expiry() {
+    let over = C.sets("over").with(C.puts("k", "over it"));
+    let h = play(&[A.keeps(DAY), B.sets("brief").expiring(3 * HOUR), B.puts("k", "stays"), over, A.undoes("over"), wait(HOUR)]);
+    check(&h, |n| assert_eq!(n.read().as_deref(), Some("brief")));
+    let h = play(&[A.keeps(DAY), B.sets("brief").expiring(3 * HOUR), B.puts("k", "stays"), C.sets("over").with(C.puts("k", "over it")), A.undoes("over"), wait(4 * HOUR)]);
+    check(&h, |n| {
+        // as if the undo of the register had never been made
+        assert_eq!(n.read().as_deref(), Some("over"));
+        assert!(n.value(THING, ITEMS).is_some_and(|v| format!("{v:?}").contains("stays")));
+    });
+}
+
 // spec/history.md §3: a write purged on replace is no history once it is replaced.
 #[test]
 fn a_write_purged_on_replace_is_no_history() {

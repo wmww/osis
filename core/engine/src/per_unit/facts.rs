@@ -154,7 +154,7 @@ impl Engine {
                 let Some(sm) = self.core.ix.commits.get(&x) else { continue };
                 let later = self.header(&x).is_some_and(|sh| sh.ts > h.ts);
                 if later && let Some(sai) = self.header(&x).and_then(|sh| sh.aspect_index(&a.tid, a.ak.as_str())) && let Some(d) = sm.dropped(sai) {
-                    f.later_unheld.push((x, d.why == DropFor::Invalid));
+                    f.later_unheld.push((super::bodies::holding(&self.core, &x, &a.tid, &a.ak), d.why == DropFor::Invalid));
                 }
             }
         }
@@ -169,7 +169,7 @@ impl Engine {
     /// (spec/validity.md §2.6). One of each must be held where the body leaves. Not kept: a
     /// judgement asks only where it would let an entry of the body go, so a body whose entries
     /// went reads nothing of the snapshots extending its chain of covers.
-    pub fn carriers(&mut self, s: &Unit, id: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    pub fn carriers(&mut self, s: &Unit, id: &BodyId) -> Result<Vec<BTreeSet<BodyId>>> {
         let c = &id.commit;
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(Vec::new()) };
         if !self.core.ix.commits.contains_key(c) {
@@ -194,7 +194,7 @@ impl Engine {
                 covering
             };
             if !covering.is_empty() {
-                out.push(covering);
+                out.push(covering.iter().map(|x| super::bodies::holding(&self.core, x, &a.tid, &a.ak)).collect());
             }
         }
         Ok(out)

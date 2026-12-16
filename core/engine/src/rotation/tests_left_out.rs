@@ -355,7 +355,6 @@ fn a_purged_write_waits_for_nothing() {
         assert!(pends(lp), "{write_first}: the write waits on its epoch, known or not");
         let item = lp.peers[DAVE].engine.purge_item(&write, y, osis_base::Ak::new("x:m.0").unwrap()).unwrap();
         let mut m = crate::Mutation::new();
-        m.set(y, &ct::PURGE, &lp.peers[DAVE].engine.wall()).unwrap();
         m.purge(item);
         lp.peers[DAVE].engine.commit_hostile(m).unwrap().unwrap();
         send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
@@ -395,7 +394,6 @@ fn a_write_purged_while_its_commit_pends_waits_for_nothing() {
     // stamped after the write: Dave's clock has not taken in a stamp of a commit that pends
     lp.advance(7);
     let mut m = crate::Mutation::new();
-    m.set(y, &ct::PURGE, &lp.peers[DAVE].engine.wall()).unwrap();
     m.purge(item);
     lp.peers[DAVE].engine.commit_hostile(m).unwrap().unwrap();
     // a copy coming again is a look at the pending commit: the request strips it there

@@ -16,7 +16,7 @@ use osis_commit::PurgeItem;
 use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
 use osis_engine::Mutation;
-use osis_schema::core_types::{CREATED, PURGE};
+use osis_schema::core_types::CREATED;
 use osis_schema::{AspectKey, SignalKey, ValueKey};
 use osis_schema::{RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, type_at, validate_write};
 use crate::commits::Commit;
@@ -24,7 +24,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::time::Duration;
 
-/// When a commit stops counting: it goes from every node that holds it, by itself (`Write::expires`).
+/// When a write or a thing stops counting: it goes from every node that holds it, by itself
+/// (`AspectWrite::expires`, `Write::create`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expiry {
     /// At this time.
@@ -61,6 +62,10 @@ pub(crate) enum WriteOp {
     Fire { tid: Tid, key: u32, v: Value, replaces: Option<osis_base::CommitId> },
     /// The aspect's delta in this write is purgeable by `by`.
     PurgeBy { tid: Tid, key: u32, by: PurgeBy },
+    /// When the aspect's delta in this write expires (`None`: never).
+    Expires { tid: Tid, key: u32, at: Option<Expiry> },
+    /// Whether the aspect's delta in this write is purged once replaced.
+    PurgeOnReplace { tid: Tid, key: u32, on: bool },
     /// Purges the aspect's history, removing a value aspect.
     Purge { tid: Tid, key: u32 },
     /// Purges one commit's deltas on the aspect.
@@ -72,8 +77,6 @@ pub(crate) enum WriteOp {
 /// Writes that become one commit (two: below), all or nothing. Reads meanwhile do not see them. What cannot share
 /// a commit fails `commit` with `Invalid`, naming what clashed; writing it as several commits is up
 /// to the app:
-/// - A commit has one expiry: `expires`, else that of a thing it creates (`create`), else what
-///   its keys say, which must then agree.
 /// - A commit is durable or ephemeral (keys marked `+`; a purge is durable whatever it names), and
 ///   an ephemeral signal (keys marked `+~`) is a commit of its own. A new thing is durable, so ephemeral writes on it go in a later commit.
 ///
@@ -96,15 +99,13 @@ pub struct Write<'d> {
     key_ix: BTreeMap<(Ak, usize), u32>,
     acts_as: Tid,
     created: Vec<Tid>,
-    /// `Write::expires`.
-    expires: Option<Expiry>,
     /// A thing that must still be known (`Reader::knows`) when the write commits, checked under
     /// the commit's lock: a text session never recreates a thing deleted since it knew it.
     pub(crate) alive: Option<Tid>,
     /// A kept value's rewrite (`keep::KeepAlive`): it commits nothing once this reads false,
     /// checked under the commit's lock.
     pub(crate) kept: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    /// Why a chained modifier (`purge_by`) could not be recorded: `commit` fails
+    /// Why a chained modifier (`purge_by`, `expires`, `purge_on_replace`) could not be recorded: `commit` fails
     /// with it.
     refused: Option<Error>,
 }
@@ -112,7 +113,7 @@ pub struct Write<'d> {
 impl Osis {
     /// A new write acting as `author()`.
     pub fn write(&self) -> Write<'_> {
-        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), expires: None, alive: None, kept: None, refused: None }
+        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), alive: None, kept: None, refused: None }
     }
 }
 
@@ -133,9 +134,8 @@ pub(crate) fn segs(p: &Path) -> Result<Vec<PathSeg>> {
         .collect()
 }
 
-/// The wall time of `e`; `Invalid` unless it is in the future.
-fn expiry_at(db: &Osis, e: Expiry) -> Result<Time> {
-    let now = db.now()?;
+/// The wall time of `e`, asked at `now`; `Invalid` unless it is in the future.
+fn expiry_at(now: Time, e: Expiry) -> Result<Time> {
     let at = match e {
         Expiry::At(t) => t,
         Expiry::In(d) => Time(now.0.saturating_add(u64::try_from(d.as_millis()).unwrap_or(u64::MAX))),
@@ -158,17 +158,6 @@ impl<'d> Write<'d> {
         self
     }
 
-    /// When this commit expires, in place of what its keys say. A later call replaces it. `commit`
-    /// fails `Invalid` when the time is not in the future, or beside what cannot expire: a `purge`
-    /// of a thing, or a purge naming anything but commits expiring no
-    /// later on a thing the write also writes. A commit writing into
-    /// a value that expires sooner (a reaction to a disappearing message) expires with that value,
-    /// whatever this says: it means nothing once the value is gone.
-    pub fn expires(&mut self, e: Expiry) -> &mut Self {
-        self.expires = Some(e);
-        self
-    }
-
     /// `t`, failing `UnknownThing` when it is not held; a thin client's node judges it at commit.
     fn known(&self, t: Tid) -> Result<Tid> {
         if self.created.contains(&t) || !self.db.has_store() || self.db.has_record(t) { Ok(t) } else { Err(Error::UnknownThing { tid: t }) }
@@ -181,7 +170,7 @@ impl<'d> Write<'d> {
             .iter()
             .flat_map(|o| match o {
                 WriteOp::Create(r) | WriteOp::CreateActor(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
-                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
+                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
                 WriteOp::PurgeThing(t) => vec![*t],
             })
             .filter(|t| !self.created.contains(t))
@@ -218,25 +207,23 @@ impl<'d> Write<'d> {
     }
 
     /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[thing,
-    /// [ak*], [op*], Opt(expiry)]`, the nonce put before it as it is sent; an expiry `[0, at]`
-    /// or `[1, ms from now]`.
+    /// [ak*], [op*]]`, the nonce put before it as it is sent.
     fn wire(self) -> Vec<Value> {
         use crate::port::codec::Form;
         let aks: Vec<Ak> = self.keys.iter().map(|k| k.ak.clone()).collect();
-        vec![self.acts_as.to_wire(), aks.to_wire(), self.ops.to_wire(), self.expires.to_wire()]
+        vec![self.acts_as.to_wire(), aks.to_wire(), self.ops.to_wire()]
     }
 
     /// The write a client port's `WRITE` carries (`wire`), on `db`, its keys typed as `db` types
     /// them; refused past `MAX_WRITE_OPS` ops.
     pub(crate) fn from_wire(db: &'d Osis, args: Vec<Value>) -> Result<Write<'d>> {
         use crate::port::codec::Form;
-        let (acts_as, aks, ops, expires): (Tid, Vec<Ak>, Vec<WriteOp>, Option<Expiry>) = Form::from_wire(Value::List(args))?;
+        let (acts_as, aks, ops): (Tid, Vec<Ak>, Vec<WriteOp>) = Form::from_wire(Value::List(args))?;
         if ops.len() > crate::port::MAX_WRITE_OPS {
             return Err(Error::Invalid(format!("a write through a connection has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
         let mut w = db.write();
         w.acts_as = acts_as;
-        w.expires = expires;
         for a in aks {
             let k = db.aspect_key(a.as_str())?;
             let i = u32::try_from(w.keys.len()).unwrap_or(u32::MAX);
@@ -272,10 +259,9 @@ impl<'d> Write<'d> {
     /// (`Permission` at commit otherwise). The mint admin is an ordinary admin, removable like any
     /// other.
     ///
-    /// With `expires` the thing ends then, whole, at every node, and nothing can keep it longer:
-    /// the expiry is part of what makes its tid. This commit expires with it, so its other writes
-    /// go then too (`Invalid` at once when the time is not in the future, and at commit beside
-    /// another expiry).
+    /// With `expires` the thing ends then, whole and with everything written on it, at every node,
+    /// and nothing can keep it longer: the expiry is part of what makes its tid. `Invalid` when the
+    /// time is not in the future.
     ///
     /// Whoever reads `admin` (usually the thing that holds it) reads it, and until it is first
     /// shared directly it may be up to ten times lighter to make and sync than one shared directly.
@@ -286,7 +272,10 @@ impl<'d> Write<'d> {
     /// what holds it.
     pub fn create(&mut self, admin: Tid, expires: Option<Expiry>) -> Result<Tid> {
         let admin = self.known(admin)?;
-        let at = expires.map(|e| expiry_at(self.db, e)).transpose()?;
+        let at = match expires {
+            Some(e) => Some(expiry_at(self.db.now()?, e)?),
+            None => None,
+        };
         let rec = self.db.engine(|e| e.thing_record(admin, at.map(|t| osis_base::Time(t.0))));
         let t = rec.tid();
         self.ops.push(WriteOp::Create(rec));
@@ -375,15 +364,6 @@ impl<'d> Write<'d> {
             return Ok(c.map(|c| c.reporting(db)));
         }
         let ra = db.read_as();
-        // a thing minted here expiring sets the commit's expiry, which `expires` must then agree with
-        let made = self.ops.iter().find_map(|o| match o {
-            WriteOp::Create(r) => r.expires().map(Time),
-            _ => None,
-        });
-        let expires = match (self.expires.map(|e| expiry_at(db, e)).transpose()?, made) {
-            (Some(a), Some(b)) if a != b => return Err(Error::Invalid(format!("this write creates a thing expiring at {}, and expires at {}: a commit has one expiry", b.0, a.0))),
-            (a, b) => a.or(b),
-        };
         db.locked(|l| {
             let e = l.engine();
             if self.kept.as_ref().is_some_and(|k| !k.load(std::sync::atomic::Ordering::Acquire)) {
@@ -404,7 +384,7 @@ impl<'d> Write<'d> {
             }
             let who = self.acts_as;
             let strongs = self.strongs_written();
-            let mut m = self.build(&mut ra.on(e), expires)?;
+            let mut m = self.build(&mut ra.on(e))?;
             // whatever thing the write names, an acting handle's write is the acting thing's alone
             if let Some(a) = ra.acting {
                 m.confine(a);
@@ -426,12 +406,11 @@ impl<'d> Write<'d> {
     }
 
     /// The engine mutation of the recorded ops, against the state `r` holds.
-    fn build(self, r: &mut Reader<'_>, expires: Option<Time>) -> Result<Mutation> {
+    fn build(self, r: &mut Reader<'_>) -> Result<Mutation> {
         let acting = self.db.acting;
         let Write { ops, keys, acts_as, .. } = self;
         let mut m = Mutation::new();
-        // the delta a purge request is written with
-        let stamped = |r: &Reader<'_>| PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) };
+        let now = r.e.wall();
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
             match op {
@@ -445,7 +424,6 @@ impl<'d> Write<'d> {
                 WriteOp::CreateActor(rec) => {
                     m.create_actor(rec);
                 }
-                WriteOp::PurgeThing(_) if expires.is_some() => return Err(Error::Invalid("a purge of a thing does not expire: this write has an expiry, so write it as a commit of its own".into())),
                 // a dynamic key's kind is known only now: a write of the other kind never
                 // silently does nothing
                 WriteOp::Path { tid, key: k, op } => {
@@ -480,21 +458,23 @@ impl<'d> Write<'d> {
                 WriteOp::PurgeBy { tid, key: k, by } => {
                     m.purge_by(tid, key(k)?, by)?;
                 }
-                // each request carries a delta on its thing: a value aspect's removal, else
-                // `purge.0` (the engine leaves it out of a commit that expires)
+                WriteOp::Expires { tid, key: k, at } => {
+                    let at = at.map(|e| expiry_at(now, e)).transpose()?;
+                    m.expires(tid, key(k)?, at)?;
+                }
+                WriteOp::PurgeOnReplace { tid, key: k, on } => {
+                    m.purge_on_replace(tid, key(k)?, on)?;
+                }
                 WriteOp::Purge { tid, key: k } => {
                     let k = key(k)?;
                     // an ephemeral aspect's removal would be an ephemeral write: the request
                     // alone makes its writes gone
-                    if k.signal() || k.ephemeral() {
-                        m.op(tid, &PURGE, stamped(r))?;
-                    } else {
+                    if !(k.signal() || k.ephemeral()) {
                         m.op(tid, k, PathOp { path: Vec::new(), op: Op::RemoveAspect })?;
                     }
                     m.purge(PurgeItem::Aspect { tid, ak: k.ak.clone() });
                 }
                 WriteOp::PurgeCommit { tid, key: k, commit } => {
-                    m.op(tid, &PURGE, stamped(r))?;
                     let ak = key(k)?.ak.clone();
                     // a fire's replacements held here go with it: a purge of a message purges
                     // every version of it
@@ -504,15 +484,11 @@ impl<'d> Write<'d> {
                     m.purge_commit(commit, tid, ak);
                 }
                 WriteOp::PurgeThing(tid) => {
-                    m.op(tid, &PURGE, stamped(r))?;
                     m.purge(PurgeItem::Aspect { tid, ak: CREATED.name() });
                 }
             }
         }
         m.act_as(acts_as);
-        if let Some(at) = expires {
-            m.expires_all(at);
-        }
         Ok(m)
     }
 }
@@ -561,14 +537,36 @@ impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
         Ok(())
     }
 
-    /// Who besides admins may purge this write, instead of as the key says
-    /// (`DynamicAspectKey::default_purge_by`); checked at commit (`Invalid`).
-    pub fn purge_by(mut self, by: PurgeBy) -> Self {
+    /// Records a modifier of this write: `op` of its key's index.
+    fn with(mut self, op: impl FnOnce(Tid, u32) -> WriteOp) -> Self {
         match self.ix.clone() {
-            Ok(key) => self.push(WriteOp::PurgeBy { tid: self.tid, key, by }),
+            Ok(key) => self.push(op(self.tid, key)),
             Err(e) => self.refuse(e),
         }
         self
+    }
+
+    /// Who besides admins may purge this write, instead of as the key says
+    /// (`DynamicAspectKey::default_purge_by`); checked at commit (`Invalid`).
+    pub fn purge_by(self, by: PurgeBy) -> Self {
+        self.with(|tid, key| WriteOp::PurgeBy { tid, key, by })
+    }
+
+    /// When this write expires (`None`: never), instead of as the thing's setting
+    /// (`RetentionEntry::expires`) or the key says: at every node the aspect then reads as if it
+    /// had never been made. It cannot be changed later. A time not in the future is `Invalid` at
+    /// `commit`. Other aspects the same `Write` writes keep their own. What is written into a
+    /// value that expires sooner (a reaction to a disappearing message) means nothing once that
+    /// value is gone, whatever this says.
+    pub fn expires(self, e: Option<Expiry>) -> Self {
+        self.with(|tid, key| WriteOp::Expires { tid, key, at: e })
+    }
+
+    /// Whether this write is purged for everyone once replaced, instead of as the thing's setting
+    /// says (`RetentionEntry::purge_on_replace`); it cannot be changed later. A fire is never
+    /// replaced, so this says nothing of one.
+    pub fn purge_on_replace(self, on: bool) -> Self {
+        self.with(|tid, key| WriteOp::PurgeOnReplace { tid, key, on })
     }
 }
 

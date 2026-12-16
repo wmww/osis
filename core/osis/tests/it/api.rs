@@ -430,8 +430,7 @@ fn expired_unseen_before_tick() {
     w.commit().unwrap();
     for (key, v) in [(&k, "hi"), (&e, "typing")] {
         let mut w = db.write();
-        w.expires(osis::Expiry::In(std::time::Duration::from_secs(60)));
-        w.at(t, osis::DynamicAspectKey::untyped(key.clone())).set(&s(v)).unwrap();
+        w.at(t, osis::DynamicAspectKey::untyped(key.clone())).expires(Some(osis::Expiry::In(std::time::Duration::from_secs(60)))).set(&s(v)).unwrap();
         w.commit().unwrap();
     }
     c.advance(59_999);
@@ -452,8 +451,7 @@ fn expiry_purge_by_and_purge() {
     w.at(t, osis::DynamicAspectKey::untyped(r.clone())).purge_by(osis::PurgeBy::Writer).set(&s("kept")).unwrap();
     w.commit().unwrap();
     let mut w = db.write();
-    w.expires(osis::Expiry::In(std::time::Duration::from_secs(60)));
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&s("hi")).unwrap();
+    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).expires(Some(osis::Expiry::In(std::time::Duration::from_secs(60)))).set(&s("hi")).unwrap();
     w.commit().unwrap();
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(s("hi")));
     c.advance(61_000);
@@ -461,8 +459,7 @@ fn expiry_purge_by_and_purge() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), None);
     // expiry in the past is invalid at commit
     let mut w = db.write();
-    w.expires(osis::Expiry::At(osis::Time(T0)));
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&s("late")).unwrap();
+    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).expires(Some(osis::Expiry::At(osis::Time(T0)))).set(&s("late")).unwrap();
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
     // purge
     let mut w = db.write();

@@ -206,24 +206,33 @@ impl osis_crypto::RngCore for Recording {
 
 impl osis_crypto::CryptoRng for Recording {}
 
+/// The `purge.0` delta that carries a request on the thing.
+fn purge_delta(at: Ts) -> AspectWrite {
+    let d = core_delta("purge.0", SESSION, Kind::Content, at, 1, osis_schema::Codec::to_value(&at.wall_ms()), 11);
+    AspectWrite { purge_by: PurgeBy::AuthorOrAdmin, ..AspectWrite::new(THING, Ak::new("purge.0").unwrap(), 1, 2, d) }
+}
+
 fn more_accepted() -> Vec<Record> {
     let mut out = Vec::new();
     // commit form, expiring, undoes
     let at = ts(1_700_000_004_000);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 1, 2, delta(Form::Commit, Kind::Content, at, 1, Value::Str("typed".into()), 6));
-    b.expires = Some(at.wall_ms().0 + 86_400_000);
+    a.expires = Some(at.wall_ms().0 + 86_400_000);
     a.purge_by = PurgeBy::Writer;
     b.aspects.push(a);
+    // a second delta, which never ends
+    b.aspects.push(AspectWrite::new(THING, Ak::new("app:body.0").unwrap(), 2, 3, delta(Form::Commit, Kind::Content, at, 2, Value::Str("kept".into()), 6)));
     b.undoes = Some(CommitId([0x2c; 32]));
     let c = built(b);
-    out.push(record("commit form, expiry, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c));
+    out.push(record("commit form, one delta of two expiring, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c));
     // purge request, with a creation
     let at = ts(1_700_000_005_000);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
     let cr = AspectWrite::new(THING, Ak::new("created.0").unwrap(), 1, 2, core_delta("created.0", SESSION, Kind::Content, at, 1, osis_base::CreationRecord::with_admin(LISTED, [0x2e; 32]).to_value(), 7));
     b.aspects.push(cr);
     b.aspects.push(AspectWrite::new(THING, Ak::new("app:body.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("".into()), 8)));
+    b.aspects.push(purge_delta(at));
     b.purge = vec![
         PurgeItem::Aspect { tid: THING, ak: Ak::new("app:body.0").unwrap() },
         PurgeItem::Commit { tid: THING, ak: Ak::new("app:title.0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2d; 32])) },
@@ -235,8 +244,9 @@ fn more_accepted() -> Vec<Record> {
     let mut a = AspectWrite::new(THING, Ak::new("app:msg~0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("edited".into()), 9));
     a.purge_by = PurgeBy::AuthorOrAdmin;
     a.replaces = Some(CommitId([0x2f; 32]));
+    a.expires = Some(at.wall_ms().0 + 86_400_000);
     b.aspects.push(a);
-    b.expires = Some(at.wall_ms().0 + 86_400_000);
+    b.aspects.push(purge_delta(at));
     b.purge = vec![PurgeItem::Commit { tid: THING, ak: Ak::new("app:msg~0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2f; 32])) }];
     out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b)));
     // role commit with a frontier

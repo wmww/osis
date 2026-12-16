@@ -71,7 +71,6 @@ fn purged(lp: &mut LocalPeer, t: Tid, secret: Secret) {
         }
     }
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge(lp.peers[0].engine.purge_item(&c.unwrap(), t, reg()).unwrap());
     let p = lp.peers[0].commit(m).unwrap().unwrap();
     send(lp, p);
@@ -158,7 +157,6 @@ fn a_compacted_node_reads_what_a_purge_brought_back_from_a_holder() {
         e.drop_body(c, &t, &reg()).unwrap();
     }
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge(lp.peers[0].engine.purge_item(&ids[1], t, reg()).unwrap());
     let p = lp.peers[0].commit(m).unwrap().unwrap();
     let pk = lp.peers[0].engine.package(&p).unwrap().unwrap();
@@ -224,7 +222,6 @@ fn a_resnapshot_owed_partway_through_a_batch_is_judged_at_its_end() {
     }
     let before = lp.peers[0].engine.commit_ids();
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge(lp.peers[0].engine.purge_item(&c.unwrap(), t, reg()).unwrap());
     let p = lp.peers[0].commit(m).unwrap().unwrap();
     let after: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|x| !before.contains(x) && *x != p).collect();
@@ -263,7 +260,6 @@ fn a_snapshot_held_as_a_leftover_does_not_end_the_duty() {
     send(&mut lp, &s);
     lp.advance(1_000);
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge(lp.peers[0].engine.purge_item(&c.unwrap(), t, reg()).unwrap());
     let p = lp.peers[0].commit(m).unwrap().unwrap();
     send(&mut lp, &p);

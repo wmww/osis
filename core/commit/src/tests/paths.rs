@@ -1,8 +1,8 @@
 //! Stated paths in the header and sections, what is refused of them aside (refusals.rs;
-//! spec/wire.md §4 fields 1, 2, 17; `Path`, `Paths`,
+//! spec/wire.md §4 fields 1, 2; `Path`, `Paths`,
 //! `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry).
 
-use crate::tests::build::{content, key, rng};
+use crate::tests::build::{content, key, purging, rng};
 use crate::tests::verify::TestSecrets;
 use crate::tests::{sample_header, t};
 use crate::*;
@@ -161,7 +161,7 @@ fn split_paths_open_from_the_roles_secret_and_from_every_encryption() {
 fn a_header_only_copy_carries_the_destroyed_things_path_key() {
     let mut b = split(2);
     let gone = b.aspects[1].tid;
-    b.purge = vec![PurgeItem::Aspect { tid: gone, ak: osis_base::Ak::new(retention::CREATED).unwrap() }];
+    purging(&mut b, vec![PurgeItem::Aspect { tid: gone, ak: osis_base::Ak::new(retention::CREATED).unwrap() }]);
     let c = built(b);
     let blob = Secret32::from_bytes([3; 32]);
     let bare = rewrite(&c, |_| true);
@@ -193,7 +193,7 @@ fn a_header_only_copy_carries_the_destroyed_things_path_key() {
 fn an_entry_accepts_only_the_key_it_commits_to() {
     let mut b = split(2);
     let gone = b.aspects[1].tid;
-    b.purge = vec![PurgeItem::Aspect { tid: gone, ak: osis_base::Ak::new(retention::CREATED).unwrap() }];
+    purging(&mut b, vec![PurgeItem::Aspect { tid: gone, ak: osis_base::Ak::new(retention::CREATED).unwrap() }]);
     let c = built(b);
     let i = c.header.things().iter().position(|x| *x == gone).unwrap();
     let other = c.header.things()[1 - i];

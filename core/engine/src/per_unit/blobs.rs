@@ -13,19 +13,20 @@ use osis_blob::Head;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A held commit as one blob (spec/sync-judgement.md §1): every held part, each sealed to its thing
-/// (`Engine::seal`).
+/// The held parts of a commit that end at one time, as one blob (spec/sync-judgement.md §1), each
+/// sealed to its thing (`Engine::seal`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {
     pub commit: CommitId,
     /// Aspect indices, sorted: the parts a judgment reads. From `commit_bodies_under` those the
-    /// unit's thing may read; from `body` every held part; from `part_body` the copied ones.
+    /// unit's thing may read; from `bodies` every held part; from `part_body` the copied ones.
     pub parts: Vec<usize>,
+    /// When each of them ends: its blob's prefix expiry.
     pub expires: Option<u64>,
     /// The header's blind (spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
-    /// The opened form `[Header, signature, [Part*]]` of what the blob carries (every held part
-    /// of the commit, or a copy's parts); empty from `commit_bodies_under` (`body_plaintext`).
+    /// The opened form `[Header, signature, [Part*]]` of every held part of the commit, or a
+    /// copy's parts (the blob carries those of them ending at `expires`); empty from `commit_bodies_under` (`body_plaintext`).
     pub plaintext: Vec<u8>,
     /// Its wrap's fetch order (`fetch_order`).
     pub order: u64,
@@ -71,8 +72,9 @@ pub struct OpenedBlob {
     pub plaintext: Vec<u8>,
     pub commit: CommitBlob,
     pub ais: Vec<usize>,
-    /// Its prefix salt.
+    /// Its prefix salt and expiry.
     pub salt: [u8; 16],
+    pub ends: Option<Time>,
     pub sealed: Vec<Section>,
     /// The creation records minted in sections left sealed for a thing this node does not hold
     /// and has no record of (`Engine::section_opens`): learned alone, the rest of those sections
@@ -118,7 +120,7 @@ pub fn frame_envelope(env: &Envelope, resolved: &osis_commit::Header, class: osi
 fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_commit::SectionSeal>>, resolved: &osis_commit::Header, class: osis_blob::Class, rng: &mut dyn CryptoRngCore, from: &CommitBlob, blocks: impl FnOnce(&Secret32, &[u8; 16], &mut PageFrame<'_>, &mut dyn CryptoRngCore) -> Result<Vec<osis_blob::ClaimBlock>>) -> Result<Sealed> {
     let ais = env.ais();
     let salt = osis_blob::Prefix::random_salt(rng);
-    let expiry = osis_commit::prefix_expiry(resolved, &ais).map(Time);
+    let expiry = osis_commit::blob_end(resolved, &ais)?.map(Time);
     // a claim page: the blob's prefix under the page's own salt, carrying its one block
     // (spec/wire.md §5 Claim pages)
     let mut pages = Vec::new();
@@ -318,26 +320,32 @@ impl crate::engine::Core {
     }
 }
 
+/// `parts` of a commit of header `h` by when each ends (spec/sync-judgement.md §1): a body each.
+pub(crate) fn bodies_of(h: &osis_commit::Header, parts: impl IntoIterator<Item = usize>) -> BTreeMap<Option<u64>, Vec<usize>> {
+    let mut out: BTreeMap<Option<u64>, Vec<usize>> = BTreeMap::new();
+    for ai in parts {
+        out.entry(h.ends(ai)).or_default().push(ai);
+    }
+    out
+}
+
 impl Engine {
-    /// The body of a held commit: its header, blind and expiry, every held part, the opened form
-    /// as the plaintext. `None`: not held, or no part of it held (a lasting header is
-    /// `commit_bodies_under`'s).
-    pub fn body(&mut self, c: &CommitId) -> Result<Option<Body>> {
+    /// The bodies of a held commit, one per time its held parts end, with every one of those and
+    /// the opened form as the plaintext. None: not held, or no part of it held (a lasting header
+    /// is `commit_bodies_under`'s).
+    pub fn bodies(&mut self, c: &CommitId) -> Result<Vec<Body>> {
         let id = *c;
-        let Some(blob) = self.read(|tx| tx.get_commit(&id))? else { return Ok(None) };
-        if blob.parts.is_empty() {
-            return Ok(None);
-        }
+        let Some(blob) = self.read(|tx| tx.get_commit(&id))? else { return Ok(Vec::new()) };
         let resolved = self.resolved_header(&blob);
-        Ok(Some(Body {
+        Ok(bodies_of(&resolved, blob.parts.iter().map(|p| p.ai)).into_iter().map(|(expires, parts)| Body {
             commit: id,
-            parts: blob.parts.iter().map(|p| p.ai).collect(),
-            expires: osis_commit::blob_expiry(&resolved),
+            parts,
+            expires,
             blind: blob.header.blind,
             plaintext: blob.encode(),
             order: fetch_order(&resolved),
             to_unit: false,
-        }))
+        }).collect())
     }
 
     /// The applied (resolved) header of a held commit whose stored header lists go by link,
@@ -406,7 +414,7 @@ impl Engine {
     }
 
     /// Seals a body as a fresh blob (spec/sync-judgement.md §1, spec/wire.md §4; a fresh blob key,
-    /// salt and blob ID): one section per thing (its role parts, `osis_schema::core_types::under_roles`, in one of their own under
+    /// salt and blob ID), of the commit's parts ending as it does: one section per thing (its role parts, `osis_schema::core_types::under_roles`, in one of their own under
     /// the epoch's roles secret, spec/keys.md §7 Roles secrets) among the commit's held parts that may go under
     /// an epoch of this node's choosing (`opened::passes_on`, spec/keys.md §17 Passing on), each
     /// under that thing's read secret (`wrap_secret`: the newest current epoch, a rotation's under the epoch it
@@ -423,6 +431,9 @@ impl Engine {
         }
         let c = CommitBlob::decode_stored(&pt)?;
         let resolved = self.resolved_header(&c);
+        // the parts ending as the body does: a blob's deltas end at its prefix's expiry
+        let ours = |ai: usize| class == osis_blob::Class::Relay || resolved.ends(ai) == b.expires;
+        let c = osis_commit::rewrite(&c, |ai| !ours(ai));
         let things: Vec<Tid> = resolved.aspects.iter().map(|a| a.tid).collect();
         let roles: Vec<bool> = resolved.aspects.iter().map(|a| osis_schema::core_types::under_roles(a.ak.as_str())).collect();
         let id = c.id();
@@ -430,7 +441,7 @@ impl Engine {
         // an expiry's leftover, one dropped as covered under purge on replace: `bodies::strips`)
         let whole: Vec<Section> = {
             let m = self.core.ix.commits.get(&id);
-            extra.iter().filter(|s| s.ais.iter().all(|ai| m.is_none_or(|m| !crate::per_unit::bodies::strips(m, *ai)))).cloned().collect()
+            extra.iter().filter(|s| s.ais.iter().all(|ai| ours(*ai) && m.is_none_or(|m| !crate::per_unit::bodies::strips(m, *ai)))).cloned().collect()
         };
         // per thing, every part of it here: its sections' epoch is chosen from them all (a
         // rotation's roles.0 section goes under the epoch it supersedes too)
@@ -511,26 +522,21 @@ impl Engine {
         let env = Envelope::decode(&pt)?;
         let id = env.id();
         // linked header lists: resolved from held blobs when they are here, else the sections
-        // stay sealed (no aspect names a thing yet) and the prefix's commitment groups, which
-        // need the lists, go unchecked
+        // stay sealed (no aspect names a thing yet) and the prefix goes unchecked until the blob
+        // opens again with them
         let header: Option<std::sync::Arc<osis_commit::Header>> = match self.core.ix.commits.get(&id) {
             Some(m) if !env.header.is_resolved() => Some(m.header.clone()),
             _ if env.header.is_resolved() => Some(std::sync::Arc::new(env.header.clone())),
             _ => self.held_resolved(env.header.clone())?.map(std::sync::Arc::new),
         };
         let ais = env.ais();
-        // its expiry is the commit's (spec/sync-store.md §1), from the header's own fields, checked
-        // whether or not its lists resolve here: a blob framed under another expiry is no
-        // encryption of the commit (it would outlive the commit, or expire with a smaller blob
-        // dropped beside it as losing as needed)
-        if prefix.expiry() != osis_commit::prefix_expiry(&env.header, &ais).map(Time) {
-            return Err(Error::BadInput("blob prefix expiry is not its commit's"));
-        }
         if let Some(h) = &header {
             if ais.iter().any(|ai| *ai >= h.aspects.len()) {
                 return Err(Error::BadInput("part index out of range"));
             }
-            if !prefix.agrees(osis_commit::prefix_expiry(h, &ais).map(Time), osis_blob::Class::of_marker(h.ephemeral)) {
+            // it ends as every delta it lists does, opened here or not (spec/sync-store.md §1): a
+            // blob framed otherwise would keep a delta past its end at a store, or lose it sooner
+            if !prefix.agrees(osis_commit::blob_end(h, &ais)?.map(Time), osis_blob::Class::of_marker(h.ephemeral)) {
                 return Err(Error::BadInput("blob prefix disagrees with its header"));
             }
         }
@@ -581,7 +587,7 @@ impl Engine {
             }
             self.note_opened(h, &under);
         }
-        Ok(OpenedBlob { plaintext: opened.commit.encode(), commit: opened.commit, ais, salt: *prefix.salt(), sealed: opened.sealed, records, sections: env.sections, copy, seals: opened.seals, blocks: prefix.blocks().to_vec() })
+        Ok(OpenedBlob { plaintext: opened.commit.encode(), commit: opened.commit, ais, salt: *prefix.salt(), ends: prefix.expiry(), sealed: opened.sealed, records, sections: env.sections, copy, seals: opened.seals, blocks: prefix.blocks().to_vec() })
     }
 
     /// How a section of a commit blob of header `h` opens here (spec/sync-judgement.md §1
@@ -723,9 +729,9 @@ impl Engine {
         h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
     }
 
-    /// The body of commit `id` a unit of `ctx`'s sync unit must hold (spec/sync-judgement.md §1):
-    /// with the parts its thing may read among those inside the sync unit,
-    /// when there are any; else, for a lasting commit, its header alone.
+    /// The bodies of commit `id` a unit of `ctx`'s sync unit must hold (spec/sync-judgement.md §1):
+    /// per time they end, the parts its thing may read among those inside the sync unit; and, for
+    /// a lasting commit with none that never ends, its header alone.
     pub fn commit_bodies_under(&mut self, ctx: &BodyCtx, id: &CommitId) -> Result<Vec<Body>> {
         self.bodies_under(ctx, id, false)
     }
@@ -754,15 +760,13 @@ impl Engine {
             }).collect(),
             None => Vec::new(),
         };
-        let body = match parts.is_empty() {
-            true => None,
-            false => self.header(&id).map(|full| Body { commit: id, parts: Vec::new(), expires: osis_commit::blob_expiry(&full), blind: full.blind, plaintext: Vec::new(), order: fetch_order(&full), to_unit: false }),
-        };
+        let full = self.header(&id).filter(|_| !parts.is_empty());
         let mut out = Vec::new();
-        if let Some(mut b) = body {
+        if let Some(full) = full {
             let readable = self.readable_parts(ctx, &id, &parts);
-            if !readable.is_empty() {
-                // judged on what the thing reads; the blob carries every held part (`body_plaintext`),
+            for (expires, parts) in bodies_of(&full, readable) {
+                // judged on what the thing reads; the blob carries every held part ending then
+                // (`body_plaintext`),
                 // unless the unit's readers could not open a section of it: a per-unit copy
                 // (spec/sync-judgement.md §1, `Body::to_unit`): a role commit on another thing (its
                 // rotation, its grants), whose boxes are what gives
@@ -772,16 +776,15 @@ impl Engine {
                 // thing's boxes went with it: its secrets come through nothing)
                 let derivable = |ai: usize| h.aspects.get(ai).is_some_and(|a| self.core.created(&a.tid).is_some() && (a.tid == ctx.unit.tid || (ctx.holds(&a.tid) && !self.core.destroyed(&a.tid))));
                 // (a `created.0` part carries no boxes: a records-only role commit is shared)
-                let role_elsewhere = h.kind.is_role() && readable.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid != ctx.unit.tid && a.ak.as_str() != "created.0"));
-                b.to_unit = role_elsewhere || readable.iter().any(|ai| !derivable(*ai));
-                b.parts = readable;
-                out.push(b);
+                let role_elsewhere = h.kind.is_role() && parts.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid != ctx.unit.tid && a.ak.as_str() != "created.0"));
+                let to_unit = role_elsewhere || parts.iter().any(|ai| !derivable(*ai));
+                out.push(Body { commit: id, parts, expires, blind: full.blind, plaintext: Vec::new(), order: fetch_order(&full), to_unit });
             }
         }
-        // nothing of it here and a lasting header on the unit's things: its header alone
-        // (spec/history.md §8, spec/sync-judgement.md §3)
+        // no body of it here that stays for good, and a lasting header on the unit's things: its
+        // header alone (spec/history.md §8, spec/sync-judgement.md §3)
         let forever = |a: &crate::engine::AspectView| !h.memory && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && crate::retention::history::of(&self.core, &a.tid, &a.ak).forever(h.ts);
-        if out.is_empty() && (h.purges || h.aspects.iter().any(forever)) {
+        if !out.iter().any(|b| b.expires.is_none()) && (h.purges || h.aspects.iter().any(forever)) {
             let on = |core: &crate::engine::Core, t: &Tid| ctx.holds(t) && core.keys_open(&ctx.unit.tid, t);
             if self.read(|tx| crate::retention::lasting(tx, &id, &on))?
                 && let Some(blind) = self.core.ix.commits.get(&id).map(|m| m.header.blind)
@@ -1080,7 +1083,7 @@ impl Engine {
     }
 
     /// The sync epoch such a commit's role parts on `g` go under (`writes_keys`): the one its
-    /// header names, as itself (spec/wire.md §4 field 7).
+    /// header names, as itself (spec/wire.md §4 field 6).
     fn role_commit_epoch(&self, g: &Tid, c: &CommitId) -> Option<Epoch> {
         if !self.writes_keys(g, c) {
             return None;
@@ -1250,7 +1253,7 @@ mod tests {
         let grant = osis_schema::core_types::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None };
         let keyed = *e.grant_key(&t, &osis_base::SignKey([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
         for (c, epochs, ak) in [(made, derived, "keys.0"), (keyed, own, "roles.0")] {
-            let body = e.body(&c).unwrap().unwrap();
+            let body = e.bodies(&c).unwrap().remove(0);
             let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().unwrap();
             let w = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().unwrap();
             let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, 0).unwrap();

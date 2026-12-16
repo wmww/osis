@@ -15,7 +15,7 @@ pub(crate) fn covered(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak
     let (Some(sai), Some(cai)) = (super::aspect_index(tx.core, s, tid, ak), super::aspect_index(tx.core, c, tid, ak)) else { return Ok(None) };
     // a cover lasts as long as what it covers: an expiring snapshot only a body ending no later
     // (spec/history.md §5 Covered)
-    let ends = |x: &CommitId| tx.core.ix.commits.get(x).and_then(|m| m.header.expires);
+    let ends = |x: &CommitId| tx.core.ix.commits.get(x).and_then(|m| m.header.ends(m.aspect(tid, ak)?));
     if !crate::apply::copies::snapshot_valid(tx.core, s, tid, ak) || ends(s).is_some_and(|t| ends(c).is_none_or(|e| e > t)) {
         return Ok(Some(false));
     }
@@ -29,7 +29,7 @@ pub(crate) fn covered(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak
     let held = crate::apply::held_fragment(tx, c, cai)?;
     // a body with an expiry neither held nor gone: not covered, whether or not the
     // snapshot is held (as `covered_join` judges it before reading the snapshot)
-    if held.is_none() && tx.core.ix.commits.get(c).is_some_and(|m| m.header.aspects.get(cai).is_some() && m.header.expires.is_some()) && !super::is_gone(tx.core, c, cai) {
+    if held.is_none() && tx.core.ix.commits.get(c).is_some_and(|m| m.header.ends(cai).is_some()) && !super::is_gone(tx.core, c, cai) {
         return Ok(Some(false));
     }
     if let (Some(m), Some(Decoded::Snapshot(sn))) = (tx.core.ix.commits.get(c), &part) {
@@ -67,7 +67,7 @@ pub(crate) fn live(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
     }
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     let own = super::writes_of(&h, c, ai);
-    let Some(st) = judged(tx, &a.tid, &a.ak, h.expires)? else { return Ok(false) };
+    let Some(st) = judged(tx, &a.tid, &a.ak, a.expires)? else { return Ok(false) };
     Ok(st.holds_owned_write(&|src, lo, hi| own.iter().any(|o| o.owns_range(src, lo, hi))))
 }
 
@@ -85,7 +85,7 @@ fn judged(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Opti
 fn snapshot_live(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<bool> {
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     let part = crate::apply::held_fragment(tx, c, ai)?;
-    let Some(st) = judged(tx, &a.tid, &a.ak, h.expires)? else { return Ok(false) };
+    let Some(st) = judged(tx, &a.tid, &a.ak, a.expires)? else { return Ok(false) };
     let writes = st.writes();
     let Some(f) = part else {
         return Ok(writes.iter().any(|(_, t)| t.is_none_or(|t| t <= h.ts)));

@@ -305,7 +305,7 @@ pub struct View {
     pub frontier: Option<Arc<osis_perm::Frontier>>,
     /// It carries a request, a purge or a release (`Header::purge`; `retention::lasting`).
     pub purges: bool,
-    /// The header's own-cover marker (spec/wire.md §4 field 17; `retention::others_own_cover`).
+    /// The header's own-cover marker (spec/wire.md §4 field 12; `retention::others_own_cover`).
     pub own_cover: bool,
 }
 
@@ -498,7 +498,7 @@ pub struct Indexes {
     /// each with its stamp and purge facts from its header (`retention::names`): what a purge names it by and judges it by.
     pub forgotten_names: Facts<crate::retention::names::Names>,
     /// Per read epoch, the content commits (snapshots included) with a held part naming it as its write epoch (spec/wire.md
-    /// §4 field 7: of the thing atop the part's derivation list, else the part's own): what keeps
+    /// §4 field 6: of the thing atop the part's derivation list, else the part's own): what keeps
     /// its rotation commit (`retention::rotation_keeps`; derived, as `Core::put_meta` keeps it).
     pub writes_at: Sole<filing::Filing, JSetMap<(Tid, osis_crypto::Epoch), CommitId>>,
     /// Where a later memory part finds what it supersedes.
@@ -1653,7 +1653,7 @@ impl State {
     /// the body; spec/crdt.md §4.7): `None` if that commit is not known.
     pub fn write_expiry(&self, tid: &Tid, ak: &Ak, d: &Dot) -> Option<Option<u64>> {
         let m = self.ix.commits.get(&self.commit_of(tid, ak, d)?)?;
-        m.aspect(tid, ak).map(|_| m.header.expires)
+        m.aspect(tid, ak).map(|ai| m.header.ends(ai))
     }
 }
 
@@ -2801,7 +2801,7 @@ mod tests {
         let keep0 = PurgeBy::Writer;
         let now = lp.peers[0].engine.wall();
         let two = failing(&mut lp.peers[0], &mut failed, |e| {
-            // two aspects: received a part at a time below; both expire (one expiry per commit)
+            // two aspects: received a part at a time below; both expire
             let mut m = Mutation::new();
             m.purge_by(g, &kept, keep0).unwrap();
             m.set(g, &kept, &Value::Str("w".into())).unwrap();

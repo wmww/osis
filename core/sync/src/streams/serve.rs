@@ -1029,11 +1029,11 @@ impl Streams {
         ctx.wire.answer(conn, id, Msg::FetchReply { id, items });
     }
 
-    /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §4 Asked by ID): for each commit, in
-    /// request order, an entry of its body under its unit this node holds or makes, a prefix of
+    /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §4 Asked by ID): for each body, in
+    /// request order, an entry of it under its unit this node holds or makes, a prefix of
     /// them within `max_reply`; none under a unit not shared here, not read here, open to a peer
     /// holding it as a stub, or outdated (served by the stream alone).
-    pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(crate::types::UnitName, Vec<osis_base::CommitId>)>) {
+    pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(crate::types::UnitName, Vec<osis_proto::WantId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
@@ -1044,7 +1044,7 @@ impl Streams {
             let s = ctx.store.unit_named(&n).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s) && !outdated(ctx, conn, s));
             let entry = match s {
                 Some(s) => {
-                    let r = ctx.ground.want(ctx.store, &s, &c);
+                    let r = ctx.ground.want(ctx.store, &s, &osis_engine::sync::BodyId::unit(c.commit, c.ends.map(osis_base::Time)));
                     ctx.or_fail(r).flatten()
                 }
                 None => None,
@@ -1054,7 +1054,7 @@ impl Streams {
                 break;
             }
             left = left.saturating_sub(n);
-            items.push(osis_proto::WantedItem { commit: c, entry });
+            items.push(osis_proto::WantedItem { commit: c.commit, entry });
         }
         osis_base::costs::count("streams: wanted answered", items.iter().filter(|w| w.entry.is_some()).count() as u64);
         ctx.wire.answer(conn, id, Msg::Wanted { id, items });

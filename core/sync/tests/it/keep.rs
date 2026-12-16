@@ -350,7 +350,7 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
         // X's bodies, not the certificates its thing unit carries: T's blind stores take those of T's
         // walk by T's thing unit
         let xu = osis_blob::Unit::thing(x);
-        let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, None)).is_some_and(|m| !m.certificate)).collect();
+        let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, osis_engine::sync::BodyId::unit(*c, None))).is_some_and(|m| !m.certificate)).collect();
         let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
         crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run]);
         let (after1, after2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));

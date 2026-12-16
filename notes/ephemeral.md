@@ -19,7 +19,7 @@ Ephemeral data has the same rules as durable data, just held in memory (spec/syn
 - Presence is learned again per connection (issues/many-units-cost.md).
 
 ## Local engine
-- **Two sessions per open**: expiring writes use a second one. Under the first, forgetting an expired commit would leave a gap no snapshot passes.
+- **Two sessions per open**: expiring writes use a second one. Under the first, forgetting an expired commit would leave a gap no snapshot passes. A write of both kinds is in commit form, which has no gaps.
 - An own write that turns invalid starts fresh sessions, or everything later would be held uncovered until a restart.
 - Memory commits page and compact as durable ones.
 

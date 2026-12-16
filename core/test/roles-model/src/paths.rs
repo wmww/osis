@@ -130,7 +130,7 @@ pub enum Kind {
     Close,
 }
 
-/// What a purge request names on its thing (spec/wire.md §4 field 8, `PurgeItem`).
+/// What a purge request names on its thing (spec/wire.md §4 field 7, `PurgeItem`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Names {
     /// Every delta stamped before it whose purge author is exactly this thing, each by name.

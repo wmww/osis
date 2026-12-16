@@ -140,7 +140,7 @@ pub(crate) fn drop_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
 /// `Engine::droppable_if_covered`) and the compaction trigger's count (`compact::candidates`)
 /// both ask it, so the trigger never counts a body its own snapshot leaves.
 pub(crate) fn drops_as_covered(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize, now: u64) -> bool {
-    !m.is_dropped(ai) && !cover_waits(st, m, ai) && !role_keeps(st, c, m, ai) && (!m.own_gone(ai) || m.header.expires.is_some_and(|t| t <= now))
+    !m.is_dropped(ai) && !cover_waits(st, m, ai) && !role_keeps(st, c, m, ai) && (!m.own_gone(ai) || m.header.ends(ai).is_some_and(|t| t <= now))
 }
 
 /// Whether part `ai` of `m` waits for its write epoch: no cover drops it while it does
@@ -416,9 +416,8 @@ pub(crate) fn kept_purged(core: &Core, c: &CommitId, m: &crate::engine::Meta) ->
     if m.view.purges || m.view.kind != Kind::Content || core.ix.pending.contains_key(c) {
         return false;
     }
-    // read on the memo clock: the answer holds until the commit's expiry
-    let now = core.time.until(m.header.expires);
-    let purged = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Other) && m.header.aspects.get(ai).is_some_and(|a| held_purged(core, c, &a.tid, &a.ak, ai, now));
+    // read on the memo clock: the answer holds until the part's expiry
+    let purged = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Other) && m.header.aspects.get(ai).is_some_and(|a| held_purged(core, c, &a.tid, &a.ak, ai, core.time.until(a.expires)));
     let n = m.view.aspects.len();
     // a thing's first commit stays (its `created.0` part never drops)
     let created = m.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::CREATED);
@@ -509,7 +508,7 @@ pub(crate) fn takes_late(core: &State, c: &CommitId, ai: usize) -> bool {
         return false;
     }
     // an expiring snapshot past its expiry: a copy brings back nothing it may hold
-    if m.header.kind.is_compaction() && m.header.expires.is_some_and(|t| core.time.reached(t)) {
+    if m.header.kind.is_compaction() && m.header.ends(ai).is_some_and(|t| core.time.reached(t)) {
         return false;
     }
     if m.stripped(ai) {
@@ -531,7 +530,7 @@ pub(crate) fn held_purged(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak, ai: usi
     if !core.ix.gone.contains_key(&(*tid, ak.clone())) {
         return false;
     }
-    core.ix.commits.get(c).is_some_and(|m| m.header.expires.is_none_or(|t| t > now)) && is_gone(core, c, ai)
+    core.ix.commits.get(c).is_some_and(|m| m.header.ends(ai).is_none_or(|t| t > now)) && is_gone(core, c, ai)
 }
 
 /// The writes delta `ai` of `id` holds as its own: its counters or commit ID, a
@@ -778,7 +777,7 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
     }
     leftover::put(tx, &a.tid, &a.ak, c, ai, &leftover::Leftover { fragment: body, gives, taken })?;
     // an expiring snapshot past its expiry holds no value (`expire_snapshot`)
-    let ended = m.header.kind.is_compaction() && m.header.expires.is_some_and(|t| t <= tx.now().0);
+    let ended = m.header.kind.is_compaction() && m.header.ends(ai).is_some_and(|t| t <= tx.now().0);
     let own_live = gone_of(tx.core, &m.header, c, ai).is_empty() && !ended;
     if m.stripped(ai) && m.own_live(ai) == own_live {
         return Ok(());
@@ -947,7 +946,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
     for &ai in &ais {
         let Some(a) = h.aspects.get(ai) else { continue };
         // past its expiry its writes go now; later, by the drop table (`drops::judge`)
-        if let Some(t) = h.expires {
+        if let Some(t) = a.expires {
             bounds::follow(tx, &a.tid, &a.ak)?;
             if t <= tx.now().0 {
                 hold_gone(tx, id, ai, false, purged)?;
@@ -997,10 +996,7 @@ pub(crate) fn expire(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTr
 /// (`expire`), before anything reads the copy to apply it: a part waiting when its expiry passes
 /// counts as never received (spec/history.md §9), whenever its copy is examined.
 pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_commit::CommitBlob, h: &Header) -> Result<()> {
-    if h.expires.is_none_or(|t| t > tx.now().0) {
-        return Ok(());
-    }
-    let ais: BTreeSet<usize> = pending.parts.iter().map(|p| p.ai).filter(|ai| h.aspects.get(*ai).is_some()).collect();
+    let ais: BTreeSet<usize> = pending.parts.iter().map(|p| p.ai).filter(|ai| pending::pending_expired(tx, h, *ai)).collect();
     if ais.is_empty() {
         return Ok(());
     }
@@ -1182,7 +1178,7 @@ impl Engine {
             if !missing && (!m.holds(ai) || m.is_dropped(ai)) {
                 continue;
             }
-            let leftover_due = !m.own_gone(ai) || m.header.expires.is_some_and(|t| reached(self, t));
+            let leftover_due = !m.own_gone(ai) || a.expires.is_some_and(|t| reached(self, t));
             let keep = keeps.get(ai).copied().unwrap_or(osis_commit::FOREVER);
             if compact::compactable(&a.ak) && leftover_due && bounds::cover_due(&self.core, c, &m, ai, keep) {
                 parts.push((a.tid, a.ak.clone(), missing));
@@ -1440,7 +1436,6 @@ mod tests {
         if purged {
             lp.advance(1_000);
             let mut m = Mutation::new();
-            m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
             m.purge_commit(f, t, log);
             lp.peers[0].commit(m).unwrap();
         }
@@ -1892,8 +1887,6 @@ mod tests {
             let p = lp.peers[0].engine.package(&p).unwrap().unwrap();
             lp.advance(10);
             let mut m = Mutation::new();
-            let now = lp.peers[1].engine.wall();
-            m.set(t, &ct::PURGE, &now).unwrap();
             m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
             let k = lp.peers[1].commit(m).unwrap().unwrap();
             let k = lp.peers[1].engine.package(&k).unwrap().unwrap();
@@ -2567,7 +2560,7 @@ mod tests {
         let pk = lp.peers[1].engine.package(&own).unwrap().unwrap();
         lp.deliver(0, &pk).unwrap();
         let e = &mut lp.peers[0].engine;
-        assert!(e.kept_invalid(&q_t) && e.kept_invalid(&q_u));
+        assert!(e.kept_invalid(&q_t));
         assert!(e.forgettable(&q_t).unwrap(), "lost write on t: its request drops nothing");
         assert_eq!(e.get(&u, &y).unwrap(), None, "admin on u: its request drops the write there");
         assert!(!e.forgettable(&q_u).unwrap(), "a request dropping a write is kept");

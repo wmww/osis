@@ -184,7 +184,7 @@ pub(crate) fn load_perm(tx: &mut Tx<'_>) -> Result<BTreeMap<CommitId, crate::app
 
 /// What of a commit its record holds ahead of its blob (version 1): received, origin, dropped
 /// parts and what each keeps (`Hold::Dropped`), and the header's linked lists (a held header is
-/// whole on its own: the list blobs live by the sync rules, gone at the commit's expiry).
+/// whole on its own: the list blobs live by the sync rules, gone as the commit's last delta ends).
 pub(crate) struct RecordHead {
     pub received: Time,
     pub origin: Origin,

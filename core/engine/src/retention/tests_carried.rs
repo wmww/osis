@@ -60,17 +60,16 @@ fn forge(lp: &mut LocalPeer, t: Tid, ak: &Ak, change: &dyn Fn(&mut osis_crdt::Fr
 }
 
 /// Peer `by`'s request carrying `item` (past its own refusal: receivers judge it).
-fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
-    request_as(lp, by, None, t, item)
+fn request(lp: &mut LocalPeer, by: usize, item: PurgeItem) -> CommitId {
+    request_as(lp, by, None, item)
 }
 
 /// `request`, acting as thing `x`.
-fn request_as(lp: &mut LocalPeer, by: usize, x: Option<Tid>, t: Tid, item: PurgeItem) -> CommitId {
+fn request_as(lp: &mut LocalPeer, by: usize, x: Option<Tid>, item: PurgeItem) -> CommitId {
     let mut m = Mutation::new();
     if let Some(x) = x {
         m.act_as(x);
     }
-    m.set(t, &ct::PURGE, &lp.peers[by].engine.wall()).unwrap();
     m.purge(item);
     let p = lp.peers[by].engine.commit_hostile(m).unwrap().unwrap();
     lp.advance(1_000);
@@ -91,7 +90,7 @@ fn snapshot_and_request_alone_take_the_copy() {
                 let (mut lp, t) = world();
                 let (c, s) = written(&mut lp, t, class);
                 let item = lp.peers[0].engine.purge_item(&c, t, reg()).unwrap();
-                let p = request(&mut lp, by, t, item);
+                let p = request(&mut lp, by, item);
                 let (sp, pp) = (lp.peers[1].engine.package(&s).unwrap().unwrap(), lp.peers[by].engine.package(&p).unwrap().unwrap());
                 let order = if request_first { [&pp, &sp] } else { [&sp, &pp] };
                 for pk in order {
@@ -147,7 +146,7 @@ fn a_wider_fact_never_covers() {
     lie(3, &mut lp, (ts, src), osis_crdt::Fact::new(PurgeBy::Writer, author, false));
     let s2 = lp.peers[3].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
-    let p = request(&mut lp, 3, t, item);
+    let p = request(&mut lp, 3, item);
     for (from, id) in [(1, s1), (3, s2), (3, p)] {
         let pk = lp.peers[from].engine.package(&id).unwrap().unwrap();
         lp.deliver(2, &pk).unwrap();
@@ -262,7 +261,6 @@ fn compact_maybe_forget(lp: &mut LocalPeer, i: usize, t: Tid, ak: &Ak, forget: b
 /// Admin `by`'s request purging commit `c` on `(t, ak)` by ID, through the writer's own check.
 fn purge_by_id(lp: &mut LocalPeer, by: usize, t: Tid, ak: &Ak, c: CommitId) -> crate::error::Result<Option<CommitId>> {
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[by].engine.wall()).unwrap();
     m.purge_commit(c, t, ak.clone());
     let r = lp.peers[by].commit(m);
     lp.advance(1_000);
@@ -451,28 +449,6 @@ fn a_dead_write_arriving_after_its_purge_owes_no_snapshot() {
     assert_eq!(lp.peers[3].engine.get(&t, &reg()).unwrap(), Some(Value::Int(2)));
 }
 
-// spec/history.md §8 Purge: a purge that expires reaches only deltas expiring no later, so one
-// naming a write that never expires is refused, never written to drop less than it says: by its
-// name as by its header.
-#[test]
-fn an_expiring_purge_of_a_forgotten_write_is_refused() {
-    for forget in [false, true] {
-        let (mut lp, t) = world();
-        let (c, _) = written(&mut lp, t, PurgeBy::Admin);
-        if forget {
-            compact_forget(&mut lp, 0, t, &reg());
-            assert!(!lp.peers[0].engine.commit_ids().contains(&c));
-        }
-        let mut m = Mutation::new();
-        let other = Ak::new("x:b.0").unwrap();
-        m.set(t, &other, &Value::Int(1)).unwrap();
-        m.expires(t, &other, osis_base::Time(T0.0 + 3_600_000)).unwrap();
-        m.purge_commit(c, t, reg());
-        let r = lp.peers[0].commit(m);
-        assert!(matches!(r, Err(crate::Error::Clash(_))), "forget {forget}: {r:?}");
-    }
-}
-
 /// `world` with admin 0's thing X, which writer 1 writes and which holds write on the thing:
 /// writer 1 writes `SECRET` acting as X, purgeable by its author or an admin (X its purge author,
 /// writer 1 its author); admin 0 gets it and writes a snapshot of the register. X, the commit and
@@ -507,7 +483,7 @@ fn written_as_x(lp: &mut LocalPeer, t: Tid) -> (Tid, CommitId, CommitId) {
 /// itself or as thing `x`, and never `c`, reads `SECRET`.
 fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)], x: Option<Tid>) -> bool {
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
-    let p = request_as(lp, 1, x, t, item);
+    let p = request_as(lp, 1, x, item);
     for (from, id) in ids.iter().chain([&(1, p)]) {
         let pk = lp.peers[*from].engine.package(id).unwrap().unwrap();
         lp.deliver(2, &pk).unwrap();
@@ -584,7 +560,7 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
     lie(1, &mut lp, (ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, forger, false));
     let lie = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
-    let p = request(&mut lp, 1, t, item);
+    let p = request(&mut lp, 1, item);
     let secret = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.get(&t, &reg()).unwrap() == Some(Value::Str("SECRET".into()));
     for id in [lie, p] {
         let pk = lp.peers[1].engine.package(&id).unwrap().unwrap();
@@ -627,7 +603,6 @@ fn a_fallen_purge_brings_back_a_write_its_snapshot_left_out() {
     let secret = lp.peers[1].engine.package(&made[1]).unwrap().unwrap();
     let item = lp.peers[1].engine.purge_item(&made[1], t, reg()).unwrap();
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[1].engine.wall()).unwrap();
     m.purge(item);
     made.push(lp.peers[1].commit(m).unwrap().unwrap());
     lp.advance(1_000);

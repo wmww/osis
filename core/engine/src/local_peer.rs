@@ -489,12 +489,12 @@ impl Engine {
         let mut parts: Option<BTreeSet<usize>> = None;
         for (s, held) in synced {
             let bodies = self.unit_bodies(s, id)?;
-            for (on, b) in bodies.iter() {
+            for (body, b) in bodies.iter() {
                 if *held != crate::sync::Holding::Stub {
                     parts.get_or_insert_default().extend(b.parts.iter().copied());
                     continue;
                 }
-                match on {
+                match body.on {
                     Some(copy) if copy.walk => parts.get_or_insert_default().extend(b.parts.iter().copied()),
                     Some(_) => {}
                     // a role entry, or the role parts and creation records of another: what a stub
@@ -552,23 +552,34 @@ impl Engine {
         Ok(out)
     }
 
-    /// A held commit sealed as units carry it (`SealedPackage`): its blob framed with a fresh
+    /// A held commit sealed as units carry it (`SealedPackage`): a blob per time its parts end, each framed with a fresh
     /// key (`seal`, one section per reader) and wrapped under `wrap_secret` of each reader,
     /// as node-sync places it; no wrap for a reader whose read role a known departure
     /// leaves uncovered (`LocalPeer::sealed` rotates first, as node-sync's `uncovered` does). `None`: not held, or a reader's current secret not held.
     pub fn seal_package(&mut self, id: &CommitId, rng: &mut dyn osis_crypto::CryptoRngCore) -> Result<Option<SealedPackage>> {
         let Some(pk) = self.package(id)? else { return Ok(None) };
-        let Some(b) = self.body(id)? else { return Ok(None) };
-        let Some(s) = self.seal(&b, osis_blob::Class::of_marker(self.header(id).and_then(|h| h.ephemeral)), &[], rng)? else { return Ok(None) };
-        let mut wraps = Vec::new();
-        for a in self.part_things(id) {
-            if self.run(|tx| crate::rotation::blocked_roles_of(tx, &tx.core.tid(), &a, crate::rotation::Walk::Log))?.contains(&osis_base::Role::Read) {
-                continue;
-            }
-            let Some(secret) = self.wrap_secret(&a, Some((id, &b.parts)))? else { continue };
-            wraps.push((a, osis_crypto::wrap(&secret, &s.id, &s.key, b.order)?));
+        let bodies = self.bodies(id)?;
+        if bodies.is_empty() {
+            return Ok(None);
         }
-        Ok(Some(SealedPackage { id: *id, entries: vec![SealedEntry { id: s.id, blob: s.blob, wraps }], blobs: pk.blobs }))
+        let class = osis_blob::Class::of_marker(self.header(id).and_then(|h| h.ephemeral));
+        let mut readers = Vec::new();
+        for a in self.part_things(id) {
+            if !self.run(|tx| crate::rotation::blocked_roles_of(tx, &tx.core.tid(), &a, crate::rotation::Walk::Log))?.contains(&osis_base::Role::Read) {
+                readers.push(a);
+            }
+        }
+        let mut entries = Vec::new();
+        for b in bodies {
+            let Some(s) = self.seal(&b, class, &[], rng)? else { return Ok(None) };
+            let mut wraps = Vec::new();
+            for a in &readers {
+                let Some(secret) = self.wrap_secret(a, Some((id, &b.parts)))? else { continue };
+                wraps.push((*a, osis_crypto::wrap(&secret, &s.id, &s.key, b.order)?));
+            }
+            entries.push(SealedEntry { id: s.id, blob: s.blob, wraps });
+        }
+        Ok(Some(SealedPackage { id: *id, entries, blobs: pk.blobs }))
     }
 
     /// The things of a held commit's parts, distinct, in part order.

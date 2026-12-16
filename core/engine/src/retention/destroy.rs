@@ -90,6 +90,8 @@ pub struct Order {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Minting {
     pub commit: CommitId,
+    /// Its expiry: when the body holding it ends.
+    pub ends: Option<osis_base::Time>,
     pub order: Order,
 }
 
@@ -138,7 +140,7 @@ fn per_minting(core: &crate::engine::State, t: &Tid) -> Vec<Held> {
         let m = core.ix.commits.get(&c)?;
         let a = m.header.aspects.get(ai)?;
         let by = requests.iter().filter(|(pc, p)| super::purge::stands(core, p, pc, a, &m.header, &c)).map(|(pc, p)| Point { ts: p.ts, node: p.author, commit: *pc }).collect();
-        Some(Held { at: (c, ai), expires: m.header.expires, by })
+        Some(Held { at: (c, ai), expires: m.header.ends(ai), by })
     });
     held.collect()
 }
@@ -151,7 +153,7 @@ pub fn mintings(core: &crate::engine::State, t: &Tid) -> Vec<Minting> {
         .map(|Held { at: (commit, ai), expires, by }| {
             let expiry = expires.map_or(Goes::Never, |x| Goes::At(x, None));
             let request = by.into_iter().min().map_or(Goes::Never, |p| Goes::At(p.ts.wall_ms().0, Some(p)));
-            Minting { commit, order: Order { live: !core.minting_gone(&commit, ai), goes: expiry.min(request) } }
+            Minting { commit, ends: expires.map(osis_base::Time), order: Order { live: !core.minting_gone(&commit, ai), goes: expiry.min(request) } }
         })
         .collect()
 }

@@ -79,8 +79,6 @@ fn engine_flows_judge_at_one_time_under_a_moving_clock() {
     assert!(!read(&mut lp, 0).iter().any(|(_, a, v)| *a == BRIEF.name() && v.is_some()), "the expiring write expired");
     // a destruction, and the timers past its floor
     let mut m = Mutation::new();
-    let now = lp.peers[0].engine.wall();
-    m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
     lp.peers[0].commit(m).unwrap();
     lp.sync_all().unwrap();

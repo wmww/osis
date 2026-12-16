@@ -31,7 +31,7 @@ pub mod method {
     pub const CREATED: u64 = 8;
     /// `[tid] -> Opt([commit id, author, ts, received])`
     pub const CHANGED: u64 = 9;
-    /// `[nonce, thing, [ak*], [op*], Opt(expiry)] -> Opt(commit)`
+    /// `[nonce, thing, [ak*], [op*]] -> Opt(commit)`
     pub const WRITE: u64 = 10;
     /// `[nonce, scope] -> Opt(commit)`: the revert made
     pub const UNDO: u64 = 11;

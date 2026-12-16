@@ -37,7 +37,7 @@ pub use live::Live;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     Entry(BlobId),
-    Body(CommitId),
+    Body(BodyId),
 }
 
 /// An entry of S read gives the source on a connection as a Deposit item of itself, signed for
@@ -53,7 +53,7 @@ use crate::types::{ConnId, Cx, Result};
 use judge::{Act, Judged, Mine, Toward};
 use osis_base::memo::{Clock, Effects, Stamped};
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_engine::sync::{BodyId, BodyMeta, CopyOf};
+use osis_engine::sync::{BodyId, BodyMeta};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -298,27 +298,26 @@ impl Read {
         for (s, c) in self.bodies.due() {
             let Some((was, now)) = self.bodies.try_settle(&(s, c), || g.bodies(&s, &c))? else { continue };
             let was = was.unwrap_or_default();
-            let id = |on: &Option<CopyOf>| BodyId { commit: c, on: *on };
             // what a body under S reads moved: its judgement there waits a pass begun after now (a
             // body read again unchanged moves nothing, so a commit on k things moving one body
             // judges that one again, not k)
-            let changed: Vec<Option<CopyOf>> = was.iter().filter(|(on, _)| now.get(on).is_none()).chain(now.iter().filter(|(on, m)| was.get(on) != Some(*m))).map(|(on, _)| *on).collect();
-            for on in &changed {
-                self.moved.insert((s, id(on)), place);
+            let changed: Vec<BodyId> = was.iter().filter(|(id, _)| now.get(id).is_none()).chain(now.iter().filter(|(id, m)| was.get(id) != Some(*m))).map(|(id, _)| *id).collect();
+            for id in &changed {
+                self.moved.insert((s, *id), place);
             }
-            for (on, _) in was.iter().filter(|(on, _)| now.get(on).is_none()) {
-                self.metas.remove(&(s, id(on)));
+            for (id, _) in was.iter().filter(|(id, _)| now.get(id).is_none()) {
+                self.metas.remove(&(s, *id));
             }
-            for (on, m) in now.iter().filter(|(on, m)| was.get(on) != Some(*m)) {
-                self.metas.insert((s, id(on)), m.clone());
+            for (id, m) in now.iter().filter(|(id, m)| was.get(id) != Some(*m)) {
+                self.metas.insert((s, *id), m.clone());
             }
             for (_, m) in now.iter() {
                 for t in &m.mints {
                     self.mintings.want((s, *t));
                 }
             }
-            for on in &changed {
-                self.judged.want((s, id(on)));
+            for id in &changed {
+                self.judged.want((s, *id));
             }
             if !now.is_empty() && !changed.is_empty() {
                 self.follow_cert_blobs(g, &s);
@@ -350,7 +349,7 @@ impl Read {
             if !g.reads(&s) {
                 continue;
             }
-            for (k, _) in self.metas.range((s, BodyId::unit(CommitId([0; 32])))..).take_while(|(k, _)| k.0 == s) {
+            for (k, _) in self.metas.range((s, BodyId::unit(CommitId([0; 32]), None))..).take_while(|(k, _)| k.0 == s) {
                 self.judged.want(*k);
             }
             self.follow_cert_blobs(g, &s);
@@ -591,7 +590,7 @@ impl Read {
             let (all, roles) = (self.giving_to(g, &s, false)?.contains(&at), self.giving_to(g, &s, true)?.contains(&at));
             if roles {
                 let held = self.held_roles.get(&s).cloned().unwrap_or_default();
-                let must: Vec<BodyId> = self.verdicts.range((s, BodyId::unit(CommitId([0; 32])))..).take_while(|(k, _)| k.0 == s).filter(|(c, v)| **v == Verdict::Must && (all || held.contains(&c.1))).map(|((_, c), _)| *c).collect();
+                let must: Vec<BodyId> = self.verdicts.range((s, BodyId::unit(CommitId([0; 32]), None))..).take_while(|(k, _)| k.0 == s).filter(|(c, v)| **v == Verdict::Must && (all || held.contains(&c.1))).map(|((_, c), _)| *c).collect();
                 for c in must {
                     self.toward.want((s, c, at));
                 }
@@ -646,7 +645,7 @@ impl Read {
         for c in self.local.due() {
             let (pairs, bodies) = (&self.pairs, &self.bodies);
             // its bodies as last settled, read only where it may be forgotten
-            let at = || -> Vec<(Unit, Option<CopyOf>)> { pairs.get(&c).into_iter().flatten().flat_map(|s| bodies.value(&(*s, c)).into_iter().flat_map(move |b| b.iter().map(move |(on, _)| (*s, *on)).collect::<Vec<_>>())).collect() };
+            let at = || -> Vec<(Unit, BodyId)> { pairs.get(&c).into_iter().flatten().flat_map(|s| bodies.value(&(*s, c)).into_iter().flat_map(move |b| b.iter().map(move |(id, _)| (*s, *id)).collect::<Vec<_>>())).collect() };
             let Some((_, now)) = self.local.try_settle(&c, || judge::local(g, &c, at))? else { continue };
             match now {
                 judge::Local::Gone => {
@@ -656,9 +655,9 @@ impl Read {
                     for s in self.pairs.remove(&c).unwrap_or_default() {
                         let was = self.bodies.value(&(s, c)).unwrap_or_default();
                         self.bodies.unwant(&(s, c));
-                        for (on, _) in was.iter() {
-                            self.metas.remove(&(s, BodyId { commit: c, on: *on }));
-                            self.moved.remove(&(s, BodyId { commit: c, on: *on }));
+                        for (id, _) in was.iter() {
+                            self.metas.remove(&(s, *id));
+                            self.moved.remove(&(s, *id));
                         }
                     }
                 }
@@ -745,7 +744,7 @@ impl Read {
                 owed::State::Sent(conn)
             }
             (Act::Want { .. }, Some(c)) => {
-                g.want(conn, s, &c.commit)?;
+                g.want(conn, s, c)?;
                 owed::State::Sent(conn)
             }
             (Act::Delete { head, blob, .. }, _) => {
@@ -806,14 +805,9 @@ impl Read {
         self.waits.iter().map(|(s, w)| (*s, *w)).collect()
     }
 
-    /// The verdict of commit `c`'s sync unit body under `s`: for status and deposits (stamped read).
-    pub fn verdict(&self, s: &Unit, c: &CommitId) -> Option<Verdict> {
-        self.body_verdict(s, &BodyId::unit(*c))
-    }
-
-    /// The verdict of body `c` under `s`: a commit's sync unit body or one of its certificate
+    /// The verdict of body `c` under `s`: one of a commit's sync unit bodies or of its certificate
     /// copies (stamped read).
-    pub fn body_verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
+    pub fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
         self.verdicts.get(&(*s, *c)).cloned()
     }
 

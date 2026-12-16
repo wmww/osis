@@ -65,7 +65,7 @@ fn steps_of(all: &crate::apply::validity::Settings, entry: impl Fn(&osis_schema:
 /// no fixed retention, and never leaving history whenever it is replaced. It leaves by
 /// purge request, and leaves its header behind for good.
 pub(crate) fn permanent(core: &Core, h: &osis_commit::Header, a: &osis_commit::AspectEntry) -> bool {
-    h.ephemeral.is_none() && h.expires.is_none() && !a.purge_on_replace && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && of(core, &a.tid, &a.ak).forever(h.ts)
+    h.ephemeral.is_none() && a.expires.is_none() && !a.purge_on_replace && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && of(core, &a.tid, &a.ak).forever(h.ts)
 }
 
 /// Whether valid replaced setting `c` of `tid`, held or dropped as covered (its entries kept,

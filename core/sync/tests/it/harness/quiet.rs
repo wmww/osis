@@ -251,7 +251,7 @@ impl World {
     fn musts(&mut self, i: usize, scope: &Scope) -> Vec<(Unit, BodyId)> {
         let musts = self.node(i).node.read().must_bodies();
         let e = self.engine(i);
-        musts.into_iter().filter(|(x, id)| scope.has(x) && e.holds_commit(&id.commit) && e.sync_bodies(&id.commit).unwrap().contains_key(&(*x, id.on))).collect()
+        musts.into_iter().filter(|(x, id)| scope.has(x) && e.holds_commit(&id.commit) && e.sync_bodies(&id.commit).unwrap().contains_key(&(*x, *id))).collect()
     }
 
     /// The commits node `i`'s certificates of things `ts` name (`Engine::certificates`: copies,

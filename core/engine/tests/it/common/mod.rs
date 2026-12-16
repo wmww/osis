@@ -551,7 +551,8 @@ pub fn forged_write(cb: &osis_commit::CommitBuilder, t: Tid, a: &Ak, lo: u64, v:
     let r = w.range();
     let cx = osis_commit::writer_ctx(cb.form, cb.kind, cb.ts, cb.author, r.lo, r.hi);
     let bytes = encode_delta(&Delta { nonce: [7; 16], fragment: f }, &cx, None).unwrap();
-    osis_commit::AspectWrite::new(t, a.clone(), r.lo, r.hi, bytes)
+    let purge_by = osis_commit::retention::fixed_purge_by(a.as_str()).unwrap_or_default();
+    osis_commit::AspectWrite { purge_by, ..osis_commit::AspectWrite::new(t, a.clone(), r.lo, r.hi, bytes) }
 }
 
 /// The secrets peer 0 holds for `things` (their records' dedup secrets and keys) to build with.

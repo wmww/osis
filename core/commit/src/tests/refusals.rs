@@ -4,7 +4,7 @@
 //! tree.rs.
 
 use crate::Error::{self, Cbor, Invalid, Malformed, UnknownVersion};
-use crate::tests::build::{content, key, rng};
+use crate::tests::build::{content, key, purging, rng};
 use crate::tests::verify::{TestSecrets, one_commit, sec};
 use crate::tests::{Fitted, SESSION, header_value, sample_header, t, ts};
 use crate::*;
@@ -56,10 +56,16 @@ fn link() -> Link {
 
 /// A role commit writing `name` of one thing, with the write epoch it calls for.
 pub(crate) fn role(name: &str) -> Header {
-    let mut h = Header { kind: Kind::Role, form: Form::Commit, path: Paths::default(), expires: None, ..sample_header() };
+    let mut h = Header { kind: Kind::Role, form: Form::Commit, path: Paths::default(), ..sample_header() };
     h.aspects[0].ak = ak(name);
+    h.aspects[0].expires = None;
     h.aspects[0].purge_by = retention::ROLE_PURGE_BY;
     h.fitted()
+}
+
+/// The sample thing's `purge.0`, what a request naming it is carried by.
+fn request() -> AspectEntry {
+    AspectEntry { ak: ak("purge.0"), expires: None, replaces: None, original_floor: 0, ..sample_header().aspects[0].clone() }
 }
 
 fn snapshot() -> Header {
@@ -82,6 +88,8 @@ const GROUP: Error = Malformed("aspect group arity");
 const GROUP_EPOCH: Error = Malformed("aspect group write epoch");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a content snapshot, or with an expiry or an undo");
+const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
+const APART: Error = Invalid("a blob of deltas ending at different times");
 const FIXED: Error = Malformed("purge-by of a fixed-retention aspect");
 
 #[test]
@@ -99,16 +107,20 @@ fn content_headers() {
         ("a value purged on replace", &|h| h.aspects[0].purge_on_replace = true, Ok(())),
         ("a signal purged on replace", &|h| { h.aspects[0].purge_on_replace = true; h.aspects[0].ak = ak("app:ping~0") }, Err(REPLACE)),
         ("a fixed-retention aspect purged on replace", &|h| { h.aspects[0].purge_on_replace = true; h.aspects[0].ak = ak("purge.0") }, Err(REPLACE)),
-        ("another purge-by than the fixed one", &|h| { h.aspects[0].ak = ak("purge.0"); h.aspects[0].purge_by = PurgeBy::Writer }, Err(FIXED)),
-        ("a fixed-retention aspect, expiring", &|h| h.aspects[0].ak = ak("purge.0"), Err(Invalid("expires on a commit with a fixed-retention aspect"))),
+        ("another purge-by than the fixed one", &|h| { h.aspects[0].ak = ak("purge.0"); (h.aspects[0].purge_by, h.aspects[0].expires) = (PurgeBy::Writer, None) }, Err(FIXED)),
+        ("a fixed-retention aspect, expiring", &|h| h.aspects[0].ak = ak("purge.0"), Err(Invalid("expires on a fixed-retention aspect"))),
         ("a history setting, expiring", &|h| h.aspects[0].ak = ak("retention^.0"), Ok(())),
-        ("expired as written", &|h| h.expires = Some(wall), Err(Invalid("expires not after the commit's ts"))),
-        ("expiring just after", &|h| h.expires = Some(wall + 1), Ok(())),
-        ("expiring as late as can be", &|h| h.expires = Some(FOREVER), Ok(())),
+        ("expired as written", &|h| h.aspects[0].expires = Some(wall), Err(Invalid("expires not after the commit's ts"))),
+        ("expiring just after", &|h| h.aspects[0].expires = Some(wall + 1), Ok(())),
+        ("expiring as late as can be", &|h| h.aspects[0].expires = Some(FOREVER), Ok(())),
         ("purge items out of order", &|h| h.purge = vec![item(4, "a.0"), item(3, "a.0")], Err(Malformed("list items not sorted and distinct"))),
         ("a purge item twice", &|h| h.purge = vec![item(3, "a.0"); 2], Err(Malformed("list items not sorted and distinct"))),
         ("purging a role aspect", &|h| h.purge = vec![item(3, "roles.0")], Err(Invalid("purge request naming role-class deltas"))),
-        ("destroying a thing", &|h| h.purge = vec![item(3, "created.0")], Ok(())),
+        ("destroying a thing", &|h| { h.purge = vec![item(3, "created.0")]; h.aspects.insert(0, request()) }, Ok(())),
+        ("purging without a purge.0", &|h| h.purge = vec![item(3, "a.0")], Err(UNPLACED)),
+        ("with one on another thing alone", &|h| { h.purge = vec![item(4, "a.0")]; h.aspects.insert(0, request()) }, Err(UNPLACED)),
+        ("two deltas ending apart", &|h| h.aspects.push(AspectEntry { ak: ak("app:title.10"), expires: Some(FOREVER), ..h.aspects[0].clone() }), Ok(())),
+        ("the second expired as written", &|h| h.aspects.push(AspectEntry { ak: ak("app:title.10"), expires: Some(wall), ..h.aspects[0].clone() }), Err(Invalid("expires not after the commit's ts"))),
         ("purging a record by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(CREATED_ITEM)),
         ("a frontier", &|h| h.frontier = Some([].into()), Err(FRONTIER)),
         ("an own cover", &|h| h.own_cover = true, Err(OWN_COVER)),
@@ -128,7 +140,7 @@ fn other_kinds_of_header() {
         ("through another, for its author", &|h| h.path = Paths::One(Path { purge: 0, ..Path::through(t(9)) }), Ok(())),
         ("a content aspect", &|h| h.aspects[0].ak = ak("app:title.0"), Err(CLASS)),
         ("a record", &|h| h.aspects[0].ak = ak("created.0"), Ok(())),
-        ("expiring", &|h| h.expires = Some(FOREVER), Err(Invalid("expires on a role commit"))),
+        ("expiring", &|h| h.aspects[0].expires = Some(FOREVER), Err(Invalid("expires on a role commit"))),
         ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(Invalid("purge request on a role commit"))),
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
@@ -164,13 +176,14 @@ fn other_kinds_of_header() {
     table(&e, &received, &[
         ("commit form", &|h| h.form = Form::Commit, Ok(())),
         ("a record", &|h| h.aspects[0].ak = ak("created.0"), Err(RECORD)),
-        ("a purge request", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("a.0") }], Err(Invalid("ephemeral commit with a purge or linked lists"))),
+        ("a purge request", &|h| { h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("a.0") }]; h.aspects.insert(0, request()) }, Err(Invalid("ephemeral commit with a purge or linked lists"))),
         ("purgeable by admin", &|h| h.aspects[0].purge_by = PurgeBy::Admin, Err(Invalid("ephemeral commit with a purge-by other than writer"))),
-        ("relay-only", &|h| { h.ephemeral = Some(EphClass::Relay); (h.expires, h.undoes) = (None, None) }, Err(RELAY)),
+        ("relay-only", &|h| { h.ephemeral = Some(EphClass::Relay); (h.aspects[0].expires, h.undoes) = (None, None) }, Err(RELAY)),
     ]);
-    let relay = Header { ephemeral: Some(EphClass::Relay), expires: None, ..snapshot() };
+    let mut relay = Header { ephemeral: Some(EphClass::Relay), ..snapshot() };
+    relay.aspects[0].expires = None;
     table(&relay, &received, &[
-        ("an expiry", &|h| h.expires = Some(FOREVER), Err(RELAY)),
+        ("an expiry", &|h| h.aspects[0].expires = Some(FOREVER), Err(RELAY)),
         ("an undo", &|h| h.undoes = Some(CommitId([4; 32])), Err(RELAY)),
     ]);
 }
@@ -185,7 +198,7 @@ fn headers_in_hand() {
         ("a purge item twice", &|h| h.purge = vec![item(3); 2], Err(Malformed("purge not sorted and distinct"))),
         ("the last counter", &|h| h.aspects[0].hi = FOREVER, Ok(())),
         ("a counter past it", &|h| h.aspects[0].hi = FOREVER + 1, Err(Malformed("integer above 2^63 - 1"))),
-        ("an expiry past it", &|h| h.expires = Some(FOREVER + 1), Err(Malformed("integer above 2^63 - 1"))),
+        ("an expiry past it", &|h| h.aspects[0].expires = Some(FOREVER + 1), Err(Malformed("integer above 2^63 - 1"))),
         ("a list not resolved", &|h| h.links.purge = Some(link()), Err(Error::Missing)),
         ("an ephemeral commit's linked list", &|h| { h.ephemeral = Some(EphClass::Plain); h.links.aspects = Some(link()) }, Err(Invalid("ephemeral commit with a purge or linked lists"))),
     ]);
@@ -221,35 +234,35 @@ fn header_fields() {
         ("dot form 1 alone", &set(5, int(1)), Err(Malformed("dot form"))),
         ("dot form 2", &set(5, list(&[int(2), bytes(16)])), Err(Malformed("dot form"))),
         ("a short session nonce", &set(5, list(&[int(1), bytes(15)])), Err(SIZE)),
-        ("two expiries", &set(6, list(&[int(1), int(2)])), Err(Malformed("expected an option"))),
-        ("a short blind", &set(10, bytes(15)), Err(SIZE)),
-        ("ephemeral marker 2", &set(12, list(&[int(2)])), Err(Malformed("ephemeral marker"))),
-        ("a frontier of another shape", &set(11, list(&[int(5)])), Err(Cbor(Shape))),
-        ("a frontier of no set", &set(11, list(&[Value::Map([(int(0), list(&[]))].into())])), Err(Cbor(Shape))),
-        ("a frontier under field 1", &set(11, list(&[Value::Map([(int(1), Value::Set(Default::default()))].into())])), Err(FRONTIER)),
-        ("a frontier of two fields", &set(11, list(&[Value::Map([(int(0), Value::Set(Default::default())), (int(1), int(0))].into())])), Err(FRONTIER)),
+        ("a short blind", &set(9, bytes(15)), Err(SIZE)),
+        ("ephemeral marker 2", &set(11, list(&[int(2)])), Err(Malformed("ephemeral marker"))),
+        ("a frontier of another shape", &set(10, list(&[int(5)])), Err(Cbor(Shape))),
+        ("a frontier of no set", &set(10, list(&[Value::Map([(int(0), list(&[]))].into())])), Err(Cbor(Shape))),
+        ("a frontier under field 1", &set(10, list(&[Value::Map([(int(1), Value::Set(Default::default()))].into())])), Err(FRONTIER)),
+        ("a frontier of two fields", &set(10, list(&[Value::Map([(int(0), Value::Set(Default::default())), (int(1), int(0))].into())])), Err(FRONTIER)),
         ("flags 0", &|h| h.push(int(0)), Err(LOSSY)),
         ("a reserved flag", &|h| h.push(int(2)), Err(LOSSY)),
         ("a field past the flags", &|h| h.extend([int(1), int(1)]), Err(FIELDS)),
         ("a field missing", &|h| drop(h.pop()), Err(FIELDS)),
     ]);
-    // the one group `[tid, write epoch, ak, lo, hi, by, hash, replaces]`
-    let Value::List(groups) = &fields[7] else { unreachable!() };
+    // the one group `[tid, write epoch, ak, lo, hi, by, expires, hash, replaces]`
+    let Value::List(groups) = &fields[6] else { unreachable!() };
     let Value::List(group) = &groups[0] else { unreachable!() };
     let id = bytes(32);
     let judge = |g: &Vec<Value>| {
         let mut f = fields.clone();
-        f[7] = list(&[list(g)]);
+        f[6] = list(&[list(g)]);
         read(&f)
     };
     table(group, &judge, &[
         ("no aspect", &|g| g.truncate(2), Err(GROUP)),
-        ("an aspect cut short", &|g| g.truncate(7), Err(GROUP)),
+        ("an aspect cut short", &|g| g.truncate(8), Err(GROUP)),
         ("purge-by 0", &set(5, int(0)), Err(Malformed("purge-by class"))),
         ("purge-by 4", &set(5, int(4)), Err(Malformed("purge-by class"))),
-        ("a short delta hash", &set(6, bytes(31)), Err(Cbor(Shape))),
-        ("a replaced fire's floor 0", &set(7, list(&[id.clone(), int(0)])), Err(Malformed("aspect replaces floor 0"))),
-        ("a third item in it", &set(7, list(&[id.clone(), int(1), int(1)])), Err(Malformed("aspect replaces arity"))),
+        ("two expiries", &set(6, list(&[int(1), int(2)])), Err(Malformed("aspect expires arity"))),
+        ("a short delta hash", &set(7, bytes(31)), Err(Cbor(Shape))),
+        ("a replaced fire's floor 0", &set(8, list(&[id.clone(), int(0)])), Err(Malformed("aspect replaces floor 0"))),
+        ("a third item in it", &set(8, list(&[id.clone(), int(1), int(1)])), Err(Malformed("aspect replaces arity"))),
     ]);
     // a linked list is read without the header's re-encode: its groups ascend, with nothing after
     let groups = |tids: [u8; 2]| encode(&list(&tids.map(|n| list(&[&[Value::bytes(t(n).as_bytes())], &group[1..]].concat()))));
@@ -280,7 +293,7 @@ fn header_fields() {
     // a purge item by commit names a session or a commit; items have two to four fields
     let purge = |p: &[Value]| {
         let mut f = fields.clone();
-        f[8] = list(&[list(p)]);
+        f[7] = list(&[list(p)]);
         read(&f)
     };
     let base = [me, Value::Str("a.0".into()), int(1 << 20)];
@@ -378,7 +391,7 @@ fn path_entries() {
 /// A commit writing two things along paths of their own, sealed a section each under `[1; 32]`.
 fn split_commit(purge: Vec<PurgeItem>) -> CommitBlob {
     let mut b = content(2);
-    b.purge = purge;
+    purging(&mut b, purge);
     b.split = Some(SplitWrite { author: Some(t(2)), things: b.aspects.iter().map(|a| (a.tid, ((vec![t(2)], 0), sec(9, &a.tid)))).collect() });
     b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
@@ -432,6 +445,17 @@ fn envelopes_and_sections() {
         ("a thing twice in it", &|e| e.sections[0].chain = vec![t(7), t(8), t(7)], Err(Malformed("section chain repeats a thing"))),
         ("a section of no part", &|e| e.sections[0].ais.clear(), Ok(())),
         ("the same beside a path in the clear", &|e| { e.sections[0].ais.clear(); e.header = sample_header() }, Err(AIS)),
+    ]);
+    // a blob's deltas end at one time, its prefix's (spec/wire.md §5): the split commit's two things
+    let judge = |(h, ais, end): &(Header, Vec<usize>, Option<u64>)| blob_end(h, ais).map(|e| assert_eq!(e, *end));
+    let relay = relay_end(c.header.ts.wall_ms().0);
+    table(&(c.header.clone(), vec![0, 1], None), &judge, &[
+        ("both ending then", &|(h, _, end)| { h.aspects.iter_mut().for_each(|a| a.expires = Some(9)); *end = Some(9) }, Ok(())),
+        ("one ending sooner", &|(h, _, _)| (h.aspects[0].expires, h.aspects[1].expires) = (Some(9), Some(10)), Err(APART)),
+        ("one ending", &|(h, _, _)| h.aspects[1].expires = Some(9), Err(APART)),
+        ("the one that ends, alone", &|(h, ais, end)| { h.aspects[1].expires = Some(9); (*ais, *end) = (vec![1], Some(9)) }, Ok(())),
+        ("no delta", &|(h, ais, _)| { h.aspects.iter_mut().for_each(|a| a.expires = Some(9)); ais.clear() }, Ok(())),
+        ("a relay-only commit's", &|(h, _, end)| { h.ephemeral = Some(EphClass::Relay); *end = Some(relay) }, Ok(())),
     ]);
     // a section's plaintext `[[Part*], [PathKey*]]`, or `[Part*]` beside a path in the clear
     let open = |h: &Header, pt: &Value| {

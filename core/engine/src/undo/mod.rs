@@ -9,7 +9,7 @@
 
 pub(crate) mod touch;
 
-use crate::engine::write::{CommitPlan, Resolved, build_one, check_acts};
+use crate::engine::write::{Asked, CommitPlan, Resolved, build_and_apply, check_acts, settle};
 use crate::engine::{Core, Engine, Mutation, Owned, Tx};
 use crate::ephemeral::Written;
 use crate::error::{Error, Result};
@@ -270,16 +270,16 @@ pub(crate) fn undo_expiring(mut w: Writer, undone: &Undone, state: &Fragment, mu
     Ok(out.map(|f| (f, w.range(), copies)))
 }
 
-/// The one expiry of an undo writing back values that expire at `copies` (`None`: never;
-/// spec/history.md §14). An undo is one commit with one expiry, so it is refused while
-/// they differ: taking the earliest would make a lasting value expire with the copy. Once the
-/// sooner ones have expired nothing of theirs is written back and it goes through.
+/// The expiry of an undo's delta writing back values that expire at `copies` (`None`: never;
+/// spec/history.md §14). A delta ends whole, so the undo is refused while they differ: taking the
+/// earliest would make a lasting value expire with the copy. Once the sooner ones have expired
+/// nothing of theirs is written back and it goes through.
 pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
     let mut it = copies.iter();
     match (it.next(), it.next()) {
         (Some(a), Some(b)) => {
             let at = |e: &Option<u64>| e.map_or("never".to_string(), |t| format!("at {t}"));
-            Err(Error::Clash(format!("this undo writes back values expiring {} and {}: an undo is one commit with one expiry, so it cannot be undone while both stand", at(a), at(b))))
+            Err(Error::Clash(format!("this undo writes back into one aspect values expiring {} and {}, and one write of it expires whole: it cannot be undone while both stand", at(a), at(b))))
         }
         (a, _) => Ok(a.copied().flatten()),
     }
@@ -290,25 +290,25 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
 pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Option<Ts>, confined: bool) -> Result<CommitId> {
     let ts = ts.unwrap_or_else(|| tx.core.next_ts());
-    let Some((deltas, nonce)) = undo_writes(tx, target, ts)? else { return Err(Error::Misuse("nothing to undo")) };
+    let Some((deltas, form)) = undo_writes(tx, target, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     let node = tx.core.tid();
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)
     check_acts(tx.core, node, &|_| None, &acts_for, ts)?;
     if confined {
         crate::engine::acting::check_undo(tx, acts_for, &deltas, ts)?;
     }
-    // an undo writes under this open's session, like any content commit (spec/commits.md §3)
-    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form: Form::Session(nonce), creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires: None, restores: false, own_cover: false, frozen_on: BTreeSet::new(), path: None };
-    build_one(tx, plan, deltas)
+    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form, creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), own_cover: false, frozen_on: BTreeSet::new(), path: None };
+    build_and_apply(tx, plan, deltas)
 }
 
-/// The writes of `target`'s undo stamped `ts`, with the session nonce they are under; `None`
-/// when it writes nothing (everything it wrote was superseded since). It expires with the writes
-/// it copies back, refused while those expire differently (`copy_expiry`); an ephemeral one
-/// copying back an expiring value is under the open's expiring session (spec/crdt.md §2.1).
+/// The writes of `target`'s undo stamped `ts`, with the form they are in; `None` when it writes
+/// nothing (everything it wrote was superseded since). Each ends with the writes it copies back,
+/// refused while those expire differently (`copy_expiry`). In this open's session, like any content
+/// commit (spec/commits.md §3); an ephemeral one copying back expiring values alone in the expiring
+/// session, both kinds in commit form (spec/crdt.md §2.1).
 /// `NotKept` when a part is not in accessible history (`undone_parts`) or replaced what history does
 /// not tell (`history_tells`).
-fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<Resolved>, [u8; osis_crdt::SESSION_NONCE_LEN])>> {
+fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<Resolved>, Form)>> {
     let m = tx.core.ix.commits.get(&target).cloned().ok_or(Error::UnknownCommit(target))?;
     let h = m.header.clone();
     if !matches!(h.kind, Kind::Content) {
@@ -337,22 +337,25 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
         let whole = if compared() { Some(osis_base::costs::paused(|| kept_all(tx, &a.tid, &a.ak, (h.ts, target), &strip))?) } else { None };
         parts.push(Undoing { a, delta, source, pre, carried, #[cfg(debug_assertions)] whole });
     }
-    let [plain, expiring] = [tx.core.session.nonce, tx.core.expiring.nonce];
-    let mut nonce = plain;
-    let (mut deltas, expires) = loop {
-        let (deltas, copies) = inverse(tx, &parts, ts, nonce)?;
-        // tests: a writer predating the undo expiry rule (spec/history.md §14)
-        let expires = if tx.core.faults.skip_writer_rules { None } else { copy_expiry(&copies)? };
-        if !memory || expires.is_none() || nonce == expiring {
-            break (deltas, expires);
+    let mut form = Form::Session(tx.core.session.nonce);
+    let deltas = loop {
+        let deltas = inverse(tx, &parts, ts, form)?;
+        let ends = deltas.iter().filter(|d| d.settled.expires.is_some()).count();
+        let want = match ends {
+            _ if !memory || deltas.is_empty() => form,
+            0 => Form::Session(tx.core.session.nonce),
+            n if n == deltas.len() => Form::Session(tx.core.expiring.nonce),
+            _ => Form::Commit,
+        };
+        if want == form {
+            break deltas;
         }
-        nonce = expiring;
+        form = want;
     };
     if deltas.is_empty() {
         return Ok(None);
     }
-    deltas.iter_mut().for_each(|d| d.expires = expires);
-    Ok(Some((deltas, nonce)))
+    Ok(Some((deltas, form)))
 }
 
 /// The parts of content commit `target` its undo inverts, each with its delta and its writer's
@@ -412,12 +415,13 @@ struct Undoing {
     whole: Option<Fragment>,
 }
 
-/// The undo's deltas of `parts`, stamped under session
-/// `nonce`, with the expiries of what they copy back.
-fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], ts: Ts, nonce: [u8; osis_crdt::SESSION_NONCE_LEN]) -> Result<(Vec<Resolved>, Copies)> {
-    let own = Form::Session(nonce).own_source(tx.core.tid(), CommitId([0; 32]));
+/// The undo's deltas of `parts` in `form`, each as its thing's setting says (`settle`) but ending
+/// with what it copies back, never by its key's default (spec/history.md §14): the undone commit
+/// may have overridden that, and undoing it must not need what it did not.
+fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], ts: Ts, form: Form) -> Result<Vec<Resolved>> {
+    let own = form.own_source(tx.core.tid(), CommitId([0; 32]));
     let mut deltas = Vec::new();
-    let mut copies = Copies::new();
+    let mut next = 1u64;
     for p in parts {
         let Undoing { a, delta, source, pre, carried, .. } = p;
         let undone = Undone { delta, source, range: CounterRange { lo: a.lo, hi: a.hi } };
@@ -436,7 +440,10 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], ts: Ts, nonce: [u8; osis_crdt::SE
                 let touch = crate::engine::pages::touch_of(delta, tx.core.pages.get(&(a.tid, a.ak.clone())));
                 tx.ensure_touch(&a.tid, &a.ak, &touch)?;
             }
-            let lo = tx.txn.counter(&a.tid, &a.ak, &nonce)?;
+            let lo = match form {
+                Form::Commit => next,
+                Form::Session(n) => tx.txn.counter(&a.tid, &a.ak, &n)?,
+            };
             let empty = Fragment::default();
             let state = tx.core.states.get(&(a.tid, a.ak.clone())).and_then(Option::as_ref).unwrap_or(&empty);
             let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_class(a.ak.as_str()));
@@ -458,11 +465,16 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], ts: Ts, nonce: [u8; osis_crdt::SE
             whole = true;
         };
         if let Some((f, r, e)) = out {
-            copies.extend(e);
-            deltas.push(Resolved { tid: a.tid, ak: a.ak.clone(), fragment: f, lo: r.lo, hi: r.hi, schema, purge_by: None, purge_on_replace: None, expires: None, replaces: None, original_floor: 0, snapshot: None, chunks: Vec::new() });
+            next = r.hi;
+            // tests: a writer predating the undo expiry rule (spec/history.md §14)
+            let expires = if tx.core.faults.skip_writer_rules { None } else { copy_expiry(&e)? };
+            let (core, memory, own) = (&*tx.core, tx.txn.is_memory(), Default::default());
+            let as_key = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, schema.as_deref(), false, Asked { expires: expires.map(Some), ..Asked::default() })?;
+            let settled = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, None, false, Asked { purge_by: Some(as_key.purge_by), expires: expires.map(Some), ..Asked::default() })?;
+            deltas.push(Resolved { tid: a.tid, ak: a.ak.clone(), fragment: f, lo: r.lo, hi: r.hi, settled, replaces: None, original_floor: 0, snapshot: None, chunks: Vec::new() });
         }
     }
-    Ok((deltas, copies))
+    Ok(deltas)
 }
 
 /// The schema an undo writes `ak` under, so its writes take the aspect's purge-by and expiry

@@ -126,6 +126,8 @@ pub struct AspectEntry {
     pub purge_by: PurgeBy,
     /// Purged on replace (spec/history.md §3 Purge on replace).
     pub purge_on_replace: bool,
+    /// Its delta's expiry T, wall ms (spec/history.md §9).
+    pub expires: Option<u64>,
     /// The delta hash of the part's delta.
     pub hash: [u8; 32],
     /// The fire this delta claims to replace (a durable signal's, spec/history.md §7 Signals).
@@ -148,7 +150,7 @@ pub struct WriteEpoch {
 }
 
 impl WriteEpoch {
-    /// Its layout rules for thing `t` (spec/wire.md §4 field 7): at most `MAX_CHAIN_DEPTH` things,
+    /// Its layout rules for thing `t` (spec/wire.md §4 field 6): at most `MAX_CHAIN_DEPTH` things,
     /// none twice, not `t`; none in a `role` commit, which names its epoch as itself.
     pub(crate) fn check(&self, t: &Tid, role: bool) -> Result<(), Error> {
         if role && !self.chain.is_empty() {
@@ -225,6 +227,17 @@ impl Header {
     /// The index of its aspect `(tid, ak)`'s part (`aspect_position`).
     pub fn aspect_index(&self, tid: &Tid, ak: &str) -> Option<usize> {
         aspect_position(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
+    }
+
+    /// When delta `ai` ends (its expiry, spec/history.md §9): `None` for never.
+    pub fn ends(&self, ai: usize) -> Option<u64> {
+        self.aspects.get(ai).and_then(|a| a.expires)
+    }
+
+    /// When its last delta ends, and its linked lists' blobs with it (spec/wire.md §5): `None`
+    /// where one never does.
+    pub fn last_end(&self) -> Option<u64> {
+        self.aspects.iter().try_fold(0, |t, a| a.expires.map(|x| x.max(t)))
     }
 
     /// The things it writes, distinct, in the order of its aspects (that of a split path's
@@ -333,8 +346,6 @@ pub struct Header {
     pub kind: Kind,
     pub ts: Ts,
     pub form: Form,
-    /// The commit's expiry T, wall ms (spec/history.md §9): every delta of it expires then.
-    pub expires: Option<u64>,
     pub aspects: Vec<AspectEntry>,
     /// Per thing a content commit writes, ascending by tid, the epoch it writes the thing's parts
     /// under (in the aspect list, spec/wire.md §4 `Group`); none in a role commit.
@@ -352,7 +363,7 @@ pub struct Header {
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
     /// A content snapshot that is its writer's own cover at a removal (spec/validity.md §1.7,
-    /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
+    /// Own cover; spec/wire.md §4 field 12): only its writer drops a body under it.
     pub own_cover: bool,
 }
 
@@ -362,12 +373,13 @@ fn put_tid_bytes(out: &mut Vec<u8>, t: &Tid) {
     put_bytes(out, t.as_bytes());
 }
 
-/// An aspect's six items on the wire, inside its thing's group: its fields but its tid.
+/// An aspect's seven items on the wire, inside its thing's group: its fields but its tid.
 fn put_aspect(out: &mut Vec<u8>, a: &AspectEntry) {
     put_text(out, a.ak.as_str());
     put_uint(out, a.lo);
     put_uint(out, a.hi);
     put_uint(out, a.purge_by.to_wire(a.purge_on_replace));
+    put_opt(out, a.expires, put_uint);
     put_bytes(out, &a.hash);
     // `[]`, `[id]`, or `[id, floor]` with the floor above 0 (spec/wire.md §4)
     match a.replaces {
@@ -424,7 +436,7 @@ impl Header {
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
-                // `[Group+]`, `Group := [tid, WriteEpoch?, (six items per aspect)+]`: one per thing
+                // `[Group+]`, `Group := [tid, WriteEpoch?, (seven items per aspect)+]`: one per thing
                 let groups: Vec<&[AspectEntry]> = self.aspects.chunk_by(|a, b| a.tid == b.tid).collect();
                 put_array(out, groups.len());
                 for g in groups {
@@ -506,7 +518,7 @@ impl Header {
     fn encode_with(&self, out: &mut Vec<u8>, position: &dyn Fn(&Header, &mut Vec<u8>, ListField)) {
         // the flags are trailing, absent when zero
         let flags = self.flags();
-        put_array(out, 13 + usize::from(flags != 0));
+        put_array(out, 12 + usize::from(flags != 0));
         put_uint(out, FORMAT_VERSION);
         match &self.key {
             None => put_tid_bytes(out, &self.author),
@@ -520,7 +532,6 @@ impl Header {
         put_uint(out, self.kind.id());
         put_uint(out, self.ts.to_u64());
         self.form.put(out);
-        put_opt(out, self.expires, put_uint);
         position(self, out, ListField::Aspects);
         position(self, out, ListField::Purge);
         put_opt(out, self.undoes, |out, c| put_bytes(out, &c.0));
@@ -532,7 +543,7 @@ impl Header {
         }
     }
 
-    /// The header's `flags` (spec/wire.md §4 field 13): bit 0 own cover.
+    /// The header's `flags` (spec/wire.md §4 field 12): bit 0 own cover.
     fn flags(&self) -> u64 {
         u64::from(self.own_cover)
     }
@@ -602,7 +613,7 @@ impl Signed {
 
 // About the fewest bytes an item takes: what a list reserves for by its count, so a count the bytes
 // cannot pay for reserves nothing. A wrong value only costs a reallocation.
-const MIN_GROUP: usize = 57;
+const MIN_GROUP: usize = 58;
 const MIN_PURGE: usize = 20;
 const MIN_ID: usize = 33;
 
@@ -637,9 +648,9 @@ fn read_purge_by(r: &mut Reader<'_>) -> Result<(PurgeBy, bool), Error> {
 }
 
 /// Items per aspect in a group (spec/wire.md §4 `Group`).
-const ASPECT_ITEMS: usize = 6;
+const ASPECT_ITEMS: usize = 7;
 
-/// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, hash, replaces)+]`: their
+/// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, expires, hash, replaces)+]`: their
 /// entries, the aspects strictly ascending by `ak` (`aspect_order`). The write epoch is there
 /// exactly where every node seals the group's section under the epoch it names: every group of a
 /// content commit, a role commit's holding a `keys.0` or `secrets.0` part (spec/wire.md §4 `Group`).
@@ -701,10 +712,15 @@ fn read_groups(r: &mut Reader<'_>, role: bool) -> Result<Groups, Error> {
     Ok((out, epochs))
 }
 
-/// A wire aspect of thing `tid`, its six items.
+/// A wire aspect of thing `tid`, its seven items.
 fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<AspectEntry, Error> {
     let (ak, lo, hi) = (read_ak(r)?, r.uint()?, r.uint()?);
     let (purge_by, purge_on_replace) = read_purge_by(r)?;
+    let expires = match r.array()? {
+        0 => None,
+        1 => Some(r.uint()?),
+        _ => return Err(Error::Malformed("aspect expires arity")),
+    };
     let hash = r.fixed::<32>()?;
     let (replaces, original_floor) = match r.array()? {
         0 => (None, 0),
@@ -718,7 +734,7 @@ fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<AspectEntry, Error> {
         }
         _ => return Err(Error::Malformed("aspect replaces arity")),
     };
-    Ok(AspectEntry { tid, ak, lo, hi, purge_by, purge_on_replace, hash, replaces, original_floor })
+    Ok(AspectEntry { tid, ak, lo, hi, purge_by, purge_on_replace, expires, hash, replaces, original_floor })
 }
 
 fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {
@@ -813,12 +829,12 @@ impl Header {
         let all: Vec<Item> = items.into_iter().collect();
         // trailing: the flags (a uint), only where not zero; a zero or a reserved bit re-encodes
         // otherwise: not canonical
-        let flags = match all.get(13..).unwrap_or_default() {
+        let flags = match all.get(12..).unwrap_or_default() {
             [] => 0,
             [m] => item::uint(*m)?,
             _ => return Err(Error::Malformed("header arity")),
         };
-        let Some([_, author, path, kind, ts, form, expires, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..13).and_then(|x| <[Item; 13]>::try_from(x).ok()) else {
+        let Some([_, author, path, kind, ts, form, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
             return Err(Error::Malformed("header arity"));
         };
         let (author, key) = match author.as_list() {
@@ -835,7 +851,6 @@ impl Header {
             kind: Kind::from_id(item::uint(kind)?).ok_or(Error::Malformed("kind"))?,
             ts: Ts::from_u64(item::uint(ts)?).ok_or(Error::Malformed("ts out of range"))?,
             form: Form::read(form)?,
-            expires: item::opt(expires)?.map(item::uint).transpose()?,
             aspects: Vec::new(),
             epochs: Vec::new(),
             purge: Vec::new(),

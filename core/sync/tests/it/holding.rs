@@ -544,8 +544,6 @@ fn a_section_of_a_thing_not_held_stays_sealed() {
     w.advance(10);
     w.write(1, |e| {
         let mut m = Mutation::new();
-        let now = e.wall();
-        m.set(y, &ct::PURGE, &now).unwrap();
         m.purge_commit(c, y, ak());
         e.commit(m).unwrap().unwrap();
     });
@@ -684,8 +682,8 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
     // in either order the entries are filed again in
     for back in [false, true] {
         let (mut w, (alice, _, t0)) = alice_reads_t0();
-        w.expect_lost(1);
-        w.expect_lost(2);
+        // Alice too, where she takes the grant before the removal
+        (0..3).for_each(|i| w.expect_lost(i));
         let t2 = unlinked_t2(&mut w, t0, alice);
         w.run();
         let s0 = Unit::thing(t0);
@@ -1341,7 +1339,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
     let node2 = w.engine(2).tid();
     let e = w.engine(1);
     let on_bob: Vec<osis_base::CommitId> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == bob && a.ak.as_str() == "roles.0"))).collect();
-    let chain: Vec<osis_engine::sync::BodyId> = on_bob.into_iter().filter(|c| e.holders_named(c).values().any(|hs| hs.contains(&node2))).flat_map(|c| [false, true].map(|walk| osis_engine::sync::BodyId { commit: c, on: Some(osis_engine::sync::CopyOf { thing: bob, walk }) })).collect();
+    let chain: Vec<osis_engine::sync::BodyId> = on_bob.into_iter().filter(|c| e.holders_named(c).values().any(|hs| hs.contains(&node2))).flat_map(|c| [false, true].map(|walk| osis_engine::sync::BodyId { commit: c, ends: None, on: Some(osis_engine::sync::CopyOf { thing: bob, walk }) })).collect();
     assert!(!chain.is_empty(), "node 2's chain on Bob's account");
     (w, t0, t3, held, chain)
 }

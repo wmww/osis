@@ -28,6 +28,8 @@ pub struct AspectWrite {
     pub purge_by: PurgeBy,
     /// `AspectEntry::purge_on_replace`.
     pub purge_on_replace: bool,
+    /// Expiry T, wall ms ([`crate::retention::write_expires`]).
+    pub expires: Option<u64>,
     /// The fire this delta claims to replace (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
     /// That fire's floor as the writer read it (`AspectEntry::original_floor`).
@@ -37,7 +39,7 @@ pub struct AspectWrite {
 impl AspectWrite {
     /// One delta with untyped defaults; set the other fields as needed.
     pub fn new(tid: Tid, ak: Ak, lo: u64, hi: u64, delta: Vec<u8>) -> AspectWrite {
-        AspectWrite { tid, ak, lo, hi, delta, purge_by: PurgeBy::default(), purge_on_replace: false, replaces: None, original_floor: 0 }
+        AspectWrite { tid, ak, lo, hi, delta, purge_by: PurgeBy::default(), purge_on_replace: false, expires: None, replaces: None, original_floor: 0 }
     }
 }
 
@@ -53,8 +55,6 @@ pub struct CommitBuilder {
     /// The split form it states instead, where the things' own paths are not one `Path`.
     pub split: Option<SplitWrite>,
     pub form: Form,
-    /// Expiry T, wall ms, of every delta ([`crate::retention::write_expires`]).
-    pub expires: Option<u64>,
     pub aspects: Vec<AspectWrite>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
@@ -65,7 +65,7 @@ pub struct CommitBuilder {
     pub blind: Option<[u8; 16]>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
     pub ephemeral: Option<crate::header::EphClass>,
-    /// The own-cover marker (spec/wire.md §4 field 13).
+    /// The own-cover marker (spec/wire.md §4 field 12).
     pub own_cover: bool,
     /// The header names the signing key (`Author`'s second form): set where the key is not the
     /// one `author`'s record holds.
@@ -103,7 +103,7 @@ fn build_err(e: Error) -> Error {
 
 impl CommitBuilder {
     pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, author, path, split: None, form, expires: None, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, name_key: false, max_blob: MAX_BLOB }
+        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, name_key: false, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
@@ -134,6 +134,7 @@ impl CommitBuilder {
                 hi,
                 purge_by: a.purge_by,
                 purge_on_replace: a.purge_on_replace,
+                expires: a.expires,
                 hash,
                 replaces: a.replaces,
                 original_floor: if a.replaces.is_some() { a.original_floor } else { 0 },
@@ -194,7 +195,6 @@ impl CommitBuilder {
             kind,
             ts: self.ts,
             form: self.form,
-            expires: self.expires,
             aspects: entries,
             epochs,
             purge,
@@ -232,7 +232,7 @@ impl CommitBuilder {
             let mut prefix = || {
                 let mut salt = [0u8; 16];
                 rng.fill_bytes(&mut salt);
-                Prefix { salt, expiry: header.expires }
+                Prefix { salt, expiry: header.last_end() }
             };
             let mut rec = Recording { sink: &mut *sink, written: &mut written };
             let link = write_list(&bytes, dedup, &mut rec, &mut prefix)?;

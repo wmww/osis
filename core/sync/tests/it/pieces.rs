@@ -121,7 +121,7 @@ fn a_reused_chunk_a_purger_deleted_is_repaired() {
     assert_eq!(read_big(&mut w, 0, &t), Some(Value::Bytes(v)), "node 0 reads the repaired value whole");
     assert!(reused.is_disjoint(&live(&mut w, 2, &t)), "node 2's value links no deleted chunk");
     let own: Vec<CommitId> = w.engine(2).own_commits(&s).unwrap().iter().copied().collect();
-    let repairs: Vec<_> = own.iter().map(|c| w.engine(2).read_facts(&s, &osis_engine::sync::BodyId::unit(*c)).unwrap().repair_fresh).filter(|f| !f.is_empty()).collect();
+    let repairs: Vec<_> = own.iter().map(|c| w.engine(2).read_facts(&s, &osis_engine::sync::BodyId::unit(*c, None)).unwrap().repair_fresh).filter(|f| !f.is_empty()).collect();
     assert_eq!(repairs.len(), 1, "one commit, marked a repair");
     // marked with what it encrypted afresh alone: the chunks it reused stay repairable through it
     let now = live(&mut w, 2, &t);
@@ -184,7 +184,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
     w.run();
     let mut out = Vec::new();
     for c in w.engine(0).commit_ids() {
-        if before.contains(&c) || w.engine(0).sync_bodies(&c).unwrap().get(&(s, None)).is_none() {
+        if before.contains(&c) || !w.engine(0).sync_bodies(&c).unwrap().contains_key(&(s, osis_engine::sync::BodyId::unit(c, None))) {
             continue;
         }
         let blobs: BTreeSet<BlobId> = [0, 2].iter().flat_map(|i| w.engine(*i).commit_blobs(&c).unwrap().to_vec()).collect();
@@ -233,7 +233,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     });
     let e = w.engine(0);
     assert!(!e.header_list_blobs(&c).unwrap().is_empty(), "the aspect list goes by link");
-    let body = e.body(&c).unwrap().expect("a body");
+    let body = e.bodies(&c).unwrap().remove(0);
     let rng = &mut osis_crypto::SeededRng::from_u64(9);
     let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
     let (prefix, pt) = osis_blob::open(&sealed.blob, &sealed.key).unwrap();

@@ -97,6 +97,8 @@ pub struct BlobOf {
     pub sealed: SealedSet,
     /// A per-unit copy (spec/sync-judgement.md §1).
     pub copy: bool,
+    /// Its prefix expiry: when each delta it holds ends.
+    pub ends: Option<Time>,
     /// Opened short of a check: a section is in `sealed` for want of a record, or the header's
     /// lists did not resolve (no section opened, its prefix unchecked). The blob opens again once
     /// its commit stops pending (`waits::redeliver`).
@@ -158,12 +160,14 @@ pub enum Opened {
     Bad,
 }
 
-/// One body under a unit (spec/sync-judgement.md §2 Copies): a commit's sync unit body (`on`
-/// none: the shared blob, a per-unit copy, or a header alone), or one of its certificate
-/// copies on a thing outside the sync unit.
+/// One body under a unit (spec/sync-judgement.md §1, §2 Copies): of a commit's deltas ending at
+/// `ends` (`None`: never), its sync unit body (`on` none: the shared blob, a per-unit copy, or a
+/// header alone, which never ends), or one of its certificate copies on a thing outside the sync
+/// unit. Its blobs carry `ends` as their prefix expiry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId {
     pub commit: CommitId,
+    pub ends: Option<Time>,
     pub on: Option<CopyOf>,
 }
 
@@ -179,23 +183,22 @@ pub struct CopyOf {
 }
 
 impl BodyId {
-    /// `c`'s sync unit body.
-    pub fn unit(c: CommitId) -> BodyId {
-        BodyId { commit: c, on: None }
+    /// `c`'s sync unit body of its deltas ending at `ends`.
+    pub fn unit(c: CommitId, ends: Option<Time>) -> BodyId {
+        BodyId { commit: c, ends, on: None }
     }
 }
 
-/// A commit's bodies under one read unit (`Engine::unit_bodies`): its sync unit body (no copy)
-/// and its certificate copies (`CopyOf`). Sorted by key, one entry per key: a commit has a body
-/// or two under a unit, which a `BTreeMap` keeps in a node of eleven.
+/// A commit's bodies under one read unit (`Engine::unit_bodies`), sorted by ID, one entry per
+/// body: a commit has a body or two under a unit, which a `BTreeMap` keeps in a node of eleven.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UnitBodies(Box<[(Option<CopyOf>, BodyMeta)]>);
+pub struct UnitBodies(Box<[(BodyId, BodyMeta)]>);
 
 impl UnitBodies {
-    pub fn get(&self, on: &Option<CopyOf>) -> Option<&BodyMeta> {
-        self.0.binary_search_by(|e| e.0.cmp(on)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
+    pub fn get(&self, id: &BodyId) -> Option<&BodyMeta> {
+        self.0.binary_search_by(|e| e.0.cmp(id)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
     }
-    pub fn iter(&self) -> impl Iterator<Item = (&Option<CopyOf>, &BodyMeta)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&BodyId, &BodyMeta)> {
         self.0.iter().map(|e| (&e.0, &e.1))
     }
     pub fn is_empty(&self) -> bool {
@@ -203,51 +206,20 @@ impl UnitBodies {
     }
 }
 
-impl From<BTreeMap<Option<CopyOf>, BodyMeta>> for UnitBodies {
-    fn from(m: BTreeMap<Option<CopyOf>, BodyMeta>) -> UnitBodies {
+impl From<BTreeMap<BodyId, BodyMeta>> for UnitBodies {
+    fn from(m: BTreeMap<BodyId, BodyMeta>) -> UnitBodies {
         UnitBodies(m.into_iter().collect())
     }
 }
 
-/// A commit's bodies under every read unit (`Engine::sync_bodies`), per (unit, copy): what
+/// A commit's bodies under every read unit (`Engine::sync_bodies`), per (unit, body): what
 /// `UnitBodies` holds per unit, whole.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Bodies(Box<[BodyEntry]>);
-
-/// A body in `Bodies`: its (unit, copy) and what the unit carries of it.
-pub type BodyEntry = ((Unit, Option<CopyOf>), BodyMeta);
-
-impl Bodies {
-    pub fn get(&self, k: &(Unit, Option<CopyOf>)) -> Option<&BodyMeta> {
-        self.0.binary_search_by(|e| e.0.cmp(k)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
-    }
-    pub fn contains_key(&self, k: &(Unit, Option<CopyOf>)) -> bool {
-        self.get(k).is_some()
-    }
-    pub fn keys(&self) -> impl Iterator<Item = &(Unit, Option<CopyOf>)> {
-        self.0.iter().map(|e| &e.0)
-    }
-    pub fn iter(&self) -> impl Iterator<Item = (&(Unit, Option<CopyOf>), &BodyMeta)> {
-        self.0.iter().map(|e| (&e.0, &e.1))
-    }
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-/// The last entry of each key, in key order.
-impl FromIterator<BodyEntry> for Bodies {
-    fn from_iter<I: IntoIterator<Item = BodyEntry>>(it: I) -> Bodies {
-        let m: BTreeMap<(Unit, Option<CopyOf>), BodyMeta> = it.into_iter().collect();
-        Bodies(m.into_iter().collect())
-    }
-}
+pub type Bodies = BTreeMap<(Unit, BodyId), BodyMeta>;
 
 /// One body under a unit: what S carries of it (spec/sync-judgement.md §1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyMeta {
     pub parts: PartSet,
-    pub expires: Option<Time>,
     /// Fetch order (spec/wire.md §5).
     pub order: u64,
     /// A per-unit copy, not the shared blob.
@@ -312,7 +284,7 @@ pub struct Strip {
     pub live: PartSet,
     /// Per part it strips as covered, the held valid snapshots reaching it (`crate::per_unit::bodies::reachers`):
     /// one of each shown there, so a reader learning the rest from there counts it covered.
-    pub covers: Vec<BTreeSet<CommitId>>,
+    pub covers: Vec<BTreeSet<BodyId>>,
     /// The latest `Dropped::peer_delete_from` of those parts: deleted there no earlier.
     pub from: u64,
 }
@@ -343,7 +315,7 @@ pub struct ReadFacts {
     pub role: bool,
     /// Snapshots of its aspects stamped later than it that this node does not hold, each with
     /// whether it was judged invalid (spec/sync-judgement.md §3 established uncovered).
-    pub later_unheld: Vec<(CommitId, bool)>,
+    pub later_unheld: Vec<(BodyId, bool)>,
     /// It counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
     pub missing: bool,
     /// It counts so and is asked for by ID: its commit's ask has not ended (`waits::missing`).

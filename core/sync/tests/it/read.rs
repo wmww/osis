@@ -72,14 +72,14 @@ fn creds(e: u64, writer: bool) -> Arc<ReadCredentials> {
 }
 
 fn meta() -> BodyMeta {
-    BodyMeta { parts: [0].into(), expires: None, order: 1, copy: false, certificate: false, header_only: false, mints: BTreeSet::new() }
+    BodyMeta { parts: [0].into(), order: 1, copy: false, certificate: false, header_only: false, mints: BTreeSet::new() }
 }
 
 /// A body's facts and its carriers (`Ground::facts`, `Ground::carriers`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Fx {
     facts: ReadFacts,
-    carriers: Vec<BTreeSet<CommitId>>,
+    carriers: Vec<BTreeSet<BodyId>>,
 }
 
 impl std::ops::Deref for Fx {
@@ -114,7 +114,7 @@ fn uncovered() -> Fx {
 fn covered(by: CommitId) -> Fx {
     let mut f = uncovered();
     f.body.covered = Some(true);
-    f.carriers = vec![[by].into()];
+    f.carriers = vec![[BodyId::unit(by, None)].into()];
     f
 }
 
@@ -341,7 +341,7 @@ impl Ground for Fake {
         Ok(self.bodies.contains_key(c).then(|| self.forgettable.contains_key(c)))
     }
     fn known_under(&mut self, c: &CommitId, _at: &BTreeSet<Unit>) -> Result<BTreeSet<(Unit, BodyId)>> {
-        Ok(self.known.get(c).into_iter().flatten().map(|s| (*s, BodyId::unit(*c))).collect())
+        Ok(self.known.get(c).into_iter().flatten().map(|s| (*s, BodyId::unit(*c, None))).collect())
     }
     fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
         for c in cs {
@@ -369,11 +369,11 @@ impl Ground for Fake {
         Ok(())
     }
     fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>> {
-        Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::unit(c))).collect())
+        Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::unit(c, None))).collect())
     }
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<osis_engine::sync::UnitBodies>> {
         let _ = self.bodies_read.get(c);
-        Ok(Arc::new(self.bodies.get(c).and_then(|m| m.get(s)).map(|m| BTreeMap::from([(None, m.clone())])).unwrap_or_default().into()))
+        Ok(Arc::new(self.bodies.get(c).and_then(|m| m.get(s)).map(|m| BTreeMap::from([(BodyId::unit(*c, None), m.clone())])).unwrap_or_default().into()))
     }
     fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.keys().copied()).collect()))
@@ -388,7 +388,7 @@ impl Ground for Fake {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).cloned().unwrap_or_else(uncovered).facts)
     }
-    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<BodyId>>> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).map(|f| f.carriers.clone()).unwrap_or_default())
     }
@@ -507,7 +507,7 @@ impl Ground for Fake {
         Ok(self.seen.get(&(*at, *s, *c)).cloned().unwrap_or_default())
     }
     fn seen_added(&mut self) -> Result<Vec<(Source, Unit, BodyId)>> {
-        Ok(std::mem::take(&mut self.seen_feed).into_iter().map(|(at, s, c)| (at, s, BodyId::unit(c))).collect())
+        Ok(std::mem::take(&mut self.seen_feed).into_iter().map(|(at, s, c)| (at, s, BodyId::unit(c, None))).collect())
     }
     fn present_anywhere(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         let c = &c.commit;
@@ -531,7 +531,7 @@ impl Ground for Fake {
         b[..4].copy_from_slice(&self.next.to_be_bytes());
         b[4] = c.0[0];
         let blob = BlobId(b);
-        let mut v = self.own(s, &osis_engine::sync::BodyId::unit(*c))?;
+        let mut v = self.own(s, &osis_engine::sync::BodyId::unit(*c, None))?;
         let stamp = self.head_stamp(s);
         v.push(Entry { blob, wrap: [0; osis_crypto::WRAP_LEN], stamp, deposited: stamp.is_none(), own: true, role: false, class: Class::Durable, expires: None });
         self.own.insert((*s, *c), v);
@@ -540,9 +540,9 @@ impl Ground for Fake {
     }
     fn drop_own(&mut self, s: &Unit, b: &BlobId, c: &BodyId) -> Result<()> {
         let c = &c.commit;
-        let v: Vec<Entry> = self.own(s, &osis_engine::sync::BodyId::unit(*c))?.into_iter().filter(|e| e.blob != *b).collect();
+        let v: Vec<Entry> = self.own(s, &osis_engine::sync::BodyId::unit(*c, None))?.into_iter().filter(|e| e.blob != *b).collect();
         self.own.insert((*s, *c), v);
-        let mut t = self.own_tombstones(s, &osis_engine::sync::BodyId::unit(*c))?;
+        let mut t = self.own_tombstones(s, &osis_engine::sync::BodyId::unit(*c, None))?;
         t.push(*b);
         self.tombs.insert((*s, *c), t);
         Ok(())
@@ -562,9 +562,9 @@ impl Ground for Fake {
         self.sent.push(Sent::Fetch(conn, *b));
         Ok(())
     }
-    fn want(&mut self, conn: ConnId, s: &Unit, c: &CommitId) -> Result<()> {
+    fn want(&mut self, conn: ConnId, s: &Unit, c: &BodyId) -> Result<()> {
         let _ = s;
-        self.sent.push(Sent::Want(conn, *c));
+        self.sent.push(Sent::Want(conn, c.commit));
         Ok(())
     }
     /// By the head's write key.
@@ -804,7 +804,7 @@ impl W {
     }
 
     fn own_blobs(&mut self, s: Unit, c: CommitId) -> Vec<BlobId> {
-        self.g.own(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().into_iter().map(|e| e.blob).collect()
+        self.g.own(&s, &osis_engine::sync::BodyId::unit(c, None)).unwrap().into_iter().map(|e| e.blob).collect()
     }
 
     /// Deletes sent so far, K's taken included.
@@ -828,7 +828,7 @@ impl W {
 fn must_hold_is_logged_once_and_pulled() {
     let mut w = W::new();
     w.hold(cid(1), &[S], uncovered());
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
     w.exchange();
     w.exchange();
     assert_eq!(w.logs(S, cid(1)), 1);
@@ -864,18 +864,18 @@ fn verdicts_follow_the_facts() {
     let mut f = uncovered();
     f.body.covered = None;
     w.hold(cid(1), &[S], f);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Unjudged));
     assert_eq!(w.logs(S, cid(1)), 0);
     w.judge(S, cid(1), covered(cid(9)));
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
     let mut f = uncovered();
     f.purged = true;
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::MustNot(Why::Purged)));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::MustNot(Why::Purged)));
     let mut f = uncovered();
     f.body.required = false;
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::MustNot(Why::OutsideRequired)));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::MustNot(Why::OutsideRequired)));
 }
 
 // spec/sync-judgement.md §3 (Per blob; the rewrite): an own
@@ -890,7 +890,7 @@ fn entry_holding_a_purged_part_leaves() {
     assert_eq!(old.len(), 1);
     w.g.gone.insert(old[0], Strip { live: Default::default(), covers: Vec::new(), from: 0 });
     w.settle();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must), "the body S needs now stays must-hold");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must), "the body S needs now stays must-hold");
     let now = w.own_blobs(S, cid(1));
     assert!(!now.contains(&old[0]), "the entry holding the purged part left");
     assert_eq!(now.len(), 1, "the rest of the body logged again");
@@ -908,7 +908,7 @@ fn a_strip_deletes_at_k_once_k_carries_the_rest() {
     let (b, carrier, other, cover) = (BlobId([31; 32]), BlobId([32; 32]), BlobId([33; 32]), BlobId([34; 32]));
     w.g.blobs.insert(b, Some(BlobInfo { parts: [0, 1].into(), sealed: Default::default(), copy: false }));
     w.g.blobs.insert(other, Some(BlobInfo { parts: [2].into(), sealed: Default::default(), copy: false }));
-    w.g.gone.insert(b, Strip { live: [0].into(), covers: vec![[cid(9)].into()], from: 5_000 });
+    w.g.gone.insert(b, Strip { live: [0].into(), covers: vec![[BodyId::unit(cid(9), None)].into()], from: 5_000 });
     let k = |w: &mut W, at: &[(BlobId, CommitId)]| {
         w.g.k.held = at.iter().map(|(x, c)| ((S, *x), *c)).collect();
         w.stream();
@@ -1434,17 +1434,17 @@ fn later_unheld_snapshot_blocks_uncovered() {
     w.g.k.held.insert((S, BlobId([5; 32])), cid(5));
     w.stream();
     let mut f = uncovered();
-    f.later_unheld = vec![(cid(5), false)];
+    f.later_unheld = vec![(BodyId::unit(cid(5), None), false)];
     w.judge(S, cid(1), f.clone());
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
     for _ in 0..3 {
         w.k_delete(cid(1));
         w.exchange();
     }
     assert_eq!(w.logs(S, cid(1)), 1);
-    f.later_unheld = vec![(cid(5), true)];
+    f.later_unheld = vec![(BodyId::unit(cid(5), None), true)];
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
 }
 
 // spec/sync-judgement.md §4 (Fetched again: the node's own tombstones of the body's entries end) (eph-reverts-seeds): a part
@@ -1782,7 +1782,7 @@ fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none() {
     let mut f = Fx { facts: ReadFacts { purged: true, ..uncovered().facts }, carriers: Vec::new() };
     w.judge(S, cid(1), f.clone());
     w.g.place = 7;
-    f.later_unheld = vec![(cid(9), true)];
+    f.later_unheld = vec![(BodyId::unit(cid(9), None), true)];
     w.judge(S, cid(1), f);
     w.pass(6);
     assert_eq!(w.deletes(), 1, "deleted past a pass begun after its verdict last turned");
@@ -1863,7 +1863,7 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
     let mut f = uncovered();
     f.body.covered = None;
     w.judge(S, cid(1), f);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Unjudged));
     w.k_delete(cid(1));
     w.exchange();
     assert_eq!(w.logs(S, cid(1)), 1, "unjudged calls for nothing");
@@ -1992,18 +1992,18 @@ fn an_unloggable_certificate_is_kept_not_covered_and_dropped() {
     w.hold(cid(1), &[S], f);
     w.exchange();
     w.exchange();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
     assert_eq!(w.own_blobs(S, cid(1)).len(), 1);
     assert_eq!(w.deletes(), 0);
     w.g.unloggable.insert((S, cid(1)), ());
     w.exchange();
     w.exchange();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
     assert_eq!(w.own_blobs(S, cid(1)).len(), 1, "an unloggable certificate left the own log");
     assert_eq!(w.deletes(), 0, "an unloggable certificate was deleted at K");
     w.g.unloggable.remove(&(S, cid(1)));
     w.exchange();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
     assert_eq!(w.logs(S, cid(1)), 1, "logged and dropped in a loop");
 }
 
@@ -2034,7 +2034,7 @@ fn a_role_commit_giving_nothing_leaves_only_its_own_entries() {
     assert_eq!(own.len(), 1, "logged while it gives");
     w.judge(S, cid(1), idle.clone());
     w.exchange();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
     assert_eq!(w.g.unlogged, vec![(S, own[0])], "its own entry left with no tombstone");
     assert_eq!(w.deletes(), 0, "never deleted at a peer");
     let mut w = W::new();
@@ -2042,7 +2042,7 @@ fn a_role_commit_giving_nothing_leaves_only_its_own_entries() {
     w.g.facts.insert((S, cid(2)), idle);
     w.pulled(cid(2), &[S], 42, 1);
     w.pass(2);
-    assert_eq!(w.read.verdict(&S, &cid(2)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(2), None)), Some(Verdict::May));
     assert!(w.g.unlogged.is_empty(), "a peer's entry stays");
 }
 
@@ -2106,13 +2106,13 @@ fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
     w.g.unloggable.insert((S, cid(1)), ());
     w.hold(cid(1), &[S], uncovered());
     w.settle();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
     assert_eq!(w.logs(S, cid(1)), 0);
     assert!(w.g.sent.is_empty(), "{:?}", w.g.sent);
     w.g.unloggable.remove(&(S, cid(1)));
     w.settle();
     w.settle();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
     assert_eq!(w.logs(S, cid(1)), 1);
     let b = w.own_blobs(S, cid(1))[0];
     assert_eq!(w.g.sent, vec![Sent::Deposit(KC, b)]);
@@ -2209,7 +2209,7 @@ fn nothing_judged_outside_an_unsettled_closure_or_an_unread_unit() {
     w.g.unsettled.insert(S, ());
     w.g.bodies.insert(cid(1), Arc::new(BTreeMap::new()));
     w.settle();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Unjudged));
     w.exchange();
     assert_eq!(w.deletes(), 0);
     w.g.unsettled.remove(&S);
@@ -2679,7 +2679,7 @@ fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
 const T: Tid = Tid::from_bytes([7; 15]);
 
 fn minting(c: u8, live: bool, goes: Goes) -> Minting {
-    Minting { commit: cid(c), order: Order { live, goes } }
+    Minting { commit: cid(c), ends: None, order: Order { live, goes } }
 }
 
 /// A peer's entry `b` in the own store (pulled from a reader).
@@ -2713,14 +2713,14 @@ fn a_tie_held_keeps_the_witness_unlogged() {
     let mut w = W::new();
     w.g.own.insert((S, cid(2)), vec![peer_entry(12)]);
     w.mintings(&[minting(1, true, Goes::Never), minting(2, true, Goes::Never)]);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
-    assert_eq!(w.read.verdict(&S, &cid(2)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::May));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(2), None)), Some(Verdict::May));
     w.exchange();
     assert_eq!(w.logs(S, cid(1)), 0, "a tie held: the witness is not logged");
     assert_eq!(w.own_blobs(S, cid(2)), vec![BlobId([12; 32])], "the tie is kept");
     w.g.own.insert((S, cid(2)), Vec::new());
     w.settle();
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
     assert_eq!(w.logs(S, cid(1)), 1, "no tie held: the witness is logged");
 }
 
@@ -2731,10 +2731,10 @@ fn a_tie_held_keeps_the_witness_unlogged() {
 fn a_destroyed_things_witness_that_went_is_logged_again() {
     let mut w = W::new();
     w.mintings(&[minting(1, false, Goes::At(50, None))]);
-    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(cid(1), None)), Some(Verdict::Must));
     assert_eq!(w.logs(S, cid(1)), 1);
     let b = w.own_blobs(S, cid(1))[0];
-    w.g.drop_own(&S, &b, &osis_engine::sync::BodyId::unit(cid(1))).unwrap();
+    w.g.drop_own(&S, &b, &osis_engine::sync::BodyId::unit(cid(1), None)).unwrap();
     w.settle();
     assert_eq!(w.logs(S, cid(1)), 2, "logged again");
 }
@@ -2831,15 +2831,15 @@ fn a_pulled_entry_outside_the_required_set_leaves_after_a_pass() {
     w.g.done.insert(S, 0);
     let c = cid(40);
     w.pulled(c, &[S2], 40, 5);
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Unjudged), "no pass since it came");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged), "no pass since it came");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass of S begun after place 5 is wanted");
-    assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c)).unwrap().len(), 1, "kept while it waits");
+    assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().len(), 1, "kept while it waits");
     w.pass(5);
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Unjudged), "a pass begun at its place counts not");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged), "a pass begun at its place counts not");
     w.pass(6);
-    assert_eq!(w.read.verdict(&S, &c), None, "judged outside, dropped, no longer followed");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), None, "judged outside, dropped, no longer followed");
     assert_eq!(w.g.unlogged, vec![(S, BlobId([40; 32]))], "dropped with no tombstone");
-    assert!(w.g.own_tombstones(&S, &osis_engine::sync::BodyId::unit(c)).unwrap().is_empty());
+    assert!(w.g.own_tombstones(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().is_empty());
     assert!(w.read.passes_wanted().is_empty(), "no pass wanted any more");
 }
 
@@ -2860,11 +2860,11 @@ fn an_outside_body_held_nowhere_here_waits_no_pass_but_at_a_store() {
     let shown = Seen { present: [BlobId([42; 32])].into(), deleted: BTreeSet::new() };
     w.g.put_seen((Source::Conn(RC), S, c), shown.clone());
     w.settle();
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::MustNot(Why::OutsideRequired)), "held nowhere here: no wait");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::MustNot(Why::OutsideRequired)), "held nowhere here: no wait");
     assert!(w.read.passes_wanted().is_empty());
     w.g.put_seen((K, S, c), shown);
     w.settle();
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Unjudged), "a store shows it: a delete there waits");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged), "a store shows it: a delete there waits");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&9));
 }
 
@@ -2878,7 +2878,7 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
     w.g.unsettled.insert(S, ());
     let c = cid(41);
     w.pulled(c, &[S2], 41, 3);
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Unjudged));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Unjudged));
     assert!(w.read.passes_wanted().is_empty(), "nothing to wait for while it cannot judge");
     w.g.unsettled.remove(&S);
     w.settle();
@@ -2888,9 +2888,9 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
     w.g.bodies.insert(c, Arc::new([(S, meta()), (S2, meta())].into()));
     w.settle();
     w.pass(8);
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
     assert!(w.g.unlogged.is_empty(), "never dropped");
-    assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c)).unwrap().len(), 1);
+    assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().len(), 1);
 }
 
 // spec/sync-judgement.md §4 (Own store: another's body is logged once a complete pass of S begun
@@ -2910,7 +2910,7 @@ fn a_body_read_again_unchanged_holds_back_no_log() {
     f.own = false;
     w.g.place = 5;
     w.hold(c, &[S], f);
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
     assert_eq!(w.logs(S, c), 0, "held back until a pass begun after place 5");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass after place 5 wanted");
     // the bodies read again, the same: something they read was written
@@ -2982,11 +2982,11 @@ fn an_entry_judged_outside_then_listed_is_held_again() {
     let c = cid(42);
     w.pulled(c, &[S2], 42, 2);
     w.pass(3);
-    assert!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c)).unwrap().is_empty(), "dropped as outside");
+    assert!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c, None)).unwrap().is_empty(), "dropped as outside");
     w.g.place = 4;
     w.g.bodies.insert(c, Arc::new([(S, meta()), (S2, meta())].into()));
     w.settle();
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
     assert!(w.g.logged.iter().any(|(s, x, _)| *s == S && *x == c), "logged again under S");
 }
 
@@ -3031,7 +3031,7 @@ fn a_move_of_another_units_body_leaves_the_wait() {
     w.g.bodies.insert(c, Arc::new([(S2, m)].into()));
     w.settle();
     w.pass(4);
-    assert_eq!(w.read.verdict(&S, &c), None, "the pass begun before S2's move ends S's wait");
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), None, "the pass begun before S2's move ends S's wait");
     assert_eq!(w.g.unlogged.len(), 1);
 }
 
@@ -3132,7 +3132,7 @@ fn a_copy_holding_no_named_delta_leaves_for_a_header_copy() {
     w.g.place = 5;
     w.g.bodies.insert(c, Arc::new([(S, BodyMeta { parts: BTreeSet::new(), header_only: true, ..cert })].into()));
     w.exchange();
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Must));
+    assert_eq!(w.read.verdict(&S, &BodyId::unit(c, None)), Some(Verdict::Must));
     assert_eq!(w.logs(S, c), 1, "the copy stands while no pass ended");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&5));
     assert_eq!(w.deletes(), 0);

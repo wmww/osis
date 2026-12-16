@@ -64,6 +64,7 @@ fn rejections() {
     let top = u64::from(crate::limits::TOP_BIT);
     let unit = Value::Bytes(vec![0; 33]);
     let group = |u: u8, id: u8| list(&[Value::Bytes([vec![0], vec![u; 32]].concat()), list(&[Value::Bytes(vec![id; 32])])]);
+    let asks = |u: u8| list(&[Value::Bytes([vec![0], vec![u; 32]].concat()), list(&[list(&[bytes(32), list(&[int(5)])])])]);
     let deep = (0..70).fold(int(0), |v, _| list(&[v]));
     let (full, refused, at) = (list(&[int(2), yes.clone()]), |code| list(&[int(4), bytes(32), int(code)]), list(&[list(&[bytes(16), int(1)])]));
     let gone = list(&[list(&[unit.clone(), int(255)])]);
@@ -87,7 +88,7 @@ fn rejections() {
         ("fetch", &[3], none.clone(), Error::Malformed("fetch ids")),
         ("fetch", &[3, 0, 1], none.clone(), Error::Malformed("fetch ids")),
         ("fetch", &[3], list(&[group(1, 7), group(2, 7)]), Error::Malformed("fetch: a blob ID twice")),
-        ("want", &[3], list(&[group(1, 7), group(1, 7)]), Error::Malformed("want: a commit ID twice under one unit")),
+        ("want", &[3], list(&[asks(1), asks(1)]), Error::Malformed("want: a body twice under one unit")),
         ("fetch reply", &[2, 0, 1], list(&[list(&[bytes(10), bytes(56), none.clone()])]), Error::Malformed("item entry")),
         ("auth of a client's thing", &[2], list(&[bytes(31)]), Error::Malformed("client secret")),
         ("call", &[4], list(std::slice::from_ref(&deep)), Error::Malformed("value too deep")),
@@ -258,12 +259,12 @@ fn list_caps() {
     assert!(at.len() <= MAX_MESSAGE, "fetch: {} bytes at its cap", at.len());
     assert!(Msg::decode(&at).is_ok(), "fetch at its cap");
     assert_eq!(rejected(fetch(MAX_FETCH_IDS + 1).to_value()).code(), Code::MALFORMED, "fetch past its cap");
-    // a Want's cap counts its commit IDs in all, across its units
+    // a Want's cap counts its bodies in all, across its units
     let want = |n: usize| {
         let c = |i: usize| {
             let mut b = [0u8; 32];
             b[..8].copy_from_slice(&(i as u64).to_be_bytes());
-            osis_base::CommitId(b)
+            WantId { commit: osis_base::CommitId(b), ends: Some(i as u64) }
         };
         Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![({ let mut n = [0x0a; 33]; n[0] = 0; osis_blob::UnitName(n) }, (0..n / 2).map(c).collect()), ({ let mut n = [0x0b; 33]; n[0] = 0; osis_blob::UnitName(n) }, (n / 2..n).map(c).collect())] }
     };

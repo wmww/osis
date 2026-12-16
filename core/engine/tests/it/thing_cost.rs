@@ -287,7 +287,7 @@ fn public_referenced(n: usize) -> (usize, usize) {
     let mut m = Mutation::new();
     m.set(p, &REG, &s("hello")).unwrap();
     let v = e.commit(m).unwrap().unwrap();
-    let entries = e.sync_bodies(&v).unwrap().keys().filter(|(_, on)| on.is_none()).count();
+    let entries = e.sync_bodies(&v).unwrap().keys().filter(|(_, id)| id.on.is_none()).count();
     let bytes = e.package(&v).unwrap().map_or(0, |pk| pk.bytes.len() + pk.blobs.iter().map(|b| b.1.len()).sum::<usize>());
     (entries, bytes)
 }

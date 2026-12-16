@@ -472,7 +472,7 @@ impl Engine {
             let emptied = crate::retention::emptied();
             for p in blob.parts.iter().filter(|p| p.delta != emptied) {
                 let Some(a) = blob.header.aspects.get(p.ai) else { continue };
-                if blob.header.expires.is_some_and(|t| t <= now.0) {
+                if a.expires.is_some_and(|t| t <= now.0) {
                     return Ok(Some(format!("part {} on {:?} {} past its expiry", p.ai, a.tid, a.ak.as_str())));
                 }
                 if tx.core.dedup(&a.tid).is_some() && crate::retention::known_purged(&mut crate::engine::judge::Judge::of(tx), &blob.header, &c, p.ai)? {
@@ -938,7 +938,7 @@ mod tests {
         }
         let id = e.commit(m).unwrap().unwrap();
         // the commit blob as units carry it: its key planted, no wrap or read secret on the device
-        let body = e.body(&id).unwrap().unwrap();
+        let body = e.bodies(&id).unwrap().remove(0);
         let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(0)).unwrap().unwrap();
         let env = osis_commit::Envelope::decode(&osis_blob::open(&sealed.blob, &sealed.key).unwrap().1).unwrap();
         let bk = sealed.key;
@@ -975,7 +975,7 @@ mod tests {
         let t = e.new_thing(&mut m, me);
         m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Str("RESEALED".into())).unwrap();
         let id = e.commit(m).unwrap().unwrap();
-        let body = e.body(&id).unwrap().unwrap();
+        let body = e.bodies(&id).unwrap().remove(0);
         let reads = e.opening_secrets_of(&t);
         let mut seal = |seed| {
             let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(seed)).unwrap().unwrap();

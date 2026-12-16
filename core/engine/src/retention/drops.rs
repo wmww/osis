@@ -34,11 +34,11 @@ pub(crate) fn table(subjects: &crate::engine::maps::JSet<Part>) -> Table {
 
 /// Whether part `ai` of `m` is a subject of the table (`Subjects::parts`): dropped, or judged
 /// invalid (held or missing, it may come to drop as invalid), or bounded by a time no setting
-/// moves (its commit expires, or carries a purge request whose floor keeps it: a fire to the
+/// moves (it expires, or its commit carries a purge request whose floor keeps it: a fire to the
 /// floor, a value part listed to it, `listing::Ends`), each read from the header alone. A fire
 /// with no floor goes as its aspect's history cursor passes it (`leaving`).
 pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
-    m.is_dropped(ai) || !m.valid_at(ai) || m.header.expires.is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
+    m.is_dropped(ai) || !m.valid_at(ai) || m.header.ends(ai).is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
 }
 
 /// The drop verdict of part `k` (the module doc): a dropped part stays dropped for its reason
@@ -73,7 +73,7 @@ fn floor_due(st: &State, h: &Header, ai: usize) -> bool {
 /// own) until it drops whole, a missing part (never received) until it drops. Its act
 /// (`bounded`) makes each so, so the verdict turns `None` (or stays dropped as expired) after it.
 fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
-    m.header.expires.is_some_and(|t| st.time.reached(t)) && (m.missing(ai) || m.holds(ai) && (super::writes_of(&m.header, c, ai).is_empty() || !is_gone(st, c, ai)))
+    m.header.ends(ai).is_some_and(|t| st.time.reached(t)) && (m.missing(ai) || m.holds(ai) && (super::writes_of(&m.header, c, ai).is_empty() || !is_gone(st, c, ai)))
 }
 
 /// Whether dropped part `ai` of `m` (commit `c`, dropped as `d`) stays dropped for its own reason,
@@ -112,7 +112,7 @@ fn other_stands(st: &State, c: &CommitId, m: &Meta, ai: usize, why: DropFor) -> 
     let Some(a) = m.header.aspects.get(ai) else { return false };
     match why {
         DropFor::Invalid => super::drops_invalid(st, c, m, ai),
-        DropFor::Other => m.header.expires.is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded(m, ai),
+        DropFor::Other => m.header.ends(ai).is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded(m, ai),
         DropFor::Destroyed => st.destroyed(&a.tid) && destroy::destruction_drops(destroy::Destruction::of(st, &a.tid).as_ref(), a.ak.as_str(), &m.header),
         DropFor::Cover => false,
     }

@@ -109,7 +109,7 @@ impl Rows for MemRows {
 }
 
 /// A body of the aspect: its commit, the commit's `ts`, whether it is a snapshot, and when it
-/// ends (its commit's expiry, wall ms; `None`: lasting).
+/// ends (its delta's expiry, wall ms; `None`: lasting).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Body {
     pub c: CommitId,

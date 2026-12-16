@@ -127,12 +127,6 @@ fn purge_drops_snapshots() {
     lp.peers[0].commit(m).unwrap();
     assert!(!lp.peers[0].engine.body_not_dropped(&secret, &t, &ak("t:reg.0")));
     assert!(!lp.peers[0].engine.body_not_dropped(&snap, &t, &ak("t:reg.0")));
-    // a purge may carry expires, reaching only deltas expiring no later (spec/history.md §8): a
-    // writer refuses one naming a delta beyond it
-    let mut m = Mutation::new();
-    m.set(t, &BRIEF, &s("x")).unwrap();
-    m.purge_commit(secret, t, ak("t:reg.0"));
-    assert!(matches!(lp.peers[0].commit(m), Err(osis_engine::Error::Clash(_))));
 }
 
 // spec/history.md §8: a purge drops every snapshot body carrying the purged values whatever the

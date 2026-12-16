@@ -217,7 +217,6 @@ fn waiting_on_w(expiring: bool, aside: bool) -> (LocalPeer, Tid, Tid, CommitId, 
     }
     let exp = lp.peers[0].engine.wall().0 + 3_600_000;
     if expiring {
-        // one expiry per commit (spec/history.md §9)
         for (t, k) in parts {
             m.expires(t, k, osis_base::Time(exp)).unwrap();
         }

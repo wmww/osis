@@ -351,7 +351,7 @@ impl Ground for Live<'_, '_> {
     fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
         self.cx.engine.read_facts(s, c).local()
     }
-    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<BodyId>>> {
         self.cx.engine.carriers(s, c).local()
     }
     fn unfollow_facts(&mut self, s: &Unit, c: &BodyId) {
@@ -456,7 +456,7 @@ impl Ground for Live<'_, '_> {
         if c.on.is_some() {
             return Ok(crate::deposits::Promotion::No);
         }
-        crate::deposits::promotion(self.cx.engine, self.cx.store, s, &c.commit, b)
+        crate::deposits::promotion(self.cx.engine, self.cx.store, s, c, b)
     }
     fn restamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let Some(e) = self.cx.store.entry(s, b)? else { return Ok(()) };
@@ -635,7 +635,7 @@ impl Ground for Live<'_, '_> {
         self.fetches.push((conn, *s, Ask::Entry(*b)));
         Ok(())
     }
-    fn want(&mut self, conn: ConnId, s: &Unit, c: &CommitId) -> Result<()> {
+    fn want(&mut self, conn: ConnId, s: &Unit, c: &BodyId) -> Result<()> {
         self.fetches.push((conn, *s, Ask::Body(*c)));
         Ok(())
     }
@@ -904,10 +904,11 @@ impl Ground for Live<'_, '_> {
     }
 }
 
-/// The key of body `c`'s stand rows (`Store::stand`): its commit ID, and a certificate copy's
-/// thing and excerpt after it.
+/// The key of body `c`'s stand rows (`Store::stand`): its commit ID, when its deltas end (0: never),
+/// and a certificate copy's thing and excerpt after them.
 fn stand_key(c: &BodyId) -> Vec<u8> {
     let mut k = c.commit.0.to_vec();
+    k.extend(c.ends.map_or(0, |t| t.0).to_be_bytes());
     if let Some(x) = &c.on {
         k.extend(x.thing.as_bytes());
         k.push(u8::from(x.walk));

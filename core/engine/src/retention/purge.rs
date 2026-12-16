@@ -28,7 +28,7 @@ fn stamped_before(at: Ts, ak: &Ak, ts: Ts) -> bool {
 }
 
 /// What a request judges a delta by (spec/history.md §8 Purge): its thing and aspect, its stamp
-/// (`ts` and own source), its purge author and purge-by, its expiry, and whether it has writes of
+/// (`ts` and own source), its purge author and purge-by, and whether it has writes of
 /// its own. From the header where held (`of`), else for the copies held snapshots carry of a
 /// commit this node does not hold, from their `Facts` (`rejudge_carried`).
 #[derive(Clone, Debug)]
@@ -39,14 +39,13 @@ pub(crate) struct Target {
     pub src: osis_crdt::Source,
     /// Who may purge it.
     pub fact: osis_crdt::Fact,
-    pub expires: Option<u64>,
     pub own_writes: bool,
 }
 
 impl Target {
     /// Delta `a` of commit `c` (header `h`).
     pub(crate) fn of(h: &Header, a: &AspectEntry, c: &CommitId) -> Target {
-        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author, *c), fact: super::snapshot::header_fact(h.purge_author(), a), expires: h.expires, own_writes: h.kind.has_own_writes() }
+        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author, *c), fact: super::snapshot::header_fact(h.purge_author(), a), own_writes: h.kind.has_own_writes() }
     }
 }
 
@@ -60,13 +59,10 @@ fn reaches(item: &PurgeItem, t: &Target) -> bool {
 
 /// Whether a request with header `p` names delta `t`: a delta with writes of its own (a
 /// snapshot has none, so no request names it: it is never purged, its copies of purged writes go
-/// as any carrying body's), an item on its aspect reaches it, it is stamped before the request,
-/// and a purge request that expires reaches only deltas expiring no later than it
-/// (spec/history.md §9); a release, which expires, drops every minting (spec/history.md §11 Destruction).
+/// as any carrying body's), an item on its aspect reaches it, and it is stamped before the request.
 fn names_t(p: &Header, t: &Target) -> bool {
     t.own_writes
         && stamped_before(p.ts, &t.ak, t.ts)
-        && (p.expires.is_none_or(|e| t.expires.is_some_and(|x| x <= e)))
         && p.purge.iter().any(|i| i.tid() == &t.tid && i.ak() == &t.ak && reaches(i, t))
 }
 
@@ -214,22 +210,6 @@ fn right_holds(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &
 /// request naming a delta that arrives later is honored then.
 pub(crate) fn check_request(core: &Core, p: &Header, pc: &CommitId) -> Result<()> {
     for item in p.purge.iter() {
-        // a purge that expires reaches only deltas expiring no later: one naming a held delta
-        // beyond it is refused, never written to drop less than it says (no request names a
-        // snapshot, `names`)
-        if let Some(e) = p.expires {
-            for c in named_by(core, item, p.ts) {
-                let Some(m) = core.ix.commits.get(&c).filter(|m| m.header.kind.has_own_writes() && m.aspect(item.tid(), item.ak()).is_some()) else { continue };
-                let Some(a) = m.aspect(item.tid(), item.ak()).and_then(|ai| m.header.aspects.get(ai)) else { continue };
-                if stamped_before(p.ts, item.ak(), m.header.ts) && reaches(item, &Target::of(&m.header, a, &c)) && m.header.expires.is_none_or(|x| x > e) {
-                    return Err(Error::Clash(format!("a purge in a commit that expires reaches only commits expiring no later, and {c:?} on {} {} expires later or never. Write the purge as a commit of its own", item.tid(), item.ak())));
-                }
-            }
-            // a forgotten commit's name, as its header
-            if core.forgotten_on(item.tid(), item.ak()).iter().any(|t| stamped_before(p.ts, item.ak(), t.ts) && reaches(item, t) && t.expires.is_none_or(|x| x > e)) {
-                return Err(Error::Clash(format!("a purge in a commit that expires reaches only commits expiring no later, and a forgotten commit on {} {} expires later or never. Write the purge as a commit of its own", item.tid(), item.ak())));
-            }
-        }
         // the right once per fact, as `apply_request` judges it; `names` skips snapshots, so
         // whether one is held (a compaction, a purge's re-snapshot) never decides
         let mut rights: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
@@ -583,7 +563,7 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
         let Some(ai) = m.aspect(tid, ak) else { continue };
         let Some(a) = m.header.aspects.get(ai) else { continue };
         // past its expiry, or a signal's past its keep bound, it goes whatever the requests say
-        if m.header.expires.is_some_and(|t| t <= now) || super::past_signal_bound(core, &m.header, ai, now) {
+        if a.expires.is_some_and(|t| t <= now) || super::past_signal_bound(core, &m.header, ai, now) {
             continue;
         }
         // no request names a snapshot (`names`)
@@ -697,7 +677,7 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
         let stands = match named.is_empty() {
             false => named.iter().all(|t| requests.standing_t(core, t).is_some()),
             // a snapshot carries no value of a delta with an expiry (spec/crdt.md §8)
-            true => requests.standing_t(core, &Target { tid: *tid, ak: ak.clone(), ts, src: src.clone(), fact, expires: None, own_writes: true }).is_some(),
+            true => requests.standing_t(core, &Target { tid: *tid, ak: ak.clone(), ts, src: src.clone(), fact, own_writes: true }).is_some(),
         };
         if stands {
             want.push(Owned::Dots { src, ctrs: ctrs.into_iter().collect() });

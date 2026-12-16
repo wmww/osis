@@ -1862,8 +1862,6 @@ fn a_destruction_that_falls_gives_access_through_it_back() {
     {
         let e = &mut lp.peers[1].engine;
         let mut m = Mutation::new();
-        let now = e.wall();
-        m.set(t, &ct::PURGE, &now).unwrap();
         m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
         e.commit(m).unwrap().unwrap();
     }
@@ -2990,7 +2988,7 @@ fn a_current_epochs_rotation_commit_outlasts_its_cover() {
     let e = &mut lp.peers[0].engine;
     let held = |e: &crate::Engine, ak: &str| e.core.ix.commits.get(&rot).is_some_and(|x| x.aspect(&m, &osis_base::Ak::new(ak).unwrap()).is_some_and(|ai| x.holds(ai)));
     assert!(held(e, "keys.0") && held(e, "secrets.0"), "m0 keeps both parts of kR's rotation");
-    let f = e.body_facts(&crate::sync::Unit::thing(m), &crate::sync::BodyId { commit: rot, on: None }).unwrap();
+    let f = e.body_facts(&crate::sync::Unit::thing(m), &crate::sync::BodyId { commit: rot, ends: None, on: None }).unwrap();
     assert!(f.required && f.kept, "kR's rotation is must-hold under M's unit: {f:?}");
     lp.sync(0, 1).unwrap();
     assert!(lp.peers[1].engine.epochs(&m).unwrap().read.is_established(&kr), "W takes kR in");

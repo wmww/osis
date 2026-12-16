@@ -224,14 +224,12 @@ impl Engine {
         let parts: Vec<String> = v.aspects.iter().enumerate().map(|(ai, a)| {
             let valid = if m.valid_at(ai) { "" } else { " invalid" };
             let hold = m.hold(ai).map_or("no hold".to_owned(), |h| format!("{h:?}"));
-            format!("{} {}{valid} {hold}", label(core, &a.tid), a.ak)
+            let ends = m.header.ends(ai).map_or(String::new(), |x| format!(" expires {x}"));
+            format!("{} {}{valid} {hold}{ends}", label(core, &a.tid), a.ak)
         }).collect();
         let _ = write!(out, " on [{}]", parts.join(", "));
         if let Some(u) = &m.header.undoes {
             let _ = write!(out, ", undoes c:{}", short(u));
-        }
-        if let Some(x) = m.header.expires {
-            let _ = write!(out, ", expires {x}");
         }
         if v.memory {
             out.push_str(", a memory commit");

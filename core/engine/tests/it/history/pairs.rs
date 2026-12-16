@@ -13,6 +13,11 @@ type Feature = (&'static str, fn(&str) -> [Vec<Step>; 2]);
 
 const FEATURES: &[Feature] = &[
     ("expiry", |n| [vec![B.sets(&v("brief", n)).expiring(2 * HOUR)], vec![wait(3 * HOUR)]]),
+    // an ended delta covers a lasting write; of the other two one lasts and is purged, one ends later
+    ("deltas ending apart", |n| {
+        let mixed = B.sets(&v("soon", n)).expiring(2 * HOUR).with(B.adds(&v("late", n)).expiring(9 * HOUR)).with(B.puts("k", &v("never", n)));
+        [vec![C.sets(&v("under", n)), mixed], vec![A.purges(&v("never", n)), wait(3 * HOUR)]]
+    }),
     ("purge", |n| [vec![B.sets(&v("purged", n))], vec![A.purges(&v("purged", n))]]),
     ("purge on replace", |n| [vec![B.sets(&v("secret", n)).purged_on_replace()], vec![C.sets(&v("public", n))]]),
     ("snapshot", |n| [vec![B.sets(&v("compacted", n)).with(B.adds(&v("tag", n)))], vec![C.snapshots()]]),
@@ -63,7 +68,9 @@ fn meet_at(name: &str, n: &str, other: &str, steps: Vec<Step>) -> Vec<Step> {
             _ => vec![],
         };
         for p in parts.into_iter().filter(|p| p.aspect == REGISTER) {
-            *p = to(p.name.as_deref().unwrap()).only();
+            let What::Write(mut there) = to(p.name.as_deref().unwrap()).what else { unreachable!() };
+            let there = there.remove(0);
+            (p.aspect, p.op) = (there.aspect, there.op);
         }
         x
     };
@@ -118,6 +125,7 @@ macro_rules! rows {
 
 rows! {
     expiry: "expiry",
+    deltas_ending_apart: "deltas ending apart",
     purge: "purge",
     purge_on_replace: "purge on replace",
     snapshot: "snapshot",

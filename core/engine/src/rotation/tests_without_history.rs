@@ -904,7 +904,7 @@ fn each_cut_replaces_the_last_cuts_expiring_snapshots() {
     let delta = *edits_on(&lp, 0, g).iter().next().unwrap();
     let ending = |lp: &LocalPeer| -> Vec<osis_base::CommitId> {
         let e = &lp.peers[0].engine;
-        e.core.ix.by_aspect.get(&(g, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| e.header(c).is_some_and(|h| h.kind.is_compaction() && h.expires == Some(t))).collect()
+        e.core.ix.by_aspect.get(&(g, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| e.header(c).is_some_and(|h| h.kind.is_compaction() && h.ends(0) == Some(t))).collect()
     };
     for to in &tids[1..] {
         lp.advance(10);

@@ -238,7 +238,7 @@ fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
 
 /// Whether node 2's bodies are must-hold under S at node 0, and node 0 logs each.
 fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) -> bool {
-    let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, c) == Some(osis_sync::read::Verdict::Must)).collect();
+    let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, &osis_engine::sync::BodyId::unit(*c, None)) == Some(osis_sync::read::Verdict::Must)).collect();
     !must.is_empty() && must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some()))
 }
 

@@ -217,7 +217,7 @@ fn a_giving_commit_is_judged_at_the_newest_epoch() {
     let other = lp.peers[1].engine.lower(&d, &Lowering { holder: ps[3], new: None, retain: None }).unwrap().commits;
     let wrap = |lp: &mut LocalPeer, c: &CommitId| {
         let e = &mut lp.peers[0].engine;
-        let parts = e.body(c).unwrap().unwrap().parts;
+        let parts = e.bodies(c).unwrap().remove(0).parts;
         e.wrap_secret(&d, Some((c, &parts))).unwrap()
     };
     assert!(wrap(&mut lp, &r1[0]).is_some(), "its rotation covers what it knows");
@@ -2729,8 +2729,6 @@ fn leaving_adminless_lets_a_thing_go_adminless() {
     assert!(matches!(r, Err(osis_engine::Error::Permission { .. })), "nobody grants: {r:?}");
     let e = &mut lp.peers[1].engine;
     let mut m = Mutation::new();
-    let now = e.wall();
-    m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
     assert!(e.commit(m).is_err(), "nobody destroys it by request");
     assert!(!e.destroyed(&t));

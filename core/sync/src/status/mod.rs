@@ -54,7 +54,7 @@ use crate::types::{ConnId, Cx, Holding, Position, RecordId, Result, Scope, Sourc
 use crate::unread::Unread;
 use osis_base::memo::{Clock, Effects, Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Mono, Time};
-use osis_engine::sync::{Stranding, SyncSet};
+use osis_engine::sync::{BodyId, Stranding, SyncSet};
 use osis_proto::limits::PASS_WAIT_MS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -219,14 +219,16 @@ pub trait Ground: Net {
     fn own_has(&mut self, s: &Unit, c: &CommitId) -> bool;
     /// The self-removals whose secrets wait on being held elsewhere (engine).
     fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>>;
-    /// Read's verdict on `c`'s body under S.
-    fn verdict(&self, s: &Unit, c: &CommitId) -> Option<Verdict>;
-    /// The entries of S here holding a blob of `c` (the engine's `commit_blobs`, the store's
+    /// `c`'s sync unit bodies under S (engine): one per time its deltas end.
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>>;
+    /// Read's verdict on body `c` under S.
+    fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict>;
+    /// The entries of S here holding a blob of body `c` (the engine's `commit_blobs`, the store's
     /// entries: both stamped).
-    fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>>;
-    /// The blobs of `c` holding S's body (the engine's `holds_body`) that S holds no entry of
+    fn body_entries(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>>;
+    /// The other blobs holding body `c` (the engine's `holds_body`) that S holds no entry of
     /// here: another node's log of it, shown at a source.
-    fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>>;
+    fn other_bodies(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>>;
     /// Where this node's log first held entry `b` of S.
     fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>>;
     /// Whether a source was recorded holding entry `b` of S, durably.
@@ -316,7 +318,7 @@ struct Hearing {
 enum Held {
     #[default]
     No,
-    Yes(Option<BlobId>),
+    Yes(Vec<BlobId>),
 }
 
 /// A pass's state as its sources now stand.
@@ -847,14 +849,17 @@ impl Status {
                 held_at(g, &s, &c, srcs)
             });
             let Some((_, now)) = r? else { continue };
-            if let Held::Yes(Some(b)) = now {
-                g.set_elsewhere(&s, &b)?;
-                acted = true;
+            let no = now == Held::No;
+            if let Held::Yes(bs) = now {
+                for b in bs {
+                    g.set_elsewhere(&s, &b)?;
+                    acted = true;
+                }
             }
-            let changed = if now == Held::No { self.held_pairs.remove(&(s, c)) } else { self.held_pairs.insert((s, c)) };
+            let changed = if no { self.held_pairs.remove(&(s, c)) } else { self.held_pairs.insert((s, c)) };
             if changed {
                 let n = self.unheld.get(&s).copied().unwrap_or(0);
-                self.unheld.insert(s, if now == Held::No { n + 1 } else { n.saturating_sub(1) });
+                self.unheld.insert(s, if no { n + 1 } else { n.saturating_sub(1) });
                 moved.insert(c);
             }
         }
@@ -1152,7 +1157,8 @@ impl Status {
     }
 }
 
-/// Whether own commit `c`'s body under S is held at a source (§2): an entry recorded held, or one
+/// Whether each of own commit `c`'s bodies under S is held at a source (§2), with the entries to
+/// record as held: an entry recorded held, or one
 /// a source holds present (`known`), or a reader
 /// reported a position at or past where this node's log first held it (never an outdated member,
 /// served part of S alone); else nothing S must hold (by read's verdict). A source holding it is
@@ -1163,44 +1169,61 @@ impl Status {
 /// or leaving), each with where it stood as it left, for one that left since the last settle (its
 /// stream's word still counts: a report and the close that follows it come in one step).
 fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<Held> {
-    let must = match g.verdict(s, c) {
+    let mut sources = Some(sources);
+    let mut srcs = Vec::new();
+    let mut marks = Vec::new();
+    let mut bodies = g.bodies(s, c)?;
+    if bodies.is_empty() {
+        bodies.push(BodyId::unit(*c, None));
+    }
+    for id in bodies {
+        match body_held_at(g, s, &id, &mut sources, &mut srcs)? {
+            Held::No => return Ok(Held::No),
+            Held::Yes(b) => marks.extend(b),
+        }
+    }
+    Ok(Held::Yes(marks))
+}
+
+/// `held_at` of one body; `srcs`: what `sources` gave, once asked.
+fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option<impl FnOnce() -> Vec<(ConnId, Src, Option<LeftAt>)>>, srcs: &mut Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<Held> {
+    let c = &id.commit;
+    let must = match g.verdict(s, id) {
         Some(Verdict::Must) => true,
         Some(Verdict::May | Verdict::MustNot(_)) => false,
         Some(Verdict::Unjudged) | None => return Ok(Held::No),
     };
-    let mut sources = Some(sources);
-    let mut srcs = Vec::new();
-    for (b, own) in carriers(g, s, c)? {
+    for (b, own) in carriers(g, s, id)? {
         if own && g.elsewhere(s, &b)? {
-            return Ok(Held::Yes(None));
+            return Ok(Held::Yes(Vec::new()));
         }
         let first = if own { g.first_logged(s, &b)? } else { None };
         if let Some(f) = sources.take() {
-            srcs = f();
+            *srcs = f();
         }
-        for &(conn, src, left) in &srcs {
+        for &(conn, src, left) in srcs.iter() {
             // a peer that leaves by the same self-removal (another node holding S through the thing
             // that leaves) holds nothing for those who stay (roles-model leave, control `-any-source`)
             if !g.counts_for(c, src.node) {
                 continue;
             }
             if holds_entry(g, s, &b, first, conn, &src, left) {
-                return Ok(Held::Yes(own.then_some(b)));
+                return Ok(Held::Yes(own.then_some(b).into_iter().collect()));
             }
         }
     }
     // what no other node may hold waits on none: a thing unit's entries past its role entries
     // are held only by a node reading its thing
-    Ok(if must && g.others_hold(s, c) { Held::No } else { Held::Yes(None) })
+    Ok(if must && g.others_hold(s, c) { Held::No } else { Held::Yes(Vec::new()) })
 }
 
-/// The blobs that hold `c`'s parts S must hold in an entry (spec/sync-status.md §2), each with
+/// The blobs that hold body `c` in an entry (spec/sync-status.md §2), each with
 /// whether S holds an entry of it here: this node's entries of `c` under S, then every other
 /// blob of `c` holding S's body. A source holding the body in an entry this node does not keep
 /// (its own stamped log, where this node keeps its unstamped one) holds it elsewhere by what it
 /// shows (`known`) alone: no position of this node's log stands for that entry.
-fn carriers(g: &mut impl Ground, s: &Unit, c: &CommitId) -> Result<Vec<(BlobId, bool)>> {
-    let own = g.commit_entries(s, c)?.into_iter().map(|b| (b, true));
+fn carriers(g: &mut impl Ground, s: &Unit, c: &BodyId) -> Result<Vec<(BlobId, bool)>> {
+    let own = g.body_entries(s, c)?.into_iter().map(|b| (b, true));
     let other = g.other_bodies(s, c)?.into_iter().map(|b| (b, false));
     Ok(own.chain(other).collect())
 }
@@ -1239,7 +1262,8 @@ fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item =
         // node keeps S, and the secrets `c` lapses, until each such peer holds it, however it is
         // held elsewhere. Who holds it is each source's own stream (`holds_entry`), never a word
         // a peer could forge for another.
-        let entries = carriers(g, s, c)?;
+        // a role commit never ends: one body
+        let entries = carriers(g, s, &BodyId::unit(*c, None))?;
         let mut holding = BTreeSet::new();
         for (conn, src, left) in sources(s) {
             for (b, own) in &entries {

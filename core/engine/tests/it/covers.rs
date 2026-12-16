@@ -57,7 +57,6 @@ fn writes_after_a_purged_and_forgotten_one_are_compacted() {
     let cs = replaces(&mut lp, t, &a, 0..2);
     lp.advance(1000);
     let mut m = Mutation::new();
-    m.set(t, &osis_schema::core_types::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge_commit(cs[0], t, a.clone());
     let e = &mut lp.peers[0].engine;
     e.commit(m).unwrap();

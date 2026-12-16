@@ -468,7 +468,7 @@ fn covers_settle_over_mixed_lifetimes_and_skewed_clocks() {
         assert_eq!(counts(lp), settled, "{at}: a second round owes nothing");
         let meta: Vec<(CommitId, Vec<u64>, osis_base::Ts, Option<u64>)> = writes.iter().map(|(c, fs)| {
             let h = lp.peers[2].engine.header(c).unwrap();
-            (*c, fs.clone(), h.ts, h.expires)
+            (*c, fs.clone(), h.ts, h.ends(0))
         }).collect();
         let lasts = |e: Option<u64>| e.unwrap_or(u64::MAX);
         let live: usize = meta.iter().filter_map(|x| x.3).collect::<BTreeSet<_>>().len();

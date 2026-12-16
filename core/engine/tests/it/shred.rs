@@ -354,7 +354,6 @@ fn expired_late_part_unrecoverable() {
     let mut m = Mutation::new();
     m.set(t, &BRIEF, &s(&big(marker))).unwrap();
     m.set(t, &REG, &s("plain")).unwrap();
-    // one expiry per commit (spec/history.md §9)
     m.expires(t, &BRIEF, at).unwrap();
     m.expires(t, &REG, at).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
@@ -551,7 +550,6 @@ fn stripped_delta_goes_with_its_part_past_expiry() {
     m.expires(t, &REG, exp).unwrap();
     m.set(t, &LIST, &Value::List(vec![s("a")])).unwrap();
     m.set(y, &REG, &s("y")).unwrap();
-    // one expiry per commit (spec/history.md §9)
     m.expires(t, &LIST, exp).unwrap();
     m.expires(y, &REG, exp).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
@@ -656,7 +654,6 @@ fn past_expiry_and_purge_alike(which: Cases) {
     m.set(t, &REG, &s("SECRET-R5c")).unwrap();
     m.set(t, &LIST, &Value::List(vec![s("a")])).unwrap();
     m.set(t2, &BRIEF, &s("BRIEF-R5c")).unwrap();
-    // one expiry per commit (spec/history.md §9)
     for (x, k) in [(t, &REG), (t, &LIST), (t2, &BRIEF)] {
         m.expires(x, k, exp).unwrap();
     }
@@ -1043,9 +1040,9 @@ fn edit_into_expiring_entry_keeps_its_expiry() {
     lp.advance(5);
     let edit = into_entry(&mut lp, t, marker, 2);
     let other = into_entry(&mut lp, t, "kept", 3);
-    assert_eq!(lp.peers[0].engine.header(&made).unwrap().expires, Some(t_end));
-    assert_eq!(lp.peers[0].engine.header(&edit).unwrap().expires, None, "the edit's key is its own");
-    assert_eq!(lp.peers[0].engine.header(&other).unwrap().expires, None);
+    assert_eq!(lp.peers[0].engine.header(&made).unwrap().ends(0), Some(t_end));
+    assert_eq!(lp.peers[0].engine.header(&edit).unwrap().ends(0), None, "the edit's key is its own");
+    assert_eq!(lp.peers[0].engine.header(&other).unwrap().ends(0), None);
     lp.sync(0, 1).unwrap();
     filler(&mut lp, 0, 6);
     lp.advance(60_001);
@@ -1204,7 +1201,7 @@ fn reaction_goes_with_its_expiring_message() {
     m.op(t, &MAP, PathOp { path: vec![PathSeg::Key(s("m2"))], op: Op::Set(item("M2-MARK", 7)) }).unwrap();
     m.op(t, &MAP, PathOp { path: vec![PathSeg::Key(s("m2")), PathSeg::Field(1)], op: Op::Set(Value::Int(9)) }).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    assert_eq!(lp.peers[0].engine.header(&c).unwrap().expires, None, "the reaction's own expiry");
+    assert_eq!(lp.peers[0].engine.header(&c).unwrap().ends(0), None, "the reaction's own expiry");
     lp.advance(60_001);
     lp.peers[0].tick().unwrap();
     assert_eq!(lp.peers[0].engine.get_at(&t, &k, &[PathSeg::Key(s("e"))]).unwrap(), None, "e expired, its reaction with it");
@@ -1212,7 +1209,7 @@ fn reaction_goes_with_its_expiring_message() {
 }
 
 // spec/history.md §14 (undo expiry): 0 removes an expiring entry and a lasting
-// one in one write. Its undo would write both back in one commit with one expiry: refused, so the
+// one in one write. Its undo would write both back in one delta, which ends whole: refused, so the
 // lasting entry never takes the other's. Past the expiring entry's T nothing of it is written
 // back and the undo restores the lasting entry, which stays.
 #[test]
@@ -1238,12 +1235,12 @@ fn undo_copying_two_expiries_waits() {
     lp.advance(5);
     let held = lp.peers[0].engine.commit_ids().len();
     let r = lp.peers[0].engine.revert(&del);
-    assert!(matches!(&r, Err(osis_engine::Error::Clash(m)) if m.contains("one expiry")), "{r:?}");
+    assert!(matches!(&r, Err(osis_engine::Error::Clash(m)) if m.contains("expires whole")), "{r:?}");
     assert_eq!(lp.peers[0].engine.commit_ids().len(), held, "nothing applied");
     lp.advance(60_001);
     lp.peers[0].tick().unwrap();
     let u = lp.peers[0].engine.revert(&del).unwrap().unwrap();
-    assert_eq!(lp.peers[0].engine.header(&u).unwrap().expires, None);
+    assert_eq!(lp.peers[0].engine.header(&u).unwrap().ends(0), None);
     assert_eq!(lp.peers[0].engine.get_at(&t, &k, &[PathSeg::Key(s("e"))]).unwrap(), None, "e expired");
     assert_eq!(lp.peers[0].engine.get_at(&t, &k, &[PathSeg::Key(s("kept"))]).unwrap(), Some(item("v", 1)));
 }

@@ -509,7 +509,7 @@ fn forge_created(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord,
     forge_minting(lp, by, rec, ts, lo, ops, typed, osis_schema::PurgeBy::default(), rec.expires())
 }
 
-/// `forge_created` with purge-by `purge_by`, in a commit expiring at `expires`.
+/// `forge_created` with purge-by `purge_by`, expiring at `expires`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord, ts: osis_base::Ts, lo: u64, ops: &[osis_crdt::PathOp], typed: bool, purge_by: osis_schema::PurgeBy, expires: Option<u64>) -> Result<Vec<u8>, String> {
     use osis_commit::{AspectWrite, CommitBuilder, Kind, writer_ctx};
@@ -532,14 +532,14 @@ pub(crate) fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::Crea
         _ => osis_commit::Path::default(),
     };
     let mut cb = CommitBuilder::new(Kind::Content, ts, author, path, form);
+    aw.expires = expires;
     cb.aspects.push(aw);
-    cb.expires = expires;
     let secrets = lp.peers[0].engine.hand_secrets(std::slice::from_ref(rec));
     Ok(crate::common::seal_with(lp.peers[by].engine.identity().signing(), cb, &secrets).map_err(|e| format!("{e:?}"))?.encode())
 }
 
 /// Bob's minting of `rec` at peer 1, stamped `k` ms from now: one write setting the record,
-/// purgeable by `by`, in a commit expiring at `expires`.
+/// purgeable by `by`, expiring at `expires`.
 fn reminting(lp: &mut LocalPeer, rec: &osis_base::CreationRecord, k: u64, lo: u64, by: osis_base::PurgeBy, expires: Option<u64>) -> Vec<u8> {
     use osis_crdt::{Op, PathOp};
     let ts = osis_base::Ts::make(Time(lp.peers[1].engine.wall().0 + k), 0).unwrap();
@@ -550,8 +550,6 @@ fn reminting(lp: &mut LocalPeer, rec: &osis_base::CreationRecord, k: u64, lo: u6
 fn destroy(lp: &mut LocalPeer, x: Tid) -> osis_base::CommitId {
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let now = e.wall();
-    m.set(x, &osis_schema::core_types::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: x, ak: osis_schema::core_types::CREATED.name() });
     e.commit(m).unwrap().unwrap()
 }
@@ -713,13 +711,13 @@ fn forge_parts(lp: &mut LocalPeer, by: usize, holder: usize, parts: &[ForgedPart
     let ts = osis_base::Ts::make(lp.peers[by].engine.wall(), 0).unwrap();
     let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, b, osis_commit::Path::default(), form);
     cb.undoes = undoes;
-    cb.expires = expires;
     if memory {
         cb.ephemeral = Some(osis_commit::EphClass::Plain);
     }
     let mut recs = Vec::new();
     for (t, a, v) in parts {
         let mut w = crate::common::forged_write(&cb, *t, &ak(a), 1, v.as_ref().unwrap_or(&s("header only")));
+        w.expires = expires;
         if memory {
             w.purge_by = osis_commit::retention::EPHEMERAL_PURGE_BY;
         }
@@ -802,7 +800,7 @@ fn invalid_reuse_lends_relink_no_expiry() {
     let e = &mut lp.peers[0].engine;
     let lost = e.live_trees(&t).unwrap().blobs;
     let c = e.relink(&lost, &[t].into()).unwrap().expect("a rewrite");
-    assert_eq!(e.header(&c).unwrap().expires, None, "the own commit's expiry, not the reader's");
+    assert_eq!(e.header(&c).unwrap().ends(0), None, "the own write's expiry, not the reader's");
 }
 
 // spec/sync-store.md §1 (repair: judged holding no commit pending, not parked, on the aspect):
@@ -1709,8 +1707,6 @@ fn a_split_commits_path_outlives_its_parts() {
     let (id, _) = bob_writes_both(&mut lp, d, p);
     lp.sync_all().unwrap();
     let mut m = Mutation::new();
-    let now = lp.peers[0].engine.wall();
-    m.set(p, &osis_schema::core_types::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: p, ak: ak("t:reg.0") });
     lp.peers[0].commit(m).unwrap().unwrap();
     for reopened in [false, true] {
@@ -1773,8 +1769,6 @@ fn a_purge_request_is_judged_alike_in_both_path_forms() {
         let hers = put(&mut lp, 0, p, &REG, &s("hers"));
         lp.sync_all().unwrap();
         let mut m = Mutation::new();
-        let now = lp.peers[1].engine.wall();
-        m.set(d, &osis_schema::core_types::PURGE, &now).unwrap();
         m.purge_commit(his, d, ak("t:reg.0"));
         if beside {
             m.set(p, &osis_base::Ak::new("t:other.0").unwrap(), &s("beside")).unwrap();
@@ -1783,7 +1777,6 @@ fn a_purge_request_is_judged_alike_in_both_path_forms() {
         assert_eq!(lp.peers[1].engine.header(&id).unwrap().is_split(), beside);
         // a request on Alice's write, which he has no right to purge: refused at his node
         let mut m = Mutation::new();
-        m.set(p, &osis_schema::core_types::PURGE, &now).unwrap();
         m.purge_commit(hers, p, ak("t:reg.0"));
         m.set(d, &osis_base::Ak::new("t:other.0").unwrap(), &s("beside")).unwrap();
         assert!(lp.peers[1].commit(m).is_err(), "no right on hers");
@@ -1983,8 +1976,6 @@ fn a_destruction_beside_a_write_through_another_thing_reaches_a_dependents_holde
     assert_eq!(lp.peers[2].engine.get(&q, &ak("t:reg.0")).unwrap(), Some(s("new")), "Carol reads Q");
     assert!(lp.peers[2].engine.epochs(&o).is_none_or(|e| e.read.held_roles().is_empty()), "Carol holds no roles secret of O");
     let mut m = Mutation::new();
-    let now = lp.peers[1].engine.wall();
-    m.set(o, &osis_schema::core_types::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: o, ak: osis_schema::core_types::CREATED.name() });
     m.set(d, &REG, &s("beside")).unwrap();
     let id = lp.peers[1].commit(m).unwrap().unwrap();

@@ -15,8 +15,6 @@ use osis_schema::core_types as ct;
 fn purge(lp: &mut LocalPeer, t: Tid) -> CommitId {
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let now = e.wall();
-    m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
     e.commit(m).unwrap().unwrap()
 }
@@ -128,8 +126,6 @@ fn a_destruction_after_a_purge_leaves_no_row() {
         e.commit(m).unwrap();
     }
     let mut m = Mutation::new();
-    let now = e.wall();
-    m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: REG.name() });
     e.commit(m).unwrap();
     e.check_index();

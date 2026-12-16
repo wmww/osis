@@ -402,29 +402,22 @@ fn settings_are_one_aspect_under_both_keys() {
     assert_eq!(db.at(t, osis::core::RETENTION).get().unwrap().unwrap().rules[&ak("app:c.0")].history, None);
 }
 
-// spec/history.md §8 Purge: a request rides a delta on its thing. In a commit that expires it
-// reaches only what expires no later, so a writer refuses one naming more, never writing a purge
-// that drops less than it says; and a write that turns out to write nothing on the thing still
-// places the request there (`purge.0`), never only under another thing's units.
+// spec/history.md §8 Purge: a request goes under each thing it names by a write of `purge.0`, which
+// never expires: whatever else its commit writes, or turns out not to write, and when that ends.
 #[test]
-fn purge_goes_under_its_thing_and_reaches_what_it_names() {
+fn purge_goes_under_its_thing_whatever_its_commit_writes() {
     let db = db(0);
     let t = thing(&db);
-    let a = say(&db, t, "secret");
-    let mut w = db.write();
-    w.at(t, key(ak("t:other.0"))).set(&s("z")).unwrap();
-    w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
-    w.expires(osis::Expiry::In(std::time::Duration::from_secs(600)));
-    assert!(matches!(w.commit(), Err(Error::Invalid(_))), "an expiring commit cannot reach a permanent delta");
-    assert_eq!(bodies(&db, t, &msg()), vec![Body::Held(Some(s("secret")))]);
-    commit_with(&db, |w| w.at(t, key(ak("t:other.0"))).set(&s("z")));
-    let u = thing(&db);
-    let mut w = db.write();
-    w.at(t, key(ak("t:other.0"))).set(&s("z")).unwrap();
-    w.at(u, key(ak("t:other.0"))).set(&s("q")).unwrap();
-    w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
-    w.commit().unwrap().unwrap();
-    assert!(matches!(bodies(&db, t, &msg())[..], [Body::Purged { .. }]));
+    let brief = Some(osis::Expiry::In(std::time::Duration::from_secs(600)));
+    let other = |w: &mut osis::Write<'_>| w.at(t, key(ak("t:other.0"))).expires(brief).set(&s("z"));
+    for v in ["secret", "the write beside it now changes nothing"] {
+        let a = say(&db, t, v);
+        commit_with(&db, |w| {
+            other(w)?;
+            w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a))
+        });
+        assert!(bodies(&db, t, &msg()).iter().all(|b| matches!(b, Body::Purged { .. })), "{v}");
+    }
 }
 
 // spec/sync.md §2 (Work in proportion to change): one more write to an aspect keeping its

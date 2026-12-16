@@ -15,7 +15,7 @@ use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
 use osis_store::Transaction;
 use osis_base::memo::{Stamped, StampedSet, Stamps};
 use osis_base::{BlobId, Mono};
-use osis_engine::sync::Holding;
+use osis_engine::sync::{BodyId, Holding};
 use osis_blob::{Class, Prefix};
 use osis_proto::limits::{MAX_FETCH_IDS, REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stamp, Stream, Wrap};
@@ -256,7 +256,7 @@ type AskedFor = Option<(u64, Mono)>;
 type FetchOut = (Vec<(Unit, BlobId)>, u8, AskedFor);
 
 /// A Want out: what it asked, the delivery whose step asked it.
-type WantOut = (Vec<(Unit, osis_base::CommitId)>, AskedFor);
+type WantOut = (Vec<(Unit, BodyId)>, AskedFor);
 
 /// A body queued for fetching: its unit, blob and the announcement's wrap and stamp.
 type Queued = (Unit, BlobId, Option<(Wrap, Option<Stamp>)>);
@@ -1302,22 +1302,23 @@ impl Streams {
         self.track(ctx, conn);
     }
 
-    /// Commit `c`'s body under S asked for by ID on `conn` (`Ask::Body`; spec/sync-judgement.md
+    /// Body `c` under S asked for by ID on `conn` (`Ask::Body`; spec/sync-judgement.md
     /// §4 Asked by ID): only while S is a member there that this node opens. Read asks once per
     /// connection while the body counts missing, so nothing here repeats it.
-    pub(super) fn want_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, c: osis_base::CommitId) {
+    pub(super) fn want_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, c: BodyId) {
         if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(Holding::opens) || !self.pull.contains_key(&conn) {
             return;
         }
         self.ask_wants(ctx, conn, vec![(s, c)]);
     }
 
-    fn ask_wants(&mut self, ctx: &mut Ctx, conn: ConnId, asked: Vec<(Unit, osis_base::CommitId)>) {
-        let mut ids: Vec<(Unit, Vec<osis_base::CommitId>)> = Vec::new();
+    fn ask_wants(&mut self, ctx: &mut Ctx, conn: ConnId, asked: Vec<(Unit, BodyId)>) {
+        let mut ids: Vec<(Unit, Vec<osis_proto::WantId>)> = Vec::new();
         for (s, c) in &asked {
+            let c = osis_proto::WantId { commit: c.commit, ends: c.ends.map(|t| t.0) };
             match ids.last_mut() {
-                Some((x, cs)) if x == s => cs.push(*c),
-                _ => ids.push((*s, vec![*c])),
+                Some((x, cs)) if x == s => cs.push(c),
+                _ => ids.push((*s, vec![c])),
             }
         }
         osis_base::costs::count("streams: bodies wanted", asked.len() as u64);
@@ -1330,13 +1331,13 @@ impl Streams {
 
     /// A Wanted (or a Want refused: nothing): each entry given is taken as a fetched one; the
     /// rest of a prefix is asked again; one answered none is not asked again here.
-    fn on_wanted(&mut self, ctx: &mut Ctx, conn: ConnId, asked: Vec<(Unit, osis_base::CommitId)>, items: Vec<osis_proto::WantedItem>) {
+    fn on_wanted(&mut self, ctx: &mut Ctx, conn: ConnId, asked: Vec<(Unit, BodyId)>, items: Vec<osis_proto::WantedItem>) {
         let n = items.len().min(asked.len());
         if n > 0 && n < asked.len() {
             self.ask_wants(ctx, conn, asked.get(n..).unwrap_or_default().to_vec());
         }
         for (w, (s, c)) in items.into_iter().zip(asked) {
-            if w.commit != c {
+            if w.commit != c.commit {
                 continue;
             }
             if let Some((bytes, wrap, stamp)) = w.entry {

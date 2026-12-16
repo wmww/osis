@@ -35,8 +35,8 @@ pub enum Stands {
     Open,
     /// Not examined since the open loaded it.
     Unexamined,
-    /// Its header's waits (`head`), and each stored part's state by index; `expired`: its expiry
-    /// passed, so its parts go.
+    /// Its header's waits (`head`), and each stored part's state by index; `expired`: a stored
+    /// part's expiry passed, so it goes.
     Waits { expired: bool, head: Vec<Reason>, parts: Vec<(usize, Part)> },
 }
 
@@ -97,9 +97,6 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     let meta = j.commit(id).cloned();
     let mut h = meta.as_ref().map(|m| (*m.header).clone()).unwrap_or_else(|| copy.header.clone());
     let on: Vec<Tid> = h.aspects.iter().map(|a| a.tid).collect();
-    if h.expires.is_some_and(|t| j.reached(t)) {
-        return (Stands::Waits { expired: true, head: Vec::new(), parts: Vec::new() }, on);
-    }
     if !j.resolve(&mut h) {
         let r = match j.created(&h.author) {
             None => Reason::UnknownCreated(h.author),
@@ -108,6 +105,9 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, on);
     }
     let on: Vec<Tid> = h.aspects.iter().map(|a| a.tid).collect();
+    if copy.parts.iter().any(|p| h.ends(p.ai).is_some_and(|t| j.reached(t))) {
+        return (Stands::Waits { expired: true, head: Vec::new(), parts: Vec::new() }, on);
+    }
     copy.header = h.clone();
     copy.settle_paths();
     let carried = super::carried_records(&h, &copy, id);
@@ -319,7 +319,6 @@ mod tests {
         let mut copy = (*blob).clone();
         copy.parts.retain(|p| p.ai == ai);
         let mut m = Mutation::new();
-        m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
         m.purge_commit(c, t, log.clone());
         lp.peers[0].commit(m).unwrap();
         let e = &mut lp.peers[0].engine;

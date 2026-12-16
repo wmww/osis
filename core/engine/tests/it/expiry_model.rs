@@ -140,7 +140,7 @@ fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
         }
         m.op(t, h.aspect, (h.edit)()).unwrap();
         let c = lp.peers[1].commit(m).unwrap().unwrap();
-        assert_eq!(lp.peers[1].engine.header(&c).unwrap().expires, at(e2), "{}: commit 2 keeps its own expiry", h.name);
+        assert_eq!(lp.peers[1].engine.header(&c).unwrap().ends(0), at(e2), "{}: commit 2 keeps its own expiry", h.name);
         ids.push(c);
         sync(&mut lp, 1, 0);
     }

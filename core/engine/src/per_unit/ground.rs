@@ -149,7 +149,6 @@ mod tests {
         }
         let before = e.body_ground_mark(&c);
         let mut m = Mutation::new();
-        m.set(t, &ct::PURGE, &e.wall()).unwrap();
         for x in &on_a {
             m.purge_commit(*x, t, a.clone());
         }

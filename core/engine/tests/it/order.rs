@@ -192,8 +192,8 @@ fn purged_ak(e: &osis_engine::Engine, commit: &CommitId, t: Tid) -> Ak {
 
 /// The expiry of `op`'s writes after their commit's wall time, if any (spec/crdt.md §4.7): a
 /// second (a peer's own clock steps pass it) or half an hour (a global advance does). With
-/// `k` 2 the commit also writes `t:rec.0`, expiring with it (one expiry per commit): two
-/// parts, so split delivery makes one a late part, maybe arriving after T.
+/// `k` 2 the commit also writes `t:rec.0`, ending with it, later or never: two parts, so split
+/// delivery makes one a late part, maybe arriving after T.
 fn expiry_of(op: u8, v: u8) -> Option<u64> {
     matches!(op % OPS, 27..=29 | 32).then_some(if v.is_multiple_of(2) { 1_000 } else { HOUR / 2 })
 }
@@ -323,9 +323,8 @@ fn write_op(m: &mut Mutation, e: &mut osis_engine::Engine, t: Tid, op: u8, k: u8
         let at = Time(e.wall().0 + ms);
         m.expires(t, &a, at).unwrap();
         if k == 2 {
-            // one expiry per commit (spec/history.md §9): the second aspect shares it
             op_on(m, e, t, 15, content_op(15, k, v).1, typed);
-            m.expires(t, &aspect_of(15), at).unwrap();
+            m.expires(t, &aspect_of(15), [Some(at), None, Some(Time(at.0 + 5_000))][v as usize % 3]).unwrap();
         }
     }
     op_on(m, e, t, op, content_op(op, k, v).1, typed);
@@ -354,7 +353,7 @@ fn grant_write(by: &osis_engine::Engine, t: Tid, holder: Tid, e: Option<osis_sch
 #[derive(Clone)]
 pub(crate) struct Played {
     pub(crate) packs: Vec<Package>,
-    /// Each pack's header expiry, read once (a copy held in part keeps its header).
+    /// When each pack's last delta ends, read once (a copy held in part keeps its header).
     expires: Vec<Option<u64>>,
     /// Each commit's author peer (3: none of the three).
     authors: Vec<usize>,
@@ -754,8 +753,6 @@ pub(crate) fn play(steps: &[Step]) -> Played {
             Step::PurgeMessage { by, t, of } => {
                 let t = th(t);
                 let mut m = Mutation::new();
-                let now = lp.peers[by].engine.wall();
-                m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
                 let c = own[of].iter().rev().find_map(|c| lp.peers[of].engine.purge_item(c, t, msg())).unwrap();
                 m.purge(c);
                 lp.peers[by].commit(m).unwrap();
@@ -814,11 +811,6 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                     1 => {
                         write_op(&mut m, &mut lp.peers[by].engine, a, op, k, v, true);
                         write_op(&mut m, &mut lp.peers[by].engine, b, op / 2, k, v, true);
-                        // one expiry per commit (spec/history.md §9): `b`'s write shares `a`'s
-                        if let Some(ms) = expiry_of(op, v) {
-                            let at = Time(lp.peers[by].engine.wall().0 + ms);
-                            m.expires(b, &aspect_of(op / 2), at).unwrap();
-                        }
                     }
                     2 => {
                         grant_on(&mut m, a, other, grant(Role::Write));
@@ -942,15 +934,11 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                 write_op(&mut m, &mut lp.peers[by].engine, th(t), op, 0, v, true);
                 let writer = PurgeBy::Writer;
                 m.purge_by(th(t), &a, if fits { PurgeBy::default() } else { writer }).unwrap();
-                // a commit with a second part, its purge-by its own, in the same class when `v` says;
-                // one expiry (spec/history.md §9)
+                // a commit with a second part, its purge-by its own, in the same class when `v` says
                 if v % 2 == 1 && a != aspect_of(0) {
                     let o = aspect_of(0);
                     write_op(&mut m, &mut lp.peers[by].engine, th(t), 0, 1, v, true);
                     m.purge_by(th(t), &o, if v % 4 == 1 { if fits { PurgeBy::default() } else { writer } } else { PurgeBy::Admin }).unwrap();
-                    if let Some(ms) = expiry_of(op, v) {
-                        m.expires(th(t), &o, Time(lp.peers[by].engine.wall().0 + ms)).unwrap();
-                    }
                 }
                 noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
                 Some(by)
@@ -1038,7 +1026,7 @@ pub(crate) fn play(steps: &[Step]) -> Played {
             None => pk.clone(),
         }
     }).collect();
-    let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
+    let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.last_end())).collect();
     Played { told, packs, expires, authors, base, things, now, reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), after_setup: Default::default() }
 }
 
@@ -1258,7 +1246,7 @@ fn value_past_end(p: &mut Peer, now: Time) -> Option<String> {
     for id in &ids {
         let Some(h) = e.header(id) else { continue };
         for a in &h.aspects {
-            let expired = h.expires.is_some_and(|t| t <= now.0);
+            let expired = a.expires.is_some_and(|t| t <= now.0);
             let purged = requests.iter().find(|pc| e.purge_stands(pc, id, &a.tid, &a.ak));
             if !expired && purged.is_none() {
                 continue;

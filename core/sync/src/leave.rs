@@ -355,20 +355,18 @@ impl Ground for Live<'_, '_> {
     }
 }
 
-/// Each of this node's own commits with an entry under read S is held elsewhere: one of its
-/// entries there recorded so (`Store::elsewhere`, status's durable mark, spec/sync-status.md §2).
+/// Each body of this node's own commits with an entry under read S is held elsewhere: one of its
+/// entries there (those ending as it does) recorded so (`Store::elsewhere`, status's durable mark, spec/sync-status.md §2).
 /// Stamped reads.
 pub(crate) fn own_elsewhere(engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Unit) -> Result<bool> {
     for c in engine.own_commits(s).local()?.iter() {
-        let mut entries = 0;
-        let mut held = false;
+        let mut held = std::collections::BTreeMap::new();
         for b in engine.commit_blobs(c).local()?.iter() {
             if store.entry(s, b)?.is_some() {
-                entries += 1;
-                held |= store.elsewhere(s, b)?;
+                *held.entry(engine.blob_of(b).and_then(|o| o.ends)).or_insert(false) |= store.elsewhere(s, b)?;
             }
         }
-        if entries > 0 && !held {
+        if held.values().any(|h| !h) {
             return Ok(false);
         }
     }

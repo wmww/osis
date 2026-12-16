@@ -57,13 +57,13 @@ pub struct Global {
     pub client_secret: Option<PathBuf>,
 }
 
-/// When the commit expires (the write flags).
+/// When what is written expires (`create`: the thing).
 #[derive(Args, Debug, Clone, Default)]
 pub struct ExpiryFlags {
-    /// The commit expires after DUR
+    /// It expires after DUR
     #[arg(long, value_name = "DUR")]
     pub expires_in: Option<String>,
-    /// The commit expires at TS (RFC 3339 or ms)
+    /// It expires at TS (RFC 3339 or ms)
     #[arg(long, value_name = "TS", conflicts_with = "expires_in")]
     pub expires_at: Option<String>,
 }
@@ -73,6 +73,12 @@ pub struct ExpiryFlags {
 pub struct WriteFlags {
     #[command(flatten)]
     pub e: ExpiryFlags,
+    /// It never expires, whatever the key or the thing's setting says
+    #[arg(long, conflicts_with_all = ["expires_in", "expires_at"])]
+    pub no_expiry: bool,
+    /// Whether it is purged once replaced, over the thing's setting
+    #[arg(long, value_name = "BOOL")]
+    pub purge_on_replace: Option<bool>,
     /// Who may purge it besides admins: admin|author_or_admin|writer, over the key's default (what history keeps is the thing's retention^.0 setting)
     #[arg(long, value_name = "BY")]
     pub purge_by: Option<String>,
@@ -381,7 +387,7 @@ pub struct CreateArgs {
     /// Bind $NAME to the new tid (write scripts)
     #[arg(long = "as", value_name = "NAME")]
     pub as_: Option<String>,
-    /// The thing ends then, whole, and its commit with it
+    /// The thing ends then, whole
     #[command(flatten)]
     pub e: ExpiryFlags,
     /// AK VALUE pairs

@@ -223,10 +223,7 @@ fn purged_part_lists_until_its_expiry() {
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::History::Forever)]))).unwrap();
     let set = |v: i64, expires: bool| {
         let mut w = db.write();
-        if expires {
-            w.expires(osis::Expiry::In(std::time::Duration::from_secs(60)));
-        }
-        w.at(t, kept(&db, &k)).set(&Value::Int(v)).unwrap();
+        w.at(t, kept(&db, &k)).expires(expires.then_some(osis::Expiry::In(std::time::Duration::from_secs(60)))).set(&Value::Int(v)).unwrap();
         w.commit().unwrap().unwrap().stamp.id
     };
     let (lasting, brief) = (set(0, false), set(1, true));
