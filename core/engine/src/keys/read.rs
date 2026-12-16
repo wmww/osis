@@ -343,10 +343,12 @@ impl State {
         Some((id, self.read_key(t, &id)?))
     }
 
-    /// Whether key `id` of `t` counts here (spec/keys.md §1), as one whose record is not held does.
+    /// Whether key `id` of `t`, held here, counts (spec/keys.md §1), is frozen or is derived. One that counts is
+    /// told by what counts: its record, a key that supersedes it or one that carries it. Its own record may
+    /// be dropped as spent, as one of the other side of a fork is.
     pub(crate) fn key_counts(&self, t: &Tid, id: &KeyId) -> bool {
-        let mut said = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c));
-        !said.any(|p| p.keys.records.contains_key(id)) || self.thing_keys(t).records.contains_key(id)
+        let keys = self.thing_keys(t);
+        keys.known().contains(id) || keys.frozen.contains(id) || self.derived_keys(t).contains_key(id)
     }
 
     /// The floor a key of `t` has (spec/keys.md §8): a derived one's is its base's.
@@ -544,10 +546,12 @@ impl crate::Engine {
             if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) {
                 return None;
             }
-            if st.holds_key(t) {
+            // its own keys where it has any, else those of the mint admin its key derives from
+            let own = st.thing_keys(t).current();
+            let at = if own.is_empty() { st.derives_from(t).unwrap_or(*t) } else { *t };
+            if st.thing_keys(&at).current().iter().any(|k| st.read_key(&at, k).is_some()) {
                 return None;
             }
-            let at = st.derives_from(t).unwrap_or(*t);
             // boxes a commit was shown without may still come: said once it was asked for through a pass
             let asked = |c: &CommitId| st.ix.asks.get(c).is_some_and(|a| !a.ended);
             if st.role_commits(&at).any(|(c, m)| m.view.aspect(&at, "secrets.0").is_some_and(|ai| m.missing(ai)) && asked(&c)) {
