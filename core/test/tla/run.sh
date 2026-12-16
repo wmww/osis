@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved
+#   <module>: unjudged, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, forkpass, cutepoch, neverheld, neverserved, rosterserved, actorremovals, keyrot, openkem, storestamps
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker);
 #   with cfg names: those instances instead
@@ -149,6 +149,49 @@ instances=(
   "neverserved keys NeverHeld NSC_none.cfg fail:QSecrets"      # negative control: an ended holder is told nothing
   "neverserved keys NeverHeld NSC_ask.cfg fail:NoLoop"        # negative control: told whatever it holds
   "neverserved keys NeverHeld NSC_key.cfg fail:NoLater"        # negative control: whoever has the roster's key is served whole
+  "actorremovals keys ActorRemovals AR_eager.cfg pass"            # issues/simple-keys-build.md, Carried: every end inside an actor that makes no key travels at once, in the clear
+  "actorremovals keys ActorRemovals AR_eager_relay.cfg pass"      # ... two levels, an actor between
+  "actorremovals keys ActorRemovals AR_eager_grant.cfg pass"      # ... with a member that may only grant
+  "actorremovals keys ActorRemovals ARC_eager_private.cfg fail:Private" # its cost: holders of A learn parties that never showed themselves there
+  "actorremovals keys ActorRemovals AR_use.cfg pass"              # an end travels only once its party showed itself: private, never refuses, stops once seen
+  "actorremovals keys ActorRemovals ARC_use_heard.cfg fail:HeardStops" # ... its cost: a removed party is accepted once after carriers that knew had synced
+  "actorremovals keys ActorRemovals ARC_use_relay.cfg fail:HeardStops" # ... two levels: the same
+  "actorremovals keys ActorRemovals AR_enc.cfg pass"              # candidate 2 (ends sealed per party): all four hold here; its costs are outside the model
+  "actorremovals keys ActorRemovals ARC_none.cfg fail:SeenStops"  # negative control: nothing carried: a removed party is accepted for good
+  "actorremovals keys ActorRemovals ARC_rootall.cfg fail:NeverRefused" # candidate 1, every head: a member one admin granted is refused until an admin merges
+  "actorremovals keys ActorRemovals ARC_rootany.cfg fail:HeardStops" # candidate 1, any head: a removed party is in a concurrent admin's version
+  "actorremovals keys ActorRemovals ARC_rootany_grant.cfg fail:NeverRefused" # ... and a member granted by a non-admin is in no version
+  "actorremovals keys ActorRemovals ARC_probe.cfg fail:Probe"     # probe: a party is accepted
+  "keyrot keys KeyRot KR_chain.cfg pass"                  # issues/simple-keys-build.md, Rotation: a removal two actors down (case 1): closes one actor at a time, P opens nothing at rest
+  "keyrot keys KeyRot KR_chain_self.cfg pass"             # ... a reader's own leaving, no rotation with it (case 2)
+  "keyrot keys KeyRot KRC_chain_lazy.cfg fail:Excluded"   # negative control: actors rotated lazily: with no write to the actor P reads for good
+  "keyrot keys KeyRot KR_conc.cfg pass"                   # concurrent rotations of the actor, one made without the removal (case 3): joint seals
+  "keyrot keys KeyRot KRC_conc_single.cfg fail:NoRegress" # negative control: sealed to one of the actor's concurrent keys
+  "keyrot keys KeyRot KR_cycle.cfg pass"                  # two things that read each other: both read both ways, no rotation without end
+  "keyrot keys KeyRot KR_cycle_self.cfg pass"             # ... a reader's own leaving
+  "keyrot keys KeyRot KRC_cycle_naive.cfg fail:Bounded"   # negative control: sealing each actor at its current key: the two rotate against each other without end
+  "keyrot keys KeyRot KRC_cycle_naive_leak.cfg fail:NoRegress" # ... and P opens every key made
+  "keyrot keys KeyRot KRC_cycle_race.cfg fail:NoRegress" # finding: a writer of X that has not heard seals X to Y's old key after Y rotated: P opens Y's new key until X rotates
+  "keyrot keys KeyRot KR_cycle3.cfg pass"                 # a ring of three
+  "keyrot keys KeyRot KRC_cycle3_one.cfg fail:NoRegress"  # negative control: looking one box deep
+  "keyrot keys KeyRot KRC_probe.cfg fail:Probe"           # probe: the cycle comes to rest
+  "openkem keys OpenKem OK_sides.cfg pass"                  # issues/simple-keys-build.md, Opens: a party answering for every current key of the actor on one side is served, nobody else
+  "openkem keys OpenKem OK_fork.cfg pass"                   # ... the actor forked: each side's members are served
+  "openkem keys OpenKem OK_forge.cfg pass"                  # ... a removed writer of the actor signing key records: they fall once its removal is held
+  "openkem keys OpenKem OK_behind.cfg pass"                 # ... the peer hears of the actor only through a member
+  "openkem keys OpenKem OKC_any.cfg fail:NoWrong"           # negative control: one current key is enough: a concurrent rotation made without the removal lets P in
+  "openkem keys OpenKem OKC_ever.cfg fail:NoWrong"          # negative control: any key the peer holds (opens by old keys)
+  "openkem keys OpenKem OKC_all_fork.cfg fail:GetsIn"       # negative control: every side's keys asked for: a fork locks both sides' admins out
+  "openkem keys OpenKem OKC_noevidence.cfg fail:NoWrong"    # negative control: a key record counted whatever role signed it
+  "openkem keys OpenKem OKC_probe.cfg fail:Probe"           # probe: P is served after a removal exists (by a peer that has not heard)
+  "storestamps keys StoreStamps SS_now.cfg pass"            # issues/simple-keys-build.md, Blind stores: stamps judged by the roster held now, writers stamp what a store lacks, roles first
+  "storestamps keys StoreStamps SS_nodeposit.cfg pass"      # ... no deposits, the depositor reaching a writer
+  "storestamps keys StoreStamps SSC_nodeposit_away.cfg fail:HonestKept" # what leaving deposits out costs: a write by a non-writer of T waits for a writer of T
+  "storestamps keys StoreStamps SSC_norestamp.cfg fail:HonestKept" # negative control: nobody stamps a removed writer's valid entries: a store joining late never holds them
+  "storestamps keys StoreStamps SSC_date.cfg fail:NoLateTake" # negative control: a stamp taken by the time it claims
+  "storestamps keys StoreStamps SSC_relay.cfg fail:NoLateTake" # negative control: a store takes from another store whatever that one holds
+  "storestamps keys StoreStamps SSC_rolesafter.cfg fail:GenBound" # negative control: content judged before the role writes are handed over: W deletes again and again
+  "storestamps keys StoreStamps SSC_probe.cfg fail:Probe"   # probe: the world comes to rest
   "rosterserved keys RosterServed RS_full.cfg pass"
   "rosterserved keys RosterServed RS_line.cfg pass"
   "rosterserved keys RosterServed RS_star.cfg pass"
@@ -156,6 +199,8 @@ instances=(
   "rosterserved keys RosterServed RS_founder.cfg pass"
   "rosterserved keys RosterServed RS_hostile.cfg pass"
   "rosterserved keys RosterServed RS_line_given.cfg fail:Converge" # open finding: two holders, each removed and granted again by the other's admin, meet only each other: neither serves the other
+  "rosterserved keys RosterServed RS_line_shown.cfg pass"         # ... each showing its newer grant to a node it knows as removed: they meet
+  "rosterserved keys RosterServed RSC_shown_later.cfg fail:NoLater" # ... its cost: a node truly removed is shown one later grant
   "rosterserved keys RosterServed RSC_nointro.cfg fail:Converge" # negative control: two holders who each lack the other's grant
   "rosterserved keys RosterServed RSC_nopass.cfg fail:NoLoop"    # negative control: a removed node forgets without telling a linked node behind
   "rosterserved keys RosterServed RSC_causal.cfg fail:NoLater"   # negative control: a write handed on without what its author held: a removed node reads a later end
@@ -196,7 +241,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved [cfg...]" >&2
+  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|actorremovals|keyrot|openkem|storestamps [cfg...]" >&2
   exit 2
 fi
 

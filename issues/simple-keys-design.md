@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: tess-call, keys, perm, sync, security, spec
 
+**Modelled and made buildable in issues/simple-keys-build.md, which wins where the two differ** (its Departures: §4 candidates 1 and 2 are both dropped, a rule for things that read each other is added, §7 items 1 and 2 are answered there).
+
 Candidate design for `vision/crypto.md`, building on `issues/keys-permissions-rethink.md` and `issues/roster-design.md`. Nothing here is to be built until Tess settles `vision/` and the nested-actor and blind-store pieces are modelled.
 
 ## 1. Core model: actors and keys

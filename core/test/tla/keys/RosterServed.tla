@@ -19,8 +19,9 @@
 \* Controls: Intro FALSE, PassOn FALSE, Serve "key" (any node holding anything of T is served
 \*   whole), Serve "silent" (an ended holder is told nothing), Causal FALSE (whole is all s holds), SideKept
 \*   FALSE (a node forgetting T forgets its side of a fork too). Hostile: N never forgets.
+\* ShowNewer: r shows its grant also to a node it knows as removed.
 EXTENDS Naturals, Sequences, FiniteSets
-CONSTANTS Links, MaxW, Intro, PassOn, Serve, FounderEnds, Hostile, Given, Causal, SideKept
+CONSTANTS Links, MaxW, Intro, PassOn, Serve, FounderEnds, Hostile, Given, Causal, SideKept, ShowNewer
 \* told: (node, write) pairs a node got by PassOn alone
 VARIABLES log, held, side, done, takes, told
 vars == <<log, held, side, done, takes, told>>
@@ -99,7 +100,7 @@ Take(s, r) ==
 \* r shows s the grant it holds by
 Show(r, s) ==
   /\ Intro /\ Linked(s, r) /\ Holds(s) /\ Holds(r) /\ Role(r, r)
-  /\ ~Role(s, r) /\ ~Known(r, s)
+  /\ ~Role(s, r) /\ (ShowNewer \/ ~Known(r, s))
   /\ ~(Give(r) \subseteq held[s])
   /\ LET H == held[s] \cup Give(r) IN \E sd \in Sides(s, H) :
        held' = [held EXCEPT ![s] = H] /\ side' = [side EXCEPT ![s] = sd]

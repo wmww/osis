@@ -1,5 +1,5 @@
 # A simpler rule for keys after a removal on an actor
-> Summary: Proposal, not modelled: encrypt to an actor's current key (jointly if concurrent), and accept it in KEM challenges until the actor rotates, even when a removal on a downstream actor is known. Drops left-out records, re-keys, and blocked-through-actors, with zero lockout of honest members.
+> Summary: Proposal, modelled in core/test/tla/keys/KeyRot.tla (issues/simple-keys-build.md: cases 1-3 hold; things that read each other need one more rule): encrypt to an actor's current key (jointly if concurrent), and accept it in KEM challenges until the actor rotates, even when a removal on a downstream actor is known. Drops left-out records, re-keys, and blocked-through-actors, with zero lockout of honest members.
 > Priority: normal
 > Tags: keys, perm, sync, security, spec, keys-rethink
 

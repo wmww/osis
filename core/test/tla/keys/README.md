@@ -1,5 +1,5 @@
 # Key models (TLA+)
-> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md); a design study of a roster served by the roster (`RosterServed.tla`).
+> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md); a design study of a roster served by the roster (`RosterServed.tla`); the four models of the simple keys design (issues/simple-keys-build.md): `ActorRemovals.tla`, `KeyRot.tla`, `OpenKem.tla`, `StoreStamps.tla`.
 
 Run: `../run.sh cutepoch`, `../run.sh neverheld`. A model goes once the design it checks is built and default tests carry its controls (notes/principles.md, Model before building).
 
@@ -51,3 +51,60 @@ The rule of notes/never-held.md and the rules it replaces; the module header say
 
 ## Served roster (design study, not adopted)
 A thing's role entries open to whoever holds them, and a source judges by its own roster whom it serves. `NeverHeld.tla` rules `served`, `servedEager`, `servedNow` (`../run.sh neverserved`): one source. `RosterServed.tla` (`../run.sh rosterserved`): four nodes, each holding part of the roster. Settings and controls: the module headers and the comments in `../run.sh`. Open findings: `RS_line_given`, `RSC_saw`.
+
+## Simple keys (issues/simple-keys-build.md)
+Each module's header says what is modelled. Run: `../run.sh actorremovals|keyrot|openkem|storestamps`. Distinct states; "by hand" configs are not in `run.sh`'s list.
+
+**`ActorRemovals.tla`**: how an end inside an actor that makes no key reaches a thing above. `HeardStops` (no party accepted against what carriers held when they synced), `SeenStops` (the same once the store held a write on the party), `NeverRefused`, `Private`.
+
+| cfg | setting | result | states |
+|---|---|---|---|
+| AR_eager, AR_eager4 (by hand) | every end carried at once; 3 and 4 writes | pass | 690,457 at 4 |
+| AR_eager_relay, AR_eager_grant | two levels, an actor between; with a member that may only grant | pass | 122,545; 760,003 |
+| ARC_eager_private | | **fails** `Private`: its cost | |
+| AR_use, AR_use4 (by hand) | carried once the party showed itself | pass (`SeenStops`, `NeverRefused`, `Private`) | 549,405 at 4 |
+| ARC_use_heard, ARC_use_relay | | **fail** `HeardStops`: accepted once after carriers that knew had synced | |
+| AR_enc, AR_enc4 (by hand) | candidate 2: ends sealed per party | pass, all four | 579,633 at 4 |
+| ARC_none | nothing carried | **fails** `SeenStops` | |
+| ARC_rootall | candidate 1, every head version | **fails** `NeverRefused` | |
+| ARC_rootany, ARC_rootany_grant | candidate 1, any head | **fail** `HeardStops`; `NeverRefused` with a non-admin granter | |
+
+The measure compares with the role writes, so it does not fit candidate 1's safety: only its refusals and the any-head admission are shown.
+
+**`KeyRot.tla`**: one read key, sealed to actors' current keys. `Excluded` and `BothWays` at rest, `NoRegress` always, `Bounded`.
+
+| cfg | setting | result | states |
+|---|---|---|---|
+| KR_chain, KR_chain2 (by hand: 284 s), KR_chain_self | a removal two actors down, by an admin (one and two spurious rotations) or by the party itself | pass | 41,326 at two; 1,103 |
+| KRC_chain_lazy | actors rotated lazily | **fails** `Excluded` | |
+| KR_conc | two rotators of the actor, one without the removal | pass | 11,634 |
+| KRC_conc_single | sealed to one concurrent key | **fails** `NoRegress` | |
+| KR_cycle, KR_cycle_self, KR_cycle3 | things that read each other, rule "reach" | pass (`Excluded`, `BothWays`, `Bounded`) | 106; 130; 1,519 |
+| KRC_cycle_naive, KRC_cycle_naive_leak | each sealed at the other's current key | **fail** `Bounded`, `NoRegress` | |
+| KRC_cycle3_one | looking one box deep | **fails** `NoRegress` | |
+| KRC_cycle_race | rule "reach" | **fails** `NoRegress`: a finding. A writer of X that has not heard seals X to Y's old key after Y rotated; the window ends when X rotates | |
+
+Not modelled: hostile writers, floors, derived keys, forks, history. Two spurious rotations with two rotators did not finish in 12 minutes at 6 workers.
+
+**`OpenKem.tla`**: whom a peer serves by a challenge to an actor's keys. `NoWrong`, `GetsIn` at rest.
+
+| cfg | setting | result | states |
+|---|---|---|---|
+| OK_sides, OK_sides5 (by hand) | every current key of one side; 4 and 5 keys | pass | 1,539,872 at 5 |
+| OK_fork, OK_fork5 (by hand: 530 s at 6 workers) | the actor forked | pass | 644,816; 9,840,672 |
+| OK_forge | a removed writer signing key records | pass | 231,488 |
+| OK_behind | the peer hears only through a member | pass | 740,896 at 5 |
+| OKC_any, OKC_ever | one current key enough; any key held | **fail** `NoWrong` | |
+| OKC_all_fork | every side's keys asked for | **fails** `GetsIn` | |
+| OKC_noevidence | key records counted whatever role signed them | **fails** `NoWrong` | |
+
+**`StoreStamps.tla`**: two blind stores around a writer's removal. `HonestKept` and `JunkGoes` at rest, `NoLateTake`, `GenBound`.
+
+| cfg | setting | result | states |
+|---|---|---|---|
+| SS_now | the rule | pass | 49,377 |
+| SS_nodeposit | no deposits, the depositor reaching a writer | pass | 6,446 |
+| SSC_nodeposit_away | ... not reaching one | **fails** `HonestKept`: what leaving deposits out costs | |
+| SSC_norestamp, SSC_date, SSC_relay, SSC_rolesafter | each rule dropped | **fail** | |
+
+**`RosterServed.tla`**, `ShowNewer`: RS_line_shown passes (the two who could not meet do), RSC_shown_later fails `NoLater` (a node truly removed is shown one later grant).
