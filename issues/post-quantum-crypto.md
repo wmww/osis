@@ -10,7 +10,7 @@ Note: under the simpler single-secret (`read`-only) key design being worked out 
 ## Decisions waiting on Tess
 
 ### 1. Signatures (replaces Ed25519)
-Used for commits, grants/revocations, blind-store stamps and deletes, and transport peer authentication.
+Used for commits, grants and removals, blind-store stamps and deletes, and transport peer authentication.
 - **ML-DSA-87** (FIPS 204, CNSA 2.0): ~2.6 KB pubkey, ~4.6 KB signature. Integer-only, safest to implement, largest.
 - **ML-DSA-65 / ML-DSA-44** (FIPS 204): ~1.95 KB / ~1.3 KB pubkey, ~3.3 KB / ~2.4 KB signature. Below CNSA 2.0's Category 5 level.
 - **FN-DSA-512 / FN-DSA-1024** (Falcon, FIPS 206): ~897 B / ~1.8 KB pubkey, ~666 B / ~1.28 KB signature. Much smaller, but floating-point Gaussian sampling makes side-channel-safe signing harder and Rust ecosystem support thinner; not in CNSA 2.0.
@@ -38,6 +38,6 @@ Used for commits, grants/revocations, blind-store stamps and deletes, and transp
 - **Peer authentication:** replace raw Ed25519 keys with the chosen PQ signature algorithm, and pin a **hash** of the transport public key (32 or 48 bytes) in `peer://` URLs and LAN announcements so addresses stay compact.
 
 ## Protocol impacts of PQ signature sizes
-- Reference signing keys by ID/hash rather than embedding ~2–2.6 KB public keys in commits or revocations.
+- Reference signing keys by ID/hash rather than embedding ~2–2.6 KB public keys in commits or removals.
 - Batch blind-store stamps and deletes (and bursts of small or ephemeral commits where helpful) under one signature or Merkle root rather than paying ~3–5 KB per tiny item.
 - Links stay compact: a 32-byte link seed deterministically derives both ML-DSA and ML-KEM keys.
