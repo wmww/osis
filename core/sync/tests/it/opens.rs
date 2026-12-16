@@ -365,6 +365,7 @@ struct World {
     links: Vec<(usize, usize, ConnId, ConnId)>,
     conns: u64,
     sent: Vec<(usize, Msg)>,
+    got: Vec<(usize, Msg)>,
 }
 
 impl World {
@@ -373,7 +374,7 @@ impl World {
             let store = Store::open(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::default()), Box::new(SeededRng::from_u64(50 + i as u64))).unwrap();
             Node { facts: Facts::new(i), opens: Opens::default(), store, ends: Ends::default(), moved: Vec::new() }
         };
-        World { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new() }
+        World { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new() }
     }
 
     /// Each of `on` holds write `n` of `x`.
@@ -428,6 +429,7 @@ impl World {
         let Some(m) = self.nodes[i].ends.conns.get_mut(&ci).and_then(|e| e.out.pop_front()) else { return false };
         assert_eq!(Msg::decode(&m.encode()).as_ref().ok(), Some(&m), "what goes is what the wire carries");
         self.sent.push((i, m.clone()));
+        self.got.push((j, m.clone()));
         let Some(e) = self.nodes[j].ends.conns.get_mut(&cj) else { return true };
         let id = m.id();
         let m = match m.flow() {
@@ -506,6 +508,10 @@ impl World {
     }
 }
 
+fn blake_address(x: &Tid) -> Box<[u8; 32]> {
+    Box::new(Unit::thing(*x).name().0[1..].try_into().unwrap())
+}
+
 fn blake(b: &[u8]) -> Box<[u8; 32]> {
     Box::new(osis_base::hash::hash(b))
 }
@@ -546,6 +552,10 @@ fn the_public_needs_no_proof() {
     w.connect(0, 1);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Challenge { .. })));
+    // one that takes no such thing up is shown nothing for it, as a server of many would show every stranger
+    w.writes(&[0], t(2), 1, (Actor::PUBLIC, Some(Read)));
+    w.run();
+    assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Show { .. })));
 }
 
 // §2 Signed proof: a signature passes a grant of sync and no more, and gives sync at most: the party of a
@@ -681,6 +691,24 @@ fn a_proof_ends_with_the_keys_it_was_made_over() {
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "caught up");
 }
 
+// §2: keys that move while a challenge is out are asked for again: an answer by the earlier ones alone serves
+// nobody
+#[test]
+fn keys_that_move_under_a_challenge_are_asked_again() {
+    let mut w = World::new(2);
+    w.writes(&[0, 1], t(1), 1, (Actor::Thing(t(9)), Some(Read)));
+    w.keys(&[0, 1], t(9), &[&[1]]);
+    w.opens(&[0, 1], t(9), &[1]);
+    let (c1, c0) = w.link(1, 0, [&[], &[]]);
+    while !w.sent.iter().any(|(i, m)| *i == 0 && matches!(m, Msg::Challenge { .. })) {
+        assert!(w.deliver(1, 0, c1, c0) | w.deliver(0, 1, c0, c1), "challenged");
+    }
+    w.keys(&[0], t(9), &[&[2]]);
+    w.opens(&[0], t(9), &[2]);
+    w.run();
+    assert_eq!(w.both(0, 1), []);
+}
+
 // §5: a record's shared set is served to nobody before this connection's proofs give it: what a peer no longer
 // proves is shared at no moment of the next connection, and what it proves is taken back at none
 #[test]
@@ -788,29 +816,60 @@ fn a_statement_lost_with_its_connection_is_made_again() {
     }
 }
 
+// §4 Statements: a name whose answer was lost, its thing let go since, is taken back: the peer may have it shared
+#[test]
+fn a_name_the_peer_may_hold_is_taken_back() {
+    let readers = |w: &mut World, on: &[usize], n: u8| {
+        w.writes(on, t(n), 1, (a(0), Some(Writes)));
+        w.writes(on, t(n), 2, (a(1), Some(Read)));
+    };
+    for lost in 0..4 {
+        let mut w = World::new(2);
+        readers(&mut w, &[0, 1], 1);
+        // the peer held it before, and was answered then
+        readers(&mut w, &[1], 2);
+        let c = w.connect(0, 1);
+        readers(&mut w, &[0], 2);
+        w.nodes[0].settle();
+        for i in 0..lost {
+            if i % 2 == 0 { w.deliver(0, 1, c.0, c.1) } else { w.deliver(1, 0, c.1, c.0) };
+        }
+        w.cut(0, 1);
+        w.nodes[0].facts.strongs.remove(&t(2));
+        w.nodes[0].settle();
+        w.restart(0);
+        w.connect(0, 1);
+        assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "cut after {lost}");
+    }
+}
+
 // §5 Record position: a store restored from a copy holds a record older than its peer was told: the pair finds
 // again, and shares what stands
 #[test]
 fn a_restored_store_is_found_again() {
-    let mut w = World::new(2);
-    let readers = |w: &mut World, n: u8| {
-        w.writes(&[0, 1], t(n), 1, (a(0), Some(Writes)));
-        w.writes(&[0, 1], t(n), 2, (a(1), Some(Read)));
-    };
-    readers(&mut w, 1);
-    w.connect(0, 1);
-    let copy = w.nodes[1].store.test_copy(std::sync::Arc::new(osis_base::ManualClock::new(osis_base::Time(0)))).unwrap();
-    readers(&mut w, 2);
-    w.run();
-    assert_eq!(w.both(0, 1).len(), 2);
-    w.restart(1);
-    w.nodes[1].store = copy;
-    w.restart(1);
-    w.connect(0, 1);
-    if w.links.is_empty() {
+    for (restored, dialer) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let (other, mut w) = (1 - restored, World::new(2));
+        let readers = |w: &mut World, on: &[usize], n: u8| {
+            w.writes(on, t(n), 1, (a(0), Some(Writes)));
+            w.writes(on, t(n), 2, (a(1), Some(Writes)));
+        };
+        readers(&mut w, &[0, 1], 1);
+        readers(&mut w, &[restored], 2);
         w.connect(0, 1);
+        let copy = w.nodes[restored].store.test_copy(std::sync::Arc::new(osis_base::ManualClock::new(osis_base::Time(0)))).unwrap();
+        // the other takes it up, and is answered: it states it no more
+        readers(&mut w, &[other], 2);
+        w.run();
+        assert_eq!(w.both(0, 1).len(), 2);
+        w.cut(0, 1);
+        w.nodes[restored].store = copy;
+        w.restart(restored);
+        w.connect(dialer, 1 - dialer);
+        if w.links.is_empty() {
+            w.connect(dialer, 1 - dialer);
+        }
+        assert_eq!(w.both(0, 1).len(), 2, "node {restored} restored, {dialer} dials");
     }
-    assert_eq!(w.both(0, 1).len(), 2);
 }
 
 // §1 One connection per pair: two that cross leave one, the same at both ends
@@ -879,7 +938,18 @@ fn a_log_goes_with_the_thing_it_is_for() {
     w.connect(3, 1);
     assert_eq!(w.both(1, 2), [Unit::thing(x), Unit::log(m)], "two hops away");
     assert_eq!(w.both(1, 3), [Unit::thing(y)], "for another thing, nothing");
-    assert!(!w.nodes[3].facts.logs.contains_key(&m), "nor is its name said");
+    let logs = |w: &World, i: usize| w.got.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.class == Some(Follower)))).count();
+    assert_eq!(logs(&w, 3), 0, "nor is its name said");
+    // nor does that one's word for a thing it does not share count
+    let c = w.links[2].3;
+    w.nodes[1].facts.logs.insert(m, BTreeSet::new());
+    let address = |x: Tid| *blake_address(&x);
+    let units = vec![osis_proto::Named { unit: Unit::log(m).name(), class: Some(Follower), fors: vec![address(x)] }];
+    w.nodes[1].took(c, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None }));
+    assert!(!w.nodes[1].facts.logs[&m].contains(&x), "named for a thing not shared");
+    w.nodes[1].facts.logs.insert(m, BTreeSet::from([x]));
+    w.run();
+    assert_eq!(logs(&w, 3), 0);
     // the thing it is for goes, and the log with it
     w.nodes[2].facts.strongs.remove(&x);
     w.run();
