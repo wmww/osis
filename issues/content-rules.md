@@ -67,7 +67,7 @@ A purge may let older content read again, so every writer owes a snapshot of the
 - **Tried to break** (run): with the three purge sites owing nothing, every default test of osis-engine, osis-sync and osis passes but five in `resnapshot::` asserting that a re-snapshot is written; with that assertion out, `a_compacted_node_reads_what_a_purge_brought_back_from_a_holder` still reads the old value back. Weak past the engine: the osis world driver never purges. Unchecked: a reader joining where the aspect's only body is a leftover, so the carrier rule must hold among readers, not only for blind stores.
 - **Why the current rule**: it carried a value-less remnant under the earlier meaning of a purged write (`ce75ee4055` changed it and asked what the duty still serves).
 
-### 4. A purge names what a node can list. Needs Tess.
+### 4. A purge names what a node can list. Settled by vision (issues/purge-history-expiry.md).
 A node forgetting a commit keeps its name (ID, stamp, purge-by, purge author, expiry) while a snapshot carries its writes, so a purge by commit ID still works there (§12; `bc14309bf4`).
 - **Proposal**: no names. A purge by commit works while the header is held; compacted content is purged by author or whole, or kept out of history by purge on replace.
 - **Deletes**: §12 A forgotten commit's name, `retention/names.rs` (214 lines), its rows.
@@ -103,8 +103,7 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
   Today all three are attempted, and 3 gives way (read, not run):
   - A removed writer's late write is cancelled, unless a writer that had not heard of the removal compacted it first (issues/snapshot-keeps-late-removed-write.md).
   - Removing a snapshot's author can cancel other people's writes in it, or not, by who still holds the old commits (issues/covered-drop-final.md).
-  - Purging an edit brings back the value it replaced where that is still held, and nothing where it is not.
-  - A purge naming a commit works only where its header was kept (proposal 4).
+  - Purge has the same trouble today, and vision now settles it (issues/purge-history-expiry.md).
 
   No rule is proposed here: which of the three gives way is a question about the model. Proposal 3 waits for it.
 - **One dot form**: commit form alone deletes sessions, `Frontiers`, the overlap rule and its hole (issues/overlap-among-valid-commits.md). It costs about 80 bytes per commit leaving a write or tombstone in a snapshot, against 31 per session: too much for text unless the rethink puts most things on commit form anyway (guessed).
