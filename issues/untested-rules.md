@@ -5,6 +5,8 @@
 
 Found by planting faults (`tools/mutate.py`, `tools/plant_sites.py`). A plant that survives says the tests are blind, not that the rule is dead: read every path that reaches it first. Plants that only change cost, or that are equivalent, are not listed; expect many when sweeping a file again.
 
+What osis-commit, osis-blob, osis-proto and osis-crypto refuse of a peer's bytes is held by tables naming each rule's exact refusal: `core/commit/src/tests/refusals.rs`, `rejections` in `core/proto/src/msg/tests.rs` (with `differential`, a second decoder written from the spec), and each module's own tests in the other two. A new rule there takes a row. Left without one, as no peer can cause them: a derived signing key of small order (`sign.rs` `derive`, 2^-125), the verifying key y = p (refused as small order too).
+
 Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-transport, osis-perm's timeline, graph and types, and osis-crdt's walk, shape, seq_wire, wire and fragment. The rest of osis-crdt was not.
 
 ## osis-crdt
@@ -45,14 +47,9 @@ Keys, to leave for the rethink:
 - `syncing.rs`: an actor's `connected` counts only connections that share a thing it reads.
 
 ## From samples, not read through
-Planted at random and caught by no test of their own crate (osis-commit's also not by osis-vectors). The crates above were not run against them, so read each first; some will be equivalent or only cost.
+Planted at random and caught by no test of their own crate. The crates above were not run against them, so read each first; some will be equivalent or only cost.
 
-osis-commit, all checks on bytes from a peer unless said:
-- `blob.rs`: a path key its entry does not commit to; path keys in order; an empty path key list; a part's delta that is no array; a section that is not canonical (`canon != pt`); a header-only copy carrying path keys of things it does not destroy.
-- `header.rs`: a derivation list past `MAX_CHAIN_DEPTH`; an aspect group with nothing after its head.
-- `path.rs`: a path entry's padding being zeros; a listed path breaking its rules (`listed_ok`).
-- `tree.rs`: a tree node's hash against its link (`node_hash(..) != link.hash`); a tree with more than one root.
-- `builder.rs` (the writer): a split path missing a thing written.
+osis-commit `builder.rs` (the writer): a split path missing a thing written.
 
 osis-crdt `seq_wire.rs`: a run longer than `MAX_RUN`; a writer's run starting at a `Derived` source; a run's positions and undeletes outside the writer's counter range. `codec.rs` (about line 1180): a snapshot whose reset, value removal or enum case is stamped `Derived`; `Slots` differing from the register's embedding (`carried != ..`). `lifecycle.rs` and `undo.rs`: several sites of `remove_writes` and of what an undo copies.
 

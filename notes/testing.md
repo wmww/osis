@@ -66,7 +66,7 @@ Independent oracles in core/test/, written from spec/ and never from code; the i
 A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, departures inside a holder, `until` in rotation, link keys, `secrets.0` compaction.
 
 ## Conformance vectors
-core/test/vectors/README.md has the format and rule IDs. Only `cbor/values.vec` and `padme/padme.vec` are files; the rest are generators run in memory, as a committed vector would only compare the implementation with its own past until the wire format is stable. A new encoding lands with a generator in `subjects/<subject>.rs`, registered in `subjects::GENERATED`.
+core/test/vectors/README.md has the format. Only `cbor/values.vec` and `padme/padme.vec` are files; the rest are generators run in memory, as a committed vector would only compare the implementation with its own past until the wire format is stable. A new encoding lands with a generator in `subjects/<subject>.rs`, registered in `subjects::GENERATED`; what a decoder must refuse goes in its crate's table of refusals instead (issues/untested-rules.md).
 
 ## Fuzzing
 core/test/fuzz/README.md. Every parser of peer or disk bytes has a target, since peer bytes must never panic. A crash becomes a regression test in its crate naming `fuzz: <target>`. Only the gate's fuzz check compiles the targets.
