@@ -208,14 +208,14 @@ def env_vars():
 # core/sync/tests/it/forks.rs.
 FORK_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/sync/tests/it/forks.rs")
 FORK_CALLS = re.compile(r"\.(set_trust|forks|seed_commits|defeated)\s*\(")
-# An engine test may ask which forks a node shows, never set trust or ask the walk.
+# An engine test may list forks and choose a side, as the API does, never set trust or ask the walk.
 FORK_INSIDE = re.compile(r"\.(set_trust|seed_commits|defeated)\s*\(")
 # The engine's own fork names (the store and its event) outside the store itself: only its
 # hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
 # event's definition and the module's export), and what a blind store judges by every side
 # (`SideWalk`): which keys count and the role a peer has.
 SIDES_NAMES = re.compile(r"\bsides::|\bForkInfo\b|\bForkDetected\b|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/engine/filing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs",
+SIDES_HOOKS = ("core/engine/tests/it/", "core/engine/src/engine/mod.rs", "core/engine/src/engine/filing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs",
                "core/engine/src/keys/read.rs", "core/engine/src/sync/peers.rs")
 
 def fork_types():
