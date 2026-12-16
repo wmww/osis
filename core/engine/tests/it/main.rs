@@ -10,6 +10,7 @@ mod keys;
 mod pages;
 mod refusals;
 mod values;
+mod waits;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).
 #[global_allocator]

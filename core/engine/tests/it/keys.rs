@@ -180,7 +180,7 @@ impl World {
     fn says_what_ended(&mut self, from: usize, to: usize) {
         let e = &self.nodes[to].engine;
         let signed = [(e.identity().actor().id(), [vec![self.node(to)]].into())].into();
-        let p = osis_engine::sync::Proven { signed, keyed: e.actors_read().into_keys().collect() };
+        let p = osis_engine::sync::Proven { signed, keyed: e.actors_read() };
         for t in self.things.values().filter(|t| e.closure_holds(t)).copied().collect::<Vec<_>>() {
             if let Some(c) = self.nodes[from].engine.role_ended(&t, &p) {
                 let shown = self.nodes[from].engine.shown(&[c].into()).unwrap();
