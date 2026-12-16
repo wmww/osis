@@ -795,11 +795,11 @@ pub(crate) fn drops_under<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commit
     Ok(!(snapshot && c < s && covered(tx, c, s, tid, ak)? == Some(true)))
 }
 
-/// `Engine::covered` in `tx`. A memo (`Core::covers`): sync's judgement of a body asks
+/// `Engine::covered` in `tx`. A memo (`Derived::covers`): sync's judgement of a body asks
 /// it per snapshot of its aspects at every rerun, and a join reads both bodies.
 pub(crate) fn covered<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
     let key = (*s, *c, *tid, ak.clone());
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.st().covers, &key, |tx| covered_join(tx, &key.0, &key.1, &key.2, &key.3))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.st().retained.covers, &key, |tx| covered_join(tx, &key.0, &key.1, &key.2, &key.3))
 }
 
 /// The body whole against the snapshot's part at the body's positions (`apply::held_part_at`).

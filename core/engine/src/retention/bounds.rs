@@ -6,6 +6,7 @@ use super::oracle;
 use crate::engine::reads::Reads;
 use crate::engine::{Core, Dating, Engine, Tx};
 use crate::error::{Error, Result};
+use osis_base::memo::Memo;
 use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::Header;
 use osis_crdt::{Fragment, Held, Rows, Winners, Won};
@@ -13,10 +14,20 @@ use osis_store::Shred;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// `Engine::delta_live` in `tx` (`Core::live_bodies`).
+crate::engine::group::derived! {
+pub(crate) struct Memos {
+    /// `Engine::part_keeps` per commit but for the clock (`retention::bounds::commit_bounds`,
+    /// `memo`).
+    parts: Memo<CommitId, Arc<Vec<(u64, u64)>>> = "part bounds",
+    /// `Engine::delta_live` per delta.
+    live: Memo<(CommitId, Tid, Ak), bool> = "delta live",
+}
+}
+
+/// `Engine::delta_live` in `tx` (`Memos::live`).
 pub(crate) fn delta_live(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
     let key = (*c, *tid, ak.clone());
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.live_bodies, &key, |tx| delta_live_read(tx, &key))
+    Memo::get_in(tx, |tx| &tx.core.bounds.live, &key, |tx| delta_live_read(tx, &key))
 }
 
 /// `delta_live` read anew: an unknown commit counts live (its apply may change nothing here).
@@ -214,7 +225,7 @@ fn at_clock(core: &crate::engine::State, (k, last): (u64, u64)) -> u64 {
 }
 
 /// `part_bounds` of every part of `c`, by part index (`Engine::part_keeps`). A memo
-/// (`Core::part_bounds`): the clock is read after it, so a bound holds while what it read does.
+/// (`Memos::parts`): the clock is read after it, so a bound holds while what it read does.
 fn commit_bounds(tx: &mut Tx<'_>, c: &CommitId) -> Result<Arc<Vec<(u64, u64)>>> {
     let h = tx.core.ix.commits.get(c).ok_or(Error::UnknownCommit(*c))?.header.clone();
     osis_base::costs::count("replaced reads", 1);
@@ -616,7 +627,7 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
             ix.leave(&b)?;
             moved.extend(ix.take_moved());
             let revived = ix.take_revived();
-            tx.core.revivals += u64::from(revived);
+            tx.core.work.dating.revivals += u64::from(revived);
             left = true;
         }
         let joining = match is {
@@ -1006,7 +1017,7 @@ impl Engine {
     /// Keep-at-least bound (wall ms, 0: none) of each part of known commit `c`, by part index
     /// (`part_keep`): a commit's judgment costs O(parts) death reads.
     pub fn part_keeps(&mut self, c: &CommitId) -> Result<Vec<u64>> {
-        let b = osis_base::memo::Memo::get_in(self, |e| &e.core.part_bounds, c, |e| e.read(|tx| commit_bounds(tx, c)))?;
+        let b = Memo::get_in(self, |e| &e.core.bounds.parts, c, |e| e.read(|tx| commit_bounds(tx, c)))?;
         Ok(b.iter().map(|x| at_clock(&self.core, *x)).collect())
     }
 
@@ -1040,11 +1051,11 @@ impl Engine {
     /// hold count dead: superseded, purged or expired ones, and those of deltas invalid here or
     /// undone (stripped from the state; live again once a validity flip or a redo puts them
     /// back). Any write counts: resets (a tombstone's, for its remover) and gone writes
-    /// too. A memo (`Core::live_bodies`), read as a read (`Engine::read`): no transaction's end runs
+    /// too. A memo (`Memos::live`), read as a read (`Engine::read`): no transaction's end runs
     /// under it.
     pub fn delta_live(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
         let key = (*c, *tid, ak.clone());
-        osis_base::memo::Memo::get_in(self, |e| &e.core.live_bodies, &key, |e| e.read(|tx| delta_live_read(tx, &key)))
+        Memo::get_in(self, |e| &e.core.bounds.live, &key, |e| e.read(|tx| delta_live_read(tx, &key)))
     }
 
     /// The lowest `ts` among the writes the held body of aspect `ak` of `c` carries (`None`: not

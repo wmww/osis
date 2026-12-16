@@ -259,7 +259,7 @@ impl Engine {
                         let core = &*tx.core;
                         let others: Vec<String> = reached.keys().filter(|x| **x != t).map(|x| label(core, x)).collect();
                         // which judgement it waits for (`retention::needed`): none is a missed note
-                        let when = match core.ix.needs_wait.get(&t) {
+                        let when = match core.ix.needed.since(&t) {
                             Some(s) => format!("it waits to be judged ({s:?}, `retention::needed::Since`)"),
                             None => "no wait noted: the needed table notes one at the next transaction's end".to_string(),
                         };

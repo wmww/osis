@@ -514,7 +514,7 @@ impl Tx<'_> {
     /// Writes a state a join changed: `touch` (`pages::touch_of` the delta) says what it
     /// changed. A paged state rewrites only those pages (and its skeleton if needed); anything
     /// else is written whole (the pages not loaded joined in first). The caller has noted the
-    /// state as written (`Core::written`).
+    /// state as written (`Work::written`).
     pub fn set_state_touched(&mut self, tid: &Tid, ak: &Ak, f: Option<Fragment>, touch: &pages::Touch, shred: Shred) -> Result<()> {
         let k = (*tid, ak.clone());
         let mut f = f;

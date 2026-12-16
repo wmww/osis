@@ -1050,12 +1050,12 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
 /// the transaction began (`retention::needed::Holding`: not in the node closure, nor leaving it,
 /// nor dropped from it in this transaction, `was_held`), unless the pass in flight brought a
 /// minting of `y` while the node held none and nothing of `y` was forgotten since
-/// (`Core::brought`): `y`'s units are pulled anew from every source, so what was forgotten of `y` (its content outside the node closure, a body judged outside the
+/// (`Waits::brought`): `y`'s units are pulled anew from every source, so what was forgotten of `y` (its content outside the node closure, a body judged outside the
 /// required set before the strong arrived) is fetched again (spec/sync-judgement.md §4 Dropped
 /// bodies). Once per new grant, durable before the transaction adding it commits.
 fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     let cl = &tx.core.ix.closure;
-    if was_held || cl.holds(&y) || cl.left().contains_key(&y) || tx.core.brought.contains_key(&y) {
+    if was_held || cl.holds(&y) || cl.left().contains_key(&y) || tx.core.ix.needed.brought(&y) {
         return Ok(());
     }
     // a held commit minting `y` whose part on it was never taken: nothing keeps its blobs out

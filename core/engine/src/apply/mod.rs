@@ -1379,7 +1379,7 @@ fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Opti
     };
     crate::sync::bodies::unseal_pending(tx, id, copy.as_ref())?;
     tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes, h.is_some_and(|h| h.ephemeral.is_some()))?;
-    // unchanged at a look that keeps it waiting: what read it holds (`Core::waiting_carried`)
+    // unchanged at a look that keeps it waiting: what read it holds (`retention::Derived::waiting_carried`)
     set_pending(tx, id, Some((reason, h)));
     Ok(copy)
 }
@@ -2311,14 +2311,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     crate::retention::freed::loaded(tx.core);
     tx.core.place = tx.core.place.max(crate::sync::held::last_place(&tx.core.ix));
     crate::per_unit::opened::load(tx)?;
-    let vl = tx.scan_rows(records::GONE, |k, v| Ok((k.to_vec(), v)))?;
-    for (k, v) in vl {
-        let mut r = records::Rd::new(&k);
-        let (tid, ak) = (r.tid()?, r.ak()?);
-        for o in crate::engine::rec::dec::<Vec<crate::engine::Owned>>(&v)? {
-            tx.core.ix.gone.insert((tid, ak.clone()), o);
-        }
-    }
+    crate::retention::gone::load(tx)?;
     let secrets = tx.scan_rows(crate::engine::records::SECRETS, |k, v| {
         let t = Tid::from_bytes(k.try_into().map_err(|_| Error::Corrupt("secrets"))?);
         Ok((t, crate::engine::secrets::decode_epochs(&v)?))
@@ -2928,12 +2921,12 @@ mod tests {
         e.passes_in_flight(&Default::default()).unwrap();
         e.open_pass();
         lp.deliver_any(1, &pk).unwrap();
-        assert!(lp.peers[1].engine.core.brought.contains_key(&t), "control: brought");
+        assert!(lp.peers[1].engine.core.ix.needed.brought(&t), "control: brought");
         let mut none = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
         none.parts.clear();
         let out = lp.peers[1].engine.run(|tx| super::late_parts(tx, &c, none)).unwrap();
         assert_eq!(out, Ingested::Duplicate(c));
-        assert!(lp.peers[1].engine.core.brought.contains_key(&t), "still brought");
+        assert!(lp.peers[1].engine.core.ix.needed.brought(&t), "still brought");
     }
 
     // spec/permissions.md §1.3 (record grant), spec/validity.md §1: a writer of X mints A, B and C with admin X in one

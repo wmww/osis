@@ -9,7 +9,8 @@
 
 use super::{DropFor, Dropped, State, destroy, is_gone, signal_bound};
 use crate::engine::judge::Judge;
-use crate::engine::{Hold, Meta, Missing, Step, Tx};
+use crate::engine::maps::JSet;
+use crate::engine::{Hold, Indexes, Meta, Missing, Step, Tx};
 use crate::error::Result;
 use osis_base::memo::Verdicts;
 use osis_base::{Ak, CommitId, Tid};
@@ -26,12 +27,12 @@ pub(crate) type Part = (CommitId, usize);
 /// nothing drops it.
 pub(crate) type Table = Verdicts<Part, Option<DropFor>>;
 
-/// A new table, its subjects the keys of `Indexes::drops`.
+/// A new table, its subjects the keys of `Subjects::parts`.
 pub(crate) fn table(subjects: &crate::engine::maps::JSet<Part>) -> Table {
     Verdicts::new("drops", STRATUM, subjects.feed(), subjects.removals())
 }
 
-/// Whether part `ai` of `m` is a subject of the table (`Indexes::drops`): dropped, or judged
+/// Whether part `ai` of `m` is a subject of the table (`Subjects::parts`): dropped, or judged
 /// invalid (held or missing, it may come to drop as invalid), or bounded by a time no setting
 /// moves (its commit expires, or carries a purge request whose floor keeps it: a fire to the
 /// floor, a value part listed to it, `listing::Ends`), each read from the header alone. A fire
@@ -93,7 +94,7 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return true };
     match d.why {
-        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && st.ix.chained.contains(&(*c, ai)),
+        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && st.ix.drops.chained.contains(&(*c, ai)),
         DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
         why => other_stands(st, c, m, ai, why),
     }
@@ -142,22 +143,56 @@ fn agrees(st: &State, k: &Part, v: &Option<DropFor>) -> bool {
 fn due(tx: &mut Tx<'_>) -> Vec<(Part, Option<DropFor>)> {
     let Some(mut t) = tx.core.tables.drops.take() else { return Vec::new() };
     // a subject set aside agrees until the next open (`act_steps`)
-    let keys = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| tx.core.drops_aside.contains(k) || agrees(&tx.core.st, k, v));
+    let keys = t.due(tx, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| tx.core.drops_aside.contains(k) || agrees(&tx.core.st, k, v));
     let memory_only = tx.txn.is_memory();
     let out = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.drops = Some(t);
     out
 }
 
+crate::engine::group::indexes! {
+/// What the drop tables judge and say.
+pub struct Subjects {
+    /// The parts dropped or judged invalid (`subject`): the drop table's
+    /// subjects. Derived from `commits` (`follow`), never persisted.
+    parts: JSet<Part>,
+    /// Of `parts`, the parts a held valid snapshot on whose chain of covers carries them (the
+    /// chains table's output, `Chains`). Never persisted: judged again at an
+    /// open.
+    chained: JSet<Part> = apart,
+}
+}
+
+impl Subjects {
+    /// The parts dropped or judged invalid.
+    pub(crate) fn parts(&self) -> &JSet<Part> {
+        &self.parts
+    }
+}
+
+/// Notes which of the `parts` parts of commit `id` are the drop table's subjects, from its meta
+/// now (none once it is not held).
+pub(crate) fn follow(ix: &mut Indexes, id: &CommitId, parts: usize) {
+    for k in (0..parts).map(|ai| (*id, ai)) {
+        if ix.commits.get(id).is_some_and(|m| subject(m, k.1)) {
+            ix.drops.parts.insert(k);
+        } else {
+            ix.drops.parts.remove(&k);
+            ix.drops.chained.remove(&k);
+            ix.listing_told.forget(&k);
+        }
+    }
+}
+
 /// The chains table (`Tables::chains`): per subject, whether a held valid snapshot on its chain
 /// of covers carries it (spec/validity.md §2.6: one carries as the covers it dropped under do),
 /// each link judged from its direct covers alone: one that carries (`super::carries`), or a
-/// dropped one carried in turn (its flag, `Indexes::chained`), through forgotten coverers'
+/// dropped one carried in turn (its flag, `Subjects::chained`), through forgotten coverers'
 /// kept covers. A new cover dropping the last one moves that link, and the links below it only
 /// where its flag turned: k covers of one key cost O(k), never a walk of the chain per drop.
 pub(crate) type Chains = Verdicts<Part, bool>;
 
-/// A new chains table, its subjects the drop table's (`Indexes::drops`).
+/// A new chains table, its subjects the drop table's (`Subjects::parts`).
 pub(crate) fn chains(subjects: &crate::engine::maps::JSet<Part>) -> Chains {
     Verdicts::new("chains", STRATUM, subjects.feed(), subjects.removals())
 }
@@ -168,7 +203,7 @@ fn chained(st: &State, k: &Part) -> bool {
 }
 
 /// Whether a held valid snapshot carries part `k` along its chain of covers: a held coverer's
-/// chain flag (`Indexes::chained`) read where `flags`, else its covers walked too. A forgotten
+/// chain flag (`Subjects::chained`) read where `flags`, else its covers walked too. A forgotten
 /// coverer carries as the covers it kept do (`retention::handed`).
 fn carried(st: &State, k: &Part, flags: bool) -> bool {
     let Some(a) = st.ix.commits.get(&k.0).and_then(|m| m.header.aspects.get(k.1)) else { return false };
@@ -188,7 +223,7 @@ fn carried(st: &State, k: &Part, flags: bool) -> bool {
         }
         match st.ix.commits.get(&y) {
             Some(m) if flags => {
-                if m.aspect(tid, ak).is_some_and(|yai| st.ix.chained.contains(&(y, yai))) {
+                if m.aspect(tid, ak).is_some_and(|yai| st.ix.drops.chained.contains(&(y, yai))) {
                     return true;
                 }
             }
@@ -198,12 +233,12 @@ fn carried(st: &State, k: &Part, flags: bool) -> bool {
     false
 }
 
-/// The first drop subject whose chain flag (`Indexes::chained`) differs from a walk of its whole
+/// The first drop subject whose chain flag (`Subjects::chained`) differs from a walk of its whole
 /// chain of covers afresh, reading no flag (`check_index`). The links are acyclic: a drop's covers
 /// were held as it dropped, so each one dropped since dropped later, and a flag holds only where
 /// a carrier is reached.
 pub(crate) fn chained_wrong(st: &State) -> Option<Part> {
-    st.ix.drops.iter().find(|k| st.ix.chained.contains(*k) != carried(st, k, false)).copied()
+    st.ix.drops.parts.iter().find(|k| st.ix.drops.chained.contains(*k) != carried(st, k, false)).copied()
 }
 
 /// Brings every chain flag into line with its verdict (`Chains`), to a fixpoint (each flag is
@@ -217,7 +252,7 @@ pub(crate) fn settle_chains(tx: &mut Tx<'_>) {
             tx.core.tables.chains = Some(t);
             return;
         }
-        let due = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| chained(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.chained.contains(k) == *v);
+        let due = t.due(tx, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| chained(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.drops.chained.contains(k) == *v);
         let mut out: Vec<(Part, bool)> = due.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
         tx.core.tables.chains = Some(t);
         if out.iter().any(|(_, on)| *on) {
@@ -226,12 +261,12 @@ pub(crate) fn settle_chains(tx: &mut Tx<'_>) {
         if out.is_empty() {
             return;
         }
-        let n = tx.core.ix.drops.len() as u64;
+        let n = tx.core.ix.drops.parts.len() as u64;
         guard.round(out.len(), || (2 * n + 2, format!("{n} subjects")));
         for (k, on) in out {
             match on {
-                true => drop(tx.core.ix.chained.insert(k)),
-                false => drop(tx.core.ix.chained.remove(&k)),
+                true => drop(tx.core.ix.drops.chained.insert(k)),
+                false => drop(tx.core.ix.drops.chained.remove(&k)),
             }
         }
     }
@@ -260,7 +295,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
         let n = due.len() as u64;
         guard.round(n, || {
-            let held = tx.core.ix.drops.len() as u64;
+            let held = tx.core.ix.drops.parts.len() as u64;
             (held + 2, format!("{held} parts dropped or invalid"))
         });
         act_steps(tx, due)?;

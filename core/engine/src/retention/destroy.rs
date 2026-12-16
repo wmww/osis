@@ -218,6 +218,7 @@ impl Fact for Destroyed {
     type Map = JSet<Tid>;
     type By = ();
     const SHRED: bool = true;
+    const REBUILT: bool = true;
 }
 
 /// Notes `t` held destroyed or not (`Indexes::destroyed`).
@@ -278,10 +279,7 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         super::names::forget_aspect(tx, t, ak);
         crate::apply::unindex::unforgotten(tx, &k);
         super::resnapshots::unowe(tx, t, ak);
-        if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
-            tx.core.touch();
-        }
-        tx.core.work.gone.insert(k.clone());
+        super::gone::clear(tx, t, ak);
         changed.insert(k);
     }
     // its history cursors and rows (`leaving`), purged parts' included: the parts it dropped may
@@ -295,9 +293,7 @@ pub(super) fn forget_aspect_rows(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()
     let k = (*t, ak.clone());
     crate::apply::unindex::unforgotten(tx, &k);
     super::resnapshots::unowe(tx, t, ak);
-    if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
-        tx.core.touch();
-    }
+    super::gone::clear(tx, t, ak);
     for p in [records::GONE, records::PURGES] {
         tx.txn.remove_local(&records::aspect_key(p, t, ak), Shred::Yes)?;
     }

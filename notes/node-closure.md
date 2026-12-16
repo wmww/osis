@@ -41,7 +41,7 @@ A grant is data of its target. A holder learns of one by syncing the target, or 
 **A node writes only what it holds** (`Error::NotHeld`), checked after the transaction settles, so holding and writing in one transaction passes. Otherwise a node could read its own write on a thing outside every closure, never released. Addenda owed on a thing not held are not written either.
 
 ## Fetched again
-A thing newly held is pulled from the start at every source, and the node's own deletion marks on it end: it may have been released and reached again. The exception is a thing whose minting came in the pass still in flight with nothing of it dropped since (`Core::brought`), so a thing minted elsewhere pulls nothing twice. Content goes out only through two functions, which policy checks (`pending_removals`), so none is forgotten around that mark.
+A thing newly held is pulled from the start at every source, and the node's own deletion marks on it end: it may have been released and reached again. The exception is a thing whose minting came in the pass still in flight with nothing of it dropped since (`needed::Waits::brought`), so a thing minted elsewhere pulls nothing twice. Content goes out only through two functions, which policy checks (`pending_removals`), so none is forgotten around that mark.
 
 ## Pending carriers
 What a node holds of a commit's part on a thing, the same in every order of arrival (`closure::every_order_of_a_commit_its_record_and_its_minting_ends_alike`):

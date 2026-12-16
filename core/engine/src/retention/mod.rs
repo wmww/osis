@@ -17,18 +17,16 @@
 //! whether it is live by its own writes (`replace::replaced`, `bounds::live_keep`); a part drops alone, and the blob is
 //! rewritten without it (`drop_part_for`).
 
-use crate::engine::rec::enc;
-use crate::engine::records;
 use crate::engine::{Core, State, DropFor, Dropped, Engine, Hold, Missing, Owned, Tx};
 use crate::error::{Error, Result};
 use crate::events::{Cause, Event};
 use osis_commit::{Header, Kind};
+use osis_base::memo::Memo;
 use osis_base::{Ak, CommitId, Tid};
 use osis_crdt::Fragment;
 use osis_schema::core_types::is_role_class;
 use osis_store::Shred;
 use std::collections::BTreeSet;
-use std::ops::Bound;
 
 pub(crate) mod bounds;
 pub mod compact;
@@ -54,6 +52,7 @@ pub(crate) mod forget;
 pub mod freed;
 pub(crate) mod memory;
 pub(crate) mod names;
+pub(crate) mod gone;
 pub(crate) mod handed;
 pub(crate) use snapshot::{reaches, snapshot_state};
 #[cfg(test)]
@@ -61,10 +60,27 @@ pub(crate) use snapshot::write_snapshot;
 
 pub(crate) use replace::settle_none;
 pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, stripped_joined, take_parts, waiting_stripped};
+pub(crate) use gone::{SortedOwned, off_gone, persist_gone, sorted_owns};
+use gone::{list_gone, sorted_owner};
 use pending::strip_pending;
 pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
+
+crate::engine::group::derived! {
+shared
+/// What retention derives from the held set.
+pub(crate) struct Derived {
+    /// What a waiting snapshot part carries, per (commit, part index), as a held snapshot's
+    /// bound (`snapshot::Carried`; `None`: no snapshot it can join): decoded once while
+    /// its commit waits (`pending`).
+    waiting_carried: Memo<(CommitId, usize), Option<snapshot::Carried>> = "waiting snapshot: bound",
+    /// `history::of` per aspect: its setting timeline.
+    setting_timelines: Memo<(Tid, Ak), history::Kept> = "setting timeline",
+    /// `snapshot::covered` per (cover, body, aspect): a verdict reads it.
+    covers: Memo<(CommitId, CommitId, Tid, Ak), Option<bool>> = "covered",
+}
+}
 
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
@@ -530,93 +546,9 @@ pub(crate) fn gone_of(core: &State, h: &Header, id: &CommitId, ai: usize) -> Vec
     writes_of(h, id, ai).into_iter().filter(|o| v.contains(o)).collect()
 }
 
-/// A list of writes in `Owned`'s order, read by range: a gone list, or a sorted `Vec`.
-pub(crate) trait SortedOwned {
-    /// The entries between `lo` and `hi`, in order.
-    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned>;
-}
 
-impl SortedOwned for [Owned] {
-    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned> {
-        let i = match lo {
-            Bound::Included(x) => self.partition_point(|y| y < x),
-            Bound::Excluded(x) => self.partition_point(|y| y <= x),
-            Bound::Unbounded => 0,
-        };
-        let j = match hi {
-            Bound::Included(x) => self.partition_point(|y| y <= x),
-            Bound::Excluded(x) => self.partition_point(|y| y < x),
-            Bound::Unbounded => self.len(),
-        };
-        self.get(i..j.max(i)).unwrap_or_default().iter()
-    }
-}
 
-impl SortedOwned for Vec<Owned> {
-    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned> {
-        self.as_slice().between(lo, hi)
-    }
-}
 
-impl SortedOwned for crate::engine::maps::Members<'_, (Tid, Ak), Owned> {
-    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned> {
-        self.range((lo, hi))
-    }
-}
-
-/// Whether a write of `list` owns `d`: O(log its length) but for exact-dot entries of `d`'s
-/// source. A source's ranges are disjoint (a counter is one delta's), so the last starting at or
-/// below `d`'s counter is the only one that can.
-pub(crate) fn sorted_owns(list: &(impl SortedOwned + ?Sized), d: &osis_crdt::Dot) -> bool {
-    sorted_owner(list, d).is_some()
-}
-
-/// The entry of `list` owning `d` (`sorted_owns`).
-fn sorted_owner<'a>(list: &'a (impl SortedOwned + ?Sized), d: &osis_crdt::Dot) -> Option<&'a Owned> {
-    if let osis_crdt::SourceKind::Commit(c) = d.src.kind() {
-        let k = Owned::Commit(*c);
-        if let Some(x) = list.between(Bound::Included(&k), Bound::Included(&k)).next() {
-            return Some(x);
-        }
-    }
-    // `Owned`'s order: ranges by source and start, then commits, then exact dots by source
-    let last = Owned::Range { src: d.src.clone(), lo: d.ctr, hi: u64::MAX };
-    if let Some(x) = list.between(Bound::Unbounded, Bound::Included(&last)).next_back().filter(|x| matches!(x, Owned::Range { .. }) && x.owns(d)) {
-        return Some(x);
-    }
-    let first = Owned::Dots { src: d.src.clone(), ctrs: Vec::new() };
-    list.between(Bound::Included(&first), Bound::Unbounded).take_while(|x| matches!(x, Owned::Dots { src, .. } if *src == d.src)).find(|x| x.owns(d))
-}
-
-/// Takes `gone` off the gone list of `(tid, ak)`.
-pub(crate) fn off_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, gone: &[Owned]) {
-    let k = (*tid, ak.clone());
-    let mut any = false;
-    for o in gone {
-        any |= tx.core.ix.gone.remove(&k, o);
-    }
-    if any {
-        tx.core.touch();
-        tx.core.work.gone.insert(k);
-    }
-}
-
-/// Puts `o` on the gone list of `(tid, ak)` (spec/crdt.md §4.7): the join-time predicate
-/// that strips those writes' values from every body joined and holds the list elements they
-/// created ended (`apply::remove_gone_writes`). Sorted: what the node holds, not the order it
-/// learned it in. Whether any was new.
-fn list_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &[Owned]) -> bool {
-    let k = (*tid, ak.clone());
-    let mut new = false;
-    for x in o {
-        new |= tx.core.ix.gone.insert(k.clone(), x.clone());
-    }
-    if new {
-        tx.core.touch();
-        tx.core.work.gone.insert(k);
-    }
-    new
-}
 
 /// Makes way for the late copies of parts `ais` of `c` (`takes_late`): a dropped part is
 /// reopened, a stripped one gives up its leftover (`unstrip`).
@@ -703,7 +635,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
         bounds::settle_index(tx, &a.tid, &a.ak)?;
     }
     let at = asks.then(|| body.clone());
-    let revivals = tx.core.revivals;
+    let revivals = tx.core.work.dating.revivals;
     // a fire has no state to strip: its references go with its values, O(the fire)
     let mut fire_refs = (a.ak.signal() && m.valid_at(ai) && crate::engine::refs::indexed(&a.ak)).then(crate::engine::refs::Delta::default);
     if let Some(d) = &mut fire_refs {
@@ -748,7 +680,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
 /// the state is rebuilt.
 fn gone_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment, o: &[Owned], revivals: u64) -> Result<()> {
     bounds::settle_index(tx, tid, ak)?;
-    if tx.core.revivals != revivals {
+    if tx.core.work.dating.revivals != revivals {
         return crate::apply::rebuild(tx, tid, ak);
     }
     crate::apply::remove_in_place(tx, tid, ak, at, o)
@@ -982,22 +914,6 @@ fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(T
     strip_pending(tx, c, ai)?;
     if let Some(k) = make_leftover(tx, c, ai, &gone, &[], false)? {
         changed.insert(k);
-    }
-    Ok(())
-}
-
-/// Writes the gone lists changed in this transaction, each once however many parts joined it.
-pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
-    for (tid, ak) in std::mem::take(&mut tx.core.work.gone) {
-        match tx.core.ix.gone.get(&(tid, ak.clone())) {
-            Some(list) => {
-                let list: Vec<Owned> = list.iter().cloned().collect();
-                tx.txn.put_local_in(&records::aspect_key(records::GONE, &tid, &ak), &enc(&list), Shred::No, ak.ephemeral())?;
-            }
-            None => {
-                tx.txn.remove_local(&records::aspect_key(records::GONE, &tid, &ak), Shred::No)?;
-            }
-        }
     }
     Ok(())
 }

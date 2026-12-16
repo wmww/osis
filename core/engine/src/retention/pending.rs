@@ -53,7 +53,7 @@ pub(crate) fn pending_drops(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_comm
 /// that cannot be read yet (a page away, parked) is stripped once it can, at the latest when it
 /// joins (`drop_gone`). Called at every look at the stored copy (`settle_outside`), so a request
 /// applied while it waits reaches it. Judged as a held snapshot is (`snapshot::Carried::meets`):
-/// the part's bound is decoded once while its commit waits (a memo, `Core::waiting_carried`,
+/// the part's bound is decoded once while its commit waits (a memo, `Derived::waiting_carried`,
 /// reading the commit's pending entry, which is noted after the first judgment: the first look
 /// after storing decodes again), at the first look its aspect's list is not empty, and at each
 /// look while it cannot be read; the part is decoded again only where the bound may hold a
@@ -65,7 +65,7 @@ fn strip_carried_waiting(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit:
     if list.members().is_empty() {
         return Ok(());
     }
-    let bound = osis_base::memo::Memo::get_in(&mut Judge::of(tx), |j| &j.st().waiting_carried, &(*id, ai), |j| {
+    let bound = osis_base::memo::Memo::get_in(&mut Judge::of(tx), |j| &j.st().retained.waiting_carried, &(*id, ai), |j| {
         // read for the answer's life: its commit leaving the pending set moves it, so the memo's
         // sweep drops it (bounded by what waits); a look re-pending it unchanged does not (`pend`)
         let _ = j.st().ix.pending.get(id);
@@ -94,7 +94,7 @@ pub(crate) fn carries_gone(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_com
     if list.members().is_empty() {
         return false;
     }
-    let bound = osis_base::memo::Memo::get_in(j, |j| &j.st().waiting_carried, &(*id, ai), |j| {
+    let bound = osis_base::memo::Memo::get_in(j, |j| &j.st().retained.waiting_carried, &(*id, ai), |j| {
         let _ = j.st().ix.pending.get(id);
         bound(j, id, part, h, ai)
     });

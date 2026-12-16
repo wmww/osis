@@ -1,12 +1,12 @@
 //! Freed sets (spec/sync-compaction.md §1 freed links): a dropped body's links (its values' tree
 //! roots and its pages) join a per-thing set, local only, before the body goes. Each link is a
-//! verdict (`judge`, a table of stratum 5 over the rows, `Indexes::freed_rows`), judged again as
+//! verdict (`judge`, a table of stratum 5 over the rows, `FreedLinks::rows`), judged again as
 //! what it reads moves, against the sources of its thing held now (bodies and live states, their
 //! counted reach `tree_refs::Reaches`, counted first at the transaction's end): one a held source
 //! reaches leaves the set, kept; one no held source reaches is freed: an interior node's links
 //! join the set (a node is immutable, so a linked node's whole subtree stays linked and the walk
 //! stops at shared nodes), its bytes go here, and a writer of the thing deletes it at every peer
-//! holding an entry of it (`Indexes::freed`, what sync reads), until it leaves the set
+//! holding an entry of it (`FreedLinks::freed`, what sync reads), until it leaves the set
 //! (`Engine::freed_done`). A judgement needing a node blob not held (one of a held source's tree,
 //! or a freed node's own) waits until it is: its hold is a read of the verdict.
 //!
@@ -26,7 +26,7 @@
 //! Rows are in the class of the body that freed them (a memory commit's are memory rows, gone at a
 //! restart as the pieces are).
 
-use crate::engine::facts::Fact;
+use crate::engine::facts::{Fact, Facts};
 use crate::engine::judge::Judge;
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::rec;
@@ -91,21 +91,42 @@ impl Fact for FreedRows {
     }
 }
 
+crate::engine::group::indexes! {
+/// The freed links of every thing.
+pub struct FreedLinks {
+    /// By (blob, thing): the freed table's subjects.
+    rows: Facts<FreedRows>,
+    /// Freed links walked, while their verdict says they are freed: what
+    /// sync deletes. Kept by the freed table, loaded as the rows were left.
+    freed: JMap<(BlobId, Tid), Arc<Freed>> = apart,
+}
+}
+
+impl FreedLinks {
+    pub(crate) fn rows(&self) -> &Facts<FreedRows> {
+        &self.rows
+    }
+    /// The links sync deletes.
+    pub(crate) fn freed(&self) -> &JMap<(BlobId, Tid), Arc<Freed>> {
+        &self.freed
+    }
+}
+
 /// Removes row `k`, and from the set as sync deletes it.
 fn remove_row(tx: &mut Tx<'_>, k: &(BlobId, Tid)) {
-    if tx.core.ix.freed_rows.take(FreedRows(()), k).is_some() {
-        tx.core.ix.freed.remove(k);
+    if tx.core.ix.freed.rows.take(FreedRows(()), k).is_some() {
+        tx.core.ix.freed.freed.remove(k);
     }
 }
 
 fn put(tx: &mut Tx<'_>, f: Freed) {
-    tx.core.ix.freed_rows.put(FreedRows(()), f.row(), Arc::new(f));
+    tx.core.ix.freed.rows.put(FreedRows(()), f.row(), Arc::new(f));
 }
 
-/// At an open: each walked row is in `Indexes::freed` as it was left; the table judges it again.
+/// At an open: each walked row is in `FreedLinks::freed` as it was left; the table judges it again.
 pub(crate) fn loaded(core: &mut Core) {
-    let judged: Vec<_> = core.ix.freed_rows.iter().filter(|(_, f)| f.judged).map(|(k, f)| (*k, f.clone())).collect();
-    core.ix.freed.extend(judged);
+    let judged: Vec<_> = core.ix.freed.rows.iter().filter(|(_, f)| f.judged).map(|(k, f)| (*k, f.clone())).collect();
+    core.ix.freed.freed.extend(judged);
 }
 
 /// The links part `ai` of held commit `c` holds: its delta's tree roots and pages, or, held as its
@@ -143,7 +164,7 @@ pub(crate) fn free_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
 
 /// Adds `f` unless its piece is in the set already.
 fn add(tx: &mut Tx<'_>, f: Freed) -> Result<()> {
-    if tx.core.ix.freed_rows.contains_key(&f.row()) {
+    if tx.core.ix.freed.rows.contains_key(&f.row()) {
         return Ok(());
     }
     put(tx, f);
@@ -172,7 +193,7 @@ pub(crate) const STRATUM: u8 = 5;
 /// The freed table (`Tables::freed`): each freed link's fate.
 pub(crate) type Table = Verdicts<(BlobId, Tid), Fate>;
 
-/// A new table, its subjects the keys of `Indexes::freed_rows`.
+/// A new table, its subjects the keys of `FreedLinks::rows`.
 pub(crate) fn table(rows: &JMap<(BlobId, Tid), Arc<Freed>>) -> Table {
     Verdicts::new("freed", STRATUM, rows.feed(), rows.removals())
 }
@@ -185,7 +206,7 @@ fn judge(j: &mut Judge<'_, '_>, k: &(BlobId, Tid)) -> Fate {
     osis_base::costs::count("freed: judged", 1);
     let st = j.st();
     let (b, t) = k;
-    let Some(f) = st.ix.freed_rows.get(k).cloned() else { return Fate::Leaves };
+    let Some(f) = st.ix.freed.rows.get(k).cloned() else { return Fate::Leaves };
     // no dedup secret: nothing is a piece of the thing by any link
     let Some(d) = st.dedup(t) else { return Fate::Leaves };
     // what a held source links below a node not held is unknown: every link of the thing waits
@@ -209,10 +230,10 @@ fn judge(j: &mut Judge<'_, '_>, k: &(BlobId, Tid)) -> Fate {
 }
 
 /// Whether the held state agrees with fate `v` of row `k`: it is in the set as sync deletes it
-/// (`Indexes::freed`) exactly while freed and walked.
+/// (`FreedLinks::freed`) exactly while freed and walked.
 fn agrees(st: &State, k: &(BlobId, Tid), v: &Fate) -> bool {
-    let row = st.ix.freed_rows.get(k);
-    let deleted = st.ix.freed.contains_key(k);
+    let row = st.ix.freed.rows.get(k);
+    let deleted = st.ix.freed.freed.contains_key(k);
     match v {
         Fate::Leaves => row.is_none(),
         Fate::Waits => !deleted,
@@ -234,14 +255,14 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             tx.core.tables.freed = Some(t);
             return Ok(());
         }
-        let keys = t.due(tx, |tx, k| tx.core.ix.freed_rows.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
+        let keys = t.due(tx, |tx, k| tx.core.ix.freed.rows.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
         let memory_only = tx.txn.is_memory();
-        let out: Vec<((BlobId, Tid), Fate)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.freed_rows.get(k).is_some_and(|f| f.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+        let out: Vec<((BlobId, Tid), Fate)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.freed.rows.get(k).is_some_and(|f| f.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
         tx.core.tables.freed = Some(t);
         if out.is_empty() {
             return Ok(());
         }
-        let rows = tx.core.ix.freed_rows.len() as u64;
+        let rows = tx.core.ix.freed.rows.len() as u64;
         guard.round(out.len() as u64, || (rows + 2, format!("{rows} freed links")));
         for (k, v) in out {
             act(tx, &k, v)?;
@@ -251,18 +272,18 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 
 /// Makes row `k` agree with fate `v`.
 fn act(tx: &mut Tx<'_>, k: &(BlobId, Tid), v: Fate) -> Result<()> {
-    let Some(f) = tx.core.ix.freed_rows.get(k).cloned() else { return Ok(()) };
+    let Some(f) = tx.core.ix.freed.rows.get(k).cloned() else { return Ok(()) };
     match v {
         Fate::Leaves => {
             remove_row(tx, k);
             Ok(())
         }
         Fate::Waits => {
-            tx.core.ix.freed.remove(k);
+            tx.core.ix.freed.freed.remove(k);
             Ok(())
         }
         Fate::Freed => {
-            tx.core.ix.freed.insert(*k, f);
+            tx.core.ix.freed.freed.insert(*k, f);
             Ok(())
         }
         Fate::Walk => walk(tx, (*f).clone()),
@@ -292,7 +313,7 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
     let k = f.row();
     let f = Arc::new(f);
     put(tx, (*f).clone());
-    tx.core.ix.freed.insert(k, f);
+    tx.core.ix.freed.freed.insert(k, f);
     Ok(())
 }
 
@@ -303,7 +324,7 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
 /// `aspects`, `parts`: those forgotten, sources no more though still indexed meanwhile.
 pub(crate) fn lost(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, roots: BTreeMap<Tid, Vec<Link>>, aspects: &BTreeSet<(Tid, Ak)>, parts: &BTreeMap<CommitId, BTreeSet<usize>>) -> Result<BTreeSet<BlobId>> {
     for t in things {
-        let blobs: Vec<BlobId> = tx.core.ix.freed_rows.by().of(t).into_iter().copied().collect();
+        let blobs: Vec<BlobId> = tx.core.ix.freed.rows.by().of(t).into_iter().copied().collect();
         for b in blobs {
             remove_row(tx, &(b, *t));
         }
@@ -372,13 +393,13 @@ impl Engine {
     /// Every freed link held (tests).
     #[cfg(test)]
     pub(crate) fn freed_links(&self) -> Vec<Freed> {
-        self.core.ix.freed_rows.values().map(|f| (**f).clone()).collect()
+        self.core.ix.freed.rows.values().map(|f| (**f).clone()).collect()
     }
 
-    /// The freed links sync deletes (tests: `Indexes::freed`).
+    /// The freed links sync deletes (tests: `FreedLinks::freed`).
     #[cfg(test)]
     pub(crate) fn freed_now(&self) -> BTreeSet<BlobId> {
-        self.core.ix.freed.keys().map(|k| k.0).collect()
+        self.core.ix.freed.freed.keys().map(|k| k.0).collect()
     }
 }
 

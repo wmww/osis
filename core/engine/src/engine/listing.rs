@@ -248,10 +248,26 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
 /// leaving history by the setting alone are told by `retention::leaving`.
 pub(crate) type Ends = Verdicts<(CommitId, usize), Option<u64>>;
 
+super::group::indexes! {
+/// What the listing ends table acted on.
+pub struct Told {
+    /// Per drop table subject the listing bound last told (the listing ends table's output,
+    /// `Ends`). Never persisted: judged again at an open.
+    at: super::maps::JMap<(CommitId, usize), u64> = apart,
+}
+}
+
+impl Told {
+    /// Part `k` is no subject any more.
+    pub(crate) fn forget(&mut self, k: &(CommitId, usize)) {
+        self.at.remove(k);
+    }
+}
+
 /// The table's place in the fixed order (`memo::Verdicts`).
 const STRATUM: u8 = 5;
 
-/// A new table, its subjects the drop table's (`Indexes::drops`).
+/// A new table, its subjects the drop table's (`Subjects::parts`).
 pub(crate) fn ends(subjects: &super::maps::JSet<(CommitId, usize)>) -> Ends {
     Verdicts::new("listing ends", STRATUM, subjects.feed(), subjects.removals())
 }
@@ -276,7 +292,7 @@ pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.tables.listing_ends = Some(t);
         return Ok(());
     }
-    let keys = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| end(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.listing_told.get(k).copied() == *v);
+    let keys = t.due(tx, |tx, k| tx.core.ix.drops.parts().contains(k), |tx, k| end(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.listing_told.at.get(k).copied() == *v);
     let memory_only = tx.txn.is_memory();
     let due: Vec<((CommitId, usize), Option<u64>)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.listing_ends = Some(t);
@@ -288,9 +304,9 @@ pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
                     tx.core.commits_named(tid, ak, c);
                     super::edits::time_passed(tx, &c, ai);
                 }
-                tx.core.ix.listing_told.insert((c, ai), at);
+                tx.core.ix.listing_told.at.insert((c, ai), at);
             }
-            None => drop(tx.core.ix.listing_told.remove(&(c, ai))),
+            None => drop(tx.core.ix.listing_told.at.remove(&(c, ai))),
         }
     }
     Ok(())

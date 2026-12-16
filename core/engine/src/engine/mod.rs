@@ -13,6 +13,7 @@ pub use commits::{Commits, Meta};
 pub(crate) mod decoded;
 pub(crate) mod edits;
 pub(crate) mod faults;
+pub(crate) mod group;
 pub(crate) mod checks;
 pub(crate) mod held;
 pub(crate) use held::On;
@@ -70,7 +71,7 @@ use osis_crypto::{CryptoRngCore, SeededRng};
 use osis_keys::ThingEpochs;
 use maps::{Indexed, JMap, JNested, JSet, JSetMap};
 use osis_perm::Point;
-use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig, Transaction};
+use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -469,68 +470,13 @@ impl Owned {
     }
 }
 
-/// Declares `Indexes` and its `Indexed` impl from one field list, so no index can be left out
-/// of commit or of the write count.
-macro_rules! indexes {
-    ($($(#[$a:meta])* pub $f:ident: $t:ty,)*) => {
-        /// `Core`'s indexes (`maps`): persistent, so a mark is a clone.
-        #[doc(hidden)]
-        #[derive(Clone, Default)]
-        pub struct Indexes {
-            $($(#[$a])* pub $f: $t,)*
-        }
-
-        impl Indexes {
-            /// Each index's stamps named by its field.
-            fn named(mut self) -> Self {
-                $(self.$f.name(concat!("index: ", stringify!($f)));)*
-                self
-            }
-        }
-
-        impl Indexes {
-            /// Each index's name and whether it is a stored fact (the index check's coverage test).
-            #[cfg(test)]
-            pub(crate) fn names(&self) -> Vec<(&'static str, bool)> {
-                vec![$((stringify!($f), self.$f.stored()),)*]
-            }
-            /// Every index's contents (tests: a rollback puts them back).
-            #[cfg(test)]
-            pub(crate) fn contents(&self) -> String {
-                [$(format!("{} {:?}", stringify!($f), self.$f),)*].join("\n")
-            }
-        }
-
-        impl Indexed for Indexes {
-            fn commit(&mut self) {
-                $(self.$f.commit();)*
-            }
-            fn writes(&self) -> u64 {
-                0 $(+ self.$f.writes())*
-            }
-            fn store(&self, ix: &Indexes, txn: &mut Transaction<'_>, all: bool) -> Result<()> {
-                $(self.$f.store(ix, txn, all)?;)*
-                Ok(())
-            }
-            fn unstored(&self) -> bool {
-                false $(|| self.$f.unstored())*
-            }
-            fn load(&mut self, txn: &mut Transaction<'_>) -> Result<()> {
-                $(self.$f.load(txn)?;)*
-                Ok(())
-            }
-            fn checked(&self, ix: &Indexes, txn: &mut Transaction<'_>) -> Result<()> {
-                $(self.$f.checked(ix, txn)?;)*
-                Ok(())
-            }
-        }
-    };
-}
-
-indexes! {
+group::indexes! {
+/// `Core`'s indexes (`maps`): persistent, so a mark is a clone.
+#[doc(hidden)]
+pub struct Indexes {
     /// Perm inputs: applied role commits, `created.0` records.
-    pub held: held::Held,
-    pub commits: Commits,
+    pub held: held::Held = apart,
+    pub commits: Commits = apart,
     /// Commits with a part invalid here, per aspect (`Core::index_validity`).
     pub invalid: JSetMap<(Tid, Ak), CommitId>,
     /// Held commits with a part not held (`Hold::Missing`), per aspect, AK first: among
@@ -559,7 +505,7 @@ indexes! {
     pub versions: JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>,
     /// Snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
     /// carrying a write besides its own (spec/history.md §5).
-    pub snapshots: JNested<(Tid, Ak), (Ts, CommitId), HeldSnapshot>,
+    pub snapshots: JNested<(Tid, Ak), (Ts, CommitId), HeldSnapshot> = apart,
     /// Per coverer, the commits with a dropped part naming it (`Dropped::covered_by`;
     /// derived, as `Core::put_meta` keeps it): what a coverer forgotten hands its own covers
     /// down to (`apply::unindex_commit`).
@@ -578,16 +524,10 @@ indexes! {
     /// §4 field 7: of the thing atop the part's derivation list, else the part's own): what keeps
     /// its rotation commit (`retention::rotation_keeps`; derived, as `Core::put_meta` keeps it).
     pub writes_at: JSetMap<(Tid, osis_crypto::Epoch), CommitId>,
-    /// Per (thing, aspect, author, place) the held parts of plain memory commits that expire, each
-    /// under its least place (`osis_crdt::Fragment::places`): a later part of the author
-    /// supersedes only a part writing at none of the places it does not, so its own places find
-    /// every part it may supersede (`retention::memory::drop_superseded_by`). Set where the part
-    /// is judged (`retention::memory::index_part`), gone with the part (`Core::put_meta`).
-    pub supersedable: JSetMap<(Tid, Ak, Tid, Vec<osis_crdt::At>), (Ts, CommitId)>,
-    /// `supersedable`'s key per part.
-    pub supersedable_at: JMap<(CommitId, usize), (Tid, Ak, Tid, Vec<osis_crdt::At>)>,
+    /// Where a later memory part finds what it supersedes.
+    pub supersedable: crate::retention::memory::Supersedable = apart,
     /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
-    pub by_thing: JSetMap<(Tid, Tid), CommitId>,
+    pub by_thing: JSetMap<(Tid, Tid), CommitId> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// Held commits carrying a purge request, per thing they have a delta on (a request has one
     /// on each thing it names, spec/history.md §8): what finds a thing's requests
     /// (`retention::destroy`) without reading its other commits.
@@ -595,7 +535,7 @@ indexes! {
     /// Held commits per (purge author, author), where those differ: each such thing is needed
     /// while one is held (`retention::needed::Need::Acting`). Interim
     /// (issues/stated-path-certificates.md).
-    pub by_acting: JSetMap<(Tid, Tid), CommitId>,
+    pub by_acting: JSetMap<(Tid, Tid), CommitId> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// Held commits by the write epochs their headers name (`apply::index_commit`): a held part
     /// waits again once its epoch does (`atomic::wait_again`).
     pub by_named_epoch: JSetMap<(Tid, osis_crypto::Epoch), CommitId>,
@@ -603,57 +543,45 @@ indexes! {
     /// commit too: equivocating commits of one range are all held (spec/commits.md §4).
     pub ranges: JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>,
     /// Written only through `apply::waits::set_pending`, with `pend_found`.
-    pub pending: JMap<CommitId, Reason>,
+    pub pending: JMap<CommitId, Reason> = apart,
     /// Per pending commit, when it came to pend (`retention::needed::Since`): the passes in
     /// flight then, whose end ends its unjudged entries' wait (`Engine::pend_passes_ended`).
     /// Memory only: an open's examinations set it again, under the open's standing pass.
-    pub pend_since: JMap<CommitId, crate::retention::needed::Since>,
+    pub pend_since: JMap<CommitId, crate::retention::needed::Since> = apart,
     /// The blob waits (`apply::walks`): each waiting slot's walk, kept while it lacks a blob and
     /// its commit keeps it (the keeps table). Memory only: an open's examinations walk again.
-    pub walks: JMap<(CommitId, crate::apply::walks::Slot), crate::apply::walks::Walk>,
+    pub walks: JMap<(CommitId, crate::apply::walks::Slot), crate::apply::walks::Walk> = apart,
     /// The blobs `walks` lack, each with the slots lacking it: the walk table's subjects.
-    pub lacked: JSetMap<BlobId, (CommitId, crate::apply::walks::Slot)>,
+    pub lacked: JSetMap<BlobId, (CommitId, crate::apply::walks::Slot)> = apart,
     /// Memory commits admitted, their value trees walked at the next round (`walks::trees_of`).
-    pub walk_trees: JSet<CommitId>,
+    pub walk_trees: JSet<CommitId> = apart,
     /// What each pending commit's last examination found (`apply::pend::found`): the act of the
     /// pend table runs where its verdict differs. Derived from `pending`, never persisted.
-    pub pend_found: JMap<CommitId, Arc<crate::apply::pend::Found>>,
-    /// The parts dropped or judged invalid (`retention::drops::subject`): the drop table's
-    /// subjects. Derived from `commits` (`Core::index_drops`), never persisted.
-    pub drops: JSet<(CommitId, usize)>,
-    /// Of `drops`, the parts a held valid snapshot on whose chain of covers carries them (the
-    /// chains table's output, `retention::drops::Chains`). Never persisted: judged again at an
-    /// open.
-    pub chained: JSet<(CommitId, usize)>,
-    /// Of `drops`, per part, the listing bound last told (the listing ends table's output,
-    /// `listing::Ends`). Never persisted: judged again at an open.
-    pub listing_told: JMap<(CommitId, usize), u64>,
+    pub pend_found: JMap<CommitId, Arc<crate::apply::pend::Found>> = apart,
+    /// What the drop tables judge.
+    pub drops: crate::retention::drops::Subjects,
+    /// The listing bounds told.
+    pub listing_told: listing::Told,
     /// The pending commits by what their found verdicts await (`apply::pend::Await`).
-    pub awaits: JSetMap<crate::apply::pend::Await, CommitId>,
+    pub awaits: JSetMap<crate::apply::pend::Await, CommitId> = apart,
     /// Pending commits per thing they need held (`retention::needed`): its author (and
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
     /// or chain it awaits. Derived from `pending`, never persisted.
-    pub pend_by: JSetMap<Tid, CommitId>,
+    pub pend_by: JSetMap<Tid, CommitId> = apart,
     /// `pend_by`'s keys per pending commit.
-    pub pend_needs: JMap<CommitId, Arc<Vec<Tid>>>,
+    pub pend_needs: JMap<CommitId, Arc<Vec<Tid>>> = apart,
     /// Pending commits per secret that would open more of their `secrets.0` boxes, keyed by its
     /// holder: those not held at the boxes' last read (`apply::keys::read_boxes`), so a pending
     /// commit is read again once one is (`apply::keys::reread_pending`). Derived from the pending
     /// rows (the open's `reopen_all` reads each), never persisted.
-    pub pend_awaits: JSetMap<Tid, (osis_keys::Need, CommitId)>,
+    pub pend_awaits: JSetMap<Tid, (osis_keys::Need, CommitId)> = apart,
     /// `pend_awaits`' entries per pending commit.
-    pub pend_awaited: JMap<CommitId, Arc<Vec<osis_keys::Need>>>,
+    pub pend_awaited: JMap<CommitId, Arc<Vec<osis_keys::Need>>> = apart,
     pub void: Facts<crate::apply::atomic::Void>,
-    /// Freed links, by (blob, thing) (`retention::freed`): the freed
-    /// table's subjects.
-    pub freed_rows: Facts<crate::retention::freed::FreedRows>,
-    /// Freed links walked, while their verdict says they are freed (`retention::freed`): what
-    /// sync deletes. Kept by the freed table, loaded as the rows were left.
-    pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
-    /// Things outside the node closure waiting to be judged for what a held thing needs, each
-    /// with when (`retention::needed::Since`): an arrival, a lost need, a release. Kept by the
-    /// needed table and the arrivals; memory only (an open judges every held thing).
-    pub needs_wait: JMap<Tid, crate::retention::needed::Since>,
+    /// The links dropped bodies freed.
+    pub freed: crate::retention::freed::FreedLinks,
+    /// What waits on a pass's end.
+    pub needed: crate::retention::needed::Waits,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
     pub blob_parts: Facts<crate::sync::bodies::BlobRows>,
     /// The certificate blobs sealed or opened here, by unit and blob, each with what it carries
@@ -685,14 +613,14 @@ indexes! {
     pub asks: Facts<crate::sync::missing::Asks>,
     /// Per commit owed redelivery, what it was owed for when last named (`sync::redeliver`):
     /// memory only, an open names every owed commit again.
-    pub redeliver_found: JMap<CommitId, Arc<crate::sync::redeliver::Owed>>,
+    pub redeliver_found: JMap<CommitId, Arc<crate::sync::redeliver::Owed>> = apart,
     /// Per (thing, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
     /// an event, so no rebuild compares it.
     pub reseal_asks: Facts<crate::sync::stranded::Asks>,
     /// Deltas whose value-carrying writes are gone (expired, purged).
-    pub gone: JSetMap<(Tid, Ak), Owned>,
+    pub gone: crate::retention::gone::Gone,
     /// The epochs this node holds per thing, as recorded (derived epochs aside: `Core::epochs`).
-    pub secrets: JMap<Tid, ThingEpochs>,
+    pub secrets: JMap<Tid, ThingEpochs> => JMap::noting_writes(),
     /// Things held destroyed (`Core::destroyed`): kept where a
     /// destruction lands or falls (`retention::destroy::apply_destructions`) and where a thing is
     /// released, derived from the mintings when the index is rebuilt. What
@@ -751,37 +679,37 @@ indexes! {
     pub addenda_keyed: JSetMap<CommitId, (Tid, CommitId)>,
     /// What each held removal gathers (`flows::addenda::Gathered`), as the gather table last
     /// judged it (`Tables::addenda`), read by its decide (`Core::addenda_owed`). Memory only.
-    pub addenda_gathered: JMap<CommitId, Arc<crate::flows::addenda::Gathered>>,
+    pub addenda_gathered: JMap<CommitId, Arc<crate::flows::addenda::Gathered>> = apart,
     /// Things whose applied boxes gave secrets the node's roles did not give then
     /// (`rotation::may_take_role`), with the roles kept out: taken once they do (`flows::retake`).
     /// Memory only: the open's `reopen_all` lists them again.
-    pub untaken: JMap<Tid, BTreeSet<osis_base::Role>>,
+    pub untaken: JMap<Tid, BTreeSet<osis_base::Role>> = apart,
     /// Each epoch's rotation commit, from its keyset record in the `keys.0` state, live or
     /// removed (`Intro`, spec/keys.md §1 Epochs and keysets): (thing, role, epoch). Absent: no
     /// record. What a box naming the keyset carries (spec/keys.md §12, Carried) and the rotator
     /// departure reads (§10).
-    pub epoch_intro: EpochIntro,
+    pub epoch_intro: EpochIntro => JMap::by_run(|k| thing_run(&k.0)),
     /// The held valid keysets (spec/keys.md §5, held keyset): (thing, role, epoch) for each
     /// keyset a held valid `keys.0` body (a role commit's delta or a snapshot; kept
     /// once dropped, `Dropped::keysets`) writes. `Core::keysets_of` reads one thing's.
-    pub keysets: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), HeldKeyset>,
+    pub keysets: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), HeldKeyset> => JMap::by_run(|k| thing_run(&k.0)),
     /// The keysets invalid `keys.0` bodies write (held, or their records once dropped,
     /// `Dropped::keysets`), each with those bodies' commits: (thing, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/keys.md §5, Held keyset).
-    pub keysets_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
+    pub keysets_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// What the invalid bodies of each keyset in `keysets_invalid` name: the lowerings they
     /// carry and the causes they record. One naming a defeated lowering is not taken in
     /// (`Core::named_held`, spec/validity.md §5.4).
-    pub keysets_invalid_names: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
+    pub keysets_invalid_names: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// The holders' keysets the boxes of each keyset in `keysets_invalid` name, as its invalid
     /// writers' `secrets.0` bodies put them at its epoch: (thing, role, epoch) -> (holder,
     /// keyset). An unbacked epoch takes writes in only where each is taken in
     /// (`rotation::members::set_waiting`, spec/keys.md §9 Taken in for writes).
-    pub sealed_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Tid, osis_crypto::Epoch)>,
+    pub sealed_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Tid, osis_crypto::Epoch)> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// The causes of the left-out records each held valid `keys.0` part of a thing puts (a
     /// grant's, spec/keys.md §12 Left out): (thing, commit, holder) -> causes. A part not held
     /// names nothing (`rotation::members::write_taken`).
-    pub out_causes: JSetMap<(Tid, CommitId, Tid), CommitId>,
+    pub out_causes: JSetMap<(Tid, CommitId, Tid), CommitId> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// The commits holding a lowering this node's reading defeats (spec/validity.md §5.4,
     /// `sides::defeat`): a keyset carrying one, or a record naming one as a cause, is not held
     /// (`Core::keyset`, `cause_held`), so all that names it waits.
@@ -796,14 +724,14 @@ indexes! {
     /// by the commits its write names, whatever later writes do at its key (a rotation whose
     /// epoch waits here may remove it from the state). By commit, so one commit's boxes are a
     /// range (`retention::role_keeps`).
-    pub sealed: JMap<(Tid, CommitId, osis_base::Role, osis_crypto::Epoch), SealedAt>,
+    pub sealed: JMap<(Tid, CommitId, osis_base::Role, osis_crypto::Epoch), SealedAt> => JMap::by_run(|k| thing_run(&k.0)),
     /// The boxes of the `secrets.0` state (spec/keys.md §5 Stale): (thing, role, epoch, commit)
     /// for each live box record, by the commits its dot and writes name, per holder the
     /// keysets it names (none for the open form; `apply::keys::note_boxed`).
-    pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch, CommitId), SealedAt>,
+    pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch, CommitId), SealedAt> => JMap::by_run(|k| thing_run(&k.0)),
     /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (thing, epoch) for
     /// each sync epoch a held valid `keys.0` body puts one at, each step key with its claim epoch.
-    pub steps: JSetMap<(Tid, osis_crypto::Epoch), StepEntry>,
+    pub steps: JSetMap<(Tid, osis_crypto::Epoch), StepEntry> => JSetMap::by_run(|k| thing_run(&k.0)),
     /// Things lost by an `until` passing alone, waiting for node-sync to hear their units out
     /// (`rotation::lost::TIMED_LOST`): thing -> when first judged (engine ms).
     pub timed_lost: JMap<Tid, u64>,
@@ -815,17 +743,13 @@ indexes! {
     /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
     /// AK, part index. Loaded from the rows.
     pub kept_parts: JSetMap<CommitId, (Tid, Ak, usize)>,
-    /// Aspects holding a purge-on-replace body this node would cover, a re-snapshot owed or a
-    /// weighing the trigger owes (`compact::owe_unwritable`), that this node may not snapshot yet
-    /// (`snapshot::snapshot_waits`): the subjects of the may-write table
-    /// (`retention::replace::wake_covers`), read by the trigger table (`compact::judge`). Not
-    /// persisted: an open judges every held purge-on-replace aspect again, and the trigger owes
-    /// a weighing of every aspect it may not write (`compact::act`).
-    pub cover_waiting: JSet<(Tid, Ak)>,
+    /// The aspects waiting for a snapshot this node may not write yet.
+    pub cover_waiting: crate::retention::replace::Waiting,
     /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`): the re-snapshot table's subjects.
     pub resnapshots_owed: Facts<crate::retention::resnapshots::Resnapshots>,
     /// The node closure (`sync::units`): derived, built again by an open.
-    pub closure: crate::sync::units::Closure,
+    pub closure: crate::sync::units::Closure = apart,
+}
 }
 
 /// The steps run inside a transaction, each applied fully or not at all (`Tx::step`).
@@ -1029,9 +953,6 @@ pub struct Core {
     /// Own commits made partway through an input, ever (`Engine::own_written_partway`): none,
     /// unless a write goes around `own`.
     pub(crate) own_partway: u64,
-    /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`), ever:
-    /// a caller compares it before and after a change (an expiry stripping the state in place).
-    pub(crate) revivals: u64,
     /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each
     /// with how many times it was named: named by the redelivery table (`sync::redeliver`), sync
     /// follows them and lets each go once its entries opened (`Engine::redelivered`). Not put
@@ -1069,21 +990,13 @@ pub struct Core {
     /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
     /// bearer use).
     pub(crate) held_link_keys: BTreeMap<Tid, Arc<Identity>>,
-    /// Things a minting of arrived while the node held none, by the pass place it arrived at
-    /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
-    /// nothing anew (`sync::units::refetch`). One goes once every pass in flight as it arrived
-    /// ended (`retention::needed::Since`), or once content on it counts as never received
-    /// (`Core::unreceived_on`). In memory only: an open starts it empty, so a strong then pulls
-    /// anew.
-    pub brought: BTreeMap<Tid, u64>,
     /// The (context, thing) members entering the node closure since the pend table's acts last
     /// ran (`apply::take_entered`): while one did, the flows run again (`apply::entering`).
     pub(crate) entered: Option<memo::Feed<Tid>>,
     /// Per aspect undo has checked, which held parts write each position (`undo::touch`).
     pub(crate) touches: crate::undo::touch::Touches,
-    /// `Engine::part_keeps` per commit but for the clock (`retention::bounds::commit_bounds`,
-    /// `memo`).
-    pub(crate) part_bounds: memo::Memo<CommitId, Arc<Vec<(u64, u64)>>>,
+    /// What retention keeps of a body's bounds.
+    pub(crate) bounds: crate::retention::bounds::Memos,
     /// The roots each source of a thing links (`Engine::tree_refs`, `memo`).
     pub(crate) tree_roots: memo::Memo<(Tid, tree_refs::Source), Arc<Vec<osis_base::Link>>>,
     /// Openings of sections not yet written beside their commit (`per_unit::opened`): `ou/` rows
@@ -1097,8 +1010,6 @@ pub struct Core {
     /// stored costs a re-read of the watched aspects and entries holding one (an aspect's re-read
     /// already costs its size).
     pub missed: BTreeSet<(Tid, Ak, Option<CommitId>)>,
-    /// `Engine::delta_live` per delta (`memo`).
-    pub(crate) live_bodies: memo::Memo<(CommitId, Tid, Ak), bool>,
     /// `Engine::piece_below` per piece link (`memo`): a node's links, decoded once while held.
     pub(crate) pieces_below: memo::Memo<crate::sync::PieceLink, Option<Arc<Vec<crate::sync::PieceLink>>>>,
     /// `Engine::piece_roots` per (commit, parts) (`memo`): a body's links, decoded once while held.
@@ -1560,29 +1471,6 @@ impl Core {
         self.exists(t) && self.mintings(t).next().is_some()
     }
 
-    /// A minting of `t` arriving, not indexed yet: where the node holds none, nothing of `t` was
-    /// forgotten (content on a thing counts as never received only while a minting of it is
-    /// held, and forgetting keeps that commit known while a part of it may still bring the thing
-    /// in), nor is before every pass in flight as it arrives ends (content waiting on it counts as
-    /// never received once they end, spec/commits.md §4 Outside the node closure) unless it is forgotten
-    /// sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4
-    /// Dropped bodies). Not judged on the arriving commit: a minting needs no authority, and any
-    /// writer may mint a held thing again; one held already brings nothing.
-    pub(crate) fn note_brought(&mut self, t: Tid) {
-        if self.mintings(&t).next().is_none() {
-            self.brought.insert(t, self.place);
-        }
-    }
-
-    /// Content on `t` counts as never received from now: `t` is brought no more (`brought`).
-    /// Called by the steps content leaves by, never by a forgetting path itself, so no path can
-    /// skip it: a held commit's parts forgotten as never received (`apply::unindex_unreceived`,
-    /// `retention::forget`'s `unreceive`), a stored pending copy or its parts going unapplied
-    /// (`apply::drop_pending`, `retention::take_parts`).
-    pub(crate) fn unreceived_on(&mut self, t: &Tid) {
-        self.brought.remove(t);
-    }
-
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
@@ -1822,7 +1710,6 @@ impl Core {
                 side_walks: memo::Memo::new("side walks"),
                 side_roles: memo::Memo::new("side roles"),
                 fork_pending: memo::Memo::new("fork pending"),
-                covers: memo::Memo::new("covered"),
                 reach: Default::default(),
                 thing_syncs: memo::Cutoff::new("sync: thing sync"),
                 kept_at_readers: memo::StampedSet::default(),
@@ -1833,30 +1720,13 @@ impl Core {
                 taken_roots_of: memo::Memo::new("epochs: taken roots"),
                 keyset_views: memo::Memo::new("epochs: keyset view"),
                 seal_caps: memo::Memo::new("seal caps"),
-                setting_timelines: memo::Memo::new("setting timeline"),
+                retained: Default::default(),
                 kept_on: memo::Cutoff::new("history holds targets"),
                 found: Default::default(),
-                waiting_carried: memo::Memo::new("waiting snapshot: bound"),
                 id,
                 timelines: held::Timelines::default(),
                 sides: crate::sides::Sides::default(),
-                ix: Indexes {
-                    epoch_intro: JMap::by_run(|k| thing_run(&k.0)),
-                    keysets: JMap::by_run(|k| thing_run(&k.0)),
-                    keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
-                    keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
-                    sealed_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
-                    out_causes: JSetMap::by_run(|k| thing_run(&k.0)),
-                    sealed: JMap::by_run(|k| thing_run(&k.0)),
-                    boxed: JMap::by_run(|k| thing_run(&k.0)),
-                    steps: JSetMap::by_run(|k| thing_run(&k.0)),
-                    by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
-                    by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
-                    // what a write frees of a reading-only cap is read again (`waits::wake`)
-                    secrets: JMap::noting_writes(),
-                    ..Indexes::default()
-                }
-                .named(),
+                ix: Indexes::default(),
                 schemas: JMap::default(),
                 time: Default::default(),
                 key_salt,
@@ -1913,7 +1783,6 @@ impl Core {
             batch: false,
             own_owed: Default::default(),
             own_partway: 0,
-            revivals: 0,
             redeliver: memo::Stamped::named("engine: redeliver"),
             session,
             expiring,
@@ -1928,15 +1797,12 @@ impl Core {
             role_key_epochs: memo::Memo::new("role key epochs"),
             unread_of: memo::Memo::new("unread"),
             store_rows,
-            // what arrived before the open but was not judged yet: all judged at the first settle
-            brought: BTreeMap::new(),
             entered: None,
             touches: Default::default(),
-            part_bounds: memo::Memo::new("part bounds"),
+            bounds: Default::default(),
             tree_roots: memo::Memo::new("tree roots"),
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
-            live_bodies: memo::Memo::new("delta live"),
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),
             decoded: Default::default(),
@@ -2004,7 +1870,7 @@ impl Core {
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
-        self.index_supersedable(&id, &m, true);
+        self.ix.supersedable.follow(&id, &m, true);
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.insert((a.tid, a.ak.clone()), (m.view.ts, id));
         }
@@ -2016,8 +1882,9 @@ impl Core {
         self.ix.held.touch_commit(id);
         // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
+        let parts = m.parts();
         self.ix.commits.insert(id, m);
-        self.index_drops(&id);
+        crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
         if new && self.ix.named_on.contains_key(&id) {
             self.judge_gives([id]);
@@ -2030,26 +1897,16 @@ impl Core {
         self.update_timelines();
     }
 
-    /// `t` arrived (its record learned or awaited, its minting held while content waits on it):
-    /// judged once the pass that brought it ends (`retention::needed::Since`).
-    pub(crate) fn note_arrived(&mut self, t: Tid) {
-        let s = self.st.flights.since_arrival(self.place);
-        self.st.ix.needs_wait.insert(t, s);
-    }
-
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
-        for ai in 0..m.parts() {
-            self.st.ix.drops.remove(&(*id, ai));
-            self.st.ix.chained.remove(&(*id, ai));
-        }
+        crate::retention::drops::follow(&mut self.st.ix, id, m.parts());
         self.ix.held.touch_commit(*id);
         // the sides taken in its forks go with it
         crate::sides::forget_commit(self, id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());
-        self.index_supersedable(id, &m, false);
+        self.ix.supersedable.follow(id, &m, false);
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.remove(&(a.tid, a.ak.clone()), &(m.view.ts, *id));
         }
@@ -2104,20 +1961,6 @@ impl Core {
         }
     }
 
-    /// Drops from `Indexes::supersedable` each part of `id` not held (every part unless `add`).
-    fn index_supersedable(&mut self, id: &CommitId, m: &Meta, add: bool) {
-        if !m.view.memory {
-            return;
-        }
-        for ai in 0..m.parts() {
-            if (!add || !m.holds(ai))
-                && let Some(k) = self.ix.supersedable_at.remove(&(*id, ai))
-            {
-                self.ix.supersedable.remove(&k, &(m.view.ts, *id));
-            }
-        }
-    }
-
     /// The verdicts of commit `id`'s addenda on `things` moved: what they list is touched and
     /// judged again. Whether any was.
     fn addenda_moved(&mut self, id: &CommitId, things: &[Tid]) -> bool {
@@ -2131,6 +1974,7 @@ impl Core {
     /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
     pub fn index_validity(&mut self, id: &CommitId) {
         let Some(m) = self.st.ix.commits.get(id) else { return };
+        let parts = m.parts();
         let mut addenda = Vec::new();
         for (ai, a) in m.view.aspects.iter().enumerate() {
             let k = (a.tid, a.ak.clone());
@@ -2145,7 +1989,7 @@ impl Core {
             self.update_timelines();
         }
         edits::index_validity(self, id);
-        self.index_drops(id);
+        crate::retention::drops::follow(&mut self.st.ix, id, parts);
     }
 
     /// A `retention^.0` part of commit `id` dropped as covered stays in `Indexes::retention` by
@@ -2172,23 +2016,6 @@ impl Core {
             match add {
                 Some((p, s)) => drop(self.st.ix.retention.insert(t, p, s)),
                 None => crate::apply::validity::forget_setting(self, &t, id),
-            }
-        }
-    }
-
-    /// Notes which parts of commit `id` are the drop table's subjects (`Indexes::drops`), from
-    /// its meta now (none once it is not held).
-    fn index_drops(&mut self, id: &CommitId) {
-        let n = self.st.ix.commits.get(id).map_or(0, |m| m.parts());
-        for ai in 0..n {
-            let on = self.st.ix.commits.get(id).is_some_and(|m| crate::retention::drops::subject(m, ai));
-            match on {
-                true => drop(self.st.ix.drops.insert((*id, ai))),
-                false => {
-                    self.st.ix.drops.remove(&(*id, ai));
-                    self.st.ix.chained.remove(&(*id, ai));
-                    self.st.ix.listing_told.remove(&(*id, ai));
-                }
             }
         }
     }
@@ -3213,7 +3040,7 @@ mod tests {
     }
 
     fn digest(p: &Peer) -> String {
-        format!("{}\n{}", p.engine.core.ix.contents(), p.engine.perm_digest(false))
+        format!("{:?}\n{}", p.engine.core.ix, p.engine.perm_digest(false))
     }
 
     /// Runs `f` with the store's next write failing and checks that every index is as it was
@@ -3221,6 +3048,7 @@ mod tests {
     /// closed, opens again to the same indexes (`check_index`), then runs `f` again there.
     fn failing<T>(p: &mut Peer, failed: &mut usize, mut f: impl FnMut(&mut super::Engine) -> crate::Result<T>) -> T {
         let before = digest(p);
+        let held = p.engine.core.ix.clone();
         p.backend.faults().at(0, osis_store::Fault::Fail);
         let r = f(&mut p.engine);
         p.backend.faults().revive();
@@ -3231,7 +3059,9 @@ mod tests {
                 assert_eq!(digest(p), before, "a failed transaction changed the indexes");
                 assert!(p.engine.closed(), "a failed write closes the node");
                 p.restart(*failed as u64).unwrap();
-                assert_eq!(digest(p), before, "the open reads the indexes as they were");
+                // what waited on a pass ends with the open
+                let held = crate::engine::Indexes { needed: Default::default(), ..held };
+                assert_eq!(format!("{:?}", p.engine.core.ix), format!("{held:?}"), "the open reads the indexes as they were");
                 p.engine.check_index();
                 f(&mut p.engine).unwrap()
             }

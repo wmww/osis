@@ -255,7 +255,7 @@ mod tests {
 
     /// Every index and perm's view.
     fn digest(e: &Engine) -> String {
-        format!("{}\n{}", e.core.ix.contents(), e.perm_digest(false))
+        format!("{:?}\n{}", e.core.ix, e.perm_digest(false))
     }
 
     fn ak(s: &str) -> Ak {

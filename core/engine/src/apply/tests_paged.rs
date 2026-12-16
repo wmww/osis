@@ -973,7 +973,7 @@ fn internal_reads_hold_a_piece_at_a_time() {
         e.core.pages.clear();
         e.core.tree_roots = osis_base::memo::Memo::new("tree roots");
         e.core.reach.forget_all();
-        e.core.covers = osis_base::memo::Memo::new("covered");
+        e.core.retained = Default::default();
         osis_base::costs::take();
         e.tree_refs(&t, &std::collections::BTreeSet::new()).unwrap();
         assert!(!e.core.states.contains_key(&(t, a.clone())), "the roots left none of the state loaded");
@@ -1002,7 +1002,7 @@ fn a_cover_judgment_decodes_the_snapshot_root_once() {
     let fill = w.commit(0, |m| { m.set(t, &a, &fat_map(4 * ENTRIES, 0)).unwrap(); });
     let snap = w.lp.peers[0].engine.snapshot(&t, &a).unwrap().unwrap();
     let e = &mut w.lp.peers[0].engine;
-    e.core.covers = osis_base::memo::Memo::new("covered");
+    e.core.retained = Default::default();
     osis_base::costs::take();
     assert_eq!(e.covered(&snap, &fill, &t, &a).unwrap(), Some(true));
     let c: BTreeMap<_, _> = osis_base::costs::take().into_iter().map(|x| (x.0, x.2)).collect();

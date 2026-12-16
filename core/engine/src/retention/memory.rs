@@ -7,9 +7,10 @@
 //! aspect's state is the join of the valid parts held of it, so two nodes holding the same
 //! memory commits read alike whatever was superseded when.
 
-use crate::engine::Tx;
+use crate::engine::maps::{JMap, JSetMap};
+use crate::engine::{Engine, Meta, Tx};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, Tid};
+use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::EphClass;
 use osis_crdt::Fragment;
 use std::collections::BTreeSet;
@@ -90,7 +91,7 @@ pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) ->
 /// author a part of `id` supersedes, are judged. A function of the commits held, so convergent:
 /// before `id` came no held commit was superseded, so only one `id` supersedes a part of can be
 /// now. Cost: `id`'s parts decoded once, and the author's held expiring parts filed at one of
-/// their places (`Indexes::supersedable`) decoded once each: what the author holds at those
+/// their places (`Supersedable`) decoded once each: what the author holds at those
 /// places alone. Those spent are forgotten (`forget_if_spent`), but `id` (its caller forgets it
 /// once done). The aspects changed.
 pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
@@ -112,6 +113,7 @@ pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTree
                 .core
                 .ix
                 .supersedable
+                .parts
                 .of(&key)
                 .into_iter()
                 .filter(|(ts, x)| *ts < m.view.ts && *x != *id && !cands.contains(x))
@@ -131,8 +133,40 @@ pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTree
     drop_superseded_of(tx, cands, Some(id))
 }
 
+/// A part's aspect, author and least place (`Supersedable`).
+type Place = (Tid, Ak, Tid, Vec<osis_crdt::At>);
+
+crate::engine::group::indexes! {
+/// The held parts of plain memory commits that expire, where a later part finds those it
+/// supersedes.
+pub struct Supersedable {
+    /// Per (thing, aspect, author, place) the held parts of plain memory commits that expire, each
+    /// under its least place (`osis_crdt::Fragment::places`): a later part of the author
+    /// supersedes only a part writing at none of the places it does not, so its own places find
+    /// every part it may supersede (`drop_superseded_by`). Set where the part
+    /// is judged (`index_part`), gone with the part (`follow`).
+    parts: JSetMap<Place, (Ts, CommitId)> = apart,
+    /// `parts`' key per part.
+    at: JMap<(CommitId, usize), Place> = apart,
+}
+}
+
+impl Supersedable {
+    /// Drops each part of `id` not held (every part unless `held`).
+    pub(crate) fn follow(&mut self, id: &CommitId, m: &Meta, held: bool) {
+        if !m.view.memory {
+            return;
+        }
+        for ai in (0..m.parts()).filter(|ai| !held || !m.holds(*ai)) {
+            if let Some(k) = self.at.remove(&(*id, ai)) {
+                self.parts.remove(&k, &(m.view.ts, *id));
+            }
+        }
+    }
+}
+
 /// Files held part `ai` of plain memory commit `c`, of fragment `f`, under its least place in
-/// `Indexes::supersedable` (moved there if filed elsewhere), when it expires: a part that does
+/// `Supersedable` (moved there if filed elsewhere), when it expires: a part that does
 /// not is never superseded. `f`'s places.
 fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSet<Vec<osis_crdt::At>> {
     let places = f.places();
@@ -140,15 +174,15 @@ fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSe
     let (Some(a), true) = (m.header.aspects.get(ai), m.header.expires.is_some()) else { return places };
     let e = (m.view.ts, *c);
     let key = places.first().map(|p| (a.tid, a.ak.clone(), m.view.author, p.clone()));
-    if let Some(old) = tx.core.ix.supersedable_at.get(&(*c, ai)).cloned()
+    if let Some(old) = tx.core.ix.supersedable.at.get(&(*c, ai)).cloned()
         && Some(&old) != key.as_ref()
     {
-        tx.core.ix.supersedable.remove(&old, &e);
-        tx.core.ix.supersedable_at.remove(&(*c, ai));
+        tx.core.ix.supersedable.parts.remove(&old, &e);
+        tx.core.ix.supersedable.at.remove(&(*c, ai));
     }
     if let Some(k) = key {
-        tx.core.ix.supersedable.insert(k.clone(), e);
-        tx.core.ix.supersedable_at.insert((*c, ai), k);
+        tx.core.ix.supersedable.parts.insert(k.clone(), e);
+        tx.core.ix.supersedable.at.insert((*c, ai), k);
     }
     places
 }
@@ -351,6 +385,26 @@ pub(crate) fn supersedes(q: &Fragment, q_exp: Option<u64>, p: &Fragment, p_exp: 
     let Some(newest_p) = p.writes().into_iter().filter_map(|(_, ts)| ts).max() else { return false };
     let qw = q.writes();
     !qw.is_empty() && qw.iter().all(|(_, ts)| ts.is_some_and(|t| t > newest_p)) && q.supersedes(p)
+}
+
+impl Engine {
+    /// `Supersedable` is what the parts held give (`Engine::check_index`).
+    pub(crate) fn checked_supersedable(&mut self) -> Result<()> {
+        // each filed part is held, under the key it is filed by (`retention::memory::index_part`)
+        for ((c, ai), k) in self.core.ix.supersedable.at.iter() {
+            let m = self.core.ix.commits.get(c);
+            assert!(m.is_some_and(|m| m.holds(*ai) && self.core.ix.supersedable.parts.contains(k, &(m.view.ts, *c))), "supersedable: {c:?} part {ai} filed but not held");
+        }
+        assert_eq!(self.core.ix.supersedable.parts.entries().len(), self.core.ix.supersedable.at.iter().count(), "supersedable: one key per filed part");
+        // and each held part of a plain memory commit that expires is filed, under its least
+        // place: one left out is never superseded here, though it is at a holder that filed it
+        let parts: Vec<(CommitId, usize)> = self.core.ix.commits.iter().filter(|(_, m)| plain_memory(m) && m.header.expires.is_some()).flat_map(|(c, m)| (0..m.parts()).filter(|ai| m.holds(*ai)).map(move |ai| (*c, ai))).collect();
+        for (c, ai) in parts {
+            let least = self.read(|tx| joined(tx, &c, ai))?.places().into_iter().next();
+            assert_eq!(self.core.ix.supersedable.at.get(&(c, ai)).map(|k| &k.3), least.as_ref(), "supersedable: {c:?} part {ai} filed under its least place");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

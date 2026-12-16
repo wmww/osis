@@ -1,7 +1,7 @@
 //! Stored facts: what the node keeps beside its commits, each declared once by the module that
 //! owns it (`Fact`) and held as a field of `Indexes` (`Facts`). The owner alone changes it, in
 //! memory; the rows follow: each transaction's end writes what it changed of every fact
-//! (`Indexes::store`, as the persisted index is written), an open reads them back, a rollback
+//! (`Indexed::store`, as the persisted index is written), an open reads them back, a rollback
 //! undoes the memory before any row was written. So no row is written by hand, and a row and
 //! its copy in memory cannot differ.
 //!
@@ -37,6 +37,8 @@ pub trait Fact: Sized + 'static {
     /// Whether what a row held is unrecoverable once the row changes or goes (it holds a key, or
     /// names what was forgotten).
     const SHRED: bool = false;
+    /// Whether a rebuild finds it afresh, so the index check compares it with one.
+    const REBUILT: bool = false;
     /// Where the row is found in `By`.
     fn by(_: &KeyOf<Self>, _: &ValOf<Self>) -> Vec<<Self::By as Inverse>::Entry> {
         Vec::new()
@@ -121,7 +123,7 @@ impl<K: Ord + Clone + Debug + Hash + Send + Sync + 'static, T: Ord + Clone + Deb
     }
 }
 
-impl<K: Ord + Clone + Debug + Hash + Send + Sync + 'static, V: Ord + Clone + Debug> Inverse for JMap<K, V> {
+impl<K: Ord + Clone + Debug + Hash + Send + Sync + 'static, V: Ord + Clone + Debug + 'static> Inverse for JMap<K, V> {
     type Entry = (K, V);
     fn add(&mut self, (k, v): (K, V)) {
         self.insert(k, v);
@@ -221,9 +223,10 @@ impl<F: Fact> Indexed for Facts<F> {
     fn writes(&self) -> u64 {
         self.map.writes()
     }
-    #[cfg(test)]
-    fn stored(&self) -> bool {
-        true
+    fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn super::maps::Table)>) {
+        if F::REBUILT {
+            self.map.tables(name, out);
+        }
     }
     fn unstored(&self) -> bool {
         !self.map.moved().is_empty()
@@ -304,7 +307,7 @@ pub(crate) fn check_records(ix: &Indexes, txn: &mut Transaction<'_>) -> Result<(
     Ok(())
 }
 
-impl<K: Rec + Owner + Ord + Clone + Debug + Hash + Send + Sync + 'static, V: Rec + PartialEq + Clone + Debug> Mirror for JMap<K, V> {
+impl<K: Rec + Owner + Ord + Clone + Debug + Hash + Send + Sync + 'static, V: Rec + PartialEq + Clone + Debug + 'static> Mirror for JMap<K, V> {
     type Key = K;
     type Val = V;
     fn put(&mut self, k: K, v: V) {
@@ -364,7 +367,7 @@ impl<K: Rec + Owner + Ord + Clone + Debug + Hash + Send + Sync + 'static, T: Rec
     }
 }
 
-impl<K: Rec + Owner + Ord + Clone + Debug + Hash + Send + Sync + 'static, K2: Rec + Owner + Ord + Clone + Debug, V: Rec + PartialEq + Clone + Debug> Mirror for JNested<K, K2, V> {
+impl<K: Rec + Owner + Ord + Clone + Debug + Hash + Send + Sync + 'static, K2: 'static + Rec + Owner + Ord + Clone + Debug, V: 'static + Rec + PartialEq + Clone + Debug> Mirror for JNested<K, K2, V> {
     type Key = (K, K2);
     type Val = V;
     fn put(&mut self, (k, k2): (K, K2), v: V) {

@@ -26,6 +26,9 @@ pub(crate) struct Dating {
     died: OrdSet<On>,
     /// How many notes `rebuilt` and `died` took, repeated ones too.
     notes: u64,
+    /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`): a caller
+    /// compares it before and after a change (an expiry stripping the state in place).
+    pub(super) revivals: u64,
     /// Per aspect, how far its held writes followed.
     settled: OrdMap<On, At>,
 }

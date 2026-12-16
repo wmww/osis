@@ -19,7 +19,7 @@ fn ak(s: &str) -> Ak {
 
 /// The node's indexes, its perm view and its store, decrypted.
 fn state(e: &mut Engine) -> (String, Vec<(String, Vec<u8>)>) {
-    (format!("{}\n{}", e.core.ix.contents(), e.perm_digest(false)), e.store_dump().unwrap())
+    (format!("{:?}\n{}", e.core.ix, e.perm_digest(false)), e.store_dump().unwrap())
 }
 
 fn fault(site: Step, after: bool, skip: u32) -> Option<StepFault> {

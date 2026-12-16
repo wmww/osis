@@ -301,7 +301,7 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
 /// Debug builds: each row `new` of a held valid part of `(tid, ak)` of commit `c` in `rows`,
 /// dated from the held writes, is its date by the state's deaths (`bounds::whole_dates`: the
 /// part joined into a copy of the state at its positions). A test hook wrote states no body
-/// gives (`Core::unchecked_tx`): no check reads them.
+/// gives (`Work::unchecked`): no check reads them.
 #[cfg(debug_assertions)]
 fn check_rows(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, rows: &[(CommitId, Option<Ts>)]) -> Result<()> {
     if tx.core.work.unchecked {

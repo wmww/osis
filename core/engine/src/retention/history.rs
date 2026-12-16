@@ -43,7 +43,7 @@ pub(crate) fn of(core: &State, tid: &Tid, ak: &Ak) -> Kept {
     if osis_commit::retention::fixed_purge_by(a).is_some() {
         return Kept::default();
     }
-    core.setting_timelines.get(&(*tid, ak.clone()), || timeline(core, tid, ak))
+    core.retained.setting_timelines.get(&(*tid, ak.clone()), || timeline(core, tid, ak))
 }
 
 /// `of` computed: each held valid setting's entry for `ak`, runs merged.

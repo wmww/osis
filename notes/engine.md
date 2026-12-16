@@ -17,7 +17,8 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 - Synchronous, with no I/O of its own; time comes from a `Clock` and randomness is injected. Events go out once the transaction (`Engine::run`) is durable.
 - `Core` is in memory and rebuilt at open. Its commit indexes only find commits: any author's header can list any aspect, so what a commit counts for reads its parts valid here (`Meta::valid_at`).
 - Its collections are persistent maps. A clone costs a pointer copy, so a mark is a clone and a rollback puts it back.
-- **Atomic steps**: `Tx::step` is the one way to do something that may fail inside a transaction. A caller catching its error goes on from exactly the state before. Every `Core` field is classed in `Core::rollback_classes`, which fails to compile on a new one.
+- **Atomic steps**: `Tx::step` is the one way to do something that may fail inside a transaction. A caller catching its error goes on from exactly the state before.
+- **The transaction's work** (`engine/work.rs`): what a transaction notes for its own end to settle is one value (`Work`), dropped when it commits and put back whole by a rollback. A new work list is a field of it. The rest of `Core` needs no undoing: memos and tables follow the stamps of what is put back, and a hint or an estimate is checked by its reader.
 
 **The transaction's end** settles what the change made due: closure, validity, invalid bodies, what nothing needs, covers, dates. It repeats while a verdict table's input has moved, so no step's place in the order leaves work for a later transaction. It ends because no bytes arrive during it: each round follows a loss of held data, a pending copy taken in, or an owed own commit. Debug builds check that bound.
 
@@ -25,6 +26,12 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 
 ## Own writes
 A commit the node writes unasked (an addendum, a cover, a rotation it owes) is written only at the end of an input: a batch of deliveries, or a whole writer step. Partway through, the verdicts are judged but acts that write wait. Otherwise what a node writes would depend on how its input was cut up. A failure of such a write never fails the transaction: it is reported and stays due. `Engine::own_written_partway` counts breaches.
+
+## Where state lives
+A fact or derived value is a private field of the module that owns it, and other modules go through its functions.
+- **Indexes**: a module declares its own with `group::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One others may read whole derefs to its map; only its owner changes it.
+- **Memos and cutoffs**: `group::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
+- **What tests plant** is `Core::faults`; what the end checks have yet to read is `Engine::checks` and `Core::unchecked`.
 
 ## Derived values
 A value derived from mutable facts depends on exactly what it read (`osis_base::memo`; its docs state each part's contract). Hand-kept derived state has been the main source of bugs, so use this before any cache or flag of your own. What still sits behind hand-kept keys: issues/derived-state-recomputed.md.

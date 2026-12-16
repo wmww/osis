@@ -1,6 +1,7 @@
 //! Test hooks: `#[doc(hidden)] pub` because the crate's `tests/it` calls them.
 
 use super::index::*;
+use super::maps::{Indexed, Table};
 use super::Engine;
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid};
@@ -666,116 +667,11 @@ impl Engine {
     }
 }
 
-/// One index of `IndexDigest::tables`: compared typed (`Core::same_index`), shown entry by entry.
-trait Table {
-    fn same(&self, o: &dyn Table) -> bool;
-    fn any(&self) -> &dyn std::any::Any;
-    /// Each entry in key order as text: its key's `Debug`, and its value's (empty for a set).
-    fn entries(&self) -> Vec<(String, String)>;
-}
-
-impl<K: std::fmt::Debug + PartialEq + 'static, V: std::fmt::Debug + PartialEq + 'static> Table for BTreeMap<K, V> {
-    fn same(&self, o: &dyn Table) -> bool {
-        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
-    }
-    fn any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn entries(&self) -> Vec<(String, String)> {
-        self.iter().map(|(k, v)| (format!("{k:?}"), format!("{v:?}"))).collect()
-    }
-}
-
-impl<T: std::fmt::Debug + PartialEq + 'static> Table for BTreeSet<T> {
-    fn same(&self, o: &dyn Table) -> bool {
-        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
-    }
-    fn any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn entries(&self) -> Vec<(String, String)> {
-        self.iter().map(|t| (format!("{t:?}"), String::new())).collect()
-    }
-}
-
-impl<K: std::fmt::Debug + Ord + 'static, V: std::fmt::Debug + PartialEq + 'static> Table for imbl::OrdMap<K, V> {
-    fn same(&self, o: &dyn Table) -> bool {
-        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
-    }
-    fn any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn entries(&self) -> Vec<(String, String)> {
-        self.iter().map(|(k, v)| (format!("{k:?}"), format!("{v:?}"))).collect()
-    }
-}
-
-impl<T: std::fmt::Debug + Ord + 'static> Table for imbl::OrdSet<T> {
-    fn same(&self, o: &dyn Table) -> bool {
-        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
-    }
-    fn any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn entries(&self) -> Vec<(String, String)> {
-        self.iter().map(|t| (format!("{t:?}"), String::new())).collect()
-    }
-}
-
-/// The indexes `IndexDigest::tables` holds as entries, by name (a list, no count to keep in step).
+/// The indexes `IndexDigest::tables` holds as entries, by name (`group::indexes`).
 fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
-    vec![
-        ("by_thing", ix.by_thing.entries()),
-        ("by_acting", ix.by_acting.entries()),
-        ("by_named_epoch", ix.by_named_epoch.entries()),
-        ("purges_on", ix.purges_on.entries()),
-        ("by_aspect", ix.by_aspect.entries()),
-        ("on_replace", ix.on_replace.entries()),
-        ("aspect_things", ix.aspect_things.entries()),
-        ("originals", ix.originals.entries()),
-        ("versions", ix.versions.entries()),
-        ("invalid", ix.invalid.entries()),
-        ("missing", ix.missing.entries()),
-        ("missing_things", ix.missing_things.entries()),
-        ("ranges", ix.ranges.entries()),
-        ("rotation_role", &*ix.rotation_role),
-        ("retention", ix.retention.entries()),
-        ("addenda", &*ix.addenda),
-        ("addenda_keyed", ix.addenda_keyed.entries()),
-        ("boxes_to", ix.boxes_to.entries()),
-        ("boxes_below", ix.boxes_below.entries()),
-        ("boxes_up", ix.boxes_up.entries()),
-        ("epoch_intro", &*ix.epoch_intro),
-        ("keysets", &*ix.keysets),
-        ("keysets_invalid", ix.keysets_invalid.entries()),
-        ("keysets_invalid_names", ix.keysets_invalid_names.entries()),
-        ("sealed_invalid", ix.sealed_invalid.entries()),
-        ("out_causes", ix.out_causes.entries()),
-        ("defeated", &*ix.defeated),
-        ("forks", &*ix.forks),
-        ("actors", &*ix.actors),
-        ("destroyed", &**ix.destroyed),
-        ("drops", &*ix.drops),
-        ("keyset_parts", ix.keyset_parts.entries()),
-        ("holder_keys", &*ix.holder_keys),
-        ("reads_from", ix.reads_from.entries()),
-        ("read_by", ix.read_by.entries()),
-        ("names_on", ix.names_on.entries()),
-        ("named_on", ix.named_on.entries()),
-        ("unresolved", &*ix.unresolved),
-        ("secrets", &*ix.secrets),
-        ("opened_under", ix.opened_under.entries()),
-        ("gone", ix.gone.entries()),
-        ("covered_under", ix.covered_under.entries()),
-        ("writes_at", ix.writes_at.entries()),
-        ("sealed", &*ix.sealed),
-        ("boxed", &*ix.boxed),
-        ("steps", ix.steps.entries()),
-        ("kept", ix.kept.entries()),
-        ("kept_parts", ix.kept_parts.entries()),
-        ("timed_lost", &*ix.timed_lost),
-        ("claimed", ix.claimed.entries()),
-    ]
+    let mut out = Vec::new();
+    ix.tables("", &mut out);
+    out
 }
 
 /// A commit's `CommitDigest`, its `rest` empty, and what `rest` shows.
@@ -1024,35 +920,6 @@ fn keyed<K: Ord + Clone, V: PartialEq>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>, f
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-
-    // Every index is in `tables`, compared on its own in
-    // `index_digest`, or listed here as left out of the check, so a new index is placed on purpose.
-    #[test]
-    fn every_index_is_placed_in_the_check() {
-        const OWN: &[&str] = &["held", "commits", "snapshots"];
-        // node-local or re-derived by an open, so they differ from a fresh load by design: a
-        // transaction's work queues (`rekeyed`, `cover_waiting`); what an open parks anew (`pending`, `pend_found`, `awaits`,
-        // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each judged again; the blob waits, `walks`,
-        // `lacked`, `walk_trees`: walked again as examined); rows not persisted for ephemeral aspects
-        // (`forgotten`); events, not the held set (`aspect_marks`, `thing_marks`, `passes`, `role_arrivals`,
-        // `cause_at`, `reseal_asks`); the node closure, built again after an open (`closure`);
-        // a verdict table's output, judged again at an open (`addenda_gathered`, `freed`,
-        // `chained`, `listing_told`); the boxes kept out, listed again by an open's sweep (`untaken`); the needed table's waits, every held thing judged at
-        // an open (`needs_wait`); set where a memory part is judged, never by a load (`supersedable`,
-        // `supersedable_at`, checked on their own in `Engine::checked_index`).
-        const LEFT_OUT: &[&str] = &["supersedable", "supersedable_at", "needs_wait", "pending", "pend_since", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "walks", "lacked", "walk_trees", "redeliver_found", "cover_waiting", "closure", "addenda_gathered", "freed", "chained", "listing_told", "untaken"];
-        let ix = super::super::Indexes::default();
-        let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
-        // a stored fact is compared with the store's rows themselves (`facts::Facts::checked`)
-        let (facts, derived): (Vec<_>, Vec<_>) = ix.names().into_iter().partition(|x| x.1);
-        for (n, _) in &derived {
-            let places = [compared.contains(n), OWN.contains(n), LEFT_OUT.contains(n)].into_iter().filter(|x| *x).count();
-            assert_eq!(places, 1, "index {n}: in tables, compared on its own, or left out: exactly one");
-        }
-        // and here too where a rebuild finds it afresh
-        assert!(facts.iter().all(|x| !compared.contains(x.0) || x.0 == "destroyed"));
-        assert_eq!(compared.len() - 1 + OWN.len() + LEFT_OUT.len(), derived.len(), "a listed name that is no index");
-    }
 
     // A section key planted on the device opens its section
     // in the attack (`Section::may_open_with` never rules out a real one), for sections of two

@@ -82,7 +82,7 @@ impl At {
 }
 
 /// A paged position's tree as walked so far.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Shape {
     rule: LinkTree,
     /// A page it holds cannot lie in the canonical tree, or the tree whose leaf holds it is
@@ -97,7 +97,7 @@ struct Shape {
 /// One walk: where it stopped. Between passes it keeps only its frontier, so its memory follows
 /// what it lacks, never what it reached. Its maps are persistent: a kept walk is copied whole by
 /// a mark (`Core::mark`) for a pointer each.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Walk {
     /// Reached and not held: where the walk stopped.
     missing: OrdMap<BlobId, (Link, At)>,

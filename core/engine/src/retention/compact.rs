@@ -629,8 +629,8 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
 /// Acts on every aspect whose trigger verdict moved since acted on (`act`). A memory transaction
 /// acts on ephemeral aspects only: the rest are given again at the next.
 ///
-/// What was acted on (`Trigger::found`) is memory, kept by a rollback as the estimates are
-/// (`Core::rollback_classes`), not restored: an act only asks for work (a weighing, a body
+/// What was acted on (`Trigger::found`) is memory, kept by a rollback as the estimates are,
+/// not restored: an act only asks for work (a weighing, a body
 /// counted, an estimate made due), so an act a rollback undid the inputs of leaves extra work,
 /// never lost work, and the verdict judged again afterwards is acted on from what was found.
 /// When it last acted on a durable aspect's bound passing is durable (`records::TRIGGER`), so

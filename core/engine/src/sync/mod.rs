@@ -892,12 +892,12 @@ impl Engine {
     /// Freed links judged freed (spec/sync-compaction.md §1 Freed links), whole: a start lists
     /// them, then follows `freed_feed` and `freed_link` per row.
     pub fn freed_rows(&mut self) -> Vec<(BlobId, Tid)> {
-        self.core.ix.freed.keys().copied().collect()
+        self.core.ix.freed.freed().keys().copied().collect()
     }
 
     /// A cursor over the freed links judged from now on (`memo::Feed`).
     pub fn freed_feed(&self) -> osis_base::memo::Feed<(BlobId, Tid)> {
-        self.core.ix.freed.feed()
+        self.core.ix.freed.freed().feed()
     }
 
     /// Freed link `b` of thing `t`, while judged freed and in the set (stamped): its link's salt
@@ -908,7 +908,7 @@ impl Engine {
     // writer fixes a blob's salt under the dedup secret of the thing it framed it for, and the
     // blob ID covers it: a writer of t1 linking t2's blob cannot make it bear t1's.
     pub fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<Option<Arc<crate::retention::freed::Freed>>> {
-        let Some(f) = self.core.ix.freed.get(&(*b, *t)).cloned() else { return Ok(None) };
+        let Some(f) = self.core.ix.freed.freed().get(&(*b, *t)).cloned() else { return Ok(None) };
         let head = self.read(|tx| tx.blobs.read(b, 0, osis_blob::SALT_END))?;
         Ok(head.is_none_or(|h| osis_blob::prefix_salt(&h) == Some(f.link.salt)).then_some(f))
     }

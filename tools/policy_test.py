@@ -81,9 +81,8 @@ PLANTS = [
     # hostile_hooks
     ("core/osis/src/lib.rs", None, "\nfn planted(e: E) { e.commit_hostile(m); }\n"),
     ("core/engine/src/flows/mod.rs", None, "\nfn planted(c: C) { c.skip_writer_rules = true; }\n"),
-    # pending_removals: a raw removal elsewhere, a second brought write in a chokepoint file, a read let through
-    ("core/engine/src/retention/forget.rs", None, "\nfn planted(tx: T) { tx.txn.remove_pending(&id, s); }\nfn near_miss(c: C) -> bool { c.brought.contains_key(&t) }\n"),
-    ("core/engine/src/retention/needed.rs", None, "\nfn planted(c: C) { c.brought.insert(t, 0); }\n"),
+    # pending_removals: a raw removal elsewhere
+    ("core/engine/src/retention/forget.rs", None, "\nfn planted(tx: T) { tx.txn.remove_pending(&id, s); }\n"),
     # ignore_issues: an issue that does not exist, one not naming the test
     ("core/base/src/planted_ignore.rs", None, "#[test]\n#[ignore = \"issues/planted-missing.md\"]\nfn planted_ignored_gone() {}\n"
      f"#[test]\n#[ignore = \"{ISSUE}\"]\nfn planted_ignored_unnamed() {{}}\n"),
@@ -161,7 +160,6 @@ EXPECT = [  # regexes the output must hold
     r"core/osis/src/lib\.rs:\d+: a hook committing past the writer's rules outside tests",
     r"core/engine/src/flows/mod\.rs:\d+: a hook committing past the writer's rules outside tests",
     r"core/engine/src/retention/forget\.rs:\d+: a stored pending copy removed outside its chokepoint",
-    r"core/engine/src/retention/needed\.rs: 2 uses of .*brought.*, want 1",
     r"core/base/src/planted_ignore\.rs:2: #\[ignore\] names issues/planted-missing\.md, which does not exist",
     r"core/base/src/planted_ignore\.rs:5: #\[ignore\] names issues/sync-unbuilt\.md, which does not name the test planted_ignored_unnamed",
     r"tools/test_cost\.txt: planted-crate/it: want CRATE/NAME, CRATE a workspace package",
@@ -204,7 +202,6 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"core/transport/src/lib\.rs:\d+: `",
     r"notes/build\.md:\d+: `eager",
     r"complaints/planted",
-    r"forget\.rs:\d+: Core::brought written",
     r"Account\.tla",
     r"faults\.rs:\d+: (world|history)\(",
     r"planted.fresh",

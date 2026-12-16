@@ -33,16 +33,14 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
   - *Followed keys dropped by hand*: 51 `unfollow` calls **m**. A `Verdicts` table bound to a feed needs none; `Cutoff` rows and plain `Effects` do.
   - *The transaction's end*: about 40 settle calls placed by hand in 150 lines, with 11 lists cleared by hand between them **m** (issues/verdict-remnants.md, One driver).
 - **Store rows**: one system for facts held whole in memory (`engine/facts.rs`; notes/engine-store.md, Local records). Still written by hand: the keys tables (`k/`, `ou/`, `cs/`, `b/`, `T/`, `K/`, `cl/`, `bs/`, `g/`), which the rethink replaces; the gone list (`v/`: a row holds an aspect's whole list, since one entry may name more counters than a key holds); schemas (`d/`: one parse shared by a schema's AKs); and records with no copy in memory (`c/`, `t/`, `w/`, `p/`, `pn/`, `z/`, `pi/`). The `node/*` tables are written from memory the same way, by a list in `engine/index.rs`; most are the keys'.
-- **Transactions and rollback**: sound, but what a rollback does to each `Core` field is a 198-line hand list (`rollback_classes`) **m**, because per-transaction lists, caches and facts share the struct.
 - **Paging** (store B+tree, crdt pages and packed rows, engine paged states, chunk trees): each read only at its module doc; no duplication seen. Not examined in depth.
 - **Test harnesses**: notes/test-design.md owns the plan (one world harness in place of `LocalPeer` and the sync `World`). Nothing to add but item 6.
 
 ## Proposals, by value for cost
-**2. Split `Core` by owner and lifetime.** *After `content-build` (issues/content-rules.md), which works in the same retention files. Two sessions, a part per commit.*
-- *The transaction's work*, first: one `Work` value for the 17 per-transaction fields (`written`, `wrote_on`, `commits_named`, `killed`, `to_date`, `gone_dirty`...), its lists persistent (`imbl`), so a mark is a clone and a rollback puts it back whole. Then their lines in `CoreMark`, `mark`, `moved_since`, `rollback_to` and `rollback_classes` go, and 9 of the end's 11 hand clears (each list is taken by the step that acts on it; `learned_due` and the five dating lists are still cleared each round). Reset it when a transaction succeeds, not when one begins: a load notes work the first transaction does. `took` and `refetch` outlive a transaction and stay apart.
-- *Facts*: the other indexes written from one module take an owner's token, as `Facts` does.
-- *Derived values* each beside its function; *test faults* in one struct, test builds only; two groups named for what the rethink replaces (keys and roles; what a unit carries).
-- Deletes `rollback_classes` (198 lines); net about −300 **g**. The point is not lines: the compiler holds the ownership 72 indexes already have.
+**2. Split `Core` by owner and lifetime.** *A part per commit.* The rule and its means are in notes/engine.md (Where state lives). The transaction's work, what tests plant and retention's part are done. Left:
+- Indexes still plain fields of `Indexes`, each to a group of the module that writes it. Those derived from a commit's record (`Core::put_meta`) are one group, beside that function.
+- The memos, cutoffs and flags still plain fields of `Core` and `State`, a group per module.
+- Two groups named for what the rethink replaces (keys and roles; what a unit carries), their insides left alone.
 
 **3. Engine directories named for the model.** *After `content-build`. One session.*
 `sync/units.rs`, `set.rs`, `rows.rs` become `closure/`; `sync/held.rs`, `missing.rs`, `redeliver.rs`, `stranded.rs` become `waits/`; the rest of `sync/` and `evidence/` join `per_unit/`, but for the facade (`sync/mod.rs`) and what a connection proves and dials (`proofs.rs`, `dial.rs`). Moves only. Outside these directories it changes import lines, 15 of them in six retention files. Net 0.

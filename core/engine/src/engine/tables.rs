@@ -53,18 +53,18 @@ tables! {
     validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
     /// The purge rights table (`retention::purge`), its subjects the held commits.
     rights: crate::retention::purge::Rights = |st: &State| crate::retention::purge::rights_table(&st.ix.commits);
-    /// The drop table (`retention::drops`), its subjects `Indexes::drops`.
-    drops: crate::retention::drops::Table = |st: &State| crate::retention::drops::table(&st.ix.drops);
-    /// The chains table (`retention::drops::Chains`), its subjects `Indexes::drops`.
-    chains: crate::retention::drops::Chains = |st: &State| crate::retention::drops::chains(&st.ix.drops);
-    /// The listing ends table (`engine::listing::Ends`), its subjects `Indexes::drops`.
-    listing_ends: super::listing::Ends = |st: &State| super::listing::ends(&st.ix.drops);
+    /// The drop table (`retention::drops`), its subjects `Subjects::parts`.
+    drops: crate::retention::drops::Table = |st: &State| crate::retention::drops::table(st.ix.drops.parts());
+    /// The chains table (`retention::drops::Chains`), its subjects `Subjects::parts`.
+    chains: crate::retention::drops::Chains = |st: &State| crate::retention::drops::chains(st.ix.drops.parts());
+    /// The listing ends table (`engine::listing::Ends`), its subjects `Subjects::parts`.
+    listing_ends: super::listing::Ends = |st: &State| super::listing::ends(st.ix.drops.parts());
     /// The handed table (`retention::handed`), its subjects `Indexes::handed`.
     handed: crate::retention::handed::Table = |st: &State| crate::retention::handed::table(&st.ix.handed);
-    /// The reach table (`tree_refs::settle`), its subjects `Indexes::freed_rows` by thing.
-    reach: super::tree_refs::Table = |st: &State| super::tree_refs::table(st.ix.freed_rows.by());
-    /// The freed table (`retention::freed`), its subjects `Indexes::freed_rows`.
-    freed: crate::retention::freed::Table = |st: &State| crate::retention::freed::table(&st.ix.freed_rows);
+    /// The reach table (`tree_refs::settle`), its subjects `FreedLinks::rows` by thing.
+    reach: super::tree_refs::Table = |st: &State| super::tree_refs::table(st.ix.freed.rows().by());
+    /// The freed table (`retention::freed`), its subjects `FreedLinks::rows`.
+    freed: crate::retention::freed::Table = |st: &State| crate::retention::freed::table(st.ix.freed.rows());
     /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`.
     resnapshots: crate::retention::resnapshots::Table = |st: &State| crate::retention::resnapshots::table(&st.ix.resnapshots_owed);
     /// The asks table (`sync::missing`), its subjects the held commits and `Indexes::asks`.
@@ -73,7 +73,7 @@ tables! {
     /// those named.
     redeliver: crate::sync::redeliver::Table = |st: &State| crate::sync::redeliver::table(&st.ix);
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
-    /// are held and `Indexes::needs_wait`.
+    /// are held and `Waits::judged`.
     needed: crate::retention::needed::Table = crate::retention::needed::table;
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`.
     forgotten: crate::apply::unindex::ForgottenTable = |st: &State| crate::apply::unindex::forgotten_table(&st.ix.forgotten);
@@ -81,7 +81,7 @@ tables! {
     /// `Indexes::forgotten_names`.
     names: crate::retention::names::Table = |st: &State| crate::retention::names::table(&st.ix.forgotten_names);
     /// The may-write table (`retention::replace`), its subjects `Indexes::cover_waiting`.
-    may_write: crate::retention::replace::Table = |st: &State| crate::retention::replace::table(&st.ix.cover_waiting);
+    may_write: crate::retention::replace::Table = |st: &State| crate::retention::replace::table(st);
     /// The purge-on-replace table (`retention::replace`), its subjects the aspects of
     /// `Indexes::by_aspect`.
     none: crate::retention::replace::NoneTable = |st: &State| crate::retention::replace::none_table(&st.ix.on_replace);

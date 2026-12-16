@@ -34,7 +34,7 @@
 //! When (spec/history.md §12 Judged at the end of the pass): each thing whose record or secrets
 //! are held is a key of the needed table (`Table`, `judge`), its verdict whether the node holds
 //! more of it than `holding` allows (`excess`) and, if so, whether its wait is over
-//! (`Indexes::needs_wait`, `Since`). An arrival (a record learned, `apply::atomic::learn_record`;
+//! (`Waits::judged`, `Since`). An arrival (a record learned, `apply::atomic::learn_record`;
 //! a record or entry a pending commit comes to await, `apply::pend::found`; a minting held while
 //! content waits on it) waits for every pass in flight as it came, so a parent's record arriving
 //! before what needs it in one pass stays. Every arrival comes inside a pass: sync's complete
@@ -50,7 +50,8 @@
 //! holding only commits on them (no record, secrets or wait) are no subjects.
 
 use crate::engine::judge::Judge;
-use crate::engine::{Engine, State, Tx};
+use crate::engine::maps::JMap;
+use crate::engine::{Core, Engine, State, Tx};
 use crate::error::Result;
 use osis_base::memo::{self, Verdicts};
 use osis_base::Tid;
@@ -109,10 +110,13 @@ impl Engine {
             _ => {}
         }
         // what waits on a thing brought in no pass in flight now counts as never received from
-        // now (`Core::brought`)
+        // now (`Waits::brought`)
         let core = &mut self.core;
         let flights = &core.st.flights;
-        memo::unrecorded(|| core.brought.retain(|_, p| !flights.over(&Since::At(*p))));
+        let over: Vec<Tid> = memo::unrecorded(|| core.ix.needed.brought.iter().filter(|(_, p)| flights.over(&Since::At(**p))).map(|(t, _)| *t).collect());
+        for t in over {
+            core.ix.needed.brought.remove(&t);
+        }
         Ok(())
     }
 }
@@ -217,6 +221,71 @@ pub(crate) enum Fate {
     Unjudged,
 }
 
+crate::engine::group::indexes! {
+/// What waits on the end of the passes in flight.
+pub struct Waits {
+    /// Things outside the node closure waiting to be judged for what a held thing needs, each
+    /// with when (`Since`): an arrival, a lost need, a release. Kept by the
+    /// needed table and the arrivals; memory only (an open judges every held thing).
+    judged: JMap<Tid, Since> = apart,
+    /// Things a minting of arrived while the node held none, by the pass place it arrived at
+    /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
+    /// nothing anew (`sync::units::refetch`). One goes once every pass in flight as it arrived
+    /// ended (`retention::needed::Since`), or once content on it counts as never received
+    /// (`Core::unreceived_on`). In memory only: an open starts it empty, so a strong then pulls
+    /// anew.
+    brought: JMap<Tid, u64> = apart,
+}
+}
+
+impl Waits {
+    /// When `t` is judged, if it waits.
+    pub(crate) fn since(&self, t: &Tid) -> Option<&Since> {
+        self.judged.get(t)
+    }
+    /// Whether a minting of `t` arrived while none was held, nothing of it forgotten since.
+    pub(crate) fn brought(&self, t: &Tid) -> bool {
+        self.brought.contains_key(t)
+    }
+    /// `t` is judged in this transaction.
+    pub(crate) fn released(&mut self, t: Tid) {
+        self.judged.insert(t, Since::Now);
+    }
+}
+
+impl Core {
+    /// A minting of `t` arriving, not indexed yet: where the node holds none, nothing of `t` was
+    /// forgotten (content on a thing counts as never received only while a minting of it is
+    /// held, and forgetting keeps that commit known while a part of it may still bring the thing
+    /// in), nor is before every pass in flight as it arrives ends (content waiting on it counts as
+    /// never received once they end, spec/commits.md §4 Outside the node closure) unless it is forgotten
+    /// sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4
+    /// Dropped bodies). Not judged on the arriving commit: a minting needs no authority, and any
+    /// writer may mint a held thing again; one held already brings nothing.
+    pub(crate) fn note_brought(&mut self, t: Tid) {
+        if self.mintings(&t).next().is_none() {
+            let p = self.place;
+            self.ix.needed.brought.insert(t, p);
+        }
+    }
+
+    /// Content on `t` counts as never received from now: `t` is brought no more (`brought`).
+    /// Called by the steps content leaves by, never by a forgetting path itself, so no path can
+    /// skip it: a held commit's parts forgotten as never received (`apply::unindex_unreceived`,
+    /// `retention::forget`'s `unreceive`), a stored pending copy or its parts going unapplied
+    /// (`apply::drop_pending`, `retention::take_parts`).
+    pub(crate) fn unreceived_on(&mut self, t: &Tid) {
+        self.ix.needed.brought.remove(t);
+    }
+
+    /// `t` arrived (its record learned or awaited, its minting held while content waits on it):
+    /// judged once the pass that brought it ends (`retention::needed::Since`).
+    pub(crate) fn note_arrived(&mut self, t: Tid) {
+        let s = self.st.flights.since_arrival(self.place);
+        self.ix.needed.judged.insert(t, s);
+    }
+}
+
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
@@ -225,7 +294,7 @@ pub(crate) type Table = Verdicts<Tid, Fate>;
 
 /// A new table, its subjects the things whose record or secrets are held and those waiting.
 pub(crate) fn table(st: &State) -> Table {
-    Verdicts::new("needed", STRATUM, st.ix.held.records_feed(), st.ix.held.records_removals()).also(st.ix.secrets.feed(), st.ix.secrets.removals()).also(st.ix.needs_wait.feed(), st.ix.needs_wait.removals())
+    Verdicts::new("needed", STRATUM, st.ix.held.records_feed(), st.ix.held.records_removals()).also(st.ix.secrets.feed(), st.ix.secrets.removals()).also(st.ix.needed.judged.feed(), st.ix.needed.judged.removals())
 }
 
 /// Whether the table may give a key now (`Verdicts::may_be_due`).
@@ -244,7 +313,7 @@ fn judge(j: &mut Judge<'_, '_>, t: &Tid) -> Fate {
     match excess(j, t) {
         Err(_) => Fate::Unjudged,
         Ok(false) => Fate::Stays,
-        Ok(true) => match st.ix.needs_wait.get(t) {
+        Ok(true) => match st.ix.needed.judged.get(t) {
             None => Fate::Unnoted,
             Some(s) if st.flights.over(s) => Fate::Goes,
             Some(_) => Fate::Waits,
@@ -254,7 +323,7 @@ fn judge(j: &mut Judge<'_, '_>, t: &Tid) -> Fate {
 
 /// Whether the held state agrees with verdict `v` of `t`: a wait noted exactly while it waits.
 fn agrees(tx: &mut Tx<'_>, t: &Tid, v: &Fate) -> bool {
-    let waits = tx.core.ix.needs_wait.contains_key(t);
+    let waits = tx.core.ix.needed.judged.contains_key(t);
     match v {
         Fate::Stays => !waits,
         Fate::Waits => waits,
@@ -267,16 +336,16 @@ fn agrees(tx: &mut Tx<'_>, t: &Tid, v: &Fate) -> bool {
 /// what goes, gone (`go`). The keys acted on, with their verdicts.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<Vec<(Tid, Fate)>> {
     let Some(mut t) = tx.core.tables.needed.take() else { return Ok(Vec::new()) };
-    let keys = t.due(tx, |tx, k| holds_any(tx.core, k) || tx.core.ix.needs_wait.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), agrees);
+    let keys = t.due(tx, |tx, k| holds_any(tx.core, k) || tx.core.ix.needed.judged.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), agrees);
     let out: Vec<(Tid, Fate)> = keys.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.needed = Some(t);
     let mut goes = BTreeSet::new();
     for (k, v) in &out {
         match v {
-            Fate::Stays => drop(tx.core.ix.needs_wait.remove(k)),
+            Fate::Stays => drop(tx.core.ix.needed.judged.remove(k)),
             Fate::Unnoted => {
                 let p = tx.core.place;
-                tx.core.ix.needs_wait.insert(*k, Since::At(p));
+                tx.core.ix.needed.judged.insert(*k, Since::At(p));
             }
             Fate::Goes => drop(goes.insert(*k)),
             Fate::Waits | Fate::Unjudged => {}
@@ -581,7 +650,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
         }
         tx.core.ix.actors.remove(t);
         tx.core.ix.secrets.remove(t);
-        tx.core.ix.needs_wait.remove(t);
+        tx.core.ix.needed.judged.remove(t);
         crate::sync::stranded::drop_asks(tx, t, |_| false);
         crate::sync::held::forget_thing(tx, t)?;
         if tx.core.created(t).is_some() {
@@ -664,13 +733,13 @@ mod tests {
         e.passes_in_flight(&Default::default()).unwrap();
         let a = e.open_pass();
         lp.deliver_any(1, &pk).unwrap();
-        assert!(lp.peers[1].engine.core.brought.contains_key(&t), "control: brought");
+        assert!(lp.peers[1].engine.core.ix.needed.brought(&t), "control: brought");
         let e = &mut lp.peers[1].engine;
         let b = e.open_pass();
         e.close_pass(b).unwrap();
-        assert!(e.core.brought.contains_key(&t), "a pass begun after it ended: still brought");
+        assert!(e.core.ix.needed.brought(&t), "a pass begun after it ended: still brought");
         e.close_pass(a).unwrap();
-        assert!(!e.core.brought.contains_key(&t), "the pass it came in ended");
+        assert!(!e.core.ix.needed.brought(&t), "the pass it came in ended");
     }
 
     // spec/history.md §12 (Judged at the end of the pass): a pass opened by hand (a stream's

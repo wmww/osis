@@ -722,7 +722,7 @@ impl TreePlace {
 /// a walk taking a level per round reaches depth k only after the author delivered that many
 /// pages (rounds at most about log2 of the pages delivered, plus two), whatever its shape.
 /// Who writes the input: any writer (a commit's pages), or a holder relaying them.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LinkTree {
     fanout: usize,
     /// The depth every leaf lies at, once a leaf is seen.

@@ -9,7 +9,7 @@ real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), 
 test-only (`test_copies`), hooks committing past the writer's rules stay test-only (`hostile_hooks`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), no new field keeps
 stamps beside a plain value (`bare_stamps`), a pending
-copy leaves the store and `Core::brought` moves only at their chokepoints (`pending_removals`), sync keeps
+copy leaves the store only at its chokepoints (`pending_removals`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
 tools/test_cost.txt's lines are well formed, at least its floor and name workspace packages (`test_cost`), an
 `#[ignore = "..."]` naming an issue names an existing issues/ file that names the test (`ignore_issues`),
@@ -292,20 +292,18 @@ def product_lines(pat, skip):
 # notes/node-closure.md (Fetched again): a stored pending copy leaves the store in two engine
 # functions alone, `apply::unpend` (applied, or through `drop_pending`) and
 # `retention::rewrite_stored` (through `take_parts` and the slot edits), so no path forgets one
-# around `Core::unreceived_on`; `Core::brought` is written by its own methods and the pass end alone.
+# around `Core::unreceived_on`.
 PENDING_REMOVED = re.compile(r"\bremove_pending\(")
 PENDING_REMOVED_USES = {"core/engine/src/apply/mod.rs": 1, "core/engine/src/retention/pending.rs": 1}
-BROUGHT_WRITTEN = re.compile(r"\bbrought\.(?:insert|remove|retain|clear|entry)\(")
-BROUGHT_WRITES = {"core/engine/src/engine/mod.rs": 2, "core/engine/src/retention/needed.rs": 1}
 
 def pending_removals():
-    for pat, uses, what in ((PENDING_REMOVED, PENDING_REMOVED_USES, "a stored pending copy removed"), (BROUGHT_WRITTEN, BROUGHT_WRITES, "Core::brought written")):
-        for rel, n in product_lines(pat, lambda rel: rel in uses or not rel.startswith("core/engine/src/")):
-            yield f"{rel}:{n}: {what} outside its chokepoint (notes/node-closure.md, Fetched again)"
-        for rel, want in uses.items():
-            n = len(pat.findall(code_of(os.path.join(ROOT, rel))))
-            if n != want:
-                yield f"{rel}: {n} uses of {pat.pattern}, want {want} (notes/node-closure.md, Fetched again)"
+    uses = PENDING_REMOVED_USES
+    for rel, n in product_lines(PENDING_REMOVED, lambda rel: rel in uses or not rel.startswith("core/engine/src/")):
+        yield f"{rel}:{n}: a stored pending copy removed outside its chokepoint (notes/node-closure.md, Fetched again)"
+    for rel, want in uses.items():
+        n = len(PENDING_REMOVED.findall(code_of(os.path.join(ROOT, rel))))
+        if n != want:
+            yield f"{rel}: {n} uses of {PENDING_REMOVED.pattern}, want {want} (notes/node-closure.md, Fetched again)"
 
 # notes/sync-driver.md (Failures): in osis-sync an engine, store or ground call's error is returned, taken
 # by `FromEngine`, or failed where no `Result` can carry it (`types::OrFail`), never read as an answer

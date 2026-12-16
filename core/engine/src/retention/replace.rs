@@ -18,6 +18,7 @@
 //! transaction.
 
 use crate::engine::judge::Judge;
+use crate::engine::maps::JSet;
 use crate::engine::reads::Reads;
 use crate::engine::write::MayWrite;
 use crate::engine::{Core, DropFor, State, Step, Tx};
@@ -324,16 +325,35 @@ fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
     Ok(())
 }
 
+crate::engine::group::indexes! {
+/// The may-write table's subjects.
+pub struct Waiting {
+    /// Aspects holding a purge-on-replace body this node would cover, a re-snapshot owed or a
+    /// weighing the trigger owes (`compact::owe_unwritable`), that this node may not snapshot yet
+    /// (`snapshot::snapshot_waits`): the subjects of the may-write table
+    /// (`retention::replace::wake_covers`), read by the trigger table (`compact::judge`). Not
+    /// persisted: an open judges every held purge-on-replace aspect again, and the trigger owes
+    /// a weighing of every aspect it may not write (`compact::act`).
+    on: JSet<(Tid, Ak)> = apart,
+}
+}
+
+impl Waiting {
+    pub(crate) fn contains(&self, k: &(Tid, Ak)) -> bool {
+        self.on.contains(k)
+    }
+}
+
 /// Aspect `(t, ak)` waits to be snapshotted before this node covers its bodies, weighs it for
 /// the trigger or writes its owed re-snapshot (`Indexes::cover_waiting`), until its may-write
 /// verdict (`judge`) turns.
 pub(crate) fn await_cover(core: &mut Core, t: &Tid, ak: &Ak) {
-    core.ix.cover_waiting.insert((*t, ak.clone()));
+    core.ix.cover_waiting.on.insert((*t, ak.clone()));
 }
 
 /// `(t, ak)` waits no more (`Indexes::cover_waiting`).
 fn end_wait(core: &mut Core, t: &Tid, ak: &Ak) {
-    core.ix.cover_waiting.remove(&(*t, ak.clone()));
+    core.ix.cover_waiting.on.remove(&(*t, ak.clone()));
 }
 
 /// The may-write table's place in the fixed order (`memo::Verdicts`).
@@ -344,8 +364,9 @@ pub(crate) const STRATUM: u8 = 5;
 pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), MayWrite>;
 
 /// A new table, its subjects `Indexes::cover_waiting`.
-pub(crate) fn table(waiting: &crate::engine::maps::JSet<(Tid, Ak)>) -> Table {
-    osis_base::memo::Verdicts::new("may write", STRATUM, waiting.feed(), waiting.removals())
+pub(crate) fn table(st: &State) -> Table {
+    let on = &st.ix.cover_waiting.on;
+    osis_base::memo::Verdicts::new("may write", STRATUM, on.feed(), on.removals())
 }
 
 /// The may-write verdict of waiting aspect `k` (`snapshot::snapshot_waits`), the rule it entered

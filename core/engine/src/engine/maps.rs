@@ -30,11 +30,6 @@ pub trait Indexed {
     fn store(&self, _ix: &super::Indexes, _txn: &mut Transaction<'_>, _all: bool) -> Result<()> {
         Ok(())
     }
-    /// Whether it is a stored fact (`facts::Facts`): `store` writes it, `load` reads it.
-    #[cfg(test)]
-    fn stored(&self) -> bool {
-        false
-    }
     /// Whether `store` has rows to write.
     fn unstored(&self) -> bool {
         false
@@ -43,9 +38,44 @@ pub trait Indexed {
     fn load(&mut self, _txn: &mut Transaction<'_>) -> Result<()> {
         Ok(())
     }
+    /// Its entries for the index check (`Core::same_index`), by name; a stored fact's are
+    /// compared with the store's rows themselves (`checked`).
+    fn tables<'a>(&'a self, _name: &'static str, _out: &mut Vec<(&'static str, &'a dyn Table)>) {}
     /// Panics unless the store's rows are these, each in its class.
     fn checked(&self, _ix: &super::Indexes, _txn: &mut Transaction<'_>) -> Result<()> {
         Ok(())
+    }
+}
+
+/// One index as the index check compares it: typed (`Core::same_index`), shown entry by entry.
+pub trait Table {
+    fn same(&self, o: &dyn Table) -> bool;
+    fn any(&self) -> &dyn std::any::Any;
+    /// Each entry in key order as text: its key's `Debug`, and its value's (empty for a set).
+    fn entries(&self) -> Vec<(String, String)>;
+}
+
+impl<K: std::fmt::Debug + Ord + 'static, V: std::fmt::Debug + PartialEq + 'static> Table for OrdMap<K, V> {
+    fn same(&self, o: &dyn Table) -> bool {
+        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
+    }
+    fn any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn entries(&self) -> Vec<(String, String)> {
+        self.iter().map(|(k, v)| (format!("{k:?}"), format!("{v:?}"))).collect()
+    }
+}
+
+impl<T: std::fmt::Debug + Ord + 'static> Table for OrdSet<T> {
+    fn same(&self, o: &dyn Table) -> bool {
+        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
+    }
+    fn any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn entries(&self) -> Vec<(String, String)> {
+        self.iter().map(|t| (format!("{t:?}"), String::new())).collect()
     }
 }
 
@@ -222,7 +252,10 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     }
 }
 
-impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Indexed for JMap<K, V> {
+impl<K: std::fmt::Debug + Ord + Clone + Hash + Send + Sync + 'static, V: Clone + std::fmt::Debug + PartialEq + 'static> Indexed for JMap<K, V> {
+    fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn Table)>) {
+        out.push((name, &self.map));
+    }
     fn name(&mut self, name: &'static str) {
         self.stamps.rename(name);
     }
@@ -319,7 +352,10 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> JSet<T> {
     }
 }
 
-impl<T: Ord + Clone + Hash + Send + Sync + 'static> Indexed for JSet<T> {
+impl<T: std::fmt::Debug + Ord + Clone + Hash + Send + Sync + 'static> Indexed for JSet<T> {
+    fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn Table)>) {
+        out.push((name, &self.set));
+    }
     fn name(&mut self, name: &'static str) {
         self.stamps.rename(name);
     }
@@ -510,7 +546,10 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
     }
 }
 
-impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync + 'static> Indexed for JSetMap<K, T> {
+impl<K: std::fmt::Debug + Ord + Clone + Hash + Send + Sync + 'static, T: std::fmt::Debug + Ord + Clone + Send + Sync + 'static> Indexed for JSetMap<K, T> {
+    fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn Table)>) {
+        out.push((name, self.entries()));
+    }
     fn name(&mut self, name: &'static str) {
         self.stamps.rename(name);
     }
@@ -622,7 +661,10 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, K2: Ord + Clone, V: Clone> J
     }
 }
 
-impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> Indexed for JNested<K, K2, V> {
+impl<K: std::fmt::Debug + Ord + Clone + Hash + Send + Sync + 'static, K2: std::fmt::Debug + Ord + Clone + 'static, V: Clone + std::fmt::Debug + PartialEq + 'static> Indexed for JNested<K, K2, V> {
+    fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn Table)>) {
+        out.push((name, self.entries()));
+    }
     fn name(&mut self, name: &'static str) {
         self.stamps.rename(name);
     }
