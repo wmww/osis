@@ -1030,7 +1030,10 @@ impl Pager {
         let mut batch = WriteBatch::new();
         let mut j = Journal::default();
         // a page out for change stays: the operation that took it writes it back
-        for (slot, u) in d.units.iter_mut() {
+        // in slot order, as each draws a key: equal transactions write alike
+        let mut units: Vec<(&u64, &mut DirtyUnit)> = d.units.iter_mut().collect();
+        units.sort_unstable_by_key(|x| *x.0);
+        for (slot, u) in units {
             let Some(data) = u.plain() else { continue };
             let key = Secret32::random(rng);
             let row = unit_row(*slot, ver);
@@ -1041,7 +1044,8 @@ impl Pager {
             *u = DirtyUnit::Spilled { key, shred: u.shred() };
         }
         debug_assert!(d.open.is_empty(), "a spill under a savepoint");
-        let puts: Vec<BlobId> = d.blobs.iter().filter(|(_, b)| b.is_some()).map(|(id, _)| *id).collect();
+        let mut puts: Vec<BlobId> = d.blobs.iter().filter(|(_, b)| b.is_some()).map(|(id, _)| *id).collect();
+        puts.sort_unstable();
         for id in puts {
             let Some(Some(bytes)) = d.blobs.remove(&id) else { continue };
             // A blob already there (content-addressed re-put) survives a rollback.
@@ -1222,7 +1226,9 @@ impl Pager {
         batch.put(top_row.clone(), self.seal(&top_key, &top_row, &plain, rng)?);
         j.new_rows.push(top_row);
         j.old_rows.push(self::top_row(self.top_ver));
-        for (id, b) in d.blobs.drain() {
+        let mut blobs: Vec<(BlobId, Option<Vec<u8>>)> = d.blobs.drain().collect();
+        blobs.sort_unstable_by_key(|x| x.0);
+        for (id, b) in blobs {
             match b {
                 Some(bytes) => {
                     if self.backend.blob_len(&id)?.is_none() {
