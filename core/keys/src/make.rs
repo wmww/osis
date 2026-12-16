@@ -50,7 +50,7 @@ pub struct KeyWriter<'a> {
 
 impl KeyWriter<'_> {
     fn held(&self) -> ThingKeys {
-        self.world.get(&self.thing).cloned().unwrap_or_default()
+        self.world.get(&self.thing).map(|k| ThingKeys::clone(k)).unwrap_or_default()
     }
 
     /// A rotation: the new key's record, its boxes and its history. The key is in the ring after.
@@ -84,7 +84,7 @@ impl KeyWriter<'_> {
         let key = self.ring.key(&id).cloned().ok_or(Error::Unable("a base not held"))?;
         self.record(out, &key, KeyRecord { base: Some(*base), ..blank(&key, &self.thing) });
         self.boxed(out, &key, Seal { key: id, actor: Actor::Thing(*m), to: BTreeSet::from([*base]) })?;
-        let bases = self.world.get(m).map(ThingKeys::known).unwrap_or_default();
+        let bases = self.world.get(m).map(|m| m.known()).unwrap_or_default();
         let earlier: BTreeSet<KeyId> = bases.iter().filter(|b| *b != base).filter_map(|b| self.ring.derive(&self.thing, b)).collect();
         self.history(out, &id, 0, &earlier)?;
         Ok(id)
@@ -174,7 +174,7 @@ impl KeyWriter<'_> {
 /// The boxes a grant of read or above gives `actor`, of floor `floor`, at each tip of `thing` that
 /// `opens` says its author holds (spec/keys.md §6).
 pub fn granted(world: &World, thing: &Tid, actor: &Actor, floor: u64, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
-    let tips = world.get(thing).map(ThingKeys::tips).unwrap_or_default();
+    let tips = world.get(thing).map(|k| k.tips()).unwrap_or_default();
     let seal = |k: KeyId| match seal_at(world, thing, &k, actor, floor)? {
         Sealing::To(to) => Some(Seal { key: k, actor: *actor, to }),
         _ => None,

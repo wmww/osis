@@ -2,12 +2,13 @@
 //! HostileRot): every order in which a few nodes act and sync. Each weaker rule the models refuse must
 //! break the invariant they name for it.
 
-use super::{commit, key, person, thing, tid};
-use crate::{Readers, Record, RoleLog, Roster, Seal, ThingKeys, World, due, may_carry, missing, plan};
+use super::{commit, key, of, person, thing, tid};
+use crate::{Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
 use osis_base::{Actor, CommitId, KeyId};
 use osis_schema::core_types::KemKey;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::Hash;
+use std::sync::Arc;
 
 /// Every state reached from `first`, or the first invariant one breaks.
 fn walk<S: Clone + Eq + Hash>(first: S, step: impl Fn(&S) -> Result<Vec<S>, &'static str>) -> Result<usize, &'static str> {
@@ -112,7 +113,7 @@ impl Case {
     fn world(&self, s: &State, knows: u32) -> World {
         let mut w = World::new();
         for (i, c) in s.known(knows) {
-            let t: &mut ThingKeys = w.entry(tid(c.x)).or_default();
+            let t = of(&mut w, c.x);
             if let Some((n, supersedes)) = &c.made {
                 t.records.insert(key(i), record(*n, i));
                 t.superseded.extend(supersedes);
@@ -180,7 +181,7 @@ impl Case {
     fn duty(&self, s: &State, node: usize, x: u8) -> (bool, Vec<Seal>) {
         let w = self.world(s, s.knows[node]);
         let readers = self.readers(x, x == self.on && Self::gone(s, s.knows[node]));
-        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true };
+        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true, passed: true };
         let me = person(node as u8);
         let mine = self.opens(s, s.knows[node], &me, Some(node));
         let idle = self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x);
@@ -388,7 +389,7 @@ impl Fork {
         let mut log = RoleLog::default();
         for k in &self.holds[n].0 {
             let key = &self.keys[usize::from(*k)];
-            log.add(self.commit_of(*k), key.basis.clone(), key.end.is_some());
+            log.add(self.commit_of(*k), key.basis.clone(), Vec::new(), key.end.is_some());
         }
         log
     }
@@ -418,9 +419,9 @@ impl Fork {
     fn due(&self, n: usize, rule: ForkRule) -> bool {
         let reading = self.reading(n);
         let readers: Readers = (0..3).filter(|p| !Self::out(&reading, *p)).map(|p| (person(p as u8), 0)).collect();
-        let world = World::from([(tid(1), self.counting(n, rule))]);
+        let world = World::from([(tid(1), std::sync::Arc::new(self.counting(n, rule)))]);
         let open = self.opens(n);
-        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true };
+        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: true };
         due(&world, &roster, Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a removal applied here that a current key was not made knowing
             || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !self.log(n).ends(&r.commit).unwrap().contains(&commit(*e))))
@@ -547,7 +548,7 @@ impl Hostile {
     fn world(&self) -> World {
         let mut w = World::new();
         for (i, (x, supersedes, boxes)) in (0u8..).zip(&self.keys) {
-            let t = w.entry(tid(*x)).or_default();
+            let t = of(&mut w, *x);
             t.records.insert(key(i), record(1, i));
             t.superseded.extend(supersedes);
             t.boxes.insert(key(i), boxes.iter().cloned().collect());
@@ -569,7 +570,7 @@ impl Hostile {
     fn due(&self, x: u8, last: bool) -> bool {
         let (w, open) = (self.world(), self.opens(&person(x)));
         let blind = !w[&tid(x)].current().iter().any(|k| open.contains(k));
-        let roster = Roster { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true };
+        let roster = Roster { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true, passed: true };
         due(&w, &roster, Some(&|k| open.contains(k) || last && !blind)).is_some()
     }
     fn made(&self, x: u8) -> Hostile {
@@ -631,4 +632,147 @@ fn a_hostile_writers_keys_heal() {
     let walked = hostile(false);
     assert!(walked.is_ok_and(|n| n > 100), "{walked:?}");
     assert_eq!(hostile(true), Err("Live"));
+}
+
+// ---- fork_above ----
+
+/// The forked actor M, which P reads on A's side and Q on B's; its keys K0 (before), KA (which A, P and Q
+/// open) and KB (B, P and Q), each side's counting on its side alone.
+const M: u8 = 100;
+const K0: u8 = 200;
+const KA: u8 = 201;
+const KB: u8 = 202;
+
+/// A role commit on thing `x`: a key with its boxes, or one box added at a key.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+struct Put {
+    x: u8,
+    made: Option<(KeyId, u64, usize, BTreeSet<KeyId>)>,
+    boxes: BTreeSet<(KeyId, Actor, BTreeSet<KeyId>)>,
+}
+
+/// What P (0) and Q (1) hold, and the boxes a hostile writer added.
+type Sides = ([BTreeSet<Put>; 2], usize);
+
+struct Over {
+    /// Per thing, the things that read it.
+    reads: &'static [(u8, &'static [u8])],
+    /// Q never holds KA's record.
+    blind: bool,
+    /// How many boxes a writer valid on both sides adds for M, at any key, sealed to any key of M.
+    junk: usize,
+    /// A key counts by its own thing's commits alone.
+    own: bool,
+}
+
+impl Over {
+    fn world(&self, n: usize, held: &BTreeSet<Put>) -> World {
+        let m = |k: u8, old: &[u8]| Said { supersedes: old.iter().map(|k| key(*k)).collect(), records: [(key(k), record(u64::from(k), k))].into(), ..Said::default() };
+        let mut actor = Heard { said: vec![m(K0, &[]), if n == 0 { m(KA, &[K0]) } else { m(KB, &[K0]) }], void: [key(if n == 0 { KB } else { KA })].into() };
+        if self.blind && n == 1 {
+            actor.void.clear();
+        }
+        let mut heard = BTreeMap::from([(tid(M), Arc::new(actor))]);
+        for (x, _) in self.reads {
+            let mut said: Vec<Said> = Vec::new();
+            for p in held.iter().filter(|p| p.x == *x) {
+                let records = p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect();
+                said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, boxes: p.boxes.iter().cloned().collect(), ..Said::default() });
+            }
+            heard.insert(tid(*x), Arc::new(Heard { said, void: BTreeSet::new() }));
+        }
+        let mut w = world(&heard);
+        if self.own {
+            for (x, _) in self.reads {
+                let mut t = ThingKeys::default();
+                heard[&tid(*x)].said.iter().for_each(|s| t.add(s, |_| true, |_, _| true));
+                w.insert(tid(*x), Arc::new(t));
+            }
+        }
+        w
+    }
+    fn step(&self, n: usize, held: &BTreeSet<Put>, x: u8, by: &[u8]) -> Option<BTreeSet<Put>> {
+        let w = self.world(n, held);
+        let readers: Readers = by.iter().map(|m| (thing(*m), 0)).collect();
+        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true, passed: true };
+        let put = if due(&w, &roster, None).is_some() {
+            let p = plan(&w, &tid(x), &readers, false);
+            let id = KeyId(osis_base::hash::hash(format!("{x} {} {n} {:?}", p.n, p.supersedes).as_bytes()));
+            Put { x, made: Some((id, p.n, n, p.supersedes)), boxes: p.boxes.into_iter().map(|(a, to)| (id, a, to)).collect() }
+        } else {
+            let boxes: BTreeSet<_> = missing(&w, &roster, |_| true).into_iter().map(|s| (s.key, s.actor, s.to)).collect();
+            (!boxes.is_empty()).then_some(Put { x, made: None, boxes })?
+        };
+        Some(held.iter().cloned().chain([put]).collect())
+    }
+    fn next(&self, (held, junk): &Sides) -> Result<Vec<Sides>, &'static str> {
+        let both: BTreeSet<Put> = held[0].union(&held[1]).cloned().collect();
+        let made = |x: u8| both.iter().filter(|p| p.x == x && p.made.is_some()).count();
+        if self.reads.iter().any(|(x, _)| made(*x) >= 7 + 3 * junk) {
+            return Err("Bounded");
+        }
+        for p in &both {
+            let Some((_, _, by, _)) = &p.made else { continue };
+            let removed = BTreeSet::from([key(K0), key(if *by == 0 { KB } else { KA })]);
+            if p.boxes.iter().any(|(_, a, to)| *by < 2 && *a == thing(M) && to.is_subset(&removed)) {
+                return Err("NoOpen");
+            }
+        }
+        let mut next: Vec<Sides> = Vec::new();
+        for (x, by) in self.reads {
+            for n in 0..2 {
+                if let Some(h) = self.step(n, &held[n], *x, by) {
+                    let mut t = held.clone();
+                    t[n] = h;
+                    next.push((t, *junk));
+                }
+            }
+        }
+        if *junk < self.junk {
+            for (x, k) in both.iter().filter_map(|p| Some((p.x, p.made.as_ref()?.0))) {
+                for m in [K0, KA, KB] {
+                    let put = Put { x, made: None, boxes: BTreeSet::from([(k, thing(M), BTreeSet::from([key(m)]))]) };
+                    let keyed: Vec<Put> = both.iter().filter(|p| p.made.as_ref().is_some_and(|y| y.0 == k)).cloned().collect();
+                    next.push((held.clone().map(|h| h.into_iter().chain([put.clone()]).chain(keyed.clone()).collect()), junk + 1));
+                }
+            }
+        }
+        if held[0] != held[1] {
+            next.push(([both.clone(), both], *junk));
+        } else if next.is_empty() || *junk < self.junk && self.reads.iter().all(|(x, by)| (0..2).all(|n| self.step(n, &held[n], *x, by).is_none())) {
+            for n in 0..2 {
+                let w = self.world(n, &held[n]);
+                for (x, by) in self.reads {
+                    let keys = &w[&tid(*x)];
+                    if keys.current().is_empty() || keys.current().iter().any(|k| by.iter().any(|m| !keys.boxes.get(k).is_some_and(|b| b.iter().any(|b| b.0 == thing(*m))))) {
+                        return Err("Rest");
+                    }
+                }
+            }
+        }
+        Ok(next)
+    }
+    fn walk(&self) -> Result<usize, &'static str> {
+        let first: BTreeSet<Put> = self.reads.iter().map(|(x, by)| {
+            let to = |m: u8| BTreeSet::from([key(if m == M { K0 } else { m })]);
+            Put { x: *x, made: Some((key(*x), 1, 9, BTreeSet::new())), boxes: by.iter().map(|m| (key(*x), thing(*m), to(*m))).collect() }
+        }).collect();
+        walk(([first.clone(), first], 0), |s| self.next(s))
+    }
+}
+
+// spec/keys.md §1 Counts: things above a forked actor, at any height and in a ring, come to rest with a key
+// of their own on each side, which the party that side removed does not open; also where a node
+// never holds the other side's record, and where a writer valid on both sides adds boxes sealed to
+// either
+#[test]
+fn what_a_forked_actor_reads_has_keys_per_side() {
+    const ONE: &[(u8, &[u8])] = &[(1, &[M])];
+    let worlds: [(&str, &[(u8, &[u8])], bool, usize); 5] = [("one", ONE, false, 0), ("two", &[(1, &[M]), (2, &[1])], false, 0), ("ring", &[(1, &[M, 2]), (2, &[M, 1])], false, 0), ("no record", ONE, true, 0), ("hostile", ONE, false, 2)];
+    for (name, reads, blind, junk) in worlds {
+        let over = |own| Over { reads, blind, junk, own }.walk();
+        let built = over(false);
+        assert!(built.is_ok_and(|n| n > 2), "{name}: {built:?}");
+        assert_eq!(over(true), Err("Bounded"), "{name}");
+    }
 }

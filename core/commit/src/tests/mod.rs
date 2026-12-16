@@ -87,7 +87,7 @@ fn sign_verify() {
 #[test]
 fn what_a_role_commit_says_is_signed() {
     let base = refusals::role("keys.0");
-    let says = [(vec![CommitId([1; 32]), CommitId([2; 32])], vec![]), (vec![], vec![KeyId([3; 32])])].map(|(basis, supersedes)| RoleHead { basis, supersedes });
+    let says = [(vec![CommitId([1; 32]), CommitId([2; 32])], vec![], vec![]), (vec![], vec![KeyId([3; 32])], vec![]), (vec![], vec![], vec![CommitId([1; 32])]), (vec![CommitId([1; 32])], vec![], vec![CommitId([2; 32])])].map(|(basis, supersedes, beside)| RoleHead { basis, supersedes, beside });
     let mut ids = std::collections::BTreeSet::from([base.id()]);
     for r in says {
         let h = Header { role: Some(r), ..base.clone() };

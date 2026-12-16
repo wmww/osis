@@ -24,7 +24,7 @@ impl Header {
         ord(self.role.is_some() == self.kind.is_role(), "what a role commit says, elsewhere or missing")?;
         if let Some(r) = &self.role {
             ord(self.things().len() == 1, "a role commit of other than one thing")?;
-            ord(r.ordered(), "a basis or superseded keys not sorted and distinct")?;
+            ord(r.ordered(), "a role head's lists not sorted and distinct")?;
             if !r.supersedes.is_empty() && !self.aspects.iter().any(|a| a.ak.as_str() == KEYS) {
                 return Err(Error::Invalid("superseded keys without a new one"));
             }

@@ -4,21 +4,31 @@
 use osis_base::CommitId;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The held role commits of a thing: the basis each names, and whether it ends anyone (a write taking an
-/// actor down, or a close).
+/// A held role commit of a thing.
+#[derive(Clone, Debug)]
+struct Said {
+    basis: Vec<CommitId>,
+    /// What its writer held applied beside its basis (spec/commits.md §2 Held beside).
+    beside: Vec<CommitId>,
+    /// Whether it ends anyone: a write taking an actor down, or a close.
+    ends: bool,
+}
+
+/// The held role commits of a thing.
 #[derive(Clone, Debug, Default)]
 pub struct RoleLog {
-    commits: BTreeMap<CommitId, (Vec<CommitId>, bool)>,
+    commits: BTreeMap<CommitId, Said>,
 }
 
 impl RoleLog {
-    pub fn add(&mut self, id: CommitId, basis: Vec<CommitId>, ends: bool) {
-        self.commits.insert(id, (basis, ends));
+    pub fn add(&mut self, id: CommitId, basis: Vec<CommitId>, beside: Vec<CommitId>, ends: bool) {
+        self.commits.insert(id, Said { basis, beside, ends });
     }
-    /// Whether a commit naming `basis` has arrived: everything it names is held. Invariant: so a node
-    /// holding a key holds every removal its writer held, and boxes nobody at it that the writer knew gone.
-    pub fn arrived(&self, basis: &[CommitId]) -> bool {
-        basis.iter().all(|c| self.commits.contains_key(c))
+    /// Whether a commit naming `names`, in either list, has arrived: everything it names is held.
+    /// Invariant: so a node holding a key holds every removal its writer held, and boxes nobody at it
+    /// that the writer knew gone.
+    pub fn arrived<'c>(&self, names: impl IntoIterator<Item = &'c CommitId>) -> bool {
+        names.into_iter().all(|c| self.commits.contains_key(c))
     }
     /// The ends a commit rests on, its own and each its basis reaches; how many commits its basis
     /// reaches; and whether all of that is held.
@@ -30,9 +40,9 @@ impl RoleLog {
                 continue;
             }
             match self.commits.get(&c) {
-                Some((basis, is_end)) => {
-                    go.extend(basis);
-                    ends.extend(is_end.then_some(c));
+                Some(x) => {
+                    go.extend(&x.basis);
+                    ends.extend(x.ends.then_some(c));
                 }
                 None => whole = false,
             }
@@ -70,16 +80,34 @@ impl RoleLog {
                 counting.insert(*c);
             }
         }
-        let mut named: BTreeSet<CommitId> = BTreeSet::new();
-        let mut go: Vec<CommitId> = counting.iter().copied().collect();
+        let named = self.named(&counting, false);
+        Some(counting.difference(&named).copied().collect())
+    }
+    /// What a commit of basis `basis` written now names beside it (spec/commits.md §2 Held beside), of
+    /// the commits `applied` with a grant-class part applied in the writer's reading: those that nothing it
+    /// names reaches. Invariant: so whoever holds the commit holds every removal its writer read by,
+    /// also one resting on an end that fell there.
+    pub fn beside(&self, basis: &[CommitId], applied: impl Fn(&CommitId) -> bool) -> Vec<CommitId> {
+        let basis: BTreeSet<CommitId> = basis.iter().copied().collect();
+        let from_basis = self.named(&basis, true);
+        let left: BTreeSet<CommitId> = self.commits.keys().filter(|c| !basis.contains(c) && !from_basis.contains(c) && applied(c)).copied().collect();
+        let named = self.named(&left, true);
+        left.difference(&named).copied().collect()
+    }
+    /// What commits `from` reach by their bases, and by what they hold beside where `both`; none of
+    /// `from` but those another reaches.
+    fn named(&self, from: &BTreeSet<CommitId>, both: bool) -> BTreeSet<CommitId> {
+        let mut named = BTreeSet::new();
+        let mut go: Vec<CommitId> = from.iter().copied().collect();
         while let Some(c) = go.pop() {
-            for b in self.commits.get(&c).into_iter().flat_map(|x| &x.0) {
+            let Some(x) = self.commits.get(&c) else { continue };
+            for b in x.basis.iter().chain(x.beside.iter().filter(|_| both)) {
                 if named.insert(*b) {
                     go.push(*b);
                 }
             }
         }
-        Some(counting.difference(&named).copied().collect())
+        named
     }
 }
 

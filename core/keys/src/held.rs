@@ -1,10 +1,11 @@
-//! What a node holds of things' keys, read from the role commits it holds whose keys
-//! count (`basis`)
-//! (spec/keys.md §4, §6, §9). All of it is in the clear, so blind stores judge it alike.
+//! What a node holds of things' keys, read from the role commits it holds whose keys count (`basis`,
+//! `counts`; spec/keys.md §4, §6, §9). All of it is in the clear, so blind stores judge it alike.
 
 use osis_base::{Actor, CommitId, KeyId, Tid};
-use osis_schema::core_types::{KemKey, Keys, Secrets};
+use crate::counts::Said;
+use osis_schema::core_types::KemKey;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// A held key record that counts (spec/keys.md §1, §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,25 +32,22 @@ pub struct ThingKeys {
 }
 
 /// What a node holds of every thing whose keys a judgement may reach.
-pub type World = BTreeMap<Tid, ThingKeys>;
+pub type World = BTreeMap<Tid, Arc<ThingKeys>>;
 
 impl ThingKeys {
-    /// Takes in role commit `commit`, whose keys count: what its header supersedes, and its parts where
-    /// they are held. Commits only add, so any order gives the same.
-    pub fn add(&mut self, commit: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>) {
-        self.superseded.extend(supersedes);
-        for (id, r) in &keys.records {
-            self.records.insert(*id, Record { n: r.n, floor: r.floor, kem: r.kem.clone(), commit });
+    /// Takes in what a role commit says, `counts` saying which keys of this thing count and `actor`
+    /// which of another's. Commits only add, so any order gives the same.
+    pub fn add(&mut self, said: &Said, counts: impl Fn(&KeyId) -> bool, actor: impl Fn(&Tid, &KeyId) -> bool) {
+        if said.records.keys().all(&counts) {
+            self.superseded.extend(&said.supersedes);
+            self.records.extend(said.records.iter().map(|(k, r)| (*k, r.clone())));
         }
-        for (b, to) in &keys.sealed_to {
-            self.boxes.entry(b.key).or_default().insert((b.actor, to.clone()));
-        }
-        for b in secrets.into_iter().flat_map(|s| s.boxes.keys()) {
-            if matches!(b.actor, Actor::Key(_)) || b.actor == Actor::PUBLIC {
-                self.boxes.entry(b.key).or_default().insert((b.actor, BTreeSet::new()));
+        for (k, a, to) in &said.boxes {
+            if a.thing().is_none_or(|m| to.iter().all(|k| actor(&m, k))) {
+                self.boxes.entry(*k).or_default().insert((*a, to.clone()));
             }
         }
-        for (k, c) in &keys.carries {
+        for (k, c) in &said.carries {
             self.carries.entry(*k).or_default().extend(c);
         }
     }

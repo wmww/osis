@@ -91,6 +91,7 @@ const OWN_COVER: Error = Invalid("own cover not a durable snapshot");
 const CREATED_ITEM: Error = Invalid("purge item on created.0 by commit");
 const GROUP: Error = Malformed("aspect group arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
+
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
@@ -148,6 +149,8 @@ fn other_kinds_of_header() {
         ("a lowering's frontier", &|h| h.frontier = Some([].into()), Ok(())),
         ("superseded keys with no keys.0", &|h| says(h).supersedes = vec![KeyId([1; 32])], Err(Invalid("superseded keys without a new one"))),
         ("a commit twice in its basis", &|h| says(h).basis = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
+        ("a commit beside its basis twice", &|h| says(h).beside = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
+        ("a commit in its basis and beside it", &|h| (says(h).basis, says(h).beside) = (vec![CommitId([1; 32])], vec![CommitId([1; 32])]), Err(Malformed("a role head's lists not sorted and distinct"))),
         ("its basis out of order", &|h| says(h).basis = vec![CommitId([2; 32]), CommitId([1; 32])], Err(UNSORTED)),
         ("two things", &|h| h.aspects.push(AspectEntry { tid: t(4), ..h.aspects[0].clone() }), Err(ONE_THING)),
         ("no basis at all", &|h| h.role = None, Err(GROUP)),

@@ -15,6 +15,9 @@ pub struct Roster<'a> {
     /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
     /// it boxed.
     pub author_reads: &'a dyn Fn(&CommitId) -> bool,
+    /// Whether a pass of the thing has ended since: a record a box is sealed to comes with it, so one
+    /// still not held is of no current key.
+    pub passed: bool,
 }
 
 /// How an actor is boxed at a key (spec/keys.md §6 Seal).
@@ -64,7 +67,7 @@ fn sealing(world: &World, x: &Tid, at: u64, actor: &Actor, floor: u64, old: &dyn
         Actor::Thing(t) if *t != Tid::PUBLIC => t,
         _ => return Sealing::To(BTreeSet::new()),
     };
-    let current = world.get(m).map(ThingKeys::current).unwrap_or_default();
+    let current = world.get(m).map(|m| m.current()).unwrap_or_default();
     if current.is_empty() {
         Sealing::Unknown
     } else if leads_back(world, m, x, old) {
@@ -84,7 +87,9 @@ pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> 
 /// Whether a box is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing.
 fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) -> bool {
     let m = actor.thing().and_then(|m| world.get(&m));
-    roster.readers.contains_key(actor) && (to.is_empty() || m.is_some_and(|m| to.is_subset(&m.current())))
+    let current = m.map(|m| m.current()).unwrap_or_default();
+    let unheard = |k: &KeyId| !roster.passed && m.is_none_or(|m| !m.records.contains_key(k) && !m.superseded.contains(k));
+    roster.readers.contains_key(actor) && to.iter().all(|k| current.contains(k) || unheard(k))
 }
 
 /// Why a rotation of a boxed thing is due at a node (spec/keys.md §4 Due), `opens` the keys it opens
@@ -92,7 +97,7 @@ fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) ->
 /// It reads the current keys alone: what was written under the others is out already.
 pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool>) -> Option<Why> {
     let none = ThingKeys::default();
-    let keys = world.get(roster.thing).unwrap_or(&none);
+    let keys = world.get(roster.thing).map_or(&none, |k| k);
     let current = keys.current();
     if current.is_empty() {
         return Some(Why::NoKey);
@@ -151,8 +156,9 @@ pub struct Plan {
 /// floor is its own `n`.
 pub fn plan(world: &World, x: &Tid, readers: &Readers, anew: bool) -> Plan {
     let none = ThingKeys::default();
-    let keys = world.get(x).unwrap_or(&none);
-    let n = keys.records.values().map(|r| r.n).max().unwrap_or(0).saturating_add(1).min(i64::MAX.unsigned_abs());
+    let keys = world.get(x).map_or(&none, |k| k);
+    let supersedes = keys.current();
+    let n = keys.records.iter().filter(|(k, _)| supersedes.contains(k)).map(|(_, r)| r.n).max().unwrap_or(0).saturating_add(1);
     // every key held of x is superseded, so any of them is old
     let sealed = |a: &Actor| match sealing(world, x, u64::MAX, a, 0, &|_| true) {
         Sealing::To(to) => Some((*a, to)),
@@ -160,5 +166,5 @@ pub fn plan(world: &World, x: &Tid, readers: &Readers, anew: bool) -> Plan {
     };
     let boxes: Vec<_> = readers.keys().filter_map(sealed).collect();
     let floor = if anew { n } else { boxes.iter().filter_map(|(a, _)| readers.get(a)).copied().max().unwrap_or(0) };
-    Plan { n, floor: floor.min(n), supersedes: keys.current(), boxes }
+    Plan { n, floor: floor.min(n), supersedes, boxes }
 }

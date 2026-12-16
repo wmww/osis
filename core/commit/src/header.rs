@@ -144,29 +144,42 @@ pub struct RoleHead {
     pub basis: Vec<CommitId>,
     /// The keys of its thing the new key it records supersedes (spec/keys.md §1).
     pub supersedes: Vec<KeyId>,
+    /// The role commits its writer held applied that its basis may not reach (spec/commits.md §2
+    /// Held beside), none of them in the basis.
+    pub beside: Vec<CommitId>,
 }
 
 impl RoleHead {
-    /// Whether both lists are ascending and distinct.
+    /// The role commits it names, in either list: what a node holds before it takes the commit
+    /// (spec/commits.md §4 Pending).
+    pub fn names(&self) -> impl Iterator<Item = &CommitId> {
+        self.basis.iter().chain(&self.beside)
+    }
+
+    /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
-        self.basis.is_sorted_by(|a, b| a < b) && self.supersedes.is_sorted_by(|a, b| a < b)
+        let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
+        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 2);
+        put_array(out, 3);
         put_array(out, self.basis.len());
         self.basis.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.supersedes.len());
         self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
+        put_array(out, self.beside.len());
+        self.beside.iter().for_each(|c| put_bytes(out, &c.0));
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 2 {
+        if r.array()? != 3 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
-        Ok(RoleHead { basis, supersedes })
+        let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
+        Ok(RoleHead { basis, supersedes, beside })
     }
 }
 

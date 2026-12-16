@@ -1,6 +1,6 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
-use super::{commit, tid};
+use super::{commit, take, tid};
 use crate::{Earlier, Made, KeyWriter, Readers, Ring, Rotation, Seal, ThingKeys, World, due, granted, missing, unspent};
 use crate::{Roster, derived_id, rest, well_formed};
 use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
@@ -38,7 +38,7 @@ impl Scene {
     }
     fn add(&mut self, thing: Tid, m: Made) {
         assert_eq!(well_formed(&thing, &m.supersedes, &m.keys, Some(&m.secrets)), Ok(()));
-        self.world.entry(thing).or_default().add(commit(self.parts.len() as u8), &m.supersedes, &m.keys, Some(&m.secrets));
+        take(std::sync::Arc::make_mut(self.world.entry(thing).or_default()), commit(self.parts.len() as u8), &m.supersedes, &m.keys, Some(&m.secrets));
         self.parts.push((thing, m.keys, m.secrets));
     }
     fn rotate(&mut self, thing: Tid, readers: &Readers, anew: bool) -> KeyId {
@@ -113,7 +113,7 @@ proptest! {
             }
             // a floor leaves readers of a lesser one without a way past it until the tips are re-sealed
             let ring = s.ring.clone();
-            let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true }, |k| ring.holds(k));
+            let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, |k| ring.holds(k));
             if !owed.is_empty() {
                 s.boxes(X, owed);
             }
@@ -149,7 +149,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     assert_eq!(s.writer(X).freeze(&mut out, &M, &m2).unwrap(), d2, "the name it had");
     // the world its author then boxes the grantee in
     let mut after = s.world.clone();
-    after.entry(X).or_default().add(commit(90), &[], &out.keys, Some(&out.secrets));
+    take(std::sync::Arc::make_mut(after.entry(X).or_default()), commit(90), &[], &out.keys, Some(&out.secrets));
     let ring = s.ring.clone();
     let seals = granted(&after, &X, &guest, 0, |k| ring.holds(k));
     s.world = after;
@@ -160,7 +160,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     let reads = s.opened_by(&person(5));
     assert!(reads.holds(&d1) && reads.holds(&d2) && !reads.holds(&m2), "the thing's history, and nothing of its mint admin");
     let readers = Readers::from([(Actor::Thing(M), 0), (guest, 0)]);
-    let judge = |s: &Scene| due(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true }, None);
+    let judge = |s: &Scene| due(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, None);
     assert_eq!(judge(&s), None);
     s.rotate(M, &own, false);
     assert!(judge(&s).is_some());
@@ -213,11 +213,11 @@ fn a_key_nothing_carries_is_added_to_the_history() {
     s.ring = { let mut r = s.opened_by(&person(0)); r.act_as(person(0)); r };
     assert!(s.ring.holds(&k1) && s.ring.holds(&k2));
     // a key with no valid record, under which a held section is sealed
-    let gone = s.world.get_mut(&X).unwrap().records.remove(&k1).unwrap();
+    let gone = std::sync::Arc::make_mut(s.world.get_mut(&X).unwrap()).records.remove(&k1).unwrap();
     s.written.insert(k1);
     let owed = s.writer(X).add_history().unwrap().unwrap();
     assert_eq!(owed.keys.carries[&k2], BTreeSet::from([k1]));
-    s.world.get_mut(&X).unwrap().records.insert(k1, gone);
+    std::sync::Arc::make_mut(s.world.get_mut(&X).unwrap()).records.insert(k1, gone);
     s.add(X, owed);
     assert_eq!(s.writer(X).add_history().unwrap(), None);
     assert_eq!(unspent(&s.world)[&X], BTreeSet::from([k2]));
@@ -235,12 +235,12 @@ fn an_actor_with_two_keys_takes_both() {
     let first = s.world.remove(&M).unwrap();
     let b = s.rotate(M, &Readers::from([(me, 0), (member, 0)]), false);
     let second = s.world.remove(&M).unwrap();
-    let mut both = first;
-    let ThingKeys { superseded: _, records, boxes, carries } = second;
+    let mut both = ThingKeys::clone(&first);
+    let ThingKeys { superseded: _, records, boxes, carries } = ThingKeys::clone(&second);
     both.records.extend(records);
     both.boxes.extend(boxes);
     both.carries.extend(carries);
-    s.world.insert(M, both);
+    s.world.insert(M, std::sync::Arc::new(both));
     assert_eq!(s.world[&M].current(), BTreeSet::from([a, b]));
     let k = s.rotate(X, &Readers::from([(Actor::Thing(M), 0)]), false);
     assert!(s.opened_by(&person(5)).holds(&k));
@@ -257,7 +257,7 @@ fn a_grant_and_a_reseal_box_alike() {
     s.rotate(X, &own, false);
     let m = Actor::Thing(M);
     let readers = Readers::from([(me, 0), (m, 0)]);
-    let roster = Roster { thing: &X, readers: &readers, author_reads: &|_| true };
+    let roster = Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true };
     assert_eq!(granted(&s.world, &X, &m, 0, |_| true), missing(&s.world, &roster, |_| true));
     assert!(granted(&s.world, &X, &Actor::Thing(tid(9)), 0, |_| true).is_empty(), "an actor whose keys are not held");
 }

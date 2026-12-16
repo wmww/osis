@@ -35,7 +35,7 @@ prop_compose! {
         blind in any::<[u8; 16]>(),
         frontier in proptest::option::of(0u8..4),
         links in proptest::collection::vec(proptest::option::of(link()), 3),
-        says in (proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3)),
+        says in (proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3)),
     ) -> Header {
         let mut l = Links::default();
         for (f, x) in ListField::ALL.into_iter().zip(links) {
@@ -76,7 +76,7 @@ prop_compose! {
                 h.kind = Kind::Content;
             }
         }
-        h.role = h.kind.is_role().then(|| RoleHead { basis: says.0.into_iter().map(CommitId).collect(), supersedes: says.1.into_iter().map(KeyId).collect() });
+        h.role = h.kind.is_role().then(|| RoleHead { basis: says.0.clone().into_iter().map(CommitId).collect(), supersedes: says.1.into_iter().map(KeyId).collect(), beside: says.2.into_iter().filter(|c| !says.0.contains(c)).map(CommitId).collect() });
         h.purge.sort_by_key(crate::header::purge_bytes);
         h.purge.dedup();
         // a linked list's items are not in the header bytes
