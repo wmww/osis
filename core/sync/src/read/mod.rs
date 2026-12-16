@@ -318,7 +318,7 @@ impl Read {
         // the own store moved what a judgement reads, so each value kept is judged after its own
         // acts (an own entry logged and then dropped by another module before the next settle,
         // a forgotten commit's, reads as the same value and would never be logged again).
-        // Bounded (debug builds, `LoopGuard`): a round runs again only for a judgement whose
+        // Bounded (`LoopGuard`): a round runs again only for a judgement whose
         // value its acts moved, each moving once for what came in and once after its own acts, so
         // at most twice the judgements moved and one more; at infinity two judgements undoing each
         // other's acts hang the node with no settle round to catch it
@@ -326,10 +326,20 @@ impl Read {
         let mut keys = BTreeSet::new();
         loop {
             let mut judged: Moved<(Unit, BodyId), Judged> = BTreeMap::new();
+            // a judgement moves once for what came in and once for another's that moved after it
+            let mut inner = osis_base::loop_guard::LoopGuard::new("read: judgements (Read::settle_on)");
+            let mut met = BTreeSet::new();
+            let mut rests = true;
             loop {
                 g.refresh()?;
                 let due = self.judged.due();
                 if due.is_empty() {
+                    break;
+                }
+                met.extend(due.iter().copied());
+                if let Err(e) = inner.round(due.len(), || (2 * met.len() as u64 + 2, format!("{} judgements", met.len()))) {
+                    crate::types::restless(e);
+                    rests = false;
                     break;
                 }
                 for k in due {
@@ -409,7 +419,13 @@ impl Read {
                 self.react(g, &s, c, &was.map(|w| w.acts).unwrap_or_default(), &now.acts)?;
             }
             let n = keys.len() as u64;
-            guard.round(moved, || (2 * n + 1, format!("{n} judgements moved")));
+            if let Err(e) = guard.round(moved, || (2 * n + 1, format!("{n} judgements moved"))) {
+                crate::types::restless(e);
+                break;
+            }
+            if !rests {
+                break;
+            }
         }
         // what the pieces newly call for, and no longer; a lost one is repaired in the own bodies
         // over it, each body's in one commit

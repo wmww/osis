@@ -54,6 +54,17 @@ fn a_writers_false_copy_counts_until_its_writer_falls() {
     }
 }
 
+// spec/history.md §4, §5: a snapshot with a false copy of a lasting write, or a lasting one of a write that expires, is
+// covered by no honest snapshot. Holding a replaced write purged on replace, it asks each writer for a cover that
+// covers nothing: each leaves it, with the replaced write it holds (issues/false-copies-loop-covers.md), and goes on.
+#[test]
+fn a_false_copy_beside_a_write_purged_on_replace_stops_nobody() {
+    for (real, lie) in [(B.puts("d", "real"), B.puts("d", "a longer forgery")), (B.puts("d", "real").expiring(DAY), B.puts("d", "real").lasting())] {
+        let h = play(&[real, C.puts("k", "marked").purged_on_replace(), C.misquotes_among("real", lie), B.puts("k", "new"), A.sets("goes on"), B.adds("tag")]);
+        check_leaving(&h, &["marked"], |n| assert_eq!((n.read().as_deref(), n.tags()), (Some("goes on"), vec!["tag".to_string()])));
+    }
+}
+
 // spec/crdt.md §5.6: one write creates one entry: copied under another key, the write whose commit
 // is held keeps its own.
 #[test]

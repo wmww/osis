@@ -193,7 +193,7 @@ impl Peer {
             for (c, n) in &again {
                 self.engine.redelivered(c, *n)?;
             }
-            guard.round(ingested, || ((e + 1).pow(2), format!("{e} entries kept at the start")));
+            guard.round(ingested, || ((e + 1).pow(2), format!("{e} entries kept at the start")))?;
         }
     }
 

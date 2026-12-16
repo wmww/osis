@@ -27,7 +27,7 @@ Counts by `keys-rethink`, `purge` (the purge design decides it) or neither tag, 
 
 **Behind the 62 that wait on the rethink**: the roster is locked by a secret it controls (opens, claims, certificates, stubs), a removal reaches back into writes others took in, and who may see what was never settled.
 
-**The worst that needs no rethink**: one hostile writer's snapshot makes every other writer of an aspect loop without end (issues/false-copies-loop-covers.md). The purge design does not close it. The candidate that rested on history breaks in a model, and what is left waits on when a replaced body may go (notes/studies/removal-reach.md).
+**The worst that needs no rethink**: one hostile writer's snapshot keeps deleted content at every node (issues/false-copies-loop-covers.md). The purge design does not close it. The candidate that rested on history breaks in a model, and what is left waits on when a replaced body may go (notes/studies/removal-reach.md).
 
 **Sound**: no open issue touches a promise in the commit format and what is refused of a peer's bytes (osis-commit, osis-proto, osis-blob), the crypto, schemas, things and their aspects, or the merge rule itself. The merge has cost issues and one fault no API reaches; the store has one gap, erasing its root key. 27 of 75 lines in notes/promises.md hold with no exception.
 

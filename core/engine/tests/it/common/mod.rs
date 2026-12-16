@@ -135,13 +135,21 @@ pub fn on(p: &mut Peer, t: &Tid) -> Vec<Package> {
     ids.iter().map(|(_, c)| p.engine.package(c).unwrap().unwrap()).collect()
 }
 
-/// A content snapshot of `(t, a)` by node `p` at `ts` carrying `f`, its tables `frontiers`: hand-built,
-/// unchecked.
-pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, f: osis_crdt::Fragment, frontiers: osis_crdt::Frontiers) -> Vec<u8> {
+/// What the content snapshot `pack` holds in its one part.
+pub fn snapshot_in(pack: &Package) -> osis_crdt::Snapshot {
+    let b = osis_commit::CommitBlob::decode(&pack.bytes).unwrap();
+    let mut interner = osis_crdt::Interner::new();
+    match osis_commit::read_part_whole(&b.header, &b.id(), b.parts[0].ai, osis_crdt::Checked::verified(&b.parts[0].delta), &mut interner, None).unwrap() {
+        osis_commit::Decoded::Snapshot(x) => x,
+        osis_commit::Decoded::Delta(_) => panic!("no snapshot"),
+    }
+}
+
+/// A content snapshot of `(t, a)` by node `p` at `ts` holding `snap`: hand-built, unchecked.
+pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &osis_crdt::Snapshot) -> Vec<u8> {
     use osis_commit::{Form, writer_ctx};
     let author = p.engine.tid();
-    let snap = osis_crdt::Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [7; 16], fragment: f, frontiers };
-    let bytes = osis_crdt::encode_snapshot(&snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), None).unwrap();
+    let bytes = osis_crdt::encode_snapshot(snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), None).unwrap();
     let mut aw = osis_commit::AspectWrite::new(t, a.clone(), 0, 0, bytes);
     aw.purge_by = osis_commit::retention::snapshot_purge_by(a.as_str());
     let mut cb = osis_commit::CommitBuilder::new(Kind::Snapshot, ts, author, osis_commit::Path::default(), Form::Commit);

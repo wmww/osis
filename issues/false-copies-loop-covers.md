@@ -1,13 +1,13 @@
-# A false copy in a snapshot makes every writer write covers without end
-> Summary: A hostile writer's snapshot that carries another's write with altered content, or an expiring write as a lasting one, beside a replaced write purged on replace, is covered by no honest snapshot, so each other writer's node holding it hangs inside one transaction, an admin's too.
-> Priority: critical
+# A false copy in a snapshot keeps what that snapshot holds at every node
+> Summary: A hostile writer's snapshot that carries another's write with altered content, or an expiring write as a lasting one, is covered by no honest snapshot. So it stays at every node while its writer does, with any replaced write purged on replace that it carries: deleted content stays.
+> Priority: normal
 > Tags: security, engine, retention, spec, purge
 
-Any writer can do it to every other writer, and a hung admin cannot remove it. Reproduced, both ignored: engine `retention::tests_carried::repro_a_false_copy_stops_every_cover` and `retention::tests_carried::repro_a_false_lasting_copy_stops_every_cover` (debug builds: `settle_none` "7 rounds, past its bound of 6"; by reading, a release build has no guard and loops on). False facts did the same and no longer do, as facts join.
-
-Writer W's entry is `d`; hostile writer H's entry `k` is marked purge on replace. H writes a snapshot of both with a false copy of `d`. W sets `k`: H's snapshot now holds a dead marked write, so W owes a cover (spec/history.md §4), which never covers it:
+Writer W's entry is `d`; an entry `k` is marked purge on replace. H writes a snapshot of both with a false copy of `d`. W sets `k`: H's snapshot now holds a dead marked write, so W owes a cover (spec/history.md §4), and none covers it:
 - **Altered content**: W's state holds one copy of `d`, H's snapshot or W's own commit the other, and a cover must hold each live write with the body's payload (§5).
 - **A lasting copy of an expiring write**: W's cover lasts, so it leaves `d` out (spec/crdt.md §8 Values, `snapshot::ending_before`); joining H's snapshot adds it.
+
+Nobody loops on it: a cover that covers nothing is taken back, told once, and tried again only as the bodies of the aspect move (`retention::replace`, `Core::covers_aside`). Test: engine `history::hostile::a_false_copy_beside_a_write_purged_on_replace_stops_nobody`, which names the value left and fails once it goes. Cost while it stands: one snapshot built and taken back per change of the aspect at each writer. Removing H ends it.
 
 ## Why the payload rule stays
 Run with admin, author, reader and another writer, none keeping history, H's altered copy winning the copy order (the longer text), H then removed by a list not naming its snapshot:

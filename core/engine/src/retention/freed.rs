@@ -263,7 +263,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             return Ok(());
         }
         let rows = tx.core.ix.freed.rows.len() as u64;
-        guard.round(out.len() as u64, || (rows + 2, format!("{rows} freed links")));
+        guard.round(out.len() as u64, || (rows + 2, format!("{rows} freed links")))?;
         for (k, v) in out {
             act(tx, &k, v)?;
         }

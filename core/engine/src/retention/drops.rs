@@ -251,13 +251,13 @@ pub(crate) fn chained_wrong(st: &State) -> Option<Part> {
 /// Brings every chain flag into line with its verdict (`Chains`), to a fixpoint (each flag is
 /// read by the links below it): flags turning on first, so a link judged while a cover's flag is
 /// still to turn on is not cleared and set again with all those below it.
-pub(crate) fn settle_chains(tx: &mut Tx<'_>) {
+pub(crate) fn settle_chains(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::drops::settle_chains");
     loop {
-        let Some(mut t) = tx.core.tables.chains.take() else { return };
+        let Some(mut t) = tx.core.tables.chains.take() else { return Ok(()) };
         if !t.may_be_due() {
             tx.core.tables.chains = Some(t);
-            return;
+            return Ok(());
         }
         let due = t.due(tx, |tx, k| tx.core.ix.drops.parts.contains(k), |tx, k| chained(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.drops.chained.contains(k) == *v);
         let mut out: Vec<(Part, bool)> = due.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
@@ -266,10 +266,10 @@ pub(crate) fn settle_chains(tx: &mut Tx<'_>) {
             out.retain(|(_, on)| *on);
         }
         if out.is_empty() {
-            return;
+            return Ok(());
         }
         let n = tx.core.ix.drops.parts.len() as u64;
-        guard.round(out.len(), || (2 * n + 2, format!("{n} subjects")));
+        guard.round(out.len(), || (2 * n + 2, format!("{n} subjects")))?;
         for (k, on) in out {
             match on {
                 true => drop(tx.core.ix.drops.chained.insert(k)),
@@ -289,7 +289,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             crate::apply::rejudged(tx, false)?;
         }
         // the chains each covered drop reads
-        settle_chains(tx);
+        settle_chains(tx)?;
         let mut due = due(tx);
         // partway through an input, while addenda wait (`engine::own`), a body judged invalid
         // stays till its end, where they vouch for what they list first
@@ -304,7 +304,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         guard.round(n, || {
             let held = tx.core.ix.drops.parts.len() as u64;
             (held + 2, format!("{held} parts dropped or invalid"))
-        });
+        })?;
         act_steps(tx, due)?;
     }
 }

@@ -57,7 +57,7 @@ Whole checks run when an engine is dropped, and only where its own work covers t
 Do not sample the checks by transaction count: no small test then sees a fault that grows.
 
 ## Loop guards
-A fixpoint loop a bug could keep going panics in debug builds past a bound computed from its size (`osis_base::loop_guard::LoopGuard`), naming its last rounds.
+A fixpoint loop ends in an error past a bound computed from its size, in every build (`osis_base::loop_guard::LoopGuard`), naming its last rounds. In the engine that is a fault (`Error::Endless`): a received commit that brings it is set aside, a write that does is refused, one thing's keys wait for the next input. In sync it fails a debug build at once and leaves the loop in a release (`types::restless`).
 
 ## Why kept and row dumps
 Debug builds (`engine/explain.rs`):

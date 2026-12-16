@@ -41,7 +41,7 @@ use osis_schema::core_types::{self as ct, RetentionEntry, RetentionSetting};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use Who::*;
-pub use node::{Node, check, check_in_pages};
+pub use node::{Node, check, check_leaving, check_in_pages};
 
 pub const MINUTE: u64 = 60_000;
 pub const HOUR: u64 = 60 * MINUTE;
@@ -142,8 +142,8 @@ enum What {
     Undo(String, Option<String>),
     Snapshot,
     /// Signs a snapshot of one copy that is no one's write: of this writer, or of the write so
-    /// named, doing what `part` does.
-    FalseCopy { of: Of, part: Part },
+    /// named, doing what `part` does; `among`: with all else its writer holds.
+    FalseCopy { of: Of, part: Part, among: bool },
     /// Signs a second commit on the counters of the write so named, doing what `part` does.
     Repeat(String, Part),
     /// Signs an addendum against the last removal, or against the write so named, listing the write so named.
@@ -506,12 +506,17 @@ impl Who {
 
     /// Signs a snapshot whose copy of the write of `v` does what `what` does instead.
     pub fn misquotes(self, v: &str, what: Step) -> Step {
-        self.step(What::FalseCopy { of: Of::Write(v.into()), part: what.only() })
+        self.step(What::FalseCopy { of: Of::Write(v.into()), part: what.only(), among: false })
+    }
+
+    /// The same in a snapshot true of all else.
+    pub fn misquotes_among(self, v: &str, what: Step) -> Step {
+        self.step(What::FalseCopy { of: Of::Write(v.into()), part: what.only(), among: true })
     }
 
     /// Signs a snapshot carrying `what` as a write of its writer, who never made it.
     pub fn invents(self, what: Step) -> Step {
-        self.step(What::FalseCopy { of: Of::Writer(what.by), part: what.only() })
+        self.step(What::FalseCopy { of: Of::Writer(what.by), part: what.only(), among: false })
     }
 
     /// Signs an addendum saying this writer had the write of `v` before the last removal.
@@ -1030,7 +1035,7 @@ impl Run {
                 }
                 any
             }
-            What::FalseCopy { of, part } => {
+            What::FalseCopy { of, part, among } => {
                 let a = ak(part.aspect);
                 let (src, ts, lo) = match of {
                     Of::Write(v) => self.write_of(v, &a),
@@ -1040,7 +1045,22 @@ impl Run {
                 let mut reaches = osis_crdt::Frontiers::default();
                 reaches.insert(&src, hi - 1);
                 let now = self.stamp(i);
-                let bytes = forge_snapshot(&mut self.lp.peers[i], t, &a, now, copy, reaches);
+                let honest = among.then(|| {
+                    let mut p = self.lp.peers[i].copy().unwrap();
+                    let c = p.engine.snapshot(&t, &a).unwrap().unwrap();
+                    snapshot_in(&p.engine.package(&c).unwrap().unwrap())
+                });
+                let snap = match honest {
+                    Some(mut x) => {
+                        let own: Vec<_> = x.fragment.writes().into_iter().filter(|(d, at)| d.src == src && *at == Some(ts)).map(|x| x.0).collect();
+                        x.fragment.remove_writes(&|d| own.contains(d));
+                        x.fragment.join(copy);
+                        x.frontiers.insert(&src, hi - 1);
+                        x
+                    }
+                    None => osis_crdt::Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [7; 16], fragment: copy, frontiers: reaches },
+                };
+                let bytes = forge_snapshot(&mut self.lp.peers[i], t, &a, now, &snap);
                 self.send(i, bytes)?
             }
             What::Repeat(v, part) => {

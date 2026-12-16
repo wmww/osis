@@ -154,7 +154,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             return Ok(());
         }
         let n = out.len() as u64;
-        guard.round(n, || (n + 2, format!("{n} asks")));
+        guard.round(n, || (n + 2, format!("{n} asks")))?;
         for (c, v) in out {
             match v {
                 Asked::None => {

@@ -173,7 +173,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             return Ok(());
         }
         let n = out.len() as u64;
-        guard.round(n, || (n + 2, format!("{n} commits")));
+        guard.round(n, || (n + 2, format!("{n} commits")))?;
         for (c, v) in out {
             match v {
                 Carried::Forget => {

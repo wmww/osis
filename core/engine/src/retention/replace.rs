@@ -122,6 +122,8 @@ pub(crate) struct Owed {
     /// write ending then dies in (`snapshot::write_cover`), the latest first, one at a time: a
     /// later one covers an earlier body no write ending between keeps alive.
     cover: Option<Option<u64>>,
+    /// The bodies `cover` is for, any end: one that is still among them after covers nothing new.
+    asks: BTreeSet<Part>,
     /// Its held bodies that go as covered now.
     drops: Vec<Part>,
 }
@@ -197,6 +199,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             if ends.is_some_and(|t| j.reached(t)) {
                 continue;
             }
+            out.asks.insert((*c, *ai));
             if out.cover.is_none_or(|x| x.unwrap_or(u64::MAX) < ends.unwrap_or(u64::MAX)) {
                 out.cover = Some(ends);
             }
@@ -224,7 +227,23 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
 /// Whether the held state agrees with verdict `v` of aspect `k`: nothing to strip, cover or drop,
 /// and waiting where it waits.
 fn agrees(core: &Core, k: &(Tid, Ak), v: &Owed) -> bool {
-    v.strips.is_empty() && v.cover.is_none() && v.drops.is_empty() && (!v.waits || core.ix.cover_waiting.contains(k))
+    v.strips.is_empty() && (v.cover.is_none() || is_aside(core, k)) && v.drops.is_empty() && (!v.waits || core.ix.cover_waiting.contains(k))
+}
+
+/// What aspect `k`'s cover is judged on: its held bodies, and which are valid.
+fn ground(st: &State, k: &(Tid, Ak)) -> [u8; 32] {
+    let mut out = Vec::new();
+    for (_, c) in st.ix.by_aspect.get(k).into_iter().flatten() {
+        let ai = super::held_part(st, c, &k.0, &k.1);
+        out.extend(c.0);
+        out.push(u8::from(ai.is_some()) | u8::from(ai.is_some_and(|ai| st.ix.commits.get(c).is_some_and(|m| m.valid_at(ai)))) << 1);
+    }
+    osis_base::hash::hash(&out)
+}
+
+/// Whether `k`'s cover was tried on what it stands on now, and covered nothing.
+fn is_aside(core: &Core, k: &(Tid, Ak)) -> bool {
+    core.covers_aside.get(k).is_some_and(|on| *on == ground(&core.st, k))
 }
 
 /// The aspects whose held state differs from their verdict (`memo::Verdicts::due`), with it. A
@@ -256,11 +275,11 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
         guard.round(due.len() as u64, || {
             let n = acted.len() as u64;
             (2 * n + 4, format!("{n} aspects acted on"))
-        });
+        })?;
         for (k, v) in due {
             // partway through an input a cover waits for its end, its verdict left disagreeing
             // (`engine::own`)
-            let cover = tx.core.writes_own(v.cover.is_some());
+            let cover = tx.core.writes_own(v.cover.is_some()) && !is_aside(tx.core, &k);
             act(tx, &k, &v, cover)?;
             acted.insert(k, v);
         }
@@ -279,10 +298,29 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed, cover: bool) -> Result<()> {
     if v.waits {
         await_cover(tx.core, tid, ak);
     }
-    if let Some(ends) = v.cover.filter(|_| cover)
-        && let Err(e) = tx.step(Step::Cover, |tx| tx.in_class(memory, |tx| super::snapshot::write_cover(tx, tid, ak, memory, ends)))
-    {
-        tx.core.events.notify(crate::Note::uncommitted(vec![*tid], format!("purge-on-replace cover: {e}")), tx.core.mono);
+    if let Some(ends) = v.cover.filter(|_| cover) {
+        let on = ground(tx.core, k);
+        let wrote = tx.step(Step::Cover, |tx| {
+            if tx.in_class(memory, |tx| super::snapshot::write_cover(tx, tid, ak, memory, ends))?.is_none() {
+                return Ok(true);
+            }
+            let skip = tx.core.faults.skip_writer_rules;
+            // Invariant: a cover is kept only where it covers one of those that ask for it. A snapshot with a
+            // false copy of a write is covered by no honest one, and would have this node write covers without end
+            match v.asks.is_subset(&judge(&mut Judge::of(tx), k, skip).asks) {
+                true => Err(crate::Error::Misuse("a cover that covers nothing")),
+                false => Ok(false),
+            }
+        });
+        match wrote {
+            Ok(_) => drop(tx.core.covers_aside.remove(k)),
+            Err(e) => {
+                // told once, and tried again as what it stands on moves
+                if tx.core.covers_aside.insert(k.clone(), on).is_none() {
+                    tx.core.events.notify(crate::Note::uncommitted(vec![*tid], format!("purge-on-replace cover: {e}")), tx.core.mono);
+                }
+            }
+        }
     }
     for (c, ai) in &v.drops {
         if super::held_part(tx.core, c, tid, ak) != Some(*ai) {

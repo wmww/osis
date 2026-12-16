@@ -682,6 +682,9 @@ pub struct Core {
     /// Drop table subjects whose act faulted alone (`retention::drops::act_steps`): taken as
     /// agreeing with their verdict until the next open, which starts it empty.
     pub(crate) drops_aside: BTreeSet<(CommitId, usize)>,
+    /// The aspects whose cover would cover nothing, each with what it was judged on (`retention::replace`): none is
+    /// written again until that moves.
+    pub(crate) covers_aside: BTreeMap<(Tid, Ak), [u8; 32]>,
     /// The running transaction takes one unit alone (`Engine::split_units`; an arrival tried
     /// again after a fault): the commits a thing entering the node closure wakes are left to
     /// the next transaction (`apply::take_due`), so a fault of theirs is theirs alone.
@@ -1168,6 +1171,7 @@ impl Core {
             compaction: Default::default(),
             fell: Default::default(),
             drops_aside: Default::default(),
+            covers_aside: Default::default(),
             alone: false,
             store_rows,
             touches: Default::default(),
@@ -1355,7 +1359,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
             match crate::apply::take_due(tx) {
                 Ok(0) => break,
                 Ok(n) => {
-                    guard.round(n, || (pending + 2, format!("{pending} pending at the start")));
+                    r = then(r, || Ok(guard.round(n, || (pending + 2, format!("{pending} pending at the start")))?));
                     r = then(r, || crate::closure::settle(tx));
                     r = then(r, || crate::keys::open::settle(tx).map(drop));
                 }
@@ -1370,10 +1374,10 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
             break;
         }
         // each round brings a thing in
-        flows.round((), || {
+        r = then(r, || Ok(flows.round((), || {
             let held = tx.core.ix.closure.things().count() as u64;
             (held + 2, format!("{held} things in the node closure"))
-        });
+        })?));
     }
     r
 }
@@ -1424,7 +1428,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         }
         // each thing acts at most thrice (a wait noted, then gone or stripped, then its wait dropped)
         let n = tx.core.tables.needed.as_ref().map_or(0, |t| t.len() as u64);
-        guard.round(acted, || (3 * n + 4, format!("{n} things")));
+        r = then(r, || Ok(guard.round(acted, || (3 * n + 4, format!("{n} things")))?));
     }
     // what the held changes above moved in the walk is judged here: a transaction leaves the
     // next nothing of its own to judge, a split path the steps above let open included
@@ -1981,10 +1985,10 @@ impl Engine {
                     // first follows an act of a later step, and with no bytes arriving each act
                     // loses held data, takes a pending copy in, or writes an owed own commit:
                     // rounds by the commits held and pending, which the own writes grow
-                    ends.round(moved, || {
+                    r = then(r, || Ok(ends.round(moved, || {
                         let n = (tx.core.ix.commits.len() + tx.core.ix.pending.len()) as u64;
                         (n + 2, format!("{n} commits held and pending"))
-                    });
+                    })?));
                 }
                 #[cfg(debug_assertions)]
                 {

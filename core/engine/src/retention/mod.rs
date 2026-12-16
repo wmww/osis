@@ -1142,7 +1142,7 @@ impl Engine {
                 return Err(Error::Misuse("no held valid snapshot covers the body"));
             }
             // the chain the verdict reads, its new link included
-            drops::settle_chains(tx);
+            drops::settle_chains(tx)?;
             if drops::judge(&crate::engine::judge::Judge::of(tx), &(c, ai)) != Some(DropFor::Cover) {
                 return Err(Error::Misuse("the body is kept: its drop would not stand"));
             }

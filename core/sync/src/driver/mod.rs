@@ -883,15 +883,18 @@ impl Node {
                     self.engine.close_pass(p).local()?;
                 }
             }
-            guard.round(acts, || self.settle_bound());
+            if let Err(e) = guard.round(acts, || self.settle_bound()) {
+                crate::types::restless(e);
+                return Ok(());
+            }
         }
     }
 
-    /// The most settle rounds one step can take (debug builds, `LoopGuard`): each act a round
+    /// The most settle rounds one step can take (`LoopGuard`): each act a round
     /// runs again for is one module moving one unit's or connection's state, and each of those
     /// settles once every module has read it, so a step takes at most every module acting once
-    /// per unit and connection. At 0 every step that acts panics; at infinity a settle loop of
-    /// two modules undoing each other's acts hangs the node instead of failing.
+    /// per unit and connection. At 0 every step that acts is cut short; at infinity a settle loop
+    /// of two modules undoing each other's acts hangs the node.
     fn settle_bound(&self) -> (u64, String) {
         let (syncs, conns) = (self.store.syncs().len(), self.driver.sessions.conns().count());
         (ACTS.len() as u64 * (syncs + conns + 1) as u64, format!("{syncs} units, {conns} connections"))

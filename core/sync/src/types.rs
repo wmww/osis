@@ -280,6 +280,15 @@ impl<T> OrFail<T> for Result<T> {
     }
 }
 
+/// A settle loop did not come to rest within its bound: a fault of this build, which fails a debug build at once.
+/// A release leaves the loop, and what is still due waits for the next step.
+///
+/// Invariant: what a peer sends neither hangs a node nor closes it.
+pub(crate) fn restless(e: osis_base::loop_guard::Endless) {
+    debug_assert!(false, "{e}");
+    tracing::error!("{e}");
+}
+
 /// `max_peers` by default (spec/sync-opens.md §1, local policy): connections that share
 /// something with this node, or are being dialed, before it dials no more. Resource bound: at 0
 /// the node dials nobody (it only serves); at infinity it dials every candidate at once.

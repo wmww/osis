@@ -44,6 +44,9 @@ pub enum Error {
     /// This node holds the thing pending on a fork with no side here (spec/validity.md §5.2
     /// Pending): it reads and writes nothing of it until a side is chosen. Local.
     Pending(Tid),
+    /// Work that did not come to rest within the bound of its size (`osis_base::loop_guard`). A fault of what
+    /// brought it: a commit just received is set aside for it. Local.
+    Endless(String),
 }
 
 osis_base::impl_error!(Error {
@@ -66,6 +69,7 @@ osis_base::impl_error!(Error {
     LeavesNoAdmin(t) => ("this would leave {t} with no admin"),
     NotActor(t) => ("{t} is no actor: only an actor holds a role"),
     Pending(t) => ("{t} is pending on a fork: choose a side"),
+    Endless(m) => ("no end: {m}"),
 });
 
 impl Classified for Error {
@@ -78,7 +82,7 @@ impl Classified for Error {
             Error::Crypto(e) => e.class(),
             Error::Path(e) => e.class(),
             Error::BadInput(_) => ErrorClass::BadInput,
-            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::NotActor(_) | Error::Pending(_) => ErrorClass::Local,
+            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::NotActor(_) | Error::Pending(_) | Error::Endless(_) => ErrorClass::Local,
         }
     }
 }
@@ -114,5 +118,11 @@ from!(osis_crdt::Error, Crdt);
 from!(osis_keys::Error, Keys);
 from!(osis_crypto::Error, Crypto);
 from!(osis_schema::PathError, Path);
+
+impl From<osis_base::loop_guard::Endless> for Error {
+    fn from(e: osis_base::loop_guard::Endless) -> Error {
+        Error::Endless(e.0)
+    }
+}
 
 pub type Result<T> = std::result::Result<T, Error>;

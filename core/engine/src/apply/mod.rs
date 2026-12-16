@@ -454,7 +454,7 @@ pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
         }
         round(tx, &ids, &walks::Arrived::default(), &BTreeSet::new())?;
         rejudged(tx, false)?;
-        guard.round(ids.len() as u64, || (pending + 2, format!("{pending} pending at the start")));
+        guard.round(ids.len() as u64, || (pending + 2, format!("{pending} pending at the start")))?;
     }
 }
 
@@ -1759,7 +1759,19 @@ impl Engine {
             // or the transaction's work it brings, is set aside alone
             let units: Vec<CommitId> = ids.iter().chain(arrived.keys()).chain(&trees).copied().collect::<BTreeSet<_>>().into_iter().collect();
             let all = units.len();
-            guard.round(all, || (pending + 2, format!("{pending} pending at the start")));
+            if let Err(e) = guard.round(all, || (pending + 2, format!("{pending} pending at the start"))) {
+                // what does not come to rest is set aside, as what faults is
+                let e = Error::from(e);
+                return self.run(|tx| {
+                    for c in &units {
+                        walks::forget(tx.core, c);
+                        if tx.core.ix.pending.contains_key(c) {
+                            set_aside(tx, c, None, &e)?;
+                        }
+                    }
+                    Ok(())
+                });
+            }
             let progressed = self.take_units(
                 units,
                 true,

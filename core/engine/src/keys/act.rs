@@ -310,19 +310,26 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
 
 /// Writes all this node owes of keys, then what that makes it owe, rotations before boxes
 /// (spec/keys.md §5: so things that read each other come to rest). What fails is that thing's alone
-/// and tried again at the next input's end.
+/// and tried again at the next input's end, and so is what does not come to rest: nothing anyone writes has a node
+/// rotate a thing without end, or stops what it owes of another.
 ///
 /// Invariant: all of it goes in the caller's one transaction, so a ring written through one of its own
 /// is never left half done.
 pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
     let mut failed: BTreeSet<Tid> = BTreeSet::new();
-    let mut guard = osis_base::loop_guard::LoopGuard::new("keys::act::finish (what is owed of keys)");
+    let mut guards: BTreeMap<Tid, osis_base::loop_guard::LoopGuard<Owed>> = BTreeMap::new();
     loop {
         open::settle(tx)?;
         let owed = owed(tx);
         let mut next = owed.iter().filter(|(t, _)| !failed.contains(t));
         let Some((t, o)) = next.clone().find(|(_, o)| o.finalize || o.rotate).or_else(|| next.next()).copied() else { return Ok(()) };
-        guard.round(t, || (16 * (owed.len() as u64 + 1) + 64, format!("{} things owed", owed.len())));
+        // a thing is owed something again only as another it reads or is read by moves
+        let guard = guards.entry(t).or_insert_with(|| osis_base::loop_guard::LoopGuard::new("keys::act::finish (what is owed of one thing's keys)"));
+        if let Err(e) = guard.round(o, || (4 * owed.len() as u64 + 16, format!("{} things owed", owed.len()))) {
+            tx.core.events.notify(crate::Note::uncommitted(vec![t], e.0), tx.core.mono);
+            failed.insert(t);
+            continue;
+        }
         let mut wrote = Done::default();
         let r = tx.step(crate::engine::Step::Keys, |tx| match o {
             Owed { finalize: true, .. } => finalize(tx, t, &mut wrote),

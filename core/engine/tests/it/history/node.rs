@@ -73,7 +73,12 @@ type Shown = BTreeMap<String, String>;
 /// Gives the history to a node in each `Way`. Each shows what a node keeping every body shows,
 /// now and long after, holds no value that is purged or expired, and satisfies `claim`.
 pub fn check(h: &Played, claim: impl FnMut(&mut Node)) {
-    checked(h, claim);
+    checked(h, &[], claim);
+}
+
+/// `check`, but that the values `left` are gone and left in stores, as an issue says: fails once they are not.
+pub fn check_leaving(h: &Played, left: &[&str], claim: impl FnMut(&mut Node)) {
+    checked(h, left, claim);
 }
 
 // The control of `Node::holds_none_of`: a node the purge never reached, or whose purge did nothing, fails it.
@@ -96,7 +101,7 @@ fn the_search_finds_what_a_purge_left() {
 }
 
 /// `check`, and what the node keeping every body shows.
-fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
+fn checked(h: &Played, left: &[&str], mut claim: impl FnMut(&mut Node)) -> Shown {
     let mut whole = Node::new(h, h.made.iter().map(|x| x.pack.clone()).collect());
     whole.peer.engine.keep_bodies();
     whole.keeps_every_body = true;
@@ -106,7 +111,11 @@ fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
     whole.settle();
     let want = whole.shown();
     assert!(!want.iter().any(|(k, why)| k.ends_with(" waits") && why != "Parked"), "given everything, a commit waits: {want:#?}");
-    let gone = h.gone(&mut whole, h.now);
+    let (mut gone, mut still) = (h.gone(&mut whole, h.now), left.iter().copied().collect::<BTreeSet<_>>());
+    let leave = |gone: &mut Vec<(String, Vec<u8>)>| gone.retain(|x| !left.contains(&x.0.as_str()));
+    assert!(left.iter().all(|v| gone.iter().any(|x| x.0 == *v)), "{left:?} is not gone");
+    let left_bytes: Vec<_> = gone.iter().filter(|x| left.contains(&x.0.as_str())).cloned().collect();
+    leave(&mut gone);
     // what reads is found in the store: the search for what is gone finds what is there
     let held = plaintexts(&mut whole.peer);
     for (v, n) in h.values.iter().filter(|(v, n)| !n.on.1.ephemeral() && want.iter().any(|(k, x)| k.ends_with(" read") && x.contains(&format!("{v:?}")))) {
@@ -115,7 +124,8 @@ fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
     claim(&mut whole);
     whole.pass(LATER);
     let later = whole.shown();
-    let gone_later = h.gone(&mut whole, Time(h.now.0 + LATER));
+    let mut gone_later = h.gone(&mut whole, Time(h.now.0 + LATER));
+    leave(&mut gone_later);
     let mut live = Relayed::default();
     for way in WAYS {
         let Some(mut n) = Node::given(h, way, &live, &gone) else { continue };
@@ -129,24 +139,29 @@ fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
             live = n.relays();
         }
         n.holds_none_of(&gone, way);
+        if !still.is_empty() {
+            let held = plaintexts(&mut n.peer);
+            still.retain(|v| !left_bytes.iter().any(|x| x.0 == *v && held.iter().any(|p| contains(p, &x.1))));
+        }
         claim(&mut n);
         n.pass(LATER);
         same(&later, n.shown(), "later");
         n.holds_none_of(&gone_later, way);
     }
+    assert!(still.is_empty(), "{still:?} leaves every store: the issue is solved");
     want
 }
 
 /// `check` of `steps` as they are and with every collection of a few entries in pages: both read alike.
 pub fn check_in_pages(steps: &[Step], mut claim: impl FnMut(&mut Node)) {
-    let plain = checked(&play(steps), &mut claim);
+    let plain = checked(&play(steps), &[], &mut claim);
     let params = osis_crdt::PageParams { target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
     // made before: an actor's record is larger than such a page
     drop(stage());
     let _small = osis_crdt::PageParams::set_test(Some(params));
     let h = play(steps);
     assert!(h.paged(), "no pages");
-    let paged = checked(&h, claim);
+    let paged = checked(&h, &[], claim);
     for k in plain.keys().chain(paged.keys()) {
         assert_eq!(paged.get(k), plain.get(k), "{k} (left: in pages, right: without)");
     }
