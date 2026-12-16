@@ -182,6 +182,8 @@ struct Sent {
     names: Vec<Named>,
     /// Read answered, the peer was told up to this position, as these actors.
     ack: Option<(u64, Roles)>,
+    /// Read answered, the peer has these things' Shows, sent before it.
+    shows: Vec<(Tid, [u8; 32])>,
 }
 
 /// One connection's statements.
@@ -424,8 +426,20 @@ impl Opens {
 
     /// `conn` took its record: states what moved since it was last told, or finds what the two share.
     pub(super) fn begin(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.record_on(conn) else { return };
+        let unheard: Vec<Tid> = r.shown.iter().filter(|x| *x.1 == super::show::UNHEARD).map(|x| *x.0).collect();
+        if let Some(c) = self.conns.get_mut(&conn) {
+            unheard.into_iter().for_each(|t| c.show.refused(t));
+        }
         let Some(r) = self.record_on(conn) else { return };
         if !r.found {
+            // what this side names no more is in no list: the end of a want above all
+            let gone = |n: &&UnitName| self.set.thing_at(&split(n).1).is_none_or(|t| self.own(rid, &unit_of(split(n).0, t)).is_none());
+            let gone: Vec<UnitName> = r.owing.iter().filter(gone).copied().collect();
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.share.names.extend(gone);
+            }
             return self.begin_round(ctx, conn, 1);
         }
         let units: Vec<Unit> = self.set.log.range(r.told + 1..).map(|x| *x.1).collect();
@@ -528,8 +542,18 @@ impl Opens {
             let at = self.record_write(ctx, rid);
             ctx.wire.push(conn, Msg::Units { kind, n: 0, round, units: names.clone(), more, at });
             if let Some(c) = self.conns.get_mut(&conn) {
-                c.share.pages.push_back(Sent { list: list.map(|r| (r, i == last)), names, ack: None });
+                c.share.pages.push_back(Sent { list: list.map(|r| (r, i == last)), names, ack: None, shows: Vec::new() });
             }
+        }
+    }
+
+    /// A page naming nothing, whose answer says the peer has `shows`.
+    pub(super) fn send_receipt(&mut self, ctx: &mut Ctx, conn: ConnId, shows: Vec<(Tid, [u8; 32])>) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let at = self.record_write(ctx, rid);
+        ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: Vec::new(), more: false, at });
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.share.pages.push_back(Sent { list: None, names: Vec::new(), ack: None, shows });
         }
     }
 
@@ -697,6 +721,10 @@ impl Opens {
             }
         }
         let Some(class) = n.class else {
+            // it may have come to hold T, and lack what gives this node its role there
+            if kind < 2 && let Some(c) = self.conns.get_mut(&conn) {
+                c.show.refused(t);
+            }
             return self.set_member(rid, s, None, false, moved);
         };
         if kind == 2 {
@@ -769,8 +797,8 @@ impl Opens {
     /// The answer to the oldest page out.
     fn page_answered(&mut self, conn: ConnId, answer: Vec<Named>, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        let (Some(page), Some(rid)) = (c.share.pages.pop_front(), c.rec) else { return };
-        c.share.answers += 1;
+        let (Some(mut page), Some(rid)) = (c.share.pages.pop_front(), c.rec) else { return };
+        c.share.answers += u64::from(page.shows.is_empty());
         let round = c.share.round;
         let later: BTreeSet<UnitName> = c.share.pages.iter().flat_map(|p| p.names.iter().map(|n| n.unit)).collect();
         let mut said: BTreeMap<[u8; 32], Vec<Named>> = BTreeMap::new();
@@ -789,15 +817,20 @@ impl Opens {
             // the answer to one named no more says nothing of what the peer asks for
             if kind < 2 && n.class.is_some() {
                 let of = |k: u8| theirs.iter().find(|x| split(&x.unit).0 == k).and_then(|x| x.class);
-                let mut thing = n.unit;
-                thing.0[0] = 0;
+                let (mut thing, mut kept) = (n.unit, n.unit);
+                (thing.0[0], kept.0[0]) = (0, 1);
                 self.asks(rid, thing, of(0));
-                if kind == 1 {
-                    self.asks(rid, n.unit, of(1));
+                // a wanted thing is answered by whichever unit of it the peer names, and may be by no other statement
+                if kind == 1 || of(1).is_some() {
+                    self.asks(rid, kept, of(1));
                 }
             }
             let Some(t) = self.set.thing_at(&address) else { continue };
             if kind < 2 && n.class == Some(SourceClass::Wanted) {
+                // the want ended while the answer was on its way: the peer still counts on it
+                if !self.set.wanted(&t) && !later.contains(&n.unit) {
+                    self.owe(rid, n.unit);
+                }
                 for u in [Unit::thing(t), Unit::kept(t)] {
                     let class = theirs.iter().find(|x| x.unit == u.name()).and_then(|x| x.class);
                     let fit = class.filter(|c| self.set.wanted(&t) && fits(&u, SourceClass::Wanted, *c));
@@ -825,6 +858,7 @@ impl Opens {
         if let Some(ack) = page.ack {
             self.told(rid, ack);
         }
+        self.heard_shows(rid, std::mem::take(&mut page.shows));
         if page.list == Some((round, true)) {
             self.round_found(conn, false, moved);
         }

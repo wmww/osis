@@ -291,8 +291,11 @@ fn a_member_joins_through_a_relay_each_step_its_own_run() {
     let first = bob.open(true);
     osis_account::Account::make(&first).unwrap();
     assert_eq!(first.close().unwrap(), osis::Close::Closed);
-    assert_eq!(bob.run(|db| drive(&net, db.redeem(&link, me(db).thing())).unwrap()), c);
-    net.run();
+    // the run that joins ends as the call returns: what it wrote goes out with the next
+    let db = bob.open(false);
+    assert_eq!(net.drive(db.redeem(&link, me(&db).thing())).0.unwrap(), c);
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    bob.run(|_| ());
     bob.run(|db| post(db, c, "hi from bob"));
     net.run();
     assert_eq!(texts(&daemon, c), ["hi from bob"]);

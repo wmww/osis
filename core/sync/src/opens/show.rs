@@ -2,7 +2,7 @@
 //! §6). All of it is role commits, taken as any are: nothing here decides a role.
 
 use super::{Conn, Ctx, Due, Opens};
-use crate::types::{ConnId, SourceClass, Unit};
+use crate::types::{ConnId, RecordId, SourceClass, Unit};
 use osis_base::memo::Stamps;
 use osis_base::{Actor, CommitId, Tid};
 use osis_blob::Certificates;
@@ -21,9 +21,14 @@ pub(super) struct Shows {
     refused: BTreeSet<Tid>,
     /// The actors whose logs the peer names and is not served.
     unused: BTreeSet<Tid>,
+    /// Per thing shown on this connection, the digest of the grants shown.
+    sent: BTreeMap<Tid, [u8; 32]>,
     /// The things the peer told this node its role ended on.
     heard: BTreeSet<Tid>,
 }
+
+/// The mark of a thing to show whose Show the peer is not known to have.
+pub(super) const UNHEARD: [u8; 32] = [0; 32];
 
 impl Shows {
     pub(super) fn ended(&mut self, t: Tid) {
@@ -153,6 +158,7 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
         let Some(rid) = rid else { return };
+        let mut went = Vec::new();
         for t in refused {
             // told its role ended before the statement that the thing is named no more: shown once it came
             if self.shares(rid, &t) {
@@ -168,10 +174,29 @@ impl Opens {
             let given = ctx.holds.given(&t);
             let mark = osis_base::hash::hash(&given.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
             let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && r.shown.get(&t) != Some(&mark)) else { continue };
-            r.shown.insert(t, mark);
+            if self.conns.get_mut(&conn).is_none_or(|c| c.show.sent.insert(t, mark) == Some(mark)) {
+                continue;
+            }
+            r.shown.insert(t, UNHEARD);
             self.dirty(rid).shown.insert(t);
             for shown in pages(ctx.holds.shown(&t, &given)) {
                 ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+            }
+            went.push((t, mark));
+        }
+        // Invariant: what is shown counts as shown once the peer answered what went after it: a Show lost with its
+        // connection goes again on the next
+        if !went.is_empty() {
+            self.send_receipt(ctx, conn, went);
+        }
+    }
+
+    /// The peer has what it was shown.
+    pub(super) fn heard_shows(&mut self, rid: RecordId, shows: Vec<(Tid, [u8; 32])>) {
+        for (t, mark) in shows {
+            if let Some(r) = self.records.get_mut(&rid) {
+                r.shown.insert(t, mark);
+                self.dirty(rid).shown.insert(t);
             }
         }
     }

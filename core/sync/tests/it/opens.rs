@@ -971,6 +971,39 @@ fn a_want_lost_with_its_connection_is_stated_as_it_stands() {
     }
 }
 
+// §4 Wanted, §6 Show: a party asks a store for a thing, and by what it is served comes to read it without what
+// gives the store its role there. Cut off at whatever message then, the two share the kept unit once connected
+// again: the store asked for it as it answered the want, and shows its role to one that ends a want and names it
+// nothing.
+#[test]
+fn a_store_shares_what_a_newcomer_took_up_from_it_whenever_cut() {
+    for came in 0..10 {
+        for cut in came..12 {
+            for restarts in [None, Some(0), Some(1)] {
+                let mut w = Nodes::new(2);
+                w.writes(&[0], t(1), 1, (a(2), Some(Writes)));
+                w.writes(&[0], t(1), 2, (a(1), Some(Read)));
+                w.writes(&[0], t(1), 3, (a(0), Some(Sync)));
+                w.nodes[1].facts.strongs.insert(t(1));
+                let c = w.link(1, 0, [&[], &[]]);
+                for i in 0..=cut {
+                    if i == came {
+                        w.writes(&[1], t(1), 1, (a(2), Some(Writes)));
+                        w.writes(&[1], t(1), 2, (a(1), Some(Read)));
+                    }
+                    w.nodes.iter_mut().for_each(Node::settle);
+                    if i % 2 == 0 { w.deliver(1, 0, c.0, c.1) } else { w.deliver(0, 1, c.1, c.0) };
+                }
+                w.cut(0, 1);
+                restarts.into_iter().for_each(|i| w.restart(i));
+                w.connect(1, 0);
+                w.run();
+                assert_eq!(w.both(0, 1), [Unit::kept(t(1))], "held after {came}, cut after {cut}, restarts {restarts:?}");
+            }
+        }
+    }
+}
+
 // spec/sync-judgement.md §2 Logs: a log is served where a thing the two share shows its actor used, and wanted by
 // whoever only follows it: so it goes on at any number of hops, and by another thing to nobody, whatever is said
 #[test]
@@ -1364,7 +1397,9 @@ fn a_list_in_pages_is_found_whole_and_each_page_is_an_answer() {
         more = w.deliver(0, 1, c0, c1);
         if w.sent[before..].iter().any(|(_, m)| matches!(m, Msg::Units { kind: UnitsKind::List, .. })) {
             pages += 1;
-            answers.extend(w.nodes[1].opens.owed(c1));
+            if pages < 3 {
+                answers.extend(w.nodes[1].opens.owed(c1));
+            }
         }
         more |= w.deliver(1, 0, c1, c0);
     }
