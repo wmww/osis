@@ -338,12 +338,17 @@ impl State {
     /// What a role commit written on `t` now names (spec/commits.md §2 Basis), its superseded keys aside.
     /// None while something a basis would rest on is not held.
     pub(crate) fn role_head(&self, t: &Tid) -> Option<RoleHead> {
+        self.role_head_of(t, |_| true)
+    }
+
+    /// `role_head` of the held commits `among` gives.
+    pub(crate) fn role_head_of(&self, t: &Tid, among: impl Fn(&CommitId) -> bool) -> Option<RoleHead> {
         let r = self.role_reading(t);
         let on = self.timelines().on(t);
-        let applied = |c: &CommitId| on.as_ref().is_some_and(|on| on.applied().any(|(x, _)| x.id == *c)) || self.ix.said.get(c).is_some_and(|p| p.actor == Some(false)) && self.part_counts(c, t, "actor.0");
+        let applied = |c: &CommitId| among(c) && (on.as_ref().is_some_and(|on| on.applied().any(|(x, _)| x.id == *c)) || self.ix.said.get(c).is_some_and(|p| p.actor == Some(false)) && self.part_counts(c, t, "actor.0"));
         let valid = |c: &CommitId| {
             let m = self.ix.commits.get(c);
-            applied(c) || m.is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() != "roles.0" && m.valid_at(ai)))
+            applied(c) || among(c) && m.is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() != "roles.0" && m.valid_at(ai)))
         };
         let basis = r.log.newest(valid, |e| !r.fallen.contains(e))?;
         let beside = r.log.beside(&basis, applied);
