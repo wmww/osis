@@ -5,10 +5,11 @@
 
 use crate::deletes::four;
 use crate::harness::lies::Lie;
-use crate::harness::{Loss, Seen, World};
+use crate::harness::{Loss, Seen, World, bare_pair};
 use osis_base::{Ak, Tid, Value};
 use osis_engine::Mutation;
 use osis_sync::session::STALL_TIMEOUT_MS;
+use osis_sync::{ConnId, Out};
 use osis_sync::types::{Scope, Waiting};
 
 /// Node `i` writes a value of thing `t`.
@@ -86,4 +87,41 @@ fn a_slow_honest_peer_is_not_cut() {
     assert!(synced_within(&mut w, 2, t, 4 * STALL_TIMEOUT_MS).is_some(), "writer 2 synced");
     assert!(!w.seen.iter().any(|s| matches!(s, Seen::Closed { .. } | Seen::Down { .. })), "nothing closed");
     assert_eq!(w.links_of(2), links, "the same connections");
+}
+
+// spec/sync-streams.md §1 (Stall), spec/sync-transport.md §1: in a world, a dialer whose peer
+// sends no Hello (mute), or never answers its Prove (deaf), closes the connection at its tick
+// `STALL_TIMEOUT_MS` after it came up, not before; the close reaches the peer.
+#[test]
+fn silent_peers_close_at_the_tick() {
+    for deaf in [false, true] {
+        let mut w = bare_pair();
+        if deaf {
+            w.net.deaf.insert(1);
+        } else {
+            w.net.mute.insert(1);
+        }
+        w.trace = true;
+        let to = w.address(1);
+        w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
+        let closed = |w: &World| w.seen.iter().any(|s| matches!(s, Seen::Closed { node: 1, .. }));
+        w.advance(STALL_TIMEOUT_MS - 1);
+        assert!(!closed(&w), "deaf {deaf}: kept until the bound");
+        w.advance(1);
+        assert!(closed(&w), "deaf {deaf}: closed at the bound");
+    }
+}
+
+// spec/sync-opens.md §2, spec/sync-streams.md §1: two world nodes that connect run Hello, proofs and
+// pings and go quiet: no deadline left, a handful of deliveries.
+#[test]
+fn a_connection_goes_quiet() {
+    let mut w = bare_pair();
+    let to = w.address(1);
+    w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
+    let before = w.deliveries;
+    w.trace = true;
+    w.run();
+    assert!(!w.seen.iter().any(|s| matches!(s, Seen::Closed { .. })), "a deadline closed it: {:?}", w.seen);
+    assert!(w.deliveries - before < 40, "{} deliveries", w.deliveries - before);
 }

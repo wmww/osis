@@ -15,7 +15,7 @@
 //~mod leave;
 //~mod links;
 //~mod grants;
-//~mod session;
+mod session;
 //~mod silent;
 //~mod read;
 //~mod removal_cost;
