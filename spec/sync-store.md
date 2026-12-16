@@ -48,7 +48,7 @@
 
 ## 3. Roles at a store
 - A node keeping T in a blind store holds T's role entries, judges them as a reader does, and reads its own role, every peer's and that of whoever signs a stamp, from them. It judges no content.
-- **Readings**: where it holds forks that reach T, it has one reading of T per side (spec/validity.md §5.2 Sides of its forks) that gives it a role. A question about a role is answered yes where any reading does.
+- **Readings**: where it holds forks that reach T, it has one reading of T per side (spec/validity.md §5.2 Sides of its forks) that gives it a role. A question about a role is answered yes where any reading does. A store MAY judge only some of the sides where there are many (local policy, a bound on work that whoever makes forks would else set); of the others it knows nothing, so gives nothing by them, and takes no delete of an entry but one signed as its stamp is.
 - **Taken on their own signature**: a role commit, purge-request commit or record blob needs no stamp, whoever offers it, and counts toward no cap: a commit where it gives (spec/validity.md §4 What gives), a record where something held needs it. So a self-removal, a may-grant grant or a link's join reaches every store without a writer.
 - **Roles first**: on every connection, in each direction, the role entries of a unit the receiver lacks, and those of the log units its thing reaches, go before any other entry, stamp or delete of it is sent or judged. A stamp is judged once a source showing its entry has listed those units to their end and every role entry it shows of them is here; one that source does not give holds back nothing. That is what "now" means below.
 

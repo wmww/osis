@@ -302,3 +302,28 @@ fn a_store_removed_from_an_actor_is_told() {
     assert_eq!(told, [a]);
     assert!(w.nodes[0].engine.roles_ended(&t, &w.proves(2, &["A"], &[])).is_empty(), "a stranger");
 }
+
+// spec/sync-store.md §3 Readings, §4 Judged: a store holding more forks than it tries sides of takes of two undisputed
+// writers no delete of what the other stamped, as a side it did not try may have removed the one alone; each still
+// deletes its own.
+#[test]
+fn a_store_that_tried_not_every_side_takes_no_delete_for_them() {
+    let actors = ["A", "B", "C", "D", "E", "F", "G"];
+    for (n, takes) in [(6, true), (7, false)] {
+        let mut w = World::new(5);
+        w.make(&[&actors[..n], &["t"]].concat());
+        let on_t = actors[..n].iter().map(|m| ("t", *m, Read)).chain([("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Sync)]);
+        w.given(&actors[..n].iter().map(|m| (*m, "#1", Admin)).chain(on_t).collect::<Vec<_>>());
+        for m in &actors[..n] {
+            w.removes(0, m, "#1");
+            w.removes(1, m, "#0");
+        }
+        let by: Vec<_> = [2, 3].map(|i| w.nodes[i].engine.signer_of(&w.things["t"]).expect("a writer").by).into();
+        w.note();
+        w.sync(4);
+        let (t, e) = (w.things["t"], &w.nodes[4].engine);
+        assert_eq!(e.forks(usize::MAX).0.len(), n);
+        assert!(e.stamps(&t, &by[0]) && e.deletes(&t, &by[0], Some(&by[0])), "{n} forks: its own");
+        assert_eq!(e.deletes(&t, &by[0], Some(&by[1])), takes, "{n} forks: another's");
+    }
+}

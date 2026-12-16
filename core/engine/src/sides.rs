@@ -524,10 +524,15 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Actor, bool)]) -> Re
 
 /// Most sides a node keeping units in a blind store tries per update (notes/forks-principle.md, The store).
 /// Resource bound against hostile input: a removed admin signing a backdated lowering per holder
-/// makes 2^n sides. Past it the sides trusting the fewest forks are tried and the rest are not
-/// served (`assignments`). 0: a store serves its own reading alone; infinity: work exponential in
-/// the forks held.
+/// makes 2^n sides. Past it the sides trusting the fewest forks are tried (`assignments`), and of a side not
+/// tried nothing is known (`every_side_tried`): nothing is given by it, and nothing taken for it. 0: a store
+/// serves its own reading alone; infinity: work exponential in the forks held.
 const SIDES_MAX: usize = 64;
+
+/// Whether `assignments` gives every one of `n` forks.
+fn tried_whole(n: usize) -> bool {
+    u32::try_from(n).ok().and_then(|n| 1usize.checked_shl(n)).is_some_and(|all| all <= SIDES_MAX)
+}
 
 /// One fork: a contested lowering R (its grant write and the holder it lowers) and the thing it
 /// is on.
@@ -686,8 +691,20 @@ impl crate::engine::State {
         })
     }
 
-    /// Whether some side of the forks reaching `a` applies end `c` on it.
+    /// Whether `side_walks` has every side of the forks reaching `a`. What holds of each side tried holds of every
+    /// one only then.
+    pub(crate) fn every_side_tried(&self, a: &Tid) -> bool {
+        tried_whole(self.forks_reaching(a).len())
+    }
+
+    /// Whether some side of the forks reaching `a` may apply end `c` on it: one tried does, or not every one was.
+    ///
+    /// Invariant: an end is void for good only where each side was asked, or whoever makes forks enough has a key
+    /// handed to one whom a side not asked removed.
     pub(crate) fn sides_stand(&self, a: &Tid, c: &CommitId) -> bool {
+        if !self.every_side_tried(a) {
+            return true;
+        }
         let forks = self.forks_reaching(a);
         let Some(m) = self.ix.commits.get(c).filter(|_| !forks.is_empty()) else { return false };
         self.side_walks(&forks).iter().any(|w| self.ends_stand(Some(w), a, c, m))
@@ -814,5 +831,19 @@ impl crate::engine::Engine {
             Some((_, h, _)) if h == holder => Ok(w),
             _ => Err(Error::UnknownCommit(commit)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec/validity.md §5.2 Sides of its forks: whether every side was tried is said as `assignments` tries them
+    #[test]
+    fn every_side_is_tried_or_said_not_to_be() {
+        for n in [0, 1, 5, 6, 7, 8] {
+            assert_eq!(tried_whole(n), assignments(n).len() == 1 << n, "{n} forks");
+        }
+        assert!(!tried_whole(usize::MAX));
     }
 }

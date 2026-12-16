@@ -504,12 +504,16 @@ impl Engine {
     }
 
     /// Whether a store of `t` takes a delete signed along `by` of an entry stamped along `stamp`: its path gives
-    /// write in every reading in which the stamp's does, and in one at least.
+    /// write in every reading in which the stamp's does, and in one at least. Where not every side was tried, that
+    /// is known of one signed as the stamp is alone.
     ///
-    /// Invariant: no side of a fork deletes what a writer of the other alone stamped.
+    /// Invariant: no side of a fork deletes what a writer of another alone stamped, be it one not tried.
     pub fn deletes(&self, t: &Tid, by: &Along, stamp: Option<&Along>) -> bool {
         self.judged(|st| {
             let writes = |r: &Reading<'_>, a: &Along| st.path_role(r, a, t) >= Some(Role::Write);
+            if stamp.is_some_and(|s| s != by) && st.read_by_sides(t) && !st.every_side_tried(t) {
+                return false;
+            }
             let each = st.readings(t, |r| (writes(r, by), stamp.is_some_and(|s| writes(r, s))));
             each.iter().any(|x| x.0) && each.iter().all(|(d, s)| *d || !*s)
         })

@@ -1,5 +1,5 @@
 # A blind store tries every combination of fork sides
-> Summary: A node keeping a thing in a blind store tries each way of trusting the forks that reach it, up to `SIDES_MAX`, so a side trusting seven or more goes unserved, and a removed admin can make more forks. Direction, modelled: judge each operation by the side its own epoch names.
+> Summary: A node keeping a thing in a blind store tries each way of trusting the forks that reach it, up to `SIDES_MAX`, so past six forks some sides go unserved, deletes by another than the stamp's signer are refused, and earlier content of a losing side is handed on to nobody; a removed admin can make the forks. Direction, modelled: judge each operation by the side its own epoch names.
 > Priority: normal
 > Tags: engine, sync, keys, security, tests, keys-rethink
 

@@ -59,6 +59,8 @@ Left as it is: the deposit budget is one per unit, so one side's deposits can fi
 ## `SIDES_MAX`
 Enumerating sides needs a bound: each side costs a walk and a trial, and a party of a fork can make forks freely. Sides are the trust assignments of the forks reaching a thing (`State::forks_reaching`), so forks on unrelated things add, never multiply; past `SIDES_MAX` (64) assignments of one group, those trusting fewest forks are tried. The cliff that remains: seven or more forks reaching one thing kept in a blind store. Then the sides trusting most of them go unserved at that store, and a removed admin's backdated lowerings each add a fork, so the side of an admin that made all of its own lowerings is the 128th assignment of 64. Its readers find the store refusing their stamps and their head.
 
+What a node did not ask, it does not take for a no (`State::every_side_tried`): past the bound no end counts as void for good, so a key resting on one stays with who holds it until forks end, and a store takes no delete of an entry but one signed as its stamp is. So the bound gives nothing and loses nothing; it only leaves sides unserved.
+
 An arbitrary cap a hostile party pushes toward is a bug (notes/principles.md). Rotations stating their side move the cliff rather than remove it; judging by each epoch's own side removes it, and the bound with it (issues/store-sides-found.md).
 
 ## Where it lives
