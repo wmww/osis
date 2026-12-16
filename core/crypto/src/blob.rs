@@ -75,14 +75,6 @@ impl BlobKey {
         BlobKey(key)
     }
 
-    /// The key of a claim page of the blob of key `blob_key` and of salt `salt`:
-    /// `kdf("claim page", blob key, salt)` (spec/wire.md §5 Claim pages). Its plaintext is empty
-    /// and nobody opens it; derived, so the page is made again byte for byte from its commit
-    /// blob's seal, and distinct per page, so no key encrypts two plaintexts.
-    pub fn claim_page(blob_key: &Secret32, salt: &[u8; 16]) -> BlobKey {
-        BlobKey(crate::kdf::kdf(crate::kdf::CLAIM_PAGE, blob_key.expose(), salt))
-    }
-
     /// `encrypt_blob` under this key.
     pub fn encrypt(self, prefix: &[u8], plaintext: &[u8]) -> Result<(Secret32, Vec<u8>), Error> {
         let total = blob_len(prefix.len(), plaintext.len());
@@ -108,13 +100,42 @@ pub fn decrypt_blob(blob: &[u8], prefix_len: usize, key: &Secret32) -> Result<Ve
     Ok(padded)
 }
 
-/// A wrap: `suite (1) || blob key (32) || order (8)` sealed (spec/wire.md §5).
-pub const WRAP_LEN: usize = 1 + 32 + 8 + TAG_LEN;
+/// An open wrap: `suite (1) || blob key (32) || order (8)` (spec/wire.md §5), what a role entry's
+/// blob is opened with by every node holding its unit.
+pub const OPEN_WRAP_LEN: usize = 1 + 32 + 8;
+/// A sealed wrap: an open one sealed.
+pub const WRAP_LEN: usize = OPEN_WRAP_LEN + TAG_LEN;
 
-/// Wrap of a blob key under a unit read secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
+/// The plaintext of a wrap.
+fn wrap_plain(blob_key: &Secret32, order: u64) -> Zeroizing<[u8; OPEN_WRAP_LEN]> {
+    let mut pt = Zeroizing::new([SUITE_1; OPEN_WRAP_LEN]);
+    for (d, b) in pt.iter_mut().skip(1).zip(blob_key.expose().iter().chain(&order.to_le_bytes())) {
+        *d = *b;
+    }
+    pt
+}
+
+/// A role entry's wrap: the blob's key in the clear.
+pub fn open_wrap(blob_key: &Secret32, order: u64) -> [u8; OPEN_WRAP_LEN] {
+    *wrap_plain(blob_key, order)
+}
+
+/// The blob key and order of an open wrap; an unknown suite parks.
+pub fn read_open_wrap(wrap: &[u8]) -> Result<(Secret32, u64), Error> {
+    let (suite, rest) = wrap.split_first().ok_or(Error::Malformed("wrap length"))?;
+    if *suite != SUITE_1 {
+        return Err(Error::UnknownSuite(u64::from(*suite)));
+    }
+    let (k, o) = rest.split_at_checked(32).ok_or(Error::Malformed("wrap length"))?;
+    let o: [u8; 8] = o.try_into().map_err(|_| Error::Malformed("wrap length"))?;
+    let k: [u8; 32] = k.try_into().map_err(|_| Error::Malformed("wrap length"))?;
+    Ok((Secret32::from_bytes(k), u64::from_le_bytes(o)))
+}
+
+/// Wrap of a blob key under a read key or roles secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
 /// `order` is the fetch order (spec/crypto.md §4).
 pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
-    let pt = Zeroizing::new([&[SUITE_1][..], blob_key.expose(), &order.to_le_bytes()].concat());
+    let pt = wrap_plain(blob_key, order);
     aead::seal(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", &pt[..])?.try_into().map_err(|_| Error::Malformed("wrap length"))
 }
 
@@ -136,14 +157,7 @@ fn wrap_key(read_secret: &Secret32) -> Secret32 {
 /// `unwrap_order` under the read secret's `wrap_key`.
 fn unwrap_under(wrap_key: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<(Secret32, u64), Error> {
     let pt = Zeroizing::new(aead::open(wrap_key.expose(), &wrap_nonce(blob), b"", wrap)?);
-    let (suite, rest) = pt.split_first().ok_or(Error::Decrypt)?;
-    if *suite != SUITE_1 {
-        return Err(Error::UnknownSuite(u64::from(*suite)));
-    }
-    let (k, o) = rest.split_at_checked(32).ok_or(Error::Decrypt)?;
-    let k: [u8; 32] = k.try_into().map_err(|_| Error::Decrypt)?;
-    let o: [u8; 8] = o.try_into().map_err(|_| Error::Decrypt)?;
-    Ok((Secret32::from_bytes(k), u64::from_le_bytes(o)))
+    read_open_wrap(&pt)
 }
 
 /// A candidate key prepared once for many trials, NOT authenticated until the AEAD pass:
@@ -337,7 +351,12 @@ mod tests {
         let of = |suite, n| unwrap(&s, &id, &aead::seal(wrap_key(&s).expose(), &wrap_nonce(&id), b"", &[vec![suite], vec![0; n]].concat()).unwrap());
         assert!(of(1, 40).is_ok());
         assert_eq!(of(2, 40), Err(Error::UnknownSuite(2)));
-        assert_eq!((of(1, 39), of(1, 41)), (Err(Error::Decrypt), Err(Error::Decrypt)));
+        let length = Err(Error::Malformed("wrap length"));
+        assert_eq!((of(1, 39), of(1, 41)), (length.clone(), length));
+        // an open wrap gives the same to anyone, and neither form reads as the other
+        let o = open_wrap(&Secret32::from_bytes([2; 32]), 7);
+        assert_eq!(read_open_wrap(&o), Ok((Secret32::from_bytes([2; 32]), 7)));
+        assert!(read_open_wrap(&w).is_err() && unwrap(&s, &id, &o).is_err());
     }
 
     // A prepared candidate never rules out a blob's own

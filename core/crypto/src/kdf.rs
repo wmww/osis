@@ -2,7 +2,6 @@
 //! derive_key contexts and hash prefixes. Signature domains: `Domain`.
 
 use crate::Secret32;
-use osis_base::Role;
 use zeroize::{Zeroize, Zeroizing};
 
 /// `kdf(purpose, secret, input) = keyed_hash(derive_key("osis v1 " + purpose, secret), input)`.
@@ -33,78 +32,42 @@ fn kdf_key(purpose: &str, secret: &[u8]) -> Zeroizing<[u8; 32]> {
 pub const PREFIX: &str = "osis v1 ";
 
 // kdf purposes (without `PREFIX`).
-/// Derived epochs' role secrets from the mint admin's (spec/keys.md §3 Derived epochs); `thing_purpose` picks one.
-pub const THING_SYNC: &str = "thing sync";
-pub const THING_READ: &str = "thing read";
-pub const THING_WRITE: &str = "thing write";
-pub const THING_ADMIN: &str = "thing admin";
-/// A link key's role secrets from its seed (spec/crypto.md §3); `role_purpose` picks one.
-pub const ROLE_SYNC: &str = "role sync";
-pub const ROLE_READ: &str = "role read";
-pub const ROLE_WRITE: &str = "role write";
-pub const ROLE_ADMIN: &str = "role admin";
-/// A signing key from its seed (spec/crypto.md §3).
+/// A key actor's signing key and KEM key pair from its seed, and any KEM key pair (spec/crypto.md §3).
 pub const SIGN: &str = "sign";
-/// KEM key pair from a seed or role secret.
 pub const KEM: &str = "kem";
-/// Link key creation nonce from the seed (spec/wire.md §3).
-pub const CREATION_NONCE: &str = "creation nonce";
-/// Symmetric box key (spec/wire.md §7).
-pub const BOX: &str = "box";
-/// History box key.
-pub const HISTORY: &str = "history";
-/// Epoch nonce from its roles secret (spec/crypto.md §3 Derivations).
-pub const EPOCH: &str = "epoch";
-/// A read epoch's roles secret from its secret (spec/keys.md §7, Roles secrets).
+/// The secret a read key's actor key comes from.
+pub const ACTOR_KEM: &str = "actor kem";
+/// What a read key is known by in its record.
+pub const KEY_CHECK: &str = "key check";
+/// A derived read key from its base.
+pub const THING_READ: &str = "thing read";
+/// A read key's roles secret.
 pub const ROLES: &str = "roles";
-/// Wrap key from a unit read secret (spec/crypto.md §4).
+/// A history entry's key.
+pub const HISTORY: &str = "history";
+/// Wrap key from a read key or roles secret (spec/crypto.md §4).
 pub const WRAP: &str = "wrap";
-/// Section key from a thing's read or roles secret or a copy's blob key (spec/crypto.md §4).
+/// Section key from a thing's read key or a blob key (spec/crypto.md §4).
 pub const SECTION: &str = "section";
+/// A thing's path key in a split commit, and its entry's commitment (spec/crypto.md §4 Path entry).
+pub const PATH: &str = "path";
+pub const PATH_COMMIT: &str = "path commit";
 /// Keyed content hashes (spec/crypto.md §5).
 pub const DELTA: &str = "delta";
 pub const LINK: &str = "link";
 pub const LINK_TREE: &str = "link tree";
 /// A piece's prefix salt, from the key keying its content hashes and its blob key (spec/crypto.md §5).
 pub const PIECE_SALT: &str = "piece salt";
-/// Unit role keys (spec/sync-store.md §2).
-pub const SYNC_KEY: &str = "sync key";
-pub const SYNC_WRITE: &str = "sync write";
-pub const SYNC_DEPOSIT: &str = "sync deposit";
-/// A holder's claim key (spec/wire.md §8).
-pub const CLAIM_KEY: &str = "claim key";
-/// A sync epoch's step secret, and the public's claim key (spec/wire.md §8).
-pub const STEP_KEY: &str = "step key";
-pub const PUBLIC_CLAIM_KEY: &str = "public claim key";
 /// The pair key of a record, or of a connection with none (`pair_key`).
 pub const PAIR_KEY: &str = "pair key";
-/// A beacon's key over its match value and unit (spec/sync-opens.md §5).
-pub const BEACON: &str = "beacon";
-/// A Hit over a beacon, its sender's side and the connection (`beacon_hit`).
-pub const BEACON_HIT: &str = "beacon hit";
-/// The tag answering a Hit (`beacon_reply`).
-pub const BEACON_REPLY: &str = "beacon reply";
-/// The proof credential of a sync key, from its seed (`sync_proof`).
-pub const SYNC_PROOF: &str = "sync proof";
-pub const READ_PROOF: &str = "read proof";
-/// A thing's path key in a split commit, from its read roles secret (spec/crypto.md §4 Path entry).
-pub const PATH: &str = "path";
-/// A split entry's commitment to its path key (spec/crypto.md §4 Path entry).
-pub const PATH_COMMIT: &str = "path commit";
-/// A claim page's blob key, from its commit blob's key and its own salt (spec/wire.md §5 Claim pages).
-pub const CLAIM_PAGE: &str = "claim page";
-
-/// The additive tweak of a derived epoch's signing key (spec/keys.md §3 Derived epochs).
-pub const KEY_TWEAK: &str = "key tweak";
-/// The nonce prefix of a derived epoch's signing key (spec/keys.md §3 Derived epochs).
-pub const KEY_NONCE: &str = "key nonce";
+/// A thing actor's name on one connection, and the answer to a challenge (`proofs`).
+pub const ACTOR_NAME: &str = "actor name";
+pub const KEY_PROOF: &str = "key proof";
+/// A thing's address (`address`).
+pub const ADDRESS: &str = "address";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 36] = [
-    THING_SYNC, THING_READ, THING_WRITE, THING_ADMIN, ROLE_SYNC, ROLE_READ, ROLE_WRITE, ROLE_ADMIN, SIGN, KEM, CREATION_NONCE, BOX, HISTORY, EPOCH, ROLES, WRAP, SECTION,
-    DELTA, LINK, LINK_TREE, PIECE_SALT, SYNC_KEY, SYNC_WRITE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
-    BEACON, BEACON_HIT, BEACON_REPLY, SYNC_PROOF, PATH, PATH_COMMIT, CLAIM_PAGE, KEY_TWEAK, KEY_NONCE,
-];
+pub const PURPOSES: [&str; 19] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, PAIR_KEY, ACTOR_NAME, KEY_PROOF, ADDRESS];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).
@@ -112,26 +75,8 @@ pub const DEDUP: &str = "osis v1 dedup";
 /// Hybrid KEM combiner (spec/crypto.md §1).
 pub const HYBRID_KEM: &str = "osis v1 hybrid kem";
 
-pub fn thing_purpose(role: Role) -> &'static str {
-    match role {
-        Role::Sync => THING_SYNC,
-        Role::Read => THING_READ,
-        Role::Write => THING_WRITE,
-        Role::Admin => THING_ADMIN,
-    }
-}
-
-pub fn role_purpose(role: Role) -> &'static str {
-    match role {
-        Role::Sync => ROLE_SYNC,
-        Role::Read => ROLE_READ,
-        Role::Write => ROLE_WRITE,
-        Role::Admin => ROLE_ADMIN,
-    }
-}
-
-/// The pair key from two nodes' nonces (spec/sync-opens.md §3), or from a connection's
-/// challenges where no record is kept (spec/sync-opens.md §3).
+/// The pair key from two nodes' nonces (spec/sync-opens.md §5), or from a connection's
+/// challenges where no record is kept (spec/sync-opens.md §5).
 pub fn pair_key(a: &[u8; 32], b: &[u8; 32]) -> Secret32 {
     kdf(PAIR_KEY, a, b)
 }
@@ -149,51 +94,7 @@ pub fn resumed_tag(r: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[
     resume_hash(r, b"resumed", key, dialer, listener)
 }
 
-/// A beacon: `BLAKE3(key = kdf("beacon", match, L), r)` (spec/sync-opens.md §5): the
-/// value both sides compute for one credential, so a filter entry is its first bits.
-pub fn beacon(match_value: &[u8; 32], unit: &[u8], r: &[u8; 32]) -> [u8; 32] {
-    *blake3::keyed_hash(kdf(BEACON, match_value, unit).expose(), r).as_bytes()
-}
-
-/// The match value of a proof of a sync secret (spec/sync-opens.md §4, admissible):
-/// `kdf("sync proof", seed, "")`, `seed` the sync key's (`unit_keys::role_key_seed`). Invariant:
-/// only a holder of that sync secret computes it, so its beacon, Hit and tag prove the secret as
-/// a read secret's do, and a node holding only L's public keys finds no proof in a filter (model
-/// ON_proofpub).
-pub fn sync_proof(seed: &Secret32) -> [u8; 32] {
-    *kdf(SYNC_PROOF, seed.expose(), b"").expose()
-}
-
-/// The match value of a read epoch's proof (spec/wire.md §8 Read proof): `kdf("read proof",
-/// read secret)`. Only a holder of that read secret computes it.
-pub fn read_proof(secret: &Secret32) -> [u8; 32] {
-    *kdf(READ_PROOF, secret.expose(), b"").expose()
-}
-
-/// Which side a Hit or a tag is sent by and the connection it binds: `(by_listener, listener key,
-/// dialer challenge, listener challenge)`.
-pub type Side<'a> = (bool, &'a [u8; 32], &'a [u8; 32], &'a [u8; 32]);
-
-/// `kdf(purpose, match || L, side || listener key || challenges || beacon)`: a Hit or its reply.
-fn bound(purpose: &str, match_value: &[u8; 32], unit: &[u8], side: Side<'_>, beacon: &[u8; 32]) -> [u8; 32] {
-    let (by_listener, key, dialer, listener) = side;
-    let input = [&[u8::from(by_listener)], &key[..], &dialer[..], &listener[..], &beacon[..]].concat();
-    *kdf(purpose, &[&match_value[..], unit].concat(), &input).expose()
-}
-
-/// A Hit (spec/wire.md §11.2): a beacon as one side shows it on one connection. A beacon is the same
-/// value on both sides, so a Hit carries its sender's side, the listener's key and both challenges:
-/// a peer that reflects one to its sender, or carries it to another connection, shows nothing.
-pub fn beacon_hit(match_value: &[u8; 32], unit: &[u8], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
-    bound(BEACON_HIT, match_value, unit, side, beacon)
-}
-
-/// The tag answering a Hit, by the replier's side: computable only with the credential.
-pub fn beacon_reply(match_value: &[u8; 32], unit: &[u8], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
-    bound(BEACON_REPLY, match_value, unit, side, beacon)
-}
-
-/// A connection's place among the connections of one record (spec/sync-opens.md §3, pair key): the
+/// A connection's place among the connections of one record (spec/sync-opens.md §5, pair key): the
 /// smaller is kept. Both ends compute it from what the connection showed, so they agree whatever
 /// order the connections' answers arrived in.
 pub fn connection_order(r: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
@@ -214,7 +115,7 @@ fn resume_hash(r: &[u8; 32], word: &[u8], key: &[u8; 32], dialer: &[u8; 32], lis
 
 /// A thing's address `kdf("address", tid)` (spec/wire.md §8): public, the same for its life.
 pub fn address(tid: &[u8; osis_base::format::TID_LEN]) -> [u8; 32] {
-    *kdf("address", tid, &[]).expose()
+    *kdf(ADDRESS, tid, &[]).expose()
 }
 
 #[cfg(test)]

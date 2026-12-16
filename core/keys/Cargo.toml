@@ -1,0 +1,22 @@
+[package]
+name = "osis-keys"
+description = "Who can open a thing's read key"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+osis-base.workspace = true
+osis-crypto.workspace = true
+osis-schema.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

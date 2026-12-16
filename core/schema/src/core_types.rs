@@ -107,7 +107,7 @@ impl Codec for CreationRecord {
         if let Value::Map(m) = v
             && let Some(k) = m.get(&Value::Int(1))
         {
-            ActorKeys::from_value(k).map_err(|e| e.within(crate::Step::Field(1)))?;
+            <ActorKeys as Codec>::from_value(k).map_err(|e| e.within(crate::Step::Field(1)))?;
         }
         CreationRecord::from_value(v).ok_or_else(|| mismatch("creation record"))
     }
@@ -371,7 +371,7 @@ pub const HOLDS: Aspect<BTreeSet<Ref>> = Aspect::new("holds.0", &CORE);
 codec_enum! {
     /// The side of a fork a node takes: the removal's author's, or the removed holder's.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum ForkSide { 0 Author, 1 Holder }
+    pub enum ForkSide { 0 Author, 1 Removed }
 }
 codec_enum! {
     /// Why data from another node was refused.
@@ -385,17 +385,16 @@ codec_enum! {
     pub enum StoreReport { 0 Readable, 1 Fault, 2 Unclosed }
 }
 codec_struct! {
-    /// A fork found: `author` removed `holder` on `target` in write `op` of `commit`; `side`: the
+    /// A fork found: `author` removed `actor` on `target` in write `op` of `commit`; `side`: the
     /// side this node took.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ForkFound { 0 target: Weak, 1 author: Weak, 2 holder: osis_base::Holder, 3 commit: CommitId, 4 op: u64, 5 side: Option<ForkSide> }
+    pub struct ForkFound { 0 target: Weak, 1 author: Weak, 2 actor: Actor, 3 commit: CommitId, 4 op: u64, 5 side: Option<ForkSide> }
 }
 codec_enum! {
-    /// What a party did at a current read epoch a stranded node lacks (spec/sync-status.md §3):
-    /// wrote the box there that opens nothing, removed the box there, or rotated to the epoch
-    /// boxing the node nothing.
+    /// What a party did at a current key a stranded node lacks (spec/sync-status.md §3):
+    /// wrote the box there that opens nothing, or made the key, boxing the node nothing.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-    pub enum StrandAct { 0 BadBox, 1 RemovedBox, 2 LeftOut }
+    pub enum StrandAct { 0 BadBox, 2 LeftOut }
 }
 codec_struct! {
     /// A party whose signed write stranded a node, and what it did.

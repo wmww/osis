@@ -36,10 +36,10 @@
 A `kdf` written with two arguments has empty input; a tid as input is its 15 bytes.
 - **Key actor** (spec/permissions.md §1.1), from one random 32-byte seed: its Ed25519 key is the one with RFC 8032 seed `kdf("sign", seed)`, its KEM key pair comes from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
 - **Actor key** of a read key k: the KEM key pair from `kdf("kem", kdf("actor kem", k))`.
-- **Check** of a read key k of thing X: `kdf("key check", k, X's tid)`.
 - **Derived key** (spec/keys.md §2) of thing D at base b, a key of its mint admin: `kdf("thing read", b, D's tid)`.
 - **Roles secret** of a read key k: `kdf("roles", k)`.
-- **History**: an entry at key k is encrypted under `kdf("history", k)`.
+- **Check** of a read key of thing X, from its roles secret r: `kdf("key check", r, X's tid)`.
+- **History**: an entry at key k is encrypted under `kdf("history", k, nonce)`, its nonce random.
 - **Dedup secret** of a thing = `derive_key("osis v1 dedup", creation nonce)`.
 
 ## 4. Blobs, wraps and sections

@@ -1,0 +1,129 @@
+//! What a node holds of things' keys, read from the valid parts of the role commits it holds
+//! (spec/keys.md §4, §6, §9). All of it is in the clear, so blind stores judge it alike.
+
+use osis_base::{Actor, CommitId, KeyId, Tid};
+use osis_schema::core_types::{KemKey, Keys, Secrets};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A held valid key record (spec/keys.md §1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub n: u64,
+    pub floor: u64,
+    pub supersedes: BTreeSet<KeyId>,
+    /// The key's public half, which other things' keys are boxed with.
+    pub kem: KemKey,
+    /// The role commit that wrote it: its basis says what its writer knew.
+    pub commit: CommitId,
+}
+
+/// One thing's keys at a node.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThingKeys {
+    pub records: BTreeMap<KeyId, Record>,
+    /// Per key, each box: its actor and, for a thing actor, the keys of it that it is sealed to.
+    pub boxes: BTreeMap<KeyId, BTreeSet<(Actor, BTreeSet<KeyId>)>>,
+    /// Per key, the keys whose secrets its history entries hold.
+    pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
+}
+
+/// What a node holds of every thing whose keys a judgement may reach.
+pub type World = BTreeMap<Tid, ThingKeys>;
+
+impl ThingKeys {
+    /// Takes in a valid part of role commit `commit`. Parts only add, so any order gives the same.
+    pub fn add(&mut self, commit: CommitId, keys: &Keys, secrets: Option<&Secrets>) {
+        for (id, r) in &keys.records {
+            self.records.insert(*id, Record { n: r.n, floor: r.floor, supersedes: r.supersedes.clone(), kem: r.kem.clone(), commit });
+        }
+        for (b, to) in &keys.sealed_to {
+            self.boxes.entry(b.key).or_default().insert((b.actor, to.clone()));
+        }
+        for b in secrets.into_iter().flat_map(|s| s.boxes.keys()) {
+            if matches!(b.actor, Actor::Key(_)) || b.actor == Actor::PUBLIC {
+                self.boxes.entry(b.key).or_default().insert((b.actor, BTreeSet::new()));
+            }
+        }
+        for (k, c) in &keys.carries {
+            self.carries.entry(*k).or_default().extend(c);
+        }
+    }
+
+    /// The keys no held record supersedes.
+    pub fn current(&self) -> BTreeSet<KeyId> {
+        let old: BTreeSet<&KeyId> = self.records.values().flat_map(|r| &r.supersedes).collect();
+        self.records.keys().filter(|k| !old.contains(k)).copied().collect()
+    }
+
+    /// The key written under: the current one of the greatest `n`, ties to the lowest ID.
+    pub fn newest(&self) -> Option<KeyId> {
+        self.current().into_iter().filter_map(|k| Some((self.records.get(&k)?.n, std::cmp::Reverse(k)))).max().map(|(_, k)| k.0)
+    }
+
+    /// Every key known of, its record held or only named by one that supersedes it.
+    pub fn known(&self) -> BTreeSet<KeyId> {
+        self.records.iter().flat_map(|(k, r)| r.supersedes.iter().chain([k])).copied().collect()
+    }
+
+    pub fn carries(&self, k: &KeyId, earlier: &KeyId) -> bool {
+        self.carries.get(k).is_some_and(|c| c.contains(earlier))
+    }
+
+    /// The current keys, and each superseded one no tip above it carries (spec/keys.md §9).
+    pub fn tips(&self) -> BTreeSet<KeyId> {
+        let mut tips = self.current();
+        let mut down: Vec<(u64, KeyId)> = self.records.iter().map(|(k, r)| (r.n, *k)).collect();
+        down.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, k) in down {
+            if !tips.iter().any(|t| self.carries(t, &k)) {
+                tips.insert(k);
+            }
+        }
+        tips
+    }
+
+    /// A key's floor (spec/keys.md §8): its record's, else the greatest of a key that carries it.
+    pub fn floor(&self, k: &KeyId) -> Option<u64> {
+        let own = self.records.get(k).map(|r| r.floor);
+        own.or_else(|| self.records.iter().filter(|(c, _)| self.carries(c, k)).map(|(_, r)| r.floor).max())
+    }
+}
+
+/// Whether the current keys of thing `m` lead back to a key of `x` in `old` (spec/keys.md §6): by steps
+/// from a key to the keys its boxes are sealed to. Whoever opens such a key opens `m`'s.
+pub fn leads_back(world: &World, m: &Tid, x: &Tid, old: impl Fn(&KeyId) -> bool) -> bool {
+    let mut seen: BTreeSet<(Tid, KeyId)> = BTreeSet::new();
+    let mut go: Vec<(Tid, KeyId)> = world.get(m).into_iter().flat_map(|t| t.current()).map(|k| (*m, k)).collect();
+    while let Some((t, k)) = go.pop() {
+        if t == *x && old(&k) {
+            return true;
+        }
+        if !seen.insert((t, k)) {
+            continue;
+        }
+        for (actor, to) in world.get(&t).and_then(|t| t.boxes.get(&k)).into_iter().flatten() {
+            if let Actor::Thing(a) = actor {
+                go.extend(to.iter().map(|k| (*a, *k)));
+            }
+        }
+    }
+    false
+}
+
+/// What is kept of keys (spec/keys.md §9): the tips, and every key a box at an unspent key is sealed to.
+/// All else a later key carries or nothing needs, so a thing's keys grow with its rotations alone.
+pub fn unspent(world: &World) -> BTreeMap<Tid, BTreeSet<KeyId>> {
+    let mut out: BTreeMap<Tid, BTreeSet<KeyId>> = BTreeMap::new();
+    let mut go: Vec<(Tid, KeyId)> = world.iter().flat_map(|(t, k)| k.tips().into_iter().map(|k| (*t, k))).collect();
+    while let Some((t, k)) = go.pop() {
+        if !out.entry(t).or_default().insert(k) {
+            continue;
+        }
+        for (actor, to) in world.get(&t).and_then(|t| t.boxes.get(&k)).into_iter().flatten() {
+            if let Actor::Thing(a) = actor {
+                go.extend(to.iter().filter(|k| world.get(a).is_some_and(|w| w.records.contains_key(k))).map(|k| (*a, *k)));
+            }
+        }
+    }
+    out
+}

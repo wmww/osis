@@ -21,6 +21,9 @@ pub fn actor_name(m: &Tid, challenge: &[u8; 32]) -> [u8; 32] {
     *kdf(kdf::ACTOR_NAME, m.as_bytes(), challenge).expose()
 }
 
+/// A challenge: per key, the secret sealed to it; and the one answer that shows them all held.
+pub type Challenge = (Vec<(KeyId, Value)>, [u8; 32]);
+
 /// The connection and actor a challenge is bound to.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyProof<'a> {
@@ -50,7 +53,7 @@ impl KeyProof<'_> {
     }
     /// A fresh secret to each of `keys`, the actor's current keys in one reading (ascending by ID):
     /// what is sent, and the one answer that shows all of them held. No key at all proves nothing.
-    pub fn challenge(&self, keys: &[(KeyId, &KemPublicKey)], rng: &mut dyn CryptoRngCore) -> Result<(Vec<(KeyId, Value)>, [u8; 32]), Error> {
+    pub fn challenge(&self, keys: &[(KeyId, &KemPublicKey)], rng: &mut dyn CryptoRngCore) -> Result<Challenge, Error> {
         if keys.is_empty() {
             return Err(Error::Malformed("challenge to no key"));
         }

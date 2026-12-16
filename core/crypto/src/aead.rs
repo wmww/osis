@@ -1,6 +1,6 @@
 //! XChaCha20-Poly1305 (spec/crypto.md §1): 32-byte key, 24-byte nonce, 16-byte tag.
 
-use crate::{Error, SUITE_1, Secret32};
+use crate::Error;
 use zeroize::Zeroizing;
 use chacha20poly1305::aead::{Aead, AeadInPlace, KeyInit, Payload};
 use chacha20poly1305::XChaCha20Poly1305;
@@ -138,29 +138,6 @@ impl Keystream {
     pub fn last_plain_byte(&self, ciphertext: &[u8]) -> Option<u8> {
         self.plain_byte(ciphertext, ciphertext.len().checked_sub(TAG_LEN + 1)?)
     }
-}
-
-/// A 49-byte `suite || key` sealing (spec/wire.md §7): symmetric boxes.
-pub const SUITE_KEY_LEN: usize = 1 + 32 + TAG_LEN;
-
-/// Encrypts `SUITE_1 || secret` under `ad`.
-pub(crate) fn seal_suite_key(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8], secret: &Secret32) -> Result<[u8; SUITE_KEY_LEN], Error> {
-    let mut pt = Zeroizing::new([SUITE_1; 33]);
-    if let Some(dst) = pt.get_mut(1..) {
-        dst.copy_from_slice(secret.expose());
-    }
-    seal(key, nonce, ad, &pt[..])?.try_into().map_err(|_| Error::Malformed("wrap length"))
-}
-
-/// Opens a `suite || key` wrap; an unknown suite parks.
-pub(crate) fn open_suite_key(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8], wrap: &[u8]) -> Result<Secret32, Error> {
-    let pt = Zeroizing::new(open(key, nonce, ad, wrap)?);
-    let (suite, k) = pt.split_first().ok_or(Error::Decrypt)?;
-    if *suite != SUITE_1 {
-        return Err(Error::UnknownSuite(u64::from(*suite)));
-    }
-    let k: [u8; 32] = k.try_into().map_err(|_| Error::Decrypt)?;
-    Ok(Secret32::from_bytes(k))
 }
 
 #[cfg(test)]

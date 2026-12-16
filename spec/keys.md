@@ -15,12 +15,12 @@
 - **Key record** of a key k of thing X (spec/wire.md §7), in X's `keys.0`, in the clear:
   - `suite`;
   - `n`: one more than the greatest `n` of the keys it supersedes, 1 where there are none;
-  - `check`: a hash of k by which an opener knows it;
+  - `check`: a hash of k, by which whoever opens k or its roles secret knows it;
   - `kem`: the public key of k's **actor key**, the KEM key pair derived from k (spec/crypto.md §3), to which other things' keys are boxed for X;
   - `supersedes`: the ID of every key of X its writer holds a valid record of, or finds named in one;
   - `floor` (§8);
   - `base`, only for a derived key (§2).
-- **Key ID**: the hash of X's tid and the record; a derived key's, of X's tid and its base. A record filed under another ID is bad input.
+- **Key ID**: a hash of the check and of the rest, the record or, for a derived key, the base, with X's tid (spec/wire.md §7). So a key or roles secret is told from a false one by its ID alone, whether or not its record is still held. A record filed under another ID is bad input.
 - The **commit of** a key is the role commit that wrote its record, named by the write's dot where a snapshot carries it. A record is **valid** where that commit's `keys.0` part is valid (spec/validity.md §2). Nothing else is asked of a key: no earlier key, nor which keys its writer held.
 - **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
 - **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors its own commit grants read or above, with what Freezing (§2) adds for them.
@@ -71,16 +71,16 @@ One rule decides every box, whoever writes it and whatever for.
 - **Left out**: M is left out of X while its current keys lead back to a key of X that is not current. A key **leads back** to the keys its boxes are sealed to, and to what those lead back to, by the records held. So two things that read each other are never sealed to keys a party removed from one of them still opens.
 - **Who boxes whom**:
   - A rotation boxes every reading actor at the new key.
-  - A grant of read or above boxes its grantee at each current key its author holds, and at each other unspent key its author holds (§9). It is written only where the author holds the grantee's current keys.
+  - A grant of read or above boxes its grantee at each current key its author holds, and at each other tip its author holds (§9). It is written only where the author holds the grantee's current keys.
   - A **re-seal** does the same for a reading actor that lacks a box: one granted by a node that did not hold the key, or left out until now. A writer holding the key makes it for a thing when a pass of the thing ends.
 - A role commit that boxes a thing actor is logged with the key records it seals to and their evidence (spec/sync-judgement.md §2 Carried).
 
 ## 7. History
 - A key's **history boxes** are entries in X's `secrets.0`, each encrypted under that key and naming in the clear the earlier keys it carries. An entry holds:
-  - the secrets of keys of X (a key carries another where an entry at it holds its secret);
+  - the secrets of keys of X (a key **carries** another where an entry at it holds its secret);
   - the **roles secrets** (spec/crypto.md §3) of others, which open no content (spec/sync-store.md §2 Wraps).
 - A rotation's entry carries every other key of X its writer holds whose floor is at least the new key's, and the roles secret of every one it holds and does not carry. A key with no valid record is among them only while a held section names it (spec/wire.md §4): a writer that had not heard of a removal wrote under it.
-- A writer that holds a key no unspent key carries, where a current key it holds may carry it, adds an entry at that current key when a pass of the thing ends.
+- A writer that holds a key of X that is no tip and that no tip carries adds it, when a pass of the thing ends, in an entry at the newest current key that may carry it.
 - A reader opens every entry at each key it holds.
 
 ## 8. Floors
@@ -88,16 +88,15 @@ A floor keeps earlier keys from an actor granted without history.
 - A **grant without history** rotates X in its own commit. The new key's floor is its own `n`, and the grant's `floor` is that `n`.
 - Any other rotation's key has the greatest floor of the reading actors it boxes.
 - The **floor of an actor** on X is its grant's `floor`, 0 where it has none. A grant's floor counts as at least that of the last grant of the path its writer stated (spec/permissions.md §1.4), so an actor gives no more history than it has.
+- A key whose record is gone (§9) counts as having the greatest floor of a key that carries it.
 - A key is carried by no key of a higher floor (§7) and boxed to no actor of a higher floor (§6).
 
 ## 9. Spent keys
-- A key of X is **spent** at a node once all hold:
-  - a valid record supersedes it;
-  - an unspent key of X carries its secret;
-  - no box at an unspent key, of X or of another thing, is sealed to it.
-- A key with no valid record is spent unless a held section names it and no unspent key carries it.
+- A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
+- A key is **unspent** while it is a tip, or a box at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
+- A key with no valid record is spent unless a held section names it and no tip carries it.
 - A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its grant writes, and hands it on so.
-- So a reading actor reads all it may from the unspent keys alone: each is boxed to it, or its floor forbids it.
+- So a reading actor reads all it may from the tips alone: each is boxed to it, or its floor forbids it.
 - A spent key needed again, because the rotation that spent it turned invalid, is not looked for: no current key is left, or one is lacking, and the next writer rotates (§4 Due). Its nodes still hold its secret, so its history goes on.
 
 ## 10. Writing and passing on

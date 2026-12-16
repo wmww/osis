@@ -721,8 +721,8 @@ mod tests {
         }
     }
 
-    // spec/wire.md §3: exactly one of admin and key, a 32-byte nonce, ed25519 keys of 32 bytes,
-    // no other field.
+    // spec/wire.md §3: exactly one of admin and key, a 32-byte nonce, a key actor's two keys of the known
+    // cases and their lengths, no other field.
     #[test]
     fn creation_record_rejects() {
         let admin = Tid::from_bytes([7; 15]);
@@ -730,20 +730,22 @@ mod tests {
         assert_ne!(r.tid(), CreationRecord::with_admin(admin, [2; 32]).tid());
         assert_eq!(CreationRecord::from_value(&Value::Int(0)), None);
         let Value::Map(m) = r.to_value() else { unreachable!() };
-        let key = |alg, len| Value::Enum(alg, Some(Box::new(Value::Bytes(vec![9; len]))));
+        let one = |alg, len| Value::Enum(alg, Some(Box::new(Value::Bytes(vec![9; len]))));
+        let key = |a: (u64, usize), b: (u64, usize)| Value::Map([(Value::Int(0), one(a.0, a.1)), (Value::Int(1), one(b.0, b.1))].into_iter().collect());
+        let (sign, kem) = ((1, 32), (1, KEM_KEY_LEN));
         let with = |f: &dyn Fn(&mut crate::ValueMap)| {
             let mut m = m.clone();
             f(&mut m);
             CreationRecord::from_value(&Value::Map(m))
         };
-        assert_eq!(with(&|m| { m.insert(Value::Int(1), key(1, 32)); }), None); // both
+        assert_eq!(with(&|m| { m.insert(Value::Int(1), key(sign, kem)); }), None); // both
         assert_eq!(with(&|m| { m.remove(&Value::Int(0)); }), None); // neither
         assert_eq!(with(&|m| { m.insert(Value::Int(2), Value::Bytes(vec![1; 31])); }), None);
         assert_eq!(with(&|m| { m.insert(Value::Int(3), Value::Int(0)); }), None);
-        for (alg, len) in [(1, 31), (1, 33), (0, 32), (2, 32)] {
-            assert_eq!(with(&|m| { m.remove(&Value::Int(0)); m.insert(Value::Int(1), key(alg, len)); }), None, "{alg} {len}");
+        for (a, b) in [((1, 31), kem), ((1, 33), kem), ((2, 32), kem), (sign, (1, KEM_KEY_LEN - 1)), (sign, (2, KEM_KEY_LEN))] {
+            assert_eq!(with(&|m| { m.remove(&Value::Int(0)); m.insert(Value::Int(1), key(a, b)); }), None, "{a:?} {b:?}");
         }
-        assert!(with(&|m| { m.remove(&Value::Int(0)); m.insert(Value::Int(1), key(1, 32)); }).is_some());
+        assert!(with(&|m| { m.remove(&Value::Int(0)); m.insert(Value::Int(1), key(sign, kem)); }).is_some());
         assert_eq!(with(&|m| { m.insert(Value::Int(3), Value::Bool(true)); }), None);
         assert_eq!(with(&|m| { m.insert(Value::Int(4), Value::Int(0)); }), None);
     }

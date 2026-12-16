@@ -20,7 +20,7 @@ pub const SEALED_OVERHEAD: usize = 32 + MLKEM_CT_LEN + TAG_LEN;
 
 /// X25519 private key. Zeroized on drop; `Debug` redacted.
 #[derive(Clone)]
-pub struct X25519Secret(x25519_dalek::StaticSecret);
+pub(crate) struct X25519Secret(x25519_dalek::StaticSecret);
 
 impl X25519Secret {
     pub fn from_secret(s: &Secret32) -> X25519Secret {
@@ -185,9 +185,6 @@ impl KemSecret {
         &self.public
     }
     /// The X25519 half: claim key DH (spec/sync-store.md §3).
-    pub fn x25519(&self) -> &X25519Secret {
-        &self.x
-    }
     pub(crate) fn decapsulate(&self, ct: &[u8; MLKEM_CT_LEN]) -> Secret32 {
         osis_base::costs::count("kem: decapsulate", 1);
         Secret32::from_bytes(mlkem768::decapsulate(&self.m.0, &(*ct).into()))
@@ -431,7 +428,7 @@ mod tests {
     #[test]
     fn debug_redacted() {
         let k = KemSecret::derive(&Secret32::from_bytes([1; 32]));
-        let d = format!("{k:?} {:?}", k.x25519());
+        let d = format!("{k:?} {:?}", k.x);
         assert!(d.starts_with("KemSecret(KemPublicKey(") && d.ends_with("X25519Secret(..)"), "{d}");
     }
 

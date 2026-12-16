@@ -1,67 +1,39 @@
 //! Ed25519 with strict verification over `domain || digest` (spec/crypto.md §1, §2).
 //! No batch verification: single verification is the only one, so the two trivially agree.
 
-use crate::kdf;
 use crate::{Error, Secret32, agility_value};
-use curve25519_dalek::Scalar;
-use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
 use ed25519_dalek::Sha512;
 use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
-use osis_base::{Tid, Value};
+use osis_base::Value;
 use std::fmt;
-use zeroize::Zeroizing;
 
 /// Signature domains, one per signed object (spec/crypto.md §2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Domain {
     Commit,
-    SyncOpen,
     Stamp,
-    Deposit,
     Delete,
     /// A proof on a connection of a thing a node acts for (spec/sync-opens.md §2, spec/wire.md §11.2).
     ConnectionProof,
-    /// A stamp or deposit signature of an entry deletes are judged by: a role commit or a
-    /// request (spec/sync-store.md §6, storage caps).
-    RoleEntry,
-    /// A claim block's signature by the sync key it is bound to (spec/wire.md §5).
-    ClaimBlock,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 8] = [
-        Domain::Commit,
-        Domain::SyncOpen,
-        Domain::Stamp,
-        Domain::Deposit,
-        Domain::Delete,
-        Domain::ConnectionProof,
-        Domain::RoleEntry,
-        Domain::ClaimBlock,
-    ];
+    pub const ALL: [Domain; 4] = [Domain::Commit, Domain::Stamp, Domain::Delete, Domain::ConnectionProof];
     pub const fn as_str(self) -> &'static str {
         match self {
             Domain::Commit => "osis v1 commit",
-            Domain::SyncOpen => "osis v1 sync open",
             Domain::Stamp => "osis v1 stamp",
-            Domain::Deposit => "osis v1 deposit",
             Domain::Delete => "osis v1 delete",
             Domain::ConnectionProof => "osis v1 connection proof",
-            Domain::RoleEntry => "osis v1 role entry",
-            Domain::ClaimBlock => "osis v1 claim block",
         }
     }
     /// The `osis_base::costs` count a verification in this domain adds to.
     pub const fn verify_cost(self) -> &'static str {
         match self {
             Domain::Commit => "verify: commit",
-            Domain::SyncOpen => "verify: sync open",
             Domain::Stamp => "verify: stamp",
-            Domain::Deposit => "verify: deposit",
             Domain::Delete => "verify: delete",
             Domain::ConnectionProof => "verify: connection proof",
-            Domain::RoleEntry => "verify: role entry",
-            Domain::ClaimBlock => "verify: claim block",
         }
     }
     fn message(self, digest: &[u8; 32]) -> Vec<u8> {
@@ -73,7 +45,7 @@ impl Domain {
 }
 
 /// Ed25519 private key: the RFC 8032 scalar and nonce prefix with its public key, from a 32-byte
-/// seed or additively derived from another (`derive`). Zeroized on drop; `Debug` redacted.
+/// seed. Zeroized on drop; `Debug` redacted.
 pub struct SigningSecret {
     esk: ExpandedSecretKey,
     vk: ed25519_dalek::VerifyingKey,
@@ -86,29 +58,11 @@ impl Clone for SigningSecret {
 }
 
 impl SigningSecret {
-    /// RFC 8032 key from its 32-byte seed (spec/wire.md §8: role keys are seeded by a kdf output).
+    /// RFC 8032 key from its 32-byte seed (spec/crypto.md §3 Key actor).
     pub fn from_seed(seed: &Secret32) -> SigningSecret {
         let esk = ExpandedSecretKey::from(seed.expose());
         let vk = ed25519_dalek::VerifyingKey::from(&esk);
         SigningSecret { esk, vk }
-    }
-
-    /// The key of a derived epoch of thing `tid` (spec/keys.md §3 Derived epochs, Write key):
-    /// scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`), nonce prefix
-    /// `kdf("key nonce", p, tid)`, p this key's prefix.
-    ///
-    /// Invariant: parent and child never sign with one nonce. RFC 8032's nonce is
-    /// H(prefix || message); were the prefix shared, one message signed by both would give one R
-    /// under two scalars a and a + t with t public, and the two signatures would give a away. Each
-    /// derived key's prefix is its own kdf output, so its nonces are unrelated to its parent's.
-    pub fn derive(&self, tid: &Tid) -> Result<SigningSecret, Error> {
-        let t = tweak(self.vk.as_bytes(), tid);
-        let esk = ExpandedSecretKey { scalar: self.esk.scalar + t, hash_prefix: *kdf::kdf(kdf::KEY_NONCE, &self.esk.hash_prefix, tid.as_bytes()).expose() };
-        let vk = ed25519_dalek::VerifyingKey::from(&esk);
-        if vk.is_weak() {
-            return Err(Error::BadKey);
-        }
-        Ok(SigningSecret { esk, vk })
     }
 
     pub fn verifying_key(&self) -> VerifyingKey {
@@ -119,13 +73,6 @@ impl SigningSecret {
         osis_base::costs::count("sign", 1);
         Signature(raw_sign::<Sha512>(&self.esk, &domain.message(digest), &self.vk).to_bytes())
     }
-}
-
-/// The tweak t = `kdf("key tweak", A, tid)` read as 64 XOF bytes, little-endian, mod ℓ.
-fn tweak(a: &[u8; 32], tid: &Tid) -> Scalar {
-    let mut wide = Zeroizing::new([0u8; 64]);
-    kdf::kdf_xof(kdf::KEY_TWEAK, a, tid.as_bytes(), &mut wide[..]);
-    Scalar::from_bytes_mod_order_wide(&wide)
 }
 
 impl fmt::Debug for SigningSecret {
@@ -157,16 +104,6 @@ impl VerifyingKey {
     }
     pub fn to_bytes(&self) -> [u8; 32] {
         self.0.to_bytes()
-    }
-    /// The public key of `SigningSecret::derive` of this key's secret: A + t·B. Whoever holds
-    /// this key computes it (spec/keys.md §3 Derived epochs).
-    pub fn derive(&self, tid: &Tid) -> Result<VerifyingKey, Error> {
-        let p = self.0.to_edwards() + &tweak(self.as_bytes(), tid) * ED25519_BASEPOINT_TABLE;
-        let k = ed25519_dalek::VerifyingKey::from(p);
-        if k.is_weak() {
-            return Err(Error::BadKey);
-        }
-        Ok(VerifyingKey(k))
     }
     pub fn as_bytes(&self) -> &[u8; 32] {
         self.0.as_bytes()
@@ -329,67 +266,6 @@ mod tests {
         let pk = sk.verifying_key();
         let [_, _, _, _, _, _, hi, lo] = osis_base::format::TAG_ENUM.to_be_bytes();
         assert_eq!(osis_base::encode(&pk.to_value())[..5], [0xd9, hi, lo, 0x82, 0x01]);
-    }
-
-    // spec/keys.md §3 Derived epochs (Write key): the derived key verifies under the
-    // public derivation computed from the parent's public key alone, composes per hop, and is
-    // distinct per tid.
-    #[test]
-    fn derived_keys() {
-        let parent = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
-        let (t1, t2) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
-        let child = parent.derive(&t1).unwrap();
-        assert_eq!(child.verifying_key(), parent.verifying_key().derive(&t1).unwrap());
-        let d = [7u8; 32];
-        let sig = child.sign(Domain::Stamp, &d);
-        child.verifying_key().verify(Domain::Stamp, &d, &sig).unwrap();
-        assert!(parent.verifying_key().verify(Domain::Stamp, &d, &sig).is_err());
-        let keys = [child.verifying_key(), parent.derive(&t2).unwrap().verifying_key(), parent.verifying_key()];
-        assert_eq!(keys.iter().collect::<std::collections::BTreeSet<_>>().len(), 3);
-        // a second hop: the grandchild's public key from the child's public key
-        let grand = child.derive(&t2).unwrap();
-        assert_eq!(grand.verifying_key(), parent.verifying_key().derive(&t1).unwrap().derive(&t2).unwrap());
-        grand.verifying_key().verify(Domain::Commit, &d, &grand.sign(Domain::Commit, &d)).unwrap();
-        // the tweak follows the spec's formula: (a + t)·B with t from kdf("key tweak", A, tid)
-        let mut wide = [0u8; 64];
-        kdf::kdf_xof("key tweak", parent.verifying_key().as_bytes(), &[1u8; 15], &mut wide);
-        let t = Scalar::from_bytes_mod_order_wide(&wide);
-        assert_eq!(child.esk.scalar, parent.esk.scalar + t);
-        assert_eq!(child.esk.hash_prefix, *kdf::kdf("key nonce", &parent.esk.hash_prefix, &[1u8; 15]).expose());
-    }
-
-    // spec/keys.md §3 Derived epochs: a parent and its derived key never share a nonce. The same
-    // message signed by both (and by a sibling) gives distinct R; with a shared prefix it would
-    // not, and the two signatures would give the parent's scalar away (shown below).
-    #[test]
-    fn derived_keys_never_share_a_nonce() {
-        let parent = SigningSecret::from_seed(&Secret32::from_bytes([9; 32]));
-        let (t, u) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
-        let kids = [parent.derive(&t).unwrap(), parent.derive(&u).unwrap()];
-        let grand = kids[0].derive(&t).unwrap();
-        for i in 0u8..32 {
-            let d = [i; 32];
-            let rs: std::collections::BTreeSet<[u8; 32]> = [&parent, &kids[0], &kids[1], &grand].iter().map(|k| k.sign(Domain::Stamp, &d).0[..32].try_into().unwrap()).collect();
-            assert_eq!(rs.len(), 4, "message {i}");
-        }
-        // what an own prefix prevents: the child signing with the parent's prefix reuses its R, and
-        // S1 - S2 = k1·a - k2·(a + t) gives a = (S1 - S2 + k2·t) / (k1 - k2)
-        let m = Domain::Stamp.message(&[0; 32]);
-        let tw = tweak(parent.vk.as_bytes(), &t);
-        let shared = ExpandedSecretKey { scalar: parent.esk.scalar + tw, hash_prefix: parent.esk.hash_prefix };
-        let shared_vk = ed25519_dalek::VerifyingKey::from(&shared);
-        let (g1, g2) = (raw_sign::<Sha512>(&parent.esk, &m, &parent.vk).to_bytes(), raw_sign::<Sha512>(&shared, &m, &shared_vk).to_bytes());
-        assert_eq!(g1[..32], g2[..32], "a shared prefix shares R");
-        let k = |vk: &ed25519_dalek::VerifyingKey| {
-            use ed25519_dalek::Digest;
-            Scalar::from_hash(Sha512::new().chain_update(&g1[..32]).chain_update(vk.as_bytes()).chain_update(&m))
-        };
-        let s = |g: &[u8; 64]| Scalar::from_canonical_bytes(g[32..].try_into().unwrap()).unwrap();
-        let (k1, k2) = (k(&parent.vk), k(&shared_vk));
-        assert_eq!((s(&g1) - s(&g2) + k2 * tw) * (k1 - k2).invert(), parent.esk.scalar);
-        // with its own prefix the child's R differs, and the recovery fails
-        let own = raw_sign::<Sha512>(&kids[0].esk, &m, &kids[0].vk).to_bytes();
-        assert_ne!(own[..32], g1[..32]);
     }
 
     // notes/architecture.md §3: Debug of a private key shows only the public half

@@ -1,5 +1,5 @@
 //! osis-crypto: suite 1 primitives and every derivation, box and wrap of spec/crypto.md
-//! (layouts: spec/wire.md §3, §5, §7, §8). Pure functions; randomness is injected
+//! (layouts: spec/wire.md §3, §5, §7, §11.2). Pure functions; randomness is injected
 //! (`&mut dyn CryptoRngCore`), secrets are zeroized on drop and never printed.
 //! Layer 1 (notes/architecture.md). Notes: notes/crypto.md.
 #![forbid(unsafe_code)]
@@ -7,23 +7,21 @@
 pub mod aead;
 mod blob;
 mod boxes;
-mod claim;
 mod error;
 pub mod kdf;
 mod kem;
 mod keys;
-mod unit_keys;
+mod proofs;
 mod rng;
 mod secret;
 mod sign;
 
-pub use blob::{BlobKey, SECTION_NONCE_LEN, Trial, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_section, pad, padme, reseal_section, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
-pub use boxes::{BoxForm, BoxItem, BoxSlot, Epoch, HistoryEntry, open_box, open_form_box, read_open_box, open_history, open_joint_box, open_symmetric_box, roles_secret, seal_box, seal_history, seal_joint_box, wrap_symmetric_box};
+pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, Trial, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_section, open_wrap, pad, padme, read_open_wrap, reseal_section, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
+pub use boxes::{BoxSlot, HISTORY_NONCE_LEN, open_box, open_history, open_public_box, public_box, seal_box, seal_history};
 pub use error::Error;
-pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, X25519Secret, open_sealed, seal, seal_with};
-pub use keys::{creation_nonce, dedup_secret, delta_hash, link_hash, link_key_role_secret, link_tree_hash, piece_salt, RoleSecret, role_kem, signing_key, thing_role_secret};
-pub use claim::{W_LEN, W_PAYLOAD_LEN, WPayload, claim_block_digest, claim_key, open_w, public_claim_key, public_w, read_public_w, seal_w, sign_claim_block, step_secret, verify_claim_block};
-pub use unit_keys::{RoleKey, role_key, role_key_seed, open_digest, proof_digest, sign_open, verify_open};
+pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal, seal_with};
+pub use keys::{KeyActor, ReadKey, dedup_secret, delta_hash, link_hash, link_tree_hash, piece_salt, roles_check};
+pub use proofs::{Challenge, KeyProof, actor_name, answers, proof_digest};
 pub use rng::{NodeRng, SeededRng};
 pub use secret::Secret32;
 pub use sign::{Domain, Signature, SigningSecret, VerifyingKey};
@@ -32,7 +30,7 @@ pub use rand_core::OsRng;
 pub use rand_core::{CryptoRng, CryptoRngCore, Error as RngError, RngCore};
 pub use zeroize::Zeroizing;
 
-/// The only suite (spec/crypto.md §6): suite byte of wraps and links, suite ID of epochs.
+/// The only suite (spec/crypto.md §6): suite byte of wraps and links, suite of key records.
 pub const SUITE_1: u8 = 1;
 
 /// Agility enum case of every suite 1 key, signature and sealed box (spec/wire.md §3).

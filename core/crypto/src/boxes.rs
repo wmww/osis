@@ -4,7 +4,7 @@
 use crate::aead::{self, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, agility_value, open_sealed, seal};
-use osis_base::{Actor, KeyId, Tid, Value, decode_value, encode};
+use osis_base::{Actor, KeyId, Limits, Tid, Value, decode, encode};
 use rand_core::CryptoRngCore;
 use zeroize::Zeroizing;
 
@@ -70,7 +70,7 @@ pub fn open_box(slot: &BoxSlot, with: &[&KemSecret], sealed: &Value) -> Result<S
         if left == 0 {
             return read_key(&payload);
         }
-        value = decode_value(&payload).map_err(|_| Error::Malformed("joint box"))?;
+        value = decode(&payload, &Limits::DEFAULT).map_err(|_| Error::Malformed("joint box"))?;
     }
     Err(Error::Malformed("box recipients"))
 }
@@ -109,25 +109,31 @@ fn history_ad(thing: &Tid, id: &KeyId) -> Vec<u8> {
     encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::bytes(&id.0)]))
 }
 
-/// An entry at `key` (`id`) of `thing` holding `secrets` in the order of the names beside it.
-pub fn seal_history(thing: &Tid, id: &KeyId, key: &Secret32, secrets: &[&Secret32], rng: &mut dyn CryptoRngCore) -> Result<([u8; HISTORY_NONCE_LEN], Vec<u8>), Error> {
+/// What a history entry holds of one key: the rest of its ID's hash (spec/wire.md §7 Key ID), by
+/// which its opener checks the secret against the name, and the secret.
+pub type Carried = ([u8; 32], Secret32);
+
+/// An entry at `key` (`id`) of `thing` holding `carried` in the order of the names beside it.
+pub fn seal_history(thing: &Tid, id: &KeyId, key: &Secret32, carried: &[Carried], rng: &mut dyn CryptoRngCore) -> Result<([u8; HISTORY_NONCE_LEN], Vec<u8>), Error> {
     let mut nonce = [0; HISTORY_NONCE_LEN];
     rng.fill_bytes(&mut nonce);
-    let mut pt = Zeroizing::new(Vec::with_capacity(32 * secrets.len()));
-    for s in secrets {
+    let mut pt = Zeroizing::new(Vec::with_capacity(64 * carried.len()));
+    for (rest, s) in carried {
+        pt.extend_from_slice(rest);
         pt.extend_from_slice(s.expose());
     }
     Ok((nonce, aead::seal(history_key(key, &nonce).expose(), &ZERO_NONCE, &history_ad(thing, id), &pt)?))
 }
 
-/// The `count` secrets of an entry.
-pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTORY_NONCE_LEN], count: usize, boxed: &[u8]) -> Result<Vec<Secret32>, Error> {
+/// The `count` keys an entry holds.
+pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTORY_NONCE_LEN], count: usize, boxed: &[u8]) -> Result<Vec<Carried>, Error> {
     let pt = Zeroizing::new(aead::open(history_key(key, nonce).expose(), &ZERO_NONCE, &history_ad(thing, id), boxed)?);
-    let (secrets, rest) = pt.as_chunks::<32>();
-    if secrets.len() != count || !rest.is_empty() {
+    let (halves, left) = pt.as_chunks::<32>();
+    let (pairs, odd) = halves.as_chunks::<2>();
+    if pairs.len() != count || !left.is_empty() || !odd.is_empty() {
         return Err(Error::Malformed("history length"));
     }
-    Ok(secrets.iter().map(|s| Secret32::from_bytes(*s)).collect())
+    Ok(pairs.iter().map(|[rest, s]| (*rest, Secret32::from_bytes(*s))).collect())
 }
 
 #[cfg(test)]
@@ -192,10 +198,11 @@ mod tests {
     #[test]
     fn history_entries() {
         let mut rng = SeededRng::from_u64(0);
-        let (n1, b1) = seal_history(&THING, &KEY, &sec(1), &[&sec(2), &sec(3)], &mut rng).unwrap();
-        let (n2, b2) = seal_history(&THING, &KEY, &sec(1), &[&sec(2), &sec(3)], &mut rng).unwrap();
+        let carried = [([4; 32], sec(2)), ([5; 32], sec(3))];
+        let (n1, b1) = seal_history(&THING, &KEY, &sec(1), &carried, &mut rng).unwrap();
+        let (n2, b2) = seal_history(&THING, &KEY, &sec(1), &carried, &mut rng).unwrap();
         assert!(n1 != n2 && b1 != b2);
-        assert_eq!(open_history(&THING, &KEY, &sec(1), &n1, 2, &b1), Ok(vec![sec(2), sec(3)]));
+        assert_eq!(open_history(&THING, &KEY, &sec(1), &n1, 2, &b1), Ok(carried.to_vec()));
         assert_eq!(open_history(&THING, &KEY, &sec(1), &n2, 2, &b1), Err(Error::Decrypt));
         assert_eq!(open_history(&THING, &KeyId([8; 32]), &sec(1), &n1, 2, &b1), Err(Error::Decrypt));
         assert_eq!(open_history(&THING, &KEY, &sec(1), &n1, 3, &b1), Err(Error::Malformed("history length")));

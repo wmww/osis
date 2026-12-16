@@ -1,0 +1,228 @@
+//! Each judgement and each refusal alone.
+
+use super::{commit, key, person, thing, tid};
+use crate::{Error, Me, Readers, Record, Roster, Seal, Sealing, ThingKeys, Why, World, due, key_id, missing, needs_write, plan, seal_at, unspent, well_formed};
+use osis_base::{Actor, KeyId, Tid};
+use osis_schema::core_types::{BoxKey, HistoryBox, KemKey, KeyRecord, Keys, Secrets};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
+    ks.iter().map(|k| key(*k)).collect()
+}
+
+/// Thing `x` gets key `k`: what it supersedes, its floor and its boxes; its commit is `k`'s.
+fn keyed(w: &mut World, x: u8, k: u8, floor: u64, supersedes: &[u8], boxes: &[(Actor, &[u8])]) {
+    let t = w.entry(tid(x)).or_default();
+    let n = 1 + supersedes.iter().filter_map(|s| t.records.get(&key(*s))).map(|r| r.n).max().unwrap_or(0);
+    t.records.insert(key(k), Record { n, floor, supersedes: ids(supersedes), kem: KemKey::X25519MlKem768(Vec::new()), commit: commit(k) });
+    t.boxes.insert(key(k), boxes.iter().map(|(a, to)| (*a, ids(to))).collect());
+}
+
+const ME: u8 = 50;
+
+/// Thing 1 read by this node's key actor and by thing 2, of keys 10 and 20.
+fn plain() -> World {
+    let mut w = World::new();
+    keyed(&mut w, 2, 20, 0, &[], &[(person(7), &[])]);
+    keyed(&mut w, 1, 10, 0, &[], &[(person(ME), &[]), (thing(2), &[20])]);
+    w
+}
+
+// spec/keys.md §4 Due: a rotation is due exactly where adding boxes cannot bring a current key to what
+// the roster asks; a box that can be added is, and none is due for it
+#[test]
+fn what_makes_a_rotation_due() {
+    type Change = fn(&mut World, &mut Readers, &mut Vec<(Actor, osis_base::CommitId)>, &mut BTreeSet<KeyId>);
+    let table: &[(&str, Change, Option<Why>, usize)] = &[
+        ("as asked", |_, _, _, _| (), None, 0),
+        ("a reader without a box", |_, r, _, _| drop(r.insert(person(8), 0)), None, 1),
+        ("a box to one who does not read", |_, r, _, _| drop(r.remove(&thing(2))), Some(Why::NotAsked(thing(2))), 0),
+        ("an actor's key superseded", |w, _, _, _| keyed(w, 2, 21, 0, &[20], &[]), Some(Why::NotAsked(thing(2))), 0),
+        ("an actor's key no longer valid", |w, _, _, _| { w.get_mut(&tid(2)).unwrap().records.clear(); keyed(w, 2, 22, 0, &[], &[]) }, Some(Why::NotAsked(thing(2))), 0),
+        ("an actor with a second current key", |w, _, _, _| keyed(w, 2, 21, 0, &[], &[]), None, 0),
+        ("an end its writer did not hold, with no box to show it", |_, _, e, _| e.push((person(9), commit(98))), Some(Why::Unknowing(person(9), commit(98))), 0),
+        ("an end its writer held", |_, _, e, _| e.push((person(9), commit(1))), None, 0),
+        ("a reader whose floor is above the key's", |_, r, _, _| drop(r.insert(person(8), 1)), Some(Why::Floor(person(8))), 0),
+        ("a key this writer does not open", |_, _, _, o| o.clear(), Some(Why::Locked), 0),
+        ("a junk key beside the good one", |w, _, _, _| keyed(w, 1, 11, 0, &[], &[]), Some(Why::Locked), 0),
+        ("no current key", |w, _, _, _| drop(w.remove(&tid(1))), Some(Why::NoKey), 0),
+    ];
+    for (name, change, why, owed) in table {
+        let (mut w, mut readers, mut ended, mut open) = (plain(), Readers::from([(person(ME), 0), (thing(2), 0)]), Vec::new(), ids(&[10]));
+        change(&mut w, &mut readers, &mut ended, &mut open);
+        let roster = Roster { thing: &tid(1), readers: &readers, ended: &ended, reaches: &|_, c| *c == commit(1) };
+        let me = Me { through: &BTreeSet::from([person(ME)]), opens: &|k| open.contains(k) };
+        assert_eq!(due(&w, &roster, Some(me)), *why, "{name}");
+        assert_eq!(missing(&w, &roster, |k| open.contains(k)).len(), *owed, "{name}");
+        // what is owed, once added, is asked for no more
+        for Seal { key, actor, to } in missing(&w, &roster, |k| open.contains(k)) {
+            w.get_mut(&tid(1)).unwrap().boxes.entry(key).or_default().insert((actor, to));
+        }
+        assert!(missing(&w, &roster, |k| open.contains(k)).is_empty(), "{name}");
+    }
+}
+
+// spec/keys.md §4 Due, §6 Left out: a writer whose actor is left out waits to be boxed; once the actor's
+// keys lead back no more, a key it does not open is due for it
+#[test]
+fn a_left_out_writer_waits() {
+    let mut w = World::new();
+    keyed(&mut w, 1, 10, 0, &[], &[(thing(2), &[20])]);
+    keyed(&mut w, 2, 20, 0, &[], &[(thing(1), &[10])]);
+    keyed(&mut w, 1, 11, 0, &[10], &[(person(9), &[])]);
+    let readers = Readers::from([(thing(2), 0), (person(9), 0)]);
+    let judge = |w: &World| {
+        let roster = Roster { thing: &tid(1), readers: &readers, ended: &[], reaches: &|_, _| true };
+        due(w, &roster, Some(Me { through: &BTreeSet::from([thing(2)]), opens: &|_| false }))
+    };
+    assert_eq!(seal_at(&w, &tid(1), &key(11), &thing(2), 0), Some(Sealing::LeftOut));
+    assert_eq!(judge(&w), None);
+    keyed(&mut w, 2, 21, 0, &[20], &[(thing(1), &[11])]);
+    assert_eq!(seal_at(&w, &tid(1), &key(11), &thing(2), 0), Some(Sealing::To(ids(&[21]))), "it leads back to a current key alone");
+    assert_eq!(judge(&w), Some(Why::Locked));
+}
+
+// spec/keys.md §1 `supersedes`: a key of an actor two rotations back is known to be old from the newest
+// record alone, the one between never held
+#[test]
+fn the_newest_record_tells_every_older_key() {
+    let mut w = plain();
+    w.get_mut(&tid(2)).unwrap().records.clear();
+    w.get_mut(&tid(2)).unwrap().records.insert(key(20), plain()[&tid(2)].records[&key(20)].clone());
+    let named = |w: &mut World, all: &[u8]| keyed(w, 2, 22, 0, all, &[]);
+    let readers = Readers::from([(person(ME), 0), (thing(2), 0)]);
+    let judge = |w: &World| due(w, &Roster { thing: &tid(1), readers: &readers, ended: &[], reaches: &|_, _| true }, None);
+    let mut short = w.clone();
+    named(&mut short, &[21]);
+    assert_eq!(judge(&short), None, "named by the last alone, the key boxed at looks current: what the rule prevents");
+    named(&mut w, &[20, 21]);
+    assert_eq!(judge(&w), Some(Why::NotAsked(thing(2))));
+    assert_eq!(plan(&w, &tid(2), &Readers::new(), false).supersedes, ids(&[20, 21, 22]));
+}
+
+// spec/keys.md §9: what is kept is the tips and what their boxes are sealed to
+#[test]
+fn spent_keys() {
+    let mut w = plain();
+    let carry = |w: &mut World, x: u8, k: u8, c: &[u8]| drop(w.get_mut(&tid(x)).unwrap().carries.insert(key(k), ids(c)));
+    keyed(&mut w, 1, 11, 0, &[10], &[]);
+    assert_eq!(unspent(&w)[&tid(1)], ids(&[10, 11]), "its secret is handed on by nothing yet");
+    carry(&mut w, 1, 11, &[10]);
+    assert_eq!(unspent(&w)[&tid(1)], ids(&[11]));
+    // a floor keeps the key before it, which hands on what is older
+    keyed(&mut w, 1, 12, 3, &[10, 11], &[]);
+    assert_eq!(unspent(&w)[&tid(1)], ids(&[11, 12]));
+    // with the floor gone, one key carries all again
+    keyed(&mut w, 1, 13, 0, &[10, 11, 12], &[(thing(2), &[20])]);
+    carry(&mut w, 1, 13, &[10, 11, 12]);
+    assert_eq!(unspent(&w)[&tid(1)], ids(&[13]));
+    // an actor's old key stays while a box names it
+    keyed(&mut w, 2, 21, 0, &[20], &[]);
+    carry(&mut w, 2, 21, &[20]);
+    assert_eq!(unspent(&w)[&tid(2)], ids(&[20, 21]));
+    keyed(&mut w, 1, 14, 0, &[10, 11, 12, 13], &[(thing(2), &[21])]);
+    carry(&mut w, 1, 14, &[10, 11, 12, 13]);
+    assert_eq!(unspent(&w)[&tid(2)], ids(&[21]));
+    assert_eq!(w[&tid(1)].newest(), Some(key(14)));
+}
+
+/// A part recording one key of thing 1, boxed to thing 2 and a key actor, carrying an older key.
+fn part() -> (Keys, Secrets, KeyId) {
+    let r = KeyRecord { suite: 1, n: 2, check: [3; 32], kem: KemKey::X25519MlKem768(vec![0; 1216]), supersedes: ids(&[5]), floor: 0, base: None };
+    let id = key_id(&tid(1), &r);
+    let to = BoxKey { key: id, actor: thing(2) };
+    let keys = Keys { records: BTreeMap::from([(id, r)]), sealed_to: BTreeMap::from([(to, ids(&[20]))]), carries: BTreeMap::from([(id, ids(&[5]))]) };
+    let boxed = osis_base::Value::Bytes(Vec::new());
+    let boxes = BTreeMap::from([(to, boxed.clone()), (BoxKey { key: id, actor: person(7) }, boxed)]);
+    let history = BTreeMap::from([(id, HistoryBox { nonce: [0; 16], roles: BTreeSet::new(), boxed: Vec::new() })]);
+    (keys, Secrets { boxes, history }, id)
+}
+
+/// The one record of `k` changed by `f` and filed under its own ID.
+fn refiled(k: &mut Keys, f: impl FnOnce(&mut KeyRecord)) {
+    let mut r = k.records.pop_first().unwrap().1;
+    f(&mut r);
+    k.records.insert(key_id(&tid(1), &r), r);
+}
+
+// spec/wire.md §7: what makes a part on keys bad input
+#[test]
+fn refused_parts() {
+    type Change = fn(&mut Keys, &mut Secrets);
+    let table: &[(&str, Change)] = &[
+        ("a record under another ID", |k, _| k.records.values_mut().for_each(|r| r.floor = 1)),
+        ("a record's n and floor", |k, _| refiled(k, |r| r.n = 0)),
+        ("a record's n and floor", |k, _| refiled(k, |r| r.floor = 3)),
+        ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.n) = (Some(key(1)), 1))),
+        ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.supersedes) = (Some(key(1)), BTreeSet::new()))),
+        ("what a box is sealed to", |k, _| k.sealed_to.values_mut().for_each(BTreeSet::clear)),
+        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: person(7) }, ids(&[20])))),
+        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: Actor::PUBLIC }, ids(&[20])))),
+        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: thing(1) }, ids(&[20])))),
+        ("boxes and what they are sealed to", |k, _| k.sealed_to.clear()),
+        ("boxes and what they are sealed to", |_, s| s.boxes.clear()),
+        ("history named and not held", |_, s| s.history.clear()),
+    ];
+    let (k, s, _) = part();
+    assert_eq!(well_formed(&tid(1), &k, Some(&s)), Ok(()));
+    assert_eq!(well_formed(&tid(1), &k, None), Ok(()), "a copy, without its secrets");
+    assert!(well_formed(&tid(2), &k, Some(&s)).is_err(), "another thing's record");
+    for (i, (what, change)) in table.iter().enumerate() {
+        let (mut k, mut s, _) = part();
+        change(&mut k, &mut s);
+        assert_eq!(well_formed(&tid(1), &k, Some(&s)), Err(Error::Malformed(what)), "row {i}");
+    }
+    let (mut k, s, _) = part();
+    refiled(&mut k, |r| r.suite = 2);
+    assert_eq!(well_formed(&tid(1), &k, Some(&s)), Err(Error::Suite(2)));
+}
+
+// spec/keys.md §1 Who adds: a part needs only read where all it adds is for actors its commit grants read
+#[test]
+fn what_needs_write() {
+    const ADMIN: Tid = Tid::from_bytes([2; 15]);
+    let granted = BTreeSet::from([person(7)]);
+    let one = |k: KeyId, a: Actor| {
+        let at = BoxKey { key: k, actor: a };
+        let sealed_to = a.thing().map(|_| (at, ids(&[20]))).into_iter().collect();
+        (Keys { sealed_to, ..Keys::default() }, Secrets { boxes: BTreeMap::from([(at, osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() })
+    };
+    let needs = |(k, s): &(Keys, Secrets), g: &BTreeSet<Actor>| needs_write(k, s, g, Some(ADMIN));
+    let grantee = one(key(1), person(7));
+    assert!(!needs(&grantee, &granted), "the grantee's box");
+    assert!(needs(&grantee, &BTreeSet::new()), "a re-seal");
+    assert!(needs(&one(key(1), person(8)), &granted), "another's box");
+    assert!(needs(&one(key(1), thing(2)), &granted), "the mint admin's, at no derived key");
+    let (keys, secrets, _) = part();
+    assert!(needs(&(keys, secrets), &granted), "a rotation");
+    // recording a derived key with the mint admin's box and history
+    let (mut keys, mut secrets, id) = part();
+    refiled(&mut keys, |r| (r.base, r.n, r.supersedes) = (Some(key(20)), 1, BTreeSet::new()));
+    let frozen = *keys.records.keys().next().unwrap();
+    let moved = |k: &mut BoxKey| k.key = frozen;
+    keys.sealed_to = keys.sealed_to.into_iter().map(|(mut k, v)| { moved(&mut k); (k, v) }).collect();
+    secrets.boxes = secrets.boxes.into_iter().map(|(mut k, v)| { moved(&mut k); (k, v) }).collect();
+    let (c, h) = (keys.carries.remove(&id).unwrap(), secrets.history.remove(&id).unwrap());
+    (keys.carries, secrets.history) = (BTreeMap::from([(frozen, c.clone())]), BTreeMap::from([(frozen, h)]));
+    assert!(!needs_write(&keys, &secrets, &granted, Some(ADMIN)));
+    assert!(needs_write(&keys, &secrets, &granted, Some(tid(3))), "a box to a thing that is no mint admin");
+    keys.carries.insert(key(1), c);
+    assert!(needs_write(&keys, &secrets, &granted, Some(ADMIN)), "history at another key");
+}
+
+// the records a world is read from: parts in any order give one world, an actor's boxes read from either half
+#[test]
+fn parts_only_add() {
+    let (k, s, id) = part();
+    let (mut a, mut b) = (ThingKeys::default(), ThingKeys::default());
+    let reseal = Secrets { boxes: BTreeMap::from([(BoxKey { key: id, actor: Actor::PUBLIC }, osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() };
+    a.add(commit(1), &k, Some(&s));
+    a.add(commit(2), &Keys::default(), Some(&reseal));
+    b.add(commit(2), &Keys::default(), Some(&reseal));
+    b.add(commit(1), &k, Some(&s));
+    assert_eq!(a, b);
+    assert_eq!(a.boxes[&id].iter().map(|x| x.0).collect::<BTreeSet<_>>(), BTreeSet::from([thing(2), person(7), Actor::PUBLIC]));
+    let mut copy = ThingKeys::default();
+    copy.add(commit(1), &k, None);
+    assert_eq!(copy.boxes[&id], BTreeSet::from([(thing(2), ids(&[20]))]), "a copy shows what leads back");
+}
