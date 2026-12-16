@@ -485,6 +485,23 @@ fn candidates_dial_by_priority() {
     assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
+// spec/sync-opens.md §1 Where to dial: one dial list giving a key at two addresses has both dialed in turn, so a
+// writer naming another's key hides it from nobody.
+#[test]
+fn an_entry_hides_no_other_of_its_key() {
+    let (mut d, mut t) = (Dials::default(), Table::default());
+    let honest = addr(1);
+    let bogus = Address { url: "peer://10.0.0.0:1".into(), ..honest.clone() };
+    t.set(SID, vec![bogus.clone(), honest.clone()]);
+    d.settle_peers(&mut t, T0);
+    let mut at = || {
+        let (c, a) = d.dial(T0, MAX_PEERS).pop().expect("due");
+        d.ended(c, None, T0);
+        a
+    };
+    assert_eq!(std::collections::BTreeSet::from([at(), at()]), [bogus, honest].into());
+}
+
 // spec/sync-opens.md §1 (where to dial: addresses are priorities): a waiting candidate's best
 // reason withdrawn, it waits at the priority of the reasons left.
 #[test]

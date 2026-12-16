@@ -87,7 +87,8 @@ pub enum State {
 
 #[derive(Clone, Debug)]
 struct Cand {
-    why: BTreeMap<Why, Address>,
+    /// Each reason with each address it gives: a dial list is written by many, so one entry hides no other.
+    why: BTreeSet<(Why, Address)>,
     /// Its distinct addresses, each with the count of reasons giving it.
     addrs: BTreeMap<Address, usize>,
     state: State,
@@ -112,7 +113,7 @@ enum Wait {
 
 impl Cand {
     fn rank(&self) -> u8 {
-        self.why.keys().next().map_or(u8::MAX, Why::rank)
+        self.why.first().map_or(u8::MAX, |x| x.0.rank())
     }
 
     fn place(&self) -> Place {
@@ -123,37 +124,39 @@ impl Cand {
     /// next of its other addresses (at once, `end`), so an address that does not answer (a stale dial
     /// list) never hides one that does (a configured address). O(distinct addresses).
     fn address(&self) -> Option<&Address> {
-        let first = self.why.values().next()?;
+        let first = &self.why.first()?.1;
         match self.failed % self.addrs.len() {
             0 => Some(first),
             turn => self.addrs.keys().filter(|a| *a != first).nth(turn - 1),
         }
     }
 
-    /// `why` gives `to`; the address it gave before, if any.
-    fn insert(&mut self, why: Why, to: Address) -> Option<Address> {
-        *self.addrs.entry(to.clone()).or_default() += 1;
-        let old = self.why.insert(why, to);
-        if let Some(a) = &old {
-            self.unlist(a);
+    /// `why` gives `to`; whether it did not before.
+    fn insert(&mut self, why: Why, to: Address) -> bool {
+        let new = self.why.insert((why, to.clone()));
+        if new {
+            *self.addrs.entry(to).or_default() += 1;
         }
-        old
+        new
     }
 
-    /// `why` gives nothing; whether it gave an address.
-    fn remove(&mut self, why: &Why) -> bool {
-        let Some(a) = self.why.remove(why) else { return false };
-        self.unlist(&a);
-        true
-    }
-
-    fn unlist(&mut self, a: &Address) {
+    /// `why` gives `a` no more; whether it did.
+    fn remove(&mut self, why: Why, a: &Address) -> bool {
+        if !self.why.remove(&(why, a.clone())) {
+            return false;
+        }
         if let Some(n) = self.addrs.get_mut(a) {
             *n -= 1;
             if *n == 0 {
                 self.addrs.remove(a);
             }
         }
+        true
+    }
+
+    /// The addresses `why` gives.
+    fn given(&self, why: Why) -> Vec<Address> {
+        self.why.iter().filter(|x| x.0 == why).map(|x| x.1.clone()).collect()
     }
 }
 
@@ -286,8 +289,8 @@ impl Dials {
         self.own = key;
         self.policy = policy.clone();
         if let Some(k) = key {
-            for w in self.cands.get(&k).map(|c| c.why.keys().copied().collect::<Vec<_>>()).unwrap_or_default() {
-                self.withdraw(&w, &k);
+            for (w, a) in self.cands.get(&k).map(|c| c.why.clone()).unwrap_or_default() {
+                self.withdraw(w, &a);
             }
         }
     }
@@ -298,18 +301,25 @@ impl Dials {
             return;
         }
         let key = to.key;
-        let c = self.cands.entry(key).or_insert_with(|| Cand { why: BTreeMap::new(), addrs: BTreeMap::new(), state: State::Idle, last: None, quiet: false, failed: 0, wait: None });
+        let c = self.cands.entry(key).or_insert_with(|| Cand { why: BTreeSet::new(), addrs: BTreeMap::new(), state: State::Idle, last: None, quiet: false, failed: 0, wait: None });
         let before = c.address().cloned();
-        if c.insert(why, to).is_some() && c.address().cloned() == before {
+        // a node is found at one address, the last
+        let found = if why == Why::Discovered { c.given(why) } else { Vec::new() };
+        for a in found.iter().filter(|a| **a != to) {
+            c.remove(why, a);
+        }
+        if !c.insert(why, to) {
             return;
         }
         let changed = c.address().cloned() != before;
-        if why == Why::Discovered {
+        if why == Why::Discovered && found.is_empty() {
             self.discovered.push_back(key);
             if self.discovered.len() > DISCOVERED_KEEP
                 && let Some(old) = self.discovered.pop_front()
             {
-                self.withdraw(&Why::Discovered, &old);
+                for a in self.cands.get(&old).map(|c| c.given(why)).unwrap_or_default() {
+                    self.withdraw(why, &a);
+                }
             }
         }
         if changed && let Some(c) = self.cands.get_mut(&key) {
@@ -321,17 +331,16 @@ impl Dials {
         self.schedule(key, now);
     }
 
-    /// `key` is no longer a candidate for `why`; one with no reason left is forgotten once idle.
-    pub fn withdraw(&mut self, why: &Why, key: &[u8; 32]) {
+    /// `a` is no longer given by `why`; a candidate with no reason left is forgotten once idle.
+    pub fn withdraw(&mut self, why: Why, a: &Address) {
+        if self.cands.get_mut(&a.key).is_some_and(|c| c.remove(why, a)) {
+            self.withdrawn(&a.key);
+        }
+    }
+
+    /// A reason of `key` went.
+    fn withdrawn(&mut self, key: &[u8; 32]) {
         let Some(c) = self.cands.get_mut(key) else { return };
-        if !c.remove(why) {
-            return;
-        }
-        if *why == Why::Discovered
-            && let Some(i) = self.discovered.iter().position(|k| k == key)
-        {
-            self.discovered.remove(i);
-        }
         self.work.touched += 1;
         if c.why.is_empty() && c.state == State::Idle {
             self.unwait(key);
@@ -372,15 +381,15 @@ impl Dials {
         }
     }
 
-    /// The addresses for `why` moved from `old` to `new`: a key no longer among them is withdrawn,
-    /// each of `new` offered.
+    /// The addresses for `why` moved from `old` to `new`.
     fn readdress(&mut self, why: Why, old: &[Address], new: &[Address], now: Mono) {
-        for a in old.iter().filter(|a| !new.iter().any(|b| b.key == a.key)) {
-            self.withdraw(&why, &a.key);
+        let (old, new): (BTreeSet<&Address>, BTreeSet<&Address>) = (old.iter().collect(), new.iter().collect());
+        // what went goes first, so that an address in its place counts as a new one
+        let gone: Vec<&Address> = old.difference(&new).copied().filter(|a| self.cands.get_mut(&a.key).is_some_and(|c| c.remove(why, a))).collect();
+        for a in &new {
+            self.offer(why, (*a).clone(), now);
         }
-        for a in new {
-            self.offer(why, a.clone(), now);
-        }
+        gone.iter().for_each(|a| self.withdrawn(&a.key));
     }
 
     /// A change this node knows of that could make a peer share something: every quiet
@@ -586,7 +595,9 @@ impl Dials {
     /// Tests only: why `key` is a candidate.
     #[doc(hidden)]
     pub fn why(&self, key: &[u8; 32]) -> Vec<Why> {
-        self.cands.get(key).map(|c| c.why.keys().copied().collect()).unwrap_or_default()
+        let mut out: Vec<Why> = self.cands.get(key).into_iter().flat_map(|c| c.why.iter().map(|x| x.0)).collect();
+        out.dedup();
+        out
     }
 
     /// Tests only: candidates kept, and the work counted so far.

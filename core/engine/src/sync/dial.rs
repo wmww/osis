@@ -10,7 +10,7 @@ use crate::Mutation;
 use osis_base::{Address, Tid, Value, Weak, memo, peer_url};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_schema::core_types as ct;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// `Engine::refresh_dial`'s owed writes: this node's last published entry and the named things
@@ -26,15 +26,12 @@ impl Engine {
     /// See `Engine::dial_peers`.
     pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
         let Some(holding) = self.sync_held(s)? else { return Ok(Arc::default()) };
-        let mut out: BTreeMap<[u8; 32], (Tid, Address)> = BTreeMap::new();
-        if holding == Holding::Read {
-            for (n, d) in self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default() {
-                if let Some(x) = address(&d.key, &d.urls) {
-                    out.entry(x.key).or_insert((n.0, x));
-                }
-            }
+        if holding != Holding::Read {
+            return Ok(Arc::default());
         }
-        Ok(Arc::new(out.into_values().collect()))
+        // every entry, though two name one key: whoever writes the list may name another node's
+        let list = self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default();
+        Ok(Arc::new(list.into_iter().filter_map(|(n, d)| Some((n.0, address(&d.key, &d.urls)?))).collect()))
     }
 
     /// Publishes where this node is dialed (spec/sync-transport.md §3, §5 Key change;
