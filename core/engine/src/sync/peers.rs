@@ -175,6 +175,18 @@ impl State {
         signed.chain(p.keyed.keys().map(|t| Actor::Thing(*t))).chain([Actor::PUBLIC])
     }
 
+    /// The last write that ended the grant on `t` of an actor `of`, or, where `role` is still left of what they
+    /// gave, that took one of them below read. None where `role` is read or above.
+    fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> Option<CommitId> {
+        let on = self.timelines().on(t)?;
+        let at = match role {
+            Some(r) if r >= Role::Read => None,
+            Some(_) => on.actors_below_read().into_iter().filter(|(a, _)| of(a)).map(|x| x.1).max(),
+            None => on.actors_gone(crate::flows::ts_at(self.time.now())).into_iter().filter(|(a, _)| of(a)).filter_map(|x| x.1.1).max(),
+        };
+        at.map(|p| p.commit)
+    }
+
     /// The least role of the grants the path `by` states to `t` rests on, in reading `r`; none where one gives
     /// nothing.
     fn path_role(&self, r: &Reading<'_>, by: &Along, t: &Tid) -> Option<Role> {
@@ -297,29 +309,21 @@ impl Engine {
         self.judged(|st| st.peer_role_now(t, p))
     }
 
-    /// The write by which the role `p` gave on `t` ended, where one did and no role stands
-    /// (spec/sync-opens.md §6 Telling).
+    /// The write by which the role `p` gave on `t` ended, or fell below read, where one did and no role, or none of
+    /// read, stands (spec/sync-opens.md §6 Telling).
     pub fn role_ended(&self, t: &Tid, p: &Proven) -> Option<CommitId> {
-        if self.peer_role(t, p).is_some() {
-            return None;
-        }
+        let role = self.peer_role(t, p);
         self.judged(|st| {
-            let gone = st.timelines().on(t)?.actors_gone(crate::flows::ts_at(st.time.now()));
             let counted: BTreeSet<Actor> = State::peer_actors(p).chain(st.peer_actors_now(p).into_keys()).collect();
-            counted.into_iter().filter_map(|a| gone.get(&a)?.1).max().map(|e| e.commit)
+            st.ended_by(t, role, |a| counted.contains(a))
         })
     }
 
-    /// The write by which this node's own role on `t` ended, where none stands (spec/sync-opens.md §6 Passing it
-    /// on).
+    /// The write by which this node's own role on `t` ended or fell below read, where none of read stands
+    /// (spec/sync-opens.md §6 Passing it on).
     pub fn own_role_ended(&self, t: &Tid) -> Option<CommitId> {
         self.judged(|st| {
-            if st.role_here(t).is_some() {
-                return None;
-            }
-            let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
-            let gone = st.timelines().on(t)?.actors_gone(crate::flows::ts_at(st.time.now()));
-            gone.into_iter().filter(|(a, _)| mine(a)).filter_map(|(_, (_, at, _))| at).max().map(|e| e.commit)
+            st.ended_by(t, st.role_here(t), |a| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some()))
         })
     }
 

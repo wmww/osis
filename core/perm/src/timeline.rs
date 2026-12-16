@@ -776,6 +776,22 @@ impl<S: Store> Timeline<S> {
         out
     }
 
+    /// The actors whose grant on `thing` gave read and now gives less or nothing by a write, each with the point
+    /// of its last write.
+    pub fn fell_below_read(&self, thing: &Tid) -> BTreeMap<Actor, Point> {
+        let mut read: BTreeSet<Actor> = self.records.actor(thing).into_iter().collect();
+        let mut out = BTreeMap::new();
+        for (k, h, v) in self.writes_on(thing) {
+            if v.is_some_and(|e| e.role >= Role::Read && !e.says_retain()) {
+                read.insert(h);
+                out.remove(&h);
+            } else if read.contains(&h) {
+                out.insert(h, point_of(k));
+            }
+        }
+        out
+    }
+
     // ---- roles ----
 
     /// The highest role at which a path from `actor` gives may-grant on `thing` (spec/permissions.md §2.3 Path's may-grant).

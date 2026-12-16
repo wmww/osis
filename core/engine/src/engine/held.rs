@@ -876,6 +876,10 @@ impl<'a> On<'a> {
     pub fn actors_gone(&self, ts: osis_base::Ts) -> BTreeMap<Actor, (bool, Option<osis_perm::Point>, Role)> {
         self.tl.ended(&self.thing, ts)
     }
+    /// The actors whose grant on it fell below read by a write (`Timeline::fell_below_read`).
+    pub fn actors_below_read(&self) -> BTreeMap<Actor, osis_perm::Point> {
+        self.tl.fell_below_read(&self.thing)
+    }
     /// The actors whose grant on it is lowered at `ts` (`Timeline::lowered`).
     pub fn actors_lowered(&self, ts: osis_base::Ts) -> BTreeSet<Actor> {
         self.tl.lowered(&self.thing, ts)

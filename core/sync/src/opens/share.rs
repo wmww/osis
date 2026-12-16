@@ -633,7 +633,7 @@ impl Opens {
             None => {
                 self.set_member(rid, s, None, false, moved);
                 let role = self.actors_of(rid).and_then(|a| role_of(self.set.naming.get(&Unit::thing(t))?, a));
-                if role.is_none()
+                if role < Some(osis_base::Role::Read)
                     && let Some(c) = self.conns.get_mut(&conn)
                 {
                     c.show.ended(t);

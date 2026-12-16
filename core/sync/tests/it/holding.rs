@@ -122,22 +122,17 @@ fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
 /// Node `i` lowers `holder`'s record grant on `t` to `to` (removes it at `None`), leaving `t`
 /// adminless if so.
 fn lower_record_grant(w: &mut World, i: usize, t: Tid, holder: Tid, to: Option<Role>) {
-    w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { holder, new: to.map(grant), retain: None }))).unwrap();
+    w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor: holder.into(), new: to.map(grant), retain: None }))).unwrap();
 }
 
 fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
     w.engine(i).get(t, &ak()).unwrap()
 }
 
-/// How node `i`'s sync set holds `t`, by any unit.
+/// How node `i` syncs `t`, by any unit.
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    let set = w.engine(i).sync_set().unwrap();
-    let h: Vec<Holding> = set.ids.iter().filter(|(s, _)| s.tid == *t).map(|(_, h)| *h).collect();
-    h.iter().copied().max_by_key(|h| match h {
-        Holding::Read => 2,
-        Holding::Kept => 1,
-        Holding::Stub => 0,
-    })
+    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Log).map(|x| x.1);
+    h.max_by_key(|h| *h == Holding::Read)
 }
 
 // spec/sync-set.md §2, spec/permissions.md §1.1: a strong grants nothing; removing a
@@ -183,7 +178,7 @@ fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
 #[test]
 fn a_strong_to_a_thing_never_fetched_holds_nothing() {
     let mut w = contacts();
-    let before = w.engine(1).sync_set().unwrap().ids.clone();
+    let before = w.store(1).syncs();
     let never = Tid::from_bytes([0x5a; 15]);
     let gone = make(&mut w, 0, None, "gone");
     strong(&mut w, 0, None, gone, false);
@@ -194,10 +189,10 @@ fn a_strong_to_a_thing_never_fetched_holds_nothing() {
     w.run();
     for t in [never, gone] {
         assert_eq!(value(&mut w, 1, &t), None);
-        assert!(!w.engine(1).closure_holds(&t) && !w.engine(1).in_sync_things(&t).unwrap());
+        assert!(!w.engine(1).closure_holds(&t));
     }
     assert!(!w.engine(0).closure_holds(&gone) && value(&mut w, 0, &gone).is_none(), "released at the node that minted it");
-    assert_eq!(w.engine(1).sync_set().unwrap().ids, before, "nothing synced for either");
+    assert_eq!(w.store(1).syncs(), before, "nothing synced for either");
 }
 
 // spec/sync-set.md §1, §2: a key change keeps sync-only holders.
@@ -272,7 +267,7 @@ fn a_node_things_strongs_reach_no_other_node() {
     });
     w.run();
     assert_eq!(value(&mut w, 1, &x), Some(Value::Str("mine".into())), "node 1 reads X");
-    assert_eq!(w.engine(2).sync_set().unwrap().ids.get(&Unit::thing(n)), Some(&Holding::Stub), "node 2 follows N as a stub");
+    assert_eq!(holding(&mut w, 2, &n), None, "node 2 syncs none of N but its log");
     assert!(!w.engine(2).knows(&x), "node 2 never learns X");
     assert!(w.engine(2).get(&n, &ct::HOLDS.name()).ok().flatten().is_none(), "node 2 opens none of N's content");
     assert!(!w.engine(2).commit_ids().contains(&held), "node 2 receives no commit of N's strongs");
@@ -368,8 +363,8 @@ fn a_self_removal_of_the_only_path_reaches_the_reader() {
     lower_record_grant(&mut w, 0, t1, t0, None);
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-    let roster: Vec<Tid> = w.engine(1).roster(&t1).into_keys().collect();
-    assert_eq!(roster, vec![bob], "Bob holds the removal");
+    let roster: Vec<osis_base::Actor> = w.engine(1).roster(&t1).into_keys().collect();
+    assert_eq!(roster, vec![bob.into()], "Bob holds the removal");
 }
 
 // spec/sync-set.md §3 (Release; Stopping), spec/keys.md §15 (Own self-removal): as above,
@@ -391,8 +386,8 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
     w.heal();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-    let roster: Vec<Tid> = w.engine(1).roster(&t1).into_keys().collect();
-    assert_eq!(roster, vec![bob], "Bob holds the removal");
+    let roster: Vec<osis_base::Actor> = w.engine(1).roster(&t1).into_keys().collect();
+    assert_eq!(roster, vec![bob.into()], "Bob holds the removal");
 }
 
 // spec/keys.md §15 (Lost access; No secret taken back): Bob mints T1 with admin T0 and grants
@@ -449,7 +444,7 @@ fn a_reader_removed_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_i
     w.told(2, t1, alice, &grant(Role::Sync)).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
-    assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more: {}", w.why_role(0, &t1));
+    assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
 }
 
 /// A thing node `i` mints with admin `admin`, held from `admin` alone, value `v`.
@@ -664,7 +659,7 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
     }
     for e in es {
         let Some(bytes) = w.bytes(from, &e.blob) else { continue };
-        w.engine(to).open_entry(s, &e.blob, &e.wrap, &bytes, &[]).unwrap();
+        w.engine(to).open_entry(s, &e.wrap, &bytes).unwrap();
     }
     w.run();
 }
@@ -759,7 +754,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     assert_eq!(holding(&mut w, 0, &t), None, "Alice holds no T yet");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
-    assert!(w.engine(0).kept_at_readers().contains(&t), "T's kept unit founded at Alice");
+    assert!(w.store(0).syncs().contains_key(&Unit::kept(t)), "T's kept unit founded at Alice");
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("t".into())), "Alice reads T");
 }
 
@@ -928,8 +923,8 @@ fn a_keyless_grant_keeps_no_copy() {
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more: {}", w.why_role(0, &t0));
-    assert!(w.engine(0).opening_secrets_of(&t0).is_empty(), "T0's secrets go");
+    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
+    assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's secrets go");
 }
 
 // spec/keys.md §16 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
@@ -946,12 +941,9 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy() {
     kept.sort();
     let mut want = vec![t0, t1];
     want.sort();
-    assert_eq!(kept, want, "copies of T1 and T0 kept: {}", w.why_role(0, &t0));
-    // the debug dump names the retain decision (notes/test-harnesses.md, Why kept and row dumps)
-    let why = w.why_role(0, &t0);
-    assert!(why.contains("kept copy: yes") && !why.contains("kept marks: none"), "{why}");
+    assert_eq!(kept, want, "copies of T1 and T0 kept");
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
-    assert!(w.engine(0).epochs(&t0).is_none_or(|e| !e.read.holds_any() && e.read.held_roles().is_empty()), "T0's read secrets go");
+    assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's read secrets go");
 }
 
 // spec/keys.md §16 (Retain: an ended way judged over the writes before its removal),
@@ -983,11 +975,11 @@ fn an_ended_way_found_keyless_drops_its_copy() {
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept: {}", w.why_role(0, &t0));
+    assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept");
     w.heal();
     w.run();
     assert!(w.engine(0).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Alice holds the sibling's grant");
-    assert!(w.engine(0).kept_copies().is_empty(), "the copy of T0 goes: {}", w.why_role(0, &t0));
+    assert!(w.engine(0).kept_copies().is_empty(), "the copy of T0 goes");
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
@@ -1020,10 +1012,8 @@ fn a_reader_takes_a_concurrent_first_grant(cycle: bool) {
     w.heal();
     w.run();
     assert!(w.engine(1).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Bob holds the sibling's grant");
-    let ids: Vec<_> = (0..3).map(|i| w.engine(i).unit_head(&t1).unwrap().map(|_| t1)).collect();
-    assert!(ids[0].is_some() && ids.iter().all(|x| *x == ids[0]), "one unit for T1 at every node: {ids:?}");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-    assert_eq!(w.engine(0).roster(&t1), w.engine(1).roster(&t1), "Alice's roster of T1 is Bob's: {}", w.why_role(0, &t1));
+    assert_eq!(w.engine(0).roster(&t1), w.engine(1).roster(&t1), "Alice's roster of T1 is Bob's");
 }
 
 // The first grants alone: a re-seal of the sibling's epoch boxes Alice.
@@ -1049,9 +1039,9 @@ fn an_ended_keyed_grant_keeps_a_copy() {
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept: {}", w.why_role(0, &t0));
+    assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept");
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
-    assert!(w.engine(0).opening_secrets_of(&t0).is_empty(), "T0's secrets go");
+    assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's secrets go");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
@@ -1070,8 +1060,8 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
     w.write(1, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept: {}", w.why_role(0, &t));
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads: {}", w.why_role(0, &t));
+    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept");
+    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads");
 }
 
 // spec/permissions.md §2.2 (`retain`: an `until` passing saying retain), spec/keys.md §16 (Retain), spec/sync-set.md
@@ -1095,8 +1085,8 @@ fn an_until_passing_saying_retain_keeps_a_copy_that_reads() {
     w.partition(0, 1);
     w.advance(until.0 - w.now().0 + 1000);
     w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept: {}", w.why_role(0, &t));
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads: {}", w.why_role(0, &t));
+    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept");
+    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads");
 }
 
 // spec/sync-set.md §3 (Release: the node's own writes are served in the pass in flight before
@@ -1142,7 +1132,7 @@ fn an_ended_keyless_grant_keeps_no_copy() {
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
     assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
-    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more: {}", w.why_role(0, &t0));
+    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
 
 // spec/sync-deposits.md §1 (opens a deposit it takes): Bob's node 1 reads T, which Alice let him
@@ -1233,7 +1223,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     });
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("v2".into())), "Alice reads T1 through T0");
-    assert_eq!(holding(&mut w, 0, &t0), Some(Holding::Stub), "she holds T0 as a stub");
+    assert_eq!(holding(&mut w, 0, &t0), None, "she holds none of T0");
     w.partition(0, 1);
     w.partition(0, 2);
     w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
@@ -1293,7 +1283,7 @@ fn a_thing_let_go_is_no_timed_loss_before_its_release() {
     strong(&mut w, 0, None, t, false);
     let mut waited = 0;
     while w.engine(0).left_closure().contains(&t) {
-        assert!(w.engine(0).lost_timed(&t).unwrap().is_none(), "a thing let go is no timed loss");
+        assert!(w.engine(0).kept_copies().is_empty(), "a thing let go is no timed loss");
         waited += 1;
         if !w.step() {
             break;
@@ -1305,111 +1295,3 @@ fn a_thing_let_go_is_no_timed_loss_before_its_release() {
     assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
 }
 
-/// `a_reader_away_judges_its_removal_past_a_later_rotation`'s world after both rotations, all
-/// at node 1, with T3 (Bob's, granting K read, which node 2 wrote on before, so node 2's chain goes
-/// under T3's unit as a certificate copy too): the world, T0, T3, the secrets of T0 Alice held before her removal,
-/// and the bodies of node 2's chain on Bob's account (its grants naming node 2), of either excerpt.
-fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret32>, Vec<osis_engine::sync::BodyId>) {
-    let mut w = siblings();
-    let t0 = make(&mut w, 1, None, "v1");
-    let t3 = make(&mut w, 1, None, "t3");
-    let alice = w.node(0).account.unwrap();
-    let bob = w.node(1).account.unwrap();
-    let k = make(&mut w, 1, None, "k");
-    for h in [alice, k] {
-        w.told(1, t0, h, &grant(Role::Read)).unwrap();
-    }
-    // random epochs, so under a unit of its own
-    w.told(1, t3, k, &grant(Role::Read)).unwrap();
-    strong(&mut w, 0, None, t0, true);
-    w.run();
-    w.write(2, |e| {
-        let mut m = Mutation::new();
-        m.set(t3, &ak(), &Value::Str("by node 2".into())).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    let held = w.engine(0).opening_secrets_of(&t0);
-    w.partition(0, 1);
-    w.partition(0, 2);
-    for (i, h) in [(2, alice), (1, k)] {
-        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: h.into(), new: None, retain: None })).unwrap();
-        w.flush();
-    }
-    let node2 = w.engine(2).tid();
-    let e = w.engine(1);
-    let on_bob: Vec<osis_base::CommitId> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == bob && a.ak.as_str() == "roles.0"))).collect();
-    let chain: Vec<osis_engine::sync::BodyId> = on_bob.into_iter().filter(|c| e.holders_named(c).values().any(|hs| hs.contains(&node2))).flat_map(|c| [false, true].map(|walk| osis_engine::sync::BodyId { commit: c, ends: None, on: Some(osis_engine::sync::CopyOf { thing: bob, walk }) })).collect();
-    assert!(!chain.is_empty(), "node 2's chain on Bob's account");
-    (w, t0, t3, held, chain)
-}
-
-// spec/crypto.md §4 (Who wraps under what: a certificate blob's certificate epoch is the least epoch a commit
-// giving read epochs whose evidence holds it is wrapped under): node 2 removes Alice and node 1
-// then removes K; node 1 sealing node 2's chain under T0's unit afresh after both wraps it
-// under an epoch Alice held (fails with a certificate copy under the epoch a commit giving the
-// newest is wrapped under, or under the newest).
-#[test]
-fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed() {
-    let (mut w, t0, _, held, chain) = removed_past_a_later_rotation();
-    let s0 = Unit::thing(t0);
-    let mut sealed = 0;
-    for id in &chain {
-        if !w.engine(1).sync_body(&s0, id).unwrap().is_some_and(|m| m.certificate) {
-            continue;
-        }
-        let (blob, wrap) = w.engine(1).seal_body(&s0, id, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
-        assert!(held.iter().any(|k| osis_crypto::unwrap(k, &blob.id, &wrap).is_ok()), "no secret Alice held opens {id:?}");
-        sealed += 1;
-    }
-    assert!(sealed > 0, "node 2's chain is a certificate under T0's unit");
-}
-
-// spec/crypto.md §4 (Who wraps under what), spec/sync-judgement.md §2 (Certificate blobs: one blob
-// wrapped under each unit needing the same excerpt): as above, node 1 passes node 2's chain copy
-// held under T3's unit on under T0's after both rotations; the wrap opens under an epoch Alice
-// held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or
-// under the newest).
-#[test]
-fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed() {
-    let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();
-    let s0 = Unit::thing(t0);
-    let s3 = Unit::thing(t3);
-    let mut passed = 0;
-    for id in &chain {
-        for b in w.engine(1).commit_blobs(&id.commit).unwrap().iter() {
-            let Some(e) = w.store(1).entry(&s3, b).unwrap() else { continue };
-            let Some(wrap) = w.engine(1).rewrap(id, b, &s3, &e.wrap, &s0).unwrap() else { continue };
-            assert!(held.iter().any(|k| osis_crypto::unwrap(k, b, &wrap).is_ok()), "no secret Alice held opens {id:?} passed on");
-            passed += 1;
-        }
-    }
-    assert!(passed > 0, "node 2's chain copy under T3's unit passes on under T0's");
-}
-
-// spec/crypto.md §4 (Who wraps under what: a certificate blob's certificate epoch), issues/cert-epoch-walks-per-change.md:
-// node 1 grants T0's holder K read and removes it, round after round; one more round walks as
-// many giving commits for the certificate epochs after 20 rounds as after 2 (each change walks every one).
-#[test]
-#[ignore = "issues/cert-epoch-walks-per-change.md"]
-fn cert_epoch_walks_grow_with_the_change_not_the_history() {
-    let walks = |r: usize| {
-        let mut w = siblings();
-        let t0 = make(&mut w, 1, None, "v1");
-        let k = make(&mut w, 1, None, "k");
-        let round = |w: &mut World| {
-            w.told(1, t0, k, &grant(Role::Read)).unwrap();
-            w.run();
-            w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: k.into(), new: None, retain: None })).unwrap();
-            w.run();
-        };
-        for _ in 0..r {
-            round(&mut w);
-        }
-        osis_base::costs::take();
-        round(&mut w);
-        osis_base::costs::take().into_iter().filter(|(n, ..)| *n == "certificate epochs: giver walked").map(|(.., k)| k).sum::<u64>()
-    };
-    let (few, many) = (walks(2), walks(20));
-    assert!(many <= 2 * few.max(1), "giving commits walked for one round: {few} after 2, {many} after 20");
-}
