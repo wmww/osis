@@ -26,6 +26,8 @@ const FEATURES: &[Feature] = &[
     ("removed", |n| [vec![B.sets(&v("seen", n))], vec![apart(B), B.sets(&v("unseen", n)), A.removes(B), meet()]]),
     ("granted again", |n| [vec![B.sets(&v("before", n))], vec![A.removes(B), A.grants(B, Role::Write), B.sets(&v("back", n))]]),
     ("write in another's entry", |n| [vec![B.puts("k", &v("entry", n))], vec![C.counts("k", 6 + n.len() as i64)]]),
+    ("paged", |n| [vec![A.stuffs(), B.puts("k", &v("inside", n))], vec![C.puts("k", &v("instead", n))]]),
+    ("paged set", |n| [vec![A.stuffs(), B.adds(&v("member", n))], vec![C.drops(&v("member", n))]]),
     ("commit of two parts", |n| [vec![B.sets(&v("left", n)).with(B.puts("k", &v("other", n)))], vec![C.sets(&v("over", n))]]),
     ("permanent", |n| [vec![A.keeps(100_000 * DAY + n.len() as u64)], vec![B.sets(&v("lasting", n)), C.sets(&v("newest", n))]]),
     ("signal", |n| [vec![B.fires(&v("ping", n))], vec![C.fires(&v("pong", n))]]),
@@ -56,6 +58,8 @@ const FAILING: &[(&str, &str, &str)] = &[
     ("shorter history", "purge on replace", "issues/purge-history-expiry.md"),
     ("snapshot", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
     ("commit of two parts", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
+    ("paged", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
+    ("paged set", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
 ];
 
 /// The steps `steps` of feature `other`, writing where feature `name` (of values ending in `n`) does:
@@ -75,7 +79,8 @@ fn meet_at(name: &str, n: &str, other: &str, steps: Vec<Step>) -> Vec<Step> {
         x
     };
     let there = |x: Step| match name {
-        "write in another's entry" => write(x, |v| A.puts("k", v)),
+        "write in another's entry" | "paged" => write(x, |v| A.puts("k", v)),
+        "paged set" => write(x, |v| A.adds(v)),
         // undoing a fire writes nothing, and no snapshot carries one
         "signal" if !["undo", "false copy"].contains(&other) && x.on == THING => write(x, |v| A.fires(v)),
         "destroyed" if x.on == THING && matches!(x.what, What::Write(_) | What::FalseCopy { .. } | What::Keep(_) | What::Purge(_) | What::Snapshot) => x.on(&v("note", n)),
@@ -135,6 +140,8 @@ rows! {
     granted_again: "granted again",
     write_in_anothers_entry: "write in another's entry",
     commit_of_two_parts: "commit of two parts",
+    paged: "paged",
+    paged_set: "paged set",
     permanent: "permanent",
     signal: "signal",
     destroyed: "destroyed",

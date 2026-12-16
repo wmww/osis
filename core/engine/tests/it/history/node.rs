@@ -19,6 +19,8 @@ enum Way {
     /// Each commit of several parts with one part first (`last`: its last), the whole of it after
     /// everything else.
     Split { last: bool },
+    /// As made, a copy of each come first by a peer that had emptied its parts.
+    Junk,
     /// As made, every blob but the commits' own after everything else.
     PagesLate,
     /// Everything at the end, as blind stores still hold it: without the deltas that had expired.
@@ -29,7 +31,7 @@ enum Way {
     Writer,
 }
 
-const WAYS: [Way; 10] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::PagesLate, Way::Stored, Way::SecondHand, Way::Writer];
+const WAYS: [Way; 11] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Junk, Way::Split { last: false }, Way::Split { last: true }, Way::PagesLate, Way::Stored, Way::SecondHand, Way::Writer];
 
 /// Past every bound a history sets.
 const LATER: u64 = 1_000 * DAY;
@@ -75,7 +77,7 @@ pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
     let gone_later = h.gone(&mut whole, Time(h.now.0 + LATER));
     let mut live = Vec::new();
     for way in WAYS {
-        let Some(mut n) = Node::given(h, way, &live) else { continue };
+        let Some(mut n) = Node::given(h, way, &live, &gone) else { continue };
         let same = |want: &Shown, got: Shown, when: &str| {
             for k in want.keys().chain(got.keys()) {
                 assert_eq!(got.get(k), want.get(k), "{way:?}, {when}: {k} (left: this node, right: the node keeping every body)");
@@ -210,8 +212,8 @@ impl<'a> Node<'a> {
     }
 
     /// A node that came by the history `way`; `None` where that is no different from another.
-    /// `live`: what the `Way::Live` node relays.
-    fn given(h: &'a Played, way: Way, live: &[Package]) -> Option<Node<'a>> {
+    /// `live`: what the `Way::Live` node relays; `gone`: what no store may hold, though it waits.
+    fn given(h: &'a Played, way: Way, live: &[Package], gone: &[(String, Vec<u8>)]) -> Option<Node<'a>> {
         let packs: Vec<Package> = h.made.iter().map(|x| x.pack.clone()).collect();
         let mut n = Node::new(h, packs);
         let mut order: Vec<usize> = (0..h.made.len()).collect();
@@ -264,6 +266,18 @@ impl<'a> Node<'a> {
                 n.source.extend(late);
                 order = (0..n.source.len()).collect();
             }
+            Way::Junk => {
+                n.peer.clock.set(h.now);
+                for &i in &order {
+                    let mut junk = n.source[i].clone();
+                    let mut b = osis_commit::CommitBlob::decode(&junk.bytes).unwrap();
+                    b.parts.iter_mut().for_each(|p| p.delta = osis_base::encode(&Value::List(Vec::new())));
+                    junk.bytes = b.encode();
+                    let _ = take(&mut n.peer, &junk).inspect_err(|e| assert_eq!(e.class(), osis_base::ErrorClass::BadInput, "{e}"));
+                    n.give(&[i]);
+                }
+                order.clear();
+            }
             Way::PagesLate => {
                 let late: Vec<_> = n.source.iter_mut().flat_map(|x| std::mem::take(&mut x.blobs)).collect();
                 if late.is_empty() {
@@ -272,6 +286,10 @@ impl<'a> Node<'a> {
                 n.peer.clock.set(h.now);
                 n.give(&order);
                 n.due();
+                // what is purged or past its expiry goes though its pages are away; what is replaced is seen so
+                // once they are here
+                let asked: Vec<_> = gone.iter().filter(|(v, _)| !h.values[v].purges.is_empty() || h.values[v].expires.is_some()).cloned().collect();
+                n.holds_none_of(&asked, way);
                 n.peer.engine.put_blobs(late).unwrap();
                 n.source.clone_from_slice(&h.made.iter().map(|x| x.pack.clone()).collect::<Vec<_>>());
                 order.clear();
@@ -414,7 +432,11 @@ impl<'a> Node<'a> {
         on.extend(self.of.things.values().map(|t| (*t, ak(SIGNAL))));
         for (t, a) in on {
             let at = format!("{} {}", self.of.name(&t), a.as_str());
-            let read = e.get(&t, &a);
+            let read = match a.as_str() {
+                // the file by the name in it
+                FILE => e.get_full(&t, &a).map(|v| v.map(|v| if let Value::Bytes(b) = v { s(String::from_utf8(b).unwrap().split(' ').next().unwrap()) } else { panic!("{v:?}") })),
+                _ => e.get(&t, &a),
+            };
             if !matches!(read, Ok(None)) {
                 out.insert(format!("{at} read"), format!("{read:?}"));
             }
@@ -501,7 +523,7 @@ impl<'a> Node<'a> {
     /// What the set of `THING` holds.
     pub fn tags(&mut self) -> Vec<String> {
         match self.value(THING, TAG_SET) {
-            Some(Value::Set(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).collect::<BTreeSet<_>>().into_iter().collect(),
+            Some(Value::Set(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).filter(|v| !v.starts_with(FILLER)).collect::<BTreeSet<_>>().into_iter().collect(),
             None => Vec::new(),
             x => panic!("{x:?}"),
         }
@@ -510,7 +532,7 @@ impl<'a> Node<'a> {
     /// The list of `THING`.
     pub fn lines(&mut self) -> Vec<String> {
         match self.value(THING, LINES) {
-            Some(Value::List(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).collect(),
+            Some(Value::List(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).filter(|v| !v.starts_with(FILLER)).collect(),
             None => Vec::new(),
             x => panic!("{x:?}"),
         }
@@ -519,7 +541,7 @@ impl<'a> Node<'a> {
     /// The text of `THING`.
     pub fn text(&mut self) -> String {
         match self.value(THING, WORDS) {
-            Some(Value::Str(v)) => v.to_string(),
+            Some(Value::Str(v)) => v.replace(FILLER, ""),
             None => String::new(),
             x => panic!("{x:?}"),
         }
@@ -532,6 +554,11 @@ impl<'a> Node<'a> {
             None => None,
             x => panic!("{x:?}"),
         }
+    }
+
+    /// Whether an attacker holding this node's device finds `x`; never asked of the node keeping every body.
+    pub fn finds(&mut self, x: &str) -> bool {
+        !self.keeps_every_body && plaintexts(&mut self.peer).iter().any(|p| contains(p, x.as_bytes()))
     }
 
     /// How many commits wait, whole or in part.

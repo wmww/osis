@@ -78,6 +78,12 @@ pub fn grant(role: Role) -> ct::Grant {
     ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }
 }
 
+/// A store of few units to a leaf of its key tree, and small pages: what is shredded elsewhere then seldom takes
+/// a copy left unshredded with it, and the search for erased bytes (`plaintexts`) finds it.
+pub fn small_leaves() -> osis_engine::Config {
+    osis_engine::Config { store: osis_store::StoreConfig { arity: 4, page_max: 512, ..Default::default() } }
+}
+
 /// `n` nodes at `T0`, each holding what it is granted by of the others: their node things' role commits.
 pub struct Nodes {
     pub peers: Vec<Peer>,
@@ -85,7 +91,11 @@ pub struct Nodes {
 
 impl Nodes {
     pub fn new(n: usize, seed: u64) -> Nodes {
-        let mut out = Nodes { peers: (0..n as u64).map(|i| Peer::new(seed * 1_000 + i, T0).unwrap()).collect() };
+        Nodes::with(n, seed, osis_engine::Config::default())
+    }
+
+    pub fn with(n: usize, seed: u64, cfg: osis_engine::Config) -> Nodes {
+        let mut out = Nodes { peers: (0..n as u64).map(|i| Peer::with(seed * 1_000 + i, T0, cfg.clone()).unwrap()).collect() };
         out.meet();
         out
     }

@@ -13,6 +13,7 @@
 #![allow(dead_code)] // the acts are the model's, whether or not a test plays each yet
 
 mod ephemeral;
+mod erased;
 mod hostile;
 mod needed;
 mod nested;
@@ -50,6 +51,8 @@ const LINES: &str = "t:list.0";
 /// Its value is of several blobs once filled.
 const BOOK: &str = "t:big.0";
 const WORDS: &str = "t:text.0";
+/// Its value is one large one, in chunks.
+const FILE: &str = "t:blob.0";
 const SIGNAL: &str = "t:sig~0";
 
 /// Ephemeral: each value replaces the one before, held in memory by the nodes that are up.
@@ -100,7 +103,8 @@ enum What {
     Purge(String),
     PurgeAspect,
     Destroy,
-    Undo(String),
+    /// Undoes the write so named, itself called so.
+    Undo(String, Option<String>),
     Snapshot,
     /// Signs a snapshot of one copy that is no one's write: of this writer, or of the write so
     /// named, doing what `part` does.
@@ -175,9 +179,17 @@ fn page(v: &str, i: usize) -> String {
     let mut x = i as u64 + 1;
     let fill = (0..4096).map(|_| {
         x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        char::from(b'a' + (x >> 59) as u8 % 26)
+        // of few letters: the search for erased bytes tries what looks random as a key
+        char::from(b'a' + (x >> 61) as u8)
     });
     format!("{v} ").chars().chain(fill).collect()
+}
+
+/// What fills an aspect of its own accord, told from what a step writes.
+const FILLER: char = '~';
+
+fn filler(i: usize) -> String {
+    format!("{FILLER}{i:03}{}", "f".repeat(240))
 }
 
 fn key(k: &str) -> PathSeg {
@@ -257,6 +269,21 @@ impl Who {
     pub fn fills(self, v: &str) -> Step {
         let entries = (0..PAGES).map(|i| (s(&format!("page {i}")), s(&page(v, i))));
         self.write(BOOK, Some(v), vec![], Op::Set(Value::Map(entries.collect())))
+    }
+
+    /// Sets the file: a value of many chunks, `v` in each.
+    pub fn attaches(self, v: &str) -> Step {
+        let bytes = (0..PAGES).flat_map(|i| page(v, i).into_bytes()).collect();
+        self.write(FILE, Some(v), vec![], Op::Set(Value::Bytes(bytes)))
+    }
+
+    /// Puts entries enough in the map of items, the set and the list for each to be held in pages.
+    pub fn stuffs(self) -> Step {
+        let all = 0..14;
+        let items = all.clone().map(|i| self.write(ITEMS, None, vec![key(&format!("{FILLER}{i}"))], Op::Set(item(&filler(i), 1))));
+        let tags = all.clone().map(|i| self.write(TAG_SET, None, vec![], Op::Add(s(&filler(i)))));
+        let lines = self.write(LINES, None, vec![], Op::Insert { at: 0, items: all.clone().map(|i| s(&filler(i))).collect() });
+        items.chain(tags).chain([lines]).reduce(Step::with).unwrap()
     }
 
     /// Writes page `i` of the book.
@@ -353,7 +380,7 @@ impl Who {
 
     /// Undoes the commit that wrote `v`.
     pub fn undoes(self, v: &str) -> Step {
-        self.step(What::Undo(v.into()))
+        self.step(What::Undo(v.into(), None))
     }
 
     /// Compacts: a snapshot of each aspect of the thing holding content.
@@ -416,6 +443,16 @@ impl Step {
     /// Not told to be the same writer's as its other writes (spec/commits.md §3 Commit form).
     pub fn unlinked(mut self) -> Step {
         self.unlinked = true;
+        self
+    }
+
+    /// Other steps undo or purge it by this name: one that writes no value, or an undo.
+    pub fn named(mut self, name: &str) -> Step {
+        match &mut self.what {
+            What::Write(parts) if parts[0].name.is_none() => parts[0].name = Some(name.into()),
+            What::Undo(_, called) => *called = Some(name.into()),
+            x => panic!("{x:?} has a name"),
+        }
         self
     }
 
@@ -491,7 +528,7 @@ struct Named {
 impl Named {
     /// The value's bytes as a store holds them.
     fn bytes(&self, v: &str) -> Vec<u8> {
-        if self.on.1.as_str() == BOOK { format!("{v} ").into_bytes() } else { osis_base::encode(&s(v)) }
+        if [BOOK, FILE].contains(&self.on.1.as_str()) { format!("{v} ").into_bytes() } else { osis_base::encode(&s(v)) }
     }
 }
 
@@ -541,7 +578,7 @@ fn stage() -> (Stage, Peer) {
 }
 
 fn staged() -> (Nodes, Tid) {
-    let mut lp = Nodes::new(4, 1);
+    let mut lp = Nodes::with(4, 1, small_leaves());
     let people: Vec<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
     let a = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
@@ -593,7 +630,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
     };
     for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
-        if let What::Purge(v) | What::Undo(v) = &x.what
+        if let What::Purge(v) | What::Undo(v, _) = &x.what
             && !run.p.values.contains_key(v)
         {
             assert!(!run.p.refused.is_empty(), "nothing wrote {v:?}");
@@ -735,21 +772,24 @@ impl Run {
                 let n = self.p.values[v].clone();
                 let mut m = Mutation::new();
                 m.purge_commit(n.commit, n.on.0, n.on.1);
-                self.purge(i, m, |name, _| name == v)? && !self.p.values[v].purges.is_empty()
+                self.purge(i, m, x.anyway, |name, _| name == v)? && (x.anyway || !self.p.values[v].purges.is_empty())
             }
             What::PurgeAspect => {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ak(REGISTER) });
-                self.purge(i, m, |_, n| n.on == (t, ak(REGISTER)))?
+                self.purge(i, m, x.anyway, |_, n| n.on == (t, ak(REGISTER)))?
             }
             What::Destroy => {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
-                self.purge(i, m, |_, n| n.on.0 == t)?
+                self.purge(i, m, x.anyway, |_, n| n.on.0 == t)?
             }
-            What::Undo(v) => {
-                let c = self.p.values[v].commit;
-                let undo = e.revert(&c)?;
+            What::Undo(v, called) => {
+                let of = self.p.values[v].clone();
+                let undo = e.revert(&of.commit)?;
+                if let (Some(n), Some(commit)) = (called, undo) {
+                    self.p.values.insert(n.clone(), Named { commit, on: of.on, expires: None, on_replace: false, purges: Vec::new() });
+                }
                 self.p.undos.extend(undo);
                 undo.is_some()
             }
@@ -834,10 +874,11 @@ impl Run {
     }
 
     /// Writer `i` commits purge `m`; the values held there that `named` picks are noted as purged by it.
-    fn purge(&mut self, i: usize, m: Mutation, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
+    fn purge(&mut self, i: usize, m: Mutation, anyway: bool, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
         let p = &mut self.lp.peers[i];
-        let Some(c) = p.engine.commit(m)? else { return Ok(false) };
-        for (name, n) in &mut self.p.values {
+        let Some(c) = (if anyway { p.engine.commit_hostile(m)? } else { p.engine.commit(m)? }) else { return Ok(false) };
+        // one it had no right to make asks for nothing
+        for (name, n) in self.p.values.iter_mut().filter(|_| !anyway) {
             if named(name, n) && p.engine.header(&n.commit).is_some() {
                 n.purges.push(c);
             }

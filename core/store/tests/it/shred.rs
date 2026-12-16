@@ -152,12 +152,15 @@ fn shred_after_splits_and_merges() {
 // freed storage; any later shred along the same key path makes it unrecoverable too.
 #[test]
 fn unshredded_overwrite_is_recoverable_until_a_later_shred() {
-    let (dev, mut rng, mut s) = recorded();
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"old-MARK", Shred::No).unwrap());
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"new", Shred::No).unwrap());
-    assert!(recoverable(&mut s, &dev, b"old-MARK"));
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"newer", Shred::Yes).unwrap());
-    assert!(!recoverable(&mut s, &dev, b"old-MARK"));
+    // the same bytes again, shredded, change nothing read and erase what came before
+    for later in [&b"newer"[..], b"new"] {
+        let (dev, mut rng, mut s) = recorded();
+        commit(&mut s, &mut rng, |t| t.put_local(b"k", b"old-MARK", Shred::No).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local(b"k", b"new", Shred::No).unwrap());
+        assert!(recoverable(&mut s, &dev, b"old-MARK"));
+        commit(&mut s, &mut rng, |t| t.put_local(b"k", later, Shred::Yes).unwrap());
+        assert!(!recoverable(&mut s, &dev, b"old-MARK"));
+    }
 }
 
 // notes/local-store.md, Shred semantics: a shredded write stays shredded through later writes

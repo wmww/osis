@@ -488,7 +488,8 @@ impl Tx<'_> {
         };
         // an aspect has a unit while it has a state (`state_aks`)
         match f {
-            Some(_) => self.txn.put_aspect(tid, ak, &AspectUnit { state }, shred)?,
+            // moved into pages: a later shred of a write in one reaches no earlier version of the unit
+            Some(_) => self.txn.put_aspect(tid, ak, &AspectUnit { state }, if !paged && self.core.pages.contains_key(&(*tid, ak.clone())) { Shred::Yes } else { shred })?,
             None => self.txn.remove_aspect(tid, ak, shred)?,
         }
         self.core.states.insert((*tid, ak.clone()), f);
