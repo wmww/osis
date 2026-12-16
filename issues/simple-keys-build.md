@@ -10,36 +10,11 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 - **Spec** written. Where it differs from §1 below, the spec wins (Decided while building).
 - **Deleted** whole: old core/keys; of the engine, rotation, key application, secrets, claims, certificates, heads, stranded waits and proofs; of sync, opens, deposits, stranded reports and the store's claims; of blob, claims and heads; their tests; nine notes.
 - **osis-base, schema, crypto, keys, perm, commit, blob, proto, store and vectors** compile and pass their tests alone, the closed mark, the list held beside a basis and what counts across things (`osis_keys::world`) among them.
-- **osis-engine does not compile** (`cargo check -p osis-engine`: about 470 errors, none of them in the files of the next list). Nothing there has run. No test of it is written or ported.
+- **osis-engine** compiles and runs. Its tests are core/engine/tests/it: every history of before passes with its claims unchanged, and `keys` plays who opens what as rosters change, with an eavesdropper at every node. The old unit tests, `LocalPeer` and the tests resting on them are gone; `osis_engine::peer` is what the histories hand packages to.
 
-**Written anew in the engine**; every one type-checks, so far as the compiler gets with the rest broken (it has not reached the borrow checker):
-- `keys/`: `mod` (two stored facts: `Said`, what each held role commit says of keys in the clear, and `Opened`, the secrets), `read` (all that is derived: `role_reading`, `thing_keys`, `key_readers`, `rotation_why`, `write_key`, `may_encrypt`, `role_head`), `open`, `act` (`KeyWrite`, rotate, box, freeze, `finish`), `lost` (losses, copies).
-- `engine/roles.rs` (whom the node acts as, its role anywhere), `engine/held.rs` (actors throughout), `identity/`, `flows/` whole, `closure/mod.rs` (no stubs, no sharing points: a thing is read, kept, or reached and wanted).
-- Most of `engine/write.rs` and `apply/validity.rs`, `apply/atomic.rs`, `engine/{index,filing,own,work,facts}.rs`.
+**The engine, where things are**: `keys/` (facts, what is derived, opening, writing, losing); `closure/units.rs` (the sync set, and logs: what one shows, `log_parts`; whom it is named for, `log_for`, from the stored fact `Named`); `per_unit/opened.rs` (the key each held part came under, a fact: floors, passing on and what a held section names read it); `per_unit/bodies.rs` (blob rows and seals). An actor not held is read from the role commits held of it, like any thing; they are kept by `retention::needed`, whose needs run along the same grants as a log's reach.
 
-**Where an actor's role commits come from** is `State::role_commits` alone, read by `role_reading`. A log's copies held as commits are read by it as they are. A commit whose basis is not held whole sets `Reading::gap`: nothing is written on the thing or sealed to its keys.
-
-**Written with no caller yet.** Each is needed for the behaviour to be right:
-- `commit_mutation` (engine/write.rs) must give the builder its `RoleHead`: `Mutation::head`, else `State::role_head`, with `Mutation::supersedes`; a `None` refuses the write. `CommitPlan::frozen_on` goes by whether `keys.0` records a `base`.
-- `State::basis_lacks`: a received role commit pends while it names one not held, a new `Reason` (apply/pend.rs, apply/waits.rs).
-- `State::keys_spent`: retention drops `keys.0` and `secrets.0` parts by it (spec/keys.md §9), and such a part gives nothing (`Core::judge_gives`).
-- `Indexes::reads_from` must also hold what a role commit's header names (`RoleHead::names`), so that gives with it.
-- `keys::only_added`: those two aspects join no state. Skip them in joins, rebuilds and `check_rebuilt`, as signals are.
-- `osis_keys::well_formed` over both parts of a commit once both are held: `keys::check_part` judges each alone.
-- `Core::index_under`: which keys a commit's held sections are under, from `per_unit::opened`.
-- `keys::read::Views::follow` in `Engine::follow`; `keys::open::settle` at a transaction's end, before validity settles.
-- Until sync first says which passes are in flight, one stands from the open (`retention::needed::Flights`), so `finish` writes nothing: a test node says so itself (`Engine::passes_in_flight`).
-
-**What is left, by area** (errors), and what each becomes:
-- `apply/waits.rs`, `apply/mod.rs`, `apply/paths.rs`, `apply/carriers.rs` (84): delete `Waits`, the caps, refused and unchecked reads, boxes of pending commits, `Reason::Epoch` with all that names an epoch. A part waits for its pages, its record, its path and its thing being held, never for a key.
-- `per_unit/` (128): `blobs` and `bodies` seal and open by `write_key`, `read_key` and `roles_secret`, with `osis_blob::Wrap` and `osis_commit::Section::under`; passing on is spec/keys.md §10 by `key_floor`. Delete heads, claims, certificate blobs, `Walk`, `unread.rs`. Evidence rows in units go: a log unit carries them (spec/sync-judgement.md §2 Logs). To answer still: through which actors, and for which things, this node holds a log.
-- `closure/set.rs` (44), `closure/rows.rs`, `sync/` (20): the sync set is each held thing's unit by its class, and the log units; proofs, credentials, lineage, superseding and read paths go. Better written from spec/sync-set.md than trimmed.
-- `sides.rs` (25): `defeat`, `fork_lowerings`, the defeated and fork indexes and the trial readings of heads go: a side's keys follow from `role_reading`.
-- `waits/` (20): `stranded`, `undecided`, the re-seal asks and what a claim gave go. `Cause::Lost` waits are `Engine::lost` and `lose`.
-- `retention/` (45): `Dropped::{role, keysets}`, keysets as needs, `ContentSnapshot` (now `Snapshot`).
-- `engine/{checks,explain,testing,tables}.rs`, the rest of `write.rs` (76), `local_peer.rs` (37), `ephemeral/` (6): diagnostics and the exchange between test nodes. `LocalPeer` need not survive: the histories hand packages to a `Peer` (core/engine/tests/it/history/node.rs).
-
-**After it compiles**: core/engine/tests/it/history, removals and forks first. Its `people` become key actors or accounts, and their locators what `LocalPeer::meet` did. Then new ones: mutual readers both ways, a removal deep in a chain, a rotation stopped after each commit, a grant without history, a writer that cannot open a current key. Tests inside the moved files (`engine/mod.rs`, `engine/held.rs`, `sides.rs`) still speak of the old keys: delete them.
+**What the engine still lacks**, all of it sync's side of it: the bodies of a commit under a unit and the facts their judgement reads (spec/sync-judgement.md §1, §3), sealing and opening a blob under a unit (`osis_commit::seal_commit`, `osis_blob::Wrap`, `State::write_key`, `State::passes_on`, `Engine::note_opened`), certificates inside a kept unit, record blobs, and the relaying of ephemeral signals. The old code went with the old keys (main has it: core/engine/src/per_unit). Write it with sync, from the spec.
 
 **Left for later steps**: §5's steps 4 and 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
 
