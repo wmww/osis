@@ -59,6 +59,8 @@ struct Table {
     asked: usize,
     /// The writers the roster here gives write, by `writer`: a stamp of another is taken by no store.
     writers: StampedSet<u8>,
+    /// Set: the one `sealed` wrap a key held here opens.
+    opens_by: Option<u8>,
     /// Role entries by which a writer's role ends as they open (`Ground::open`).
     ends: BTreeMap<BlobId, u8>,
 }
@@ -74,6 +76,9 @@ impl Ground for Table {
         self.opened_under.push((*s, e.blob));
         if let Some(w) = self.ends.get(&e.blob) {
             self.writers.remove(w);
+        }
+        if e.role() && self.opens_by.is_some() {
+            return Ok(Opening::Bad);
         }
         // a role commit is held, and stays as it came
         if e.role() {
@@ -102,6 +107,9 @@ impl Ground for Table {
     fn rank(&mut self, _s: &Unit, b: &BlobId, w: &Wrap) -> Rank {
         if w.is_open() {
             return Rank::Role;
+        }
+        if let Some(x) = self.opens_by {
+            return if *w == sealed(x) { Rank::Order(1) } else { Rank::Unopened };
         }
         self.rank.get(b).copied().unwrap_or(Rank::Unopened)
     }
@@ -1947,6 +1955,80 @@ fn the_next_source_takes_over_when_one_fails() {
     p.run_on(&[C, D], |_, _, _| false);
     assert_eq!(p.b.table.opened, [x], "taken once, from the other source");
     assert!(p.b.streams.caught_up(C, &s) && p.b.streams.caught_up(D, &s));
+}
+
+/// Two sources C and D showing b (as `h`) entry x, too large to go inline: `liar` shows it under another wrap and
+/// stamp, `lie`, and is heard first. Run to quiet.
+fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>)) -> (Pair, Unit, BlobId) {
+    const D: ConnId = ConnId(2);
+    let mut p = Pair::new();
+    let k = Unit::kept(Tid::from_bytes([10; 15]));
+    p.a.hold(k, Holding::Kept);
+    p.b.hold(k, h);
+    p.b.table.held = true;
+    p.b.table.opens_by = Some(3);
+    p.a.table.writers.insert(1);
+    p.b.table.writers.insert(1);
+    let x = p.a.stamped(&k, 40_000, true);
+    let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
+    p.b.open.records.insert(D, rb);
+    p.a.open.records.insert(D, ra);
+    for c in [C, D] {
+        p.a.join_on(p.now, c, k);
+        p.b.join_on(p.now, c, k);
+    }
+    let mut from = Vec::new();
+    p.run_on(&[C, D], |ab, conn, m| {
+        let shows = ab && m.kind() == 42;
+        if shows {
+            from.push(conn);
+        }
+        shows
+    });
+    let mut replies: Vec<_> = from.into_iter().zip(std::mem::take(&mut p.held)).collect();
+    replies.sort_by_key(|(c, _)| *c != liar);
+    assert_eq!(replies.len(), 2);
+    for (c, (_, f)) in replies {
+        let Frame::Ans(id, _) = f else { panic!() };
+        let Msg::PullReply(mut r) = f.msg() else { panic!() };
+        for (_, e) in &mut r.events {
+            if let (true, Event::Added { wrap, stamp, .. }) = (c == liar, e) {
+                (*wrap, *stamp) = lie.clone();
+            }
+        }
+        p.b.with(p.now, |st, x| st.message(x, c, Incoming::Reply(To::Streams, id, Msg::PullReply(r))));
+        p.b.with(p.now, |st, x| st.tick(x).unwrap());
+    }
+    // the liar gives what it showed
+    p.run_on(&[C, D], |_, _, _| false);
+    (p, k, x)
+}
+
+// spec/sync-judgement.md §4 Wants, spec/sync-store.md §4: a want is judged by each source's showing for itself. One
+// showing a writer's entry under a stamp no store takes, or under another wrap, keeps it from nobody another source
+// gives it to.
+#[test]
+fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
+    let k = Unit::kept(Tid::from_bytes([10; 15]));
+    let (b, _) = blob(40_000, Class::Durable);
+    let junk = entry(&k, b, Some(2));
+    for liar in [C, ConnId(2)] {
+        let (p, k, x) = shown_falsely(Holding::Kept, liar, (junk.wrap, junk.stamp.clone()));
+        assert!(held(&p.b, k).contains(&x), "liar {liar:?}");
+        // shown open, as a role entry it is not
+        let (p, k, x) = shown_falsely(Holding::Kept, liar, (Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]), None));
+        assert!(held(&p.b, k).contains(&x), "shown open, liar {liar:?}");
+    }
+}
+
+// spec/sync-store.md §6 Wraps of one blob: a reader takes an entry under a wrap that opens, whichever source showed
+// one that does not, and whenever.
+#[test]
+fn a_false_wrap_of_one_source_shuts_no_reader_out() {
+    for liar in [C, ConnId(2)] {
+        let (p, k, x) = shown_falsely(Holding::Read, liar, (sealed(9), None));
+        assert_eq!(p.b.store.entry(&k, &x).unwrap().map(|e| e.wrap), Some(sealed(3)), "liar {liar:?}");
+    }
 }
 
 // spec/sync-streams.md §4 (Bodies: what a Fetch answered with nothing counts as not held at that

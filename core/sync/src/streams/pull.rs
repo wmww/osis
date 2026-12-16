@@ -1199,7 +1199,7 @@ impl Streams {
                 self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
             } else if let Some(bytes) = blob {
                 self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), bytes);
-            } else if !tomb && entry.is_none() && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
+            } else if !tomb && entry.as_ref().is_none_or(|e| e.wrap != *wrap && holding == Some(Holding::Read) && !ctx.ground.holds(b) && ctx.ground.rank(s, b, &e.wrap) == Rank::Unopened && ctx.ground.rank(s, b, wrap) != Rank::Unopened) && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
                 self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), &bytes);
             }
         }
@@ -1354,22 +1354,15 @@ impl Streams {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn take_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
         if osis_blob::blob_id(bytes) != b {
-            if let Some(p) = self.pull.get_mut(&conn) {
-                p.fail(s, b);
-            }
-            return;
+            return self.gave_bad(conn, s, b);
         }
+        let (wrap, stamp) = self.best_wrap(ctx, &s, &b, (wrap, stamp));
         let e = entry_of(b, wrap, stamp.clone(), bytes);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
             // a role entry is taken on its own signature, as a reader takes it (spec/sync-store.md §3)
             Some(Holding::Kept | Holding::Wanted) if e.role() => match ctx.ground.open(&s, &e, bytes) {
-                Ok(Opening::Bad) => {
-                    if let Some(p) = self.pull.get_mut(&conn) {
-                        p.fail(s, b);
-                    }
-                    return;
-                }
+                Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
                 Ok(o) => {
                     let kept = match o {
                         Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
@@ -1405,12 +1398,7 @@ impl Streams {
                 }
             }
             Some(Holding::Read | Holding::Log) => match ctx.ground.open(&s, &e, bytes) {
-                Ok(Opening::Bad) => {
-                    if let Some(p) = self.pull.get_mut(&conn) {
-                        p.fail(s, b);
-                    }
-                    return;
-                }
+                Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
                 // kept to open as keys arrive, or as the carrier of its pending commit
                 // (store::Follow; spec/sync-streams.md §4 Fill order; spec/commits.md §4 Pending
                 // storage). A commit held: its entry is kept as it came, read judges it as any
@@ -1438,6 +1426,26 @@ impl Streams {
         if self.asked.get(&b).is_some_and(|(c, _)| *c == conn) {
             self.asked.remove(&b);
         }
+    }
+
+    /// What `conn` gave of entry `b` of S is no such entry: it counts as lacking it, and the next source is asked.
+    fn gave_bad(&mut self, conn: ConnId, s: Unit, b: BlobId) {
+        if let Some(p) = self.pull.get_mut(&conn) {
+            p.fail(s, b);
+        }
+        self.wants.role(s, b, false);
+        self.wants.again(s, b);
+    }
+
+    /// The wrap and stamp entry `b` of a read S is taken under: as given, or, where that wrap opens under no key
+    /// held, as a source shows it under one that does.
+    ///
+    /// Invariant: a blob's wrap is its source's word: a false one shuts a reader out of nothing another source gives.
+    fn best_wrap(&self, ctx: &mut Ctx, s: &Unit, b: &BlobId, given: super::known::Shown) -> super::known::Shown {
+        if ctx.store.holding(s) != Some(Holding::Read) || ctx.ground.rank(s, b, &given.0) != Rank::Unopened {
+            return given;
+        }
+        self.known.announcements(s, b).into_iter().map(|x| x.1).find(|(w, _)| !w.is_open() && ctx.ground.rank(s, b, w) != Rank::Unopened).unwrap_or(given)
     }
 
     /// Pulled entry `e` of S with `bytes`, logged as a peer's; one the store does not keep (its
@@ -1669,13 +1677,17 @@ impl Streams {
         for f in items {
             let Some(s) = of.get(&f.blob_id).copied() else { continue };
             match f.entry {
-                Some((bytes, wrap, stamp)) => self.take_body(ctx, conn, s, f.blob_id, wrap, stamp, &bytes),
-                None => {
-                    if let Some(p) = self.pull.get_mut(&conn) {
-                        p.fail(s, f.blob_id);
+                Some((bytes, wrap, stamp)) => {
+                    let b = f.blob_id;
+                    let said = self.pull.get(&conn).and_then(|p| self.known.announced(p.src, &s, &b));
+                    let other = said.is_some_and(|x| x != (wrap, stamp.clone()));
+                    self.take_body(ctx, conn, s, b, wrap, stamp, &bytes);
+                    // refused as given, though shown as one that may be taken
+                    if other && ctx.store.holding(&s) == Some(Holding::Kept) && !held_here(ctx, &s, &b) {
+                        self.gave_bad(conn, s, b);
                     }
-                    self.wants.again(s, f.blob_id);
                 }
+                None => self.gave_bad(conn, s, f.blob_id),
             }
         }
         self.drain(ctx, conn);

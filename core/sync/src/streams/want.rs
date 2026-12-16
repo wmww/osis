@@ -15,6 +15,7 @@
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::{Unit, opens};
 use osis_base::BlobId;
+use osis_blob::{Stamp, Wrap};
 use osis_base::memo::{Effects, Feed, Stamped, Stamps, StampedSet};
 use osis_engine::sync::Holding;
 use osis_proto::Code;
@@ -35,6 +36,19 @@ pub(super) enum Want {
     Take,
     /// Fetched, in this fill-order class (`pull::class`).
     Fetch((u8, u64)),
+}
+
+impl Want {
+    /// Of two announcements of one entry, the want of the lesser counts.
+    fn place(&self) -> (u8, u8, u64) {
+        match self {
+            Want::Take => (0, 0, 0),
+            Want::Fetch((c, k)) => (1, *c, *k),
+            Want::Wait => (2, 0, 0),
+            Want::Refused => (3, 0, 0),
+            Want::No => (4, 0, 0),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -91,16 +105,17 @@ impl Wants {
         self.retry.insert((s, b));
     }
 
-    /// Whether role entry `b` of S is to come.
-    pub(super) fn role(&mut self, s: Unit, b: BlobId, on: bool) {
+    /// Whether role entry `b` of S is to come. Whether that moved.
+    pub(super) fn role(&mut self, s: Unit, b: BlobId, on: bool) -> bool {
         if self.roles.get(&s).is_some_and(|x| x.contains(&b)) == on {
-            return;
+            return false;
         }
         self.roles.update(s, |x| {
             let mut x = x.unwrap_or_default();
             if on { x.insert(b) } else { x.remove(&b) };
             Some(x).filter(|x| !x.is_empty())
         });
+        true
     }
 
     /// The want of entry `b` of S is now `v`.
@@ -133,20 +148,28 @@ impl Wants {
     }
 }
 
-/// The want of entry `b` of S, from its announced rows' announcement and what this node holds now.
-/// `roles_in`: whether every role entry shown that judges S is here.
-fn judge(ctx: &mut Ctx, known: &super::Known, roles_in: impl FnOnce(&mut Ctx) -> bool, s: &Unit, b: &BlobId) -> Want {
-    let Some(holding) = ctx.store.holding(s) else { return Want::No };
-    if ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() {
+/// The want of entry `b` of S, from its announced rows' announcements and what this node holds now: the best that
+/// one of them calls for. `roles_in`: whether every role entry shown that judges S is here.
+///
+/// Invariant: an announcement is its source's word on the wrap and stamp, so each is judged for itself: a false one
+/// hides no entry another source gives.
+fn judge(ctx: &mut Ctx, known: &super::Known, mut roles_in: impl FnMut(&mut Ctx) -> bool, s: &Unit, b: &BlobId) -> Want {
+    if ctx.store.holding(s).is_none() || ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() {
         return Want::No;
     }
+    let all = known.announcements(s, b);
+    all.iter().map(|(_, (wrap, stamp))| judge_one(ctx, &mut roles_in, s, b, wrap, stamp.as_ref())).min_by_key(Want::place).unwrap_or(Want::No)
+}
+
+/// What one announcement of entry `b` of S, neither held nor tombstoned here, calls for.
+fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: Option<&Stamp>) -> Want {
+    let Some(holding) = ctx.store.holding(s) else { return Want::No };
     // a blob the engine knows (of a commit it holds or judged, or linked) is judged by its
     // commit's body (`read`) where this node opens S; one keeping S in a blind store judges no
     // body, so knowing the blob (a role entry under S's thing unit) says nothing of S's entry
     if opens(holding) && ctx.ground.holds(b) {
         return Want::No;
     }
-    let Some((_, (wrap, stamp))) = known.announcements(s, b).into_iter().next() else { return Want::No };
     let bytes_held = ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some();
     let take = |rank| match bytes_held {
         true => Want::Take,
@@ -161,13 +184,13 @@ fn judge(ctx: &mut Ctx, known: &super::Known, roles_in: impl FnOnce(&mut Ctx) ->
         },
         Holding::Log | Holding::Wanted => Want::No,
         Holding::Kept if !roles_in(ctx) => Want::Wait,
-        Holding::Kept => match stamp.is_some_and(|st| ctx.ground.stamp_taken(s, b, &wrap, &st)) {
+        Holding::Kept => match stamp.is_some_and(|st| ctx.ground.stamp_taken(s, b, wrap, st)) {
             true => take(Rank::Unopened),
             false => Want::Refused,
         },
         // a record blob opened before counts while a source shows it: a fetch would only open it again
         Holding::Read if ctx.ground.counted(s, b) && !bytes_held => Want::No,
-        Holding::Read => take(ctx.ground.rank(s, b, &wrap)),
+        Holding::Read => take(ctx.ground.rank(s, b, wrap)),
     }
 }
 
@@ -285,25 +308,27 @@ impl Streams {
         }
     }
 
-    /// Queues entry `b` of S where a connection's source shows it and has not answered it none,
+    /// Queues entry `b` of S where a connection's source shows it as it may be taken and has not failed to give it so,
     /// unless under way already; with none, waits for one (`Wants::joined`). The connection it
     /// was queued on.
     fn place_want(&mut self, ctx: &mut Ctx, (s, b): (Unit, BlobId), v: Want) -> Option<crate::types::ConnId> {
         if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.values().any(|p| p.has(&s, &b)) {
             return None;
         }
-        let shows: Vec<_> = self.holders.get(&s).into_iter().flatten().filter_map(|c| {
-            let p = self.pull.get(c)?;
-            let src = [p.src, crate::store::Source::Conn(*c)].into_iter().find(|src| self.known.knows(*src, &s, &b))?;
-            (!p.failed(&s, &b)).then_some((*c, self.known.announced(src, &s, &b)))
+        let shows: Vec<(crate::types::ConnId, (Wrap, Option<Stamp>))> = self.holders.get(&s).into_iter().flatten().filter_map(|c| {
+            let p = self.pull.get(c).filter(|p| !p.failed(&s, &b))?;
+            Some((*c, [p.src, crate::store::Source::Conn(*c)].into_iter().find_map(|src| self.known.announced(src, &s, &b))?))
         }).collect();
-        let Some((conn, shown)) = shows.into_iter().find(|(_, x)| x.is_some()) else {
+        // each source's own showing says whether it gives what may be taken
+        let judged = shows.into_iter().map(|(c, x)| (judge_one(ctx, &mut |ctx| self.roles_in(ctx, &s, &b), &s, &b, &x.0, x.1.as_ref()), c, x));
+        let Some((v, conn, (wrap, stamp))) = judged.filter(|x| matches!(x.0, Want::Take | Want::Fetch(_))).min_by_key(|x| x.0.place()) else {
             self.wants.unplaced.entry(s).or_default().insert(b);
-            // no source gives it: nothing waits for it
-            self.wants.role(s, b, false);
+            // no source gives it: nothing waits for it, nor does the entry another source shows it to be
+            if self.wants.role(s, b, false) {
+                self.wants.again(s, b);
+            }
             return None;
         };
-        let (wrap, stamp) = shown?;
         match v {
             Want::Take => {
                 let r = ctx.ground.bytes(ctx.store, &b);
