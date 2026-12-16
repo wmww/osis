@@ -268,13 +268,15 @@ fn a_total_counts_give_way_as_room() {
     assert_eq!(st.take(&s, &big, bx, &[]).unwrap(), Code::OK);
     assert!(st.entry(&o, &small.blob).unwrap().is_none(), "o gave way");
 
-    // o's tombstone, which no give-way frees, leave the durable total as o is held read
-    let (ob, ox) = blob(160, Class::Durable, None);
-    assert_eq!(st.take(&o, &entry(&o, ob, false), ox, &[]).unwrap(), Code::OK);
-    assert_eq!(delete(&mut st, &o, &[del(&o, ob, None)]), [Code::OK]);
+    // o's tombstones, which no give-way frees, leave the durable total as o is held read
+    for n in [160, 161] {
+        let (ob, ox) = blob(n, Class::Durable, None);
+        assert_eq!(st.take(&o, &entry(&o, ob, false), ox, &[]).unwrap(), Code::OK);
+        assert_eq!(delete(&mut st, &o, &[del(&o, ob, None)]), [Code::OK]);
+    }
     let (b, x) = blob(310, Class::Durable, None);
     let o_fixed = st.usage(&o).unwrap().0.bytes;
-    assert!(o_fixed >= 128, "o's tombstone");
+    assert!(o_fixed >= 256, "o's tombstones");
     let su = st.usage(&s).unwrap().0;
     st.set_caps(&caps(su.bytes - su.entry_bytes + o_fixed + x.len() as u64, u64::MAX));
     assert_eq!(st.take(&s, &entry(&s, b, false), x.clone(), &[]).unwrap(), Code::STORAGE_CAP);
