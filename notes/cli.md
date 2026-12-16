@@ -54,7 +54,7 @@ typed  : timestamp := RFC 3339 (bare; `T` separator; real calendar dates; printe
 - Flags: durations `30s`, `5m`, `1h30m`, `0`; timestamps RFC 3339 or ms; `--purge-by` admin, author_or_admin or writer over the key's default (what history keeps is the thing's `retention^.0`); roles `read`, `write`, `admin` (`none` on `set-role`). Arguments: literal, `@FILE`, or `-` (stdin).
 
 ## JSON mapping
-One JSON document per command; streaming commands print JSON lines. int → number; float → number with `.` or exponent, `"NaN"`/`"Infinity"`/`"-Infinity"` strings; string → string; strong → `{"$strong": "osis://…"}`, weak → `{"$weak": …}`; blob → `{"$blob": base64url}`; set → `{"$set": [...]}`; enum → `{"$case": name-or-id, "$payload": v}` (payload omitted when none); typed struct → object by field name (unknown ids as decimal strings); map with only string keys, none a marker (`$blob`, `$set`, `$case`, `$payload`, `$map`, `$tag`, `$bytes`, `$strong`, `$weak`) → object; every other map → `{"$map": [[k, v], …]}`, so an object never reads as a marker form; unknown tag → `{"$tag": N, "$bytes": base64url of the content}`; timestamps and durations stay ms ints. Results name tids by API names (`tid`, `thing`, `holder`, `node`, `me`, `commit`). Errors on stderr: `{"error": {"kind", "message", "tid", "needs"}}`; kind is the API `Error` variant, `Usage`, `Cli` or `Other`.
+One JSON document per command; streaming commands print JSON lines. int → number; float → number with `.` or exponent, `"NaN"`/`"Infinity"`/`"-Infinity"` strings; string → string; strong → `{"$strong": "osis://…"}`, weak → `{"$weak": …}`; blob → `{"$blob": base64url}`; set → `{"$set": [...]}`; enum → `{"$case": name-or-id, "$payload": v}` (payload omitted when none); typed struct → object by field name (unknown ids as decimal strings); map with only string keys, none a marker (`$blob`, `$set`, `$case`, `$payload`, `$map`, `$tag`, `$bytes`, `$strong`, `$weak`) → object; every other map → `{"$map": [[k, v], …]}`, so an object never reads as a marker form; unknown tag → `{"$tag": N, "$bytes": base64url of the content}`; timestamps and durations stay ms ints. Results name tids by API names (`tid`, `thing`, `actor`, `node`, `me`, `commit`). Errors on stderr: `{"error": {"kind", "message", "tid", "needs"}}`; kind is the API `Error` variant, `Usage`, `Cli` or `Other`.
 
 ## Exit codes
 | code | meaning |
@@ -62,7 +62,7 @@ One JSON document per command; streaming commands print JSON lines. int → numb
 | 0 | ok |
 | 1 | other: `Storage`, `Closed`, `NotUndoable`, `Unsupported`, a command not built yet (kind `Cli`), I/O |
 | 2 | usage, unparsable argument or value |
-| 3 | `UnknownThing`, `UnknownKeys`, absent on `get`, nothing to undo/redo |
+| 3 | `UnknownThing`, absent on `get`, nothing to undo/redo |
 | 4 | `Permission`, `Refused`, `Pending` |
 | 5 | `TooLarge`, `Type` |
 | 6 | `Network`, `Stranded`, `OutcomeUnknown`, timeout |

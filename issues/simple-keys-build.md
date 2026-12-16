@@ -18,6 +18,11 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 `per_unit/facts.rs`: what an entry is judged by (`BodyFacts`), carriers, how one blob loses to another, `may_log`, `seal_body` and `rewrap`. `per_unit/rows.rs`: those and a commit's units and entries as followed rows (`Engine::follow`). `per_unit/own.rs`: this node's own commits per unit. `closure/units.rs` `Over`: which kept units cover a thing. `sync/peers.rs`: what this node proves, the keys a peer is challenged on (a set per side of a fork), the role proofs give, the write that ended one, what is shown, whom a stamp is signed as, whether a store takes a stamp or a delete. **Tested**: peers.rs (core/engine/tests/it/keys/peers.rs; three of its refusals shown to fail when undone). Facts, rows and own run under sync's tests. **Not tested yet**: `take_unresolved`, and that a challenge set lacking a key is not sent.
 
+### Step 5: the API and above
+- **Done**: core/osis, libs/account, libs/chat, cli (`osis`, `osis-chat`), with their tests but for three forks tests in core/osis/tests/it/promises.rs: `a_fork_over_a_thing_kept_in_a_blind_store` (a log named to nobody), `a_grant_one_fork_party_never_heard_falls_on_its_side`, `a_fork_keeps_each_side_apart_and_syncing` (both untraced).
+- **Not started**: libs/kit, app, app/android, core/bench, core/test/fuzz. kit's facets/about.rs reads `grants` by tid; app's tests grant by `grant_keys`.
+- **Open**: issues/relay-refuses-a-joined-member.md. Promises with no test since osis-sync's were rewritten: holding-deletes-nothing, store-verifies, own-proof-opens; deposits-only waits for deposits.
+
 ### osis-sync: whole
 Every module is on the new design and no test file is off. It passes 567 tests: modules over fakes, and whole nodes on the real engine through the test `World`. The notes (notes/sync.md and its index) say how it is built.
 

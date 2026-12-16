@@ -78,7 +78,7 @@ fn marked<R>(e: &mut osis_engine::Engine, adminless: bool, f: impl FnOnce(&mut o
 
 /// Whether this node may end `actor`'s grant on `t` for `Osis::leave`.
 fn leave_allowed(e: &mut osis_engine::Engine, actor: Tid, t: Tid, own: bool) -> Result<()> {
-    match e.may_remove(&t, &actor)? {
+    match e.may_remove(&t, actor)? {
         Some(flows::Removal::Explicit) if !own => Err(Error::Invalid(format!("this node is an admin of {t}: use set_role"))),
         None if !own => Err(Error::Permission { tid: actor, needs: Role::Admin }),
         _ => Ok(()),
@@ -411,11 +411,11 @@ impl Osis {
             }
             let new = ct::Grant { keys, ..grant(e, &target, role, opts)? };
             marked(e, opts.leave_adminless, |e| match (opts.reads, cur.map(|x| x.floor)) {
-                (Reads::FromNow, None) => e.grant_with(&target, &actor, &new, flows::grants::History::None).map_err(Error::from),
+                (Reads::FromNow, None) => e.grant_with(&target, actor, &new, flows::grants::History::None).map_err(Error::from),
                 (Reads::FromNow, Some(None)) => Err(Error::Invalid(format!("{actor} already reads what was written on {target} before"))),
                 // a change keeps the floor: still from its first grant on
-                (Reads::FromNow | Reads::Kept, Some(floor)) => e.grant(&target, &actor, &ct::Grant { floor, ..new }).map_err(Error::from),
-                (Reads::Kept | Reads::All, _) => e.grant(&target, &actor, &new).map_err(Error::from),
+                (Reads::FromNow | Reads::Kept, Some(floor)) => e.grant(&target, actor, &ct::Grant { floor, ..new }).map_err(Error::from),
+                (Reads::Kept | Reads::All, _) => e.grant(&target, actor, &new).map_err(Error::from),
             })
         })?;
         Ok(())
@@ -773,7 +773,7 @@ impl Osis {
     /// need a new link to add anyone.
     fn remove_joiner(&self, k: Tid, joiner: Actor, o: SetRoleOpts) -> Result<()> {
         let l = self.link_key(k)?;
-        self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(&k, l.as_ref(), &joiner, o.retain_copy)))?;
+        self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(&k, l.as_ref(), joiner, o.retain_copy)))?;
         Ok(())
     }
 }

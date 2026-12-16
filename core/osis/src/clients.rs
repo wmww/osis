@@ -129,7 +129,7 @@ impl Osis {
             w.at(node, ct::CLIENTS).path(p![osis_base::Weak(thing)]).set(&ct::Client { until: ended, ..e })?;
             w.commit()?;
         }
-        for t in self.engine(|x| x.grants_of(&thing)) {
+        for t in self.engine(|x| x.grants_of(thing)) {
             self.engine(|x| x.lower(&t, &Lowering { actor: thing.into(), new: None, retain: None }))?;
         }
         // let go where it is held, while this node may still write there

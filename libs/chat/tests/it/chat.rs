@@ -274,7 +274,7 @@ fn a_member_joins_through_a_relay_each_step_its_own_run() {
     let me = |db: &Osis| osis_account::Account::of(db).unwrap().unwrap();
     let first = alice.open(true);
     osis_account::Account::make(&first).unwrap();
-    first.close().unwrap();
+    assert_eq!(first.close().unwrap(), osis::Close::Closed);
     alice.run(|db| drive(&net, me(db).realm().add_contact(db, &contact)).unwrap());
     let c = alice.run(|db| create(db, &Options { name: "room".into(), ..Options::default() }, me(db).thing()).unwrap());
     let link = alice.run(|db| db.make_link(c, Role::Write, me(db).thing(), LinkOpts::default()).unwrap());
@@ -290,7 +290,7 @@ fn a_member_joins_through_a_relay_each_step_its_own_run() {
     let mut bob = node(200);
     let first = bob.open(true);
     osis_account::Account::make(&first).unwrap();
-    first.close().unwrap();
+    assert_eq!(first.close().unwrap(), osis::Close::Closed);
     assert_eq!(bob.run(|db| drive(&net, db.redeem(&link, me(db).thing())).unwrap()), c);
     net.run();
     bob.run(|db| post(db, c, "hi from bob"));

@@ -1,7 +1,7 @@
 # Accounts
 > Summary: Accounts as ordinary things: minting, contacts, pairing, removing a node and what the removed node can still do, the account library, the models of connection proofs and leaving, hidden mode and other designs not built.
 
-**Principle: a node is a holder.** An account is an ordinary thing A. Each node acts as its own node thing N, which holds a role on A. Pairing, removing a node and a fork between nodes are an ordinary grant, removal and fork on A. Core has no concept of an account: where the ordinary rules fall short, they are fixed for every holder.
+**Principle: a node is an actor.** An account is an ordinary thing A. Each node acts as its own node thing N, which holds a role on A. Pairing, removing a node and a fork between nodes are an ordinary grant, removal and fork on A. Core has no concept of an account: where the ordinary rules fall short, they are fixed for every holder.
 
 Tess is rethinking the keys and permissions below this (issues/keys-permissions-rethink.md).
 
@@ -17,7 +17,7 @@ Tess is rethinking the keys and permissions below this (issues/keys-permissions-
 - **Undo is per node**, as it acts on the author's commits. Undo across the account would need the person's writes to name the account, and is not built.
 
 ## Contacts
-A contact is made by a link (why: notes/keys-holders.md). `Realm::contact_link` gives read on the profile, for one use by default. `Realm::add_contact` redeems it for the other account. One redemption gives each side the other's current keys, so each can grant the other roles.
+A contact is made by a link (why: notes/keys-holders.md). `Realm::contact_link` gives read on the profile, for one use by default. `Realm::add_contact` redeems it for the other account. One redemption makes each side known to the other, so each can grant the other roles.
 - It is one way: each side reads the other's profile only after redeeming a link to it.
 - A profile names its realm in `realm:of.0`, which any writer of the profile can set. So it is believed only where that realm is a direct admin of the profile.
 - An unredeemed link lets whoever holds it read the profile until it is ended.
@@ -26,7 +26,7 @@ A contact is made by a link (why: notes/keys-holders.md). `Realm::contact_link` 
 ## Pairing
 Two texts, carried by whatever means the users have (a QR code, the clipboard).
 1. The **offer** holds a single-use link to an empty thing minted for it, A's locator and a one-time secret.
-2. The **request** holds the new node's keys, tagged with the secret.
+2. The **request** names the new node, tagged with the secret.
 3. The new node joins the offer's link. Only then does the offering node grant it admin on A. So a node that never comes is granted nothing, and nothing of A reaches a node before its grant.
 
 Whoever holds an offer can pair a node of their own with it. It has no expiry: it is good once, while the `Offering` is kept.
@@ -103,5 +103,4 @@ A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/s
 - A's keys and its writers' evidence go into every unit it writes (issues/account-evidence-per-unit.md).
 
 ## Tests
-- Engine and sync tests use `local_peer::make_account`, which must lay out commits as the library does (osis-account `harness_account_is_laid_out_as_the_librarys`).
 - Engine `pairing::` covers 1, 2 and 5 of what a removed node can do, and `proofs::` the proofs. Backdated forks between nodes (3, 4, 8 to 10) have no engine test, only the model.
