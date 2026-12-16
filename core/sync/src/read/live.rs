@@ -549,8 +549,9 @@ impl Ground for Live<'_, '_> {
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>> {
         let Some(w) = self.cx.engine.signer_of(&s.tid) else { return Ok(None) };
-        let item = DeleteItem::sign(&w.key, (*w.by).clone(), &s.name(), *b, salt);
-        Ok(self.sessions.get_mut(conn).map(|x| x.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
+        let Some((x, to)) = self.sessions.get_mut(conn).and_then(|x| x.binding().map(|b| b.said(!x.dialer)).map(|to| (x, to))) else { return Ok(None) };
+        let item = DeleteItem::sign(&w.key, (*w.by).clone(), &s.name(), &to, *b, salt);
+        Ok(Some(x.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
     }
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()> {
         self.cx.store.set_stand(*at, s, &stand_key(c), Some(stand))
@@ -698,12 +699,14 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
 /// A peer's Delete on `conn` (spec/sync-store.md §6 Delete), each item judged by the roster held here
 /// (`Engine::deletes`) and answered.
 pub(super) fn take_delete(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, id: RequestId, unit: &crate::types::UnitName, items: &[DeleteItem]) -> Result<()> {
+    let said = sessions.get(conn).and_then(|x| Some(x.binding()?.said(x.dialer)));
     let s = cx.store.unit_named(unit).filter(|s| opens.agreed(conn) && opens.member(conn, s).is_some());
     let codes = match s {
         None => vec![Code::UNKNOWN_UNIT; items.len()],
         Some(s) => {
             let engine = &*cx.engine;
-            cx.store.take_delete(&s, items, &mut |d, stamp| engine.deletes(&s.tid, &d.by, stamp.map(|x| &*x.by)) && engine.along_key(&d.by).is_some_and(|k| d.verify(&k, &s.name()).is_ok()))?
+            let to = |k: &osis_crypto::VerifyingKey, d: &DeleteItem| said.as_ref().is_some_and(|to| d.verify(k, &s.name(), to).is_ok());
+            cx.store.take_delete(&s, items, &mut |d, stamp| engine.deletes(&s.tid, &d.by, stamp.map(|x| &*x.by)) && engine.along_key(&d.by).is_some_and(|k| to(&k, d)))?
         }
     };
     if let Some(x) = sessions.get_mut(conn) {

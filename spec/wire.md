@@ -177,7 +177,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 ## 9. Stamps and deletes
 - `author` and `path` are as a header's fields 1 and 2 (§4), the path a `Path` of purge-author index 0, to the unit's thing.
 - `stamp := [author, path, sig]`, `sig` under `"osis v1 stamp"`, digest BLAKE3(canonical `[unit, blob_id, wrap, author, path]`).
-- `delete := [author, path, sig]`, `sig` under `"osis v1 delete"`, digest BLAKE3(canonical `[unit, blob_id, Opt(salt), author, path]`).
+- `delete := [author, path, sig]`, `sig` under `"osis v1 delete"`, digest BLAKE3(canonical `[unit, to, blob_id, Opt(salt), author, path]`), `to` the digest of a connection proof the sender would make on the connection it goes on (§11.2 Prove).
 
 ## 10. Links
 ```

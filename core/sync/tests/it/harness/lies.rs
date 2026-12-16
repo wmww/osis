@@ -33,6 +33,8 @@ pub enum Lie {
     /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1) and shows none of
     /// them, while it takes them.
     RefuseRoles,
+    /// Sends each Delete it takes on to every other peer.
+    Replay,
 }
 
 /// One connection's frames each way.
@@ -53,6 +55,8 @@ pub struct Liar {
     told: BTreeSet<(ConnId, UnitName)>,
     /// Messages the lie sends next on each connection.
     owed: BTreeMap<ConnId, Vec<Msg>>,
+    /// Deletes sent on so far (`Lie::Replay`).
+    pub replayed: u32,
 }
 
 /// Each (S, entry added) of a message.
@@ -79,12 +83,12 @@ fn bare_stream(events: Vec<(UnitName, Event)>) -> Msg {
 
 impl Liar {
     pub fn new(lie: Lie) -> Liar {
-        Liar { lie, conns: BTreeMap::new(), told: BTreeSet::new(), owed: BTreeMap::new() }
+        Liar { lie, conns: BTreeMap::new(), told: BTreeSet::new(), owed: BTreeMap::new(), replayed: 0 }
     }
 
     /// The node hears `bytes` on `conn`; `role(S, blob)` says whether an entry is a role entry.
     pub fn heard(&mut self, conn: ConnId, bytes: &[u8], role: &dyn Fn(&UnitName, &BlobId) -> bool) {
-        if !matches!(self.lie, Lie::Full | Lie::RefuseRoles) {
+        if !matches!(self.lie, Lie::Full | Lie::RefuseRoles | Lie::Replay) {
             return;
         }
         let f = self.conns.entry(conn).or_default();
@@ -95,6 +99,15 @@ impl Liar {
                 continue;
             }
             msgs.extend(Msg::decode(&body).ok());
+        }
+        for m in msgs.iter().filter(|m| self.lie == Lie::Replay && matches!(m, Msg::Delete { .. })) {
+            for c in self.conns.keys().filter(|c| **c != conn) {
+                let mut m = m.clone();
+                // an ID its node gives no request
+                self.replayed += 1;
+                m.set_id(osis_proto::limits::TOP_BIT - self.replayed);
+                self.owed.entry(*c).or_default().push(m);
+            }
         }
         for (s, b) in msgs.iter().flat_map(added) {
             let event = match self.lie {

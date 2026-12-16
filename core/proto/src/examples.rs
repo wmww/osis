@@ -100,7 +100,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NO_STAMP] }),
-        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, id(0xd1), None), DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, id(0xd2), Some([0xd3; 16]))] }),
+        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, &osis_crypto::proof_digest(false, &CHALLENGE, &TRANSPORT_KEY), id(0xd1), None), DeleteItem::sign(f.writer.sign(), (*f.by).clone(), &u, &osis_crypto::proof_digest(false, &CHALLENGE, &TRANSPORT_KEY), id(0xd2), Some([0xd3; 16]))] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(u, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), role_wrap, None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
         ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![crate::msg::WantId { commit: osis_base::CommitId([0xc1; 32]), ends: None }, crate::msg::WantId { commit: osis_base::CommitId([0xc4; 32]), ends: Some(77) }])] }),

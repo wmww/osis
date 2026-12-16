@@ -88,7 +88,7 @@ fn entry(s: &Unit, b: BlobId, role: bool) -> Entry {
 /// Writer 1's delete of `b`.
 fn del(s: &Unit, b: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
     let (by, key) = writer(1);
-    DeleteItem::sign(key.sign(), by, &s.name(), b, salt)
+    DeleteItem::sign(key.sign(), by, &s.name(), &[0; 32], b, salt)
 }
 
 /// The store's answer to `items`, each taken by its caller's judgement.

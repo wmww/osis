@@ -1475,6 +1475,11 @@ impl World {
         self.node(i).disks.faults.at(n, f.store());
     }
 
+    /// How many Deletes node `i` sent on to others (`Lie::Replay`).
+    pub fn replayed(&self, i: usize) -> u32 {
+        self.liars.get(&i).map_or(0, |l| l.replayed)
+    }
+
     /// Node `i`'s frames pass through `lie` from now on (`None`: it tells the truth again).
     pub fn lie(&mut self, i: usize, lie: Option<Lie>) {
         if matches!(lie, Some(Lie::Withhold | Lie::Forget)) {

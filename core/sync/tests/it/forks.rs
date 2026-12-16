@@ -259,7 +259,7 @@ fn fork_store(seed: u64) {
     // b's side not served there where it removed the store's holder
     let Some(by) = w.engine(1).signer_of(&t) else { panic!("seed {seed}: b writes T on its side") };
     let entries = w.store(2).entries(&s).unwrap();
-    let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&by.key, (*by.by).clone(), &s.name(), e.blob, None)).collect();
+    let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&by.key, (*by.by).clone(), &s.name(), &[0; 32], e.blob, None)).collect();
     let mut st = w.store(2).clone();
     let e = w.engine(2);
     st.take_delete(&s, &items, &mut |d, stamp| e.deletes(&t, &d.by, stamp.map(|x| &*x.by))).unwrap();

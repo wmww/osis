@@ -154,6 +154,14 @@ pub struct Binding {
     pub listener_key: [u8; 32],
 }
 
+impl Binding {
+    /// What a side signs for the other on this connection, `by_listener` the one signing: its receiver alone can
+    /// check it so (`osis_crypto::proof_digest`).
+    pub fn said(&self, by_listener: bool) -> [u8; 32] {
+        osis_crypto::proof_digest(by_listener, if by_listener { &self.dialer_challenge } else { &self.listener_challenge }, &self.listener_key)
+    }
+}
+
 /// Where the proof exchange stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Proofs {

@@ -54,8 +54,9 @@
 
 ## 4. Stamps and deletes
 - A **stamp** vouches for one entry (a blob and its wrap) under one unit. It names, as a commit does, the thing and key actor it is signed as, and the path to the unit's thing T, and is signed by that key actor (spec/wire.md §9).
-- A **delete** names one entry the same way, and the piece salt it expects where it deletes a freed link (spec/sync-compaction.md §1).
+- A **delete** names one entry the same way, whom it is said to, and the piece salt it expects where it deletes a freed link (spec/sync-compaction.md §1).
 - **Judged**: a store takes a stamp only where its path gives write on T in one of its readings, at its own clock, by the roles it holds now; a delete only where its path gives write in every reading in which the path of the entry's stamp does, and in one at least. The time it was made is neither stated nor asked. The grants of the path are read from T's roster and the logs the store follows.
+- **Said to one store**: a writer deletes an entry at a store for what that store holds beside it (spec/sync-judgement.md §4 Deletes), so signs the delete for that store on that connection (spec/wire.md §9), and no other takes it. A stamp says that the unit needs the entry, which is so wherever it is held: it is good at every store.
 - A stamp once taken stays good; its entry leaves only by a delete, expiry or caps.
 - A reader keeps the stamp an entry came with, so any holder passes a stamped entry on.
 - **Writers stamp**: a writer of T syncing with a store stamps every entry that its judgement says the unit needs and the store lacks (spec/sync-judgement.md §4), where it has no stamp the store would take. A blob ID the store has deleted goes again only as a fresh encryption.
@@ -87,7 +88,7 @@ Across units:
     - above `MAX_RELAY_BLOB`;
     - at a node keeping S in a blind store, without a stamp it would take (§4);
     - past S's relay rate, or past the equal share of it of the source it came from (each connection sharing S, and the node's own sends, one source each).
-  - **Taken once**: every node holding S, reading it or keeping it in a blind store, takes a relay-only blob ID once per unit until its expiry, and drops a repeat. It remembers a bounded number of them (local policy): past the bound the earliest-expiring is forgotten and its expiry becomes the unit's **floor**, at or below which relay-only blobs of that unit are dropped. A commit's delivery is judged apart, by commit ID (spec/sync-compaction.md §2 Delivered once).
+  - **Taken once**: every node holding S, reading it or keeping it in a blind store, takes a relay-only blob ID once per unit until its expiry, and drops a repeat. At a reader one that does not open as it was given was not taken. It remembers a bounded number of them (local policy): past the bound the earliest-expiring is forgotten and its expiry becomes the unit's **floor**, at or below which relay-only blobs of that unit are dropped. A commit's delivery is judged apart, by commit ID (spec/sync-compaction.md §2 Delivered once).
 - **Wraps of one blob**:
   - A node holding the blob's key takes only a wrap opening to that key. An entry a source holds under a wrap that does not so open counts as lacking there (spec/sync-judgement.md §3), and is given again as a fresh encryption. A wrap opening under no key held counts so only until a key arrives that opens it.
   - A node holding no key of the blob keeps the wrap it has, unless the new one opens and its own does not.

@@ -263,7 +263,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                     ok(tids.len() == path.len() && (me.is_some() || path.is_empty()) && !path.iter().any(|t| matches!((t, &me), (Value::Bytes(t), Some(me)) if t.as_slice() == me.as_bytes())), "path")
                 })
             };
-            n(3).and_then(|_| proofs(&a[0])).and_then(|_| list(&a[1], 0, 256, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[2]))
+            n(1).and_then(|_| proofs(&a[0]))
         }
         34 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| {
             list(&a[1], 0, (MAX_MESSAGE - 64) / 63, |t| {

@@ -48,7 +48,7 @@ impl Along {
     }
 
     /// BLAKE3 of canonical `[unit, what.., author, path]`.
-    fn digest(&self, unit: &UnitName, what: [Value; 2]) -> [u8; 32] {
+    fn digest<const N: usize>(&self, unit: &UnitName, what: [Value; N]) -> [u8; 32] {
         let mut v = vec![Value::bytes(&unit.0)];
         v.extend(what);
         v.extend(self.to_values());
@@ -102,6 +102,10 @@ fn signed_from(v: &Value) -> Result<(Along, Signature), Error> {
 /// A delete of one entry, an item `[blob_id, Opt(salt), delete]` of a Delete (spec/wire.md §11.2),
 /// `delete` `[author, path, sig]`. `salt`: a freed link's delete names the piece salt its thing
 /// gives it, and is taken only for a blob whose prefix bears it (spec/sync-store.md §6 Delete).
+///
+/// Invariant: signed for one receiver on one connection (`to`, `osis_crypto::proof_digest` as its signer proves
+/// there). What a store holds beside the entry decides whether it may go, so a store that takes a delete cannot
+/// have another take it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteItem {
     pub blob: BlobId,
@@ -115,18 +119,18 @@ fn opt_salt(salt: Option<&[u8; 16]>) -> Value {
 }
 
 impl DeleteItem {
-    fn digest(by: &Along, unit: &UnitName, blob: &BlobId, salt: Option<&[u8; 16]>) -> [u8; 32] {
-        by.digest(unit, [Value::bytes(&blob.0), opt_salt(salt)])
+    fn digest(by: &Along, unit: &UnitName, to: &[u8; 32], blob: &BlobId, salt: Option<&[u8; 16]>) -> [u8; 32] {
+        by.digest(unit, [Value::bytes(to), Value::bytes(&blob.0), opt_salt(salt)])
     }
 
-    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, blob: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
-        let sig = key.sign(Domain::Delete, &DeleteItem::digest(&by, unit, &blob, salt.as_ref()));
+    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
+        let sig = key.sign(Domain::Delete, &DeleteItem::digest(&by, unit, to, &blob, salt.as_ref()));
         DeleteItem { blob, salt, by, sig }
     }
 
-    /// Whether it is `key`'s, the signing key of the key actor it names, under `unit`.
-    pub fn verify(&self, key: &VerifyingKey, unit: &UnitName) -> Result<(), Error> {
-        key.verify(Domain::Delete, &DeleteItem::digest(&self.by, unit, &self.blob, self.salt.as_ref()), &self.sig).map_err(|_| Error::Verify("delete signature"))
+    /// Whether it is `key`'s, the signing key of the key actor it names, under `unit`, said to `to`.
+    pub fn verify(&self, key: &VerifyingKey, unit: &UnitName, to: &[u8; 32]) -> Result<(), Error> {
+        key.verify(Domain::Delete, &DeleteItem::digest(&self.by, unit, to, &self.blob, self.salt.as_ref()), &self.sig).map_err(|_| Error::Verify("delete signature"))
     }
 
     /// Whether the item applies to blob bytes `blob`: it names no salt, or `blob`'s prefix bears
@@ -196,25 +200,29 @@ mod tests {
         assert!(Stamp::from_value(&purged.to_value()).is_err(), "a path naming a purge author");
     }
 
-    // spec/wire.md §9, §11.2 Delete: the same of a delete, which binds its salt and whether it names
-    // one; no stamp is a delete
+    // spec/wire.md §9, §11.2 Delete: the same of a delete, which binds its salt, whether it names
+    // one, and whom it is said to; no stamp is a delete
     #[test]
     fn a_delete_binds_what_it_says() {
         let (u, b) = (Unit::kept(t(3)).name(), BlobId([1; 32]));
         let vk = key(1).verifying_key();
+        let to = osis_crypto::proof_digest(false, &[8; 32], &[9; 32]);
         for salt in [None, Some([5; 16])] {
-            let d = DeleteItem::sign(&key(1), along(), &u, b, salt);
-            d.verify(&vk, &u).unwrap();
+            let d = DeleteItem::sign(&key(1), along(), &u, &to, b, salt);
+            d.verify(&vk, &u, &to).unwrap();
+            for other in [(true, [8; 32], [9; 32]), (false, [7; 32], [9; 32]), (false, [8; 32], [7; 32])] {
+                assert!(d.verify(&vk, &u, &osis_crypto::proof_digest(other.0, &other.1, &other.2)).is_err(), "said to another");
+            }
             assert_eq!(DeleteItem::from_value(&d.to_value()).unwrap(), d);
-            assert!(d.verify(&key(2).verifying_key(), &u).is_err(), "another's key");
-            assert!(d.verify(&vk, &Unit::thing(t(3)).name()).is_err(), "another unit");
-            assert!(DeleteItem { blob: BlobId([2; 32]), ..d.clone() }.verify(&vk, &u).is_err(), "another blob");
-            assert!(DeleteItem { salt: Some([6; 16]), ..d.clone() }.verify(&vk, &u).is_err(), "another salt");
+            assert!(d.verify(&key(2).verifying_key(), &u, &to).is_err(), "another's key");
+            assert!(d.verify(&vk, &Unit::thing(t(3)).name(), &to).is_err(), "another unit");
+            assert!(DeleteItem { blob: BlobId([2; 32]), ..d.clone() }.verify(&vk, &u, &to).is_err(), "another blob");
+            assert!(DeleteItem { salt: Some([6; 16]), ..d.clone() }.verify(&vk, &u, &to).is_err(), "another salt");
             for by in others() {
-                assert!(DeleteItem { by, ..d.clone() }.verify(&vk, &u).is_err());
+                assert!(DeleteItem { by, ..d.clone() }.verify(&vk, &u, &to).is_err());
             }
         }
         let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &Wrap::Open([0; 41]));
-        assert!(DeleteItem { blob: b, salt: None, by: along(), sig: s.sig }.verify(&vk, &u).is_err(), "a stamp");
+        assert!(DeleteItem { blob: b, salt: None, by: along(), sig: s.sig }.verify(&vk, &u, &to).is_err(), "a stamp");
     }
 }
