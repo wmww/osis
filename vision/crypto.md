@@ -2,10 +2,12 @@
 The osis permissions system is built on post-quantum cryptography.
 
 ## Standards
-- Hash: BLAKE3 (TODO: how many bits?)
-- Symmetric encryption: TODO
-- Asymmetric encryption: TODO
-- Signing: TODO
+- Hash: BLAKE3 (256-bit)
+- Symmetric encryption: XChaCha20-Poly1305
+- Asymmetric encryption: X25519 + ML-KEM-768
+- Signing: ML-DSA-65
+
+We're likely to migrate to new crypto standards in the future.
 
 ## Key actor
 Key actors are asymmetric signing+sealing keys that can be granted roles on things and receive sealed secrets. A node generates a single key actor for use as the admin of its node root.

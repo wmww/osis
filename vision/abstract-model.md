@@ -5,7 +5,7 @@ This is a birds eye view of osis. It doesn't define the exact API or every edge 
 The osis API allows applications to store, query and listen for changes to osis data. A `node` (generally an instance of [osis `core`](../core/)) implements the API. Nodes sync with each other in a mesh network. Each node locally stores the data it syncs. The permission system offers fine-grained control for which nodes have access to what data. The node software can be embedded in an app, a system service or running on a server.
 
 ### `Thing`
-A thing is a generic container of aspects, equivalent to an entity in ECS terminology. Things are the unit of sync, permissions and referencing. Each thing has a permanent and globally unique 120-bit `tid` (thing ID), commonly displayed as 20 base64 URL characters. All things are fundamentally "made of the same stuff". They have no immutable characteristics aside from their tid.
+A thing is a generic container of aspects, equivalent to an entity in ECS terminology. Things are the unit of sync, permissions and referencing. Each thing has a permanent and globally unique 192-bit `tid` (thing ID), commonly displayed as 32 base64 URL characters. All things are fundamentally "made of the same stuff". They have no immutable characteristics aside from their tid.
 
 ### `Aspect`
 An aspect attaches data to a thing. Each aspect is a key/value pair, with at most one aspect of a given key per thing. Aspect keys are compact strings containing name, version and other metadata. Aspects are comparable to components in ECS terminology.
