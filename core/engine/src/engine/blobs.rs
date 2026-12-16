@@ -297,7 +297,7 @@ impl osis_blob::BlobSink for TxBlobs<'_, '_> {
 
 impl osis_blob::BlobFetch for TxBlobs<'_, '_> {
     fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, osis_blob::Error> {
-        self.blobs.get(id).ok().flatten().ok_or(osis_blob::Error::Missing) // swallowed: issues/store-failures-swallowed.md
+        self.blobs.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
     }
 }
 

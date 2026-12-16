@@ -576,7 +576,7 @@ fn scan<T: Rec>(tx: &mut Tx<'_>, name: &[u8]) -> Result<Vec<(T, Vec<u8>)>> {
 }
 
 /// What the persisted index judged, read before a rebuild replaces it: per commit its parts'
-/// validity. `None` when it does not decode; a store failure fails it.
+/// validity. `None` when it does not decode.
 pub(crate) type OldJudgments = BTreeMap<CommitId, Vec<bool>>;
 
 pub(crate) fn old_judgments(tx: &mut Tx<'_>) -> Result<Option<OldJudgments>> {
@@ -588,11 +588,7 @@ pub(crate) fn old_judgments(tx: &mut Tx<'_>) -> Result<Option<OldJudgments>> {
         parts.insert(id, p.iter().map(|p| p & 1 != 0).collect());
         Ok(())
     });
-    match r {
-        Ok(()) => Ok(Some(parts)),
-        Err(e) if e.is_store() => Err(e),
-        Err(_) => Ok(None),
-    }
+    Ok(r.is_ok().then_some(parts))
 }
 
 /// Loads the persisted index into `core`: commit metas (each header decoded from its record,

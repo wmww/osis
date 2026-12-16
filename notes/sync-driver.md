@@ -20,7 +20,7 @@ Engine work that sync drives is in the `life` module, one effect per kind: role 
 ## Failures
 - **A failed durable write, or a failed step, closes the node** (notes/local-store.md, Failed writes). That step sends nothing: a frame might tell of what the failure undid. Peers see a dropped connection, which every rule survives.
 - **A peer must never close the node.** Each engine call says how its refusal is taken (`types::FromEngine`): `local` for a call over this node's own state, where a refusal is a fault; `isolate` for anything a peer's bytes or order can make refuse, which sets that item aside. A peer's bad message closes its connection alone.
-- An engine or store error is never read as an answer (policy `swallowed_failures`).
+- An engine or store error is never read as an answer (policy `swallowed_failures`; inside an engine transaction: notes/local-store.md, Failed reads).
 
 ## Dials
 Candidates, reasons and retries: the doc of `driver/dials.rs`.

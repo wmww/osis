@@ -12,7 +12,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## The model (vision/abstract-model.md)
 - [tids] **Tids are permanent, unique and minted offline**: holds (a colliding record is ignored, spec/data-model.md §1).
 - [one-aspect-per-key] **At most one aspect per key on a thing**: holds.
-- [strong-ref] **A strong reference syncs its target and keeps it from collection**: holds except granted-strong-target-unfound, sync-only-reference, ephemeral-history-holds-nothing, refs-large-value-depth-room, store-failures-swallowed.
+- [strong-ref] **A strong reference syncs its target and keeps it from collection**: holds except granted-strong-target-unfound, sync-only-reference, ephemeral-history-holds-nothing, refs-large-value-depth-room.
 - [weak-ref] **A weak reference pulls nothing and holds nothing**: holds.
 - [closure-synced] **The node thing's closure is what a node stores and syncs** (spec/sync-set.md): holds.
 - [closure-collected] **A thing out of the closure is collected**: holds except told-grantee-storage (rows left), zero-growth (a tombstone each), timed-loss-wait. Syncing a thing again after its release is untested (sync-tests-owed).

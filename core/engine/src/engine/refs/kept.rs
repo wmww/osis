@@ -229,7 +229,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.tables.kept_refs = Some(t);
         return Ok(());
     }
-    // a store failure reading a row reads as disagreeing: the act reads it again and fails
     let keys = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.kept_parts.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |tx, c, v| agrees(tx, c, v).unwrap_or(false));
     tx.core.tables.kept_refs = Some(t);
     for c in keys {

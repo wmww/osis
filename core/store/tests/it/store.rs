@@ -933,3 +933,25 @@ fn aspects_are_their_units_keys() {
     assert_eq!(t.aspects_of(&t1).unwrap(), vec![ak("a.0"), ak("b.0")], "the memory unit went with the open");
     assert_eq!(t.get_aspect(&t1, &ak("b.0")).unwrap(), Some(big));
 }
+
+// notes/local-store.md, Failed reads: a transaction a read failed in commits nothing, whatever
+// its code made of the failure and though the savepoint it fell in was rolled back; the store
+// stays open, and the next transaction reads and commits.
+#[test]
+fn a_transaction_over_a_failed_read_commits_nothing() {
+    let (backend, mut rng) = (MemoryBackend::new(), SeededRng::from_u64(0));
+    let mut s = Store::create(Box::new(backend.clone()), Box::new(MemoryRoot::new()), StoreConfig { unit_cache_bytes: 0, ..cfg() }, &mut rng).unwrap();
+    commit(&mut s, &mut rng, |t| t.put_local(b"a", b"1", Shred::No).unwrap());
+    let mut t = s.transaction(&mut rng).unwrap();
+    let sp = t.savepoint();
+    backend.faults().fail_read(1);
+    assert!(t.get_local(b"a").is_err());
+    t.rollback_to(sp);
+    t.put_local(b"b", b"2", Shred::No).unwrap();
+    assert_eq!(t.commit(), Err(Error::Backend(osis_store::BackendError::Fault)));
+    assert!(!s.closed());
+    commit(&mut s, &mut rng, |t| {
+        assert_eq!((t.get_local(b"a").unwrap(), t.get_local(b"b").unwrap()), (Some(b"1".to_vec()), None));
+        t.put_local(b"b", b"3", Shred::No).unwrap();
+    });
+}

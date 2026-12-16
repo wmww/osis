@@ -1072,6 +1072,8 @@ pub(crate) struct Frame {
     bounded: u32,
     /// The times its answer holds over, one span per clock read (`Clock`).
     spans: Vec<Span>,
+    /// A read failed while it was open (`read_failed`): its answer is not kept.
+    failed: bool,
 }
 
 impl Frame {
@@ -1207,6 +1209,21 @@ impl Quiet {
     }
 }
 
+thread_local! {
+    static FAILED_READS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A read of a container failed on this thread (a store's row or blob). What the code computing
+/// made of it is an answer to nothing: no memo keeps it, and a key settled over it stays due.
+pub fn read_failed() {
+    FAILED_READS.set(FAILED_READS.get() + 1);
+}
+
+/// The reads failed on this thread so far (`read_failed`): equal at two times, none did between.
+pub fn failed_reads() -> u64 {
+    FAILED_READS.get()
+}
+
 /// Memos computing, on any thread: reads look at their thread's frames only while it is not 0.
 static RECORDING: AtomicUsize = AtomicUsize::new(0);
 
@@ -1312,18 +1329,13 @@ impl Unrecorded {
     }
 }
 
-/// Runs `f` and returns what it read and the times its answer holds over.
-fn recorded<T>(f: impl FnOnce() -> T) -> (T, Arc<[Dep]>, Box<[Span]>) {
-    let (out, frame) = recorded_frame(f);
-    (out, frame.deps.into(), frame.spans.into())
-}
-
 /// Runs `f` and returns its frame.
 pub(crate) fn recorded_frame<T>(f: impl FnOnce() -> T) -> (T, Frame) {
     let _open = Open::start(true);
+    let failed = failed_reads();
     let out = f();
     let frame = FRAMES.with(|fr| fr.borrow_mut().pop()).unwrap_or_default();
-    (out, frame)
+    (out, Frame { failed: failed_reads() != failed, ..frame })
 }
 
 /// Runs `f` without the memo computing, if any, depending on what it reads: for a debug check
@@ -1622,14 +1634,17 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
         Self::run(ctx, &memo, k, &f)
     }
 
-    /// Debug builds, when `check`: `value` is what `fresh` gives now (a fresh run that fails
-    /// compares nothing). The run reads unrecorded, uncounted (`costs::paused`) and as a
+    /// Debug builds, when `check`: `value` is what `fresh` gives now (a fresh run that fails, or
+    /// in which a read did, compares nothing). The run reads unrecorded, uncounted (`costs::paused`) and as a
     /// comparison (`comparing`).
     fn compare<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, check: bool, value: &V, fresh: &impl Fn(&mut C) -> Result<V, E>, why: &str) {
         if !check {
             return;
         }
-        if let Ok(fresh) = crate::costs::paused(|| unrecorded(|| comparing_run(|| fresh(ctx)))) {
+        let failed = failed_reads();
+        if let Ok(fresh) = crate::costs::paused(|| unrecorded(|| comparing_run(|| fresh(ctx))))
+            && failed_reads() == failed
+        {
             assert!(fresh == *value, "memo {}: kept {value:?}, a fresh run gives {fresh:?} ({why})", memo(ctx).name);
         }
     }
@@ -1639,11 +1654,14 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// check's schedule.
     fn run<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, k: &K, f: &impl Fn(&mut C) -> Result<V, E>) -> Result<V, E> {
         let _s = crate::costs::span(memo(ctx).name);
-        let (value, deps, spans) = recorded(|| f(ctx));
+        let (value, frame) = recorded_frame(|| f(ctx));
+        let (deps, spans): (Arc<[Dep]>, Box<[Span]>) = (frame.deps.into(), frame.spans.into());
         // what a failure read is read by whoever asked, too
         depend(&deps, &spans);
         let value = value?;
-        memo(ctx).keep(k, &value, deps, spans);
+        if !frame.failed {
+            memo(ctx).keep(k, &value, deps, spans);
+        }
         Ok(value)
     }
 

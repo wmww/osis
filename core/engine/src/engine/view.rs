@@ -75,13 +75,15 @@ impl View {
     fn read<T>(&self, f: impl FnOnce(&mut Judge<'_, '_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("read");
         let v = &*self.0;
-        self.judged(|st| {
+        let reads = osis_store::Reads::start();
+        let r = self.judged(|st| {
             v.store.read(|rows| {
                 let mut blobs = ViewBlobs { view: &*v.blobs, stamps: &v.blob_stamps };
                 let mut j = Judge::over(st, rows, &mut blobs, &v.decoded);
                 f(&mut j)
             })
-        })
+        });
+        super::sound(&reads, r)
     }
 
     /// This node's tid.

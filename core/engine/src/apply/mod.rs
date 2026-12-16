@@ -546,7 +546,6 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
     let things: Vec<Tid> = if b.header.kind.is_role() { b.header.aspects.iter().map(|a| a.tid).collect() } else { Vec::new() };
     match tx.step(Step::Commit, |tx| ingest_blob(tx, b, Origin::Remote)) {
         Ok(out) => Ok(Some(out)),
-        Err(e) if e.is_store() => Err(e),
         Err(e) if e.class() == ErrorClass::BadInput => {
             drop_pending(tx, &id)?;
             keys::forget_unchecked(tx, &id)?;

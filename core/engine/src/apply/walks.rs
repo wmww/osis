@@ -228,8 +228,7 @@ pub(crate) fn table(lacked: &crate::engine::maps::JSetMap<BlobId, (CommitId, Slo
     Verdicts::new("walks", STRATUM, lacked.feed(), lacked.removals())
 }
 
-/// Whether blob `b` is held here: a stamped read of `b` alone. A read that fails counts as
-/// held, so the walks taking it on meet the failure.
+/// Whether blob `b` is held here: a stamped read of `b` alone.
 fn held(j: &mut Judge<'_, '_>, b: &BlobId) -> bool {
     // scale checks: judged only as its own hold moves
     osis_base::costs::count("walks: judged", 1);

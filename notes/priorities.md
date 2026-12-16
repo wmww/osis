@@ -19,7 +19,7 @@ Counts by `keys-rethink`, `purge` (the purge design decides it) or neither tag, 
 
 **92 stand whatever the rethink decides**, 42 of them above low. Less the test, spec and umbrella ones, few causes are behind them:
 1. **Single inputs are bounded, what they add up to is not.** A stranger evicts honest records, a dial list aims nodes at a victim, a peer that keeps answering holds up waits (issues/resource-limits.md, issues/dial-candidates.md, issues/stall-rule-reads-one-connection.md). Sync was never read as an attacker would (issues/sync-security-review.md).
-2. **An absence is taken for an answer.** A missing seed reads as "link ended", a disk error as "no reference", a value too large as a failed list, a blind store's lag as "synced" (issues/end-link-before-its-seed.md, issues/store-failures-swallowed.md, issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md).
+2. **An absence is taken for an answer.** A missing seed reads as "link ended", a value too large as a failed list, a blind store's lag as "synced" (issues/end-link-before-its-seed.md, issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md).
 3. **Judged on one moment and not again** (issues/diverged-while-held.md, issues/sync-unbuilt.md, issues/verdict-remnants.md).
 4. **Cost and memory follow what is held, not what changed**: node starts, a follower per commit, whole snapshots, rows left behind (issues/work-grows-past-change.md, issues/memory-per-commit.md, issues/zero-growth.md).
 5. **Ephemeral data has no settled meaning** (issues/ephemeral-signals.md, issues/connection-lived-data.md); issues/keep-alive-never-sheds.md and issues/superseded-entries-at-blind-stores.md come from that.
@@ -56,7 +56,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 
 **Stands either way**:
 1. **What a hostile party can add up to** (What the issues show, 1), then the security review, begun with issues/leaving-node-trusts-one-reader.md.
-2. **Answers from an absence** (2): issues/end-link-before-its-seed.md, issues/store-failures-swallowed.md, issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md, issues/set-role-self-with-own-link.md, issues/close-leaves-adminless.md.
+2. **Answers from an absence** (2): issues/end-link-before-its-seed.md, issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md, issues/set-role-self-with-own-link.md, issues/close-leaves-adminless.md.
 3. **Convergence faces left** (notes/pending.md; issues/diverged-while-held.md): the restamped refused entry's test; the Convergence rows of issues/sync-unbuilt.md; issues/verdict-remnants.md; issues/differential-classes.md.
 4. **Work and memory in proportion to change**: issues/start-cost-grows-with-held.md (a goal by vision/perf.md), issues/many-things-cost.md, issues/memory-per-commit.md.
 5. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md): engine views finished, then osis and kit on views.

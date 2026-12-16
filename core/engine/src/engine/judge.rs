@@ -286,7 +286,7 @@ impl<'j, 'a> Judge<'j, 'a> {
     /// The stored pending copy of `id` and whether it is parked for a newer format, where this
     /// build decodes it.
     pub(crate) fn stored(&mut self, id: &CommitId) -> Option<(bool, CommitBlob)> {
-        let p = self.rows.get_pending(id).ok()??; // swallowed: issues/store-failures-swallowed.md
+        let p = self.rows.get_pending(id).ok()??;
         let parked = p.kind == osis_store::PendingKind::Parked;
         let b = match parked {
             true => CommitBlob::decode(&p.bytes).ok()?,

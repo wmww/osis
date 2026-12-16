@@ -37,6 +37,9 @@ struct FaultState {
     dead: bool,
     /// A planned `Fail` happened since the last `take_failed`.
     failed: bool,
+    /// Reads since `fail_read`, and the one to fail (0: none).
+    reads: u64,
+    bad_read: u64,
     /// `forbid_writes`: on, and the writes refused so far.
     forbid: bool,
     forbidden: u64,
@@ -56,6 +59,19 @@ impl Faults {
         let mut s = self.lock();
         s.writes = 0;
         s.plan = Some((n, fault));
+    }
+    /// Fails read number `n` from now on (from 1; 0: none), once: a row, scan or blob read of a
+    /// backend or its views. The reads counted since the last call.
+    pub fn fail_read(&self, n: u64) -> u64 {
+        let mut s = self.lock();
+        s.bad_read = n;
+        std::mem::take(&mut s.reads)
+    }
+    /// Called before a read (`fail_read`).
+    fn read(&self) -> Result<(), BackendError> {
+        let mut s = self.lock();
+        s.reads += 1;
+        if s.reads == s.bad_read { Err(BackendError::Fault) } else { Ok(()) }
     }
     /// Clears the plan and the crash: the device is powered up again.
     pub fn revive(&self) {
@@ -393,19 +409,24 @@ impl Image {
 struct MemoryView {
     image: Image,
     io: Arc<IoCount>,
+    faults: Faults,
 }
 
 impl BackendView for MemoryView {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
+        self.faults.read()?;
         Ok(self.image.get(&self.io, key))
     }
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
+        self.faults.read()?;
         Ok(self.image.scan(&self.io, start, end, limit))
     }
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
+        self.faults.read()?;
         Ok(self.image.read_blob(&self.io, id, offset, len))
     }
     fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
+        self.faults.read()?;
         Ok(self.image.blob_len(id))
     }
 }
@@ -413,15 +434,17 @@ impl BackendView for MemoryView {
 impl Backend for MemoryBackend {
     fn view(&self) -> Result<Arc<dyn BackendView>, BackendError> {
         let d = self.open();
-        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone() }))
+        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone(), faults: self.faults.clone() }))
     }
 
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
+        self.faults.read()?;
         let d = self.open();
         Ok(d.live.get(&d.io, key))
     }
 
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
+        self.faults.read()?;
         let d = self.open();
         Ok(d.live.scan(&d.io, start, end, limit))
     }
@@ -475,11 +498,13 @@ impl Backend for MemoryBackend {
     }
 
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
+        self.faults.read()?;
         let d = self.open();
         Ok(d.live.read_blob(&d.io, id, offset, len))
     }
 
     fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
+        self.faults.read()?;
         Ok(self.open().live.blob_len(id))
     }
 

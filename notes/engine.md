@@ -17,7 +17,7 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 - Synchronous, with no I/O of its own; time comes from a `Clock` and randomness is injected. Events go out once the transaction (`Engine::run`) is durable.
 - `Core` is in memory and rebuilt at open. Its commit indexes only find commits: any author's header can list any aspect, so what a commit counts for reads its parts valid here (`Meta::valid_at`).
 - Its collections are persistent maps. A clone costs a pointer copy, so a mark is a clone and a rollback puts it back.
-- **Atomic steps**: `Tx::step` is the one way to do something that may fail inside a transaction. A caller catching its error goes on from exactly the state before.
+- **Atomic steps**: `Tx::step` is the one way to do something that may fail inside a transaction. A caller catching its error goes on from exactly the state before, unless a store read failed: that fails the transaction (notes/local-store.md, Failed reads).
 - **The transaction's work** (`engine/work.rs`): what a transaction notes for its own end to settle is one value (`Work`), dropped when it commits and put back whole by a rollback. A new work list is a field of it. A rollback also puts back the indexes, timelines, sides, schemas and queued events, and two lists that outlive a transaction (`Core::took`, `Core::refetch`): `CoreMark` holds them all.
 - **Nothing else in `Core` is undone**, and nothing checks that a new field may be so: memos and tables follow the stamps of what is put back, a hint or an estimate is checked by its reader, and what is set between transactions (listeners, link keys, what sync states) is written by `Engine` methods alone.
 

@@ -1,5 +1,5 @@
 # Two fault classes: what a system could remove
-> Summary: Design study. "An absence read as an answer" and "a judgement not made again" are each several different things; one part of each is structural. Proposed: a failed store read fails its transaction whatever the code does with it, and a count of drained lists that may only fall. The rest is a list of places and one review rule. No new type or boundary system.
+> Summary: Design study. "An absence read as an answer" and "a judgement not made again" are each several different things; one part of each is structural. Built: a failed store read fails its transaction whatever the code does with it. Proposed: a count of drained lists that may only fall. The rest is a list of places and one review rule. No new type or boundary system.
 > Priority: normal
 > Tags: engine, sync, store, osis
 
@@ -10,38 +10,17 @@ Four things, of which only the first is a class a system can remove.
 
 | kind | open | fixed, found | at bottom |
 |---|---|---|---|
-| **A. A store failure becomes a value** | issues/store-failures-swallowed.md: 3 sites listed, 11 more found **r** | 7 (`node-sync-failed-step`, `failed-fsync-reads-landed`, `store-in-use-error`, `api-close-wait`...) | a failure is no fact of the node's state, so nothing judges it again |
+| **A. A store failure becomes a value** | none: work over a failed read fails (notes/local-store.md, Failed reads) | 7 (`node-sync-failed-step`, `failed-fsync-reads-landed`, `store-in-use-error`, `api-close-wait`...) | a failure is no fact of the node's state, so nothing judges it again |
 | **B. One `None` for several reasons, and the caller acts** | issues/end-link-before-its-seed.md; 23 functions whose doc gives a none "for X, or Y" **m** (crude grep) | 5 (`grant-misuse-message`, `entry-carrier-unreleased`, `verify_stamp` misread...) | the function's return type |
 | **C. The rule gives the unknown a default** | issues/freed-row-held-by-foreign-entry.md | 12 (`rotation-uncoverable-loop`: "missing knowledge counts as not covered"; `history-of-a-body-not-held`: its bound read 0; `freed-chunk-unheld-other-thing`; `caught-up-before-the-join`) | the spec's rule: the code did what it said |
 | **D. Only looks alike** | issues/field-rows-too-large.md (an error where a row is wanted), issues/waits-skip-kept-units-carrying.md (a set too narrow), issues/set-role-self-with-own-link.md and issues/close-leaves-adminless.md (a check too late) | `api-lenient-reads` (the reverse, by design) | each its own |
 
 Why C is not B: in the engine "not held" is a stamped read (notes/engine-verdicts.md), so a verdict resting on it is judged again when the thing arrives. It harms only where the act cannot be taken back: a drop, a delete at stores, a rotation, an `Ok` or "synced" given out. That is a rule's choice, and no type sees it.
 
-### Proposal A: a failed read fails its transaction
-Every store read after the open passes 5 calls in `store/pager.rs` **m**. There: a failed backend read sets a latch on the running transaction; its commit is refused with that error, and `Engine::run`, `Engine::read` and a committed view return it at their end. A failed read also records a read of one stamp, written when the latched transaction rolls back, so no memo or verdict keeps an answer that rested on it. Nothing at a call site changes, so nothing can go round it.
-
-Rejected: a failed read closes the store, as a failed write does (notes/local-store.md, Failed writes). It needs no stamp, but one unreadable row would close the node at every read of it.
-
-Today the engine holds this by hand, three ways: 16 arms `Err(e) if e.is_store() => Err(e)` before a catch-all **m**, 4 of which match `Error::Store` alone and so miss a storage failure wrapped in `Error::Data` or `Error::Crdt` **r**; comments arguing why each default is safe; and a regex in `tools/policy.py` (`swallowed_failures`) that sees `.ok()` and `unwrap_or` on one line but no `Err(_) =>`, no `let Ok(..) else`, no call by path **r**.
-
-| site | now | after |
-|---|---|---|
-| `Judge::stored` (`engine/judge.rs`) | `get_pending(id).ok()??`, marked swallowed: a failing disk reads as no pending copy | same line, mark gone; the transaction fails |
-| `TxBlobs`, `BlobReads`, `reads::Fetch` | a failed get is `Missing`, so the blob is fetched and tried again | unchanged; the wanted row rolls back with the transaction |
-| `apply/walks.rs` `held` | `held_blob(b).unwrap_or(true)`, with a comment on why true is safe | any default; the comment goes |
-| `retention/freed.rs` `judge` | `Ok(None) \| Err(_) => Fate::Waits` | unchanged, now right without argument |
-| `retention/needed.rs`, `retention/names.rs` `judge` | `Err(_) => Fate::Unjudged`; `let Ok(c) = carried(j, k) else { return empty }` | unchanged |
-| `engine/refs/kept.rs` | `agrees(..).unwrap_or(false)`, comment "reads as disagreeing: the act reads it again and fails" | unchanged; comment goes |
-| `retention/pending.rs` `verify_waiting` | `Err(_) => Ok(None)`: a failed page read verifies as "no delta" | unchanged |
-| `engine/large.rs` (`relink_field`'s caller) | `Err(e @ Error::Store(_)) => return Err(e), Err(_) => continue`: skips a field on `Data(Storage)` | the first arm deleted |
-| `engine/large.rs` `references_below` | `Err(_) => None // unreadable: absent`: a target may count as unreferenced | unchanged |
-| `apply/mod.rs` `held_resolved` | rethrows a store error from its own `run` | **stays**: the arm is around a transaction, not in one |
-| `osis/port/serve.rs` `clients` | `read(..).ok().flatten().unwrap_or_default()`: on a failure nobody authenticates | **not reached**: the read fails rightly and the caller drops it. By hand |
-
-**Removes**: the open issue whole, the 11 unlisted sites, the policy check's engine half, about 9 of the 16 arms **g**. **Leaves**: arms around a whole transaction (about 7), 4 sites in osis that drop a read's error, and all of B and C. Sync needs none of it: `FromEngine` and `OrFail` already make each call say how its refusal is taken (133 and 56 uses **m**).
-**Lines**: +90 (store 30, engine 20, read faults in `Faults` and two tests 40), −60 (policy 30, arms and comments 30) **g**. **Run time**: one branch on the error path. **Keys**: none of it is keys-shaped.
-
-**Tried to break it.** (1) Code that wants to try a read and go on: none found; every catch-all in the engine already lets a store error through or means to **r**. (2) A verdict judged in a latched transaction: its answer is due again by the failure stamp; if the row still fails, every transaction whose end reads it fails, as today where the act meets the failure. (3) `Tx::step` catching the error: the latch outlives the step, as meant. (4) Not checked: that no test relies on a swallowed read.
+### A is gone
+Code under an engine transaction or read may take a failed read as any default: the work fails whole (notes/local-store.md, Failed reads). What is left of it:
+- `retention/` and `undo/` still argue in comments why a default is safe there (Order).
+- Code around a whole transaction or read meets an `Err` it must return, and 4 places in osis drop one (Order).
 
 ### B and C: no system
 A three-state answer (held and yes, held and no, not held) was tried on 8 sites and fits 2. The reasons are usually three or more and particular (`wrap_secret`: stranded, epoch not held, may not pass on), so each wants its own enum; and the engine has 111 `is_none_or`, 574 `is_some_and` and 202 `unwrap_or_default` **m**, nearly all on maps where no entry is the state. A general wrapper would be unwrapped by habit. So: fix the places, and add one line to notes/principles.md: **an act that cannot be taken back rests on a held fact, never on the lack of one**.
@@ -84,16 +63,14 @@ A to C are one thing: an answer kept with no record of what it rested on. The sy
 **Tried to break it.** The count catches one spelling; a list drained by `drain(..)` or `pop` passes. It is a prompt for a reviewer, not a wall. And nothing here would have caught kind A's 14: they were caches written before the memo system, which `Judge` now refuses at compile time for verdicts, though not for memos and effects that still take `Core`.
 
 ## Judgement
-- **Worth doing**: proposal A. It is the one place where the fault is unwritable afterwards, costs about 30 lines net and no behaviour but swallowed failures failing.
 - **Marginal**: the drained-list count, and the five free conversions as the code is next touched.
-- **Not worth a system**: B, C and the boundary. Of the six issues priorities lists under "answers from an absence", A closes one, a hand fix closes one (in code the rethink replaces), and four are not this class. Total volume does not fall: about +50 lines **g**. Both classes are mostly rules the code followed (notes/studies/bug-causes.md).
+- **Not worth a system**: B, C and the boundary. Of the issues priorities lists under "answers from an absence", a hand fix closes one (in code the rethink replaces), and four are not this class. Total volume does not fall: about +50 lines **g**. Both classes are mostly rules the code followed (notes/studies/bug-causes.md).
 
 ## Order
 Each lands alone.
-1. **Read latch and failure stamp** (`store/pager.rs`, `store/store.rs`, the engine's transaction end in `engine/mod.rs`, the view), with read faults in the store's `Faults`. The test is the store's and one new engine test: none of apply's (`history-tests`). Removes the two marks in `engine/judge.rs` and `engine/blobs.rs`, and the check's engine half.
 2. **The principle line and the drained-list count** (notes, tools).
 3. **osis by hand**: `keep.rs`, the body error in `commits.rs`, the 4 dropped read errors.
 4. **`take_wanted` and `take_refetch`** (`apply/walks.rs`, `apply/memory.rs`, sync `store/follow.rs`, `driver/mod.rs`): apply's code, not its tests.
 5. **`relinked`**, **redelivery's stored fact** (sync, `waits/redeliver.rs`).
-6. **After `purge-build-2`** (retention/, undo/): delete the store arms and the safe-default comments there (`needed.rs`, `compact.rs`, `freed.rs`, `names.rs`, `pending.rs`), and the dedup case of `freed.rs`.
+6. **After `purge-build-2`** (retention/, undo/): delete the safe-default comments there (`freed.rs`, `names.rs`, `pending.rs`), and fix the dedup case of `freed.rs`. The store arms of `needed.rs`, `compact.rs` and `forget_commits` stand around whole transactions: they stay.
 7. **The rethink's, not before**: `end_link`, `chain_to_point` and `set_found`, `set_kept_at_readers`, the walk's touches, the dial verdict, `wrap_secret`'s reasons, a chosen side at a release.

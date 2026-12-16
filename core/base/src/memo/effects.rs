@@ -124,6 +124,9 @@ struct Followed<K, V> {
     deps: Vec<Dep>,
     /// The times it holds over.
     spans: Box<[Span]>,
+    /// A read failed while it was settled (`memo::read_failed`): it never holds, and the key
+    /// stays due.
+    failed: bool,
     /// Debug builds: `due` calls that found a container it read written, its own reads not
     /// (`Checks`).
     #[cfg(debug_assertions)]
@@ -131,6 +134,12 @@ struct Followed<K, V> {
 }
 
 impl<K, V> Followed<K, V> {
+    /// Whether its value stands: no read failed, each has the stamp it saw, and the judging time
+    /// is inside its interval.
+    fn holds(&self) -> bool {
+        !self.failed && self.deps.iter().all(Dep::holds) && spans_hold(&self.spans)
+    }
+
     fn new(key: K, seq: u64, value: Option<V>, deps: Vec<Dep>) -> Self {
         Followed {
             key,
@@ -138,6 +147,7 @@ impl<K, V> Followed<K, V> {
             value,
             deps,
             spans: Box::default(),
+            failed: false,
             #[cfg(debug_assertions)]
             moved: 0,
         }
@@ -300,10 +310,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// settle it.
     pub fn current(&self, k: &K) -> Option<V> {
         let f = self.get(k)?;
-        if !f.deps.iter().all(Dep::holds) || !spans_hold(&f.spans) {
-            return None;
-        }
-        f.value.clone()
+        f.holds().then(|| f.value.clone()).flatten()
     }
 
     /// `k`'s value as last settled, whether or not what it read moved since.
@@ -445,7 +452,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let mut due: Vec<u64> = Vec::new();
         for (n, was_given) in given.iter().map(|n| (*n, true)).chain(maybe.into_iter().map(|n| (n, false))) {
             let Some(f) = self.followed.get_mut(&n) else { continue };
-            let (mut moved, mut stale) = (f.value.is_none() || full && !spans_hold(&f.spans), false);
+            let (mut moved, mut stale) = (f.value.is_none() || f.failed || full && !spans_hold(&f.spans), false);
             for d in f.deps.iter() {
                 if moved {
                     break;
@@ -485,7 +492,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     pub fn checking(&self, k: &K) -> bool {
         #[cfg(debug_assertions)]
         {
-            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.value.is_some() && f.deps.iter().all(Dep::holds) && spans_hold(&f.spans))
+            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.value.is_some() && f.holds())
         }
         #[cfg(not(debug_assertions))]
         {
@@ -522,7 +529,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             return None;
         }
         let (now, frame) = self.run(checking, f);
-        self.compared(k, checking, &now);
+        self.compared(k, checking && !frame.failed, &now);
         self.record(k, now, frame, checking)
     }
 
@@ -532,7 +539,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// moved it came back: after one reader's read refreshed a cutoff, its other readers.
     pub(super) fn holds_again(&mut self, k: &K) -> bool {
         let Some(f) = self.get(k) else { return false };
-        if !self.pending.contains(&f.seq) || f.value.is_none() || !f.deps.iter().all(Dep::holds) || !spans_hold(&f.spans) {
+        if !self.pending.contains(&f.seq) || f.value.is_none() || !f.holds() {
             return false;
         }
         let n = f.seq;
@@ -568,7 +575,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let checking = self.checking(k);
         match out {
             Ok(now) => {
-                self.compared(k, checking, &now);
+                self.compared(k, checking && !frame.failed, &now);
                 Ok(self.record(k, now, frame, checking))
             }
             Err(e) => {
@@ -592,6 +599,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         }
         let Some(old) = self.get_mut(k) else { return Some((None, now)) };
         let n = old.seq;
+        old.failed = frame.failed;
         let was = old.value.replace(now.clone());
         let spans: Box<[Span]> = frame.spans.into();
         let old_spans = std::mem::replace(&mut old.spans, spans.clone());
@@ -614,7 +622,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.index_spans(n, &spans);
         self.pending.remove(&n);
         // a write between a read and its index here is in no log this reader reads
-        if !frame.deps.iter().all(Dep::holds) {
+        if frame.failed || !frame.deps.iter().all(Dep::holds) {
             self.pending.insert(n);
         }
         (was.as_ref() != Some(&now)).then_some((was, now))
@@ -811,7 +819,7 @@ fn cloned_table(t: &Arc<Mutex<Table>>, at: u64) -> Arc<Mutex<Table>> {
 impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
     fn clone(&self) -> Self {
         let dep = |d: &Dep| Dep { table: if crate::copying::in_copy() { copied(&d.table) } else { d.table.clone() }, ..d.clone() };
-        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect(), #[cfg(debug_assertions)] moved: f.moved })).collect();
+        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect(), failed: f.failed, #[cfg(debug_assertions)] moved: f.moved })).collect();
         let tables = self
             .tables
             .values()
@@ -923,6 +931,32 @@ mod tests {
     fn bucket_mate() -> u8 {
         let b = bucket(super::super::hash(&100u8));
         (0..=255u8).find(|x| bucket(super::super::hash(x)) == b && *x != 100).unwrap()
+    }
+
+    // notes/local-store.md, Failed reads. An answer made over a failed read is kept by no memo,
+    // one reading that memo included, and a key settled over one is due again though nothing
+    // it read was written.
+    #[test]
+    fn nothing_made_over_a_failed_read_is_kept() {
+        let disk = std::cell::Cell::new(false);
+        let read = || match disk.get() {
+            true => 7,
+            false => {
+                super::super::read_failed();
+                0
+            }
+        };
+        let (inner, outer): (Memo<u8, u8>, Memo<u8, u8>) = (Memo::new("inner"), Memo::new("outer"));
+        let get = || outer.get(&1, || inner.get(&1, read));
+        let mut e: Effects<u8, u8> = Effects::new("e");
+        e.want(1);
+        assert_eq!((get(), e.settle(&1, read)), (0, Some((None, 0))));
+        assert_eq!((e.current(&1), e.due()), (None, vec![1]));
+        disk.set(true);
+        assert_eq!((get(), e.settle(&1, read)), (7, Some((Some(0), 7))));
+        assert!(e.due().is_empty() && e.current(&1) == Some(7));
+        disk.set(false);
+        assert_eq!(get(), 7, "kept");
     }
 
     /// `e` following key 1, settled once by `read`.

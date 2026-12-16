@@ -416,6 +416,7 @@ impl SnapState {
         let p = self.walk(&mut tx.txn, tid, ak, |st| osis_crdt::encode_paged_snapshot(&nonce, st, &s.frontiers, &s.absorbed, &s.facts, cx, Some(&mut b)));
         let alike = match (&w, &p) {
             (Ok(w), Ok(p)) => w == p && a.len() == b.len(),
+            (_, Err(e)) if e.is_store() => true,
             (w, p) => w.is_err() && p.is_err(),
         };
         assert!(alike, "a snapshot's page walk writes the whole state's bytes: whole {:?}, paged {:?}", w.map(|x| x.len()), p.map(|x| x.len()));

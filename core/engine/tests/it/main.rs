@@ -45,6 +45,7 @@ mod carriers;
 mod evidence;
 mod history;
 mod proofs;
+mod failed_reads;
 mod step_time;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).

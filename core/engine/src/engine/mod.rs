@@ -1756,6 +1756,15 @@ fn then<T, U>(r: Result<T>, f: impl FnOnce() -> Result<U>) -> Result<T> {
     r.and_then(|v| f().map(|_| v))
 }
 
+/// `r`, the outcome of work that rests on the store and blob reads since `reads`: a read that
+/// failed in it is the outcome, whatever the work made of the failure (an answer, a fault).
+pub(crate) fn sound<T>(reads: &osis_store::Reads, r: Result<T>) -> Result<T> {
+    match r {
+        Err(e) if e.is_store() => Err(e),
+        r => reads.sound().map_err(Error::from).and(r),
+    }
+}
+
 /// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring
 /// things into the node closure.
 fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
@@ -2233,11 +2242,12 @@ impl Engine {
     fn read_now<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("read");
         self.open_check()?;
+        let reads = osis_store::Reads::start();
         let stretch = memo::Undoable::start();
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
         let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
-        let r = f(&mut tx);
+        let r = sound(&reads, f(&mut tx));
         // a read that changed something would have its change undone, and every cache dropped, at
         // every call
         #[cfg(debug_assertions)]
@@ -2305,11 +2315,12 @@ impl Engine {
     }
 
     /// The outcome of work after a call's commit landed: a failure is the node's, never the
-    /// call's (a store failure there closed the node; a fault is told).
+    /// call's (a store failure closes the node: what the work took out of memory is derived again
+    /// at the next open; a fault is told).
     pub(crate) fn after_commit(&mut self, r: Result<()>) {
-        if let Err(e) = r
-            && e.is_fault()
-        {
+        let Err(e) = r else { return };
+        self.shut |= e.is_store();
+        if e.is_fault() {
             crate::apply::tell_fault(&mut self.core, None, Vec::new(), &e);
             self.core.events.flush();
         }
@@ -2375,6 +2386,7 @@ impl Engine {
         self.core.work.own_wait = self.core.batch || self.depth > 1;
         // a rolled-back transaction leaves what a computation running it read as it was
         // (`memo::Undoable`: the indexes and the store are put back whole)
+        let reads = osis_store::Reads::start();
         let undoable = memo::Undoable::start();
         let start = self.core.mark();
         // debug builds: whether the transaction changed a state or a part
@@ -2393,7 +2405,7 @@ impl Engine {
             Ok(txn) => {
                 let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
                 // the persisted index follows the in-memory indexes in the same transaction
-                let mut r = f(&mut tx);
+                let mut r = sound(&reads, f(&mut tx));
                 // a memo running `f` reads what `f` reads: the transaction's own work around it
                 // (its end's follow-ups, persisting, checks) is no part of `f`'s answer
                 _after = memo::Unrecorded::start();
@@ -2403,9 +2415,9 @@ impl Engine {
                 // due
                 let mut ends = osis_base::loop_guard::LoopGuard::new("Engine::run (the transaction's end, to a fixpoint over the verdict tables)");
                 loop {
-                    r = end_flows(&mut tx, r);
-                    r = end_drops(&mut tx, r);
-                    r = end_settle(&mut tx, r);
+                    r = sound(&reads, end_flows(&mut tx, r));
+                    r = sound(&reads, end_drops(&mut tx, r));
+                    r = sound(&reads, end_settle(&mut tx, r));
                     let moved = tx.core.tables.moved();
                     // a memory transaction acts on memory parts alone, leaving the rest to the
                     // next durable one
@@ -2438,7 +2450,7 @@ impl Engine {
                     let _s = osis_base::costs::span("tx: persist index");
                     then(then(r, || crate::sides::persist(&mut tx)), || index::persist(&mut tx))
                 };
-                match persisted {
+                match sound(&reads, persisted) {
                     Ok(v) => {
                         let Tx { mut txn, mut blobs, .. } = tx;
                         committing = true;
@@ -2463,12 +2475,12 @@ impl Engine {
                             .and_then(|()| blobs.commit().map_err(held_first))
                             .and_then(|()| txn.commit().map_err(Error::from));
                         // a failure past here leaves a note the next open's settle finishes
-                        // (`settle_blobs`): a failed write closed the node
+                        // (`settle_blobs`): it closes the node
                         let r = r.map(|()| {
                             if noted {
                                 self.blob_seq += 1;
                             }
-                            let _ = blobs.after();
+                            self.shut |= blobs.after().is_err();
                             v
                         });
                         self.shut |= blobs.closed();
@@ -2558,10 +2570,11 @@ impl Engine {
         }
         // and so is what the sync set's walk takes no path through: the fresh closure is built with the same things away
         self.core = fresh;
+        let reads = osis_store::Reads::start();
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;
             let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
-            crate::apply::load(&mut tx, rebuild)
+            sound(&reads, crate::apply::load(&mut tx, rebuild))
         };
         crate::apply::load_waits(&mut self.core);
         #[cfg(debug_assertions)]

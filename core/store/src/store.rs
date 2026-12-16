@@ -174,7 +174,7 @@ impl StoreView {
         // nothing is sealed: writes fail
         let mut rng = osis_crypto::SeededRng::from_seed([0; 32]);
         let d = pager.view_dirty();
-        let mut t = Transaction { pager: &mut pager, d, rng: &mut rng, mem: MemTxn { o: &mut mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut stamping, done: false } };
+        let mut t = Transaction { pager: &mut pager, d, rng: &mut rng, mem: MemTxn { o: &mut mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut stamping, done: false }, reads: Reads::start() };
         f(&mut t)
     }
 }
@@ -478,7 +478,7 @@ impl Store {
     /// Continues a transaction set aside by `Transaction::suspend`. No other transaction may
     /// start in between: `transaction` rolls back the spills of every uncommitted one.
     pub fn resume<'a>(&'a mut self, s: Suspended, rng: &'a mut dyn CryptoRngCore) -> Transaction<'a> {
-        Transaction { pager: &mut self.pager, d: s.d, rng, mem: MemTxn { o: &mut self.mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut self.stamping, done: false } }
+        Transaction { pager: &mut self.pager, d: s.d, rng, mem: MemTxn { o: &mut self.mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut self.stamping, done: false }, reads: Reads::start() }
     }
 
     /// Rotations so far (one per committed transaction that shredded).
@@ -559,21 +559,57 @@ pub struct Transaction<'a> {
     mem: MemTxn<'a>,
     memory: bool,
     st: StampTxn<'a>,
+    reads: Reads,
+}
+
+thread_local! {
+    /// The last read that failed on this thread, where `memo::failed_reads` stands at its count.
+    static LAST_FAILED: std::cell::RefCell<Option<Error>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The outcome of a read of a store's pages or blobs: a failure is noted on this thread
+/// (`Reads`, `osis_base::memo::read_failed`), whatever the caller makes of it. Every read after
+/// the open passes here.
+fn noted<T>(r: Result<T, Error>) -> Result<T, Error> {
+    r.inspect_err(|e| {
+        osis_base::memo::read_failed();
+        LAST_FAILED.with(|l| *l.borrow_mut() = Some(e.clone()));
+    })
+}
+
+/// A stretch of work on this thread that rests on what it read: one store's transaction, or an
+/// engine's over two stores. A failed read is no fact of the node's state, so what the work
+/// made of one is never an outcome: `sound` fails at its end, however the error was taken.
+#[derive(Clone, Copy, Debug)]
+pub struct Reads(u64);
+
+impl Reads {
+    pub fn start() -> Reads {
+        Reads(osis_base::memo::failed_reads())
+    }
+
+    /// The failure of a read made since `start`, in any store.
+    pub fn sound(&self) -> Result<(), Error> {
+        match osis_base::memo::failed_reads() == self.0 {
+            true => Ok(()),
+            false => Err(LAST_FAILED.with(|l| l.borrow().clone()).unwrap_or(Error::Broken)),
+        }
+    }
 }
 
 impl Units for Transaction<'_> {
     fn read(&mut self, slot: u64) -> Result<Option<Vec<u8>>, Error> {
-        self.pager.txn_read(&self.d, slot)
+        noted(self.pager.txn_read(&self.d, slot))
     }
     fn write(&mut self, slot: u64, data: Vec<u8>, shred: bool) -> Result<(), Error> {
         self.writable()?;
         self.pager.txn_write(&mut self.d, slot, data, shred, &mut *self.rng)
     }
     fn page(&mut self, slot: u64) -> Result<std::sync::Arc<crate::btree::Page>, Error> {
-        self.pager.txn_page(&mut self.d, slot)
+        noted(self.pager.txn_page(&mut self.d, slot))
     }
     fn take_page(&mut self, slot: u64) -> Result<crate::btree::Page, Error> {
-        self.pager.txn_take_page(&mut self.d, slot)
+        noted(self.pager.txn_take_page(&mut self.d, slot))
     }
     fn put_page(&mut self, slot: u64, page: crate::btree::Page, shred: bool) -> Result<(), Error> {
         self.writable()?;
@@ -599,8 +635,13 @@ impl Transaction<'_> {
     /// (`Store::closed`) and reads whether it landed as `open` would (a shredding commit whose
     /// root record was stored did: `Ok`); `Err` means it did not, except `Error::Unknown`: a
     /// backend sync failed, or reading the outcome did, and opening the store again shows it.
+    /// After a failed read it writes nothing and gives that failure (`Reads`).
     pub fn commit(self) -> Result<(), Error> {
         self.writable()?;
+        if self.pager.closed() {
+            return Err(Error::Broken);
+        }
+        self.reads.sound()?;
         if self.d.open_savepoints() > 0 {
             return Err(Error::Misuse("commit with a savepoint open"));
         }
@@ -1224,7 +1265,7 @@ impl Transaction<'_> {
         self.st.s.read(&blob_key(id));
         let v = match self.mem.o.blobs.get(id) {
             Some(b) => Some(crate::backend::blob_slice(b, offset, len)),
-            None => self.pager.txn_get_blob(&self.d, id, offset, len)?,
+            None => noted(self.pager.txn_get_blob(&self.d, id, offset, len))?,
         };
         osis_base::costs::count("store blob bytes read", v.as_ref().map_or(0, |v| v.len() as u64));
         Ok(v)
@@ -1235,7 +1276,7 @@ impl Transaction<'_> {
         if let Some(b) = self.mem.o.blobs.get(id) {
             return Ok(Some(b.len() as u64));
         }
-        self.pager.txn_blob_len(&self.d, id)
+        noted(self.pager.txn_blob_len(&self.d, id))
     }
 }
 

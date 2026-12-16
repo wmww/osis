@@ -201,18 +201,8 @@ impl Engine {
     fn keep_openings(&mut self, id: &CommitId, mut rows: Rows) {
         let id = *id;
         if !rows.is_empty() && (self.core.ix.commits.contains_key(&id) || self.core.ix.pending.contains_key(&id)) {
-            let Ok(new) = self.read(|tx| {
-                let mut new = Vec::new();
-                for r in rows {
-                    if tx.txn.get_local(&r.0)?.is_none() {
-                        new.push(r);
-                    }
-                }
-                Ok(new)
-            }) else {
-                return;
-            };
-            rows = new;
+            // a row it may have is kept too where the read fails: written again as it is
+            rows.retain(|r| self.read(|tx| Ok(tx.txn.get_local(&r.0)?.is_none())).unwrap_or(true));
         }
         if rows.is_empty() {
             return;

@@ -1,5 +1,5 @@
 # Local store: encryption at rest and erasing for good
-> Summary: The encrypted local store (osis-store): everything lives in units whose keys hang from one erasable root, so dropping a key erases its unit; shredding, padding, failed writes, the ciphertext store, stamps, the memory overlay.
+> Summary: The encrypted local store (osis-store): everything lives in units whose keys hang from one erasable root, so dropping a key erases its unit; shredding, padding, failed writes and reads, the ciphertext store, stamps, the memory overlay.
 
 ## Requirement
 spec/crypto.md, Deleted stays deleted and Nothing guessable: a node that deleted honestly and is compromised later yields nothing, not even confirmation of a guess. The attacker has the device unlocked, so disk encryption does not help, and freed pages and journals count.
@@ -37,6 +37,13 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 - **An open must read the disk, not the cache.** It syncs the redb file and drops its cached pages first. Only Linux and Android can do that: elsewhere an open after a failed sync fails until the process restarts.
 - Opening also repairs a root record whose sync failed (`RootStorage::repair`). Without that the store could move on to a root the disk lacks.
 - Testing this: cut the power straight after the faulted commit, on a store of a few hundred rows. A later commit, or a store of one page, hides the bug.
+
+## Failed reads
+**Principle**: a failed read is no fact of the node's state, so no outcome rests on one, however the code took the error.
+- **Work over a failed read fails** (`Reads`): a transaction, a read, a view's read and a load each give that failure at their end, in place of the answer or the fault the code made of it, and nothing commits. So code under one may take a failed read as any default, and needs no arm for it. A savepoint rolled back keeps the failure.
+- **Nothing keeps an answer made over one** (`memo::read_failed`): no memo holds it, and a followed key stays due.
+- Code around a whole transaction or read still meets the failure as an `Err`, and must return it.
+- It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write.
 
 ## Versions and rollback
 A transaction that stores nothing takes no version, so stored bytes depend only on what was stored. Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. `Store::create` stores the root last.

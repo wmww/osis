@@ -27,7 +27,7 @@ vendored crates under libs/kit/patches/ are not ours and are skipped; exit 1 on 
 --baseline prints and fails on only the violations REF (default origin/main) does not have, matched
 by message with line numbers dropped; REF's own policy runs on its tree beside this one's checks, its
 output cached per commit under policy-baseline/ in the common git dir."""
-import collections, functools, glob, itertools, multiprocessing, os, re, shutil, stat, subprocess, sys, tempfile
+import collections, functools, glob, multiprocessing, os, re, shutil, stat, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import code_refs, doc_refs, gate_failures, promises
@@ -313,48 +313,15 @@ CALL = r"\b(?:engine|store|ground)\.\w+\((?:[^()]|\([^()]*\))*\)"
 SWALLOWED = re.compile(CALL + r"(?:\s*\.and_then\((?:[^()]|\([^()]*(?:\([^()]*\))*[^()]*\))*\))*\s*\.(?:ok\(\)|unwrap_or\w*\(|is_ok\(\)|is_err\(\))"
                        r"|\blet _ = [^;]*\b(?:engine|store)\.\w+\(|\bOk\((?:[^()]|\([^()]*\))*\)[^=]*= [^;]*\b(?:engine|store)\.\w+\(")
 
-# The engine alike: a fallible call's error (a store read, the engine's own `Result` functions,
-# named from their signatures: a name also declared infallible is left out) is returned, never
-# read as an answer. Its tests, `testing.rs` and the LocalPeer harness aside.
-ENGINE_SRC = ("core/engine/src/", "core/store/src/")
-ENGINE_SKIP = ("core/engine/src/engine/testing.rs", "core/engine/src/local_peer.rs")
-FN_DECL = re.compile(r"\bfn (\w+)\b[^;{]*?[;{]", re.S)
-FALLIBLE = re.compile(r"\)\s*->\s*(?:crate::(?:error::)?)?Result<")
-ARGS = r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
-SWALLOW = r"\s*\.(?:ok\(\)|unwrap_or\w*\(|is_ok\(\)|is_err\(\))"
-
 def product_code(rel):
     """`rel`'s code before its test module."""
     return code_of(os.path.join(ROOT, rel)).split("#[cfg(test)]", 1)[0]
 
-def engine_swallowed():
-    files = [os.path.relpath(p, ROOT) for top in ENGINE_SRC for p in glob.glob(os.path.join(ROOT, top, "**/*.rs"), recursive=True)]
-    fallible, plain = set(), set()
-    for rel in files:
-        for m in FN_DECL.finditer(product_code(rel)):
-            (fallible if FALLIBLE.search(m[0]) else plain).add(m[1])
-    names = "|".join(sorted(fallible - plain))
-    call = rf"(?:\b(?:self|tx|j|engine)\.(?:{names})|\bself\.(?:read|run)|\b(?:txn|rows|blobs)\.\w+){ARGS}"
-    pat = re.compile(call + SWALLOW + rf"|\blet _ = [^;]*\b(?:self|tx|j|engine)\.(?:{names})\(")
-    for rel in files:
-        if not rel.startswith("core/engine/src/") or rel in ENGINE_SKIP or os.path.basename(rel).startswith("tests"):
-            continue
-        for n, line in enumerate(product_code(rel).split("\n"), 1):
-            if pat.search(line):
-                yield rel, n
-
 def swallowed_failures():
-    sync = product_lines(SWALLOWED, lambda rel: not rel.startswith("core/sync/src/"))
-    for rel, n in itertools.chain(sync, engine_swallowed()):
-        line = read(os.path.join(ROOT, rel)).split("\n")[n - 1]
-        # a line saying why it is no answer (a debug trace) is let through, as is one an open
-        # issue names (`// swallowed: issues/<name>.md`) while that issue stands
-        if "// not an answer:" in line:
-            continue
-        m = re.search(r"// swallowed: (issues/[\w-]+\.md)", line)
-        if m and os.path.exists(os.path.join(ROOT, m[1])):
-            continue
-        yield f"{rel}:{n}: an engine or store call's error read as an answer (types::OrFail, FromEngine; engine: return it)"
+    for rel, n in product_lines(SWALLOWED, lambda rel: not rel.startswith("core/sync/src/")):
+        # a line saying why it is no answer (a debug trace) is let through
+        if "// not an answer:" not in read(os.path.join(ROOT, rel)).split("\n")[n - 1]:
+            yield f"{rel}:{n}: an engine or store call's error read as an answer (types::OrFail, FromEngine)"
 
 def test_copies():
     for rel, n in product_lines(COPY_HOOKS, lambda rel: rel in COPY_DEFS):
