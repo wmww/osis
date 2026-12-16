@@ -291,7 +291,8 @@ impl Relations {
 }
 
 /// `row` as a `Commit` (`limit`: the bound its links materialize under). A link whose value
-/// cannot be read here reads as not fetched, a store failure aside.
+/// cannot be read here (a blob to come, or another's bad link: no one's error) reads as not
+/// fetched; any other failure is returned.
 fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usize) -> Result<Commit> {
     let id = CommitId(row.id);
     let mut parts = Vec::with_capacity(row.parts.len());
@@ -301,8 +302,8 @@ fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usi
             PartBody::Held(Some(v)) => match r.materialized(&p.tid, &p.ak, row.id, v, limit) {
                 Ok(v) => Body::Held(Some(v)),
                 Err(Error::TooLarge { .. }) => Body::TooLarge { limit: limit as u64 },
-                Err(e @ Error::Storage(_)) => return Err(e),
-                Err(_) => Body::NotFetched,
+                Err(Error::Invalid(_)) => Body::NotFetched,
+                Err(e) => return Err(e),
             },
             PartBody::TooLarge => Body::TooLarge { limit: limit as u64 },
             PartBody::Purged(by) => Body::Purged { by: CommitId(by), author: r.e.commit_purge_author(&by) },

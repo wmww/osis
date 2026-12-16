@@ -97,18 +97,14 @@ fn keep_alive_rewrites_until_dropped() {
         assert_eq!(get(), Some(Value::Int(1)));
     }
     drop(ka);
-    // a rewrite whose check ran before the drop may land after it, however late
-    // (issues/keep-alive-rewrite-after-drop.md): each move past the expiry of every write so far
-    // leaves the value gone unless a write landed since, and only that one may
-    let mut late = 0;
-    loop {
-        c.advance(61);
-        if get().is_none() {
-            break;
-        }
-        late += 1;
-        assert!(late <= 1, "rewritten after the drop");
-    }
+    // a read waits for a rewrite under way as the drop came, if any: none lands after it, so past
+    // the expiry the value is gone for good
+    get();
+    c.advance(61);
+    assert_eq!(get(), None, "rewritten after the drop");
+    // past the timer's next turns
+    std::thread::sleep(Duration::from_millis(90));
+    assert_eq!(get(), None, "rewritten after the drop");
 }
 
 // notes/api.md Text editing sessions, notes/principles.md (Core permits: one commit per editing

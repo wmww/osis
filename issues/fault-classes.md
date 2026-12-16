@@ -20,7 +20,8 @@ Why C is not B: in the engine "not held" is a stamped read (notes/engine-verdict
 ### A is gone
 Code under an engine transaction or read may take a failed read as any default: the work fails whole (notes/local-store.md, Failed reads). What is left of it:
 - `retention/` and `undo/` still argue in comments why a default is safe there (Order).
-- Code around a whole transaction or read meets an `Err` it must return, and 4 places in osis drop one (Order).
+- A part whose link is malformed for good reads as `Body::NotFetched`, as one still to arrive does: the API has no word for it, and an error would let one writer fail everyone's listing.
+- Code around a whole transaction or read meets an `Err` it must return, which no check in the engine holds it to.
 
 ### B and C: no system
 A three-state answer (held and yes, held and no, not held) was tried on 8 sites and fits 2. The reasons are usually three or more and particular (`wrap_secret`: stranded, epoch not held, may not pass on), so each wants its own enum; and the engine has 111 `is_none_or`, 574 `is_some_and` and 202 `unwrap_or_default` **m**, nearly all on maps where no entry is the state. A general wrapper would be unwrapped by habit. So: fix the places, by the rule of notes/principles.md (An act that cannot be taken back).
@@ -28,7 +29,6 @@ A three-state answer (held and yes, held and no, not held) was tried on 8 sites 
 | site | now | after |
 |---|---|---|
 | `Osis::end_link` | `link_key` none and K's record held: `Ok(())`, "ended already" | ended only by a held fact of the end; else `Invalid`, "not here yet". Links are the rethink's |
-| `osis/commits.rs` (a part's body) | `Err(_) => Body::NotFetched` for any error but storage and size | the error returned; `NotFetched` only where a fetch can bring it |
 | sync `unjudged_over` (`read/live.rs`) | `blob_commit(b).is_none_or(..)`: a blob with no row counts as over. The shape of fixed `entry-carrier-unreleased`; no fault known | say which of "never opened" and "row gone" is over |
 | `retention/freed.rs` | no dedup secret: `Fate::Leaves`, and a row that left is judged no more | waits, or leaves only once nothing can bring the secret |
 | `chain_to_point` | empty where `t` is a sharing point, and where its record is not held | two answers; a Found names a chain only from a held record |
@@ -40,7 +40,7 @@ A three-state answer (held and yes, held and no, not held) was tried on 8 sites 
 | **B. An act taken on an event, not reconciled against state** | 3 lists sync drains from the engine, `pass_ended`, `relinked` (issues/verdict-remnants.md), `records_moved` (issues/review-suspects.md) | 12 (`loose-learned-only-at-reexamine`, `purge-resnapshot-owed-lost`, `brought-hand-kept`, `pass-ask-refused`, `claim-key-cache-outlives-unit`...) | a verdict over stamped rows, or `Feed` |
 | **C. A timer** | none in the engine; sync's deadlines are computed from state | 6 (`keep-bound-sets-no-wake`, `until-roster-event`, `reopen-order-167395`...) | time as an interval on the answer (notes/engine.md): done |
 | **D. Memory a restart loses or repeats** | issues/redeliver-reopens-at-every-open.md, issues/reload-carries-session-state.md, issues/pass-wait-clock-reset-at-boot.md | 3 (`first-contact-in-memory`...) | store the fact |
-| **E. Only looks alike** | issues/keep-alive-rewrite-after-drop.md (a check outside the lock that acts: atomicity); issues/diverged-while-held.md, issues/covered-drop-final.md and the Convergence rows of issues/sync-unbuilt.md (the rule makes a drop final, or was never built) | 5 (`in-question-role-commit-lost`...) | a transaction; a rule |
+| **E. Only looks alike** | issues/diverged-while-held.md, issues/covered-drop-final.md and the Convergence rows of issues/sync-unbuilt.md (the rule makes a drop final, or was never built) | 5 (`in-question-role-commit-lost`...) | a rule |
 
 A to C are one thing: an answer kept with no record of what it rested on. The system that removes it exists and fits (issues/core-structure.md, The shared systems). What is left is code outside it. The engine and sync boundary needs no form of its own: `Feed` is already one reader's cursor that nobody drains, and a facade value is already a memo. So: **no new system; move the places in, and stop new ones**.
 
@@ -55,7 +55,6 @@ New drained lists are stopped by a count that only falls (policy `drained_lists`
 | `set_kept_at_readers`, `set_found` | sync drains `founding`'s changes and pushes each; the engine unfollows rows by hand | a stamped set sync writes, a table over it | opens: rethink |
 | `touch_commit`, `update_timelines` | 10 files; a debug assert finds a missed call | one function per change (issues/core-structure.md, item 2). A table cannot do it: readers in the same transaction need the walk at once | perm: rethink |
 | `relinked` (`read/pieces.rs`) | an edge in memory, lost to a rollback or restart | a verdict over the `linked` row | free |
-| `keep.rs` `renew` | checks `alive`, then waits for the write lock | lock, then check | free; kind E |
 | redelivery's owed parts | in memory: every start opens all their entries | a stored fact | free |
 
 **Removes**: 5 free places and any new drained list. **Leaves**: the 4 rethink-shaped ones, kind E, and what the rules leave. **Run time**: a `Feed` read per settle.
@@ -68,7 +67,6 @@ New drained lists are stopped by a count that only falls (policy `drained_lists`
 
 ## Order
 Each lands alone.
-3. **osis by hand**: `keep.rs`, the body error in `commits.rs`, the 4 dropped read errors.
 4. **`take_wanted` and `take_refetch`** (`apply/walks.rs`, `apply/memory.rs`, sync `store/follow.rs`, `driver/mod.rs`): apply's code, not its tests.
 5. **`relinked`**, **redelivery's stored fact** (sync, `waits/redeliver.rs`).
 6. **After `purge-build-2`** (retention/, undo/): delete the safe-default comments there (`freed.rs`, `names.rs`, `pending.rs`), and fix the dedup case of `freed.rs`. The store arms of `needed.rs`, `compact.rs` and `forget_commits` stand around whole transactions: they stay.

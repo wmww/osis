@@ -237,7 +237,10 @@ fn respond(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, m: Ms
 /// is bounded by the clients that can (no timer needed: every later request of an ended
 /// session is checked when it runs).
 fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> Msg {
-    let current = clients(db);
+    let current = match clients(db) {
+        Ok(c) => c,
+        Err(e) => return reply(outcome_of(&e)),
+    };
     let gone = db.locked(|l| l.port.prune(&current));
     drop(gone);
     let (main, had) = db.locked(|l| (l.port.main.contains(&conn), l.port.sessions.get(&conn).map(|s| s.who)));
@@ -263,10 +266,10 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
 
 /// The `clients^.0` entries that authenticate now (`until` not passed): thing to secret hash.
 /// The node's own read, whatever `db` acts as (a session's callback checks it).
-fn clients(db: &ReadOnly) -> BTreeMap<Tid, [u8; 32]> {
+fn clients(db: &ReadOnly) -> Result<BTreeMap<Tid, [u8; 32]>> {
     let now = db.inner.clock.now_wall_ms();
-    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.node, &osis_schema::core_types::CLIENTS)).ok().flatten().unwrap_or_default();
-    entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a.0, c.secret_hash)).collect()
+    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.node, &osis_schema::core_types::CLIENTS))?.unwrap_or_default();
+    Ok(entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a.0, c.secret_hash)).collect())
 }
 
 /// The client's thing of `current` whose secret hash is `hash` (compared in constant time).
@@ -274,24 +277,23 @@ fn holder(current: &BTreeMap<Tid, [u8; 32]>, hash: &[u8; 32]) -> Option<Tid> {
     current.iter().find(|(_, h)| same(&h[..], hash)).map(|(a, _)| *a)
 }
 
-/// The client's thing of the `clients^.0` entry whose secret hash is `hash`, its `until` not
-/// passed.
-fn client_of(db: &ReadOnly, hash: &[u8; 32]) -> Option<Tid> {
-    holder(&clients(db), hash)
-}
-
 /// The session on `conn`, checked now: a client session ends when its entry goes, its
 /// secret hash changes or its `until` passes (spec/sync-transport.md §6 End of a client session).
-fn session(db: &ReadOnly, conn: ConnId) -> Option<(Who, [u8; 16])> {
-    let (who, id) = db.locked(|l| l.port.sessions.get(&conn).map(|s| (s.who, s.id)))?;
+fn session(db: &ReadOnly, conn: ConnId) -> Result<Option<(Who, [u8; 16])>> {
+    let Some((who, id)) = db.locked(|l| l.port.sessions.get(&conn).map(|s| (s.who, s.id))) else { return Ok(None) };
     if let Who::Client { thing, hash } = who
-        && client_of(db, &hash) != Some(thing)
+        && holder(&clients(db)?, &hash) != Some(thing)
     {
         let gone = db.locked(|l| l.port.sessions.remove(&conn));
         drop(gone);
-        return None;
+        return Ok(None);
     }
-    Some((who, id))
+    Ok(Some((who, id)))
+}
+
+/// `session` for a request: what the peer is answered where there is none.
+fn session_of(db: &ReadOnly, conn: ConnId) -> std::result::Result<(Who, [u8; 16]), Msg> {
+    session(db, conn).map_err(|e| reply(outcome_of(&e)))?.ok_or_else(|| error(Code::REFUSED))
 }
 
 /// The handle a session's rows run on.
@@ -304,7 +306,10 @@ fn handle(db: &ReadOnly, who: Who) -> crate::Osis {
 
 /// A Call: run as the session's thing, its reply within `max_reply`.
 fn call(db: &ReadOnly, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>) -> Msg {
-    let Some((who, id)) = session(db, conn) else { return error(Code::REFUSED) };
+    let (who, id) = match session_of(db, conn) {
+        Ok(s) => s,
+        Err(m) => return m,
+    };
     let h = handle(db, who);
     let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
     let outcome = if who != Who::Main && !method::for_client(method) {
@@ -562,20 +567,21 @@ fn watched(f: Value) -> Result<Watched> {
 }
 
 /// What a subscription's callback makes of a delivery: the Notifies to push, each its value and
-/// the `source` it goes as above `max_reply`.
-type Tell = Box<dyn FnMut(&crate::Osis, Delivery) -> Vec<(Value, Value)> + Send>;
-
+/// the `source` it goes as above `max_reply`. An `Err` (a read failed) lapses it.
+type Tell = Box<dyn FnMut(&crate::Osis, Delivery) -> Result<Vec<(Value, Value)>> + Send>;
 
 /// A Tell that, on each delivery `when` takes, reads `now` and tells it when it differs from what it
 /// last told (`first` at the start).
-fn told_on_change(first: &Value, source: Value, when: fn(&Delivery) -> bool, mut now: impl FnMut(&crate::Osis) -> Option<Value> + Send + 'static) -> Tell {
+fn told_on_change(first: &Value, source: Value, when: fn(&Delivery) -> bool, mut now: impl FnMut(&crate::Osis) -> Result<Value> + Send + 'static) -> Tell {
     let mut last = first.clone();
-    Box::new(move |db, d| match when(&d).then(|| now(db)).flatten().filter(|v| *v != last) {
-        Some(v) => {
-            last = v.clone();
-            vec![(v, source.clone())]
-        }
-        None => Vec::new(),
+    Box::new(move |db, d| {
+        Ok(match when(&d).then(|| now(db)).transpose()?.filter(|v| *v != last) {
+            Some(v) => {
+                last = v.clone();
+                vec![(v, source.clone())]
+            }
+            None => Vec::new(),
+        })
     })
 }
 
@@ -604,13 +610,13 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             let first = read.0(&mut r);
             let mut last = digest(&first);
             let tell: Tell = Box::new(move |_, d| {
-                let Delivery::Aspect { value, origin, .. } = d else { return Vec::new() };
+                let Delivery::Aspect { value, origin, .. } = d else { return Ok(Vec::new()) };
                 let now = digest(&value);
                 if value.is_ok() && now == last {
-                    return Vec::new();
+                    return Ok(Vec::new());
                 }
                 last = now;
-                vec![((value, origin).to_wire(), source.clone())]
+                Ok(vec![((value, origin).to_wire(), source.clone())])
             });
             (first.to_wire(), Filter::Aspect(t, ak, read), tell)
         }
@@ -622,33 +628,34 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
                 last.insert(ak.clone(), digest(&v));
                 first.push((ak.clone(), v).to_wire());
             }
-            let tell: Tell = Box::new(move |db, d| match d {
-                Delivery::Aspect { ak, origin, .. } => aspect_told(db, &mut last, t, ak, &origin, source.clone()).into_iter().collect(),
-                _ => Vec::new(),
+            let tell: Tell = Box::new(move |db, d| {
+                Ok(match d {
+                    Delivery::Aspect { ak, origin, .. } => aspect_told(db, &mut last, t, ak, &origin, source.clone()).into_iter().collect(),
+                    _ => Vec::new(),
+                })
             });
             (Value::List(first), Filter::Thing(t), tell)
         }
         Watched::Grants(t) => {
             let first = r.grants(t).to_wire();
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Grants | Delivery::Due), move |db| Some(db.read_as().read(db, |r| r.grants(t)).to_wire()));
+            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Grants | Delivery::Due), move |db| Ok(db.read_as().read(db, |r| r.grants(t)).to_wire()));
             (first, Filter::Grants(t), tell)
         }
         Watched::Status => {
             let first = crate::syncing::status_in(l, ra.acting)?.to_wire();
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.locked(|l| crate::syncing::status_in(l, db.acting)).ok().map(|s| s.to_wire()));
+            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.locked(|l| crate::syncing::status_in(l, db.acting)).map(|s| s.to_wire()));
             (first, Filter::Status, tell)
         }
         Watched::Commits(a) => {
             let at = a.clone();
-            let tell: Tell = Box::new(move |db, d| crate::commits::commit_event(db, &at, d).map(|e| (e.to_wire(), Value::List(Vec::new()))).into_iter().collect());
+            let tell: Tell = Box::new(move |db, d| Ok(crate::commits::commit_event(db, &at, d).map(|e| (e.to_wire(), Value::List(Vec::new()))).into_iter().collect()));
             (Value::List(Vec::new()), Filter::Commits(a), tell)
         }
         Watched::Backlinks(t, q) => {
             r.e.watch_references();
             let first = r.backlinks(t, &q)?.to_wire();
             let filter = crate::backlinks::filter(t, q.aspect.as_ref(), ra.acting.is_some());
-            // a page that fails to read (storage) tells nothing: the next change reads it again
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).ok().map(|p| p.to_wire()));
+            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).map(|p| p.to_wire()));
             (first, filter, tell)
         }
         // started by `sub` itself: no dispatcher filter
@@ -669,13 +676,18 @@ fn push(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, limit: u
             true
         }
         None => {
-            let gone = l.port.sessions.get_mut(&conn).and_then(|s| s.subs.remove(&id));
-            let o = l.node.port_push(conn, Msg::Notify { sub_id: id, payload: Payload::Lapsed }, true).unwrap_or_default();
-            l.out.extend(o);
-            drop(gone);
+            drop(lapse(l, conn, id));
             false
         }
     })
+}
+
+/// Ends subscription `id` on `conn` (given, dropped by the caller), the client told to subscribe again.
+fn lapse(l: &mut Locked, conn: ConnId, id: osis_sync::session::RequestId) -> Option<crate::Subscription> {
+    let gone = l.port.sessions.get_mut(&conn).and_then(|s| s.subs.remove(&id));
+    let o = l.node.port_push(conn, Msg::Notify { sub_id: id, payload: Payload::Lapsed }, true).unwrap_or_default();
+    l.out.extend(o);
+    gone
 }
 
 /// Runs write row `method` (its arguments after the nonce) on `h`.
@@ -694,7 +706,10 @@ fn run_write(h: &crate::Osis, method: u64, args: Vec<Value>) -> Result<Value> {
 /// as the session's thing at each send (notes/client-port.md §2 Subscriptions as pushes).
 fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u64, f: Value, answer: &mut dyn FnMut(&mut Locked, Msg)) {
     let mut refuse = |m: Msg| db.locked(|l| answer(l, m));
-    let Some((who, _)) = session(db, conn) else { return refuse(error(Code::REFUSED)) };
+    let who = match session_of(db, conn) {
+        Ok((who, _)) => who,
+        Err(m) => return refuse(m),
+    };
     let w = match watched(f) {
         Ok(w) => w,
         Err(e) => return refuse(reply(outcome_of(&e))),
@@ -722,11 +737,17 @@ fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply
             return answer(l, reply(Outcome::too_large(limit)));
         }
         let cb = Box::new(move |db: &crate::Osis, d: Delivery| {
-            let out = tell(db, d);
+            let out = match tell(db, d) {
+                Ok(out) if out.is_empty() => return,
+                out => out,
+            };
             // the session is checked at every send: an ended one hears nothing more
-            if out.is_empty() || session(db, conn).is_none() {
-                return;
-            }
+            let out = match out.and_then(|out| Ok(session(db, conn)?.map(|_| out))) {
+                Ok(Some(out)) => out,
+                Ok(None) => return,
+                // a read failed: what to tell is not known, so the client subscribes again
+                Err(_) => return drop(db.locked(|l| lapse(l, conn, id))),
+            };
             for (value, source) in out {
                 if !push(db, conn, id, limit, value, source) {
                     return;
