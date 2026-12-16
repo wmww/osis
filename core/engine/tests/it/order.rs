@@ -16,6 +16,7 @@ use osis_engine::Mutation;
 use osis_engine::local_peer::{LocalPeer, Package, Peer};
 use osis_engine::LoweringScope;
 use osis_schema::{History, Codec, PurgeBy};
+use osis_schema::core_types::RetentionEntry;
 use std::collections::{BTreeMap, BTreeSet};
 
 const HOUR: u64 = 3_600_000;
@@ -147,11 +148,11 @@ fn aspect_of(op: u8) -> Ak {
 
 /// What a thing's setting keeps of `op`'s aspect when the op is about history: kept 30 min
 /// after replaced, or purge on replace (`Step::Setting`, `base_setting`).
-fn keep_of(op: u8) -> Option<History> {
+fn keep_of(op: u8) -> RetentionEntry {
     match op % OPS {
-        16 | 21..=26 | 30 | 35 | 36 => Some(History::Keep { until: None, after: Some(HOUR / 2) }),
-        17..=20 | 31 => Some(History::PurgeOnReplace),
-        _ => None,
+        16 | 21..=26 | 30 | 35 | 36 => History::Keep { until: None, after: Some(HOUR / 2) }.into(),
+        17..=20 | 31 => RetentionEntry::PURGE_ON_REPLACE,
+        _ => RetentionEntry::default(),
     }
 }
 
@@ -167,8 +168,9 @@ fn by_of(op: u8) -> Option<PurgeBy> {
 fn base_setting(now: Time, odd: bool) -> osis_schema::core_types::RetentionSetting {
     let d = History::Keep { until: None, after: Some(HOUR / 2) };
     let until = History::Keep { until: Some(now.0 + HOUR / 2), after: None };
-    let on = |a: &str, h: History| (ak(a), osis_schema::core_types::RetentionEntry { history: Some(h), ..Default::default() });
-    [on("t:kept.0", d), on("t:keptset.0", d), on("t:keptmap.0", d), on("t:map.0", d), on("t:text.0", d), on("t:gone.0", History::PurgeOnReplace), on("t:gonemap.0", History::PurgeOnReplace), on("t:list.0", until), on(msg().as_str(), History::FOREVER), on(sig().as_str(), if odd { d } else { History::FOREVER })].into_iter().collect()
+    let on = |a: &str, h: History| (ak(a), RetentionEntry::from(h));
+    let gone = |a: &str| (ak(a), RetentionEntry::PURGE_ON_REPLACE);
+    [on("t:kept.0", d), on("t:keptset.0", d), on("t:keptmap.0", d), on("t:map.0", d), on("t:text.0", d), gone("t:gone.0"), gone("t:gonemap.0"), on("t:list.0", until), on(msg().as_str(), History::FOREVER), on(sig().as_str(), if odd { d } else { History::FOREVER })].into_iter().collect()
 }
 
 /// The aspect `Step::Message` writes: kept for good by `base_setting` (a permanent delta).
@@ -920,8 +922,8 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                 Some(by)
             }
             Step::Setting { by, t, op, rule } => {
-                use osis_schema::core_types::{RetentionEntry, RetentionSetting};
-                let keep = RetentionEntry { history: keep_of(op), ..RetentionEntry::default() };
+                use osis_schema::core_types::RetentionSetting;
+                let keep = keep_of(op);
                 let every = |e: RetentionEntry| RetentionSetting { default: Some(e), ..RetentionSetting::default() };
                 let mut rules = match rule % 4 {
                     0 => RetentionSetting::default(),

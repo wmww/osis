@@ -64,7 +64,7 @@ fn build(seed: u64) -> (LocalPeer, Tid) {
     let mut m = Mutation::new();
     // a relative bound on `big` and `mix` (when replaced is judged), purge on replace on `reg`
     let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(3_600_000) }), ..Default::default() };
-    let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+    let purge = ct::RetentionEntry::PURGE_ON_REPLACE;
     let [big, mix, _, reg] = aks();
     m.set(t, &ct::RETENTION, &ct::RetentionSetting::from(BTreeMap::from([(big, keep), (mix, keep), (reg, purge)]))).unwrap();
     lp.peers[0].commit(m).unwrap();

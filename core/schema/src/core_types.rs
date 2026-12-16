@@ -250,7 +250,6 @@ impl Codec for crate::History {
     fn to_value(&self) -> Value {
         match self {
             crate::History::Keep { until, after } => rt::enum_value(0, Some(rt::struct_value(vec![(0, until.to_value()), (1, after.to_value())]))),
-            crate::History::PurgeOnReplace => rt::enum_value(1, None),
         }
     }
     fn from_value(v: &Value) -> Result<crate::History, PathError> {
@@ -261,7 +260,6 @@ impl Codec for crate::History {
                 let f = |id| rt::field::<Option<u64>>(m, id).map_err(|e| e.within(crate::Step::Case(0)));
                 Ok(crate::History::Keep { until: f(0)?, after: f(1)? })
             }
-            Value::Enum(1, None) => Ok(crate::History::PurgeOnReplace),
             _ => Err(rt::unknown_case(v)),
         }
     }
@@ -269,12 +267,22 @@ impl Codec for crate::History {
 codec_struct! {
     /// What a thing promises for replaced content of an aspect (`history`, absent: none
     /// promised), the expiry a writer gives its writes there as a duration from the write (none:
-    /// no expiry), and `final`: a writer refuses to replace a fire there.
+    /// no expiry), `final`: a writer refuses to replace a fire there, and `purge_on_replace`:
+    /// its writers' deltas there are purged on replace, whatever `history` says.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct RetentionEntry { 0 history: Option<crate::History>, 1 expires: Option<u64>, 2 r#final: bool }
+    pub struct RetentionEntry { 0 history: Option<crate::History>, 1 expires: Option<u64>, 2 r#final: bool, 3 purge_on_replace: bool }
+}
+
+impl From<crate::History> for RetentionEntry {
+    fn from(history: crate::History) -> RetentionEntry {
+        RetentionEntry { history: Some(history), ..RetentionEntry::default() }
+    }
 }
 
 impl RetentionEntry {
+    /// Purge on replace alone.
+    pub const PURGE_ON_REPLACE: RetentionEntry = RetentionEntry { history: None, expires: None, r#final: false, purge_on_replace: true };
+
     /// The expiry a write stamped at `wall` ms gets (`None` when out of range).
     pub fn expires_at(&self, wall: u64) -> Option<Option<u64>> {
         match self.expires {
@@ -294,9 +302,9 @@ codec_struct! {
 }
 
 impl RetentionSetting {
-    /// A setting of one entry: `history` for `ak`.
-    pub fn of(ak: Ak, history: crate::History) -> RetentionSetting {
-        BTreeMap::from([(ak, RetentionEntry { history: Some(history), ..RetentionEntry::default() })]).into()
+    /// A setting of one entry: `entry` for `ak`.
+    pub fn of(ak: Ak, entry: impl Into<RetentionEntry>) -> RetentionSetting {
+        BTreeMap::from([(ak, entry.into())]).into()
     }
 
     /// The entry governing `ak`: its own, else the default (spec/history.md §3 The setting).

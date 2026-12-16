@@ -66,6 +66,7 @@ pub(crate) fn sample_header() -> Header {
             lo: 1,
             hi: 2,
             purge_by: PurgeBy::AuthorOrAdmin,
+            purge_on_replace: false,
             hash: [9; 32],
             replaces: Some(CommitId([8; 32])),
             original_floor: 3,

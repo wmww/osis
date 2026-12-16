@@ -119,6 +119,7 @@ tuple!(A 0, B 1);
 tuple!(A 0, B 1, C 2);
 tuple!(A 0, B 1, C 2, D 3);
 tuple!(A 0, B 1, C 2, D 3, E 4);
+tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
 
 /// A keyed section the list of its fields, a verbatim one its bytes.
 impl Rec for osis_commit::SectionSeal {
@@ -187,7 +188,7 @@ rec!(Intro { ts, commit, own });
 rec!(HeldKeyset { lists, kem_in, since, names, left_out, lowerings, by, rotations, key });
 rec!(SealedAt { keysets });
 use osis_crdt::Fact;
-rec!(Fact { by, purge_author });
+rec!(Fact { by, on_replace, purge_author });
 use osis_perm::{Grant, Point};
 rec!(Point { ts, node, commit });
 rec!(Grant { role, until, may_grant, retain, floor });

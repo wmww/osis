@@ -319,7 +319,7 @@ fn build_replaced() -> (World, (Tid, CommitId, String)) {
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
         let t = e.new_thing(&mut m, a);
-        let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() })].into_iter().collect();
+        let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
         m.set(t, &ct::RETENTION, &x).unwrap();
         e.commit(m).unwrap();
         t
@@ -488,7 +488,7 @@ fn covers_cover(purge_on_replace: bool) {
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(d, None));
         if purge_on_replace {
-            let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() })].into_iter().collect();
+            let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
             m.set(t, &ct::RETENTION, &x).unwrap();
         }
         m.set(t, &value_ak(), &Value::Str("v0".into())).unwrap();
@@ -699,7 +699,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
     let (t, c) = w.write(1, |e| {
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(d, None));
-        let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() })].into_iter().collect();
+        let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
         m.set(t, &ct::RETENTION, &x).unwrap();
         m.set(t, &value_ak(), &Value::Str("v0".into())).unwrap();
         m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();

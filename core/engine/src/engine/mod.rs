@@ -191,8 +191,8 @@ pub enum Dating {
     /// Not replaced (or no drop as covered).
     #[default]
     Live,
-    /// Replaced at the first `ts`, its oldest dead write at the second.
-    Replaced(osis_base::Ts, osis_base::Ts),
+    /// Replaced at `.0`; `.1`: under purge on replace (`retention::bounds::purged_on_replace`).
+    Replaced(osis_base::Ts, bool),
     /// Dropped at the clock `.0` where no setting accessible history for its aspect, so no date was judged:
     /// replaced no later than that, if at all (`retention::bounds::cover_bounds`).
     Undated(osis_base::Ts),
@@ -543,6 +543,9 @@ indexes! {
     /// What a thing has reads the state (`Tx::state`); what a commit counts for (a field's retention) reads its parts valid here
     /// (`Meta::valid_at`), body held or not.
     pub by_aspect: JSetMap<(Tid, Ak), (Ts, CommitId)>,
+    /// Of `by_aspect`, the commits whose part there is purged on replace, or, held snapshots,
+    /// carry writes so (derived, as `Core::put_meta` and `Indexes::snapshots` keep it).
+    pub on_replace: JSetMap<(Tid, Ak), (Ts, CommitId)>,
     /// `by_aspect`'s keys, aspect first: the things holding a commit on each aspect, read per
     /// aspect (the things with a `secrets.0`, the link-seed things).
     pub aspect_things: JSetMap<Ak, Tid>,
@@ -884,12 +887,13 @@ pub(crate) struct CoreMark {
     reached: usize,
 }
 
-/// A held snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
-/// and the bounds of what its held part carries (`retention::snapshot::Carried`).
 /// A step entry: its step key and claim epoch (`Indexes::steps`).
 pub(crate) type StepEntry = ([u8; 32], osis_crypto::Epoch);
 
-pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, Tid)>, crate::retention::snapshot::Carried);
+/// A held snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
+/// the bounds of what its held part carries (`retention::snapshot::Carried`), and the commits it
+/// carries whose writes are purged on replace, as its `Facts` state.
+pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, Tid)>, crate::retention::snapshot::Carried, BTreeSet<(Ts, osis_crdt::Source)>);
 
 /// A decoded commit record: its head (received, origin, dropped parts) and blob.
 pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
@@ -2545,6 +2549,9 @@ impl Core {
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
         self.index_supersedable(&id, &m, true);
+        for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
+            self.ix.on_replace.insert((a.tid, a.ak.clone()), (m.view.ts, id));
+        }
         self.index_writes(&id, &m, true);
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
@@ -2587,6 +2594,9 @@ impl Core {
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());
         self.index_supersedable(id, &m, false);
+        for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
+            self.ix.on_replace.remove(&(a.tid, a.ak.clone()), &(m.view.ts, *id));
+        }
         self.index_writes(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
@@ -4293,7 +4303,7 @@ mod tests {
             let t = e.new_thing(&mut m, a);
             write(&mut m, t, "new");
             // `kept` purged on replace
-            m.set(t, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(kept.clone(), osis_schema::History::PurgeOnReplace)).unwrap();
+            m.set(t, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(kept.clone(), osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE)).unwrap();
             e.commit(m).map(|_| t)
         });
         lp.hold(g);

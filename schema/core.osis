@@ -283,15 +283,16 @@ type keep = struct {
 
 type history = enum {
     keep 0 (keep),
-    purge_on_replace 1,
 };
 
 /// What a thing promises for replaced content of an aspect (absent: none promised), the expiry
-/// a writer gives its writes there, and whether a writer refuses to replace a fire (`final`).
+/// a writer gives its writes there, whether a writer refuses to replace a fire (`final`), and
+/// whether its writes there are purged once replaced, whatever the history.
 type retention_entry = struct {
     history 0: option<history>,
     expires 1: option<duration>,
     final 2: bool,
+    purge_on_replace 3: bool,
 };
 
 type retention_setting = struct {

@@ -41,6 +41,7 @@ impl Fact for Resnapshots {
     const PREFIX: &'static [u8] = b"ro/";
     type Map = JMap<(Tid, Ak), Arc<Owed>>;
     type By = ();
+    const SHRED: bool = true;
 }
 
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
@@ -185,4 +186,36 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
             Ok(())
         })
         .err())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::local_peer::LocalPeer;
+
+    // spec/history.md §12 (Past what is kept, the released thing is unknown): a duty that went
+    // leaves the commits it named nowhere on the device, in no old version of its row.
+    #[test]
+    fn a_duty_gone_is_gone_from_the_device() {
+        let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
+        let p = &mut lp.peers[0];
+        p.backend.record_history();
+        let me = p.engine.tid();
+        let mut m = crate::Mutation::new();
+        let t = p.engine.new_thing(&mut m, me);
+        let ak = Ak::new("x:a.0").unwrap();
+        m.set(t, &ak, &osis_base::Value::Int(1)).unwrap();
+        p.commit(m).unwrap();
+        let named = CommitId(std::array::from_fn(|i| i as u8 ^ 0xa5));
+        p.engine.run(|tx| owe(tx, &t, &ak, BTreeSet::from([named]), true)).unwrap();
+        let found = |p: &mut crate::local_peer::Peer| p.engine.forensic(&p.backend, &p.blob_disk.0).unwrap().iter().any(|r| r.plain.windows(32).any(|w| w == named.0));
+        assert!(found(p), "control: the duty is stored");
+        p.engine.run(|tx| {
+            unowe(tx, &t, &ak);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!found(p));
+    }
 }

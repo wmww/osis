@@ -619,7 +619,7 @@ pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c
 /// (`claims`).
 pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
     let mut frontiers = Frontiers::default();
-    for (_, s, fr, _, _) in tx.core.held_snapshots(&(*tid, ak.clone())) {
+    for (_, s, fr, ..) in tx.core.held_snapshots(&(*tid, ak.clone())) {
         if claims(tx.core, s, tid, ak) {
             for (src, f) in fr.sources() {
                 if f > frontiers.of(&src) {
@@ -649,23 +649,23 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
 }
 
 /// What delta `a` of a commit with view `v` is judged by in a purge (spec/crdt.md §8 `Facts`):
-/// its purge-by, and its purge author where that is not its author.
+/// its purge-by, whether it is purged on replace, and its purge author where that is not its author.
 pub(crate) fn header_fact(v: &crate::engine::View, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
-    osis_crdt::Fact { by: a.purge_by, purge_author: v.other_purge_author() }
+    osis_crdt::Fact { by: a.purge_by, on_replace: a.purge_on_replace, purge_author: v.other_purge_author() }
 }
 
 /// What a snapshot's `Facts` (with its `Absorbed` authors, `absorbed`) state of carried commit
-/// `k` (spec/crdt.md §8): its purge-by and its purge author, the author where the fact names
-/// none (a session's tid; a commit-form commit's `Absorbed` author). `None` where the snapshot
+/// `k` (spec/crdt.md §8): its purge-by, its purge author (the author where the fact names
+/// none) and whether it is purged on replace (a session's tid; a commit-form commit's `Absorbed` author). `None` where the snapshot
 /// names no author (a commit-form commit it does not list as absorbed): it states nothing of it.
-pub(crate) fn stated(facts: &osis_crdt::Facts, absorbed: &dyn Fn(&CommitId) -> Option<Tid>, k: &(Ts, osis_crdt::Source)) -> Option<(osis_base::PurgeBy, Tid)> {
+pub(crate) fn stated(facts: &osis_crdt::Facts, absorbed: &dyn Fn(&CommitId) -> Option<Tid>, k: &(Ts, osis_crdt::Source)) -> Option<(osis_base::PurgeBy, Tid, bool)> {
     let f = facts.get(k).copied().unwrap_or(osis_crdt::Fact::NARROWEST);
     let author = match k.1.kind() {
         osis_crdt::SourceKind::Session(s) => Some(s.node),
         osis_crdt::SourceKind::Commit(c) => absorbed(c),
         osis_crdt::SourceKind::Derived(_) => None,
     };
-    Some((f.by, f.purge_author.or(author)?))
+    Some((f.by, f.purge_author.or(author)?, f.on_replace))
 }
 
 /// The carried commits `(ts, origin source)` whose writes `f` holds.
@@ -873,7 +873,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         Some((bf, babs)) => both.iter().all(|k| stated(bf, &|x| babs.get(x).copied(), k) == cover(k)),
         None => {
             let k = (h.ts, h.form.own_source(h.author, *c));
-            !both.contains(&k) || h.aspects.get(cai).is_none_or(|a| cover(&k) == Some((a.purge_by, m.view.purge_author)))
+            !both.contains(&k) || h.aspects.get(cai).is_none_or(|a| cover(&k) == Some((a.purge_by, m.view.purge_author, a.purge_on_replace)))
         }
     };
     if held && !same {
@@ -1231,7 +1231,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
     let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, frozen_on: Default::default(), path: None };
-    let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, schema: None, purge_by: Some(purge_by), expires, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
+    let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, schema: None, purge_by: Some(purge_by), purge_on_replace: None, expires, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }
 

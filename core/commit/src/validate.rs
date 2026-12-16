@@ -75,6 +75,9 @@ impl Header {
             if kind == Kind::RoleSnapshot && osis_schema::core_types::never_compacted(ak) {
                 return Err(Error::Invalid("compaction snapshot of roles.0"));
             }
+            if a.purge_on_replace && (kind != Kind::Content || a.ak.signal() || fixed_purge_by(ak).is_some()) {
+                return Err(Error::Invalid("purge on replace of a delta that is no value's write"));
+            }
             if let Some(f) = fixed_purge_by(ak) {
                 ord(a.purge_by == f, "purge-by of a fixed-retention aspect")?;
             } else if kind == Kind::ContentSnapshot && a.purge_by != PurgeBy::Writer {

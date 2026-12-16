@@ -34,10 +34,10 @@ pub enum Reverted {
 }
 
 /// Whether part `a`'s history would be kept at wall ms `now` had a write stamped by `h`
-/// replaced it: its thing's setting timeline counted from `h`'s `ts` (spec/history.md §3), what it
-/// replaced taken as written before any purge on replace. By the setting alone, never by what is held.
+/// replaced it: its thing's setting timeline counted from `h`'s `ts` (spec/history.md §3). By the
+/// setting alone, never by what is held.
 fn keeps_now(core: &Core, h: &Header, a: &osis_commit::AspectEntry, now: u64) -> bool {
-    crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts), osis_base::Ts::ZERO) > now
+    crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts)) > now
 }
 
 /// The valid parts of `(tid, ak)` ordered before `at` whose headers are held, oldest first, each
@@ -225,8 +225,9 @@ fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Stri
 fn replaced_kept(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, now: u64) -> Result<bool> {
     let k = (a.tid, a.ak.clone());
     // where this write's retention would keep what it replaced, a part not kept was replaced
-    // earlier, so only a part not fetched yet or forgotten counts: none, and nothing is walked
-    if keeps_now(tx.core, h, a, now) && tx.core.ix.forgotten.get(&k).is_none() {
+    // earlier, so only a part not fetched yet, forgotten or purged on replace counts: none, and
+    // nothing is walked
+    if keeps_now(tx.core, h, a, now) && tx.core.ix.forgotten.get(&k).is_none() && !tx.core.ix.on_replace.contains_key(&k) {
         touch::ensure(tx, &a.tid, &a.ak)?;
         if !touch::missing_before(tx.core, &a.tid, &a.ak, (h.ts, *id)) {
             return Ok(true);
@@ -254,7 +255,7 @@ fn replaced_kept(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::As
         if held.filter(|x| snaps.contains(&x.1)).any(|x| crate::retention::reaches((&x.2, &x.3), &m.header, &c, p.hi)) {
             continue;
         }
-        if m.missing(ci) || !keeps_now(tx.core, h, p, now) {
+        if m.missing(ci) || tx.core.ix.on_replace.contains(&k, &(ts, c)) || !keeps_now(tx.core, h, p, now) {
             return Ok(false);
         }
     }
@@ -494,7 +495,7 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], ts: Ts, nonce: [u8; osis_crdt::SE
         };
         if let Some((f, r, e)) = out {
             copies.extend(e);
-            deltas.push(Resolved { tid: a.tid, ak: a.ak.clone(), fragment: f, lo: r.lo, hi: r.hi, schema, purge_by: None, expires: None, replaces: None, original_floor: 0, snapshot: None, chunks: Vec::new() });
+            deltas.push(Resolved { tid: a.tid, ak: a.ak.clone(), fragment: f, lo: r.lo, hi: r.hi, schema, purge_by: None, purge_on_replace: None, expires: None, replaces: None, original_floor: 0, snapshot: None, chunks: Vec::new() });
         }
     }
     Ok((deltas, copies))

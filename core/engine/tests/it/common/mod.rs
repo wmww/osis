@@ -81,13 +81,13 @@ pub const DAY: osis_schema::History = osis_schema::History::Keep { until: None, 
 /// What `TEST`'s things keep (spec/history.md §3 The setting): `t:gone*` purged on replace, `t:kept*`
 /// a day after replaced, nothing elsewhere. Written where the helpers create a thing.
 pub fn test_setting() -> ct::RetentionSetting {
-    let gone = osis_schema::History::PurgeOnReplace;
-    setting(&[("t:gone.0", gone), ("t:gone2.0", gone), ("t:gonemap.0", gone), ("t:kept.0", DAY), ("t:keptset.0", DAY), ("t:keptmap.0", DAY)])
+    let gone = osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE;
+    setting(&[("t:gone.0", gone), ("t:gone2.0", gone), ("t:gonemap.0", gone), ("t:kept.0", DAY.into()), ("t:keptset.0", DAY.into()), ("t:keptmap.0", DAY.into())])
 }
 
-/// A `retention^.0` setting keeping `history` for each AK named.
-pub fn setting(entries: &[(&str, osis_schema::History)]) -> ct::RetentionSetting {
-    entries.iter().map(|(a, h)| (ak(a), ct::RetentionEntry { history: Some(*h), ..Default::default() })).collect()
+/// A `retention^.0` setting of an entry for each AK named.
+pub fn setting<E: Into<ct::RetentionEntry> + Copy>(entries: &[(&str, E)]) -> ct::RetentionSetting {
+    entries.iter().map(|(a, e)| (ak(a), (*e).into())).collect()
 }
 
 /// A setting keeping a day of history after replaced on every aspect (its default): what an undo

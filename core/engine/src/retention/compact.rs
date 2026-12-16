@@ -621,7 +621,7 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
         return false;
     }
     let written = tx.core.ix.commits.get(c).map_or(Ts::ZERO, |m| m.view.ts);
-    let live = super::history::of(tx.core, &k.0, &k.1).live_until(written);
+    let live = if tx.core.ix.on_replace.contains(k, &(written, *c)) { 0 } else { super::history::of(tx.core, &k.0, &k.1).live_until(written) };
     let passing = osis_commit::retention::role_kept(k.1.as_str()) && tx.core.compaction.found.get(k).is_some_and(|f| f.live != 0 && f.live <= live);
     live > tx.now().0 || passing
 }

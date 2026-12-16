@@ -561,6 +561,18 @@ impl PurgeBy {
     pub fn from_id(id: u64) -> Option<PurgeBy> {
         PurgeBy::ALL.into_iter().find(|p| *p as u64 == id)
     }
+    /// The `by` of a delta's header entry and of a snapshot's `Facts` (spec/wire.md §4): the set,
+    /// plus 4 where the delta is purged on replace.
+    #[doc(hidden)]
+    pub fn to_wire(self, on_replace: bool) -> u64 {
+        self as u64 + if on_replace { 4 } else { 0 }
+    }
+    /// `to_wire` read.
+    #[doc(hidden)]
+    pub fn from_wire(by: u64) -> Option<(PurgeBy, bool)> {
+        let on_replace = by > 4;
+        Some((PurgeBy::from_id(if on_replace { by - 4 } else { by })?, on_replace))
+    }
     /// The set holds the author.
     pub fn author(self) -> bool {
         matches!(self, PurgeBy::AuthorOrAdmin | PurgeBy::Writer)

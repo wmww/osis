@@ -68,9 +68,9 @@ Bodies of an aspect leave in the order they were replaced, so each aspect keeps 
 
 ## The setting
 A body is in history only while every setting in force since its replacement kept it. So leaving history is final, a late longer setting keeps only what was still in, and shrinking acts at once. Everything reads the setting through `history::of`.
-- **Purge on replace goes by when a write was written**, not replaced: the stamp is fixed, while the replacement date depends on what a node holds. Nothing carries from one setting to the next, so a node must hold the purging setting itself.
-- **Old settings are kept** while a body could have been replaced in their time, oldest dropped first, so the timeline has no gap. One hole is left: issues/diverged-while-held.md.
-- Purge rights, `final` and the default expiry are the writer's defaults, not validity rules: a commit is valid with what it carries.
+- **Purge on replace is in the write**, as its expiry is: its writer fills it from the setting it holds. So nothing depends on which settings a node holds or when it hears them. What a writer that never held the purging setting wrote is plain content without history.
+- **Old settings are kept** while a body could have been replaced in their time, oldest dropped first, so the timeline has no gap.
+- Purge rights, purge on replace, `final` and the default expiry are the writer's defaults, not validity rules: a commit is valid with what it carries.
 - **Signals** are in no state, so nothing covers them. They count as replaced when written and go at their keep bound.
 
 ## Gone writes and leftovers

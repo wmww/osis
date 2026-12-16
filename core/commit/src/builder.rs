@@ -26,6 +26,8 @@ pub struct AspectWrite {
     /// Resolved purge-by ([`crate::retention`] helpers: fixed, override, schema default,
     /// untyped default; snapshot).
     pub purge_by: PurgeBy,
+    /// `AspectEntry::purge_on_replace`.
+    pub purge_on_replace: bool,
     /// The fire this delta claims to replace (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
     /// That fire's floor as the writer read it (`AspectEntry::original_floor`).
@@ -35,7 +37,7 @@ pub struct AspectWrite {
 impl AspectWrite {
     /// One delta with untyped defaults; set the other fields as needed.
     pub fn new(tid: Tid, ak: Ak, lo: u64, hi: u64, delta: Vec<u8>) -> AspectWrite {
-        AspectWrite { tid, ak, lo, hi, delta, purge_by: PurgeBy::default(), replaces: None, original_floor: 0 }
+        AspectWrite { tid, ak, lo, hi, delta, purge_by: PurgeBy::default(), purge_on_replace: false, replaces: None, original_floor: 0 }
     }
 }
 
@@ -131,6 +133,7 @@ impl CommitBuilder {
                 lo,
                 hi,
                 purge_by: a.purge_by,
+                purge_on_replace: a.purge_on_replace,
                 hash,
                 replaces: a.replaces,
                 original_floor: if a.replaces.is_some() { a.original_floor } else { 0 },

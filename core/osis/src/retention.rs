@@ -21,10 +21,6 @@ pub enum History {
         /// For this long after the write is replaced.
         after_replaced: Duration,
     },
-    /// Gone from every node once something replaces the write: the old value cannot be read back
-    /// or undone. Every change to such a write costs more than under the other choices; rarely
-    /// the right choice. Once set for an aspect of a thing, a later `Keep` there keeps nothing.
-    PurgeOnReplace,
 }
 
 impl History {
@@ -35,7 +31,6 @@ impl History {
 fn history_from(h: osis_schema::History) -> History {
     match h {
         osis_schema::History::Keep { until, after } => History::Keep { until: Time(until.unwrap_or(0)), after_replaced: Duration::from_millis(after.unwrap_or(0)) },
-        osis_schema::History::PurgeOnReplace => History::PurgeOnReplace,
     }
 }
 
@@ -46,7 +41,6 @@ fn history_into(h: History) -> Option<osis_schema::History> {
             let (until, after) = (Some(until.0).filter(|t| *t > 0), Some(ms(after_replaced)).filter(|d| *d > 0));
             (until.is_some() || after.is_some()).then_some(osis_schema::History::Keep { until, after })
         }
-        History::PurgeOnReplace => Some(osis_schema::History::PurgeOnReplace),
     }
 }
 
@@ -63,18 +57,23 @@ pub struct RetentionEntry {
     /// A writer refuses to replace a fire here (`replace` is `Invalid`). Only the writer reads
     /// it: an edit written anyway is honored.
     pub refuse_replace: bool,
+    /// A write here is gone from every node once something replaces it, whatever `history` says:
+    /// the old value cannot be read back or undone. Every change to such a write costs more than
+    /// under history alone; rarely the right choice. A write carries this from when it is made, as
+    /// it does its expiry: changing it leaves earlier writes as they are.
+    pub purge_on_replace: bool,
 }
 
 impl From<RetentionEntry> for osis_schema::core_types::RetentionEntry {
     fn from(r: RetentionEntry) -> osis_schema::core_types::RetentionEntry {
         let history = r.history.and_then(history_into);
-        osis_schema::core_types::RetentionEntry { history, expires: r.expires.map(ms), r#final: r.refuse_replace }
+        osis_schema::core_types::RetentionEntry { history, expires: r.expires.map(ms), r#final: r.refuse_replace, purge_on_replace: r.purge_on_replace }
     }
 }
 
 impl From<&osis_schema::core_types::RetentionEntry> for RetentionEntry {
     fn from(r: &osis_schema::core_types::RetentionEntry) -> RetentionEntry {
-        RetentionEntry { history: r.history.map(history_from), expires: r.expires.map(Duration::from_millis), refuse_replace: r.r#final }
+        RetentionEntry { history: r.history.map(history_from), expires: r.expires.map(Duration::from_millis), refuse_replace: r.r#final, purge_on_replace: r.purge_on_replace }
     }
 }
 

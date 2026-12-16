@@ -68,7 +68,7 @@ pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
 pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
-    let t = history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
+    let t = history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts)).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
     (t < osis_commit::FOREVER).then_some(t)
 }
 
@@ -1047,7 +1047,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         // while its setting keeps it (`leaving`), then by its commit's purge floor if later (the
         // drop table, `drops::judge`)
         if a.ak.signal() {
-            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts) > tx.now().0 {
+            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts)) > tx.now().0 {
                 leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id));
             } else if past_signal_bound(tx.core, h, ai, tx.now().0) {
                 drop_part(tx, id, ai)?;
@@ -1405,15 +1405,15 @@ mod tests {
     /// purge-on-replace verdicts one more edit of the first judges, and whether that aspect's
     /// replaced body went under its cover.
     fn none_judged(n: usize) -> (u64, bool) {
-        judged_by_an_edit(n, osis_schema::History::PurgeOnReplace, "purge on replace: judged")
+        judged_by_an_edit(n, osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE, "purge on replace: judged")
     }
 
-    /// `none_judged` with every aspect's entry `history`, counting `what`.
-    fn judged_by_an_edit(n: usize, history: osis_schema::History, what: &str) -> (u64, bool) {
+    /// `none_judged` with every aspect's entry `entry`, counting `what`.
+    fn judged_by_an_edit(n: usize, entry: impl Into<ct::RetentionEntry>, what: &str) -> (u64, bool) {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
         let aks: Vec<Ak> = (0..n).map(|i| Ak::new(format!("x:a{i}.0")).unwrap()).collect();
-        let purge = ct::RetentionEntry { history: Some(history), ..Default::default() };
+        let purge = entry.into();
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, me);
         let setting: ct::RetentionSetting = aks.iter().map(|a| (a.clone(), purge)).collect();
@@ -1574,7 +1574,7 @@ mod tests {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
         let (x, y) = (Ak::new("x:a.0").unwrap(), Ak::new("x:b.0").unwrap());
-        let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+        let purge = ct::RetentionEntry::PURGE_ON_REPLACE;
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, me);
         m.set(t, &ct::RETENTION, &[(x.clone(), purge)].into_iter().collect::<ct::RetentionSetting>()).unwrap();

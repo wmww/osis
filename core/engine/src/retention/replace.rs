@@ -7,8 +7,8 @@
 //! right holders' covers keep the promise. A node without write writes none and drops only under
 //! a writer's snapshot.
 //!
-//! One verdict per aspect (`judge`, a table of stratum 5 over the aspects with held commits,
-//! `Indexes::by_aspect`): what the node owes its purge-on-replace bodies now, from what is held
+//! One verdict per aspect (`judge`, a table of stratum 5 over the aspects with commits purged
+//! on replace, `Indexes::on_replace`): what the node owes its purge-on-replace bodies now, from what is held
 //! (bodies, snapshots, roles, settings, the epochs and minting a snapshot waits for, the time
 //! through the memo clock), so whatever arrives last of body, replacement, role, minting and keys
 //! triggers the cover, and a body kept to its purge floor goes when the clock passes it. "May
@@ -96,20 +96,17 @@ fn replaced_judged(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak)
     Ok(out)
 }
 
-/// Whether held body `c` (part `ai`) is under purge on replace (spec/history.md
-/// §3): replaced, and a setting purging on replace was in force at or after its oldest dead
-/// write (`bounds::written_of`).
-fn under_purge<R: Reads + ?Sized>(r: &mut R, c: &CommitId, ai: usize, kept: &super::history::Kept) -> Result<bool> {
+/// Whether held body `c` (part `ai`) is replaced and under purge on replace
+/// (`bounds::purged_on_replace`).
+fn under_purge<R: Reads + ?Sized>(r: &mut R, c: &CommitId, ai: usize) -> Result<bool> {
     if !replaced(r, c, ai)? {
         return Ok(false);
     }
     let Some(h) = r.st().ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
-    let w = super::bounds::written_of(r, &h, c, ai)?;
-    Ok(kept.purge_on_replace(w))
+    super::bounds::purged_on_replace(r, &h, c, ai)
 }
 
-/// What this node owes the purge-on-replace bodies of one aspect now (`judge`); nothing where
-/// its setting never purges on replace.
+/// What this node owes the purge-on-replace bodies of one aspect now (`judge`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
     /// Its parts dropped as covered that strip now and are not marked so
@@ -131,12 +128,12 @@ pub(crate) struct Owed {
 /// The table's place in the fixed order (`memo::Verdicts`).
 const NONE_STRATUM: u8 = STRATUM;
 
-/// The purge-on-replace table (`Tables::none`): what each aspect with held commits owes.
+/// The purge-on-replace table (`Tables::none`): what each aspect owes.
 pub(crate) type NoneTable = osis_base::memo::Verdicts<(Tid, Ak), Owed>;
 
-/// A new table, its subjects the aspects of `Indexes::by_aspect`.
-pub(crate) fn none_table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, CommitId)>) -> NoneTable {
-    osis_base::memo::Verdicts::new("purge on replace", NONE_STRATUM, by_aspect.feed(), by_aspect.removals())
+/// A new table, its subjects the aspects of `Indexes::on_replace`.
+pub(crate) fn none_table(on_replace: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, CommitId)>) -> NoneTable {
+    osis_base::memo::Verdicts::new("purge on replace", NONE_STRATUM, on_replace.feed(), on_replace.removals())
 }
 
 /// The purge-on-replace verdict of aspect `k` (`Owed`), `skip` the writer-rule test switch
@@ -164,10 +161,6 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
 /// under any writer's cover, their author's own included (no promise keeps them).
 fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
     let (tid, ak) = (&k.0, &k.1);
-    let kept = super::history::of(j.st(), tid, ak);
-    if !kept.purges() {
-        return Ok(Owed::default());
-    }
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("purge on replace: judged", 1);
     let memory = ak.ephemeral();
@@ -193,7 +186,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
     if may == MayWrite::Yes {
         let me = j.st().tid();
         for (c, ai) in &uncovered {
-            if !under_purge(j, c, *ai, &kept)? {
+            if !under_purge(j, c, *ai)? {
                 continue;
             }
             if !super::purge::would_hold_right(j.st(), &me, c, tid, ak) && coverer(j, c, tid, ak, false)?.is_some() {
@@ -213,7 +206,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             continue;
         }
         let gone = match memory {
-            true => under_purge(j, &c, ai, &kept)?,
+            true => under_purge(j, &c, ai)?,
             false => j.st().ix.commits.get(&c).is_some_and(|m| m.view.kind.is_compaction()) || replaced(j, &c, ai)?,
         };
         if !gone {
@@ -239,7 +232,7 @@ fn agrees(core: &Core, k: &(Tid, Ak), v: &Owed) -> bool {
 fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
     let Some(mut t) = tx.core.tables.none.take() else { return Vec::new() };
     let skip = tx.core.skip_writer_rules;
-    let keys = t.due(tx, |tx, k| tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
+    let keys = t.due(tx, |tx, k| tx.core.ix.on_replace.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
     let memory_only = tx.txn.is_memory();
     let out = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.none = Some(t);

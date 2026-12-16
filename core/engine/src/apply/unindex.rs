@@ -376,7 +376,7 @@ mod tests {
         let mut m = Mutation::new();
         let g = e.new_thing(&mut m, me);
         m.set(g, &ak("t:reg.0"), &Value::Str("g".into())).unwrap();
-        m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(ak("t:r+.0"), osis_schema::History::PurgeOnReplace)).unwrap();
+        m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(ak("t:r+.0"), osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE)).unwrap();
         e.commit(m).unwrap();
         let t = Time(e.wall().0 + 2 * 3_600_000);
         let mut m = Mutation::new();

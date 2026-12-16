@@ -539,7 +539,7 @@ fn purge_request_floor_holds_purge_on_replace() {
     let (mut lp, d, _) = setup();
     let w = write(&mut lp, 0, d, PurgeBy::Writer, "v");
     let mut m = Mutation::new();
-    keep_in(&mut m, d, &setting(&[("t:reg.0", osis_schema::History::PurgeOnReplace)]));
+    keep_in(&mut m, d, &setting(&[("t:reg.0", osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE)]));
     m.purge_by(d, &reg(), PurgeBy::Writer).unwrap();
     m.purge_commit(w, d, reg());
     m.set(d, &reg(), &s("p")).unwrap();

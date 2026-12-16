@@ -27,6 +27,8 @@ pub(crate) struct AspectMut {
     pub ops: Vec<PathOp>,
     pub schema: Option<Arc<Schema>>,
     pub purge_by: Option<PurgeBy>,
+    /// Instead of the setting's default (`purges_on_replace`).
+    pub purge_on_replace: Option<bool>,
     pub expires: Option<u64>,
     /// The key's default expiry (ms after the write): ephemeral writes fill it themselves.
     pub default_expiry: Option<u64>,
@@ -188,6 +190,13 @@ impl Mutation {
     /// Purge-by for this aspect's delta, instead of the schema default (spec/history.md §2).
     pub fn purge_by<K: RawKey>(&mut self, tid: Tid, key: &K, r: PurgeBy) -> Result<&mut Self> {
         self.entry(tid, key)?.purge_by = Some(r);
+        Ok(self)
+    }
+
+    /// Whether this aspect's delta is purged on replace, instead of as the setting held says
+    /// (spec/history.md §3).
+    pub fn purge_on_replace<K: RawKey>(&mut self, tid: Tid, key: &K, on: bool) -> Result<&mut Self> {
+        self.entry(tid, key)?.purge_on_replace = Some(on);
         Ok(self)
     }
 
@@ -915,6 +924,7 @@ pub(crate) struct Resolved {
     pub hi: u64,
     pub schema: Option<Arc<Schema>>,
     pub purge_by: Option<PurgeBy>,
+    pub purge_on_replace: Option<bool>,
     pub expires: Option<u64>,
     /// The fire this delta replaces (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
@@ -1012,6 +1022,17 @@ pub(crate) fn settle(core: &Core, memory: bool, kind: Kind, ts: Ts, tid: &Tid, a
         _ => None,
     };
     Ok((purge_by, expires))
+}
+
+/// Whether delta `d` of a commit of `kind` is purged on replace (spec/history.md §3): as it says,
+/// else as the setting its commit writes (`own`) or the newest valid one held says of the AK; only
+/// a value's write outside fixed retention.
+fn purges_on_replace(core: &Core, kind: Kind, d: &Resolved, own: &BTreeMap<Tid, osis_schema::core_types::RetentionSetting>) -> bool {
+    let by_setting = || match own.get(&d.tid) {
+        Some(s) => s.entry(&d.ak).is_some_and(|e| e.purge_on_replace),
+        None => crate::apply::validity::setting_now(core, &d.tid).is_some_and(|s| s.entry(&d.ak).is_some_and(|e| e.purge_on_replace)),
+    };
+    kind == Kind::Content && !d.ak.signal() && osis_commit::retention::fixed_purge_by(d.ak.as_str()).is_none() && d.purge_on_replace.unwrap_or_else(by_setting)
 }
 
 /// Blob framing of one aspect's delta in a commit of `plan` (spec/wire.md §5): its thing's dedup
@@ -1155,6 +1176,7 @@ fn swap_bytes(b: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
     let node = plan.author;
     let grants = if plan.kind == Kind::Role { crate::apply::validity::grant_writes(tx.core, deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment))) } else { Vec::new() };
+    let own = deltas.iter().filter(|d| d.ak.as_str() == osis_commit::retention::RETENTION).filter_map(|d| Some((d.tid, osis_schema::core_types::retention_setting(&d.fragment.read()?)?))).collect();
     let mut writes = Vec::with_capacity(deltas.len());
     let mut gives: BTreeMap<Tid, Gives> = BTreeMap::new();
     for mut d in deltas {
@@ -1203,7 +1225,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         let bytes = if tx.core.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
         #[cfg(test)]
         let bytes = if snapshot { tx.core.snap_swap.iter().fold(bytes, |b, (from, to)| swap_bytes(b, from, to)) } else { bytes };
-        writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, replaces: d.replaces, original_floor: d.original_floor });
+        let purge_on_replace = purges_on_replace(tx.core, plan.kind, &d, &own);
+        writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, purge_on_replace, replaces: d.replaces, original_floor: d.original_floor });
     }
     let stated = stated_paths(tx.core, &plan, &writes, &grants)?;
     let mut b = CommitBuilder::new(plan.kind, plan.ts, node, osis_commit::Path::default(), plan.form);
@@ -1503,7 +1526,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
             // a fire is history from its own `ts`: one the settings held would not keep would be
             // in no history at all
-            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(ts), ts) <= ts.wall_ms().0 {
+            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(ts)) <= ts.wall_ms().0 {
                 return Err(Error::Misuse(FIRE_IN_NO_HISTORY));
             }
         }
@@ -1645,7 +1668,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         if let Some(s) = &am.schema {
             keep_schema(tx, s, false)?;
         }
-        let r = Resolved { tid, ak, fragment, lo: range.lo, hi: range.hi, schema: am.schema, purge_by: am.purge_by, expires: am.expires, replaces: am.replaces, original_floor: am.original_floor, snapshot: None, chunks };
+        let r = Resolved { tid, ak, fragment, lo: range.lo, hi: range.hi, schema: am.schema, purge_by: am.purge_by, purge_on_replace: am.purge_on_replace, expires: am.expires, replaces: am.replaces, original_floor: am.original_floor, snapshot: None, chunks };
         deltas.push(r);
     }
     if deltas.is_empty() && plan.purge.is_empty() {

@@ -311,7 +311,7 @@ fn a_strip_names_its_live_parts_and_covers() {
     assert_eq!((st.live, st.covers.len()), ([part(e, &c, t, "x:a0.0")].into(), 0), "purged: the rest live, no cover");
     let mut m = Mutation::new();
     let u = e.new_thing(&mut m, d);
-    let x: ct::RetentionSetting = [(ak("x:v.0"), ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() })].into_iter().collect();
+    let x: ct::RetentionSetting = [(ak("x:v.0"), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
     m.set(u, &ct::RETENTION, &x).unwrap();
     e.commit(m).unwrap();
     let mut m = Mutation::new();

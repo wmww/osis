@@ -726,7 +726,7 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
             // each snapshot's purge author is its own word (its fact, else the author it names): a
             // snapshot naming no author states nothing of the commit
             if seen.insert(k.clone())
-                && let Some(x) = super::snapshot::stated(&facts, &|c| absorbed.iter().find(|a| a.0 == *c).map(|a| a.1), &k)
+                && let Some(x) = super::snapshot::stated(&facts, &|c| absorbed.iter().find(|a| a.0 == *c).map(|a| a.1), &k).map(|x| (x.0, x.1))
                 && !e.stated.contains(&x)
             {
                 e.stated.push(x);

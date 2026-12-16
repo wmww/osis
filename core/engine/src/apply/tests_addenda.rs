@@ -968,7 +968,7 @@ fn purge_on_replace_keeps_what_an_own_cover_covers() {
         let (mut lp, t) = world(4, &[Role::Write, Role::Admin, Role::Write]);
         let a = ak("x:e.0");
         let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(a.clone(), osis_schema::History::PurgeOnReplace)).unwrap();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(a.clone(), osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE)).unwrap();
         lp.peers[0].commit(m).unwrap();
         lp.sync_all().unwrap();
         lp.advance(1000);
@@ -1556,7 +1556,7 @@ fn an_earlier_grant_write_arriving_late_makes_the_removal_a_cut() {
 fn a_write_behind_an_expiring_one_lives_through_a_fall_and_rise() {
     let (mut lp, t) = world(2, &[Role::Write]);
     let mut m = Mutation::new();
-    let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+    let purge = ct::RetentionEntry::PURGE_ON_REPLACE;
     m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(purge), ..Default::default() }).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.sync_all().unwrap();

@@ -952,7 +952,7 @@ aspect t:when.0: stamp;
 #[test]
 fn what_public_signatures_show_can_be_named_api_design() {
     let h = osis::History::Keep { until: osis::Time(0), after_replaced: std::time::Duration::ZERO };
-    let _: osis::core::RetentionEntry = osis::core::RetentionEntry { history: Some(h), expires: None, refuse_replace: false };
+    let _: osis::core::RetentionEntry = osis::core::RetentionEntry { history: Some(h), expires: None, refuse_replace: false, purge_on_replace: false };
     let _: osis::PathErrorKind = osis::PathError::new(osis::Path::root(), osis::PathErrorKind::Mismatch { expected: "x" }).kind;
     let _: Result<osis::Ak, osis::AkError> = osis::Ak::new("t:x.0");
     let _: Result<osis::Tid, osis::TidParseError> = osis::Tid::parse("nope");

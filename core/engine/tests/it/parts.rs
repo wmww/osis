@@ -586,7 +586,7 @@ fn commit_forged_returns_its_own_commit_beside_its_cover() {
     let mut lp = net(2, 0);
     let (g, h) = (new_shared(&mut lp, 0), new_shared(&mut lp, 0));
     let mut m = Mutation::new();
-    let gone = osis_schema::core_types::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+    let gone = osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE;
     m.set(h, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::from_iter([(reg(), gone)])).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
     let mut m = Mutation::new();

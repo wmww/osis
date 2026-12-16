@@ -679,8 +679,8 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
 - **Absence**: a commit the tables do not name left no write in the fragment.
   - A reader takes a commit's absence for that, never for "not received".
   - A `Frontiers` entry of 0 says the writer applied none of the source's writes contiguously.
-- **Facts** holds one entry per `Commits` entry, in table order: what a purge judges that commit's writes by where its header is not held (spec/history.md §8 Purge).
-  - `by` is the commit's purge-by on this aspect: 1, 2 or 3 (spec/wire.md §1).
+- **Facts** holds one entry per `Commits` entry, in table order: what that commit's writes are judged by where its header is not held: by a purge (spec/history.md §8), and for purge on replace (spec/history.md §3).
+  - `by` is the `by` of the commit's delta on this aspect (spec/wire.md §4): its purge-by and whether it is purged on replace.
   - The entry adds the commit's purge author (spec/history.md §2) where that is not its author.
   - The author is a session's tid, or the tid a commit-form commit's `Absorbed` entry names.
   - A writer states the facts from the commit's header, else as a held valid snapshot carrying its writes states them.
@@ -688,7 +688,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
 - Bad input:
   - a `Frontiers` entry missing, repeated, out of order or naming a source of another kind;
   - a stamp whose ts is above the snapshot's own;
-  - a `Facts` purge-by other than 1, 2 or 3;
+  - a `Facts` `by` that is none of spec/wire.md §4;
   - a `Facts` purge author equal to the author.
 - Frontiers and `Absorbed` are no receipts (spec/validity.md §1): they serve covering (spec/history.md §5).
 - **Values**: a snapshot's copy of a value never outlives the value.

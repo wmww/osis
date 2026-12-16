@@ -267,7 +267,7 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
         w = w.u64(d.peer_delete_from);
         w = match d.dated {
             super::Dating::Live => w.u8(0),
-            super::Dating::Replaced(r, x) => w.u8(1).u64(r.to_u64()).u64(x.to_u64()),
+            super::Dating::Replaced(r, x) => w.u8(1).u64(r.to_u64()).u8(u8::from(x)),
             super::Dating::Undated(at) => w.u8(2).u64(at.to_u64()),
         };
         w = match &d.setting {
@@ -414,7 +414,7 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
         let ts = |n| Ts::from_u64(n).ok_or(Error::Corrupt("dropped part's date"));
         let dated = match r.u8()? {
             0 => super::Dating::Live,
-            1 => super::Dating::Replaced(ts(r.u64()?)?, ts(r.u64()?)?),
+            1 => super::Dating::Replaced(ts(r.u64()?)?, r.u8()? != 0),
             2 => super::Dating::Undated(ts(r.u64()?)?),
             _ => return Err(Error::Corrupt("dropped part's date")),
         };
@@ -689,6 +689,9 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     }
     for (k, v) in scan::<(Tid, osis_base::Ak)>(tx, SNAPSHOTS)? {
         for s in dec::<Vec<super::HeldSnapshot>>(&v)? {
+            if !s.5.is_empty() {
+                tx.core.ix.on_replace.insert(k.clone(), (s.0, s.1));
+            }
             tx.core.ix.snapshots.insert(k.clone(), (s.0, s.1), s);
         }
     }

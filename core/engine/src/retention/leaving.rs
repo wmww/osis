@@ -68,7 +68,7 @@ impl Fact for LeaveFrom {
 /// under purge on replace (out when replaced) is scheduled as one that is not, so told late,
 /// never early: the order stays one cursor.
 fn leaves(k: &history::Kept, ts: Ts) -> u64 {
-    k.leaves_at(Some(ts), Ts::MAX).max(ts.wall_ms().0)
+    k.leaves_at(Some(ts)).max(ts.wall_ms().0)
 }
 
 fn put_row(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) {

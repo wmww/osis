@@ -124,6 +124,8 @@ pub struct AspectEntry {
     pub lo: u64,
     pub hi: u64,
     pub purge_by: PurgeBy,
+    /// Purged on replace (spec/history.md §3 Purge on replace).
+    pub purge_on_replace: bool,
     /// The delta hash of the part's delta.
     pub hash: [u8; 32],
     /// The fire this delta claims to replace (a durable signal's, spec/history.md §7 Signals).
@@ -364,7 +366,7 @@ fn put_aspect(out: &mut Vec<u8>, a: &AspectEntry) {
     put_text(out, a.ak.as_str());
     put_uint(out, a.lo);
     put_uint(out, a.hi);
-    put_uint(out, a.purge_by as u64);
+    put_uint(out, a.purge_by.to_wire(a.purge_on_replace));
     put_bytes(out, &a.hash);
     // `[]`, `[id]`, or `[id, floor]` with the floor above 0 (spec/wire.md §4)
     match a.replaces {
@@ -635,9 +637,8 @@ fn read_ak(r: &mut Reader<'_>) -> Result<Ak, Error> {
     Ak::new(r.text()?).map_err(|_| Error::Malformed("aspect key"))
 }
 
-fn read_purge_by(r: &mut Reader<'_>) -> Result<PurgeBy, Error> {
-    let by = PurgeBy::from_id(r.uint()?).ok_or(Error::Malformed("purge-by class"))?;
-    Ok(by)
+fn read_purge_by(r: &mut Reader<'_>) -> Result<(PurgeBy, bool), Error> {
+    PurgeBy::from_wire(r.uint()?).ok_or(Error::Malformed("purge-by class"))
 }
 
 /// Items per aspect in a group (spec/wire.md §4 `Group`).
@@ -708,7 +709,7 @@ fn read_groups(r: &mut Reader<'_>, role: bool) -> Result<Groups, Error> {
 /// A wire aspect of thing `tid`, its six items.
 fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<AspectEntry, Error> {
     let (ak, lo, hi) = (read_ak(r)?, r.uint()?, r.uint()?);
-    let purge_by = read_purge_by(r)?;
+    let (purge_by, purge_on_replace) = read_purge_by(r)?;
     let hash = r.fixed::<32>()?;
     let (replaces, original_floor) = match r.array()? {
         0 => (None, 0),
@@ -722,7 +723,7 @@ fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<AspectEntry, Error> {
         }
         _ => return Err(Error::Malformed("aspect replaces arity")),
     };
-    Ok(AspectEntry { tid, ak, lo, hi, purge_by, hash, replaces, original_floor })
+    Ok(AspectEntry { tid, ak, lo, hi, purge_by, purge_on_replace, hash, replaces, original_floor })
 }
 
 fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {

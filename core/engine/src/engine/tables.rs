@@ -84,7 +84,7 @@ tables! {
     may_write: crate::retention::replace::Table = |st: &State| crate::retention::replace::table(&st.ix.cover_waiting);
     /// The purge-on-replace table (`retention::replace`), its subjects the aspects of
     /// `Indexes::by_aspect`.
-    none: crate::retention::replace::NoneTable = |st: &State| crate::retention::replace::none_table(&st.ix.by_aspect);
+    none: crate::retention::replace::NoneTable = |st: &State| crate::retention::replace::none_table(&st.ix.on_replace);
     /// The trigger table (`retention::compact`), its subjects the aspects of `Indexes::by_aspect`.
     trigger: crate::retention::compact::Table = |st: &State| crate::retention::compact::table(&st.ix.by_aspect);
     /// The leaving table (`retention::leaving`), its subjects `Indexes::leave_from` and the

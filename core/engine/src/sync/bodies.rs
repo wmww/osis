@@ -257,14 +257,14 @@ pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {
 }
 
 /// Whether part `ai` of `c` (meta `m`), dropped as covered and not marked to strip, strips now
-/// (the purge-on-replace verdict marks it, `retention::replace`, `Dropped::strips`): its aspect is under purge on
-/// replace by a held setting (`Kept::purges`) and a held valid snapshot of it reaches the part by
+/// (the purge-on-replace verdict marks it, `retention::replace`, `Dropped::strips`): it is purged on
+/// replace and a held valid snapshot of it reaches the part by
 /// its tables (`reachers`): a node that never held it then counts it covered too, not missing
 /// (spec/history.md §5 Covered). Elsewhere its blobs keep it: a new reader joins it and judges the
 /// cover itself, as a snapshot covering the reacher may name no session left without a write
 /// (spec/crdt.md §8 Absence), so tables prove nothing for good.
 pub(crate) fn strip_due(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips) && m.view.aspects.get(ai).is_some_and(|a| crate::retention::history::of(core, &a.tid, &a.ak).purges()) && !reachers(core, c, m, ai).is_empty()
+    m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips) && m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace) && !reachers(core, c, m, ai).is_empty()
 }
 
 /// The held valid snapshots of part `ai`'s aspect whose tables reach it (`snapshot::reaches`):

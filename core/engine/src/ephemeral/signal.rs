@@ -100,7 +100,7 @@ impl Engine {
                 let mut nonce = [0u8; osis_crdt::NONCE_LEN];
                 tx.rng.fill_bytes(&mut nonce);
                 let bytes = osis_crdt::encode_snapshot(&Snapshot { nonce, fragment, frontiers: Frontiers::default(), absorbed: BTreeMap::new(), facts: Default::default() }, &cx, Some(&mut Unpaged))?;
-                writes.push(AspectWrite { tid, ak, lo: 0, hi: 0, delta: bytes, replaces: None, original_floor: 0, purge_by: osis_commit::retention::EPHEMERAL_PURGE_BY });
+                writes.push(AspectWrite { tid, ak, lo: 0, hi: 0, delta: bytes, replaces: None, original_floor: 0, purge_on_replace: false, purge_by: osis_commit::retention::EPHEMERAL_PURGE_BY });
             }
             // the relayed snapshot is judged by no path (a signal valid by its key)
             let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, acts_for), Form::Commit);

@@ -109,8 +109,6 @@ pub enum Opt {
     /// Kept `after` ms past replaced and/or until wall ms `until`, the later (a missing bound
     /// counts as 0; `until` `FOREVER`: for good).
     Keep { after: u64, until: u64 },
-    /// Purge on replace.
-    Purge,
 }
 
 impl Opt {
@@ -118,7 +116,6 @@ impl Opt {
     pub fn of(e: Option<&RetentionEntry>) -> Opt {
         match e.and_then(|e| e.history) {
             Some(History::Keep { until, after }) => Opt::Keep { after: after.unwrap_or(0), until: until.unwrap_or(0) },
-            Some(History::PurgeOnReplace) => Opt::Purge,
             None => Opt::None,
         }
     }

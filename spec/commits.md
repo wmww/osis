@@ -73,6 +73,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
   - a snapshot of `roles.0`;
   - a role, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` beside such an aspect;
   - a content snapshot's delta without fixed retention whose purge-by is not `writer`;
+  - purge on replace on a delta of a snapshot or role commit, of a signal or of an aspect of fixed retention;
   - `expires` or a purge item on a role commit;
   - a purge item naming a role aspect;
   - a purge item on `created.0` by commit or by author;

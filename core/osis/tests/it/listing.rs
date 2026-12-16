@@ -371,8 +371,8 @@ fn purge_takes_no_setting_expiry() {
     let a = say(&db, t, "x");
     let minute = Some(Duration::from_secs(60));
     let rules = RetentionSetting {
-        rules: [(msg(), RetentionEntry { history: Some(osis::History::FOREVER), expires: minute, refuse_replace: false })].into(),
-        default: Some(RetentionEntry { history: None, expires: minute, refuse_replace: false }),
+        rules: [(msg(), RetentionEntry { history: Some(osis::History::FOREVER), expires: minute, refuse_replace: false, purge_on_replace: false })].into(),
+        default: Some(RetentionEntry { history: None, expires: minute, refuse_replace: false, purge_on_replace: false }),
         ..Default::default()
     };
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&rules)).unwrap();
@@ -404,7 +404,7 @@ fn settings_are_one_aspect_under_both_keys() {
     let db = db_at(1);
     let t = thing(&db);
     let ak = |s: &str| osis::Ak::new(s).unwrap();
-    let rule = |history, expires| osis::core::RetentionEntry { history, expires, refuse_replace: false };
+    let rule = |history, expires| osis::core::RetentionEntry { history, expires, refuse_replace: false, purge_on_replace: false };
     let rules = osis::core::RetentionSetting {
         rules: [(ak("app:a.0"), rule(Some(osis::History::FOREVER), None)), (ak("app:b.0"), rule(None, Some(Duration::from_secs(60))))].into(),
         default: Some(rule(None, Some(Duration::from_secs(1)))),

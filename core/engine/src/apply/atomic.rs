@@ -36,19 +36,24 @@ pub(super) fn unvoid(core: &mut Core, c: &CommitId) {
 
 /// Notes a held snapshot of `(tid, ak)` with the frontiers and `Absorbed` its part
 /// gives; what its body carries is noted once read (`note_carried`).
-pub(crate) fn note_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, ts: osis_base::Ts, id: &CommitId, (fr, abs, _): Gives) {
+pub(crate) fn note_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, ts: osis_base::Ts, id: &CommitId, (fr, abs, facts): Gives) {
+    let on_replace: BTreeSet<_> = facts.into_iter().filter(|(_, f)| f.on_replace).map(|(k, _)| k).collect();
     // keyed by (`ts`, ID), so arrival order (a rebuild's is the store's) does not show
     let k = (*tid, ak.clone());
+    if !on_replace.is_empty() {
+        core.ix.on_replace.insert(k.clone(), (ts, *id));
+    }
     let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
     match at {
         Some(at) => {
             if let Some(x) = core.ix.snapshots.get_mut(&k, &at) {
                 x.2 = fr;
                 x.3 = abs;
+                x.5 = on_replace;
             }
         }
         None => {
-            core.ix.snapshots.insert(k, (ts, *id), (ts, *id, fr, abs, Default::default()));
+            core.ix.snapshots.insert(k, (ts, *id), (ts, *id, fr, abs, Default::default(), on_replace));
         }
     }
 }
@@ -73,6 +78,7 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
     let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
     if let Some(at) = at {
         core.ix.snapshots.remove(&k, &at);
+        core.ix.on_replace.remove(&k, &at);
         // it carries nothing from here on (`retention::snapshot::carried`)
         core.ix.held.touch_commit(*id);
         core.update_timelines();

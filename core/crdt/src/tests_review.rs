@@ -703,7 +703,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
             let st = Stamp { ts: ts(ts_), dot: Dot::new(src.clone(), ctr) };
             let reg = reg(st.clone(), i64::try_from(ts_).unwrap());
             elems.insert(st.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg))), gone: None });
-            s.facts.insert((st.ts, src), crate::Fact { by: PurgeBy::Writer, purge_author: Some(tid(k, 3)) });
+            s.facts.insert((st.ts, src), crate::Fact { by: PurgeBy::Writer, on_replace: true, purge_author: Some(tid(k, 3)) });
         }
         let only = Source::session(crate::Session { node: tid(k, 4), nonce: [9; crate::SESSION_NONCE_LEN] });
         s.frontiers.insert(&only, k + 1);

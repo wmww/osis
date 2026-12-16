@@ -1,5 +1,5 @@
 # Content rules: the smallest set that keeps the promises
-> Summary: Design study of spec/commits.md, crdt.md, history.md and sync-compaction.md: what a user is promised for content, which rules only repair the meeting of two promises, six proposals ordered by value for cost, what is already as small as it can be, the ideas that failed, and what the keys rethink decides.
+> Summary: Design study of spec/commits.md, crdt.md, history.md and sync-compaction.md: what a user is promised for content, which rules only repair the meeting of two promises, proposals ordered by value for cost, what is already as small as it can be, the ideas that failed, and what the keys rethink decides.
 > Priority: normal
 > Tags: spec, engine, retention, tess-call
 
@@ -13,7 +13,7 @@ Content is asked for three things that pull apart:
 
 The merge rule alone (spec/crdt.md §1-§7, §9) is self-contained. Nearly every other rule repairs a take-back of a write that a snapshot has already merged with others (read). Two take-backs are vision's, and their rule is forced (Failed 1). The third belongs to the keys rethink.
 
-So no one idea halves the rules. Found: a principle the area states and two mechanisms break; one place where the spec left vision and pays for it; two rules whose reason has gone or that hold only by luck of what a node kept; and one question for the keys rethink that decides the largest group.
+So no one idea halves the rules. Found: a principle the area states and two mechanisms break; two rules whose reason has gone or that hold only by luck of what a node kept; and one question for the keys rethink that decides the largest group.
 
 ## The promises
 From vision (abstract-model.md; storage from perf.md):
@@ -46,15 +46,6 @@ Only the spec promises:
 - **A commit waiting whole for one part**: content never does (commits §4). A role commit does (issues/spec-contradictions.md, 2): the keys rethink's.
 
 ## Proposals, by value for cost
-
-### 1. What deletes is baked into the commit; what keeps is the setting. Needs Tess.
-Vision bakes purge on replace into the commit, as it does expiry and who may purge. The spec does not: a body is under purge on replace when it was written before the end of the last purging setting the node holds (§3), so the promise is stated only "at a node holding that setting".
-- **Proposal**: a delta's header says it is purged on replace, filled by its writer from the setting it holds, overridable per commit. The setting's entry becomes a writer default, like its `expires`. A snapshot's `Facts` carries the bit.
-- **Deletes**: the purge-on-replace clause of §3 with its caveat, the clause of Settings kept that keeps a purging setting for good, the gap where a purging setting is dropped before a body written under it arrives (issues/diverged-while-held.md), `Kept::purge_end` and `bounds::written_of` (20 uses). The cover duty of §4 stays.
-- **A user notices**: content from a writer that had not received the setting is plain no-history content, not purged on replace; content written before the setting is no longer swept up by it.
-- **Tried to break** (modelled; script in this file's first commit message): 612 worlds of up to two settings, a write, its replacer, every set of settings the writer held and every set the reading node holds. Today's rule lists the content as history in 10, each a node lacking the purging setting. The baked rule lists it in 2, each a writer that never held the setting, with a later setting keeping history. Each fails only where the other holds; the baked one fails only where nobody could have acted on the setting.
-- **Why the current rule**: `fbc12a15cf` moved history off the wire into the setting, since what is kept must be changeable later; purge on replace went with it. Vision's sentence came after (`2ec4d0336a`). The reason holds for keeping, not for deleting.
-- **Cost**: one header bit.
 
 ### 2. Only a snapshot covers. Needs Tess.
 A snapshot does two jobs: it carries the live writes, and it vouches for them, so the write that replaced a dropped body cannot fall alone. Ephemeral superseded parts drop a body with no snapshot, so the replacing write can fall, and grew a repair: "until a held part on its aspect falls, then ask every stream again".
@@ -108,7 +99,7 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
   No rule is proposed here: which of the three gives way is a question about the model. Proposal 3 waits for it.
 - **One dot form**: commit form alone deletes sessions, `Frontiers`, the overlap rule and its hole (issues/overlap-among-valid-commits.md). It costs about 80 bytes per commit leaving a write or tombstone in a snapshot, against 31 per session: too much for text unless the rethink puts most things on commit form anyway (guessed).
 - **Snapshots with an expiry** (crdt §8 Values) serve purge on replace over expiring bodies and a grant without history. If that grant goes, "no snapshot carries a write with an end" deletes them; an expiring body with other live writes then stays until its expiry (guessed).
-- Proposals 1 to 6 do not depend on the rethink.
+- The proposals do not depend on the rethink.
 
 ## Found while reading
 - **Vision and spec disagreed unrecorded**: purge on replace, and the kinds of history. Now in issues/vision-inconsistencies.md.

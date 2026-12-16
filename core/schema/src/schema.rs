@@ -48,8 +48,6 @@ pub enum History {
     /// Kept until wall ms `until` (`FOREVER`: for good) and for `after` ms after the write is
     /// replaced, the later counting (a missing bound counts as 0).
     Keep { until: Option<u64>, after: Option<u64> },
-    /// Gone once replaced.
-    PurgeOnReplace,
 }
 
 impl History {

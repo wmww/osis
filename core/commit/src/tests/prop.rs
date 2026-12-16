@@ -19,7 +19,7 @@ fn tid() -> impl Strategy<Value = Tid> {
 
 fn aspect() -> impl Strategy<Value = AspectEntry> {
     (tid(), "[a-z]{1,8}", 0u64..100, 0u64..100, purge_by(), any::<[u8; 32]>(), proptest::option::of((any::<[u8; 32]>(), 0u64..3)))
-        .prop_map(|(tid, ak, lo, hi, purge_by, hash, replaces)| AspectEntry { tid, ak: Ak::new(format!("{ak}.0")).unwrap(), lo, hi, purge_by, hash, replaces: replaces.map(|r| CommitId(r.0)), original_floor: replaces.map_or(0, |r| r.1) })
+        .prop_map(|(tid, ak, lo, hi, purge_by, hash, replaces)| AspectEntry { tid, ak: Ak::new(format!("{ak}.0")).unwrap(), lo, hi, purge_by, purge_on_replace: false, hash, replaces: replaces.map(|r| CommitId(r.0)), original_floor: replaces.map_or(0, |r| r.1) })
 }
 
 fn link() -> impl Strategy<Value = Link> {

@@ -145,7 +145,8 @@ fn part_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, budget: usize) -> Result<
 /// (`body_history_keep`). By headers and the state alone.
 pub(crate) fn in_accessible_history(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
     let Some(written) = tx.core.ix.commits.get(c).filter(|m| m.aspect(tid, ak).is_some()).map(|m| m.view.ts) else { return Ok(false) };
-    if crate::retention::history::of(tx.core, tid, ak).kept_whenever_replaced(written, now) {
+    let on_replace = tx.core.ix.on_replace.contains(&(*tid, ak.clone()), &(written, *c));
+    if !on_replace && crate::retention::history::of(tx.core, tid, ak).kept_whenever_replaced(written, now) {
         return Ok(true);
     }
     // its history first: a row read, where liveness may read the body
@@ -227,7 +228,8 @@ fn opened_at(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor
 pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
     let Some(m) = core.ix.commits.get(c) else { return 0 };
     let Some(a) = m.view.aspects.get(ai) else { return 0 };
-    let keep = crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(m.view.ts), m.view.ts);
+    let purged = m.header.aspects.get(ai).is_some_and(|a| a.purge_on_replace);
+    let keep = if purged { 0 } else { crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(m.view.ts)) };
     let h = &m.header;
     let due = h.expires.into_iter().chain(h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| crate::retention::signal_bound(core, h, a))).min();
     due.map_or(keep, |t| keep.min(t))
@@ -304,7 +306,8 @@ fn listed_by_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTreeSet<Commi
         drop(osis_base::costs::span("listing: commit judged"));
         let Some(m) = tx.core.ix.commits.get(&c) else { continue };
         let Some(ai) = m.aspect(tid, ak) else { continue };
-        let fixed = kept.kept_whenever_replaced(m.view.ts, now);
+        let on_replace = tx.core.ix.on_replace.contains(&(*tid, ak.clone()), &(m.view.ts, c));
+        let fixed = !on_replace && kept.kept_whenever_replaced(m.view.ts, now);
         if !fixed && listed(tx, &c, ai)?.is_some() {
             out.insert(c);
         }
