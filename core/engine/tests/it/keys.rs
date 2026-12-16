@@ -1,5 +1,5 @@
-//! Who opens what, as rosters change (spec/keys.md): nodes that get every commit made, of content the parts
-//! whose key they hold, and beside each an eavesdropper who gets all of it, keeps every key the node ever
+//! Who opens what, as rosters change (spec/keys.md): nodes that give each other every unit they share, sealed
+//! as a sync carries it, and beside each an eavesdropper who gets all of it, keeps every key the node ever
 //! opened, and opens what can be opened with them.
 //!
 //! `World` speaks of nodes by number and of things by name. `tell` gives everyone everything until nothing
@@ -11,6 +11,7 @@ use osis_commit::CommitBlob;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
 use osis_engine::peer::{Package, Peer};
+use osis_engine::sync::{Entry, Opened, Unit};
 use osis_engine::{Error, Mutation};
 use osis_keys::Ring;
 use osis_schema::RawKey;
@@ -23,6 +24,9 @@ struct World {
     nodes: Vec<Peer>,
     /// Every commit made, oldest first.
     made: Vec<Package>,
+    /// The entries sealed, by unit and entry, each by whoever could first.
+    sealed: BTreeMap<(Unit, Entry), osis_engine::sync::Made>,
+    rng: osis_crypto::SeededRng,
     /// Per node, what one who was it ever opens.
     ears: Vec<Ring>,
     things: BTreeMap<&'static str, Tid>,
@@ -38,7 +42,7 @@ impl World {
             r.act_as(p.engine.identity().actor().clone());
             r
         });
-        let mut w = World { ears: ears.collect(), nodes, made: Vec::new(), things: BTreeMap::new(), gone: BTreeSet::new() };
+        let mut w = World { ears: ears.collect(), nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
         w.tell();
         w
     }
@@ -83,12 +87,19 @@ impl World {
     fn grants_with(&mut self, by: usize, on: &str, to: &str, role: Role, history: History) {
         let (t, a) = (self.things[on], self.actor(to));
         let pass = self.nodes[by].engine.open_pass();
-        for pack in self.made.clone() {
-            self.give(by, &pack);
-        }
+        self.show(by, a.thing().unwrap());
         self.nodes[by].engine.grant_with(&t, a, &grant(role), history).unwrap();
         self.nodes[by].engine.close_pass(pass).unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    }
+
+    /// Node `to` is shown actor `a`'s records by whoever holds it (spec/permissions.md §2.4).
+    fn show(&mut self, to: usize, a: Tid) {
+        for from in (0..self.nodes.len()).filter(|n| *n != to).collect::<Vec<_>>() {
+            if self.nodes[from].engine.closure_holds(&a) && !self.nodes[to].engine.closure_holds(&a) {
+                self.serve(from, to, &Unit::log(a));
+            }
+        }
     }
 
     /// Node `by` removes, telling nobody yet.
@@ -128,54 +139,82 @@ impl World {
         self.made.len() - before
     }
 
-    /// Gives node `i` commit `pack` as a unit does: of content, the parts it opens; of a role commit on a thing
-    /// whose holders give it no role, what that thing's log shows.
-    fn give(&mut self, i: usize, pack: &Package) {
-        let mut pack = pack.clone();
-        let mut b = CommitBlob::decode(&pack.bytes).unwrap();
-        let on = b.header.aspects.first().unwrap().tid;
-        let me = Actor::Thing(self.node(i));
-        let holder = self.nodes.iter().find(|p| p.engine.closure_holds(&on) && p.engine.header(&pack.id).is_some());
-        if b.header.kind == osis_commit::Kind::Role && on != self.node(i)
-            && let Some(h) = holder.filter(|h| !h.engine.some_reading_gives(&on, &me, Sync))
-        {
-            let Some(shown) = h.engine.log_parts(&on, &pack.id) else { return };
-            b.parts.retain(|p| shown.contains(&p.ai));
-        }
-        let p = &mut self.nodes[i];
-        let shut: Vec<usize> = pack.under.iter().filter(|(_, t, k)| !p.engine.opens(t, k)).map(|x| x.0 as usize).collect();
-        b.parts.retain(|x| !shut.contains(&x.ai));
-        let held = p.engine.header(&pack.id).is_some() && !p.engine.commit_parts_missing().get(&pack.id).is_some_and(|m| b.parts.iter().any(|x| m.contains(&x.ai)));
-        if held || b.parts.is_empty() && b.header.kind != osis_commit::Kind::Role {
-            return;
-        }
-        pack.bytes = b.encode();
-        p.receive(&pack).unwrap();
-    }
-
-    /// Gives node `i` everything made, in one pass.
+    /// Gives node `i` every entry of every unit it wants, reads or follows that another holds, in one pass, the
+    /// commits in the order made.
     fn sync(&mut self, i: usize) {
         let pass = self.nodes[i].engine.open_pass();
-        for _ in 0..2 {
-            for pack in self.made.clone() {
-                self.give(i, &pack);
+        // what opens, and which units there are, turns on what came before
+        for _ in 0..3 {
+            for from in (0..self.nodes.len()).filter(|j| *j != i && !self.gone.contains(j)).collect::<Vec<_>>() {
+                for u in self.shared(from, i) {
+                    self.serve(from, i, &u);
+                }
             }
         }
         self.nodes[i].engine.close_pass(pass).unwrap();
         self.nodes[i].engine.passes_in_flight(&BTreeSet::new()).unwrap();
     }
 
+    /// Node `i` is gone for good once everyone has what was noted of its commits.
+    fn leaves(&mut self, i: usize) {
+        (0..self.nodes.len()).filter(|n| *n != i).for_each(|n| self.sync(n));
+        self.gone.insert(i);
+    }
+
+    /// The units node `from` serves node `to`: each it holds that `to`'s role or its want gives it, and the
+    /// logs `to` follows.
+    fn shared(&mut self, from: usize, to: usize) -> Vec<Unit> {
+        let me = Actor::Thing(self.node(to));
+        let mut things: Vec<Tid> = self.things.values().copied().collect();
+        things.extend((0..self.nodes.len()).map(|n| self.node(n)));
+        let mut out = Vec::new();
+        for t in things {
+            let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
+            if a.closure_reads(&t) && a.some_reading_gives(&t, &me, Read) {
+                out.push(Unit::thing(t));
+            } else if b.follows_log(&t) && !b.closure_holds(&t) {
+                out.push(Unit::log(t));
+            }
+        }
+        out
+    }
+
+    fn serve(&mut self, from: usize, to: usize, u: &Unit) {
+        let (open, _) = self.nodes[from].engine.unit_records(u).unwrap();
+        self.nodes[to].engine.learn_records(open).unwrap();
+        for c in self.made.iter().map(|x| x.id).collect::<Vec<_>>() {
+            for e in self.nodes[from].engine.unit_entries(u, &c).unwrap() {
+                let k = (*u, e.clone());
+                if !self.sealed.contains_key(&k) {
+                    let Some(m) = self.nodes[from].engine.seal_entry(u, &e, &[], &mut self.rng).unwrap() else { continue };
+                    self.sealed.insert(k.clone(), m);
+                }
+                let m = &self.sealed[&k];
+                let missing = self.nodes[to].engine.commit_parts_missing();
+                let e2 = &mut self.nodes[to].engine;
+                if e2.header(&c).is_some() && !missing.get(&c).is_some_and(|x| x.iter().any(|ai| e.parts.contains(ai))) {
+                    continue;
+                }
+                assert!(!matches!(e2.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Bad), "{u:?} {e:?}");
+            }
+        }
+    }
+
     /// Everyone gets everything until nothing new is written.
     fn tell(&mut self) {
         self.note();
+        let mut was = Vec::new();
         for round in 0.. {
             assert!(round < 20, "they never come to rest");
             for i in (0..self.nodes.len()).filter(|i| !self.gone.contains(i)).collect::<Vec<_>>() {
                 self.sync(i);
             }
-            if self.note() == 0 {
+            // a commit may have to go by way of another
+            let held: Vec<_> = self.nodes.iter().map(|p| p.engine.commit_parts_missing()).collect();
+            if self.note() == 0 && held == was {
                 break;
             }
+            was = held;
         }
         self.listen();
     }
@@ -275,7 +314,7 @@ fn a_rotation_stopped_after_each_of_its_commits() {
             break;
         }
         w.made.truncate(whole + stop);
-        w.gone.insert(0);
+        w.leaves(0);
         w.tell();
         let c = w.writes(3, "t", "two").unwrap();
         w.tell();
@@ -326,7 +365,7 @@ fn things_that_read_each_other_one_written_through_the_other() {
     }
     w.removes(0, "X", "#1");
     w.note();
-    w.gone.insert(0);
+    w.leaves(0);
     w.tell();
     for on in ["X", "Y"] {
         let c = w.writes(3, on, "two").unwrap();
@@ -454,14 +493,12 @@ fn role_commits_arriving_one_by_one() {
         let mut seen = BTreeSet::new();
         order.retain(|i| seen.insert(*i));
         order.extend((0..late.len()).filter(|i| !seen.contains(i)));
-        w.gone.extend([0, 4]);
         for i in order {
             w.made.push(late[i].clone());
             for n in 1..4 {
                 w.sync(n);
             }
         }
-        w.gone.clear();
         w.tell();
         let c = w.writes(3, "t", "two").unwrap();
         w.tell();
@@ -497,7 +534,7 @@ fn a_log_lacking_the_grant_an_end_ends() {
     bare.bytes = b.encode();
     w.nodes[3].receive(&bare).unwrap();
     assert!(!w.nodes[3].engine.closure_holds(&m) && w.nodes[3].engine.follows_log(&m));
-    w.give(3, &end);
+    w.nodes[3].receive(&end).unwrap();
     w.nodes[3].engine.close_pass(pass).unwrap();
     assert!(w.writes(3, "t", "two").is_err(), "it seals to keys it cannot judge");
     w.made.extend(late);

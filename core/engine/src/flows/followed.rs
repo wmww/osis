@@ -34,6 +34,10 @@ impl Followed {
     pub(crate) fn link_things(&self) -> impl Iterator<Item = &Tid> {
         self.by.keys().filter(|t| self.links_of(t).next().is_some())
     }
+    /// Everything followed.
+    pub(crate) fn things(&self) -> impl Iterator<Item = &Tid> {
+        self.by.keys()
+    }
     /// Every locator's target.
     pub(crate) fn locator_targets(&self) -> impl Iterator<Item = &Tid> {
         self.by.keys().filter(|t| self.locators.contains(t))

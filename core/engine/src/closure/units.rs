@@ -57,9 +57,14 @@ impl State {
         self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
     }
 
-    /// Whether a held thing reaches `m`, so its log is in the sync set.
+    /// Whether a thing this node holds or wants reaches `m`, so its log is in the sync set: a wanted thing's
+    /// roster is judged by the logs it reaches before it gives this node a role.
     pub(crate) fn follows_log(&self, m: &Tid) -> bool {
-        self.reached_by(m, &mut |x| self.ix.closure.holds(x))
+        self.reached_by(m, &mut |x| self.brings_logs(x))
+    }
+
+    fn brings_logs(&self, t: &Tid) -> bool {
+        self.ix.closure.reaches(t) || self.followed.contains(t)
     }
 
     /// Whether `at` is true of a thing that reaches `m`, nearest first.
@@ -77,6 +82,11 @@ impl State {
             }
         }
         false
+    }
+
+    /// Whether `t` reaches `m` (spec/sync-judgement.md §2 Reach).
+    pub(crate) fn reaches_thing(&self, t: &Tid, m: &Tid) -> bool {
+        self.reached_by(m, &mut |x| x == t)
     }
 
     /// The held things for which this node may name `m`'s log to whom it shares them with
@@ -160,12 +170,12 @@ pub(crate) struct SyncRows {
     units: BTreeMap<Tid, Vec<(Unit, Holding)>>,
     pub(crate) held: Stamped<Unit, Holding>,
     ids: StampedSet<Unit>,
-    /// The things newly held, newly left, and newly kept for stores.
-    feeds: Option<[Feed<Tid>; 2]>,
+    /// The things newly reached by strongs, held, redeemed, and kept for stores.
+    feeds: Option<[Feed<Tid>; 4]>,
 }
 
-/// A thing's units, and what it reaches while it has any.
-type Judged = (Vec<(Unit, Holding)>, BTreeSet<Tid>);
+/// A thing's units, and what it reaches while its logs are followed, with whether they are.
+type Judged = (Vec<(Unit, Holding)>, BTreeSet<Tid>, bool);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
@@ -179,8 +189,9 @@ impl SyncRows {
         match &mut self.feeds {
             Some(fs) => fs.iter_mut().flat_map(|f| f.added()).for_each(|t| self.things.want(t)),
             None => {
-                self.feeds = Some([st.ix.closure.things_feed(), st.kept_at_readers.feed()]);
-                st.ix.closure.things().chain(st.ix.closure.left().keys()).copied().for_each(|t| self.things.want(t));
+                self.feeds = Some([st.ix.closure.reached_feed(), st.ix.closure.things_feed(), st.followed.feed(), st.kept_at_readers.feed()]);
+                let wanted = st.ix.closure.wanted();
+                st.ix.closure.things().chain(st.ix.closure.left().keys()).chain(st.followed.things()).chain(&wanted).copied().for_each(|t| self.things.want(t));
             }
         }
         loop {
@@ -191,11 +202,12 @@ impl SyncRows {
             for t in due {
                 let judge = || {
                     let units = st.holdings(&t);
-                    let on = if units.is_empty() { BTreeSet::new() } else { st.reaches(&t) };
-                    (units, on)
+                    let follows = !units.is_empty() || st.brings_logs(&t);
+                    let on = if follows { st.reaches(&t) } else { BTreeSet::new() };
+                    (units, on, follows)
                 };
-                let Some((_, (units, on))) = self.things.settle(&t, judge) else { continue };
-                if units.is_empty() {
+                let Some((_, (units, on, follows))) = self.things.settle(&t, judge) else { continue };
+                if !follows {
                     self.things.unwant(&t);
                 }
                 on.into_iter().for_each(|m| self.things.want(m));

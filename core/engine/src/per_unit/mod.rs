@@ -5,6 +5,7 @@ pub(crate) mod bodies;
 pub(crate) mod ground;
 pub(crate) mod opened;
 pub(crate) mod pieces;
+pub(crate) mod units;
 
 use osis_base::CommitId;
 use osis_base::memo::Memo;

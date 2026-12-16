@@ -37,7 +37,7 @@ Everything here is a function of what a node holds now, computed again as that c
 ### Logs
 An actor's role commits reach the nodes that judge by them and do not hold it as its **log**: one unit per actor.
 - **Reach**: a thing reaches each thing its roster names as the actor of a grant or as its mint admin, each thing a box of one of its key records is sealed to, and what those reach. A stated path names nothing: one that gives a role runs along grants, which reach.
-- **Follows**: a node follows the log of each thing that a thing it holds reaches and that it does not hold itself (spec/sync-set.md §2), for as long.
+- **Follows**: a node follows the log of each thing that it does not hold itself and that a thing it holds or wants (spec/sync-set.md §2) reaches, for as long. A wanted thing's roster is judged by the logs it reaches before it gives the node a role.
 - **The log** of M holds:
   - M's creation record;
   - each role commit of M that gives, or that one that gives reaches by what it names (spec/validity.md §4), as a copy: its header always;
