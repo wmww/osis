@@ -4,13 +4,11 @@ This is a birds eye view of osis. It doesn't define the exact API or every edge 
 ## Architecture
 The osis API allows applications to store, query and listen for changes to osis data. A `node` (generally an instance of [osis `core`](../core/)) implements the API. Nodes sync with each other in a mesh network. Each node locally stores the data it syncs. The permission system offers fine-grained control for which nodes have access to what data. The node software can be embedded in an app, a system service or running on a server.
 
-## `Thing`
-In osis a thing is a generic container of aspects, and the unit of sync, permissions and referencing. Each thing has a permanent and globally unique 120-bit tid (thing ID), commonly displayed as 20 base64 URL characters. An entity in ECS terminology.
+### `Thing`
+A thing is a generic container of aspects, equivalent to an entity in ECS terminology. Things are the unit of sync, permissions and referencing. Each thing has a permanent and globally unique 120-bit `tid` (thing ID), commonly displayed as 20 base64 URL characters. All things are fundamentally "made of the same stuff". They have no immutable characteristics aside from their tid.
 
-A `tid` (Thing ID) is a permanent and globally unique 120-bit ID. It's formatted as 20 base64 URL characters.
-
-## `Aspect`
-An aspect attaches data to a thing. Each aspect is a key/value pair, with at most one aspect of a given key per thing. Aspect keys are compact strings containing name, version and other metadata. Comparable to a component in ECS terminology.
+### `Aspect`
+An aspect attaches data to a thing. Each aspect is a key/value pair, with at most one aspect of a given key per thing. Aspect keys are compact strings containing name, version and other metadata. Aspects are comparable to components in ECS terminology.
 
 An `AK` (aspect key) is a short string containing an aspect's name, namespace (if any), version, and other properties. TODO: specifics.
 
@@ -24,54 +22,62 @@ And an aspect (value or signal) may be durable or ephemeral:
 
 TODO: review durable vs ephemeral and why this distinction is actually important.
 
-## `Schema`
-A schema specifies aspect keys, their types, versioning info, etc. Schema are written in a domain-specific language, stored in .osis files and generally compiled into apps. An aspect has an AK defined in a schema, and a `value` of the `type` the schema defines. Types may be self-referential, which allows values to be arbitrarily nested. A single thing may contain aspects defined in multiple schemas. A node does not reject aspects from unknown schemas or with incorrect types at sync, but reading or writing them may produce an error.
+### `Schema`
+A schema declares aspect keys, their types, versioning info, etc. Schema are written in a domain-specific language, stored in .osis files and generally compiled into apps. An aspect has an AK defined in a schema, and a `value` of the `type` the schema defines. Types may be self-referential, which allows values to be arbitrarily nested. A single thing may contain aspects defined in multiple schemas. A node does not reject aspects from unknown schemas or with incorrect types at sync, but reading or writing them may produce an error.
 
-## Reference graph
-A values may contain a `ref`/`reference` to a thing. A reference may be `strong` or `weak`. The graph of things directly and indirectly accessible via strong references is known as the root thing's `closure`. Each node has a `node root` thing, and its closure determines which things are stored and synced by the node. When the node's root closure no longer contains a thing that thing is garbage collected on that node.
+## Data
 
-## `Commit`
+### Reference graph
+A value may contain a `ref`/`reference` to a thing. A reference may be `strong` or `weak`. The graph of things directly and indirectly accessible via strong references is known as the root thing's `closure`. Each node has a `node root` thing, and its closure determines which things are stored and synced by the node. When the node's root closure no longer contains a thing that thing is garbage collected on that node.
+
+### `Commit`
 A signed, semi-atomic change/action applied to one or more aspects of one or more things. A commit is composed of `delta`s. A delta applies to a single aspect of a single thing, and may be an `edit` to a value or a `fire` of a signal. A commit is semi-atomic because each delta is only applied if it is judged valid and applicable to a synced thing (and may be unapplied later if judged invalid), but all valid and applicable deltas of a commit are applied at once. Node state converges once they sync the same set of commits, regardless of what order they arrived in.
 
-## History
+### Data merging
+Values use conflict-free replicated data types (CRDTs), but apps don't need to worry about this. Two simultaneous edits (or edits when two nodes are disconnected) are merged without user intervention. For some types this just means the most recent write wins based on claimed timestamp (there is no meaningful way to merge two cases of an enum). Others, especially containers and strings, merge changes. Data merges recursively, strings inside map values merge just as top-level strings.
+
+### History
 History may be accessible for a variable amount of time, configured both per-thing and per-aspect. History may be accessible forever, for a duration after the committed value is replaced, or not at all (default). Signals cannot be "replaced", so are simply accessible for the history duration after they are fired. Accessible history is exposed via the API. Since history is per-aspect, different deltas of the same commit may be kept accessible for different durations. Changes to history settings apply retroactively (old deltas are immediately inaccessible when history is shortened/eliminated, and currently accessible deltas may be kept accessible for longer than initially expected if history is lengthened).
 
 A delta falling out of the history window is *not* a guarantee the item is immediately or permanently deleted, but it does mean (disregarding edge cases like a history change being later judged invalid) the delta will no longer be available via the API. This is true even if the history window is later lengthened.
 
-## `Purge`
+### `Purge`
 When synced, a valid purge triggers a prompt, permanent deletion of data. A purge targets a specific aspect of a single thing. A purge may delete a specific delta, all edits (API-accessible or not) which have been replaced before the purge, or the whole aspect. Purges of a delta are refused locally for deltas not in accessible history. Deltas may be purgeable by an admin of the thing, an admin or the author (as long as the author is still a writer) or any writer (as determined by a setting baked into the original delta). Purging an aspect/all history of an aspect requires admin. Restoring a purged value locally is impossible, but if a purge is later judged invalid *and* the value is still available on another node it may be re-synced.
 
 A purge-on-replace setting may be applied per-thing or per-aspect (like history). This causes old data to be immediately purged when replaced, can be overridden per-delta and doesn't apply retroactively. Purge-on-replace takes effect regardless of any history setting.
 
-## `Expiry`
+### `Expiry`
 A delta may have an expiry time. This timestamp is baked into the commit and cannot be edited later, so it and its validity can't become detached from the delta. Like purge, expiry guarantees deletion at the specified time. When a delta that contributes to a current value expires, the value becomes what it would have been if the expired delta had never been made.
 
 An expiry setting can be applied per-thing or per-aspect (like history). This causes deltas to have an expiry based on the time they were created, can be overridden per-delta and doesn't apply retroactively.
 
 ## Permissions
-An `actor` may hold `role`s on a thing. There are three types of actors:
-- `Thing actor`: a thing which an admin of that thing has made an actor.
-- `Key actor`: an actor backed by a public/private key pair instead of a thing.
-- `The public`: an actor anyone may act through.
+Things grant roles to actors. Roles may be used indirectly—an actor with a role on a thing actor which itself has a role on a thing may act on the final thing with up to the minimum role along the path. A node is considered to have a role on a thing if a key actor it has the secret for or the public holds that role (including indirectly).
 
-The act of giving an actor a role is called a `grant`, and a grant is unilateral (just requires admin on the thing with the role granted on it). A thing may have any number of grants with the same or different roles. Each role is a superset of previous roles. The roles are:
+### `Actor`
+An actor may hold a role on a thing. There are three types of actors:
+- `Thing actor`: a thing that has been made an actor.
+- `Key actor`: an actor backed directly by keys instead of a thing. Anyone with the private key is considered to be both admin of the actor and able to act through it.
+- `The public`: an actor anyone may act through, but nobody is admin of.
+
+### `Role`
+Each role has a superset of the capabilities of previous roles. The roles are:
 - `sync`: allows receiving the data but not decrypting it.
 - `read`: allows decrypting.
 - `write`: allows editing/firing signals.
 - `admin`: allows editing permissions and other admin-only data.
 
-In addition to its role, an actor may be given `may_grant`, which allows it to grant other actors up to the same role as itself.
+### `Grant`
+The act of giving an actor a `role` on a thing is called a `grant`. Admin is required to make a thing an actor, but granting to an actor requires no role on it. A grant may include the `may_grant` property, which allows the granted-to actor to grant other actors up to the same role as itself. Admins of a thing may always grant up to and including admin. A thing may have any number of grants with the same or different roles. Things are minted with one actor granted admin, and often require no additional direct grants.
 
-Roles may be used indirectly—an actor with a role on a thing actor which itself has a role on a thing may act on the final thing with the minimum role of the chain. Nodes are considered to have a role on a thing if the node root holds that role (including indirectly). Things are minted with one admin, and often require no additional direct grants.
+### `Revoke`/`Lower`
+Grants may be revoked or lowered (changed so the same actor has a less powerful role). Admins of a thing may revoke/lower any grant up to and including admin. Having admin on an actor allows revoking/lowering grants to that actor of any role (called a `self-revoke`/`self-lower`).
+
+### `Fork`
+A thing may [fork](./forks.md) in specific situations involving conflicting admin revocations.
 
 ## `Sync`
 Connected nodes sync changes to the things they have in common. Nodes with the `sync` role on a thing sync only metadata and encrypted data, without getting the keys to decrypt it. Things sync along with the subset of their closure they hold at least `read` on, so a node can receive a new thing when a strong reference is added from a thing it already syncs.
 
-## `Blind store`
+### `Blind store`
 A node with only the sync permission may sync a thing and its closure without being able to read its data. We say it keeps it in a blind store. A node may gain or lose read on a thing, and thus its closure may start or stop being synced as a blind store.
-
-## Data merging
-Values use conflict-free replicated data types (CRDTs), but apps don't need to worry about this. Two simultaneous edits (or edits when two nodes are disconnected) are merged without user intervention. For some types this just means the most recent write wins (there is no meaningful way to merge two cases of an enum). Others, especially containers and strings, merge changes. Data merges recursively, strings inside map values merge just as top-level strings.
-
-## `Fork`
-A thing may [fork](./forks.md) in specific situations involving conflicting admin removals. Ideally forks would not be part of the abstract model, but are the least bad option.
