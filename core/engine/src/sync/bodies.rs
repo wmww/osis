@@ -457,7 +457,7 @@ impl Engine {
         if !named.parts.is_empty() {
             let carried = self.body_carried(&ctx, &h);
             // each named part's hold read alone: held as its body (what the record carries)
-            let held = |ai: &usize| self.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. })));
+            let held = |ai: &usize| self.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(*ai), Some(crate::engine::Hold::Body)));
             for ai in named.parts.iter().filter(|ai| !carried.contains(ai) && held(ai)) {
                 if let Some(a) = h.aspects.get(*ai).filter(|a| kept || a.tid != *t) {
                     by.entry(a.tid).or_default().insert(*ai);
@@ -851,7 +851,7 @@ impl Engine {
                 // the body's parts held only in a held blob (dropped here stripping nothing) are
                 // sealed from it as the ones held as bodies are
                 let m = self.core.ix.commits.get(c);
-                let want: BTreeSet<usize> = meta.iter().flat_map(|x| x.parts.iter().copied()).filter(|ai| !m.is_some_and(|m| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. })))).collect();
+                let want: BTreeSet<usize> = meta.iter().flat_map(|x| x.parts.iter().copied()).filter(|ai| !m.is_some_and(|m| matches!(m.hold(*ai), Some(crate::engine::Hold::Body)))).collect();
                 if !want.is_empty() {
                     b.plaintext = self.with_blob_parts(&b, held, &want)?;
                 }
@@ -946,7 +946,7 @@ impl Engine {
         let held: BTreeSet<usize> = match self.core.ix.commits.get(c) {
             Some(m) => {
                 let on: Vec<usize> = things.iter().flat_map(|t| osis_commit::aspects_on(&h.aspects, t, |a| &a.tid)).collect();
-                on.into_iter().filter(|ai| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).chain(opened).collect()
+                on.into_iter().filter(|ai| matches!(m.hold(*ai), Some(crate::engine::Hold::Body))).chain(opened).collect()
             }
             None => return Ok(false),
         };

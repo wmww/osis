@@ -122,7 +122,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     for p in &copy.parts {
         let Some(a) = h.aspects.get(p.ai) else { continue };
         let skip = match &meta {
-            Some(m) => matches!(m.hold(p.ai), Some(Hold::Body { .. })) || m.body_gone(p.ai) && !j.takes_late(id, p.ai),
+            Some(m) => matches!(m.hold(p.ai), Some(Hold::Body)) || m.body_gone(p.ai) && !j.takes_late(id, p.ai),
             None => false,
         };
         let state = if skip || j.frozen(a) {

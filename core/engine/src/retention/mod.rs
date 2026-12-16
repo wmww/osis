@@ -2173,7 +2173,7 @@ mod tests {
         assert!(matches!(hold(&lp), Hold::Missing(_)), "S carries C no more: missing, asked for");
         lp.peers[0].engine.check_index();
         lp.sync_all().unwrap();
-        assert!(matches!(hold(&lp), Hold::Body { .. }), "C back from X");
+        assert!(matches!(hold(&lp), Hold::Body), "C back from X");
         assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), Some(Value::Str("e".into())), "A reads as X");
     }
 
@@ -2284,7 +2284,7 @@ mod tests {
         lp.sync(2, 0).unwrap();
         assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), None, "C stays purged at A");
         let e = &mut lp.peers[0].engine;
-        assert!(e.core.ix.commits.get(&c).is_none_or(|m| !matches!(m.hold_all()[0], Hold::Body { .. })), "C's body not held");
+        assert!(e.core.ix.commits.get(&c).is_none_or(|m| !matches!(m.hold_all()[0], Hold::Body)), "C's body not held");
         e.check_index();
     }
 

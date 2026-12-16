@@ -1129,7 +1129,7 @@ pub(crate) fn carried_passes_on<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &A
     let held: Vec<(CommitId, usize)> = tx.st().ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().filter_map(|(_, c)| {
         let m = tx.st().ix.commits.get(c)?;
         let ai = m.aspect(tid, ak)?;
-        matches!(m.hold(ai), Some(crate::engine::Hold::Body { .. } | crate::engine::Hold::Leftover { .. })).then_some((*c, ai))
+        matches!(m.hold(ai), Some(crate::engine::Hold::Body | crate::engine::Hold::Leftover { .. })).then_some((*c, ai))
     }).collect();
     for (c, ai) in held {
         if !crate::per_unit::opened::passes_on(tx, &c, ai, tid, ak.as_str(), None)? && super::bounds::live(tx, &c, ai)? {

@@ -610,7 +610,7 @@ impl Tx<'_> {
     /// the reader then reads the row too, so the write moves it whatever order it comes in.
     pub(crate) fn commit_for_parts(&mut self, id: &CommitId, keep: &dyn Fn(usize) -> bool) -> Result<Option<Arc<CommitBlob>>> {
         let Some(m) = self.core.ix.commits.get(id) else { return self.get_commit(id) };
-        let bodies: Vec<(usize, bool)> = (0..m.parts()).filter(|ai| keep(*ai)).map(|ai| (ai, matches!(m.hold(ai), Some(Hold::Body { .. })))).collect();
+        let bodies: Vec<(usize, bool)> = (0..m.parts()).filter(|ai| keep(*ai)).map(|ai| (ai, matches!(m.hold(ai), Some(Hold::Body)))).collect();
         let blob = osis_base::memo::unrecorded(|| self.get_commit(id))?;
         if bodies.iter().any(|(ai, body)| *body != blob.as_ref().is_some_and(|b| b.part(*ai).is_some())) {
             self.txn.noted_local(&records::commit_key(id));

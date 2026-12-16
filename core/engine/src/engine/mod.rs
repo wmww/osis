@@ -2691,7 +2691,7 @@ impl Core {
         for (ai, a) in m.view.aspects.iter().enumerate().filter(|(_, a)| a.ak.as_str() == osis_commit::retention::RETENTION) {
             let has: Vec<osis_perm::Point> = self.st.ix.retention.get(&a.tid).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect()).unwrap_or_default();
             match m.hold(ai) {
-                Some(Hold::Body { .. } | Hold::Leftover { .. }) => {}
+                Some(Hold::Body | Hold::Leftover { .. }) => {}
                 Some(Hold::Dropped(Dropped { why: DropFor::Cover, setting: Some((ts, s)), .. })) => {
                     let p = osis_perm::Point { ts: *ts, node: m.header.author, commit: *id };
                     if !has.contains(&p) {

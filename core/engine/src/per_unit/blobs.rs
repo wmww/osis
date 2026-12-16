@@ -748,7 +748,7 @@ impl Engine {
         // dropping moves no body here
         let parts: Vec<usize> = match self.core.ix.commits.get(&id) {
             Some(m) => (0..m.parts()).filter(|ai| inside(*ai)).filter(|ai| match m.hold(*ai) {
-                Some(crate::engine::Hold::Body { .. }) => true,
+                Some(crate::engine::Hold::Body) => true,
                 Some(crate::engine::Hold::Missing(_) | crate::engine::Hold::Dropped(_)) => unheld,
                 _ => false,
             }).collect(),
@@ -898,7 +898,7 @@ impl Engine {
         if !h.kind.is_role() {
             return Ok(None);
         }
-        let held = |e: &Self, ai: usize| e.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(ai), Some(crate::engine::Hold::Body { .. })));
+        let held = |e: &Self, ai: usize| e.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(ai), Some(crate::engine::Hold::Body)));
         let excerpt: crate::per_unit::Parts = self.excerpt_parts(c, g, crate::per_unit::certs::Excerpt::Evidence).into_iter().filter(|ai| held(self, *ai)).collect();
         if excerpt.is_empty() {
             return Ok(None);

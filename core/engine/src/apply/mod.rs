@@ -1265,7 +1265,7 @@ fn rearrival(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> Result<Option
     if blob.header.ephemeral.is_some() {
         return Ok(None);
     }
-    let held: BTreeSet<usize> = tx.core.ix.commits.get(id).map(|m| blob.parts.iter().map(|p| p.ai).filter(|ai| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect()).unwrap_or_default();
+    let held: BTreeSet<usize> = tx.core.ix.commits.get(id).map(|m| blob.parts.iter().map(|p| p.ai).filter(|ai| matches!(m.hold(*ai), Some(crate::engine::Hold::Body))).collect()).unwrap_or_default();
     let Some(reason) = tx.core.ix.pending.get(id).cloned() else {
         let applied = tx.core.ix.commits.contains_key(id) && held.len() == blob.parts.len();
         return Ok(applied.then_some(Ingested::Duplicate(*id)));
@@ -2241,7 +2241,7 @@ impl Engine {
     /// Whether commit `id` is applied, not pending, with the body of every part held: a copy
     /// delivered again can bring nothing (`late_parts`).
     pub(crate) fn holds_whole(&self, id: &CommitId) -> bool {
-        !self.core.ix.pending.contains_key(id) && self.core.ix.commits.get(id).is_some_and(|m| m.hold_all().iter().all(|h| matches!(h, crate::engine::Hold::Body { .. })))
+        !self.core.ix.pending.contains_key(id) && self.core.ix.commits.get(id).is_some_and(|m| m.hold_all().iter().all(|h| matches!(h, crate::engine::Hold::Body)))
     }
 
     /// IDs of applied durable commits (no memory commit), in (`ts`, ID) order.
