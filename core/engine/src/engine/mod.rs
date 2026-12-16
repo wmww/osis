@@ -484,8 +484,6 @@ pub struct Indexes {
     pub carriers: Facts<crate::apply::carriers::Carriers>,
     /// The key each held content part came under.
     pub opened_under: Facts<crate::per_unit::opened::OpenedUnder>,
-    /// Per actor whose log is held, the things peers named it for.
-    pub log_named: Facts<crate::closure::units::Named>,
     pub record_blobs: Facts<crate::per_unit::units::RecordBlobs>,
     /// Per unit, the place (`Core::place`) the last complete pass sync noted of it began at
     /// (`waits::held`): an event, not derived from the commits held, so no rebuild compares it.

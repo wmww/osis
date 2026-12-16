@@ -16,6 +16,7 @@
 //! removal costs at most twice the smaller search, never the target's fan-in from outside.
 
 pub(crate) mod units;
+pub mod used;
 
 use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};
 use crate::engine::{Engine, Tx};
@@ -186,6 +187,10 @@ impl Closure {
     /// A cursor over the things reached from now on.
     pub(crate) fn reached_feed(&self) -> osis_base::memo::Feed<Tid> {
         self.reached.feed()
+    }
+    /// How each thing is held.
+    pub(crate) fn holding(&self) -> &JMap<Tid, Class> {
+        &self.class
     }
     /// Every thing held (a read of it whole).
     pub(crate) fn things(&self) -> impl Iterator<Item = &Tid> {

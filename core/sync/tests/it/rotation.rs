@@ -60,10 +60,11 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
 #[test]
 fn a_removed_device_costs_the_others_the_same_at_n_and_10n() {
     let (small, large) = (removal(2), removal(20));
-    let units = |f: &Frames| f.iter().filter(|(k, _)| k.2 == "Units").map(|(_, v)| v.1).sum::<u64>();
+    // messages, and units named in them: a name is 33 bytes, the rest of a message a position whose width grows
+    let units = |f: &Frames| f.iter().filter(|(k, _)| k.2 == "Units").map(|(_, v)| (v.0, v.1 / 33)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
     assert_eq!((small.2, large.2), (0, 0), "blobs fetched that were held");
     assert!(large.3 <= small.3 + small.3 / 10, "deliveries: {} at n, {} at 10n", small.3, large.3);
-    assert!(units(&large.0) <= units(&small.0), "bytes naming units: {} at n, {} at 10n", units(&small.0), units(&large.0));
+    assert!(units(&large.0) <= units(&small.0), "units named: {:?} at n, {:?} at 10n", units(&small.0), units(&large.0));
 }
 
 // spec/sync-opens.md §6 Show: a grantee told of nothing looks to the granter like one that refuses the thing

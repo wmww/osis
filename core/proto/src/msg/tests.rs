@@ -130,8 +130,6 @@ fn rejections() {
         ("units list", &[5], gone.clone(), UNITS),
         ("units list", &[5, 0, 1], int(4), Error::Malformed("class")),
         ("units list", &[5, 2, 0], unit.clone(), UNITS),
-        ("units list", &[5, 2, 2], none.clone(), Error::Malformed("log for")),
-        ("units list", &[5, 2, 2], list(&[bytes(32), bytes(32)]), UNITS),
         ("units list", &[5, 0, 0], Value::Bytes(vec![2; 33]), UNITS),
         ("units list", &[5, 0, 1], int(1), UNITS),
         ("units list", &[5, 1, 1], int(2), UNITS),

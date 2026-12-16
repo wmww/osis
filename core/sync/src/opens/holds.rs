@@ -16,8 +16,9 @@ pub struct Naming {
     pub class: SourceClass,
     /// The actors its thing's roster gives a role, with it: of a wanted thing, as far as it is held.
     pub to: Roles,
-    /// Of a log, the things it may be named for.
-    pub fors: BTreeSet<Tid>,
+    /// Of a log, the things that name its actor or show it used, with whether each shows it
+    /// (spec/sync-judgement.md §2 Used).
+    pub on: BTreeMap<Tid, bool>,
 }
 
 impl Naming {
@@ -85,8 +86,8 @@ pub trait Holds {
     fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates;
     /// Takes role commits a peer showed.
     fn take(&mut self, shown: &Certificates) -> Result<()>;
-    /// A peer named actor `m`'s log for `t`.
-    fn log_named(&mut self, m: Tid, t: Tid) -> Result<()>;
+    /// The writes by which `t` came to show actor `m` used no more.
+    fn use_ends(&mut self, t: &Tid, m: &Tid) -> BTreeSet<CommitId>;
 }
 
 /// The actors this node reads, each with a mark of the keys it opens, and those it knows.
@@ -136,10 +137,15 @@ pub struct NodeHolds<'a, 'c> {
     pub fx: &'a mut Fx,
 }
 
-fn naming(cx: &Cx, s: &Unit) -> Option<Naming> {
-    let of = |class| Naming { class, to: BTreeMap::new(), fors: BTreeSet::new() };
+fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
+    let of = |class| Naming { class, to: BTreeMap::new(), on: BTreeMap::new() };
     match cx.store.synced(s).filter(|h| *h != Holding::Wanted) {
-        Some(h) if s.kind == UnitKind::Log => Some(Naming { fors: cx.engine.log_for(&s.tid), ..of(class_of(h)) }),
+        // a log served where a thing shared shows its actor used; else wanted, where it comes by that alone
+        Some(_) if s.kind == UnitKind::Log => {
+            let on = cx.engine.log_on(&s.tid).local();
+            let on = crate::types::OrFail::or_fail(on, cx.engine, cx.store).unwrap_or_default();
+            Some(Naming { on, ..of(if cx.engine.closure_holds(&s.tid) { SourceClass::Follower } else { SourceClass::Wanted }) })
+        }
         Some(h) => Some(Naming { to: cx.engine.served(&s.tid), ..of(class_of(h)) }),
         None if s.kind == UnitKind::Thing && cx.engine.wants(&s.tid) => Some(Naming { to: cx.engine.served(&s.tid), ..of(SourceClass::Wanted) }),
         None => None,
@@ -292,7 +298,7 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.take_shown(shown).local()
     }
 
-    fn log_named(&mut self, m: Tid, t: Tid) -> Result<()> {
-        self.cx.engine.log_named(m, t).local()
+    fn use_ends(&mut self, t: &Tid, m: &Tid) -> BTreeSet<CommitId> {
+        self.cx.engine.use_ends(t, m)
     }
 }

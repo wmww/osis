@@ -63,6 +63,7 @@ Not format constants. A value marked recommended is advice.
 | `MAX_DELIVERED` | 2^16 delivered relay-only commit IDs remembered (spec/sync-compaction.md §2) |
 | `LOST_HEARD_WAIT_MS` | `ROLE_KEEP`: how long after a node first found a role gone by an `until` alone it drops anyway (spec/keys.md §12) |
 | `PASS_WAIT_MS` | local policy, recommended 1 hour: how long a complete pass waits for a peer whose record holds the unit (spec/sync-status.md §1) |
+| `STATEMENT_SPREAD_MS` | recommended 10 s: the time over which those who could each write a statement spread it (spec/sync-judgement.md §2 Logs) |
 | `max_clients` | local policy, recommended 64: client sessions a node serves at once, all clients together (spec/sync-transport.md §6 Auth) |
 
 ## 3. Creation records and agility enums
@@ -86,7 +87,7 @@ Path      := [index, tid*, marks?]         ; the purge-author index, the listed 
 Paths     := Path | Split                  ; one Path for every thing written, or the split form
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
-Group     := [tid, Role?, Aspect*]         ; what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
+Group     := [tid, Role?, Aspect+]         ; what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
 Role      := [[commit_id*], [key_id*], [commit_id*], [actor*], closes, raises]   ; its basis; the keys it supersedes; what it holds beside its basis; its ends; whether it raises anyone
 Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
@@ -253,7 +254,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Units** (spec/sync-opens.md §4): at most 4096 units a page.
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind.
-  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only), 255 gone (in a name page only).
+  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's or a log unit's name only), 3 follower (a log unit only), 255 gone (in a name page only).
   - `more`: in a list, true on every page but the last; false otherwise.
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
 - **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it with their evidence, as certificate copies (spec/sync-judgement.md §2), and the creation records of their things, ascending by tid, distinct: each commit after those it names that go with it, in one message or several.

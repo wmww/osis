@@ -636,7 +636,7 @@ impl<'a> Node<'a> {
                 e.scope(&u).unwrap();
             }
             e.sync_unit(t).unwrap();
-            e.log_for(t);
+            e.log_on(t).unwrap();
         }
         e.wanted();
         e.check_closure();

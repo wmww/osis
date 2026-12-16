@@ -3,7 +3,7 @@
 //! step's sends go.
 
 use super::{Member, RecPos, Record};
-use crate::store::rows::tag::{ASKED, LOGS, LOG_SAID, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
+use crate::store::rows::tag::{ASKED, LOGS, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
 use osis_base::{Actor, KeyActorId, Role, Tid};
 use osis_engine::sync::By;
@@ -21,7 +21,6 @@ pub(super) struct Dirty {
     pub members: BTreeSet<Unit>,
     pub owing: BTreeSet<UnitName>,
     pub logs: BTreeSet<Unit>,
-    pub logs_said: BTreeSet<UnitName>,
     pub shown: BTreeSet<Tid>,
     pub asks: BTreeSet<UnitName>,
 }
@@ -98,16 +97,6 @@ pub(super) fn pos(t: &mut Transaction<'_>, id: &RecordId) -> Res<RecPos> {
     t.record_get_wide_row(id, RECORD_AT, b"")?.map_or(Ok(RecPos::default()), |v| decode_pos(&v))
 }
 
-/// Fixed-size items one after another.
-fn items<const N: usize>(v: &[u8]) -> Res<Vec<[u8; N]>> {
-    let mut r = R::new(v);
-    let mut out = Vec::new();
-    while !r.is_empty() {
-        out.push(r.array()?);
-    }
-    Ok(out)
-}
-
 fn name_of(k: &[u8]) -> Res<UnitName> {
     Ok(UnitName(k.try_into().map_err(|_| corrupt())?))
 }
@@ -128,10 +117,8 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>
         r.owing.insert(name_of(&k)?);
     }
     for (s, _, v) in t.record_tag_rows(id, LOGS)? {
-        r.logs.insert(s, items(&v)?.into_iter().map(Tid::from_bytes).collect());
-    }
-    for (k, v) in t.record_wide_rows(id, LOG_SAID)? {
-        r.logs_said.insert(name_of(&k)?, items(&v)?.into_iter().collect());
+        let [own] = v.as_slice() else { return Err(corrupt()) };
+        r.logs.insert(s, of_byte(&CLASSES, *own)?);
     }
     for (k, _) in t.record_wide_rows(id, ASKED)? {
         r.asks.insert(name_of(&k)?);
@@ -161,7 +148,7 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         unit(t, MEMBER, &s, r.members.get(&s).map(|m| vec![byte_of(&CLASSES, &m.class), byte_of(&CLASSES, &m.own)]))?;
     }
     for s in d.logs {
-        unit(t, LOGS, &s, r.logs.get(&s).map(|ts| ts.iter().flat_map(|t| *t.as_bytes()).collect()))?;
+        unit(t, LOGS, &s, r.logs.get(&s).map(|own| vec![byte_of(&CLASSES, own)]))?;
     }
     for x in d.shown {
         unit(t, SHOWN, &Unit::thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;
@@ -175,9 +162,6 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     }
     for n in d.asks {
         wide(t, ASKED, &n, r.asks.contains(&n).then(Vec::new))?;
-    }
-    for n in d.logs_said {
-        wide(t, LOG_SAID, &n, r.logs_said.get(&n).map(|a| a.iter().flatten().copied().collect()))?;
     }
     Ok(())
 }

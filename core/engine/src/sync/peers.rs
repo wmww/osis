@@ -87,11 +87,16 @@ impl State {
     pub(super) fn grant_in(&self, r: &Reading<'_>, t: &Tid, actor: &Actor) -> Option<Grant> {
         match r {
             Reading::Own => self.grant_now(t, actor),
-            Reading::Side(w) => self.time.at(|now| {
-                let g = w.tl.roster(t, At::now(crate::flows::ts_at(now))).get(actor).copied();
-                (g, g.and_then(|g| g.until).map(|u| u.0).filter(|u| *u > now))
-            }),
+            Reading::Side(w) => self.grant_on_side(w, t, actor),
         }
+    }
+
+    /// `actor`'s grant on `t` alive now on side `w` of a fork.
+    pub(crate) fn grant_on_side(&self, w: &crate::sides::SideWalk, t: &Tid, actor: &Actor) -> Option<Grant> {
+        self.time.at(|now| {
+            let g = w.tl.roster(t, At::now(crate::flows::ts_at(now))).get(actor).copied();
+            (g, g.and_then(|g| g.until).map(|u| u.0).filter(|u| *u > now))
+        })
     }
 
     /// The role a peer that proved `p` has on `t` here: the greatest a reading of `t` gives, each judged whole by
@@ -323,8 +328,7 @@ impl Engine {
     /// each actor it holds it through, those giving it that one, making it an actor and making its current keys,
     /// so whoever holds `t` and never heard of that actor can count this node as it.
     ///
-    /// Invariant: nothing of an actor whose log it may not name for `t` (`State::may_name`): whoever administers
-    /// `t` grants a role there to any actor it likes.
+    /// Invariant: nothing of an actor `t` does not show used: whoever administers `t` grants a role there to any.
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
             let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
@@ -334,7 +338,7 @@ impl Engine {
                     let by: Vec<Actor> = on.actors().into_iter().map(|x| x.0).filter(mine).collect();
                     out.extend(by.iter().filter_map(|a| on.in_force(a)));
                     out.extend(st.defends(&x, &by));
-                    go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && st.may_name(m, t) && seen.insert(*m)));
+                    go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && st.shows_used(t, m) && seen.insert(*m)));
                 }
                 if x != *t {
                     let keys = st.thing_keys(&x).current();
@@ -348,8 +352,12 @@ impl Engine {
     /// Held role commits `seeds` as another is shown them: each after the role commits it names, with the grants
     /// its path rests on, as copies without boxes, and the records of their things. `of`: the thing it is shown
     /// for; a commit of any other goes as that one's log has it (spec/sync-judgement.md §2 Logs).
+    ///
+    /// Invariant: nothing stamped after the last of `seeds`: a later write on a grant they rest on judges none of
+    /// them, and names all of its thing's history to whoever is shown what ended before it.
     pub fn shown(&mut self, of: Option<&Tid>, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
         let (mut order, mut seen, mut things) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+        let until = seeds.iter().filter_map(|c| self.core.ix.commits.get(c)).map(|m| m.header.ts).max();
         let mut go: Vec<(CommitId, bool)> = seeds.iter().map(|c| (*c, false)).collect();
         while let Some((c, named)) = go.pop() {
             if named {
@@ -369,7 +377,7 @@ impl Engine {
                 for (a, x) in st.timelines().path_hops(key, m.header.author, &along, marks, t).into_iter().flatten().filter(|h| h.1 != t) {
                     // its record too: where it was minted with the one before it, that is the grant
                     things.insert(x);
-                    go.extend(st.ix.held.writes_on(a, &x, None).map(|p| (p.commit, false)));
+                    go.extend(st.ix.held.writes_on(a, &x, None).filter(|p| Some(p.ts) <= until).map(|p| (p.commit, false)));
                 }
             }
         }

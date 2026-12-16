@@ -47,18 +47,20 @@ pub struct Part {
     pub history: BTreeSet<KeyId>,
     /// What its `actor.0` writes.
     pub actor: Option<bool>,
+    /// Its `keys.0` adds nothing: a statement (spec/commits.md §2).
+    pub states: bool,
 }
 
 impl Part {
     fn of(thing: Tid) -> Part {
-        Part { thing, keys: Keys::default(), boxes: BTreeSet::new(), history: BTreeSet::new(), actor: None }
+        Part { thing, keys: Keys::default(), boxes: BTreeSet::new(), history: BTreeSet::new(), actor: None, states: false }
     }
     /// The keys it writes at.
     pub(crate) fn at(&self) -> BTreeSet<KeyId> {
         self.keys.records.keys().chain(self.boxes.iter().map(|b| &b.key)).chain(&self.history).chain(self.keys.sealed_to.keys().map(|b| &b.key)).copied().collect()
     }
     /// Whether it says anything of keys.
-    fn keyed(&self) -> bool {
+    pub(crate) fn keyed(&self) -> bool {
         self.keys != Keys::default() || !self.boxes.is_empty() || !self.history.is_empty()
     }
     /// Whether what it adds needs write, its commit granting `granted` read or above (spec/keys.md §1
@@ -70,12 +72,12 @@ impl Part {
 
 impl Rec for Part {
     fn to(&self) -> Value {
-        Value::List(vec![self.thing.to(), self.keys.to_value(), self.boxes.to_value(), self.history.to_value(), self.actor.to_value()])
+        Value::List(vec![self.thing.to(), self.keys.to_value(), self.boxes.to_value(), self.history.to_value(), self.actor.to_value(), self.states.to()])
     }
     fn from(v: &Value) -> Option<Part> {
         let Value::List(x) = v else { return None };
-        let [thing, keys, boxes, history, actor] = x.as_slice() else { return None };
-        Some(Part { thing: Rec::from(thing)?, keys: Keys::from_value(keys).ok()?, boxes: Codec::from_value(boxes).ok()?, history: Codec::from_value(history).ok()?, actor: Codec::from_value(actor).ok()? })
+        let [thing, keys, boxes, history, actor, states] = x.as_slice() else { return None };
+        Some(Part { thing: Rec::from(thing)?, keys: Keys::from_value(keys).ok()?, boxes: Codec::from_value(boxes).ok()?, history: Codec::from_value(history).ok()?, actor: Codec::from_value(actor).ok()?, states: Rec::from(states)? })
     }
 }
 
@@ -94,6 +96,9 @@ impl Fact for Said {
 
 /// The value of a `keys.0` or `secrets.0` delta that only adds: each field a map of fresh entries.
 fn added(f: &Fragment) -> Option<Value> {
+    if f.is_empty() {
+        return Some(Keys::default().to_value());
+    }
     let Some(SlotRef::Frag(Fragment::Struct(st))) = f.slot(Encoding::Struct).filter(|_| f.is_plain_struct()) else { return None };
     for id in st.field_ids() {
         let Some(SlotRef::Frag(Fragment::Map(m))) = st.field(id).filter(|x| !x.has_reset()).and_then(|x| x.slot(Encoding::Map)) else { return None };
@@ -142,7 +147,10 @@ pub(crate) fn note(ix: &mut Indexes, id: &CommitId, thing: Tid, bodies: &[(&str,
     let mut p = ix.said.get(id).cloned().unwrap_or_else(|| Part::of(thing));
     for (ak, f) in bodies {
         match *ak {
-            "keys.0" => p.keys = keys_body(f).unwrap_or_default(),
+            "keys.0" => {
+                p.keys = keys_body(f).unwrap_or_default();
+                p.states = f.is_empty();
+            }
             "secrets.0" => {
                 let s = secrets_body(f).unwrap_or_default();
                 (p.boxes, p.history) = (s.boxes.into_keys().collect(), s.history.into_keys().collect());
@@ -163,7 +171,7 @@ pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
     }
     let Some(mut p) = ix.said.get(id).cloned() else { return };
     match ak {
-        "keys.0" => p.keys = Keys::default(),
+        "keys.0" => (p.keys, p.states) = Default::default(),
         "secrets.0" => (p.boxes, p.history) = Default::default(),
         "actor.0" => p.actor = None,
         _ => return,

@@ -305,15 +305,14 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         }),
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
         // Units: a size carries `n`, a round from 1 and no units; a list a round; only a name a gone
-        // class; a store's is a kept unit, a wanted one a thing unit, a follower's a log unit with what it is for; only a list `more`; a size no
+        // class; a store's is a kept unit, a wanted one a thing unit, a follower's a log unit; only a list `more`; a size no
         // record position
         52 => n(6).and_then(|_| {
             let kind = uint(&a[0]).filter(|k| *k <= 3).ok_or("units kind")?;
             let n = uint(&a[1]).ok_or("n")?;
             let round = uint(&a[2]).ok_or("round")?;
             list(&a[3], 0, 4096, |x| {
-                let log = arr(x)?.len() == 3;
-                let x = tuple(x, if log { 3 } else { 2 })?;
+                let x = tuple(x, 2)?;
                 unit(&x[0])?;
                 let at = match &x[0] {
                     Value::Bytes(b) => b.first().copied(),
@@ -322,16 +321,11 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(match uint(&x[1]) {
                     Some(0) => at != Some(2),
                     Some(1) => at == Some(1),
-                    Some(2) => at == Some(0),
+                    Some(2) => at != Some(1),
                     Some(3) => at == Some(2),
                     Some(255) => kind == 2,
                     _ => false,
-                } && log == (uint(&x[1]) == Some(3)), "units class")?;
-                if log {
-                    list(&x[2], 1, usize::MAX, |a| b(a, 32))?;
-                    let fors: Vec<_> = arr(&x[2])?.iter().map(Value::as_bytes).collect();
-                    ok(fors.is_sorted_by(|a, b| a < b), "log for")?;
-                }
+                }, "units class")?;
                 Ok(())
             })?;
             let more = match &a[4] {

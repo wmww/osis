@@ -75,7 +75,6 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) {
 /// Thing `a` is forgotten: its role arrival, marks and what its log was named for go with it.
 pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) {
     crate::per_unit::ground::forget_thing(tx, a);
-    crate::closure::units::forget(tx, a);
     tx.core.ix.role_arrivals.take(Arrivals(()), a);
 }
 

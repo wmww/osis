@@ -161,9 +161,8 @@ struct Record {
     members: BTreeMap<Unit, Member>,
     /// Names stated, or owed as gone, whose answer was not read: what the peer holds of each is unknown.
     owing: BTreeSet<UnitName>,
-    /// Per log shared or offered, the things this side named it for, and the addresses the peer did.
-    logs: BTreeMap<Unit, BTreeSet<Tid>>,
-    logs_said: BTreeMap<UnitName, BTreeSet<[u8; 32]>>,
+    /// Per log, as what this side last stated it.
+    logs: BTreeMap<Unit, SourceClass>,
     /// The units the peer last stated it keeps in a blind store, or wants, whatever this node makes of it: what a
     /// reader holds a kept unit for may come before it reads the thing.
     asks: BTreeSet<UnitName>,

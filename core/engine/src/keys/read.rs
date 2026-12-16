@@ -30,6 +30,12 @@ pub(crate) struct Views {
     unspent: Cutoff<Tid, Arc<BTreeSet<KeyId>>> = "keys: unspent",
     /// `State::rotation_why`.
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
+    /// `State::hop_gives`.
+    pub(crate) hops: Cutoff<(Actor, Tid), bool> = "used: hops",
+    /// `State::has_role`.
+    pub(crate) roles: Cutoff<Tid, bool> = "used: own role",
+    /// `State::uses`.
+    pub(crate) uses: Cutoff<Tid, Arc<BTreeSet<Actor>>> = "used: by a thing",
 }
 }
 
@@ -40,6 +46,9 @@ impl Views {
         self.readers.freeze(due);
         self.unspent.freeze(due);
         self.whys.freeze(due);
+        self.hops.freeze(due);
+        self.roles.freeze(due);
+        self.uses.freeze(due);
     }
 
     /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
@@ -49,6 +58,15 @@ impl Views {
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.whys, |s, t| Ok(s.read_why(t))));
+        Views::follow_used(st);
+    }
+
+    /// The rows of what things show used, before what reads them is judged: a grant inside an actor that moves
+    /// none of them then judges none of its things again.
+    pub(crate) fn follow_used(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.hops, |s, h| Ok(s.read_hop(h))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_has_role(t))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.uses, |s, t| Ok(Arc::new(s.read_uses(t)))));
     }
 }
 
@@ -76,7 +94,7 @@ impl Reading {
 type Side<'a> = Option<&'a crate::sides::SideWalk>;
 
 /// An answer that cannot fail.
-fn sure<T>(r: Result<T, Infallible>) -> T {
+pub(crate) fn sure<T>(r: Result<T, Infallible>) -> T {
     match r {
         Ok(v) => v,
         Err(e) => match e {},
@@ -505,7 +523,9 @@ impl State {
             let m = self.ix.commits.get(c);
             applied(c) || among(c) && m.is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() != "roles.0" && m.valid_at(ai)))
         };
-        let basis = r.log.newest(valid, |e| !r.fallen.contains(e));
+        // a statement changes nothing, so nothing rests on it and no commit waits for one
+        let states = |c: &CommitId| self.ix.said.get(c).is_some_and(|p| p.states);
+        let basis = r.log.newest(|c| !states(c) && valid(c), |e| !r.fallen.contains(e));
         let beside = r.log.beside(&basis, applied);
         RoleHead { basis, beside, ..RoleHead::default() }
     }
@@ -556,8 +576,11 @@ impl State {
     }
 
     /// Whether the keys parts `p` of a commit need write, or read alone (spec/keys.md §1 Who adds), by
-    /// what its own grants as written give.
+    /// what its own grants as written give. A statement needs a role, whichever.
     pub(crate) fn keys_need(&self, c: &CommitId, p: &Part) -> Role {
+        if p.states && !p.keyed() {
+            return Role::Sync;
+        }
         let granted = self.granted_by(c);
         if p.needs_write(&granted, self.mint_admin(&p.thing)) { Role::Write } else { Role::Read }
     }

@@ -29,6 +29,7 @@ mod retained;
 mod sides;
 mod stated;
 mod swapped;
+mod used;
 mod withheld;
 
 struct World {
@@ -117,7 +118,9 @@ impl World {
     fn show(&mut self, to: usize, a: Tid) {
         for from in (0..self.nodes.len()).filter(|n| *n != to).collect::<Vec<_>>() {
             if self.nodes[from].engine.closure_holds(&a) && !self.nodes[to].engine.closure_holds(&a) {
-                self.serve(from, to, &Unit::log(a));
+                // with the logs its own role commits are judged by
+                let logs = self.nodes[from].engine.logs_of(&a);
+                logs.iter().chain([&Unit::log(a)]).for_each(|u| self.serve(from, to, u));
             }
         }
     }
@@ -741,23 +744,6 @@ fn arriving(step: isize, from: isize) {
     assert_eq!(shown, [two(), None, two(), two(), two()]);
 }
 
-// spec/sync-judgement.md §2 Logs: through which actors, and for which things, a node may hand on a log.
-#[test]
-fn whom_a_log_is_named_for() {
-    let mut w = World::new(4);
-    w.make(&["M", "t", "u"]);
-    w.given(&[("M", "#1", Write), ("M", "#2", Write), ("t", "M", Write), ("u", "M", Write), ("u", "#2", Write), ("t", "#3", Write), ("u", "#3", Write)]);
-    let [m, t, u] = ["M", "t", "u"].map(|n| w.things[n]);
-    let says = |w: &World, i: usize| w.nodes[i].engine.log_for(&m);
-    assert_eq!(says(&w, 1), [t, u].into(), "it has both by M alone");
-    assert_eq!(says(&w, 2), [t].into(), "u is granted to it apart from M");
-    assert_eq!(says(&w, 3), [].into(), "a follower, told of it for nothing yet");
-    w.nodes[3].engine.log_named(m, t).unwrap();
-    assert_eq!(says(&w, 3), [t].into(), "for what a peer named it for, and no more");
-    let own = w.node(3);
-    assert_eq!(w.nodes[3].engine.log_for(&own), [t, u].into(), "its own, for what it has by its node thing alone");
-}
-
 /// Two admins of `t`, nodes 0 and 1, removed each other, neither knowing of the other's; nodes 2 and 3 write
 /// it, 2 on the side of node 0 and 3 on that of node 1.
 fn forked() -> World {
@@ -945,7 +931,8 @@ impl World {
             let Some(r) = b.header.role.as_ref().filter(|_| b.header.aspects[0].tid == t) else { continue };
             old.extend(r.supersedes.iter().copied());
             for p in b.parts.iter().filter(|p| b.header.aspects[p.ai].ak.as_str() == "keys.0") {
-                let k = ct::KEYS.decode(&part(&b, p.ai).unwrap()).unwrap();
+                // a statement's adds nothing
+                let Some(k) = part(&b, p.ai).map(|v| ct::KEYS.decode(&v).unwrap()) else { continue };
                 best = best.into_iter().chain(k.records.iter().map(|(id, r)| (r.n, *id))).max();
             }
         }
@@ -1087,6 +1074,6 @@ fn a_grant_without_history_on_a_derived_thing() {
     w.tell();
     assert!(!w.hears(1, &before));
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
-    let roles = w.made[was..].iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.role.is_some()).count();
-    assert_eq!(roles, 1, "one role commit");
+    let keyed = |p: &&Package| w.nodes[0].engine.core.ix.said.get(&p.id).is_some_and(|s| !s.states);
+    assert_eq!(w.made[was..].iter().filter(keyed).count(), 1, "one role commit but statements");
 }

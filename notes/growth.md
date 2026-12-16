@@ -23,6 +23,7 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 - **Keyset records**: each names the commits it rests on and pins them. Honest names stay below the thing in the holder graph. A hostile writer of a thing's keys can pin commits without bound, each costing it a commit.
 - **Epoch records** (`k/`): 150 to 250 B per epoch learned, while old content is readable.
 - **Role commits that give nothing** (written beside a lowering, or on a fork's losing side) are held whole, since a later arrival may make them count.
+- **Statements** (spec/sync-judgement.md §2 Logs): one per thing taken up through an actor, and one more each time the signer of the standing one loses its role. The dead ones stay, as every role commit does.
 
 ## Grows with something a user chose
 - Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.

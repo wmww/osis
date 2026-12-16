@@ -93,7 +93,6 @@ pub(crate) mod tag {
     pub(crate) const MEMBER: u8 = b'M';
     pub(crate) const OWING: u8 = b'N';
     pub(crate) const LOGS: u8 = b'L';
-    pub(crate) const LOG_SAID: u8 = b'S';
     pub(crate) const SHOWN: u8 = b'G';
     pub(crate) const ASKED: u8 = b'A';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it

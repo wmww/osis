@@ -12,7 +12,7 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 - **osis-base, schema, crypto, keys, perm, commit, blob, proto, store and vectors** compile and pass their tests alone, the closed mark, the list held beside a basis and what counts across things (`osis_keys::world`) among them.
 - **osis-engine** compiles and runs. Its tests are core/engine/tests/it: every history of before passes with its claims unchanged, and `keys` plays who opens what as rosters change, with an eavesdropper at every node. The old unit tests, `LocalPeer` and the tests resting on them are gone; `osis_engine::peer` is what the histories hand packages to.
 
-**The engine, where things are**: `keys/` (facts, what is derived, opening, writing, losing); `closure/units.rs` (the sync set, and logs: what one shows, `log_parts`; whom it is named for, `log_for`, from the stored fact `Named`); `per_unit/opened.rs` (the key each held part came under, a fact: floors, passing on and what a held section names read it); `per_unit/bodies.rs` (blob rows and seals). An actor not held is read from the role commits held of it, like any thing; they are kept by `retention::needed`, whose needs run along the same grants as a log's reach.
+**The engine, where things are**: `keys/` (facts, what is derived, opening, writing, losing); `closure/units.rs` (the sync set, and logs: what one shows, `log_parts`; what each thing shows used, `log_on`), `closure/used.rs` (what shows an actor used, and statements); `per_unit/opened.rs` (the key each held part came under, a fact: floors, passing on and what a held section names read it); `per_unit/bodies.rs` (blob rows and seals). An actor not held is read from the role commits held of it, like any thing; they are kept by `retention::needed`, whose needs run along the same grants as a log's reach.
 
 `per_unit/units.rs`: the entries a commit has under a unit (`unit_entries`: bodies by expiry, role entries, what a log shows, a kept unit's copies and certificates), sealed and opened (`seal_entry`, `open_entry`), record blobs (`unit_records`, `seal_records`) and relays (`take_relays`).
 
@@ -270,10 +270,16 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 - **Un-making an actor** stays: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it. Vision does not name it (issues/vision-inconsistencies.md should).
 - **A statement shows one member**: a member that takes T up through M alone, and writes nothing else there, signs a role commit on T with no part: T's holders, stores included, see the thing and key it signs as. Without it only a peer's word could say M is used on T, and a word leaks M's log to whoever administers a thing a follower holds (`log_served.py`).
 
-**Logs by what the thing shows: what the code must change**
-- **osis-commit**: a role commit may have no aspect (a statement); any other commit with none stays bad input.
-- **engine**: `used(T, M)` from held data: T's record chain, or a held role commit of T whose stated path runs through M and gives a role now, or through a thing between. A node holding T by M alone, T not showing M used, writes a statement; again when the path of the one that stood ends. A statement gives (is kept and logged) while its path gives a role.
-- **sync**: a log unit is named to a peer while a shared thing reaches the actor and shows it used; nothing a peer says about logs is recorded or acted on ("named for", the list of things in a name, the per-log set of things all go). Past the end of the last path that showed it, serve the log as far as the commits ending that path.
+**Logs by what the thing shows**: built (core/engine/src/closure/used.rs; osis-sync's `opens/share.rs`, `log_class`). Where the build went past the proposal:
+- A statement is a role commit whose one part, a `keys.0`, adds nothing. One with no part would need a case wherever a commit is examined, pended, filed and forgotten.
+- It names no role commit and none names it, so no commit waits for one and a dead one keeps nothing.
+- Who follows a log and cannot yet read that its actor is used names it as wanted: it pulls, and serves nothing. Else no follower could get the log by which it judges the statement.
+- Members share one statement: each waits its own part of 10 s. Two whose times come together write two.
+- A write of content along a path the thing does not show used carries a statement beside it.
+
+**Left open by it**
+- An admin of a thing a node holds can grant M a role there and then take away the role the node had it by: the node has it by M alone, says so unasked, and M's log goes to that admin. The node cannot tell this from an honest change of who has the thing.
+- A node granted a thing through two of its actors at once shows one of them, whichever path is found first.
 
 **Not fixed; each can wait until the branch has landed**
 - **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know, and a thing nobody writes keeps M's old rotation with its box per reader. Storage only: nothing reads wrongly.

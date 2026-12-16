@@ -19,6 +19,8 @@ pub(super) struct Shows {
     told: BTreeSet<(Tid, CommitId)>,
     /// The things the peer does not name back.
     refused: BTreeSet<Tid>,
+    /// The actors whose logs the peer names and is not served.
+    unused: BTreeSet<Tid>,
     /// The things the peer told this node its role ended on.
     heard: BTreeSet<Tid>,
 }
@@ -30,6 +32,10 @@ impl Shows {
 
     pub(super) fn refused(&mut self, t: Tid) {
         self.refused.insert(t);
+    }
+
+    pub(super) fn unused(&mut self, m: Tid) {
+        self.unused.insert(m);
     }
 }
 
@@ -102,6 +108,32 @@ impl Opens {
         }
     }
 
+    /// Shows `conn`'s peer the writes by which a thing the two share came to show an actor used no more, whose log
+    /// it names and is served no further (spec/sync-judgement.md §2 Logs).
+    ///
+    /// Invariant: it is shown what ended a path that gave a role, with what that names, and nothing since: one
+    /// out of the actor learns of its own end alone.
+    pub(super) fn show_unused(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let (unused, rid) = (std::mem::take(&mut c.show.unused), c.rec);
+        let Some(rid) = rid else { return };
+        for m in unused {
+            let s = Unit::log(m);
+            if self.own(rid, &s) == Some(SourceClass::Follower) {
+                continue;
+            }
+            let ends: BTreeSet<CommitId> = self.used_on(rid, &s).iter().flat_map(|t| ctx.holds.use_ends(t, &m)).collect();
+            let mark = osis_base::hash::hash(&ends.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
+            let (Some(t), Some(r)) = (self.shown_for(rid, &s), self.records.get_mut(&rid)) else { continue };
+            if !ends.is_empty() && r.shown.insert(m, mark) != Some(mark) {
+                self.dirty(rid).shown.insert(m);
+                for shown in pages(ctx.holds.shown(&t, &ends)) {
+                    ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+                }
+            }
+        }
+    }
+
     /// What is due on `conn` of this section, while it runs.
     pub(super) fn show_due(&mut self, ctx: &mut Ctx, conn: ConnId) {
         if !self.agreed(conn) {
@@ -117,6 +149,7 @@ impl Opens {
                 }
             }
         }
+        self.show_unused(ctx, conn);
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
         let Some(rid) = rid else { return };

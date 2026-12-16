@@ -172,9 +172,10 @@ pub enum SourceClass {
     Reader,
     /// It keeps S in a blind store (1).
     Store,
-    /// It wants S's thing, whose roster it does not hold (2; a thing unit's name only).
+    /// It wants S's thing, whose roster it does not hold, by its thing unit; or S, an actor's log it follows and
+    /// serves nobody (2).
     Wanted,
-    /// It holds S, an actor's log, or follows it (3; a log unit's name only).
+    /// It serves S, the log of an actor that a thing the two share shows used (3; a log unit's name only).
     Follower,
 }
 
@@ -184,21 +185,15 @@ pub struct Named {
     pub unit: UnitName,
     /// The sender's class; none: it names the unit no longer (255).
     pub class: Option<SourceClass>,
-    /// Of a log, the addresses of the things it is named for, ascending, distinct: one at least.
-    pub fors: Vec<[u8; 32]>,
 }
 
 impl Named {
     pub fn new(unit: UnitName, class: Option<SourceClass>) -> Named {
-        Named { unit, class, fors: Vec::new() }
+        Named { unit, class }
     }
 
     fn value(&self) -> Value {
-        let mut v = vec![Value::bytes(&self.unit.0), self.class.map_or(Value::uint(255), SourceClass::value)];
-        if self.class == Some(SourceClass::Follower) {
-            v.push(Value::List(self.fors.iter().map(|a| Value::bytes(a)).collect()));
-        }
-        Value::List(v)
+        Value::List(vec![Value::bytes(&self.unit.0), self.class.map_or(Value::uint(255), SourceClass::value)])
     }
 
     fn of(g: &mut Fields) -> Result<Named, Error> {
@@ -207,21 +202,17 @@ impl Named {
             255 => None,
             c => Some(SourceClass::of(c)?),
         };
-        let fors: Vec<[u8; 32]> = match class {
-            Some(SourceClass::Follower) => g.list(1, usize::MAX, "log for")?.into_iter().map(|v| dec::fixed(v, "log for")).collect::<Result<_, _>>()?,
-            _ => Vec::new(),
-        };
         let fits = match class {
             None => true,
             Some(SourceClass::Reader) => unit.0[0] != 2,
             Some(SourceClass::Store) => unit.0[0] == 1,
-            Some(SourceClass::Wanted) => unit.0[0] == 0,
+            Some(SourceClass::Wanted) => unit.0[0] != 1,
             Some(SourceClass::Follower) => unit.0[0] == 2,
         };
-        if !fits || !fors.is_sorted_by(|a, b| a < b) {
+        if !fits {
             return Err(Error::Malformed("units"));
         }
-        Ok(Named { unit, class, fors })
+        Ok(Named { unit, class })
     }
 }
 

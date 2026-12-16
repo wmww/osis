@@ -58,8 +58,10 @@ struct Facts {
     /// Per actor followed or held, its current keys, one set per side; and the keys of it opened here.
     keys: BTreeMap<Tid, Vec<Vec<u8>>>,
     opened: BTreeSet<(Tid, u8)>,
-    /// Per log, the things it was named for, by whom whatever.
-    logs: BTreeMap<Tid, BTreeSet<Tid>>,
+    /// Per log, whether it holds the actor, and the things naming it, with whether each shows it used.
+    logs: BTreeMap<Tid, (bool, BTreeMap<Tid, bool>)>,
+    /// Per actor, the writes that ended its use.
+    use_ends: BTreeMap<Tid, BTreeSet<CommitId>>,
     proven: BTreeMap<ConnId, Presented>,
     was: Was,
     /// Actors it acts as besides, each with the most it gets by one.
@@ -78,7 +80,7 @@ struct Was {
 
 impl Facts {
     fn new(me: usize) -> Facts {
-        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), keys: BTreeMap::new(), opened: BTreeSet::new(), logs: BTreeMap::new(), proven: BTreeMap::new(), was: Was::default(), also: BTreeMap::new() }
+        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), keys: BTreeMap::new(), opened: BTreeSet::new(), logs: BTreeMap::new(), use_ends: BTreeMap::new(), proven: BTreeMap::new(), was: Was::default(), also: BTreeMap::new() }
     }
 
     fn roster(&self, x: &Tid) -> BTreeMap<Actor, (u8, Option<Role>)> {
@@ -103,23 +105,23 @@ impl Facts {
 
     fn units_now(&self) -> BTreeMap<Unit, Naming> {
         let mut out = BTreeMap::new();
-        let of = |class, to, fors| Naming { class, to, fors };
+        let of = |class, to, on| Naming { class, to, on };
         for x in &self.strongs {
             let to: Roles = self.roster(x).into_iter().filter_map(|(a, (_, r))| Some((By::Actor(a), r?))).collect();
             match self.role(x) {
-                Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store, to, BTreeSet::new()))),
+                Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store, to, BTreeMap::new()))),
                 Some(_) => {
                     if self.kept.contains(x) {
-                        out.insert(Unit::kept(*x), of(SourceClass::Reader, to.clone(), BTreeSet::new()));
+                        out.insert(Unit::kept(*x), of(SourceClass::Reader, to.clone(), BTreeMap::new()));
                     }
-                    out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeSet::new()));
+                    out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeMap::new()));
                 }
-                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, Roles::new(), BTreeSet::new()))),
+                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, Roles::new(), BTreeMap::new()))),
                 // its role ended: held as it was until let go
-                None => drop(out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeSet::new()))),
+                None => drop(out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeMap::new()))),
             }
         }
-        out.extend(self.logs.iter().map(|(m, fors)| (Unit::log(*m), of(SourceClass::Follower, BTreeMap::new(), fors.clone()))));
+        out.extend(self.logs.iter().map(|(m, (holds, on))| (Unit::log(*m), of(if *holds { SourceClass::Follower } else { SourceClass::Wanted }, Roles::new(), on.clone()))));
         out
     }
 }
@@ -237,11 +239,8 @@ impl Holds for Facts {
         Ok(())
     }
 
-    fn log_named(&mut self, m: Tid, x: Tid) -> osis_sync::Result<()> {
-        if let Some(fors) = self.logs.get_mut(&m) {
-            fors.insert(x);
-        }
-        Ok(())
+    fn use_ends(&mut self, _: &Tid, m: &Tid) -> BTreeSet<CommitId> {
+        self.use_ends.get(m).cloned().unwrap_or_default()
     }
 }
 
@@ -510,10 +509,6 @@ impl Nodes {
     fn named(&self, i: usize) -> usize {
         self.sent.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { kind: UnitsKind::Name | UnitsKind::List, .. })).map(|(_, m)| if let Msg::Units { units, .. } = m { units.len() } else { 0 }).sum()
     }
-}
-
-fn blake_address(x: &Tid) -> Box<[u8; 32]> {
-    Box::new(Unit::thing(*x).name().0[1..].try_into().unwrap())
 }
 
 fn blake(b: &[u8]) -> Box<[u8; 32]> {
@@ -976,10 +971,10 @@ fn a_want_lost_with_its_connection_is_stated_as_it_stands() {
     }
 }
 
-// spec/sync-judgement.md §2 Logs: a log goes for a thing shared, after it, and goes on for that thing alone to
-// whoever shares it; one sharing another thing is named nothing
+// spec/sync-judgement.md §2 Logs: a log is served where a thing the two share shows its actor used, and wanted by
+// whoever only follows it: so it goes on at any number of hops, and by another thing to nobody, whatever is said
 #[test]
-fn a_log_goes_with_the_thing_it_is_for() {
+fn a_log_goes_where_a_thing_shared_shows_it() {
     let (x, y, m) = (t(1), t(2), t(9));
     let mut w = Nodes::new(4);
     for (n, i) in [(1, 0), (2, 1), (3, 2)] {
@@ -988,33 +983,36 @@ fn a_log_goes_with_the_thing_it_is_for() {
     for (n, i) in [(4, 1), (5, 3)] {
         w.writes(&[1, 3], y, n, (a(i), Some(Read)));
     }
-    // whoever holds the thing follows the log its roster reaches
-    for (i, fors) in [(0, vec![x]), (1, vec![]), (2, vec![])] {
-        w.nodes[i].facts.logs.insert(m, fors.into_iter().collect());
-    }
+    // node 0 holds the actor and reads x as showing it; the others follow it, node 3 by y, whose admin granted it
+    let on = |of: &[(Tid, bool)]| of.iter().copied().collect::<BTreeMap<_, _>>();
+    w.nodes[0].facts.logs.insert(m, (true, on(&[(x, true)])));
+    w.nodes[1].facts.logs.insert(m, (false, on(&[(x, false), (y, false)])));
+    w.nodes[2].facts.logs.insert(m, (false, on(&[(x, false)])));
+    w.nodes[3].facts.logs.insert(m, (false, on(&[(y, true)])));
     w.connect(0, 1);
-    assert_eq!(w.shares(1, 0).get(&Unit::log(m)), Some(&(Follower, Follower)));
+    assert_eq!(w.shares(1, 0).get(&Unit::log(m)), Some(&(Follower, Wanted)), "wanted until its own log shows it");
     w.connect(1, 2);
+    assert_eq!(w.both(1, 2), [Unit::thing(x)], "two that only want it");
+    w.nodes[1].facts.logs.insert(m, (false, on(&[(x, true), (y, false)])));
+    w.run();
+    assert_eq!(w.shares(2, 1).get(&Unit::log(m)), Some(&(Follower, Wanted)), "two hops away");
+    // node 3 says it serves the log by y: node 1 wants it there, and serves nothing
     w.connect(3, 1);
-    assert_eq!(w.both(1, 2), [Unit::thing(x), Unit::log(m)], "two hops away");
-    assert_eq!(w.both(1, 3), [Unit::thing(y)], "for another thing, nothing");
-    let logs = |w: &Nodes, i: usize| w.got.iter().filter(|(n, m)| *n == i && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| u.class == Some(Follower)))).count();
-    assert_eq!(logs(&w, 3), 0, "nor is its name said");
-    // nor does that one's word for a thing it does not share count
-    let c = w.links[2].3;
-    w.nodes[1].facts.logs.insert(m, BTreeSet::new());
-    let address = |x: Tid| *blake_address(&x);
-    let units = vec![osis_proto::Named { unit: Unit::log(m).name(), class: Some(Follower), fors: vec![address(x)] }];
-    w.nodes[1].took(c, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None }));
-    assert!(!w.nodes[1].facts.logs[&m].contains(&x), "named for a thing not shared");
-    w.nodes[1].facts.logs.insert(m, BTreeSet::from([x]));
+    assert_eq!(w.shares(1, 3).get(&Unit::log(m)), Some(&(Follower, Wanted)));
+    // the use ends: who named it is shown the write, once
+    w.nodes[1].facts.use_ends.insert(m, [commit(1)].into());
+    w.nodes[1].facts.logs.insert(m, (false, on(&[(x, false), (y, false)])));
     w.run();
-    assert_eq!(logs(&w, 3), 0);
-    // the thing it is for goes, and the log with it
-    w.nodes[2].facts.strongs.remove(&x);
+    let shown = |w: &Nodes, i: usize| w.got.iter().filter(|(n, x)| *n == i && matches!(x, Msg::Show { .. })).count();
+    let first = shown(&w, 2);
+    assert!(first > 0);
+    w.cut(1, 2);
+    w.connect(1, 2);
+    assert_eq!(shown(&w, 2), first, "shown again");
+    // the thing goes, and the log with it
+    w.nodes[0].facts.strongs.remove(&x);
     w.run();
-    assert_eq!(w.both(1, 2), []);
-    assert_eq!(w.both(0, 1), [Unit::thing(x), Unit::log(m)]);
+    assert_eq!(w.both(0, 1), []);
 }
 
 // §4 Wanted: what this node wants, and a log for it, is pulled from whoever repeats the name it was told and says it
@@ -1024,19 +1022,19 @@ fn a_wanted_thing_and_its_logs_are_served_by_the_roster_alone() {
     let (x, m) = (t(1), t(9));
     let mut w = Nodes::new(2);
     w.nodes[0].facts.strongs.insert(x);
-    w.nodes[0].facts.logs.insert(m, BTreeSet::from([x]));
+    w.nodes[0].facts.logs.insert(m, (false, BTreeMap::from([(x, true)])));
     let (c0, _) = w.connect(0, 1);
-    let says = |unit: Unit, class, fors| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named { unit: unit.name(), class: Some(class), fors }], more: false, at: None });
-    w.nodes[0].took(c0, says(Unit::thing(x), Reader, vec![]));
-    w.nodes[0].took(c0, says(Unit::log(m), Follower, vec![*blake_address(&x)]));
+    let says = |unit: Unit, class| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(unit.name(), Some(class))], more: false, at: None });
+    w.nodes[0].took(c0, says(Unit::thing(x), Reader));
+    w.nodes[0].took(c0, says(Unit::log(m), Follower));
     let given = |w: &Nodes| [Unit::thing(x), Unit::log(m)].map(|s| w.shares(0, 1).contains_key(&s).then(|| w.nodes[0].opens.gives(c0, &s)));
     assert_eq!(given(&w), [Some(false); 2]);
     // its roster came and gives it a role: the log is one it follows
     w.writes(&[0], x, 1, (a(0), Some(Read)));
     w.writes(&[0], x, 2, (a(1), Some(Read)));
     w.nodes[0].settle();
-    w.nodes[0].took(c0, says(Unit::thing(x), Reader, vec![]));
-    w.nodes[0].took(c0, says(Unit::log(m), Follower, vec![*blake_address(&x)]));
+    w.nodes[0].took(c0, says(Unit::thing(x), Reader));
+    w.nodes[0].took(c0, says(Unit::log(m), Follower));
     assert_eq!(given(&w), [Some(true); 2]);
 }
 

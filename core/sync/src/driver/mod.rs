@@ -756,6 +756,7 @@ impl Node {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
             if let Moved::Joined(conn, s) = &m
+                && s.kind != osis_blob::UnitKind::Log
                 && self.opens.member(*conn, s).is_some_and(|x| x.own == SourceClass::Wanted)
             {
                 self.leave.named(cx.store, s)?;

@@ -1,7 +1,7 @@
 //! What a hostile party gets of an honest node (spec/sync-opens.md, Properties). It plays by the same engine, told
 //! what it lies about.
 
-use crate::harness::{World, contacts, grant};
+use crate::harness::{World, grant};
 use osis_base::{Ak, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
@@ -30,13 +30,21 @@ fn hold(w: &mut World, i: usize, t: Tid) {
     });
 }
 
+/// Whether a change inside `m`, made and undone by node `by`, comes to each of `at`.
+fn hears(w: &mut World, by: usize, m: Tid, at: &[usize]) -> Vec<bool> {
+    let x = make(w, by, true);
+    let on = w.write(by, |e| e.grant(&m, x, &grant(Role::Write))).unwrap().commits[0];
+    w.write(by, |e| e.lower(&m, &Lowering { actor: x.into(), new: None, retain: None })).unwrap();
+    w.run();
+    at.iter().map(|i| w.engine(*i).header(&on).is_some()).collect()
+}
+
 // spec/sync-judgement.md §2 Logs: whoever administers a thing another holds learns nothing of the other's actors by
-// granting them roles there, also where it says it has their logs. Bob (node 1) was shown once that Alice's M is an
-// actor, and no more; Alice holds his U.
+// granting them roles there, by signing as if along them, or from a second node of its own. Alice (node 0) holds Bob's
+// U, which he granted her; he, with nodes 1 and 2, was shown once that her M is an actor.
 #[test]
-#[ignore = "issues/log-served-by-a-peers-word.md"]
 fn a_grant_on_a_trap_thing_brings_no_log() {
-    let mut w = contacts();
+    let mut w = crate::harness::siblings();
     let (m, u) = (make(&mut w, 0, true), make(&mut w, 1, false));
     let alice = w.node(0).account.unwrap();
     w.told(1, u, alice, &grant(Role::Read)).unwrap();
@@ -45,16 +53,111 @@ fn a_grant_on_a_trap_thing_brings_no_log() {
     w.run();
     w.grants(1, u, m, &grant(Role::Sync)).unwrap();
     w.run();
-    let ends = |w: &mut World| {
-        let x = make(w, 0, true);
-        let on = w.write(0, |e| e.grant(&m, x, &grant(Role::Write))).unwrap().commits;
-        let off = w.write(0, |e| e.lower(&m, &Lowering { actor: x.into(), new: None, retain: None })).unwrap().commits;
-        w.run();
-        on.into_iter().chain(off).filter(|c| w.engine(1).header(c).is_some()).count()
-    };
-    assert_eq!(ends(&mut w), 0, "by the grant");
-    w.write(1, |e| e.log_named(m, u)).unwrap();
+    assert_eq!(hears(&mut w, 0, m, &[1, 2]), [false; 2], "by the grant");
+    let bob = w.node(1).account.unwrap();
+    let path = osis_commit::Path { purge: 0, things: vec![bob, m], direct: 0 };
+    w.write(1, |e| e.commit_hostile(Mutation::statement(u, path))).unwrap().unwrap();
     w.run();
-    assert!(w.engine(1).log_for(&m).contains(&u), "it says so");
-    assert_eq!(ends(&mut w), 0, "by its word");
+    assert_eq!(hears(&mut w, 0, m, &[1, 2]), [false; 2], "by what he signs");
+}
+
+/// X (node 0) made M, which A, C and T's admin D are in or grant: nodes 1 (A) and 2 (C) have M; node 3 (D) made T,
+/// read by M, and node 4 reads T by a grant of its own. A and C hold T.
+fn through_m() -> (World, Tid, Tid) {
+    let mut w = World::new(0);
+    w.cap = crate::harness::RULE_CAP * 5;
+    for _ in 0..5 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let (m, t) = (make(&mut w, 0, true), make(&mut w, 3, false));
+    for (i, role) in [(1, Role::Read), (2, Role::Admin)] {
+        let to = w.node(i).account.unwrap();
+        w.told(0, m, to, &grant(role)).unwrap();
+        w.run();
+        hold(&mut w, i, m);
+        w.run();
+    }
+    w.grants(3, t, m, &grant(Role::Read)).unwrap();
+    let to = w.node(4).account.unwrap();
+    w.told(3, t, to, &grant(Role::Read)).unwrap();
+    w.run();
+    let link = w.locator(3, t).unwrap();
+    for i in [1, 2] {
+        w.redeem_any(i, &link);
+        w.run();
+        hold(&mut w, i, t);
+        w.run();
+    }
+    (w, m, t)
+}
+
+/// Cuts every pair but those of `keep`.
+fn only(w: &mut World, keep: &[(usize, usize)]) {
+    for (i, j) in (0..5).flat_map(|i| (i + 1..5).map(move |j| (i, j))).filter(|p| !keep.contains(p)) {
+        w.partition(i, j);
+    }
+}
+
+// §2 Logs: a log goes on from follower to follower, each judging for itself: 4 meets only 3, which meets only 1, a
+// plain reader of M and the one who shows it used, or 2.
+#[test]
+fn a_log_goes_on_from_follower_to_follower() {
+    let (mut w, m, t) = through_m();
+    only(&mut w, &[(0, 1), (1, 3), (3, 4)]);
+    w.run();
+    assert_eq!(hears(&mut w, 0, m, &[3, 4]), [true; 2]);
+    assert!(w.engine(4).shows_used(&t, &m));
+}
+
+// §2 Logs: T's holders learn how the use of M ended, and nothing of M since: 2 and then 1, the members that have T, are
+// removed while 3 and 4 hear nothing; X, who has not T, changes M again.
+#[test]
+fn a_use_that_ended_is_told_and_no_more() {
+    let (mut w, m, t) = through_m();
+    w.expect_lost(1);
+    w.expect_lost(2);
+    only(&mut w, &[(0, 1), (0, 2), (1, 2), (3, 4)]);
+    let mut ends = Vec::new();
+    for i in [2, 1] {
+        let who = w.node(i).account.unwrap();
+        ends.extend(w.write(0, |e| e.lower(&m, &Lowering { actor: who.into(), new: None, retain: None })).unwrap().commits);
+        w.run();
+    }
+    w.rejoin(1, 3);
+    w.rejoin(2, 3);
+    w.run();
+    for i in [3, 4] {
+        assert!(!w.engine(i).shows_used(&t, &m), "node {i} reads M as used by one who is out");
+    }
+    assert!(ends.iter().any(|c| w.engine(4).header(c).is_some()), "what ended it");
+    w.rejoin(0, 3);
+    assert_eq!(hears(&mut w, 0, m, &[1, 2, 3, 4]), [false; 4], "M goes on unseen");
+}
+
+// §2 Logs: one removed from M, admin of a thing a follower of M holds, that granted M a role there and signed along it
+// while it was a member, is told of its own end and is served no log after.
+#[test]
+fn one_removed_is_served_no_log() {
+    let (mut w, m, _) = through_m();
+    w.expect_lost(2);
+    let u = make(&mut w, 2, false);
+    w.grants(2, u, m, &grant(Role::Read)).unwrap();
+    let c = w.node(2).account.unwrap();
+    let path = osis_commit::Path { purge: 0, things: vec![c, m], direct: 0 };
+    w.write(2, |e| e.commit_hostile(Mutation::statement(u, path))).unwrap().unwrap();
+    let to = w.node(4).account.unwrap();
+    w.told(2, u, to, &grant(Role::Read)).unwrap();
+    w.run();
+    hold(&mut w, 4, u);
+    w.run();
+    let end = w.write(0, |e| e.lower(&m, &Lowering { actor: c.into(), new: None, retain: None })).unwrap().commits[0];
+    w.run();
+    assert!(w.engine(2).header(&end).is_some(), "its own end");
+    // node 4 follows M still, by T
+    assert_eq!(hears(&mut w, 0, m, &[4, 2]), [true, false]);
 }

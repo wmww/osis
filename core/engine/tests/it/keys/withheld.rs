@@ -91,14 +91,9 @@ fn a_part_that_does_otherwise_than_its_header() {
         let mut w = World::new(5);
         w.make(&["t"]);
         w.given(&[("t", "#1", Write), ("t", "#2", Write), ("t", "#3", Admin), ("t", "#4", Read)]);
-        let pack = w.signs(3, "t", ends, raises, true, grants, full);
         // one more hears of it by its header, then is offered the part
-        let mut late = World::new(5);
-        late.make(&["t"]);
-        assert_eq!(late.things["t"], w.things["t"]);
-        for (to, role) in [("#1", Write), ("#2", Write), ("#3", Admin), ("#4", Read)] {
-            late.grants(0, "t", to, role);
-        }
+        let mut late = w.copy();
+        let pack = w.signs(3, "t", ends, raises, true, grants, full);
         late.nodes[0].receive(&showing(&pack, &[])).unwrap();
         let got = |w: &World, i| ["#1", "#2"].map(|a| w.role(i, "t", a));
         assert_eq!(got(&late, 0), want, "{name}: by its header");

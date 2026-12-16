@@ -7,29 +7,14 @@
 //! log is followed is walked up from the actor to the first thing held. The role commits of an actor not
 //! held are held as any other's, kept while a held thing needs them (`retention::needed`) and read by
 //! `State::role_reading`; what its log left out reads as absent.
-//!
-//! Through whom a log may be named for a thing follows from the same walk and from one stored fact,
-//! the things peers named it for (`Named`).
 
-use crate::engine::facts::Fact;
-use crate::engine::maps::JSetMap;
 use crate::engine::{Engine, State};
 use crate::error::Result;
-use crate::events::Origin;
 use crate::sync::{Holding, Unit};
 use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
 use osis_base::{Actor, CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-/// Per actor whose log is held, the things peers named that log for.
-pub struct Named(());
-
-impl Fact for Named {
-    const PREFIX: &'static [u8] = b"ln/";
-    type Map = JSetMap<Tid, Tid>;
-    type By = ();
-}
 
 impl State {
     /// The units `t` is synced under, each with how it is held: one that left the node closure as it was
@@ -94,94 +79,22 @@ impl State {
         false
     }
 
-    /// The held and wanted things for which this node may name `m`'s log to whom it shares them with
-    /// (spec/sync-judgement.md §2 Logs).
-    ///
-    /// Invariant: a grant on a thing shows nothing of the actor it names, so a log starts out only from a
-    /// node that had the thing through the actor or wrote it along it: its own act, which nobody's grant
-    /// made for it; and goes on for that thing alone.
-    pub(crate) fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
-        let mut out = BTreeSet::new();
-        self.reached_by(m, &mut |t| {
-            if (self.ix.closure.holds(t) || self.brings_logs(t)) && self.may_name(m, t) {
-                out.insert(*t);
-            }
-            false
-        });
-        out
-    }
-
     /// What the log of `m` shows of held commit `c`, by part (spec/sync-judgement.md §2 Logs): none where it
     /// is no role commit of `m` that gives. Its header always goes.
     ///
-    /// Invariant: no follower learns who plainly reads `m`: a grant giving that alone is shown once a write
-    /// that ends or raises it is, whose evidence it is.
+    /// Invariant: no follower learns who plainly reads `m`: a grant giving that alone is shown once a commit
+    /// shown has it as evidence: a write that ends or raises it, or one signed along it.
     pub(crate) fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
         let x = self.ix.commits.get(c).filter(|x| x.view.kind.is_role() && x.view.aspects.iter().all(|a| a.tid == *m))?;
         if !self.gives(c) {
             return None;
         }
         let plain = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role == osis_base::Role::Read && !g.may_grant && !g.says_retain());
-        let reads_plainly = |a: &Actor| self.ix.held.writes_on(*a, m, None).all(|p| self.ix.held.grant_commit(&p.commit).is_some_and(|r| r.ops.iter().filter(|o| o.actor == *a && o.target == *m).all(|o| plain(&o.grant))));
+        let used = self.uses(m);
+        let reads_plainly = |a: &Actor| !used.contains(a) && self.ix.held.writes_on(*a, m, None).all(|p| self.ix.held.grant_commit(&p.commit).is_some_and(|r| r.ops.iter().filter(|o| o.actor == *a && o.target == *m).all(|o| plain(&o.grant))));
         let hidden = self.ix.held.grant_commit(c).is_some_and(|r| r.ops.iter().all(|o| reads_plainly(&o.actor)));
         let shown = |ak: &str| ak != "secrets.0" && !(hidden && ak == "roles.0");
         Some(x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && shown(a.ak.as_str())).map(|x| x.0).collect())
-    }
-
-    /// Whether this node may name `m`'s log for `t`: of itself (`names_itself`), or for a thing that reaches `m`
-    /// whose own log it may name for `t`. A peer names the logs an actor reaches for that actor, however far up.
-    pub(crate) fn may_name(&self, m: &Tid, t: &Tid) -> bool {
-        let mut seen = BTreeSet::from([*m]);
-        let mut go = vec![*m];
-        while let Some(x) = go.pop() {
-            if self.reached_by(&x, &mut |y| y == t) && self.names_itself(&x, t) {
-                return true;
-            }
-            self.reached_by(&x, &mut |y| {
-                if y != t && !seen.contains(y) && self.names_itself(&x, y) {
-                    seen.insert(*y);
-                    go.push(*y);
-                }
-                false
-            });
-        }
-        false
-    }
-
-    fn names_itself(&self, m: &Tid, t: &Tid) -> bool {
-        self.ix.log_named.contains(m, t) || self.ix.closure.holds(m) && (self.only_through(m, t) || self.wrote_through(m, t))
-    }
-
-    /// Whether the node has a role on `t`, and every way it has runs through `m`.
-    fn only_through(&self, m: &Tid, t: &Tid) -> bool {
-        let way = |without: Option<&Tid>| {
-            let mut seen = BTreeSet::from([*t]);
-            let mut go = vec![*t];
-            while let Some(x) = go.pop() {
-                // the node thing is a way through itself, its key actor's
-                for (a, _) in self.standing(&x).into_iter().filter(|(a, _)| a.thing().as_ref() != without || without.is_none()) {
-                    if a == Actor::PUBLIC || self.acts_as(&a) {
-                        return true;
-                    }
-                    go.extend(a.thing().filter(|y| seen.insert(*y)));
-                }
-            }
-            false
-        };
-        m != t && way(None) && !way(Some(m))
-    }
-
-    /// Whether a commit of this node's own writes `t` along a path through `m`.
-    fn wrote_through(&self, m: &Tid, t: &Tid) -> bool {
-        self.on_thing(t).any(|c| {
-            let Some(x) = self.ix.commits.get(&c).filter(|x| x.origin == Origin::Local) else { return false };
-            // the hops, as a path leaves out what creation records give
-            let hops = || {
-                let (along, direct, _) = crate::apply::validity::stated(&x.header, &x.view, t)?;
-                self.timelines().path_hops(crate::apply::validity::signing_key(self, &x.view), x.header.author, &along, direct, *t)
-            };
-            x.header.author == *m || hops().is_some_and(|hs| hs.iter().any(|(_, on)| on == m))
-        })
     }
 }
 
@@ -192,16 +105,19 @@ pub(crate) struct SyncRows {
     units: BTreeMap<Tid, Vec<(Unit, Holding)>>,
     pub(crate) held: Stamped<Unit, Holding>,
     ids: StampedSet<Unit>,
+    /// Per actor, the things judged here that name it or show it used, with whether they show it.
+    on: Stamped<Tid, BTreeMap<Tid, bool>>,
     /// The things newly reached by strongs, held, redeemed, and kept for stores.
     feeds: Option<[Feed<Tid>; 4]>,
 }
 
-/// A thing's units, and what it reaches while its logs are followed, with whether they are.
-type Judged = (Vec<(Unit, Holding)>, BTreeSet<Tid>, bool);
+/// A thing's units, and, while the logs it reaches are followed, the actors it names or shows used, with whether
+/// it shows each; none while they are not.
+type Judged = (Vec<(Unit, Holding)>, Option<BTreeMap<Tid, bool>>);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
-        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), feeds: None }
+        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: logs on"), feeds: None }
     }
 }
 
@@ -225,14 +141,27 @@ impl SyncRows {
                 let judge = || {
                     let units = st.holdings(&t);
                     let follows = !units.is_empty() || st.brings_logs(&t);
-                    let on = if follows { st.reaches(&t) } else { BTreeSet::new() };
-                    (units, on, follows)
+                    let on = follows.then(|| {
+                        let uses = st.uses(&t);
+                        let named = st.reaches(&t).into_iter().map(|m| (m, false));
+                        named.chain(uses.iter().filter_map(Actor::thing).map(|m| (m, true))).collect()
+                    });
+                    (units, on)
                 };
-                let Some((_, (units, on, follows))) = self.things.settle(&t, judge) else { continue };
-                if !follows {
+                let Some((was, (units, on))) = self.things.settle(&t, judge) else { continue };
+                if on.is_none() {
                     self.things.unwant(&t);
                 }
-                on.into_iter().for_each(|m| self.things.want(m));
+                let (was, on) = (was.and_then(|w| w.1).unwrap_or_default(), on.unwrap_or_default());
+                for m in was.keys().filter(|m| !on.contains_key(*m)) {
+                    self.on.update(*m, |x| x.map(|mut x| { x.remove(&t); x }).filter(|x| !x.is_empty()));
+                }
+                for (m, shows) in on {
+                    if was.get(&m) != Some(&shows) {
+                        self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t, shows); Some(x) });
+                    }
+                    self.things.want(m);
+                }
                 self.set(t, units);
             }
         }
@@ -378,22 +307,16 @@ impl Engine {
         [self.core.ix.closure.reached_feed(), self.core.followed.feed()]
     }
 
-    /// A peer named actor `m`'s log for `t`: this node may pass it on for that thing. Kept while it
-    /// follows the log.
-    pub fn log_named(&mut self, m: Tid, t: Tid) -> Result<()> {
-        if self.core.ix.log_named.contains(&m, &t) || !self.judged(|st| st.follows_log(&m)) {
-            return Ok(());
-        }
-        self.run(|tx| {
-            tx.core.ix.log_named.put(Named(()), (m, t), ());
-            Ok(())
-        })
+    /// The things held, wanted or followed here that name actor `m` or show it used, each with whether it shows it
+    /// (spec/sync-judgement.md §2 Used).
+    pub fn log_on(&mut self, m: &Tid) -> Result<BTreeMap<Tid, bool>> {
+        self.follow_units();
+        Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
-    /// The held things for which this node may name actor `m`'s log to the peers sharing them
-    /// (`State::log_for`).
-    pub fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
-        self.judged(|st| st.log_for(m))
+    /// The writes by which `t` came to show actor `m` used no more (`State::use_ends`).
+    pub fn use_ends(&self, t: &Tid, m: &Tid) -> BTreeSet<CommitId> {
+        self.judged(|st| st.use_ends(t, m))
     }
 
     /// What the log of actor `m` shows of held role commit `c`, by part index (`State::log_parts`).
@@ -419,13 +342,5 @@ impl Engine {
             false => drop(self.core.kept_at_readers.remove(&t)),
         }
         self.moved_between()
-    }
-}
-
-/// Thing `m` goes: what its log was named for goes with it.
-pub(crate) fn forget(tx: &mut crate::engine::Tx<'_>, m: &Tid) {
-    let on: Vec<Tid> = tx.core.ix.log_named.get(m).into_iter().flatten().copied().collect();
-    for t in on {
-        tx.core.ix.log_named.take(Named(()), &(*m, t));
     }
 }

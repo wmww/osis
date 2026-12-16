@@ -134,7 +134,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Full(true)), (u, Event::Refused(id(0xb1), Code::NO_STAMP)), (u, added)], cursor: None, report: false, seq: 0 }))),
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("units size", Msg::Units { kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: None }),
-        ("units list", Msg::Units { kind: UnitsKind::List, n: 0, round: 1, units: vec![Named::new(u, Some(SourceClass::Reader)), Named::new(other, Some(SourceClass::Store)), Named { unit: log, class: Some(SourceClass::Follower), fors: vec![[7; 32], [8; 32]] }], more: false, at: None }),
+        ("units list", Msg::Units { kind: UnitsKind::List, n: 0, round: 1, units: vec![Named::new(u, Some(SourceClass::Reader)), Named::new(other, Some(SourceClass::Store)), Named::new(log, Some(SourceClass::Follower))], more: false, at: None }),
         ("units name", Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![Named::new(u, None), Named::new(u, Some(SourceClass::Wanted))], more: false, at: None }),
         ("units answer", Msg::Units { kind: UnitsKind::Answer, n: 0, round: 0, units: vec![Named::new(u, Some(SourceClass::Wanted))], more: false, at: Some(RecordAt { inc: [0x3a; 16], count: 3 }) }),
         ("ended", Msg::Ended { address: [0x53; 32], shown: certificates() }),
