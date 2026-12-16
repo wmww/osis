@@ -309,23 +309,24 @@ fn a_began_event_is_logged_once_per_incarnation() {
     assert_eq!(e.iter().map(|e| (e.event, e.pos)).collect::<Vec<_>>(), [(NodeEvent::Began(l(1)), 3)]);
 }
 
-// `changed_at` (spec/sync-opens.md §3): a sequence of its own, never given twice,
-// moving only when a fingerprint differs, sharing nothing with the log's positions
+// the held-set log (spec/sync-opens.md §5): a sequence of its own, never given twice, moving only when a
+// fingerprint differs, sharing nothing with the node log's positions
 #[test]
-fn changed_at_has_its_own_sequence() {
+fn the_held_set_log_has_its_own_sequence() {
     let (d, mut rng, mut s) = fresh(cfg());
     add(&mut s, &mut rng, 1);
     let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.changed_note(&tid(1), &[1; 32]).unwrap(), Some(1));
-    assert_eq!(t.changed_note(&tid(1), &[1; 32]).unwrap(), None, "an unchanged fingerprint moves nothing");
-    assert_eq!(t.changed_note(&tid(1), &[2; 32]).unwrap(), Some(2));
-    assert_eq!(t.log_end().unwrap(), 1, "the log does not move");
+    assert_eq!(t.held_note(b"one", &[1; 32]).unwrap(), 1);
+    assert_eq!(t.held_note(b"one", &[1; 32]).unwrap(), 1, "an unchanged fingerprint moves nothing");
+    assert_eq!(t.held_note(b"one", &[2; 32]).unwrap(), 2);
+    assert_eq!(t.log_end().unwrap(), 1, "the node log does not move");
+    t.held_forget(b"one").unwrap();
     t.commit().unwrap();
     drop(s);
     let mut s = reopen(&d);
     let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.changed_note(&tid(2), &[1; 32]).unwrap(), Some(3), "a position is never given twice");
-    assert_eq!(t.changed_at(&tid(1)).unwrap(), Some(2));
+    assert!(t.held_keys().unwrap().is_empty());
+    assert_eq!(t.held_note(b"two", &[1; 32]).unwrap(), 3, "a position is never given twice");
 }
 
 fn filled(n: u32) -> (MemDevice, Vec<u8>) {

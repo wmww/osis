@@ -1,16 +1,15 @@
-//! Durable per-peer records (spec/sync-opens.md §3): one per peer node a node has shared
-//! something with or that proved a thing to it, found by what the peer proves and the pair key
-//! both hold, never by a node key.
+//! Durable per-peer records (spec/sync-opens.md §5): one per node thing a peer proved, found by it and
+//! the pair key both hold, never by a transport key.
 //!
 //! The rule: a record says only what need not be sent again, so losing one is a first contact.
-//! The record itself is its pair key, the claims it names and its place in the LRU order; all
+//! The record itself is its pair key, the peer's node thing and its place in the LRU order; all
 //! else is rows the modules of osis-sync keep in it (`record_put_row`), each module under its
 //! own tags and each row written by the transaction that makes it true. A record and every row
 //! of it go together (`records_evict`), and a unit leaving the node leaves every record
 //! (`records_forget_unit`), but for the rows a module removes itself.
 //!
 //! Rows, all catalog rows under `kind::RECORD`, keyed by a random ID so no row key holds r:
-//! `m` meta (total bytes, LRU sequence); `c id` the record; `a thing id` the index of the things its claims were signed as;
+//! `m` meta (total bytes, LRU sequence); `c id` the record; `a thing id` the index by the peer's node thing;
 //! `u seq id` least recently used first; `x id tag unit key` a module's row about a unit;
 //! `X unit tag key id` its index: what leaves with the unit, and which records hold a row
 //! (`records_with_row`); `w id tag key` a module's row about the record as a whole (no unit,
@@ -24,7 +23,7 @@ use osis_base::format::TID_LEN;
 use osis_blob::{UNIT_LEN, Unit};
 use std::collections::BTreeSet;
 
-/// Total bytes of durable records a node keeps (spec/sync-opens.md §3). Resource bound: past it
+/// Total bytes of durable records a node keeps (spec/sync-opens.md §5). Resource bound: past it
 /// the least recently used record not in use goes, which is that record's loss, a first contact.
 /// 0: every connection a first contact (correct, more bytes); infinity: disk, and memory for
 /// the records with a member (opens keeps those in memory between connections).
@@ -44,51 +43,14 @@ const WIDE: &[u8] = &[kind::RECORD, b'w'];
 /// A module row of a record: its unit, key and value.
 pub type RecordRow = (Unit, Vec<u8>, Vec<u8>);
 
-/// A claim a peer's proof made (spec/sync-opens.md §2): the thing its key signed as, that key,
-/// and the path it claims through other things.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Claim {
-    pub thing: Tid,
-    pub key: [u8; 32],
-    pub path: Vec<Tid>,
-}
-
-/// What a record names: the claims of the peer's last session's proofs (spec/sync-opens.md §3),
-/// judged again on what this node holds whenever it is read.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Named {
-    /// In proof order: the peer's node thing's first.
-    pub claims: Vec<Claim>,
-}
-
-impl Named {
-    /// The peer's node thing: the thing its first proof proved.
-    pub fn node(&self) -> Option<Tid> {
-        self.claims.first().map(|c| c.thing)
-    }
-
-    /// Every thing a proof was signed as, ascending.
-    pub fn things(&self) -> Vec<Tid> {
-        let mut v: Vec<Tid> = self.claims.iter().map(|c| c.thing).collect();
-        v.sort();
-        v.dedup();
-        v
-    }
-
-    /// Names no claim: a connection keeping no record.
-    pub fn is_empty(&self) -> bool {
-        self.claims.is_empty()
-    }
-}
-
 /// A record as held.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub id: RecordId,
     /// The pair key: 32 bytes only the two nodes know.
     pub r: [u8; 32],
-    /// The claims last named (`Transaction::record_create`).
-    pub named: Named,
+    /// The peer's node thing.
+    pub node: Tid,
     /// Its place in the LRU order: higher is more recent.
     pub used: u64,
     /// Bytes of its module rows.
@@ -125,13 +87,7 @@ impl Record {
     fn encode(&self) -> Vec<u8> {
         let mut w = W::new();
         w.raw(&self.r);
-        w.u32(self.named.claims.len() as u32);
-        for c in &self.named.claims {
-            w.raw(c.thing.as_bytes()).raw(&c.key).u32(c.path.len() as u32);
-            for t in &c.path {
-                w.raw(t.as_bytes());
-            }
-        }
+        w.raw(self.node.as_bytes());
         w.u64(self.used).u64(self.row_bytes);
         w.take()
     }
@@ -139,27 +95,16 @@ impl Record {
     fn decode(id: RecordId, b: &[u8]) -> Result<Record, Error> {
         let mut r = R::new(b);
         let key: [u8; 32] = r.array()?;
-        let n = r.u32()? as usize;
-        let mut claims = Vec::with_capacity(n.min(b.len() / TID_LEN));
-        for _ in 0..n {
-            let thing = Tid::from_bytes(r.array()?);
-            let key = r.array()?;
-            let k = r.u32()? as usize;
-            let mut path = Vec::with_capacity(k.min(b.len() / TID_LEN));
-            for _ in 0..k {
-                path.push(Tid::from_bytes(r.array()?));
-            }
-            claims.push(Claim { thing, key, path });
-        }
+        let node = Tid::from_bytes(r.array()?);
         let (used, row_bytes) = (r.u64()?, r.u64()?);
         r.end()?;
-        Ok(Record { id, r: key, named: Named { claims }, used, row_bytes })
+        Ok(Record { id, r: key, node, used, row_bytes })
     }
 
     /// The bytes this record's rows take: what `RECORD_BUDGET` counts.
     fn cost(&self) -> u64 {
         let core = self.encode().len() + CORE.len() + 16;
-        let things = self.named.things().len() * (THING.len() + TID_LEN + 16);
+        let things = THING.len() + TID_LEN + 16;
         let used = USED.len() + 8 + 16;
         (core + things + used) as u64 + self.row_bytes
     }
@@ -207,16 +152,13 @@ impl Transaction<'_> {
         self.cat_get(&core_key(id))?.map(|b| Record::decode(*id, &b)).transpose()
     }
 
-    /// A new record with pair key `r` naming `named`, the most recently used. `named` must be
-    /// what the session's proofs count for, so a record cannot let anything else resume.
-    pub fn record_create(&mut self, r: [u8; 32], named: &Named) -> Result<RecordId, Error> {
+    /// A new record with pair key `r` of the peer that proved node thing `node`, the most recently used.
+    pub fn record_create(&mut self, r: [u8; 32], node: &Tid) -> Result<RecordId, Error> {
         let mut id = [0u8; 16];
         self.rng().fill_bytes(&mut id);
         let used = self.record_next_used()?;
-        let rec = Record { id, r, named: named.clone(), used, row_bytes: 0 };
-        for a in &named.things() {
-            self.cat_put_to(&thing_key(a, &id), Vec::new(), Shred::No, false)?;
-        }
+        let rec = Record { id, r, node: *node, used, row_bytes: 0 };
+        self.cat_put_to(&thing_key(node, &id), Vec::new(), Shred::No, false)?;
         self.cat_put_to(&used_key(used, &id), Vec::new(), Shred::No, false)?;
         self.record_store(&rec, 0)?;
         Ok(id)
@@ -233,38 +175,27 @@ impl Transaction<'_> {
         Ok(out)
     }
 
-    /// Records with a claim signed as any of `things`, most recently used first. O(records naming them).
-    pub fn records_of_things(&mut self, things: &[Tid]) -> Result<Vec<Record>, Error> {
-        let mut ids = BTreeSet::new();
-        for a in things {
-            self.cat_each(&[THING, a.as_bytes()].concat(), |_, k, _| {
-                ids.insert(tail(&k)?);
-                Ok(())
-            })?;
-        }
+    /// The records of node thing `node`, most recently used first. O(those).
+    pub fn records_of(&mut self, node: &Tid) -> Result<Vec<Record>, Error> {
+        let mut ids = Vec::new();
+        self.cat_each(&[THING, node.as_bytes()].concat(), |_, k, _| {
+            ids.push(tail(&k)?);
+            Ok(())
+        })?;
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            if let Some(rec) = self.record(&id)? {
-                out.push(rec);
-            }
+            out.extend(self.record(&id)?);
         }
         out.sort_by_key(|r| std::cmp::Reverse(r.used));
         Ok(out)
     }
 
-    /// `id` was taken by a connection: it becomes most recently used, naming `named` from now on.
-    pub fn record_used(&mut self, id: &RecordId, named: &Named) -> Result<(), Error> {
+    /// `id` was taken by a connection: it becomes the most recently used.
+    pub fn record_used(&mut self, id: &RecordId) -> Result<(), Error> {
         let Some(mut rec) = self.record(id)? else { return Err(Error::Corrupt("peer record")) };
         let before = rec.cost();
-        for a in &rec.named.things() {
-            self.cat_remove(&thing_key(a, id), Shred::No)?;
-        }
-        for a in &named.things() {
-            self.cat_put_to(&thing_key(a, id), Vec::new(), Shred::No, false)?;
-        }
         self.cat_remove(&used_key(rec.used, id), Shred::No)?;
         rec.used = self.record_next_used()?;
-        rec.named = named.clone();
         self.cat_put_to(&used_key(rec.used, id), Vec::new(), Shred::No, false)?;
         self.record_store(&rec, before)
     }
@@ -422,9 +353,7 @@ impl Transaction<'_> {
             t.cat_remove(&k, Shred::Yes).map(drop)
         })?;
         self.cat_each(&[WIDE, &id].concat(), |t, k, _| t.cat_remove(&k, Shred::Yes).map(drop))?;
-        for a in &rec.named.things() {
-            self.cat_remove(&thing_key(a, &id), Shred::No)?;
-        }
+        self.cat_remove(&thing_key(&rec.node, &id), Shred::No)?;
         self.cat_remove(&used_key(rec.used, &id), Shred::No)?;
         self.cat_remove(&core_key(&id), Shred::Yes)?;
         let (total, seq) = self.record_meta()?;

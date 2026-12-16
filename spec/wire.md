@@ -219,14 +219,14 @@ Prove     [32, id, [proof*], [CommitBlobPlaintext*], [creation*]]  -> Proved | E
 Proved    [33, id, [proof*], [CommitBlobPlaintext*], [creation*]]
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
 Resumed   [35, id, nonce, Opt(tag), Opt(at)]
-Actors    [36, 0, [name+]]
+Actors    [36, 0, [name*]]
 Challenge [37, id, name, [[[key_id, sealed]+]+]]   -> Answer [39, id, Opt([set, mac])]
 NoRecord  [40, id]                             -> Ok
 Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]
                                                -> PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]
 Stream    [43, 0, [[unit, event]*], Opt(cursor), report, seq]
 Applied   [44, 0, cursor, stored, Opt(anchor)]
-Units     [52, 0, kind, n, round, [[unit, class]*], more, Opt(at)]
+Units     [52, 0, kind, n, round, [named*], more, Opt(at)]
 Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*]]
 Show      [54, 0, address, [CommitBlobPlaintext+], [creation*]]
 Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
@@ -234,6 +234,7 @@ Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, 
 proof  := [key, sig, Opt(creation), [tid*]]
 join   := [unit, Opt(cursor)]
 at     := [incarnation, count]
+named  := [unit, class] | [unit, 3, [address+]]
 outcome := [0, value] | [1, code, detail*]
 payload := [0, value] | [1] | [2, value]
 event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [4, blob_id, code] | [6]
@@ -243,7 +244,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9.
 Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
 
 - **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves key actor `key` (its `actor_keys`), which made `sig`, and claims the thing whose creation record `creation` is (§3; the thing is its tid), on which `key` is the record's or holds a grant, and the path from it; with none, nothing more and an empty path. `sig` by `key` under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key. `[tid*]` lists the things it claims to act through, in order, under a `Path`'s rules for listed things (§4 field 2: at most `MAX_PATH_THINGS`, none twice, none the proven thing; else the proof is malformed). The copies are certificate copies (spec/sync-judgement.md §2) of grant writes on the proofs' key hops and claimed paths, with their evidence, the prover's choice; the creations their records, ascending by tid, distinct. A message carries at most `MAX_PROOFS` proofs and `MAX_PROOF_COPIES` copies; past either it is refused whole. Proved carries the listener's proofs, possibly none, under the same rules.
-- **Actors** (spec/sync-opens.md §2): actor names, at most 4096 a message, each `kdf("actor name", M's tid, challenge)`, `challenge` the receiver's Hello challenge. Sent after the proofs, and again for each thing actor the sender comes to read.
+- **Actors** (spec/sync-opens.md §2): actor names, at most 4096 a message, each `kdf("actor name", M's tid, challenge)`, `challenge` the receiver's Hello challenge. Sent once after the proofs, with no name where the sender reads no actor, and again for each actor of which the sender comes to open another set of current keys.
 - **Challenge**: `name` one the receiver sent; per set, the sender's current keys of M in one reading, ascending by ID, each with a fresh random 32-byte secret sealed (§7) to the key's `kem` under AD = canonical `["osis v1 challenge", by_listener, M's tid, key_id, dialer challenge, listener challenge, listener's transport key]`, `by_listener` the sender's side (0 the dialer, 1 the listener). **Answer**: the index of a set the answerer opens whole and `mac` = `kdf("key proof", its secrets in order, the AD's items but key_id as a canonical array)`; none: out of date. An AEAD payload that is no 32 bytes opens nothing.
 - **NoRecord** (spec/sync-opens.md §5): id `2^31`.
 - **Shared-set request ids**: `id`s of Challenge, NoRecord, Pull, Fetch (every Fetch fetches stream bodies) and Want are chosen by each side with its top bit set, and every other request's with it clear. An Error, FetchReply or Wanted with such an id answers that request.
@@ -251,9 +252,9 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Fetch** (spec/sync-streams.md §4 Bodies), with a top-bit id: blob IDs grouped by unit, a blob ID at most once in a Fetch (the reply's items name blob IDs alone), at most `MAX_FETCH_IDS` in all its groups. FetchReply: its items in request order (spec/sync-streams.md §1 Reply bound), each the entry or none (an ID not held, or of a unit not shared there).
 - **Want** (spec/sync-streams.md §4 Want), with a top-bit id: bodies (spec/sync-judgement.md §1), each its commit's ID and its expiry, grouped by unit, at most `MAX_FETCH_IDS` in all, a body at most once per unit. **Wanted**: one item per body asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's group's unit, or none; the blob ID is the blob's (§5).
 - **Units** (spec/sync-opens.md §4): at most 4096 units a page.
-  - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class).
+  - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind.
-  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only, the name then followed by the addresses of the things it is named for, spec/sync-judgement.md §2 Logs), 255 gone (in a name page only).
+  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only, with the addresses, ascending, of the things it is named for, spec/sync-judgement.md §2 Logs), 255 gone (in a name page only).
   - `more`: in a list, true on every page but the last; false otherwise.
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
 - **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it with their evidence and records: an Ended's one commit first, a Show's in an order where each follows its basis.

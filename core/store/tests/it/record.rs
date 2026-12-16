@@ -4,42 +4,27 @@
 use crate::common::*;
 use osis_base::Tid;
 use osis_crypto::SeededRng;
-use osis_store::{Claim, Named, RecordId, Store};
+use osis_store::{RecordId, Store};
 use std::collections::BTreeSet;
 
 fn l(n: u8) -> osis_blob::Unit {
     osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
 }
 
-/// A record naming a claim signed as each of `things`, with no path.
-fn named(things: &[osis_base::Tid]) -> Named {
-    Named { claims: things.iter().map(|t| Claim { thing: *t, key: [0; 32], path: Vec::new() }).collect() }
-}
-
-// a record keeps what it names as named (spec/sync-opens.md §3), and is found by each thing its
-// claims were signed as
+// a record is found by its peer's node thing alone (spec/sync-opens.md §5)
 #[test]
-fn a_record_keeps_what_it_names() {
+fn a_record_is_found_by_its_peers_node_thing() {
     let (_d, mut rng, mut s) = fresh(cfg());
-    let mut n = named(&[tid(2), tid(3)]);
-    n.claims[0].path = vec![tid(4)];
+    let id = create(&mut s, &mut rng, 1, 2);
     let mut t = s.transaction(&mut rng).unwrap();
-    let id = t.record_create([1; 32], &n).unwrap();
-    t.commit().unwrap();
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.record(&id).unwrap().unwrap().named, n);
-    for a in [2, 3] {
-        assert_eq!(t.records_of_things(&[tid(a)]).unwrap().len(), 1, "found by thing {a}");
-    }
-    let m = named(&[tid(1)]);
-    t.record_used(&id, &m).unwrap();
-    assert_eq!(t.record(&id).unwrap().unwrap().named, m, "named anew");
-    assert!(t.records_of_things(&[tid(2)]).unwrap().is_empty(), "no longer found by the old node");
+    assert_eq!(t.record(&id).unwrap().map(|r| r.node), Some(tid(2)));
+    assert_eq!(t.records_of(&tid(2)).unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), [id]);
+    assert!(t.records_of(&tid(3)).unwrap().is_empty());
 }
 
 fn create(s: &mut Store, rng: &mut SeededRng, r: u8, thing: u8) -> RecordId {
     let mut t = s.transaction(rng).unwrap();
-    let id = t.record_create([r; 32], &named(&[tid(thing)])).unwrap();
+    let id = t.record_create([r; 32], &tid(thing)).unwrap();
     t.commit().unwrap();
     id
 }
@@ -85,8 +70,8 @@ fn eviction_drops_the_least_recently_used_not_in_use_whole() {
     t.record_put_row(&a, b'm', &l(1), b"", vec![1; 10]).unwrap();
     t.record_put_wide_row(&a, b'F', &1u64.to_be_bytes(), vec![0; 1000]).unwrap();
     // b most recent, a next, c least
-    t.record_used(&a, &named(&[tid(1)])).unwrap();
-    t.record_used(&b, &named(&[tid(2)])).unwrap();
+    t.record_used(&a).unwrap();
+    t.record_used(&b).unwrap();
     t.commit().unwrap();
     let in_use: BTreeSet<RecordId> = [c].into();
     // a budget the first eviction meets exactly evicts nothing more
@@ -104,7 +89,7 @@ fn eviction_drops_the_least_recently_used_not_in_use_whole() {
     assert!(t.record(&a).unwrap().is_none(), "the least recently used not in use goes");
     assert!(t.record(&c).unwrap().is_some(), "a record in use stays");
     assert!(t.record(&b).unwrap().is_some());
-    assert!(t.records_of_things(&[tid(1)]).unwrap().is_empty(), "with its thing rows");
+    assert!(t.records_of(&tid(1)).unwrap().is_empty(), "with its thing rows");
     assert!(t.record_tag_rows(&a, b'm').unwrap().is_empty() && t.record_wide_rows(&a, b'F').unwrap().is_empty(), "and its rows");
     assert!(t.records_with_row(&l(1), b'm', b"", 10).unwrap().is_empty(), "and their index");
     assert!(t.records_total().unwrap() < total - 1000);
@@ -123,11 +108,11 @@ fn a_copied_or_restored_store_keeps_its_records_as_of_the_copy() {
     let copy = d.copy();
     let mut t = s.transaction(&mut rng).unwrap();
     t.record_put_wide_row(&a, b'c', b"", b"later".to_vec()).unwrap();
-    let b = t.record_create([2; 32], &named(&[tid(1)])).unwrap();
+    let b = t.record_create([2; 32], &tid(1)).unwrap();
     t.commit().unwrap();
     let mut c = reopen(&copy);
     let mut t = c.transaction(&mut rng).unwrap();
-    let held = t.records_of_things(&[tid(1)]).unwrap();
+    let held = t.records_of(&tid(1)).unwrap();
     assert_eq!(held.len(), 1, "the record made after the copy is not in it");
     assert_eq!(held[0].r, [1; 32], "the pair key is the copy's own, as it was");
     assert_eq!(t.record_get_wide_row(&a, b'c', b"").unwrap(), None, "and its rows as of the copy");
@@ -167,10 +152,10 @@ fn a_lookup_reads_only_the_records_of_the_proven_things() {
         for i in 0..n {
             let mut a = [0u8; 15];
             a[..4].copy_from_slice(&i.to_be_bytes());
-            t.record_create([1; 32], &named(&[osis_base::Tid::from_bytes(a)])).unwrap();
+            t.record_create([1; 32], &osis_base::Tid::from_bytes(a)).unwrap();
         }
-        t.record_create([2; 32], &named(&[tid(0xfe)])).unwrap();
-        assert_eq!(t.records_of_things(&[tid(0xfe)]).unwrap().len(), 1, "at n = {n}");
+        t.record_create([2; 32], &tid(0xfe)).unwrap();
+        assert_eq!(t.records_of(&tid(0xfe)).unwrap().len(), 1, "at n = {n}");
     }
 }
 

@@ -174,6 +174,55 @@ pub enum SourceClass {
     Store,
     /// It wants S's thing, whose roster it does not hold (2; a thing unit's name only).
     Wanted,
+    /// It holds S, an actor's log, or follows it (3; a log unit's name only).
+    Follower,
+}
+
+/// A unit as a statement names it (spec/wire.md §11.2 Units).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub unit: UnitName,
+    /// The sender's class; none: it names the unit no longer (255).
+    pub class: Option<SourceClass>,
+    /// Of a log, the addresses of the things it is named for, ascending, distinct: one at least.
+    pub fors: Vec<[u8; 32]>,
+}
+
+impl Named {
+    pub fn new(unit: UnitName, class: Option<SourceClass>) -> Named {
+        Named { unit, class, fors: Vec::new() }
+    }
+
+    fn value(&self) -> Value {
+        let mut v = vec![Value::bytes(&self.unit.0), self.class.map_or(Value::uint(255), SourceClass::value)];
+        if self.class == Some(SourceClass::Follower) {
+            v.push(Value::List(self.fors.iter().map(|a| Value::bytes(a)).collect()));
+        }
+        Value::List(v)
+    }
+
+    fn of(g: &mut Fields) -> Result<Named, Error> {
+        let unit = unit(g)?;
+        let class = match g.uint()? {
+            255 => None,
+            c => Some(SourceClass::of(c)?),
+        };
+        let fors: Vec<[u8; 32]> = match class {
+            Some(SourceClass::Follower) => g.list(1, usize::MAX, "log for")?.into_iter().map(|v| dec::fixed(v, "log for")).collect::<Result<_, _>>()?,
+            _ => Vec::new(),
+        };
+        let fits = match class {
+            None => true,
+            Some(SourceClass::Reader) => unit.0[0] != 2,
+            Some(SourceClass::Store) => unit.0[0] == 1,
+            Some(SourceClass::Wanted) => unit.0[0] == 0,
+            Some(SourceClass::Follower) => unit.0[0] == 2,
+        };
+        if !fits || !fors.is_sorted_by(|a, b| a < b) {
+            return Err(Error::Malformed("units"));
+        }
+        Ok(Named { unit, class, fors })
+    }
 }
 
 impl SourceClass {
@@ -182,6 +231,7 @@ impl SourceClass {
             SourceClass::Reader => 0,
             SourceClass::Store => 1,
             SourceClass::Wanted => 2,
+            SourceClass::Follower => 3,
         })
     }
 
@@ -190,6 +240,7 @@ impl SourceClass {
             0 => Ok(SourceClass::Reader),
             1 => Ok(SourceClass::Store),
             2 => Ok(SourceClass::Wanted),
+            3 => Ok(SourceClass::Follower),
             _ => Err(Error::Malformed("class")),
         }
     }
@@ -266,7 +317,7 @@ pub enum Msg {
     /// What the sender names to the peer (spec/sync-opens.md §4 Statements, Finding); a unit's
     /// class none: gone (255). `n` only in a size, `round` only in a size or a list; `at`, the
     /// sender's record position, never in a size.
-    Units { kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt> },
+    Units { kind: UnitsKind, n: u64, round: u64, units: Vec<Named>, more: bool, at: Option<RecordAt> },
     /// The write that ended the receiver's role on the thing at `address`, with its evidence
     /// (spec/sync-opens.md §6 Telling).
     Ended { address: [u8; 32], shown: Certificates },
@@ -476,7 +527,7 @@ impl Msg {
                     UnitsKind::Name => 2,
                     UnitsKind::Answer => 3,
                 };
-                let us = units.iter().map(|(x, c)| Value::List(vec![u(x), c.map_or(Value::uint(255), SourceClass::value)])).collect();
+                let us = units.iter().map(Named::value).collect();
                 vec![k, id, Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
             }
             M::Ended { address, shown } | M::Show { address, shown } => {
@@ -624,7 +675,7 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
 
 /// `Units [52, 0, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
 /// Units): `n` only in a size, which has no units; `round` (from 1) only in a size or a
-/// list; class 255 (gone) only in a name, 2 (wanted) only of a thing unit; `more` only in a list; `at` never in a size.
+/// list; class 255 (gone) only in a name; `more` only in a list; `at` never in a size.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let kind = match f.uint()? {
         0 => UnitsKind::Size,
@@ -635,28 +686,16 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     };
     let n = f.uint()?;
     let round = f.uint()?;
-    let units = f.tuples(0, MAX_UNITS, "units", |g| {
-        let name = unit(g)?;
-        let class = match g.uint()? {
-            255 => None,
-            c => Some(SourceClass::of(c)?),
-        };
-        Ok((name, class))
-    })?;
+    let units = f.tuples(0, MAX_UNITS, "units", Named::of)?;
     let more = f.bool()?;
     let at = f.opt()?.map(RecordAt::of).transpose()?;
     let ok = (at.is_none() || kind != UnitsKind::Size) && match kind {
         UnitsKind::Size => round > 0 && units.is_empty() && !more,
-        UnitsKind::List => n == 0 && round > 0 && units.iter().all(|(_, c)| c.is_some()),
+        UnitsKind::List => n == 0 && round > 0 && units.iter().all(|n| n.class.is_some()),
         UnitsKind::Name => n == 0 && round == 0 && !more,
-        UnitsKind::Answer => n == 0 && round == 0 && !more && units.iter().all(|(_, c)| c.is_some()),
+        UnitsKind::Answer => n == 0 && round == 0 && !more && units.iter().all(|n| n.class.is_some()),
     };
-    let fits = |(u, c): &(UnitName, Option<SourceClass>)| match c {
-        Some(SourceClass::Store) => u.0[0] == 1,
-        Some(SourceClass::Wanted) => u.0[0] == 0,
-        _ => true,
-    };
-    if !ok || !units.iter().all(fits) {
+    if !ok {
         return Err(Error::Malformed("units"));
     }
     Ok(Msg::Units { kind, n, round, units, more, at })
@@ -721,10 +760,10 @@ fn sub_id(f: &mut Fields) -> Result<Id, Error> {
     }
 }
 
-/// A unit's name (spec/wire.md §8 Unit): a kind byte, 0 or 1, then an address.
+/// A unit's name (spec/wire.md §8 Unit): a kind byte, 0 to 2, then an address.
 fn unit(f: &mut Fields) -> Result<UnitName, Error> {
     let n: [u8; osis_blob::UNIT_NAME_LEN] = f.fixed()?;
-    if n[0] > 1 {
+    if n[0] > 2 {
         return Err(Error::Malformed("unit kind"));
     }
     Ok(UnitName(n))
