@@ -22,7 +22,7 @@ It is worth landing only as a clear improvement: less code, fewer rules, and mai
    - may-grant that cannot be passed on, beside today's that can (once vision has it);
    - rings of revocations as forks (issues/walk-open-readings.md, 4; issues/roles-model-defeat-dropped.md).
 4. **Purge and history to vision** (issues/purge-history-expiry.md): purge itself, history by parts, `changed` out of the API. History's window and expiry per delta are built.
-5. **Two open questions of design that block promises**: which writes a revocation may cancel, so that nothing a user sees depends on compaction (notes/studies/removal-reach.md); and a snapshot that alters another's words (issues/false-copies-loop-covers.md), which waits on the first.
+5. **A snapshot keeps to the rule for a revoked writer's writes** (issues/snapshot-keeps-late-removed-write.md): it vouches only for what its author had received before the revocation's claimed time, as an addendum does; modelled first. With it, a snapshot that alters another's words (issues/false-copies-loop-covers.md).
 6. **Guards and structure that wait**: one driver for a transaction's end, acts counted beside ballast (issues/structural-guards.md); the engine's remaining tangles (issues/core-structure.md).
 
 ## Then, toward an alpha candidate
@@ -50,19 +50,18 @@ The bar: dogfood runs on current main and is used; every promise is tested; ever
 
 ## Waiting on Tess
 Most important first; each issue gives the choice and its cost. None blocks the keys branch.
-1. **Which writes a revocation may cancel** (notes/studies/removal-reach.md): of the coherent answers only one is left, that a write another writer took in stands for good. Its price: two revoked parties can go on vouching for each other.
-2. **May-grant that cannot be passed on**, beside the one that can: vision's words for it.
-3. **A link's target**: fixed when the link is made today. Should it be changeable?
-4. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone (a list kept for good), changing keys (a box per holder). Allowed, or a goal to build to?
-5. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess): may a node refuse a busy writer past its fair share, though it then no longer has everything?
-6. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back? vision/perf.md (Zero growth) promises none and leaves the deeper cases open.
-7. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): vision ends it once a party is removed on every side, but the removed party can then reopen it. Fine, or only when a party leaves by itself?
-8. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
-9. **What ephemeral means** (issues/connection-lived-data.md, issues/ephemeral-signals.md). Parked by Tess.
-10. **Writes an old build cannot read** (issues/parked-kept-for-good.md): pass them on only while their writer shows them, or longer?
-11. **Fork state as data** on the node thing, in place of a call of its own (issues/fork-state-on-the-node-thing.md)?
-12. **Reading while sync works** shows the state before the round (issues/ui-thread-waits-on-node.md). Fine?
-13. **Vision edits**: issues/vision-inconsistencies.md.
+1. **May-grant that cannot be passed on**, beside the one that can: vision's words for it.
+2. **A link's target**: fixed when the link is made today. Should it be changeable?
+3. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone (a list kept for good), changing keys (a box per holder). Allowed, or a goal to build to?
+4. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess): may a node refuse a busy writer past its fair share, though it then no longer has everything?
+5. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back? vision/perf.md (Zero growth) promises none and leaves the deeper cases open.
+6. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): vision ends it once a party is removed on every side, but the removed party can then reopen it. Fine, or only when a party leaves by itself?
+7. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
+8. **What ephemeral means** (issues/connection-lived-data.md, issues/ephemeral-signals.md). Parked by Tess.
+9. **Writes an old build cannot read** (issues/parked-kept-for-good.md): pass them on only while their writer shows them, or longer?
+10. **Fork state as data** on the node thing, in place of a call of its own (issues/fork-state-on-the-node-thing.md)?
+11. **Reading while sync works** shows the state before the round (issues/ui-thread-waits-on-node.md). Fine?
+12. **Vision edits**: issues/vision-inconsistencies.md.
 
 Not before alpha: recovery (issues/recovery-design.md), three picked durations (issues/magic-number-review.md), waking phones (issues/push-wake-ups.md), schema templates (issues/schema-templates.md), the two privacy defaults (issues/privacy.md).
 

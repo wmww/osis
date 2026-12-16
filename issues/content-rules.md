@@ -84,19 +84,13 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
 
 ## What waits for the keys rethink
 - **May a write that a held valid snapshot carries be taken back?** This decides the first group of the map. Today it may: the rules then try to get the bodies back and still lose writes (issues/covered-drop-final.md). While a removal reaches back and validity is a function of what is held, I found nothing smaller. Content wants either "a snapshot's copy stands once written by a party then holding the role", or today's answer with the author's own bodies and the own cover kept as what lowers the loss. issues/snapshot-keeps-late-removed-write.md pulls the other way.
-- **What a user sees depends on compaction** (Tess). Compaction is neither controlled by nor shown to a user, so no result may depend on whether or when it ran. Three things cannot all hold:
-  1. a write others already took in can be cancelled later, leaving things as if it had never been made;
-  2. replaced data is dropped, so rewriting does not grow storage;
-  3. what a user sees does not depend on when 2 happened.
-
-  Why: B replaces A, A is dropped, B is cancelled. Reading as if B had never been made takes A. A cancelling can always still come, since a node may be offline for any time, so no moment is safe for dropping A. Vision asks for 2 (vision/perf.md, Zero growth) and for predictable behaviour (vision/perf.md). It does not mention 1.
-
-  Today all three are attempted, and 3 gives way (read, not run):
-  - A removed writer's late write is cancelled, unless a writer that had not heard of the removal compacted it first (issues/snapshot-keeps-late-removed-write.md).
-  - Removing a snapshot's author can cancel other people's writes in it, or not, by who still holds the old commits (issues/covered-drop-final.md).
-  - Purge has the same trouble today, and vision now settles it (issues/purge-history-expiry.md).
-
-  No rule is proposed here: which of the three gives way is a question about the model. Proposal 3 waits for it.
+- **A cancelled write and what it replaced.** A removed writer's write counts only where a party still holding the role received it before the removal's claimed time. Mallory's `m` replaces `a`; no history is kept; Carol takes `m` in late, and the removal cancels it.
+  - Every node must then read `a`. At Alice, who never took `m` in, `a` was never replaced: it is the current value, not history. Reading nothing instead would let a removed party blank values by writes that do not count.
+  - Carol's node may have dropped `a`. It fetches it from any node that did not take `m` in. The remover is one, if it ever held `a`.
+  - In accessible history there is no question: the bodies are held, and a snapshot is made again.
+  - **Snapshots break the rule today**: one made before its author heard of the removal vouches for all it carries, `m` among it (issues/snapshot-keeps-late-removed-write.md). It should vouch for what its author had received in time, as an addendum does.
+  - **What stays lost**: `a`, where every node that held it took `m` in before hearing of the removal. All then read nothing. Rare, but a removed party can bring it about by reaching the right nodes first (notes/studies/removal-reach.md). Keeping `a` until nothing can cancel `m` is ruled out: an admin that never returns would break zero growth.
+  - To check: `a` leaves the history window between the replacing and the removal's arrival.
 - **One dot form**: commit form alone deletes sessions, `Frontiers`, the overlap rule and its hole (issues/overlap-among-valid-commits.md). It costs about 80 bytes per commit leaving a write or tombstone in a snapshot, against 31 per session: too much for text unless the rethink puts most things on commit form anyway (guessed).
 - **Snapshots with an expiry** (crdt §8 Values) serve purge on replace over expiring bodies and a grant without history. If that grant goes, "no snapshot carries a write with an end" deletes them; an expiring body with other live writes then stays until its expiry (guessed).
 - The proposals do not depend on the rethink.

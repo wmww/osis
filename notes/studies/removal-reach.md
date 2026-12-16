@@ -1,6 +1,8 @@
 # How far back a removal reaches
 > Summary: Study, not a design: the ways to make what users see independent of compaction when a removal can take back writes, what each looks like to a user, what a small exhaustive model showed (a valid witness with fetching back breaks), and the questions left for Tess.
 
+The rule stays as it is: received before the removal's claimed time (issues/content-rules.md, A cancelled write and what it replaced). This study asked for more, that compaction never matter at all, and found what that would cost. Read it for its cases and models; First receipt is not taken, as a removed party could then write on by backdating.
+
 Evidence for issues/keys-permissions-rethink.md. Nothing here is built or chosen. Claims are marked **proved** (short argument, Detail A), **modelled** (enumerated at the sizes in Detail B), **read** (spec, notes, code) or **guessed**.
 
 ## The problem
