@@ -70,6 +70,26 @@ They compile and pass 194 module tests over fakes. `src/lib.rs` and `tests/it/ma
 22. **A key's author is judged by the roster's reading**, every `until` disregarded (spec/keys.md §4 Due): nothing that decides whether a key counts, is due or is boxed reads the clock.
 23. **A derived key is one only of a thing that was derived**: one whose first commit made its own key has none, or its first writer owes a history entry for keys never used.
 
+### The engine's tests: what main's checked, and where it stands
+From each deleted file of main's core/engine, the properties not about the old keys. **Back**: checked again, where said. **Owed**: read off main's test names, not yet checked here; an existing history may cover some of it.
+
+| main's file | back | owed |
+|---|---|---|
+| crash, corrupt, failed_reads, apply/tests_failed_writes, tests_faults, tests_steps | `faults`: all of it, over one list of operations | a fault at a step's own end, outside any unit's work |
+| shred, resnapshot, retention/tests_carried, tests_forged | `history::erased`, every `check` (a search of the store), the pair rows "paged", "paged set" | names kept of forgotten commits, misnamed purge authors, forged copies of embeddings and undeletes |
+| destruction, waits (held by what) | `history::needed`, the pairs "destroyed" | a destroyed thing keeping its record while a held one needs it |
+| scale, thing_cost, caches' counts | `counts` | absolute bytes of a thing and a small commit; a huge text's edits; memory held by ephemeral lists; first sync of a value's blobs |
+| step_time, memory, caches | - | one time inside a step; resident memory (by hand); damaged caches rebuilt at an open |
+| listing, notifications, edits | the listener in `check`, `history::signals`, `values::commits_are_read_a_page_at_a_time` | an own invalid write shown to its author, coalescing, `final` |
+| setting, expiry_model, covers | `history::kept`, `history::rules`, the pairs | a setting past its bounds; carried copies of an expiring write that link a thing |
+| write, encodings, tests_paged | `history::parts`, `counts` (pages loaded), `values` (texts and lists against plain ones, large members by value) | counters and forms, structs and maps in pages against a plain model, hostile page trees, a fill arriving a page at a time |
+| refs | the listener's backlinks, `values::what_counts_as_a_reference` | hidden writes, history that holds its targets, a large value's chunks come late |
+| receive, waits, parts, carriers, outside, order | `check`'s ways (late, split, reversed, emptied copies first) | a bad signature refused, parked forms after an upgrade, carriers, timers set for waits |
+| closure, own_things, accounts | `history::needed`, `keys`, `counts` | ephemeral and historical strongs as holds, retained copies, pulled anew |
+| sessions | `faults::two_live_copies_of_one_store_converge` | frontiers across sessions |
+| finalize | `keys::finalize` | a removal shaped as a finalize, of a grant not ended |
+| validity, forks, flows, role_paths, evidence, apply/tests_validity, tests_addenda | `history::removals`, `history::hostile`, `keys` (forks); osis-perm's `paths::` for verdicts | not gone through test by test: paths stated, frontiers, addenda once and by whom, the last admin, links, sides chosen late |
+
 ### Doubts
 - Every rotation of an actor M makes each connection of its members stop until they answer for the new keys. A member that has not the rotation yet answers out of date, so all it has through M is taken back and named again a moment later, one statement per thing.
 - A refusal cannot be told from a thing not taken up, so a peer granted a role on many things it never took is shown the grants of each, once.

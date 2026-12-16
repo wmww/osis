@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use Role::*;
 
+mod finalize;
 mod peers;
 
 struct World {

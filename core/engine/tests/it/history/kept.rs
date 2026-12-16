@@ -55,7 +55,7 @@ fn a_gap_between_two_settings() {
     check(&h, |n| assert!(n.lists("five") && ["one", "two", "three"].iter().all(|v| !n.lists(v))));
 }
 
-// spec/validity.md §2.2, §10: a writer's setting is none, and two admins' at one time are ordered alike.
+// spec/validity.md §2.2, spec/history.md §10: a writer's setting is none, and two admins' at one time are ordered alike.
 #[test]
 fn whose_setting_counts() {
     assert_eq!(play_allowing(&[B.keeps(DAY)]).refused.len(), 1);
