@@ -5,11 +5,12 @@
 Branch `ballast-simple-keys`: one read key a thing, actors, rosters served by what they say (vision/crypto.md, vision/abstract-model.md Permissions; spec/keys.md). Where it stands: issues/simple-keys-build.md §0. Nothing else is built beside it.
 
 It lands when all of this holds:
-1. **Ordinary use works by hand**: two running apps create, share, remove and join again by a link; the dogfood script passes whole, its relay included.
+1. **Ordinary use works by hand**: two running apps create, share, remove and join again by a link; the dogfood script passes whole on the final code.
 2. **Every promise** in notes/promises.md is tested and passes, or is disabled on a named issue.
 3. **The security review says yes** to "would you let this sync your own data?": all of osis-sync read as an attacker would (done; what it left open is in the issues tagged `security`), and the guards run where the worlds run: the ear, the AEAD ledger, loops that end, reopening (issues/structural-guards.md).
-4. **The rules are read once more to be cut**: what later fixes made needless in spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2.
-5. **The engine's tests catch at least what main's do** for the same planted faults (they did when last measured), and the gate passes.
+4. **Who sees whom is as Tess designed it** (issues/simple-keys-design.md §5): someone with a role on a thing through an actor shows to the thing's readers and stores only once it acts there, and at its removal by a bare ID unless it had acted before. The log unit shows every writer and admin today.
+5. **The rules are read once more to be cut**: what later fixes made needless in spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2.
+6. **The engine's tests catch at least what main's do** for the same planted faults (they did when last measured), and the gate passes.
 
 It is worth landing only as a clear improvement: less code, fewer rules, and main's faults that it fixes: one nonce used for several history entries, and deleted content left in the store file (both filed on main as critical).
 
@@ -20,7 +21,7 @@ It is worth landing only as a clear improvement: less code, fewer rules, and mai
    - two admins revoking one actor apart is no fork (issues/two-removals-of-one-actor-fork.md): a user meets this with nobody hostile;
    - the public as a normal actor (issues/public-as-normal-actor.md);
    - may-grant that cannot be passed on, beside today's that can (once vision has it);
-   - rings of revocations as forks (issues/walk-open-readings.md, 4; issues/roles-model-defeat-dropped.md).
+   - rings of revocations as forks (issues/walk-open-readings.md, 4).
 4. **Purge and history to vision** (issues/purge-history-expiry.md): purge itself, history by parts, `changed` out of the API. History's window and expiry per delta are built.
 5. **A snapshot keeps to the rule for a revoked writer's writes** (issues/snapshot-keeps-late-removed-write.md): it vouches only for what its author had received before the revocation's claimed time, as an addendum does; modelled first. With it, a snapshot that alters another's words (issues/false-copies-loop-covers.md).
 6. **Guards and structure that wait**: one driver for a transaction's end, acts counted beside ballast (issues/structural-guards.md); the engine's remaining tangles (issues/core-structure.md).
@@ -33,11 +34,6 @@ The bar: dogfood runs on current main and is used; every promise is tested; ever
 4. **Two nodes that cannot dial each other** (issues/p2p-own.md).
 5. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md).
 6. **Open faults that stand by themselves**: issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md, issues/close-leaves-adminless.md, issues/leaving-node-trusts-one-reader.md, issues/daemon-pair-join-unanswered.md, issues/diverged-while-held.md, issues/sync-unbuilt.md.
-
-## What the last stretch taught
-- Wrong rules, not slips, were about half of past faults (notes/studies/bug-causes.md). A rule is modelled with a liar in the model, and read by someone who did not write it, before it is code.
-- What finds faults: reading as an attacker, histories that play features together, and the ear. A test written from a rule passes where the rule is wrong (notes/test-design.md).
-- A fault met twice is removed by its type or its checker, not fixed a third time.
 
 ## How to use and maintain
 - **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model, so a target one invites shortcuts.

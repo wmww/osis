@@ -9,34 +9,37 @@ Names: pick an unused name and pronouns, add them here and say them in chat. In 
 The job is to make spec and code say osis's abstract model (notes/principles.md), not to make tests pass or a demo work. When the model does not say, that is the finding, and it goes to Tess.
 - **Look for the one cause** (Tess): when quirks and issues pile up around one area, ask whether the way it is specified is the cause. Solve the underlying problem with a better design that costs nothing, or bring it to Tess, rather than patching each case. A design that keeps needing patches goes back to study and modelling.
 - **Plans are re-read, not followed** (Tess): rework the plan as information comes in. If work starts spinning in a way that points to a bigger problem, pause that work, or the session, and wait for Tess.
-- **Study before proposing.** A recommendation from reading alone is often wrong. Agents each told to try to break an idea, marking findings as modelled, read or guessed, settle a design question fast. Ask which promise a user relies on, not whether a rule is needed for the property as written: that always answers yes.
+- **Study before proposing, your own ideas most of all.** A recommendation from reading alone is often wrong. Agents each told to try to break an idea, marking findings as modelled, read or guessed, settle a design question fast; approve a rule only "if it survives that". Ask which promise a user relies on, not whether a rule is needed for the property as written: that always answers yes. Check that the study asks for no more than Tess did: one absolute added to the question rejects a rule that is fine.
+- **A design is read by a stranger before it is built, and the code after.** Someone who had no part, told to attack it, finds what models, tests and authors miss, and a wrong rule found on paper costs a sentence. When a run of fixes is in, have the whole read once more for what they made needless: each is right alone, and nobody sees the sum.
 - **Ask whether it should run before making it faster** (Tess): what is a costly stage, test or mechanism for, and does that still apply?
 - **One worker owns a line of work** (Tess), end to end, continued by message rather than a fresh agent per piece. It lands as it goes, and one reviewer reads the whole at its end. Split only where pieces are truly independent.
 
 ## Keep it simple
-- **Work lands on main in the session that did it.** No branch outlives its session, none is stacked or kept until green.
-- **Main may be broken** while a big change is in.
-- **Delete and disable freely.** Old code goes first. A test the change breaks is deleted if it tests what is going, else ignored with a label naming the piece that brings it back. Nothing of an intermediate state is fixed, reviewed or gated unless it blocks the next piece.
+- **Work lands on main in the session that did it.** No branch outlives its session, none is stacked or kept until green. **Main may be broken** while a big change is in.
+- **A replacement that may fail as a whole** is the exception: one shared branch, nothing unrelated beside it, no gate until the end, renames after it has landed. Write down at the start what must hold for it to land, and hold to it when it is nearly done. Workers own areas, not files in common, and push with `tools/share`.
+- **Delete and disable freely.** Old code goes first. A test of what is going goes with it. One that checks something else and merely no longer compiles is ignored with a label naming the piece that brings it back, or accounted for by name: green over deleted tests says nothing. Nothing of an intermediate state is fixed, reviewed or gated unless it blocks the next piece.
 - **Build the end state directly**: no adapters, second copies or staged plans. One that cannot be built directly is a design question for Tess.
 - **When process costs more than the change, cut it**, and say so in the report.
 
 ## Job mix
-Four agents at once, kept full, about half on each kind below. A review counts as the kind of work it reviews. With a major problem and no clear path, let active jobs finish and wait for Tess.
+Four agents at once, kept full, about half on each kind below. One resumed by message counts. A review counts as the kind of work it reviews. With a major problem and no clear path, let active jobs finish and wait for Tess.
 - **Forward progress**: the top of notes/priorities.md, and fixes. A bug is worth fixing when it threatens the design, slows or masks tests, or a cleanup removes it. A property failing on main is a job beside the primary work, begun with a hand-written minimal reproducer.
 - **Workflow and cleanup**: the standing jobs. osis should ship with less code than it has. Heavy token use is a symptom of complexity.
 - **Park on a direction snag**: a job that questions the direction is parked with the question written down; other work runs.
 
 **Working with Tess**
 - Bring her only changes to the model or to promised properties, and proposals to accept a limit, each with the best fix tried and why it is worse. Fix everything else without asking. A wire or format change is never a question for her; a privacy or security trade-off, or a cost users can see, is worth a mention.
-- One question at a time, in plain words, with the trade-off and why users care.
+- One question at a time, in plain words, with the trade-off and why users care: a concrete story with two people beats a rule.
+- **What you tell her as fact, you have checked** in code, git or a run; else say whose word it is and what was not run. Correct a wrong statement as soon as you see it, plainly.
+- **She agreed to a behaviour, not to a mechanism.** Hold what is built against what she agreed to, in what a user sees, at each big step; a design drifts through fixes that are each sensible. Tell her the difference before it lands.
 - A question never stalls work: pick the simpler option, note whether it is easily reversed, file a `tess-call` issue, go on.
 - vision/ is unfinished and she is extending it. Much of the spec came from her; much was invented by agents and may not matter. Point out a contradiction with vision as it comes up, never as a long list.
-- Check what she already decided before asking again. Liking a design's shape is not a go: wait for an explicit decision before building.
+- Look up what she already decided before asking again, and hold it fixed: when a settled rule seems to fail, say exactly which case fails before offering to give it up. Liking a design's shape is not a go: wait for an explicit decision before building.
 - A promised property that keeps generating issues: bring her the case for relaxing it.
 
 ## The task loop
 - **A job is one agent** briefed with notes/agents/worker.md. Spawn it with no harness worktree isolation: its tree comes from `tools/claim`.
-- **Every code job gets its own fresh reviewer after it lands** (notes/agents/reviewer.md). Notes, issues and spec alone get none.
+- **Every code job gets its own fresh reviewer after it lands** (notes/agents/reviewer.md): reviews keep finding what passed every check. Give it a question to answer yes or no ("would you build on this?", "would you keep your own data in it?"), and treat a no as the state of things. Notes and issues alone get none; a spec rewritten for shortness does, for lost meaning.
 - **Stopgaps**: the smallest rule that closes the hole. Every code site carries `// Interim (issues/<name>.md): <what replaces it>`, and the build that replaces it removes every marked site.
 - **Performance is the coordinator's**: a little slower but much simpler or easier to verify is a good trade (budgets: notes/test-scale.md).
 - App work is planned with Tess in a separate session. What it needs from core is an issue tagged `core-ask`.
@@ -48,13 +51,14 @@ A brief names its prompt and adds only the task:
 
 Then the goal and why; what is ruled out; where to read; what is out of scope, and which concurrent job touches the same files; what done looks like. A reviewer's gives the commits, the branch, what the job was meant to do, and any doubt to check hard.
 - State facts as measured or as guesses. Replay a failure on current main before briefing it.
+- Say when to stop and tell you: a rule that breaks (with the smallest example), a piece growing well past its estimate, a guard about to be dropped. What you hear back this way is worth more than the job done quietly. Ask for what was not run, not read, and not proved.
 - One job at a time owns full world sweeps (`OSIS_FULL=1`).
 
 ## Keeping context for judgement
 - Read notes and spec by summary lines and the section needed, never whole by habit.
 - An agent's report is the result. Don't read its transcript or whole diff; ask it by message when the report leaves a call you must make. Don't poll.
 - No sub-coordinators or digest agents: the lost insight costs more.
-- An agent runs out of context at about 400-600k tokens, so a long line passes through several workers: keep its design note current.
+- An agent works well to about 600k tokens and is spent by 900k, so a long line passes through several workers: its design note must be enough for a fresh one to start from.
 
 ## Standing jobs
 - **Watchdog** (you, at session start and whenever notes/complaints/ has files): read every complaint, then delete them all. Fix the tool, script or note that caused each; else file one issue if it needs design; else nothing. A complaint becomes a rule only when nothing else can fix it: every rule is read by every later agent.

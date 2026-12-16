@@ -28,7 +28,7 @@ Most of the fiddly bugs this project has had came from breaking one of these ups
 - **No edge cases pushed to apps or tools.** osis never asks an app to work around a limit or cost. If something fails, either that is fine as it is, or it is a bug fixed in osis for every app.
 - **A check is not the requirement.** When a tool, policy or lint rules out the clearly better option, question the check and fix it or raise it. Never build a worse workaround to satisfy it.
 - **Complete refactors.** A rename or removal reads as if the code was built that way: code, API, CLI, errors, tests, spec, notes, comments. Reviewers grep for remnants.
-- **Fix the system, don't work around it.** Use a robust, well-tested system correctly rather than bespoke logic, so whole classes of bugs cannot happen. Where the system falls short, fix or extend it, or split it in two. Two systems are worse than one that covers every case, and far better than one covering half with hand-rolled logic for the rest. Hand-kept derived state has been the main source of bugs (two copies of a rule, a stale cache, a clock read twice): fix such a bug in the structure, not the case.
+- **Fix the system, don't work around it.** Use a robust, well-tested system correctly rather than bespoke logic, so whole classes of bugs cannot happen. Where the system falls short, fix or extend it, or split it in two. Two systems are worse than one that covers every case, and far better than one covering half with hand-rolled logic for the rest. Hand-kept derived state has been the main source of bugs (two copies of a rule, a stale cache, a clock read twice): fix such a bug in the structure, not the case. A fault of a shape met before is not fixed again by hand: give it a type the compiler holds (what a party claims and what was checked are two types) or a general checker. Prefer few that rest on the model to many that each guard one past fault.
 - **Rare paths may be brute force.** For rare cases accept more download, CPU or refetching for a simple, robust rule.
 
 **Users and options**
@@ -48,8 +48,8 @@ Most of the fiddly bugs this project has had came from breaking one of these ups
 **Testing**
 - **Tests are designed like the system** (Tess): complete, coherent and correct by design, not a patchwork. No model, simulation, harness or test is owed its existence. Judge them by science: plant faults, measure what each catches uniquely, reason out why, and refactor at whatever scale that calls for.
 - **Big random runs finding bugs is a design smell.** A sound design yields a few simple properties that small tests check and that compose without surprises. When a large run finds a bug that small tests and review missed, ask which property was subtle, simplify the design until it is plain, then add the small test.
-- **The smallest test set that gets correctness.** Each test names the property it checks. Regularly nuke and rewrite a set of tests around its properties, leaving less code and less runtime.
-- **Every check runs at every size.** A check running only above some seed count hid a dead counter from every large run.
+- **The smallest test set that gets correctness.** Each test names the property it checks, not the rule that gives it: a test written from a rule passes where the rule is wrong, and about half of past faults were wrong rules. Regularly nuke and rewrite a set of tests around its properties, leaving less code and less runtime.
+- **Every check can fail, and runs at every size.** A search that searched nothing and a counter that ran only above some seed count each passed for weeks. Put a known fault back and see it found.
 - **A failure on main gets an owner, never a weaker test** (notes/gate.md, Failures).
 - **Never pin a seed of a random test.** A bug's reproducer is a new hand-written test with only what triggers it, at seed 0, checked to fail with the fix undone. A shrunk random history is a debugging aid, never the test.
 - **Test what users can observe**: reads, promised history, errors, unless an internal invariant is the point. An excuse in an oracle is a carve-out.
@@ -57,7 +57,7 @@ Most of the fiddly bugs this project has had came from breaking one of these ups
 - **The gate is the only tier.** There are no nightly runs: a check is worth gate time or it goes. A costly debug check is made proportional to change, not moved to a slower tier.
 - **Slow tests are fixed, never turned down.** Cutting seeds or sizes ends at low coverage with no time saved. A slow test is almost always built badly: more work than its case needs, setup rebuilt instead of shared, random runs spent where nothing is found, or osis itself at the wrong complexity.
 - **Check scaling, not seconds.** Count the work at n and 10n in a fast default test. Wall time on a busy box tells nothing.
-- **Model before building; keep a model only while it earns it.** Model every major design change first: greenfield models are cheap and have found real holes every time. Then retire the model, or keep it where it is a cheap oracle that still catches things in production code.
+- **Model before building; keep a model only while it earns it.** Model every major design change first: greenfield models are cheap and have found real holes every time. Put in a party that lies and one that holds only part of what it needs, and a variant known to be wrong: a pass shows only what the model could have refused. Then retire the model, or keep it where it is a cheap oracle that still catches things in production code.
 - **A coherent design is cheap to check;** a pile of constraints with no principle needs exhaustive testing for ever and still has bugs.
 
 **Rewriting an area**
