@@ -38,7 +38,7 @@ fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
 }
 
 fn connect(net: &ManualNet, c: &Arc<ManualClock>, addr: &osis::Address, secret: &ClientSecret) -> osis::Result<Osis> {
-    ready(Osis::connect(&[NodeLogin::Client { addr: addr.clone(), secret: secret.clone() }], app(net, c)))
+    ready(Osis::connect(&NodeLogin::Client { addr: addr.clone(), secret: secret.clone() }, app(net, c)))
 }
 
 fn v() -> DynamicAspectKey {
@@ -476,7 +476,7 @@ fn a_login_matches_its_scheme() {
     addr.replace_range(..addr.find('#').unwrap(), sock.to_string().as_str());
     let bad = [NodeLogin::Socket(w.addr.url()), NodeLogin::Client { addr: addr.parse().unwrap(), secret: w.secret.clone() }];
     for l in bad {
-        assert!(matches!(ready(Osis::connect(std::slice::from_ref(&l), app(net, c))), Err(Error::Invalid(_))), "{l:?}");
+        assert!(matches!(ready(Osis::connect(&l, app(net, c))), Err(Error::Invalid(_))), "{l:?}");
     }
     assert!(matches!(ready(w.a.connect_node(&NodeLogin::Socket(sock))), Err(Error::Invalid(_))));
 }
@@ -607,7 +607,7 @@ fn a_socket_client_over_a_real_socket() {
         Ok(t)
     })
     .unwrap();
-    let cl = crate::common::block_on(Osis::connect(&[NodeLogin::Socket(osis::socket_url(&dir.0).unwrap())], AppConfig::default())).unwrap();
+    let cl = crate::common::block_on(Osis::connect(&NodeLogin::Socket(osis::socket_url(&dir.0).unwrap()), AppConfig::default())).unwrap();
     assert_eq!(cl.author(), a.author());
     assert_eq!(cl.at(t, v()).get().unwrap(), Some(Value::Int(5)));
     let (_sub, rx) = changes(&cl, t);
@@ -858,7 +858,7 @@ fn daemon(net: &ManualNet, c: &Arc<ManualClock>, seed: u64, name: &str) -> (Dir,
     let a = osis::internals::create(o).unwrap();
     let sock = osis::socket_url(&dir.0).unwrap();
     a.listen(&["peer://127.0.0.1:1".parse().unwrap(), sock.clone()]).unwrap();
-    let cl = ready(Osis::connect(&[NodeLogin::Socket(sock)], app(net, c))).unwrap();
+    let cl = ready(Osis::connect(&NodeLogin::Socket(sock), app(net, c))).unwrap();
     (dir, a, cl)
 }
 

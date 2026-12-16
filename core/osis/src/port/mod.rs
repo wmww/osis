@@ -24,9 +24,6 @@ pub mod method {
     pub const ASPECTS: u64 = 2;
     /// `[tid] -> bool`
     pub const HAS_CONTENT: u64 = 3;
-    /// `[tid] -> bool`: the thing is known here, content or not (where a thin client of several
-    /// nodes finds a thing).
-    pub const HAS_RECORD: u64 = 4;
     /// `[tid] -> [[holder, role, Opt(until), retain_copy, may_grant, from_now]*]`
     pub const GRANTS: u64 = 6;
     /// `[tid] -> Opt(role)`

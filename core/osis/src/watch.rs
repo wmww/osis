@@ -247,7 +247,7 @@ pub(crate) enum Delivery {
     /// A `Filter::Due` read may answer otherwise.
     Due,
     /// What a subscription at another node pushed (`port::client`).
-    Remote { from: crate::share::Address, got: crate::port::client::Pushed },
+    Remote(crate::port::client::Pushed),
 }
 
 pub(crate) enum Msg {

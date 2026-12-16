@@ -64,7 +64,7 @@ impl Osis {
     /// steps, admin-only); an `until` not in the future is `Invalid`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn add_client(&self, admin: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
-        if let Some(at) = self.process_at("add_client")? {
+        if let Some(at) = self.process_at()? {
             return self.forward(&at, crate::port::method::ADD_CLIENT, (admin, until));
         }
         let now = self.now()?;
@@ -102,7 +102,7 @@ impl Osis {
     /// The clients registered with `add_client`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn clients(&self) -> Result<Vec<Client>> {
-        if let Some(at) = self.process_at("clients")? {
+        if let Some(at) = self.process_at()? {
             return self.forward(&at, crate::port::method::CLIENTS, ());
         }
         Ok(self.at(self.inner.node, ct::CLIENTS).get()?.unwrap_or_default().into_iter().map(|(thing, c)| Client { thing: thing.into(), until: c.until }).collect())
@@ -119,7 +119,7 @@ impl Osis {
     /// staying: move it back here (`set_source`) and call this again).
     /// `Unsupported` on a client with a thing of its own.
     pub fn remove_client(&self, thing: Tid) -> Result<bool> {
-        if let Some(at) = self.process_at("remove_client")? {
+        if let Some(at) = self.process_at()? {
             return self.forward(&at, crate::port::method::REMOVE_CLIENT, (thing,));
         }
         let node = self.inner.node;
@@ -144,7 +144,7 @@ impl Osis {
     /// thing and its grants stay. `Invalid` when there is no entry.
     /// `Unsupported` on a client with a thing of its own.
     pub fn rotate_client_secret(&self, thing: Tid) -> Result<ClientSecret> {
-        if let Some(at) = self.process_at("rotate_client_secret")? {
+        if let Some(at) = self.process_at()? {
             return self.forward(&at, crate::port::method::ROTATE_CLIENT_SECRET, (thing,));
         }
         let node = self.inner.node;

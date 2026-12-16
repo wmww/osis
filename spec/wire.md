@@ -305,7 +305,6 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 1 | get | `[tid, ak, path] -> read result` |
     | 2 | aspects | `[tid] -> [ak*]` |
     | 3 | has content | `[tid] -> bool` |
-    | 4 | has record | `[tid] -> bool` (its creation is held) |
     | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's thing may read |
     | 6 | grants | `[tid] -> [[holder, role, Opt(until), retain_copy, may_grant, from_now]*]` |
     | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |

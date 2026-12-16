@@ -167,7 +167,7 @@ fn close_returns_once_the_driver_is_gone() {
         db.listen(&[osis::socket_url(&dir.0).unwrap()]).unwrap();
         // a client's arrival is a step of the driver's; the client's own outcome does not matter
         let path = dir.0.clone();
-        let client = std::thread::spawn(move || drop(block_on(Osis::connect(&[osis::NodeLogin::Socket(osis::socket_url(&path).unwrap())], osis::AppConfig::default()))));
+        let client = std::thread::spawn(move || drop(block_on(Osis::connect(&osis::NodeLogin::Socket(osis::socket_url(&path).unwrap()), osis::AppConfig::default()))));
         stepped_rx.recv().unwrap();
         assert_eq!((db.close().unwrap(), Arc::strong_count(&hook)), (osis::Close::Closed, 1), "{name}: closed, the driver's hook dropped");
         client.join().unwrap();

@@ -105,7 +105,15 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
             let Some(st) = per_id.get(&s).filter(|_| syncs.contains_key(&s)) else { continue };
             seen.extend(st.sources.keys().copied());
             let g = ThingSync { state: state_of(st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded_by.clone() };
-            merge(&mut things, t, g);
+            // carried by several units: the worst state
+            things
+                .entry(t)
+                .and_modify(|x| {
+                    x.state = x.state.max(g.state);
+                    x.not_taking += g.not_taking;
+                    x.stranded_by.extend(g.stranded_by.iter().copied());
+                })
+                .or_insert(g);
         }
     }
     if acting.is_some() {
@@ -114,24 +122,12 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     Ok(Status { connected, things })
 }
 
-/// Adds `g`, how `t` stands at one node, to `things`: the worst state.
-pub(crate) fn merge(things: &mut BTreeMap<Tid, ThingSync>, t: Tid, g: ThingSync) {
-    things
-        .entry(t)
-        .and_modify(|x| {
-            x.state = x.state.max(g.state);
-            x.not_taking += g.not_taking;
-            x.stranded_by.extend(g.stranded_by.iter().copied());
-        })
-        .or_insert(g);
-}
-
 impl ReadOnly {
-    /// How sync stands now. On a thin client, at its nodes: the things its acting thing may read
-    /// there, and their connections with one of them open.
+    /// How sync stands now. On a thin client, at its node: the things its acting thing may read
+    /// there, and the connections with one of them open.
     pub fn status(&self) -> Result<Status> {
-        if !self.has_store() {
-            return self.remote_status();
+        if let Some(at) = self.process_at()? {
+            return self.forward(&at, crate::port::method::STATUS, ());
         }
         self.locked(|l| status_in(l, self.acting))
     }
@@ -140,8 +136,8 @@ impl ReadOnly {
 impl Osis {
     /// Calls `f` with the status now and on every change.
     pub fn on_status_change(&self, mut f: impl FnMut(&Osis, Status) + Send + 'static) -> Result<Subscription> {
-        if !self.has_store() {
-            return self.remote_status_watch(f);
+        if let Some(at) = self.process_at()? {
+            return self.remote_status_watch(&at, f);
         }
         let mut last = self.status()?;
         let first = last.clone();
@@ -172,7 +168,7 @@ impl Osis {
     /// hold is unconnected. It fails `Stranded` while a thing in scope is stranded here (naming
     /// them); with no network (`Runtime::None`) one not done at once fails `Network`.
     pub async fn wait_synced(&self, scope: SyncScope) -> Result<()> {
-        if let Some(at) = self.process_at("wait_synced")? {
+        if let Some(at) = self.process_at()? {
             return self.remote_wait(&at, crate::port::method::WAIT_SYNCED, (scope,))?.await;
         }
         self.syncing(scope).await

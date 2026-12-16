@@ -155,10 +155,10 @@ fn with<R>(db: &ReadOnly, l: &mut Locked, i: usize, f: impl FnOnce(&mut Cx<'_>, 
 }
 
 impl Cx<'_> {
-    /// Queues what `r`'s node pushed for local watch `local`.
-    fn deliver(&mut self, r: &Remote, local: u64, got: Pushed) {
+    /// Queues what a node pushed for local watch `local`.
+    fn deliver(&mut self, local: u64, got: Pushed) {
         *self.seq += 1;
-        self.db.inner.dispatch.send(*self.seq, Queued::Deliver(local, Delivery::Remote { from: r.addr.clone(), got }));
+        self.db.inner.dispatch.send(*self.seq, Queued::Deliver(local, Delivery::Remote(got)));
     }
 
     /// Dials `r` again if it is down for the network.
@@ -260,7 +260,7 @@ impl Cx<'_> {
         }
         let told: Vec<u64> = r.watches.iter_mut().filter_map(|(k, w)| w.sub.take().map(|_| *k)).collect();
         for local in told {
-            self.deliver(r, local, Pushed::Failed(e.clone()));
+            self.deliver(local, Pushed::Failed(e.clone()));
         }
     }
 
@@ -359,7 +359,7 @@ pub(crate) fn reply(db: &ReadOnly, conn: ConnId, id: RequestId, m: Msg) {
                 match (answered(m), waiter) {
                     (Ok(v), waiter) => {
                         w.sub = Some(id);
-                        cx.deliver(r, local, Pushed::Initial(v));
+                        cx.deliver(local, Pushed::Initial(v));
                         if let Some(tx) = waiter {
                             let _ = tx.send(Ok(()));
                         }
@@ -368,7 +368,7 @@ pub(crate) fn reply(db: &ReadOnly, conn: ConnId, id: RequestId, m: Msg) {
                         r.watches.remove(&local);
                         let _ = tx.send(Err(e));
                     }
-                    (Err(e), None) => cx.deliver(r, local, Pushed::Failed(e)),
+                    (Err(e), None) => cx.deliver(local, Pushed::Failed(e)),
                 }
             }
             Asked::Wait(local) => {
@@ -453,8 +453,8 @@ pub(crate) fn notify(db: &ReadOnly, conn: ConnId, m: Msg) {
             return;
         }
         match payload {
-            Payload::Delivery { value } => cx.deliver(r, local, Pushed::Delivery(value)),
-            Payload::TooLarge { source } => cx.deliver(r, local, Pushed::TooLarge(source)),
+            Payload::Delivery { value } => cx.deliver(local, Pushed::Delivery(value)),
+            Payload::TooLarge { source } => cx.deliver(local, Pushed::TooLarge(source)),
             // the node dropped it: subscribe again
             Payload::Lapsed => {
                 if let Some(w) = r.watches.get_mut(&local) {
@@ -594,70 +594,40 @@ fn unreachable(s: &Status) -> Status {
     Status { connected: 0, things }
 }
 
-/// The statuses of several nodes as one.
-fn merged<'a>(all: impl Iterator<Item = &'a Status>) -> Status {
-    let mut out = Status::default();
-    for s in all {
-        out.connected += s.connected;
-        for (t, g) in &s.things {
-            crate::syncing::merge(&mut out.things, *t, g.clone());
-        }
-    }
-    out
-}
-
-impl ReadOnly {
-    /// How sync stands at this thin client's nodes, merged (`Osis::status`).
-    pub(crate) fn remote_status(&self) -> Result<Status> {
-        let all = self.remote_addrs();
-        let mut out = Vec::new();
-        for a in &all {
-            out.push(self.forward(a, method::STATUS, ())?);
-        }
-        Ok(merged(out.iter()))
-    }
-}
-
 impl crate::Osis {
-    /// A subscription under `filter` at each node of `at`; `f` hears what each pushes. `wait`:
-    /// the call waits for every Reply and fails as the first failing Sub; else a node not up
-    /// is told as `Pushed::Failed` and subscribed once it comes up.
-    fn remote_sub(&self, at: &[Address], filter: Value, wait: bool, mut f: impl FnMut(&crate::Osis, &Address, Pushed) + Send + 'static) -> Result<Subscription> {
+    /// A subscription under `filter` at the node at `at`; `f` hears what it pushes. `wait`: the
+    /// call waits for the Reply and fails as the Sub does; else a node not up is told as
+    /// `Pushed::Failed` and subscribed once it comes up.
+    fn remote_sub(&self, at: &Address, filter: Value, wait: bool, mut f: impl FnMut(&crate::Osis, Pushed) + Send + 'static) -> Result<Subscription> {
         let sub = self.inner.dispatch.register(
             0,
             Filter::Remote,
             self.acting,
             Box::new(move |db: &crate::Osis, d: Delivery| {
-                if let Delivery::Remote { from, got } = d {
-                    f(db, &from, got)
+                if let Delivery::Remote(got) = d {
+                    f(db, got)
                 }
             }),
         );
         let local = sub.id().unwrap_or(0);
-        let mut waits = Vec::new();
-        for a in at {
-            let (tx, rx) = channel();
-            on_addr(self, a, |cx, r| {
-                let up = cx.usable(r);
-                if wait {
-                    up.clone()?;
-                }
-                r.watches.insert(local, Watch { filter: filter.clone(), sub: None });
-                if let Err(e) = up {
-                    cx.deliver(r, local, Pushed::Failed(e));
-                    return Ok(());
-                }
-                let m = Msg::Sub { id: 0, max_reply: super::VALUE_REPLY, filter: filter.clone() };
-                match cx.request(r, m, Asked::Sub(local, wait.then_some(tx))) {
-                    Err(e) if wait => Err(e),
-                    _ => Ok(()),
-                }
-            })?;
+        let (tx, rx) = channel();
+        on_addr(self, at, |cx, r| {
+            let up = cx.usable(r);
             if wait {
-                waits.push(rx);
+                up.clone()?;
             }
-        }
-        for rx in waits {
+            r.watches.insert(local, Watch { filter: filter.clone(), sub: None });
+            if let Err(e) = up {
+                cx.deliver(local, Pushed::Failed(e));
+                return Ok(());
+            }
+            let m = Msg::Sub { id: 0, max_reply: super::VALUE_REPLY, filter };
+            match cx.request(r, m, Asked::Sub(local, wait.then_some(tx))) {
+                Err(e) if wait => Err(e),
+                _ => Ok(()),
+            }
+        })?;
+        if wait {
             self.wait_for(rx)?;
         }
         Ok(sub)
@@ -668,7 +638,7 @@ impl crate::Osis {
     pub(crate) fn remote_watch(&self, at: &Address, tid: Tid, ak: Ak, path: &Path, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
         let filter = (super::filter::VALUE, tid, ak.clone(), path.clone()).to_wire();
         let mut last = None;
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
+        self.remote_sub(at, filter, true, move |db, got| {
             let (value, origin) = match got {
                 Pushed::Initial(v) => (Read::from_wire(v).and_then(|r| r), Origin::Initial),
                 Pushed::Delivery(v) => match Form::from_wire(v) {
@@ -692,7 +662,7 @@ impl crate::Osis {
     pub(crate) fn remote_thing_watch(&self, at: &Address, tid: Tid, mut f: impl FnMut(&crate::Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
         let filter = (super::filter::THING, tid).to_wire();
         let mut last: BTreeMap<Ak, Option<crate::watch::Digest>> = BTreeMap::new();
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
+        self.remote_sub(at, filter, true, move |db, got| {
             let told: Result<Vec<Told>> = match got {
                 // every aspect now; one told before and absent now is told absent
                 Pushed::Initial(v) => Vec::<(Ak, Read)>::from_wire(v).map(|all| {
@@ -717,7 +687,7 @@ impl crate::Osis {
     /// otherwise; a lost connection as an `Err`, then the answer again once back.
     pub(crate) fn remote_watch_whole<R: Form + PartialEq + Clone + Send + 'static>(&self, at: &Address, filter: Value, mut f: impl FnMut(&crate::Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
         let mut last = None;
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
+        self.remote_sub(at, filter, true, move |db, got| {
             let now = match got {
                 Pushed::Initial(v) | Pushed::Delivery(v) => R::from_wire(v),
                 Pushed::TooLarge(source) => Err(Error::TooLarge { limit: limit_of(&source) }),
@@ -727,26 +697,19 @@ impl crate::Osis {
         })
     }
 
-    /// `on_status_change` at this thin client's nodes: their statuses merged, once and on each
-    /// change. A node that cannot be reached shows as not connected, its things each
-    /// `NotConnected`; nothing fails.
-    pub(crate) fn remote_status_watch(&self, mut f: impl FnMut(&crate::Osis, Status) + Send + 'static) -> Result<Subscription> {
-        let all = self.remote_addrs();
-        let filter = (super::filter::STATUS,).to_wire();
-        let mut each: Vec<(Address, Status)> = Vec::new();
+    /// `on_status_change` at this thin client's node: its status once and on each change. While
+    /// it cannot be reached, nothing is connected and each thing it told is `NotConnected`.
+    pub(crate) fn remote_status_watch(&self, at: &Address, mut f: impl FnMut(&crate::Osis, Status) + Send + 'static) -> Result<Subscription> {
         let mut last: Option<Status> = None;
-        self.remote_sub(&all, filter, false, move |db, from, got| {
-            let before = each.iter().find(|(a, _)| a == from).map(|(_, s)| s.clone()).unwrap_or_default();
+        self.remote_sub(at, (super::filter::STATUS,).to_wire(), false, move |db, got| {
             let now = match got {
-                Pushed::Initial(v) | Pushed::Delivery(v) => Status::from_wire(v).unwrap_or_else(|_| unreachable(&before)),
-                Pushed::TooLarge(_) | Pushed::Failed(_) => unreachable(&before),
+                Pushed::Initial(v) | Pushed::Delivery(v) => Status::from_wire(v).ok(),
+                Pushed::TooLarge(_) | Pushed::Failed(_) => None,
             };
-            each.retain(|(a, _)| a != from);
-            each.push((from.clone(), now));
-            let m = merged(each.iter().map(|(_, s)| s));
-            if last.as_ref() != Some(&m) {
-                last = Some(m.clone());
-                f(db, m);
+            let now = now.unwrap_or_else(|| last.as_ref().map(unreachable).unwrap_or_default());
+            if last.as_ref() != Some(&now) {
+                last = Some(now.clone());
+                f(db, now);
             }
         })
     }
@@ -825,7 +788,7 @@ impl crate::Osis {
     pub(crate) fn remote_commits_watch(&self, at: &Address, a: &crate::commits::Address, mut f: crate::watch::CallbackOf<crate::CommitEvent>) -> Result<Subscription> {
         let filter = (super::filter::COMMITS, a.clone()).to_wire();
         let mut first = true;
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
+        self.remote_sub(at, filter, true, move |db, got| {
             let e = match got {
                 Pushed::Initial(_) if std::mem::take(&mut first) => return,
                 Pushed::Delivery(v) => match crate::CommitEvent::from_wire(v) {

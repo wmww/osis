@@ -353,7 +353,7 @@
 //! # async fn demo(node: &Osis, addr: osis::Address) -> osis::Result<()> {
 //! let (thing, secret) = node.add_client(node.node(), None)?;
 //! // on the other program, given `addr` and `secret`:
-//! let client = Osis::connect(&[NodeLogin::Client { addr, secret }], AppConfig::default()).await?;
+//! let client = Osis::connect(&NodeLogin::Client { addr, secret }, AppConfig::default()).await?;
 //! assert_eq!(client.author(), thing);
 //! assert!(!client.has_store());
 //! # Ok(()) }

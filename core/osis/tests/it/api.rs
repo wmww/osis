@@ -809,7 +809,7 @@ fn waiting_calls_are_send() {
         send(db.end_link(id));
         send(db.connect_node(&login));
         send(db.set_source(t, osis::Source::Local));
-        send(Osis::connect(std::slice::from_ref(&login), osis::AppConfig::default()));
+        send(Osis::connect(&login, osis::AppConfig::default()));
     }
     let _ = all;
 }

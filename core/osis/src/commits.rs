@@ -472,8 +472,7 @@ impl Osis {
     /// Reverts any held commit or revert, durable or ephemeral, this node may write (an admin
     /// reverting someone else's).
     pub fn revert(&self, id: CommitId) -> Result<Commit> {
-        // a commit names no thing to find its node by: a thin client of one node reverts there
-        if let Some(at) = self.process_at("revert by id")? {
+        if let Some(at) = self.process_at()? {
             return self.remote_write(&at, method::REVERT, (id,)).map(|c: Commit| c.reporting(self));
         }
         let _g = lock(&self.inner.undo);

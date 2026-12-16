@@ -60,14 +60,14 @@ Each call resolves its thing to `Source::Local` or `Source::Node(connection)`. A
 ## 8. Design details
 
 ### Sources
-- **The rule** (`sources::decide`): a thing in a unit sourced at another node goes to that node, connected or not. Anything else is read here. A thin client asks its nodes in order for the first that knows the thing. Decided per call, with no cache.
+- **The rule** (`sources::decide`): a thing in a unit sourced at another node goes to that node, connected or not. Anything else is read here. A thin client has one node, and every call goes to it. Decided per call, with no cache.
 - **Split**: a thing sourced at a node may also be held by a unit that syncs here. It reads at its source, and writes are refused naming both units, as a write through the source may never reach the other unit. It has to be a state checked at each write, because another writer can add such a reference at any time.
 - **Hand-off**: moving away answers at once. Moving back syncs the unit here while still reading at its node, and answers once caught up (`Engine::caught_up`). Rejected: judging that by `wait_synced`, which never ends while any possible holder is away.
 - A move ends each watch whose source changes with one `Err(Network)`: watch again.
 - **Catching up**: a client's thing finds a thing on its way home unknown, so it reads nothing stale.
 - **Sharing calls** on a thing sourced elsewhere are `Unsupported`: run here they would write to a copy that does not sync.
 - **The worker never waits on another node**, else one silent connection would stall every client for minutes. So a main-session call on a thing sourced elsewhere is `Unsupported` through a daemon.
-- **Trust**: a thin client verifies nothing. The first of its nodes to say it knows a thing answers for it, and each node asked learns the tid. Connect only to nodes you trust for everything you do not hold.
+- **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you do not hold.
 
 ### Reconnect
 - **`Error::OutcomeUnknown`**: the write may have applied. Read, and repeat if it is absent.

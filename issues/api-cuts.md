@@ -5,7 +5,6 @@
 
 Each works as documented. The question is whether it earns its place.
 
-- **A thin client of several nodes** (`Osis::connect` takes a list). Every thing is asked after at each node in turn, statuses are merged, and calls about the node itself are `Unsupported`. No app or command passes more than one. *Drop*: one client, one node; an app that wants two makes two clients.
 - **A node as another node's client** (`connect_node`, `set_source`, `sources`, CLI `--connect` and `source`). A node reads chosen things at another node instead of syncing them. It puts a source check in front of every call, a rule for things held both ways and a hand-off in each direction. *Drop*, unless reading without storing is wanted from a program that also has a store: a thin client beside the node does that today.
 - **`osis chat`**: an app inside a tool where a command is one API call. The dogfood nodes talk through it. *Move* it to a binary of its own over libs/chat.
 - **`succeeds` in schemas**: parsed, checked and stored, read by nothing (notes/versioning.md). *Keep* only if transitions between versions are to be built.

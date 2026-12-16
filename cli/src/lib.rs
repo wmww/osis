@@ -258,7 +258,7 @@ fn open(sel: &Store, g: &Global, net: Network, use_daemon: bool) -> anyhow::Resu
 /// `--timeout`, which bounds waits on other nodes alone.
 fn daemon(d: &Path, g: &Global) -> anyhow::Result<Osis> {
     let url = osis::socket_url(d).map_err(|e| anyhow::Error::new(e).context("store in use; reaching its daemon"))?;
-    crate::cmd::within(None, Osis::connect(&[osis::NodeLogin::Socket(url)], app_config(g))).map_err(|e| match e {
+    crate::cmd::within(None, Osis::connect(&osis::NodeLogin::Socket(url), app_config(g))).map_err(|e| match e {
         Error::Network(_) => anyhow::Error::new(e).context(Error::InUse),
         e => anyhow::Error::new(e).context("store in use; reaching its daemon"),
     })
@@ -270,7 +270,7 @@ fn client_of_node(g: &Global) -> anyhow::Result<Osis> {
     let (Some(addr), Some(file)) = (&g.node, &g.client_secret) else { return Err(usage("--node needs --client-secret")) };
     let secret = read_secret(file)?;
     let login = osis::NodeLogin::Client { addr: addr.parse()?, secret };
-    Ok(crate::cmd::within(wait_bound(g)?, Osis::connect(&[login], app_config(g)))?)
+    Ok(crate::cmd::within(wait_bound(g)?, Osis::connect(&login, app_config(g)))?)
 }
 
 /// Where `serve` serves the client port: the store's socket. A memory store has none.

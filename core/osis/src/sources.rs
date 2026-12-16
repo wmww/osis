@@ -3,8 +3,7 @@
 //! call, never cached and never falling back to another source: an unreachable source is that
 //! call's `Network`.
 //!
-//! **The rule** (`decide`), for a thing `t`: on a thin client, its node (the first of several
-//! that holds `t`, an unreachable one stopping the search); else a sync unit in S = `t` and the
+//! **The rule** (`decide`), for a thing `t`: on a thin client, its node; else a sync unit in S = `t` and the
 //! sync units holding it here that is sourced at another node: that node, connected or not;
 //! else this engine. A write goes to one source and is refused while the thing is split
 //! (`split`): carried also by a sync unit that syncs here or is sourced at a second node.
@@ -76,21 +75,10 @@ pub enum Source {
 /// The app record of the sync unit sources.
 const SOURCES: &str = "sources";
 
-/// A decision made under the lock: `Ask` needs the nodes' answers, off it.
-enum Decided {
-    At(Source),
-    Ask(Vec<Address>),
-}
-
 /// The rule, under the lock.
-fn decide(db: &ReadOnly, l: &mut Locked, t: Tid) -> Decided {
-    if db.inner.thin.get().is_some() {
-        return match l.remotes.as_slice() {
-            [one] => Decided::At(Source::Node(one.addr.clone())),
-            all => Decided::Ask(all.iter().map(|r| r.addr.clone()).collect()),
-        };
-    }
-    Decided::At(sourced_in(l, t).map_or(Source::Local, Source::Node))
+fn decide(db: &ReadOnly, l: &mut Locked, t: Tid) -> Source {
+    let at = if db.inner.thin.get().is_some() { l.remotes.first().map(|r| r.addr.clone()) } else { sourced_in(l, t) };
+    at.map_or(Source::Local, Source::Node)
 }
 
 /// The node `t` is read at through a sync unit sourced there, under the lock (a node's own
@@ -130,19 +118,7 @@ impl ReadOnly {
         if !self.inner.has_sources.load(Ordering::Acquire) {
             return Ok(Source::Local);
         }
-        let d = self.locked(|l| decide(self, l, t));
-        let ask = match d {
-            Decided::At(s) => return Ok(s),
-            Decided::Ask(all) => all,
-        };
-        // the first node holding it answers; an unreachable one stops the search, so a later
-        // one never answers for it
-        for a in &ask {
-            if self.forward(a, crate::port::method::HAS_RECORD, (t,))? {
-                return Ok(Source::Node(a.clone()));
-            }
-        }
-        Ok(ask.into_iter().next().map_or(Source::Local, Source::Node))
+        Ok(self.locked(|l| decide(self, l, t)))
     }
 
     /// Where a write on `things` goes: one source; `Invalid` when they resolve to two, or a
@@ -173,17 +149,14 @@ impl ReadOnly {
         Ok(at)
     }
 
-    /// Where a process-wide call (`what`) goes: `None` here, in the process holding the store; on
+    /// Where a process-wide call goes: `None` here, in the process holding the store; on
     /// a thin client its node, which answers it for a main session alone (a client session's is
-    /// `Unsupported` there). A thin client of several nodes has no one node to ask: `Unsupported`.
-    pub(crate) fn process_at(&self, what: &str) -> Result<Option<Address>> {
+    /// `Unsupported` there).
+    pub(crate) fn process_at(&self) -> Result<Option<Address>> {
         if self.has_store() {
             return Ok(None);
         }
-        match self.remote_addrs().as_slice() {
-            [one] => Ok(Some(one.clone())),
-            _ => Err(Error::Unsupported(format!("{what} through several nodes"))),
-        }
+        self.remote_addrs().pop().map(Some).ok_or_else(|| Error::Network("not connected".into()))
     }
 
     /// Where a read over `things` goes when not here: the one node they are all read at
@@ -254,31 +227,13 @@ fn scratch(mut cfg: AppConfig) -> Result<Osis> {
 }
 
 impl Osis {
-    /// Makes a thin client of the nodes it logs in to: every call goes to them, as the thing a
-    /// login makes this program act as (`author()`). A login's address pins the node's key.
-    /// Several logins must make it one thing (`Invalid` otherwise); a thing goes to the first
-    /// node holding it.
-    pub async fn connect(logins: &[NodeLogin], cfg: AppConfig) -> Result<Osis> {
-        if logins.is_empty() {
-            return Err(Error::Invalid("connect needs a node to log in to".into()));
-        }
-        let all = logins.iter().map(NodeLogin::parts).collect::<Result<Vec<_>>>()?;
-        Osis::thin(&all, cfg).await
-    }
-
-    async fn thin(logins: &[(Address, Option<crate::ClientSecret>)], cfg: AppConfig) -> Result<Osis> {
+    /// Makes a thin client of the node `login` names: every call goes to it, as the thing the login
+    /// makes this program act as (`author()`). The login's address pins the node's key.
+    pub async fn connect(login: &NodeLogin, cfg: AppConfig) -> Result<Osis> {
+        let (addr, secret) = login.parts()?;
         let db = scratch(cfg)?;
-        let mut who = None;
-        for (a, s) in logins {
-            let w = db.add_remote(a.clone(), s.clone()).await?;
-            if who.is_some_and(|x: crate::port::client::Thin| x.author != w.author) {
-                return Err(Error::Invalid(format!("{a} makes this client another thing than the nodes before it")));
-            }
-            who.get_or_insert(w);
-        }
-        if let Some(w) = who {
-            let _ = db.inner.thin.set(w);
-        }
+        let who = db.add_remote(addr, secret).await?;
+        let _ = db.inner.thin.set(who);
         Ok(db)
     }
 

@@ -262,7 +262,7 @@ impl crate::Osis {
     /// done by itself. `Network` where a listener could not move: the new key is kept (the
     /// node's from then on), and calling this again moves every listener to a newer one.
     pub fn rotate_peer_address(&self) -> Result<()> {
-        if let Some(at) = self.process_at("rotate_peer_address")? {
+        if let Some(at) = self.process_at()? {
             return self.forward(&at, crate::port::method::ROTATE_PEER_ADDRESS, ());
         }
         let secret = self.locked(|l| -> Result<StaticSecret> {
@@ -292,7 +292,7 @@ impl crate::Osis {
     /// write, and again wherever it listens anew. An entry already on a thing no longer named
     /// stays. `Unsupported` on a client with a thing of its own.
     pub fn publish_dial_on(&self, things: &[Tid]) -> Result<()> {
-        if let Some(at) = self.process_at("publish_dial_on")? {
+        if let Some(at) = self.process_at()? {
             return self.forward(&at, crate::port::method::PUBLISH_DIAL_ON, (things.to_vec(),));
         }
         Ok(self.engine(|e| e.publish_dial_on(things))?)
