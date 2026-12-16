@@ -1,8 +1,8 @@
 //! The node, dials, timers and outputs (spec/sync-opens.md §1, spec/sync-transport.md).
 //!
 //! `Node::handle` is the whole of sync as a sans-IO step: it routes an input to its module (and
-//! each member opens reports moved to streams), then settles every module (leave, store, unread,
-//! opens, read, deposits, redeem, stranded, streams, status, life, again while one acted),
+//! each member opens reports moved to streams; one opens holds until its connection runs waits there), then
+//! settles every module (leave, store, read, opens, redeem, streams, status, life, again while one acted),
 //! then decides its dials (`dials`), closes what a module closed, and collects sessions' bytes
 //! and the earliest wake. `apply` is the one place outputs are carried out, through a `Links`:
 //! the product's transports (`links`) or a test's network. Sync never knows how a peer is reached.
@@ -17,23 +17,21 @@ pub mod dials;
 #[cfg(feature = "driver")]
 pub mod links;
 
-pub use dials::{DISCOVERED_KEEP, MAX_PEERS, REDIAL_MS};
+pub use crate::types::MAX_PEERS;
+pub use dials::{DISCOVERED_KEEP, REDIAL_MS};
 
-use crate::deposits::Deposits;
-use crate::types::Unit;
 use crate::redeem::Redemptions;
-use crate::stranded::Reports;
 use crate::opens::{Moved, Opens, Reported};
 use crate::read::Read;
 use crate::session::{Incoming, Owes, Session, Sessions, To};
 use crate::status::{NetView, Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, SyncConfig, Waiting};
+use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, SourceClass, SyncConfig, Unit, Waiting};
 use dials::{Dials, NodePeers, Why};
-use crate::unread::Unread;
 use crate::leave::Leave;
 use crate::life::Life;
+use osis_base::memo::Effects;
 use osis_base::{Mono, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
@@ -89,9 +87,11 @@ struct Driver {
     fx: dials::PeersFx,
     /// Opens' `changed_end` and redeem's `follows` the dials last followed.
     changed: (u64, u64),
-    /// The things this node proves for, each with the key it proves with, as of the last
-    /// owner's write.
-    proving: Vec<osis_store::Claim>,
+    /// What opens follows of the node, and leave.
+    opens: crate::opens::holds::Fx,
+    leave: crate::leave::Feeds,
+    /// What this node proves by signature, as last looked at.
+    proving: Proving,
     /// What the client port's owner has to answer or forget (`Node::port`).
     port: Vec<PortEvent>,
     /// Outputs made outside a step (`Node::redeem`), carried out with the next step's.
@@ -109,6 +109,24 @@ struct Driver {
     delivering: BTreeSet<u64>,
     /// The things a held ephemeral part falls on (`Engine::fell_feed`).
     fell: Option<osis_base::memo::Feed<osis_base::Tid>>,
+}
+
+/// What this node proves by signature (`session::claims`), read again only as it moves.
+#[derive(Clone)]
+struct Proving(Effects<(), crate::session::Claims>);
+
+impl std::fmt::Debug for Proving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Proving")
+    }
+}
+
+impl Default for Proving {
+    fn default() -> Proving {
+        let mut fx = Effects::new("driver: claims");
+        fx.want(());
+        Proving(fx)
+    }
 }
 
 /// The client port as the node's owner sees it (spec/wire.md §11.2 kinds 24-29): sync carries
@@ -146,11 +164,8 @@ pub struct Node {
     driver: Driver,
     opens: Opens,
     read: Read,
-    unread: Unread,
     streams: Streams,
-    deposits: Deposits,
     redeem: Redemptions,
-    stranded: Reports,
     status: Status,
     leave: Leave,
     life: Life,
@@ -163,22 +178,18 @@ pub struct Node {
 #[derive(Clone, Copy)]
 enum Act {
     Start,
-    Follow,
     Leave,
     Store,
-    Unread,
     Opens,
     Read,
-    Deposits,
     Redeem,
-    Stranded,
     Streams,
     Status,
     Pull,
     Life,
 }
 
-const ACTS: [&str; 14] = ["start", "engine follow", "leave", "store", "unread", "opens", "read", "deposits", "redeem", "stranded", "streams", "status", "pull again", "life"];
+const ACTS: [&str; 10] = ["start", "leave", "store", "opens", "read", "redeem", "streams", "status", "pull again", "life"];
 
 /// The `Act`s of one round, a bit each.
 #[derive(Clone, Copy)]
@@ -213,7 +224,7 @@ impl Node {
         let store_handle = store.clone();
         let mut driver = Driver::default();
         driver.dials.set_node(cfg.key.map(|k| k.0), &cfg.policy);
-        Node { engine, store, rng, cfg, now, mono, rounds: 0, driver, opens: Opens::default(), read: Read::default(), unread: Unread::default(), streams: Streams::new(store_handle), deposits: Deposits::default(), redeem: Redemptions::default(), stranded: Reports::default(), status: Status::default(), leave: Leave::default(), life: Life::default(), #[cfg(debug_assertions)] trace: None }
+        Node { engine, store, rng, cfg, now, mono, rounds: 0, driver, opens: Opens::default(), read: Read::default(), streams: Streams::new(store_handle), redeem: Redemptions::default(), status: Status::default(), leave: Leave::default(), life: Life::default(), #[cfg(debug_assertions)] trace: None }
     }
 
     /// Debug builds: traces this node from now on (notes/sync-test-harness.md, Trace), each step's
@@ -302,6 +313,10 @@ impl Node {
             return out;
         }
         self.owe();
+        if self.proving(&mut out).or_fail(&mut self.engine, &self.store).is_none() {
+            self.shut(None, &mut out);
+            return out;
+        }
         self.dial(&mut out);
         self.keep_or_close(&mut out);
         for c in self.driver.sessions.closing() {
@@ -499,7 +514,7 @@ impl Node {
 
     /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its units.
     pub fn wait(&mut self, scope: Scope) -> Waiting {
-        let net = NetView { streams: &self.streams, unread: &self.unread };
+        let net = NetView { streams: &self.streams };
         let engine = &mut self.engine;
         let carrying = match scope {
             Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).local(),
@@ -511,7 +526,7 @@ impl Node {
     }
 
     fn net(&self) -> NetView<'_> {
-        NetView { streams: &self.streams, unread: &self.unread }
+        NetView { streams: &self.streams }
     }
 
     /// Tests only: the settle rounds the last step took (the harness caps them: a settle loop
@@ -542,7 +557,7 @@ impl Node {
                 self.driver.sessions.insert(s);
             }
             Input::Taken { conn, bytes } => self.driver.sessions.taken(conn, bytes),
-            Input::Bytes { conn, bytes } => self.bytes(conn, &bytes, out),
+            Input::Bytes { conn, bytes } => self.bytes(conn, &bytes, out)?,
             Input::Closed { conn } => self.closed(conn, "ended", out),
             Input::Down { conn, error } => self.closed(conn, &error, out),
             Input::Tick => {
@@ -560,7 +575,6 @@ impl Node {
             }
             Input::Wrote => {
                 self.driver.dials.configure(&self.cfg.dial, self.mono);
-                self.proving(out)?;
             }
             Input::Discovered { addr } => self.driver.dials.offer(Why::Discovered, addr, self.mono),
         }
@@ -568,25 +582,22 @@ impl Node {
     }
 
     /// spec/sync-opens.md §1: a connection proves once, at its start: one where this node now
-    /// acts for a claim it did not act for when it proved there (none, a policy proving nothing,
+    /// makes a signed proof it did not make there (none, a policy proving nothing,
     /// counts) closes, and this node dials the peer again at once, whichever side dialed it: by
     /// the connection's dial, or by the dial list entries of the node thing the peer proved there.
-    /// What it acts for moves by writes (a link key
-    /// held, an account made or joined), so it is read at `Wrote`, compared, and the sessions
-    /// walked only on a move.
     fn proving(&mut self, out: &mut Vec<Out>) -> Result<()> {
-        let mut now: Vec<osis_store::Claim> = self.engine.proving().local()?.provers.iter().map(|p| p.claim()).collect();
-        now.sort();
-        if now == self.driver.proving {
+        let fx = &mut self.driver.proving.0;
+        if fx.due().is_empty() {
             return Ok(());
         }
-        let stale: Vec<ConnId> = self.driver.sessions.conns().filter(|c| self.driver.sessions.get(*c).is_some_and(|s| s.acted_for().is_some_and(|was| now.iter().any(|a| !was.contains(a))))).collect();
-        self.driver.proving = now;
+        let engine = &mut self.engine;
+        let Some((_, now)) = fx.try_settle(&(), || engine.provers().local().map(|p| crate::session::claims(&p.0)))? else { return Ok(()) };
+        let stale: Vec<ConnId> = self.driver.sessions.conns().filter(|c| self.driver.sessions.get(*c).is_some_and(|s| s.acted_for().is_some_and(|was| !now.is_subset(was)))).collect();
         for c in stale {
-            let node = self.driver.sessions.get(c).and_then(|s| s.proven().node());
+            let node = self.driver.sessions.get(c).and_then(|s| s.proven().node);
             self.driver.dials.redial_now(c, node, self.mono);
             out.push(Out::Close(c));
-            self.closed(c, "this node acts for a thing it did not prove there", out);
+            self.closed(c, "this node proves what it did not there", out);
         }
         Ok(())
     }
@@ -646,14 +657,13 @@ impl Node {
     /// Keep or close (spec/sync-opens.md §1), for the connections this node dialed (it never
     /// closes one it serves for sharing nothing, spec/sync-transport.md §5; those it dialed are
     /// at most `max_peers` sharing ones plus those about to close, so each step reads them all):
-    /// one whose shared set has no member, with nothing of opens under way, no deposit to it that
-    /// may land, no link or locator redeemed here naming it, and a quiet peer (`Session::quiet`:
+    /// one whose shared set has no member, with nothing of opens under way, no link or locator redeemed here naming it, and a quiet peer (`Session::quiet`:
     /// whatever the peer sent in answer to this side has arrived) closes; its candidate is
     /// dialed again after a change.
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.deposits.may_deposit(c) || self.driver.dials.dialed_to(c).is_some_and(|a| self.redeem.redeeming_at(&a.key)) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.driver.dials.dialed_to(c).is_some_and(|a| self.redeem.redeeming_at(&a.key)) {
                 continue;
             }
             if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
@@ -667,91 +677,98 @@ impl Node {
         }
     }
 
-    fn bytes(&mut self, conn: ConnId, bytes: &[u8], out: &mut Vec<Out>) {
-        let Some(s) = self.driver.sessions.get_mut(conn) else { return };
+    fn bytes(&mut self, conn: ConnId, bytes: &[u8], out: &mut Vec<Out>) -> Result<()> {
+        let Some(s) = self.driver.sessions.get_mut(conn) else { return Ok(()) };
         // each read is a delivery of its own: what the peer sends later is another, so it
         // cannot keep this one under way
         let p = self.engine.open_pass();
         self.driver.delivering.insert(p);
         self.streams.set_delivery(Some(p));
         let r = s.receive(bytes, &mut cx!(self, out));
-        self.dispatch(conn, r, out);
+        self.dispatch(conn, r, out)
     }
 
-    /// What `conn`'s session read (`Session::receive`), each message to its module; a close
-    /// closes the connection.
-    fn dispatch(&mut self, conn: ConnId, r: std::result::Result<Vec<Incoming>, crate::session::Close>, out: &mut Vec<Out>) {
-        let mut close = None;
+    /// What `conn`'s session read (`Session::receive`), each message to its module, one opens holds back to it; a
+    /// close closes the connection.
+    fn dispatch(&mut self, conn: ConnId, r: std::result::Result<Vec<Incoming>, crate::session::Close>, out: &mut Vec<Out>) -> Result<()> {
         match r {
             Ok(ms) => {
-                let mut moved = Vec::new();
                 for m in ms {
-                    let mut cx = cx!(self, out);
-                    let sessions = &mut self.driver.sessions;
-                    let proved = matches!(m, Incoming::Proved);
-                    match m.to() {
-                        Some(To::Opens) => self.opens.on_message(&mut cx, sessions, &self.unread, conn, m, &mut moved),
-                        Some(To::Streams) => self.streams.on_message(&mut cx, sessions, &self.opens, conn, m, &mut self.driver.reported),
-                        Some(To::Read) => self.read.on_message(conn, m),
-                        Some(To::Deposits) => self.deposits.on_message(&mut cx, sessions, &self.opens, conn, m),
-                        Some(To::Stranded) => self.stranded.on_message(&mut cx, sessions, conn, m),
-                        Some(To::Port) => match m {
-                            Incoming::Request(id, m) => self.driver.port.push(PortEvent::Request(conn, id, Box::new(m))),
-                            Incoming::Reply(_, id, m) => self.driver.port.push(PortEvent::Reply(conn, id, Box::new(m))),
-                            // a Notify only where this node is the client
-                            Incoming::Push(m) if self.driver.clients.contains(&conn) => self.driver.port.push(PortEvent::Notify(conn, Box::new(m))),
-                            _ => {}
-                        },
-                        None => {
-                            close = Some("a message for no module");
-                            break;
-                        }
-                    }
-                    if proved {
-                        self.deposits.proved(conn);
-                        self.stranded.proved(conn);
-                    }
-                    self.moved(&mut moved, out);
-                    if self.driver.sessions.get(conn).is_some_and(|s| s.closing().is_some()) {
-                        close = Some("closed here");
-                        break;
+                    if self.opens.holds_back(conn, &m) {
+                        self.opens.hold(&mut self.driver.sessions, conn, m);
+                    } else if !self.route(conn, m, out)? {
+                        return Ok(());
                     }
                 }
             }
-            Err(e) => close = Some(e.0),
+            Err(e) => {
+                out.push(Out::Close(conn));
+                self.closed(conn, e.0, out);
+            }
         }
-        if let Some(why) = close {
+        Ok(())
+    }
+
+    /// `m` to its module. Whether `conn` goes on: else it closed.
+    fn route(&mut self, conn: ConnId, m: Incoming, out: &mut Vec<Out>) -> Result<bool> {
+        let mut moved = Vec::new();
+        let mut cx = cx!(self, out);
+        let sessions = &mut self.driver.sessions;
+        let mut known = true;
+        match m.to() {
+            Some(To::Opens) => self.opens.live(&mut cx, sessions, &mut self.driver.opens, |o, x| o.message(x, conn, m, &mut moved)),
+            Some(To::Streams) => self.streams.on_message(&mut cx, sessions, &self.opens, conn, m, &mut self.driver.reported),
+            Some(To::Read) => self.read.on_message(&mut cx, sessions, &self.opens, conn, m)?,
+            Some(To::Port) => match m {
+                Incoming::Request(id, m) => self.driver.port.push(PortEvent::Request(conn, id, Box::new(m))),
+                Incoming::Reply(_, id, m) => self.driver.port.push(PortEvent::Reply(conn, id, Box::new(m))),
+                // a Notify only where this node is the client
+                Incoming::Push(m) if self.driver.clients.contains(&conn) => self.driver.port.push(PortEvent::Notify(conn, Box::new(m))),
+                _ => {}
+            },
+            None => known = false,
+        }
+        self.moved(&mut moved, out)?;
+        let why = if known { self.driver.sessions.get(conn).and_then(Session::closing) } else { Some("a message for no module") };
+        if let Some(why) = why {
             out.push(Out::Close(conn));
             self.closed(conn, why, out);
         }
+        Ok(why.is_none())
+    }
+
+    /// What opens held for connections that run now, to its modules. Whether there was any.
+    fn release(&mut self, out: &mut Vec<Out>) -> Result<bool> {
+        let mut any = false;
+        for conn in self.opens.releasing() {
+            while let Some(m) = self.opens.released(conn) {
+                any = true;
+                if !self.route(conn, m, out)? {
+                    break;
+                }
+            }
+        }
+        Ok(any)
     }
 
     /// Hands each member opens reported moved to every module that follows members (and counts
-    /// it for `max_peers`), then streams' reported positions to opens.
-    fn moved(&mut self, moved: &mut Vec<Moved>, out: &mut Vec<Out>) {
-        self.hand(moved, out);
-        self.reports(out);
-    }
-
-    /// Each member in `moved` to status, deposits, dials and streams: the one place a moved
-    /// member goes, whatever moved it.
-    fn hand(&mut self, moved: &mut Vec<Moved>, out: &mut Vec<Out>) {
+    /// it for `max_peers`), whatever moved it, then streams' reported positions to opens.
+    fn moved(&mut self, moved: &mut Vec<Moved>, out: &mut Vec<Out>) -> Result<()> {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
+            if let Moved::Joined(conn, s) = &m
+                && self.opens.member(*conn, s).is_some_and(|x| x.own == SourceClass::Wanted)
+            {
+                self.leave.named(cx.store, s)?;
+            }
             osis_base::costs::scoped("status", || self.status.moved(&self.driver.sessions, &self.opens, &m));
-            osis_base::costs::scoped("deposits", || self.deposits.moved(&m, &crate::deposits::Peers { sessions: &mut self.driver.sessions, opens: &self.opens }));
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, !self.opens.members(c).is_empty());
             }
             self.streams.moved(&mut cx, &mut self.driver.sessions, &self.opens, m, &mut self.driver.reported);
         }
-    }
-
-    /// Streams' reported positions to opens.
-    /// Whether opens has one to act on at the next settle.
-    fn reports(&mut self, out: &mut Vec<Out>) -> bool {
-        let _ = out;
-        self.opens.on_reported(&mut self.driver.reported)
+        self.opens.on_reported(&mut self.driver.reported);
+        Ok(())
     }
 
     /// A connection ended: its last bytes go (before the close, `apply`), its members leave.
@@ -781,9 +798,8 @@ impl Node {
         self.streams.closed(conn);
         let mut moved = Vec::new();
         self.opens.closed(conn, &mut moved);
-        self.moved(&mut moved, out);
-        self.deposits.on_closed(conn);
-        self.stranded.closed(conn);
+        let r = self.moved(&mut moved, out);
+        r.or_fail(&mut self.engine, &self.store);
         self.read.closed(conn);
         self.driver.port.push(PortEvent::Closed(conn));
         // a store failure closes the node, whose next start drops the same entries
@@ -791,67 +807,43 @@ impl Node {
         r.or_fail(&mut self.engine, &self.store);
     }
 
-    /// Every module settled, again while one acted or the engine's per-entry values moved:
-    /// opens before read and deposits, so they act on this round's shared set. One `Engine::follow`
-    /// per round, before the modules: a module's `due` sees an entry move only once it is
-    /// refreshed, and a module that writes the engine acts, so the next round's follow refreshes
-    /// what it moved. A round ends the loop only when its follow moved nothing and no module
-    /// wrote after it. Not `own` (partway through a delivery's batch), the modules writing this
-    /// node's own commits (redeem, life) wait: their values stay due for the settle after it.
+    /// Every module settled, again while one acted. One `Engine::follow` per round, before the modules: only to
+    /// keep work small, as what they read refreshes itself. Not `own` (partway through a delivery's batch), the
+    /// modules writing this node's own commits (redeem, life) wait: their values stay due for the settle after it.
     fn settle(&mut self, out: &mut Vec<Out>, own: bool) -> Result<()> {
         let mut moved = Vec::new();
         let mut guard = osis_base::loop_guard::LoopGuard::new("node-sync settle loop (Node::settle)");
         loop {
             self.rounds += 1;
             let mut acts = Acts(0);
-            let mut acted = false;
             let mut cx = cx!(self, out);
-            let sessions = &mut self.driver.sessions;
-            // the starts first: the links redeem has the engine follow and the kept units this
-            // node's records found it holding as a reader (spec/sync-set.md §2 Kept units at
-            // readers, its kept records read first at a start) are part of the sync set, so only
-            // then does the engine let go of what it keeps for units not read
-            let mut started = acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
-            started |= acts.by(Act::Start, osis_base::costs::scoped("deposits", || self.deposits.start(&mut cx))?);
-            started |= acts.by(Act::Start, osis_base::costs::scoped("stranded", || self.stranded.start(&mut cx))?);
-            acted |= started;
+            // the starts first: the links redeem has the engine follow, and the kept units this node's records
+            // found it holding as a reader (spec/sync-set.md §2 Kept units at readers), are part of the sync set
+            let mut acted = acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
             self.opens.start(cx.store)?;
             for (t, on) in self.opens.founding() {
                 cx.engine.set_kept_at_readers(t, on).local()?;
                 acted |= acts.by(Act::Opens, true);
             }
-            if started {
-                cx.engine.forget_unread().local()?;
-            }
-            // the round's one follow: every module below sees what earlier rounds wrote
-            let followed = cx.engine.follow().local()?;
-            osis_base::costs::count("settle follows moved", u64::from(followed));
-            acted |= acts.by(Act::Follow, followed);
+            cx.engine.follow().local()?;
             // leave first: what this node syncs, which every other module follows
-            acted |= acts.by(Act::Leave, self.leave.settle(&mut crate::leave::Live { cx: &mut cx, status: &self.status })?);
+            acted |= acts.by(Act::Leave, self.leave.settle(&mut crate::leave::Live { cx: &mut cx, opens: &self.opens, status: &self.status, feeds: &mut self.driver.leave })?);
             acted |= acts.by(Act::Store, osis_base::costs::scoped("driver store", || self.driver.store.settle(cx.engine, cx.store, cx.now))?);
-            acted |= acts.by(Act::Unread, self.unread.settle(&mut cx)?);
-            let (mut fetches, mut gives) = (Vec::new(), Vec::new());
-            acted |= acts.by(Act::Read, self.read.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status, &self.unread, &mut fetches, &mut gives)?);
-            // opens after read: an own write is logged before the opens it ends judge their
-            // `until` (spec/sync-opens.md §6)
-            acted |= acts.by(Act::Opens, self.opens.settle(&mut cx, sessions, &self.unread, &mut moved)?);
-            self.moved(&mut moved, out);
-            for (conn, s, b, head) in gives {
-                self.deposits.offer_on(conn, s, b, head);
-            }
-            for (conn, s, ask) in fetches {
-                let mut cx = cx!(self, out);
-                self.streams.ask(&mut cx, &mut self.driver.sessions, &self.opens, conn, s, ask, &mut self.driver.reported);
-            }
+            let sessions = &mut self.driver.sessions;
+            let mut asks = Vec::new();
+            acted |= acts.by(Act::Read, self.read.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status, &mut asks)?);
+            let settled = osis_base::costs::scoped("opens", || self.opens.live(&mut cx, sessions, &mut self.driver.opens, |o, x| o.settle(x, &mut moved)))?;
+            acted |= acts.by(Act::Opens, settled);
+            self.moved(&mut moved, out)?;
+            acted |= acts.by(Act::Opens, self.release(out)?);
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
-            acted |= acts.by(Act::Deposits, osis_base::costs::scoped("deposits", || self.deposits.settle(&mut cx, sessions, &self.opens))?);
+            for (conn, s, ask) in asks {
+                self.streams.ask(&mut cx, sessions, &self.opens, conn, s, ask, &mut self.driver.reported);
+            }
             if own {
                 acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
             }
-            acted |= acts.by(Act::Stranded, osis_base::costs::scoped("stranded", || self.stranded.settle(&mut cx, sessions, &self.opens, &self.status))?);
-            let mut cx = cx!(self, out);
             // a held ephemeral part fell: the streams carrying its thing ask again
             let fell: BTreeSet<_> = self.driver.fell.get_or_insert_with(|| cx.engine.fell_feed()).added().into_iter().collect();
             if !fell.is_empty() {
@@ -861,27 +853,21 @@ impl Node {
                         units.insert(s);
                     }
                 }
-                self.streams.ephemeral_again(&mut cx, &mut self.driver.sessions, &self.opens, &units, &mut self.driver.reported);
+                self.streams.ephemeral_again(&mut cx, sessions, &self.opens, &units, &mut self.driver.reported);
                 acted = acts.by(Act::Streams, true);
             }
-            let sessions = &mut self.driver.sessions;
             acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens, &mut self.driver.reported)?);
-            acted |= acts.by(Act::Opens, self.reports(out));
-            let mut cx = cx!(self, out);
+            self.opens.on_reported(&mut self.driver.reported);
             let mut pulls = Vec::new();
-            acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.unread, &self.leave, &self.stranded, &mut pulls))?);
+            acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.leave, &mut pulls))?);
             for conn in pulls {
-                let mut cx = cx!(self, out);
-                self.streams.pull_again(&mut cx, &mut self.driver.sessions, &self.opens, conn, &mut self.driver.reported);
+                self.streams.pull_again(&mut cx, sessions, &self.opens, conn, &mut self.driver.reported);
                 acted = acts.by(Act::Pull, true);
             }
-            acted |= acts.by(Act::Opens, self.reports(out));
-            // the lifecycle duties the engine judges (`life`), on what this round settled
-            let (status, opens, store) = (&self.status, &self.opens, &self.store);
-            // a unit no peer is to be waited for on is heard out at once (the rule a leave's
-            // wait reads)
+            self.opens.on_reported(&mut self.driver.reported);
+            // the duties of links the engine judges, on what this round settled
             if own {
-                acted |= acts.by(Act::Life, self.life.settle(&mut self.engine, &mut LifeHears { status, opens, store })?);
+                acted |= acts.by(Act::Life, self.life.settle(cx.engine, cx.store)?);
             }
             // a delivery ends at a round that moved nothing, with no message it brought in hand
             // and nothing its step asked unanswered
@@ -954,7 +940,7 @@ impl Node {
         let wall = [self.store.next_wake(), self.read.next_wake(), clock].into_iter().flatten().min();
         let (wall_now, mono) = (self.engine.wall(), self.engine.mono());
         let wall = wall.map(|t| mono.after(t.0.saturating_sub(wall_now.0)));
-        [self.driver.sessions.next_wake(), self.driver.dials.next_wake(), self.opens.next_wake(), self.streams.next_wake(), self.deposits.next_wake(), self.status.next_wake(), wall].into_iter().flatten().min()
+        [self.driver.sessions.next_wake(), self.driver.dials.next_wake(), self.streams.next_wake(), self.status.next_wake(), wall].into_iter().flatten().min()
     }
 
     /// Reads the clocks into the node's step (`now` and `mono` never go back).
@@ -983,11 +969,8 @@ impl Node {
                 driver: self.driver.clone(),
                 opens: self.opens.clone(),
                 read: self.read.clone(),
-                unread: self.unread.clone(),
                 streams,
-                deposits: self.deposits.clone(),
                 redeem: self.redeem.clone(),
-                stranded: self.stranded.clone(),
                 status: self.status.clone(),
                 leave: self.leave.clone(),
                 life: self.life.clone(),
@@ -1016,21 +999,4 @@ fn conn_name(c: ConnId) -> String {
         ("d", c.0)
     };
     format!("connection {tag}{n}")
-}
-
-/// What life reads of sync (`life::Hears`).
-struct LifeHears<'a> {
-    status: &'a Status,
-    opens: &'a Opens,
-    store: &'a Store,
-}
-
-impl crate::life::Hears for LifeHears<'_> {
-
-    fn timed_heard(&mut self, engine: &mut Engine, s: &Unit, passed: bool) -> Result<bool> {
-        if !self.opens.waited(engine, self.store, s, true)? {
-            return Ok(true);
-        }
-        Ok(passed && self.status.sourced(s) && crate::leave::own_elsewhere(engine, self.store, s)?)
-    }
 }

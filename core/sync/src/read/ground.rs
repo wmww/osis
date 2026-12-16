@@ -3,18 +3,17 @@
 //! (`known`, per commit and source); and the acts read does. Every value read is a memo or a
 //! stamped read, so `Effects` follows it, and each feed (`*_added`) is a cursor over an index's
 //! own log; `Live` is the product's, a test's ground is a table of stamped values.
+//!
+//! A unit is judged here where this node opens it (`reads`: read, or an actor's log), and, kept in a blind
+//! store, its role entries alone: the ground names no other body of one.
 
-use crate::store::{Source, Stand};
-use crate::types::Unit;
 use crate::session::RequestId;
-use crate::types::{ConnId, Entry, Result};
-use osis_base::{BlobId, CommitId, Tid, Ts, Time};
-use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyId, BodyMeta, Loss, PartSet, PieceLink, ReadCredentials, ReadFacts, SealedSet, Strip};
-use crate::types::SrcHead;
-use std::collections::BTreeSet;
+use crate::store::{Source, Stand};
+use crate::types::{ConnId, Entry, Result, Unit};
+use osis_base::{BlobId, CommitId, Tid, Time, Ts};
+use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Loss, PartSet, PieceLink, SealedSet, Strip};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
 
 /// One source of S (spec/sync-opens.md §4): a member S of a record in memory, connected or not.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,8 +22,6 @@ pub struct SrcView {
     pub at: Source,
     /// It keeps S in a blind store (a store source); else it reads S.
     pub store: bool,
-    /// Its head for S, as its stream last named it.
-    pub head: Option<SrcHead>,
 }
 
 /// What a source holds of one commit's entries under S (`known`).
@@ -86,18 +83,11 @@ pub trait Ground {
     /// Entry `b` of S leaves the own store with no tombstone (judged outside S's required set
     /// here: judged so wrongly, it is logged or pulled again once required).
     fn unlog(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
-    /// `c`'s bodies under S (`Engine::unit_bodies`): its sync unit body (no thing) and its
-    /// certificate copies (each excerpted) on each thing outside the sync unit.
-    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<osis_engine::sync::UnitBodies>>;
-    /// The units whose bodies of `c` its own things decide (`Engine::body_units`).
+    /// `c`'s bodies under S (`Engine::unit_bodies`).
+    fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Bodies>;
+    /// The units held here under which `c` has a body (`Engine::body_units`).
     fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>>;
-    /// The units whose certificates name `c` now (`Engine::certified_units`), unrecorded: read as
-    /// `c` comes to be held, then followed by `certified_added`.
-    fn certified_units(&mut self, c: &CommitId) -> Result<Vec<Unit>>;
-    /// The (commit, unit) pairs whose certificates came to name the commit since the last call
-    /// (none at the first: a start reads `certified_units` of every commit).
-    fn certified_added(&mut self) -> Result<Vec<(CommitId, Unit)>>;
-    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts>;
+    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<BodyFacts>;
     /// `c`'s body under S taken as covered: per delta needing a carrier (holding a live write,
     /// kept, or dropped as covered and not purged), the commits whose entries under S would
     /// carry it (spec/sync-compaction.md §1 Carriers, `Engine::carriers`): one of each set must
@@ -113,21 +103,29 @@ pub trait Ground {
     fn refresh(&mut self) -> Result<()> {
         Ok(())
     }
-    /// Thing `t`'s held mintings with their orders and expiries (`Engine::mintings_of`,
-    /// spec/history.md §11 A thing's mintings travel with its record).
-    fn mintings(&mut self, t: &Tid) -> Arc<Vec<Minting>>;
     /// The ground mark of `c`'s body here (`Engine::body_ground_mark`): it moves with any move of
     /// what its verdict reads (spec/sync-judgement.md §5).
     fn ground_mark(&mut self, s: &Unit, c: &BodyId) -> u64;
     /// Source `at`'s stream shows an entry of S this node wants and lacks (`Streams::shows_wanted`):
     /// a delete or a logging again there waits (spec/sync-judgement.md §4 Inputs first).
     fn shows_wanted(&mut self, s: &Unit, at: &Source) -> bool;
-    fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>>;
-    /// This node syncs S read (`Store::holding`: the sync set, or leaving and waiting): read judges
-    /// nothing else.
+    /// Whether this node writes S's thing now, so stamps and deletes there (`Engine::signer_of`).
+    fn writes(&mut self, s: &Unit) -> bool;
+    /// This node opens S, or keeps it in a blind store and judges its role entries (`Store::holding`): read
+    /// judges nothing else.
     fn reads(&mut self, s: &Unit) -> bool;
-    /// Units whose holding moved since the last call (none at the first: a start judges every
-    /// body): one coming to be read judges its bodies, which a judgement while it was not read
+    /// Whether body `c` of S is what every node holding S opens (`Engine::role_entry`), so no stamp vouches for
+    /// it and no store takes a delete of it.
+    fn role_entry(&mut self, s: &Unit, c: &BodyId) -> bool {
+        let _ = (s, c);
+        false
+    }
+    /// The logs by which a stamp or delete on S is judged beside its own role entries (`Engine::logs_of`).
+    fn logs(&mut self, s: &Unit) -> Vec<Unit> {
+        let _ = s;
+        Vec::new()
+    }
+    /// Units whose holding moved since the last call (every one at the first): one coming to be read judges its bodies, which a judgement while it was not read
     /// left unfollowed.
     fn holdings_moved(&mut self) -> Vec<Unit>;
     /// No thing of S's sync unit holds a part that may hold a strong as a header only
@@ -148,36 +146,21 @@ pub trait Ground {
 
     /// The entries of `c` in this node's own store of S.
     fn own(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<Entry>>;
-    /// Whether entry `e` of `c`'s body under S stands as this node's log of it
-    /// (spec/sync-judgement.md §4 Own store: stamped where it writes S): where it holds S's head
-    /// write key, one stamped under that key, own or a peer's alike; anywhere else, any entry
-    /// held.
-    fn stands(&mut self, s: &Unit, c: &BodyId, e: &Entry) -> Result<bool> {
-        let _ = (s, c, e);
-        Ok(true)
+    /// Whether a store of S would take the stamp `e` bears (`Engine::stamp_taken`); none borne: not.
+    fn stamp_taken(&mut self, s: &Unit, e: &Entry) -> bool;
+    /// Whether blob `b` is a log of S's body `body` (`Engine::holds_entry`).
+    fn holds_body(&mut self, body: &Body, b: &BlobId) -> bool {
+        let _ = (body, b);
+        true
     }
-    /// Whether blob `b` holds `meta`, S's body of its commit as read settled it
-    /// (`Engine::body_held_by`): only such an entry is the body's log; a certificate copy of fewer
-    /// parts is not.
-    fn holds_body(&mut self, meta: &BodyMeta, b: &BlobId) -> Result<bool> {
-        let _ = (meta, b);
-        Ok(true)
-    }
-    /// Whether entry `e`'s wrap is one for S here (`Engine::wrap_for`): one under a read epoch
-    /// of S's thing this node may not encrypt under is no log of a body.
-    fn wrap_for(&mut self, s: &Unit, e: &Entry) -> Result<bool> {
+    /// Whether entry `e`'s wrap is one for S here (`Engine::wrap_for`): one under a key that counts no more is
+    /// no log of a body.
+    fn wrap_for(&mut self, s: &Unit, e: &Entry) -> bool {
         let _ = (s, e);
-        Ok(true)
+        true
     }
-    /// Whether a peer's deposited entry `b` of `c` under S is promoted (spec/sync-deposits.md §2,
-    /// `deposits::promotion`): stamped in place as this node's log of the body.
-    fn promotion(&mut self, s: &Unit, c: &BodyId, b: &BlobId) -> Result<crate::deposits::Promotion> {
-        let _ = (s, c, b);
-        Ok(crate::deposits::Promotion::Yes)
-    }
-    /// Entry `b` of S stamped in place under S's head write key: the same blob and wrap, a new
-    /// stamp, this node's own from then on.
-    fn restamp(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
+    /// Stamps entry `b` of S in place: the same blob and wrap.
+    fn stamp(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
     /// This node's own tombstones of `c`'s entries under S.
     fn own_tombstones(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>>;
     fn blob(&mut self, b: &BlobId) -> Result<Option<BlobInfo>>;
@@ -185,9 +168,9 @@ pub trait Ground {
     /// as covered by a snapshot reaching it; `Engine::strip_of`): must-not-hold wherever it is logged
     /// (spec/sync-judgement.md §3 per blob), with what a delete of it at a peer waits for.
     fn gone(&mut self, b: &BlobId) -> Option<Strip>;
-    /// Held blob `b` loses to `o`, another held blob of its commit, under S (`Engine::blob_loses`,
+    /// Held blob `b` of `body` loses to `o`, another held blob of it (`Engine::blob_loses`,
     /// spec/sync-judgement.md §3 Per blob); `stands`: whether each may stand as the body's log.
-    fn loses(&mut self, s: &Unit, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>>;
+    fn loses(&mut self, body: &Body, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>>;
     /// Blob `b`, as opened here, carries a part counting as never received here
     /// (`Engine::blob_gives_missing`): fetched, it gives that part.
     fn gives_missing(&mut self, b: &BlobId) -> bool;
@@ -199,12 +182,6 @@ pub trait Ground {
     /// The sources of S, up or away: a member S of each record in memory (a take or a release
     /// moves none).
     fn sources(&mut self, s: &Unit) -> Arc<Vec<SrcView>>;
-    /// The sources of S, reading nothing of their streams' rows: what a fetch needs (a piece
-    /// reading `sources` would move with every source's head row, read at its absent stamp, so a
-    /// removal in that row's bucket would judge every piece).
-    fn reached(&mut self, s: &Unit) -> Vec<Source> {
-        self.sources(s).iter().map(|x| x.at).collect()
-    }
     /// One source of S (read per source, so a source's change moves its rows alone).
     fn source(&mut self, s: &Unit, at: &Source) -> Option<SrcView>;
     /// The connection holding `at`'s record once its digests agreed: where what is owed there
@@ -218,8 +195,6 @@ pub trait Ground {
     /// Whether source `at` keeps S in a blind store, as it last joined S, up now or away (kept with what its
     /// stream showed). Moves only when that changes, never as it comes and goes.
     fn kept_at(&mut self, s: &Unit, at: &Source) -> bool;
-    /// The source's head for S, as its stream last named it, up now or away.
-    fn head_at(&mut self, s: &Unit, at: &Source) -> Option<SrcHead>;
     /// The sources, up now or away, whose stream shows an entry of `c` under S present (one
     /// showing it deleted only is never idle there, so its verdict moving judges it again).
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>>;
@@ -242,7 +217,7 @@ pub trait Ground {
     /// Not `fresh`: a held blob of it not tombstoned under S, verbatim under a wrap for S, else a
     /// fresh encryption. `fresh` (logged again once, spec/sync-judgement.md §5): always a fresh encryption. A fresh
     /// encryption is `Engine::seal_body`'s alone, given every held blob of the commit
-    /// (spec/keys.md §17 Passing on: refused while it may not be made).
+    /// (spec/keys.md §10 Passing on: refused while it may not be made).
     /// `skip`: entries it replaces, never logged verbatim.
     fn log_own(&mut self, s: &Unit, c: &BodyId, fresh: bool, skip: &[BlobId]) -> Result<Option<BlobId>>;
     /// The entry leaves the own log, its tombstone noting `c`.
@@ -254,42 +229,30 @@ pub trait Ground {
     /// Commit `c`'s body under S asked for by ID on `conn` (streams' Want, spec/sync-judgement.md
     /// §4 Asked by ID): a body counting missing.
     fn want(&mut self, conn: ConnId, s: &Unit, c: &BodyId) -> Result<()>;
-    /// The Delete of commit blob `b` this node can sign for a source on `head` (`Live::delete_item`):
-    /// by the head's write key. `None`: it holds none, and the entry stays there until a writer
-    /// connects or it expires.
-    fn delete_item(&mut self, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>>;
-    /// A Delete of `b` on `conn` (`delete_item`): the request, if one went.
-    fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>>;
-    /// `c`'s body given to the source on `conn`, on `head` (spec/sync-judgement.md §4 At a
-    /// source keeping S in a blind store): entry `b` is pulled as it is where `head`'s write key verifies
-    /// its stamp, else offered there as a Deposit item of itself (spec/sync-store.md §6 Taking a
-    /// stamped entry), signed with `head`'s deposit key. `true`: offered on `conn`. An own deposit
-    /// is offered already (to every source keeping S in a blind store), a peer's is not given.
-    fn deposit(&mut self, conn: ConnId, s: &Unit, c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool>;
+    /// A Delete of entry `b` of S on `conn`, signed as this node writes S's thing, naming piece salt `salt` where
+    /// it is a freed link's: the request, if one went.
+    fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>>;
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()>;
 
-    /// The records S carries as certificates (spec/sync-judgement.md §2 Logging certificates): what
-    /// decides its record blobs.
-    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
-        let _ = s;
-        Ok(Arc::default())
+    /// The things whose creation records S carries, those in the clear (`open`) or the sealed ones
+    /// (`Engine::unit_records`).
+    fn record_needs(&mut self, s: &Unit, open: bool) -> Result<BTreeSet<Tid>> {
+        let _ = (s, open);
+        Ok(BTreeSet::new())
     }
-    /// What S carries as certificates that no certificate blob of its rank in the own store
-    /// carries, whoever logged it (spec/sync-judgement.md §2 Logging certificates: the records
-    /// missing, by rank), and what becomes of each such blob the engine noted under S.
-    fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
-        let _ = s;
-        Ok(CertBlobsMissing::default())
+    /// The record blobs of that kind known here under S, in the own store or at a source.
+    fn record_blobs(&mut self, s: &Unit, open: bool) -> Result<BTreeMap<BlobId, RecordBlob>> {
+        let _ = (s, open);
+        Ok(BTreeMap::new())
     }
-    /// Certificate blobs sealed here under S that the own store holds no more: what the engine
-    /// keeps of them goes.
-    fn forget_cert_blobs(&mut self, s: &Unit, gone: &BTreeSet<osis_base::BlobId>) -> Result<()> {
-        let _ = (s, gone);
-        Ok(())
+    /// Whether this node may log a record blob of that kind under S now.
+    fn may_log_records(&mut self, s: &Unit, open: bool) -> bool {
+        let _ = (s, open);
+        true
     }
-    /// Logs one record blob of records `tids` under S in the own store (a fresh encryption).
-    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
-        let _ = (s, tids);
+    /// Logs one record blob of what S carries of that kind in the own store.
+    fn log_records(&mut self, s: &Unit, open: bool) -> Result<()> {
+        let _ = (s, open);
         Ok(())
     }
     /// The links of `c`'s body of `parts`, where its pieces start (`Engine::piece_roots`;
@@ -308,7 +271,7 @@ pub trait Ground {
         let _ = (s, b);
         Ok(PieceAt::Absent)
     }
-    /// The source's stream shows blob `b` under S present (a piece, a freed link, a certificate
+    /// The source's stream shows blob `b` under S present (a piece, a freed link, a record
     /// blob).
     fn blob_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
         let _ = (at, s, b);
@@ -320,8 +283,7 @@ pub trait Ground {
         let _ = (at, s, b);
         Ok(false)
     }
-    /// Logs held piece `b` under S in the own store (filler wrap; a peer's entry of it becomes
-    /// own).
+    /// Logs held piece `b` under S in the own store, its wrap filler.
     fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let _ = (s, b);
         Ok(())
@@ -346,11 +308,11 @@ pub trait Ground {
     fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {
         Vec::new()
     }
-    /// Freed link `b` of thing `t` is in the set, and no bytes of `b` held here deny it is `t`'s
-    /// piece (`Engine::freed_link`).
-    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<bool> {
+    /// Freed link `b` of thing `t`, by its piece salt, while it is in the set and no bytes of `b` held here deny
+    /// it is `t`'s piece (`Engine::freed_link`).
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<Option<[u8; 16]>> {
         let _ = (b, t);
-        Ok(false)
+        Ok(None)
     }
     /// The units read here carrying thing `t` (`Engine::carrying`).
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
@@ -362,12 +324,6 @@ pub trait Ground {
     fn drop_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let _ = (s, b);
         Ok(())
-    }
-    /// A Delete of freed link `b` of `t` on `conn`, by the head's write key (spec/sync-compaction.md
-    /// §1 Freed links): the request, if one went.
-    fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
-        let _ = (conn, s, head, b, t);
-        Ok(None)
     }
     /// Freed link `b` of `t` leaves the set: no entry of it is known here.
     fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
@@ -382,13 +338,9 @@ pub trait Ground {
         Ok(Some(false))
     }
     /// `c` left read (no longer held): what `forgettable` and `covered_drops` keep of it may go
-    /// (`Engine::unfollow_fate`).
+    /// (`Engine::unfollow_commit`).
     fn unfollow_fate(&mut self, c: &CommitId) {
         let _ = c;
-    }
-    /// S is read no more: what is kept per S for its judgements may go.
-    fn unread(&mut self, s: &Unit) {
-        let _ = s;
     }
     /// Each blob of `c` as a body (`Engine::blob_body`) under each unit where an entry or a
     /// tombstone of it is held here (`Store::naming`, `Store::tombstoned_under`) and under each
@@ -415,40 +367,26 @@ pub trait Ground {
 }
 
 /// What the own store has of a piece under S (`Ground::piece`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PieceAt {
     Absent,
-    /// Logged by this node, stamped as it logs now (`Ground::stands`'s head rule).
-    Own,
-    /// A peer's entry (pulled, not yet taken).
-    Peer,
+    Held(Entry),
     /// Tombstoned: never logged again under that blob ID.
     Tombstoned,
 }
 
-/// `Ground::cert_blobs_missing`, of one kind under one S.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CertBlobsMissing {
-    /// The records of each rank S carries that no record blob of that rank in the own store
-    /// carries all of: one blob of each set is logged.
-    pub missing: Vec<BTreeSet<osis_base::Tid>>,
-    /// Certificate blobs of the kind noted under S that neither the own store holds nor any
-    /// source's stream shows: their rows go.
-    pub gone: BTreeSet<osis_base::BlobId>,
-    /// Certificate blobs of the kind the own store holds under S that are not stamped under S's
-    /// head write key where this node holds it (`Ground::stands`): stamped in place.
-    pub stale: BTreeSet<osis_base::BlobId>,
-    /// Certificate blobs of the kind the own store holds under S that carry nothing S carries
-    /// now, or lose to another held there (all it carries of S's, and more, or the same with
-    /// fewer others, or the same under a lower ID): they leave it (`Ground::unlog`).
-    pub unneeded: BTreeSet<osis_base::BlobId>,
-    /// Blobs no counted one beats (held here or shown at a source) that the own store lacks, each
-    /// at every source showing it: fetched there and kept, and then what they beat leaves.
-    pub fetch: BTreeSet<(Source, osis_base::BlobId)>,
-    /// Deletes owed at sources keeping S in a blind store, once S's sources are heard out: each blob there
-    /// losing to another blob there (spec/sync-store.md §6 Delete).
-    pub deletes: BTreeSet<(Source, SrcHead, osis_base::BlobId)>,
-    /// What is missing waits for S's first sync here, or a complete pass begun after this pass
-    /// place (`read::cert_blobs_missing`): a source's blob, pulled, may carry it.
-    pub wait: Option<u64>,
+/// One record blob under S.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordBlob {
+    pub tids: BTreeSet<Tid>,
+    /// The own store's entry of it.
+    pub own: Option<Entry>,
+    /// The own store holds its tombstone.
+    pub tombstoned: bool,
+    /// The sources whose streams show it.
+    pub shown: BTreeSet<Source>,
+    /// Those that showed it deleted.
+    pub deleted: BTreeSet<Source>,
+    /// It holds a record something here awaits.
+    pub awaited: bool,
 }

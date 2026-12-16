@@ -206,6 +206,16 @@ impl Engine {
         })
     }
 
+    /// The things this node holds keys of.
+    pub fn keyed_things(&self) -> BTreeSet<Tid> {
+        self.core.ix.opened.keys().map(|k| k.0).collect()
+    }
+
+    /// Whether the read-only copies held are not those their ways keep now: `lose` brings them in line.
+    pub fn copies_due(&self) -> bool {
+        self.judged(|st| st.copies_moved())
+    }
+
     /// For a node with no sync: acts on every loss that waits for no write of its own and no renewal.
     pub fn role_duties(&mut self) -> Result<Vec<Tid>> {
         let held: BTreeSet<Tid> = self.core.ix.opened.keys().map(|k| k.0).collect();

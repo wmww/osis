@@ -160,9 +160,13 @@ impl Carriers {
             };
             if !named {
                 engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty(), shown).local()?;
+                // a record blob dropped here and shown still is known while it is, so it is not fetched again
+                if !shown {
+                    engine.record_blob_gone(&b).local()?;
+                }
                 acted = true;
             }
-            if named || !shown || engine.blob_of(&b).is_none() {
+            if named || !shown || engine.blob_of(&b).is_none() && engine.record_blob(&b).is_none() {
                 fx.unwant(&b);
             }
         }
@@ -210,14 +214,13 @@ impl Carriers {
         match self.unnamed.as_mut() {
             Some(f) => {
                 for b in f.added() {
-                    engine.record_blob_gone(&b).local()?;
                     self.unnamed_rows.want(b);
                 }
             }
             None => {
                 self.unnamed = Some(store.unnamed_feed());
                 // a copy's row kept while shown: the showing may have gone while down
-                for b in engine.copy_blobs() {
+                for b in engine.copy_blobs().into_iter().chain(engine.record_blobs().0) {
                     self.unnamed_rows.want(b);
                 }
             }

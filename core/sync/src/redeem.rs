@@ -1,51 +1,32 @@
 //! First contact through a link (spec/links.md §2 First contact), on the redeemer's side.
 //!
-//! `redeem` keeps the link durably (store rows `r/`, shredded: they hold the seed) and follows
-//! it in the engine for this start (`Engine::follow_link`: L held, K's unit read in the sync
-//! set), so the node proves L and its boxes open; the
-//! link's peers are dial hints. Once the join can be written
-//! (`Engine::redeemable`: the target's roster lists K, K's lists L, K's keyset is held) it is
-//! written (`Engine::redeem`, which writes strongs to K and the target in D, so
-//! both sync by the sync set from then on, link or not), once; the link is kept, and L held at
-//! every start, until the join is held at a source of K's unit (status's view, spec/sync-status.md
-//! §2: the join is an own commit while L is followed, `Engine::own_commits`); then it
-//! is unfollowed and L forgotten (spec/links.md §2 Redeem), its peers kept as dial hints (rows
-//! `p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
-//! link forgotten because a sibling joined), which is while the account reads the target through
-//! K, or while its join may still come to stand (`Engine::join_unsettled`: a single-use race lost
-//! by its own view, which the sharer's finalization may flip and must reach it to). So a redeem dropped or a restart before
-//! the join reached the sharer's node still completes (`redeem-dropped-before-delivery`).
+//! `redeem` keeps the link durably (store rows `r/`, shredded: they hold the seed) and follows it in the engine
+//! for this start (`Engine::follow_link`: its key actor L acts and opens, K and the target are wanted), so the
+//! node proves L and opens what is boxed to it; the link's peers are dial hints. Once the join can be written
+//! (`Engine::redeemable`) it is (`Engine::redeem`, which writes strongs to K and the target, so both sync by the
+//! node closure from then on, link or not), once; the link is kept, and L held at every start, until the join is
+//! held at a source of K's unit (`Status::held_under`); then it is unfollowed and the seed forgotten, its peers
+//! kept as dial hints (rows `p/`) while `peers_kept` holds. So a redeem dropped or a restart before the join
+//! reached the sharer's node still completes.
 //!
-//! One rule says whether there is anything to write: the account holding K by a grant
-//! (`Engine::joined_link`, a join by this node or a sibling). Then `redeem` answers `Done` at once,
-//! with no row, and a redeem under way is forgotten. A link that ends before the join (the held
-//! role history shows L's grant on K, or K's on the target, removed or past `until`) is forgotten
-//! the same way, and redeeming it again answers `Never`. So is a link not joined within the node's
-//! follow time (`Policy::follow_link_ms`, from the redeem's start kept in its row, judged on the
-//! engine's clock, whose wake comes through `Engine::clock_next`): a sharer that never answers is
-//! followed no longer (spec/links.md §2 Redeem); the user may redeem it again. A joined link has no
-//! follow time: its join is an own write waiting for a source like any other, and the seed is its
-//! only way there (spec/links.md §2 Redeem). Limit: a node stopping between the join's write and
-//! its row's forgets the link at its next start (the join is the account's), so that join waits
-//! for a source through D's strong to K alone. Not built: the other end, every route refusing L's static
-//! entry (a link ended before its join was taken is followed until then).
+//! One rule says whether there is anything to write: a joiner this node acts as holding K by a grant
+//! (`Engine::joined_link`, a join by this node or a sibling). Then `redeem` answers `Done` at once, with no row,
+//! and a redeem under way is forgotten. A link that ends before the join (`Engine::link_ended`) is forgotten the
+//! same way, and redeeming it again answers `Never`. So is a link not joined within the node's follow time
+//! (`Policy::follow_link_ms`, from the redeem's start kept in its row, judged on the engine's clock): the user
+//! may redeem it again. A joined link has no follow time: its join is an own write waiting for a source like any
+//! other, and the seed is its only way there. Limit: a node stopping between the join's write and its row's
+//! forgets the link at its next start, so that join waits for a source through the strong to K alone.
 //!
-//! Finalize is the sharer's engine's, on a complete pass of K's unit (status tells it).
-//!
-//! A locator (spec/links.md §5 Redeeming a locator) has no join: `redeem_locator` follows it in the engine
-//! (`Engine::follow_locator`: the sharing point it names opened by the public's claims, the
-//! target wanted); once the locator reaches its target (`Engine::reaches`) it writes the strong
-//! to the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the
-//! node closure holds the target by that strong, its peers kept as a joined link's are. It is kept
-//! as a share link's is (a row `r/` under its target, not shredded: no secret), so a restart
-//! goes on with it. Its follow time is a share link's, except that a locator to the thing the node
-//! root's `settings^.0` names (pairing) is followed until held: no time ends it.
-//!
-//! Pairing (notes/accounts.md) hands over the account's locator: redeemed like any, so a
-//! node paired and restarted before it entered the account still dials the pairer.
+//! A locator (spec/links.md §5 Redeeming a locator) has no join: the engine wants its target
+//! (`Engine::follow_locator`); once the locator reaches it (`Engine::reaches`) the strong to the target is
+//! written in the joiner's `holds.0` (`Engine::redeem_locator`), and the locator forgotten once the node closure
+//! holds the target by that strong, its peers kept as a joined link's are. It is kept as a share link's is (a row
+//! `r/` under its target, not shredded: no secret). Its follow time is a share link's, except that a locator to
+//! the thing the node thing's `settings^.0` names (pairing, notes/accounts.md) is followed until held.
 
 use crate::types::{FromEngine, OrFail};
-use crate::types::{Cx, Here, Result, Unit, Waiting};
+use crate::types::{Cx, Result, Unit, Waiting};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{CommitId, Tid, Time};
 use osis_engine::Engine;
@@ -57,6 +38,12 @@ const ROWS: &[u8] = b"r/";
 /// A link's or locator's peers kept once it is no longer redeemed (`peers_kept`), by the thing
 /// they serve: a link's K, a locator's target.
 const PEERS: &[u8] = b"p/";
+
+/// What a step reads beside its own state: the status of the last settle, where one ran.
+struct Here<'a, 'c> {
+    cx: &'a mut Cx<'c>,
+    status: Option<&'a crate::status::Status>,
+}
 
 #[derive(Clone, Debug)]
 struct Pending {
@@ -203,10 +190,10 @@ impl Redemptions {
     /// reads the sync set (`leave` judges what left it by the set as it stands). Whether it
     /// started now.
     pub fn start(&mut self, cx: &mut Cx) -> Result<bool> {
-        self.begin(&mut Here::of(cx, None))
+        self.begin(&mut Here { cx, status: None })
     }
 
-    fn begin(&mut self, h: &mut Here<'_>) -> Result<bool> {
+    fn begin(&mut self, h: &mut Here<'_, '_>) -> Result<bool> {
         if self.started {
             return Ok(false);
         }
@@ -217,7 +204,7 @@ impl Redemptions {
 
     /// Whether anything acted.
     pub fn settle(&mut self, cx: &mut Cx, status: &crate::status::Status) -> Result<bool> {
-        let h = &mut Here::of(cx, Some(status));
+        let h = &mut Here { cx, status: Some(status) };
         let started = self.begin(h)?;
         Ok(self.step(h)? | started)
     }
@@ -227,12 +214,12 @@ impl Redemptions {
     /// to its target is written (`Done` once the node closure holds it, spec/links.md §5 Redeeming a locator).
     /// A store failure closes the node (`OrFail`): it can never be redeemed in this open.
     pub fn redeem(&mut self, cx: &mut Cx, link: &Link, joiner: Tid) -> Waiting {
-        let h = &mut Here::of(cx, None);
+        let h = &mut Here { cx, status: None };
         let r = match link {
             Link::Share(l) => self.redeem_share(h, l, joiner),
             Link::Locator(l) => self.redeem_locator(h, l, joiner),
         };
-        r.or_fail(h.engine, h.store).unwrap_or(Waiting::Never("the node closed: its store failed"))
+        r.or_fail(h.cx.engine, h.cx.store).unwrap_or(Waiting::Never("the node closed: its store failed"))
     }
 
     /// Whether a link or locator being redeemed here names the node of dialable key `key` among
@@ -250,8 +237,8 @@ impl Redemptions {
     }
 
     /// Every link being redeemed is held again.
-    fn load(&mut self, h: &mut Here<'_>) -> Result<()> {
-        for (k, v) in h.store.with_tx(|t| t.scan_local(ROWS, b"", usize::MAX))? {
+    fn load(&mut self, h: &mut Here<'_, '_>) -> Result<()> {
+        for (k, v) in h.cx.store.with_tx(|t| t.scan_local(ROWS, b"", usize::MAX))? {
             let Some(k) = k.get(ROWS.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
             match decode_row(&v) {
                 Some((Link::Share(link), since, joiner, joined)) => self.follow(h, k, Pending { link, since, joiner, joined })?,
@@ -259,7 +246,7 @@ impl Redemptions {
                 _ => {}
             }
         }
-        for (k, v) in h.store.with_tx(|t| t.scan_local(PEERS, b"", usize::MAX))? {
+        for (k, v) in h.cx.store.with_tx(|t| t.scan_local(PEERS, b"", usize::MAX))? {
             let Some(hints) = decode_peers(&v) else { continue };
             let Some(k) = k.get(PEERS.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
             if !self.pending.contains_key(&k) {
@@ -270,8 +257,8 @@ impl Redemptions {
         Ok(())
     }
 
-    fn follow(&mut self, h: &mut Here<'_>, k: Tid, p: Pending) -> Result<()> {
-        h.engine.follow_link(&p.link).local()?;
+    fn follow(&mut self, h: &mut Here<'_, '_>, k: Tid, p: Pending) -> Result<()> {
+        h.cx.engine.follow_link(&p.link).local()?;
         self.follows += 1;
         match p.joined {
             None => self.ready.want(k),
@@ -282,10 +269,10 @@ impl Redemptions {
         Ok(())
     }
 
-    fn redeem_share(&mut self, h: &mut Here<'_>, link: &ShareLink, joiner: Tid) -> Result<Waiting> {
+    fn redeem_share(&mut self, h: &mut Here<'_, '_>, link: &ShareLink, joiner: Tid) -> Result<Waiting> {
         // a redeem before this start's: the kept row, with its start
         if !self.pending.contains_key(&link.k)
-            && let Some((Link::Share(l), since, joiner, joined)) = h.store.with_tx(|t| t.get_local(&row_key(&link.k)))?.as_deref().and_then(decode_row)
+            && let Some((Link::Share(l), since, joiner, joined)) = h.cx.store.with_tx(|t| t.get_local(&row_key(&link.k)))?.as_deref().and_then(decode_row)
         {
             self.follow(h, link.k, Pending { link: l, since, joiner, joined })?;
         }
@@ -293,15 +280,15 @@ impl Redemptions {
             return Ok(if p.joined.is_some() { Waiting::Done } else { Waiting::Pending });
         }
         // joined (here or at a sibling), the link forgotten or never followed here: nothing to write
-        if h.engine.joined_link(&link.k) {
+        if h.cx.engine.joined_link(&link.k) {
             return Ok(Waiting::Done);
         }
-        if h.engine.link_ended(link) {
+        if h.cx.engine.link_ended(link) {
             return Ok(Waiting::Never("the link has ended"));
         }
-        let p = Pending { link: link.clone(), since: h.now, joiner, joined: None };
+        let p = Pending { link: link.clone(), since: h.cx.now, joiner, joined: None };
         let row = p.encode()?;
-        h.store.with_tx(|t| t.put_local(&row_key(&link.k), &row, Shred::Yes))?;
+        h.cx.store.with_tx(|t| t.put_local(&row_key(&link.k), &row, Shred::Yes))?;
         self.follow(h, link.k, p)?;
         Ok(Waiting::Pending)
     }
@@ -309,26 +296,26 @@ impl Redemptions {
     /// Redeems a locator (module doc): `Done` once the node closure holds its target. A
     /// locator of a target held already adds its peers to the kept ones (spec/links.md §5): it
     /// may name a holder no other address reaches.
-    fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
+    fn redeem_locator(&mut self, h: &mut Here<'_, '_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
         let t = link.target;
-        if h.engine.holds_by_strong(&t).local()? {
-            if !link.peers.is_empty() && peers_kept(h.engine, &t)? {
+        if h.cx.engine.holds_by_strong(&t).local()? {
+            if !link.peers.is_empty() && peers_kept(h.cx.engine, &t)? {
                 self.keep_peers(h, t, &link.peers)?;
             }
             return Ok(Waiting::Done);
         }
         if !self.locators.contains_key(&t) {
-            let p = LocatorPending { link: link.clone(), since: h.now, joiner };
+            let p = LocatorPending { link: link.clone(), since: h.cx.now, joiner };
             let row = p.encode()?;
-            h.store.with_tx(|x| x.put_local(&row_key(&t), &row, Shred::No))?;
+            h.cx.store.with_tx(|x| x.put_local(&row_key(&t), &row, Shred::No))?;
             self.follow_locator(h, p)?;
         }
         Ok(Waiting::Pending)
     }
 
-    fn follow_locator(&mut self, h: &mut Here<'_>, p: LocatorPending) -> Result<()> {
+    fn follow_locator(&mut self, h: &mut Here<'_, '_>, p: LocatorPending) -> Result<()> {
         let t = p.link.target;
-        h.engine.follow_locator(&p.link).local()?;
+        h.cx.engine.follow_locator(&p.link).local()?;
         self.follows += 1;
         self.hints.insert(t, p.link.peers.clone());
         self.locators.insert(t, p);
@@ -336,16 +323,16 @@ impl Redemptions {
         Ok(())
     }
 
-    fn step(&mut self, h: &mut Here<'_>) -> Result<bool> {
+    fn step(&mut self, h: &mut Here<'_, '_>) -> Result<bool> {
         let mut acted = false;
         for t in self.locators_ready.due() {
             let Some(p) = self.locators.get(&t).cloned() else {
                 self.locators_ready.unwant(&t);
                 continue;
             };
-            let settings = h.engine.settings_named().local()?;
-            let engine = &mut *h.engine;
-            let until = Time(p.since.0.saturating_add(h.policy.follow_link_ms()));
+            let settings = h.cx.engine.settings_named().local()?;
+            let engine = &mut *h.cx.engine;
+            let until = Time(p.since.0.saturating_add(h.cx.policy.follow_link_ms()));
             let stage = || -> Result<LocatorStage> { Ok(match () {
                 _ if engine.holds_by_strong(&t).local()? && engine.reaches(&t) => LocatorStage::Held,
                 _ if engine.reaches(&t) => LocatorStage::Ready,
@@ -360,19 +347,19 @@ impl Redemptions {
                 // entries are held here; a refused write (what peers wrote) is tried again at the
                 // next change
                 LocatorStage::Ready => {
-                    acted |= h.engine.redeem_locator(&p.link, &p.joiner).isolate()?.is_some();
+                    acted |= h.cx.engine.redeem_locator(&p.link, &p.joiner).isolate()?.is_some();
                     continue;
                 }
                 _ => {}
             }
             self.locators_ready.unwant(&t);
             self.locators.remove(&t);
-            h.engine.unfollow_locator(&t);
+            h.cx.engine.unfollow_locator(&t).local()?;
             // held, its peers stay dial hints as a joined link's do (`kept`): the node may hold
             // the target before the `dial.0` entries naming where to reach it (a paired node, its
             // account before the account's nodes' entries)
-            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && peers_kept(h.engine, &t)?;
-            h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
+            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && peers_kept(h.cx.engine, &t)?;
+            h.cx.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
             self.hints.remove(&t);
             if keep {
                 self.keep_peers(h, t, &p.link.peers)?;
@@ -384,8 +371,8 @@ impl Redemptions {
                 self.ready.unwant(&k);
                 continue;
             };
-            let engine = &mut *h.engine;
-            let until = Time(since.0.saturating_add(h.policy.follow_link_ms()));
+            let engine = &mut *h.cx.engine;
+            let until = Time(since.0.saturating_add(h.cx.policy.follow_link_ms()));
             let Some((_, stage)) = self.ready.settle(&k, || link_stage(engine, &link, until)) else { continue };
             if stage == Stage::Waiting {
                 continue;
@@ -396,19 +383,18 @@ impl Redemptions {
                 acted = true;
                 continue;
             }
-            // kept wanted until the join is written: a refused write (K's keyset not here yet, or
-            // what the link's admin wrote) is tried again at the next change of what it read
-            let Some(c) = h.engine.redeem(&link, &joiner, link.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
+            // kept wanted until the join is written: a refused write (what the link's admin wrote) is tried again at the next change of what it read
+            let Some(c) = h.cx.engine.redeem(&link, &joiner, link.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
             self.ready.unwant(&k);
             let p = Pending { link, since, joiner, joined: Some(c) };
             let row = p.encode()?;
-            h.store.with_tx(|t| t.put_local(&row_key(&k), &row, Shred::Yes))?;
+            h.cx.store.with_tx(|t| t.put_local(&row_key(&k), &row, Shred::Yes))?;
             self.pending.insert(k, p);
             self.held.want(k);
             acted = true;
         }
         for k in self.held.due() {
-            let Some((s, c)) = self.pending.get(&k).and_then(|p| Some((p.link.unit_tid(), p.joined?))) else {
+            let Some((s, c)) = self.pending.get(&k).and_then(|p| Some((p.link.k, p.joined?))) else {
                 self.held.unwant(&k);
                 continue;
             };
@@ -421,11 +407,11 @@ impl Redemptions {
             acted = true;
         }
         for k in self.kept.due() {
-            let engine = &mut *h.engine;
+            let engine = &mut *h.cx.engine;
             let Some((_, false)) = self.kept.try_settle(&k, || peers_kept(engine, &k))? else { continue };
             self.kept.unwant(&k);
             self.hints.remove(&k);
-            h.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
+            h.cx.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
             acted = true;
         }
         Ok(acted)
@@ -433,13 +419,13 @@ impl Redemptions {
 
     /// `peers` of a link or locator of held `t` kept as dial hints beside those kept already (row
     /// `p/`).
-    fn keep_peers(&mut self, h: &mut Here<'_>, t: Tid, peers: &[DialHint]) -> Result<()> {
+    fn keep_peers(&mut self, h: &mut Here<'_, '_>, t: Tid, peers: &[DialHint]) -> Result<()> {
         let key = peers_key(&t);
-        let mut all = h.store.with_tx(|x| x.get_local(&key))?.as_deref().and_then(decode_peers).unwrap_or_default();
+        let mut all = h.cx.store.with_tx(|x| x.get_local(&key))?.as_deref().and_then(decode_peers).unwrap_or_default();
         let old = all.len();
         all.extend(peers.iter().filter(|p| !all.contains(p)).cloned().collect::<Vec<_>>());
         if all.len() != old {
-            h.store.with_tx(|x| x.put_local(&key, &encode_peers(&all), Shred::No))?;
+            h.cx.store.with_tx(|x| x.put_local(&key, &encode_peers(&all), Shred::No))?;
         }
         self.hints.insert(t, all);
         if !self.kept.wants(&t) {
@@ -450,11 +436,11 @@ impl Redemptions {
 
     /// Stops redeeming link K: unfollowed, L and the kept link forgotten (spec/links.md §2 Redeem).
     /// Its peers stay dial hints while `peers_kept` holds (`kept`), else go.
-    fn forget(&mut self, h: &mut Here<'_>, k: &Tid) -> Result<()> {
+    fn forget(&mut self, h: &mut Here<'_, '_>, k: &Tid) -> Result<()> {
         let peers = self.pending.remove(k).map(|p| link_hints(&p.link)).unwrap_or_default();
-        h.engine.unfollow_link(k);
-        let keep = !peers.is_empty() && peers_kept(h.engine, k)?;
-        h.store.with_tx(|t| t.remove_local(&row_key(k), Shred::Yes))?;
+        h.cx.engine.unfollow_link(k).local()?;
+        let keep = !peers.is_empty() && peers_kept(h.cx.engine, k)?;
+        h.cx.store.with_tx(|t| t.remove_local(&row_key(k), Shred::Yes))?;
         self.hints.remove(k);
         if keep {
             self.keep_peers(h, *k, &peers)?;

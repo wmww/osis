@@ -1,26 +1,26 @@
-//! Judgement for read units (spec/sync-judgement.md §1-§5, spec/sync-compaction.md §1,
+//! The judgement of what a unit holds (spec/sync-judgement.md §1-§5, spec/sync-compaction.md §1,
 //! spec/sync-set.md §3).
 //!
 //! Principle: a reader's store of S holds what its own judgement says S needs; a body leaves it
 //! only for a reason every holder sees after one exchange; a node acts at a peer only over what
-//! that peer's stream showed (`known`), deletes there only by a Delete signed for the right, and
-//! every delete and every logging again is bounded by a change of ground (the peer's head, or a
-//! move of the body's verdict inputs here). Models: the NetHold TLA model (removed; git history).
+//! that peer's stream showed (`known`), deletes there only by a Delete its roster takes, and
+//! every delete and every logging again is bounded by a move of the body's verdict inputs here.
+//! A node keeping S in a blind store judges its role entries so, and nothing else of it.
 //!
-//! Per (S, commit) a judgement (`judge::body`) gives the body's `Verdict` (must-hold, may-hold,
+//! Per (S, body) a judgement (`judge::body`) gives the body's `Verdict` (must-hold, may-hold,
 //! must-not-hold, unjudged) and what the own store calls for: it logs what S must hold and drops
-//! what is must-not-hold or covered and dropped (no write key needed). Per (S, commit, source)
-//! keeping S in a blind store a second judgement (`judge::toward`) gives what that source calls for: deletes
-//! (carriers in its `known`, role entries first), deposits (not a writer there), or logging again
+//! what is must-not-hold or covered and dropped, whoever may write S. Per (S, body, source)
+//! keeping S in a blind store a second judgement (`judge::toward`) gives what that source calls for:
+//! a stamp on what it lacks, deletes (carriers in its `known`, role entries first), or logging again
 //! once past a delete, its stand durable in the source's record. Between readers nothing but
-//! streams.
+//! streams. The record blobs S carries are judged together, per kind (`judge::records`).
 //!
 //! Work follows change: each judgement is an `Effects` key over the ground's per-key memo
 //! values, stamped rows and read's clock (`Ground`), and read acts only on what a new value adds,
 //! once judging reached its fixpoint; nothing re-judges every commit of S per step. A source is
-//! judged by what it is known to hold (`seen_added`), and for a non-writer there by every must-hold
-//! body as it joins. State: the effects, the clock and two stamped maps (verdicts, own role
-//! commits S must hold); nothing durable of its own (stands live in the store's
+//! judged by what it is known to hold (`seen_added`), and by every must-hold body as it joins.
+//! State: the effects, the clock and stamped maps (verdicts, the role entries S must hold);
+//! nothing durable of its own (stands live in the store's
 //! record rows), so a start judges every held commit once.
 
 pub mod ground;
@@ -29,20 +29,20 @@ mod live;
 mod owed;
 mod pieces;
 
-pub use ground::{BlobInfo, CertBlobsMissing, Ground, PieceAt, Seen, SrcView};
+pub use ground::{BlobInfo, Ground, PieceAt, RecordBlob, Seen, SrcView};
 pub use live::Live;
-
 
 use crate::opens::Opens;
 use crate::types::Unit;
 use crate::session::{Incoming, Sessions};
 use crate::store::{Source, Stand};
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, Result};
-use judge::{Act, Judged, Mine, Toward};
+use crate::types::{Ask, ConnId, Cx, Result};
+use judge::{Act, Judged, Mine, RecordsJudged, Toward};
 use osis_base::memo::{Clock, Effects, Stamped};
 use osis_base::{BlobId, CommitId, Tid, Time};
-use osis_engine::sync::{BodyId, BodyMeta};
+use osis_engine::sync::{Bodies, BodyId, Entry as Body};
+use osis_proto::Msg;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -79,32 +79,24 @@ pub enum Why {
 pub struct Read {
     /// The time as judgements read it: an answer valid until `t` moves when the clock reaches it.
     clock: Clock,
-    /// Per held commit, the units its own things decide its bodies under (`Ground::units`).
+    /// Per held commit, the units it has a body under (`Ground::units`).
     units: Effects<CommitId, Arc<BTreeSet<Unit>>>,
-    /// Per (S, commit) followed, the commit's bodies under S (`Ground::bodies`): S one of the
-    /// commit's `units`, or a unit whose certificates name it (`Ground::certified_units` as it
-    /// comes to be held, then `certified_added`). Followed per pair, so a unit coming to certify
-    /// a commit many units certify costs its own pair alone.
-    bodies: Effects<(Unit, CommitId), Arc<osis_engine::sync::UnitBodies>>,
+    /// Per (S, commit) followed, the commit's bodies under S (`Ground::bodies`).
+    bodies: Effects<(Unit, CommitId), Bodies>,
     /// Per held commit, the units of its pairs `bodies` follows.
     pairs: BTreeMap<CommitId, BTreeSet<Unit>>,
-    /// Each (S, body)'s meta as `bodies` last settled it: what a judgement reads (`Mine::meta`),
+    /// Each body S carries as `bodies` last settled it: what a judgement reads (`Mine::carried`),
     /// so a body coming or going at one unit moves the judgements of that pair alone.
-    metas: Stamped<(Unit, BodyId), BodyMeta>,
+    carried: Stamped<(Unit, BodyId), Body>,
     judged: Effects<(Unit, BodyId), Judged>,
-    /// Per (S, thing) whose minting copies are in S's required set (`BodyMeta::mints`), each
-    /// copy's place among the thing's mintings (`judge::mintings`), and the same per (S, minting,
-    /// thing) (`Mine::mints`), so one minting moving re-judges the copies whose place moved alone.
-    mintings: Effects<(Unit, Tid), Arc<BTreeMap<CommitId, judge::Mint>>>,
-    mints: Stamped<(Unit, CommitId, Tid), judge::Mint>,
     toward: Effects<(Unit, BodyId, Source), Toward>,
-    /// Per S, the records S carries as certificates that no own certificate blob carries
-    /// (spec/sync-judgement.md §2 Logging certificates, spec/sync-judgement.md §1): one record blob of them is logged as
-    /// they move.
-    cert_blobs: Effects<Unit, Arc<CertBlobsMissing>>,
-    /// Per S, the records S carries as certificates (`Ground::certificate_records`): what decides
-    /// its record blobs, whose moves `records_moved` dates.
-    cert_records: Effects<Unit, Arc<BTreeSet<Tid>>>,
+    /// Per S and kind (in the clear or not), what its record blobs call for (`judge::records`).
+    records: Effects<(Unit, bool), RecordsJudged>,
+    /// Per S and kind, the things whose records S carries.
+    record_needs: Effects<(Unit, bool), BTreeSet<Tid>>,
+    /// Per S, the pass place the records S carries last moved: a record blob of this
+    /// node's own waits for a pass begun after it, unless S's first sync here ended.
+    records_moved: Stamped<Unit, u64>,
     /// Per freed link (blob, thing), what it calls for under each S carrying its thing, and
     /// whether an entry of it is still known (spec/sync-compaction.md §1 Freed links).
     freed: Effects<(BlobId, Tid), judge::Freed>,
@@ -114,11 +106,8 @@ pub struct Read {
     /// (spec/history.md §5 Covered, Forgetting; `judge::local`).
     local: Effects<CommitId, judge::Local>,
     verdicts: Stamped<(Unit, BodyId), Verdict>,
-    /// Own role commits S must hold (§4 Role entries first: what a delete waits for).
+    /// The role entries S must hold here (§4 Role entries first: what a delete and a logging again wait for).
     roles: Stamped<Unit, BTreeSet<BodyId>>,
-    /// Every role commit or request S must hold here, own or pulled (§4 Role entries first: what
-    /// a logging again waits for); read only where one is due.
-    held_roles: Stamped<Unit, BTreeSet<BodyId>>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S; per
     /// (S, body), the pass place what it reads of its body last moved; per (S, body), the pass place its
     /// verdicts' grounds last moved (`judge::Grounds`); per S, the newest place a judgement waits
@@ -130,16 +119,6 @@ pub struct Read {
     moved: Stamped<(Unit, BodyId), u64>,
     decided: Stamped<(Unit, BodyId), u64>,
     waits: Stamped<Unit, u64>,
-    /// Per S whose certificate blobs are followed, the pass place they were first followed at:
-    /// what a new reader logs of them waits for a complete pass begun after it, unless S's
-    /// first sync here ended (`cert_blobs_missing`).
-    cert_since: Stamped<Unit, u64>,
-    /// Per S, the pass place the records S carries last moved: a record blob of them waits as
-    /// at `cert_since`, for a pass begun after this too (spec/sync-judgement.md §4 Own store:
-    /// a complete pass begun after what decides it last moved).
-    records_moved: Stamped<Unit, u64>,
-    /// The engine's commits held, followed from the first settle (`Live`).
-    commits: Option<osis_base::memo::Feed<CommitId>>,
     /// The acts owed each source, carried out on its record's connection (`read/owed.rs`).
     owed: owed::Owed,
     /// Cursors over streams' `known` rows and opens' sources, from the first settle (`Live`).
@@ -153,27 +132,22 @@ impl Default for Read {
             units: Effects::new("read: units"),
             bodies: Effects::new("read: bodies"),
             pairs: BTreeMap::new(),
-            metas: Stamped::default(),
+            carried: Stamped::default(),
             judged: Effects::new("read: judged"),
-            mintings: Effects::new("read: mintings"),
-            mints: Stamped::default(),
             toward: Effects::new("read: toward"),
-            cert_blobs: Effects::new("read: certificate blobs"),
-            cert_records: Effects::new("read: certificate records"),
+            records: Effects::new("read: records"),
+            record_needs: Effects::new("read: records carried"),
+            records_moved: Stamped::default(),
             freed: Effects::new("read: freed"),
             pieces: pieces::Pieces::default(),
             local: Effects::new("read: local"),
             verdicts: Stamped::default(),
             roles: Stamped::default(),
-            held_roles: Stamped::default(),
             arrived: Stamped::default(),
             unjudged: Effects::new("read: unjudged entries"),
             moved: Stamped::default(),
             decided: Stamped::default(),
             waits: Stamped::default(),
-            cert_since: Stamped::default(),
-            records_moved: Stamped::default(),
-            commits: None,
             owed: owed::Owed::default(),
             feeds: live::Feeds::default(),
         }
@@ -212,15 +186,12 @@ impl Read {
         [self.units.held_reads(), self.bodies.held_reads(), self.judged.held_reads(), self.toward.held_reads(), self.freed.held_reads(), self.local.held_reads()].into_iter().flatten().collect()
     }
 
-    /// The product's step: over the engine, store, opens' members and streams' `known`. Entries
-    /// to fetch again (a body counting missing again) go to `fetches`, for streams; entries given
-    /// a source as deposits to `gives`, for deposits.
+    /// The product's step: over the engine, store, opens' members and streams' `known`. What to ask sources for
+    /// (a body counting missing again) goes to `asks`, for streams.
     #[allow(clippy::too_many_arguments)]
-    pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, streams: &Streams, status: &crate::status::Status, unread: &crate::unread::Unread, fetches: &mut Vec<(ConnId, Unit, Ask)>, gives: &mut Vec<Give>) -> Result<bool> {
-        let mut commits = self.commits.take();
+    pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, streams: &Streams, status: &crate::status::Status, asks: &mut Vec<(ConnId, Unit, Ask)>) -> Result<bool> {
         let mut feeds = std::mem::take(&mut self.feeds);
-        let r = osis_base::costs::scoped("read", || self.settle_on(&mut Live { cx, sessions, opens, streams, status, unread, commits: &mut commits, feeds: &mut feeds, fetches, gives }));
-        self.commits = commits;
+        let r = osis_base::costs::scoped("read", || self.settle_on(&mut Live { cx, sessions, opens, streams, status, feeds: &mut feeds, asks }));
         self.feeds = feeds;
         r
     }
@@ -236,37 +207,16 @@ impl Read {
         self.owed.pending()
     }
 
-    /// Follows S's record blob, unless already followed.
-    fn follow_cert_blobs(&mut self, g: &mut impl Ground, s: &Unit) {
-        if !self.cert_blobs.wants(s) {
-            self.cert_since.insert(*s, g.place());
-            self.cert_blobs.want(*s);
-            self.cert_records.want(*s);
-        }
-    }
-
     /// One settle over `g`: whether anything acted. Judging runs to a fixpoint (a verdict moving
     /// the own role commits re-judges what waits on them) before anything acts, so the order the
     /// keys come in (a start judges every one) never lets an act skip a rule.
     pub fn settle_on(&mut self, g: &mut impl Ground) -> Result<bool> {
         g.refresh()?;
-        // the certificates' feed before the commits': a pair named as its commit arrives is in both
-        for (c, s) in g.certified_added()? {
-            if let Some(p) = self.pairs.get_mut(&c) {
-                p.insert(s);
-                self.bodies.want((s, c));
-            }
-        }
         let added = g.commits_added();
         self.clock.set(g.now().0);
         for c in added {
             self.units.want(c);
             self.local.want(c);
-            let p = self.pairs.entry(c).or_default();
-            for s in g.certified_units(&c)? {
-                p.insert(s);
-                self.bodies.want((s, c));
-            }
         }
         let place = g.place();
         // a wait a complete pass ended is over (the judgements waiting read the pass themselves)
@@ -290,26 +240,14 @@ impl Read {
             // what a body under S reads moved: its judgement there waits a pass begun after now (a
             // body read again unchanged moves nothing, so a commit on k things moving one body
             // judges that one again, not k)
-            let changed: Vec<BodyId> = was.iter().filter(|(id, _)| now.get(id).is_none()).chain(now.iter().filter(|(id, m)| was.get(id) != Some(*m))).map(|(id, _)| *id).collect();
-            for id in &changed {
-                self.moved.insert((s, *id), place);
-            }
-            for (id, _) in was.iter().filter(|(id, _)| now.get(id).is_none()) {
-                self.metas.remove(&(s, *id));
-            }
-            for (id, m) in now.iter().filter(|(id, m)| was.get(id) != Some(*m)) {
-                self.metas.insert((s, *id), m.clone());
-            }
-            for (_, m) in now.iter() {
-                for t in &m.mints {
-                    self.mintings.want((s, *t));
+            let changed: Vec<BodyId> = was.iter().map(Body::id).filter(|id| now.get(id).is_none()).chain(now.iter().filter(|b| was.get(&b.id()) != Some(*b)).map(Body::id)).collect();
+            for id in changed {
+                self.moved.insert((s, id), place);
+                match now.get(&id) {
+                    Some(b) => drop(self.carried.insert((s, id), b.clone())),
+                    None => drop(self.carried.remove(&(s, id))),
                 }
-            }
-            for id in &changed {
-                self.judged.want((s, *id));
-            }
-            if !now.is_empty() && !changed.is_empty() {
-                self.follow_cert_blobs(g, &s);
+                self.judged.want((s, id));
             }
             // a unit no longer carrying it stays followed until nothing of it is left there
         }
@@ -338,83 +276,16 @@ impl Read {
             if !g.reads(&s) {
                 continue;
             }
-            for (k, _) in self.metas.range((s, BodyId::unit(CommitId([0; 32]), None))..).take_while(|(k, _)| k.0 == s) {
+            for (k, _) in self.carried.range((s, BodyId::first(CommitId([0; 32])))..).take_while(|(k, _)| k.0 == s) {
                 self.judged.want(*k);
             }
-            self.follow_cert_blobs(g, &s);
+            for k in [(s, true), (s, false)] {
+                self.record_needs.want(k);
+                self.records.want(k);
+            }
         }
         let mut acted = false;
-        // the records each S carries, as one record blob per rank of those its own store lacks, while a
-        // reader can pull it (spec/sync-judgement.md §2 Logging certificates, spec/sync-judgement.md §4 Own store)
         let mut unread = BTreeSet::new();
-        // dated first, so a log they hold back is held back in the same settle
-        for s in self.cert_records.due() {
-            if self.cert_records.try_settle(&s, || g.certificate_records(&s))?.is_some() {
-                self.records_moved.insert(s, place);
-            }
-        }
-        for s in self.cert_blobs.due() {
-            if !g.reads(&s) {
-                self.cert_blobs.unwant(&s);
-                self.cert_records.unwant(&s);
-                self.cert_since.remove(&s);
-                self.records_moved.remove(&s);
-                unread.insert(s);
-                continue;
-            }
-            // pullable read inside: a unit a reader cannot pull yet is due again once it can;
-            // the places read inside too, so a move of either makes S due
-            let (cert_since, records_moved) = (&self.cert_since, &self.records_moved);
-            let Some((was, now)) = self.cert_blobs.try_settle(&s, || {
-                let since = cert_since.get(&s).copied().unwrap_or(0).max(records_moved.get(&s).copied().unwrap_or(0));
-                cert_blobs_missing(g, &s, since).map(Arc::new)
-            })?
-            else {
-                continue;
-            };
-            if let Some(w) = now.wait {
-                wait_pass(&mut self.waits, s, w);
-            }
-            // one S needs no more leaves the own store, no tombstone (spec/sync-judgement.md §4
-            // Own store); what the engine kept of it goes once no source shows it either
-            for b in &now.unneeded {
-                g.unlog(&s, b)?;
-                acted = true;
-            }
-            if !now.gone.is_empty() {
-                g.forget_cert_blobs(&s, &now.gone)?;
-                acted = true;
-            }
-            // a winner the own store lacks, fetched where shown (spec/sync-judgement.md §2 Logging certificates)
-            let before = was.as_ref().map(|w| w.fetch.clone()).unwrap_or_default();
-            for (at, blob) in before.difference(&now.fetch) {
-                self.owed.remove(&(s, None, Act::Fetch { at: *at, blob: *blob }));
-            }
-            for (at, blob) in now.fetch.difference(&before).copied().collect::<Vec<_>>() {
-                self.act(g, &s, None, Act::Fetch { at, blob })?;
-                acted = true;
-            }
-            let before = was.map(|w| w.deletes.clone()).unwrap_or_default();
-            for (at, head, blob) in before.difference(&now.deletes) {
-                self.owed.remove(&(s, None, Act::Delete { at: *at, head: head.clone(), blob: *blob, full: false }));
-            }
-            // a node not writing S sends nothing (spec/sync-judgement.md §4 Deletes), so owes nothing
-            for (at, head, blob) in now.deletes.difference(&before).cloned().collect::<Vec<_>>() {
-                if g.delete_item(&s, &head, &blob)?.is_none() {
-                    continue;
-                }
-                self.act(g, &s, None, Act::Delete { at, head, blob, full: false })?;
-                acted = true;
-            }
-            for b in &now.stale {
-                g.restamp(&s, b)?;
-                acted = true;
-            }
-            for records in &now.missing {
-                g.log_cert_blob(&s, records)?;
-                acted = true;
-            }
-        }
         // an entry of a commit pending whole leaves the own store with no tombstone once the
         // passes in flight as its commit came to pend end with it still pending
         // (spec/sync-judgement.md §1 Unjudged blobs); the engine keeps the pending copy while a
@@ -443,23 +314,6 @@ impl Read {
                 Unjudged::No => self.unjudged.unwant(&k),
             }
         }
-        // each thing's minting copies by their order, before the bodies that read them (it reads
-        // the engine, the own store and the bodies alone)
-        for k in self.mintings.due() {
-            let (s, t) = k;
-            let metas = &self.metas;
-            let Some((was, now)) = self.mintings.try_settle(&k, || judge::mintings(g, metas, &s, &t))? else { continue };
-            let was = was.unwrap_or_default();
-            for c in was.keys().filter(|c| !now.contains_key(*c)) {
-                self.mints.remove(&(s, *c, t));
-            }
-            for (c, m) in now.iter() {
-                self.mints.insert((s, *c, t), *m);
-            }
-            if now.is_empty() {
-                self.mintings.unwant(&k);
-            }
-        }
         // the own judgement of each body, to its fixpoint, then its acts; again while acting on
         // the own store moved what a judgement reads, so each value kept is judged after its own
         // acts (an own entry logged and then dropped by another module before the next settle,
@@ -480,7 +334,7 @@ impl Read {
                 }
                 for k in due {
                     let (s, c) = k;
-                    let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, held_roles: &self.held_roles, clock: &self.clock, metas: &self.metas, mints: &self.mints, arrived: &self.arrived, moved: &self.moved, decided: &self.decided };
+                    let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, clock: &self.clock, carried: &self.carried, arrived: &self.arrived, moved: &self.moved, decided: &self.decided };
                     let Some((was, now)) = self.judged.try_settle(&k, || judge::body(g, &mine, &s, &c))? else { continue };
                     if self.verdicts.get(&k) != Some(&now.verdict) {
                         #[cfg(debug_assertions)]
@@ -493,8 +347,8 @@ impl Read {
                         }
                         // a must-hold body given to each store source lacking it
                         if now.verdict == Verdict::Must {
-                            for at in self.giving_to(g, &s, now.held_role)? {
-                                self.toward.want((s, c, at));
+                            for at in g.sources(&s).iter().filter(|x| x.store) {
+                                self.toward.want((s, c, at.at));
                             }
                         }
                     }
@@ -508,7 +362,6 @@ impl Read {
                         }
                     }
                     set_in(&mut self.roles, &s, &c, now.role && !now.idle);
-                    set_in(&mut self.held_roles, &s, &c, now.held_role && !now.idle);
                     if let Some(w) = now.wait {
                         wait_pass(&mut self.waits, s, w);
                     }
@@ -546,7 +399,7 @@ impl Read {
             }
             // what is logged together goes in its commits' `ts` order, so the own ones in the order
             // they were made (spec/sync-judgement.md §4 Own store: a removal before what was
-            // written after it, spec/keys.md §13 Rotation duties)
+            // written after it)
             let mut judged: Vec<_> = judged.into_iter().collect();
             judged.sort_by_cached_key(|((s, c), _)| (g.ts(&c.commit), *s, *c));
             let moved: Vec<(Unit, BodyId)> = judged.iter().map(|(k, _)| *k).take(4).collect();
@@ -572,17 +425,46 @@ impl Read {
             acted = true;
             g.repair(&c, &b)?;
         }
+        // the record blobs of each S, after the bodies that decide what they are for; their moves dated first, so a
+        // log held back for one is held back in the same settle
+        for k in self.record_needs.due() {
+            if self.record_needs.try_settle(&k, || g.record_needs(&k.0, k.1))?.is_some() {
+                self.records_moved.insert(k.0, place);
+            }
+        }
+        for k in self.records.due() {
+            let (s, open) = k;
+            if !g.reads(&s) {
+                self.records.unwant(&k);
+                self.record_needs.unwant(&k);
+                self.records_moved.remove(&s);
+                unread.insert(s);
+                continue;
+            }
+            // read inside, so a move of it makes the key due
+            let moved = &self.records_moved;
+            let Some((was, (acts, wait))) = self.records.try_settle(&k, || judge::records(g, &s, open, moved.get(&s).copied().unwrap_or(0)))? else { continue };
+            if let Some(w) = wait {
+                wait_pass(&mut self.waits, s, w);
+            }
+            let before = was.map(|x| x.0).unwrap_or_default();
+            for a in before.difference(&acts).filter(|a| a.toward().is_some()) {
+                self.owed.remove(&(s, None, a.clone()));
+            }
+            for a in acts.difference(&before).cloned().collect::<Vec<_>>() {
+                acted = true;
+                self.act(g, &s, None, a)?;
+            }
+        }
         // what each body calls for at each source keeping S in a blind store: the rows a source's stream
-        // wrote, and a source joining or moving (`giving_to`: a non-writer there gives every
-        // must-hold body, a writer its role commits)
+        // wrote, and every must-hold body as a source joins
         for (s, at) in g.sources_added() {
-            let (all, roles) = (self.giving_to(g, &s, false)?.contains(&at), self.giving_to(g, &s, true)?.contains(&at));
-            if roles {
-                let held = self.held_roles.get(&s).cloned().unwrap_or_default();
-                let must: Vec<BodyId> = self.verdicts.range((s, BodyId::unit(CommitId([0; 32]), None))..).take_while(|(k, _)| k.0 == s).filter(|(c, v)| **v == Verdict::Must && (all || held.contains(&c.1))).map(|((_, c), _)| *c).collect();
-                for c in must {
-                    self.toward.want((s, c, at));
-                }
+            if !g.source(&s, &at).is_some_and(|x| x.store) {
+                continue;
+            }
+            let must: Vec<BodyId> = self.verdicts.range((s, BodyId::first(CommitId([0; 32])))..).take_while(|(k, _)| k.0 == s).filter(|(_, v)| **v == Verdict::Must).map(|((_, c), _)| *c).collect();
+            for c in must {
+                self.toward.want((s, c, at));
             }
         }
         let mut toward: Moved<(Unit, BodyId, Source), Toward> = BTreeMap::new();
@@ -593,7 +475,7 @@ impl Read {
             }
             for k in due {
                 let (s, c, at) = k;
-                let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, held_roles: &self.held_roles, clock: &self.clock, metas: &self.metas, mints: &self.mints, arrived: &self.arrived, moved: &self.moved, decided: &self.decided };
+                let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, clock: &self.clock, carried: &self.carried, arrived: &self.arrived, moved: &self.moved, decided: &self.decided };
                 let Some((was, now)) = self.toward.try_settle(&k, || judge::toward(g, &mine, &s, &c, &at))? else { continue };
                 if now.idle {
                     self.toward.unwant(&k);
@@ -634,7 +516,7 @@ impl Read {
         for c in self.local.due() {
             let (pairs, bodies) = (&self.pairs, &self.bodies);
             // its bodies as last settled, read only where it may be forgotten
-            let at = || -> Vec<(Unit, BodyId)> { pairs.get(&c).into_iter().flatten().flat_map(|s| bodies.value(&(*s, c)).into_iter().flat_map(move |b| b.iter().map(move |(id, _)| (*s, *id)).collect::<Vec<_>>())).collect() };
+            let at = || -> Vec<(Unit, BodyId)> { pairs.get(&c).into_iter().flatten().flat_map(|s| bodies.value(&(*s, c)).into_iter().flat_map(move |b| b.iter().map(move |b| (*s, b.id())).collect::<Vec<_>>())).collect() };
             let Some((_, now)) = self.local.try_settle(&c, || judge::local(g, &c, at))? else { continue };
             match now {
                 judge::Local::Gone => {
@@ -644,9 +526,9 @@ impl Read {
                     for s in self.pairs.remove(&c).unwrap_or_default() {
                         let was = self.bodies.value(&(s, c)).unwrap_or_default();
                         self.bodies.unwant(&(s, c));
-                        for (id, _) in was.iter() {
-                            self.metas.remove(&(s, *id));
-                            self.moved.remove(&(s, *id));
+                        for id in was.iter().map(Body::id) {
+                            self.carried.remove(&(s, id));
+                            self.moved.remove(&(s, id));
                         }
                     }
                 }
@@ -666,7 +548,6 @@ impl Read {
         }
         for s in unread {
             self.owed.forget(&s);
-            g.unread(&s);
         }
         // what is owed each source goes on its record's connection: its acts, or a take,
         // agreement or `full` moving where it goes
@@ -736,23 +617,27 @@ impl Read {
                 g.want(conn, s, c)?;
                 owed::State::Sent(conn)
             }
-            (Act::Delete { head, blob, .. }, _) => {
-                let id = g.delete(conn, s, head, blob)?;
+            (Act::Delete { blob, .. }, _) => {
+                let id = g.delete(conn, s, blob, None)?;
                 sent(id, &mut self.owed)
             }
-            (Act::DeleteFreed { head, blob, thing, .. }, _) => {
-                let id = g.delete_freed(conn, s, head, blob, thing)?;
+            // named by its piece salt: a store deletes only a blob that is this thing's piece
+            (Act::DeleteFreed { blob, thing, .. }, _) => {
+                let id = match g.freed_link(blob, thing)? {
+                    Some(salt) => g.delete(conn, s, blob, Some(salt))?,
+                    None => None,
+                };
                 sent(id, &mut self.owed)
             }
-            // offered on this connection (deposits' offers), again on the next while owed
-            (Act::Deposit { head, blob, .. }, Some(c)) => match g.deposit(conn, s, c, head, blob)? {
-                true => owed::State::Sent(conn),
-                false => owed::State::Done,
-            },
-            (Act::Again { head, ground, old, .. }, Some(c)) => {
+            (Act::LogRecords { open, again: Some((_, ground)) }, _) => {
+                g.set_stand(&at, s, &judge::RECORDS, &Stand { at: g.now(), logged: BlobId([0; 32]), ground: *ground })?;
+                g.log_records(s, *open)?;
+                owed::State::Done
+            }
+            (Act::Again { ground, old, .. }, Some(c)) => {
                 // a fresh encryption under this unit alone; its stand first, durably
                 if let Some(logged) = g.log_own(s, c, true, &[])? {
-                    g.set_stand(&at, s, c, &Stand { at: g.now(), logged, head: crate::types::src_head_id(head), ground: *ground })?;
+                    g.set_stand(&at, s, c, &Stand { at: g.now(), logged, ground: *ground })?;
                     for b in old {
                         g.drop_own(s, b, c)?;
                     }
@@ -763,24 +648,19 @@ impl Read {
         })
     }
 
-    /// The store sources of S this node gives a must-hold body (a role commit: `role`) it lacks
-    /// (`judge::toward`): where this node is no writer at their head (its own head another, or it
-    /// holds no write key of it), every one; where it is, a role commit alone (anything else
-    /// stands under the head, and the source pulls it).
-    fn giving_to(&self, g: &mut impl Ground, s: &Unit, role: bool) -> Result<Vec<Source>> {
-        let creds = g.credentials(s)?;
-        let writer = |h: &crate::types::SrcHead| creds.as_ref().is_some_and(|c| c.keys.write.is_some() && c.head.as_ref().is_some_and(|own| own.wire() == **h));
-        Ok(g.sources(s).iter().filter(|x| x.store && (role || !x.head.as_ref().is_some_and(writer))).map(|x| x.at).collect())
-    }
-
-    /// Answers to its own requests: a Delete taken (its one item answered 0) is done; refused,
+    /// A peer's Delete, answered (spec/sync-store.md §6), and answers to its own requests: one taken (its one item answered 0) is done; refused,
     /// whatever the code, it goes again on the source's next connection (the codes reach `known`
     /// through the source's stream, so nothing else is taken from them here).
-    pub fn on_message(&mut self, conn: ConnId, m: Incoming) {
-        if let Incoming::Reply(_, id, reply) = m {
-            let taken = matches!(&reply, osis_proto::Msg::Status { codes, .. } if !codes.is_empty() && codes.iter().all(|c| c.0 == 0));
-            self.answered(conn, id, taken);
+    pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, m: Incoming) -> Result<()> {
+        match m {
+            Incoming::Request(id, Msg::Delete { unit, items, .. }) => live::take_delete(cx, sessions, opens, conn, id, &unit, &items)?,
+            Incoming::Reply(_, id, reply) => {
+                let taken = matches!(&reply, Msg::Status { codes, .. } if !codes.is_empty() && codes.iter().all(|c| c.0 == 0));
+                self.answered(conn, id, taken);
+            }
+            _ => {}
         }
+        Ok(())
     }
 
     /// The answer to read's request `id` on `conn` came, taken or refused (`on_message`).
@@ -794,8 +674,7 @@ impl Read {
         self.waits.iter().map(|(s, w)| (*s, *w)).collect()
     }
 
-    /// The verdict of body `c` under `s`: one of a commit's sync unit bodies or of its certificate
-    /// copies (stamped read).
+    /// The verdict of body `c` under `s`: a stamped read.
     pub fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
         self.verdicts.get(&(*s, *c)).cloned()
     }
@@ -810,19 +689,6 @@ impl Read {
     #[doc(hidden)]
     pub fn pieces_followed(&self) -> usize {
         self.pieces.followed()
-    }
-
-    /// Tests: the minting copies ranked, one per (S, minting, thing) in S's required set as a
-    /// minting copy (spec/history.md §11 A thing's mintings travel with its record).
-    #[doc(hidden)]
-    pub fn mintings_ranked(&self) -> usize {
-        self.mints.len()
-    }
-
-    /// Tests: whether thing `t`'s minting copies under `s` are followed.
-    #[doc(hidden)]
-    pub fn ranks_thing(&self, s: &Unit, t: &Tid) -> bool {
-        self.mintings.wants(&(*s, *t))
     }
 
     /// When a judgement read up to a time (an expiry) moves next.
@@ -850,7 +716,7 @@ impl Read {
                     g.drop_own(s, b, c)?;
                 }
             }
-            (Act::Restamp(b), _) => g.restamp(s, &b)?,
+            (Act::Stamp(b), _) => g.stamp(s, &b)?,
             (Act::DropOwn(b), Some(c)) => g.drop_own(s, &b, c)?,
             (Act::Unlog(b), _) => g.unlog(s, &b)?,
             (Act::Lift(b), _) => g.lift(s, &b)?,
@@ -859,7 +725,8 @@ impl Read {
             (Act::TakePiece(b), _) => g.take_piece(s, &b)?,
             (Act::Repair(_), _) => {}
             (Act::DropBlob(b), _) => g.drop_blob(s, &b)?,
-            (Act::Fetch { .. } | Act::Want { .. } | Act::Delete { .. } | Act::Deposit { .. } | Act::Again { .. } | Act::DeleteFreed { .. }, _) | (_, None) => {}
+            (Act::LogRecords { open, .. }, _) => g.log_records(s, open)?,
+            (Act::Fetch { .. } | Act::Want { .. } | Act::Delete { .. } | Act::Again { .. } | Act::DeleteFreed { .. }, _) | (_, None) => {}
         }
         Ok(())
     }
@@ -890,22 +757,4 @@ fn wait_pass(waits: &mut Stamped<Unit, u64>, s: Unit, w: u64) {
     if waits.get(&s).is_none_or(|x| *x < w) {
         waits.insert(s, w);
     }
-}
-
-/// `Ground::cert_blobs_missing` while a reader can pull S, else nothing (`pullable` read inside,
-/// so S is due again once it can; read only where there is something to do, so a source flip
-/// moves no key with nothing to do).
-fn cert_blobs_missing(g: &mut impl Ground, s: &Unit, since: u64) -> Result<CertBlobsMissing> {
-    let mut x = g.cert_blobs_missing(s)?;
-    // logged here only once S's first sync here ended, or a complete pass of S begun after S's
-    // certificate blobs were first followed did (none connected to sync it from: at once): a
-    // source's blob, pulled, carries them (spec/sync-judgement.md §4 Own store)
-    if !x.missing.is_empty() && !g.first_synced(s)? && !g.passed(s, since) {
-        x.missing.clear();
-        x.wait = Some(since);
-    }
-    if x == CertBlobsMissing::default() || g.pullable(s)? {
-        return Ok(x);
-    }
-    Ok(CertBlobsMissing::default())
 }

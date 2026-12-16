@@ -547,3 +547,54 @@ impl State {
         ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read && !g.says_retain())).map(|o| o.actor).collect()
     }
 }
+
+impl crate::Engine {
+    /// Whether this node may encrypt under `t`'s keys now (spec/keys.md §10).
+    pub fn may_encrypt(&self, t: &Tid) -> bool {
+        self.judged(|st| st.may_encrypt(t))
+    }
+
+    /// Who left this node without a current key of `t` it opens, while its role there is read or above
+    /// (spec/sync-status.md §3 Who stranded, §4): none where it opens one.
+    pub fn stranded(&self, t: &Tid) -> Option<BTreeSet<osis_schema::core_types::StrandedBy>> {
+        self.judged(|st| {
+            if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) {
+                return None;
+            }
+            let at = st.derives_from(t).unwrap_or(*t);
+            let keys = st.thing_keys(&at);
+            if keys.current().iter().any(|k| st.read_key(&at, k).is_some()) {
+                return None;
+            }
+            Some(st.stranded_by(&at, &keys.current()))
+        })
+    }
+}
+
+impl State {
+    /// The writer of each box at `keys` of `t` this node should open and does not, and of each key with none for
+    /// it, as its signed commits say: what it sees, no verdict.
+    fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<osis_schema::core_types::StrandedBy> {
+        use osis_schema::core_types::{StrandAct, StrandedBy};
+        let reads = |a: &Actor| *a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read));
+        let mut out = BTreeSet::new();
+        for k in keys {
+            let (mut maker, mut bad) = (None, BTreeSet::new());
+            for (c, m) in self.role_commits(t) {
+                let Some(p) = self.ix.said.get(&c) else { continue };
+                if p.keys.records.contains_key(k) {
+                    maker = Some(m.header.author);
+                }
+                let sealed = |b: &osis_schema::core_types::BoxKey| b.actor.thing().is_none_or(|x| x.is_public() || p.keys.sealed_to.get(b).is_some_and(|to| to.iter().all(|k| self.read_key(&x, k).is_some())));
+                if p.boxes.iter().any(|b| b.key == *k && reads(&b.actor) && sealed(b)) {
+                    bad.insert(m.header.author);
+                }
+            }
+            match bad.is_empty() {
+                true => out.extend(maker.map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::LeftOut })),
+                false => out.extend(bad.into_iter().map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::BadBox })),
+            }
+        }
+        out
+    }
+}

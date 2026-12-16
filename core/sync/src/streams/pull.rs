@@ -414,11 +414,6 @@ impl Pulling {
         self.listing.iter().flat_map(|l| l.keys()).chain(self.join_listing.keys()).copied().collect()
     }
 
-    /// Whether a join of member S is under way.
-    pub(super) fn joining(&self, s: &Unit) -> bool {
-        self.joins.contains_key(s)
-    }
-
     /// The members a push in hand carries an event of.
     pub(super) fn in_hand(&self) -> impl Iterator<Item = &Unit> {
         self.in_hand.keys()

@@ -132,6 +132,12 @@ impl Engine {
         }
         // what judges others is required whatever covers its commit, and none of it drops but as spent
         if b.judges() || id.header {
+            // what a log or a peer's showing left out of one of the thing's own
+            if u.kind != crate::sync::UnitKind::Log && h.kind.is_role() && b.form == Form::Role {
+                let all: Vec<usize> = (0..h.aspects.len()).collect();
+                f.missing = self.lacks(c, &all)?;
+                f.asked = f.missing && !crate::waits::missing::unanswered(&self.core, c);
+            }
             return Ok(f);
         }
         f.missing = self.lacks(c, &parts)?;

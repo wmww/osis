@@ -1,20 +1,16 @@
 //! The judgement of one body at S (`body`), of what it calls for at one source keeping S in a blind store
-//! (`toward`), from the ground's values alone. Pure reads: `Read`
-//! runs these inside its effects and acts on what a new value adds.
+//! (`toward`), of the record blobs S carries (`records`) and of pieces, from the ground's values alone. Pure
+//! reads: `Read` runs these inside its effects and acts on what a new value adds.
 
-use super::ground::{BlobInfo, Ground, PieceAt, Seen, SrcView};
-use crate::types::Unit;
+use super::ground::{BlobInfo, Ground, PieceAt, Seen};
 use super::{Verdict, Why};
-use crate::deposits::Promotion;
 use crate::store::{Source, Stand};
-use crate::types::Result;
+use crate::types::{Entry, Result, Unit};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, Tid};
-use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Dup, Loss, PieceLink, ReadCredentials, ReadFacts};
-use crate::types::SrcHead;
-use std::collections::{BTreeMap, BTreeSet};
+use osis_engine::sync::{BodyFacts, BodyId, Dup, Entry as Body, Loss, PieceLink};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// One thing read does (spec/sync-judgement.md §4-§5).
@@ -26,9 +22,8 @@ pub(crate) enum Act {
     /// leave the own log: `strips` (spec/sync-judgement.md §3 Per blob) whether or not it was
     /// logged, `unlike` (wraps no wrap for S here, spec/sync-judgement.md §4 The log) only once it was.
     Rewrite { strips: Vec<BlobId>, unlike: Vec<BlobId> },
-    /// Entry `b` of the body in the own store stamped in place under S's head write key (same
-    /// blob and wrap; spec/sync-judgement.md §4 Own store), its own from then on.
-    Restamp(BlobId),
+    /// The entry stamped in place, for a store source that lacks it (spec/sync-judgement.md §4 Stamped).
+    Stamp(BlobId),
     /// The entry leaves the own log (spec/sync-judgement.md §4 Own store: must-not-hold, or covered and dropped).
     DropOwn(BlobId),
     /// The entry leaves the own log with no tombstone: judged outside S's required set
@@ -46,16 +41,16 @@ pub(crate) enum Act {
     /// The body counts missing: asked for by commit ID from a source reading S, whatever that
     /// source's stream shows (spec/sync-judgement.md §4 Asked by ID), by streams.
     Want { at: Source },
-    /// A Delete at a source keeping S in a blind store, by its head's write key (spec/sync-judgement.md §4 Deletes); `full`: owed
-    /// only while the source is full for S (a carrier it lacks counted as held, no role entry
-    /// waited for), so it goes only on a connection the source told so.
-    Delete { at: Source, head: SrcHead, blob: BlobId, full: bool },
+    /// A Delete at a source keeping S in a blind store (spec/sync-judgement.md §4 Deletes); `full`: owed
+    /// only while the source is full for S (a carrier it lacks counted as held), so it goes only on a
+    /// connection the source told so.
+    Delete { at: Source, blob: BlobId, full: bool },
     /// Logged again once past a delete at the source (spec/sync-judgement.md §5), a fresh encryption: `old` leaves the
-    /// own log; the stand records `head` and `ground`. `full`: as a Delete's.
-    Again { at: Source, head: SrcHead, ground: u64, old: Vec<BlobId>, full: bool },
-    /// The body given to a source on `head` as own entry `blob`, a Deposit item of it where the
-    /// head's write key does not verify its stamp (spec/sync-store.md §6 Taking a stamped entry).
-    Deposit { at: Source, head: SrcHead, blob: BlobId },
+    /// own log; the stand records `ground`. `full`: as a Delete's.
+    Again { at: Source, ground: u64, old: Vec<BlobId>, full: bool },
+    /// A record blob of what S carries of one kind into the own store; `again`: as `Again`, past a delete at
+    /// that source.
+    LogRecords { open: bool, again: Option<(Source, u64)> },
     /// A held piece of a must-hold body into the own store (spec/sync-judgement.md §1: the same blob, a filler wrap).
     LogPiece(BlobId),
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
@@ -66,7 +61,7 @@ pub(crate) enum Act {
     /// Freed links).
     DropBlob(BlobId),
     /// A freed link deleted at a source keeping S in a blind store whose stream shows it.
-    DeleteFreed { at: Source, head: SrcHead, blob: BlobId, thing: Tid },
+    DeleteFreed { at: Source, blob: BlobId, thing: Tid },
 }
 
 impl Act {
@@ -74,7 +69,7 @@ impl Act {
     /// `None`: an act on the own store or the engine, carried out at once.
     pub fn toward(&self) -> Option<Source> {
         match self {
-            Act::Fetch { at, .. } | Act::Want { at } | Act::Delete { at, .. } | Act::Again { at, .. } | Act::Deposit { at, .. } | Act::DeleteFreed { at, .. } => Some(*at),
+            Act::LogRecords { again: Some((at, _)), .. } | Act::Fetch { at, .. } | Act::Want { at } | Act::Delete { at, .. } | Act::Again { at, .. } | Act::DeleteFreed { at, .. } => Some(*at),
             _ => None,
         }
     }
@@ -97,10 +92,8 @@ impl Act {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Judged {
     pub verdict: Verdict,
-    /// An own role commit S must hold (what Role entries first waits for).
+    /// A role entry S must hold (§4 Role entries first: what a delete or a logging again waits for).
     pub role: bool,
-    /// A role commit or request S must hold, own or pulled (what a logging again waits for).
-    pub held_role: bool,
     pub acts: BTreeSet<Act>,
     /// Nothing of the body is under S here or at a source: no longer followed.
     pub idle: bool,
@@ -111,30 +104,33 @@ pub(crate) struct Judged {
     pub repairs: bool,
     pub fresh: Arc<BTreeSet<BlobId>>,
     /// A complete pass of S begun after this pass place is waited for: outside S's required set
-    /// as judged now (`outside`, unjudged until one ends), or a promotion resting on a verdict
-    /// (`verdict_since`).
+    /// as judged now (`outside`, unjudged until one ends), or the log held back (`Read::settle_on`).
     pub wait: Option<u64>,
     /// The verdicts the acts resting on them read here (`Grounds`): `Read` dates their moves
     /// (`Mine::decided`).
     pub grounds: Grounds,
 }
 
-/// The verdicts a delete at a peer or a promotion rests on (spec/commits.md §4 Acts on a verdict): the
-/// body's must-not-hold, validity and coverage, which of its entries known here strip, and which
-/// of its deposits the promotion rule passes. Such an act waits for a complete pass of S begun
-/// after they last moved. Nothing else is in it: an input turning none of them (a later snapshot
-/// not held, one judged invalid, which any peer can send) holds back no act.
+/// The verdicts a delete at a peer rests on (spec/commits.md §4 Acts on a verdict): the
+/// body's must-not-hold, validity and coverage, and which of its entries known here strip. Such an act waits
+/// for a complete pass of S begun after they last moved. Nothing else is in it: an input turning none of them
+/// (a later snapshot not held, one judged invalid, which any peer can send) holds back no act.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Grounds {
-    purged: bool,
     body: Option<BodyFacts>,
     strips: Vec<BlobId>,
-    promotable: Vec<BlobId>,
+}
+
+impl Grounds {
+    /// What of `f` decides a delete.
+    fn of(f: &BodyFacts) -> BodyFacts {
+        BodyFacts { own: false, repair_fresh: Arc::default(), later_unheld: Vec::new(), missing: false, asked: false, ..f.clone() }
+    }
 }
 
 impl Default for Judged {
     fn default() -> Self {
-        Judged { verdict: Verdict::Unjudged, role: false, held_role: false, acts: BTreeSet::new(), idle: false, roots: Arc::default(), repairs: false, fresh: Arc::default(), wait: None, grounds: Grounds::default() }
+        Judged { verdict: Verdict::Unjudged, role: false, acts: BTreeSet::new(), idle: false, roots: Arc::default(), repairs: false, fresh: Arc::default(), wait: None, grounds: Grounds::default() }
     }
 }
 
@@ -162,13 +158,9 @@ pub(crate) struct Toward {
 pub(crate) struct Mine<'a> {
     pub verdicts: &'a Stamped<(Unit, BodyId), Verdict>,
     pub roles: &'a Stamped<Unit, BTreeSet<BodyId>>,
-    pub held_roles: &'a Stamped<Unit, BTreeSet<BodyId>>,
     pub clock: &'a Clock,
-    /// Each (S, body)'s meta at S, as `Read::bodies` last settled it.
-    pub metas: &'a Stamped<(Unit, BodyId), BodyMeta>,
-    /// Per (S, minting, thing) the header-only copy's place among the thing's mintings, as
-    /// `Read::mintings` last settled them.
-    pub mints: &'a Stamped<(Unit, CommitId, Tid), Mint>,
+    /// Each body S carries, as `Read::bodies` last settled it.
+    pub carried: &'a Stamped<(Unit, BodyId), Body>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S.
     pub arrived: &'a Stamped<(Unit, BodyId), u64>,
     /// Per commit, the pass place what its bodies read (`Ground::bodies`) last moved.
@@ -177,63 +169,11 @@ pub(crate) struct Mine<'a> {
     pub decided: &'a Stamped<(Unit, BodyId), u64>,
 }
 
-/// A header-only copy of a minting under S whose closure lacks its thing, by its place among the
-/// thing's held mintings (spec/history.md §11 A thing's mintings travel with its record).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mint {
-    /// The witness, with no entry under S holding another minting of its order: logged.
-    Log,
-    /// Kept where held, not logged.
-    Keep,
-}
-
-/// Each minting of `ms` (a thing's held mintings) under S where `held` says which have an entry
-/// there: the witness is logged unless another minting tied with it is held there; the rest
-/// are kept.
-pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId, Option<osis_base::Time>) -> Result<bool>) -> Result<BTreeMap<CommitId, Mint>> {
-    let mut out = BTreeMap::new();
-    let Some(w) = osis_engine::retention::highest(ms) else { return Ok(out) };
-    let mut tie = false;
-    for m in ms.iter().filter(|m| m.order == w.order && m.commit != w.commit) {
-        tie |= held(&m.commit, m.ends)?;
-    }
-    for m in ms {
-        out.insert(m.commit, if m.commit == w.commit && !tie { Mint::Log } else { Mint::Keep });
-    }
-    Ok(out)
-}
-
-/// Thing `t`'s mintings whose header-only copy is in S's required set as a minting of `t`
-/// (`BodyMeta::mints`), each by `rank` over every held minting of `t` and the own store of S (its
-/// header-only copy there, or a body holding it: one ending as the minting does).
-/// Empty: none is (no longer followed).
-pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(Unit, BodyId), BodyMeta>, s: &Unit, t: &Tid) -> Result<Arc<BTreeMap<CommitId, Mint>>> {
-    osis_base::costs::count("read: mintings", 1);
-    let ms = g.mintings(t);
-    let mut ranked = rank(&ms, |c, ends| Ok(!g.own(s, &BodyId::unit(*c, None))?.is_empty() || ends.is_some() && !g.own(s, &BodyId::unit(*c, ends))?.is_empty()))?;
-    ranked.retain(|c, _| metas.get(&(*s, BodyId::unit(*c, None))).is_some_and(|m| m.mints.contains(t)));
-    Ok(Arc::new(ranked))
-}
-
-/// A header-only minting copy's verdict from its places among its things' mintings (`Mint`): the
-/// most any thing gives it; unjudged while a thing's is not settled.
-fn minted(mine: &Mine, s: &Unit, c: &BodyId, meta: &BodyMeta) -> Verdict {
-    let mut v = Verdict::May;
-    for t in &meta.mints {
-        match mine.mints.get(&(*s, c.commit, *t)) {
-            None => return Verdict::Unjudged,
-            Some(Mint::Log) => v = Verdict::Must,
-            Some(Mint::Keep) => {}
-        }
-    }
-    v
-}
-
 impl Mine<'_> {
-    /// Commit `c`'s body at `s` (`Ground::bodies`), a read of that pair alone: a body coming or
-    /// going at another unit moves no judgement here.
-    fn meta(&self, s: &Unit, c: &BodyId) -> Option<&BodyMeta> {
-        self.metas.get(&(*s, *c))
+    /// Body `c` as `s` carries it, a read of that pair alone: a body coming or going at another unit moves no
+    /// judgement here.
+    fn carried(&self, s: &Unit, c: &BodyId) -> Option<&Body> {
+        self.carried.get(&(*s, *c))
     }
 
     /// `t` has come (the answer moves when the clock reaches it).
@@ -278,75 +218,38 @@ fn at_a_store(g: &mut impl Ground, s: &Unit, c: &BodyId) -> Result<bool> {
     Ok(false)
 }
 
-/// Held blob `b` of a commit whose body at S is a certificate (`meta`): a copy holding deltas,
-/// none of them in S's excerpt (spec/sync-judgement.md §2 Copies), is outside S's required set by the
-/// deltas it holds (spec/sync-judgement.md §3), whatever the body: an account's rotation past
-/// its current `keys.0` is named for its header alone. Interim (issues/account-evidence-per-unit.md,
-/// Copies holding more than S's excerpt): a copy sharing a part with the excerpt stays, though it is no
-/// log of the body (`body_held_by`).
-fn unnamed_copy(g: &mut impl Ground, meta: &BodyMeta, b: &BlobId) -> Result<bool> {
-    if !meta.certificate {
-        return Ok(false);
-    }
-    Ok(g.blob(b)?.is_some_and(|i| i.copy && !i.parts.is_empty() && i.parts.is_disjoint(&meta.parts)))
-}
-
-/// Of `blobs` of `c`, the unnamed copies (`unnamed_copy`) and, while any is, whether the
-/// judgement that they are outside is final (`outside`) and the wait otherwise.
-fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, blobs: &BTreeSet<BlobId>) -> Result<(Vec<BlobId>, bool, Option<u64>)> {
-    let Some(meta) = mine.meta(s, c) else { return Ok((Vec::new(), false, None)) };
-    let mut out = Vec::new();
-    for b in blobs {
-        if unnamed_copy(g, meta, b)? {
-            out.push(*b);
-        }
-    }
-    if out.is_empty() {
-        return Ok((out, false, None));
-    }
-    let (v, wait) = outside(g, mine, s, c, true)?;
-    Ok((out, matches!(v, Verdict::MustNot(_)), wait))
-}
-
 /// spec/sync-judgement.md §3: what the body is at S, with the clause that decided it (a debug
 /// trace's reason, `last_why`).
-fn classify(mine: &Mine, f: &ReadFacts, s: &Unit, c: &BodyId, meta: &BodyMeta, later_held: bool) -> (Verdict, &'static str) {
+fn classify(mine: &Mine, f: &BodyFacts, c: &BodyId, body: &Body, later_held: bool) -> (Verdict, &'static str) {
     if f.purged {
         return (Verdict::MustNot(Why::Purged), "purged");
     }
     if c.ends.is_some_and(|e| mine.reached(e.0)) {
         return (Verdict::MustNot(Why::Expired), "expired");
     }
-    if !f.body.required {
-        return (Verdict::MustNot(Why::OutsideRequired), "outside S's required set");
-    }
-    if !meta.mints.is_empty() {
-        return (minted(mine, s, c, meta), "a minting copy, by its places among its things' mintings");
-    }
     // judged invalid here: kept by none of must-hold's clauses, never logged (spec/sync-judgement.md §4 Own store)
-    if f.body.invalid {
+    if f.invalid {
         return (Verdict::May, "judged invalid here");
     }
     // a role commit giving nothing here (spec/validity.md §4 What gives): peers' entries kept as
     // they came, its own leaving the own store (spec/sync-judgement.md §4 Own store)
-    if f.body.idle {
+    if f.idle {
         return (Verdict::May, "a role commit giving nothing here");
     }
     // not held here (dropped): kept by none of must-hold's clauses
-    if f.body.dropped.is_some() {
+    if f.dropped.is_some() {
         return (Verdict::May, "dropped here");
     }
-    // a certificate, header-only or not, and a required body outside the node closure: must-hold
-    if meta.certificate || !f.body.closure {
-        return (Verdict::Must, if meta.certificate { "a certificate" } else { "outside the node closure, required" });
+    if body.judges() {
+        return (Verdict::Must, "judged by");
     }
-    if meta.header_only {
-        return if f.body.lasting_header { (Verdict::Must, "a lasting header") } else { (Verdict::May, "a header-only copy, not lasting") };
+    if c.header {
+        return (Verdict::Must, "a lasting header");
     }
-    if f.body.kept {
+    if f.kept {
         return (Verdict::Must, "kept by retention");
     }
-    match f.body.covered {
+    match f.covered {
         None => (Verdict::Unjudged, "coverage not settled"),
         Some(false) if !later_held => (Verdict::Must, "not covered, no later snapshot held"),
         Some(false) => (Verdict::May, "a later snapshot is held"),
@@ -367,11 +270,10 @@ pub(crate) fn last_why() -> &'static str {
 
 /// Covered and dropped where `held` says which commits are held (spec/sync-judgement.md §4,
 /// spec/sync-compaction.md §1 Carriers): a may-hold body a held valid snapshot covers, past its
-/// keep-at-least bound, each delta needing a carrier having one held there. A certificate (a
-/// lasting header has no delta to cover) is required whatever snapshot covers it: never dropped
-/// as covered.
-fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &ReadFacts, mut held: impl FnMut(&mut G, &BodyId) -> Result<bool>) -> Result<bool> {
-    if *v != Verdict::May || f.body.covered != Some(true) || f.body.kept || !f.body.closure {
+/// keep-at-least bound, each delta needing a carrier having one held there. What judges others, and a
+/// lasting header, is required whatever snapshot covers it: never dropped as covered.
+fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &BodyFacts, mut held: impl FnMut(&mut G, &BodyId) -> Result<bool>) -> Result<bool> {
+    if *v != Verdict::May || f.covered != Some(true) || f.kept {
         return Ok(false);
     }
     for alternatives in g.carriers(s, c)? {
@@ -395,10 +297,11 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     let mut j = Judged::default();
     if !g.reads(s) {
         #[cfg(debug_assertions)]
-        WHY.with(|x| x.set("S is not read here"));
+        WHY.with(|x| x.set("S is not judged here"));
         j.idle = true;
         return Ok(j);
     }
+    let carried = mine.carried(s, c).cloned();
     let own = g.own(s, c)?;
     // per blob (spec/sync-judgement.md §3): an entry carrying a part that strips here is
     // must-not-hold, whatever the body's verdict, and one losing to another held entry of it
@@ -406,37 +309,20 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // loss, must-not-hold), or as spare (fewer sections this node did not open, or the same under
     // a lower ID). The body counts as unlogged until the rest is logged as the strip's rewrite
     let mut stale: Vec<BlobId> = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
-    // an entry under a wrap that is none for S here (an epoch this node's reading does not
-    // establish: one made on the other side of a fork it took, or a rotation pending here) is no
-    // log of the body either: stamped in place, its readers here could not open it. Unlike a
+    // an entry under a wrap that is none for S here (a key this node's reading does not count, as one made
+    // on the other side of a fork) is no log of the body either: its readers here could not open it. Unlike a
     // strip it leaves only beside or as the body is logged again, or as the body's verdict says
-    let mut unlike = Vec::new();
-    for e in &own {
-        if !stale.contains(&e.blob) && !g.wrap_for(s, e)? {
-            unlike.push(e.blob);
-        }
-    }
+    let mut unlike: Vec<BlobId> = own.iter().filter(|e| !stale.contains(&e.blob) && !g.wrap_for(s, e)).map(|e| e.blob).collect();
     let mut held: BTreeSet<BlobId> = own.iter().map(|e| e.blob).filter(|b| !stale.contains(b) && !unlike.contains(b)).collect();
-    // a certificate copy holding none of S's excerpt of it leaves as outside, once final
-    let (unnamed, unnamed_gone, unnamed_wait) = unnamed_copies(g, mine, s, c, &held)?;
-    let unnamed: Vec<BlobId> = if unnamed_gone { unnamed } else { Vec::new() };
-    held.retain(|b| !unnamed.contains(b));
-    // only an entry that may stand as the body's log beats another as spare: one holding the
-    // body, not a peer's deposit awaiting promotion
-    let mut stands = BTreeSet::new();
-    if let Some(meta) = mine.meta(s, c) {
-        for e in own.iter().filter(|e| held.contains(&e.blob) && (e.own || !e.deposited)) {
-            if g.holds_body(meta, &e.blob)? {
-                stands.insert(e.blob);
-            }
-        }
-    }
+    // only an entry that may stand as the body's log beats another as spare
+    let stands: BTreeSet<BlobId> = carried.iter().flat_map(|x| held.iter().filter(|b| g.holds_body(x, b)).copied().collect::<Vec<_>>()).collect();
     let mut subsets = Vec::new();
     let mut spare = Vec::new();
     for b in &held {
+        let Some(x) = &carried else { break };
         let mut lost = None;
         for o in held.iter().filter(|o| *o != b) {
-            lost = lost.max(g.loses(s, b, o, (stands.contains(b), stands.contains(o)))?);
+            lost = lost.max(g.loses(x, b, o, (stands.contains(b), stands.contains(o)))?);
             if lost == Some(Loss::Needed) {
                 break;
             }
@@ -464,16 +350,16 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // what leaves as the verdict says: the live entries and those whose wrap is none for S here
     let ruled: Vec<BlobId> = live.iter().chain(&unlike).copied().collect();
     #[allow(unused_assignments)]
-    let mut why = "no body meta at S: its unit is not settled";
-    let (f, verdict) = match mine.meta(s, c) {
+    let mut why = "S carries no such body: its scope is not settled";
+    let (f, verdict) = match &carried {
         None if !g.unit_settled(s)? => (None, Verdict::Unjudged),
         None => {
             let (v, wait) = outside(g, mine, s, c, !own.is_empty())?;
-            why = if wait.is_some() { "no body meta at S: outside, waiting for a complete pass" } else { "no body meta at S: outside S's required set" };
+            why = if wait.is_some() { "outside S's required set, waiting for a complete pass" } else { "outside S's required set" };
             j.wait = wait;
             (None, v)
         }
-        Some(meta) => {
+        Some(body) => {
             let f = g.facts(s, c)?;
             let mut later_held = false;
             // one this node judged invalid does not count (never-quiet)
@@ -483,21 +369,13 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
                     break;
                 }
             }
-            let (mut v, w) = classify(mine, &f, s, c, meta, later_held);
+            let (mut v, w) = classify(mine, &f, c, body, later_held);
             why = w;
             // must-hold only what this node may log under S (spec/sync-judgement.md §3 Loggable): else may-hold, kept
-            // if it arrives, never relayed, deposited or owed
+            // if it arrives, never relayed or owed
             if v == Verdict::Must && !g.may_log(s, c)? {
                 v = Verdict::May;
                 why = "must-hold but not loggable here";
-            }
-            if v == Verdict::MustNot(Why::OutsideRequired) {
-                let (x, wait) = outside(g, mine, s, c, !own.is_empty())?;
-                if wait.is_some() {
-                    why = "outside S's required set, waiting for a complete pass";
-                }
-                v = x;
-                j.wait = wait;
             }
             (Some(f), v)
         }
@@ -506,31 +384,17 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     WHY.with(|x| x.set(why));
     #[cfg(not(debug_assertions))]
     let _ = why;
-    j.grounds.purged = f.as_ref().is_some_and(|f| f.purged);
-    j.grounds.body = f.as_ref().map(|f| f.body.clone());
+    j.grounds.body = f.as_ref().map(Grounds::of);
     j.grounds.strips = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
     for b in g.own_tombstones(s, c)? {
         if g.gone(&b).is_some() {
             j.grounds.strips.push(b);
         }
     }
-    // the promotion rule on each peer's deposit that may stand as the body's log, whatever the
-    // verdict, so a verdict moving between must-hold and may-hold moves no ground
-    let mut promotions = BTreeMap::new();
-    if verdict != Verdict::Unjudged && let Some(meta) = mine.meta(s, c) {
-        for e in own.iter().filter(|e| live.contains(&e.blob) && e.deposited && !e.own) {
-            if g.holds_body(meta, &e.blob)? {
-                let p = g.promotion(s, c, &e.blob)?;
-                if p == Promotion::Yes {
-                    j.grounds.promotable.push(e.blob);
-                }
-                promotions.insert(e.blob, p);
-            }
-        }
-    }
+    let judges = carried.as_ref().is_some_and(Body::judges);
+    let missing = f.as_ref().is_some_and(|f| f.missing);
     j.verdict = verdict.clone();
-    j.role = verdict == Verdict::Must && f.as_ref().is_some_and(|f| f.own && f.role);
-    j.held_role = verdict == Verdict::Must && f.as_ref().is_some_and(|f| f.role);
+    j.role = verdict == Verdict::Must && g.role_entry(s, c);
     // a body counting missing again: its own tombstones end, an entry of it held here is taken
     // again, it is fetched again where a source shows another entry of it present, and asked
     // for by ID from each source reading S (spec/sync-judgement.md §4 Asked by ID; a source joining or showing one
@@ -538,35 +402,38 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // blob: it strips here, or loses to a live entry held) and carries no part counting missing
     // here keeps its tombstone and is not fetched: it gives nothing, and fetching it would go
     // round and round
-    if f.as_ref().is_some_and(|f| f.missing) {
+    if missing {
         let tombs = g.own_tombstones(s, c)?;
         let mut shown = Vec::new();
         for src in g.sources(s).iter() {
             let at = src.at;
             shown.extend(g.seen(&at, s, c)?.present.into_iter().filter(|b| !own.iter().any(|e| e.blob == *b)).map(|b| (at, b)));
-            if !src.store && c.on.is_none() && f.as_ref().is_some_and(|f| f.asked) {
+            if !src.store && f.as_ref().is_some_and(|f| f.asked) {
                 j.acts.insert(Act::Want { at });
             }
         }
         let mut leaves = BTreeSet::new();
         for b in tombs.iter().chain(shown.iter().map(|(_, b)| b)) {
-            if !leaves.contains(b) && would_leave(g, mine, s, c, b, &live, &stands)? {
+            if !leaves.contains(b) && would_leave(g, carried.as_ref(), b, &live, &stands)? {
                 leaves.insert(*b);
             }
         }
-        j.acts.extend(tombs.into_iter().filter(|b| !leaves.contains(b)).map(Act::Lift));
-        j.acts.extend(own.iter().filter(|e| !stale.contains(&e.blob)).map(|e| Act::Take(e.blob)));
-        j.acts.extend(shown.into_iter().filter(|(_, b)| !leaves.contains(b)).map(|(at, blob)| Act::Fetch { at, blob }));
+        // what judges others is held without its missing part: an entry of it lacking that gives nothing
+        let gives = |g: &mut _, b: &BlobId| !judges || Ground::gives_missing(g, b);
+        let lift: Vec<BlobId> = tombs.into_iter().filter(|b| !leaves.contains(b) && gives(g, b)).collect();
+        j.acts.extend(lift.into_iter().map(Act::Lift));
+        let take: Vec<BlobId> = own.iter().map(|e| e.blob).filter(|b| !stale.contains(b) && gives(g, b)).collect();
+        j.acts.extend(take.into_iter().map(Act::Take));
+        let fetch: Vec<(Source, BlobId)> = shown.into_iter().filter(|(_, b)| !leaves.contains(b) && gives(g, b)).collect();
+        j.acts.extend(fetch.into_iter().map(|(at, blob)| Act::Fetch { at, blob }));
     }
-    j.wait = j.wait.or(unnamed_wait);
     let present = g.present_anywhere(s, c)?;
-    j.idle = mine.meta(s, c).is_none() && own.is_empty() && !present;
+    j.idle = carried.is_none() && own.is_empty() && !present;
     // a wait matters only where something of it is held here or at a source
     if live.is_empty() && !present {
         j.wait = None;
     }
     j.acts.extend(stale.iter().chain(&subsets).map(|b| Act::DropOwn(*b)));
-    j.acts.extend(unnamed.iter().map(|b| Act::Unlog(*b)));
     if verdict == Verdict::Unjudged {
         return Ok(j);
     }
@@ -581,68 +448,25 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // valid again, it counts missing and is fetched where shown, or pulled when a holder logs it
     // again (the author keeps its own and logs it once valid: invariant, every honest holder
     // judging it invalid drops its entry only while every holder judging it valid keeps it)
-    let invalid = f.as_ref().is_some_and(|f| f.body.invalid);
+    let invalid = f.as_ref().is_some_and(|f| f.invalid);
     if verdict == Verdict::MustNot(Why::OutsideRequired) || (verdict == Verdict::May && invalid) {
         j.acts.extend(ruled.iter().map(|b| Act::Unlog(*b)));
-    } else if verdict == Verdict::May && f.as_ref().is_some_and(|f| f.body.idle) {
+    } else if verdict == Verdict::May && f.as_ref().is_some_and(|f| f.idle) {
         j.acts.extend(own.iter().filter(|e| e.own && ruled.contains(&e.blob)).map(|e| Act::Unlog(e.blob)));
     } else if matches!(verdict, Verdict::MustNot(_)) || dropped_here {
         j.acts.extend(ruled.iter().map(|b| Act::DropOwn(*b)));
     }
-    // a body counting missing is logged once it is held again. Where this node writes S's head,
-    // an entry stands as its log only stamped under that head (`Ground::stands`): each own entry
-    // that does not is stamped in place, and with none of its own and none standing, the lowest
-    // peer's stamped entry is (a head move restamps each body once; peers' duplicates are never
-    // stamped). A peer's deposit is stamped in place only as promoted (spec/sync-deposits.md §2,
-    // `Ground::promotion`), standing or not, and one promoted later holds the body back from a
-    // log of its own meanwhile. Whether a reader can pull S (`pullable`) is read last, only
-    // where there is something to log: a body standing reads no source flip.
-    if verdict == Verdict::Must && !f.as_ref().is_some_and(|f| f.missing) {
-        let mut stands = false;
-        let mut restamp = Vec::new();
-        let mut peer = None;
-        let mut promoted = None;
-        let mut waits = false;
-        for e in own.iter().filter(|e| live.contains(&e.blob)) {
-            // an entry of fewer parts (a certificate copy the body outgrew) is no log of it
-            if !mine.meta(s, c).map_or(Ok(false), |m| g.holds_body(m, &e.blob))? {
-                continue;
-            }
-            if e.deposited && !e.own {
-                match promotions.get(&e.blob).copied().unwrap_or(Promotion::No) {
-                    // only past a complete pass of S begun after the deposit arrived and what its
-                    // verdict reads last moved (spec/sync-deposits.md §2)
-                    Promotion::Yes => {
-                        let since = verdict_since(mine, s, c).max(mine.arrived.get(&(*s, *c)).copied().unwrap_or(0));
-                        if g.passed(s, since) {
-                            promoted = promoted.or(Some(e.blob));
-                        } else {
-                            waits = true;
-                            j.wait = j.wait.max(Some(since));
-                        }
-                    }
-                    Promotion::Wait => waits = true,
-                    Promotion::No => {}
-                }
-            } else if g.stands(s, c, e)? {
-                stands = true;
-            } else if e.own {
-                restamp.push(e.blob);
-            } else {
-                peer = peer.or(Some(e.blob));
-            }
-        }
-        if !stands && restamp.is_empty() {
-            restamp.extend(peer);
-        }
-        restamp.extend(promoted);
-        let mut log = !stands && restamp.is_empty() && !waits;
-        // another's body (or certificate) is logged here only once S's first sync here ended,
+    // a body counting missing is logged once it is held again; what judges others as it is held. Whether a
+    // reader can pull S (`pullable`) is read last, only where there is something to log: a body standing reads
+    // no source flip
+    if verdict == Verdict::Must && (!missing || judges) && !live.iter().any(|b| stands.contains(b)) {
+        let mut log = true;
+        // another's body is logged here only once S's first sync here ended,
         // or a complete pass of S begun after what decides the body last moved did (none
         // connected to sync it from: at once): a source's entry of it, pulled, stands as the log
         // (spec/sync-judgement.md §4 Own store; spec/sync-streams.md §5), so a new reader logs no
         // copy of what its sources hold
-        if log && !f.as_ref().is_some_and(|f| f.own) && !g.first_synced(s)? {
+        if !f.as_ref().is_some_and(|f| f.own) && !g.first_synced(s)? {
             let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0));
             if !g.passed(s, since) {
                 #[cfg(debug_assertions)]
@@ -651,11 +475,8 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
                 j.wait = j.wait.max(Some(since));
             }
         }
-        if (log || !restamp.is_empty()) && g.pullable(s)? {
-            if log {
-                j.acts.insert(Act::Log);
-            }
-            j.acts.extend(restamp.into_iter().map(Act::Restamp));
+        if log && g.pullable(s)? {
+            j.acts.insert(Act::Log);
         }
     }
     // a rewrite is one act: the rest logged, then the entries it replaces leave (a log already
@@ -666,12 +487,8 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
         }
         j.acts.insert(Act::Rewrite { strips: stale.clone(), unlike: unlike.clone() });
     }
-    if verdict == Verdict::Must {
-        // the body's parts as its meta gives them (read's `bodies` effect), not `sync_bodies`
-        // again: that reads every unit's body of `c`
-        if let Some(meta) = mine.meta(s, c) {
-            j.roots = g.piece_roots(&c.commit, &meta.parts)?;
-        }
+    if verdict == Verdict::Must && let Some(body) = &carried {
+        j.roots = g.piece_roots(&c.commit, &body.parts)?;
         j.repairs = f.as_ref().is_some_and(|f| f.own);
         j.fresh = f.as_ref().map(|f| f.repair_fresh.clone()).unwrap_or_default();
     }
@@ -683,24 +500,27 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
 /// one of `live`, the entries held that stay (`stands`: those that may stand as the body's log).
 /// One never opened here (no parts noted) leaves for neither; one carrying a part counting
 /// missing here gives that part, whatever it does after.
-fn would_leave(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, b: &BlobId, live: &[BlobId], stands: &BTreeSet<BlobId>) -> Result<bool> {
+fn would_leave(g: &mut impl Ground, carried: Option<&Body>, b: &BlobId, live: &[BlobId], stands: &BTreeSet<BlobId>) -> Result<bool> {
     if g.gives_missing(b) {
         return Ok(false);
     }
     if g.gone(b).is_some() {
         return Ok(true);
     }
-    // fetched, it comes stamped: it may stand where it holds the body
-    let may_stand = match mine.meta(s, c) {
-        Some(m) => g.holds_body(m, b)?,
-        None => false,
-    };
+    let Some(body) = carried else { return Ok(false) };
+    let may_stand = g.holds_body(body, b);
     for o in live {
-        if g.loses(s, b, o, (may_stand, stands.contains(o)))?.is_some() {
+        if g.loses(body, b, o, (may_stand, stands.contains(o)))?.is_some() {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// The stamp entry `e` of S calls for (spec/sync-judgement.md §4 Stamped): a writer's, where a store source
+/// lacks it and it bears none that source would take.
+fn stamped(g: &mut impl Ground, s: &Unit, e: &Entry) -> bool {
+    !e.role() && !g.stamp_taken(s, e) && g.writes(s)
 }
 
 /// One piece of the must-hold bodies at S (spec/sync-judgement.md §1: their linked blobs go under S beside them): a held
@@ -712,12 +532,14 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     osis_base::costs::count("read: piece judged", 1);
     let b = p.blob();
     let mut j = PieceJudged::default();
+    let here = g.piece(s, &b)?;
+    let sources = g.sources(s);
     let Some(kids) = g.piece_below(p)? else {
-        if g.piece(s, &b)? == PieceAt::Peer {
+        if matches!(here, PieceAt::Held(_)) {
             j.acts.insert(Act::TakePiece(b));
             return Ok(j);
         }
-        for at in g.reached(s) {
+        for at in sources.iter().map(|x| x.at) {
             if g.blob_shown(&at, s, &b) {
                 j.acts.insert(Act::Fetch { at, blob: b });
             }
@@ -726,24 +548,25 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     };
     j.held = true;
     j.kids = kids;
-    if !matches!(g.piece(s, &b)?, PieceAt::Own | PieceAt::Tombstoned) && g.pullable(s)? {
-        j.acts.insert(Act::LogPiece(b));
+    match &here {
+        PieceAt::Absent if g.pullable(s)? => drop(j.acts.insert(Act::LogPiece(b))),
+        PieceAt::Held(e) if sources.iter().any(|x| x.store && !g.blob_shown(&x.at, s, &b)) && stamped(g, s, e) => drop(j.acts.insert(Act::Stamp(b))),
+        _ => {}
     }
     // lost: some source reached now shows it deleted and none reached now shows it present, S's
     // sources heard out (every entry of S each can open applied; spec/sync-store.md §1 Repair).
     // Whether a source is reached is read only past a deletion seen, so a reconnect judges no
     // piece no source deleted
-    let sources = g.reached(s);
     let mut deleted = Vec::new();
-    for at in &sources {
-        if g.blob_deleted(at, s, &b)? {
-            deleted.push(*at);
+    for at in sources.iter().map(|x| x.at) {
+        if g.blob_deleted(&at, s, &b)? {
+            deleted.push(at);
         }
     }
     if deleted.is_empty() {
         return Ok(j);
     }
-    let up: Vec<Source> = sources.into_iter().filter(|at| g.connected(at).is_some()).collect();
+    let up: Vec<Source> = sources.iter().map(|x| x.at).filter(|at| g.connected(at).is_some()).collect();
     if up.iter().any(|at| g.blob_shown(at, s, &b)) || !deleted.iter().any(|at| up.contains(at)) {
         return Ok(j);
     }
@@ -752,6 +575,80 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     }
     Ok(j)
 }
+
+/// What the record blobs of one kind under S call for (spec/sync-judgement.md §2 Records), and the pass place a
+/// complete pass of S must begin after for this node to log its own, where it waits for one: a source's blob,
+/// pulled, may carry them.
+pub(crate) type RecordsJudged = (BTreeSet<Act>, Option<u64>);
+
+/// The records S carries of one kind (`open`): the own store converges on the winner of the blobs known here,
+/// one it lacks fetched where shown, one that loses leaving; one is logged where none held carries them all. A
+/// store source is given a sealed one as any body is; a writer deletes there each that loses to another there.
+pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> Result<RecordsJudged> {
+    osis_base::costs::count("read: records judged", 1);
+    let mut acts = BTreeSet::new();
+    let mut wait = None;
+    if !g.reads(s) {
+        return Ok((acts, None));
+    }
+    let (needs, blobs) = (g.record_needs(s, open)?, g.record_blobs(s, open)?);
+    let of = |b: &BlobId| blobs.get(b).map_or(0, |x| x.tids.intersection(&needs).count());
+    let rank = |b: &BlobId| (of(b), std::cmp::Reverse(blobs.get(b).map_or(0, |x| x.tids.len())), std::cmp::Reverse(*b));
+    let covers = |o: &BlobId, b: &BlobId| match (blobs.get(o), blobs.get(b)) {
+        (Some(o), Some(b)) => b.tids.intersection(&needs).all(|t| o.tids.contains(t)),
+        _ => false,
+    };
+    let beats = |o: &BlobId, b: &BlobId| o != b && covers(o, b) && rank(o) > rank(b);
+    let whole = |b: &BlobId| of(b) == needs.len() && !needs.is_empty();
+    let held: Vec<BlobId> = blobs.iter().filter(|(_, x)| x.own.is_some()).map(|x| *x.0).collect();
+    for (b, x) in &blobs {
+        let wins = x.awaited || of(b) > 0 && !held.iter().any(|o| beats(o, b));
+        if x.own.is_some() {
+            if !wins {
+                acts.insert(Act::DropBlob(*b));
+            }
+        } else if wins && (x.awaited || !x.tombstoned) && !blobs.iter().any(|(o, y)| !x.awaited && !y.shown.is_empty() && !y.tombstoned && beats(o, b)) {
+            if x.tombstoned && !x.shown.is_empty() {
+                acts.insert(Act::Lift(*b));
+            }
+            acts.extend(x.shown.iter().map(|at| Act::Fetch { at: *at, blob: *b }));
+        }
+    }
+    let logs = held.iter().copied().filter(|b| whole(b) && !held.iter().any(|o| beats(o, b))).min();
+    if logs.is_none() && !needs.is_empty() && g.may_log_records(s, open) && g.pullable(s)? {
+        // logged here only once S's first sync here ended, or a complete pass of S begun after what they are
+        // last moved did
+        match g.first_synced(s)? || g.passed(s, since) {
+            true => drop(acts.insert(Act::LogRecords { open, again: None })),
+            false => wait = Some(since),
+        }
+    }
+    // a store serves what it took of the clear ones to anyone, and judges them itself
+    if open || !g.writes(s) {
+        return Ok((acts, wait));
+    }
+    for src in g.sources(s).iter().filter(|x| x.store) {
+        let there: Vec<BlobId> = blobs.iter().filter(|(_, x)| x.shown.contains(&src.at)).map(|x| *x.0).collect();
+        let losing: Vec<BlobId> = there.iter().copied().filter(|b| there.iter().any(|o| beats(o, b))).collect();
+        if !losing.is_empty() && g.heard_out(s)? {
+            acts.extend(losing.into_iter().map(|blob| Act::Delete { at: src.at, blob, full: false }));
+        }
+        let Some(e) = logs.and_then(|b| blobs.get(&b)).and_then(|x| x.own.clone()).filter(|_| !there.iter().any(whole)) else { continue };
+        if blobs.get(&e.blob).is_some_and(|x| x.deleted.contains(&src.at)) {
+            let ids: Vec<u8> = needs.iter().flat_map(|t| *t.as_bytes()).collect();
+            let ground = osis_base::hash::hash(&ids).first_chunk::<8>().map_or(0, |b| u64::from_be_bytes(*b));
+            if g.stand(&src.at, s, &RECORDS)?.is_none_or(|st| st.ground != ground) {
+                acts.insert(Act::LogRecords { open, again: Some((src.at, ground)) });
+            }
+        } else if stamped(g, s, &e) {
+            acts.insert(Act::Stamp(e.blob));
+        }
+    }
+    Ok((acts, wait))
+}
+
+/// What a source's stand of S's sealed records is kept by: no commit's ID.
+pub(crate) const RECORDS: BodyId = BodyId { commit: CommitId([0; 32]), ends: None, header: true };
 
 /// A freed link's acts per unit, and whether an entry of it is still known here.
 pub(crate) type Freed = (BTreeSet<(Unit, Act)>, bool);
@@ -764,14 +661,14 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
     osis_base::costs::count("read: freed", 1);
     let mut acts = BTreeSet::new();
     let mut known = false;
-    if !g.freed_link(b, t)? {
+    if g.freed_link(b, t)?.is_none() {
         return Ok((acts, false));
     }
     for s in g.carrying(t)? {
         if !g.reads(&s) {
             continue;
         }
-        if matches!(g.piece(&s, b)?, PieceAt::Own | PieceAt::Peer) {
+        if matches!(g.piece(&s, b)?, PieceAt::Held(_)) {
             known = true;
             acts.insert((s, Act::DropBlob(*b)));
         }
@@ -781,8 +678,8 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
                 continue;
             }
             known = true;
-            if let Some(head) = src.head.clone() {
-                acts.insert((s, Act::DeleteFreed { at: src.at, head, blob: *b, thing: *t }));
+            if g.writes(&s) {
+                acts.insert((s, Act::DeleteFreed { at: src.at, blob: *b, thing: *t }));
             }
         }
     }
@@ -799,45 +696,38 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
 pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at: &Source) -> Result<Toward> {
     osis_base::costs::count("read: toward", 1);
     let mut t = Toward::default();
-    if !g.kept_at(s, at) {
+    if !g.kept_at(s, at) || !g.reads(s) {
         t.idle = true;
         return Ok(t);
     }
     let seen = g.seen(at, s, c)?;
     let verdict = mine.verdicts.get(&(*s, *c)).cloned().unwrap_or(Verdict::Unjudged);
-    let creds = g.credentials(s)?;
-    let head = g.head_at(s, at);
-    // this node writes at the source where it holds a write key of its head, the source's head
-    // being its own (the keys it acts with there, spec/sync-store.md §4)
-    let keys = head.as_ref().and_then(|h| creds.as_ref().filter(|c| h.sync.iter().any(|(k, _)| c.at(&k.to_bytes()).is_some()) || c.head.as_ref().is_some_and(|own| own.wire() == **h)).map(|c| c.keys.clone()));
-    let writer = keys.as_ref().is_some_and(|k| k.write.is_some()) && head.as_ref().zip(creds.as_ref().and_then(|c| c.head.as_ref())).is_some_and(|(h, own)| own.wire() == **h);
-    let quiet = seen.present.is_empty() && seen.deleted.is_empty();
-    // a writer's own entries stand under the source's head where it writes it
-    let role = mine.held_roles.get(s).is_some_and(|r| r.contains(c));
-    t.idle = quiet && ((writer && !role) || verdict != Verdict::Must);
+    t.idle = seen.present.is_empty() && seen.deleted.is_empty() && verdict != Verdict::Must;
     // unjudged calls for nothing yet but a strip's deletes: an entry gone here goes whatever the
     // body is judged (spec/sync-judgement.md §3 per blob)
     if verdict == Verdict::Unjudged && !seen.present.iter().any(|b| g.gone(b).is_some()) {
         return Ok(t);
     }
-    let (Some(head), Some(creds)) = (head, creds.as_deref()) else { return Ok(t) };
-    let f = match mine.meta(s, c).is_some() {
+    // a store drops role entries by its own judgement: none is deleted there (spec/sync-store.md §6 Delete)
+    let role = g.role_entry(s, c);
+    let deletes_there = !role && !seen.present.is_empty() && g.writes(s);
+    let f = match mine.carried(s, c).is_some() {
         true => Some(g.facts(s, c)?),
         false => None,
     };
-    let calls = |g: &mut _, t: &mut Toward, src: &SrcView, full: bool| -> Result<()> {
+    let calls = |g: &mut _, t: &mut Toward, at: Source, full: bool| -> Result<()> {
         if f.is_some() {
-            at_source(g, mine, t, src, full, &seen, s, c, &verdict, head.clone(), creds, f.as_ref().is_some_and(|f| f.role))?;
+            at_source(g, mine, t, at, full, &seen, s, c, &verdict, role)?;
         }
-        if keys.is_some() && !seen.present.is_empty() {
-            deletes(g, mine, t, src, full, &seen, s, c, f.as_ref(), &verdict, head.clone(), creds)?;
+        if deletes_there {
+            deletes(g, mine, t, at, full, &seen, s, c, f.as_ref(), &verdict)?;
         }
         Ok(())
     };
     // owed there as if full (what full adds only lets more go): nothing owed reads nothing of
     // the source's membership
     let mut owed = Toward::default();
-    calls(g, &mut owed, &SrcView { at: *at, store: true, head: Some(head.clone()) }, true)?;
+    calls(g, &mut owed, *at, true)?;
     t.wait = owed.wait;
     if owed.acts.is_empty() {
         return Ok(t);
@@ -850,44 +740,43 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at:
         return Ok(t);
     }
     // what is owed only while the source is full goes only on a connection it told so
-    calls(g, &mut t, &src, false)?;
+    calls(g, &mut t, *at, false)?;
     let mut full = Toward::default();
-    calls(g, &mut full, &src, true)?;
+    calls(g, &mut full, *at, true)?;
     let more: Vec<Act> = full.acts.difference(&t.acts).cloned().collect();
     t.acts.extend(more.into_iter().map(Act::when_full));
     t.idle &= t.acts.is_empty();
     Ok(t)
 }
 
-/// spec/sync-judgement.md §4 Role entries first: the source, on this node's head, not full, lacks a role commit S must
-/// hold (not present there and not deleted there; one it refused included), read from the own
-/// store and the source's stream, never from what was sent: for a delete an own one, for a
-/// logging again any held here (`held`), so a node logs a body again at a source only once the
-/// role commits its judgement rests on are there, and a node judging otherwise for want of them
-/// fetches them there before it deletes (§4 Role entries first). `c` itself waits for no other
-/// copy of itself.
-#[allow(clippy::too_many_arguments)]
-fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Unit, c: &BodyId, creds: &ReadCredentials, held: bool) -> Result<bool> {
-    let ours = creds.head.as_ref().map(|h| h.wire());
-    if full || src.head.is_none() || src.head.as_deref() != ours.as_ref() {
+/// spec/sync-judgement.md §4 Role entries first: the source, not full, lacks a role entry this node judges S, or
+/// a log its thing reaches that the two share, must hold (not present there and not deleted there; one it refused
+/// included), read from the own store and the source's stream, never from what was sent. So a body goes or comes
+/// back there only once what the judgement rests on is there, and the store judges a delete by the roster it was
+/// made by. `c` itself waits for no other copy of itself.
+fn role_wait(g: &mut impl Ground, mine: &Mine, at: Source, full: bool, s: &Unit, c: &BodyId) -> Result<bool> {
+    if full {
         return Ok(false);
     }
-    let Some(roles) = (if held { mine.held_roles } else { mine.roles }).get(s) else { return Ok(false) };
-    for r in roles.iter().filter(|r| *r != c) {
-        let own = g.own(s, r)?;
-        let seen = g.seen(&src.at, s, r)?;
-        if seen.present.is_empty() && !own.iter().any(|e| seen.deleted.contains(&e.blob)) {
-            return Ok(true);
+    let mut units = g.logs(s);
+    units.retain(|u| g.source(u, &at).is_some());
+    units.push(*s);
+    for u in units {
+        for r in mine.roles.get(&u).into_iter().flatten().filter(|r| u != *s || *r != c) {
+            let seen = g.seen(&at, &u, r)?;
+            if seen.present.is_empty() && !(!seen.deleted.is_empty() && g.own(&u, r)?.iter().any(|e| seen.deleted.contains(&e.blob))) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
 }
 
 /// Deletes at a source keeping S in a blind store (spec/sync-judgement.md §4 Deletes, Agreement of grounds; spec/sync-compaction.md §1
-/// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
+/// Carriers, Duplicates), by a writer of S, while no role entry is lacking there and its stream
 /// shows no entry this node wants and lacks (§4 Inputs first).
 #[allow(clippy::too_many_arguments)]
-fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Unit, c: &BodyId, f: Option<&ReadFacts>, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials) -> Result<()> {
+fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, at: Source, full: bool, seen: &Seen, s: &Unit, c: &BodyId, f: Option<&BodyFacts>, verdict: &Verdict) -> Result<()> {
     let why = match verdict {
         // an expired entry leaves every store by itself
         Verdict::MustNot(Why::Expired) => return Ok(()),
@@ -896,47 +785,37 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         // and it waits `MAX_DRIFT` past its keep bound (spec/history.md §4 Keep
         // bound: every node's clock agrees it left history)
         _ => match f {
-            Some(f) => covered_dropped(g, s, c, verdict, f, |g, x| Ok(full || !g.seen(&src.at, s, x)?.present.is_empty()))? && mine.reached(f.body.peer_delete_from),
+            Some(f) => covered_dropped(g, s, c, verdict, f, |g, x| Ok(full || !g.seen(&at, s, x)?.present.is_empty()))? && mine.reached(f.peer_delete_from),
             None => false,
         },
     };
     // a body judged invalid, or a role commit giving nothing here, is never deleted at a peer
     // (spec/history.md §10 Invalid; it may give at another node)
-    if f.is_some_and(|f| f.body.invalid || f.body.idle || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
+    if f.is_some_and(|f| f.invalid || f.idle || f.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }
     // the deletes resting on a verdict (spec/sync-judgement.md §4 Deletes: a cover, a purge, a strip or a loss as needed
     // reading which snapshots are valid), as against a duplicate or a judgement outside S's
     // required set (`outside` waits a pass of its own)
     let mut resting = BTreeSet::new();
-    let blobs: Vec<BlobId> = if why {
+    let mut blobs: Vec<BlobId> = if why {
         if *verdict != Verdict::MustNot(Why::OutsideRequired) {
             resting.extend(seen.present.iter().copied());
         }
         seen.present.iter().copied().collect()
     } else {
-        let copy = mine.meta(s, c).is_some_and(|m| m.copy);
-        let judged = *verdict != Verdict::Unjudged;
-        let mut out = if judged { duplicates(g, seen, copy)? } else { Vec::new() };
-        // a copy holding none of S's excerpt of it (spec/sync-judgement.md §3), once final, and only beside another
-        // entry of it there: the source never holds neither the old copy nor its replacement
-        let (unnamed, gone, _) = if judged { unnamed_copies(g, mine, s, c, &seen.present)? } else { (Vec::new(), false, None) };
-        let mut present = seen.present.clone();
-        present.retain(|b| !gone || !unnamed.contains(b));
-        if gone && !present.is_empty() {
-            for b in unnamed {
-                if !out.contains(&b) {
-                    out.push(b);
-                }
-            }
-        }
+        let carried = mine.carried(s, c).filter(|_| *verdict != Verdict::Unjudged);
+        let mut out = match carried {
+            Some(body) => duplicates(g, seen, body.copy())?,
+            None => Vec::new(),
+        };
         // losing as needed to another entry of it there (spec/sync-judgement.md §3 Per blob), which carries it there
-        for b in present.iter().filter(|_| judged) {
+        for (b, body) in seen.present.iter().filter_map(|b| Some((b, carried?))) {
             if out.contains(b) {
                 continue;
             }
-            for o in present.iter().filter(|o| *o != b) {
-                if g.loses(s, b, o, (true, true))? == Some(Loss::Needed) {
+            for o in seen.present.iter().filter(|o| *o != b) {
+                if g.loses(body, b, o, (true, true))? == Some(Loss::Needed) {
                     out.push(*b);
                     resting.insert(*b);
                     break;
@@ -946,7 +825,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         // a strip (spec/sync-judgement.md §3 per blob): an entry carrying a part that strips here, once each part of it
         // held here has another entry there not gone carrying it, and each part it strips as
         // covered a snapshot reaching it there, `MAX_DRIFT` past its keep bound
-        for b in &present {
+        for b in &seen.present {
             if out.contains(b) {
                 continue;
             }
@@ -961,13 +840,13 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
                     if any {
                         break;
                     }
-                    any = !g.seen(&src.at, s, x)?.present.is_empty();
+                    any = !g.seen(&at, s, x)?.present.is_empty();
                 }
                 carried &= any;
             }
             for ai in &st.live {
                 let mut any = full;
-                for x in present.iter().filter(|x| *x != b) {
+                for x in seen.present.iter().filter(|x| *x != b) {
                     if any {
                         break;
                     }
@@ -985,7 +864,6 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
     // invariant (spec/commits.md §4 Acts on a verdict): a delete resting on a verdict goes only once a
     // complete pass of S begun after the verdict last turned has ended, so no evidence
     // S's sources held when it was formed can still turn it
-    let mut blobs = blobs;
     if !resting.is_empty() {
         let since = verdict_since(mine, s, c);
         if !g.passed(s, since) {
@@ -993,15 +871,10 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
             blobs.retain(|b| !resting.contains(b));
         }
     }
-    if blobs.is_empty() || g.shows_wanted(s, &src.at) || role_wait(g, mine, src, full, s, c, creds, false)? {
+    if blobs.is_empty() || g.shows_wanted(s, &at) || role_wait(g, mine, at, full, s, c)? {
         return Ok(());
     }
-    // each by the head's write key (spec/sync-store.md §6 Delete); without it nothing is sent
-    for blob in blobs {
-        if g.delete_item(s, &head, &blob)?.is_some() {
-            t.acts.insert(Act::Delete { at: src.at, head: head.clone(), blob, full: false });
-        }
-    }
+    t.acts.extend(blobs.into_iter().map(|blob| Act::Delete { at, blob, full: false }));
     Ok(())
 }
 
@@ -1027,55 +900,40 @@ fn dup((b, x): &(BlobId, BlobInfo)) -> Dup<'_> {
 }
 
 /// A must-hold body the source lacks (spec/sync-judgement.md §4 Giving a body; §5 Logged again once).
+///
+/// Invariant (Giving a body: only one the source lacks): an entry there holding S's body, a duplicate of one held
+/// here included, leaves nothing owed, so a duplicate deleted there in its favour is never logged again.
 #[allow(clippy::too_many_arguments)]
-fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Unit, c: &BodyId, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials, role: bool) -> Result<()> {
+fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, at: Source, full: bool, seen: &Seen, s: &Unit, c: &BodyId, verdict: &Verdict, role: bool) -> Result<()> {
+    let Some(body) = mine.carried(s, c).filter(|_| *verdict == Verdict::Must) else { return Ok(()) };
     // what the source holds of it carries the body (spec/sync-judgement.md §4 Neither): nothing to relay
-    if *verdict != Verdict::Must || (!seen.present.is_empty() && g.neither(s, c, &seen.present)?) {
+    if !seen.present.is_empty() && (seen.present.iter().any(|b| g.holds_body(body, b)) || g.neither(s, c, &seen.present)?) {
         return Ok(());
     }
-    // invariant (spec/sync-judgement.md §4 Giving a body: only a body the source lacks): an entry there holding S's
-    // body (a duplicate of an own entry, a certificate copy of S's excerpt included) leaves nothing
-    // owed, so a duplicate deleted there in its favour is never logged again
-    // (spec/sync-compaction.md §1 Duplicates)
-    if let Some(meta) = mine.meta(s, c) {
-        for b in &seen.present {
-            if g.holds_body(meta, b)? {
-                return Ok(());
-            }
-        }
-    }
-    let own = g.own(s, c)?;
-    if let Some(e) = own.iter().find(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob)) {
-        // given as it is (pulled where stamped under the source's head, else deposited), but not
-        // to a source behind this node's head: the role commits go first, which move its head
-        // (spec/sync-judgement.md §4 Own store), and the rest once it stands at this node's head.
-        // Behind: its head's sync keys all this node's of epochs past (held, none its head's); a
-        // head naming a sync key this node does not hold is ahead of it or beside it
-        let own: Vec<[u8; 32]> = creds.head.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)).map(|k| k.to_bytes()).collect();
-        let behind = !role && !head.sync.is_empty() && head.sync.iter().all(|(k, _)| creds.at(&k.to_bytes()).is_some() && !own.contains(&k.to_bytes()));
-        if !behind {
-            t.acts.insert(Act::Deposit { at: src.at, head, blob: e.blob });
+    let mut own = g.own(s, c)?;
+    own.retain(|e| g.gone(&e.blob).is_none() && g.wrap_for(s, e));
+    own.sort_by_key(|e| e.blob);
+    // pulled as it is, a role entry on its own signature and any other by a stamp the source takes
+    let gives: Vec<&Entry> = own.iter().filter(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob) && g.holds_body(body, &e.blob)).collect();
+    if let Some(e) = gives.first() {
+        if !gives.iter().any(|e| e.role() || g.stamp_taken(s, e)) && stamped(g, s, e) {
+            t.acts.insert(Act::Stamp(e.blob));
         }
         return Ok(());
     }
-    if !own.iter().any(|e| seen.deleted.contains(&e.blob)) {
-        return Ok(());
-    }
-    // every own entry of it was deleted there or is there short of what only a blob carries:
-    // logged again once per change of ground, but not a
-    // body expiring within MAX_DRIFT
-    let expires = mine.meta(s, c).and(c.ends);
-    if expires.is_some_and(|e| mine.reached(e.0.saturating_sub(MAX_DRIFT_MS))) {
+    // every own entry of it was deleted there or is there short of what only a blob carries: logged again once
+    // per change of ground, where this node may vouch for a fresh one, but not a body expiring within MAX_DRIFT
+    if !own.iter().any(|e| seen.deleted.contains(&e.blob)) || !role && !g.writes(s) || c.ends.is_some_and(|e| mine.reached(e.0.saturating_sub(MAX_DRIFT_MS))) {
         return Ok(());
     }
     let ground = g.ground_mark(s, c);
-    if g.stand(&src.at, s, c)?.is_some_and(|st: Stand| st.head == crate::types::src_head_id(&head) && st.ground == ground) {
+    if g.stand(&at, s, c)?.is_some_and(|st: Stand| st.ground == ground) {
         return Ok(());
     }
-    if g.shows_wanted(s, &src.at) || role_wait(g, mine, src, full, s, c, creds, true)? {
+    if g.shows_wanted(s, &at) || role_wait(g, mine, at, full, s, c)? {
         return Ok(());
     }
-    t.acts.insert(Act::Again { at: src.at, head, ground, old: own.iter().map(|e| e.blob).collect(), full: false });
+    t.acts.insert(Act::Again { at, ground, old: own.iter().map(|e| e.blob).collect(), full: false });
     Ok(())
 }
 

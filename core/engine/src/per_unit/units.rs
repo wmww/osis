@@ -448,6 +448,29 @@ impl Engine {
         self.core.ix.record_blobs.get(b)
     }
 
+    /// Every record blob noted, and a cursor over those noted from now on.
+    pub fn record_blobs(&self) -> (Vec<BlobId>, osis_base::memo::Feed<BlobId>) {
+        (self.core.ix.record_blobs.keys().copied().collect(), self.core.ix.record_blobs.feed())
+    }
+
+    /// Whether entry `id` under `u` is one every node holding `u` opens (spec/sync-store.md §2 Wraps), whatever
+    /// `u` carries now.
+    pub fn role_entry(&self, u: &Unit, id: &BodyId) -> bool {
+        let Some(m) = self.core.ix.commits.get(&id.commit) else { return false };
+        match m.view.kind.is_role() {
+            true => u.kind == UnitKind::Log || m.view.aspects.first().is_some_and(|a| a.tid == u.tid),
+            false => u.kind == UnitKind::Log || id.header && m.header.purge.iter().any(|i| *i.tid() == u.tid),
+        }
+    }
+
+    /// The units held here whose scope has `t`.
+    pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
+        self.follow_kept()?;
+        let own = self.core.st.holdings(t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Log);
+        let over = self.kept_over(t).into_iter().filter(|x| x.1).map(|x| x.0);
+        Ok(own.chain(over).collect())
+    }
+
     /// Nothing here names record blob `b` any more: what it alone brought and nothing awaited goes.
     pub fn record_blob_gone(&mut self, b: &BlobId) -> Result<()> {
         self.core.st.loose.forget(b);

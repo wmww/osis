@@ -1,25 +1,23 @@
-//! The product's ground: the engine's facade, the store, opens, streams, read and unread.
+//! The product's ground: the engine's facade, the store, opens, streams and read.
 
-use super::{Ground, Net};
-use crate::types::FromEngine;
-use crate::types::Unit;
+use super::{Ground, Net, Syncs};
 use crate::opens::Opens;
 use crate::read::{Read, Verdict};
 use crate::store::Source;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, Position, RecordId, Result};
-use crate::unread::Unread;
+use crate::types::{ConnId, Cx, Entry, FromEngine, Position, RecordId, Result, Unit};
 use osis_base::{BlobId, CommitId, Time};
 use osis_store::Shred;
-use osis_engine::sync::{BodyId, SyncSet};
+use osis_base::Role;
+use osis_engine::sync::BodyId;
+use osis_schema::core_types::StrandedBy;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// What status reads when asked: streams' caught up, full and refusals, unread's stranded.
+/// What status reads when asked: streams' caught up, full and refusals.
 #[derive(Clone, Copy)]
 pub struct NetView<'a> {
     pub streams: &'a Streams,
-    pub unread: &'a Unread,
 }
 
 impl Net for NetView<'_> {
@@ -35,9 +33,6 @@ impl Net for NetView<'_> {
     fn refusing(&self, at: Source, s: &Unit) -> bool {
         self.streams.known().refusing(at, s)
     }
-    fn stranded(&self, s: &Unit) -> bool {
-        self.unread.stranded(s)
-    }
 }
 
 /// The sync store's rows `Z/p/ s`: the wall time a pass of S under way began (8 bytes).
@@ -48,14 +43,12 @@ pub struct Live<'a, 'b> {
     pub opens: &'a Opens,
     pub streams: &'a Streams,
     pub read: &'a Read,
-    pub unread: &'a Unread,
     pub leave: &'a crate::leave::Leave,
-    pub reports: &'a crate::stranded::Reports,
 }
 
 impl Live<'_, '_> {
     fn net(&self) -> NetView<'_> {
-        NetView { streams: self.streams, unread: self.unread }
+        NetView { streams: self.streams }
     }
 }
 
@@ -71,9 +64,6 @@ impl Net for Live<'_, '_> {
     }
     fn refusing(&self, at: Source, s: &Unit) -> bool {
         self.net().refusing(at, s)
-    }
-    fn stranded(&self, s: &Unit) -> bool {
-        self.net().stranded(s)
     }
 }
 
@@ -102,11 +92,11 @@ impl Ground for Live<'_, '_> {
             None => t.remove_local(&key, Shred::No).map(drop),
         })
     }
-    fn syncs(&mut self) -> Arc<SyncSet> {
-        Arc::new(SyncSet { ids: self.cx.store.syncs(), ..SyncSet::default() })
+    fn syncs(&mut self) -> Arc<Syncs> {
+        Arc::new(self.cx.store.syncs())
     }
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
-        Ok(self.cx.store.entries(s)?.into_iter().filter(|e| e.stamp.is_some()).map(|e| e.blob).collect())
+        Ok(self.cx.store.entries(s)?.into_iter().filter(|e: &Entry| e.role() || e.stamp.is_some()).map(|e| e.blob).collect())
     }
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool {
         self.streams.knows(at, Some(conn), s, b)
@@ -122,11 +112,8 @@ impl Ground for Live<'_, '_> {
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
         self.opens.reported_at(conn, s).map(|(p, _)| *p)
     }
-    fn outdated(&self, conn: ConnId, s: &Unit) -> bool {
-        self.opens.member(conn, s).is_some_and(|m| m.outdated.is_some())
-    }
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>> {
-        self.opens.records_holding(self.cx.store, s)
+        Ok(self.opens.records_holding(s))
     }
     fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>> {
         self.cx.engine.own_commits(s).local()
@@ -144,7 +131,7 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.waiting_removals()
     }
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>> {
-        Ok(self.cx.engine.unit_bodies(s, c).local()?.iter().map(|(id, _)| *id).filter(|id| id.on.is_none()).collect())
+        Ok(self.cx.engine.unit_bodies(s, c).local()?.iter().map(|e| e.id()).collect())
     }
     fn verdict(&self, s: &Unit, c: &BodyId) -> Option<Verdict> {
         self.read.verdict(s, c)
@@ -152,7 +139,7 @@ impl Ground for Live<'_, '_> {
     fn body_entries(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
         for b in self.cx.engine.commit_blobs(&c.commit).local()?.iter() {
-            if self.cx.store.entry(s, b)?.is_some() && self.cx.engine.blob_of(b).is_some_and(|o| o.ends == c.ends) {
+            if self.cx.store.entry(s, b)?.is_some() && self.cx.engine.blob_body(b) == Some(*c) {
                 out.push(*b);
             }
         }
@@ -160,8 +147,9 @@ impl Ground for Live<'_, '_> {
     }
     fn other_bodies(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
+        let Some(body) = self.cx.engine.unit_body(s, c).local()? else { return Ok(out) };
         for b in self.cx.engine.commit_blobs(&c.commit).local()?.iter() {
-            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.blob_of(b).is_some_and(|o| o.ends == c.ends) && self.cx.engine.holds_body(s, b).local()? {
+            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.blob_body(b) == Some(*c) && self.cx.engine.holds_entry(&body, b) {
                 out.push(*b);
             }
         }
@@ -176,23 +164,21 @@ impl Ground for Live<'_, '_> {
     fn set_elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.cx.store.set_elsewhere(s, b)
     }
-    fn waited(&mut self, s: &Unit, own: bool) -> Result<bool> {
-        self.opens.waited(self.cx.engine, self.cx.store, s, own)
+    fn waited(&mut self, s: &Unit) -> bool {
+        self.opens.waited(s, |_, _| false)
     }
-    fn leavers_waited(&mut self, s: &Unit, holding: &std::collections::BTreeSet<ConnId>) -> Result<bool> {
-        self.opens.leavers_waited(self.cx.engine, self.cx.store, s, holding)
+    fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
+        self.opens.leavers(s)
     }
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
-        s.is_kept() || self.cx.engine.role_commit(c) || self.cx.engine.others_may_read(&s.tid)
-    }
-    fn counts_for(&mut self, c: &CommitId, node: Option<osis_base::Tid>) -> bool {
-        self.cx.engine.counts_for_leave(c, node.as_ref())
+        let least = if self.cx.engine.role_commit(c) { Role::Sync } else { Role::Read };
+        s.is_kept() || self.cx.engine.others_may(&s.tid, least)
     }
     fn removal_done(&mut self, c: &CommitId) -> Result<()> {
         self.cx.engine.removal_done(c).local()
     }
-    fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
-        self.cx.engine.pass_wanted(s).local()
+    fn pass_wanted(&mut self, s: &Unit) -> Option<u64> {
+        self.cx.engine.pass_wanted(s)
     }
     fn module_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::new(self.read.passes_wanted())
@@ -200,29 +186,20 @@ impl Ground for Live<'_, '_> {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::new(self.leave.passes_wanted())
     }
-    fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<osis_engine::sync::Stranding>>> {
-        Ok(self.cx.engine.stranded(s).local()?.map(Arc::new))
+    fn stranding(&mut self, s: &Unit) -> Option<BTreeSet<StrandedBy>> {
+        self.cx.engine.stranded(&s.tid)
     }
-    fn stranded_now(&mut self, s: &Unit, by: &std::collections::BTreeSet<osis_schema::core_types::StrandedBy>) {
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<StrandedBy>) {
         self.cx.engine.notify(osis_engine::Note::stranded(s.tid, by));
     }
     fn begin_pass(&mut self) -> u64 {
         self.cx.engine.begin_pass()
     }
-    fn reported_from(&mut self, s: &Unit, st: &osis_engine::sync::Stranding) -> Option<u64> {
-        self.reports.reported_from(s, st)
+    fn place(&mut self) -> u64 {
+        self.cx.engine.pass_place()
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
-        self.cx.engine.note_complete_pass(s, began).local()?;
-        // what a complete pass's end decides (spec/keys.md §14 Complete pass): the
-        // engine re-seals, adds history and makes S's thing's owed rotations once every unit
-        // of it had one
-        // a refusal (a holder's keys as a peer sent them) is that upkeep's alone: the next complete
-        // pass runs it again
-        if let Some(t) = self.cx.engine.unit_thing(s).local()? {
-            self.cx.engine.upkeep(&t).isolate()?;
-        }
-        Ok(())
+        self.cx.engine.note_complete_pass(s, began).local()
     }
     fn passes_in_flight(&mut self, at: &BTreeSet<u64>) -> Result<()> {
         self.cx.engine.passes_in_flight(at).local()

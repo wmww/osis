@@ -3,6 +3,7 @@
 
 use super::{Conn, Ctx, Due, Opens};
 use crate::types::{ConnId, SourceClass, Unit};
+use osis_base::memo::Stamps;
 use osis_base::{Actor, CommitId, Tid};
 use osis_blob::Certificates;
 use osis_proto::Msg;
@@ -32,16 +33,30 @@ impl Shows {
 }
 
 /// The ends of this node's own roles, passed on before it lets the thing go.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct Passing {
     ended: BTreeMap<Tid, CommitId>,
     /// The peers sharing the thing that were not sent it yet.
     due: BTreeSet<(ConnId, Tid)>,
+    /// Per thing as either moves.
+    moved: Stamps,
+}
+
+impl Default for Passing {
+    fn default() -> Passing {
+        Passing { ended: BTreeMap::new(), due: BTreeSet::new(), moved: Stamps::named("opens: ends passed on") }
+    }
 }
 
 impl Passing {
     pub(super) fn closed(&mut self, conn: ConnId) {
-        self.due.retain(|(c, _)| *c != conn);
+        let gone: Vec<(ConnId, Tid)> = self.due.iter().filter(|x| x.0 == conn).copied().collect();
+        gone.iter().for_each(|x| self.sent(x));
+    }
+
+    fn sent(&mut self, x: &(ConnId, Tid)) {
+        self.due.remove(x);
+        self.moved.wrote(&x.1, true);
     }
 }
 
@@ -92,7 +107,7 @@ impl Opens {
         self.show_ended(ctx, conn);
         let passing: Vec<Tid> = self.pass.due.iter().filter(|(c, _)| *c == conn).map(|x| x.1).collect();
         for t in passing {
-            self.pass.due.remove(&(conn, t));
+            self.pass.sent(&(conn, t));
             if let Some(write) = self.pass.ended.get(&t) {
                 for shown in pages(ctx.holds.shown(&BTreeSet::from([*write]))) {
                     ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
@@ -159,12 +174,14 @@ impl Opens {
                 }
                 None => drop(self.pass.ended.remove(t)),
             }
+            self.pass.moved.wrote(t, true);
         }
     }
 
     /// Whether the write that ended this node's role on T went to every connected peer sharing T: before, T is
     /// not let go (spec/sync-opens.md §6 Passing it on).
     pub fn passed_on(&self, t: &Tid, write: osis_base::CommitId) -> bool {
+        self.pass.moved.read(t);
         self.pass.ended.get(t) == Some(&write) && !self.pass.due.iter().any(|(_, x)| x == t)
     }
 }

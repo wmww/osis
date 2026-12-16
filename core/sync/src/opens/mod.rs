@@ -466,6 +466,11 @@ impl Opens {
         self.stamps.held.get(s).into_iter().flatten().filter_map(of).collect()
     }
 
+    /// Every unit a record in memory shares.
+    pub fn shared(&self) -> Vec<Unit> {
+        self.stamps.held.keys().copied().collect()
+    }
+
     /// Whether S has a source: moves only as that turns.
     pub fn has_sources(&self, s: &Unit) -> bool {
         self.stamps.sources.read(&("any", *s));

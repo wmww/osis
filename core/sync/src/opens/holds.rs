@@ -97,6 +97,7 @@ pub trait Holds {
 type ActorsNow = (BTreeMap<Tid, [u8; 32]>, BTreeSet<Tid>);
 
 /// What of the node opens follows: a step settles only the keys whose reads moved.
+#[derive(Clone)]
 pub struct Fx {
     set: crate::set::SyncsFollow,
     wanted: Option<[Feed<Tid>; 2]>,
