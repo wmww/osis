@@ -9,14 +9,14 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | layer | crate | contents |
 |---|---|---|
 | 0 | `osis-base` | values, canonical CBOR, ids, time, limits, chunking, hashing, `memo` (stamps and memos), `costs` |
-| 1 | `osis-crypto` | primitives, key derivation, sealed boxes, wraps, derived signing keys |
+| 1 | `osis-crypto` | primitives, key derivation, key actors, boxes, wraps, the challenge by which a peer shows it reads an actor |
 | 1 | `osis-crdt` | merge encodings, deltas, join, read, diff, paging |
 | 1 | `osis-perm` | the role rules over an abstract held set |
 | 1 | `osis-transport` | `Transport`: QUIC, P2P, LAN discovery, the unix socket, the in-process test net |
 | 2 | `osis-schema` | the schema language, types, core's own aspects |
 | 3 | `osis-commit` | commit header and blob, signatures, builder, verification, chunk trees |
-| 3 | `osis-keys` | keysets, epochs, boxes, history boxes |
-| 4 | `osis-blob` | blob wraps, heads, deposit signatures, holder keys, links, large values |
+| 3 | `osis-keys` | who can open a thing's read key: what counts, current, due, sealing, history, floors |
+| 4 | `osis-blob` | blob wraps, stamps, links, large values |
 | 5 | `osis-store` | storage backends, the encrypted store, its tables; some tables only sync uses |
 | 5 | `osis-proto` | the bytes of the protocol between nodes; no session |
 | 7 | `osis-engine` | the node's local state (notes/engine.md); `local_peer`, a test harness |
@@ -31,7 +31,7 @@ Over the API sit `osis-account` and `osis-chat` (`libs/`), and the GUI: `osis-ki
 
 `osis-perm` takes abstract grant-write records, never commit headers. The engine calls nothing of sync's.
 
-**The note for each crate**: schema notes/data-model.md and notes/versioning.md; crypto notes/crypto.md; keys notes/keys.md; crdt and commit notes/crdt.md; perm notes/perm-paths.md; store notes/local-store.md; blob and proto notes/sync-reasons.md; transport notes/networking.md; engine notes/engine.md; sync notes/sync.md; osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md.
+**The note for each crate**: schema notes/data-model.md and notes/versioning.md; crypto notes/crypto.md; keys spec/keys.md and its module docs; crdt and commit notes/crdt.md; perm notes/perm-paths.md; store notes/local-store.md; blob and proto notes/sync-reasons.md; transport notes/networking.md; engine notes/engine.md; sync notes/sync.md; osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md.
 
 ## 2. Fixed abstractions
 Each is a trait with an in-memory version in the same crate for tests. Nothing above reaches around them.
@@ -67,7 +67,7 @@ Each external crate has a line here; `tools/policy.py` checks it. No serde, no C
 
 Crypto:
 - `blake3`: the only hash.
-- `ed25519-dalek`: signatures (`verify_strict` and our own check that keys are canonical). `curve25519-dalek`: the arithmetic of derived write keys. `x25519-dalek`: key agreement.
+- `ed25519-dalek`: signatures (`verify_strict` and our own check that keys are canonical). `curve25519-dalek`: low-order points, in tests. `x25519-dalek`: key agreement.
 - `libcrux-ml-kem`: ML-KEM-768. Formally verified, and its key generation and encapsulation take plain bytes, unlike RustCrypto's.
 - `chacha20poly1305`: encryption. `chacha20`: the bare stream, used only by the shredding tests.
 - `zeroize`, `subtle`: wiping and constant-time comparison.

@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: keys, perm, sync, security, spec, keys-rethink
 
-Part of `issues/simple-keys-design.md` (§4, and §7 item 2). Replaces the strict promise in `notes/keys.md` (What forces the key machinery) and `notes/priorities.md` (Not to build). Below, A is a thing, M is a thing actor holding `read` or above on A, and P is a removed party.
+Part of `issues/simple-keys-design.md` (§4, and §7 item 2). Replaces the strict promise of the old keys notes and `notes/priorities.md` (Not to build). Below, A is a thing, M is a thing actor holding `read` or above on A, and P is a removed party.
 
 ## The ordinary case has no gap
 An admin who removes P from M can always rotate M's key, so the removal and M's new key go in **one commit**. A writer of A learns both together: peers stop accepting M's old key and writers encrypt to M's new key. Before that, they know of neither, which no design avoids.
@@ -32,7 +32,7 @@ In cases 1 and 2, P can keep fetching and decrypting new content of A under M's 
 In return, honest members of M are never locked out of A by a removal further down the chain, and all blocked-through-actors tracking disappears.
 
 ## What it removes and leaves
-- **Goes** (from `notes/keys.md`, to verify under the new design): left-out records with their causes, the re-key duty, and blocked-through-actors.
+- **Goes** (to verify under the new design): left-out records with their causes, the re-key duty, and blocked-through-actors.
 - **Stays**: names, covers, joint seals over concurrent keys, carried updates/removals, key access.
 
 ## To check

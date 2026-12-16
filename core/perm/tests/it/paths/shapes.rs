@@ -1,5 +1,5 @@
 //! The walk on input no model generator makes: the order of a commit's grant writes, hostile
-//! shapes (long and made-up paths, cycles, a repeated holder, extreme times; addenda and
+//! shapes (long and made-up paths, cycles, a repeated actor, extreme times; addenda and
 //! snapshots naming what they should not), and random soups of parts and
 //! deltas. Each must judge without panicking and read the same however its commits
 //! arrive, each update's `Changed` exact.
@@ -9,20 +9,20 @@
 
 use super::incremental::{reading, Reading, Tracked};
 use super::{cid, commit, ms, own, t};
-use osis_base::{Ak, Holder, Role, SignKey, Tid, Ts, Time};
+use osis_base::{Ak, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn grant(on: u32, path: &[u32], holder: u32, value: Option<Grant>, frontier: Option<&[u64]>) -> Part {
+fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, frontier: Option<&[u64]>) -> Part {
     let frontier = frontier.map(|f| Frontier::new(f.iter().map(|&c| cid(c))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(t(holder)), value, frontier }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
 }
 
 /// Commits arriving one at a time in `order`: each `Changed` equals the readings' difference, and
 /// the end reads as `scratch`, the reading from scratch. The first difference, if any.
-fn arrive(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], order: &[usize], scratch: &Reading) -> Option<String> {
+fn arrive(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[Commit], order: &[usize], scratch: &Reading) -> Option<String> {
     let mut t = Tracked::new(Paths::new(records, trust.clone()));
     for &k in order {
         if let Some(d) = t.step(|p| p.add(std::slice::from_ref(&commits[k]))) {
@@ -35,7 +35,7 @@ fn arrive(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &
 /// Every check of this module on one input: from scratch, arrival forward, backward and in a
 /// shuffled order, a switch to each single trusted write and back, the fork set.
 #[track_caller]
-fn robust(records: &BTreeMap<Tid, Holder>, commits: &[Commit], rng: &mut Rng) -> Paths {
+fn robust(records: &BTreeMap<Tid, Actor>, commits: &[Commit], rng: &mut Rng) -> Paths {
     let none = BTreeSet::new();
     let n = commits.len();
     let fwd: Vec<usize> = (0..n).collect();
@@ -89,7 +89,7 @@ const LK: u32 = 11;
 const T1: u32 = 12;
 
 /// A minted by H, LK and T1 minted by A.
-fn records() -> BTreeMap<Tid, Holder> {
+fn records() -> BTreeMap<Tid, Actor> {
     super::hand_records([(t(A), t(H)), (t(LK), t(A)), (t(T1), t(A))])
 }
 
@@ -106,7 +106,7 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
     assert_eq!(p.status(&WriteId(cid(2), 1)), Some(Status::Applied), "the grant");
 }
 
-// spec/permissions.md §2.3 Finalize: a finalize is a frontier-less removal of ANOTHER holder's grant.
+// spec/permissions.md §2.3 Finalize: a finalize is a frontier-less removal of ANOTHER actor's grant.
 // Z, admin on A, holding admin on T1 until 3, grants N5 write on T1 at 2, then removes its own
 // ended grant along [A] carrying no frontier: an explicit removal listing nothing, which drops
 // N5's grant (as a finalize it would drop nothing).
@@ -150,20 +150,20 @@ fn hostile_shapes_judge_alike_without_panicking() {
     let own = commit(2, ms(2), H, vec![grant(T1, &[A], A, None, Some(&[]))]);
     let mixed = commit(3, ms(3), H, vec![grant(T1, &[A], A, Some(Grant::new(Role::Write)), Some(&[])), grant(T1, &[A], Z, admin, Some(&[]))]);
     robust(&records(), &[gy.clone(), own, mixed], &mut rng);
-    // a repeated holder makes the whole commit bad input
+    // a repeated actor makes the whole commit bad input
     let rep = commit(2, ms(2), Y, vec![grant(A, &[], Z, admin, Some(&[])), grant(A, &[], Z, Some(Grant::new(Role::Read)), Some(&[])), grant(A, &[], 77, admin, Some(&[]))]);
     let p = robust(&records(), &[gy.clone(), rep], &mut rng);
     assert!((0..3).all(|i| p.status(&WriteId(cid(2), i)) == Some(Status::Unapplied)));
-    // holders holding each other, and a record cycle
+    // actors holding each other, and a record cycle
     let cyc = super::hand_records([(t(A), t(H)), (t(20), t(21)), (t(21), t(20))]);
-    let holders = [
+    let actors = [
         gy.clone(),
         commit(2, ms(2), Y, vec![grant(A, &[], 20, admin, Some(&[]))]),
         commit(3, ms(3), 20, vec![grant(21, &[], 21, admin, Some(&[]))]),
         commit(4, ms(4), 21, vec![grant(20, &[], 20, admin, Some(&[])), grant(A, &[20], Y, None, Some(&[]))]),
         commit(5, ms(5), H, vec![grant(A, &[], Y, None, Some(&[]))]),
     ];
-    robust(&cyc, &holders, &mut rng);
+    robust(&cyc, &actors, &mut rng);
     // extreme times: ts 0 and the greatest; an `until` in the past, at the ts, far ahead
     let until = |u: u64| Some(Grant { until: Some(Time(u)), ..Grant::new(Role::Admin) });
     let times = [
@@ -177,10 +177,10 @@ fn hostile_shapes_judge_alike_without_panicking() {
     assert_eq!(p.status(&WriteId(cid(5), 0)), Some(Status::Unapplied), "Y's grant ended at 0");
 }
 
-/// A random soup of parts over 8 things: records with cycles, paths repeating things, any holder,
+/// A random soup of parts over 8 things: records with cycles, paths repeating things, any actor,
 /// value (`until`, may-grant, floor), frontier (naming any commit, held or not), deltas of every
 /// class; several parts per commit; ties in `ts` and author.
-pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
+pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
     let mut r = Rng(i);
     let thing = |r: &mut Rng| 1 + r.below(8) as u32;
     // a thing's record names a mint admin, or holds its own key; some things have none known
@@ -189,15 +189,15 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
         match r.below(4) {
             0 => {}
             1 => {
-                records.insert(t(x), Holder::Key(own(t(x))));
+                records.insert(t(x), Actor::Key(own(t(x))));
             }
             _ => {
-                records.insert(t(x), Holder::Thing(t(thing(&mut r))));
+                records.insert(t(x), Actor::Thing(t(thing(&mut r))));
             }
         }
     }
     // a key: some thing's own, or a stranger's
-    let key = |r: &mut Rng| if r.below(4) == 0 { SignKey([0xaa; 32]) } else { own(t(thing(r))) };
+    let key = |r: &mut Rng| if r.below(4) == 0 { KeyActorId([0xaa; 32]) } else { own(t(thing(r))) };
     let n = 1 + r.below(10);
     let ids: Vec<u64> = (0..n).map(|_| r.below(40) as u64).collect::<BTreeSet<_>>().into_iter().collect();
     let role = |r: &mut Rng| [Role::Read, Role::Write, Role::Admin][r.below(3)];
@@ -230,8 +230,8 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
                     floor: (r.below(6) == 0).then(|| r.below(3) as u64),
                 });
                 let frontier = (r.below(4) > 0).then(|| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));
-                let holder = if r.below(4) == 0 { Holder::Key(key(&mut r)) } else { Holder::Thing(t(thing(&mut r))) };
-                PartKind::Grant(GrantWrite { holder, value, frontier })
+                let actor = if r.below(4) == 0 { Actor::Key(key(&mut r)) } else { Actor::Thing(t(thing(&mut r))) };
+                PartKind::Grant(GrantWrite { actor, value, frontier })
             };
             parts.push(Part { on, path, direct: 0, kind });
         }
@@ -395,7 +395,7 @@ fn a_destruction_changes_the_grants_its_thing_holds_that_give() {
             ch.clone()
         });
         assert_eq!(d, None, "step {step}");
-        let at = |e: u32| ch.grants.get(&(Holder::Thing(t(A)), t(e))).map(|k| k.commit);
+        let at = |e: u32| ch.grants.get(&(Actor::Thing(t(A)), t(e))).map(|k| k.commit);
         assert_eq!((at(LK), at(T1), at(X)), (Some(cid(2)), Some(cid(2)), None), "step {step}: {ch:?}");
         assert_eq!(ch.closes, BTreeSet::from([t(A)]), "step {step}");
     }

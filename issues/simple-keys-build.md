@@ -5,6 +5,47 @@
 
 One refactor on a branch: old code deleted, new code written. The proposal is issues/simple-keys-design.md; this file wins where they differ (Departures). Models: core/test/tla/keys (README.md there has the tables). **Modelled** means checked exhaustively at the bounds given; the rest is reasoning.
 
+## 0. The branch `ballast-simple-keys`
+**Done**: steps 1 and 2 of Order.
+- **Spec** written. Where it differs from §1 below, the spec wins (Decided while building).
+- **Deleted** whole: old core/keys; of the engine, rotation, key application, secrets, claims, certificates, heads, stranded waits and proofs; of sync, opens, deposits, stranded reports and the store's claims; of blob, claims and heads; their tests; nine notes.
+- **osis-base, osis-schema, osis-crypto, osis-keys, osis-perm** compile and pass their tests alone. Everything above them does not compile.
+
+**Left for later steps**: osis-commit (the header: key actor in `author`, `Role` of a role commit, a section's key ID; the prefix without claim blocks), osis-blob (stamps and deletes by path, open wraps), vectors; then §5's steps 3 to 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
+
+**What step 3 needs to know**
+- `osis_keys::World` is built per reading from the role commits whose keys count: `RoleLog::counts` with `Timeline::stands` for each end. A closing part's standing is the engine's to add.
+- `ThingKeys::add` takes a commit's header (what it supersedes) even when its parts are gone: that set must never shrink.
+- `due` and `missing` are one comparison. A node loops over both, rotations first, for every thing it writes, and commits the lot in one transaction: osis-keys' `walks` tests show a ring that never rests where writers stop after each commit.
+- `Ring::open` is called again over all parts until it gives nothing new. It takes no secret that does not match its key's ID.
+- `Timeline::floor` gives an actor's floor; pass it, not the grant's own.
+- `Roster.author_reads` wants the effective role of the commit's author on the thing.
+
+### Decided while building
+1. **One comparison.** Due and re-seal are the two halves of comparing a current key's boxes with the roster (spec/keys.md §4). The basis is only for what counts and for handing on.
+2. **No exception for a writer left out of a key.** With every node finishing what it owes in one go, the ring settles without it, also when a node once stops after any of its commits; with writers that always stop, it does not settle with it either (osis-keys, the `walks` tests). So the case in §1 Due 3 is not built.
+3. **An end stands** (spec/commits.md §2): §1 says everything a basis reaches must be applied. A second removal of one grant, or a leave beside a removal, applies nothing, and every later key would stop counting. Only ends are read, and one that lost its grant to another end stands. A dropped grant does not stop a key from counting: its actor's box makes the rotation due.
+4. **Superseded keys are named in commit headers**, which are kept for good: the grow-only set of §3a with no structure of its own. A rotation names the current keys only.
+5. **`keys.0` and `secrets.0` are only added to**, read per delta, never merged or snapshotted. Nothing can overwrite a box. Parts go when every key they write at is spent.
+6. **Tips** (spec/keys.md §9): a key is kept until a kept key of greater `n` carries it. One rule covers current keys, what a floor leaves behind, and what may be dropped, so history is linear in rotations.
+7. **Every key record has a KEM key**, not only an actor's: else an actor's key made by a writer that had not heard it became one could not be sealed to.
+8. **Key IDs bind a check** computed from the roles secret, so a false key or roles secret handed on in a history entry is told by its ID, with the record long gone.
+9. **A history entry has a random nonce.** Several entries stand at one key; today's all use nonce zero under one key.
+10. **Floors stay numbers** (`n` of the key), now one field in the clear, and a grant's counts as at least its author's.
+11. **A section names its key; the header names none.** A write waits for no key.
+12. **A role commit writes one thing.** Role changes on several things are several commits made in one transaction, arriving one by one. Checked: pairing (the grant on the account, then content), creating and sharing a thing, a link (the redeemer waits for K's grant on the target), a join, removal from several things (each is whole alone), undo (never covers role commits). It closes part of issues/blind-store-learns-past-promise.md and issues/per-thing-headers.md.
+13. **Proofs are per actor, not per thing**: a node challenges once per actor and connection, whatever that actor reads. The actors a peer reads are named by hashes only who knows them recognizes.
+14. **Reading is decided by role, not by holding a key.** The roster is in the clear, so a node knows its role at once and syncs the thing unit while it waits for a box.
+15. **Show** (spec/sync-opens.md §6) goes to any peer that refuses a thing on which the shower's roster gives it a role, not only to one that knows it as removed.
+16. **Role entries go under an open wrap**: the blob's key in the clear. The same blob goes sealed under another thing's unit.
+17. **Stubs, sharing points, filters and heads are gone**; a strong to a thing whose roster is not held makes it **wanted**.
+
+### Doubts
+- `n` is its writer's word: a hostile writer signing the greatest one leaves every later floor equal, so a grant without history made after it protects nothing made since.
+- A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
+- A wanted thing's address goes to every peer, as today.
+- A unit of a thing minted by a busy account carries that account's keys and ends: rows grow with things times the account's unspent keys and ends.
+
 ## 1. Rules
 
 ### Actors and keys
@@ -94,7 +135,7 @@ Second round:
    - *Grants without history through a blind store's kept unit*: only the `kdf("roles", key)` wrap goes in now.
    - *Beacons*: from the creation nonce. A separate secret is one derivation to swap.
    - *Re-seals by readers*: a left-out actor waits for a writer.
-8. **A write is judged by its author's path alone.** The rules for a write under a key whose rotation falls (spec/keys.md §9 Taken in for writes) reduce to keeping that key.
+8. **A write is judged by its author's path alone.** The rules for a write under a key whose rotation falls (today's) reduce to keeping that key.
 
 ## 3a. Found by the builder, answered by reasoning (not modelled)
 - **`supersedes` and skipped records.** Naming every earlier key the writer holds still fails once superseded records are dropped: k1, k2, k3; N joins M holding only k3 and rotates to k4 naming k3; a node boxed at k1 that receives k4 alone sees k1 as current. Fix: M's roster keeps a grow-only set of superseded key IDs (32 bytes a rotation), which snapshots keep whole; a rotation names current keys only; Carried brings the entries for the keys a thing's boxes name. Reading is never at stake: a member boxed at the current key reaches the old ones through history boxes, whatever records were dropped.
@@ -120,13 +161,13 @@ Rough lines are non-test Rust, from `tools/loc.py`.
 
 | where | loses | gains |
 |---|---|---|
-| spec/keys.md (452 lines) | §1-§2, §4-§7, §9-§15 as written | §1 Rules above, about 120 lines; §3, §8, §16, §17 kept, cut to one key |
+| spec/keys.md | all as it was (15,715 words) | 3,400 words |
 | spec/sync-opens.md (212) | §4-§6: proofs per epoch, claims, outdated opens | Opens above, about 80 |
 | spec/sync-store.md (130) | §2 role keys, §3 head, claims, step keys | stamps by path, roles first, about 80 |
 | spec/crypto.md, spec/wire.md | role secrets, claim and step derivations, claim blocks and pages, keysets | key actor, actor KEM, key record, challenge messages |
 | spec/permissions.md | §1.2 signing keys | key actors; the rest stands |
 | spec/validity.md, sync-judgement.md | certificate epochs, excerpts, public key records | Carried; evidence as is |
-| spec/sync-deposits.md | all, for now | - |
+| spec, deposits | all, for now | - |
 | spec/links.md | L as a thing | L as a key actor |
 | core/crypto (1,400) | `claim.rs`, per-role box forms | key actor, actor KEM, joint box: about +150 |
 | core/keys (2,100) | all | key records, current, due, seal, leads back, history: about 900 |

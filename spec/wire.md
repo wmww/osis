@@ -166,9 +166,9 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
   - `sealed_to`: per box to a thing actor, the keys of that actor it is sealed to, not empty.
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.
-- **`secrets.0`** (spec/keys.md §3, §7): `struct { boxes 0: map<box_key, any>, history 1: map<key_id, history> }`:
+- **`secrets.0`** (spec/keys.md §3, §7): `struct { boxes 0: map<box_key, any>, history 1: map<key_id, history_box> }`:
   - A box to a key actor is a `sealed` of the 32-byte read key to its `kem`. One to a thing actor is the read key sealed to the `kem` of the greatest key named in `sealed_to`, that `sealed` value's canonical bytes to the next lower one's, and so on to the least. All are under AD = canonical `[tid, key_id, actor, [key_id*]]`, the list the keys named, ascending. One to the public is a 32-byte byte string, the read key.
-  - `history = struct { nonce 0: blob, roles 1: set<key_id>, box 2: blob }`: `box` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key. `nonce` is 16 random bytes.
+  - `history_box = struct { nonce 0: blob, roles 1: set<key_id>, box 2: blob }`: `box` is XChaCha20-Poly1305 under `kdf("history", k, nonce)`, AEAD nonce 24 zero bytes, AD canonical `[tid, key_id]`, of `rest || secret`, 64 bytes, per key the part's `carries` names there, ascending by ID, then `rest || roles secret` per key `roles` names, ascending. One whose check and rest do not hash to the key's ID is no such key. `nonce` is 16 random bytes.
   - A part with a box to a thing actor and no `sealed_to` for it, or the reverse in a role commit not stripped of its `secrets.0`, is bad input.
 - Suite 1 is the only suite: `suite` fields and suite bytes are 1.
 

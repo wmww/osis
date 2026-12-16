@@ -9,7 +9,7 @@ use super::incremental::{in_every_order, reading, Tracked};
 use super::{cid, commit, input, ms, rules, t, MODES};
 use crate::common::{seeded, sharded};
 use osis_base::Tid;
-use osis_base::{Ak, CommitId, Holder, Role};
+use osis_base::{Ak, CommitId, Actor, Role};
 use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Fact, Key, MemStore, Pair, Part, PartKind, Paths, Status, Store};
 use std::ops::Bound;
 use osis_perm::{Frontier, Grant, WriteId};
@@ -51,7 +51,7 @@ pub(super) fn differs(a: &mut Paths, b: &mut Paths, forks: bool) -> Option<Strin
 
 /// `commits` from scratch, in a shuffled arrival, and with a shuffled half forgotten: the walk by
 /// components against the single walk of the same held set.
-pub(super) fn alike(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> Option<String> {
+pub(super) fn alike(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> Option<String> {
     let mut one = Paths::single(records, trust.clone());
     one.add(commits);
     let mut by = Paths::evaluate(records, trust.clone(), commits);
@@ -77,7 +77,7 @@ pub(super) fn alike(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, 
 
 /// A comparison of two walks over `(records, trust, commits, seed, forks)`: the first
 /// difference.
-pub(super) type Alike = fn(&BTreeMap<Tid, Holder>, &BTreeSet<WriteId>, &[Commit], u64, bool) -> Option<String>;
+pub(super) type Alike = fn(&BTreeMap<Tid, Actor>, &BTreeSet<WriteId>, &[Commit], u64, bool) -> Option<String>;
 
 /// `alike` over tiny worlds of every kind, story worlds at every node, content worlds and soups
 /// from `start`: the failures, at most three.
@@ -223,11 +223,11 @@ fn any_lookup_order_reads_alike() {
     }
 }
 
-/// A grant write on `on` along `path` setting `holder` to `role` (none: a removal), its frontier
+/// A grant write on `on` along `path` setting `actor` to `role` (none: a removal), its frontier
 /// listing `list`.
-fn ew(on: u32, path: &[u32], holder: u32, role: Option<Role>, list: &[u64]) -> Part {
+fn ew(on: u32, path: &[u32], actor: u32, role: Option<Role>, list: &[u64]) -> Part {
     let frontier = Some(Frontier::new(list.iter().map(|&c| cid(c))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(t(holder)), value: role.map(Grant::new), frontier }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value: role.map(Grant::new), frontier }) }
 }
 
 fn role_delta(on: u32, path: &[u32]) -> Part {
@@ -247,7 +247,7 @@ const B: u32 = 11;
 const C: u32 = 12;
 const N: u32 = 20;
 
-fn recs() -> BTreeMap<Tid, Holder> {
+fn recs() -> BTreeMap<Tid, Actor> {
     super::hand_records([(t(A), t(H)), (t(B), t(H)), (t(C), t(H)), (t(N), t(M))])
 }
 

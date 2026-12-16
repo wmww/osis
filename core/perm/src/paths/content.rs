@@ -10,14 +10,14 @@ use super::path::shape;
 use super::walk::{Counts, Key, Walk};
 use super::{By, Changed, Commit, Content, DeltaClass, PartKind, Right, Status};
 use crate::types::{Frontier, WriteId};
-use osis_base::{Ak, CommitId, Holder, Role, Tid, Ts};
+use osis_base::{Ak, CommitId, Actor, Role, Tid, Ts};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::sync::Arc;
 
-/// A grant: (holder, target).
-pub type Pair = (Holder, Tid);
+/// A grant: (actor, target).
+pub type Pair = (Actor, Tid);
 
 /// A held delta's facts: everything content reads of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -236,7 +236,7 @@ pub(super) struct CommitFacts {
 
 #[derive(Clone)]
 pub(super) struct Facts<S> {
-    mint: Map<Tid, Holder>,
+    mint: Map<Tid, Actor>,
     /// The held role commits (a commit with a role part).
     commits: Map<CommitId, Arc<CommitFacts>>,
     /// Per commit, the frontiers (grant writes) naming it.
@@ -246,7 +246,7 @@ pub(super) struct Facts<S> {
 }
 
 impl<S: Store> Facts<S> {
-    pub(super) fn new(records: &BTreeMap<Tid, Holder>, store: S) -> Facts<S> {
+    pub(super) fn new(records: &BTreeMap<Tid, Actor>, store: S) -> Facts<S> {
         Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), store, counts: Counts::default() }
     }
 
@@ -255,8 +255,8 @@ impl<S: Store> Facts<S> {
         self.named.get(c).into_iter().flatten().copied()
     }
 
-    /// A record that came: `t`'s record holder.
-    pub(super) fn add_record(&mut self, t: Tid, admin: Holder) {
+    /// A record that came: `t`'s record actor.
+    pub(super) fn add_record(&mut self, t: Tid, admin: Actor) {
         self.mint.insert(t, admin);
     }
 

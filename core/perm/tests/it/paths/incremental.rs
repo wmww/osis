@@ -1,22 +1,22 @@
 //! Incremental update is from-scratch evaluation restricted to what changed (notes/perm-paths.md,
 //! One definition): commits added one at a time in any arrival order read as the walk of all of
 //! them from scratch, and each update's `Changed` names exactly the parts whose status changed
-//! and, per grant, the first key from which its history or its holder's close changed.
+//! and, per grant, the first key from which its history or its actor's close changed.
 //! The walk's update path; its rules are those of spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{input, rules, MODES};
-use osis_base::{CommitId, Holder, Role, Tid};
+use osis_base::{CommitId, Actor, Role, Tid};
 use osis_perm::paths::{Changed, Commit, Content, History, Key, Paths, Right, Status, Store};
 use osis_perm::WriteId;
 use roles_model::paths as m;
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
-type Finals = BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)>;
+type Finals = BTreeMap<(Actor, Tid), (Option<Role>, Option<Role>)>;
 /// Statuses each with whether the part gives (`Paths::gives`), histories, finals, verdicts,
 /// copies, first points, each request's right and each thing's closing parts.
-pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>);
+pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Actor, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Actor, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>);
 
 pub(super) fn reading<S: Store>(p: &Paths<S>) -> Reading {
     let rights = p.store().all().into_iter().filter_map(|id| Some((id, p.right(&id)?))).collect();
@@ -63,7 +63,7 @@ impl Tracked {
 
 /// Whether `ch`, reported by the update from `a` to `b`, is what the two readings differ by:
 /// exact for grant-class statuses, history (and, for a grant in either reading's histories, its
-/// holder's closing parts), cuts, re-grant points and the things whose closing parts changed; every new part reported;
+/// actor's closing parts), cuts, re-grant points and the things whose closing parts changed; every new part reported;
 /// any other delta reported is one whose validity changed (an addendum's); and every delta whose
 /// verdict, or request whose right, changed is reachable from `ch` by `Changed`'s rule. A part of a commit in
 /// `renewed` may be reported as new.
@@ -85,7 +85,7 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
         return Some(format!("{id:?} changed unreported: {ch:?}"));
     }
     let empty = vec![];
-    let grants: BTreeSet<&(Holder, Tid)> = ha.keys().chain(hb.keys()).collect();
+    let grants: BTreeSet<&(Actor, Tid)> = ha.keys().chain(hb.keys()).collect();
     for e in grants {
         let (x, y) = (ha.get(e).unwrap_or(&empty), hb.get(e).unwrap_or(&empty));
         let at = x.iter().zip(y).position(|(p, q)| p != q).unwrap_or(x.len().min(y.len()));
@@ -99,13 +99,13 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
             want.cuts.insert(*e, k);
         }
     }
-    // a holder's close moved from its earliest closing part added or gone
+    // an actor's close moved from its earliest closing part added or gone
     let none = BTreeSet::new();
     for g in za.keys().chain(zb.keys()) {
         let (x, y) = (za.get(g).unwrap_or(&none), zb.get(g).unwrap_or(&none));
         if let Some(&k) = x.symmetric_difference(y).min() {
             want.closes.insert(*g);
-            for e in ha.keys().chain(hb.keys()).filter(|e| e.0 == Holder::Thing(*g)) {
+            for e in ha.keys().chain(hb.keys()).filter(|e| e.0 == Actor::Thing(*g)) {
                 let at = want.grants.entry(*e).or_insert(k);
                 *at = (*at).min(k);
                 // a cut after it reads the close
@@ -116,7 +116,7 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
             }
         }
     }
-    let fin: BTreeSet<&(Holder, Tid)> = fa.keys().chain(fb.keys()).chain(xa.keys()).chain(xb.keys()).collect();
+    let fin: BTreeSet<&(Actor, Tid)> = fa.keys().chain(fb.keys()).chain(xa.keys()).chain(xb.keys()).collect();
     for e in fin {
         if fa.get(e).and_then(|f| f.0) != fb.get(e).and_then(|f| f.0) || xa.get(e).copied().unwrap_or_default() != xb.get(e).copied().unwrap_or_default() {
             want.regrant.insert(*e);
@@ -288,7 +288,7 @@ fn every_order_trusting(w: &m::World, trust: &[m::Id]) {
 /// Every arrival order of `commits`, from nothing held and trusting `trust` (prefixes shared):
 /// each `Changed` exact; `end` reads each whole order.
 #[track_caller]
-pub(super) fn in_every_order(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], mut end: impl FnMut(&mut Tracked, &[usize])) {
+pub(super) fn in_every_order(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[Commit], mut end: impl FnMut(&mut Tracked, &[usize])) {
     let mut add = |t: &mut Tracked, order: &[usize], k: usize| {
         assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "order {order:?}, adding {k}");
     };

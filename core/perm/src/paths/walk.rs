@@ -13,13 +13,13 @@
 use super::path::shape;
 use super::{Changed, Commit, Part, PartKind, Span, Status};
 use crate::types::{Frontier, Grant, WriteId};
-use osis_base::{CommitId, Holder, Role, Tid, Time, Ts};
+use osis_base::{CommitId, Actor, Role, Tid, Time, Ts};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{self, Excluded, Included, Unbounded};
 use std::sync::Arc;
 
-/// A grant (holder, target), interned.
+/// A grant (actor, target), interned.
 type E = u32;
 /// A part, by its place in `Walk::items`.
 type Slot = u32;
@@ -161,13 +161,13 @@ pub enum Way {
 }
 
 /// What a part needs of one grant it rests on (spec/validity.md §1.4): a role there, or that the grant lets
-/// its holder grant the role (each grant of a may-grant grant's path).
+/// the role be granted (each grant of a may-grant grant's path).
 #[derive(Clone, Copy)]
 enum Need {
     Role(Lvl),
     Flag(Lvl),
     /// A self-removal's at the grant it lowers: that the grant give, or let grant, more than
-    /// its value leaves the holder.
+    /// its value leaves the actor.
     Above(Lvl, Lvl),
 }
 
@@ -191,7 +191,7 @@ fn flag(v: Option<&Grant>) -> bool {
     v.is_some_and(|v| v.may_grant)
 }
 
-/// What a value giving `role` lets its holder grant (spec/validity.md §1.1): its role at admin or with the flag.
+/// What a value giving `role` lets grant (spec/validity.md §1.1): its role at admin or with the flag.
 fn grantable(role: Lvl, flag: bool) -> Lvl {
     if role == ADMIN || flag { role } else { None }
 }
@@ -212,12 +212,12 @@ struct Item {
     hops: Vec<E>,
     /// Its members name no thing twice, its marks are valid and its commit sets no grant twice.
     well: bool,
-    /// A self-removal: its path ends at the holder of the grant it sets.
+    /// A self-removal: its path ends at the actor of the grant it sets.
     leave: bool,
     finalize: bool,
     /// A closing part (spec/permissions.md §1.5 Close): `e` is its thing's close (`GrantInfo::close`).
     close: bool,
-    /// The closes of the holders of its hops (and of the grant a self-removal lowers): it rests
+    /// The closes of the actors of its hops (and of the grant a self-removal lowers): it rests
     /// on them, so it shares their component.
     under: Vec<E>,
     live: bool,
@@ -273,7 +273,7 @@ impl Item {
         (!self.leave && !self.finalize && !self.close).then(|| self.after()).flatten().and(self.value.map(|v| v.role))
     }
     /// The grants it rests on (spec/validity.md §1.1): its path's, and a self-removal's own; and the closes of its
-    /// hops' holders, which no part lowers.
+    /// hops' actors, which no part lowers.
     fn rests(&self) -> impl Iterator<Item = E> + '_ {
         self.hops.iter().copied().chain(self.leave.then_some(self.e)).chain(self.under.iter().copied())
     }
@@ -281,7 +281,7 @@ impl Item {
         self.rests().any(|h| h == e)
     }
     /// A self-removal's need at the grant it lowers (spec/validity.md §1.4): more than its value
-    /// leaves the holder; a value with an `until` leaves nothing.
+    /// leaves the actor; a value with an `until` leaves nothing.
     fn leave_need(&self) -> Need {
         let v = self.value.filter(|v| v.until.is_none());
         let r = v.map(|v| v.role);
@@ -291,10 +291,10 @@ impl Item {
 
 #[derive(Clone)]
 struct GrantInfo {
-    name: (Holder, Tid),
+    name: (Actor, Tid),
     record: bool,
     /// Thing t's close (spec/permissions.md §1.5 Close), named (t, t): its applied closing parts are its entries. No
-    /// grant write sets it (one whose holder is its target is not well).
+    /// grant write sets it (one whose actor is its target is not well).
     close: bool,
     /// For a grant held by a thing: that thing's close.
     closer: Option<E>,
@@ -314,7 +314,7 @@ struct GrantInfo {
 impl GrantInfo {
     fn nil() -> GrantInfo {
         let none = Tid::from_bytes([0; 15]);
-        GrantInfo { name: (Holder::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new(), moved: 0 }
+        GrantInfo { name: (Actor::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new(), moved: 0 }
     }
 }
 
@@ -360,7 +360,7 @@ struct Journal {
 
 #[derive(Clone)]
 pub(super) struct Walk {
-    mint: Map<Tid, Holder>,
+    mint: Map<Tid, Actor>,
     single: bool,
     grants: Tab<GrantInfo>,
     /// Per thing, the grants it holds that are interned.
@@ -369,7 +369,7 @@ pub(super) struct Walk {
     expires: Map<Tid, Time>,
     /// The applied closing parts by key, each with its thing.
     closes: Set<(Key, Tid)>,
-    grant_ids: Map<(Holder, Tid), E>,
+    grant_ids: Map<(Actor, Tid), E>,
     items: Tab<Item>,
     free: imbl::Vector<Slot>,
     freed: Vec<Slot>,
@@ -390,7 +390,7 @@ pub(super) struct Walk {
 impl Walk {
     /// `single`: every grant in one component (a test mode: the walk by components must read
     /// exactly as it).
-    pub(super) fn new(records: &BTreeMap<Tid, Holder>, single: bool) -> Walk {
+    pub(super) fn new(records: &BTreeMap<Tid, Actor>, single: bool) -> Walk {
         let mut w = Walk {
             mint: records.iter().map(|(t, h)| (*t, *h)).collect(),
             single,
@@ -417,19 +417,19 @@ impl Walk {
         w
     }
 
-    fn intern(&mut self, name: (Holder, Tid)) -> E {
+    fn intern(&mut self, name: (Actor, Tid)) -> E {
         if let Some(&e) = self.grant_ids.get(&name) {
             return e;
         }
-        let close = name.0 == Holder::Thing(name.1);
+        let close = name.0 == Actor::Thing(name.1);
         let closer = match name.0 {
-            Holder::Thing(g) if !close => Some(self.intern((name.0, g))),
+            Actor::Thing(g) if !close => Some(self.intern((name.0, g))),
             _ => None,
         };
         let e = self.grants.len();
         self.grants.push(GrantInfo { name, record: self.mint.get(&name.1) == Some(&name.0), close, closer, parent: e, ..GrantInfo::nil() });
         self.grant_ids.insert(name, e);
-        if let (Holder::Thing(g), false) = (name.0, close) {
+        if let (Actor::Thing(g), false) = (name.0, close) {
             self.held_by.insert(g, e);
         }
         if self.single && e > 0 {
@@ -438,10 +438,10 @@ impl Walk {
         e
     }
 
-    /// A record that came: `t`'s record holder (its mint admin, or the key it holds), its record
+    /// A record that came: `t`'s record actor (its mint admin, or the key it holds), its record
     /// grant in force from the start. A held part
     /// whose shape read `t`'s record chain without it is the caller's to give again.
-    pub(super) fn add_record(&mut self, t: Tid, admin: Holder) {
+    pub(super) fn add_record(&mut self, t: Tid, admin: Actor) {
         self.add_record_here(t, admin);
         self.mirror(|p| p.add_record_here(t, admin));
     }
@@ -455,7 +455,7 @@ impl Walk {
         self.counts.add(&d);
     }
 
-    fn add_record_here(&mut self, t: Tid, admin: Holder) {
+    fn add_record_here(&mut self, t: Tid, admin: Actor) {
         self.mint.insert(t, admin);
         match self.grant_ids.get(&(admin, t)).copied() {
             Some(e) if !self.ed(e).record => {
@@ -491,20 +491,20 @@ impl Walk {
         }
     }
 
-    /// The held commits with a grant-class part resting on (holder, target) (spec/validity.md §1.1 Rests on).
-    pub(super) fn resting(&self, holder: &Holder, target: &Tid) -> BTreeSet<CommitId> {
-        let Some(ed) = self.grant(holder, target) else { return BTreeSet::new() };
+    /// The held commits with a grant-class part resting on (actor, target) (spec/validity.md §1.1 Rests on).
+    pub(super) fn resting(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
+        let Some(ed) = self.grant(actor, target) else { return BTreeSet::new() };
         ed.resting.iter().map(|&(_, s)| self.it(s).id.0).collect()
     }
 
-    /// The held commits with a grant-class part setting or resting on (holder, target).
-    pub(super) fn through(&self, holder: &Holder, target: &Tid) -> BTreeSet<CommitId> {
-        let Some(ed) = self.grant(holder, target) else { return BTreeSet::new() };
+    /// The held commits with a grant-class part setting or resting on (actor, target).
+    pub(super) fn through(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
+        let Some(ed) = self.grant(actor, target) else { return BTreeSet::new() };
         ed.setters.iter().chain(&ed.resting).map(|&(_, s)| self.it(s).id.0).collect()
     }
 
-    fn grant(&self, holder: &Holder, target: &Tid) -> Option<&GrantInfo> {
-        self.grant_ids.get(&(*holder, *target)).map(|&e| self.ed(e))
+    fn grant(&self, actor: &Actor, target: &Tid) -> Option<&GrantInfo> {
+        self.grant_ids.get(&(*actor, *target)).map(|&e| self.ed(e))
     }
 
     fn ed(&self, e: E) -> &GrantInfo {
@@ -585,29 +585,29 @@ impl Walk {
     }
 
     /// A commit's grant-class parts as items, in the commit's order (spec/validity.md §1.2): the parts on no
-    /// hop of a path the commit states, then those on one; in each by thing, then holder.
+    /// hop of a path the commit states, then those on one; in each by thing, then actor.
     fn compile(&mut self, c: &Commit) -> Vec<Item> {
-        let mut own: BTreeSet<(Holder, Tid)> = BTreeSet::new();
-        let mut sets: BTreeSet<(Holder, Tid)> = BTreeSet::new();
+        let mut own: BTreeSet<(Actor, Tid)> = BTreeSet::new();
+        let mut sets: BTreeSet<(Actor, Tid)> = BTreeSet::new();
         let mut twice = false;
         for p in c.parts.iter().filter(|p| !matches!(p.kind, PartKind::None)) {
             own.extend(shape(&self.mint, c.key, c.author, &p.path, p.direct, p.on, None, true).hops);
             if let PartKind::Grant(w) = &p.kind {
-                twice |= !sets.insert((w.holder, p.on));
+                twice |= !sets.insert((w.actor, p.on));
             }
         }
         // its closing parts after its grant writes on their thing
-        let mut parts: Vec<(bool, Tid, bool, Holder, u32)> = vec![];
+        let mut parts: Vec<(bool, Tid, bool, Actor, u32)> = vec![];
         for (n, p) in c.parts.iter().enumerate() {
             if let PartKind::Grant(w) = &p.kind {
-                parts.push((own.contains(&(w.holder, p.on)), p.on, false, w.holder, n as u32));
+                parts.push((own.contains(&(w.actor, p.on)), p.on, false, w.actor, n as u32));
             } else if p.kind.closes() {
-                parts.push((false, p.on, true, Holder::Thing(p.on), n as u32));
+                parts.push((false, p.on, true, Actor::Thing(p.on), n as u32));
             }
         }
         parts.sort();
         let mut out = vec![];
-        for (place, (_, on, close, holder, n)) in parts.into_iter().enumerate() {
+        for (place, (_, on, close, actor, n)) in parts.into_iter().enumerate() {
             let Some(p) = c.parts.get(n as usize) else { continue };
             let key = Key { ts: c.ts, author: c.author, commit: c.id, part: place as u32 };
             if close {
@@ -615,16 +615,16 @@ impl Walk {
                 let well = sh.well && !twice;
                 let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
                 let under = self.under(&hops);
-                let e = self.intern((holder, on));
+                let e = self.intern((actor, on));
                 out.push(Item { key, id: WriteId(c.id, n), ts: c.ts, author: c.author, on, e, value: None, frontier: None, hops, well, close: true, under, live: true, ..Item::nil() });
                 continue;
             }
             let Part { path, direct, kind: PartKind::Grant(w), .. } = p else { continue };
-            let sh = shape(&self.mint, c.key, c.author, path, *direct, on, Some(holder), true);
+            let sh = shape(&self.mint, c.key, c.author, path, *direct, on, Some(actor), true);
             let well = sh.well && !twice;
             let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
-            let e = self.intern((holder, on));
-            // a self-removal reads the grant it lowers too, its holder's close included
+            let e = self.intern((actor, on));
+            // a self-removal reads the grant it lowers too, its actor's close included
             let under = self.under(&hops.iter().copied().chain(sh.leave.then_some(e)).collect::<Vec<E>>());
             out.push(Item {
                 key,
@@ -638,8 +638,8 @@ impl Walk {
                 hops,
                 well,
                 leave: sh.leave,
-                // a removal (or its saying-retain form, `until` 0) of another holder's grant carrying no frontier, no self-removal (spec/permissions.md §2.2, §2.3 Finalize)
-                finalize: w.value.is_none_or(|v| v.says_retain()) && w.frontier.is_none() && !sh.leave && holder != Holder::Thing(c.author),
+                // a removal (or its saying-retain form, `until` 0) of another actor's grant carrying no frontier, no self-removal (spec/permissions.md §2.2, §2.3 Finalize)
+                finalize: w.value.is_none_or(|v| v.says_retain()) && w.frontier.is_none() && !sh.leave && actor != Actor::Thing(c.author),
                 close: false,
                 under,
                 live: true,
@@ -653,7 +653,7 @@ impl Walk {
         out
     }
 
-    /// The closes of the holders of `hops`.
+    /// The closes of the actors of `hops`.
     fn under(&self, hops: &[E]) -> Vec<E> {
         let mut u: Vec<E> = hops.iter().filter_map(|&h| self.ed(h).closer).collect();
         u.sort_unstable();
@@ -788,7 +788,7 @@ impl Walk {
 
     /// Before thing `e`'s close changes: the final pair of every grant it holds.
     fn note_close(&mut self, e: E) {
-        let Holder::Thing(g) = self.ed(e).name.0 else { return };
+        let Actor::Thing(g) = self.ed(e).name.0 else { return };
         for h in self.held_by.of(&g).iter().copied().collect::<Vec<_>>() {
             let fin = self.final_pair(h).0;
             self.journal.finals.entry(h).or_insert(fin);
@@ -869,7 +869,7 @@ impl Walk {
         // there, or its record `expires` (from the start)
         let mut closed: BTreeMap<Tid, Key> = j.expired.iter().map(|&g| (g, FIRST)).collect();
         for ((e, k), was) in &j.hist {
-            if let (true, Holder::Thing(g)) = (self.ed(*e).close, self.ed(*e).name.0)
+            if let (true, Actor::Thing(g)) = (self.ed(*e).close, self.ed(*e).name.0)
                 && was.is_some() != self.ed(*e).hist.contains_key(k)
             {
                 ch.closes.insert(g);
@@ -952,19 +952,11 @@ impl Walk {
     /// the other parts of its commit on its thing ordered before `r`; never what a walk failing
     /// `r` adds, so a reading of them is the same whatever trust sets the walk went through.
     fn seeds_of(&mut self, r: Slot) -> BTreeSet<Slot> {
-        self.seeds(r, false, false)
+        self.seeds(r, false)
     }
 
-    /// `seeds_of`, or with `signed` only the seeds its holder's grant let sign, each judged by
-    /// itself, a part beside a seed in its commit too (spec/validity.md §5.4 Signed with
-    /// authority): whose least need at `r`'s hop that hop met just
-    /// before the seed's own key in the settled walk. A part signed where the hop never gave
-    /// what it needs applies in no pass, so it makes no fork.
-    ///
-    /// Invariant: what applies in no pass moves no exclusion. The hop's value before a seed is
-    /// set by the hop's setters, which never rest on it, so trusting `r` leaves it as is. Who
-    /// writes the inputs: the seed's author (any holder below the hop) and the hop's setters.
-    fn seeds(&mut self, r: Slot, signed: bool, pressed: bool) -> BTreeSet<Slot> {
+    /// `seeds_of`, or where `pressed` with what `r` failing would take besides.
+    fn seeds(&mut self, r: Slot, pressed: bool) -> BTreeSet<Slot> {
         let rt = self.it(r).clone();
         let before: Vec<Slot> = self.ed(rt.e).resting.range(..(rt.key, 0)).map(|x| x.1).collect();
         self.counts.audited += before.len() as u64;
@@ -973,13 +965,6 @@ impl Walk {
         for j in alone {
             let jt = self.it(j);
             out.extend(self.commits.get(&jt.id.0).into_iter().flat_map(|v| v.iter()).copied().filter(|&x| self.it(x).on == jt.on && self.it(x).key < rt.key));
-        }
-        // each seed judged by itself, one beside a seed by itself too
-        if signed {
-            out.retain(|&j| {
-                let jt = self.it(j);
-                self.need(j, rt.e, true).met(self.at(rt.e, jt.key, jt.ts), self.lets(rt.e, jt.key, jt.ts))
-            });
         }
         out
     }
@@ -990,7 +975,7 @@ impl Walk {
         let (all, active): (Vec<Slot>, Vec<Slot>) = (comp.order.values().copied().collect(), comp.active.iter().copied().collect());
         let mut seeds = BTreeSet::new();
         for r in active {
-            seeds.extend(self.seeds(r, false, self.it(r).pressed));
+            seeds.extend(self.seeds(r, self.it(r).pressed));
         }
         for s in all {
             let on = seeds.contains(&s);
@@ -1262,7 +1247,7 @@ impl Walk {
         alive(self.value(e, k).as_ref(), ts)
     }
 
-    /// What `e` lets its holder grant just before `k`, read at `ts`.
+    /// What `e` lets grant just before `k`, read at `ts`.
     fn lets(&self, e: E, k: Key, ts: Ts) -> Lvl {
         if self.shut(e, k, ts) {
             return None;
@@ -1271,14 +1256,14 @@ impl Walk {
         grantable(alive(v.as_ref(), ts), flag(v.as_ref()))
     }
 
-    /// Whether `e`'s holder is closed for a part at `ts` just before `k` (spec/permissions.md §1.5 Close): a closing part
+    /// Whether `e`'s actor is closed for a part at `ts` just before `k` (spec/permissions.md §1.5 Close): a closing part
     /// of it applied before `k`, stamped before `ts`. Invariant: a grant held by a closed thing
     /// gives nothing to a part stamped after the close, whatever is written on it.
     fn shut(&self, e: E, k: Key, ts: Ts) -> bool {
         self.ed(e).closer.is_some_and(|c| self.ed(c).hist.range(..k).next().is_some_and(|(ck, _)| ck.ts < ts) || self.expiry(c).is_some_and(|x| ts.wall_ms() >= x))
     }
 
-    /// Whether `e`'s holder is closed at all in the settled walk.
+    /// Whether `e`'s actor is closed at all in the settled walk.
     fn closed(&self, e: E) -> bool {
         self.ed(e).closer.is_some_and(|c| !self.ed(c).hist.is_empty() || self.expiry(c).is_some())
     }
@@ -1286,7 +1271,7 @@ impl Walk {
     /// Whether thing `g` is closed by an applied closing part for a part at `ts` just before
     /// `key` (or by its record's `expires` there), or (`None`) by a closing part at all.
     pub(super) fn closed_thing(&self, g: &Tid, at: Option<(&Key, Ts)>) -> bool {
-        let parts = self.grant_ids.get(&(Holder::Thing(*g), *g)).map(|&c| &self.ed(c).hist);
+        let parts = self.grant_ids.get(&(Actor::Thing(*g), *g)).map(|&c| &self.ed(c).hist);
         match at {
             None => parts.is_some_and(|h| !h.is_empty()),
             Some((k, ts)) => parts.is_some_and(|h| h.range(..*k).next().is_some_and(|(ck, _)| ck.ts < ts)) || self.expires.get(g).is_some_and(|&x| ts.wall_ms() >= x),
@@ -1295,7 +1280,7 @@ impl Walk {
 
     /// `closed_thing` by closing parts alone.
     pub(super) fn closed_by_part(&self, g: &Tid, at: Option<(&Key, Ts)>) -> bool {
-        let Some(h) = self.grant_ids.get(&(Holder::Thing(*g), *g)).map(|&c| &self.ed(c).hist) else { return false };
+        let Some(h) = self.grant_ids.get(&(Actor::Thing(*g), *g)).map(|&c| &self.ed(c).hist) else { return false };
         match at {
             None => !h.is_empty(),
             Some((k, ts)) => h.range(..*k).next().is_some_and(|(ck, _)| ck.ts < ts),
@@ -1311,7 +1296,7 @@ impl Walk {
 
     /// The `expires` of the thing whose close `c` is.
     fn expiry(&self, c: E) -> Option<Time> {
-        let Holder::Thing(g) = self.ed(c).name.0 else { return None };
+        let Actor::Thing(g) = self.ed(c).name.0 else { return None };
         self.expires.get(&g).copied()
     }
 
@@ -1350,7 +1335,7 @@ impl Walk {
 
     /// What `j` needs of grant `e` it rests on (spec/validity.md §1.4): admin; a may-grant grant (`as_flag`:
     /// applied as one, or not applied and one that may) its role as what the grant lets grant; a
-    /// finalize write; a self-removal, of the grant it lowers, more than it leaves the holder.
+    /// finalize write; a self-removal, of the grant it lowers, more than it leaves the actor.
     fn need(&self, j: Slot, e: E, as_flag: bool) -> Need {
         let jt = self.it(j);
         if jt.leave && jt.e == e && !jt.hops.contains(&e) {
@@ -1369,7 +1354,7 @@ impl Walk {
     }
 
     /// Whether `it`'s path gives may-grant at its role just before its key (spec/permissions.md §2.3 Path's may-grant): every hop, the
-    /// key hop among them, lets its holder grant the role. Invariant: a hop that gives the role
+    /// key hop among them, lets the role be granted. Invariant: a hop that gives the role
     /// but neither admin nor the flag gives no may-grant through it, wherever it sits on the path.
     fn may_grant(&self, it: &Item) -> bool {
         let Some(r) = it.flag_grant() else { return false };
@@ -1702,7 +1687,7 @@ impl Walk {
 
     /// Grant write `id`'s span (notes/write-path.md §1 L3): `Nothing` where the settled walk does
     /// not apply it; else the earliest `ts` at or after its own at which a hop of its stated path
-    /// stops giving admin (an `until` passing, a later write setting it below, its holder
+    /// stops giving admin (an `until` passing, a later write setting it below, its actor
     /// closed); else `Never`. O(the writes on its hops).
     pub(super) fn span(&self, id: &WriteId) -> Span {
         let Some(&s) = self.ids.get(id) else { return Span::Nothing };
@@ -1732,20 +1717,20 @@ impl Walk {
         self.ids.get(id).map(|&s| self.it(s).key)
     }
 
-    fn entries(&self, holder: &Holder, target: &Tid) -> impl DoubleEndedIterator<Item = &Entry> + '_ {
-        self.grant(holder, target).into_iter().flat_map(|e| e.hist.values())
+    fn entries(&self, actor: &Actor, target: &Tid) -> impl DoubleEndedIterator<Item = &Entry> + '_ {
+        self.grant(actor, target).into_iter().flat_map(|e| e.hist.values())
     }
 
-    pub(super) fn history(&self, holder: &Holder, target: &Tid) -> History {
-        self.entries(holder, target).map(|en| (en.a.key, en.a.value)).collect()
+    pub(super) fn history(&self, actor: &Actor, target: &Tid) -> History {
+        self.entries(actor, target).map(|en| (en.a.key, en.a.value)).collect()
     }
 
-    pub(super) fn writes_at(&self, holder: &Holder, target: &Tid, ts: Ts) -> bool {
-        self.grant(holder, target).is_some_and(|e| e.hist.range(Key::start(ts)..).next().is_some_and(|(k, _)| k.ts == ts))
+    pub(super) fn writes_at(&self, actor: &Actor, target: &Tid, ts: Ts) -> bool {
+        self.grant(actor, target).is_some_and(|e| e.hist.range(Key::start(ts)..).next().is_some_and(|(k, _)| k.ts == ts))
     }
 
-    pub(super) fn writes(&self, holder: &Holder, target: &Tid) -> Vec<Applied> {
-        self.entries(holder, target).map(|en| en.a).collect()
+    pub(super) fn writes(&self, actor: &Actor, target: &Tid) -> Vec<Applied> {
+        self.entries(actor, target).map(|en| en.a).collect()
     }
 
     /// The keys of the applied closing parts, per thing they close.
@@ -1758,41 +1743,41 @@ impl Walk {
     }
 
     /// Every grant with an applied write, and every record grant, with its history.
-    pub(super) fn histories(&self) -> BTreeMap<(Holder, Tid), History> {
+    pub(super) fn histories(&self) -> BTreeMap<(Actor, Tid), History> {
         self.grants.iter().filter(|e| !e.close && (e.record || !e.hist.is_empty())).map(|e| (e.name, e.hist.values().map(|en| (en.a.key, en.a.value)).collect())).collect()
     }
 
-    pub(super) fn value_before(&self, holder: &Holder, target: &Tid, key: &Key) -> Option<Grant> {
-        self.grant_ids.get(&(*holder, *target)).and_then(|&e| self.value(e, *key))
+    pub(super) fn value_before(&self, actor: &Actor, target: &Tid, key: &Key) -> Option<Grant> {
+        self.grant_ids.get(&(*actor, *target)).and_then(|&e| self.value(e, *key))
     }
 
-    pub(super) fn role_before(&self, holder: &Holder, target: &Tid, key: &Key) -> Lvl {
-        self.grant_ids.get(&(*holder, *target)).and_then(|&e| self.at(e, *key, key.ts))
+    pub(super) fn role_before(&self, actor: &Actor, target: &Tid, key: &Key) -> Lvl {
+        self.grant_ids.get(&(*actor, *target)).and_then(|&e| self.at(e, *key, key.ts))
     }
 
-    /// Whether the grant's holder is closed for a part at `ts` just before `key` (spec/permissions.md §1.5 Close).
-    pub(super) fn shut_before(&self, holder: &Holder, target: &Tid, key: &Key, ts: Ts) -> bool {
-        self.grant_ids.get(&(*holder, *target)).is_some_and(|&e| self.shut(e, *key, ts))
+    /// Whether the grant's actor is closed for a part at `ts` just before `key` (spec/permissions.md §1.5 Close).
+    pub(super) fn shut_before(&self, actor: &Actor, target: &Tid, key: &Key, ts: Ts) -> bool {
+        self.grant_ids.get(&(*actor, *target)).is_some_and(|&e| self.shut(e, *key, ts))
     }
 
-    fn cuts(&self, holder: &Holder, target: &Tid, r: Role) -> Option<&Set<Key>> {
-        self.grant(holder, target).and_then(|e| e.cuts.get(LEVELS.iter().position(|&l| l == r)?))
+    fn cuts(&self, actor: &Actor, target: &Tid, r: Role) -> Option<&Set<Key>> {
+        self.grant(actor, target).and_then(|e| e.cuts.get(LEVELS.iter().position(|&l| l == r)?))
     }
 
     /// The key of the last cut of the grant below `r` (write or admin).
-    pub(super) fn last_cut(&self, holder: &Holder, target: &Tid, r: Role) -> Option<Key> {
-        self.cuts(holder, target, r)?.get_max().copied()
+    pub(super) fn last_cut(&self, actor: &Actor, target: &Tid, r: Role) -> Option<Key> {
+        self.cuts(actor, target, r)?.get_max().copied()
     }
 
     /// The cuts of the grant below `r` at or after `from`.
-    pub(super) fn cuts_from(&self, holder: &Holder, target: &Tid, r: Role, from: &Key) -> Vec<WriteId> {
-        let Some(e) = self.grant(holder, target) else { return vec![] };
-        self.cuts(holder, target, r).into_iter().flat_map(|c| c.range(*from..)).filter_map(|k| e.hist.get(k)).map(|en| self.it(en.slot).id).collect()
+    pub(super) fn cuts_from(&self, actor: &Actor, target: &Tid, r: Role, from: &Key) -> Vec<WriteId> {
+        let Some(e) = self.grant(actor, target) else { return vec![] };
+        self.cuts(actor, target, r).into_iter().flat_map(|c| c.range(*from..)).filter_map(|k| e.hist.get(k)).map(|en| self.it(en.slot).id).collect()
     }
 
     /// The last applied write on the grant before `key`.
-    pub(super) fn last_before(&self, holder: &Holder, target: &Tid, key: &Key) -> Option<(WriteId, Applied)> {
-        self.grant(holder, target)?.hist.range(..*key).next_back().map(|(_, en)| (self.it(en.slot).id, en.a))
+    pub(super) fn last_before(&self, actor: &Actor, target: &Tid, key: &Key) -> Option<(WriteId, Applied)> {
+        self.grant(actor, target)?.hist.range(..*key).next_back().map(|(_, en)| (self.it(en.slot).id, en.a))
     }
 
     /// Whether held part `id` would apply at its key were its grant's value `old` there, the rest
@@ -1831,8 +1816,8 @@ impl Walk {
     }
 
     /// The grant as restored after every applied write (spec/validity.md §1.1): what it gives and lets grant.
-    pub(super) fn restored(&self, holder: &Holder, target: &Tid) -> (Lvl, Lvl) {
-        let Some(ed) = self.grant(holder, target) else { return (None, None) };
+    pub(super) fn restored(&self, actor: &Actor, target: &Tid) -> (Lvl, Lvl) {
+        let Some(ed) = self.grant(actor, target) else { return (None, None) };
         match ed.hist.values().next_back() {
             Some(en) => (en.restored, en.rgrant),
             None if ed.record => (ADMIN, ADMIN),
@@ -1841,12 +1826,12 @@ impl Walk {
     }
 
     /// The last applied write on the grant.
-    pub(super) fn last(&self, holder: &Holder, target: &Tid) -> Option<(WriteId, Applied)> {
-        self.grant(holder, target)?.hist.values().next_back().map(|en| (self.it(en.slot).id, en.a))
+    pub(super) fn last(&self, actor: &Actor, target: &Tid) -> Option<(WriteId, Applied)> {
+        self.grant(actor, target)?.hist.values().next_back().map(|en| (self.it(en.slot).id, en.a))
     }
 
     /// Applied part `id`: its grant and what it found.
-    pub(super) fn applied_write(&self, id: &WriteId) -> Option<((Holder, Tid), Applied)> {
+    pub(super) fn applied_write(&self, id: &WriteId) -> Option<((Actor, Tid), Applied)> {
         let it = self.it(*self.ids.get(id)?);
         let ed = self.ed(it.e);
         ed.hist.get(&it.key).map(|en| (ed.name, en.a))
@@ -1870,12 +1855,12 @@ impl Walk {
 
     /// The final role of each grant the settled walk set (and each record grant), and what it lets
     /// grant.
-    pub(super) fn finals(&self) -> BTreeMap<(Holder, Tid), (Lvl, Lvl)> {
+    pub(super) fn finals(&self) -> BTreeMap<(Actor, Tid), (Lvl, Lvl)> {
         (0..self.grants.len()).filter(|&e| !self.ed(e).close && (self.ed(e).record || !self.ed(e).hist.is_empty())).map(|e| (self.ed(e).name, self.final_pair(e))).collect()
     }
 
-    pub(super) fn final_of(&self, holder: &Holder, target: &Tid) -> Lvl {
-        self.grant_ids.get(&(*holder, *target)).and_then(|&e| self.final_pair(e).0)
+    pub(super) fn final_of(&self, actor: &Actor, target: &Tid) -> Lvl {
+        self.grant_ids.get(&(*actor, *target)).and_then(|&e| self.final_pair(e).0)
     }
 
     /// The grant `e`'s first points for write and admin (spec/validity.md §2.5 Re-grant): the key
@@ -1887,19 +1872,19 @@ impl Walk {
     }
 
     /// The grant's first point for `r` (write or admin).
-    pub(super) fn first_point(&self, holder: &Holder, target: &Tid, r: Role) -> Option<Key> {
-        let e = *self.grant_ids.get(&(*holder, *target))?;
+    pub(super) fn first_point(&self, actor: &Actor, target: &Tid, r: Role) -> Option<Key> {
+        let e = *self.grant_ids.get(&(*actor, *target))?;
         self.firsts(e).into_iter().zip(LEVELS).find(|x| x.1 == r)?.0
     }
 
     /// Per grant with one, its first points for write and for admin.
-    pub(super) fn first_points(&self) -> BTreeMap<(Holder, Tid), [Option<Key>; 2]> {
+    pub(super) fn first_points(&self) -> BTreeMap<(Actor, Tid), [Option<Key>; 2]> {
         (0..self.grants.len()).map(|e| (self.ed(e).name, self.firsts(e))).filter(|(_, p)| p.iter().any(Option::is_some)).collect()
     }
 
-    /// The fork candidates (spec/validity.md §5.1 Trust set): the held lowerings of another holder's grant,
+    /// The fork candidates (spec/validity.md §5.1 Trust set): the held lowerings of another actor's grant,
     /// not in `trust`, not dropped by a trusted write, that have a seed; each with whether its
-    /// drops include another lowering of another holder's grant (a reach-back candidate).
+    /// drops include another lowering of another actor's grant (a reach-back candidate).
     pub(super) fn candidates(&mut self, trust: &Set<WriteId>) -> Vec<(WriteId, bool)> {
         let slots: Vec<Slot> = self.ids.values().copied().collect();
         let contested = |w: &Self, s: Slot| w.contested(s);
@@ -1918,13 +1903,13 @@ impl Walk {
         out
     }
 
-    /// A lowering of another holder's grant (no self-removal): what may make a fork.
+    /// A lowering of another actor's grant (no self-removal): what may make a fork.
     fn contested(&self, s: Slot) -> bool {
         let it = self.it(s);
-        it.lowering() && self.ed(it.e).name.0 != Holder::Thing(it.author)
+        it.lowering() && self.ed(it.e).name.0 != Actor::Thing(it.author)
     }
 
-    /// The held lowerings of another holder's grant that a part of one of `commits` seeds
+    /// The held lowerings of another actor's grant that a part of one of `commits` seeds
     /// (spec/validity.md §5.1 Seeds, read for §5.2 Held first). Cost: per part of `commits`, the
     /// held writes setting a grant it rests on ordered after it.
     pub(super) fn seeded_by(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
@@ -1944,12 +1929,12 @@ impl Walk {
         out
     }
 
-    /// The held lowerings that cannot stand beside held lowering `r` of another holder's grant
+    /// The held lowerings that cannot stand beside held lowering `r` of another actor's grant
     /// (spec/validity.md §5.2): those `r`'s seeds take, those whose seeds take `r`, and those
     /// ordered before `r` lowering a hop `r` rests on. Only lowerings of a hop `r` or a part of
     /// its commit on its thing rests on can be any but the first, so the cost is `r`'s seeds
     /// and, per setter of those hops, its seeds. None where `r` is no held lowering of another
-    /// holder's grant.
+    /// actor's grant.
     pub(super) fn cannot_stand_beside(&mut self, r: &WriteId) -> Option<BTreeSet<WriteId>> {
         let &r = self.ids.get(r)?;
         if !self.contested(r) {
@@ -1980,16 +1965,6 @@ impl Walk {
         Some(out.into_iter().map(|l| self.it(l).id).collect())
     }
 
-    /// Held write `id` may be an open fork with some trust set (spec/validity.md §5.3): a
-    /// lowering of another holder's grant with a seed, or failing were it trusted (`candidates`
-    /// but for what the trust set drops).
-    pub(super) fn may_fork(&mut self, id: &WriteId) -> bool {
-        let Some(&s) = self.ids.get(id) else { return false };
-        // failing were it trusted: not applied, or trusted and applied only once pressed
-        let fails = self.it(s).how.is_none() || self.it(s).pressed;
-        self.contested(s) && ((fails && self.presses(s)) || !self.seeds_of(s).is_empty())
-    }
-
     /// Trusting held write `id` may change the walk (spec/validity.md §5.1): it has a seed, or
     /// failing it would take a self-removal it presses. One that may not reads alike trusted or
     /// not: its D is empty, and failing it takes nothing.
@@ -1998,7 +1973,7 @@ impl Walk {
         self.presses(s) || !self.seeds_of(s).is_empty()
     }
 
-    /// The parts of `commits` that are lowerings of another holder's grant carrying a frontier:
+    /// The parts of `commits` that are lowerings of another actor's grant carrying a frontier:
     /// what a trust set may hold (spec/validity.md §5.1).
     pub(super) fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
         commits.iter().flat_map(|c| self.commits.get(c).into_iter().flat_map(|v| v.iter())).copied().filter(|&s| self.contested(s) && self.it(s).frontier.is_some()).map(|s| self.it(s).id).collect()
@@ -2015,45 +1990,6 @@ impl Walk {
     pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };
         self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
-    }
-
-    /// The fork lowerings of forks `forks` (spec/validity.md §5.4): each fork, its seeds
-    /// signed with authority that lower (`seeds`), and every held lowering whose path gave
-    /// admin at its key that cannot stand beside it (§5.2): one whose seeds take it, or one
-    /// ordered before it that lowers a hop it rests on. Only lowerings on the hops a fork rests
-    /// on can take it, so a fork costs its seeds and those lowerings' seeds.
-    ///
-    /// Invariant: a part applying in no pass moves no exclusion, so a removed party's parts
-    /// signed with no authority (charged, kept by nobody) neither make a fork nor join one.
-    pub(super) fn fork_lowerings(&mut self, forks: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
-        let mut out = BTreeSet::new();
-        for id in forks {
-            let Some(&r) = self.ids.get(id) else { continue };
-            if !self.it(r).lowering() {
-                continue;
-            }
-            out.insert(*id);
-            for j in self.seeds(r, true, false) {
-                if self.it(j).lowering() {
-                    out.insert(self.it(j).id);
-                }
-            }
-            let key = self.it(r).key;
-            let hops: Vec<E> = self.it(r).rests().collect();
-            for h in hops {
-                let setters: Vec<(Key, Slot)> = self.ed(h).setters.iter().copied().collect();
-                for (k, l) in setters {
-                    // signed where its path gave no admin, it applies in no pass: no fork
-                    if l == r || !self.it(l).lowering() || out.contains(&self.it(l).id) || !self.admin(self.it(l)) {
-                        continue;
-                    }
-                    if k < key || self.seeds_of(l).contains(&r) {
-                        out.insert(self.it(l).id);
-                    }
-                }
-            }
-        }
-        out
     }
 
     /// Entries kept in memory: parts, grants, applied writes, events.

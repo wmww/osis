@@ -21,7 +21,7 @@ mod shapes;
 mod single;
 
 use crate::common::{seeded, sharded};
-use osis_base::{Ak, CommitId, Holder, Role, SignKey, Tid, Ts, Time};
+use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::{self as m, Honesty, Id, Kind, Reading, Rules, Thing, TinyMode, View, World};
@@ -40,28 +40,28 @@ pub fn tid(t: Thing) -> Tid {
 }
 
 /// The key a record of `t` holds where it names no mint admin (hand inputs and model worlds alike).
-pub fn own(t: Tid) -> SignKey {
+pub fn own(t: Tid) -> KeyActorId {
     let mut b = [0xff; 32];
     b[..15].copy_from_slice(t.as_bytes());
-    SignKey(b)
+    KeyActorId(b)
 }
 
 /// Model key `k` (`m::KEYS | t`): the key thing `t`'s record holds.
-pub fn key(k: Thing) -> SignKey {
+pub fn key(k: Thing) -> KeyActorId {
     own(tid(k & !m::KEYS))
 }
 
-/// A model holder: a thing, or a key.
-pub fn holder(h: Thing) -> Holder {
-    if m::is_key(h) { Holder::Key(key(h)) } else { Holder::Thing(tid(h)) }
+/// A model actor: a thing, or a key.
+pub fn actor(h: Thing) -> Actor {
+    if m::is_key(h) { Actor::Key(key(h)) } else { Actor::Thing(tid(h)) }
 }
 
 /// Hand records: each of `mint` (thing, mint admin), and each of things 1 to 9 (`t`) naming no mint
 /// admin there holding its own key (`own`): a hand world's top things.
-pub fn hand_records(mint: impl IntoIterator<Item = (Tid, Tid)>) -> BTreeMap<Tid, Holder> {
-    let mut r: BTreeMap<Tid, Holder> = mint.into_iter().map(|(t, a)| (t, Holder::Thing(a))).collect();
+pub fn hand_records(mint: impl IntoIterator<Item = (Tid, Tid)>) -> BTreeMap<Tid, Actor> {
+    let mut r: BTreeMap<Tid, Actor> = mint.into_iter().map(|(t, a)| (t, Actor::Thing(a))).collect();
     for n in 1..=9 {
-        r.entry(t(n)).or_insert(Holder::Key(own(t(n))));
+        r.entry(t(n)).or_insert(Actor::Key(own(t(n))));
     }
     r
 }
@@ -123,7 +123,7 @@ fn delta(w: &World, i: Id) -> Delta {
 /// A world as one node's input: its held parts, commits grouped by the model's commit ID, each
 /// part's frontier cut to the leaves the node sees; and the model part each `WriteId` is.
 pub struct Input {
-    pub records: BTreeMap<Tid, Holder>,
+    pub records: BTreeMap<Tid, Actor>,
     pub commits: Vec<Commit>,
     pub trust: BTreeSet<WriteId>,
     pub ids: BTreeMap<Id, WriteId>,
@@ -132,10 +132,10 @@ pub struct Input {
 pub fn input(w: &World, v: &View) -> Input {
     // each mint admin's record, and the record of each thing naming none whose key the world
     // uses (signs by, or writes): it holds its own key (`m::own_key`)
-    let mut records: BTreeMap<Tid, Holder> = w.records.iter().map(|&(a, t)| (tid(t), Holder::Thing(tid(a)))).collect();
+    let mut records: BTreeMap<Tid, Actor> = w.records.iter().map(|&(a, t)| (tid(t), Actor::Thing(tid(a)))).collect();
     for e in (0..w.commits.len()).flat_map(|i| w.rests(i).iter().copied().chain(w.sets(i))) {
         if m::is_key(e.0) && w.is_record(e) {
-            records.insert(tid(e.1), Holder::Key(key(e.0)));
+            records.insert(tid(e.1), Actor::Key(key(e.0)));
         }
     }
     let mut by: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
@@ -151,10 +151,10 @@ pub fn input(w: &World, v: &View) -> Input {
             ids.insert(i, WriteId(cid(c as u64), n as u32));
             let k = &w.commits[i];
             let kind = match &k.kind {
-                Kind::Grant { holder, role: r, until, frontier, may_grant, finalize } => {
+                Kind::Grant { holder: actor, role: r, until, frontier, may_grant, finalize } => {
                     let value = role(*r).map(|v| Grant { role: v, until: until.map(|u| Time(u as u64)), may_grant: *may_grant, retain: false, floor: None });
                     let frontier = (!finalize).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
-                    PartKind::Grant(GrantWrite { holder: self::holder(*holder), value, frontier })
+                    PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier })
                 }
                 Kind::Close => PartKind::Close,
                 _ => PartKind::Delta(delta(w, i)),
@@ -242,24 +242,24 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
         }
     }
     // histories: the applied writes on each grant, in key order
-    let mine: BTreeMap<(Holder, Tid), Vec<Id>> = p
+    let mine: BTreeMap<(Actor, Tid), Vec<Id>> = p
         .histories()
         .into_iter()
         .filter(|(_, h)| !h.is_empty())
         .map(|(e, h)| (e, h.iter().map(|(k, _)| back[&WriteId(k.commit, p_index(p, &inp.commits, k))]).collect()))
         .collect();
-    let model: BTreeMap<(Holder, Tid), Vec<Id>> = rd.hist.iter().filter(|(_, h)| !h.is_empty()).map(|(&(a, b), h)| ((holder(a), tid(b)), h.iter().map(|x| x.0 .2).collect())).collect();
+    let model: BTreeMap<(Actor, Tid), Vec<Id>> = rd.hist.iter().filter(|(_, h)| !h.is_empty()).map(|(&(a, b), h)| ((actor(a), tid(b)), h.iter().map(|x| x.0 .2).collect())).collect();
     if mine != model {
         return Some(format!("histories: model {model:?}, walk {mine:?}"));
     }
-    let finals: BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)> = rd.roles.iter().map(|(&(a, b), &r)| ((holder(a), tid(b)), (role(r), role(rd.grantable[&(a, b)])))).collect();
-    let (keys, things): (BTreeMap<_, _>, BTreeMap<_, _>) = p.finals().into_iter().partition(|((h, _), _)| matches!(h, Holder::Key(_)));
+    let finals: BTreeMap<(Actor, Tid), (Option<Role>, Option<Role>)> = rd.roles.iter().map(|(&(a, b), &r)| ((actor(a), tid(b)), (role(r), role(rd.grantable[&(a, b)])))).collect();
+    let (keys, things): (BTreeMap<_, _>, BTreeMap<_, _>) = p.finals().into_iter().partition(|((h, _), _)| matches!(h, Actor::Key(_)));
     if finals != things {
         return Some(format!("finals: model {finals:?}, walk {things:?}"));
     }
     // the key hops' final roles (the model keeps those giving a role)
-    let model_keys: BTreeMap<(Holder, Tid), Option<Role>> = rd.keys.iter().map(|(&(a, b), &r)| ((holder(a), tid(b)), role(r))).collect();
-    let keys: BTreeMap<(Holder, Tid), Option<Role>> = keys.into_iter().filter(|(_, (r, _))| r.is_some()).map(|(e, (r, _))| (e, r)).collect();
+    let model_keys: BTreeMap<(Actor, Tid), Option<Role>> = rd.keys.iter().map(|(&(a, b), &r)| ((actor(a), tid(b)), role(r))).collect();
+    let keys: BTreeMap<(Actor, Tid), Option<Role>> = keys.into_iter().filter(|(_, (r, _))| r.is_some()).map(|(e, (r, _))| (e, r)).collect();
     if model_keys != keys {
         return Some(format!("key hops: model {model_keys:?}, walk {keys:?}"));
     }
@@ -272,14 +272,6 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
         let pd = p.forks();
         if md != pd {
             return Some(format!("forks: model {md:?}, walk {pd:?}"));
-        }
-        // spec/validity.md §5.4: the fork lowerings and the defeated
-        let ids = |s: m::Set| -> BTreeSet<WriteId> { s.iter().map(|i| inp.ids[i]).collect() };
-        let (mf, md) = m::fork_lowerings(w, rules, v);
-        let (mf, md) = (ids(mf), ids(md));
-        let (pf, pdf) = p.fork_lowerings(&pd);
-        if (&mf, &md) != (&pf, &pdf) {
-            return Some(format!("fork lowerings: model {mf:?} defeated {md:?}, walk {pf:?} defeated {pdf:?}"));
         }
     }
     None
@@ -413,29 +405,6 @@ fn story_run(start: u64, n: u64, forks: bool) -> Vec<String> {
         }
     }
     fails
-}
-
-// spec/validity.md §5.4 Signed with authority, each seed judged by itself: tiny may-grant world
-// 947947363077 (seed 905852080326 of `paths_tiny_agree_large`) trusts N5's write of Z (11), its
-// commit's other part N5's lowering of its own grant on T1 (10), each a seed of H's lowering of
-// N5 (8, an open fork). 10 is unsigned, 11 signed: 11 is a fork lowering. Failed where a part
-// beside a seed was signed only with the seed beside it.
-#[test]
-fn a_part_beside_an_unsigned_seed_is_signed_by_itself() {
-    let mode = TinyMode { flags: true, detached: false, keys: false, honest: Honesty::None };
-    let t = m::tiny_world(947_947_363_077, mode, &rules());
-    assert_eq!(diff(&t.w, &t.v, true), None);
-}
-
-// spec/validity.md §5.4 Signed with authority, a may-grant need met only where the hop carries the
-// flag: story world 366741358811 (seed 357515133605 of `paths_story_agree_large`), node 7 trusts
-// H's lowering of X (41), a fork X's grant of read (22) seeds. X's own backdated lowering to write,
-// no flag, stands before 22: X could not grant read there, so 22 is no fork lowering. Failed where
-// roles-model read every hop as carrying the flag.
-#[test]
-fn a_seed_needing_the_flag_is_signed_only_where_the_hop_carries_it() {
-    let f = story_run(366_741_358_811, 1, true);
-    assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
 // spec/validity.md §1: the walk reads small worlds of admins, of may-grant grants and of a detached

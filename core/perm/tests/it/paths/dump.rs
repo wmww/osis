@@ -7,7 +7,7 @@
 
 use super::incremental::reading;
 use super::{input, rules, MODES};
-use osis_base::{Holder, Tid};
+use osis_base::{Actor, Tid};
 use osis_perm::paths::{Changed, Commit, Paths};
 use osis_perm::WriteId;
 use roles_model::paths as m;
@@ -31,7 +31,7 @@ fn changed(c: &Changed) -> [String; 2] {
     [format!("{:?}{:?}{:?}{:?}{:?}", c.parts, c.grants, c.cuts, c.regrant, c.named.union(&c.carried).collect::<Vec<_>>()), String::new()]
 }
 
-fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> [String; 2] {
+fn trace(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> [String; 2] {
     let mut out: [String; 2] = Default::default();
     let mut take = |x: [String; 2]| {
         for (o, x) in out.iter_mut().zip(x) {

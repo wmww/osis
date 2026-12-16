@@ -6,8 +6,7 @@
 //! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use super::{agree, agree_all, all, may_grant_world, paired, rows, walk};
-use std::collections::BTreeSet;
+use super::{agree, agree_all, may_grant_world, paired, rows};
 use roles_model::paths::*;
 use roles_model::Role::{self, Admin, None as Gone, Read, Write};
 
@@ -129,7 +128,7 @@ fn descent_leaves_and_until() {
             w.grant(X, 3, &[], A, X, Gone, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        ("a_holder_raises_no_fork_by_a_part_past_its_withheld_leave", || {
+        ("a_actor_raises_no_fork_by_a_part_past_its_withheld_leave", || {
             let mut w = account();
             w.grant(H, 1, &[], A, X, Read, &[]);
             let junk = w.grant(X, 3, &[], A, Z, Admin, &[]);
@@ -165,7 +164,7 @@ fn descent_leaves_and_until() {
             w.grant(X, 2, &[], A, X, Read, &[]);
             (w, vec![vec![], vec![r1], vec![r2], vec![r1, r2]])
         }),
-        // A leave of a holder thing's grant by a member through it, backdated before what its
+        // A leave of an actor thing's grant by a member through it, backdated before what its
         // lowering lists.
         ("a_members_leave_for_its_thing_undoes_nothing_its_lowering_lists", || {
             let (mut w, ..) = paired();
@@ -204,7 +203,7 @@ fn descent_leaves_and_until() {
             let r = w.grant(H, 6, &[], A, X, Gone, &[]);
             (w, vec![vec![r], vec![]])
         }),
-        ("a_holder_things_leave_is_put_in_question_by_a_removal_of_its_grant", || {
+        ("a_actor_things_leave_is_put_in_question_by_a_removal_of_its_grant", || {
             let mut w = account();
             w.grant(H, 1, &[], A, X, Admin, &[]);
             w.grant(H, 1, &[], A, B, Admin, &[]);
@@ -268,7 +267,7 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     }
 }
 
-// notes/reference-models.md, paths 43: a self-removal rewriting its holder's own admin unchanged keeps
+// notes/reference-models.md, paths 43: a self-removal rewriting its actor's own admin unchanged keeps
 // no admin past a lowering's drops: B's removal of H, dropping H's grant of B, is void.
 #[test]
 fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
@@ -304,7 +303,7 @@ fn a_marked_hop_under_a_removal_with_a_list() {
     }
 }
 
-// spec/permissions.md §2.3: a self-removal (a path ending at the holder) audits nothing and raises
+// spec/permissions.md §2.3: a self-removal (a path ending at the actor) audits nothing and raises
 // nothing.
 #[test]
 fn a_self_removal_by_path_end_audits_nothing() {
@@ -703,7 +702,7 @@ fn lists_trust_seeds_forks() {
         }),
         // spec/validity.md §5.1 Trust set: fork candidates are explicit lowerings (control
         // `-all-candidates`).
-        ("an_honest_holder_leave_is_no_fork", || {
+        ("an_honest_actor_leave_is_no_fork", || {
             let mut w = account();
             w.grant(H, 1, &[A], T1, A2, Admin, &[]);
             w.grant(K, 2, &[A2], T1, Z, Write, &[]);
@@ -775,7 +774,7 @@ fn flag_every_hop() -> (World, Id, Id) {
 // spec/permissions.md §2.3 Path's may-grant: every hop lets grant. A writer of M without the flag
 // grants nothing on T through M, though M administers T; one with the flag does, by the same path.
 #[test]
-fn a_flagless_writer_grants_nothing_through_an_admin_holder() {
+fn a_flagless_writer_grants_nothing_through_an_admin_actor() {
     let (w, flagless, flagged) = flag_every_hop();
     let (inp, p) = super::walk(&w, &View::all(&w));
     assert_eq!(p.status(&inp.ids[&flagless]), Some(osis_perm::paths::Status::Unapplied));
@@ -1167,43 +1166,11 @@ fn voided_then_judged_again(contested: bool) -> (World, Vec<Vec<Id>>) {
     (w, vec![vec![], vec![out], vec![r]])
 }
 
-// spec/validity.md §5.4 Fork lowerings, the forks a trust set decides (roles-model
-// `an_inert_side_and_exclusion`). X lowers B (L); H, not having received it, removes X (R): R
-// drops L whatever the trust set, so R is no fork, and a node that held R first and trusts it
-// defeats nothing (counting every signed seed of a recorded side, it would defeat L, an honest
-// lowering). Second world: Z grants H admin until 4, H makes Z then B admins; B removes H at 9
-// (S); H removes B at 10 (R2), stamped after, so trusting R2 changes nothing read, yet S, a seed
-// of R2, is an open fork of the walk trusting nothing: R2 decides it, so S is defeated at the
-// node trusting R2 as where nothing is trusted (counting only the open forks, it would not be).
-#[test]
-fn a_trust_set_counts_the_forks_it_decides() {
-    let (mut w, ..) = paired();
-    let l = w.grant(X, 4, &[], A, B, Gone, &[]);
-    let r = w.grant(H, 5, &[], A, X, Gone, &[]);
-    agree_all(&w, &[r]);
-    let (_, mut p) = walk(&w, &all(&w, &[r]));
-    assert!(p.forks().is_empty());
-    assert_eq!(p.fork_lowerings(&BTreeSet::new()).1, BTreeSet::new(), "L {l} not defeated");
-    let mut w = account();
-    let z = w.push(Z, 2, &[], A, Kind::set(H, Admin).until(4));
-    let hz = w.grant(H, 2, &[], A, Z, Admin, &[]);
-    let hb = w.grant(H, 4, &[], A, B, Admin, &[z, hz]);
-    let r2 = w.grant(H, 10, &[], A, B, Gone, &[z, hb]);
-    let s = w.grant(B, 9, &[], A, H, Gone, &[hb]);
-    agree_all(&w, &[r2]);
-    let (bi, mut bare) = walk(&w, &all(&w, &[]));
-    assert_eq!(bare.forks(), BTreeSet::from([bi.ids[&s]]));
-    let (inp, mut p) = walk(&w, &all(&w, &[r2]));
-    assert!(p.forks().is_empty());
-    assert!(p.fork_lowerings(&BTreeSet::new()).1.contains(&inp.ids[&s]));
-}
-
-// spec/validity.md §5.2 A fork, §5.4 Fork lowerings: a fork's seeds never take what a walk failing
+// spec/validity.md §5.2 A fork: a fork's seeds never take what a walk failing
 // R takes. H, in one commit, gives N6 write and lowers itself to read, then grants Z admin listing
 // that commit (applying nowhere: H is down to read). Z lowers H to write may-grant (R), naming only
 // that grant. Trusted, R fails, so takes H's self-removal and with it N6's grant, and then applies:
-// an open fork, its own fork where trusted, with no seed. N6's grant, which R's value lets sign, is
-// no fork lowering. Failed where the walk read R's seeds as its last settle left them: trusted, or
+// an open fork, its own fork where trusted, with no seed. Failed where the walk read R's seeds as its last settle left them: trusted, or
 // untrusted after a probe trusting it (world 847263059139 of `paths_tiny_agree_large`).
 #[test]
 fn a_forks_seeds_never_take_what_failing_it_takes() {

@@ -65,7 +65,7 @@ pub fn world(i: u64) -> (World, View) {
                 if rng.below(2) == 0 {
                     w.grant(s, ts, &[m::A], m::T1, m::A2, role, &l);
                 } else {
-                    // one commit writing two things: a holder's grant on A and A2's on T1 (admin one
+                    // one commit writing two things: an actor's grant on A and A2's on T1 (admin one
                     // time in two)
                     let h = PARTIES[rng.below(PARTIES.len())];
                     let a = if rng.below(2) == 0 { Role::Admin } else { Role::None };

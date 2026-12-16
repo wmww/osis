@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
-use osis_base::{Ak, Holder, Role as R, SignKey, Tid};
+use osis_base::{Ak, Actor, Role as R, KeyActorId, Tid};
 use osis_perm::paths::{By, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::*;
@@ -145,7 +145,7 @@ fn a_collateral_grantees_writes_count_only_from_its_re_grant() {
     assert_eq!(verdict(&w, &all(&w, &[r]), after), Some(Content::Valid(By::Held)));
 }
 
-// spec/validity.md §2.5 Re-grant: a grant the hostile party backdates never applies, so a holder
+// spec/validity.md §2.5 Re-grant: a grant the hostile party backdates never applies, so an actor
 // granted later may not stamp content back to it.
 #[test]
 fn a_backdated_grant_moves_no_first_point_back() {
@@ -397,9 +397,9 @@ fn role_class(on: u32, path: &[u32]) -> Part {
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
-fn grant(on: u32, path: &[u32], holder: u32, value: Option<Grant>, listing: Option<&[u64]>) -> Part {
+fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, listing: Option<&[u64]>) -> Part {
     let frontier = listing.map(|l| Frontier::new(l.iter().map(|&i| cid(i))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(t(holder)), value, frontier }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
 }
 
 const KH: u32 = 1;
@@ -409,7 +409,7 @@ const KA: u32 = 10;
 const KT: u32 = 13;
 const KS: u32 = 14;
 
-fn recs() -> BTreeMap<Tid, Holder> {
+fn recs() -> BTreeMap<Tid, Actor> {
     super::hand_records([(t(KA), t(KH)), (t(KT), t(KA)), (t(KS), t(KA))])
 }
 
@@ -438,7 +438,7 @@ fn a_late_record_reaches_every_part_resting_on_its_grant() {
     let mut p = Paths::new(&BTreeMap::new(), BTreeSet::new());
     p.add(&commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
-    let came: Vec<(Tid, Holder)> = recs.iter().map(|(t, h)| (*t, *h)).collect();
+    let came: Vec<(Tid, Actor)> = recs.iter().map(|(t, h)| (*t, *h)).collect();
     p.sync(&came, &[], &[], &[], &BTreeMap::new());
     let scratch = Paths::evaluate(&recs, BTreeSet::new(), &commits);
     for c in [1, 2] {
@@ -447,8 +447,8 @@ fn a_late_record_reaches_every_part_resting_on_its_grant() {
     }
 }
 
-fn key_grant(on: u32, key: SignKey, value: Option<Grant>) -> Part {
-    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Key(key), value, frontier: Some(Frontier::default()) }) }
+fn key_grant(on: u32, key: KeyActorId, value: Option<Grant>) -> Part {
+    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Key(key), value, frontier: Some(Frontier::default()) }) }
 }
 
 /// A plain delta on `on` by `on` itself, nothing listed.
@@ -456,7 +456,7 @@ fn own_doc(on: u32) -> Part {
     doc(on, &[], "doc.0", DeltaClass::Plain)
 }
 
-fn signed(id: u64, ts: u64, key: SignKey, author: u32, parts: Vec<Part>) -> Commit {
+fn signed(id: u64, ts: u64, key: KeyActorId, author: u32, parts: Vec<Part>) -> Commit {
     Commit { key, ..commit(id, ms(ts), author, parts) }
 }
 
@@ -468,7 +468,7 @@ fn signed(id: u64, ts: u64, key: SignKey, author: u32, parts: Vec<Part>) -> Comm
 // as KX, is its self-removal (no hop), after which it signs nothing as KX.
 #[test]
 fn a_key_hops_grant_is_a_grant_like_any() {
-    let k2 = SignKey([7; 32]);
+    let k2 = KeyActorId([7; 32]);
     let rk = super::own(t(KX));
     let commits = [
         commit(1, ms(2), KX, vec![grant(KX, &[], KB, admin(), Some(&[]))]),
@@ -478,7 +478,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
         signed(5, 6, rk, KX, vec![key_grant(KX, rk, None)]),
         commit(6, ms(7), KX, vec![own_doc(KX)]),
         // a stranger's key holds nothing
-        signed(7, 8, SignKey([9; 32]), KX, vec![own_doc(KX)]),
+        signed(7, 8, KeyActorId([9; 32]), KX, vec![own_doc(KX)]),
     ];
     let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Applied));
@@ -487,27 +487,27 @@ fn a_key_hops_grant_is_a_grant_like_any() {
     assert_eq!(p.content(&WriteId(cid(3), 1)), Some(Content::Valid(By::Held)));
     assert_eq!(p.status(&WriteId(cid(4), 0)), Some(Status::Unapplied));
     assert_eq!(p.status(&WriteId(cid(5), 0)), Some(Status::Applied));
-    assert_eq!(p.finals().get(&(Holder::Key(rk), t(KX))).map(|f| f.0), Some(None));
+    assert_eq!(p.finals().get(&(Actor::Key(rk), t(KX))).map(|f| f.0), Some(None));
     assert_eq!(p.content(&WriteId(cid(6), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(7), 0)), Some(Content::Invalid));
-    // a thing's own grant on itself is still a grant write whose holder is its target
+    // a thing's own grant on itself is still a grant write whose actor is its target
     let own = [commit(8, ms(2), KX, vec![grant(KX, &[], KX, None, Some(&[]))])];
     assert_eq!(Paths::evaluate(&recs(), BTreeSet::new(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
 }
 
-// spec/permissions.md §1.1: a grant write whose holder is its target is not applied, whoever
+// spec/permissions.md §1.1: a grant write whose actor is its target is not applied, whoever
 // writes it: KA's mint admin granting KA admin on KA sets no grant.
 #[test]
-fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
+fn an_grant_write_whose_actor_is_its_target_is_not_applied() {
     let commits = [commit(1, ms(2), KH, vec![grant(KA, &[], KA, admin(), Some(&[]))])];
     let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
-    assert!(p.history(&Holder::Thing(t(KA)), &t(KA)).is_empty());
+    assert!(p.history(&Actor::Thing(t(KA)), &t(KA)).is_empty());
 }
 
 // spec/validity.md §1.1: a removal saying retain (`until` 0, role read) restores read in the
 // grant as restored, as the spec's words read it (issues/walk-open-readings.md 2, open):
-// a second explicit removal of the same holder then falls from read to none and is judged.
+// a second explicit removal of the same actor then falls from read to none and is judged.
 #[test]
 fn a_retain_removal_restores_read_as_the_spec_reads_it() {
     let commits = [
@@ -516,7 +516,7 @@ fn a_retain_removal_restores_read_as_the_spec_reads_it() {
         commit(3, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
     ];
     let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
-    let w = p.writes(&Holder::Thing(t(KX)), &t(KA));
+    let w = p.writes(&Actor::Thing(t(KX)), &t(KA));
     assert_eq!(w.len(), 3);
     assert_eq!((w[2].restored, w[2].explicit), (Some(R::Read), true), "{w:?}");
     assert!(!w[2].cuts(R::Write) && w[1].cuts(R::Write));

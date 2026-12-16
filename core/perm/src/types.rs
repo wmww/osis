@@ -2,7 +2,7 @@
 //! spec/data-model.md §9). The node adapts commit headers and deltas into these; perm parses no
 //! bytes. Every record is untrusted: perm never panics on one.
 
-use osis_base::{CommitId, Holder, Role, SignKey, Tid, Ts, Time};
+use osis_base::{CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -21,11 +21,11 @@ pub struct Grant {
     pub role: Role,
     /// The grant counts as removed from `wall_ms(t) >= until` (spec/permissions.md §2.2).
     pub until: Option<Time>,
-    /// The may-grant flag (spec/permissions.md §2.2): its holder may add new holders up to its role.
+    /// The may-grant flag (spec/permissions.md §2.2): its actor may add new actors up to its role.
     pub may_grant: bool,
-    /// With `until`: its passing says retain (spec/keys.md §16, Retain).
+    /// With `until`: its passing says retain (spec/keys.md §13 Retain).
     pub retain: bool,
-    /// Granted without history: the read n the holder reads from (spec/keys.md §8, Floors);
+    /// Granted without history: the read n the actor reads from (spec/keys.md §8);
     /// `None` is 0.
     pub floor: Option<u64>,
 }
@@ -34,12 +34,12 @@ impl Grant {
     pub fn new(role: Role) -> Grant {
         Grant { role, until: None, may_grant: false, retain: false, floor: None }
     }
-    /// The value a removal saying retain writes (spec/keys.md §16 Retain): `until` 0, gone at every
+    /// The value a removal saying retain writes (spec/keys.md §13 Retain): `until` 0, gone at every
     /// clock.
     pub fn kept_end() -> Grant {
         Grant { until: Some(osis_base::Time(0)), ..Grant::new(osis_base::Role::Read) }
     }
-    /// Whether this value lets its holder grant what it gives (spec/validity.md §1.1): it gives
+    /// Whether this value lets what it gives be granted (spec/validity.md §1.1): it gives
     /// admin or carries the may-grant flag.
     pub fn lets_grant(&self) -> bool {
         self.role == osis_base::Role::Admin || self.may_grant
@@ -48,13 +48,8 @@ impl Grant {
     pub fn says_retain(&self) -> bool {
         self.until == Some(osis_base::Time(0))
     }
-    /// Whether a key may hold this value (spec/data-model.md §9 `roles.0`): no `retain`, no
-    /// `floor`, and no removal saying retain.
-    pub fn fits_key(&self) -> bool {
-        !self.retain && self.floor.is_none() && !self.says_retain()
-    }
     /// Whether this value, once it has no alive value after it, ended saying retain: a removal's
-    /// saying so, or one whose `until` passed written to retain (spec/keys.md §16, Retain).
+    /// saying so, or one whose `until` passed written to retain (spec/keys.md §13 Retain).
     pub fn ends_retaining(&self) -> bool {
         self.says_retain() || self.until.is_some() && self.retain
     }
@@ -120,13 +115,13 @@ impl Frontier {
     }
 }
 
-/// One `roles.0` grant write of a role commit: the grant of `holder` on `target`, `None`
+/// One `roles.0` grant write of a role commit: the grant of `actor` on `target`, `None`
 /// for a removal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct GrantOp {
     pub target: Tid,
     /// A thing or a key.
-    pub holder: Holder,
+    pub actor: Actor,
     pub grant: Option<Grant>,
 }
 
@@ -137,7 +132,7 @@ pub struct RoleCommit {
     pub ts: Ts,
     /// Its author (header field 1): the thing it is signed as, and the key that signed it.
     pub author: Tid,
-    pub key: SignKey,
+    pub key: KeyActorId,
     /// The things its one stated path lists and the hops it marks direct (spec/wire.md §4
     /// `Path`).
     pub listed: Vec<Tid>,
@@ -163,7 +158,7 @@ impl RoleCommit {
     }
 }
 
-/// A part's identity: part `.1` of commit `.0`, in its holder's numbering (`paths::Commit`).
+/// A part's identity: part `.1` of commit `.0`, in its actor's numbering (`paths::Commit`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct WriteId(pub CommitId, pub u32);
 

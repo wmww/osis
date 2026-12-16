@@ -160,7 +160,7 @@ aspect keys.0: struct {
 };
 
 /// A key's earlier keys, encrypted under it (spec/wire.md §7).
-type history = struct {
+type history_box = struct {
     nonce 0: blob,
     /// The keys it holds only the roles secrets of.
     roles 1: set<blob>,
@@ -172,7 +172,7 @@ aspect secrets.0: struct {
     /// A `sealed` value, or for the public the key itself.
     boxes 0: map<box_key, any> = {},
     /// By key ID.
-    history 1: map<blob, history> = {},
+    history 1: map<blob, history_box> = {},
 };
 
 /// Whether the thing is an actor: whether roles may be granted to it (spec/permissions.md §1.1).

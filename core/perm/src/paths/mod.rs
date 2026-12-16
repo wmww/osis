@@ -14,7 +14,7 @@ mod path;
 mod walk;
 
 use crate::types::{Grant, Frontier, WriteId};
-use osis_base::{Ak, CommitId, Holder, Role, SignKey, Tid, Ts};
+use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use content::{Fact, FactClass, MemStore, Pair, Store};
@@ -22,13 +22,13 @@ pub use walk::{Applied, Counts, History, Key, Way};
 pub use path::Mint;
 
 /// The grants a part signed by `key` as `author` on `on` along `path` (hops `direct` marked) rests
-/// on, its key hop first, as the walk reads them (spec/permissions.md §1.4 Hops); `holder` for an
+/// on, its key hop first, as the walk reads them (spec/permissions.md §1.4 Hops); `actor` for an
 /// grant write, `grant_class` for a grant-class part. None where its path is not well formed, and
-/// none for a key lowering its own grant. `mint` holds each known record's holder: its mint
+/// none for a key lowering its own grant. `mint` holds each known record's actor: its mint
 /// admin, or the key it holds.
 #[allow(clippy::too_many_arguments)]
-pub fn hops(mint: &(impl Mint + ?Sized), key: SignKey, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Vec<(Holder, Tid)> {
-    path::shape(mint, key, author, path, direct, on, holder, grant_class).hops
+pub fn hops(mint: &(impl Mint + ?Sized), key: KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, actor: Option<Actor>, grant_class: bool) -> Vec<(Actor, Tid)> {
+    path::shape(mint, key, author, path, direct, on, actor, grant_class).hops
 }
 
 /// A held commit's parts.
@@ -39,7 +39,7 @@ pub struct Commit {
     /// The thing it is signed as.
     pub author: Tid,
     /// The key that signed it: its key hop is (key, author) (spec/permissions.md §1.2).
-    pub key: SignKey,
+    pub key: KeyActorId,
     /// In the header's order: a part's index here is its `WriteId` index.
     pub parts: Vec<Part>,
 }
@@ -76,14 +76,14 @@ impl PartKind {
     }
 }
 
-/// A write on `holder`'s grant (a thing's or a key's): a `roles.0` write.
+/// A write on `actor`'s grant (a thing's or a key's): a `roles.0` write.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GrantWrite {
-    pub holder: Holder,
+    pub actor: Actor,
     /// `None`: a removal.
     pub value: Option<Grant>,
     /// Its list, naming commits whole (spec/validity.md §1.1 Terms). A removal of another
-    /// holder's grant with none that is no self-removal is a finalize.
+    /// actor's grant with none that is no self-removal is a finalize.
     pub frontier: Option<Frontier>,
 }
 
@@ -184,15 +184,15 @@ pub enum By {
 pub struct Changed {
     /// Grant-class parts whose status changed, every new part, addenda whose validity changed.
     pub parts: BTreeSet<WriteId>,
-    /// Per grant (holder, target), the earliest key from which its history changed, or its
-    /// holder's close (a closing part, its record `expires`) for a grant with a history or a
+    /// Per grant (actor, target), the earliest key from which its history changed, or its
+    /// actor's close (a closing part, its record `expires`) for a grant with a history or a
     /// record grant, before or after.
-    pub grants: BTreeMap<(Holder, Tid), Key>,
-    /// Per grant, the latest key of a cut added or removed, or whose value before or holder's close
+    pub grants: BTreeMap<(Actor, Tid), Key>,
+    /// Per grant, the latest key of a cut added or removed, or whose value before or actor's close
     /// moved (whether it took down a re-grant, spec/validity.md §2.1).
-    pub cuts: BTreeMap<(Holder, Tid), Key>,
+    pub cuts: BTreeMap<(Actor, Tid), Key>,
     /// Edges whose final role or first point (spec/validity.md §2.5 Re-grant) changed.
-    pub regrant: BTreeSet<(Holder, Tid)>,
+    pub regrant: BTreeSet<(Actor, Tid)>,
     /// Commits whose namers changed: listed by a frontier or an addendum that went or was read
     /// further, carried by a snapshot a held list names that came, went or changed what it
     /// carries; an own cover a lowering of its author lists whose status changed.
@@ -242,21 +242,21 @@ pub struct Paths<S: Store = MemStore> {
 }
 
 impl Paths<MemStore> {
-    /// An empty held set over `records` (each thing to its record's holder: its mint admin or its key) and `trust`, delta facts in memory.
-    pub fn new(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>) -> Paths {
+    /// An empty held set over `records` (each thing to its record's actor: its mint admin or its key) and `trust`, delta facts in memory.
+    pub fn new(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>) -> Paths {
         Paths::with_store(records, trust, MemStore::default())
     }
 
     /// As `new`, every part walked in one component. A test mode: the walk by components must
     /// read exactly as this (notes/perm-paths.md, Components).
-    pub fn single(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>) -> Paths {
+    pub fn single(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>) -> Paths {
         let mut p = Paths::new(records, trust);
         p.timeline = walk::Walk::new(records, true);
         p
     }
 
     /// The settled walk of `commits` from scratch.
-    pub fn evaluate(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>, commits: &[Commit]) -> Paths {
+    pub fn evaluate(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, commits: &[Commit]) -> Paths {
         let mut p = Paths::new(records, trust);
         p.add(commits);
         p
@@ -265,7 +265,7 @@ impl Paths<MemStore> {
 
 impl<S: Store> Paths<S> {
     /// An empty held set over `records` and `trust`, delta facts kept in `store`.
-    pub fn with_store(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
+    pub fn with_store(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
         Paths {
             timeline: walk::Walk::new(records, false),
             trust: trust.into_iter().collect(),
@@ -303,14 +303,14 @@ impl<S: Store> Paths<S> {
         self.finish(gone)
     }
 
-    /// One update of everything that moved: the records that came (thing, its record's holder) and went
+    /// One update of everything that moved: the records that came (thing, its record's actor) and went
     /// (a held part whose hops read one is the caller's to give again: `through`), the
     /// commits no longer held, and the commits held now, each added or, where held already,
     /// replaced by the version given (every part of a commit given is reported as new); then, per commit of `carriers`, the held
     /// snapshots carrying it are those given (none for one that went): a snapshot's reading lists
     /// the commits it carries among those held when it is read, and a carried commit that comes
     /// or goes later moves that list by itself alone.
-    pub fn sync(&mut self, records: &[(Tid, Holder)], records_gone: &[Tid], gone: &[CommitId], commits: &[Commit], carriers: &BTreeMap<CommitId, Vec<WriteId>>) -> Changed {
+    pub fn sync(&mut self, records: &[(Tid, Actor)], records_gone: &[Tid], gone: &[CommitId], commits: &[Commit], carriers: &BTreeMap<CommitId, Vec<WriteId>>) -> Changed {
         let mut seen = BTreeSet::new();
         let given: Vec<&Commit> = commits.iter().filter(|c| seen.insert(c.id)).collect();
         self.begin();
@@ -432,13 +432,13 @@ impl<S: Store> Paths<S> {
     }
 
     /// Applied part `id`: its grant and what it found there.
-    pub fn applied(&self, id: &WriteId) -> Option<((Holder, Tid), Applied)> {
+    pub fn applied(&self, id: &WriteId) -> Option<((Actor, Tid), Applied)> {
         self.timeline.applied_write(id)
     }
 
-    /// The last applied write on (holder, target) before `key`.
-    pub fn last_before(&self, holder: &Holder, target: &Tid, key: &Key) -> Option<(WriteId, Applied)> {
-        self.timeline.last_before(holder, target, key)
+    /// The last applied write on (actor, target) before `key`.
+    pub fn last_before(&self, actor: &Actor, target: &Tid, key: &Key) -> Option<(WriteId, Applied)> {
+        self.timeline.last_before(actor, target, key)
     }
 
     /// Whether held grant-class part `id` would apply at its key were its grant's value `old`
@@ -463,19 +463,19 @@ impl<S: Store> Paths<S> {
         self.timeline.seed_commits(id)
     }
 
-    /// The held lowerings of another holder's grant that a part of one of `commits` seeds
+    /// The held lowerings of another actor's grant that a part of one of `commits` seeds
     /// (spec/validity.md §5.1 Seeds).
     pub fn seeded_by(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
         self.timeline.seeded_by(commits)
     }
 
     /// The held lowerings that cannot stand beside held lowering `r` (spec/validity.md §5.2);
-    /// none where `r` is no lowering of another holder's grant.
+    /// none where `r` is no lowering of another actor's grant.
     pub fn cannot_stand_beside(&mut self, r: &WriteId) -> BTreeSet<WriteId> {
         self.timeline.cannot_stand_beside(r).unwrap_or_default()
     }
 
-    /// The parts of `commits` that are lowerings of another holder's grant carrying a
+    /// The parts of `commits` that are lowerings of another actor's grant carrying a
     /// frontier (spec/validity.md §5.1: what a trust set may hold).
     pub fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
         self.timeline.contested_of(commits)
@@ -544,68 +544,15 @@ impl<S: Store> Paths<S> {
         out
     }
 
-    /// The fork lowerings given the node's open forks `open` (spec/validity.md §5.4): of its
-    /// forks, `open`, the forks the trusted writes deciding the reading together decide (each
-    /// open fork of the walk trusting none of them that is one or that one cannot stand beside:
-    /// two taking one seed, or each enough alone, never hide each other) and those each trusted
-    /// write R decides beside the rest (each open fork of the walk trusting the rest of the trust
-    /// set that is R or that R cannot stand beside), each fork and every held lowering that
-    /// cannot stand beside one; and of them the defeated, those the settled walk does not apply.
-    /// Exclusion and Stale read them; nothing they decide feeds the walk. Cost: per trusted
-    /// lowering of another holder's grant, what cannot stand beside it read once in the node's
-    /// reading and, where that or it may be a fork, its component walked without it and back and
-    /// `forks` there over those candidates alone; `deciding` over those, and `forks` once more
-    /// where any decides.
-    pub fn fork_lowerings(&mut self, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-        let mut forks = open.clone();
-        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
-        let decides: BTreeMap<WriteId, BTreeSet<WriteId>> = held
-            .iter()
-            .filter_map(|&r| {
-                let mut d = self.timeline.cannot_stand_beside(&r)?;
-                // (decides nothing: a node's own lowering no other contests)
-                if d.is_empty() && !self.timeline.may_fork(&r) {
-                    return None;
-                }
-                d.insert(r);
-                Some((r, d))
-            })
-            .collect();
-        if decides.is_empty() {
-            return self.defeated_of(forks);
-        }
-        let together = self.deciding(&decides.keys().copied().collect());
-        if !together.is_empty() {
-            let d: BTreeSet<WriteId> = together.iter().filter_map(|r| decides.get(r)).flatten().copied().collect();
-            self.set_trust(held.difference(&together).copied().collect());
-            forks.extend(self.forks_of(&mut Counts::default(), |f| d.contains(f)));
-        }
-        for (r, d) in &decides {
-            let mut rest = held.clone();
-            rest.remove(r);
-            self.set_trust(rest);
-            forks.extend(self.forks_of(&mut Counts::default(), |f| d.contains(f)));
-        }
-        self.set_trust(held);
-        self.defeated_of(forks)
-    }
-
-    /// The fork lowerings of `forks` and, of them, those the settled walk does not apply.
-    fn defeated_of(&mut self, forks: BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-        let f = self.timeline.fork_lowerings(&forks);
-        let d = f.iter().filter(|w| !matches!(self.timeline.status(w), Some(Status::Applied | Status::MayGrant))).copied().collect();
-        (f, d)
-    }
-
-    /// (holder, target) as restored after every applied write (spec/validity.md §1.1): what
+    /// (actor, target) as restored after every applied write (spec/validity.md §1.1): what
     /// it gives and what it lets grant.
-    pub fn restored(&self, holder: &Holder, target: &Tid) -> (Option<Role>, Option<Role>) {
-        self.timeline.restored(holder, target)
+    pub fn restored(&self, actor: &Actor, target: &Tid) -> (Option<Role>, Option<Role>) {
+        self.timeline.restored(actor, target)
     }
 
-    /// The last applied write on (holder, target).
-    pub fn last(&self, holder: &Holder, target: &Tid) -> Option<(WriteId, Applied)> {
-        self.timeline.last(holder, target)
+    /// The last applied write on (actor, target).
+    pub fn last(&self, actor: &Actor, target: &Tid) -> Option<(WriteId, Applied)> {
+        self.timeline.last(actor, target)
     }
 
     /// The held deltas whose verdict `ch` may have moved (`Changed`): those through a grant it
@@ -614,18 +561,18 @@ impl<S: Store> Paths<S> {
         self.facts.reached(ch)
     }
 
-    /// The held commits resting on (holder, target) (spec/validity.md §1.7 List): those
+    /// The held commits resting on (actor, target) (spec/validity.md §1.7 List): those
     /// with a grant-class part resting on it or a delta stated along it.
-    pub fn resting(&self, holder: &Holder, target: &Tid) -> BTreeSet<CommitId> {
-        let mut out = self.timeline.resting(holder, target);
-        out.extend(self.facts.store.through(&(*holder, *target), std::ops::Bound::Unbounded, std::ops::Bound::Unbounded).into_iter().map(|w| w.0));
+    pub fn resting(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
+        let mut out = self.timeline.resting(actor, target);
+        out.extend(self.facts.store.through(&(*actor, *target), std::ops::Bound::Unbounded, std::ops::Bound::Unbounded).into_iter().map(|w| w.0));
         out
     }
 
-    /// The held commits with a part resting on or setting (holder, target), or a delta along it.
-    pub fn through(&self, holder: &Holder, target: &Tid) -> BTreeSet<CommitId> {
-        let mut out = self.timeline.through(holder, target);
-        out.extend(self.facts.store.through(&(*holder, *target), std::ops::Bound::Unbounded, std::ops::Bound::Unbounded).into_iter().map(|w| w.0));
+    /// The held commits with a part resting on or setting (actor, target), or a delta along it.
+    pub fn through(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
+        let mut out = self.timeline.through(actor, target);
+        out.extend(self.facts.store.through(&(*actor, *target), std::ops::Bound::Unbounded, std::ops::Bound::Unbounded).into_iter().map(|w| w.0));
         out
     }
 
@@ -682,13 +629,13 @@ impl<S: Store> Paths<S> {
 
     /// Per grant with one, its first points for write and for admin (spec/validity.md §2.5
     /// Re-grant): the key of its first applied write giving the role.
-    pub fn first_points(&self) -> BTreeMap<(Holder, Tid), [Option<Key>; 2]> {
+    pub fn first_points(&self) -> BTreeMap<(Actor, Tid), [Option<Key>; 2]> {
         self.timeline.first_points()
     }
 
     /// A held delta's path grants and position (the start of its `ts`): where the engine indexes
     /// it to turn `Changed` into the deltas to judge again.
-    pub fn rests(&self, id: &WriteId) -> Option<(Vec<(Holder, Tid)>, Key)> {
+    pub fn rests(&self, id: &WriteId) -> Option<(Vec<(Actor, Tid)>, Key)> {
         self.facts.rests(id)
     }
 
@@ -708,24 +655,24 @@ impl<S: Store> Paths<S> {
         self.timeline.key_of(id)
     }
 
-    /// The applied writes on (holder, target) in key order.
-    pub fn history(&self, holder: &Holder, target: &Tid) -> History {
-        self.timeline.history(holder, target)
+    /// The applied writes on (actor, target) in key order.
+    pub fn history(&self, actor: &Actor, target: &Tid) -> History {
+        self.timeline.history(actor, target)
     }
 
-    /// Whether an applied write on (holder, target) has key `ts`.
-    pub fn writes_at(&self, holder: &Holder, target: &Tid, ts: Ts) -> bool {
-        self.timeline.writes_at(holder, target, ts)
+    /// Whether an applied write on (actor, target) has key `ts`.
+    pub fn writes_at(&self, actor: &Actor, target: &Tid, ts: Ts) -> bool {
+        self.timeline.writes_at(actor, target, ts)
     }
 
-    /// The applied writes on (holder, target) with what each found there.
-    pub fn writes(&self, holder: &Holder, target: &Tid) -> Vec<Applied> {
-        self.timeline.writes(holder, target)
+    /// The applied writes on (actor, target) with what each found there.
+    pub fn writes(&self, actor: &Actor, target: &Tid) -> Vec<Applied> {
+        self.timeline.writes(actor, target)
     }
 
     /// Every grant with an applied write, and every record grant, with its history (empty for a
     /// record grant nothing wrote).
-    pub fn histories(&self) -> BTreeMap<(Holder, Tid), History> {
+    pub fn histories(&self) -> BTreeMap<(Actor, Tid), History> {
         self.timeline.histories()
     }
 
@@ -734,22 +681,22 @@ impl<S: Store> Paths<S> {
         self.timeline.closings()
     }
 
-    /// The value of (holder, target) just before `key`: the last applied write before it, else
+    /// The value of (actor, target) just before `key`: the last applied write before it, else
     /// the record grant's admin, else none.
-    pub fn value_before(&self, holder: &Holder, target: &Tid, key: &Key) -> Option<Grant> {
-        self.timeline.value_before(holder, target, key)
+    pub fn value_before(&self, actor: &Actor, target: &Tid, key: &Key) -> Option<Grant> {
+        self.timeline.value_before(actor, target, key)
     }
 
-    /// Whether `holder` is closed (spec/permissions.md §1.5 Close) for a part at `ts` just before
+    /// Whether `actor` is closed (spec/permissions.md §1.5 Close) for a part at `ts` just before
     /// `key` (by a closing part or its record's `expires`), or (`None`) by a closing part the
     /// settled walk applies: then every grant it holds gives nothing.
-    pub fn closed(&self, holder: &Tid, at: Option<(&Key, Ts)>) -> bool {
-        self.timeline.closed_thing(holder, at)
+    pub fn closed(&self, actor: &Tid, at: Option<(&Key, Ts)>) -> bool {
+        self.timeline.closed_thing(actor, at)
     }
 
     /// `closed` by closing parts alone, its record's `expires` aside.
-    pub fn closed_by_part(&self, holder: &Tid, at: Option<(&Key, Ts)>) -> bool {
-        self.timeline.closed_by_part(holder, at)
+    pub fn closed_by_part(&self, actor: &Tid, at: Option<(&Key, Ts)>) -> bool {
+        self.timeline.closed_by_part(actor, at)
     }
 
     /// The things a closing part stamped at `ts` or later closes in the settled walk, each with
@@ -760,7 +707,7 @@ impl<S: Store> Paths<S> {
 
     /// The final role of each grant the settled walk set (and each record grant), every `until`
     /// counted removed, and what it lets grant.
-    pub fn finals(&self) -> BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)> {
+    pub fn finals(&self) -> BTreeMap<(Actor, Tid), (Option<Role>, Option<Role>)> {
         self.timeline.finals()
     }
 
