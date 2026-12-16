@@ -72,16 +72,6 @@ pub const MAX_DRIFT_MS: u64 = HOUR_MS;
 /// Role-class deltas are kept at least this long after replaced (spec/wire.md §2,
 /// spec/history.md §2). fixed.
 pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
-/// Deposits an admin leaves waiting under a unit per peer (spec/wire.md §2, spec/sync-deposits.md §2
-/// Clearing deposits): half the recommended minimum budget, so the rest stays free. Resource bound
-/// against a fill by a reader; past it those with no expiry go first, then earliest to expire. 0: a
-/// reader's deposit not judged yet may go; infinity: a filler holds the budget for good.
-pub const DEPOSITS_WAITING: usize = 32;
-/// See `DEPOSITS_WAITING`, in bytes: that many recommended budget entries of 32 KiB.
-pub const DEPOSITS_WAITING_BYTES: usize = DEPOSITS_WAITING * 32 * 1024;
-/// Most hops in a section's derivation list (spec/wire.md §2, §4 Section; spec/keys.md §3
-/// Derived epochs). fixed.
-pub const MAX_CHAIN_DEPTH: usize = 64;
 /// Most things listed in one stated path (spec/wire.md §2, §4 `Path`; spec/permissions.md §1.4 Paths).
 /// Resource bound against hostile input: each listed thing costs a reader a point query per hop
 /// and, while unjudgeable, a wait on its record. 0: no write through a holder; unbounded: a junk

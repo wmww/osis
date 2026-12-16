@@ -1,25 +1,28 @@
-//! What a node holds of things' keys, read from the valid parts of the role commits it holds
+//! What a node holds of things' keys, read from the role commits it holds whose keys
+//! count (`basis`)
 //! (spec/keys.md §4, §6, §9). All of it is in the clear, so blind stores judge it alike.
 
 use osis_base::{Actor, CommitId, KeyId, Tid};
 use osis_schema::core_types::{KemKey, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A held valid key record (spec/keys.md §1).
+/// A held key record that counts (spec/keys.md §1, §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub n: u64,
     pub floor: u64,
-    pub supersedes: BTreeSet<KeyId>,
     /// The key's public half, which other things' keys are boxed with.
     pub kem: KemKey,
-    /// The role commit that wrote it: its basis says what its writer knew.
+    /// The role commit that wrote it.
     pub commit: CommitId,
 }
 
 /// One thing's keys at a node.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThingKeys {
+    /// Every key a held commit's header supersedes: kept for good, so a key is known to be old by it
+    /// however few records are left.
+    pub superseded: BTreeSet<KeyId>,
     pub records: BTreeMap<KeyId, Record>,
     /// Per key, each box: its actor and, for a thing actor, the keys of it that it is sealed to.
     pub boxes: BTreeMap<KeyId, BTreeSet<(Actor, BTreeSet<KeyId>)>>,
@@ -31,10 +34,12 @@ pub struct ThingKeys {
 pub type World = BTreeMap<Tid, ThingKeys>;
 
 impl ThingKeys {
-    /// Takes in a valid part of role commit `commit`. Parts only add, so any order gives the same.
-    pub fn add(&mut self, commit: CommitId, keys: &Keys, secrets: Option<&Secrets>) {
+    /// Takes in role commit `commit`, whose keys count: what its header supersedes, and its parts where
+    /// they are held. Commits only add, so any order gives the same.
+    pub fn add(&mut self, commit: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>) {
+        self.superseded.extend(supersedes);
         for (id, r) in &keys.records {
-            self.records.insert(*id, Record { n: r.n, floor: r.floor, supersedes: r.supersedes.clone(), kem: r.kem.clone(), commit });
+            self.records.insert(*id, Record { n: r.n, floor: r.floor, kem: r.kem.clone(), commit });
         }
         for (b, to) in &keys.sealed_to {
             self.boxes.entry(b.key).or_default().insert((b.actor, to.clone()));
@@ -49,10 +54,9 @@ impl ThingKeys {
         }
     }
 
-    /// The keys no held record supersedes.
+    /// The keys nothing supersedes.
     pub fn current(&self) -> BTreeSet<KeyId> {
-        let old: BTreeSet<&KeyId> = self.records.values().flat_map(|r| &r.supersedes).collect();
-        self.records.keys().filter(|k| !old.contains(k)).copied().collect()
+        self.records.keys().filter(|k| !self.superseded.contains(k)).copied().collect()
     }
 
     /// The key written under: the current one of the greatest `n`, ties to the lowest ID.
@@ -60,9 +64,9 @@ impl ThingKeys {
         self.current().into_iter().filter_map(|k| Some((self.records.get(&k)?.n, std::cmp::Reverse(k)))).max().map(|(_, k)| k.0)
     }
 
-    /// Every key known of, its record held or only named by one that supersedes it.
+    /// Every key known of, its record still held or not, the derived ones before the first record too.
     pub fn known(&self) -> BTreeSet<KeyId> {
-        self.records.iter().flat_map(|(k, r)| r.supersedes.iter().chain([k])).copied().collect()
+        self.records.keys().chain(&self.superseded).chain(self.carries.values().flatten()).copied().collect()
     }
 
     pub fn carries(&self, k: &KeyId, earlier: &KeyId) -> bool {

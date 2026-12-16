@@ -12,18 +12,9 @@ use std::collections::BTreeSet;
 pub struct Roster<'a> {
     pub thing: &'a Tid,
     pub readers: &'a Readers,
-    /// The applied writes that took an actor below read that does not read now.
-    pub ended: &'a [(Actor, CommitId)],
-    /// Whether the basis of the first commit reaches the second (spec/commits.md §2).
-    pub reaches: &'a dyn Fn(&CommitId, &CommitId) -> bool,
-}
-
-/// The judging node, where it writes the thing.
-#[derive(Clone, Copy)]
-pub struct Me<'a> {
-    /// The thing's actors it reads the thing through.
-    pub through: &'a BTreeSet<Actor>,
-    pub opens: &'a dyn Fn(&KeyId) -> bool,
+    /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
+    /// it boxed.
+    pub author_reads: &'a dyn Fn(&CommitId) -> bool,
 }
 
 /// How an actor is boxed at a key (spec/keys.md §6 Seal).
@@ -40,7 +31,7 @@ pub enum Sealing {
 }
 
 /// A box to write: key `key` of the thing, to `actor`, sealed to `to`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Seal {
     pub key: KeyId,
     pub actor: Actor,
@@ -55,8 +46,8 @@ pub enum Why {
     /// A box there is not asked for: its actor does not read the thing, or a key it is sealed to is
     /// not current.
     NotAsked(Actor),
-    /// An actor that no longer reads was ended by a write the key's writer did not hold.
-    Unknowing(Actor, CommitId),
+    /// The key's author does not read the thing.
+    Author,
     /// The key's floor forbids a reading actor's box.
     Floor(Actor),
     /// The judging writer does not open the key.
@@ -96,9 +87,10 @@ fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) ->
     roster.readers.contains_key(actor) && (to.is_empty() || m.is_some_and(|m| to.is_subset(&m.current())))
 }
 
-/// Why a rotation of a boxed thing is due at a node (spec/keys.md §4 Due), `me` where it writes it.
+/// Why a rotation of a boxed thing is due at a node (spec/keys.md §4 Due), `opens` the keys it opens
+/// where it writes the thing.
 /// It reads the current keys alone: what was written under the others is out already.
-pub fn due(world: &World, roster: &Roster, me: Option<Me>) -> Option<Why> {
+pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool>) -> Option<Why> {
     let none = ThingKeys::default();
     let keys = world.get(roster.thing).unwrap_or(&none);
     let current = keys.current();
@@ -111,20 +103,16 @@ pub fn due(world: &World, roster: &Roster, me: Option<Me>) -> Option<Why> {
                 return Some(Why::NotAsked(*actor));
             }
         }
-        // what left no box to see: a key its own writer still holds, or one a box was never shown of
-        if let Some((a, c)) = roster.ended.iter().find(|(_, c)| !(roster.reaches)(&r.commit, c)) {
-            return Some(Why::Unknowing(*a, *c));
+        if !(roster.author_reads)(&r.commit) {
+            return Some(Why::Author);
         }
         if let Some((a, _)) = roster.readers.iter().find(|(_, floor)| r.floor < **floor) {
             return Some(Why::Floor(*a));
         }
-        if let Some(me) = me.filter(|me| !(me.opens)(k)) {
-            // Invariant: a writer whose actor is left out waits for it to be boxed. Rotating instead, two
-            // writers that reach a thing only through a thing it reads replace each other's keys for ever.
-            let left_out = |a: &Actor| seal_at(world, roster.thing, k, a, 0) == Some(Sealing::LeftOut);
-            if !me.through.iter().any(left_out) {
-                return Some(Why::Locked);
-            }
+        // Invariant: any one key, not the last: things above seal to every current key of an actor, so one
+        // its members do not open keeps them out of all of it.
+        if opens.is_some_and(|opens| !opens(k)) {
+            return Some(Why::Locked);
         }
     }
     None
@@ -154,6 +142,7 @@ pub fn missing(world: &World, roster: &Roster, opens: impl Fn(&KeyId) -> bool) -
 pub struct Plan {
     pub n: u64,
     pub floor: u64,
+    /// The current keys, which the commit's header names.
     pub supersedes: BTreeSet<KeyId>,
     pub boxes: Vec<(Actor, BTreeSet<KeyId>)>,
 }
@@ -171,5 +160,5 @@ pub fn plan(world: &World, x: &Tid, readers: &Readers, anew: bool) -> Plan {
     };
     let boxes: Vec<_> = readers.keys().filter_map(sealed).collect();
     let floor = if anew { n } else { boxes.iter().filter_map(|(a, _)| readers.get(a)).copied().max().unwrap_or(0) };
-    Plan { n, floor: floor.min(n), supersedes: keys.known(), boxes }
+    Plan { n, floor: floor.min(n), supersedes: keys.current(), boxes }
 }

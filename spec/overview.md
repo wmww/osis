@@ -75,7 +75,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 ### Commits and history
 - **Accessible history**, or **in history**: the valid deltas every setting since they were made keeps, the current value's among them; **out of history** once not, for good (spec/history.md §3).
 - **Author** of a commit: the thing it is signed as (spec/commits.md §1).
-- **Basis** of a role commit: the role commits of its thing its writer held (spec/commits.md §2).
+- **Basis** of a role commit: the role commits of its thing its writer held; the **ends** it **rests on**, those that take someone down, and whether each **stands** in a reading (spec/commits.md §2).
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1 Bodies and deaths).
 - **Carrier**: what keeps a pending commit stored, such as an entry (spec/commits.md §4 Pending storage).
 - **Covered**: a body a valid snapshot speaks for (spec/history.md §5 Covered).
@@ -123,6 +123,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 ### Keys
 - **Actor key**: the KEM key derived from a thing's read key, to which other things' keys are boxed for it (spec/keys.md §1).
 - **Box**: a read key sealed to one actor; **joint** where it takes several keys of the actor to open (spec/keys.md §3).
+- **Counts**: a key made by a commit the reading takes whole (spec/keys.md §1).
 - **Current**, **newest** key: the keys nothing supersedes, and the one written under (spec/keys.md §4).
 - **Derived** key: one that follows the mint admin's; **base**, the key it derives from; **freezing**, recording it (spec/keys.md §2).
 - **Due**: when a thing's key must be replaced (spec/keys.md §4).

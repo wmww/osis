@@ -25,7 +25,7 @@ Everything here is a function of what a node holds now, computed again as that c
 - **Evidence**: the evidence (spec/validity.md §3) of each role commit on T, of each stamp and delete path (spec/sync-store.md §4), and of each body under S for each thing of S's scope it has a part on.
 - **Carried**: for each thing actor M on T's roster, and each on the roster of an M so carried, at any role:
   - M's creation record;
-  - M's unspent key records with the keys their boxes are sealed to (spec/keys.md §9);
+  - M's unspent key records with the keys their boxes are sealed to (spec/keys.md §9), and, for each key of M a box at an unspent key is sealed to that is no longer current, a header superseding it;
   - each applied write on M that takes an actor below read that held only sync, or below write or admin that held it;
   - the evidence of each.
   A reader's removal from M is carried by nothing but the new key it makes. So a node holding T knows at once every end inside an actor that a signature or a path could still claim against, and by the keys alone every other.

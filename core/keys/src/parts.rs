@@ -73,6 +73,9 @@ pub fn derived_id(thing: &Tid, base: &KeyId, check: &[u8; 32]) -> KeyId {
 /// without it (spec/sync-judgement.md §2).
 pub fn well_formed(thing: &Tid, keys: &Keys, secrets: Option<&Secrets>) -> Result<(), Error> {
     let bad = |what| Err(Error::Malformed(what));
+    if keys.records.values().filter(|r| r.base.is_none()).count() > 1 {
+        return bad("two new keys");
+    }
     for (id, r) in &keys.records {
         if r.suite != u64::from(osis_crypto::SUITE_1) {
             return Err(Error::Suite(r.suite));
@@ -83,7 +86,7 @@ pub fn well_formed(thing: &Tid, keys: &Keys, secrets: Option<&Secrets>) -> Resul
         if r.n == 0 || r.floor > r.n {
             return bad("a record's n and floor");
         }
-        if r.base.is_some() && (r.n != 1 || r.floor != 0 || !r.supersedes.is_empty()) {
+        if r.base.is_some() && (r.n != 1 || r.floor != 0) {
             return bad("a derived key's record");
         }
     }

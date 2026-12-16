@@ -158,7 +158,7 @@ codec_struct! {
     /// One read key as everyone holding the roster sees it (spec/keys.md §1); `base`: the mint
     /// admin's key it derives from (spec/keys.md §2).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 supersedes: BTreeSet<KeyId>, 5 floor: u64, 6 base: Option<KeyId> }
+    pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 floor: u64, 5 base: Option<KeyId> }
 }
 codec_struct! {
     /// A key and the actor it is boxed to.

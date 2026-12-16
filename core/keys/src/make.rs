@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// What a commit adds to a thing's keys.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Made {
+    /// The keys its header says it supersedes.
+    pub supersedes: Vec<KeyId>,
     pub keys: Keys,
     pub secrets: Secrets,
 }
@@ -24,21 +26,29 @@ pub struct Rotation<'a> {
     pub readers: &'a Readers,
     /// For a grant without history (spec/keys.md §8).
     pub anew: bool,
-    /// Keys with no valid record that a held section is sealed under (spec/keys.md §7).
+}
+
+/// What a history entry may hold besides what floors allow (spec/keys.md §7).
+#[derive(Clone, Copy)]
+pub struct Earlier<'a> {
+    /// Keys that do not count here and that a held section is sealed under.
     pub written: &'a BTreeSet<KeyId>,
+    /// Whether a key may be carried in this reading (`may_carry`, over what each rests on).
+    pub allowed: &'a dyn Fn(&KeyId) -> bool,
 }
 
 /// A writer of `thing`'s keys, by what its node holds.
-pub struct Maker<'a> {
+pub struct KeyWriter<'a> {
     pub thing: Tid,
     pub world: &'a World,
     pub ring: &'a mut Ring,
     /// Public keys of the key actors on the roster.
     pub key_actors: &'a BTreeMap<KeyActorId, ActorKeys>,
+    pub earlier: Earlier<'a>,
     pub rng: &'a mut dyn CryptoRngCore,
 }
 
-impl Maker<'_> {
+impl KeyWriter<'_> {
     fn held(&self) -> ThingKeys {
         self.world.get(&self.thing).cloned().unwrap_or_default()
     }
@@ -47,12 +57,12 @@ impl Maker<'_> {
     pub fn rotate(&mut self, r: Rotation) -> Result<(KeyId, Made), Error> {
         let Plan { n, floor, supersedes, boxes } = plan(self.world, &self.thing, r.readers, r.anew);
         let key = ReadKey::new(Secret32::random(self.rng));
-        let mut out = Made::default();
-        let id = self.record(&mut out, &key, KeyRecord { n, floor, supersedes: supersedes.clone(), ..blank(&key, &self.thing) });
+        let mut out = Made { supersedes: supersedes.into_iter().collect(), ..Made::default() };
+        let id = self.record(&mut out, &key, KeyRecord { n, floor, ..blank(&key, &self.thing) });
         for (actor, to) in boxes {
             self.boxed(&mut out, &key, Seal { key: id, actor, to })?;
         }
-        let earlier: BTreeSet<KeyId> = supersedes.union(r.written).copied().collect();
+        let earlier: BTreeSet<KeyId> = self.held().known().union(self.earlier.written).copied().collect();
         self.history(&mut out, &id, floor, &earlier)?;
         Ok((id, out))
     }
@@ -82,10 +92,10 @@ impl Maker<'_> {
 
     /// The history entry owed, if any: the keys held that are no tip and no tip carries, at the newest
     /// current key held that may carry one (spec/keys.md §7).
-    pub fn add_history(&mut self, written: &BTreeSet<KeyId>) -> Result<Option<Made>, Error> {
+    pub fn add_history(&mut self) -> Result<Option<Made>, Error> {
         let keys = self.held();
         let tips = keys.tips();
-        let lost: BTreeSet<KeyId> = keys.known().union(written).filter(|k| self.ring.holds(k) && !tips.contains(k) && !tips.iter().any(|t| keys.carries(t, k))).copied().collect();
+        let lost: BTreeSet<KeyId> = keys.known().union(self.earlier.written).filter(|k| self.ring.holds(k) && (self.earlier.allowed)(k) && !tips.contains(k) && !tips.iter().any(|t| keys.carries(t, k))).copied().collect();
         let mut at: Vec<(u64, KeyId)> = keys.current().into_iter().filter(|k| self.ring.holds(k)).filter_map(|k| Some((keys.records.get(&k)?.n, k))).collect();
         at.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, k) in at {
@@ -133,13 +143,14 @@ impl Maker<'_> {
     /// An entry at key `at`, of floor `floor`: of the keys `earlier`, the secret of each held whose floor
     /// lets it be carried, and the roles secret of each other held.
     ///
-    /// Invariant: a key is carried at none of a higher floor. Whoever opens the key at which it stands
-    /// opens the entry, an actor granted without history among them.
+    /// Invariant: a key is carried at none of a higher floor, and at none whose reading does not apply
+    /// the ends it rests on. Whoever opens the key at which it stands opens the entry, an actor granted
+    /// without history and one the other side of a fork removed among them.
     fn history(&mut self, out: &mut Made, at: &KeyId, floor: u64, earlier: &BTreeSet<KeyId>) -> Result<(), Error> {
         let held = self.held();
         let key = self.ring.key(at).cloned().ok_or(Error::Unable("history at a key not held"))?;
         let (mut whole, mut roles) = (BTreeMap::new(), BTreeMap::new());
-        for f in earlier.iter().filter(|f| *f != at) {
+        for f in earlier.iter().filter(|f| *f != at && (self.earlier.allowed)(f)) {
             let lets = held.floor(f).unwrap_or(0) >= floor;
             if let Some(x) = self.ring.carried_key(f).filter(|_| lets) {
                 whole.insert(*f, x);
@@ -179,5 +190,5 @@ fn kem_of(k: &KemKey) -> Result<KemPublicKey, Error> {
 /// The record of `key` as the first of `thing`.
 fn blank(key: &ReadKey, thing: &Tid) -> KeyRecord {
     let kem = KemKey::X25519MlKem768(key.actor_key().as_bytes().to_vec());
-    KeyRecord { suite: u64::from(SUITE_1), n: 1, check: key.check(thing), kem, supersedes: BTreeSet::new(), floor: 0, base: None }
+    KeyRecord { suite: u64::from(SUITE_1), n: 1, check: key.check(thing), kem, floor: 0, base: None }
 }

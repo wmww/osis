@@ -137,12 +137,10 @@ type key_record = struct {
     /// The public half of the KEM key derived from it: other things' keys are boxed to this thing
     /// with it.
     kem 3: kem_key,
-    /// The IDs of every earlier key its writer knew.
-    supersedes 4: set<blob>,
     /// It is given to nobody whose grant has a greater `floor` (spec/keys.md §8).
-    floor 5: int,
+    floor 4: int,
     /// The mint admin's key it derives from, where it does (spec/keys.md §2).
-    base 6: option<blob>,
+    base 5: option<blob>,
 };
 
 /// One key of the thing, by ID, and the actor it is boxed to, as `roles.0` names it.
@@ -256,7 +254,7 @@ type retention_entry = struct {
 type retention_setting = struct {
     /// By AK.
     rules 0: map<string, retention_entry>,
-    /// Whether someone whose access is removed may keep a copy, by default (spec/keys.md §16 Retain).
+    /// Whether someone whose access is removed may keep a copy, by default (spec/keys.md §13 Retain).
     retain 1: bool,
     /// For every AK not in `rules`.
     default 2: option<retention_entry>,

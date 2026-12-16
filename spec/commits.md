@@ -17,7 +17,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - kind, content or role (§2), and whether it is a snapshot;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), optional `expires` (spec/history.md §9), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7);
-  - for a role commit, its basis (§2);
+  - for a role commit, its basis (§2) and the keys it supersedes (spec/keys.md §1);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, its list (spec/validity.md §1.7 List);
@@ -37,7 +37,9 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
   - No delta of a role commit has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
   - A role commit writes **one thing**. Role changes on several things are several commits, made together in one transaction at the writer and arriving one by one; each stands without the others. A node holding only some of them reads the roles those give.
   - It carries any number of grant writes, each judged alone (spec/validity.md §1), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
-  - **Basis**: it names the newest role commits of its thing that its writer held and found valid: those that no other such commit's basis reaches. A node hands a role commit on only with what its basis names (spec/sync-judgement.md §2), and one received as its thing's own role commit is pending until that is held; a certificate waits for none of it. So whoever holds a rotation holds every removal its rotator held.
+  - **Basis**: it names role commits of its thing that its writer held: those valid in the writer's reading, and resting on ends that all stand there, that no other such commit's basis reaches.
+    - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit with a lowering, a self-removal, a finalize or a closing part. It **stands** in a reading that applies each of these, or in which one applies nothing only because the grant it ends gives no more than it leaves already: two ends of one grant both stand.
+    - A node hands a role commit on only with what its basis names (spec/sync-judgement.md §2), and one received as its thing's own role commit is pending until that is held; a certificate waits for none of it. So whoever holds a key record holds every removal its writer rested it on.
   - A grant of read or above carries the grantee's boxes; a write taking an actor below read carries a rotation where its author may make one (spec/keys.md §5). Other rotations and re-seals change no grant.
 - **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0`, none expiring, is a role commit. A snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
 - **Snapshot**: a content commit marked so, whose deltas each stand for an aspect's state (spec/crdt.md §8), with no writes of its own and empty counter ranges (spec/sync-compaction.md §1).
