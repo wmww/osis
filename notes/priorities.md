@@ -8,7 +8,7 @@ It lands when all of this holds:
 1. **Ordinary use works by hand**: two running apps create, share, remove and join again by a link; the dogfood script passes whole on the final code.
 2. **Every promise** in notes/promises.md is tested and passes, or is disabled on a named issue.
 3. **The security review says yes** to "would you let this sync your own data?": all of osis-sync read as an attacker would (done; what it left open is in the issues tagged `security`), and the guards run where the worlds run: the ear, the AEAD ledger, loops that end, reopening (issues/structural-guards.md).
-4. **Who sees whom is as Tess designed it** (issues/simple-keys-design.md §5): someone with a role on a thing through an actor shows to the thing's readers and stores only once it acts there, and at its removal by a bare ID unless it had acted before. The log unit shows every writer and admin today.
+4. **Who sees whom is as Tess designed it**: someone with a role on a thing through an actor shows to the thing's readers and stores only once it acts there, and at its removal by a bare ID unless it had acted before. The log unit shows every writer and admin today.
 5. **The rules are read once more to be cut**: what later fixes made needless in spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2.
 6. **The engine's tests catch at least what main's do** for the same planted faults (they did when last measured), and the gate passes.
 
