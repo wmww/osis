@@ -9,7 +9,7 @@
 - **One log per actor**: what judges a path through an actor, and the actor's keys, is held once per node, in the actor's log (§2 Logs), whatever number of things it holds roles on. A change to an actor writes its log, never a row under each thing above it.
 - **What an actor's writers bring**: a writer of an actor M adds to M's log, which every node holding a thing that reaches M follows. Its volume is bounded only as a writer's is (issues/resource-limits.md).
 - **What a follower learns** of an actor it does not hold: every party that left it or was removed from it, with its former grant; every party that ever held sync and no more, write or above or the may-grant flag; how many other role commits there were, when and signed by whom; the thing actors boxed at its keys. Never a key actor that reads it now (§2 Logs).
-- **A log is served for a shared thing**: a node is served an actor's log only by a peer it shares a thing with that reaches the actor. A path stated through things no grant joins brings nobody their logs.
+- **A log is served for a shared thing it is used on**: a node is served an actor's log only by a peer it shares a thing with on which the actor is used (§2 Logs). Granting an actor a role, or stating a path through things no grant joins, brings nobody a log.
 
 ## 1. What goes under a unit
 - **Scope**: a unit S's **thing** is the thing whose address names it; its **scope** is as spec/sync-set.md §2 Units says. S's thing may read a thing iff its keys open it (spec/sync-set.md §2 T's keys open). A commit's blob belongs under S iff S's thing may read a part of it on a thing of the scope (for a thing unit: iff it has a part on the thing).
@@ -42,14 +42,14 @@ An actor's role commits reach the nodes that judge by them and do not hold it as
   - M's creation record;
   - each role commit of M that gives, or that one that gives reaches by what it names (spec/validity.md §4), as a copy: its header always;
   - its `keys.0` part, where a key it writes at is unspent (spec/keys.md §9);
-  - its `roles.0` and `actor.0` parts, unless all its grant writes do is give actors read without the may-grant flag, or change such grants without lowering them. Nothing judges by a plain reader's grant until it ends, and the write that ends it shows it, as its evidence;
+  - its `roles.0` and `actor.0` parts, unless all its grant writes do is give actors read without the may-grant flag, or change such grants without lowering them. Nothing judges by a plain reader's grant until a shown commit has it as evidence (spec/validity.md §3: the write that ends or raises it), and then it is shown too;
   - never `secrets.0`.
 - **What a follower learns** of M: its record; of every role change its time, the thing and key that signed it, its path, its basis and list, and which role aspects it wrote; every party that ever held sync and no more, write or above or the may-grant flag, and every party whose role ended, each with its grants; the thing actors boxed at M's unspent keys. A commit shown shows every grant write in it. It learns no current reader that is a key actor, no floor or role of a current plain reader, and nothing of M's content.
 - **Judged** as M's own role commits are: a copy pends until what it names is held (spec/commits.md §2 Basis), and a follower reads M's timeline, which of its keys count and which are current (spec/keys.md §1, §4) from its log as a holder does from M's units. A header alone stands for its commit wherever one is named; its parts read as absent.
 - **Log unit**: M's log is synced under M's address as its log unit (spec/wire.md §8). Its entries are certificates, taken on their own signature (spec/sync-store.md §3) and kept only while the log holds them, as the node judges it.
   - A node holding M logs it from M's role commits as it comes to hold them; a follower logs what it holds.
-  - Either names it to a peer only while it shares with that peer a unit of a thing that reaches M (spec/sync-opens.md §4). So nobody is served a log on its word, or for having granted M a role on a thing no node holding M took up.
-- So a change inside M reaches a thing T above it once a node that holds M, or follows it for another thing, shares T with a holder of T. Where no node holds both, T's holders do not learn of it.
+  - Either names it to a peer only **for** a thing T that reaches M, a unit of which it shares with that peer (spec/sync-opens.md §4), and only where M is used on T: the node reads T by no way but through M, or it holds a role commit or stamp of T, or a valid part on T, whose path runs through M. A grant is unilateral, so M's grant on T shows nothing by itself: whoever administers a thing that one of M's holders also holds would else grant M a role there and be served M's log, and those of all M reaches.
+- So a change inside M reaches a thing T above it once a node that holds M and uses it on T, or a follower served for T, shares T with a holder of T. Where no such node is, T's holders do not learn of it.
 
 ## 3. Required set and judgement
 S's **required set** is its scope's blobs (§1) plus what is logged there beside them, one rule for every blob whoever logged it, judged by each node from what it holds now (a function of the held commits and S's scope, never of what was once required):
