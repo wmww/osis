@@ -77,7 +77,8 @@ struct Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Item {
     Part(CommitId, usize),
-    Key(KeyId),
+    /// As the key of this thing: an ID is its writer's word.
+    Key(Tid, KeyId),
 }
 
 /// What an item is, as the log has it.
@@ -121,6 +122,8 @@ pub struct Ears {
     taken_to: Vec<(usize, usize)>,
     /// The parts read of each commit made.
     parts: BTreeSet<(CommitId, usize)>,
+    /// Two parties of one hand.
+    hand: Option<(usize, usize)>,
     pub log: Log,
 }
 
@@ -153,6 +156,14 @@ impl Ears {
     /// Whether party `p` is the node whose node thing is `t`.
     pub fn is(&self, p: usize, t: &Tid) -> bool {
         self.parties[p].node == Some(*t)
+    }
+
+    /// Parties `a` and `b` are of one hand: what one has the other has.
+    pub fn one_hand(&mut self, a: usize, b: usize) {
+        self.hand = Some((a, b));
+        let all: BTreeSet<Actor> = self.parties[a].actors.union(&self.parties[b].actors).copied().collect();
+        [a, b].iter().for_each(|p| self.parties[*p].actors = all.clone());
+        self.log.parties = self.parties.iter().map(|p| p.actors.clone()).collect();
     }
 
     /// Party `p` has the seed of `a`, and has it for good.
@@ -229,7 +240,10 @@ impl Ears {
         let new: Vec<usize> = b.parts.iter().map(|p| p.ai).filter(|ai| self.parts.insert((id, *ai))).collect();
         for ai in new.iter().filter(|ai| h.aspects[**ai].ak.as_str() == "created.0") {
             if let Some(r) = read(b, *ai).and_then(|v| ct::CREATED.decode(&v).ok()) {
-                self.log.minted(h.aspects[*ai].tid, &r);
+                // one filed under another thing is its writer's word
+                if r.tid() == h.aspects[*ai].tid {
+                    self.log.minted(r.tid(), &r);
+                }
             }
         }
         if h.kind != Kind::Role {
@@ -257,7 +271,7 @@ impl Ears {
             // a derived key was there before its record
             if r.base.is_none() {
                 act.rotates = true;
-                self.origins.insert(Item::Key(*k), Origin { on, ts: h.ts, by: h.author, after });
+                self.origins.insert(Item::Key(on, *k), Origin { on, ts: h.ts, by: h.author, after });
             }
         }
         let Some(secrets) = part("secrets.0").and_then(|v| ct::SECRETS.decode(&v).ok()) else { return };
@@ -308,7 +322,7 @@ impl Ears {
                     let d = self.secret(*d.secret().expose(), What::Derived(d.clone()));
                     self.steps.push(Step { needs: vec![i], gives: vec![d], items: vec![] });
                 }
-                let items: Vec<Item> = self.records[matched..].iter().filter(|(t, _, check)| k.check(t) == *check).map(|x| Item::Key(x.1)).filter(|x| self.origins.contains_key(x)).collect();
+                let items: Vec<Item> = self.records[matched..].iter().filter(|(t, _, check)| k.check(t) == *check).map(|x| Item::Key(x.0, x.1)).filter(|x| self.origins.contains_key(x)).collect();
                 if !items.is_empty() {
                     self.steps.push(Step { needs: vec![i], gives: vec![], items });
                 }
@@ -366,6 +380,10 @@ impl Ears {
     /// Finds what each party opens by now, and says what of it, or of what it holds, the log gives it no right to.
     pub fn listen(&mut self) -> Vec<String> {
         self.try_all();
+        if let Some((a, b)) = self.hand {
+            let all: BTreeSet<usize> = self.parties[a].has.union(&self.parties[b].has).copied().collect();
+            [a, b].iter().for_each(|p| self.parties[*p].has = all.clone());
+        }
         for p in &mut self.parties {
             p.left.extend(p.met..self.steps.len());
             p.met = self.steps.len();
@@ -407,7 +425,10 @@ impl Ears {
     pub fn served(&self, from: usize, to: usize, t: &Tid, need: Role, now: Ts) -> Option<String> {
         let (who, by) = (&self.parties[to].actors, self.parties[from].node?);
         let at = Origin { on: *t, ts: now, by, after: self.log.quiets.len() };
-        let sides = [None].into_iter().chain(self.log.crossed().into_iter().flat_map(|(a, b)| [Some(self.log.acts[&a].by), Some(self.log.acts[&b].by)]));
+        let crossed: BTreeSet<Tid> = self.log.crossed().into_iter().flat_map(|(a, b)| [self.log.acts[&a].by, self.log.acts[&b].by]).collect();
+        // one who made a fork reads by its own side alone, or the one it took since
+        let own = self.log.sides.get(&by).copied().or(crossed.contains(&by).then_some(by));
+        let sides = [None].into_iter().chain(crossed.iter().copied().map(Some)).filter(|s| own.is_none() || *s == own);
         for side in sides.collect::<BTreeSet<_>>() {
             let role = self.log.replay(side, now, |_, _| ()).role(who, t, now);
             if role.is_some_and(|x| x.role >= need) || self.log.unheard(side, who, &at, need) {
@@ -415,6 +436,65 @@ impl Ears {
             }
         }
         Some(format!("party {from} serves party {to} by {need:?} on {t:?}, which it has in no reading"))
+    }
+
+    /// `b`, made by one who signs what it likes, came to be at `now`, whatever time it says.
+    ///
+    /// So what a party that is out signs as of before gives nothing here: nobody had it before it was out.
+    pub fn forged(&mut self, b: &CommitBlob, now: Ts) {
+        self.made(b);
+        if let Some(a) = self.log.acts.get_mut(&b.id()) {
+            a.ts = a.ts.max(now);
+        }
+    }
+
+    /// Party `from` names `u` to party `to`, or gives it an entry of it that all may read, at `now`: what is wrong
+    /// with that. A log is for who has a role on a thing that shows the actor used, so far as `from` had heard
+    /// (spec/sync-judgement.md §2 Logs).
+    pub fn named(&self, from: usize, to: usize, u: &osis_blob::Unit, need: Role, now: Ts) -> Option<String> {
+        // the write that ends a role, or a use, goes to whom it ends it for, as it was the moment before
+        let before = Ts::make(osis_base::Time(now.wall_ms().0.saturating_sub(1)), 0xffff).unwrap_or(now);
+        let served = |t: &Tid, need| self.served(from, to, t, need, now).filter(|_| self.served(from, to, t, need, before).is_some());
+        let wrong = served(&u.tid, need)?;
+        let by = self.parties[from].node?;
+        let shows = |t: &Tid, ts| self.log.uses(t, &u.tid, &Origin { on: *t, ts, by, after: self.log.quiets.len() }, &mut BTreeSet::new());
+        let used = || self.log.admins.keys().any(|t| *t != u.tid && (shows(t, now) || shows(t, before)) && served(t, Role::Sync).is_none());
+        (u.kind != osis_blob::UnitKind::Log || !used()).then(|| format!("{wrong}: {:?}", u.kind))
+    }
+
+    /// Party `from` shows party `to` role commit `c` for `t`, as what ended a role there or gives one: what is wrong
+    /// with that. One with a role on `t` is shown it, and the actors it shows used; one whose role ended what came
+    /// up to that end and nothing since; one that never had any, nothing (spec/sync-opens.md §6).
+    pub fn shown(&self, from: usize, to: usize, t: &Tid, c: &CommitId, now: Ts) -> Option<String> {
+        let act = self.log.acts.get(c).filter(|a| !self.log.hostile.contains(&a.by))?;
+        let by = self.parties[from].node?;
+        let at = Origin { on: *t, ts: now, by, after: self.log.quiets.len() };
+        let sides: BTreeSet<Option<Tid>> = [None].into_iter().chain(self.log.readings(&by)).collect();
+        // when the last of the ways of `who` to `t`, through `by`, ended
+        let ended = |who: &BTreeSet<Actor>, by: Option<&Tid>| {
+            let ways = sides.iter().flat_map(|s| self.log.lost_ways(*s, who, &at, Role::Sync).into_iter().map(move |w| (*s, w))).filter(|w| by.is_none_or(|m| w.1.0.contains(m)));
+            ways.flat_map(|(side, (way, _, lost))| lost.into_iter().filter_map(move |(i, a)| Some(self.log.ended_by(side, &way[i], &a, now)?.1.ts)).collect::<Vec<_>>()).max()
+        };
+        if self.served(from, to, t, Role::Sync, now).is_none() {
+            // how the use of an actor ended is told too
+            let used = || self.log.acts.values().filter(|a| a.on == *t && a.path.contains(&act.on)).filter_map(|a| ended(&self.log.signs_as(a), Some(&act.on))).max();
+            return if act.on == *t || used().is_some_and(|end| act.ts <= end) { None } else { self.named(from, to, &osis_blob::Unit::log(act.on), Role::Sync, now) };
+        }
+        match ended(&self.parties[to].actors, None) {
+            None => Some(format!("party {from} tells party {to} of roles on {t:?}, where it never had one")),
+            Some(end) => (act.ts > end).then(|| format!("party {from} shows party {to}, whose role on {t:?} ended, a role commit made since on {:?}", act.on)),
+        }
+    }
+
+    /// The role party `p` has on `t` at `now`, in the reading that trusts `side`.
+    pub fn role(&self, p: usize, t: &Tid, side: Option<Tid>, now: Ts) -> Option<Role> {
+        self.log.replay(side, now, |_, _| ()).role(&self.parties[p].actors, t, now).map(|g| g.role)
+    }
+
+    /// Whether `by` could ever write `t`.
+    pub fn wrote(&self, t: &Tid, by: &Tid, now: Ts) -> bool {
+        let who = self.parties.iter().find(|p| p.node == Some(*by)).map(|p| &p.actors);
+        who.is_some_and(|who| self.log.walk(None, now, false, |_, _| ()).role(who, t, now).is_some_and(|g| g.role >= Role::Write))
     }
 
     /// Whether party `p` opens any part of `c`.
@@ -441,6 +521,8 @@ struct Act {
     hops: Vec<(Actor, Tid)>,
     /// Of a removal that keeps what its writer had received: what it names so.
     list: Option<BTreeSet<CommitId>>,
+    /// The things the path it states goes through.
+    path: Vec<Tid>,
     after: usize,
 }
 
@@ -454,7 +536,11 @@ impl Act {
         way.push(on);
         let hops = way.windows(2).map(|w| (Actor::Thing(w[0]), w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
         let list = h.frontier.as_ref().map(|f| f.iter().copied().collect());
-        Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, after }
+        let path = match &h.path {
+            osis_commit::Paths::One(p) => p.things.clone(),
+            _ => Vec::new(),
+        };
+        Act { path, ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, after }
     }
 }
 
@@ -501,11 +587,19 @@ pub struct Log {
     parties: Vec<BTreeSet<Actor>>,
     /// The nodes that write what no honest one does: what they write is theirs to give away.
     pub hostile: BTreeSet<Tid>,
+    /// Two used one single-use link: whichever won, what the link's key signed stands here.
+    pub raced: bool,
     /// Whose side a node took in every fork, by its thing.
     pub sides: BTreeMap<Tid, Tid>,
 }
 
 impl Log {
+    /// Whom `a` is signed as: the key actor it names, which has what its grants give, else the thing whose own key it is.
+    fn signs_as(&self, a: &Act) -> BTreeSet<Actor> {
+        let thing = (a.key.is_none() || self.raced).then_some(Actor::Thing(a.by));
+        a.key.map(Actor::Key).into_iter().chain(thing).collect()
+    }
+
     fn minted(&mut self, t: Tid, r: &CreationRecord) {
         if self.admins.insert(t, r.actor()).is_none() && r.actor().thing().is_some() {
             self.derived.push(t);
@@ -595,7 +689,7 @@ impl Log {
         let mut acts: Vec<(&CommitId, &Act)> = self.acts.iter().filter(|(c, a)| a.ts <= to && !fallen.contains(c)).collect();
         acts.sort_by_key(|(c, a)| (a.ts, a.by, **c));
         for (n, (_, a)) in acts.iter().enumerate() {
-            let by: BTreeSet<Actor> = [Actor::Thing(a.by)].into_iter().chain(a.key.map(Actor::Key)).collect();
+            let by = self.signs_as(a);
             let has = r.role(&by, &a.on, a.ts);
             let admin = has.is_some_and(|x| x.role == Role::Admin);
             let writes = has.is_some_and(|x| x.role >= Role::Write);
@@ -697,6 +791,38 @@ impl Log {
             let lost: Vec<_> = hops.filter(|(i, a)| !stands(&way[*i], a)).collect();
             (!lost.is_empty()).then_some((way, x.since, lost))
         }).collect()
+    }
+
+    /// Whether `t` shows `m` used, as far as `o`'s author had heard: `m` is on its record chain, a role commit of it
+    /// states a path through `m` by which its author has a role there, or it so shows a thing that shows `m` used.
+    fn uses(&self, t: &Tid, m: &Tid, o: &Origin, seen: &mut BTreeSet<Tid>) -> bool {
+        if t == m {
+            return true;
+        }
+        if !seen.insert(*t) {
+            return false;
+        }
+        let mut next: BTreeSet<Tid> = self.admins.get(t).and_then(Actor::thing).into_iter().collect();
+        // a store serves every side of a fork
+        let sides: BTreeSet<Option<Tid>> = [None].into_iter().chain(self.readings(&o.by)).collect();
+        let now: Vec<(Option<Tid>, Roster)> = sides.into_iter().map(|s| (s, self.replay(s, o.ts, |_, _| ()))).collect();
+        for a in self.acts.values().filter(|a| a.on == *t) {
+            let who = self.signs_as(a);
+            let at = Origin { on: *t, ..o.clone() };
+            for (side, now) in &now {
+                let unheard = self.lost_ways(*side, &who, &at, Role::Sync).into_iter().filter(|(way, _, lost)| lost.iter().all(|(i, x)| !self.reached_by(*side, way, *i, x, &at)));
+                let gives = now.ways(&who, t, o.ts).into_iter().map(|w| w.0).chain(unheard.map(|w| w.0));
+                // whom it is signed as is used too
+                next.extend(gives.flat_map(|way| way.into_iter().filter(|x| a.path.contains(x)).chain([a.by])));
+            }
+        }
+        next.remove(t);
+        next.iter().any(|y| self.uses(y, m, o, seen))
+    }
+
+    /// Whether `o`'s author had heard that `a`'s grant on the `i`th thing of `way` ended.
+    fn reached_by(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Actor, o: &Origin) -> bool {
+        self.ended_by(side, &way[i], a, o.ts).is_none_or(|x| self.party(&o.by).is_none_or(|w| self.heard_by(side, way, i, Some(x), o.ts, o.after).contains(&w)))
     }
 
     fn party(&self, by: &Tid) -> Option<usize> {

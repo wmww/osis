@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 impl World {
     /// Both checks, on the nodes online.
     pub(super) fn must_holds(&mut self) {
-        let on: Vec<usize> = (0..self.len()).filter(|i| self.online(*i)).collect();
+        let on: Vec<usize> = (0..self.len()).filter(|i| self.online(*i) && !self.liars.contains_key(i)).collect();
         let mut musts: BTreeMap<usize, BTreeMap<Unit, Vec<BodyId>>> = BTreeMap::new();
         let mut stuck = Vec::new();
         for &i in &on {
@@ -25,9 +25,6 @@ impl World {
             }
         }
         assert!(stuck.is_empty(), "must-hold bodies with no entry at quiet (node, S, body): {stuck:?}");
-        if !self.liars.is_empty() {
-            return;
-        }
         let mut lost = Vec::new();
         for &j in &on {
             let peers: BTreeMap<ConnId, usize> = self.links_of(j).into_iter().collect();

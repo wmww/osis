@@ -61,6 +61,14 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 - A world that acts as a party outside its node (a seed seen, a key slipped) says so: `acts_as`, `holds`.
 - After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.
 
+## A hostile node
+osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts (a stranger, the admin of a trap, one removed, a store, a link's joiner, a side of a fork), with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. One story for all, judged at each quiet by the ears and at the end by `World::stands` and what it cost.
+- A new way to cheat is a `Lie` or a `Sign`, never a script: it is then tried in every part and with every other.
+- One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop.
+- What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).
+- One case by hand: the line a failure prints.
+- **Controls**: put back, it finds a role joined from two sides of a fork; a key proof counting in another side's reading; a log served on a grant's word; an end told to who claims an actor; a link left open by a second key; a Show reaching past the end it tells of, or naming an actor not used; a wrong answer to a challenge taken. It does not find, as none shows in what a node opens, holds or is served here: a reader passing by signature, a wanted thing's roster shown to any, a basis of another thing, a key looked up by its ID alone (the last two the engine's `keys/swapped.rs` finds), a Delete good at another store, a stamp of no writer's.
+
 ## Opened again
 `common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. A difference names the index or table, the key, and both values. An index no open gives is declared `= session` in its group, with why in its doc. A new field of `Core` does not compile until `Core::standing` places it.
 

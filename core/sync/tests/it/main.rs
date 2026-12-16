@@ -32,6 +32,7 @@ mod deletes;
 mod writer_deletes;
 mod again;
 mod bare;
+mod bent;
 mod destruction;
 mod driver;
 mod ears;

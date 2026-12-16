@@ -7,7 +7,7 @@ The marginal test is cheap: it pays only for the changes it makes to a world som
 - **One world, one thread.** `World` holds nodes, a link fabric (`Net`), one manual clock with a skew per node, and a seeded rng.
 - **Determinism**: a world is a function of its seed. Sync's product code keeps no hashed collection (policy `sync_hashed`), since iterating one into an action order reorders rng draws.
 - **One node type**: engine, store and sync as the product runs them. A blind store is an ordinary node granted sync.
-- **Hostile peers are scripts** (`lies.rs`): `lie(i, Some(Lie))` passes node i's outgoing frames through a lie and the real encoder. It signs only with its own keys.
+- **Hostile peers are scripts** (`lies.rs`): `lie(i, Some(Lie))` passes node i's outgoing frames through a lie and the real encoder; `lies` takes several. It signs only with its own keys.
 - **Outputs are applied in one place**, `World::deliver`, through `osis_sync::apply` (notes/sync-driver.md).
 - **Real crypto and the real store** over an in-memory device. A fake suite would hide what every hostile test is about.
 

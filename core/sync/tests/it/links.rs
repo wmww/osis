@@ -570,6 +570,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 
 fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
+    w.ears.log.raced = true;
     // node 2 may be told stranded on K and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
     // loses both by its own view until the finalization, and node 2 by it
     w.expect_lost(1);

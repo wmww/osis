@@ -13,6 +13,9 @@
 // the engine's: what every party could open, judged by who held which role when
 #[path = "../../../../engine/tests/it/common/ear.rs"]
 pub mod ear;
+#[path = "../../../../engine/tests/it/common/forge.rs"]
+pub mod forge;
+pub mod bent;
 pub mod history;
 pub mod lies;
 pub mod netmap;
@@ -220,6 +223,17 @@ impl DiskFault {
 /// Each blob a node fetched from one peer: how it held the unit it asked it under, per fetch.
 pub type Fetches = BTreeMap<osis_base::BlobId, Vec<Option<osis_engine::sync::Holding>>>;
 
+/// What a node gave another, as the ears judge it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Gives {
+    /// Sealed entries of a unit.
+    Entries(Unit),
+    /// Entries of it all may read, or its name as held.
+    Name(Unit),
+    /// A role commit, shown for the thing.
+    Shown(Tid, osis_base::CommitId),
+}
+
 /// The network: links between world nodes, the inputs in flight (queued now, or held back to a
 /// time), the wakes asked.
 #[derive(Clone, Default)]
@@ -257,7 +271,10 @@ pub struct Net {
     /// Every entry sent since the ears last heard, and each thing one node gave another sealed entries of, with the
     /// role that takes and when.
     tapped: Vec<(osis_blob::Wrap, Vec<u8>)>,
-    given: BTreeSet<(usize, usize, Tid, osis_base::Role, Time)>,
+    given: BTreeSet<(usize, usize, Gives, Time)>,
+    /// What each Fetch and Want out asks, under which unit, by its asker's end and ID.
+    #[allow(clippy::type_complexity)]
+    asked_under: BTreeMap<(usize, ConnId, u32), BTreeMap<[u8; 32], osis_blob::UnitName>>,
     /// Each Fetch out, by its asker's end and id: per blob, how the asker held the unit it
     /// asked it under (`fetched`).
     asks: BTreeMap<(usize, ConnId, u32), BTreeMap<osis_base::BlobId, Option<osis_engine::sync::Holding>>>,
@@ -387,8 +404,16 @@ impl Net {
             let t = self.frames.entry((from, to, kind)).or_default();
             t.0 += 1;
             t.1 += 4 + body.len() as u64;
-            if matches!(kind, "Stream" | "PullReply" | "FetchReply" | "Wanted") {
+            if matches!(kind, "Stream" | "PullReply" | "FetchReply" | "Wanted" | "Units" | "Ended" | "Show") {
                 told.push(body.clone());
+            }
+            if matches!(kind, "Fetch" | "Want") {
+                let (id, asked) = match osis_proto::Msg::decode(&body) {
+                    Ok(osis_proto::Msg::Fetch { id, ids, .. }) => (id, ids.into_iter().flat_map(|(s, x)| x.into_iter().map(move |b| (b.0, s))).collect()),
+                    Ok(osis_proto::Msg::Want { id, ids, .. }) => (id, ids.into_iter().flat_map(|(s, x)| x.into_iter().map(move |w| (w.commit.0, s))).collect()),
+                    _ => (0, BTreeMap::new()),
+                };
+                self.asked_under.insert((from, conn, id), asked);
             }
             if self.count_fetched && (kind == "Fetch" || kind == "FetchReply") {
                 match osis_proto::Msg::decode(&body) {
@@ -407,7 +432,7 @@ impl Net {
                 }
             }
         }
-        told.iter().for_each(|b| self.tap(from, to, b, store));
+        told.iter().for_each(|b| self.tap(from, to, tc, b, store));
         let w = self.written.entry((from, conn)).or_default();
         *w += bytes.len() as u64;
         let total = *w;
@@ -417,22 +442,53 @@ impl Net {
         self.queue.push_back((from, Input::Taken { conn, bytes: total }));
     }
 
-    /// Keeps the entries message `body` of node `from` gives node `to`, for the ears.
-    fn tap(&mut self, from: usize, to: usize, body: &[u8], store: &Store) {
-        use osis_proto::{Event, Msg};
-        let events = match Msg::decode(body) {
-            Ok(Msg::Stream(s)) => s.events,
-            Ok(Msg::PullReply(r)) => r.events,
-            Ok(Msg::FetchReply { items, .. }) => return self.tapped.extend(items.into_iter().filter_map(|i| i.entry).map(|(b, w, _)| (w, b))),
-            Ok(Msg::Wanted { items, .. }) => return self.tapped.extend(items.into_iter().filter_map(|i| i.entry).map(|(b, w, _)| (w, b))),
-            _ => return,
+    /// Keeps the entries message `body` of node `from` gives node `to`, for the ears, and what it names.
+    fn tap(&mut self, from: usize, to: usize, conn: ConnId, body: &[u8], store: &Store) {
+        use osis_blob::{UnitKind, UnitName, Wrap};
+        use osis_proto::{Msg, SourceClass};
+        let mut gives = BTreeSet::new();
+        let mut entry = |s: &UnitName, wrap: &Wrap| {
+            let u = store.unit_named(s);
+            gives.extend(u.map(|u| if wrap.is_open() || u.kind == UnitKind::Log { Gives::Name(u) } else { Gives::Entries(u) }));
         };
-        for (s, e) in events {
-            let Event::Added { blob, wrap, .. } = e else { continue };
-            if let Some(u) = store.unit_named(&s).filter(|u| !wrap.is_open() && u.kind != osis_blob::UnitKind::Log) {
-                let need = if u.kind == osis_blob::UnitKind::Thing { osis_base::Role::Read } else { osis_base::Role::Sync };
-                self.given.insert((from, to, u.tid, need, self.now));
+        match Msg::decode(body) {
+            Ok(Msg::Stream(x)) => self.tap_events(x.events, &mut entry),
+            Ok(Msg::PullReply(x)) => self.tap_events(x.events, &mut entry),
+            Ok(Msg::FetchReply { id, items }) => {
+                let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
+                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.blob_id.0, i.entry?))) {
+                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
+                    self.tapped.push((w, b));
+                }
             }
+            Ok(Msg::Wanted { id, items }) => {
+                let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
+                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.commit.0, i.entry?))) {
+                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
+                    self.tapped.push((w, b));
+                }
+            }
+            Ok(Msg::Units { units, .. }) => {
+                for n in units.iter().filter(|n| !matches!(n.class, None | Some(SourceClass::Wanted))) {
+                    gives.extend(store.unit_named(&n.unit).map(Gives::Name));
+                }
+            }
+            Ok(Msg::Ended { address, shown } | Msg::Show { address, shown }) => {
+                let mut n = UnitName([0; 33]);
+                n.0[1..].copy_from_slice(&address);
+                let ids = shown.commits.iter().filter_map(|c| Some(osis_commit::CommitBlob::decode(&osis_base::encode(c)).ok()?.id()));
+                gives.extend(store.unit_named(&n).into_iter().flat_map(|u| ids.clone().map(move |c| Gives::Shown(u.tid, c))));
+            }
+            _ => {}
+        }
+        let now = self.now;
+        self.given.extend(gives.into_iter().map(|g| (from, to, g, now)));
+    }
+
+    fn tap_events(&mut self, events: Vec<(osis_blob::UnitName, osis_proto::Event)>, entry: &mut dyn FnMut(&osis_blob::UnitName, &osis_blob::Wrap)) {
+        for (s, e) in events {
+            let osis_proto::Event::Added { blob, wrap, .. } = e else { continue };
+            entry(&s, &wrap);
             self.tapped.extend(blob.map(|b| (wrap, b)));
         }
     }
@@ -573,6 +629,8 @@ pub struct World {
     pub pass_waits: u32,
     /// Deliveries by node since the last `run` began (the storm panic names the busiest).
     delivered: BTreeMap<usize, u64>,
+    /// Deliveries by node, ever.
+    delivered_all: BTreeMap<usize, u64>,
     /// The world time of the last delivery and the own commits nodes wrote at it since the last
     /// `run` began; past `write_cap` the world panics as a storm (`WRITE_CAP`, the default).
     instant: (Time, u64),
@@ -667,6 +725,7 @@ impl World {
             run_from: 0,
             pass_waits: 0,
             delivered: BTreeMap::new(),
+            delivered_all: BTreeMap::new(),
             instant: (Time(0), 0),
             write_cap: WRITE_CAP,
             cap: RULE_CAP,
@@ -1105,13 +1164,14 @@ impl World {
     }
 
     /// Steps node `i` with `input` and carries out every output: the one place a node is stepped.
-    pub fn deliver(&mut self, i: usize, input: Input) {
+    pub fn deliver(&mut self, i: usize, mut input: Input) {
         // a recording thread's phases split by the node stepped (`costs::node`)
         let _node = osis_base::costs::node(i);
         // a hung seed prints its backtrace here (`testenv::checkpoint`)
         osis_base::testenv::checkpoint();
         self.deliveries += 1;
         *self.delivered.entry(i).or_default() += 1;
+        *self.delivered_all.entry(i).or_default() += 1;
         let run = self.deliveries - self.run_from;
         if run > self.cap {
             self.storm(&format!("past the cap of {} deliveries in one run (counted from the last `run`'s start: deliveries outside a run add to it; `World::cap` raises it, `flush()` delivers without firing wakes)", self.cap));
@@ -1131,10 +1191,12 @@ impl World {
             t.received(i, &input, conn.and_then(|c| self.net.links.get(&(i, c))).map(|x| x.0));
         }
         if let Some(l) = self.liars.get_mut(&i) {
-            match &input {
+            match &mut input {
+                Input::Up { conn, dialed, listener, .. } => drop(self.net.links.get(&(i, *conn)).map(|(p, _)| l.met(*conn, *p, dialed.then_some(listener.0)))),
                 Input::Bytes { conn, bytes } => {
                     let nodes = &self.nodes;
-                    l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().unit_named(s).is_some_and(|u| n.node.store().entry(&u, b).ok().flatten().is_some_and(|e| e.role()))));
+                    let on = l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().unit_named(s).is_some_and(|u| n.node.store().entry(&u, b).ok().flatten().is_some_and(|e| e.role()))));
+                    *bytes = on.unwrap_or(std::mem::take(bytes));
                 }
                 Input::Closed { conn } | Input::Down { conn, .. } => l.closed(*conn),
                 _ => {}
@@ -1377,12 +1439,24 @@ impl World {
                     }
                 }
             }
+            // who has had a write has heard of it, whoever brought it
+            let e = self.engine(i);
+            let ids: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role()) && !e.pends(c)).collect();
+            let now = osis_base::Ts::make(self.now(), 0xffff).unwrap();
+            ids.into_iter().for_each(|c| self.ears.log.gave(i, c, now));
             let (keys, roles) = self.engine(i).all_secrets_held();
             self.ears.holds(i, &keys, &roles);
         }
         let ts = |t: Time| osis_base::Ts::make(t, 0xffff).unwrap();
         let mut wrong = self.ears.listen();
-        wrong.extend(std::mem::take(&mut self.net.given).into_iter().filter_map(|(from, to, t, need, at)| self.ears.served(from, to, &t, need, ts(at))));
+        use osis_base::Role::{Read, Sync};
+        // what one that lies gives is its own to give
+        let given = std::mem::take(&mut self.net.given).into_iter().filter(|g| !self.ears.log.hostile.contains(&self.ears.node(g.0)));
+        wrong.extend(given.filter_map(|(from, to, g, at)| match g {
+            Gives::Entries(u) => self.ears.served(from, to, &u.tid, if u.kind == osis_blob::UnitKind::Thing { Read } else { Sync }, ts(at)),
+            Gives::Name(u) => self.ears.named(from, to, &u, Sync, ts(at)),
+            Gives::Shown(t, c) => self.ears.shown(from, to, &t, &c, ts(at)),
+        }.map(|why| format!("{why}, {} ms in", at.0 - START.0))));
         let links = self.net.links.iter().map(|((a, _), (b, _))| (*a, *b)).collect();
         let now = ts(self.now());
         self.ears.rests(&links, now);
@@ -1455,11 +1529,8 @@ impl World {
     /// pulls from that source, which waits on neither full nor refusing (spec/sync-streams.md §5: a waiting commit's blobs are
     /// fetched from the sources showing them). Not while a node lies (it may withhold).
     fn wanted_blobs_in_reach(&mut self) {
-        if !self.liars.is_empty() {
-            return;
-        }
         let mut stalled = Vec::new();
-        let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j)).collect();
+        let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j) && !self.liars.contains_key(j)).collect();
         for &j in &on {
             let wants = self.engine(j).blob_wants().unwrap().missing;
             if wants.is_empty() {
@@ -1569,9 +1640,16 @@ impl World {
             self.lied_log.insert(i);
         }
         match lie {
-            Some(l) => self.liars.insert(i, Liar::new(l)),
-            None => self.liars.remove(&i),
-        };
+            Some(l) => self.lies(i, &[l]),
+            None => drop(self.liars.remove(&i)),
+        }
+    }
+
+    /// `lie`, several at once.
+    pub fn lies(&mut self, i: usize, lies: &[Lie]) {
+        let mut l = Liar::new(lies.to_vec());
+        self.links_of(i).into_iter().for_each(|(c, p)| l.met(c, p, None));
+        self.liars.insert(i, l);
     }
 
     /// Node `i` loses power: its connections are cut (peers told), its wake and inputs in flight
@@ -1588,7 +1666,7 @@ impl World {
         self.net.delayed.retain(|_, (n, _)| *n != i);
         self.net.held_until.retain(|(n, _), _| *n != i);
         if let Some(l) = self.liars.get_mut(&i) {
-            *l = Liar::new(l.lie);
+            *l = l.restarted();
         }
         if let Some(o) = self.net.online.get_mut(i) {
             *o = false;
@@ -1645,6 +1723,7 @@ impl World {
             run_from: 0,
             pass_waits: 0,
             delivered: BTreeMap::new(),
+            delivered_all: BTreeMap::new(),
             instant: (Time(0), 0),
             write_cap: self.write_cap,
             cap: self.cap,

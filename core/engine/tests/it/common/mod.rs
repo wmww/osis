@@ -9,6 +9,7 @@ use osis_schema::core_types as ct;
 use osis_schema::{Aspect, StaticSchema};
 
 pub mod ear;
+pub mod forge;
 
 pub const T0: Time = Time(1_700_000_000_000);
 

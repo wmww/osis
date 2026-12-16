@@ -3,8 +3,9 @@
 //! read on.
 
 use super::*;
-use osis_base::{BlobId, KeyActorId};
-use osis_commit::{AspectWrite, CommitBuilder, Path, Paths, PurgeItem};
+use osis_base::BlobId;
+use crate::common::forge::swapped;
+use osis_commit::PurgeItem;
 
 /// The kinds of ID a writer names: of the keys, two of each thing, and of the commits, one of each kind on each thing
 /// by each writer, and the last few.
@@ -54,72 +55,6 @@ impl World {
     }
 }
 
-/// `v` with `x` put for `y` wherever it is.
-fn swap(v: &Value, x: &[u8], y: &[u8]) -> Value {
-    let go = |v: &Value| swap(v, x, y);
-    let tid = |t: &Tid| Tid::from_bytes(<[u8; 15]>::try_from(if t.as_bytes()[..] == *x { y } else { &t.as_bytes()[..] }).unwrap());
-    match v {
-        Value::Bytes(b) if b == x => Value::Bytes(y.to_vec()),
-        Value::Strong(t) => Value::Strong(tid(t)),
-        Value::Weak(t) => Value::Weak(tid(t)),
-        Value::Enum(c, Some(p)) => Value::Enum(*c, Some(Box::new(go(p)))),
-        Value::Map(m) => Value::Map(m.iter().map(|(k, v)| (go(k), go(v))).collect()),
-        Value::List(l) => Value::List(l.iter().map(go).collect()),
-        Value::Set(s) => Value::Set(s.iter().map(go).collect()),
-        v => v.clone(),
-    }
-}
-
-/// `b` signed again by `p`, its author, with `x` put for `y` wherever it names it; none where it names it nowhere.
-fn swapped(p: &mut Peer, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Package> {
-    let h = &b.header;
-    let Paths::One(path) = &h.path else { return None };
-    let id = |i: [u8; 32]| if i[..] == *x { y.try_into().unwrap() } else { i };
-    let tid = |t: Tid| if t.as_bytes()[..] == *x { Tid::from_bytes(y.try_into().unwrap()) } else { t };
-    let actor = |a: Actor| match a {
-        Actor::Thing(t) => Actor::Thing(tid(t)),
-        Actor::Key(k) => Actor::Key(KeyActorId(id(k.0))),
-    };
-    let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, Path { things: path.things.iter().map(|t| tid(*t)).collect(), ..path.clone() }, h.form);
-    cb.frontier = h.frontier.as_ref().map(|f| f.iter().map(|c| CommitId(id(c.0))).collect::<BTreeSet<_>>().into_iter().collect());
-    cb.undoes = h.undoes.map(|c| CommitId(id(c.0)));
-    cb.purge = h.purge.iter().map(|i| match i {
-        PurgeItem::Aspect { tid: t, ak } => PurgeItem::Aspect { tid: tid(*t), ak: ak.clone() },
-        PurgeItem::Commit { tid: t, ak, ts, src } => PurgeItem::Commit { tid: tid(*t), ak: ak.clone(), ts: *ts, src: match src.kind() {
-            osis_crdt::SourceKind::Commit(c) => osis_crdt::Source::commit(CommitId(id(c.0))),
-            osis_crdt::SourceKind::Session(x) => osis_crdt::Source::session(osis_crdt::Session { node: tid(x.node), nonce: x.nonce }),
-            _ => src.clone(),
-        } },
-    }).collect();
-    for part in &b.parts {
-        let a = &h.aspects[part.ai];
-        let delta = osis_base::encode(&swap(&osis_base::decode(&part.delta, &osis_base::Limits::DEFAULT).ok()?, x, y));
-        let mut w = AspectWrite::new(tid(a.tid), a.ak.clone(), a.lo, a.hi, delta);
-        (w.purge_by, w.purge_on_replace, w.expires, w.original_floor) = (a.purge_by, a.purge_on_replace, a.expires, a.original_floor);
-        w.replaces = a.replaces.map(|c| CommitId(id(c.0)));
-        cb.aspects.push(w);
-    }
-    cb.role = h.role.clone().map(|mut r| {
-        r.basis.iter_mut().chain(&mut r.beside).for_each(|c| c.0 = id(c.0));
-        r.supersedes.iter_mut().for_each(|k| k.0 = id(k.0));
-        r.ends.iter_mut().for_each(|a| *a = actor(*a));
-        // a header marks the grants its part puts, under its own blind
-        r.marks.clear();
-        r.sort();
-        r
-    });
-    let puts = b.parts.iter().filter(|p| h.aspects[p.ai].ak.as_str() == "roles.0").filter_map(|p| part(b, p.ai)).flat_map(|v| ct::ROLES.decode(&v).unwrap_or_default());
-    cb.puts = puts.filter_map(|(a, g)| Some((actor(a), g.secret?))).collect();
-    // a thing it writes whose record it lacks it cannot sign for
-    if cb.aspects.iter().any(|a| !p.engine.closure_reads(&a.tid)) {
-        return None;
-    }
-    let records: BTreeMap<Tid, osis_base::CreationRecord> = cb.aspects.iter().map(|a| (a.tid, p.engine.get_typed(&a.tid, &ct::CREATED).unwrap().unwrap())).collect();
-    let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
-    let b2 = cb.build(p.engine.identity().actor().sign(), &dedup, &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).ok()?.commit;
-    (b2.id() != b.id()).then(|| Package { id: b2.id(), bytes: b2.encode(), blobs: Vec::<(BlobId, Vec<u8>)>::new(), under: Default::default() })
-}
-
 impl World {
     /// What node `i` makes of `t`: its roster, its current keys, the commits on it that it hands on with which of their
     /// parts are valid and what undoes each, and what it reads and lists.
@@ -143,6 +78,10 @@ impl World {
     }
 }
 
+fn pack(b: CommitBlob) -> Package {
+    Package { id: b.id(), bytes: b.encode(), blobs: Vec::<(BlobId, Vec<u8>)>::new(), under: Default::default() }
+}
+
 /// What node 2, of role `hostile` on `t`, signs last by `act`, then each ID in it swapped for each other of its kind.
 fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     let mut w = osis_base::copying::cached(&format!("swapped {hostile:?}"), || story(hostile), World::copy);
@@ -156,7 +95,7 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     let at = osis_base::Ts::make(osis_base::Clock::now_wall_ms(&*w.nodes[2].clock), 0).unwrap();
     for kind in [&ids.keys, &ids.commits, &ids.things, &ids.key_actors] {
         for (x, y) in kind.iter().flat_map(|x| kind.iter().filter(move |y| *y != x).map(move |y| (x, y))) {
-            let Some(p) = swapped(&mut w.nodes[2], &made, x, y) else { continue };
+            let Some(p) = swapped(&mut w.nodes[2].engine, &made, x, y).map(pack) else { continue };
             for n in [0, 2, 3, 4, 5] {
                 let _ = w.nodes[n].receive(&p);
                 if w.nodes[n].engine.header(&p.id).is_some() {
@@ -327,7 +266,7 @@ fn a_statement_named_by_what_is_named() {
         w.removes(3, "M", "#2");
         w.note();
         let end = w.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).find(|b| b.header.role.as_ref().is_some_and(|r| r.is_end())).unwrap();
-        let p = swapped(&mut w.nodes[3], &end, &end.header.role.as_ref().unwrap().basis[0].0, &idle.0).unwrap();
+        let p = pack(swapped(&mut w.nodes[3].engine, &end, &end.header.role.as_ref().unwrap().basis[0].0, &idle.0).unwrap());
         w.nodes[4].receive(&p).unwrap();
         assert!(w.nodes[4].engine.gives(&idle) && w.nodes[4].engine.gives(&stated));
         reopened(&mut w.nodes[4].copy().unwrap(), 5);

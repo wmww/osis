@@ -1,34 +1,13 @@
 //! What a hostile party gets of an honest node (spec/sync-opens.md, Properties). It plays by the same engine, told
 //! what it lies about.
 
+use crate::harness::bent::{hold, make};
 use crate::harness::{World, grant};
 use osis_base::{Ak, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 use osis_schema::core_types as ct;
-
-/// A thing node `i` mints with its account as admin and holds, an actor or not.
-fn make(w: &mut World, i: usize, actor: bool) -> Tid {
-    let d = w.node(i).account.unwrap();
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        let t = if actor { e.new_actor_in(&mut m, d) } else { e.new_thing(&mut m, d) };
-        m.set(t, &Ak::new("x:v.0").unwrap(), &Value::Str("v".into())).unwrap();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    })
-}
-
-fn hold(w: &mut World, i: usize, t: Tid) {
-    let d = w.node(i).account.unwrap();
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-}
 
 /// Whether a change inside `m`, made and undone by node `by`, comes to each of `at`.
 fn hears(w: &mut World, by: usize, m: Tid, at: &[usize]) -> Vec<bool> {
