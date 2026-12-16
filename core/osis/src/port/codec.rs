@@ -358,7 +358,7 @@ macro_rules! form_place {
 }
 form_place!(DerivedFrom, "origin", [DerivedFrom::ValidityChanged, DerivedFrom::Expired, DerivedFrom::Purged, DerivedFrom::Arrived, DerivedFrom::LostAccess, DerivedFrom::Released]);
 form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role, CommitKind::Snapshot]);
-form_place!(ActorKind, "actor kind", [ActorKind::Thing, ActorKind::Node, ActorKind::Link, ActorKind::Key, ActorKind::Public]);
+form_place!(ActorKind, "actor kind", [ActorKind::Thing, ActorKind::Node, ActorKind::Link, ActorKind::Key, ActorKind::Public, ActorKind::Unknown]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
 form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
 

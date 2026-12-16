@@ -112,7 +112,7 @@ pub(crate) enum Watch {
     Thing(Tid),
     /// A commit on the thing was added or judged otherwise (when it was made or last changed).
     CommitsOf(Tid),
-    /// What the role graph decides (`role_on`, `holders`): no slot; followed as an `Effects`
+    /// What the role graph decides (`role_on`, `actors`): no slot; followed as an `Effects`
     /// value alone (`Filter::follows`), which moves exactly when what the read read moved, so a
     /// role change elsewhere reads nothing again.
     RoleGraph,

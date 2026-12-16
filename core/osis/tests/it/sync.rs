@@ -535,3 +535,33 @@ fn status_lists_no_actor_only_followed() {
     assert!(listed.contains(&g));
     assert!(!listed.contains(&n.node()) && !listed.contains(&b.node()), "{listed:?}");
 }
+
+// `ActorKind::Unknown`: an actor whose creation is not here is never taken for another kind, at any
+// message of B's first sync of T.
+#[test]
+fn an_actors_kind_is_not_guessed() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 62, &c);
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let (b, other) = (on(&net, 63, &c), on(&net, 64, &c));
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    for x in [&b, &other] {
+        grant_stranger(&a, t, x, Role::Read);
+    }
+    let l = a.locator(t).unwrap();
+    let mut f = std::pin::pin!(b.redeem(&l, b.node()));
+    let mut kinds = Vec::new();
+    let mut done = false;
+    for _ in 0..500 {
+        done = done || f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
+        kinds.extend(b.actors(t).unwrap().into_iter().filter(|x| x.actor == other.node()).map(|x| x.kind));
+        if !net.step() {
+            break;
+        }
+    }
+    kinds.dedup();
+    assert!(done && !kinds.is_empty());
+    assert!(matches!(b.grant(b.node(), other.node(), Role::Read, Default::default()), Err(Error::UnknownThing { .. })), "granted by A, taken up nowhere");
+    assert!(kinds.iter().all(|k| matches!(k, osis::ActorKind::Unknown | osis::ActorKind::Node)), "{kinds:?}");
+}

@@ -190,7 +190,7 @@ impl Account {
     }
 
     /// The account's nodes: the node things granted write or admin on it. The others on it (a
-    /// realm, a client's thing) are none.
+    /// realm, a client's thing) are none, nor is one not known here to be a node (`ActorKind::Unknown`).
     pub fn nodes(&self, db: &ReadOnly) -> Result<Vec<AccountNode>> {
         let direct = db.actors(self.thing)?.into_iter().filter(|h| h.through.is_empty() && h.kind == ActorKind::Node && h.role >= Role::Write);
         Ok(direct.filter_map(|h| Some(AccountNode { node: h.actor.thing()?, role: h.role })).collect())

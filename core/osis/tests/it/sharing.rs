@@ -450,3 +450,85 @@ fn the_last_admin_is_refused_unless_meant() {
     assert_eq!(alice.role_on(t).unwrap(), None);
     assert!(alice.grants(t).unwrap().values().all(|g| g.role != Role::Admin), "no admin");
 }
+
+/// `from` grants `to` `role` on `t`, and `to` holds `t`.
+fn given(from: &osis::Osis, to: &osis::Osis, t: osis::Tid, role: Role) {
+    from.grant(t, to.author(), role, Default::default()).unwrap();
+    { let mut w = to.write(); w.hold(to.node(), t).unwrap(); w.commit().unwrap(); }
+    crate::common::told(from, to, t);
+    deliver(from, to);
+}
+
+// notes/api-design.md: what a node is not shown is no "nothing to do". A node keeping a thing in a blind store
+// is shown no roster, yet its leave ends its role; taking a role away on a thing it does not know or
+// may not change is refused.
+#[test]
+fn a_role_change_where_no_roster_is_shown_does_not_pass_as_done() {
+    let (alice, bob) = alice_knows_bob();
+    let (g, x) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
+    assert!(matches!(bob.set_role(x, alice.author(), None, SetRoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
+    assert!(matches!(bob.leave(bob.author(), x, SetRoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
+    given(&alice, &bob, g, Role::Sync);
+    assert_eq!(bob.role_on(g).unwrap(), Some(Role::Sync));
+    assert!(bob.grants(g).unwrap().is_empty(), "shown no roster");
+    assert!(matches!(bob.set_role(g, alice.author(), None, SetRoleOpts::default()), Err(Error::Permission { tid, needs: Role::Admin }) if tid == g));
+    bob.leave(bob.author(), g, SetRoleOpts::default()).unwrap();
+    assert_eq!(bob.role_on(g).unwrap(), None);
+    deliver(&bob, &alice);
+    assert!(!alice.grants(g).unwrap().contains_key(&bob.author().into()), "left");
+}
+
+// A link's thing is a link where it shares its target, and any actor elsewhere: granted a role on another
+// thing, a joiner's leave of that one keeps it on the link's target.
+#[test]
+fn a_links_thing_is_a_link_on_its_target_alone() {
+    let (alice, bob) = alice_knows_bob();
+    let (g, h) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
+    alice.make_link(g, Role::Read, alice.node(), Default::default()).unwrap();
+    let k = alice.links_of(g).unwrap()[0].id.thing();
+    alice.grant(h, k, Role::Read, Default::default()).unwrap();
+    let kind = |t| alice.actors(t).unwrap().into_iter().find(|a| a.actor == k && a.through.is_empty()).unwrap().kind;
+    assert_eq!((kind(g), kind(h)), (osis::ActorKind::Link, osis::ActorKind::Thing));
+    given(&alice, &bob, k, Role::Read);
+    for t in [g, h] {
+        { let mut w = bob.write(); w.hold(bob.node(), t).unwrap(); w.commit().unwrap(); }
+        crate::common::told(&alice, &bob, t);
+    }
+    deliver(&alice, &bob);
+    assert_eq!((bob.role_on(g).unwrap(), bob.role_on(h).unwrap()), (Some(Role::Read), Some(Role::Read)));
+    assert!(matches!(bob.leave(bob.author(), h, SetRoleOpts::default()), Err(Error::Invalid(_))), "its role is K's");
+    assert_eq!(bob.role_on(g).unwrap(), Some(Role::Read), "still on the link's target");
+    bob.leave(bob.author(), g, SetRoleOpts::default()).unwrap();
+    assert_eq!(bob.role_on(g).unwrap(), None);
+}
+
+// `links` lists what works at the role it gives now: an admin of the target lowers or removes the link's thing
+// there like any actor.
+#[test]
+fn links_say_the_role_they_give_now() {
+    let (alice, _, _) = shared();
+    let g = alice.commit_with(|w| w.create_held()).unwrap();
+    alice.make_link(g, Role::Write, alice.node(), Default::default()).unwrap();
+    let k = alice.links().unwrap()[0].id.thing();
+    assert_eq!(alice.links().unwrap()[0].role, Role::Write);
+    alice.set_role(g, k, Some(Role::Read), SetRoleOpts::default()).unwrap();
+    assert_eq!(alice.links().unwrap()[0].role, Role::Read);
+    alice.set_role(g, k, None, SetRoleOpts::default()).unwrap();
+    assert!(alice.links().unwrap().is_empty(), "it gives nothing");
+}
+
+// A client reading a thing is shown who joined it by a link, as the node itself is.
+#[test]
+fn a_client_sees_a_links_joiners() {
+    use osis::internals::Internals as _;
+    let (alice, _, _) = shared();
+    let (g, org) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held_actor()?))).unwrap();
+    let (client, _) = alice.add_client(alice.node(), None).unwrap();
+    alice.grant(g, client, Role::Read, Default::default()).unwrap();
+    alice.make_link(g, Role::Read, alice.node(), Default::default()).unwrap();
+    let k = alice.links_of(g).unwrap()[0].id.thing();
+    alice.grant(k, org, Role::Read, Default::default()).unwrap();
+    let joined = |db: &osis::Osis| db.actors(g).unwrap().into_iter().filter(|a| a.through == [k]).collect::<Vec<_>>();
+    assert!(joined(&alice).iter().any(|a| a.actor == org));
+    assert_eq!(joined(&alice.acting_as(client)), joined(&alice));
+}

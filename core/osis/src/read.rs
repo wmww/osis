@@ -354,16 +354,19 @@ impl Reader<'_> {
         self.e.core.created(&t).and_then(|r| r.key_actor()).map(|k| Actor::Key(k.id()))
     }
 
-    /// What kind of actor `a` is, a thing's from its creation record.
-    pub(crate) fn actor_kind(&self, a: Actor) -> crate::ActorKind {
+    /// What kind of actor `a` is on `at`, a thing's from its creation record. A link's thing is one only on the
+    /// target its record names, whose readers are shown its roster (`shows_roster`): elsewhere nothing
+    /// may be shown behind it, and the record is its creator's word.
+    pub(crate) fn actor_kind(&self, a: Actor, at: Tid) -> crate::ActorKind {
         let Actor::Thing(t) = a else { return crate::ActorKind::Key };
         if t.is_public() {
             return crate::ActorKind::Public;
         }
         match self.e.core.created(&t) {
-            Some(r) if r.link_target().is_some() => crate::ActorKind::Link,
+            Some(r) if r.link_target() == Some(at) => crate::ActorKind::Link,
             Some(r) if r.key_actor().is_some() => crate::ActorKind::Node,
-            _ => crate::ActorKind::Thing,
+            Some(_) => crate::ActorKind::Thing,
+            None => crate::ActorKind::Unknown,
         }
     }
 
@@ -379,13 +382,10 @@ impl Reader<'_> {
     /// (its joiners are the target's). A node holds grant writes of things it does not
     /// read (the logs of actors, spec/sync-judgement.md §2 Logs), which are not its to show.
     pub(crate) fn shows_roster(&self, thing: Tid) -> bool {
-        if self.hidden(thing) {
-            return false;
-        }
-        if self.acting.is_some() {
-            return true;
-        }
-        let reads = |t: &Tid| self.e.node_role(t) >= Some(osis_base::Role::Read);
+        let reads = |t: &Tid| match self.acting {
+            Some(a) => self.e.readable_by(&a, t),
+            None => self.e.node_role(t) >= Some(osis_base::Role::Read),
+        };
         reads(&thing) || self.e.core.created(&thing).and_then(|r| r.link_target()).is_some_and(|t| reads(&t))
     }
 

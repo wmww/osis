@@ -75,11 +75,11 @@ Each call is one role commit made locally.
 - What a node holds is written with `Write::hold`. A grant alone makes no node hold anything.
 - `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownThing`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
 - `may_grant` is a flag, up to the holder's own role. To let someone add readers only, give a thing read with the flag, and the person that flag on it.
-- `GrantOpts::reads`: showing earlier writes is never a default.
+- `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.
 - **The public** is the actor `Actor::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. The link's thing is minted with an admin the caller names, so every node of the account can list and end it. `redeem` returns once this node holds the role. More: notes/links.md.
 - **Key actors** are granted by their `KeyActor`, shown as text. Making one, and acting by it, is not built (issues/recovery-design.md).
-- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node thing.
+- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node thing. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That a roster is not shown it does not say (issues/roster-not-shown-reads-empty.md).
 
 ### The last admin
 A call that would leave a thing with no **untimed admin** is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.6).

@@ -632,7 +632,7 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
 // promise: strong-ref
 // Node 1 reads t and is granted read on u, never told of u; t holds a strong to u: node 1 syncs u.
 #[test]
-fn repro_a_strong_to_a_granted_thing_syncs_it() {
+fn a_strong_to_a_granted_thing_syncs_it() {
     let mut w = World::new(28, 2);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Read).unwrap();

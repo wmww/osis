@@ -16,7 +16,7 @@ What made views slow, and must stay impossible:
 ## Core
 `db.tracking(&set)` gives a read-only handle on which every read also subscribes, in a `ReadSet`, under the same lock, so no change falls between the two. `set.sweep()` drops what was not read since the last sweep.
 - Every read has one listener at the same address (notes/listeners.md). Those with no public listener have an internal one.
-- `role_on` and `holders` have no single address, since a role may come through any holder. They listen on every roster change and compare.
+- `role_on` and `actors` have no single address, since a role may come through any actor. They listen on every roster change and compare.
 - Dispatch is indexed by thing and aspect, so it costs the listeners matched.
 
 ## Kit

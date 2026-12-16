@@ -48,7 +48,7 @@ fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
             ActorKind::Key if last.is_some_and(|k| links.contains(&k)) => Some("anyone with the link".into()),
             ActorKind::Key => Some("whoever has the key".into()),
             ActorKind::Node => last.or(thing).map(|p| account_name(cx, p)).transpose()?,
-            ActorKind::Thing => thing.filter(|p| !within.contains(p)).map(|p| account_name(cx, p)).transpose()?,
+            ActorKind::Thing | ActorKind::Unknown => thing.filter(|p| !within.contains(p)).map(|p| account_name(cx, p)).transpose()?,
             ActorKind::Link => None,
         };
         people.extend(person);

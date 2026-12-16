@@ -66,8 +66,8 @@ pub enum Cmd {
     },
     /// Joins by link: prints the chat's tid
     Join { link: String },
-    /// Lets ACCOUNT's nodes carry the chat without reading it: sync on it and on the K of each of
-    /// its links that works (joiners redeem a link where K syncs). Prints what it granted. A link made later needs `relay` again. Waits as `osis grant` does
+    /// Lets ACCOUNT's nodes carry the chat without reading it: sync on it and on the thing of each of
+    /// its links that works (joiners redeem a link at a node holding it). Prints what it granted. A link made later needs `relay` again. Waits as `osis grant` does
     Relay { chat: String, account: String },
     /// Removes a participant
     Kick {
@@ -460,7 +460,7 @@ fn people_and_links(ways: &[osis::ActorRole]) -> (BTreeMap<Tid, Role>, BTreeMap<
             (ActorKind::Link, []) if ways.iter().any(|x| x.kind == ActorKind::Key && x.through == [t]) => {
                 links.insert(t, h.role);
             }
-            (ActorKind::Thing, through) if through.is_empty() || matches!(through, [k] if is_link(k)) => {
+            (ActorKind::Thing | ActorKind::Unknown, through) if through.is_empty() || matches!(through, [k] if is_link(k)) => {
                 let r = people.entry(t).or_insert(h.role);
                 *r = h.role.max(*r);
             }
