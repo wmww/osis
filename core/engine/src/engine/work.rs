@@ -2,7 +2,7 @@
 
 use super::{Batched, listing::Listed};
 use crate::retention::dating::Dating;
-use crate::sync::units::Written;
+use crate::closure::Written;
 use imbl::{OrdMap, OrdSet, Vector};
 use osis_base::{Ak, CommitId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};

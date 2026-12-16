@@ -2622,7 +2622,7 @@ fn tenure_judgements_read_the_holders_writes() {
 }
 
 /// One more write on a thing at a node holding `n` commits on it: the held commits' asks judged
-/// (`sync::missing`, each held commit a subject).
+/// (`waits::missing`, each held commit a subject).
 fn asks_judged(n: usize) -> u64 {
     let (mut lp, t) = one_thing();
     let set = |lp: &mut LocalPeer, i: usize| {

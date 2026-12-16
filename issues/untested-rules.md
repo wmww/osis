@@ -31,7 +31,7 @@ Judging and dropping:
 
 Keys, to leave for the rethink:
 - `rotation/members.rs` `record_taken`; `rotation/mod.rs` `role_boxed`'s `lowered` clause (the record grant lowered and given again in one sync); `rotation/claimed.rs` `gives`; `copy_readable_by`'s loop over kept holders, reached by no test.
-- `sync/units.rs`: only a thing held read reaches by its strongs. Only a thing pending on a fork tells the difference.
+- `closure/mod.rs`: only a thing held read reaches by its strongs. Only a thing pending on a fork tells the difference.
 
 ## osis-sync
 - `opens/mod.rs` `of_head` and `proof_of_head`: opening the head with one head key alone. `opens/holds.rs` `holds_role`: proofs judged without their copies.

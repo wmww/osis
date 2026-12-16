@@ -260,7 +260,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
             whole.insert(id, m.view.aspects.iter().map(|a| a.tid).collect());
             crate::apply::unindex_unreceived(tx, &id)?;
             // its blobs go with it, the store's own entries of them too (`bodies::forget`)
-            crate::sync::bodies::forget(tx, &id)?;
+            crate::per_unit::bodies::forget(tx, &id)?;
         } else {
             unreceive(tx, &id, &ais, rest.as_ref(), &mut boxes)?;
         }
@@ -321,7 +321,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     super::leaving::forget_aspects(tx, all)?;
     for t in &things {
         // its role arrival and loss place: nothing left names it
-        crate::sync::held::forget_thing(tx, t)?;
+        crate::waits::held::forget_thing(tx, t)?;
     }
     // what a purge request dropped there (`retention::lasting`): on the things, and of the
     // requests forgotten whole

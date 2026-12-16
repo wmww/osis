@@ -463,7 +463,7 @@ fn role_commits_before_their_creation_pend_then_apply() {
 // node judges again the copies it holds as blobs): a write awaiting its thing's record arrives
 // first as a junk copy (its delta's bytes replaced), then true; neither can be checked, so the
 // junk one is kept. Once the record comes the junk goes and gives nothing; the true copy then
-// gives the write (copies held as blobs open again: `sync::redeliver`).
+// gives the write (copies held as blobs open again: `waits::redeliver`).
 #[test]
 fn junk_first_while_a_record_is_away_goes_once_it_comes() {
     // 1 a node of 0's account

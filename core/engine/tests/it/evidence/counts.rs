@@ -1,7 +1,7 @@
 //! Count tests (spec/sync-judgement.md §2 Evidence of a unit; notes/certificates.md, Incremental): the work each change does, at n and
 //! 10n, on the derivation alone. K writes D along a path of k holder things H1..Hk outside D's
 //! unit (X mints them and D; X grants K on H1, each Hj on the next, Hk on D).
-use osis_engine::evidence::{Counts, Edge, Evidence, Kind, Part, Write};
+use osis_engine::per_unit::evidence::{Counts, Edge, Evidence, Kind, Part, Write};
 
 type E = Evidence<u32, u16>;
 const X: u16 = 1;

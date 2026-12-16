@@ -283,7 +283,7 @@ impl Engine {
         if self.core.ix.reseal_asks.get(&(a, m)).is_some_and(|k| k.keys == digest) {
             return Ok(false);
         }
-        // the next pass place, as a role commit's arrival takes (`sync::held`): an ask left
+        // the next pass place, as a role commit's arrival takes (`waits::held`): an ask left
         // unmet waits for the next pass's upkeep
         self.core.place += 1;
         let k = Ask { at: self.core.place, keys: digest, met: false };

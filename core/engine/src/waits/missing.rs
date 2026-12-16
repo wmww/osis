@@ -145,7 +145,7 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Asked) -> bool {
 /// At a transaction's end: every ask brought into line with its verdict (`judge`), to a
 /// fixpoint (an ask placed is judged again from its place).
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let mut guard = osis_base::loop_guard::LoopGuard::new("sync::missing::settle");
+    let mut guard = osis_base::loop_guard::LoopGuard::new("waits::missing::settle");
     loop {
         let Some(mut t) = tx.core.tables.asks.take() else { return Ok(()) };
         if !t.may_be_due() {

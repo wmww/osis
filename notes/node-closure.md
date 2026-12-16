@@ -1,7 +1,7 @@
 # The node closure (engine)
 > Summary: How the engine holds spec/sync-set.md §1-§2: the design rules, who owns each stored row, the closure kept by edits, the role a node acts with, how a grant is learned, writing only what is held, fetching again, what is held of a commit's parts outside the closure.
 
-**Principle**: a node holds exactly what its node thing reaches by strong references. The structure (`sync/units.rs`) is kept by edits, each costing what it changed.
+**Principle**: a node holds exactly what its node thing reaches by strong references. The structure (`closure/mod.rs`) is kept by edits, each costing what it changed.
 
 ## Design rules
 - **A strong grants nothing.** It says the target belongs to this closure, and anyone knowing a tid may write one. Removing one removes nothing.

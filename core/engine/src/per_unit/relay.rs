@@ -3,13 +3,13 @@
 //! delivered. Nothing of either is held.
 
 use crate::sync::Unit;
-use super::ThingSync;
+use crate::sync::ThingSync;
 use crate::error::Result;
 use crate::per_unit::Body;
 use crate::Engine;
 use osis_base::{BlobId, Tid};
 use osis_crypto::NodeRng;
-use super::Wrap;
+use crate::sync::Wrap;
 use std::collections::BTreeSet;
 
 /// An own relay-only commit sealed for one unit: the blob ID, the blob and its wrap there.

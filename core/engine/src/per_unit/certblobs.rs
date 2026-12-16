@@ -6,7 +6,7 @@
 //! a restart, whoever logged it (spec/sync-judgement.md §2 Logging certificates: a record blob logged by any node counts).
 
 use crate::sync::Unit;
-use super::Wrap;
+use crate::sync::Wrap;
 use crate::per_unit::Cert;
 use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;

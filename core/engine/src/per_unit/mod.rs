@@ -1,7 +1,20 @@
 //! Units (spec/sync-judgement.md §1): which blobs go under which unit (closure,
 //! entitlement), sections per thing, wraps, stamps and deposits, the keys a peer's head
-//! calls for, certificate blobs. Synchronous functions over the `Engine`.
+//! calls for, certificate blobs. Synchronous functions over the `Engine`. What each unit carries
+//! of a commit is `bodies`; the evidence its certificates rest on, `evidence`.
 
+pub(crate) mod bodies;
+pub(crate) mod certblobs;
+pub(crate) mod certified;
+pub mod evidence;
+pub(crate) mod facts;
+pub(crate) mod ground;
+pub(crate) mod own;
+pub(crate) mod pieces;
+pub(crate) mod relay;
+pub(crate) mod signing;
+#[cfg(test)]
+mod tests_facts;
 pub(crate) mod heads;
 mod blobs;
 pub(crate) use blobs::{RoleKeyEpochs, encrypt_blocked_in};

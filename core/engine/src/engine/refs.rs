@@ -426,7 +426,7 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
             if old == 0 {
                 tx.txn.table_put_in(to, &tk, Vec::new(), Shred::No, memory)?;
                 moved.push((target, ak.clone()));
-                // the node closure follows a reference appearing or going (`sync::units`)
+                // the node closure follows a reference appearing or going (`closure`)
                 tx.core.ix.closure.note_row(*source, target);
             }
         }

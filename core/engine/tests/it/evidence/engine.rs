@@ -1,4 +1,4 @@
-//! The derivation over the engine's held set (`osis_engine::evidence::held`; notes/evidence-
+//! The derivation over the engine's held set (`osis_engine::per_unit::evidence::held`; notes/evidence-
 //! derivation.md, The engine's input): the engine side of the joint property (spec/sync-judgement.md §2 Evidence of a unit)
 //! (`Engine::check_evidence`: per thing, a reader holding its bodies plus exactly the copies the
 //! derivation requires judges them under osis-perm `paths` as the node holding everything), and
@@ -13,7 +13,7 @@ fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
     let mut w = crate::role_paths::world();
     for (i, p) in w.lp.peers.iter_mut().enumerate() {
         let copies = p.engine.evidence_copies().unwrap();
-        assert!(copies.values().flatten().any(|x| matches!(x.kind, osis_engine::evidence::Kind::Write(_))), "node {i} holds grant writes");
+        assert!(copies.values().flatten().any(|x| matches!(x.kind, osis_engine::per_unit::evidence::Kind::Write(_))), "node {i} holds grant writes");
         assert_eq!(p.engine.check_evidence().unwrap(), None, "node {i}");
         let things: std::collections::BTreeSet<_> = copies.keys().map(|c| c.1).collect();
         let units: Vec<_> = things.iter().map(|t| (osis_engine::sync::Unit::thing(*t), vec![*t])).collect();

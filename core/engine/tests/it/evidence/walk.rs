@@ -3,7 +3,7 @@
 //! holding everything (spec/sync-judgement.md §2 Evidence of a unit; spec/sync-judgement.md §1). Commits
 //! are built by hand with real stated paths, the walk's plain input, with a minimal adapter (`Node`) from it to the derivation's `Part`s.
 use osis_base::{Ak, CommitId, Holder, Role, SignKey, Tid, Ts, Time};
-use osis_engine::evidence::{CopyId, Evidence, Kind, Part, Write};
+use osis_engine::per_unit::evidence::{CopyId, Evidence, Kind, Part, Write};
 use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Part as PPart, PartKind, Paths};
 use osis_perm::{Frontier, Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};

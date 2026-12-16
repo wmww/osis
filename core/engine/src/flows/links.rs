@@ -125,7 +125,7 @@ impl Engine {
             let d = grantee;
             let mut m = Mutation::new();
             for t in [k, target] {
-                if !crate::sync::units::held_by_strong(tx, &t)? {
+                if !crate::closure::held_by_strong(tx, &t)? {
                     m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
                 }
             }
@@ -148,7 +148,7 @@ impl Engine {
         }
         let mut done = Done::default();
         let c = self.run(|tx| {
-            if crate::sync::units::held_by_strong(tx, &t)? {
+            if crate::closure::held_by_strong(tx, &t)? {
                 return Ok(None);
             }
             let mut m = Mutation::new();
@@ -336,7 +336,7 @@ impl Engine {
             }
             _ => Vec::new(),
         };
-        let since = self.judge_cause(crate::sync::held::Cause::Finalize(*k), !due.is_empty())?;
+        let since = self.judge_cause(crate::waits::held::Cause::Finalize(*k), !due.is_empty())?;
         if due.is_empty() {
             return Ok(due);
         }

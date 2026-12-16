@@ -414,7 +414,7 @@ BARE_STAMPS_LEFT = {
     "core/engine/src/engine/mod.rs": 1,
     "core/engine/src/engine/tree_refs.rs": 1,
     "core/engine/src/engine/view.rs": 1,
-    "core/engine/src/evidence/mod.rs": 1,
+    "core/engine/src/per_unit/evidence/mod.rs": 1,
     "core/sync/src/opens/mod.rs": 9,
     "core/sync/src/store/memory.rs": 6,
     "core/sync/src/streams/known.rs": 1,
@@ -438,7 +438,7 @@ def bare_stamps():
 HASHED = re.compile(r"\b(HashMap|HashSet)\b")
 
 def sync_hashed():
-    for rel, n in product_lines(HASHED, lambda rel: not rel.startswith(("core/sync/src/", "core/engine/src/sync/"))):
+    for rel, n in product_lines(HASHED, lambda rel: not rel.startswith(("core/sync/src/", "core/engine/src/sync/", "core/engine/src/per_unit/", "core/engine/src/closure/", "core/engine/src/waits/"))):
         yield f"{rel}:{n}: a hashed collection in sync (its order varies per run; use BTreeMap/BTreeSet)"
 
 

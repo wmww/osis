@@ -230,7 +230,7 @@ pub struct Waits {
     judged: JMap<Tid, Since> = apart,
     /// Things a minting of arrived while the node held none, by the pass place it arrived at
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
-    /// nothing anew (`sync::units::refetch`). One goes once every pass in flight as it arrived
+    /// nothing anew (`closure::refetch`). One goes once every pass in flight as it arrived
     /// ended (`retention::needed::Since`), or once content on it counts as never received
     /// (`Core::unreceived_on`). In memory only: an open starts it empty, so a strong then pulls
     /// anew.
@@ -400,13 +400,13 @@ pub(crate) fn applies_on(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
 }
 
 /// Whether the node holds `t` whole, so content on it applies (spec/commits.md §4 Outside the
-/// node closure, spec/keys.md §15 Lost access): the node closure reads it (`sync::units::reads`:
+/// node closure, spec/keys.md §15 Lost access): the node closure reads it (`closure::reads`:
 /// in the local part or a read sync unit, held or leaving), or it is a retained copy. Invariant:
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
 /// part, under whichever unit, opened by whichever held secret, and whenever it arrives against
 /// a loss, a thing kept in a blind store or outside the node closure takes none of its content.
 pub(crate) fn whole(core: &crate::engine::State, t: &Tid) -> bool {
-    crate::sync::units::reads(core, t) || super::forget::is_copy(core, t)
+    crate::closure::reads(core, t) || super::forget::is_copy(core, t)
 }
 
 /// Whether the node holds a part on `(t, ak)` once it arrives: `t`'s record is held and the part
@@ -497,7 +497,7 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) || (core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !minted_here(core, t)) {
         return Some(Root::Awaited);
     }
-    // an own self-removal from it waits to be sealed under its units (`sync::held::wait_if_own`)
+    // an own self-removal from it waits to be sealed under its units (`waits::held::wait_if_own`)
     core.ix.held_wait.iter().find(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspect(t, "roles.0").is_some())).map(|c| Root::SelfRemoval(*c))
 }
 
@@ -651,8 +651,8 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
         tx.core.ix.actors.remove(t);
         tx.core.ix.secrets.remove(t);
         tx.core.ix.needed.judged.remove(t);
-        crate::sync::stranded::drop_asks(tx, t, |_| false);
-        crate::sync::held::forget_thing(tx, t)?;
+        crate::waits::stranded::drop_asks(tx, t, |_| false);
+        crate::waits::held::forget_thing(tx, t)?;
         if tx.core.created(t).is_some() {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
             tx.core.ix.held.forget_record(t);

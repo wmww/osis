@@ -1,6 +1,6 @@
 //! The evidence a unit requires (notes/certificates.md; spec/validity.md §3 Evidence
 //! of a commit, Evidence of a unit). The engine keeps one over its held
-//! set (`kept`), which `sync/certified.rs` reads.
+//! set (`kept`), which `per_unit/certified.rs` reads.
 //!
 //! A function of the copies (commit, thing) a node holds and of each unit's things: the least set
 //! the closure rules give over them. Changes come in by call (`add`, `forget`, `join`,

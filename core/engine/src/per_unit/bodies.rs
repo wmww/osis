@@ -6,7 +6,7 @@
 //! inputs.
 
 use crate::sync::Unit;
-use super::{BlobOf, BodyFacts, BodyId, BodyMeta, CopyOf, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
+use crate::sync::{BlobOf, BodyFacts, BodyId, BodyMeta, CopyOf, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
 use crate::engine::facts::Fact;
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::rec;
@@ -145,7 +145,7 @@ fn unseal(tx: &mut Tx<'_>, c: &CommitId, future: Option<&osis_commit::CommitBlob
 /// same header, signatures and path keys: each keyed section listing a part `future` lacks or
 /// holds otherwise is kept verbatim, its ciphertext as made from `now`. `None` where `now` does
 /// not make the blob's sections.
-fn kept_seal(tx: &mut Tx<'_>, c: &CommitId, s: &Arc<super::BlobSeal>, now: &osis_commit::CommitBlob, future: &osis_commit::CommitBlob) -> Option<Arc<super::BlobSeal>> {
+fn kept_seal(tx: &mut Tx<'_>, c: &CommitId, s: &Arc<crate::sync::BlobSeal>, now: &osis_commit::CommitBlob, future: &osis_commit::CommitBlob) -> Option<Arc<crate::sync::BlobSeal>> {
     let moves = |x: &osis_commit::SectionSeal| matches!(x, osis_commit::SectionSeal::Keyed { .. }) && x.ais().iter().any(|ai| now.part(*ai).is_none() || now.part(*ai) != future.part(*ai));
     if !s.sections.iter().any(moves) {
         return Some(s.clone());
@@ -153,7 +153,7 @@ fn kept_seal(tx: &mut Tx<'_>, c: &CommitId, s: &Arc<super::BlobSeal>, now: &osis
     let resolved = resolved_header(tx, c, now)?;
     let env = osis_commit::regenerate(now, &resolved, &s.sections).ok()?;
     let sections = s.sections.iter().zip(env.sections).map(|(x, made)| if moves(x) { osis_commit::SectionSeal::Verbatim(made) } else { x.clone() }).collect();
-    Some(Arc::new(super::BlobSeal { sections, ..(**s).clone() }))
+    Some(Arc::new(crate::sync::BlobSeal { sections, ..(**s).clone() }))
 }
 
 /// Commit `c`'s pending copy, decoded (a parked one as received).
@@ -292,7 +292,7 @@ impl Engine {
     /// spec/sync-judgement.md §2 Copies), per (unit, copy): `unit_bodies` at each unit whose
     /// things decide them (`body_units`) or whose certificates name `c`, read whole. O(those
     /// units): for tests and probes; readers follow (unit, commit) pairs.
-    pub fn sync_bodies(&mut self, c: &CommitId) -> Result<super::Bodies> {
+    pub fn sync_bodies(&mut self, c: &CommitId) -> Result<crate::sync::Bodies> {
         let mut ids: BTreeSet<Unit> = self.certified_units(c)?.into_iter().collect();
         ids.extend(self.body_units(c)?.iter().copied());
         let mut out = Vec::new();
@@ -322,7 +322,7 @@ impl Engine {
     }
 
     /// `body_units` read anew.
-    pub(super) fn body_units_read(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
+    pub(crate) fn body_units_read(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         let touched = self.body_things(c)?;
         let mut ids = BTreeSet::new();
         for g in &touched {
@@ -345,13 +345,13 @@ impl Engine {
     /// certificates name `c`; else none. Kept per (commit, unit) from its first ask
     /// (`Core::unit_bodies`, a `memo::Cutoff`, refreshed by `follow`): a reader moves only when
     /// these bodies do; `unfollow_fate` lets a commit's go.
-    pub fn unit_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<super::UnitBodies>> {
+    pub fn unit_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<crate::sync::UnitBodies>> {
         self.follow_bodies()?;
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.unit_bodies, &(*c, *s), |e, (c, s)| e.unit_bodies_read(s, c))
     }
 
     /// `unit_bodies` read anew.
-    pub(super) fn unit_bodies_read(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<super::UnitBodies>> {
+    pub(crate) fn unit_bodies_read(&mut self, s: &Unit, c: &CommitId) -> Result<Arc<crate::sync::UnitBodies>> {
         if self.certified_of(c, s)?.is_none() && !self.body_units(c)?.contains(s) {
             return Ok(Arc::default());
         }
@@ -679,7 +679,7 @@ impl Engine {
     /// thing go with the thing (`per_unit::opened::forget_thing`). Before the shred, so a crash
     /// between does both again. S's claim keys go too (`ClaimKeys`).
     pub fn shredding(&mut self, s: &Unit, blobs: &[BlobId]) -> Result<()> {
-        self.core.claim_keys.0.remove(s);
+        self.core.claim_keys.forget(s);
         let ix = &self.core.ix;
         let gone: Vec<BlobId> = blobs.iter().filter(|b| ix.blob_parts.get(b).is_some_and(|x| x.copy || !(ix.commits.contains_key(&x.commit) || ix.pending.contains_key(&x.commit)))).copied().collect();
         if gone.is_empty() {
@@ -1275,11 +1275,11 @@ impl Engine {
                 // of the own store under `s` (`certblobs`): one any node logged counts as this
                 // node's own; its prefix a certificate blob's (`CertBlob::of`), else bad input
                 let Ok((_, pt)) = osis_blob::open(bytes, &key) else { return Ok(Opened::Bad) };
-                if super::certblobs::CertBlob::of(bytes, BTreeSet::new()).is_none() {
+                if crate::per_unit::certblobs::CertBlob::of(bytes, BTreeSet::new()).is_none() {
                     return Ok(Opened::Bad);
                 }
                 if let Some(tids) = self.take_record_blob(blob, &pt)? {
-                    let Some(mut c) = super::certblobs::CertBlob::of(bytes, tids.clone()) else { return Ok(Opened::Bad) };
+                    let Some(mut c) = crate::per_unit::certblobs::CertBlob::of(bytes, tids.clone()) else { return Ok(Opened::Bad) };
                     c.under = self.wrap_opened_under(&t, blob, wrap);
                     self.note_cert_blob(s, blob, c)?;
                     return Ok(Opened::Records(tids));
@@ -1361,7 +1361,7 @@ impl Engine {
         }
         // a blob opened before its header lists resolve here checked no commitment of its prefix
         // and opened no section (spec/commits.md §4): it opens again, checked, once they do
-        let seal = Some(Arc::new(super::BlobSeal { len: bytes.len() as u64, key: key.clone(), sections: opened.seals.clone(), blocks: opened.blocks.clone() }));
+        let seal = Some(Arc::new(crate::sync::BlobSeal { len: bytes.len() as u64, key: key.clone(), sections: opened.seals.clone(), blocks: opened.blocks.clone() }));
         let things = parts.iter().filter_map(|ai| h.as_ref()?.aspects.get(*ai).map(|a| a.tid)).collect();
         let row = BlobOf { commit: id, memory: opened.commit.header.ephemeral.is_some(), parts, sealed, copy: opened.copy, unchecked: !unchecked.is_empty() || h.is_none(), salt: opened.salt, ais: opened.ais.iter().copied().collect(), things, seal };
         let b = *blob;

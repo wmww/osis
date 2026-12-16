@@ -594,7 +594,7 @@ struct Reading {
     head: Head,
     keys: BTreeSet<[u8; 32]>,
     gives: BTreeSet<CommitId>,
-    lineage: crate::sync::set::Lineage,
+    lineage: crate::closure::set::Lineage,
     roles: Arc<BTreeMap<Tid, osis_base::Role>>,
 }
 
@@ -747,7 +747,7 @@ impl crate::engine::State {
     /// Whether this node holds `a` pending (spec/validity.md §5.2 Pending): an open fork on a thing
     /// it reads (`shows_fork`), with no side recorded here, reaches `a` (`pending_reach`), and
     /// `a` is no own thing (the node itself, read through nobody's role). It keeps `a` as one kept
-    /// in a blind store (`sync::units::class_of`, `readings_now`), writes nothing there
+    /// in a blind store (`closure::class_of`, `readings_now`), writes nothing there
     /// (`write::check_role`, `may_rotate`, `run_upkeep`, `node_role`) and the API reads nothing
     /// of it, until a side is recorded. Cost: a timeline copy and fork search per change of the
     /// timeline, only while a fork is held (as `forks_held`).
@@ -834,12 +834,12 @@ impl crate::engine::State {
 }
 
 /// One side's trial reading of the things in a blind store (`unread`), per thing (layer 2).
-type Trial = BTreeMap<Tid, (Head, BTreeSet<[u8; 32]>, BTreeSet<CommitId>, crate::sync::set::Lineage)>;
+type Trial = BTreeMap<Tid, (Head, BTreeSet<[u8; 32]>, BTreeSet<CommitId>, crate::closure::set::Lineage)>;
 
 fn trial_reading(tx: &mut Tx<'_>, unread: &[Tid]) -> Result<Trial> {
     let mut out = BTreeMap::new();
     for g in unread {
-        let lineage = tx.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).unwrap_or_default();
+        let lineage = tx.core.epochs(g).map(|ep| crate::closure::set::Lineage::of(&ep)).unwrap_or_default();
         let head = crate::per_unit::heads::head_of(tx, g)?;
         let keys = crate::per_unit::heads::taken_keys(tx, g)?;
         out.insert(*g, (head, keys, role_entries_giving(tx.core, g), lineage));
@@ -940,11 +940,11 @@ impl crate::engine::Engine {
 
     /// `g`'s epoch lineage in each of its readings (spec/sync-opens.md §6: an outdated open is
     /// served its epoch's superseding entries in every reading).
-    pub(crate) fn view_lineages(&mut self, g: &Tid) -> Result<Vec<crate::sync::set::Lineage>> {
+    pub(crate) fn view_lineages(&mut self, g: &Tid) -> Result<Vec<crate::closure::set::Lineage>> {
         Ok(match self.readings()?.of(g) {
             Listed::Readings(rs) => rs.iter().map(|r| r.lineage.clone()).collect(),
             Listed::Refused => Vec::new(),
-            Listed::No => self.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).into_iter().collect(),
+            Listed::No => self.core.epochs(g).map(|ep| crate::closure::set::Lineage::of(&ep)).into_iter().collect(),
         })
     }
 

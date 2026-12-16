@@ -1118,9 +1118,9 @@ impl Engine {
         // at a fresh node
         let unheld = |ai: usize| !m.holds(ai) && m.view.aspects.get(ai).is_some_and(|a| self.core.created(&a.tid).is_none());
         // a part asked for through a complete pass that no one answered is forgotten as never
-        // received (`sync::missing`): another's commit holding nothing else goes with its header
+        // received (`waits::missing`): another's commit holding nothing else goes with its header
         // (a creation stays: its header carries the minting)
-        let unanswered = |ai: usize| m.missing(ai) && m.view.author != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::sync::missing::unanswered(&self.core, c);
+        let unanswered = |ai: usize| m.missing(ai) && m.view.author != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::waits::missing::unanswered(&self.core, c);
         let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai) || unanswered(ai);
         let n = m.view.aspects.len();
         if matches!(m.view.kind, Kind::Content | Kind::ContentSnapshot) && (0..n).all(gone) {
@@ -2055,11 +2055,11 @@ mod tests {
         assert!(e.core.ix.commits.get(&c).unwrap().missing(0), "missing again");
         let s = crate::sync::Unit::thing(t);
         e.note_complete_pass(&s, early).unwrap();
-        assert!(!crate::sync::missing::unanswered(&e.core, &c), "a pass begun before the ask ends nothing");
+        assert!(!crate::waits::missing::unanswered(&e.core, &c), "a pass begun before the ask ends nothing");
         assert!(!e.forgettable(&c).unwrap());
         let began = e.begin_pass();
         e.note_complete_pass(&s, began).unwrap();
-        assert!(crate::sync::missing::unanswered(&e.core, &c), "no answer within the pass");
+        assert!(crate::waits::missing::unanswered(&e.core, &c), "no answer within the pass");
         assert!(e.forgettable(&c).unwrap(), "holding nothing else, forgotten as never received");
     }
 
@@ -2145,17 +2145,17 @@ mod tests {
         };
         purge(&mut lp, b1, &reg, 1);
         pass(&mut lp);
-        assert!(crate::sync::missing::unanswered(&lp.peers[0].engine.core, &c), "the first part unanswered");
+        assert!(crate::waits::missing::unanswered(&lp.peers[0].engine.core, &c), "the first part unanswered");
         purge(&mut lp, b2, &third, 2);
         let e = &mut lp.peers[0].engine;
         let ai = e.core.ix.commits.get(&c).unwrap().aspect(&t, &third).unwrap();
         assert!(e.core.ix.commits.get(&c).unwrap().missing(ai), "the second part missing");
-        assert!(!crate::sync::missing::unanswered(&e.core, &c), "asked for anew");
+        assert!(!crate::waits::missing::unanswered(&e.core, &c), "asked for anew");
         assert!(!e.forgettable(&c).unwrap());
         pass(&mut lp);
         assert!(lp.peers[0].engine.forgettable(&c).unwrap(), "unanswered through a pass of its own");
         lp.peers[0].restart(1).unwrap();
-        assert!(crate::sync::missing::unanswered(&lp.peers[0].engine.core, &c), "a quiet start asks nothing again");
+        assert!(crate::waits::missing::unanswered(&lp.peers[0].engine.core, &c), "a quiet start asks nothing again");
     }
 
     // spec/history.md §1 Bodies and deaths (a write of a delta invalid here supersedes nothing):

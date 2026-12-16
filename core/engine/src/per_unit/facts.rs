@@ -4,7 +4,7 @@
 //! engine holds; every one answers the side that keeps data while it cannot be judged.
 
 use crate::sync::Unit;
-use super::{BlobOf, BodyFacts, BodyId, PartSet, ReadFacts};
+use crate::sync::{BlobOf, BodyFacts, BodyId, PartSet, ReadFacts};
 use crate::engine::{DropFor, Engine};
 use crate::error::Result;
 use osis_base::{BlobId, CommitId, Tid};
@@ -26,7 +26,7 @@ impl Engine {
         (parts.iter().any(|ai| m.missing(*ai)), parts.into_iter().filter(|ai| m.stripped(*ai)).collect())
     }
 
-    /// Per held commit with an ask (`sync::missing`), the parts counting as never received as
+    /// Per held commit with an ask (`waits::missing`), the parts counting as never received as
     /// read judges them (`body_missing`; short leftovers aside): what a test peer fetches
     /// (`LocalPeer::fetch`).
     #[doc(hidden)]
@@ -126,7 +126,7 @@ impl Engine {
         // a snapshot held as its leftover lacking a write no longer gone counts so too, its
         // leftover read meanwhile
         f.missing = self.any_short(missing, c, leftovers)?;
-        f.asked = f.missing && !crate::sync::missing::unanswered(&self.core, c);
+        f.asked = f.missing && !crate::waits::missing::unanswered(&self.core, c);
         let (id, parts) = (*c, b.parts.clone());
         // every part purged: one purged beside a live part strips (`strips`), the rest logged
         // as the rewrite
@@ -249,9 +249,9 @@ impl Engine {
     /// `holds_body` of `meta`, a body of `b`'s commit as the caller holds it (sync read's settled
     /// bodies): reads `b`'s parts and what strips of the commit alone, never how the body was
     /// derived.
-    pub fn body_held_by(&self, meta: &super::BodyMeta, b: &BlobId) -> bool {
+    pub fn body_held_by(&self, meta: &crate::sync::BodyMeta, b: &BlobId) -> bool {
         let Some(row) = self.core.ix.blob_parts.get(b) else { return false };
-        let gone = |ai: &usize| self.core.ix.commits.get(&row.commit).is_some_and(|m| super::bodies::strips(m, *ai));
+        let gone = |ai: &usize| self.core.ix.commits.get(&row.commit).is_some_and(|m| crate::per_unit::bodies::strips(m, *ai));
         // a certificate copy is its body only holding exactly S's excerpt (spec/sync-judgement.md §2
         // Copies): one blob per distinct excerpt
         let exact = !meta.certificate || row.parts.iter().all(|ai| meta.parts.contains(ai));
@@ -281,7 +281,7 @@ impl Engine {
         Ok(!self.named_by_a_fallen_purge(c, &parts)?)
     }
 
-    /// The ground marks of commit `c`'s aspects and their things, summed (`sync::ground`,
+    /// The ground marks of commit `c`'s aspects and their things, summed (`per_unit::ground`,
     /// spec/sync-judgement.md §5: a stand compares marks).
     pub fn body_ground_mark(&mut self, c: &CommitId) -> u64 {
         let Some(h) = self.header(c) else { return 0 };

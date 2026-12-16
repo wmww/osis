@@ -1141,7 +1141,7 @@ fn void_grantee(to: Role, early: bool) -> ([Option<osis_base::Value>; 2], bool) 
 // closure: A lowered to reader, its grant to X is void, and X holds M's read epoch for reading
 // only whichever came first. Nothing under it is shown: X reads nothing of M, neither what it read
 // while the grant stood nor what was written after, in both arrival orders alike. Failed with X,
-// reached by the grant first, still reading M as a thing that left read (`sync::units::reads`).
+// reached by the grant first, still reading M as a thing that left read (`closure::reads`).
 #[test]
 #[ignore = "issues/void-grant-secret-status.md"]
 fn a_void_grantee_reads_nothing_of_the_thing_in_either_order() {

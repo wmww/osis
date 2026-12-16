@@ -408,7 +408,7 @@ pub(crate) fn own_leave_waits(core: &State, a: &Tid, holder: &Tid) -> bool {
 }
 
 /// Whether applied role commit `c` is an own self-removal (`own_removal_on`) on one of
-/// `targets` (`sync::held::wait_if_own`).
+/// `targets` (`waits::held::wait_if_own`).
 pub(crate) fn own_self_removal(core: &Core, c: &osis_base::CommitId, targets: &BTreeSet<Tid>) -> bool {
     if !core.ix.commits.contains_key(c) {
         return false;

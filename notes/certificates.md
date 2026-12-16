@@ -1,5 +1,5 @@
 # Certificates and evidence
-> Summary: Why signed role commits are the certificates, what each party needs to judge a part, why copies travel per unit and are excerpted so, how the engine derives them (`osis_engine::evidence`), how long a node keeps them, privacy, rejected alternatives.
+> Summary: Why signed role commits are the certificates, what each party needs to judge a part, why copies travel per unit and are excerpted so, how the engine derives them (`osis_engine::per_unit::evidence`), how long a node keeps them, privacy, rejected alternatives.
 
 **Principle**: signed role commits are the certificates, and they travel under the units where they are needed (spec/sync-judgement.md §2 Evidence of a unit). Checking a write needs the grants of the path it states, which only holders of those things can read. There is no verify role, no certificate format and no extra key.
 
@@ -31,7 +31,7 @@ A copy carries, of its commit on its thing, what the unit's readers read there a
 - **The rule**: the seeds are the path hops of the unit's bodies. A hop brings every held grant write on it, and each of those brings its own path's hops.
 - **Validity does not decide it.** Taking only grants that could take effect left writes through unjoined paths waiting for good. The cost: an unjoined path shows a roster's grants to readers it gives nothing, and junk grants grow every unit resting on them.
 - Carried lowerings (spec/keys.md §5) are added beside the derivation's output (issues/stated-path-certificates.md).
-- **Incremental** (`evidence::kept`): growth extends the closure; anything that may shrink it closes the unit again from its seeds. Debug builds compare with a derivation from scratch, and `Engine::check_evidence` checks that a reader with exactly the required copies judges as a node holding everything.
+- **Incremental** (`per_unit::evidence::kept`): growth extends the closure; anything that may shrink it closes the unit again from its seeds. Debug builds compare with a derivation from scratch, and `Engine::check_evidence` checks that a reader with exactly the required copies judges as a node holding everything.
 
 ## Kept while needed
 A certificate stays at a node while a held thing needs it, and then goes whole, as never received (spec/history.md §12; `retention/needed.rs`).

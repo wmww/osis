@@ -142,7 +142,7 @@ fn rewrite_stored(tx: &mut Tx<'_>, id: &CommitId, edit: impl FnOnce(&mut osis_co
     let Ok(mut b) = osis_commit::CommitBlob::decode_stored(&bytes) else { return Ok(None) };
     let changed = edit(&mut b);
     if changed {
-        crate::sync::bodies::unseal_pending(tx, id, Some(&b))?;
+        crate::per_unit::bodies::unseal_pending(tx, id, Some(&b))?;
         tx.txn.remove_pending(id, Shred::Yes)?;
         // its signatures unchanged: their verdict stays
         tx.txn.put_pending(id, kind, verdict, received, &b.encode(), b.header.ephemeral.is_some())?;

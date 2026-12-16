@@ -2,7 +2,7 @@
 //! unit's head held here.
 
 use crate::sync::Unit;
-use super::SigningKeys;
+use crate::sync::SigningKeys;
 use crate::engine::Engine;
 use crate::error::Result;
 

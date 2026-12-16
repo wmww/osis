@@ -171,7 +171,7 @@ pub struct Dropped {
     /// commits are not.
     pub superseded: bool,
     /// A part dropped as covered that its blobs drop too (spec/sync-judgement.md §3 Per blob,
-    /// `sync::bodies::strips`): set, for good, by the purge-on-replace verdict of its aspect
+    /// `per_unit::bodies::strips`): set, for good, by the purge-on-replace verdict of its aspect
     /// (`retention::replace`) once a held valid snapshot reaches it by its tables
     /// while a setting purges on replace, or by a purge request standing on it
     /// (`retention::purge::purge_one`), so a strip is an event of the transaction making it true.
@@ -582,18 +582,18 @@ pub struct Indexes {
     pub freed: crate::retention::freed::FreedLinks,
     /// What waits on a pass's end.
     pub needed: crate::retention::needed::Waits,
-    /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
-    pub blob_parts: Facts<crate::sync::bodies::BlobRows>,
+    /// The commit, parts and unopened sections each opened or sealed blob holds (`per_unit::bodies`).
+    pub blob_parts: Facts<crate::per_unit::bodies::BlobRows>,
     /// The certificate blobs sealed or opened here, by unit and blob, each with what it carries
-    /// (`sync::certblobs`): a unit's blobs a run, so a read of one blob moves with that blob
+    /// (`per_unit::certblobs`): a unit's blobs a run, so a read of one blob moves with that blob
     /// alone (an entry's parking) and a read of the unit's with its blobs alone.
-    pub cert_blobs: Facts<crate::sync::certblobs::CertBlobRows>,
-    /// Ground marks per aspect and per thing (`sync::ground`, spec/sync-judgement.md §5): counts
+    pub cert_blobs: Facts<crate::per_unit::certblobs::CertBlobRows>,
+    /// Ground marks per aspect and per thing (`per_unit::ground`, spec/sync-judgement.md §5): counts
     /// of events, not derived from the commits held, so no rebuild compares them.
-    pub aspect_marks: Facts<crate::sync::ground::AspectMarks>,
-    pub thing_marks: Facts<crate::sync::ground::ThingMarks>,
-    /// Self-removals waiting to be held elsewhere (`sync::held`).
-    pub held_wait: Facts<crate::sync::held::Waiting>,
+    pub aspect_marks: Facts<crate::per_unit::ground::AspectMarks>,
+    pub thing_marks: Facts<crate::per_unit::ground::ThingMarks>,
+    /// Self-removals waiting to be held elsewhere (`waits::held`).
+    pub held_wait: Facts<crate::waits::held::Waiting>,
     /// Per pending commit, its carriers (`apply::carriers`, rows `pc/`): an event, not derived
     /// from the commits held, so no rebuild compares it.
     pub carriers: Facts<crate::apply::carriers::Carriers>,
@@ -601,22 +601,22 @@ pub struct Indexes {
     /// `records::OPENED_UNDER`): what goes with the thing.
     pub opened_under: JSetMap<Tid, CommitId>,
     /// Per unit, the place (`Core::place`) the last complete pass sync noted of it began at
-    /// (`sync::held`): an event, not derived from the commits held, so no rebuild compares it.
-    pub passes: Facts<crate::sync::held::Passes>,
+    /// (`waits::held`): an event, not derived from the commits held, so no rebuild compares it.
+    pub passes: Facts<crate::waits::held::Passes>,
     /// Per thing, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
-    /// `keys.0`) applied from elsewhere arrived at (`sync::held`): an event, as `passes`.
-    pub role_arrivals: Facts<crate::sync::held::Arrivals>,
-    /// Per cause a rule waits a complete pass after (`sync::held::Cause`), the place (`Core::place`)
-    /// this node first judged it at (`sync::held`): an event, as `passes`.
-    pub cause_at: Facts<crate::sync::held::Causes>,
-    /// Per held commit with a missing part, its ask (`sync::missing`): an event, as `passes`.
-    pub asks: Facts<crate::sync::missing::Asks>,
-    /// Per commit owed redelivery, what it was owed for when last named (`sync::redeliver`):
+    /// `keys.0`) applied from elsewhere arrived at (`waits::held`): an event, as `passes`.
+    pub role_arrivals: Facts<crate::waits::held::Arrivals>,
+    /// Per cause a rule waits a complete pass after (`waits::held::Cause`), the place (`Core::place`)
+    /// this node first judged it at (`waits::held`): an event, as `passes`.
+    pub cause_at: Facts<crate::waits::held::Causes>,
+    /// Per held commit with a missing part, its ask (`waits::missing`): an event, as `passes`.
+    pub asks: Facts<crate::waits::missing::Asks>,
+    /// Per commit owed redelivery, what it was owed for when last named (`waits::redeliver`):
     /// memory only, an open names every owed commit again.
-    pub redeliver_found: JMap<CommitId, Arc<crate::sync::redeliver::Owed>> = apart,
-    /// Per (thing, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
+    pub redeliver_found: JMap<CommitId, Arc<crate::waits::redeliver::Owed>> = apart,
+    /// Per (thing, holder), a re-seal a stranded report asked for (`waits::stranded`, rows `rs/`):
     /// an event, so no rebuild compares it.
-    pub reseal_asks: Facts<crate::sync::stranded::Asks>,
+    pub reseal_asks: Facts<crate::waits::stranded::Asks>,
     /// Deltas whose value-carrying writes are gone (expired, purged).
     pub gone: crate::retention::gone::Gone,
     /// The epochs this node holds per thing, as recorded (derived epochs aside: `Core::epochs`).
@@ -747,8 +747,8 @@ pub struct Indexes {
     pub cover_waiting: crate::retention::replace::Waiting,
     /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`): the re-snapshot table's subjects.
     pub resnapshots_owed: Facts<crate::retention::resnapshots::Resnapshots>,
-    /// The node closure (`sync::units`): derived, built again by an open.
-    pub closure: crate::sync::units::Closure = apart,
+    /// The node closure (`closure`): derived, built again by an open.
+    pub closure: crate::closure::Closure = apart,
 }
 }
 
@@ -868,13 +868,13 @@ pub struct Core {
     /// What a record's going brings per record (`Engine::record_certificates`): every
     /// certificate's records closure merges these, so a change derives the records it moved.
     pub(crate) record_certs: memo::Memo<Tid, Arc<crate::per_unit::Certs>>,
-    /// What each read thing's certificates name, per (commit, unit) (`sync::certified`):
+    /// What each read thing's certificates name, per (commit, unit) (`per_unit::certified`):
     /// `unit_bodies` reads one pair's row.
-    pub(crate) certified: crate::sync::certified::Certified,
-    /// The evidence derivation over the held set (`evidence::kept`), which `certified` reads.
-    pub(crate) evidence: crate::evidence::kept::Kept,
-    /// The records each read thing's units carry as certificates (`sync::certblobs`).
-    pub(crate) cert_records: crate::sync::certblobs::CertRecords,
+    pub(crate) certified: crate::per_unit::certified::Certified,
+    /// The evidence derivation over the held set (`per_unit::evidence::kept`), which `certified` reads.
+    pub(crate) evidence: crate::per_unit::evidence::kept::Kept,
+    /// The records each read thing's units carry as certificates (`per_unit::certblobs`).
+    pub(crate) cert_records: crate::per_unit::certblobs::CertRecords,
     /// `rotation::departures` per thing (`memo`).
     pub(crate) departures: memo::Memo<Tid, Vec<osis_keys::Departure>>,
     /// `rotation::grant_departures` per thing (`memo`).
@@ -892,7 +892,7 @@ pub struct Core {
     /// `Core::role_key_epochs` per thing (`memo`).
     pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
     pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
-    /// The pass place (`sync::held`): one strictly increasing count that both stamps a role
+    /// The pass place (`waits::held`): one strictly increasing count that both stamps a role
     /// commit's arrival from elsewhere and begins a complete pass, so the two never tie. Never
     /// rolled back; an open takes the highest place stored.
     pub place: u64,
@@ -954,7 +954,7 @@ pub struct Core {
     /// unless a write goes around `own`.
     pub(crate) own_partway: u64,
     /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each
-    /// with how many times it was named: named by the redelivery table (`sync::redeliver`), sync
+    /// with how many times it was named: named by the redelivery table (`waits::redeliver`), sync
     /// follows them and lets each go once its entries opened (`Engine::redelivered`). Not put
     /// back by a rollback: naming one a rollback undid costs a look; never removed in a
     /// transaction, so a rollback leaves no owed commit unnamed.
@@ -1024,23 +1024,23 @@ pub struct Core {
     pub(crate) unit_heads: memo::Memo<Tid, Option<crate::sync::UnitHead>>,
     /// The view of every thing's readings (`Engine::readings`, `memo`).
     pub(crate) readings: memo::Memo<(), Arc<crate::sides::Readings>>,
-    /// The sync set per unit (`sync::rows`), followed per thing.
-    pub(crate) sync_rows: crate::sync::rows::SyncRows,
+    /// The sync set per unit (`closure::rows`), followed per thing.
+    pub(crate) sync_rows: crate::closure::rows::SyncRows,
     /// `Engine::pass_wanted` per unit asked (`memo::Cutoff`), refreshed by `follow`.
     pub(crate) pass_wanted: memo::Cutoff<crate::sync::Unit, Option<u64>>,
     /// `Engine::read_thing` per unit asked (`memo::Cutoff`), refreshed by `follow` and
     /// before the memos reading it.
     pub(crate) read_things: memo::Cutoff<crate::sync::Unit, Option<Tid>>,
-    /// `Engine::own_commits` per unit asked, followed per candidate (`sync::own`).
-    pub(crate) own_commits: crate::sync::own::OwnCommits,
+    /// `Engine::own_commits` per unit asked, followed per candidate (`per_unit::own`).
+    pub(crate) own_commits: crate::per_unit::own::OwnCommits,
     /// `Engine::held_links` (`memo`).
     pub(crate) links: memo::Memo<(), std::sync::Arc<Vec<crate::flows::HeldLink>>>,
-    /// The follower of the node closure's out-lists (`sync::units::settle`).
-    pub(crate) closure_follow: crate::sync::units::Follow,
+    /// The follower of the node closure's out-lists (`closure::settle`).
+    pub(crate) closure_follow: crate::closure::Follow,
     /// `Engine::sync_unit` per thing (`memo`).
     pub(crate) unit_of: memo::Memo<Tid, Arc<BTreeSet<Tid>>>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
-    pub(crate) kept_scopes: crate::sync::KeptScopes,
+    pub(crate) kept_scopes: crate::closure::set::KeptScopes,
 }
 
 impl Core {
@@ -1598,7 +1598,7 @@ impl Core {
         let changed = self.changed_since(&m);
         self.sides = std::mem::take(&mut m.sides);
         if changed {
-            // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)
+            // the node closure's follower, if it acted on what goes back (`closure::Follow`)
             self.closure_follow.rolled_back();
             self.touches.clear();
             for k in self.work.written.skip(m.work.written.len()) {
@@ -2152,7 +2152,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // until nothing enters.
     let mut flows = osis_base::loop_guard::LoopGuard::new("Engine::run (the flows' writes bringing things into the node closure)");
     while r.is_ok() && !tx.txn.is_memory() {
-        r = then(r, || crate::sync::units::settle(tx));
+        r = then(r, || crate::closure::settle(tx));
         // the pend table's acts: what waits to see a thing enter the node closure joins as it
         // enters (spec/commits.md §4 Outside the node closure), and whatever else moved a stored
         // copy's verdict in this transaction, the closure settled again
@@ -2165,7 +2165,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
                 Ok(0) => break,
                 Ok(n) => {
                     guard.round(n, || (pending + 2, format!("{pending} pending at the start")));
-                    r = then(r, || crate::sync::units::settle(tx));
+                    r = then(r, || crate::closure::settle(tx));
                 }
                 Err(e) => r = Err(e),
             }
@@ -2173,7 +2173,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         // a commit pends only while carried (spec/commits.md §4 Pending storage)
         r = then(r, || crate::apply::carriers::settle(tx));
         r = then(r, || crate::flows::addenda::write_owed(tx));
-        r = then(r, || crate::sync::units::settle(tx));
+        r = then(r, || crate::closure::settle(tx));
         if r.is_err() || !crate::apply::entering(tx) {
             break;
         }
@@ -2200,9 +2200,9 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // what the steps above marked stale is judged, and the drops it moved acted on, in this
     // transaction
     r = then(r, || crate::retention::drops::settle(tx));
-    r = then(r, || crate::sync::missing::settle(tx));
-    // the entries owed opening again, named for sync (`sync::redeliver`)
-    r = then(r, || crate::sync::redeliver::settle(tx));
+    r = then(r, || crate::waits::missing::settle(tx));
+    // the entries owed opening again, named for sync (`waits::redeliver`)
+    r = then(r, || crate::waits::redeliver::settle(tx));
     if !tx.txn.is_memory() {
         // the tables below read the held writes from the rows
         r = then(r, || crate::retention::bounds::settle_changed(tx));
@@ -2221,7 +2221,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         if r.is_err() || !crate::retention::needed::may_be_due(tx.core) {
             break;
         }
-        r = then(r, || crate::sync::units::settle(tx));
+        r = then(r, || crate::closure::settle(tx));
         let mut acted = Vec::new();
         r = r.and_then(|v| crate::retention::needed::settle(tx).map(|w| {
             acted = w;
@@ -2258,7 +2258,7 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || listing::listing_moved(tx));
     // the node closure follows every change above (spec/sync-set.md §2), and holds
     // what this transaction made
-    r = then(r, || crate::sync::units::settle(tx).and_then(|()| crate::sync::units::check_written(tx)));
+    r = then(r, || crate::closure::settle(tx).and_then(|()| crate::closure::check_written(tx)));
     // what stopped pending above loses its carriers
     if !tx.txn.is_memory() {
         r = then(r, || crate::apply::carriers::settle(tx));
@@ -2278,10 +2278,10 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 
 /// The transaction's end, step 6 (notes/engine.md): what the steps above settled, stored.
 fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // each aspect a changed commit has a part on moves its ground mark (`sync::ground`)
+    // each aspect a changed commit has a part on moves its ground mark (`per_unit::ground`)
     if !tx.txn.is_memory() {
         r = then(r, || {
-            crate::sync::ground::settle(tx);
+            crate::per_unit::ground::settle(tx);
             Ok(())
         });
     }
@@ -2929,7 +2929,7 @@ impl Engine {
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {
-            fresh.kept_scopes.fx.want(t);
+            fresh.kept_scopes.want(t);
         }
         fresh.found = std::mem::take(&mut self.core.found);
         // the passes in flight are sync's, stated between transactions
@@ -2987,7 +2987,7 @@ impl Engine {
                 index::write_all(tx)
             })?;
         } else {
-            // the node closure walked afresh (`sync::units::settle`), and walks evaluated or
+            // the node closure walked afresh (`closure::settle`), and walks evaluated or
             // continued at open saved for the next
             self.run(|_| Ok(()))?;
         }

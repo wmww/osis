@@ -553,7 +553,7 @@ impl Tx<'_> {
             crate::apply::remove_page_index(self, id, Some(*ai))?;
         }
         // a blob made again from what the record carries is made a last time first
-        crate::sync::bodies::unseal_record(self, id, Some(blob))?;
+        crate::per_unit::bodies::unseal_record(self, id, Some(blob))?;
         let v = [index::record_head(meta), blob.encode()].concat();
         self.txn.put_local_in(&records::commit_key(id), &v, shred, meta.view.memory)?;
         crate::per_unit::opened::prune(self, id, meta)?;
@@ -577,7 +577,7 @@ impl Tx<'_> {
 
     /// Removes a commit record (shredded) with what the index keeps beside it.
     pub fn remove_commit(&mut self, id: &CommitId) -> Result<()> {
-        crate::sync::bodies::unseal_record(self, id, None)?;
+        crate::per_unit::bodies::unseal_record(self, id, None)?;
         self.txn.remove_local(&records::commit_key(id), Shred::Yes)?;
         crate::apply::remove_page_index(self, id, None)?;
         crate::per_unit::opened::forget(self, id)?;

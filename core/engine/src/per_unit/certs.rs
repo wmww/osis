@@ -1,10 +1,10 @@
 //! Certificates (spec/sync-judgement.md §2 Evidence of a unit; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
-//! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
+//! set (`per_unit::evidence::held`); partial bodies of a commit and the blobs its parts link.
 
 use crate::sync::Unit;
 use super::blobs::Body;
-use crate::evidence::held::Ev;
+use crate::per_unit::evidence::held::Ev;
 use osis_base::memo::Memo;
 use crate::engine::Engine;
 use crate::error::Result;
@@ -153,7 +153,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// The evidence derivation over the held set (`evidence::kept`): what `closure_of` reads.
+    /// The evidence derivation over the held set (`per_unit::evidence::kept`): what `closure_of` reads.
     pub(crate) fn evidence_now(&mut self) -> Result<Arc<Ev>> {
         self.kept_evidence()
     }

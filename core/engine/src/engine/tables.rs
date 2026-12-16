@@ -67,11 +67,11 @@ tables! {
     freed: crate::retention::freed::Table = |st: &State| crate::retention::freed::table(st.ix.freed.rows());
     /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`.
     resnapshots: crate::retention::resnapshots::Table = |st: &State| crate::retention::resnapshots::table(&st.ix.resnapshots_owed);
-    /// The asks table (`sync::missing`), its subjects the held commits and `Indexes::asks`.
-    asks: crate::sync::missing::Table = |st: &State| crate::sync::missing::table(&st.ix);
-    /// The redelivery table (`sync::redeliver`), its subjects the commits with blob rows and
+    /// The asks table (`waits::missing`), its subjects the held commits and `Indexes::asks`.
+    asks: crate::waits::missing::Table = |st: &State| crate::waits::missing::table(&st.ix);
+    /// The redelivery table (`waits::redeliver`), its subjects the commits with blob rows and
     /// those named.
-    redeliver: crate::sync::redeliver::Table = |st: &State| crate::sync::redeliver::table(&st.ix);
+    redeliver: crate::waits::redeliver::Table = |st: &State| crate::waits::redeliver::table(&st.ix);
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
     /// are held and `Waits::judged`.
     needed: crate::retention::needed::Table = crate::retention::needed::table;

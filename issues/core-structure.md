@@ -20,7 +20,7 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 |---|---|---|---|
 | engine `engine/` | 14,700 | `Core`, `Tx`, the transaction's end, index maps, writes, reads, paged states, refs | clean leaves inside: `pages.rs`, `maps.rs`, `held.rs`, `decoded.rs` read no `Core` **m** |
 | engine `apply/`, `retention/` | 6,900, 7,200 | taking commits in, validity, pending; drops, purge, history, snapshots | model rules; stable under any keys design **g** |
-| engine `sync/`, `per_unit/`, `evidence/` | 8,600 | three things mixed: the node closure and sync set (1,700), what a unit carries (5,400), waits on peers' word (900) **m** | the closure is the model's own concept; the engine's end calls `sync::units::settle` 7 times **m** |
+| engine `sync/`, `per_unit/`, `evidence/` | 8,600 | three things mixed: the node closure and sync set (1,700), what a unit carries (5,400), waits on peers' word (900) **m** | the closure is the model's own concept; the engine's end calls `closure::settle` 7 times **m** |
 | engine `rotation/`, `flows/`, `sides.rs`, `apply/keys.rs`, `engine/secrets.rs`, `engine/held.rs` | 7,800 | keys, role flows, forks | the rethink's |
 | engine `local_peer.rs`, `testing.rs`, `explain.rs` | 2,400 | test harness and debug text in product code | |
 | sync | 19,900 | ciphertext, peers, one step | reaches the engine by 205 `Engine` methods, 133 of them the facade's **m**; gives it about 35 commands, 5 pushed facts (`set_found`, `set_kept_at_readers`, `passes_in_flight`...) and drains 3 lists (`take_relays`, `take_refetch`, `take_wanted`) though the notes say it drains none **m** |
@@ -41,9 +41,6 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 - Indexes still plain fields of `Indexes`, each to a group of the module that writes it. Those derived from a commit's record (`Core::put_meta`) are one group, beside that function.
 - The memos, cutoffs and flags still plain fields of `Core` and `State`, a group per module.
 - Two groups named for what the rethink replaces (keys and roles; what a unit carries), their insides left alone.
-
-**3. Engine directories named for the model.** *After `content-build`. One session.*
-`sync/units.rs`, `set.rs`, `rows.rs` become `closure/`; `sync/held.rs`, `missing.rs`, `redeliver.rs`, `stranded.rs` become `waits/`; the rest of `sync/` and `evidence/` join `per_unit/`, but for the facade (`sync/mod.rs`) and what a connection proves and dials (`proofs.rs`, `dial.rs`). Moves only. Outside these directories it changes import lines, 15 of them in six retention files. Net 0.
 
 **5. Followed keys bound to a feed.** *Any time. One session.*
 `Cutoff` and `Effects` key sets bound to a feed as `Verdicts` is, in osis-base, so the 51 `unfollow` calls go (−100 **g**).

@@ -3,10 +3,10 @@
 //! and this node's caps.
 
 use crate::sync::Unit;
-use super::{Caps, Holding, UnitHead, ReadCredentials, SyncSet, ThingCaps, ThingSync};
+use crate::sync::{Caps, Holding, UnitHead, ReadCredentials, SyncSet, ThingCaps, ThingSync};
 use crate::engine::Engine;
 use crate::error::Result;
-use osis_base::{CommitId, Role, Tid};
+use osis_base::{CommitId, Role, Tid, memo};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +33,63 @@ struct EpochLine {
     established: bool,
     rotations: BTreeSet<CommitId>,
     superseded: BTreeSet<Epoch>,
+}
+
+/// The sync set's rows' cursor over the things that may have entered `Engine::sync_things`
+/// (`Engine::things_entered`); unstarted until its first read.
+#[derive(Clone, Default)]
+pub(crate) struct ThingsFeed(Option<Entered>);
+
+impl std::fmt::Debug for ThingsFeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ThingsFeed")
+    }
+}
+
+/// `ThingsFeed`'s cursor: over the things the sync set's walk reaches. A copy reads on from
+/// where the original stands (inside a world copy, the copy's logs).
+#[derive(Clone)]
+pub(crate) struct Entered {
+    held: memo::Feed<Tid>,
+    /// The links followed (`FollowedLinks::followed_feed`).
+    links: [memo::Feed<Tid>; 2],
+    /// The things followed for wanted things a peer found (`Found::by`).
+    found: memo::Feed<Tid>,
+}
+
+/// Per kept unit this node holds while it reads its thing (`Core::kept_at_readers`), its scope as
+/// last followed (`fx`), and per thing the kept units whose scope holds it (`over`):
+/// `Engine::follow_kept_scopes`. Derived: an open follows every one afresh.
+#[derive(Clone)]
+pub(crate) struct KeptScopes {
+    fx: memo::Effects<Tid, Arc<BTreeSet<Tid>>>,
+    over: memo::Stamped<Tid, BTreeSet<Tid>>,
+}
+
+impl Default for KeptScopes {
+    fn default() -> KeptScopes {
+        KeptScopes { fx: memo::Effects::new("sync: kept scopes"), over: memo::Stamped::named("sync: kept over") }
+    }
+}
+
+impl KeptScopes {
+    /// Follows the scope of kept unit `k`.
+    pub(crate) fn want(&mut self, k: Tid) {
+        self.fx.want(k);
+    }
+    /// Notes whether kept unit `k`'s scope holds `x`.
+    fn set(&mut self, x: Tid, k: Tid, on: bool) {
+        let mut ks = self.over.get(&x).cloned().unwrap_or_default();
+        let moved = if on { ks.insert(k) } else { ks.remove(&k) };
+        if !moved {
+            return;
+        }
+        if ks.is_empty() {
+            self.over.remove(&x);
+        } else {
+            self.over.insert(x, ks);
+        }
+    }
 }
 
 impl Lineage {
@@ -90,10 +147,10 @@ impl Engine {
     /// stays followable from its follow until K is made as no link's, so one followed before
     /// that left enters again only by being followed again). Leaving needs no feed:
     /// `in_sync_things` moves.
-    pub(crate) fn things_entered(&mut self, f: &mut super::ThingsFeed) -> Result<Vec<Tid>> {
+    pub(crate) fn things_entered(&mut self, f: &mut ThingsFeed) -> Result<Vec<Tid>> {
         let Some(at) = f.0.as_mut() else {
             let ix = &self.core.ix;
-            f.0 = Some(super::Entered { held: ix.closure.things_feed(), links: self.core.followed_links.followed_feed(), found: self.core.found.by.feed() });
+            f.0 = Some(Entered { held: ix.closure.things_feed(), links: self.core.followed_links.followed_feed(), found: self.core.found.by.feed() });
             return Ok(self.sync_things()?.iter().copied().collect());
         };
         let mut out = at.held.added();
@@ -163,7 +220,7 @@ impl Engine {
     pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) -> Result<()> {
         if on {
             self.core.kept_at_readers.insert(t);
-            self.core.kept_scopes.fx.want(t);
+            self.core.kept_scopes.want(t);
         } else if self.core.kept_at_readers.remove(&t) {
             let was = self.core.kept_scopes.fx.current(&t);
             self.core.kept_scopes.fx.unwant(&t);
@@ -179,7 +236,7 @@ impl Engine {
     /// things costs the bodies of those `k` things' commits, not every commit held.
     pub(crate) fn follow_kept_scopes(&mut self) -> Result<()> {
         for k in self.core.kept_scopes.fx.due() {
-            let mut fx = std::mem::replace(&mut self.core.kept_scopes.fx, osis_base::memo::Effects::new("sync: kept scopes"));
+            let mut fx = std::mem::replace(&mut self.core.kept_scopes.fx, memo::Effects::new("sync: kept scopes"));
             let r = fx.try_settle(&k, || self.sync_unit(&k));
             self.core.kept_scopes.fx = fx;
             let Some((was, now)) = r? else { continue };
@@ -337,7 +394,7 @@ impl Engine {
     /// there (at any step), or where it holds `s` without reading it (at its head). Brute force:
     /// claims are tried only while no held secret opens the head (`read_credentials_now`), and a
     /// node holds the keysets of the few things it holds roles through.
-    pub(crate) fn claimants(&mut self, thing: Option<Tid>) -> super::Claimants {
+    pub(crate) fn claimants(&mut self, thing: Option<Tid>) -> crate::sync::Claimants {
         let me = self.core.tid();
         let mut keys: Vec<osis_crypto::RoleSecret> = Vec::new();
         let mut public = false;
@@ -376,7 +433,7 @@ impl Engine {
                 }
             }
         }
-        super::Claimants { keys, by, public, public_at_head }
+        crate::sync::Claimants { keys, by, public, public_at_head }
     }
 
     /// The write key this node stamps entries of `s` with: its head's, held established
@@ -396,12 +453,12 @@ impl Engine {
             for (epoch, x) in e.role(Role::Sync).held_newest_first() {
                 let sync = x.key(osis_crypto::RoleKey::Sync).clone();
                 let proof = osis_crypto::kdf::sync_proof(&osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x));
-                c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof, deposit: e.sync.secret(&epoch).map(|_| x.key(osis_crypto::RoleKey::Deposit).clone()), sync });
+                c.held.push(crate::sync::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof, deposit: e.sync.secret(&epoch).map(|_| x.key(osis_crypto::RoleKey::Deposit).clone()), sync });
             }
             let read = e.role(Role::Read);
             let current = read.current();
             for (epoch, x) in read.held_newest_first() {
-                c.read.push(super::HeldRead { epoch, proof: osis_crypto::kdf::read_proof(x.secret()), current: current.contains(&epoch) });
+                c.read.push(crate::sync::HeldRead { epoch, proof: osis_crypto::kdf::read_proof(x.secret()), current: current.contains(&epoch) });
             }
         }
         Ok(())
@@ -607,7 +664,7 @@ impl Engine {
 
 /// `Engine::thing_sync_now` over the stamped state.
 pub(crate) fn thing_sync_of(st: &crate::engine::State, t: &Tid) -> ThingSync {
-    use crate::sync::units::Class;
+    use crate::closure::Class;
     let cl = &st.ix.closure;
     match cl.left_at(t).or_else(|| cl.class(t)) {
         Some(Class::Read) if st.kept_at_readers.contains(t) => ThingSync::Read(vec![Unit::thing(*t), Unit::kept(*t)]),

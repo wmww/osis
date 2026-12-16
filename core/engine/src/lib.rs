@@ -7,11 +7,11 @@
 #![forbid(unsafe_code)]
 
 pub mod apply;
+pub mod closure;
 pub mod engine;
 pub mod ephemeral;
 pub mod error;
 pub mod events;
-pub mod evidence;
 pub mod flows;
 pub mod identity;
 pub mod per_unit;
@@ -21,6 +21,7 @@ pub mod rotation;
 pub mod sides;
 pub mod sync;
 pub mod undo;
+pub(crate) mod waits;
 
 pub use apply::{Creation, Ingested, Reason};
 pub use apply::carriers::Carrier;
@@ -36,7 +37,7 @@ pub use events::{Cause, Event, CommitChange, Origin};
 pub use events::notices::Note;
 pub use identity::Identity;
 pub use sides::{ForkInfo, Side};
-pub use sync::units::strongs_in;
+pub use closure::strongs_in;
 
 #[cfg(test)]
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).

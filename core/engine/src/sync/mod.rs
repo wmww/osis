@@ -6,36 +6,16 @@
 //! whose reads move far more often than it does is kept per key instead, brought up to date by
 //! `follow`.
 
-pub(crate) mod bodies;
-pub(crate) mod certified;
 pub(crate) mod dial;
-pub(crate) mod facts;
-pub(crate) mod ground;
-pub(crate) mod held;
-pub(crate) mod own;
-pub use own::OwnFeed;
-pub(crate) mod rows;
-pub(crate) mod pieces;
 pub(crate) mod proofs;
-pub use proofs::{Claim, ProvenThing, Prover, Proving};
-pub use pieces::PieceLink;
-pub(crate) mod certblobs;
-pub use certblobs::{CertBlob, CertBlobs};
-pub(crate) use certblobs::with_chains;
-mod relay;
-pub(crate) mod signing;
-pub use relay::{Relay, RelayOpened};
-pub(crate) mod set;
-pub(crate) mod missing;
-pub(crate) mod redeliver;
-pub(crate) mod stranded;
-pub(crate) mod units;
-pub use stranded::Stranding;
-#[cfg(test)]
-mod tests_closure;
-#[cfg(test)]
-mod tests_facts;
 
+pub use crate::per_unit::certblobs::{CertBlob, CertBlobs};
+pub(crate) use crate::per_unit::certblobs::with_chains;
+pub use crate::per_unit::own::OwnFeed;
+pub use crate::per_unit::pieces::PieceLink;
+pub use crate::per_unit::relay::{Relay, RelayOpened};
+pub use crate::waits::stranded::Stranding;
+pub use proofs::{Claim, ProvenThing, Prover, Proving};
 pub use osis_blob::DialHint;
 
 use crate::engine::DropFor;
@@ -98,7 +78,7 @@ pub struct BlobOf {
     pub copy: bool,
     /// Opened short of a check: a section is in `sealed` for want of a record, or the header's
     /// lists did not resolve (no section opened, its prefix unchecked). The blob opens again once
-    /// its commit stops pending (`sync::redeliver`).
+    /// its commit stops pending (`waits::redeliver`).
     pub unchecked: bool,
     /// Its prefix salt and the aspects its sections list, kept past its bytes: with the header,
     /// what makes its prefix again (`Engine::regenerate`) and what its sealed sections wait for
@@ -106,7 +86,7 @@ pub struct BlobOf {
     pub salt: [u8; 16],
     pub ais: PartSet,
     /// The things of the parts it opened (`parts`), from the header as opened: what its
-    /// redelivery reads once the commit is neither held nor pending (`sync::redeliver`).
+    /// redelivery reads once the commit is neither held nor pending (`waits::redeliver`).
     pub things: BTreeSet<Tid>,
     /// What makes the blob again from the commit as held (`Engine::regenerate`): `None` for a blob
     /// that cannot be made again so.
@@ -309,7 +289,7 @@ pub enum Loss {
 pub struct Strip {
     /// Its parts held here: each carried there by another blob of the commit.
     pub live: PartSet,
-    /// Per part it strips as covered, the held valid snapshots reaching it (`bodies::reachers`):
+    /// Per part it strips as covered, the held valid snapshots reaching it (`crate::per_unit::bodies::reachers`):
     /// one of each shown there, so a reader learning the rest from there counts it covered.
     pub covers: Vec<BTreeSet<CommitId>>,
     /// The latest `Dropped::peer_delete_from` of those parts: deleted there no earlier.
@@ -345,7 +325,7 @@ pub struct ReadFacts {
     pub later_unheld: Vec<(CommitId, bool)>,
     /// It counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
     pub missing: bool,
-    /// It counts so and is asked for by ID: its commit's ask has not ended (`sync::missing`).
+    /// It counts so and is asked for by ID: its commit's ask has not ended (`waits::missing`).
     pub asked: bool,
 }
 
@@ -365,28 +345,6 @@ pub struct SyncSet {
     pub ids: BTreeMap<Unit, Holding>,
     /// Things in N's closure with no unit this node may hold.
     pub unsyncable: BTreeSet<Tid>,
-}
-
-/// The sync set's rows' cursor over the things that may have entered `Engine::sync_things`
-/// (`Engine::things_entered`); unstarted until its first read.
-#[derive(Clone, Default)]
-pub(crate) struct ThingsFeed(Option<Entered>);
-
-impl std::fmt::Debug for ThingsFeed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ThingsFeed")
-    }
-}
-
-/// `ThingsFeed`'s cursor: over the things the sync set's walk reaches. A copy reads on from
-/// where the original stands (inside a world copy, the copy's logs).
-#[derive(Clone)]
-pub(crate) struct Entered {
-    held: osis_base::memo::Feed<Tid>,
-    /// The links followed (`FollowedLinks::followed_feed`).
-    links: [osis_base::memo::Feed<Tid>; 2],
-    /// The things followed for wanted things a peer found (`Found::by`).
-    found: osis_base::memo::Feed<Tid>,
 }
 
 /// Wanted things a peer found (spec/sync-opens.md §4 Wanted): per wanted thing the record chain
@@ -577,37 +535,6 @@ impl ReadCredentials {
     }
 }
 
-/// Per kept unit this node holds while it reads its thing (`Core::kept_at_readers`), its scope as
-/// last followed (`fx`), and per thing the kept units whose scope holds it (`over`):
-/// `Engine::follow_kept_scopes`. Derived: an open follows every one afresh.
-#[derive(Clone)]
-pub(crate) struct KeptScopes {
-    pub(crate) fx: osis_base::memo::Effects<Tid, Arc<BTreeSet<Tid>>>,
-    pub(crate) over: osis_base::memo::Stamped<Tid, BTreeSet<Tid>>,
-}
-
-impl Default for KeptScopes {
-    fn default() -> KeptScopes {
-        KeptScopes { fx: osis_base::memo::Effects::new("sync: kept scopes"), over: osis_base::memo::Stamped::named("sync: kept over") }
-    }
-}
-
-impl KeptScopes {
-    /// Notes whether kept unit `k`'s scope holds `x`.
-    pub(crate) fn set(&mut self, x: Tid, k: Tid, on: bool) {
-        let mut ks = self.over.get(&x).cloned().unwrap_or_default();
-        let moved = if on { ks.insert(k) } else { ks.remove(&k) };
-        if !moved {
-            return;
-        }
-        if ks.is_empty() {
-            self.over.remove(&x);
-        } else {
-            self.over.insert(x, ks);
-        }
-    }
-}
-
 /// The holders a node reaches S's thing through (spec/sync-opens.md §4 Admissible, tests): the
 /// role secret of each read, then sync, keyset of each such holder it holds (newest first, each
 /// KEM key once), and whether the public is one (it tests the public's claim key): wherever it
@@ -693,6 +620,11 @@ struct Asked {
 type AskedKeys = BTreeMap<(Option<[u8; 32]>, [u8; 32]), Option<SigningSecret>>;
 
 impl ClaimKeys {
+    /// Unit `s` is synced no more: its keys go.
+    pub(crate) fn forget(&mut self, s: &Unit) {
+        self.0.remove(s);
+    }
+
     /// Units keeping claim keys (tests).
     #[cfg(test)]
     pub(crate) fn units(&self) -> usize {
@@ -875,7 +807,7 @@ impl Engine {
     pub fn forget_cert_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let (s, b) = (*s, *b);
         self.run(|tx| {
-            certblobs::forget_blob(tx, &s, &b);
+            crate::per_unit::certblobs::forget_blob(tx, &s, &b);
             Ok(())
         })
     }

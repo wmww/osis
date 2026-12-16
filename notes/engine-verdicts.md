@@ -31,7 +31,7 @@ Each file's doc says what its table judges. What they do not say:
 - **Addenda** (`flows::addenda`): which commits a removal left out, then whether this node writes the list.
 - **Paths** (`apply::paths`): the path entries of a split commit this node can open.
 - **Retake**: boxes kept out for want of a role, opened when the role comes.
-- **For sync**: asks for missing parts (`sync::missing`), loose records, redelivery.
+- **For sync**: asks for missing parts (`waits::missing`), loose records, redelivery.
 
 ## Adding one
 Use a stamped map's keys as subjects. Write `judge` over `Judge`, give `agrees` from the act's own state, and place the act at the transaction's end. Add a `costs` count for the n and 10n check. A fact no node stores cannot be derived: store it first. When testing that an input is read, let the table settle twice first: a fresh key is judged again whatever moved.

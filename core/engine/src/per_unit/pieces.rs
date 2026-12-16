@@ -5,7 +5,7 @@
 //! A node is immutable (content-addressed), so what lies below it is a memo over whether it is
 //! held alone: a body sharing most of its tree with another reads only its new nodes.
 
-use super::PartSet;
+use crate::sync::PartSet;
 use crate::engine::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;

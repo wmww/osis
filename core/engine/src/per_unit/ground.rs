@@ -72,7 +72,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) {
     tx.core.ix.aspect_marks.take(AspectMarks(()), &(*t, ak.clone()));
 }
 
-/// Thing `t` is forgotten whole: its mark goes (`sync::held::forget_thing`).
+/// Thing `t` is forgotten whole: its mark goes (`waits::held::forget_thing`).
 pub(crate) fn forget_thing(tx: &mut Tx<'_>, t: &Tid) {
     tx.core.ix.thing_marks.take(ThingMarks(()), t);
 }

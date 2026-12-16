@@ -1377,7 +1377,7 @@ fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Opti
         PendingKind::Parked => osis_commit::CommitBlob::decode(bytes).ok(),
         _ => osis_commit::CommitBlob::decode_stored(bytes).ok(),
     };
-    crate::sync::bodies::unseal_pending(tx, id, copy.as_ref())?;
+    crate::per_unit::bodies::unseal_pending(tx, id, copy.as_ref())?;
     tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes, h.is_some_and(|h| h.ephemeral.is_some()))?;
     // unchanged at a look that keeps it waiting: what read it holds (`retention::Derived::waiting_carried`)
     set_pending(tx, id, Some((reason, h)));
@@ -1442,7 +1442,7 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     if was {
         set_pending(tx, id, None);
         tx.core.touch();
-        crate::sync::bodies::unseal_pending(tx, id, None)?;
+        crate::per_unit::bodies::unseal_pending(tx, id, None)?;
         tx.txn.remove_pending(id, Shred::Yes)?;
     }
     Ok(was)
@@ -1465,9 +1465,9 @@ pub(crate) fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 fn discard_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<(bool, Vec<Tid>)> {
     let things = crate::retention::forget_waiting_leftovers(tx, id)?;
     let was = unpend(tx, id)?;
-    // what was opened of it stays while its entries are owed opening again (`sync::redeliver`:
+    // what was opened of it stays while its entries are owed opening again (`waits::redeliver`:
     // a kept copy proved bad, a true copy may be held)
-    if !tx.core.ix.commits.contains_key(id) && crate::sync::redeliver::judge(tx.core, id).is_empty() {
+    if !tx.core.ix.commits.contains_key(id) && crate::waits::redeliver::judge(tx.core, id).is_empty() {
         crate::per_unit::opened::forget(tx, id)?;
     }
     Ok((was, things))
@@ -1717,7 +1717,7 @@ impl Engine {
     }
 
     /// A cursor over the commits newly wanted redelivered: their held entries opened again while
-    /// they may bring what the node lacks (`sync::redeliver`). A follower starting reads
+    /// they may bring what the node lacks (`waits::redeliver`). A follower starting reads
     /// `redeliver_wanted` once, then the feed; each commit stays wanted until `redelivered`.
     pub fn redeliver_feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.core.redeliver.feed()
@@ -1745,7 +1745,7 @@ impl Engine {
             _ => {}
         }
         // a transaction's end lets go what it was named for, where it is owed nothing now
-        // (`sync::redeliver::settle`)
+        // (`waits::redeliver::settle`)
         let id = *id;
         self.run(|tx| match tx.core.ix.commits.contains_key(&id) || tx.core.ix.pending.contains_key(&id) {
             true => Ok(()),
@@ -2309,7 +2309,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         tx.core.note_record(t);
     }
     crate::retention::freed::loaded(tx.core);
-    tx.core.place = tx.core.place.max(crate::sync::held::last_place(&tx.core.ix));
+    tx.core.place = tx.core.place.max(crate::waits::held::last_place(&tx.core.ix));
     crate::per_unit::opened::load(tx)?;
     crate::retention::gone::load(tx)?;
     let secrets = tx.scan_rows(crate::engine::records::SECRETS, |k, v| {

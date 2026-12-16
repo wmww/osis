@@ -5,7 +5,8 @@
 //! closure. `Engine::sync_set` lists the whole.
 
 use crate::sync::Unit;
-use super::{Holding, ThingsFeed};
+use super::set::ThingsFeed;
+use crate::sync::Holding;
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, StampedSet, Unrecorded};

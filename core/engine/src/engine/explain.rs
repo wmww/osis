@@ -7,7 +7,7 @@ use super::testing::family;
 use super::{Core, Engine};
 use crate::error::Result;
 use crate::retention::needed::{self, Need, Root};
-use crate::sync::units::Kind;
+use crate::closure::Kind;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -306,7 +306,7 @@ impl Engine {
                     let u = tx.core.unread(&t);
                     let _ = write!(out, "\n  kept in a blind store: sync secrets held {:?}", u.secrets.keys().map(|e| e.n()).collect::<Vec<_>>());
                     let cl = &tx.core.ix.closure;
-                    let _ = write!(out, "\n  node closure: class {:?}, left {:?}, reads {}, content held {}, record held {}", cl.class(&t), cl.left().get(&t), crate::sync::units::reads(tx.core, &t), crate::retention::needed::holds_content(tx.core, &t), tx.core.created(&t).is_some());
+                    let _ = write!(out, "\n  node closure: class {:?}, left {:?}, reads {}, content held {}, record held {}", cl.class(&t), cl.left().get(&t), crate::closure::reads(tx.core, &t), crate::retention::needed::holds_content(tx.core, &t), tx.core.created(&t).is_some());
                     kept_lines(tx.core, &t, &mut out);
                     Ok(out)
                 })

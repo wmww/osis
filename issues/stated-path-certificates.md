@@ -1,5 +1,5 @@
 # The engine derives evidence short of the spec
-> Summary: The engine's evidence (`osis_engine::evidence`, and what a commit waits for) reads less than spec/sync-judgement.md §2 and spec/validity.md say: which things a path names, how grant writes are ordered, carried lowerings, key hops, and parts it no longer holds.
+> Summary: The engine's evidence (`osis_engine::per_unit::evidence`, and what a commit waits for) reads less than spec/sync-judgement.md §2 and spec/validity.md say: which things a path names, how grant writes are ordered, carried lowerings, key hops, and parts it no longer holds.
 > Priority: normal
 > Tags: engine, perm, tests
 

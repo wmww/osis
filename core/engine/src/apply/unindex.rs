@@ -31,9 +31,9 @@ pub(crate) fn unindex_commit(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 
 /// `unindex_commit` of a commit forgotten as never received (`retention::forget`: its thing
 /// released or unreadable here): nothing of it stays as a cover, a name or a forgotten mark; the
-/// rows of its blobs as this node opened or sealed them (`sync::bodies`) stay with the blobs, which
+/// rows of its blobs as this node opened or sealed them (`per_unit::bodies`) stay with the blobs, which
 /// the sync store may keep (an own entry, opened again once the thing reads again); a release
-/// drops them, and the store's own entries of them (`sync::bodies::forget`). The caller gives
+/// drops them, and the store's own entries of them (`per_unit::bodies::forget`). The caller gives
 /// the timelines the held set's change (`Core::update_timelines`) once it has forgotten all it
 /// forgets: each update re-walks the components touched.
 pub(crate) fn unindex_unreceived(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
@@ -77,7 +77,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     // what sync's facade kept of it: section epochs, blob parts
     if marks {
-        crate::sync::bodies::forget(tx, id)?;
+        crate::per_unit::bodies::forget(tx, id)?;
     }
     // a memory commit's held parts go with it: what they link joins the freed sets
     // (`retention::freed`), memory rows; node-sync deletes the pieces as durable ones

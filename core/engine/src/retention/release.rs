@@ -1,6 +1,6 @@
 //! Release (spec/sync-set.md §3): a thing leaving the node closure is dropped once the sync pass
 //! in flight with the connected peers has ended, never waiting for an absent peer. Leaving is the
-//! node closure's (`sync::units`, which notes what left); when to
+//! node closure's (`closure`, which notes what left); when to
 //! drop is sync's (`osis_sync::leave`); dropping is here.
 
 use crate::engine::Engine;
@@ -20,7 +20,7 @@ impl Engine {
     /// it was named holder on are judged in the same transaction by what the node holds of a
     /// thing outside its node closure (`retention::needed::Holding`): its content goes as never
     /// received, its certificates stay while a held thing needs them, and the store's own
-    /// entries of the commits it deleted whole go (`sync::bodies::forget`).
+    /// entries of the commits it deleted whole go (`per_unit::bodies::forget`).
     /// A lost read access to one of them whose drop is due once released is carried out first
     /// (`lost_at_release`: due, or by an `until` passing alone, whose wait for a pass ends with
     /// the release), so what it retains stays (spec/sync-set.md §3: a retained copy is excepted).

@@ -493,7 +493,7 @@ impl crate::engine::State {
     }
 
     /// Whether `tid`'s record grant was lowered below `r` by an own self-removal sync waits on
-    /// (`sync::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
+    /// (`waits::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
     /// epochs of `r` stay current here until that commit is out (spec/keys.md §15 Own
     /// self-removal), so the node logs that very commit under them and keeps its units open.
     /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
@@ -633,11 +633,11 @@ pub struct CommitSecrets<'c> {
 /// Whether this node waits for a `retention^.0` setting on `t` while it holds none valid: a held
 /// header lists a valid part there not received yet (a record that came as a certificate with its
 /// creating commit as a header only), and no complete pass of `t`'s units begun after this
-/// node started waiting ended without it (`sync::missing`). What it writes is written under the
+/// node started waiting ended without it (`waits::missing`). What it writes is written under the
 /// setting (expiry, a fire's keep, a removal's `retain`, spec/history.md §3 The setting, Waiting
 /// for it), so it waits for it rather than judge the setting absent, until such a pass.
 pub(crate) fn awaits_setting(core: &crate::engine::State, t: &Tid) -> bool {
-    crate::sync::missing::waiting(core, t) && crate::apply::validity::settings(core, t).is_empty()
+    crate::waits::missing::waiting(core, t) && crate::apply::validity::settings(core, t).is_empty()
 }
 
 /// `role` on `t` as this node can use it now (spec/history.md §3 The setting): a write or admin

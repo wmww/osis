@@ -148,7 +148,7 @@ impl crate::Engine {
         Ok(derive(&copies, units))
     }
 
-    /// The work the kept derivation (`evidence::kept`) has done, brought up to date, and the
+    /// The work the kept derivation (`per_unit::evidence::kept`) has done, brought up to date, and the
     /// commits whose copies it has read (tests).
     #[doc(hidden)]
     pub fn evidence_counts(&mut self) -> Result<(super::Counts, u64)> {
@@ -156,7 +156,7 @@ impl crate::Engine {
         Ok((counts, self.core.evidence.read))
     }
 
-    /// The read things whose certificates the follow has derived so far (`sync::certified`),
+    /// The read things whose certificates the follow has derived so far (`per_unit::certified`),
     /// brought up to date (tests).
     #[doc(hidden)]
     pub fn certificates_derived(&mut self) -> Result<u64> {
@@ -169,7 +169,7 @@ impl crate::Engine {
     /// orders agrees with itself and from scratch; and a reader holding `t`'s bodies plus exactly
     /// the copies it requires judges each body on `t` (content validity, grant write status) under
     /// osis-perm `paths` as the node holding everything does; and the derivation the engine keeps
-    /// fed per commit (`evidence::kept`) is the one derived from nothing. `Some`: the first
+    /// fed per commit (`per_unit::evidence::kept`) is the one derived from nothing. `Some`: the first
     /// difference.
     #[doc(hidden)]
     pub fn check_evidence(&mut self) -> Result<Option<String>> {

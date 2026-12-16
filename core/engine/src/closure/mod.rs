@@ -25,6 +25,11 @@
 //! reaches, and what that reaches, and drops the rest. So a removal costs at most twice the
 //! smaller search, never the target's fan-in from outside its subtree.
 
+pub(crate) mod rows;
+pub(crate) mod set;
+#[cfg(test)]
+mod tests;
+
 use crate::engine::maps::{JMap, JSet, JSetMap, Indexed};
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;

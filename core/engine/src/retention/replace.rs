@@ -111,7 +111,7 @@ fn under_purge<R: Reads + ?Sized>(r: &mut R, c: &CommitId, ai: usize) -> Result<
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
     /// Its parts dropped as covered that strip now and are not marked so
-    /// (`sync::bodies::strip_due`): their blobs drop them, and what this node keeps of them for
+    /// (`per_unit::bodies::strip_due`): their blobs drop them, and what this node keeps of them for
     /// those goes, in the transaction that makes it so.
     strips: Vec<Part>,
     /// A body it owes a cover for waits for what its snapshot waits for (`MayWrite::Later`): the
@@ -171,7 +171,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
     for (_, c) in st.ix.by_aspect.get(k).into_iter().flatten() {
         let Some(m) = st.ix.commits.get(c) else { continue };
         let on = (0..m.view.aspects.len()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|a| a.tid == *tid && a.ak == *ak));
-        out.strips.extend(on.filter(|ai| crate::sync::bodies::strip_due(st, c, m, *ai)).map(|ai| (*c, ai)));
+        out.strips.extend(on.filter(|ai| crate::per_unit::bodies::strip_due(st, c, m, *ai)).map(|ai| (*c, ai)));
         if let Some(ai) = super::held_part(st, c, tid, ak).filter(|ai| !m.own_gone(*ai)) {
             held.push((*c, ai));
         }
@@ -301,7 +301,7 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed, cover: bool) -> Result<()> {
 }
 
 /// Each of `parts` dropped as covered that still strips now is marked so in its record
-/// (`sync::bodies::strip_due`, `Dropped::strips`).
+/// (`per_unit::bodies::strip_due`, `Dropped::strips`).
 fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
     let mut by: BTreeMap<CommitId, Vec<usize>> = BTreeMap::new();
     for (c, ai) in parts {
@@ -309,7 +309,7 @@ fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
     }
     for (c, ais) in by {
         let Some(m) = tx.core.ix.commits.get(&c) else { continue };
-        let due: Vec<usize> = ais.into_iter().filter(|ai| crate::sync::bodies::strip_due(tx.core, &c, m, *ai)).collect();
+        let due: Vec<usize> = ais.into_iter().filter(|ai| crate::per_unit::bodies::strip_due(tx.core, &c, m, *ai)).collect();
         if due.is_empty() {
             continue;
         }

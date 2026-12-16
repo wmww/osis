@@ -14,7 +14,7 @@
 //! never hold it off. The place is kept while the cause holds and forgotten once it does not.
 
 use crate::sync::Unit;
-use super::ThingSync;
+use crate::sync::ThingSync;
 use crate::engine::facts::{Fact, Owner};
 use crate::engine::maps::{JMap, JSet};
 use crate::engine::rec::Rec;
@@ -121,10 +121,10 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
         let below = tx.core.ix.boxes_below.get(&m).into_iter().flatten().filter(|x| tx.core.mint_admin(x) == Some(m));
         let mut on: BTreeSet<Tid> = tx.core.ix.held.granted_on(&m).chain(below).copied().collect();
         osis_base::costs::count("held: things judged for a holder's keys", on.len() as u64);
-        on.retain(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none());
+        on.retain(|x| held(tx, x) && crate::closure::plain_admin(tx.core, x).is_none());
         #[cfg(debug_assertions)]
         {
-            let all: BTreeSet<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none() && !on.contains(x)).collect();
+            let all: BTreeSet<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::closure::plain_admin(tx.core, x).is_none() && !on.contains(x)).collect();
             for x in all {
                 debug_assert!(!crate::rotation::reseal_candidates(tx, &x)?.iter().any(|(h, _)| *h == m), "{x}'s trigger names {m}, which is named on it by its record alone and holds no boxes");
             }
@@ -166,7 +166,7 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     crate::rotation::forget_timed(tx, a)?;
     crate::rotation::claimed::forget(tx, a)?;
     tx.core.unfollow_thing_rows(a);
-    crate::sync::ground::forget_thing(tx, a);
+    crate::per_unit::ground::forget_thing(tx, a);
     tx.core.ix.role_arrivals.take(Arrivals(()), a);
     forget_cause(tx, &Cause::Lost(*a));
     Ok(())
@@ -264,7 +264,7 @@ impl Engine {
         self.core.read_things.unfollow(s);
         // a node keeping `s` in a blind store holds its certificate blobs as a reader does (it opens its
         // role entries): they go once `s` is synced no more
-        let certs = super::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
+        let certs = crate::per_unit::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
         if !self.core.ix.passes.contains_key(s) && !certs {
             return Ok(());
         }
@@ -275,7 +275,7 @@ impl Engine {
                 undecided_moved(tx, &s.tid)?;
             }
             if certs {
-                super::certblobs::forget(tx, &s);
+                crate::per_unit::certblobs::forget(tx, &s);
             }
             Ok(())
         })
@@ -317,7 +317,7 @@ impl Engine {
     /// - spec/keys.md §15 Lost access: the loss of S's thing, from when it was judged
     ///   (`Cause::Lost`);
     /// - spec/history.md §3 Waiting for the setting: every read unit carrying a thing whose setting this
-    ///   node waits for, from where the wait began (the setting wait is its ask in `sync::missing`);
+    ///   node waits for, from where the wait began (the setting wait is its ask in `waits::missing`);
     /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
     pub fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
         self.follow_rows()?;
@@ -331,10 +331,10 @@ impl Engine {
         // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded) left unmet: tried again at a pass's end; an open ask on a missing part on S's thing (`sync::missing`); a link of S's thing owed its finalization
+        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded) left unmet: tried again at a pass's end; an open ask on a missing part on S's thing (`waits::missing`); a link of S's thing owed its finalization
         // (`link_finalize_due`)
         let a = s.tid;
-        let since = [crate::sync::missing::wanted_since(&self.core, &a), self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(0, u64::max);
+        let since = [crate::waits::missing::wanted_since(&self.core, &a), self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(0, u64::max);
         Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))
     }
 
@@ -428,7 +428,7 @@ impl crate::engine::State {
     }
 
     /// The pass place the newest re-seal ask on `thing` from a stranded report was taken at
-    /// (`sync::stranded`).
+    /// (`waits::stranded`).
     pub(crate) fn asked_at(&self, thing: &Tid) -> Option<u64> {
         self.ix.reseal_asks.iter().filter(|((a, _), k)| a == thing && !k.met).map(|(_, k)| k.at).max()
     }

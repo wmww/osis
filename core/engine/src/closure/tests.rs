@@ -51,7 +51,7 @@ fn a_roster_holder_whose_record_is_not_held_is_wanted() {
 // Failed with the class counting any secret held, reading-only ones included.
 #[test]
 fn the_class_counts_only_secrets_held_for_a_role() {
-    use super::units::Class;
+    use super::Class;
     for (role, held) in [(Role::Read, Class::Read), (Role::Sync, Class::Kept)] {
         let mut lp = LocalPeer::new(2, 0, T0).unwrap();
         let (p0, p1) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
@@ -63,7 +63,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
         lp.hold_at(1, x);
         lp.sync_all().unwrap();
         let e = &mut lp.peers[1].engine;
-        assert_eq!(super::units::class_of(&e.core, &x), held, "{role:?}: X held by its secrets");
+        assert_eq!(super::class_of(&e.core, &x), held, "{role:?}: X held by its secrets");
         let from = osis_keys::Unchecked { author: p0, commit: osis_base::CommitId([9; 32]) };
         if role == Role::Sync {
             // spec/sync-store.md §6 Delete (a side takes a deposit where its deposit key is of a
@@ -81,7 +81,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
             })
             .unwrap();
             assert!(e.core.holds_sync_alone(&x), "kept in a blind store beside a read secret for opening");
-            assert_eq!(super::units::class_of(&e.core, &x), Class::Kept);
+            assert_eq!(super::class_of(&e.core, &x), Class::Kept);
         }
         e.run(|tx| {
             let mut reading = osis_keys::ThingEpochs::default();
@@ -97,7 +97,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
         .unwrap();
         let e = &lp.peers[1].engine;
         assert!(e.core.ix.secrets.get(&x).is_some_and(|t| t.holds_any()), "{role:?}: X's secrets held for reading");
-        assert_eq!(super::units::class_of(&e.core, &x), Class::Stub, "{role:?}: X held as a stub");
+        assert_eq!(super::class_of(&e.core, &x), Class::Stub, "{role:?}: X held as a stub");
     }
 }
 
@@ -111,7 +111,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
 // secret counting.
 #[test]
 fn a_followed_thing_is_read_only_by_secrets_held_for_a_role() {
-    use super::{Holding, Unit};
+    use crate::sync::{Holding, Unit};
     let mut lp = LocalPeer::new(2, 0, T0).unwrap();
     let p0 = lp.peers[0].engine.tid();
     lp.sync_all().unwrap();

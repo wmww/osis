@@ -56,7 +56,7 @@ fn timed_since(tx: &mut Tx<'_>, a: Tid) -> Result<u64> {
     Ok(now)
 }
 
-/// Thing `a`'s secrets go: its timed-loss record goes with them (`sync::held::forget_thing`).
+/// Thing `a`'s secrets go: its timed-loss record goes with them (`waits::held::forget_thing`).
 pub(crate) fn forget_timed(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     if tx.core.ix.timed_lost.remove(a).is_some() {
         tx.txn.remove_local(&[TIMED_LOST, a.as_bytes()].concat(), osis_store::Shred::No)?;
@@ -253,7 +253,7 @@ pub(crate) fn may_take_role(core: &crate::engine::State, a: &Tid, r: Role) -> bo
 /// §15 No secret taken back: deriving is taking): where it may take it (`may_take_role`), or where
 /// `a`'s grants as held, counted or not (`held_role`), give it `r`'s secrets, or it holds no
 /// timeline of `a` (whose role parts the derived secrets open), or an own self-removal on `a`
-/// waits for sync (`sync::held::wait_if_own`: the node seals it under the units it leaves): a
+/// waits for sync (`waits::held::wait_if_own`: the node seals it under the units it leaves): a
 /// thing whose units the node opens before it holds them, or one let go and not yet released,
 /// still derives (its release drops it), and a lowered record grant held ends it.
 /// Invariant: once the role commits held of `a` give the node no role at `r`, it derives no
@@ -671,8 +671,8 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
                 tx.core.ix.secrets.remove(a);
             }
         }
-        crate::sync::stranded::drop_asks(tx, a, |_| false);
-        crate::sync::held::forget_thing(tx, a)?;
+        crate::waits::stranded::drop_asks(tx, a, |_| false);
+        crate::waits::held::forget_thing(tx, a)?;
         // lost by its own leave: the user's act, told nothing
         if !crate::rotation::departures::left_itself(tx.core, a) {
             tx.core.events.notify(crate::Note::lost_access(*a, if kept.contains_key(a) { "lost read access: secrets dropped, a read-only copy kept" } else { "lost read access: secrets and what only they read dropped" }), tx.core.mono);
@@ -852,9 +852,9 @@ fn drop_scope(tx: &mut Tx<'_>, scope: LostScope<'_>) -> Result<Vec<Tid>> {
     // a loss ends with the last secret of its thing: one learned again later is judged afresh
     // and waits its own complete pass (spec/keys.md §15 When it learns it)
     for a in &things {
-        let c = crate::sync::held::Cause::Lost(*a);
+        let c = crate::waits::held::Cause::Lost(*a);
         if !tx.core.ix.secrets.contains_key(a) {
-            crate::sync::held::forget_cause(tx, &c);
+            crate::waits::held::forget_cause(tx, &c);
         }
     }
     prune_timed(tx)?;
@@ -938,7 +938,7 @@ impl Engine {
         // a loss judged afresh once it ends: a later one waits its own pass (`lost_passed`); a
         // loss by an `until` alone keeps its place (`lost_timed` waits on its pass too)
         if !due && !self.read(|tx| timed_now(tx, &a))? {
-            self.judge_cause(crate::sync::held::Cause::Lost(a), false)?;
+            self.judge_cause(crate::waits::held::Cause::Lost(a), false)?;
         }
         Ok(due)
     }
@@ -973,7 +973,7 @@ impl Engine {
             return Ok(None);
         }
         let since = self.run(|tx| timed_since(tx, a))?;
-        let place = self.judge_cause(crate::sync::held::Cause::Lost(a), true)?;
+        let place = self.judge_cause(crate::waits::held::Cause::Lost(a), true)?;
         let ids = self.opened_ids(&a)?.into_iter().map(|s| (s, self.passed_after(std::iter::once(&s), place))).collect();
         Ok(Some(TimedLoss { wait_end: osis_base::Time(since.saturating_add(LOST_HEARD_WAIT_MS)), ids }))
     }
@@ -985,7 +985,7 @@ impl Engine {
     /// forgotten by `lost_due` once it does not), so role commits arriving later never hold the
     /// drop off. True with none read.
     pub fn lost_passed(&mut self, a: &Tid) -> Result<bool> {
-        let since = self.judge_cause(crate::sync::held::Cause::Lost(*a), true)?;
+        let since = self.judge_cause(crate::waits::held::Cause::Lost(*a), true)?;
         let ids = self.opened_ids(a)?;
         Ok(self.passed_after(ids.iter(), since))
     }

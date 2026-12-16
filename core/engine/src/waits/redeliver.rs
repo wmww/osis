@@ -62,7 +62,7 @@ pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
 pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("redeliver: judged", 1);
-    let rows: Vec<(BlobId, Arc<super::BlobOf>)> = st.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
+    let rows: Vec<(BlobId, Arc<crate::sync::BlobOf>)> = st.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
     let pending = st.ix.pending.contains_key(c);
     let whole = |t: &Tid| crate::retention::needed::whole(st, t);
     // a role part on a thing followed by its role entries alone (a stub, a blind store): what a
@@ -136,8 +136,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::super::bodies::note_blob;
-    use super::super::BlobOf;
+    use crate::per_unit::bodies::note_blob;
+    use crate::sync::BlobOf;
     use crate::Mutation;
     use crate::local_peer::LocalPeer;
     use osis_base::{BlobId, CommitId, Tid};

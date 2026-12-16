@@ -531,7 +531,7 @@ impl Engine {
 
     /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2 Redeem): holds its key
     /// L while a followed link names it, and holds K and the link's target as the node closure
-    /// holds what its node thing reaches (`sync::units`), each thing unit in the sync set, until
+    /// holds what its node thing reaches (`closure`), each thing unit in the sync set, until
     /// `unfollow_link`. Returns L.
     pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<Tid> {
         let id = Arc::new(Identity::link_key(link.seed.clone(), link.k));

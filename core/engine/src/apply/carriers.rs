@@ -109,7 +109,7 @@ pub(crate) fn report_taken(tx: &mut Tx<'_>, k: &Carrier, ids: &std::collections:
 }
 
 /// `thing`'s reports naming a holder `keep` refuses go (beside its re-seal asks,
-/// `sync::stranded::drop_asks`: a holder no longer current, every one once this node loses the
+/// `waits::stranded::drop_asks`: a holder no longer current, every one once this node loses the
 /// thing).
 pub(crate) fn reports_gone(tx: &mut Tx<'_>, thing: &Tid, keep: &impl Fn(&Tid) -> bool) {
     for (x, c) in reports_of(tx, thing) {

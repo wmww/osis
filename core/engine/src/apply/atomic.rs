@@ -686,9 +686,9 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // a roster change may end this node's read access (spec/keys.md §15 Lost access): the drop is a
     // value of the state (`Engine::lost_due`); an own self-removal, made here or at a sibling,
     // drops what it lost once sync is done waiting
-    crate::sync::held::wait_if_own(tx, &id, &rosters);
+    crate::waits::held::wait_if_own(tx, &id, &rosters);
     if origin == Origin::Remote && h.kind.is_role() {
-        crate::sync::held::note_arrival(tx, &h)?;
+        crate::waits::held::note_arrival(tx, &h)?;
     }
     // a memory commit is ephemeral state to watchers; sync carries its bodies as any
     // commit's
@@ -766,7 +766,7 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 /// The applied commits among `judged` whose every held part is unjudgeable now pend
 /// (spec/commits.md §4 Unjudgeable): a grant write on a stated path
 /// may fall after a commit applied. Each is forgotten as never received, the parts of it that
-/// waited alone with it, and its entries are owed opening again (`sync::redeliver`), so it pends as a commit arriving unjudgeable does, carried by
+/// waited alone with it, and its entries are owed opening again (`waits::redeliver`), so it pends as a commit arriving unjudgeable does, carried by
 /// them, and applies when what it awaits arrives; with no entry left it stays never received
 /// (Pending storage). Its parts' flags read false meanwhile, so what it gave the states went with
 /// them; its grant writes leave the timelines here, marking stale what they reached.
@@ -905,11 +905,11 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let flipped = rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §14 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
-        crate::sync::held::note_arrival(tx, &h)?;
+        crate::waits::held::note_arrival(tx, &h)?;
     }
     if grants {
         let rosters: BTreeSet<Tid> = h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect();
-        crate::sync::held::wait_if_own(tx, id, &rosters);
+        crate::waits::held::wait_if_own(tx, id, &rosters);
         for thing in rosters {
             tx.core.events.queue(Event::Roster { thing });
         }

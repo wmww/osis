@@ -3,13 +3,13 @@
 //! module one unit's records.
 //!
 //! Each opened unit's certificates are followed by what deriving them read (`memo::Effects`: the
-//! kept evidence derivation's rows, `evidence::kept`, and the engine's indexes), so a follow
+//! kept evidence derivation's rows, `per_unit::evidence::kept`, and the engine's indexes), so a follow
 //! derives those of the units whose inputs moved since the last and writes the rows that
 //! changed. It returns at once at its fixed point (`memo::Quiet`).
 
 use crate::Engine;
 use crate::error::Result;
-use crate::evidence::held::Ev;
+use crate::per_unit::evidence::held::Ev;
 use crate::per_unit::{Certs, Parts};
 use crate::sync::Unit;
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, StampedSet, Unrecorded};

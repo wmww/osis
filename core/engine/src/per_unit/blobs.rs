@@ -430,7 +430,7 @@ impl Engine {
         // an expiry's leftover, one dropped as covered under purge on replace: `bodies::strips`)
         let whole: Vec<Section> = {
             let m = self.core.ix.commits.get(&id);
-            extra.iter().filter(|s| s.ais.iter().all(|ai| m.is_none_or(|m| !crate::sync::bodies::strips(m, *ai)))).cloned().collect()
+            extra.iter().filter(|s| s.ais.iter().all(|ai| m.is_none_or(|m| !crate::per_unit::bodies::strips(m, *ai)))).cloned().collect()
         };
         // per thing, every part of it here: its sections' epoch is chosen from them all (a
         // rotation's roles.0 section goes under the epoch it supersedes too)
@@ -1185,7 +1185,7 @@ impl crate::engine::Core {
         self.keys_open(thing, t)
     }
 
-    /// The per-thing rows (`Core::thing_syncs`, `keys_opens`, `read_floors`) owned by `t` go: it left the held set (`sync::held::forget_thing`). A later read derives
+    /// The per-thing rows (`Core::thing_syncs`, `keys_opens`, `read_floors`) owned by `t` go: it left the held set (`waits::held::forget_thing`). A later read derives
     /// them anew. O(those rows).
     pub(crate) fn unfollow_thing_rows(&mut self, t: &Tid) {
         self.thing_syncs.unfollow(t);

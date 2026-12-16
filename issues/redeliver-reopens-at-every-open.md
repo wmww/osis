@@ -3,6 +3,6 @@
 > Priority: low
 > Tags: engine, sync
 
-`sync::redeliver` (`Indexes::redeliver_found`). What stays owed: a commit thrown out as bad again, a blob that still opens unchecked, a missing part the blob gives nothing for. The cost is one opening per blob and start.
+`waits::redeliver` (`Indexes::redeliver_found`). What stays owed: a commit thrown out as bad again, a blob that still opens unchecked, a missing part the blob gives nothing for. The cost is one opening per blob and start.
 
 Direction: write a row for what the last reopening covered, and name a commit only where it owes more than that.

@@ -184,7 +184,7 @@ fn a_key_grant_holding_a_floor_grants_nothing() {
 // as T by the key, so T's grant to the key is outside the unit)
 #[test]
 fn a_key_hops_grant_is_evidence_of_what_the_key_signs() {
-    use osis_engine::evidence::Reason;
+    use osis_engine::per_unit::evidence::Reason;
     let (mut lp, ps) = people(2);
     let t = actor_of(&mut lp, 0, ps[0]);
     let d = thing_of(&mut lp, 0, t);
@@ -204,6 +204,6 @@ fn a_key_hops_grant_is_evidence_of_what_the_key_signs() {
     let copies = e.evidence_copies().unwrap();
     assert_eq!(copies[&(w, d)][0].hops.as_ref().and_then(|h| h.first().copied()), Some((osis_base::Holder::Key(k), t)), "the key hop first");
     let du = osis_engine::sync::Unit::thing(d);
-    let ev = osis_engine::evidence::held::derive(&copies, &[(du, vec![d])]);
+    let ev = osis_engine::per_unit::evidence::held::derive(&copies, &[(du, vec![d])]);
     assert_eq!(ev.required(&du).unwrap().get(&(grant, t)), Some(&Reason::Grant((osis_base::Holder::Key(k), t))), "the key's grant");
 }
