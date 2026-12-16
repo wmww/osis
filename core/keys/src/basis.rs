@@ -20,28 +20,48 @@ impl RoleLog {
     pub fn arrived(&self, basis: &[CommitId]) -> bool {
         basis.iter().all(|c| self.commits.contains_key(c))
     }
-    /// The ends a commit rests on: its own and each its basis reaches.
-    pub fn ends(&self, id: &CommitId) -> BTreeSet<CommitId> {
-        let (mut seen, mut go) = (BTreeSet::new(), vec![*id]);
+    /// The ends a commit rests on, its own and each its basis reaches, with whether everything it
+    /// reaches is held.
+    fn reached(&self, id: &CommitId) -> (BTreeSet<CommitId>, bool) {
+        let (mut seen, mut ends, mut whole) = (BTreeSet::new(), BTreeSet::new(), true);
+        let mut go = vec![*id];
         while let Some(c) = go.pop() {
-            if seen.insert(c) {
-                go.extend(self.commits.get(&c).into_iter().flat_map(|x| &x.0));
+            if !seen.insert(c) {
+                continue;
+            }
+            match self.commits.get(&c) {
+                Some((basis, is_end)) => {
+                    go.extend(basis);
+                    ends.extend(is_end.then_some(c));
+                }
+                None => whole = false,
             }
         }
-        seen.retain(|c| self.commits.get(c).is_some_and(|x| x.1));
-        seen
+        (ends, whole)
+    }
+    /// The ends a commit rests on: its own and each its basis reaches. `None`: something it reaches is
+    /// not held, so there may be more.
+    pub fn ends(&self, id: &CommitId) -> Option<BTreeSet<CommitId>> {
+        Some(self.reached(id)).filter(|r| r.1).map(|r| r.0)
     }
     /// Whether what `id` writes of keys counts where `stands` are the ends that stand in the
-    /// reading.
+    /// reading. `None`: no held end it rests on falls, and one not held may.
     /// Invariant: a key made knowing one side's removal is nothing on the other side; else each side's
     /// rotation is due for the other's for ever.
-    pub fn counts(&self, id: &CommitId, stands: impl Fn(&CommitId) -> bool) -> bool {
-        self.ends(id).iter().all(stands)
+    pub fn counts(&self, id: &CommitId, stands: impl Fn(&CommitId) -> bool) -> Option<bool> {
+        let (ends, whole) = self.reached(id);
+        let stand = ends.iter().all(stands);
+        (whole || !stand).then_some(stand)
     }
     /// The basis of a commit written now: the commits valid and counting in the writer's reading that no
-    /// other such one reaches.
-    pub fn newest(&self, valid: impl Fn(&CommitId) -> bool, stands: impl Fn(&CommitId) -> bool) -> Vec<CommitId> {
-        let counting: BTreeSet<CommitId> = self.commits.keys().filter(|c| valid(c) && self.counts(c, &stands)).copied().collect();
+    /// other such one reaches. `None` where one cannot be told: nothing is written on it.
+    pub fn newest(&self, valid: impl Fn(&CommitId) -> bool, stands: impl Fn(&CommitId) -> bool) -> Option<Vec<CommitId>> {
+        let mut counting = BTreeSet::new();
+        for c in self.commits.keys().filter(|c| valid(c)) {
+            if self.counts(c, &stands)? {
+                counting.insert(*c);
+            }
+        }
         let mut named: BTreeSet<CommitId> = BTreeSet::new();
         let mut go: Vec<CommitId> = counting.iter().copied().collect();
         while let Some(c) = go.pop() {
@@ -51,7 +71,7 @@ impl RoleLog {
                 }
             }
         }
-        counting.difference(&named).copied().collect()
+        Some(counting.difference(&named).copied().collect())
     }
 }
 

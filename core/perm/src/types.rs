@@ -80,6 +80,13 @@ pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     }
 }
 
+/// Whether `new` gives, or lets grant, less than `old`, every `until` disregarded but a removal's.
+pub(crate) fn takes_down(new: Option<&Grant>, old: Option<&Grant>) -> bool {
+    let role = |g: Option<&Grant>| g.filter(|g| !g.says_retain()).map(|g| g.role);
+    let lets = |g: Option<&Grant>| role(g.filter(|g| g.lets_grant()));
+    role(new) < role(old) || lets(new) < lets(old)
+}
+
 /// What a lowerer had received (spec/validity.md §1.7; spec/data-model.md §9 `frontier`):
 /// commit IDs of the commits resting on the lowered hop that the lowerer received,
 /// ascending and distinct (shared with the header that carried them: 32 B an ID).

@@ -9,7 +9,7 @@
 
 use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
 use crate::paths::{self, Key, MemStore, Paths, Status, Store, Way};
-use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId};
+use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId, takes_down};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
@@ -530,9 +530,33 @@ impl<S: Store> Timeline<S> {
             return true;
         }
         let Some(k) = self.paths.key(&p).filter(|_| self.status(w) != Some(Status::Dropped)) else { return false };
-        let record = self.records.is_record_grant(&actor, &target).then_some(RECORD_GRANT);
-        let had = self.paths.history(&actor, &target).into_iter().filter(|(at, _)| *at < k).filter_map(|(_, v)| v).chain(record);
-        had.into_iter().any(|v| self.paths.would_apply(&p, Some(v)))
+        self.had(&actor, &target, &k).any(|v| self.paths.would_apply(&p, Some(v)))
+    }
+
+    /// Whether held commit `id`, its parts `closes` closing ones, is an end (spec/commits.md §2 Basis),
+    /// and then whether it stands here. `None`: it took nobody down from anything they had, and
+    /// closes nothing.
+    pub fn end(&self, id: &CommitId, closes: &[u32]) -> Option<bool> {
+        let ops = self.role_commit(id).map_or(0, |c| c.ops.len());
+        let writes = (0u32..).take(ops).map(|k| WriteId(*id, k)).filter(|w| self.ends(w)).map(|w| self.stands(&w));
+        let closing = closes.iter().map(|i| self.paths.status(&WriteId(*id, *i)) == Some(Status::Applied));
+        writes.chain(closing).reduce(|a, b| a && b)
+    }
+
+    /// Whether held grant write `w` gives its actor less than an applied write before it, or its record
+    /// grant, gave. A grant the walk drops is no end: the box of the actor it named makes a rotation
+    /// due (spec/keys.md §4).
+    fn ends(&self, w: &WriteId) -> bool {
+        let op = || self.role_commit(&w.0)?.ops.get(usize::try_from(w.1).ok()?);
+        let (Some(op), Some(k)) = (op(), self.part_of(w).and_then(|p| self.paths.key(&p))) else { return false };
+        self.had(&op.actor, &op.target, &k).any(|v| takes_down(op.grant.as_ref(), Some(&v)))
+    }
+
+    /// The values the grant of `actor` on `target` had before key `k`.
+    fn had(&self, actor: &Actor, target: &Tid, k: &Key) -> impl Iterator<Item = Grant> {
+        let record = self.records.is_record_grant(actor, target).then_some(RECORD_GRANT);
+        let k = *k;
+        self.paths.history(actor, target).into_iter().filter(move |(at, _)| *at < k).filter_map(|(_, v)| v).chain(record)
     }
 
     /// Applied grant write `w`: what it found on its grant.

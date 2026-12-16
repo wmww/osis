@@ -3,6 +3,7 @@
 
 use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
 use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
+use osis_perm::paths::{Part, PartKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -15,6 +16,8 @@ fn keys(n: u8) -> ActorKeys {
 struct World {
     records: BTreeMap<Tid, CreationRecord>,
     commits: BTreeMap<CommitId, Arc<RoleCommit>>,
+    /// Per commit, what it un-makes: a closing part on each, along its path.
+    closes: BTreeMap<CommitId, Vec<Tid>>,
 }
 
 impl HeldSet for World {
@@ -26,7 +29,9 @@ impl HeldSet for World {
     }
     fn commit(&self, id: &CommitId) -> Option<Held> {
         let c = self.commits.get(id)?;
-        Some(Held { id: c.id, ts: c.ts, author: c.author, key: c.key, parts: Vec::new(), role: Some(c.clone()), carriers: Vec::new() })
+        let close = |t: &Tid| Part { on: *t, path: c.path_to(t).to_vec(), direct: 0, kind: PartKind::Close };
+        let parts = self.closes.get(id).into_iter().flatten().map(close).collect();
+        Some(Held { id: c.id, ts: c.ts, author: c.author, key: c.key, parts, role: Some(c.clone()), carriers: Vec::new() })
     }
 }
 
@@ -195,6 +200,29 @@ fn what_stands() {
     // by one that never held the role
     let forged = w.write_by(4, 40, (c, keys(3).id(), &[]), vec![op(t, a, None)], true);
     assert!(!stands(&w, forged));
+}
+
+// spec/commits.md §2 Basis: an end takes down an actor from what it had, or closes; a grant is none, so a
+// key made beside one that falls goes on counting
+#[test]
+fn what_is_an_end() {
+    let (mut w, a, b, c, t) = three();
+    let grants = w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Admin))), op(t, c, Some(Grant::new(Role::Write)))], false);
+    let again = w.write(2, 20, a, vec![op(t, c, Some(Grant::new(Role::Write)))], false);
+    let lowers = w.write(3, 30, a, vec![op(t, c, Some(Grant::new(Role::Read)))], true);
+    let absent = w.write(4, 35, a, vec![op(t, a, Some(Grant::new(Role::Admin))), op(t, t, None)], false);
+    let retains = w.write(5, 40, a, vec![op(t, c, Some(Grant::kept_end()))], true);
+    let closes = w.write(6, 50, a, vec![], false);
+    w.closes.insert(closes, vec![t]);
+    let not_its = w.write(7, 60, c, vec![], false);
+    w.closes.insert(not_its, vec![t]);
+    let tl = w.timeline();
+    let end = |id| tl.end(&id, if [closes, not_its].contains(&id) { &[0] } else { &[] });
+    assert_eq!([grants, again, absent].map(end), [None; 3]);
+    assert_eq!([lowers, retains, closes, not_its].map(end), [Some(true), Some(true), Some(true), Some(false)]);
+    // the mint admin has its record grant, which no write gave
+    let gone = w.write(8, 70, a, vec![op(t, a, None)], true);
+    assert_eq!(w.timeline().end(&gone, &[]), Some(true));
 }
 
 // `Timeline::roles_on_now`: the answer holds until the earliest `until` the walk followed.

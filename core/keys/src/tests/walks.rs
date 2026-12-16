@@ -396,7 +396,7 @@ impl Fork {
         let (log, reading) = (self.log(n), self.reading(n));
         let mut t = ThingKeys::default();
         for k in &self.holds[n].0 {
-            if rule == ForkRule::AllCount || log.counts(&self.commit_of(*k), |c| reading.contains(&c.0[0])) {
+            if rule == ForkRule::AllCount || log.counts(&self.commit_of(*k), |c| reading.contains(&c.0[0])).unwrap() {
                 let x = &self.keys[usize::from(*k)];
                 t.records.insert(key(*k), Record { commit: self.commit_of(*k), ..record(1, 0) });
                 t.superseded.extend(&x.supersedes);
@@ -423,13 +423,13 @@ impl Fork {
         let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true };
         due(&world, &roster, Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a removal applied here that a current key was not made knowing
-            || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !self.log(n).ends(&r.commit).contains(&commit(*e))))
+            || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !self.log(n).ends(&r.commit).unwrap().contains(&commit(*e))))
     }
     /// What an entry made by `n` at a key resting on `at` may hold of its earlier keys.
     fn carried(&self, n: usize, at: &BTreeSet<CommitId>, rule: ForkRule) -> BTreeSet<u8> {
         let (log, left) = (self.log(n), self.holds[n].1.contains(&ENDS[2]));
         let void = |c: &CommitId| left && c.0[0] == ENDS[1] && rule != ForkRule::CarryCounting;
-        self.opens(n).intersection(&self.holds[n].0).copied().filter(|k| rule == ForkRule::CarryAll || may_carry(&log.ends(&self.commit_of(*k)), at, void)).collect()
+        self.opens(n).intersection(&self.holds[n].0).copied().filter(|k| rule == ForkRule::CarryAll || may_carry(&log.ends(&self.commit_of(*k)).unwrap(), at, void)).collect()
     }
     fn rotate(&self, n: usize, end: Option<u8>, rule: ForkRule) -> Fork {
         let mut s = self.clone();
@@ -437,7 +437,7 @@ impl Fork {
         let reading = s.reading(n);
         let t = self.counting(n, rule);
         let id = self.keys.len() as u8;
-        let basis = self.log(n).newest(|_| true, |c| reading.contains(&c.0[0]));
+        let basis = self.log(n).newest(|_| true, |c| reading.contains(&c.0[0])).unwrap();
         let rests: BTreeSet<CommitId> = reading.iter().map(|e| commit(*e)).collect();
         s.keys.push(ForkKey { supersedes: t.current(), boxes: (0..3).filter(|p| !Self::out(&reading, usize::from(*p))).collect(), basis, end, history: self.carried(n, &rests, rule) });
         s.holds[n].0.insert(id);
@@ -478,7 +478,7 @@ impl Fork {
             }
             // an earlier key a write names, added to a current one's history
             for k in current.iter().filter(|k| !self.pending(n) && opens[n].contains(k)) {
-                let rests = self.log(n).ends(&self.commit_of(*k));
+                let rests = self.log(n).ends(&self.commit_of(*k)).unwrap();
                 for j in self.carried(n, &rests, rule) {
                     if j != *k && !self.keys[usize::from(*k)].history.contains(&j) && self.writes.iter().any(|w| w.0 == j) {
                         quiet = false;

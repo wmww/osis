@@ -124,13 +124,30 @@ fn what_rests_on_a_fallen_end_does_not_count() {
     for (c, basis, ends) in [(1, vec![], false), (2, vec![1], true), (3, vec![2], false), (4, vec![1], false)] {
         log.add(commit(c), basis.into_iter().map(commit).collect(), ends);
     }
-    assert_eq!(log.newest(all, all), vec![commit(3), commit(4)]);
+    assert_eq!(log.newest(all, all), Some(vec![commit(3), commit(4)]));
     let without = |c: &CommitId| *c != commit(2);
-    assert!(log.counts(&commit(3), all) && !log.counts(&commit(3), without) && log.counts(&commit(4), without));
-    assert_eq!(log.newest(all, without), vec![commit(4)]);
-    assert_eq!(log.newest(|c| *c != commit(4), without), vec![commit(1)]);
+    assert_eq!((log.counts(&commit(3), all), log.counts(&commit(3), without), log.counts(&commit(4), without)), (Some(true), Some(false), Some(true)));
+    assert_eq!(log.newest(all, without), Some(vec![commit(4)]));
+    assert_eq!(log.newest(|c| *c != commit(4), without), Some(vec![commit(1)]));
+    assert_eq!(log.ends(&commit(3)), Some(BTreeSet::from([commit(2)])));
     let (one, none) = (BTreeSet::from([commit(2)]), BTreeSet::new());
     assert!(may_carry(&none, &one, |_| false) && !may_carry(&one, &none, |_| false) && may_carry(&one, &none, |c| *c == commit(2)));
+}
+
+// spec/commits.md §2 Basis: a commit whose basis is not held whole may rest on more ends than are seen: it is
+// not said to count, though one seen to fall is enough to say it does not, and no basis is made
+// beside it
+#[test]
+fn a_gap_in_the_basis_is_not_passed_over() {
+    let mut log = RoleLog::default();
+    let all = |_: &CommitId| true;
+    log.add(commit(2), vec![commit(1)], true);
+    log.add(commit(3), vec![commit(2)], false);
+    assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all), log.newest(all, all)), (None, None, None));
+    assert_eq!(log.counts(&commit(3), |_| false), Some(false));
+    assert_eq!(log.counts(&commit(9), all), None, "itself not held");
+    log.add(commit(1), vec![], false);
+    assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all)), (Some(BTreeSet::from([commit(2)])), Some(true)));
 }
 
 // spec/keys.md §9: what is kept is the tips and what their boxes are sealed to
