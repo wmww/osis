@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: engine, perm, performance
 
-A face of issues/work-grows-past-change.md. Flat and tested: engine `scale::long_aspect_writes_are_flat` and its neighbours. A removal's list over such an aspect: issues/removal-list-cost.md. Opening: issues/start-cost-grows-with-held.md.
+A face of issues/work-grows-past-change.md. Flat and tested: engine `counts::beside_a_long_history`. A removal's list over such an aspect: issues/removal-list-cost.md. Opening: issues/start-cost-grows-with-held.md.
 
 In order of damage:
 1. **A purge is one transaction under the engine's lock**, at tens of KB of memory per delta. A flood of ten million messages cannot be purged by one request. Naming them in several commits is up to whoever writes them (`osis_chat::purge_sent` writes one).

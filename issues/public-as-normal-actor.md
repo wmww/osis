@@ -48,7 +48,7 @@ Core must not restrict sound, consistent actor behavior just because some grants
 - **`core/engine/src/sync/peers.rs` and `core/sync/`**:
   - Verify `path_role`, `stamps`, `deletes`, and `along_key` for writers acting through `Tid::PUBLIC`, including ensuring blind stores can verify the signing key of an author acting through `the public` even when that author is not on the target's roster.
 - **`core/osis/src/share.rs`**:
-  - Update doc comments on `HolderKind::Public` and `Osis::grant` (remove the read-only / no-`may_grant` restriction).
+  - Update doc comments on `ActorKind::Public` and `Osis::grant` (remove the read-only / no-`may_grant` restriction).
 
 ### 3. Tests and model
 - **`core/perm` and `core/test/roles-model`**: test paths through `the public` at `write`, `admin`, and `may_grant`; transitive paths `the public -> M -> T`; explicit lowering/removal of `(Actor::PUBLIC, T)` (including via `the public`'s own `admin` grant); forks around backdated public-admin lowerings; refusal of self-removal on `Actor::PUBLIC`.

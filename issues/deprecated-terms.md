@@ -12,10 +12,9 @@ Never add a use of these. The current words: notes/terms.md. `tools/policy.py` (
 | **purge right**, **right holder** | a request or node that **may purge** (spec/history.md §2) | `holds_right`, `judge_right`, comments, roles-model | rewrite each comment, rename the identifiers |
 | **kept history**, **keep at least**, **compaction snapshot**, **role-class**, **examined again** | **accessible history**, **keep bound**, **snapshot**, **role part**, **judged again** | about a hundred files of code, tests and notes | reword where met, then refuse them |
 | **parked** for a commit ahead of the clock | **pending**; parked is what this build cannot read | engine tests | reword |
-| **sid**, `Sid` | `Tid`, `unit_tid` | osis-sync's test harness (`harness/sid.rs`) | rename, then refuse it |
 | **host** for the shared dogfood node | the shared **node** | tools/dogfood-member.sh | rename with its unit and directory names |
-| **`sync.0`**, **delete keys** | heads by current epochs, deletes by a head write key (spec/sync-store.md §3) | notes/write-authority.md and notes/representation.md, as rejected designs | nothing: labelled |
-| **`holds.0`** beside role **holders** | none yet | schema/core.osis and everywhere | Tess: one word for two unrelated things; no better name proposed |
+| **holder** for whoever holds a role | **actor** | comments, test names, some notes | reword where met; `holds.0` is another thing |
+| **epoch**, **keyset** for a key | **key** | comments, test names | reword where met |
 
 When rewording, read each use. Never call an old concept by a new name: where the code still builds the old thing, keep its word until that changes.
 

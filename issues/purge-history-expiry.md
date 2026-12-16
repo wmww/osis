@@ -82,7 +82,7 @@ A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
 |---|---|---|
 | A forgotten commit's name (§12, `retention/names.rs`) | yes | rule 7: the purger holds the header; a node without it judges nothing (rule 8) |
 | The re-snapshot duty after a purge | its three purge calls and `may_bring_back` | nothing reads again. `resnapshots.rs` stays for grants without history and fallen ephemeral snapshots (read) |
-| `Facts` | purge-by and purge author go; the purge-on-replace bit stays | rule 8 judges by headers only; a snapshot must still know a marked write (run, by `content-build`). Until then a purge by name needs them where only a snapshot carries the write, or that node reads on what others purged (run: engine `retention::tests_carried`) |
+| `Facts` | purge-by and purge author go; the purge-on-replace bit stays | rule 8 judges by headers only; a snapshot must still know a marked write (run, by `content-build`). Until then a purge by name needs them where only a snapshot carries the write, or that node reads on what others purged (run) |
 | Gone by purge (crdt §4.7, half), judging without the header, falling, purge leftovers | yes | a purged delta is a replaced one. A dropped body whose request falls is any drop whose reason fell (§1). Expiry keeps §4.7. A leftover that was the only body of other live writes cannot arise: rule 10 |
 | Lasting headers, "listed as purged", "permanent" (§8, §13) | yes | the purge's commit is the record: it names D's stamp and is history like any delta. |
 | A register's reset only at a root (crdt §3.3) | yes | rule 2 |

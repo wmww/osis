@@ -5,7 +5,7 @@
 
 Run, at every node of the harness (engine `history::rules::replacing_the_rest_brings_nothing_back`, ignored on this): `A.keeps(HOUR), B.puts("k", "entry"), C.counts("k", 7), C.snapshots(), wait(2 * HOUR), B.takes_out("k")`. The put left history an hour after the count replaced one of its fields. Removing the entry replaces the rest, dates the put anew and lists it for another hour. spec/history.md Final says what left never comes back.
 
-**Dating by the first death does not hold** (run: `setting::a_body_dies_at_its_latest_death` fails under it). W sets a field, B that field and another, C replaces the other. B leaves and may drop while its write to the field is live, and then W is dated by a snapshot's copy alone. Once X replaces the field, no copy is left, so W is dated at X and comes back where its body is still held. By the latest death the same happens once B leaves half replaced (read).
+**Dating by the first death does not hold** (run: a test of a body's latest death failed under it). W sets a field, B that field and another, C replaces the other. B leaves and may drop while its write to the field is live, and then W is dated by a snapshot's copy alone. Once X replaces the field, no copy is left, so W is dated at X and comes back where its body is still held. By the latest death the same happens once B leaves half replaced (read).
 
 **Cause**: a delta leaves while a write of it is live, though that write is what dates an older one. A cover moves no date only where a delta drops after everything it replaced left.
 

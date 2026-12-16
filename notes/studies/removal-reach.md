@@ -3,10 +3,10 @@
 
 The rule stays as it is: received before the removal's claimed time (issues/content-rules.md, A cancelled write and what it replaced). This study asked for more, that compaction never matter at all, and found what that would cost. Read it for its cases and models; First receipt is not taken, as a removed party could then write on by backdating.
 
-Evidence for issues/keys-permissions-rethink.md. Nothing here is built or chosen. Claims are marked **proved** (short argument, Detail A), **modelled** (enumerated at the sizes in Detail B), **read** (spec, notes, code) or **guessed**.
+Nothing here is built or chosen. Claims are marked **proved** (short argument, Detail A), **modelled** (enumerated at the sizes in Detail B), **read** (spec, notes, code) or **guessed**.
 
 ## The problem
-Three things are wanted (issues/content-rules.md, What waits for the keys rethink):
+Three things are wanted (issues/content-rules.md, Larger questions):
 1. a write others already took in can be cancelled later, as if it had never been made;
 2. replaced data is dropped;
 3. what a user sees does not depend on whether or when a node compacted.

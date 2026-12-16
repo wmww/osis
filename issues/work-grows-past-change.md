@@ -6,24 +6,23 @@
 ## Question for Tess
 Which costs may grow with what is held rather than with what changed (notes/test-scale.md, Cost goals)? For each: allowed and stated, or a goal to build to?
 - **A removal** keeps 34 bytes per listed commit of the removed party for good, again for each removal (issues/removal-list-cost.md).
-- **A rotation** writes one box per holder, so a removal from a thing that reads many others costs the network the square (issues/holder-key-churn.md).
+- **A rotation** writes one box per actor, so a removal from a thing with many costs the network the square (issues/holder-key-churn.md).
 
 vision/perf.md settles the rest. A thing with hundreds of role changes must work well, so a cost growing only with one thing's role changes is fine unless its constant is large. Tens of millions of things on a node must work, so a node start (issues/start-cost-grows-with-held.md) and everything else that grows with things held is a goal.
 
 ## Three causes
-1. **Rules whose inputs are history or holders**: the names a rotation states, evidence taking every grant write, a removal's list, every reader fetching every box. Only a spec change helps.
+1. **Rules whose inputs are history or holders**: evidence taking every grant write, a removal's list, every reader fetching every box. Only a spec change helps.
 2. **Values rerun too widely** (issues/derived-state-recomputed.md).
 3. **Whole loads** where pages were meant.
 
 ## Faces
 With history:
-- issues/perm-eval-cost.md, issues/cert-epoch-walks-per-change.md, issues/history-boxes-grow.md, issues/long-aspect-cost.md, issues/memory-per-commit.md.
+- issues/perm-eval-cost.md, issues/long-aspect-cost.md, issues/memory-per-commit.md.
 - A removal loads more pages of state the more rotations the thing had (seen, not confirmed).
 
 With units and things:
 - issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md, issues/record-chain-depth-cost.md.
-- The view of a thing's epochs reruns whole on every grant write of a holder of it (`Core::epochs`), and `seal_caps` over every holder. So a joiner taking n grant writes on one thing does n² work (not counted).
-- `rotation::walk_from` over holders d deep walks about d² keysets (guessed).
+- A thing's keys are read again whole, with those of every actor its boxes lead to, when one of its role commits moves (`State::read_roles`, `keys_by`), so a joiner taking n of them one by one does n² work (read, not counted).
 
 Whole loads: issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md.
 

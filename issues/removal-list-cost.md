@@ -1,7 +1,7 @@
 # A removal's list is capped, searched too widely and read whole
 > Summary: A removal lists the removed party's commits. Past `MAX_LIST_BYTES`, about two million of them, it cannot be written; writing it walks every commit on everything the target reaches; every reader loads it whole and keeps it. Direction: no cap, and look a commit up by seeking.
 > Priority: normal
-> Tags: engine, perm, performance, spec, tess-call, keys-rethink
+> Tags: engine, perm, performance, spec, tess-call
 
 By code and spec (spec/validity.md §1.7, issues/spec-rewrite.md item 7); nothing run.
 

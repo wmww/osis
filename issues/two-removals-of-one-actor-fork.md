@@ -13,8 +13,8 @@ How: the first removal R1 lists the actor's grant G. R2, later, does not. By the
 
 Not a fix: to count R2 as no fork because it cuts nothing. A friend of the removed actor could then remove it first, dated earlier, with a list naming all it backdated, and the honest removal would say nothing (the hole in notes/forks.md, wider).
 
-**Direction**: an act of a removed actor counts if a party that still holds the needed role had received it before the removal (issues/keys-permissions-rethink.md, Rules any design keeps). R1's writer had received G. So where neither removal takes down the other, what either lists stands, whatever their dates: one reading for every node, and no fork. That fits vision/forks.md, where a fork is two admins' revocations in conflict.
+**Direction**: an act of a removed actor counts if a party that still holds the needed role had received it before the removal (notes/removal.md). R1's writer had received G. So where neither removal takes down the other, what either lists stands, whatever their dates: one reading for every node, and no fork. That fits vision/forks.md, where a fork is two admins' revocations in conflict.
 
-The friend above gives nothing new while it is a standing admin: it could have made those grants itself. If it is removed and its removal not listed, its list falls with it.
+The friend above gives nothing new while it is an admin: it could have made those grants itself. If it is removed and its removal not listed, its list falls with it.
 
-To model before building (roles-model): chains of such friends, three removals of one actor, a removal that lists another's removal, timed grants, and what becomes of issues/keys-permissions-rethink.md, Open 4, which this rule may settle too. It changes the walk, so it waits until the keys branch has landed.
+To model before building (roles-model): chains of such friends, three removals of one actor, a removal that lists another's removal, timed grants, and two removals of one admin with different lists that turn on dates with no fork shown (notes/studies/joint-promises.md), which this rule may settle too. It changes the walk, so it waits until the keys branch has landed.

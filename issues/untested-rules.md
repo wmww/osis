@@ -31,17 +31,12 @@ Judging and dropping:
 - `retention/leaving.rs` `own_gone`, `retention/bounds.rs` and `retention/mod.rs`'s bounds at equality.
 - `engine/reads.rs` `replaced_at` read later in the transaction that moved it.
 
-Keys, to leave for the rethink:
-- `rotation/members.rs` `record_taken`; `rotation/mod.rs` `role_boxed`'s `lowered` clause (the record grant lowered and given again in one sync); `rotation/claimed.rs` `gives`; `copy_readable_by`'s loop over kept holders, reached by no test.
+Keys: planted at random in `keys/` and `engine/roles.rs`, 20 faults, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends (`void_for_good`), a removal saying retain counted as a grant of read (`granted_by`). What sync asks the engine about is left to its own tests: `per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; `waits/missing.rs`.
 - `closure/mod.rs`: only a thing held read reaches by its strongs. Only a thing pending on a fork tells the difference.
 
 ## osis-sync
-- `opens/mod.rs` `of_head` and `proof_of_head`: opening the head with one head key alone. `opens/holds.rs` `holds_role`: proofs judged without their copies.
-- `opens/mod.rs` `acks_moved`: nothing tells its readers when only the position moves.
 - `read/live.rs`: a blob without bytes counts as none (the fake already says so).
-- `sync/stranded.rs` `take_stranded_from`: a stranded report on a unit kept in a blind store.
-- `store/follow.rs`: a claim page arriving after its blob (a blob parked for it opens only when something else wakes it); a carrier whose blob's row goes before its entry.
-- `Engine::blob_awaits_secrets`: a part held from a certificate copy goes missing when access is lost, and the secrets come back later.
+- `store/follow.rs`: a carrier whose blob's row goes before its entry.
 
 ## osis
 - `syncing.rs`: an actor's `connected` counts only connections that share a thing it reads.
@@ -59,7 +54,7 @@ osis-schema: `check.rs`'s `MAX_CHECK_WORK`; reserved names and identifiers check
 
 osis-engine (its lib and `it` tests):
 - `apply/walks.rs` `w.missing.contains_key(..)`; `apply/validity.rs` `h.kind != Kind::Role` and `at == p`; `apply/unindex.rs` `m.holds(*ai)`.
-- `engine/write.rs`: the record's expiry (`rec.expires()`) and `form == Form::Commit`; `per_unit/blobs.rs` `MAX_CHAIN_DEPTH` at equality.
+- `engine/write.rs`: the record's expiry (`rec.expires()`) and `form == Form::Commit`.
 - `retention/`: `drops.rs` and `mod.rs` `why == DropFor::Cover`; `mod.rs` `purged_unlisted` and `m.holds(ai)`; `purge.rs` `i.ak() == &t.ak`; `forget.rs` `Fate::Stays` and `Scope::Whole`; `snapshot.rs` `snapshot_valid`; `compact.rs` `role_kept`.
 - `undo/mod.rs` `!memory` beside the undo expiry.
 - A later sample of the content files (its content tests alone): `apply/atomic.rs` `n.dropped(ai)`, `h.kind.has_own_writes()`, `grants`; `apply/walks.rs` `p.nest + 1`; `engine/pages.rs` a key named twice (`keys.iter()..len() != keys.len()`) and an edit against a length no longer the text's (`pl.shown() != e.base_len()`); `engine/view.rs` `!self.knows(tid)`; `retention/bounds.rs` `a.ak.signal()`, `setting_body_held`; `retention/mod.rs` `m.valid_at(ai)`, `!lasting(..)`; `retention/compact.rs` `is_gone`; `retention/freed.rs` `m.stripped(ai)`, `refs.blobs.contains(..)`; `retention/forget.rs` `read_path`.

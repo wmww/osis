@@ -1,7 +1,7 @@
 # A fork ends when a party is removed on every side
 > Summary: vision/forks.md says a fork ends at every node once one of its parties is removed on every side. Not built: each node's user has to choose. A model found two gaps the rule must close.
 > Priority: normal
-> Tags: engine, perm, tess-call, keys-rethink
+> Tags: engine, perm, tess-call
 
 ## Question for Tess
 vision/forks.md lets an admin on every side end a fork by removing a party. Found since: that end may not last. Admins are equal, so the loser can backdate a removal of that admin, and the fork opens again. Only a party removing itself ends it for good. Is a fork that can reopen fine, or should only a party's own leave end it everywhere?

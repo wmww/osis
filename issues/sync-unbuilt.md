@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync, engine
 
-Built but untested: issues/sync-tests-owed.md. Spec and code disagreeing: issues/spec-code-gaps.md. The modules: notes/sync.md.
+Built but untested: issues/sync-tests-owed.md. The modules: notes/sync.md.
 
 ## Convergence
 - **Freed links** (spec/sync-compaction.md §1): a judgement waiting on a node blob asks nobody for it, and freed deletes wait neither for role entries nor for a complete pass.
@@ -16,7 +16,6 @@ Built but untested: issues/sync-tests-owed.md. Spec and code disagreeing: issues
 ## Cost
 - A stored copy waiting on a path's grants reads whole components of the timeline (issues/derived-state-recomputed.md).
 - Records nobody claimed yet are all in memory (`waits::Loose`). Better: the engine names the records it awaits, and the store finds their carriers.
-- `Engine::lost_due` writes a local row inside a check that should only read.
 - Bodies that cannot be judged keep their bytes, or would have to be fetched again (notes/sync-read.md).
 
 ## Status and API

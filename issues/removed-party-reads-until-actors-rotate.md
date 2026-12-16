@@ -14,6 +14,8 @@ Alice, an admin, removes Bob from a thing or an actor. The removal and the new k
 3. **A ring** (things that read each other): also while a writer that has not heard seals to an old key (`KRC_cycle_race`).
 4. **Nobody to tell.** Carol was the only member of Team that ever took a document up. Once she is removed, no node has both Team and the document, so the document's other readers never learn of Team's new key.
 
+5. **A void grant that handed over the key.** Alice lowers Carol, an admin, while Carol, not having heard, grants Bob again and boxes him. The grant applies nowhere once the lowering is known, but Bob has opened the key, and nothing makes a new one until the next rotation. Carol, still a reader, could pass him the key anyway. Rejected: a rotation for each such grant, as any reader could force them.
+
 ## What Bob gets
 - New content and roster changes of what he could already read through that actor, at read: he cannot write by it. He must still have his old key, and reach a node that has not yet got the new one or the ciphertext some other way. An unmodified node of his stops and forgets once it hears of its removal, so this takes a modified one.
 - Nothing he could not read before his removal: no other things, no role.
@@ -26,5 +28,5 @@ Alice, an admin, removes Bob from a thing or an actor. The removal and the new k
 An admin of the document who wants it closed at once can rotate by removing or lowering the actor in question.
 
 ## Directions, none studied
-- A writer that knows of a removal further down leaves that actor out until it has a new key. This closes 1, and locks the actor's honest members out meanwhile: the rule this design gave up (issues/simpler-nested-removal-keys.md).
+- A writer that knows of a removal further down leaves that actor out until it has a new key. This closes 1, and locks the actor's honest members out meanwhile: which spec/keys.md promises against (Nobody is locked out).
 - For 4: a way for an actor's nodes to find the things it has a role on, without showing strangers anything.

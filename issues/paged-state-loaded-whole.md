@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: security, performance, crdt, engine, store
 
-Whole loads show as `paged op whole:` in `costs`. Flat and tested: `scale::map_edit_is_flat`, `scale::set_by_value_is_flat`, `scale::text_edits_are_flat` (by hand).
+Whole loads show as `paged op whole:` in `costs`. Flat and tested: engine `counts::inside_a_huge_value`.
 
 **Reading what others wrote**
 - A body paged below a map entry, when judging what covers it (`Fragment::positions_at`).

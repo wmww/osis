@@ -490,7 +490,7 @@ impl<S: Store> Paths<S> {
 
     /// Whether choosing a counter-removal of trusted write `r` would change the reading
     /// (spec/validity.md §5.2 The counter-removal is a side): a seed of `r` a trust set may hold,
-    /// trusted, every trusted write that cannot stand beside it dropped (§5.2 Choosing R). Every
+    /// trusted, every trusted write that cannot stand beside it dropped (§5.2 Recorded side). Every
     /// trusted write taking that seed goes with `r`, so two taking one seed never hide each
     /// other. Cost: per such seed, a switch.
     pub fn countered(&mut self, r: &WriteId) -> bool {

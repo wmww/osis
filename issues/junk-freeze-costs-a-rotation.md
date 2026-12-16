@@ -1,8 +1,6 @@
-# A junk grant can cost a rotation
-> Summary: A hostile reader with may-grant can freeze a derived role at a secret of its choosing. Nodes tell it apart and rotate it away, so each such grant costs a writer a rotation of read and sync. On a thing with random epochs it would cost nothing.
+# A reader with may-grant can force rotations
+> Summary: A reader that may grant can cost a thing a rotation per sync pass, by granting a fresh actor with a box sealed to a key that is no longer current, or by freezing a derived thing at a key that is not the derived one.
 > Priority: low
-> Tags: keys, crypto, keys-rethink
+> Tags: keys, security
 
-See spec/keys.md §3 and the tests `rotation::tests_derived::a_junk_freezes_derivation_is_rotated_away` and its neighbour. Until a re-seal, someone granted at the same moment may be left out.
-
-A store cannot check a frozen keyset (notes/epoch-derivation.md), so ending it takes no freezing by readers, or a keyset that can be checked from outside. Low, since it is bounded by the reader's own grants. A reader can also add any number of junk `steps` entries per epoch, which cost others checks (issues/resource-limits.md).
+A box born stale and one that went stale look alike, and the second must rotate (spec/keys.md §4 Due), so no small rule tells them apart. A false record of a derived key counts for nothing where the key can be derived (spec/keys.md §2 Freezing), so there too the next writer rotates. It costs one rotation a pass however many it writes, and an admin ends it by taking the flag away.

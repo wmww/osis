@@ -1,10 +1,8 @@
 # A removal judges again how every thing under its admin is held
-> Summary: Removing a node from account A makes the node judge again the class of every thing minted with admin A that has no grants of its own, all unchanged, so a removal costs the number of such things.
+> Summary: Removing a node from account A makes each node judge again the class of every thing minted with admin A that has no grants of its own, all unchanged, so a removal costs the number of such things.
 > Priority: normal
-> Tags: engine, sync, performance, keys-rethink
+> Tags: engine, performance
 
-Test: engine `scale::removing_a_node_is_flat_in_unshared_things`, ignored on this issue (17 classes judged at n, 107 at 10n; role walks and epochs grow alike).
+Cause by reading: `closure::class_of` asks the node's role on the thing, which comes from A. The removal does change each such thing's effective roles, only not this answer, so every key is due, and a cutoff per thing still judges each. No test counts it.
 
-Cause checked: `closure::class_of` reads the node's role on the thing and the secrets it holds, and both come from A. The removal really changes each thing's roster and derived epochs, only not the answer. So every key is due, and a cutoff per thing still judges each.
-
-Direction: such a thing takes its class from its mint admin's row, when asked, with no work per thing. There must be one derivation: an earlier second one left out fork sides and gave another answer than the walk.
+Direction: such a thing takes its class from its mint admin's row, when asked, with no work per thing. There must be one derivation: an earlier second one left out the sides of forks and gave another answer than the walk.

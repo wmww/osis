@@ -7,13 +7,12 @@ A face of issues/work-grows-past-change.md. The fix is always to narrow the read
 
 ## Engine
 - **Aspect state rows are stamped per aspect**, so a join moves every part's replaced-at date there. Better: stamp a date by the positions it read.
-- **Reads of a thing's whole component** by `rotation due`, `reseal: scan` and `may_rotate`, though they only bound the clock.
-- `epochs` reruns on any change of `ix.secrets`. `body_facts` tries every snapshot ever held of an aspect against each body.
-- **Not memos at all**, derived at each ask: `blocked_roles_of`, `upkeep`, `rotation_due`, `reseal_candidates`, `Core::keys_open`, `finalizable`, `roster_of`, `certs::destroyed_upstream`, `part_body`. `readable_by` cannot be one yet: it reads unstamped state.
+- `body_facts` tries every snapshot ever held of an aspect against each body.
+- **Not memos at all**, derived at each ask: `State::keys_open`, `finalizable`, `roster_of`, `readable_by`, `part_body`.
 - **Debug comparisons** cost a few percent of test time (`apply::check_rebuilt` after every changing transaction).
 
 ## Sync read judges again with the answer it had
-About a seventh of its judgements when granting. The one cause that grows: `Live::held_blobs` scans every unit naming a blob, so a certificate copy logged under one unit moves the judgement under each. What would hold: a store read of "some unit carrying this body holds an entry of the blob", stamped so that a second such entry moves nothing. Rejected: keeping the answer as a row per commit (it costs more elsewhere).
+About a seventh of its judgements when granting. The one cause that grows: `Live::held_blobs` scans every unit naming a blob, so a copy logged under one unit moves the judgement under each. What would hold: a store read of "some unit carrying this body holds an entry of the blob", stamped so that a second such entry moves nothing. Rejected: keeping the answer as a row per commit (it costs more elsewhere).
 
 Guards: `read::a_new_unit_judges_nothing_again_under_the_others`, `growth::flat_work`.
 
@@ -25,9 +24,6 @@ A watch on a thing's grants shows them only to a reader, and a role change elsew
 
 ## A failed addendum is decided again every transaction
 A decision that waits is stamped by its reads. One that failed has none, so `addenda::decide_due` tries it again each time. Fix: let it wait for a change of what it read.
-
-## Serving holder stubs walks shared things
-`Core::stub_covering_now` walks every shared thing it reaches whenever one moves, for a node thing all its account's. Things shared with nobody cost nothing (engine `scale::a_node_things_stub_covering_is_flat_in_unshared_things`). Fix: keep, per thing, the sharing points on which it holds sync or more. A recursive memo cannot: grants form cycles.
 
 ## Pruning removal stamps
 The routine prune of a store table's removal stamps makes judgements run again though nothing they read changed, and checks every reader of an absent row. Fix: bound the stamps by the readers too.

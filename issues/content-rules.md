@@ -43,7 +43,7 @@ Only the spec promises:
 - **Snapshot with purge and expiry**: leftovers, `Facts`, judging without the header, the forgotten commit's name, the re-snapshot duty, "never received unless a request is stamped before the snapshot" (§5), snapshots with an expiry (crdt §8 Values), death only by writes lasting as long (crdt §4.8), a cover's expiry (§5), undo's expiry (§14).
 - **Snapshot with accessible history**: replaced-at of a snapshot's body, kept while live, keep bounds per delta, not held, fetched back, settings kept (§1, §3, §4).
 - **Snapshot with pending parts**: a waiting part keeps its body; what `Frontiers` count as applied (crdt §8); a purge or expiry reaching a waiting part (§8, §9).
-- **A commit waiting whole for one part**: content never does (commits §4). A role commit does (issues/spec-contradictions.md, 2): the keys rethink's.
+- **A commit waiting whole for one part**: content never does (commits §4). A role commit waits for what it names (spec/commits.md §2 Basis), which keys need.
 
 ## Proposals, by value for cost
 
@@ -55,7 +55,7 @@ A snapshot does two jobs: it carries the live writes, and it vouches for them, s
 A purge may let older content read again, so every writer owes a snapshot of the aspect (§8 Re-snapshot), a duty kept across restarts. Two general rules already give its result: a cover that lost a copy to a purge carries nothing dropped under it, so that body is fetched from any holder (§5, validity §2.6); and a body with live writes leaves a unit only with a carrier (sync-compaction §1).
 - **Proposal**: a writer holding a leftover whose live writes no loggable body carries writes a snapshot. No duty where the purged write was in no snapshot.
 - **Deletes**: §8 Re-snapshot, the purge half of `retention/resnapshots.rs` and its rows, and a whole-aspect snapshot per writer per purge of a live write, which costs the aspect's size, not the change's.
-- **Tried to break** (run): with the three purge sites owing nothing, every default test of osis-engine, osis-sync and osis passes but five in `resnapshot::` asserting that a re-snapshot is written; with that assertion out, `a_compacted_node_reads_what_a_purge_brought_back_from_a_holder` still reads the old value back. Weak past the engine: the osis world driver never purges. Unchecked: a reader joining where the aspect's only body is a leftover, so the carrier rule must hold among readers, not only for blind stores.
+- **Tried to break** (run on the tests of before): with the three purge sites owing nothing, no test failed but those asserting that a re-snapshot is written, and a compacted node still read what a purge brought back. Weak past the engine: the osis world driver never purges. Unchecked: a reader joining where the aspect's only body is a leftover, so the carrier rule must hold among readers, not only for blind stores.
 - **Why the current rule**: it carried a value-less remnant under the earlier meaning of a purged write (`ce75ee4055` changed it and asked what the duty still serves).
 
 ### 4. A purge names what a node can list. Settled by vision (issues/purge-history-expiry.md).
@@ -82,7 +82,7 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
 5. **Undo allowed by one test on the setting.** The replaced body may have been under purge on replace though the test passes (argued); telling needs its header, which reclaim does not keep.
 6. **Purge-by per aspect**, to drop `Facts`. Vision bakes it per delta.
 
-## What waits for the keys rethink
+## Larger questions
 - **May a write that a held valid snapshot carries be taken back?** This decides the first group of the map. Today it may: the rules then try to get the bodies back and still lose writes (issues/covered-drop-final.md). While a removal reaches back and validity is a function of what is held, I found nothing smaller. Content wants either "a snapshot's copy stands once written by a party then holding the role", or today's answer with the author's own bodies and the own cover kept as what lowers the loss. issues/snapshot-keeps-late-removed-write.md pulls the other way.
 - **A cancelled write and what it replaced.** A removed writer's write counts only where a party still holding the role received it before the removal's claimed time. Mallory's `m` replaces `a`; no history is kept; Carol takes `m` in late, and the removal cancels it.
   - Every node must then read `a`. At Alice, who never took `m` in, `a` was never replaced: it is the current value, not history. Reading nothing instead would let a removed party blank values by writes that do not count.
@@ -91,9 +91,8 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
   - **Snapshots break the rule today**: one made before its author heard of the removal vouches for all it carries, `m` among it (issues/snapshot-keeps-late-removed-write.md). It should vouch for what its author had received in time, as an addendum does.
   - **What stays lost**: `a`, where every node that held it took `m` in before hearing of the removal. All then read nothing. Rare, but a removed party can bring it about by reaching the right nodes first (notes/studies/removal-reach.md). Keeping `a` until nothing can cancel `m` is ruled out: an admin that never returns would break zero growth.
   - To check: `a` leaves the history window between the replacing and the removal's arrival.
-- **One dot form**: commit form alone deletes sessions, `Frontiers`, the overlap rule and its hole (issues/overlap-among-valid-commits.md). It costs about 80 bytes per commit leaving a write or tombstone in a snapshot, against 31 per session: too much for text unless the rethink puts most things on commit form anyway (guessed).
+- **One dot form**: commit form alone deletes sessions, `Frontiers`, the overlap rule and its hole (issues/overlap-among-valid-commits.md). It costs about 80 bytes per commit leaving a write or tombstone in a snapshot, against 31 per session: too much for text.
 - **Snapshots with an expiry** (crdt §8 Values) serve purge on replace over expiring bodies and a grant without history. If that grant goes, "no snapshot carries a write with an end" deletes them; an expiring body with other live writes then stays until its expiry (guessed).
-- The proposals do not depend on the rethink.
 
 ## Found while reading
 - **Vision and spec disagreed unrecorded**: purge on replace, and the kinds of history. Now in issues/vision-inconsistencies.md.

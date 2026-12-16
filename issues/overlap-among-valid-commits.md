@@ -1,7 +1,7 @@
 # Whoever holds an author's key can void that author's honest writes
 > Summary: Two commits of one session that claim the same counters are both void (spec/commits.md §4), whatever their roles. So a removed key can void the writes it made honestly before its removal. Counting only valid commits was tried and fails.
 > Priority: normal
-> Tags: engine, perm, keys-rethink
+> Tags: engine, perm
 
 A stranger cannot do it: the session names the author. Seen with a removed node whose later, unlisted write reuses counters of a write the removal listed. Judged at `apply/atomic.rs` `overlaps`. Role commits and snapshots are never void.
 

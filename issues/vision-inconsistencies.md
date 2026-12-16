@@ -3,10 +3,10 @@
 > Priority: normal
 > Tags: notes, spec
 
-Tess is rewriting the parts on keys and permissions (issues/keys-permissions-rethink.md). An entry that needs a decision has its own issue.
+An entry that needs a decision has its own issue.
 
 **Differences**
-- **What a pending actor blocks** (forks.md, Indirect effects): vision blocks access "through it". The spec holds a thing pending however the node reads it (spec/validity.md §5.2). Agents' decision: otherwise a node with a grant of its own acts by one side and boxes the forked holder there.
+- **What a pending actor blocks** (forks.md, Indirect effects): vision blocks access "through it". The spec holds a thing pending however the node reads it (spec/validity.md §5.2). Agents' decision: otherwise a node with a grant of its own acts by one side and boxes the forked actor there.
 - **Network-wide resolution** (forks.md): not built, and its model has two gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
 - **What removing a holder promises** (abstract-model.md, Permissions): vision says nothing on its earlier writes or what it may still read.
 - **Node root** (abstract-model.md): the project says **node thing**. And a node also acts through keys it holds (a link's, or an unlinked account's), not only through roles its node thing holds.

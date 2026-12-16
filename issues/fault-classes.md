@@ -11,7 +11,7 @@ Four things, of which only the first is a class a system can remove.
 | kind | open | fixed, found | at bottom |
 |---|---|---|---|
 | **A. A store failure becomes a value** | none: work over a failed read fails (notes/local-store.md, Failed reads) | 7 (`node-sync-failed-step`, `failed-fsync-reads-landed`, `store-in-use-error`, `api-close-wait`...) | a failure is no fact of the node's state, so nothing judges it again |
-| **B. One `None` for several reasons, and the caller acts** | 23 functions whose doc gives a none "for X, or Y" **m** (crude grep) | 5 (`grant-misuse-message`, `entry-carrier-unreleased`, `verify_stamp` misread...) | the function's return type |
+| **B. One `None` for several reasons, and the caller acts** | 23 functions whose doc gives a none "for X, or Y" **m** (crude grep) | 5 (`grant-misuse-message`, `entry-carrier-unreleased`, a stamp's check misread...) | the function's return type |
 | **C. The rule gives the unknown a default** | issues/freed-row-held-by-foreign-entry.md | 12 (`rotation-uncoverable-loop`: "missing knowledge counts as not covered"; `history-of-a-body-not-held`: its bound read 0; `freed-chunk-unheld-other-thing`; `caught-up-before-the-join`) | the spec's rule: the code did what it said |
 | **D. Only looks alike** | issues/field-rows-too-large.md (an error where a row is wanted), issues/waits-skip-kept-units-carrying.md (a set too narrow), issues/set-role-self-with-own-link.md and issues/close-leaves-adminless.md (a check too late) | `api-lenient-reads` (the reverse, by design) | each its own |
 
@@ -24,19 +24,18 @@ Code under an engine transaction or read may take a failed read as any default: 
 - Code around a whole transaction or read meets an `Err` it must return, which no check in the engine holds it to.
 
 ### B and C: no system
-A three-state answer (held and yes, held and no, not held) was tried on 8 sites and fits 2. The reasons are usually three or more and particular (`wrap_secret`: stranded, epoch not held, may not pass on), so each wants its own enum; and the engine has 111 `is_none_or`, 574 `is_some_and` and 202 `unwrap_or_default` **m**, nearly all on maps where no entry is the state. A general wrapper would be unwrapped by habit. So: fix the places, by the rule of notes/principles.md (An act that cannot be taken back).
+A three-state answer (held and yes, held and no, not held) was tried on 8 sites and fits 2. The reasons are usually three or more and particular (a wrap's key: stranded, not held, may not pass on), so each wants its own enum; and the engine has 111 `is_none_or`, 574 `is_some_and` and 202 `unwrap_or_default` **m**, nearly all on maps where no entry is the state. A general wrapper would be unwrapped by habit. So: fix the places, by the rule of notes/principles.md (An act that cannot be taken back).
 
 | site | now | after |
 |---|---|---|
 | `Osis::end_link` | `link_key` none and K's record held: `Ok(())`, "ended already" | ended only by a held fact of the end; else `Invalid`, "not here yet". Links are the rethink's |
 | sync `unjudged_over` (`read/live.rs`) | `blob_commit(b).is_none_or(..)`: a blob with no row counts as over. The shape of fixed `entry-carrier-unreleased`; no fault known | say which of "never opened" and "row gone" is over |
 | `retention/freed.rs` | no dedup secret: `Fate::Leaves`, and a row that left is judged no more | waits, or leaves only once nothing can bring the secret |
-| `chain_to_point` | empty where `t` is a sharing point, and where its record is not held | two answers; a Found names a chain only from a held record |
 
 ## Class 2: a judgement not made again
 | kind | open | fixed, found | cure |
 |---|---|---|---|
-| **A. A derived value misses an input** | `touch_commit` and `update_timelines` (14 and 17 calls **m**), the "Still by hand" list of notes/engine-verdicts.md, issues/void-grant-secret-status.md | 14 (`secrets-read-stale`, `class-of-row-differs`, `walk-inputs-via-stale`, `addenda-trigger-memo`, `claim-secret-reopen`...) | the memo system: every one was closed by moving into it **r** |
+| **A. A derived value misses an input** | `touch_commit` and `update_timelines` (14 and 17 calls **m**), the "Still by hand" list of notes/engine-verdicts.md | 14 (`secrets-read-stale`, `class-of-row-differs`, `walk-inputs-via-stale`, `addenda-trigger-memo`, `claim-secret-reopen`...) | the memo system: every one was closed by moving into it **r** |
 | **B. An act taken on an event, not reconciled against state** | 1 list sync drains from the engine (`take_relays`), `pass_ended`, `records_moved` (issues/review-suspects.md) | 12 (`loose-learned-only-at-reexamine`, `purge-resnapshot-owed-lost`, `brought-hand-kept`, `pass-ask-refused`, `claim-key-cache-outlives-unit`...) | a verdict over stamped rows, or `Feed` |
 | **C. A timer** | none in the engine; sync's deadlines are computed from state | 6 (`keep-bound-sets-no-wake`, `until-roster-event`, `reopen-order-167395`...) | time as an interval on the answer (notes/engine.md): done |
 | **D. Memory a restart loses or repeats** | issues/redeliver-reopens-at-every-open.md, issues/reload-carries-session-state.md, issues/pass-wait-clock-reset-at-boot.md | 3 (`first-contact-in-memory`...) | store the fact |
@@ -49,12 +48,12 @@ New drained lists are stopped by a count that only falls (policy `drained_lists`
 | site | now | after | whose |
 |---|---|---|---|
 | `Engine::take_relays` | signals drained once; a failed send loses them | leave: a relay-only signal has no settled meaning (issues/ephemeral-signals.md) | Tess |
-| `passes_in_flight` to `pass_ended` | on a changed set, `refresh_dial`; a refused write "waits for a later pass's end" | the dial entry as a verdict: owed while missing and writable | keys-shaped in part |
-| `set_kept_at_readers`, `set_found` | sync drains `founding`'s changes and pushes each; the engine unfollows rows by hand | a stamped set sync writes, a table over it | opens: rethink |
-| `touch_commit`, `update_timelines` | 10 files; a debug assert finds a missed call | one function per change (issues/core-structure.md, item 2). A table cannot do it: readers in the same transaction need the walk at once | perm: rethink |
+| `passes_in_flight` to `pass_ended` | on a changed set, `refresh_dial`; a refused write "waits for a later pass's end" | the dial entry as a verdict: owed while missing and writable | free |
+| `set_kept_at_readers` | sync drains `founding`'s changes and pushes each; the engine unfollows rows by hand | a stamped set sync writes, a table over it | free |
+| `touch_commit`, `update_timelines` | 10 files; a debug assert finds a missed call | one function per change (issues/core-structure.md, item 2). A table cannot do it: readers in the same transaction need the walk at once | free |
 | redelivery's owed parts | in memory: every start opens all their entries | a stored fact, about 50 lines that replace none (issues/redeliver-reopens-at-every-open.md) | free |
 
-**Leaves**: the 4 rethink-shaped ones, kind E, and what the rules leave.
+**Leaves**: the ones shaped by how roles and keys are read, kind E, and what the rules leave.
 
 **Tried to break it.** The count catches one spelling; a list drained by `drain(..)` or `pop` passes. It is a prompt for a reviewer, not a wall. And nothing here would have caught kind A's 14: they were caches written before the memo system, which `Judge` now refuses at compile time for verdicts, though not for memos and effects that still take `Core`.
 
@@ -66,4 +65,4 @@ New drained lists are stopped by a count that only falls (policy `drained_lists`
 Each lands alone.
 5. **Redelivery's stored fact**, only if the openings at a start prove to cost.
 6. **After `purge-build-2`** (retention/, undo/): delete the safe-default comments there (`freed.rs`, `names.rs`, `pending.rs`), and fix the dedup case of `freed.rs`. The store arms of `needed.rs`, `compact.rs` and `forget_commits` stand around whole transactions: they stay.
-7. **The rethink's, not before**: `end_link`, `chain_to_point` and `set_found`, `set_kept_at_readers`, the walk's touches, the dial verdict, `wrap_secret`'s reasons, a chosen side at a release.
+7. **Roles and sync**: `end_link`, `set_kept_at_readers`, the walk's touches, the dial verdict, a chosen side at a release.

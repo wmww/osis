@@ -1,7 +1,7 @@
 # A drop under a cover stays when the cover changes
 > Summary: A body dropped because a snapshot covers it is not judged again in three cases: the snapshot's writer lacked the commit, the snapshot turns invalid with no copy left, and flips tested only in pieces.
 > Priority: normal
-> Tags: retention, engine, sync, tests, keys-rethink
+> Tags: retention, engine, sync, tests
 
 A face of issues/diverged-while-held.md. Built: a cover that loses a part gives the body back (spec/history.md §5).
 

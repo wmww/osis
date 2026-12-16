@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: spec
 
-Found by reading, none replayed, unless marked checked. Rules the spec states but the code lacks, or the other way round: issues/spec-code-gaps.md.
+Found by reading, none replayed, unless marked checked.
 
 1. **Convergence against forks.** spec/overview.md, Convergence: nodes that exchange what they hold come to read alike. spec/validity.md §5: two nodes on different sides of a fork read differently for as long as each keeps its side, with everything exchanged. Determinism, the line above, has the exception (the trust set); Convergence does not. Direction: state the weaker property, alike given the same side. vision/abstract-model.md, Commit, says the same (issues/vision-inconsistencies.md).
 2. **A relay-only commit's tables.** spec/commits.md §2: its deltas are laid out as a snapshot's with empty tables. spec/crdt.md §8 makes a snapshot lacking a `Frontiers` entry for a session source bad input and wants a `Facts` entry per `Commits` entry. The code stamps the fire with the node's session in a commit-form commit and leaves `Frontiers`, `Absorbed` and `Facts` empty (checked: engine `Engine::relay`, `Engine::build_relay`). A second implementation cannot tell which tables are empty or what stamp the fire has. Direction: a relay-only part has no merge state, so give it a layout of its own: the fire's value.
