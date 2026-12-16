@@ -602,8 +602,7 @@ fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, BlobId)>) ->
 
 /// A `settle_outside` round's start: the walks the held blobs they lacked reached (`due`)
 /// taken on, the trees of the memory commits admitted (`trees`, `Indexes::walk_trees`) walked.
-/// The pending commits to examine: a slot of theirs lacks nothing, or they are admitted and
-/// pend still.
+/// The pending commits to examine: a slot of theirs lacks nothing.
 pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, trees: &BTreeSet<CommitId>) -> Result<BTreeSet<CommitId>> {
     let mut out = BTreeSet::new();
     for (c, blobs) in arrived {
@@ -613,10 +612,8 @@ pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, trees: &BTreeSet<CommitI
     }
     for &c in trees {
         tx.core.ix.walk_trees.own(Walking(())).remove(&c);
-        match tx.core.ix.pending.contains_key(&c) {
-            true => drop(out.insert(c)),
-            false => wait_trees(tx, &c)?,
-        }
+        // one that pends still holds nothing to walk: examined again when its wait moves (`pend`)
+        wait_trees(tx, &c)?;
     }
     out.retain(|c| tx.core.ix.pending.contains_key(c));
     Ok(out)

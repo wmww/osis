@@ -1078,7 +1078,7 @@ pub(crate) fn part_wait(
     if let Some(wait) = thing_wait(core, h, id, a, path, record, chain_rec) {
         return Some(wait);
     }
-    if remote && record(&a.tid).is_some() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
+    if remote && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
         return Some(Reason::Outside(a.tid));
     }
     epoch_waits_minting(core, h, a, record).map(|(t, e)| Reason::Epoch(t, e))
