@@ -373,7 +373,7 @@ fn local_rights_check() {
 
 // spec/permissions.md §1.3 (record grant; names as mint admin), spec/validity.md §1; notes/api.md Writes: one commit
 // creates actors A and B, B minted with admin A, and C minted with admin B (only an actor is a mint
-// admin: spec/keys.md §1 Actors); another node granted read on A and holding all three reads them.
+// admin: spec/permissions.md §1.1 Actors); another node granted read on A and holding all three reads them.
 // A thing minted with admin one the writer may not write is still refused.
 #[test]
 fn tree_in_one_commit() {

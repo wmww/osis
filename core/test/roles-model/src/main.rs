@@ -1,4 +1,4 @@
-//! Search driver for the roles model: `[samples] [proofs[-exh][-control] | leave[-exh][-control] | paths[-exh|-tiny[-flags|-detached][-honest[-writers]]][-control] [--from K | --only K] (paths::mode_rules)|paths-purge[-variant] (paths::purge_rules)]`.
+//! Search driver for the roles model: `[samples] [leave[-exh][-control] | paths[-exh|-tiny[-flags|-detached][-honest[-writers]]][-control] [--from K | --only K] (paths::mode_rules)|paths-purge[-variant] (paths::purge_rules)]`.
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -6,12 +6,6 @@ fn main() {
     match args.get(2).map(String::as_str) {
         Some(m) if m.starts_with("leave") => {
             if roles_model::leave::leave_run(samples, m) > 0 {
-                std::process::exit(1);
-            }
-        }
-        Some(m) if m.starts_with("proofs") => {
-            let from = args.iter().position(|a| a == "--from").and_then(|k| args.get(k + 1)).and_then(|v| v.parse().ok()).unwrap_or(0);
-            if roles_model::paths::proofs::proofs_run(samples, from, m) > 0 {
                 std::process::exit(1);
             }
         }

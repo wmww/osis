@@ -1,5 +1,5 @@
 ---- MODULE KeyRot ----
-\* issues/simple-keys-build.md (Rotation): one read key per thing, sealed to the current keys of
+\* spec/keys.md §4-§6: one read key per thing, sealed to the current keys of
 \* each actor that reads it; an actor's KEM key derives from its read key.
 \* World (below): things, `Reads` the pairs <<m, x>> (actor m holds read on x), one or two writer
 \*   nodes per thing. P holds read on PT by a grant of its own and is removed once: by an admin (the

@@ -272,9 +272,7 @@ struct Joins {
 
 /// Joins every part of commit `id` (`valid`: per aspect), in part order, a piece at a time.
 ///
-/// Invariant (the differential `tests_paged` checks it against `Faults::whole_apply`, where every
-/// part decodes whole and joins by `oracle::join_into_state`, all else of `join_part` the same):
-/// joining a delta a piece at a time, each piece's state pages written to the store and dropped
+/// Invariant (tests/it/history/paged.rs plays histories whole and in pages): joining a delta a piece at a time, each piece's state pages written to the store and dropped
 /// from the cache before the next, leaves exactly the state,
 /// snapshot records and outcomes that joining it whole does. Pieces split a delta by
 /// element (spec/crdt.md §8), and what is judged of a whole delta is judged of its pieces: un-merging,

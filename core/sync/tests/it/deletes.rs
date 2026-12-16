@@ -1,9 +1,9 @@
-//! Deletes at a node keeping S in a blind store (spec/sync-store.md §6 Delete):
-//! a writer that is no admin of S deletes there what its judgement drops, under a head write key,
+//! Deletes at a node keeping S in a blind store (spec/sync-store.md §4):
+//! a writer that is no admin of S deletes there what its judgement drops, signed along its own path,
 //! never a write it may not purge. On `three`: node 0 (admin) makes thing
 //! 0, node 1's account keeps it in a blind store, node 2 writes it; `four` adds a second writer, node 3.
 //! What each delete may do is judged locally (tests/it/read.rs on a fake ground; the engine's
-//! `blob_gone`, `strip_of`, `blob_loses`: osis-engine `sync::tests_facts`); these are the
+//! `blob_gone`, `strip_of`, `blob_loses`); these are the
 //! end-to-end arms.
 
 use crate::harness::Step::*;

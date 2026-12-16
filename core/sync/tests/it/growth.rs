@@ -759,7 +759,7 @@ fn round_work() -> Work {
 /// history is no more than over three of the first's. A body of an earlier round is judged again
 /// only where something deciding it moved: a snapshot extending its chain of covers moves its
 /// carriers, read only where an entry of it would leave (`Ground::carriers`); a body at S reads
-/// S's bodies of its commit alone (`Engine::sync_body`), and asks other units' entries of its
+/// S's bodies of its commit alone (`Engine::unit_body`), and asks other units' entries of its
 /// blobs only where they may decide what it may log (`Ground::may_log`). One round's count varies
 /// by about a tenth either way, so windows of three are compared; the rounds prune no removal
 /// stamps (`memo::prune_removals`), whose amortized cost falls in whichever round reaches the
@@ -1094,9 +1094,8 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
 }
 
-// spec/sync-judgement.md §2 (Certificate: one blob per distinct excerpt), spec/sync-judgement.md §2 (Public key
-// record): a reader of
-// k things another account holds a role on fetches that account's public key record once, not
+// spec/sync-judgement.md §2 (Logs: one per actor): a reader of
+// k things another account holds a role on fetches that account's log once, not
 // once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without
 // the holder, at 1 and 4 things.
 #[test]
@@ -1143,9 +1142,7 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
     (out, sum("units pulled anew"), (sum("opens: hits on nothing shown"), sum("opens: additions after a whole filter")))
 }
 
-/// The frame kinds a filter's false positive may add to (`fp` counted, each a Hit on nothing
-/// shown, declined): a Head asked after it (spec/sync-store.md §6 Head), its answer, and the Offer
-/// testing again once it is answered, and that Offer's answer.
+/// The frame kinds a false positive may add to (`fp` counted, each a Hit on nothing shown, declined).
 const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"];
 
 // spec/sync-judgement.md §4 Dropped bodies, notes/test-scale.md Scale: a thing another node of
@@ -1169,9 +1166,7 @@ fn a_thing_another_node_makes_pulls_nothing_anew() {
 /// (by kind they may trade: which frame first brings a make's minting follows the run's order),
 /// but what the filters' false positives (`fp`) add, each a Hit on nothing shown, declined, and
 /// at most one frame of each of `FALSE_POSITIVE_KINDS` each way: chance, not growth; and but the
-/// addition generations that followed a whole one (`after`; spec/sync-opens.md §5 Filter: a whole
-/// generation shows no change, and one comes each time the additions pass its entries, so about
-/// log2 of the filter's growth).
+/// addition generations that followed a whole one (`after`: about log2 of the growth).
 fn same_frames_per_make((n, (fp, _)): (&Frames, (u64, u64)), (n10, (fp10, after10)): (&Frames, (u64, u64))) {
     let per = |f: &Frames| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1) && k.1 != "Beacons").map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
     let ten: BTreeMap<_, _> = per(n).into_iter().map(|(k, c)| (k, 10 * c)).collect();

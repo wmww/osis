@@ -1,6 +1,6 @@
 //! Forgetting a commit (memory: expired, superseded, covered; durable: covered, purged or invalid,
 //! `Engine::forgettable`): `unindex_commit`, the mirror of
-//! what applying a commit indexes (`tests::forget_equals_never_indexed`).
+//! what applying a commit indexes.
 
 use crate::engine::filing;
 use crate::engine::facts::Fact;

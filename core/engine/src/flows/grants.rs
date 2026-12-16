@@ -427,7 +427,7 @@ impl Engine {
 
     /// Grants `actor` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2.4), as
     /// an admin of the target or by a may-grant. A key actor is granted with its public keys
-    /// (`Grant::keys`), unless they are held.
+    /// (spec/permissions.md §2.2), unless they are held.
     pub fn grant(&mut self, target: &Tid, actor: impl Into<Actor>, grant: &Grant) -> Result<Done> {
         self.grant_with(target, actor, grant, History::All)
     }

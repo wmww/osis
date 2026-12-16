@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A follower counts an actor's keys from its log as a holder does from the actor
-(review keys-attack; spec/sync-judgement.md §2 Logs, spec/keys.md §1 Counts).
+(spec/sync-judgement.md §2 Logs, spec/keys.md §1 Counts).
 
 Actor M, minted by A. First: A grants B admin, W write, F read with the may-grant flag, C read. Then
 every run of LEN role commits out of: an admin removing anyone (its list naming all it held of that

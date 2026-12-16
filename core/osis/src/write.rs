@@ -284,8 +284,8 @@ impl<'d> Write<'d> {
     }
 
     /// As `create` (with no expiry), the thing minted an actor: only an actor is granted a role.
-    /// Whoever learns of its role or of the roles granted it learns its keys with them, before it
-    /// syncs the thing, and `Osis::keys` shows them at once. Make so a thing that is to hold roles
+    /// Whoever learns of its role or of the roles granted it learns its public keys with them, before
+    /// it syncs the thing. Make so a thing that is to hold roles
     /// (an account, a realm); `Osis::set_actor` makes an existing thing one. Its minting is a
     /// commit of its own ahead of this write's, in the same transaction.
     pub fn create_actor(&mut self, admin: Tid) -> Result<Tid> {

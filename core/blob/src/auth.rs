@@ -103,7 +103,7 @@ fn signed_from(v: &Value) -> Result<(Along, Signature), Error> {
 /// `delete` `[author, path, sig]`. `salt`: a freed link's delete names the piece salt its thing
 /// gives it, and is taken only for a blob whose prefix bears it (spec/sync-store.md §6 Delete).
 ///
-/// Invariant: signed for one receiver on one connection (`to`, `osis_crypto::proof_digest` as its signer proves
+/// Invariant: signed for one receiver on one connection (`to`, `osis_crypto::proof_digest` as the key actor signing it proves
 /// there). What a store holds beside the entry decides whether it may go, so a store that takes a delete cannot
 /// have another take it.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -400,7 +400,7 @@ impl Engine {
     }
 
     /// Where a value the delta of `c` on `(tid, ak)` wrote is still held, in the state or in a held
-    /// body of the aspect, as a word for a message (tests: `order::value_past_end`).
+    /// body of the aspect, as a word for a message.
     #[doc(hidden)]
     pub fn value_held_of(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<String>> {
         let Some((h, ai)) = self.core.ix.commits.get(c).and_then(|m| Some((m.header.clone(), m.aspect(tid, ak)?))) else { return Ok(None) };
@@ -461,8 +461,7 @@ impl Engine {
     }
 
     /// A part of waiting commit `c` whose stored copy still holds a value past its expiry at `now`,
-    /// or that a held purge request drops, its thing's record held so it could be stripped (tests:
-    /// `order::value_past_end`; spec/history.md §8).
+    /// or that a held purge request drops, its thing's record held so it could be stripped (spec/history.md §8).
     #[doc(hidden)]
     pub fn pending_value_past_end(&mut self, c: &CommitId, now: osis_base::Time) -> Result<Option<String>> {
         let c = *c;

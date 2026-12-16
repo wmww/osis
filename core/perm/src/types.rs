@@ -136,7 +136,7 @@ pub struct GrantOp {
 /// What a commit's header says of a grant write's actor (spec/commits.md §2).
 ///
 /// Invariant: whom a commit ends is read from its signed header alone, so whoever holds a part back, its
-/// signer among them, leaves nobody unable to tell whom it ended.
+/// author among them, leaves nobody unable to tell whom it ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum End {
     /// Not named: the write never takes the grant down.

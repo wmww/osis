@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Who is served an actor's log (review keys-attack; spec/sync-judgement.md §2 Logs).
+"""Who is served an actor's log (spec/sync-judgement.md §2 Logs).
 
 Things: G (an actor), M (an actor; G writes it), T (M reads it; P took it up through G and M),
 T2 (M reads it by a grant nobody of M took up), U, U2, U3 (traps: M was granted a role on each by its
@@ -38,7 +38,7 @@ HOLDS = {  # node: thing -> the actors each of its ways to the thing runs throug
 LINKS = [("P", "H"), ("H", "F1"), ("F1", "F2"), ("F2", "F3"), ("E", "H"), ("E", "F1"), ("E2", "F1"), ("E", "E2"), ("C", "F1")]
 LIARS = {"E", "E2", "C"}
 STALE = {"C": {"M", "G"}}  # logs a liar holds as they were: it can show their commits
-# statements held on things: (thing, signer, the actors its path runs through, whether the path gives a role now)
+# statements held on things: (thing, its author, the actors its path runs through, whether the path gives a role now)
 STATED = [("T", "P", {"G", "M"}, True), ("M", "P", {"G"}, True),
           ("U", "E", {"M"}, False), ("U2", "E", {"M"}, False), ("U3", "C", {"G", "M"}, False)]
 

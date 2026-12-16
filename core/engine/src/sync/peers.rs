@@ -131,7 +131,7 @@ impl State {
 
     /// Per actor `of` whose grant on `t` ended, the write that did it; or, where `role` is still left of what they
     /// gave, per one that fell below read. None where `role` is read or above. A grant that fell with what its
-    /// maker had ended by the write that took that.
+    /// author had ended by the write that took that.
     fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> impl Iterator<Item = CommitId> {
         let ends: Vec<(Actor, osis_perm::Point)> = match (self.timelines().on(t), role) {
             (None, _) | (_, Some(Role::Read | Role::Write | Role::Admin)) => Vec::new(),
@@ -421,7 +421,7 @@ impl Engine {
         self.judged(|st| st.node_role(t) >= Some(Role::Write))
     }
 
-    /// Whom this node signs a stamp or a delete on `t` as, where it writes `t` now.
+    /// The thing and key actor this node signs a stamp or a delete on `t` as, where it writes `t` now.
     pub fn signer_of(&self, t: &Tid) -> Option<Signer> {
         self.judged(|st| {
             let me = st.tid();
@@ -435,7 +435,7 @@ impl Engine {
         })
     }
 
-    /// The key a stamp or delete signed along `by` must verify under: none where its signer is not known here.
+    /// The key a stamp or delete signed along `by` must verify under: none where that key actor is not known here.
     pub fn along_key(&self, by: &Along) -> Option<VerifyingKey> {
         self.judged(|st| VerifyingKey::from_slice(&st.keys_of(&st.along_key(by)?)?.sign).ok())
     }

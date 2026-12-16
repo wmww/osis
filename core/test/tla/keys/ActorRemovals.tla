@@ -1,5 +1,5 @@
 ---- MODULE ActorRemovals ----
-\* issues/simple-keys-build.md (Actors, carried): how a removal inside actor I that makes no new key
+\* spec/sync-judgement.md §2 Logs: how a removal inside actor I that makes no new key
 \* (a sync-only member, a writer lowered to read) reaches the holders of a thing A that I holds a
 \* role on. B holds A and is no member of I: it judges a party's stated path from the writes on
 \* I's roster it holds, newest by key (the walk), as every holder of A does.

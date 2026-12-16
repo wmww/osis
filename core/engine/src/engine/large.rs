@@ -528,7 +528,7 @@ pub(crate) fn kids_of(dedup: Option<&Secret32>, o: &Opens, blob: &[u8]) -> Optio
     Some((false, out))
 }
 
-/// Blob IDs of the trees under some roots (`Engine::live_trees`, `Engine::tree_refs`).
+/// Blob IDs of the trees under some roots (`Engine::live_trees`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Trees {
     /// Nodes and chunks reached through the node blobs held, and the roots.

@@ -133,7 +133,7 @@ impl Mutation {
         self
     }
 
-    /// Records a new thing minted as an actor (spec/keys.md §1 Actors): its record in the
+    /// Records a new thing minted as an actor (spec/permissions.md §1.1 Actors): its record in the
     /// rotation making it one, a commit ahead of this one in the same transaction.
     pub fn create_actor(&mut self, record: CreationRecord) -> Tid {
         let t = record.tid();
@@ -261,7 +261,7 @@ impl Mutation {
     }
 }
 
-/// The role a write of `ak` needs (spec/permissions.md §1.1, spec/keys.md §4 Boxes, spec/validity.md §2): admin for grants,
+/// The role a write of `ak` needs (spec/permissions.md §1.1, spec/commits.md §2, spec/validity.md §2): admin for grants,
 /// `actor.0` and admin-only (`^`) aspects; write for keys and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
     match ak {
@@ -496,7 +496,7 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Opti
 /// never states the split form, spec/wire.md §4): for each thing it writes, the path from the
 /// author giving its role there (`role_with`, so a rotation reaches every role it rotates and an
 /// admin's grant write admin), shortest by grants as for content (`path_with`); a compaction
-/// snapshot's, the role it needs (`snapshot_role`); a may-grant grant's, the path giving the grant's
+/// snapshot's, the role it needs (`required_role`); a may-grant grant's, the path giving the grant's
 /// role as may-grant; a self-removal's, the path ending at the holder (`role_way`). A grant the
 /// author gives itself on a thing it reaches by descent states a path not ending at the author
 /// (which would make it a self-removal): the path to the thing's mint admin, then the mint admin
@@ -561,7 +561,7 @@ fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts:
 }
 
 
-/// Whether the split form is forced for a commit writing `things` things (`FORCE_SPLIT`).
+/// Whether the split form is forced for a commit writing `things` things.
 fn forced_split(things: usize) -> bool {
     {
         let _ = things;
@@ -975,7 +975,7 @@ impl Engine {
         self.new_expiring_thing(m, admin, None)
     }
 
-    /// Tests: `new_thing` minted an actor (spec/keys.md §1 Actors), so things may be minted
+    /// Tests: `new_thing` minted an actor (spec/permissions.md §1.1 Actors), so things may be minted
     /// with it as admin: its minting goes in a commit of its own ahead of `m`'s (`Engine::commit`).
     #[doc(hidden)]
     pub fn new_actor_in(&mut self, m: &mut Mutation, admin: Tid) -> Tid {

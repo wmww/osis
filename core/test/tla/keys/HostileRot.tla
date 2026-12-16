@@ -1,5 +1,5 @@
 ---- MODULE HostileRot ----
-\* issues/simple-keys-build.md (Rotation, a hostile writer): W writes actor M and nothing else.
+\* spec/keys.md §4 Due, a hostile writer: W writes actor M and nothing else.
 \* M reads A, A reads G; honest writers of each see everything at once. W signs key records of M:
 \* boxing M's honest members or not, superseding M's current keys or none. An admin removes W
 \* once, the removal carrying M's rotation; W signs nothing that counts after it.

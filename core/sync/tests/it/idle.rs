@@ -89,8 +89,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // many store rows by each at n as at 10n shared units, but for a settle round more or fewer
 // (streams: past the log's bounds it reads each round, a crossed dial taking rounds more or fewer
 // by the order its messages come in).
-// Opens reads its peer filter's entries again at the take (dropped while no connection holds the
-// record: notes/sync-opens.md, One connection, one record per pair), under a row per member. The rest are per input the
+// The rest are per input the
 // node handles, not per unit (about 15 each: `Store::next_wake`'s scans 8, the driver's store
 // step 5, flush 1), and an idle reconnect at 10n handles about as many inputs as at n.
 #[test]
@@ -215,11 +214,8 @@ fn wakes_run_no_engine_transaction_until_it_is_due() {
     }
 }
 
-// spec/sync-opens.md §5 (Filter: a take sends the additions since the last acknowledged
-// generation), spec/sync.md §2 (Work in proportion to change): an idle take's additions bring
-// no entry and write no row, so the rows opens reads at a reconnect do not grow with the
-// reconnects before it (failed with a row per addition generation, entries or none: two rows
-// more at each reconnect).
+// spec/sync-opens.md §5, spec/sync.md §2 (Work in proportion to change): an idle take writes no row, so the rows opens reads at a reconnect do not grow with the
+// reconnects before it.
 #[test]
 fn an_idle_reconnect_reads_no_row_per_reconnect_before_it() {
     let mut w = shared(N);

@@ -1,35 +1,35 @@
-//! An own self-removal and when it binds its author's node (spec/keys.md §15 Own
-//! self-removal): a holder X of T leaves T by a self-removal made by a node M through a path to X;
+//! An own self-removal and when it binds its author's node (spec/keys.md §12 By its
+//! own self-removal): a holder X of T leaves T by a self-removal made by a node M through a path to X;
 //! every node whose own things administer X (M and every other node holding admin on X) judges T's keys as
 //! though the commit were not applied until it is **out** there, then drops T if it lost it.
 //! Findings: notes/accounts.md, Models.
 //!
 //! The world: nodes N1, N2 (A's admins or writer, or N2 outside A), B (holding a role on G) and O (T's
 //! admin, staying, or absent); things A (the account), G (a thing A may administer) and T; grants
-//! as `Grants`; X is A or G, and may be T's mint admin (`derived`: T's epochs derive from X's, and
+//! as `Grants`; X is A or G, and may be T's mint admin (`derived`: T's keys derive from X's, and
 //! X's grant is T's record grant); M a node holding admin on X. Roles are effective roles (the most
-//! over paths, the least along one). T's current epoch e is boxed to its holders before the leave,
+//! over paths, the least along one). T's current key e is boxed to its holders before the leave,
 //! so every node holding read on T then opens it.
 //!
 //! The leave spreads by syncs between nodes sharing T's unit: both hold T and have not dropped it,
 //! neither judges T's keys with the leave applied while the other holds no role on T by it, unless
 //! it may rotate T (those staying share the unit with a leaver no more, but a rotator's rotation
 //! ends the leaver's open there, served up to it: the leave is served before it), and each has a
-//! current epoch of T to open it by.
-//! An own node judging with the leave applied that may not rotate T has no current epoch where T's
-//! epochs derive from X's (the record grant is gone; spec/keys.md §9 Established and current).
+//! current key of T to open it by.
+//! An own node judging with the leave applied that may not rotate T has no current key where T's
+//! keys derive from X's (the record grant is gone; spec/keys.md §2, §4).
 //! Two syncing nodes each see the other hold the leave. Out at a node holding it: a peer that
 //! counts holds it (held elsewhere), or none is to be waited for (no peer that counts shares the
 //! unit with it); and every leaving peer still sharing the unit holds it. A leaver dropping T closes
 //! its unit at every peer. A node losing T by a leave that is not its own drops T by the sync it
 //! learns it in (a complete pass); whether it can still open T's unit is not modelled (only an own
-//! node's current epochs are). After the schedule (up to
+//! node's current keys are). After the schedule (up to
 //! 3 syncs, 6 in random worlds) every pair syncs, in turn, until nothing moves.
 //!
 //! Rules (`LeaveRules`): `spec`; each control drops one clause. Properties:
 //! - `content`: what J writes on T after the leave, under e, opens only for the nodes holding T
 //!   after it, and J (a node that may rotate is bound at once: it rotates first);
-//! - `log`: J can log the leave under T's units: it judges T unapplied (a current epoch), or it may
+//! - `log`: J can log the leave under T's units: it judges T unapplied (a current key), or it may
 //!   rotate;
 //! - `lost`: once every node losing T by the leave has dropped T, a node keeping T holds the leave;
 //! - `told`: at the end, every node losing T by the leave has dropped T (none is left holding T
@@ -191,7 +191,7 @@ impl Spread<'_> {
             Keys::Applied => true,
         }
     }
-    /// n has a current epoch of T.
+    /// n has a current key of T.
     fn current(&self, n: usize) -> bool {
         !(self.w.derived && self.own(n) && self.applied(n) && !self.may_rotate(n))
     }
@@ -269,9 +269,9 @@ pub fn leave_check(lw: &LeaveWorld, r: LeaveRules, st: &mut LeaveStats) {
                 fails.push(format!("content: J {j} writes T under e after X {x} left; nodes {leak:?} hold T no more and open it"));
             }
         }
-        // log: J logs it under a current epoch: judged unapplied, or its own rotation's
+        // log: J logs it under a current key: judged unapplied, or its own rotation's
         if !writes && !waits {
-            fails.push(format!("log: J {j} may not rotate T and its leave blocks every epoch of T: it cannot log it"));
+            fails.push(format!("log: J {j} may not rotate T and its leave blocks every key of T: it cannot log it"));
         }
     }
     if j == m {
@@ -395,7 +395,7 @@ mod tests {
 
     const PLAIN: Grants = Grants { n2_a: Admin, a_g: Gone, b_g: Gone, a_t: Read, g_t: Gone, n1_t: Gone, b_t: Gone, o: true };
 
-    /// A leaves T; N1 also writes T directly. Waiting, N1 would go on writing under T's epoch,
+    /// A leaves T; N1 also writes T directly. Waiting, N1 would go on writing under T's key,
     /// which N2 (A's other node, holding T only through A) opens.
     #[test]
     fn a_leaver_that_may_rotate_rotates_first() {
@@ -431,7 +431,7 @@ mod tests {
         assert!(kinds(&w, "leave").is_empty());
     }
 
-    /// Bound at once, N1 (no writer of T) finds every epoch of T blocked by its own departure,
+    /// Bound at once, N1 (no writer of T) finds every key of T due for a rotation by its own departure,
     /// or none current where T is minted with A: it cannot log the leave.
     #[test]
     fn a_remover_that_may_not_rotate_logs_its_leave_unbound() {
@@ -443,7 +443,7 @@ mod tests {
     }
 
     /// T is minted with A; A leaves T (its record grant). Bound once held elsewhere, N1 (having
-    /// told O) has no current epoch of T to open its unit by and tell N2, and waits for N2
+    /// told O) has no current key of T to open its unit by and tell N2, and waits for N2
     /// forever.
     #[test]
     fn derived_epochs_stay_current_for_the_remover_until_out() {

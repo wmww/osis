@@ -481,7 +481,7 @@ impl osis_crdt::PageSink for Counted {
     }
 }
 
-/// An aspect's load at this node (`Engine::compaction_load`): what the bodies held of it a
+/// An aspect's load at this node: what the bodies held of it a
 /// snapshot would drop cost (`held`), what the snapshot would (`snapshot`), the costliest body and
 /// how many.
 #[derive(Clone, Debug, PartialEq, Eq)]

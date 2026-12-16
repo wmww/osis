@@ -1,5 +1,5 @@
 ---- MODULE StoreStamps ----
-\* issues/simple-keys-build.md (Blind stores): what blind stores of thing T take and keep around
+\* spec/sync-store.md §4: what blind stores of thing T take and keep around
 \* the removal of writer W. A stamp is its writer's own signature with its path; a store reads T's
 \* roster and no content.
 \* World: stores B1 and B2 (B2 starts empty: it joins late). V writes T, reads it, and removes W.

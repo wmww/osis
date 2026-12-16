@@ -204,15 +204,19 @@ def env_vars():
 # notes/forks.md, the coherence rule: the fork queries are private to osis-perm and
 # the API layer; nothing else names a side or asks whether a fork is open.
 # The trust store (core/engine/src/sides.rs) is the rule's second exception: durable sides, fed
-# to the walk; its end-to-end tests are core/engine/tests/it/forks.rs, and over real
-# connections core/sync/tests/it/forks.rs.
-FORK_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/engine/tests/it/forks.rs", "core/sync/tests/it/forks.rs")
+# to the walk. The engine's tests ask for forks as the API does; over real connections
+# core/sync/tests/it/forks.rs.
+FORK_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/sync/tests/it/forks.rs")
 FORK_CALLS = re.compile(r"\.(set_trust|forks|seed_commits|defeated)\s*\(")
+# An engine test may ask which forks a node shows, never set trust or ask the walk.
+FORK_INSIDE = re.compile(r"\.(set_trust|seed_commits|defeated)\s*\(")
 # The engine's own fork names (the store and its event) outside the store itself: only its
 # hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
-# event's definition and the module's export).
+# event's definition and the module's export), and what a blind store judges by every side
+# (`SideWalk`): which keys count and the role a peer has.
 SIDES_NAMES = re.compile(r"\bsides::|\bForkInfo\b|\bForkDetected\b|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/engine/filing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs")
+SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/engine/filing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs",
+               "core/engine/src/keys/read.rs", "core/engine/src/sync/peers.rs")
 
 def fork_types():
     for path, rel in walk(("core",), ".rs"):
@@ -220,7 +224,7 @@ def fork_types():
             continue
         # the public `osis` calls (`forks`, `choose_side`) are for every app; the names
         # are checked inside core only
-        if has(FORK_CALLS, code_of(path)):
+        if has(FORK_INSIDE if rel.startswith("core/engine/tests/it/") else FORK_CALLS, code_of(path)):
             yield f"{rel}: calls a fork query of osis-perm (private to osis-perm and the API layer)"
         elif not rel.startswith(SIDES_HOOKS) and has(SIDES_NAMES, code_of(path)):
             yield f"{rel}: names the trust store or its fork event (engine sides.rs, its hooks and the API layer only)"
@@ -268,12 +272,12 @@ def peer_ticks():
 
 # notes/test-harnesses.md (Copied worlds): a test copy is the same node twice (identity, session, rng
 # stream), so product code never makes one. Product sources name the copy hooks only in the
-# files that define them; tests, the test crates and the LocalPeer harness may use them freely.
+# files that define them; tests, the test crates and the engine tests' `Peer` may use them freely.
 COPY_HOOKS = re.compile(r"\btest_copy\w*|\bcopying::|\btest_subscribe_with\b")
 COPY_DEFS = {"core/base/src/copying.rs", "core/crypto/src/rng.rs", "core/store/src/memory.rs", "core/store/src/root.rs",
              "core/store/src/backend.rs", "core/store/src/pager.rs", "core/store/src/store.rs", "core/engine/src/engine/testing.rs",
              "core/engine/src/engine/mod.rs", "core/base/src/memo/mod.rs", "core/base/src/memo/effects.rs", "core/engine/src/events/mod.rs",
-             "core/engine/src/local_peer.rs", "core/engine/src/engine/commits.rs",
+             "core/engine/src/peer.rs", "core/engine/src/engine/commits.rs",
              "core/store/src/cipher.rs", "core/store/src/lib.rs",
              "core/sync/src/driver/mod.rs", "core/sync/src/store/mod.rs", "core/sync/src/store/cipher.rs",
              "core/osis/src/internals.rs", "core/osis/src/manual_net.rs"}
@@ -325,12 +329,14 @@ def swallowed_failures():
 
 def test_copies():
     for rel, n in product_lines(COPY_HOOKS, lambda rel: rel in COPY_DEFS):
+        if n > product_code(rel).count("\n") + 1:
+            continue  # in its test module
         yield f"{rel}:{n}: a world-copy hook outside tests (notes/test-harnesses.md, Copied worlds)"
 
 # notes/test-harnesses.md (Forged writes): the hooks that commit past the writer's rules are
 # test-only; no product code calls them or sets `skip_writer_rules`.
-HOSTILE_HOOKS = re.compile(r"\.(?:commit_hostile|commit_forged|take_forged|rotate_boxing_only|rotate_boxing_junk|rotate_leaving_out)\(|\bskip_writer_rules\s*=[^=]")
-HOSTILE_DEFS = {"core/engine/src/engine/testing.rs", "core/engine/src/local_peer.rs"}
+HOSTILE_HOOKS = re.compile(r"\.(?:commit_hostile|commit_forged|take_forged|rotate_boxing_only|rotate_boxing_junk|rotate_leaving_out)\(|\bskip_writer_rules\s*=[^=>]")
+HOSTILE_DEFS = {"core/engine/src/engine/testing.rs", "core/engine/src/peer.rs"}
 
 def hostile_hooks():
     # a member's src/ before its test module (`product_code`), its test files aside
@@ -378,12 +384,13 @@ def kept_verdicts():
 # only falls (issues/core-structure.md, Memo).
 BARE_STAMPS = re.compile(r"^\s+(?:pub(?:\([a-z]+\))? )?\w+: (?:(?:osis_base::)?memo::)?Stamps,", re.M)
 BARE_STAMPS_LEFT = {
-    "core/engine/src/engine/held.rs": 10,
+    "core/engine/src/engine/held.rs": 9,
     "core/engine/src/engine/mod.rs": 1,
     "core/engine/src/engine/tree_refs.rs": 1,
     "core/engine/src/engine/view.rs": 1,
     "core/engine/src/per_unit/evidence/mod.rs": 1,
-    "core/sync/src/opens/mod.rs": 9,
+    "core/sync/src/opens/mod.rs": 6,
+    "core/sync/src/opens/show.rs": 1,
     "core/sync/src/store/memory.rs": 6,
     "core/sync/src/streams/known.rs": 1,
     "core/sync/src/streams/pull.rs": 1,
@@ -406,7 +413,7 @@ def bare_stamps():
 # read a container's `Feed`. These are the takes of a field left, by crate (modules lent out and put
 # back among them; a transaction's `Work`, which rolls back whole, aside): the count only falls.
 DRAINED = re.compile(r"mem::take\(&mut (?:self|core|tx\.core|e\.core)\.(?!(?:core\.)?(?:work|faults|checks|unchecked)\b)")
-DRAINED_LEFT = {"core/engine/src/": 47, "core/sync/src/": 23}
+DRAINED_LEFT = {"core/engine/src/": 39, "core/sync/src/": 18}
 
 def drained_lists():
     for crate, want in DRAINED_LEFT.items():
@@ -422,8 +429,8 @@ def drained_lists():
 # drift this far below its line before the line must follow.
 TEST_REACH_SLACK = 20
 TEST_REACH = [
-    (re.compile(r"\.core\b"), 1252, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
-    (re.compile(r"\.(?:sync_all|tell|refer|sealable|show)\(|\blp\.hold\("), 1131, "calls in its tests of what `LocalPeer` imitates of sync: write a history (core/engine/tests/it/history)"),
+    (re.compile(r"\.core\b"), 17, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
+    (re.compile(r"\.(?:receive|take_package|note_under|know)\("), 57, "packages handed to a node by hand in its tests: write a history (core/engine/tests/it/history)"),
 ]
 
 def test_reach():
@@ -593,8 +600,6 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "reach.0": r"\breach\.0\b",
     "client actor": r"(?i)\bclient[ _-]?actors?\b",
     "main actor": r"(?i)\bmain[ _-]?actors?\b",
-    "own actor": r"(?i)\bown[ _-]?actors?\b",
-    "link actor": r"(?i)\blink[ _-]?actors?\b",
     "UnknownActor": r"\bUnknownActor\b|\bUNKNOWN_ACTOR\b",
     # a role named as a right (notes/terms.md, Right); "the admin right" alone is a purge right's class
     "rights": r"(?i)(sync|read|write|admin)[ _-]?rights|\bright[ _]to[ _](sync|read|write|admin|administer|grant|rotate)\b",
@@ -610,22 +615,17 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "direct edge": r"(?i)\bdirect[ _-]edges?\b",
     "EdgeWrite": r"\bEdge(Write|Op|Log)\b",
     "Reason::Edge": r"\bReason::Edge\b",
-    # a holder is a holder (notes/terms.md, Actor): an actor is a thing with the actor aspect
+    # an actor is whoever may hold a role (notes/terms.md, Actor): nothing else is called one
     "holder actor": r"(?i)\bholder[ _-]?actors?\b",
-    "actor grant": r"(?i)\bactor[ _-]grants?\b",
-    # "actor" for the thing whose keys, secrets or units are meant, or a proven thing; the aspect
-    # sense ("an actor's epochs are random") stays
-    "secret actor": r"(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b|\(actor, (role|epoch|walk|holder)\b",
-    "proven actor": r"(?i)\bprov(en|ed|ing) (an? |no )?actors?\b",
-    "ActorEpochs": r"ActorEpochs|held_actors|forget_actor\b|MAX_READING_ACTORS|\bby_actor\b|\bactor_(run|role)\b|per_unit::actors|\b(drop|boxed)_actors\b",
-    # a thing on a path, or a thing whose secrets are meant (notes/terms.md, Actor, Path)
+    "secret actor": r"(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b",
+    # what a commit states is its path (notes/terms.md, Path)
     "actor chain": r"(?i)\bactor[ _-]?chains?\b",
     # a grant without history (spec/keys.md §8) and a copy's excerpt (spec/sync-judgement.md §2
     # Copies); "cut" keeps its validity sense (spec/validity.md §2.1)
     "cut grant": r"\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b",
-    # a thing's role-class data is its role parts; a role entry is a store's (spec/sync-store.md §6)
+    # a thing's role-class data is its role parts; a role entry is a store's (spec/sync-store.md §2)
     "role entry data": r"(?i)\brole[ _-]entr(y|ies) (alone )?(gives?|giving|standing|deciding)\b|\bminted with its role entr",
-    # keys through holding (notes/keys-holders.md) and steps under the tid (spec/sync-store.md §2)
+    # a grant belongs to the thing granted, and reaches its actor by what it syncs or is told (spec/permissions.md §2.4)
     "contact card": r"(?i)\bcontact[ _-]?cards?\b",
     "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
     "grant signal": r"(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b",
@@ -669,7 +669,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # a fork, an open fork (notes/terms.md, Fork); inside identifiers too
     "dispute": r"(?i)disput",
     "fight": r"(?i)fight",
-    # concurrent epochs, never forks (notes/terms.md, Concurrent epochs): a fork is of a thing
+    # concurrent keys, never forks (notes/terms.md, Concurrent keys): a fork is of a thing
     "epoch fork": r"(?i)\bforks?[ _-]stand\b|\b(epoch|ignorant|read|write|sync)[ _-]forks?\b|\bforked[ _-]roles?\b|\brotations?[ _-]fork(s|ed)?\b"
                   r"|\bfork(s|ed|ing)?[ _-](the|an?|its)[ _-](\w+[ _-])?epochs?\b|\bforks?[ _-]of[ _-](an?[ _-]|the[ _-])?(\w+[ _-])?epochs?\b",
     # a thing in a blind store (notes/terms.md, Blind store); keeper's other senses are allowed where
@@ -698,11 +698,10 @@ ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
 }.items()}
 DEMOTE_CRDT = ("core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md")
 
-# Words of what the stub design replaced (notes/stubs.md; issues/deprecated-terms.md, Gone): refused
-# as DEAD_WORDS are.
+# Words of what went before evidence and units by thing (issues/deprecated-terms.md, Gone): refused as
+# DEAD_WORDS are.
 STUB_DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "edge piece": r"(?i)\bedge[ _-]?pieces?\b",
-    "key part": r"(?i)\bkey[ _-]parts?\b|\bkey_part\w*",
     "public piece": r"(?i)\bpublic[ _-]pieces?\b",
     "held for keys": r"(?i)\bheld[ _-]for[ _-]keys\b",
     "keys-open travel": r"(?i)\bkeys[ _-]open[ _-]travel\b",

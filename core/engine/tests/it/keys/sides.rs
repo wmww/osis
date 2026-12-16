@@ -329,7 +329,7 @@ fn a_write_under_one_sides_key_waits_on_the_other() {
 }
 
 // spec/keys.md §10: a writer that heard of no fork goes on under the key both sides have, and both read it; so does
-// one under a key whose maker was removed before it made it, where there is no fork.
+// one under a key whose rotator was removed before it made it, where there is no fork.
 #[test]
 fn a_write_under_a_key_of_no_side_is_read_by_all() {
     let (mut w, [zero, one]) = apart();
@@ -349,7 +349,7 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
     let its = w.made_by(1, |w| w.removes(1, "t", "#3"));
     w.hears_of(2, &its);
     let wrote = w.made_by(2, |w| _ = w.writes(2, "t", "in good faith").unwrap());
-    // by hand: the ear takes a key for wrong whose maker was removed unheard
+    // by hand: the ear takes a key for wrong whose rotator was removed unheard
     let ended = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect::<Vec<_>>();
     w.hears_of(2, &ended);
     for i in [0, 3] {

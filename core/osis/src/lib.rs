@@ -305,7 +305,7 @@
 //! # Sharing
 //! A role says who may; sync says where the data goes. `grant` gives a thing a role on another and
 //! needs the other known here, as anything holding a role on what this node reads is. `set_role`
-//! changes or removes a role. A link needs nobody known: those who redeem one and its maker know
+//! changes or removes a role. A link needs nobody known: those who redeem one and its sharer know
 //! each other from then on. A grant to `Actor::PUBLIC` lets everyone read the thing.
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```

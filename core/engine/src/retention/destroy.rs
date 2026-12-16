@@ -9,8 +9,7 @@
 //! needs it (`retention::needed`), released whole as any thing; the requests are commits carrying a
 //! purge request, kept as any (spec/history.md §12 Forgetting, lasting). So a minting arriving later
 //! falls under a held request as any named delta does. What a thing relying on it needs travels
-//! with that thing: its holders place the record and frozen history under its units
-//! (`Engine::destroyed_upstream`). `Core::exists` says the thing is gone all the same. A later write
+//! in its log: the record, its witness and the requests (`judged_destroyed`). `Core::exists` says the thing is gone all the same. A later write
 //! on it is a write on an unknown thing, but a grant write: the walk reads every held grant write
 //! whatever its stamp, so a destruction's right is judged as any request's (`kept_whole`).
 
@@ -159,8 +158,7 @@ pub fn mintings(core: &crate::engine::State, t: &Tid) -> Vec<Minting> {
 }
 
 /// `t`'s witness: its last held minting (`Order`), ties by the lowest commit ID. What
-/// goes with `t`'s record (`Engine::minting_evidence`): its header and, destroyed, the requests
-/// destroying it (`destroying_requests`). A node holding them judges `t` live or destroyed, and
+/// goes with `t`'s record: its header and, destroyed, the requests destroying it (`judged_destroyed`). A node holding them judges `t` live or destroyed, and
 /// when, as one holding every minting does.
 pub fn witness(core: &crate::engine::State, t: &Tid) -> Option<Minting> {
     highest(&mintings(core, t))

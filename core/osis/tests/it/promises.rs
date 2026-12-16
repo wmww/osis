@@ -129,9 +129,9 @@ fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
 }
 
 // promise: no-taking-back
-// A reader lowered to sync keeps receiving the thing, in a blind store: no read secret it held as
+// A reader lowered to sync keeps receiving the thing, in a blind store: no key it held as
 // a reader, or holds now, opens an entry any node holds that the admin or a writer wrote after
-// (spec/keys.md §10 Departures and covering). No read shows it: an honest node reads by its role.
+// (spec/keys.md §4, §5). No read shows it: an honest node reads by its role.
 // Fails with no rotation at all (the departure's, the duty's and the refusal to encrypt where
 // blocked planted off); with the departure's alone off, the blind store receives nothing new.
 #[test]
@@ -333,7 +333,7 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
     assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
-// spec/sync-status.md §3, spec/sync-opens.md §4 (Listing): an admin that removed a reader and
+// spec/sync-status.md §3, spec/sync-opens.md §4 (Finding): an admin that removed a reader and
 // lowered a writer to sync while away, back, is synced on the thing within a redial pause: the
 // store keeping it in a blind store holds its commits, and the removed reader, hearing its
 // removal between its size and its list, lists no kept unit it stopped syncing (else the admin
@@ -468,8 +468,8 @@ fn a_holder_may_grant_up_to_its_own_role() {
 
 // promise: common-synced
 // Two admins apart: node 0 grants node 2 read while node 1 removes node 3, a rotation the grant
-// does not box node 2 at. Once they meet, an admin re-seals node 2 at node 1's epoch, and node 2
-// reads what node 1 writes under it (spec/keys.md §14 Re-seal; fails with re-seals off).
+// does not box node 2 at. Once they meet, an admin re-seals node 1's key to node 2, and node 2
+// reads what node 1 writes under it (spec/keys.md §6; fails with re-seals off).
 #[test]
 fn a_grant_raced_by_a_rotation_reads_once_resealed() {
     let mut w = World::new(28, 4);
@@ -1039,7 +1039,7 @@ fn a_writer_lowered_while_away_loses_its_write_with_the_access() {
 }
 
 // A writer that wrote a role commit is lowered to sync while away: lost access drops that commit's
-// parts too, its boxes giving the read secrets it lost (spec/keys.md §15 Lost access); the node's
+// parts too, its boxes giving the keys it lost (spec/keys.md §12 Lost); the node's
 // end check finds its store giving them back otherwise (world seed 57, shrunk).
 #[test]
 fn a_writer_lowered_while_away_keeps_no_box_of_its_own() {
@@ -1093,12 +1093,7 @@ fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
 // A link's joiner removed keeps the link's peers as dial hints while its node closure names the
 // link's thing or target (spec/links.md §2 First contact, one lifetime for every kept peer row):
 // granted again with no link or locator handed, at its next start it dials the granter and reads
-// what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial). The
-// grant lands before the granter served out its open outdated by the removal, so the open stays
-// (spec/sync-opens.md §6 Served out) while the joiner, holding no head, judges it whole: it reads
-// only once the granter tells it HeadMoved toward the outdated open (§5 HeadMoved), it asks Head
-// with the open held (§5 Testing), the heard head makes its older proof outdated there (§4 One
-// open rule) and it Hits its claim key there (each failed alone, planted off).
+// what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial).
 #[test]
 fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
     let mut w = World::strangers(4, 2);
@@ -1288,9 +1283,9 @@ fn a_role_through_things_is_the_least_of_each_chain() {
 
 // promise: roster, blind-store-learns, one-kind-of-node
 // Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's roster; node 1
-// reads nothing of t, holding none of t's read secrets, which open entries it holds, and `holders`
-// shows it no roster of t (it shows none behind a thing not read, though a blind store learns the
-// roster: spec/sync-store.md §2 What a sync holder learns); node 2, holding no role on u, sees
+// reads nothing of t, holding none of t's keys, and the API
+// shows it no roster of t (it shows none of a thing not read, though a blind store holds the
+// roster: spec/sync-store.md §3); node 2, holding no role on u, sees
 // nothing of u's roster.
 #[test]
 fn a_blind_store_learns_neither_roster_nor_content() {
@@ -1717,9 +1712,8 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
 }
 
 // promise: removed-never-held
-// Node 1 reads p, which reads x; node 1 is removed from p, so loses x too, and opens no sharing
-// point covering x as a stub. It then holds of x what a node never granted does, holding x by
-// a strong: nothing (spec/keys.md §15 Lost access: unknown, as at a node that never held it).
+// Node 1 reads p, which reads x; node 1 is removed from p, so loses x too. It then holds of x what a node never granted does, holding x by
+// a strong: nothing (spec/keys.md §12 Lost).
 #[test]
 #[ignore = "issues/removed-holds-what-never-held-lacks.md"]
 fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does() {

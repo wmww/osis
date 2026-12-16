@@ -1711,20 +1711,6 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             (n, (v, rd, first))
         })
         .collect();
-    // exclusion follows the reading (`defeat_failures`)
-    for (&n, (v, _, _)) in &own {
-        if v.trust.is_empty() {
-            continue;
-        }
-        st.count("defeat");
-        let (alike, dropped) = defeat_failures(w, rules, v);
-        if let Some(x) = alike {
-            st.note("defeat alike", m, format!("node {n}: {x}"));
-        }
-        if let Some(x) = dropped {
-            st.fail("defeat dropped", m, format!("node {n}: {x}"));
-        }
-    }
     // a node taking the walk's side in every side told, and in those then told, reads its walk
     // alone: no side decides the reading untold
     for (&n, (v, _, _)) in &own {
@@ -2223,7 +2209,7 @@ pub fn family_run(rules: &Rules, stride: usize) -> Stats {
 /// remover keeps a role write wherever its removal applies with it, L3's end clause off); how a
 /// node records its sides (`Sides`): `-no-own`, `-no-receipt`, `-unapplied`, `-tie`, `-lowered`, `-both`,
 /// `-choice-adds`, `-choice-seeds`, `-key-own`, `-untold`, `-told-all`, `-at-fork`, `-if-changes`;
-/// what a side counts for exclusion (`Exclusion`): `-dropped`, `-decides`; keys: `-no-key-hop`
+/// keys: `-no-key-hop`
 /// (the key hop unread).
 /// `-exh` runs the small family in place of random worlds.
 pub fn mode_rules(mode: &str) -> Option<Rules> {
@@ -2252,10 +2238,6 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-both" => Rules { sides: Sides::Both, ..f },
         "-at-fork" => Rules { sides: Sides::AtFork, ..f },
         "-if-changes" => Rules { sides: Sides::IfChanges, ..f },
-        "-dropped" => Rules { exclusion: Exclusion::Dropped, ..f },
-        "-all-seeds" => Rules { exclusion: Exclusion::AllSeeds, ..f },
-        "-decides-bare" => Rules { exclusion: Exclusion::DecidesBare, ..f },
-        "-decides-rest" => Rules { exclusion: Exclusion::DecidesRest, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
@@ -2969,9 +2951,6 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     let (told, kept): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(_, l)| shown.contains(l));
     st.hit("key audited", true, !kept.is_empty(), i, w, || format!("(commit, lowering) {kept:?}: commits show past a lowering of their key's grant, unlisted, no fork shown"));
     st.hit("key unaudited, shown", false, !told.is_empty(), i, w, || format!("(commit, lowering) {told:?}: commits show past a lowering of their key's grant shown as a fork"));
-    let (alike, dropped) = defeat_failures(w, rules, v);
-    st.hit("defeat alike", false, alike.is_some(), i, w, || alike.clone().unwrap_or_default());
-    st.hit("defeat dropped", true, dropped.is_some(), i, w, || dropped.clone().unwrap_or_default());
 }
 
 /// `t` less one commit at a time while `fails` holds of it (receipts follow the relabelling).

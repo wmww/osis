@@ -18,10 +18,9 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
     (alice, bob)
 }
 
-// spec/permissions.md §2.2, spec/keys.md §16 Retain: a timed grant carries what its `until` passing says, the
+// spec/permissions.md §2.2, spec/keys.md §13 Retain: a timed grant carries what its `until` passing says, the
 // thing's default when written unless told; a later default leaves it as written; `set_role`
 // moving its role keeps it. `retain_copy` without an `until` is refused.
-// spec: spec/keys.md §12 Sealing
 #[test]
 fn a_timed_grant_keeps_the_retain_it_was_written_with() {
     let (alice, bob) = alice_knows_bob();
@@ -102,9 +101,8 @@ fn a_key_actor_is_granted_by_its_text() {
     assert!(!alice.grants(g).unwrap().contains_key(&key.actor()));
 }
 
-// spec/keys.md §16 Retain: only a grant at read or above retains, so removing a sync
+// spec/keys.md §13 Retain: only a grant at read or above retains, so removing a sync
 // holder (a relay, `chat relay`) is a plain removal, whatever it or the thing's default says.
-// spec: spec/keys.md §12 Sealing
 #[test]
 fn a_sync_holder_is_removed_whatever_retain_says() {
     let (alice, bob) = alice_knows_bob();
@@ -328,7 +326,7 @@ fn the_owners_rule_one_write_through_different_holders_is_one_commit() {
     assert_eq!(alice.at(o, k()).get().unwrap(), None, "alice reads no O");
 }
 
-// spec/keys.md §3 Derived epochs: things minted with admin G derive their epochs from G's, so
+// spec/keys.md §2 Derived keys: things minted with admin G derive their keys from G's, so
 // minting rotates nothing of G, and a thing nobody shared stores nothing for keys: no role commit
 // and no `keys.0` or `secrets.0` from n mints to 10n.
 #[test]
@@ -366,9 +364,9 @@ fn mesh(dbs: &[&osis::Osis]) {
 }
 
 // spec/permissions.md, Who holds roles (a role M holds on G never depends on who is in M),
-// spec/keys.md §5 (Carried lowerings): Carol reads G, which organization M (Bob's, Alice a reader of it
-// too) writes; Bob removes Erin, a writer of M. Carol's node holds the removal with M's new keyset
-// (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
+// spec/sync-judgement.md §2 (What a follower learns): Carol reads G, which organization M (Bob's, Alice a reader of it
+// too) writes; Bob removes Erin, a writer of M. Carol's node holds the removal with M's new key
+// by M's log (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
 // G's, and M's to Bob, nor M's `roles.0` (read as the roster). Once Carol reads M her watch on M's grants hears its roster, and hears it
 // hidden once she reads it no more.
 #[test]

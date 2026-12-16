@@ -87,8 +87,7 @@ struct Fake {
     /// Units some peer other than this account's own nodes is to be waited for on (opens'
     /// `waited`).
     shared: StampedSet<Unit>,
-    /// Per unit, the connections of the peers leaving by a self-removal under it that share it
-    /// (`leavers_waited`).
+    /// Per unit, the connections of the peers leaving by a self-removal under it that share it.
     leavers: Stamped<Unit, BTreeSet<ConnId>>,
     told_held: Vec<CommitId>,
     /// (unit, commit) whose body no other node may hold there (`others_hold` false).

@@ -240,72 +240,6 @@ fn fork() -> (World, Id, Id) {
     (w, rx, r)
 }
 
-/// An inert recorded side and exclusion (spec/validity.md §5.4 Fork lowerings). X lowers B at 4
-/// (L); H, not having received it, removes X at 5 listing nothing (R). R drops L whatever the
-/// trust set, so R is no fork, yet a node that held R first trusts it (L is a seed of R). The
-/// spec's rule defeats nothing there; control `-all-seeds` (every signed seed of a recorded side)
-/// defeats L, an honest lowering the node trusting nothing, reading alike, does not. Second
-/// world: Z grants H admin until 4, H makes Z then B admins; H removes B at 10 (R2); B removes H
-/// at 9 (S), a seed of R2. Trusting R2 changes nothing read, yet S is an open fork without it,
-/// defeated there and, R2 deciding it, at the node trusting R2; control `-dropped` (only the
-/// seeds R2's trust drops) leaves S undefeated there. In the fork, H's removal of X trusted
-/// against X's backdated removal of H drops that one, defeated under each.
-#[test]
-fn an_inert_side_and_exclusion() {
-    let f = Rules::fixed();
-    let [all, dropped] = [Exclusion::AllSeeds, Exclusion::Dropped].map(|exclusion| Rules { exclusion, ..f });
-    let (mut w, ..) = paired();
-    let l = w.grant(X, 4, &[], A, B, Gone, &[]);
-    let r = w.grant(H, 5, &[], A, X, Gone, &[]);
-    let v = View::all(&w).trusting(&[r]);
-    let rd = judge(&w, &f, &v);
-    assert!(rd.applied.contains(&r) && !rd.applied.contains(&l), "{rd:?}");
-    assert_eq!(judge(&w, &f, &View::all(&w)).applied, rd.applied);
-    assert!(forks(&w, &f, &View::all(&w)).is_empty());
-    assert_eq!(fork_lowerings(&w, &all, &v).1, Set::from([l]));
-    assert!(defeat_failures(&w, &all, &v).0.is_some());
-    for rules in [f, dropped] {
-        assert_eq!((fork_lowerings(&w, &rules, &v).1, defeat_failures(&w, &rules, &v)), (Set::new(), (None, None)), "{:?}", rules.exclusion);
-    }
-    let mut w = account();
-    let z = w.push(Z, 2, &[], A, Kind::set(H, Admin).until(4));
-    let hz = w.grant(H, 2, &[], A, Z, Admin, &[]);
-    let hb = w.grant(H, 4, &[], A, B, Admin, &[z, hz]);
-    let r2 = w.grant(H, 10, &[], A, B, Gone, &[z, hb]);
-    let s = w.grant(B, 9, &[], A, H, Gone, &[hb]);
-    let v = View::all(&w).trusting(&[r2]);
-    assert_eq!(judge(&w, &f, &v).applied, judge(&w, &f, &View::all(&w)).applied);
-    assert_eq!(forks(&w, &f, &View::all(&w)), vec![s]);
-    assert!(fork_lowerings(&w, &f, &View::all(&w)).1.contains(&s));
-    assert!(!fork_lowerings(&w, &dropped, &v).1.contains(&s) && defeat_failures(&w, &dropped, &v).0.is_some());
-    assert!(fork_lowerings(&w, &f, &v).1.contains(&s));
-    let (w, rx, r) = fork();
-    for rules in [f, all, dropped] {
-        let v = View::all(&w).trusting(&[r]);
-        assert_eq!(fork_lowerings(&w, &rules, &v).1, Set::from([rx]), "{:?}", rules.exclusion);
-        assert_eq!(defeat_failures(&w, &rules, &v), (None, None));
-    }
-}
-
-/// The forks a trusted lowering decides are read beside the rest of the trust set (spec/
-/// validity.md §5.4 Fork lowerings). Random world 809211220892 (found by the gate's sample):
-/// node 1 trusts H's removal of X and B's removal of A2 from T1 (R). Beside H's removal, R
-/// applies and drops X's lowering of A on T1 through A2, a seed of R signed with authority; with
-/// nothing trusted R applies in no reading, so it is no open fork there. Control
-/// `-decides-bare` (the open forks of the node trusting nothing) leaves the lowering undefeated,
-/// failing `defeat dropped`.
-#[test]
-fn a_lowering_decides_the_forks_it_makes_beside_the_rest_of_the_trust_set() {
-    let f = Rules::fixed();
-    for (rules, fails) in [(f, false), (Rules { exclusion: Exclusion::DecidesBare, ..f }, true)] {
-        let m = random_world(809_211_220_892, &rules);
-        let mut st = Stats::default();
-        check(&m, &rules, &mut st);
-        assert_eq!(st.fails.contains_key("defeat dropped"), fails, "{:?}: {:?}", rules.exclusion, st.fails);
-        assert_eq!(st.failures(), u64::from(fails) * st.fails.get("defeat dropped").copied().unwrap_or(0), "{:?}", st.fails);
-    }
-}
-
 #[test]
 fn a_switch_takes() {
     let (mut w, rx, r) = fork();
@@ -422,50 +356,6 @@ fn cut_by_a_second_part() -> (World, Id, Id) {
 fn an_addendum_answers_every_cut_its_removals_commit_makes() {
     let (w, _, zc) = cut_by_a_second_part();
     assert!(design(&w, &[]).shows(zc));
-}
-
-// ---- Keys: a standing fork ----
-
-/// H on its own removal's side, B on X's: the sides the keys layer reads.
-fn sides(switch_at: Option<usize>) -> impl Fn(usize) -> Vec<Side> {
-    let (w, rx, r) = fork();
-    move |pass| {
-        let hs = Side::of(&w, &design(&w, &[r]), H, A);
-        let b_trust = if switch_at.is_some_and(|p| pass >= p) { r } else { rx };
-        vec![hs, Side::of(&w, &design(&w, &[b_trust]), B, A)]
-    }
-}
-
-#[test]
-fn a_standing_fork_rotates_once_a_side_when_the_other_sides_epochs_are_not_answered() {
-    let s = sides(None);
-    let (eps, per) = rotations(8, Withdraw::SideOnly, &s);
-    assert_eq!(per, [2, 0, 0, 0, 0, 0, 0, 0]);
-    // secrecy: what H encrypts under boxes no X; B, on X's side, boxes it (accepted, counted)
-    let at = s(7);
-    let cur = current(&eps, &at[0], Withdraw::SideOnly);
-    assert!(cur.len() == 1 && !eps[cur[0]].boxes.contains(&X) && eps[cur[0]].boxes.contains(&B));
-    let cur = current(&eps, &at[1], Withdraw::SideOnly);
-    assert!(cur.len() == 1 && eps[cur[0]].boxes.contains(&X));
-}
-
-/// B's user switches at pass 3: one more rotation (B withdraws its own), then none; both
-/// encrypt under one epoch boxing no X, and H's epoch was boxed to B all along.
-#[test]
-fn a_switch_ends_the_rotations() {
-    for rule in [Withdraw::AsWritten, Withdraw::SideOnly] {
-        let s = sides(Some(3));
-        let (eps, per) = rotations(8, rule, &s);
-        assert_eq!(per[5..], [0, 0, 0], "{rule:?}: {per:?}");
-        if rule == Withdraw::SideOnly {
-            assert_eq!(per.iter().sum::<usize>(), 3);
-            assert!(eps[1].rotator == H && eps[1].boxes.contains(&B));
-        }
-        let at = s(7);
-        let cur = current(&eps, &at[0], rule);
-        assert_eq!(cur, current(&eps, &at[1], rule));
-        assert!(cur.len() == 1 && !eps[cur[0]].boxes.contains(&X));
-    }
 }
 
 // ---- The list (notes/accounts.md) ----
@@ -4326,7 +4216,7 @@ fn a_void_lowering_a_later_lowering_leaves_out_falls() {
 /// With nothing trusted L applies by the verdict it got while G stood; trusting R1, R2 or both,
 /// G never stands and L does not apply. A node trusting both (held first) is told both. Control
 /// `-sides-rest` (each judged against the other still trusted): neither is told, and the sides decide
-/// untold (`walk side`), as in osis-engine `forks::orders_read_alike_large` seed 129050663671.
+/// untold (`walk side`).
 #[test]
 fn two_sides_taking_one_grant_decide_together() {
     let f = Rules::fixed();
@@ -4348,39 +4238,12 @@ fn two_sides_taking_one_grant_decide_together() {
     }
 }
 
-/// Exclusion reads the forks a trusted lowering decides with every trusted lowering taking one of
-/// its seeds untrusted too (spec/validity.md §5.4 Fork lowerings). Admins H, B and N5: B removes
-/// H and N5 (BH, BN); H and N5, holding neither, each remove B (HB, NB), so each takes both of
-/// B's removals. The walk keeps B; a node trusting HB and NB keeps H and N5 admin. Trusting either alone does that
-/// too, so beside the other neither is a fork; read with both untrusted, both are, and B's
-/// removals, signed with authority, are defeated. Control `-decides-rest` (each beside the rest
-/// of the trust set): nothing is defeated, failing `defeat dropped`.
-#[test]
-fn two_sides_taking_one_seed_both_decide_exclusion() {
-    let f = Rules::fixed();
-    let (mut w, gx, gb) = paired();
-    let gn = w.grant(H, 1, &[], A, N5, Admin, &[]);
-    let bh = w.grant(B, 2, &[], A, H, Gone, &[gx, gb, gn]);
-    let bn = w.grant(B, 3, &[], A, N5, Gone, &[]);
-    let hb = w.grant(H, 4, &[], A, B, Gone, &[]);
-    let nb = w.grant(N5, 5, &[], A, B, Gone, &[]);
-    let v = View::all(&w).trusting(&[hb, nb]);
-    let rd = judge(&w, &f, &v);
-    assert!(rd.role(H, A) == Admin && rd.role(N5, A) == Admin && rd.role(B, A) == Gone, "{rd:?}");
-    for (rules, defeated) in [(f, true), (Rules { exclusion: Exclusion::DecidesRest, ..f }, false)] {
-        let d = fork_lowerings(&w, &rules, &v).1;
-        assert_eq!(d.contains(&bh) && d.contains(&bn), defeated, "{:?}: {d:?}", rules.exclusion);
-        assert_eq!(defeat_failures(&w, &rules, &v).1.is_some(), !defeated, "{:?}", rules.exclusion);
-    }
-}
-
 /// The counter-removal is a side (spec/validity.md §5.2), told beside the sides deciding
 /// together. X lowers B to write (L1), then removes it (L2); B, holding neither, removes X
 /// stamped between them (R: a seed of L2, not of L1). A node trusting L2 (held first): trusting
 /// nothing reads the same (L1 voids R anyway), so L2 decides nothing together, and R, taken by
 /// L2's seeds, is no open fork; choosing R keeps B and drops X, so L2 is told by its counter-removal.
-/// Control `-untold`: nothing is shown, and the node silently keeps X (osis-engine
-/// `forks::an_inert_side_whose_counter_removal_changes_the_reading_is_told`).
+/// Control `-untold`: nothing is shown, and the node silently keeps X.
 #[test]
 fn an_inert_side_is_told_by_its_counter_removal() {
     let f = Rules::fixed();
@@ -4398,11 +4261,11 @@ fn an_inert_side_is_told_by_its_counter_removal() {
     assert!(countered(&w, &Rules { sides: Sides::Untold, ..f }, &v).is_empty());
 }
 
-/// spec/validity.md §5.2 A fork, §5.4 Fork lowerings: a fork's seeds never take what a walk failing
+/// spec/validity.md §5.2 Sides: a fork's seeds never take what a walk failing
 /// R takes. H, in one commit, gives N6 write and lowers itself to read, then grants Z admin
 /// listing it; Z lowers H to write may-grant (R), naming only that grant. Trusted, R fails, takes
 /// H's self-removal and N6's grant with it, and applies: a fork with no seed, N6's grant (which R's
-/// value lets sign) dropped where R is trusted yet no fork lowering (perm hand
+/// value lets sign) dropped where R is trusted (perm hand
 /// `a_forks_seeds_never_take_what_failing_it_takes`).
 #[test]
 fn a_forks_seeds_never_take_what_failing_it_takes() {
@@ -4414,5 +4277,4 @@ fn a_forks_seeds_never_take_what_failing_it_takes() {
     assert_eq!(forks(&w, &f, &View::all(&w)), vec![r]);
     let v = View::all(&w).trusting(&[r]);
     assert!(judge(&w, &f, &v).applied.contains(&r) && !judge(&w, &f, &v).applied.contains(&c[0]));
-    assert_eq!(fork_lowerings(&w, &f, &v), (Set::from([r]), Set::new()));
 }

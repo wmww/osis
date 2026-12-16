@@ -73,7 +73,7 @@ fn a_removed_reader_answers_no_challenge() {
 }
 
 // §2 Challenge: every current key of a side is asked for, not one. A removal and a rotation made beside it
-// leave two: the party removed opens the one whose maker had not heard, and that is not enough.
+// leave two: the party removed opens the one whose rotator had not heard, and that is not enough.
 #[test]
 fn a_challenge_asks_for_every_current_key() {
     let mut w = World::new(5);
@@ -327,10 +327,10 @@ fn a_claimed_path_is_told_no_end() {
     assert_eq!(told(w.proves(2, &["A"], &[])), 0, "a stranger that only names A");
 }
 
-// §6 Telling: whose grant fell with what its maker had is told the write that took that, be it a removal its
-// maker had not heard of, or one it was made before that does not list it.
+// §6 Telling: whose grant fell with what its author had is told the write that took that, be it a removal its
+// author had not heard of, or one it was made before that does not list it.
 #[test]
-fn a_grant_that_fell_with_its_maker_is_told() {
+fn a_grant_that_fell_with_its_author_is_told() {
     for apart in [false, true] {
         let mut w = World::new(4);
         w.make(&["t"]);
@@ -369,8 +369,8 @@ fn a_store_removed_from_an_actor_is_told() {
     assert!(w.nodes[0].engine.roles_ended(&t, &w.proves(2, &["A"], &[])).is_empty(), "a stranger");
 }
 
-// spec/sync-store.md §3 Readings, §4 Judged: a store holding more forks than it tries sides of takes of two undisputed
-// writers no delete of what the other stamped, as a side it did not try may have removed the one alone; each still
+// spec/sync-store.md §3 Readings, §4 Judged: a store holding more forks than it tries sides of takes of two writers
+// no fork names no delete of what the other stamped, as a side it did not try may have removed the one alone; each still
 // deletes its own.
 #[test]
 fn a_store_that_tried_not_every_side_takes_no_delete_for_them() {

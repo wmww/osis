@@ -208,7 +208,7 @@ pub struct View {
     pub kind: osis_commit::Kind,
     pub form: Form,
     pub author: Tid,
-    /// The key actor it names as its signer (`Header::key`); `None`: its author's record's.
+    /// The key actor it names as signing it (`Header::key`); `None`: its author's record's.
     pub key: Option<osis_base::KeyActorId>,
     /// Its one purge author (`Header::purge_author`), in the clear in either path form: a member
     /// of the path of every thing it writes.
@@ -510,8 +510,7 @@ pub struct Indexes {
     pub opened: Facts<crate::keys::Opened> = apart,
     /// Things held destroyed (`Core::destroyed`): kept where a
     /// destruction lands or falls (`retention::destroy::apply_destructions`) and where a thing is
-    /// released, derived from the mintings when the index is rebuilt. What
-    /// `Engine::destroyed_upstream` walks.
+    /// released, derived from the mintings when the index is rebuilt.
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,
     /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
     /// it).
@@ -693,7 +692,7 @@ pub struct Core {
     pub(crate) touches: crate::undo::touch::Touches,
     /// What retention keeps of a body's bounds.
     pub(crate) bounds: crate::retention::bounds::Memos,
-    /// The roots each source of a thing links (`Engine::tree_refs`, `memo`).
+    /// The roots each source of a thing links (`engine/tree_refs.rs`).
     pub(crate) tree_roots: memo::Memo<(Tid, tree_refs::Source), Arc<Vec<osis_base::Link>>>,
     /// Aspects (`None`) and commits' parts (`Some`, that change's) a read found a link of whose
     /// blob is not held (`Engine::missed_blob`): the next blob stored re-delivers them to watches

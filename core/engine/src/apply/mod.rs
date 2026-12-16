@@ -1282,9 +1282,7 @@ fn expire_stored(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 
 /// `blob` with the parts the stored pending copy of `id` holds: a slot keeps its first copy, and the
 /// commit its first signature, until they can be checked (`examine`). A differing copy goes, its bytes
-/// still in its unit entry; only its boxes are read now (spec/keys.md §9 Established and current): the keys in them may open
-/// what the commit waits for, and nothing checks whose they are until then. With it, the verdict
-/// on the merged copy's signatures kept with the stored copy or reached here, if any (`signature`).
+/// still in its unit entry. With it, the verdict on the merged copy's signatures kept with the stored copy or reached here, if any (`signature`).
 fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<(CommitBlob, Option<osis_commit::Signed>)> {
     if tx.core.ix.pending.contains_key(id)
         && let Some(stored) = tx.txn.get_pending(id)?
@@ -1502,7 +1500,7 @@ impl Engine {
         self.ingest_class(bytes, blobs, Vec::new(), None, false)
     }
 
-    /// `ingest` of an opened commit blob (`OpenedBlob`) with `records`, the creation records it
+    /// `ingest` of an opened commit blob with `records`, the creation records it
     /// carries in sections left sealed here, taken alone (spec/sync-judgement.md §1 Sealed
     /// sections), in the same transaction: each a minting it brings (`Core::note_brought`).
     pub fn ingest_carrying(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>) -> Result<Ingested> {

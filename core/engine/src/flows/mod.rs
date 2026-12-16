@@ -92,7 +92,7 @@ pub(crate) fn ts_at(now: u64) -> osis_base::Ts {
     osis_base::Ts::make(Time(now), 0).unwrap_or_default()
 }
 
-/// The unit this node holds `t` by: its thing unit, or its kept unit where it keeps it unread.
+/// The unit this node holds `t` by: its thing unit, or its kept unit where it keeps it in a blind store.
 fn held_in(tx: &Tx<'_>, t: &Tid) -> Option<crate::sync::Unit> {
     let follows = tx.core.ix.closure.reaches(t) || tx.core.followed.contains(t);
     (follows && tx.core.created(t).is_some()).then(|| if tx.core.ix.closure.kept(t) { crate::sync::Unit::kept(*t) } else { crate::sync::Unit::thing(*t) })

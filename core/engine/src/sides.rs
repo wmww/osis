@@ -56,7 +56,7 @@ pub struct Side {
 pub struct ForkInfo {
     pub commit: CommitId,
     pub op: u32,
-    /// A thing, or a key (a fork over a key's grant, spec/permissions.md §2.4 Key grants).
+    /// The actor lowered: a thing or a key actor.
     pub holder: Actor,
     pub target: Tid,
     pub author: Tid,
@@ -617,8 +617,8 @@ impl crate::engine::State {
     /// Whether this node holds `a` pending (spec/validity.md §5.2 Pending): an open fork on a thing
     /// it reads (`shows_fork`), with no side recorded here, reaches `a` (`pending_reach`), and
     /// `a` is no own thing (the node itself, read through nobody's role). It keeps `a` as one kept
-    /// in a blind store (`closure::class_of`, `readings_now`), writes nothing there
-    /// (`write::check_role`, `may_rotate`, `run_upkeep`, `node_role`) and the API reads nothing
+    /// in a blind store (`closure::class_of`), writes nothing there
+    /// (`write::check_role`, `State::node_role`) and the API reads nothing
     /// of it, until a side is recorded. Cost: a timeline copy and fork search per change of the
     /// timeline, only while a fork is held (as `forks_held`).
     pub fn fork_pending(&self, a: &Tid) -> bool {

@@ -39,7 +39,7 @@ pub enum Error {
     /// (`Engine::leaving_adminless`; notes/api.md, The last admin). Local.
     LeavesNoAdmin(Tid),
     /// A grant, or a thing's minting as mint admin, names a thing that is no actor here
-    /// (spec/keys.md §1 Actors: only an actor holds a role). Local.
+    /// (spec/permissions.md §1.1 Actors: only an actor holds a role). Local.
     NotActor(Tid),
     /// This node holds the thing pending on a fork with no side here (spec/validity.md §5.2
     /// Pending): it reads and writes nothing of it until a side is chosen. Local.

@@ -983,7 +983,7 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
 
 /// Whether this node may write a snapshot of `(tid, ak)` stamped `ts`: what it waits for among
 /// the held inputs (`snapshot_waits`), then as the node that writes on the thing (`Core::me`),
-/// holding the strictest role a write the snapshot carries could need (`snapshot_role`; tests
+/// holding the strictest role a write the snapshot carries could need (`need_to_snapshot`; tests
 /// may write one a receiver judges invalid). `write_snapshot`'s check, so what a
 /// purge-on-replace cover, the compaction trigger and an owed re-snapshot ask.
 pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {

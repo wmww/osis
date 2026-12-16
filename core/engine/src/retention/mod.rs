@@ -321,8 +321,7 @@ pub(super) fn carries(core: &State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
 
 /// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §10): any but a
 /// role commit's (the role timeline and the possible holders read every held grant write, of any
-/// validity, spec/validity.md §1, spec/commits.md §4; a unit holds and promotes the commit
-/// whole, spec/sync-deposits.md §2) and a part of this node's own commit (its user is told the write was
+/// validity, spec/validity.md §1, spec/commits.md §4) and a part of this node's own commit (its user is told the write was
 /// refused and may write it again from it, an `own_write_invalid` notification). A memory part
 /// goes as a durable one: its commit stays known while an entry of it is (`forgettable`).
 fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
@@ -382,8 +381,7 @@ fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
 }
 
 /// Makes dropped part `ai` of `c` missing, as at a node that never received it: what its body
-/// judged or gave goes too (`Dropped::role`; the header's one-delta rule for `secrets.0` stays,
-/// `validity::note_required`). Its meta after.
+/// judged or gave goes too. Its meta after.
 pub(super) fn reopen(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<crate::engine::Meta>> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
     reopen_in(tx, c, &mut m, ai);
@@ -1012,8 +1010,7 @@ impl Engine {
     /// stayed for good once that write was covered), no purge
     /// request (else each write another writer compacts, and each snapshot under a later one,
     /// would leave a header for good: `growth::several_writers_grow_nothing`; and a writer,
-    /// removed or not, could pile up invalid headers for good:
-    /// `tests_addenda::a_removed_writers_invalid_commits_are_forgotten`; a memory
+    /// removed or not, could pile up invalid headers for good; a memory
     /// one all covered went at once, `forget_if_spent`); or one kept only for its purged parts
     /// (`kept_purged`, either class) once none of its purged parts is listed
     /// (`purged_unlisted`): its gone writes read nothing. One

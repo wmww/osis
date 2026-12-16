@@ -114,8 +114,7 @@ pub struct BlobOf {
     /// its commit stops pending (`waits::redeliver`).
     pub unchecked: bool,
     /// Its prefix salt and the aspects its sections list, kept past its bytes: with the header,
-    /// what makes its prefix again (`Engine::regenerate`) and what its sealed sections wait for
-    /// (`Engine::blob_awaits_secrets`).
+    /// what makes its prefix again (`Engine::regenerate`) and what its sealed sections wait for.
     pub salt: [u8; 16],
     pub ais: PartSet,
     /// The things of the parts it opened (`parts`), from the header as opened: what its
@@ -307,10 +306,9 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.facade.dial_peers, s, |e| e.dial_peers_now(s))
     }
 
-    /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §6 Role
-    /// entries): a role commit or a commit carrying a purge request. What a
-    /// writer stamps under the role-entry domain, and what a peer holding the unit's thing
-    /// in a blind store is shown.
+    /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §2 Wraps): a role
+    /// commit or a commit carrying a purge request. Open to every node holding the thing's units, one
+    /// keeping it in a blind store included.
     pub fn role_commit(&mut self, c: &CommitId) -> bool {
         let Some(h) = self.header(c) else { return false };
         h.kind.is_role() || self.core.ix.commits.get(c).is_some_and(|m| m.view.purges)

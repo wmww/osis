@@ -429,11 +429,11 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
     w.engine(i).unit_keys(t)
 }
 
-// spec/keys.md §13 (Required rotation: a removal and its rotation are one role commit),
-// spec/keys.md §12 (Reported): Bob's node 1 removes node 3 from Bob's account. The removal
-// is Bob's new keyset, which node 1 logs under T; Alice, meeting only Carol's store, takes it
-// with the removal, rotates T before she writes and boxes Bob at the new keyset: Bob reads
-// what she writes, node 3 holds none of T's epochs since, and Bob is never stranded.
+// spec/keys.md §5 (When: a removal and its rotation are one role commit),
+// spec/sync-judgement.md §2 Logs: Bob's node 1 removes node 3 from Bob's account. The removal
+// makes Bob's new key, which reaches T's holders in Bob's log; Alice, meeting only Carol's store, takes it
+// with the removal, rotates T before she writes and boxes Bob at his new key: Bob reads
+// what she writes, node 3 holds none of T's keys since, and Bob is never stranded.
 #[test]
 fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
@@ -454,11 +454,10 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     assert!(w.engine(1).stranded(&t).is_none(), "Bob is not stranded");
 }
 
-// spec/keys.md §13 (the departure stays uncovered until the next node that may rotate does
-// so: a self-removal carries none), spec/keys.md §12 (Holders: a departure from
-// M reaches A only as M's new keyset): node 3 leaves Bob's account itself, meeting only node 1.
-// Node 1 rotates Bob's account and logs the keyset under T; Alice takes it and re-keys T: Bob
-// reads what she writes, under an epoch node 3 never held, and is never stranded.
+// spec/keys.md §5 (When: a self-removal carries no rotation, so the next node that may rotate makes
+// it), spec/sync-judgement.md §2 Logs: node 3 leaves Bob's account itself, meeting only node 1.
+// Node 1 rotates Bob's account, and its log brings the new key; Alice takes it and rotates T: Bob
+// reads what she writes, under a key node 3 never held, and is never stranded.
 #[test]
 fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();

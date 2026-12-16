@@ -1,59 +1,22 @@
-# Key models (TLA+)
-> Summary: TLC models of keys: spec/keys.md §9 Taken in for writes (unbacked epochs: an honest write under an epoch whose rotation commit a removal its writer had not received makes invalid, `CutEpoch.tla`); when a node takes a thing's secrets so Removed is never held (`NeverHeld.tla`, notes/never-held.md); a design study of a roster served by the roster (`RosterServed.tla`); the four models of the simple keys design (issues/simple-keys-build.md): `ActorRemovals.tla`, `KeyRot.tla`, `OpenKem.tla`, `StoreStamps.tla`, `ForkKeys.tla`, `HostileRot.tla`.
+# Key models (TLA+ and Python)
+> Summary: Models of one read key per thing, actors and rosters in the clear (spec/keys.md, spec/sync-judgement.md §2 Logs, spec/sync-opens.md, spec/sync-store.md): what each is for, its settings, results and controls, and what no model covers.
 
-Run: `../run.sh cutepoch`, `../run.sh neverheld`. A model goes once the design it checks is built and default tests carry its controls (notes/principles.md, Model before building).
+A model goes once the design it checks is built and default tests carry its controls (notes/principles.md, Model before building). Each module's header says what is modelled. Distinct states; "by hand" configs are not in `run.sh`'s list. A pass is "no failure this small". `python3 <file>` runs the Python ones.
 
-## Unbacked epochs (`CutEpoch.tla`)
-Thing T, read alone. A (admin) removes W (writer) once (R: a rotation boxing the holders A knows but W, naming the commits of W A holds) and may grant G read with history once (a rotation boxing G). Z and A write under a current epoch not blocked at them (blocked: made by or boxing W once R is held, or leaving out a holder known), rotate, re-seal a current holder lacking a box at a current epoch (blocked or not: a box is encrypted under its holder's keyset), and make history adds at an epoch not blocked. W, hostile, makes one rotation ordered before every other commit or after every one made yet, boxing any of A, Z, G, and hands it to any honest node at any time; honest nodes sync whole. An epoch waits while its keyset is not held whole (an epoch it lists; R, where its rotator held R). Current needs a valid rotation commit (W's: R not held, or ordered before R and named by it).
-
-`Rule` (which epochs take a write in): `rc` (a valid rotation commit, the rule before), `cut` (also one invalid only by a cut: ordered before R), `any` (the rule: any held rotation commit; its own boxes give its secret; history carries it where a held write names it, whatever its n), `nocarry` (`any`, history carrying it never), `carryall` (`any`, history carrying every such epoch held). Invariants: `Kept` (settled, every honest write taken in and read by every holder of read), `NoGain` (a write made holding R is under no epoch W reads), `NoCur` (a node holding R counts no epoch without a valid rotation commit current), `Bound` (every epoch history carries as not established is named by a write); probe `Probe` (an honest write under W's epoch read at a node holding R). `MaxH` honest rotations and writes (`HRots`: whether A and Z rotate; Z alone writes), `MaxW` 1.
-
-| cfg | setting | result | distinct states |
-|---|---|---|---|
-| `CE_any` | `any`, `MaxH` 1 (by hand: 760 CPU-s, about 70 s on 14 workers) | pass | 233,867 |
-| `CE_any_rot` | `any`, `HRots`, `MaxH` 2 (by hand) | no violation (unfinished: stopped at 1.9M distinct states, depth 11, 1.3M queued, 4 min on 14 workers) | 1,921,190+ |
-| `CE_rc` | `rc` (by hand, 3 min at one worker) | **fails** `Kept`: R, then W's rotation stamped before it reaches Z first; Z writes under it; nobody takes the write in | 36,941 |
-| `CE_cut` | `cut` | **fails** `Kept`: W's rotation stamped after R reaches Z first; Z writes under it; it is no cut, and the write is lost | 38,155 |
-| `CE_nocarry` | `nocarry` (by hand, under 2 min at one worker) | **fails** `Kept`: A grants G after R; Z's write under W's epoch is kept, but G never gets the epoch's secret | 69,309 |
-| `CE_carryall` | `carryall` | **fails** `Bound`: W's rotation, boxed to A with no write under it, goes into A's history add (engine: `rotation::tests_reseal::an_unbacked_epoch_no_write_names_is_carried_in_no_history`) | 1,032 |
-| `CE_probe` | probe | **fails**, as meant | 21,940 |
-
-Not modelled: several roles, forks (the keyset's names: spec/validity.md §5.4, `ForkIntake`), floors, stores and deposits, W's lists and history boxes, snapshots.
-
-## Never held (`NeverHeld.tla`)
-The rule of notes/never-held.md and the rules it replaces; the module header says what is modelled. `Rule` (main, third, gate1, two, fix, fixNoPass, roster), `Cover` (ever, narrow, now), `Copies` (a deciding write also under its holder's grant commit's epoch), `All` (take only where every held role entry opens and every epoch they name is reached), `ProveRO` (prove older epochs with reading-only secrets while undecided), `MaxE` entries (the mint among them), `MaxCur` 3, `LMax` passes, `Steps` (N's steps after Done before `Live` asks it settled; 0 off), `Lag` (none: sources serve by N's proofs as they are; naive: by the proofs they took, a pass ending heard out; settled: and ending only once they took N's proofs as they are). Invariants: `QSecrets`, `QHeld`, `QOpens` (at quiet N holds, keeps and opens what a twin given its roles now does), `NoLoop`, `Bound`, `Latency`, `Live`.
-
-| cfg | setting | result | distinct states |
-|---|---|---|---|
-| NH_fix | fix, narrow, copies, all, ProveRO, 5 entries | pass | 5,152,545 |
-| NH_fix4 | NH_fix at 4 entries, `Live` (12 steps) | pass | 786,170 |
-| NH_fix_nocopy | NH_fix without copies | pass | 5,055,326 |
-| NH_lag | NH_fix, `Lag` settled (by hand: 3,500 CPU-s) | pass | 13,900,330 |
-| NH_lag4 | NH_fix4, `Lag` settled, `Live` at 22 steps (by hand: 660 CPU-s) | pass | 1,983,730 |
-| NHC_lag_naive | NH_fix4, `Lag` naive | fails `Bound`: joining after its removal, judged before its claim's older proof is taken | 620,125 |
-| NHC_fix_noall | NH_fix without `All` | fails `QSecrets`: overlooked, then removed under the epoch it missed, N keeps its old sync secret | 2,711,649 |
-| NHC_fix_noro | NH_fix without `ProveRO` | fails `Bound`: joining after its removal, N is served M's coverage only up to the lowering; its own claim would have proved the epoch the removal lies under | 552,058 |
-| NHC_fix_ever | NH_fix, coverage ever | fails `QHeld`: a removed N is served T's entries for good | 1,246,362 |
-| NHC_fix_now | NH_fix, coverage now | fails `QSecrets`: a derived-role reader of M is never served the lowering | 118,752 |
-| NHC_fix_nopass | judged at once | fails `Bound`: derives on the record before the lowering arrives | 4,962 |
-| NHC_first4 | NH_fix4, and once a pass judged since N began following T, a role's growth taken at once (`fixFirst`) | fails `Bound`: removed before it joined, judged none at its first pass, then granted sync: the grant's coverage serves N its old read grant before the removal, and it reads | 181,316 |
-| NHC_main | today | fails `Bound` | 5,012 |
-| NHC_main_quiet | today, quiet only | fails `QHeld`: keeps the stub's entries | 166,878 |
-| NHC_third | the third option, ever | fails `Bound` | 5,012 |
-| NHC_third_live | ... `Live` only, 4 entries | fails `Live` | 3,263,160 |
-| NHC_gate1 | the direction as built, narrow | fails `Bound`: judged on the record, the lowering held but unopened | 112,692 |
-| NHC_gate1_loop | ... `NoLoop` only | fails `NoLoop` | 4,591,058 |
-| NHC_two_narrow | option a, narrow, `LMax` 1 | fails `Latency`: two passes | 120,607 |
-| NHC_two_reach | ... `LMax` 2 | fails `QSecrets`: overlooked then removed, as NHC_fix_noall | 3,975,890 |
-| NHC_two_loop | option a, ever, `NoLoop` only | fails `NoLoop`: a claim's stored sync secret, dropped, served again | 5,780,768 |
-| NHC_roster | option b, narrow | fails `QSecrets`: overlooked then removed, the removal never served | 1,965,699 |
-| NHC_roster_ever | option b, ever | fails `QHeld` | 1,170,423 |
-
-## Served roster (design study, not adopted)
-A thing's role entries open to whoever holds them, and a source judges by its own roster whom it serves. `NeverHeld.tla` rules `served`, `servedEager`, `servedNow` (`../run.sh neverserved`): one source. `RosterServed.tla` (`../run.sh rosterserved`): four nodes, each holding part of the roster. Settings and controls: the module headers and the comments in `../run.sh`. Open findings: `RS_line_given`, `RSC_saw`.
-
-## Simple keys (issues/simple-keys-build.md)
-Each module's header says what is modelled. Run: `../run.sh actorremovals|keyrot|openkem|storestamps|forkkeys|hostilerot`. Distinct states; "by hand" configs are not in `run.sh`'s list.
+| model | run | question |
+|---|---|---|
+| `KeyRot.tla` | `../run.sh keyrot` | who opens a current key once nothing is due, through actors, concurrent keys and rings of readers |
+| `HostileRot.tla` | `../run.sh hostilerot` | what a hostile writer of an actor can force |
+| `ForkKeys.tla` | `../run.sh forkkeys` | one read key through a fork |
+| `fork_above.py` | | a thing above a forked actor |
+| `held_beside.py` | | a basis that may not reach an applied removal |
+| `withheld.py` | | role commits held without their `roles.0` part |
+| `ActorRemovals.tla` | `../run.sh actorremovals` | how an end inside an actor that makes no key reaches a thing above |
+| `log_counts.py` | | what an actor's log must show for a follower to judge as a holder |
+| `log_served.py` | | who is served an actor's log |
+| `OpenKem.tla` | `../run.sh openkem` | whom a challenge to an actor's keys lets in |
+| `RosterServed.tla` | `../run.sh rosterserved` | one roster held in parts, served by what each node holds |
+| `StoreStamps.tla` | `../run.sh storestamps` | blind stores around a writer's removal |
 
 **`ActorRemovals.tla`**: how an end inside an actor that makes no key reaches a thing above. `HeardStops` (no party accepted against what carriers held when they synced), `SeenStops` (the same once the store held a write on the party), `NeverRefused`, `Private`.
 
@@ -88,8 +51,8 @@ The measure compares with the role writes, so it does not fit candidate 1's safe
 | KRC_ringw_plain, KRC_ringw_excl (by hand, the same 8 keys: 600 CPU-s) | any key a writer cannot open is due; but those the rule leaves Y out of | **fail** `Bounded`: the second is a finding | |
 | KRC_noclosed | role commits handed on without their basis | **fails** `NoUndo` | |
 
-Due is read from the basis (`knew`). `NoUndo`: no rotation supersedes a key made holding the removal without holding it. "pair" is one step in the model; in the build it is three commits.
-Not modelled: floors, derived keys, history, nodes that hold only some of an actor's records (issues/simple-keys-build.md §3a). Two spurious rotations with two rotators did not finish in 12 minutes at 6 workers.
+Due is read here from the basis (`knew`); spec/keys.md §4 compares each current key's boxes with the roster, which gives the same where both read the same roster. `NoUndo`: no rotation supersedes a key made holding the removal without holding it. "pair" is one step in the model; in the build it is three commits.
+Not modelled: floors, derived keys, history, nodes that hold only some of an actor's records. Two spurious rotations with two rotators did not finish in 12 minutes at 6 workers.
 
 **`OpenKem.tla`**: whom a peer serves by a challenge to an actor's keys. `NoWrong`, `GetsIn` at rest.
 
@@ -112,7 +75,7 @@ Not modelled: floors, derived keys, history, nodes that hold only some of an act
 | SSC_nodeposit_away | ... not reaching one | **fails** `HonestKept`: what leaving deposits out costs | |
 | SSC_norestamp, SSC_date, SSC_relay, SSC_rolesafter | each rule dropped | **fail** | |
 
-**`RosterServed.tla`**, `ShowNewer`: RS_line_shown passes (the two who could not meet do), RSC_shown_later fails `NoLater` (a node truly removed is shown one later grant).
+**`RosterServed.tla`**: four nodes, each holding part of one thing's roster. The rule (RS_full, RS_line, RS_star, RS_fork, RS_founder, RS_hostile, RS_line_shown) passes. Two nodes that each know the other as removed never meet (RS_line_given **fails** `Converge`) unless each shows its newer grant (spec/sync-opens.md §6 Show); its cost is that a party truly removed is shown one later grant (RSC_shown_later **fails** `NoLater`). Open finding: RSC_saw, an admin told of an end it cannot hand on writes a grant that a node not told serves to the removed party. The controls: the comments in `../run.sh`.
 
 **`ForkKeys.tla`**: one read key through a fork. `NoOpen`, `EndKeeps` at rest, `Bounded`.
 
@@ -145,3 +108,11 @@ Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default
 | HRC_all | a writer rotates only when it opens no current key | **fails** `Live` | |
 
 Argued, not modelled: a basis naming what does not exist (the record never arrives); a basis leaving a removal out (Due 1: one honest rotation); a box made to lead back (it names a superseded key: Due 2, one honest rotation of M); a reader of M (it signs nothing that counts; it answers challenges for M until M rotates).
+
+## What no model covers
+- **Forks**: a ring of three removals; a store taking a delete only where its path holds on every side the stamp's does (spec/sync-store.md §4).
+- **Floors, derived keys and freezing**, and a history box checked against an end inside an actor (spec/keys.md §7).
+- **Raised then removed**: a party granted sync, raised to read and then removed. A log shows whoever ever held sync and no more for this (spec/sync-judgement.md §2 The log); `ActorRemovals` has no raise.
+- **Actors inside actors at an open**: `RosterServed` has one thing, `OpenKem` one actor.
+- **A follower judging through a chain of logs**: `log_counts.py` has one actor and a simplified walk.
+- **Several writers awake**: each rotates once per cause, so the work is times the nodes awake.

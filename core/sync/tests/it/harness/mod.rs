@@ -46,7 +46,7 @@ pub const WIDE_CAP: u64 = 10_000;
 /// Own commits the nodes of a world may write in one `run` with its clock standing (no wake
 /// fired between them) before it panics as a storm: duties undoing each other, writing without
 /// end. Such a loop grows what every later delivery reads, so it passed the seed timeout (600
-/// CPU-s) long before `STORM_CAP` (a rotation and a re-seal, 2 commits a turn); this fails it in
+/// CPU-s) long before the delivery cap (a rotation and a re-seal, 2 commits a turn); this fails it in
 /// about a minute. Over 3x the most any default test, differential seed or simulation writes
 /// (18, a full-size differential seed). At 0 any duty a node writes in a run storms; at infinity
 /// such a loop runs to the seed timeout.

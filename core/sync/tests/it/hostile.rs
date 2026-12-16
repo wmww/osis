@@ -8,7 +8,7 @@ use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 use osis_schema::core_types as ct;
 
-/// A thing node `i` mints under its account and holds, an actor or not.
+/// A thing node `i` mints with its account as admin and holds, an actor or not.
 fn make(w: &mut World, i: usize, actor: bool) -> Tid {
     let d = w.node(i).account.unwrap();
     w.write(i, |e| {

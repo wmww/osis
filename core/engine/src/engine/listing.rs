@@ -197,7 +197,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     Ok(kept.then_some((valid, here)))
 }
 
-/// This node's floor on `tid` (spec/keys.md §8, A party's floor): 0 on one never granted without history.
+/// This node's floor on `tid` (spec/keys.md §8 Floors): 0 on one never granted without history.
 fn own_floor(core: &Core, tid: &Tid) -> u64 {
     core.own_floor(tid)
 }

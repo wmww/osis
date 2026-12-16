@@ -36,7 +36,7 @@
 \*           what the copy awaits is fetched or arrives and applies it, as a
 \*           pending one's.
 \* Out: r1 may come to stand outdated at every source (a reader removed,
-\* spec/sync-streams.md §4 Outdated members): its rows of what each source
+\* told of no deletion): its rows of what each source
 \* shows then gain entries and lose none (`view`), and it fetches nothing
 \* (served superseding entries alone); a complete pass ends still pending.
 \*   "none": never; "once": and stays so; "back": and is whole again once,

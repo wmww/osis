@@ -815,7 +815,7 @@ fn event_value(e: &Event) -> Value {
     })
 }
 
-/// Bytes `[unit_tid, event]` takes inside a PullReply or Stream, exactly: what a server pages by
+/// Bytes one unit's event takes inside a PullReply or Stream, exactly: what a server pages by
 /// against `max_reply`. Counted from the heads, so no blob is copied.
 pub fn stream_event_len(e: &Event) -> usize {
     let bstr = |n: usize| cbor::head_len(n as u64) + n;

@@ -625,11 +625,11 @@ impl State {
         let reads = |a: &Actor| *a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read));
         let mut out = BTreeSet::new();
         for k in keys {
-            let (mut maker, mut bad) = (None, BTreeSet::new());
+            let (mut rotator, mut bad) = (None, BTreeSet::new());
             for (c, m) in self.role_commits(t) {
                 let Some(p) = self.ix.said.get(&c) else { continue };
                 if p.keys.records.contains_key(k) {
-                    maker = Some(m.header.author);
+                    rotator = Some(m.header.author);
                 }
                 let sealed = |b: &osis_schema::core_types::BoxKey| b.actor.thing().is_none_or(|x| x.is_public() || p.keys.sealed_to.get(b).is_some_and(|to| to.iter().all(|k| self.read_key(&x, k).is_some())));
                 if p.boxes.iter().any(|b| b.key == *k && reads(&b.actor) && sealed(b)) {
@@ -637,7 +637,7 @@ impl State {
                 }
             }
             match bad.is_empty() {
-                true => out.extend(maker.map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::LeftOut })),
+                true => out.extend(rotator.map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::LeftOut })),
                 false => out.extend(bad.into_iter().map(|x| StrandedBy { party: osis_base::Weak(x), did: StrandAct::BadBox })),
             }
         }

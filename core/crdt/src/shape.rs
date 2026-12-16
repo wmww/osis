@@ -1,4 +1,4 @@
-//! Delta shape checks for writers' rules on typed aspects (spec/keys.md §4 Boxes). A `Slots` is
+//! Delta shape checks for writers' rules on typed aspects (spec/commits.md §4 Judged alone). A `Slots` is
 //! no plain struct: a writer's delta holds none, and a snapshot's has two slots or more, so it
 //! writes more than a struct alone.
 

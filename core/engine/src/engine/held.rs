@@ -901,7 +901,7 @@ impl<'a> On<'a> {
         self.tl.floor(actor, &self.thing)
     }
     /// Whether held commit `id`, its parts `closes` closing ones, is an end, and whether it stands
-    /// (`Timeline::end`).
+    /// (`Timeline::stands`).
     pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.stands(id, closes)

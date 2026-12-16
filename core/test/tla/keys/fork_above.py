@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Things above a forked actor M (review keys-attack; spec/keys.md §1 Counts, §4 Due, §6 Left out).
+"""Things above a forked actor M (spec/keys.md §1 Counts, §4 Due, §6 Left out).
 
 M: admins A and B remove each other. P reads on A's side, Q on B's; both stay members on both sides
 and write every thing here through M. M's keys: k0 (before), kA (boxes A P Q), kB (boxes B P Q), each

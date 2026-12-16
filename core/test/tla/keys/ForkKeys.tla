@@ -1,5 +1,5 @@
 ---- MODULE ForkKeys ----
-\* issues/simple-keys-build.md (Forks): one read key of thing T through a fork. Admins A and B each
+\* spec/keys.md §1, §7: one read key of thing T through a fork. Admins A and B each
 \* remove the other (rA removes B, rB removes A), each removal carrying its rotation. C writes T
 \* and is removed by nobody. The fork ends when B leaves on its own side too (eB): rB is then void.
 \* A node's reading: the removals it holds applied. A and B read their own; C, holding both, takes

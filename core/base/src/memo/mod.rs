@@ -1774,7 +1774,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
     }
 }
 
-/// A map outside the engine's indexes whose reads and writes are stamped (`Core::link_keys`).
+/// A map outside the engine's indexes whose reads and writes are stamped (a module's own, as `Followed`).
 #[derive(Debug)]
 pub struct Stamped<K, V> {
     map: BTreeMap<K, V>,

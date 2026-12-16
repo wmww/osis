@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Held beside (review keys-attack; spec/commits.md §2 Basis).
+"""Held beside (spec/commits.md §2 Basis).
 
 One thing. GD grants D read. E: B removes C. RB: A removes B, its list not naming E, so E falls. R2: Z,
 who held E, removes D; R2 applies, and rests on E. K9: A, holding all of it, rotates without D.

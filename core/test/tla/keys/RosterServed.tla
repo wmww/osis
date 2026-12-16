@@ -1,6 +1,6 @@
 ---- MODULE RosterServed ----
-\* Design study: one thing T's roster served by the roster itself, between several nodes that each
-\* hold part of it (NeverHeld.tla, rule "served", has one source that holds it whole).
+\* One thing T's roster served by the roster itself, between several nodes that each
+\* hold part of it (spec/sync-opens.md §3, §6).
 \* World: T's founders A and B hold admin from its minting; P and N are granted ("give") and
 \*   removed ("end") by either, each write made on what its author holds (`saw`, what a
 \*   lowering's frontier lists) and naming what of it the author may hand on (`knows`: naming a

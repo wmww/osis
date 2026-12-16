@@ -543,7 +543,7 @@ impl AspectRequests {
 /// logs it). A body stripped for carrying others' values stays held
 /// as its leftover (spec/history.md §8 Falling); no request names a snapshot (`names`). Cost: the aspect's requests
 /// and what they name, its snapshots' views, and with an aspect-wide request a walk of its parts, as
-/// `validity::rejudge_once` walks them (`scale::purge_rejudge_is_linear_in_requests`).
+/// `validity::rejudge_once` walks them: linear in the requests.
 /// Memory class alike: a memory part's leftover is set aside in memory, and the commit stays known
 /// until a copy comes (`unstrip`, `Missing::ToFetch`).
 pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {

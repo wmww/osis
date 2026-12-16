@@ -7,7 +7,7 @@ use osis_base::{KeyId, Tid, Value, encode};
 use rand_core::CryptoRngCore;
 use zeroize::Zeroizing;
 
-/// Digest of what one side of a connection signs for the other (a signed proof, a Delete): the signer's role, the verifier's Hello challenge and the listener's
+/// Digest of what one side of a connection signs for the other (a signed proof, a Delete): the signing side's role, the verifier's Hello challenge and the listener's
 /// transport key. Invariant: a proof made as one role cannot be accepted in the other, and is bound
 /// to one challenge and one listener; so a peer that chooses or echoes a challenge gets no proof it
 /// can present as anyone but the prover, on any other connection.

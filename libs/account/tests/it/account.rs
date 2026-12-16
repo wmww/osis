@@ -114,7 +114,7 @@ fn an_accepted_offer_whose_node_never_comes_writes_nothing() {
     assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }], "no node that never came");
 }
 
-// notes/keys-holders.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
+// notes/accounts.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
 // her profile and records it, and its realm is her account. One redemption gives keys both ways:
 // each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
 // single use: it is listed no more.
@@ -145,7 +145,7 @@ fn a_contact_link_lets_both_grant_each_other() {
     assert!(alice.links().unwrap().is_empty(), "single use");
 }
 
-// notes/keys-holders.md (grant-time staleness): Bob removes Alice as a contact: he leaves the
+// notes/accounts.md, spec/permissions.md §2.4: Bob removes Alice as a contact: he leaves the
 // link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
 // fails `UnknownThing` though he still holds what he knew of her.
 #[test]

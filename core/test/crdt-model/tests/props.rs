@@ -556,7 +556,7 @@ fn state_at(h: &[Timed], t: u64) -> Option<Frag> {
 }
 
 /// The snapshots a writer holding `h` writes at clock 0 for a grant without history (spec/crdt.md §8 Values,
-/// spec/keys.md §17 Granted without history), each as the writer's state reads just before it ends: the lasting one
+/// spec/keys.md §11), each as the writer's state reads just before it ends: the lasting one
 /// with every expiring write gone, each expiring one with the writes ending before it gone, restricted to its
 /// expiry's writes.
 fn cut(h: &[Timed]) -> (Option<Frag>, Vec<(u64, Frag)>) {
@@ -625,7 +625,7 @@ fn cut_types() -> [Ty; 4] {
 proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64), .. ProptestConfig::default() })]
 
-    /// spec/crdt.md §8 Values, spec/keys.md §17 Granted without history (`cut_reads_as_history`): snapshots cut as each
+    /// spec/crdt.md §8 Values, spec/keys.md §11: snapshots cut as each
     /// reads just before it ends give the holder granted without history what the history gives, at every clock.
     #[test]
     fn cuts_read_as_history(seed in any::<u64>()) {

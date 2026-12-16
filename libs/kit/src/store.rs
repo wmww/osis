@@ -221,7 +221,7 @@ impl Reader {
         osis_account::Account::of(&self.db)
     }
 
-    /// The account's profile thing, once it is here (`osis_account::Account::profile`).
+    /// The account's profile thing, once it is here (`osis_account::Realm::profile`).
     pub fn you(&self) -> Result<Option<Tid>> {
         match self.account()? {
             Some(a) => a.realm().profile(&self.db),
