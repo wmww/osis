@@ -150,9 +150,9 @@ A commit's evidence is what a node needs to judge its paths: the grant writes an
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
 - Nothing else: no `keys.0` or `secrets.0` part, and no grant of a path the commit does not state.
 - A commit whose evidence has not arrived is pending (spec/commits.md §4 Unjudgeable).
-- A node that does not hold a thing reads its evidence from the thing's log (spec/sync-judgement.md §2 Logs); its timeline for that thing runs over the grant writes shown there.
+- A node that does not hold a thing reads it from the thing's log and from the evidence that the units it holds carry (spec/sync-judgement.md §2 Evidence, Logs); its timeline for that thing runs over the grant writes it holds so, and reads an actor none of whose grant parts it holds as it reads a stranger. "Every grant write" on a grant is every role commit carrying a mark of that actor's secrets (spec/commits.md §2 Marks): one held without its part leaves what turns on it undecided (spec/commits.md §4).
 - A key actor's public keys come with the grant or record that names it, so the evidence of a commit holds what its signature is checked with.
-- A node keeps another thing's records and grant writes only as that thing's log, while it follows it.
+- A node keeps another thing's records and grant writes only as that thing's log, while it follows it, and as evidence under a unit that carries what they judge.
 
 ## 4. Invalid deltas
 An invalid delta influences nothing; a node keeps of invalid content only what the valid needs, and every role commit whole (What gives).

@@ -6,7 +6,7 @@
 ## Properties
 - **Forgeries teach nothing**: a store takes a role commit, a stamp or a delete only on a signature and a path that its own roster bears out.
 - **A removed writer stops**: once a store holds a writer's removal, at any depth of its path, it takes no new stamp or delete of it, whatever time it claims. What it held stays, and a current writer stamps again whatever honest readers still need.
-- **What a store learns**: the thing's roster, the logs of the actors it reaches (spec/sync-judgement.md §2 What a follower learns), which actor opens it, which node stamped or deleted each entry, and the number, size, timing and expiry of entries. It learns no content, and nothing of the things its kept unit carries besides: no tid, roster or structure.
+- **What a store learns**: the thing's roster, the logs of the actors it reaches (spec/sync-judgement.md, Who is shown whom), which actor opens it, which node stamped or deleted each entry, and the number, size, timing and expiry of entries. It learns no content, and nothing of the things its kept unit carries besides: no tid, roster or structure.
 - **Writers at stores**: a current writer of a thing can stamp and delete any entry of its units at a store until the store holds its removal; honest nodes holding it log each back once per change of ground (spec/sync-judgement.md §5), and what a reader holds is not lost.
 - **Stores serve every side** of a fork: a store takes, keeps and serves for each side that gives it a role, for as long as the fork stands. No side deletes there what a writer of the other stamped: a purge reaches a store's copy of an entry only by a writer of every side its stamp holds on, so a fork can hold one side's purge up there until it ends.
 

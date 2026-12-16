@@ -111,7 +111,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
 - `keys.0` and `secrets.0` are only added to and read per delta, never as state (spec/keys.md §1).
 - **Role aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
-- A grant in `roles.0` is keyed by its actor, a weak naming a thing (the zero tid, the public) or a 32-byte blob, a key actor's ID, and holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain`, `floor` and, for a key actor only and always, its public keys (`keys`) (spec/permissions.md §2).
+- A grant in `roles.0` is keyed by its actor, a weak naming a thing (the zero tid, the public) or a 32-byte blob, a key actor's ID, and holds its role, its may-grant flag (`may_grant`), its `secret` and optionally `until`, `retain`, `floor` and, for a key actor only and always, its public keys (`keys`) (spec/permissions.md §2).
 
 | aspect | owner |
 |---|---|

@@ -110,7 +110,7 @@ A removal inside an actor reaches a thing above it in the actor's log, through e
 ### What follows
 - A part pends while a hop of its path has no held write or a record is missing, never invalid for it (spec/commits.md §4 Unjudgeable). No rule over the held set tells partial from complete evidence, so verdicts are final for a unit only after a complete pass (spec/sync-status.md §1): deletes at a store wait for one.
 - A body judged invalid is dropped at once, nothing kept aside. A write turning valid comes back from whoever still holds it; where every holder dropped it and its writer is gone it is lost though a node holding everything would show it. Waiting for a pass would only narrow that, since a lagging earlier-ordered removal can move a verdict after a complete pass too.
-- Readers see who is in an actor only as far as paths and its log show them (spec/sync-judgement.md §2 What a follower learns).
+- Readers see who is in an actor only as far as paths and its log show them (spec/sync-judgement.md, Who is shown whom).
 
 ## 3. Core without accounts
 **Rule: core has things, signing keys, roles and paths; an account is an arrangement of them a library makes.**

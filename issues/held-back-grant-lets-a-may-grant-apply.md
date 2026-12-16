@@ -9,4 +9,4 @@ A may-grant grant applies only to an actor with no current grant (spec/permissio
 
 It gives D no more than G could give it, and ends when any source hands the part over. Found by the model and by reading; no engine test shows it yet.
 
-**Direction**: a may-grant grant is undecided while a role commit of its thing, held without its part and ordered before it, may have granted its actor. That needs the header to say whom a commit grants, or every such commit counts: with grants shown only once used (notes/priorities.md), most stay headers for good, so the header must say it in a way only those shown the party can read. The design is with the coordinator of the keys branch.
+**Direction**: spec/commits.md §4 Undecided has the rule (a may-grant grant is undecided while a commit held without its part carries a mark of its actor); it is built with issues/simple-keys-build.md §1, test 7.
