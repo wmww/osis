@@ -121,86 +121,6 @@ fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end() {
     }
 }
 
-// spec/commits.md §4 Outside the node closure, spec/sync-judgement.md §4 Dropped bodies: M mints W
-// with X's strong to it and content; D writes W. Peer 1 takes M without its part on X and D: W
-// stays outside, and with M held it judges W in no unit it syncs, so at the pass end both
-// contents count as never received. M's missing part keeps its header and W's record, so M
-// coming whole (its part fetched) brings W in with its record held: pulled anew, D comes back.
-#[test]
-fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does() {
-    let reg = crate::common::ak("t:reg.0");
-    let (mut lp, x) = base();
-    let e0 = &mut lp.peers[0].engine;
-    let rec = e0.thing_record(x, None);
-    let mut m = Mutation::new();
-    let w = m.create(rec);
-    m.set(w, &reg, &Value::Str("w".into())).unwrap();
-    strong_m(&mut m, x, w);
-    let mc = e0.commit(m).unwrap().unwrap();
-    lp.peers[0].clock.advance(5);
-    let mut m = Mutation::new();
-    m.set(w, &crate::common::ak("t:tags.0"), &Value::Set([Value::Str("d".into())].into_iter().collect())).unwrap();
-    let d = lp.peers[0].engine.commit(m).unwrap().unwrap();
-    give_parts(&mut lp, &mc, |t| t != x);
-    give(&mut lp, &d);
-    upkeep(&mut lp.peers[1].engine);
-    let e1 = &mut lp.peers[1].engine;
-    assert!(e1.core.created(&w).is_some() && e1.header(&d).is_none() && e1.get(&w, &reg).unwrap().is_none(), "not carried: never received, W's record kept");
-    lp.peers[1].pulled_anew.clear();
-    give(&mut lp, &mc);
-    assert!(lp.peers[1].engine.closure_holds(&w), "W entered");
-    assert!(pull(&mut lp), "W's record held when it entered: pulled anew");
-    upkeep(&mut lp.peers[1].engine);
-    let e1 = &mut lp.peers[1].engine;
-    assert_eq!(e1.get(&w, &reg).unwrap(), Some(Value::Str("w".into())), "M's content");
-    assert_eq!(e1.get(&w, &crate::common::ak("t:tags.0")).unwrap(), Some(Value::Set([Value::Str("d".into())].into_iter().collect())), "D's content");
-}
-
-// spec/commits.md §4 Judged again (the thing a part waits on entering): a grant making a strong
-// valid wakes content waiting on the thing it brings in. Peer 0
-// makes W (its own, content) and grants peer 1 read on it; writer peer 2 (granted on X by peer 0)
-// writes S, X's strong to W. Peer 1 takes W's commits and S before peer 2's grant (S waits for a
-// reach, W's content for W to enter), then the grant in the same pass.
-#[test]
-fn a_grant_making_a_strong_valid_wakes_what_waits_on_its_target() {
-    let reg = crate::common::ak("t:reg.0");
-    let ((mut lp, x), ps) = base_n(3);
-    let e0 = &mut lp.peers[0].engine;
-    let mut m = Mutation::new();
-    let w = e0.new_thing(&mut m, ps[0]);
-    m.set(w, &reg, &Value::Str("w".into())).unwrap();
-    e0.commit(m).unwrap();
-    e0.grant(&w, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
-    let mut wc: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| lp.peers[0].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == w))).collect();
-    let before: BTreeSet<CommitId> = lp.peers[0].engine.commit_ids().into_iter().collect();
-    lp.peers[0].engine.grant(&x, &ps[2], &crate::flows::grant_of(osis_base::Role::Write)).unwrap();
-    let grant: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
-    lp.hold_at(2, x);
-    lp.hold_at(2, w);
-    lp.sync(0, 2).unwrap();
-    let mut m = Mutation::new();
-    strong_m(&mut m, x, w);
-    let s = lp.peers[2].engine.commit(m).unwrap().unwrap();
-    wc.sort();
-    // twice: W's content goes once peer 1, told of its grant, reads W's unit
-    for _ in 0..2 {
-        for c in &wc {
-            give(&mut lp, c);
-        }
-    }
-    let pk = lp.peers[2].engine.package(&s).unwrap().unwrap();
-    lp.deliver(1, &pk).unwrap();
-    let e1 = &mut lp.peers[1].engine;
-    assert!(!e1.closure_holds(&w));
-    assert!(e1.pending().iter().any(|(_, r)| *r == osis_engine::Reason::Outside(w)), "W's content waits");
-    for c in &grant {
-        give(&mut lp, c);
-    }
-    let e1 = &mut lp.peers[1].engine;
-    assert!(e1.closure_holds(&w), "W entered with the grant");
-    assert_eq!(e1.get(&w, &reg).unwrap(), Some(Value::Str("w".into())), "W's content joined as W entered");
-}
-
 /// Store rows grown, by family.
 type Rows = Vec<(String, i64)>;
 
@@ -323,30 +243,6 @@ fn enter(lp: &mut LocalPeer, w: Tid) {
     upkeep(&mut lp.peers[1].engine);
 }
 
-// spec/history.md §8 Waiting parts (gone from then on, no other local copy
-// of it), spec/commits.md §4 Outside the node closure: commit `c`'s parts on W wait aside (`waiting_on_w`) when
-// peer 0's request purging its `t:reg.0` part comes: once W enters the part is gone, as at its
-// author, nothing waiting, the value nowhere.
-#[test]
-fn a_part_waiting_aside_is_purged_where_it_waits() {
-    let reg = crate::common::ak("t:reg.0");
-    let (mut lp, x, w, c, _) = waiting_on_w(false, true);
-    let mut m = Mutation::new();
-    m.set(x, &reg, &Value::Str("x".into())).unwrap();
-    m.purge_commit(c, w, reg.clone());
-    let p = lp.peers[0].engine.commit(m).unwrap().unwrap();
-    let pk = lp.peers[0].engine.package(&p).unwrap().unwrap();
-    assert_eq!(lp.deliver(1, &pk).unwrap(), osis_engine::Ingested::Applied(p));
-    enter(&mut lp, w);
-    let e1 = &mut lp.peers[1].engine;
-    assert!(e1.pending().is_empty(), "{:?}", e1.pending());
-    assert_eq!(e1.get(&w, &reg).unwrap(), None, "gone");
-    assert_eq!(e1.get(&w, &crate::common::ak("t:list.0")).unwrap(), Some(Value::List(vec![Value::Str("a".into())])));
-    let author = lp.peers[0].engine.state_bytes(&w, &reg).unwrap();
-    assert_eq!(lp.peers[1].engine.state_bytes(&w, &reg).unwrap(), author, "as its author holds it");
-    assert!(!crate::common::recoverable(&mut lp.peers[1], b"SECRET-W8a3"));
-}
-
 // spec/commits.md §4 (Judged again: the thing a part waits on entering the node closure),
 // spec/history.md §8 Waiting parts: commit `c` pends whole on W (`waiting_on_w`) when peer 0's
 // request purging both its parts comes. A part both purged and waiting still waits: once W
@@ -374,35 +270,6 @@ fn a_purged_part_waiting_outside_joins_once_its_thing_enters() {
     assert_eq!(live, (None, None), "both gone");
     e1.reload().unwrap();
     assert_eq!((e1.get(&w, &reg).unwrap(), e1.get(&w, &list).unwrap()), live, "as reopened");
-}
-
-// spec/commits.md §4 (Judged again: the thing a part waits on entering the node closure), spec/history.md §9 (A
-// waiting part past its expiry: goes at T, counts as never received: its writes have no
-// effect anywhere, spec/crdt.md §4.7): commit `c`'s parts on W wait (`waiting_on_w`), aside or with
-// `c` pending whole, every part expiring at T. Ticked past T or not, W then enters: the value is
-// nowhere and the node reads alike either way.
-#[test]
-fn a_waiting_part_goes_at_its_expiry_ticked_or_not() {
-    let (reg, list) = (crate::common::ak("t:reg.0"), crate::common::ak("t:list.0"));
-    for aside in [true, false] {
-        let (mut base, _, w, c, exp) = waiting_on_w(true, aside);
-        let mut seen = Vec::new();
-        for tick in [true, false] {
-            let mut lp = base.copy().unwrap();
-            let now = lp.peers[1].engine.wall().0;
-            lp.peers[1].clock.advance(exp + 5_000 - now);
-            if tick {
-                lp.peers[1].tick().unwrap();
-            }
-            enter(&mut lp, w);
-            let e1 = &mut lp.peers[1].engine;
-            assert!(e1.commit_ids().contains(&c) && e1.pending().is_empty(), "aside {aside} tick {tick}: {:?}", e1.pending());
-            assert_eq!(e1.get(&w, &reg).unwrap(), None, "aside {aside} tick {tick}");
-            seen.push(format!("reads {:?} states {:?} {:?}", e1.get(&w, &list).unwrap(), e1.state_bytes(&w, &reg).unwrap(), e1.state_bytes(&w, &list).unwrap()));
-            assert!(!crate::common::recoverable(&mut lp.peers[1], b"SECRET-W8a3"), "aside {aside} tick {tick}");
-        }
-        assert_eq!(seen[0], seen[1], "aside {aside}: ticked at T or not");
-    }
 }
 
 // spec/sync-set.md §4, spec/history.md §12 What a held thing needs: a locator's target and the

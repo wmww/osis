@@ -1,0 +1,51 @@
+//! What a node holds: what its things reach by strongs, and nothing else (spec/sync-set.md §2, §3).
+
+use super::*;
+
+// spec/sync-set.md §2 Node closure, §3 Release: a thing is held while a held one has a strong to it, by
+// whichever way; a ring of things nothing else holds goes whole.
+#[test]
+fn a_thing_is_held_while_something_held_refers_to_it() {
+    let made = [A.mints("page"), A.mints("note").on("page"), A.sets("text").on("note")];
+    let held = |h: &Played, want: [bool; 2]| check(h, |n| assert_eq!([n.has("page"), n.has("note")], want));
+    held(&play(&made), [true, true]);
+    held(&play(&[&made[..], &[A.lets_go_of("page")]].concat()), [false, false]);
+    held(&play(&[&made[..], &[A.holds("note"), A.lets_go_of("page")]].concat()), [false, true]);
+    held(&play(&[&made[..], &[A.holds("page").on("note"), A.lets_go_of("page")]].concat()), [false, false]);
+    held(&play(&[&made[..], &[A.holds("note").expiring(HOUR), A.lets_go_of("page"), wait(2 * HOUR)]].concat()), [false, false]);
+}
+
+// spec/sync-set.md §3 Release: held again, a thing is fetched again whole, however it came to go.
+#[test]
+fn a_thing_held_again_reads_as_before() {
+    let made = [A.mints("note"), B.sets("text").on("note"), C.adds("tag").on("note")];
+    for back in [vec![A.lets_go_of("note"), A.holds("note")], vec![A.lets_go_of("note"), wait(60 * DAY), A.holds("note"), B.adds("more").on("note")]] {
+        check(&play(&[&made[..], &back].concat()), |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
+    }
+}
+
+// spec/history.md §12 A released thing: of a commit on two things what is on the one still held stays.
+#[test]
+fn a_commit_on_a_thing_let_go_keeps_its_other_parts() {
+    let h = play(&[A.keeps(DAY), A.mints("note"), B.sets("here").with(B.sets("there").on("note")), A.lets_go_of("note"), C.sets("later")]);
+    check(&h, |n| assert!(n.lists("here") && !n.has("note")));
+}
+
+// spec/commits.md §4 Judged again: a write on a thing waits until the strong to it stands.
+#[test]
+fn a_write_on_a_thing_waits_for_the_strong_to_it() {
+    let h = play(&[A.grants(C, Role::Admin), apart(C), C.mints("note"), C.sets("text").on("note"), A.removes(C), meet()]);
+    check(&h, |n| assert!(!n.has("note")));
+    let h = play(&[A.grants(C, Role::Admin), apart(C), C.mints("note"), C.sets("text").on("note"), A.removes(C), meet(), A.grants(C, Role::Write)]);
+    check(&h, |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
+}
+
+// spec/history.md §8 Waiting parts, §9: what waits outside goes when it is purged or expires.
+#[test]
+fn what_waits_for_its_thing_goes_when_purged_or_expired() {
+    let made = [A.mints("note"), B.sets("text").on("note").expiring(HOUR)];
+    for end in [wait(2 * HOUR), A.purges("text")] {
+        let h = play(&[&made[..], &[end, A.lets_go_of("note"), A.holds("note")]].concat());
+        check(&h, |n| assert_eq!(n.read_on("note"), None));
+    }
+}

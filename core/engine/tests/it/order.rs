@@ -88,8 +88,6 @@ pub(crate) enum Step {
     PurgeSet { by: usize, t: usize, op: u8, v: u8, fits: bool },
     /// One content commit of a register write on each of things `a` and `b`, unchecked.
     Two { by: usize, a: usize, b: usize, v: u8 },
-    /// `Two` on three things.
-    Three { by: usize, a: usize, b: usize, c: usize, v: u8 },
     /// One role commit setting `holder`'s grant on both things `a` and `b`, unchecked.
     TwoGrants { by: usize, a: usize, b: usize, holder: usize, role: Role },
     /// `by` sets field 1 of entry `k` of `t:map.0` to `v`.
@@ -368,9 +366,6 @@ pub(crate) struct Played {
     /// (`share_top`), given what its access to them needs (`setup`), so it keeps what it receives
     /// of them in any order.
     reader: std::sync::Arc<std::sync::Mutex<Peer>>,
-    /// The grants on the things outside G (`share_top`), each with the holder it names: setup,
-    /// never played.
-    pub(crate) access: Vec<(Tid, Package)>,
     /// The locators a node under test follows (G and the things outside it), as told by their
     /// granters: in memory, so followed again on each fork (`fresh`).
     pub(crate) told: Vec<osis_blob::Locator>,
@@ -419,12 +414,6 @@ fn fresh_holding(now: Time, g: Tid, told: &osis_blob::Locator) -> Peer {
 /// Peer 0's locator of `g`: what a grantee of `g` is told (`fresh_holding`).
 fn told_of(lp: &mut LocalPeer, g: Tid) -> osis_blob::Locator {
     lp.peers[0].engine.locator(&g, Vec::new()).unwrap().expect("a locator")
-}
-
-/// The account every node under test is (`fresh_base`), forked at `now`, holding nothing yet:
-/// the judging node of the judgment vectors (tests/it/judgment.rs), granted in the setup.
-pub(crate) fn judge_at(now: Time) -> Peer {
-    under_test(fresh_base().fork(FRESH).unwrap(), now)
 }
 
 /// The account `fresh_holding` forks, made once per process.
@@ -539,7 +528,7 @@ fn share_top(lp: &mut LocalPeer, by: usize, t: Tid, reader: Tid, write: Option<u
     // §3 Freezing), which a write names, so it holds their freezing grant as a reader fetches it
     for (h, role) in [(reader, Role::Read)].into_iter().chain((0..3).filter(|j| *j != by).map(|j| (ids[j], if write == Some(j) { Role::Write } else { Role::Read }))) {
         let made = lp.peers[by].engine.grant(&t, &h, &grant(role)).unwrap().commits;
-        access.grants.extend(made.iter().map(|id| (h, lp.peers[by].engine.package(id).unwrap().unwrap())));
+        access.grants.extend(made.iter().map(|id| lp.peers[by].engine.package(id).unwrap().unwrap()));
         grants.extend(made);
     }
     seen.extend(grants.iter().copied());
@@ -550,7 +539,7 @@ fn share_top(lp: &mut LocalPeer, by: usize, t: Tid, reader: Tid, write: Option<u
 /// (`share_top`): the grants to them.
 #[derive(Default)]
 struct Access {
-    grants: Vec<(Tid, Package)>,
+    grants: Vec<Package>,
 }
 
 /// Plays `steps` on three peers: 0 is G's mint admin and gives 1 write and 2 admin on it. No
@@ -973,15 +962,6 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                 noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
                 Some(by)
             }
-            Step::Three { by, a, b, c, v } => {
-                let mut m = Mutation::new();
-                for x in [th(a), th(b), th(c)] {
-                    m.set(x, &REG, &s(&format!("v{v}"))).unwrap();
-                }
-                // `None` (as for `Two`, `HostileWrite`): the values were there already, no commit
-                noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap();
-                Some(by)
-            }
             Step::TwoGrants { by, a, b, holder, role } => {
                 let mut m = Mutation::new();
                 for x in [th(a), th(b)] {
@@ -1030,7 +1010,7 @@ pub(crate) fn play(steps: &[Step]) -> Played {
         reader.engine.follow_locator(l).unwrap();
     }
     let Access { grants: access } = access;
-    for (_, pk) in &access {
+    for pk in &access {
         reader.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
     // the nodes under test are sent what the units they come to sync carry, as each author
@@ -1059,7 +1039,7 @@ pub(crate) fn play(steps: &[Step]) -> Played {
         }
     }).collect();
     let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
-    Played { access, told, packs, expires, authors, base, things, now, reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), after_setup: Default::default() }
+    Played { told, packs, expires, authors, base, things, now, reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), after_setup: Default::default() }
 }
 
 /// Per body (commit, thing, aspect): when it was replaced, for keep-for-D (spec/history.md §1).

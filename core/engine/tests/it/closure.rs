@@ -46,28 +46,6 @@ fn make_actor(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
     t
 }
 
-// spec/sync-set.md §1, §2: a new account's node holds its node thing and the account. A thing
-// minted with the
-// account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
-// notes it as left with the sync unit it was in.
-#[test]
-fn the_node_closure_follows_strongs() {
-    let (mut lp, ps) = crate::flows::accounts(1);
-    let e = &mut lp.peers[0].engine;
-    let (n, d) = (e.tid(), ps[0]);
-    for t in [n, d] {
-        assert!(e.closure_holds(&t), "{t:?}");
-    }
-    let x = make(e, d, d);
-    assert!(e.closure_holds(&x));
-    assert!(e.sync_unit(&d).unwrap().contains(&x));
-    strong(e, d, x, false);
-    assert!(!e.closure_holds(&x));
-    assert!(e.left_closure().contains(&x));
-    strong(e, d, x, true);
-    assert!(e.closure_holds(&x) && !e.left_closure().contains(&x), "back before release: kept");
-}
-
 /// The removal work (`closure:` counts) of `edit` after `setup`, both given `n`.
 fn work(n: usize, setup: impl Fn(&mut Engine, Tid, usize) -> (Tid, Tid)) -> u64 {
     let (mut lp, d) = alone();
@@ -267,35 +245,6 @@ fn adding_costs_what_it_adds_and_a_cycle_goes_whole() {
     strong(e, d, c1, false);
     assert!(!e.closure_holds(&c1) && !e.closure_holds(&c2));
     assert_eq!(e.left_closure(), [c1, c2].into());
-}
-
-// spec/sync-set.md §3 Release: a thing that left the node closure and is
-// released is dropped with its writes, durable and ephemeral, and reads as not held; one back in
-// the node closure before its release is kept as it was, and its release drops nothing.
-#[test]
-fn a_released_thing_goes_with_its_writes() {
-    let (mut lp, d) = alone();
-    let e = &mut lp.peers[0].engine;
-    let reg = crate::common::REG;
-    let log = crate::common::LOG;
-    let (x, y) = (make_own(e, d), make_own(e, d));
-    for t in [x, y] {
-        let mut m = Mutation::new();
-        m.set(t, &reg, &Value::Str("v".into())).unwrap();
-        e.commit(m).unwrap();
-        let mut m = Mutation::new();
-        m.set(t, &log, &Value::List(vec![Value::Str("e".into())])).unwrap();
-        e.write(m).unwrap();
-        strong(e, d, t, false);
-    }
-    strong(e, d, y, true);
-    let left: BTreeSet<Tid> = e.left_closure();
-    assert_eq!(left, [x].into(), "back before its release: not leaving");
-    e.released(&[x, y].into()).unwrap();
-    assert!(!e.closure_holds(&x) && e.left_closure().is_empty());
-    assert_eq!((e.get(&x, &crate::common::ak("t:reg.0")).unwrap(), e.get(&x, &crate::common::ak("t:log+.0")).unwrap()), (None, None), "released with its writes");
-    assert_eq!(e.get(&y, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("v".into())), "kept as it was");
-    assert!(e.get(&y, &crate::common::ak("t:log+.0")).unwrap().is_some(), "its ephemeral state too");
 }
 
 // spec/sync-set.md §3 (lowering from read to sync is no release): lowering a reader to sync is no release: account 1, holding X
@@ -793,32 +742,6 @@ fn a_strong_in_held_history_needs_its_target() {
     assert!(e0.core.created(&q).is_some(), "the strong in T's history keeps Q's chain");
 }
 
-// spec/sync-set.md §3 Release, spec/history.md §12 (every other commit keeps its header: a held leftover is a part): one
-// commit writes X's register and puts an element on held T's list, expiring; past its expiry
-// both parts are leftovers (T's list without the element). X leaves the node
-// closure and is released: the commit loses X's part only, so T reads as its held bodies give
-// (the debug rebuild check of the release's transaction). Fails when a commit whose blob keeps
-// no part is forgotten whole (a leftover is held outside the blob's parts).
-#[test]
-fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held() {
-    let (mut lp, _) = people(1);
-    let d = lp.peers[0].engine.tid();
-    let (x, t) = (make_own(&mut lp.peers[0].engine, d), make_own(&mut lp.peers[0].engine, d));
-    let now = lp.peers[0].engine.wall().0;
-    let mut m = Mutation::new();
-    m.set(x, &crate::common::REG, &Value::Str("v".into())).unwrap();
-    m.set(t, &crate::common::LIST, &Value::List(vec![Value::Str("e".into())])).unwrap();
-    m.expires_all(osis_base::Time(now + 1_000));
-    lp.peers[0].engine.commit(m).unwrap();
-    lp.advance(2_000);
-    lp.peers[0].tick().unwrap();
-    let e = &mut lp.peers[0].engine;
-    strong(e, d, x, false);
-    e.released(&[x].into()).unwrap();
-    assert!(!e.closure_holds(&x));
-    e.check_index();
-}
-
 // spec/history.md §12 What a held thing needs (held for itself: a retained copy), spec/sync-set.md
 // §3 Release: a retained copy stays once released. Peer 0 makes X, and Y with admin X (X's strong to
 // it), and grants peer 1 read on X, which peer 1 holds. Peer 0 removes peer 1 saying retain: peer
@@ -1052,28 +975,6 @@ fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
     (lp, x, y)
 }
 
-// spec/history.md §12 What a held thing needs (never its content, whether or not it was ever in the
-// node closure): Y, outside peer 1's node closure and needed as X's mint admin, shows and holds the
-// same whether peer 1 held it for a while first or never: its record and role commits, no content.
-#[test]
-fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
-    let reg = crate::common::ak("t:reg.0");
-    let (mut never, _, y) = minted_with_y(0, false);
-    let (mut once, _, _) = minted_with_y(0, true);
-    assert_eq!(once.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "held, Y reads");
-    let d1 = once.peers[1].engine.tid();
-    strong(&mut once.peers[1].engine, d1, y, false);
-    upkeep(&mut once.peers[1].engine);
-    let ids: BTreeSet<osis_base::CommitId> = never.peers[0].engine.commit_ids().into_iter().collect();
-    let [a, b] = [&mut never, &mut once].map(|lp| {
-        let e = &mut lp.peers[1].engine;
-        assert!(!e.closure_holds(&y) && e.core.created(&y).is_some(), "Y's record kept: {}", e.why_kept(&y));
-        assert_eq!(e.get(&y, &reg).unwrap(), None, "no content of Y");
-        (crate::common::observe(e, &ids), parts_held(e, &ids))
-    });
-    assert_eq!(a, b, "never in the node closure, then once in it");
-}
-
 // spec/sync-judgement.md §4 Dropped bodies: a thing whose record stays held outside the node
 // closure, entering it again, is pulled anew and its content comes back. Peer 0 makes X, and Y and
 // Z in X's unit, their epochs derived (X's strongs hold both; Y is Z's mint admin, Y's X's), and grants
@@ -1272,38 +1173,6 @@ fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew() {
     assert!(pull_again(&mut lp, &was), "W's entry pulls anew");
     upkeep(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&w, &reg).unwrap(), Some(Value::Str("w2".into())), "D's write on W back");
-}
-
-// spec/commits.md §4 Outside the node closure, Pending storage: one commit of peer 0 writes Y,
-// outside peer 1's node closure, and X, in it; peer 1 gets its part on Y alone: that part waits for
-// Y to enter, so the commit pends whole (its every held part waits) and Y reads nothing. Peer 1
-// holds Y's minting commit, so it judges Y in no sync unit it syncs: at the pass end the part is
-// not carried and counts as never received. The whole copy then applies its part on X; the part
-// on Y waits again and goes again.
-#[test]
-fn a_part_outside_the_node_closure_waits_beside_one_in_it() {
-    let reg = crate::common::ak("t:reg.0");
-    let (mut lp, x, y) = minted_with_y(0, false);
-    let mut m = Mutation::new();
-    m.set(y, &crate::common::REG, &Value::Str("y2".into())).unwrap();
-    m.set(x, &crate::common::REG, &Value::Str("x2".into())).unwrap();
-    let c = lp.peers[0].engine.commit(m).unwrap().unwrap();
-    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-    let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-    let on_x = b.header.aspects.iter().position(|a| a.tid == x).unwrap();
-    b.parts.retain(|p| p.ai != on_x);
-    let r = &mut lp.peers[1];
-    r.receive(&b.encode(), pk.blobs.clone()).unwrap();
-    assert_eq!(r.engine.get(&y, &reg).unwrap(), None, "the part on Y waits");
-    assert!(r.engine.pending().iter().any(|p| p.0 == c), "the commit pends: its every held part waits");
-    upkeep(&mut r.engine);
-    assert!(!r.engine.pends(&c) && r.engine.header(&c).is_none(), "not carried: never received");
-    r.receive(&pk.bytes, pk.blobs.clone()).unwrap();
-    assert!(r.engine.pends(&c), "the part on Y waits");
-    upkeep(&mut r.engine);
-    assert_eq!(r.engine.get(&x, &reg).unwrap(), Some(Value::Str("x2".into())), "X reads the commit");
-    assert_eq!(r.engine.get(&y, &reg).unwrap(), None, "Y still none");
-    assert!(!r.engine.pends(&c), "the part on Y not carried");
 }
 
 // spec/sync-set.md §2 Cost, spec/commits.md §4 Outside the node closure, Pending storage, spec/history.md §12 What
@@ -1544,56 +1413,6 @@ fn a_needed_account_keeps_its_role_class_parts_alone() {
     let e1 = &mut lp.peers[1].engine;
     assert_eq!(e1.get(&d, &keys).unwrap(), theirs, "keys.0 kept");
     assert_eq!(e1.get(&d, &holds).unwrap(), None, "no content of D");
-}
-
-// spec/commits.md §4 Outside the node closure (the node closure judged as the transaction leaves
-// it): peer 0's C mints W with X's strong to it and a write on W; peer 1, holding X, takes C in one
-// transaction: the part on W waits at examination, W enters at the settle, and the part joins in
-// that transaction, so C applies whole before any pass end, nothing of it pending, examined once
-// more.
-#[test]
-fn a_commit_minting_with_the_strong_applies_whole_in_its_transaction() {
-    let (mut lp, x) = x_read_at_1();
-    let (w, c) = crate::common::mint_from(&mut lp.peers[0].engine, x, x, &[(&crate::common::REG, "w")]);
-    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-    let before = lp.peers[1].engine.examined();
-    lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
-    let e1 = &mut lp.peers[1].engine;
-    assert!(e1.closure_holds(&w), "W entered");
-    assert!(!e1.pends(&c), "nothing of C waits");
-    assert_eq!(e1.get(&w, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("w".into())), "C's part on W joined in its transaction");
-    assert_eq!(e1.examined() - before, 1, "the waiting part examined once more");
-}
-
-// spec/commits.md §4 Pending storage, Outside the node closure, spec/sync-judgement.md §4: every
-// order of D, W's record blob and C (whole, or its part on W before its part on X), a pass end
-// between steps and a restart after the first, ends as C then D: W shows C and D, the same parts held
-// (`record_with_strong`). Orders with no step between: `a_record_arriving_with_the_strong_*`.
-#[test]
-fn every_order_of_a_commit_its_record_and_its_minting_ends_alike() {
-    let cs: [&[&str]; 2] = [&["C"], &["C on W", "C on X"]];
-    let mut orders: Vec<Vec<&str>> = vec![vec!["C", "D"]];
-    for c in cs {
-        let items: [&[&str]; 3] = [&["D"], &["W's record"], c];
-        for p in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
-            let mut o: Vec<&str> = Vec::new();
-            for s in p.iter().flat_map(|i| items[*i].iter()) {
-                match o.len() {
-                    0 => {}
-                    1 => o.extend(["restart", "pass end"]),
-                    _ => o.push("pass end"),
-                }
-                o.push(s);
-            }
-            orders.push(o);
-        }
-    }
-    let refs: Vec<&[&str]> = orders.iter().map(|o| o.as_slice()).collect();
-    let ends = record_with_strong(&refs);
-    let first = &ends[0];
-    for e in &ends[1..] {
-        assert_eq!((&e.2, &e.3), (&first.2, &first.3), "{} ends as {}", e.0, first.0);
-    }
 }
 
 // spec/commits.md §4 Outside the node closure (no carrier once the node holds the thing's minting,

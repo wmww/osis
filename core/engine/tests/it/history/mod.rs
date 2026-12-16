@@ -12,8 +12,13 @@
 //! write: `A.purges("one")` purges the write of "one".
 #![allow(dead_code)] // the acts are the model's, whether or not a test plays each yet
 
+mod ephemeral;
+mod hostile;
+mod needed;
+mod nested;
 mod node;
 mod pairs;
+mod parts;
 mod removals;
 mod rules;
 
@@ -29,7 +34,7 @@ use osis_schema::core_types::{self as ct, RetentionEntry, RetentionSetting};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use Who::*;
-pub use node::check;
+pub use node::{Node, check};
 
 pub const MINUTE: u64 = 60_000;
 pub const HOUR: u64 = 60 * MINUTE;
@@ -41,11 +46,21 @@ pub const THING: &str = "the thing";
 const REGISTER: &str = "t:reg.0";
 const TAG_SET: &str = "t:tags.0";
 const ITEMS: &str = "t:map.0";
+const LINES: &str = "t:list.0";
+/// Its value is of several blobs once filled.
+const BOOK: &str = "t:big.0";
 const WORDS: &str = "t:text.0";
 const SIGNAL: &str = "t:sig~0";
 
+/// Ephemeral: each value replaces the one before, held in memory by the nodes that are up.
+const STATUS: &str = "t:status+.0";
+const STREAM: &str = "t:log+.0";
+
+/// An aspect only an admin may write.
+const NOTICE: &str = "t:notice^.0";
+
 /// The aspects written by their schema, as an app does.
-const TYPED: [&Aspect<Value>; 4] = [&REG, &TAGS, &MAP, &TEXT];
+const TYPED: [&Aspect<Value>; 7] = [&REG, &TAGS, &MAP, &TEXT, &BIG, &LOG, &LIST];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Who {
@@ -63,13 +78,22 @@ pub struct Step {
     expires: Option<u64>,
     on_replace: bool,
     purge_by: Option<PurgeBy>,
+    /// Signed whatever its writer may do.
+    anyway: bool,
+    /// In the same millisecond as the step before.
+    at_once: bool,
+    /// Its dots are the commit's own, not its writer's.
+    unlinked: bool,
 }
 
 #[derive(Clone, Debug)]
 enum What {
     /// One commit of these writes, each with the thing it is on (`None`: the step's) and the value that names it.
     Write(Vec<Part>),
-    Mint,
+    /// The thing named holds a new one, so named, by a strong.
+    Mint(String),
+    /// Writes a strong to the thing so named, or removes it.
+    Strong(String, bool),
     Grant(Who, Role),
     Remove(Who),
     Lower(Who, Role),
@@ -79,10 +103,22 @@ enum What {
     Destroy,
     Undo(String),
     Snapshot,
+    /// Signs a snapshot of one copy that is no one's write: of this writer, or of the write so
+    /// named, doing what `part` does.
+    FalseCopy { of: Of, part: Part },
+    /// Signs a second commit on the counters of the write so named, doing what `part` does.
+    Repeat(String, Part),
     Wait(u64),
     Ahead(u64),
     Apart,
     Meet,
+}
+
+/// Whose write a false copy claims to be.
+#[derive(Clone, Debug)]
+enum Of {
+    Writer(Who),
+    Write(String),
 }
 
 #[derive(Clone, Debug)]
@@ -91,6 +127,17 @@ struct Part {
     aspect: &'static str,
     name: Option<String>,
     op: PathOp,
+    bytes: Bytes,
+}
+
+/// How a part's bytes read here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bytes {
+    Good,
+    /// Of a later build: it waits until a build that reads it opens the node.
+    Unread,
+    /// Of no build: bad input.
+    Bad,
 }
 
 /// Time passes.
@@ -108,22 +155,59 @@ pub fn meet() -> Step {
     A.step(What::Meet)
 }
 
+/// The write `part` makes of nothing, under dots of `src` from counter `lo` stamped `ts`, and the counter
+/// after its last.
+fn copy_of(part: &Part, src: osis_crdt::Source, ts: osis_base::Ts, lo: u64) -> (osis_crdt::Fragment, u64) {
+    let empty = osis_crdt::Fragment::default();
+    let mut b = osis_crdt::DeltaBuilder::new(&empty, osis_crdt::Writer::new(ts, src, lo));
+    b.apply(&part.op, &osis_crdt::AnyView).unwrap();
+    let (f, range) = b.finish().unwrap();
+    (f, range.hi)
+}
+
+const PAGES: usize = 48;
+
+/// Page `i` of a book filled with `v`: long, and like no other, so that the book is cut in pieces.
+fn page(v: &str, i: usize) -> String {
+    let mut x = i as u64 + 1;
+    let fill = (0..4096).map(|_| {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        char::from(b'a' + (x >> 59) as u8 % 26)
+    });
+    format!("{v} ").chars().chain(fill).collect()
+}
+
 fn key(k: &str) -> PathSeg {
     PathSeg::Key(s(k))
 }
 
 impl Who {
     fn step(self, what: What) -> Step {
-        Step { by: self, what, on: THING.into(), expires: None, on_replace: false, purge_by: None }
+        Step { by: self, what, on: THING.into(), expires: None, on_replace: false, purge_by: None, anyway: false, at_once: false, unlinked: false }
     }
 
     fn write(self, aspect: &'static str, name: Option<&str>, path: Vec<PathSeg>, op: Op) -> Step {
-        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op } }]))
+        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, bytes: Bytes::Good }]))
     }
 
     /// Sets the register: each value replaces the one before.
     pub fn sets(self, v: &str) -> Step {
         self.write(REGISTER, Some(v), vec![], Op::Set(s(v)))
+    }
+
+    /// Sets the ephemeral register.
+    pub fn shows(self, v: &str) -> Step {
+        self.write(STATUS, Some(v), vec![], Op::Set(s(v)))
+    }
+
+    /// Adds `v` to the ephemeral list.
+    pub fn logs(self, v: &str) -> Step {
+        self.write(STREAM, Some(v), vec![], Op::Insert { at: 0, items: vec![s(v)] })
+    }
+
+    /// Sets the aspect only an admin may write.
+    pub fn posts(self, v: &str) -> Step {
+        self.write(NOTICE, Some(v), vec![], Op::Set(s(v)))
     }
 
     /// Adds `v` to the set.
@@ -151,6 +235,32 @@ impl Who {
         self.write(ITEMS, None, vec![], Op::Remove(s(k)))
     }
 
+    /// Puts `v` in the list at `at`.
+    pub fn inserts(self, at: usize, v: &str) -> Step {
+        self.write(LINES, Some(v), vec![], Op::Insert { at, items: vec![s(v)] })
+    }
+
+    /// Writes `v` in place of what element `at` of the list says, whoever put it there.
+    pub fn rewrites(self, at: usize, v: &str) -> Step {
+        self.write(LINES, Some(v), vec![PathSeg::Index(at)], Op::Set(s(v)))
+    }
+
+    /// Takes element `at` out of the list.
+    pub fn strikes(self, at: usize) -> Step {
+        self.write(LINES, None, vec![], Op::Delete { at, len: 1 })
+    }
+
+    /// Sets the book, replacing it whole: entries enough for several blobs, `v` in each.
+    pub fn fills(self, v: &str) -> Step {
+        let entries = (0..PAGES).map(|i| (s(&format!("page {i}")), s(&page(v, i))));
+        self.write(BOOK, Some(v), vec![], Op::Set(Value::Map(entries.collect())))
+    }
+
+    /// Writes page `i` of the book.
+    pub fn writes_page(self, i: usize, v: &str) -> Step {
+        self.write(BOOK, Some(v), vec![key(&format!("page {i}"))], Op::Set(s(&format!("{v} "))))
+    }
+
     /// Types `v` into the text at `at`.
     pub fn types(self, at: usize, v: &str) -> Step {
         self.write(WORDS, Some(v), vec![], Op::Insert { at, items: vec![s(v)] })
@@ -171,11 +281,19 @@ impl Who {
         self.write(SIGNAL, Some(v), vec![], Op::Set(s(v)))
     }
 
-    /// Makes a thing under `THING` (`on`: under another), named `t`, held by it.
+    /// Makes a thing named `t` with `THING` as its admin, held by it (`on`: by another) by a strong.
     pub fn mints(self, t: &str) -> Step {
-        let mut x = self.step(What::Mint);
-        x.on = t.into();
-        x
+        self.step(What::Mint(t.into()))
+    }
+
+    /// Holds `t` by a strong from `THING` (`on`: from another).
+    pub fn holds(self, t: &str) -> Step {
+        self.step(What::Strong(t.into(), true))
+    }
+
+    /// Takes that strong away.
+    pub fn lets_go_of(self, t: &str) -> Step {
+        self.step(What::Strong(t.into(), false))
     }
 
     pub fn grants(self, to: Who, role: Role) -> Step {
@@ -208,7 +326,7 @@ impl Who {
         self.step(What::Keep(RetentionEntry::PURGE_ON_REPLACE))
     }
 
-    /// Purges the write of `v`.
+    /// Purges the write of `v`, the request on `THING` (`on`: on another).
     pub fn purges(self, v: &str) -> Step {
         self.step(What::Purge(v.into()))
     }
@@ -234,9 +352,65 @@ impl Who {
     pub fn snapshots(self) -> Step {
         self.step(What::Snapshot)
     }
+
+    /// Signs a snapshot whose copy of the write of `v` does what `what` does instead.
+    pub fn misquotes(self, v: &str, what: Step) -> Step {
+        self.step(What::FalseCopy { of: Of::Write(v.into()), part: what.only() })
+    }
+
+    /// Signs a snapshot carrying `what` as a write of its writer, who never made it.
+    pub fn invents(self, what: Step) -> Step {
+        self.step(What::FalseCopy { of: Of::Writer(what.by), part: what.only() })
+    }
+
+    /// Signs `what` on the counters its own write of `v` took.
+    pub fn repeats(self, v: &str, what: Step) -> Step {
+        self.step(What::Repeat(v.into(), what.only()))
+    }
 }
 
 impl Step {
+    /// The one write of this step.
+    fn only(self) -> Part {
+        let What::Write(mut parts) = self.what else { panic!("only a write is forged") };
+        assert_eq!(parts.len(), 1, "a forged commit holds one write");
+        parts.remove(0)
+    }
+
+    /// Its first write is in a form only a later build reads.
+    pub fn unread(self) -> Step {
+        self.in_bytes(Bytes::Unread)
+    }
+
+    /// Its first write is bytes that no build reads.
+    pub fn garbled(self) -> Step {
+        self.in_bytes(Bytes::Bad)
+    }
+
+    fn in_bytes(mut self, b: Bytes) -> Step {
+        let What::Write(parts) = &mut self.what else { panic!("only a write has bytes") };
+        parts[0].bytes = b;
+        self
+    }
+
+    /// Signed and sent by a hostile node, whatever its writer may do.
+    pub fn anyway(mut self) -> Step {
+        self.anyway = true;
+        self
+    }
+
+    /// In the same millisecond as the step before.
+    pub fn at_once(mut self) -> Step {
+        self.at_once = true;
+        self
+    }
+
+    /// Not told to be the same writer's as its other writes (spec/commits.md §3 Commit form).
+    pub fn unlinked(mut self) -> Step {
+        self.unlinked = true;
+        self
+    }
+
     /// On thing `t`, not `THING`.
     pub fn on(mut self, t: &str) -> Step {
         self.on = t.into();
@@ -289,6 +463,13 @@ struct Named {
     purges: Vec<CommitId>,
 }
 
+impl Named {
+    /// The value's bytes as a store holds them.
+    fn bytes(&self, v: &str) -> Vec<u8> {
+        if self.on.1.as_str() == BOOK { format!("{v} ").into_bytes() } else { osis_base::encode(&s(v)) }
+    }
+}
+
 /// A history played: its commits in the order made, and what the harness knows of them.
 pub struct Played {
     made: Vec<Made>,
@@ -298,12 +479,21 @@ pub struct Played {
     /// The commits undoing another: what one writes back is a write of its own.
     undos: BTreeSet<CommitId>,
     now: Time,
+    /// The commits with a part no build reads.
+    garbled: BTreeSet<CommitId>,
     /// A reader of the thing, holding what it held before the history.
     reader: std::cell::RefCell<Peer>,
     /// `A`'s own node at the end.
     writer: std::cell::RefCell<Option<Peer>>,
     /// The steps refused where the history allowed it (`play_allowing`).
     pub refused: Vec<String>,
+}
+
+impl Played {
+    /// Whether some value of it is of several blobs.
+    pub fn paged(&self) -> bool {
+        self.made.iter().any(|x| !x.pack.blobs.is_empty())
+    }
 }
 
 struct Stage {
@@ -363,11 +553,13 @@ pub fn play_allowing(steps: &[Step]) -> Played {
     let mut run = Run {
         seen,
         given: vec![BTreeSet::new(); lp.peers.len()],
+        fell: lp.peers.iter().map(|p| p.engine.fell_feed()).collect(),
         apart: BTreeSet::new(),
+        forged: BTreeMap::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), now: T0, reader: reader.into(), writer: None.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
     };
-    for x in steps {
+    for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
         if let What::Purge(v) | What::Undo(v) = &x.what
             && !run.p.values.contains_key(v)
@@ -381,7 +573,9 @@ pub fn play_allowing(steps: &[Step]) -> Played {
             Err(e) => run.p.refused.push(format!("{x:?}: {e}")),
         }
         run.spread();
-        run.lp.advance(1_000);
+        if steps.get(i + 1).is_none_or(|x| !x.at_once) {
+            run.lp.advance(1_000);
+        }
     }
     assert!(run.apart.is_empty(), "the history ends with {:?} apart", run.apart);
     run.p.now = run.lp.peers[0].engine.wall();
@@ -396,25 +590,66 @@ struct Run {
     seen: BTreeSet<CommitId>,
     /// The commits of `Played::made` each writer was given, by index.
     given: Vec<BTreeSet<usize>>,
+    /// What each writer follows of what fell (`node::missing`).
+    fell: Vec<node::Fell>,
     apart: BTreeSet<Who>,
+    /// The commits signed past the writer's rules, as sent: their writer's own copy may lack what it judges
+    /// invalid.
+    forged: BTreeMap<CommitId, Vec<u8>>,
 }
 
 impl Run {
     /// Does one step; whether it did anything.
     fn act(&mut self, x: &Step) -> Result<bool, Error> {
         let i = x.by as usize;
-        if let What::Mint = x.what {
-            let e = &mut self.lp.peers[i].engine;
-            let mut m = Mutation::new();
-            let t = e.new_thing(&mut m, self.p.things[THING]);
-            self.p.things.insert(x.on.clone(), t);
-            return Ok(e.commit(m)?.is_some());
-        }
         let t = *self.p.things.get(&x.on).unwrap_or_else(|| panic!("no thing {:?}", x.on));
         let e = &mut self.lp.peers[i].engine;
         let now = e.wall();
         Ok(match &x.what {
-            What::Mint => unreachable!("above"),
+            What::Mint(name) => {
+                let rec = e.thing_record(self.p.things[THING], None);
+                let mut m = Mutation::new();
+                let made = m.create(rec);
+                m.op(t, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(made)) })?;
+                self.p.things.insert(name.clone(), made);
+                e.commit(m)?.is_some()
+            }
+            What::Strong(to, on) => {
+                let to = Value::Strong(self.p.things[to]);
+                let mut m = Mutation::new();
+                m.op(t, &ct::HOLDS, PathOp { path: vec![], op: if *on { Op::Add(to) } else { Op::Remove(to) } })?;
+                if let Some(ms) = x.expires {
+                    m.expires(t, &ct::HOLDS, Time(now.0 + ms))?;
+                }
+                e.commit(m)?.is_some()
+            }
+            What::Write(parts) if parts.iter().any(|p| p.bytes != Bytes::Good) => {
+                // no build here writes it: built by hand, in a session of its own, apart from the engine's
+                let ts = self.stamp(i);
+                let form = osis_commit::Form::Session([self.p.made.len() as u8; 16]);
+                let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, self.p.people[&x.by], osis_commit::Path::default(), form);
+                cb.expires = x.expires.map(|ms| now.0 + ms);
+                for p in parts {
+                    let mut w = self.hand_write(&cb, t, p, form.own_source(cb.author, CommitId([0; 32])), 1);
+                    w.purge_by = x.purge_by.unwrap_or(PurgeBy::Writer);
+                    let mark = s(p.name.as_deref().unwrap_or_default());
+                    match p.bytes {
+                        Bytes::Good => {}
+                        // the encoding of a later build (99)
+                        Bytes::Unread => w.delta = osis_base::encode(&Value::List(vec![Value::Bytes(vec![0; 16]), Value::List(vec![]), Value::List(vec![]), Value::List(vec![Value::Int(99), mark])])),
+                        Bytes::Bad => w.delta = osis_base::encode(&Value::List(vec![mark])),
+                    }
+                    cb.aspects.push(w);
+                }
+                let bytes = seal(&mut self.lp, i, cb, &[t]).encode();
+                let commit = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
+                for p in parts {
+                    let named = Named { commit, on: (t, ak(p.aspect)), expires: x.expires.map(|ms| Time(now.0 + ms)), on_replace: false, purges: Vec::new() };
+                    self.p.values.extend(p.name.clone().map(|n| (n, named)));
+                }
+                self.p.garbled.extend(parts.iter().any(|p| p.bytes == Bytes::Bad).then_some(commit));
+                self.send(i, bytes)?
+            }
             What::Write(parts) => {
                 let mut m = Mutation::new();
                 let expires = x.expires.map(|ms| Time(now.0 + ms));
@@ -436,7 +671,16 @@ impl Run {
                     }
                     names.extend(p.name.clone().map(|n| (n, (t, a))));
                 }
-                let Some(commit) = e.commit(m)? else { return Ok(false) };
+                if x.unlinked {
+                    m.commit_form();
+                }
+                let made = if x.anyway {
+                    e.commit_hostile(m)?
+                } else {
+                    e.write(m)?.map(|w| w.id)
+                };
+                let Some(commit) = made else { return Ok(false) };
+                self.forged.extend(e.take_forged(&commit).map(|b| (commit, b)));
                 for (n, on) in names {
                     let was = self.p.values.insert(n.clone(), Named { commit, on, expires, on_replace: x.on_replace, purges: Vec::new() });
                     assert!(was.is_none(), "{n:?} names two writes");
@@ -481,6 +725,28 @@ impl Run {
                 }
                 any
             }
+            What::FalseCopy { of, part } => {
+                let a = ak(part.aspect);
+                let (src, ts, lo) = match of {
+                    Of::Write(v) => self.write_of(v, &a),
+                    Of::Writer(w) => (session_of(&self.lp, *w as usize).own_source(self.p.people[w], CommitId([0; 32])), self.stamp(i), 1 << 40),
+                };
+                let (copy, hi) = copy_of(part, src.clone(), ts, lo);
+                let mut reaches = osis_crdt::Frontiers::default();
+                reaches.insert(&src, hi - 1);
+                let now = self.stamp(i);
+                let bytes = forge_snapshot_with(&mut self.lp, i, t, &a, now, copy, reaches);
+                self.send(i, bytes)?
+            }
+            What::Repeat(v, part) => {
+                let (src, _, lo) = self.write_of(v, &ak(part.aspect));
+                let h = self.lp.peers[i].engine.header(&self.p.values[v].commit).unwrap();
+                let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, self.stamp(i), self.p.people[&x.by], osis_commit::Path::default(), h.form);
+                let w = self.hand_write(&cb, t, part, src, lo);
+                cb.aspects.push(w);
+                let bytes = seal(&mut self.lp, i, cb, &[t]).encode();
+                self.send(i, bytes)?
+            }
             What::Wait(ms) => {
                 self.lp.advance(*ms);
                 for p in &mut self.lp.peers {
@@ -499,6 +765,36 @@ impl Run {
                 any
             }
         })
+    }
+
+    /// `part` on `t` as a delta of hand-built commit `cb`, under dots of `src` from counter `lo`.
+    fn hand_write(&self, cb: &osis_commit::CommitBuilder, t: Tid, part: &Part, src: osis_crdt::Source, lo: u64) -> osis_commit::AspectWrite {
+        let (fragment, hi) = copy_of(part, src, cb.ts, lo);
+        let delta = osis_crdt::encode_delta(&osis_crdt::Delta { nonce: [7; 16], fragment }, &osis_commit::writer_ctx(cb.form, cb.kind, cb.ts, cb.author, lo, hi), None).unwrap();
+        let mut w = osis_commit::AspectWrite::new(t, ak(part.aspect), lo, hi, delta);
+        w.purge_by = PurgeBy::Writer;
+        w
+    }
+
+    /// Whose dots the write of `v` on `a` took, when, and from which counter.
+    fn write_of(&self, v: &str, a: &Ak) -> (osis_crdt::Source, osis_base::Ts, u64) {
+        let n = &self.p.values[v];
+        let h = self.lp.peers.iter().find_map(|p| p.engine.header(&n.commit)).unwrap();
+        let x = h.aspects.iter().find(|x| x.ak == *a).expect("a false copy is on the aspect of the write");
+        (h.form.own_source(h.author, n.commit), h.ts, x.lo)
+    }
+
+    /// The stamp of a commit writer `i` hand-builds now.
+    fn stamp(&self, i: usize) -> osis_base::Ts {
+        osis_base::Ts::make(self.lp.peers[i].engine.wall(), 0).unwrap()
+    }
+
+    /// Writer `i` takes the commit it hand-built as if it had made it.
+    fn send(&mut self, i: usize, bytes: Vec<u8>) -> Result<bool, Error> {
+        let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
+        self.lp.peers[i].receive(&bytes, Vec::new())?;
+        self.forged.insert(id, bytes);
+        Ok(true)
     }
 
     /// Writer `i` commits purge `m` on `t`; the values held there that `named` picks are noted as purged by it.
@@ -520,7 +816,7 @@ impl Run {
         loop {
             for (i, who) in [A, B, C].into_iter().enumerate() {
                 let p = &mut self.lp.peers[i];
-                let mut new: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| self.seen.insert(*c)).map(|c| (p.engine.header(&c).unwrap().ts, c)).collect();
+                let mut new: Vec<_> = node::held(p).into_iter().filter(|c| self.seen.insert(*c)).map(|c| (p.engine.header(&c).unwrap().ts, c)).collect();
                 new.sort();
                 for (_, c) in new {
                     let h = p.engine.header(&c).unwrap();
@@ -529,21 +825,25 @@ impl Run {
                         continue;
                     }
                     self.given[i].insert(self.p.made.len());
-                    self.p.made.push(Made { pack: p.engine.package(&c).unwrap().unwrap(), by: who, at: p.engine.wall() });
+                    let mut pack = node::package(p, &c).unwrap();
+                    if let Some(sent) = self.forged.get(&c) {
+                        pack.bytes.clone_from(sent);
+                    }
+                    self.p.made.push(Made { pack, by: who, at: p.engine.wall() });
                 }
             }
             let mut moved = false;
             for (i, _) in [A, B, C].into_iter().enumerate().filter(|(_, w)| !self.apart.contains(w)) {
                 for (n, x) in self.p.made.iter().enumerate().filter(|(_, x)| !self.apart.contains(&x.by)) {
                     if self.given[i].insert(n) {
-                        self.lp.peers[i].receive(&x.pack.bytes, x.pack.blobs.clone()).unwrap();
+                        node::take(&mut self.lp.peers[i], &x.pack).unwrap();
                         moved = true;
                     }
                 }
                 let have: Vec<Package> = self.p.made.iter().filter(|x| !self.apart.contains(&x.by)).map(|x| x.pack.clone()).collect();
-                let lacks = node::missing(&mut self.lp.peers[i], &have);
+                let lacks = node::missing(&mut self.lp.peers[i], &have, &mut self.fell[i]);
                 for x in have.iter().filter(|x| lacks.contains(&x.id)) {
-                    self.lp.peers[i].receive(&x.bytes, x.blobs.clone()).unwrap();
+                    node::take(&mut self.lp.peers[i], x).unwrap();
                 }
             }
             if !moved {

@@ -87,6 +87,15 @@ fn a_removal_by_a_removed_admin_undoes_nothing() {
     });
 }
 
+// spec/validity.md §1.7 List: what a lowered admin granted stays where the lowerer had it.
+#[test]
+fn a_grant_seen_before_its_author_is_lowered_stays() {
+    for end in [A.lowers(C, Write), A.removes(C)] {
+        let h = play(&[A.grants(C, Admin), C.grants(B, Admin), end]);
+        check(&h, |n| assert_eq!(n.role(B), Some(Admin)));
+    }
+}
+
 // spec/validity.md §1.4: a grant falls with its author too.
 #[test]
 fn a_grant_by_a_removed_admin_gives_nothing() {

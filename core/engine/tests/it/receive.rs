@@ -281,40 +281,6 @@ fn drift_parks() {
     assert!(lp.peers[1].engine.header(&id).unwrap().ts > theirs);
 }
 
-fn without_parts(bytes: &[u8], keep: impl Fn(&str) -> bool, h: &osis_commit::Header) -> Vec<u8> {
-    let mut b = CommitBlob::decode(bytes).unwrap();
-    b.parts.retain(|p| keep(h.aspects[p.ai].ak.as_str()));
-    b.encode()
-}
-
-// spec/commits.md §4: a node applies the parts it holds and never waits for one, on one thing or
-// across things; a delta of an applied commit arriving later is joined on arrival.
-#[test]
-fn applies_what_is_held_and_late_delta() {
-    // the parts on two things, then both on one
-    for same in [false, true] {
-        let mut lp = net(2, 0);
-        let t = new_shared(&mut lp, 0);
-        let u = if same { t } else { new_shared(&mut lp, 0) };
-        sync(&mut lp, 0, 1);
-        let mut m = Mutation::new();
-        m.set(t, &REG, &s("r")).unwrap();
-        m.set(u, &TAGS, &Value::Set([s("a")].into_iter().collect())).unwrap();
-        let id = lp.peers[0].commit(m).unwrap().unwrap();
-        let h = lp.peers[0].engine.header(&id).unwrap();
-        let pk = package_for(&mut lp, 0, 1, id);
-        let partial = without_parts(&pk.bytes, |a| a == "t:reg.0", &h);
-        assert_eq!(lp.peers[1].receive(&partial, Vec::new()).unwrap(), Ingested::Applied(id), "{same}");
-        assert_eq!(lp.peers[1].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("r")));
-        assert_eq!(lp.peers[1].engine.get(&u, &ak("t:tags.0")).unwrap(), None);
-        assert!(lp.peers[1].engine.pending().is_empty());
-        lp.peers[1].drain_events();
-        assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(_)));
-        assert!(lp.peers[1].engine.get(&u, &ak("t:tags.0")).unwrap().is_some());
-        assert!(lp.peers[1].drain_events().iter().any(|e| matches!(e, Event::Changed { cause: osis_engine::Cause::LateDelta, .. })), "{same}");
-    }
-}
-
 // promise: nothing-discarded
 // spec/versioning.md §2: an unknown encoding or format version parks the commit as bytes; it
 // is relayed and re-examined (after an upgrade), never rejected; others still apply.
@@ -395,67 +361,6 @@ fn a_pending_commit_keeps_its_evidence() {
     let e = &mut lp.peers[2].engine;
     assert!(e.pending().is_empty(), "{:?}", e.pending());
     assert_eq!(e.get(&t, &ak("t:reg.0")).unwrap(), Some(s("two")));
-}
-
-// spec/commits.md §2, §4: role before content: a grantee's write arriving before its
-// grant waits for the chain and applies after.
-#[test]
-fn grantee_waits_for_grant() {
-    let mut lp = net(3, 0);
-    let t = new_thing(&mut lp, 0);
-    // peer 2 reads t first
-    let r = lp.peers[2].engine.tid();
-    set_grant(&mut lp.peers[0].engine, t, r, Some(grant(Role::Read)), None);
-    for pk in packages_to(&mut lp, 0, 2) {
-        lp.deliver(2, &pk).unwrap();
-    }
-    let b = lp.peers[1].engine.tid();
-    set_grant(&mut lp.peers[0].engine, t, b, Some(grant(Role::Write)), None);
-    sync(&mut lp, 0, 1);
-    let mut m = Mutation::new();
-    m.set(t, &REG, &s("from b")).unwrap();
-    lp.peers[1].commit(m).unwrap();
-    // then b's own commits, then a's
-    for pk in packages_for(&mut lp, 1, 2) {
-        if lp.peers[1].engine.header(&pk.id).unwrap().author == b {
-            lp.deliver(2, &pk).unwrap();
-        }
-    }
-    assert_eq!(lp.peers[2].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("new")), "before the grant nothing is judged");
-    sync(&mut lp, 0, 2);
-    assert_eq!(lp.peers[2].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("from b")));
-}
-
-// spec/commits.md §4 (Unjudgeable; Pending storage): role commits on a thing that come before its
-// creation pend, kept with their bytes; the creation coming last applies them all in one
-// re-examination, and nothing fetches them again.
-#[test]
-fn role_commits_before_their_creation_pend_then_apply() {
-    let (mut lp, ps) = crate::flows::people(3);
-    let t = crate::flows::thing_of(&mut lp, 0, ps[0]);
-    lp.peers[0].engine.set_actor(&t, true).unwrap();
-    lp.peers[0].engine.grant(&t, &ps[1], &crate::flows::grant_of(Role::Read)).unwrap();
-    lp.peers[0].engine.grant(&t, &ps[1], &crate::flows::grant_of(Role::Write)).unwrap();
-    // 2 reads t
-    lp.hold_at(2, t);
-    lp.peers[0].engine.grant(&t, &ps[2], &crate::flows::grant_of(Role::Read)).unwrap();
-    let pks = packages_to(&mut lp, 0, 2);
-    let c = creation_of(&mut lp, &pks, t);
-    let roles: Vec<_> = pks[c + 1..].iter().filter(|p| is_role(&lp.peers[0].engine, &p.id)).cloned().collect();
-    assert!(roles.len() >= 3, "the rotation and the grants");
-    for p in &roles {
-        let r = lp.peers[2].receive(&p.bytes, p.blobs.clone()).unwrap();
-        assert!(matches!(r, Ingested::Pending(_, Reason::UnknownCreated(x)) if x == t), "{r:?}");
-    }
-    assert_eq!(lp.peers[2].engine.pending().len(), roles.len(), "each kept pending");
-    lp.peers[2].receive(&pks[c].bytes, pks[c].blobs.clone()).unwrap();
-    // told of the grant: 2 follows t
-    lp.tell_unless_held(2).unwrap();
-    let e = &mut lp.peers[2].engine;
-    assert!(e.pending().is_empty(), "{:?}", e.pending());
-    assert_eq!(e.roster(&t).get(&ps[1]).map(|x| x.role), Some(Role::Write));
-    assert_eq!(e.roster(&t).get(&ps[2]).map(|x| x.role), Some(Role::Read));
-    assert_eq!(lp.peers[2].redelivered, 0, "nothing fetched again");
 }
 
 // spec/commits.md §4 (Unjudgeable: a pending commit keeps its unjudgeable parts; Copies: it keeps

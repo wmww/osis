@@ -423,7 +423,7 @@ def drained_lists():
 TEST_REACH_SLACK = 20
 TEST_REACH = [
     (re.compile(r"\.core\b"), 1252, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
-    (re.compile(r"\.(?:sync_all|tell|refer|sealable|show)\(|\blp\.hold\("), 1197, "calls in its tests of what `LocalPeer` imitates of sync: write a history (core/engine/tests/it/history)"),
+    (re.compile(r"\.(?:sync_all|tell|refer|sealable|show)\(|\blp\.hold\("), 1131, "calls in its tests of what `LocalPeer` imitates of sync: write a history (core/engine/tests/it/history)"),
 ]
 
 def test_reach():

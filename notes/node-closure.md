@@ -44,7 +44,7 @@ A grant is data of its target. A holder learns of one by syncing the target, or 
 A thing newly held is pulled from the start at every source, and the node's own deletion marks on it end: it may have been released and reached again. The exception is a thing whose minting came in the pass still in flight with nothing of it dropped since (`needed::Waits::brought`), so a thing minted elsewhere pulls nothing twice. Content goes out only through two functions, which policy checks (`pending_removals`), so none is forgotten around that mark.
 
 ## Pending carriers
-What a node holds of a commit's part on a thing, the same in every order of arrival (`closure::every_order_of_a_commit_its_record_and_its_minting_ends_alike`):
+What a node holds of a commit's part on a thing, the same in every order of arrival (engine `tests/it/history`: every history, in every `Way`):
 
 | the thing | record, role and secret parts | content part |
 |---|---|---|

@@ -25,6 +25,9 @@ const FEATURES: &[Feature] = &[
     ("permanent", |n| [vec![A.keeps(100_000 * DAY + n.len() as u64)], vec![B.sets(&v("lasting", n)), C.sets(&v("newest", n))]]),
     ("signal", |n| [vec![B.fires(&v("ping", n))], vec![C.fires(&v("pong", n))]]),
     ("destroyed", |n| [vec![A.mints(&v("note", n)), B.sets(&v("text", n)).on(&v("note", n))], vec![A.destroys(&v("note", n))]]),
+    ("let go", |n| [vec![A.mints(&v("page", n)), B.sets(&v("words", n)).on(&v("page", n))], vec![A.lets_go_of(&v("page", n))]]),
+    ("ephemeral", |n| [vec![B.shows(&v("away", n)).expiring(DAY), B.shows(&v("typing", n)).expiring(2 * DAY)], vec![C.shows(&v("gone", n))]]),
+    ("false copy", |n| [vec![B.sets(&v("true", n))], vec![C.misquotes(&v("true", n), B.sets(&v("a forgery", n)))]]),
 ];
 
 fn v(name: &str, n: &str) -> String {
@@ -51,25 +54,30 @@ const FAILING: &[(&str, &str, &str)] = &[
     ("commit of two parts", "destroyed", "issues/undo-beside-a-destroyed-thing.md"),
 ];
 
+/// What feature `name` calls the thing it makes and ends.
+fn ends(name: &str) -> Option<&'static str> {
+    [("destroyed", "note"), ("let go", "page")].into_iter().find(|x| x.0 == name).map(|x| x.1)
+}
+
 /// The steps `steps` of feature `other`, writing where feature `name` (of values ending in `n`) does:
-/// in its map entry, as fires of its signal, or on the thing it destroys.
+/// in its map entry, as fires of its signal, or on the thing it ends.
 fn meet_at(name: &str, n: &str, other: &str, steps: Vec<Step>) -> Vec<Step> {
     let write = |mut x: Step, to: fn(&str) -> Step| {
-        if let What::Write(parts) = &mut x.what
-            && !parts.iter().any(|p| p.aspect == ITEMS)
-        {
-            for p in parts.iter_mut().filter(|p| p.aspect == REGISTER) {
-                let What::Write(mut there) = to(p.name.as_deref().unwrap()).what else { unreachable!() };
-                *p = there.remove(0);
-            }
+        let parts = match &mut x.what {
+            What::Write(parts) if !parts.iter().any(|p| p.aspect == ITEMS) => parts.iter_mut().collect(),
+            What::FalseCopy { part, .. } => vec![part],
+            _ => vec![],
+        };
+        for p in parts.into_iter().filter(|p| p.aspect == REGISTER) {
+            *p = to(p.name.as_deref().unwrap()).only();
         }
         x
     };
     let there = |x: Step| match name {
         "write in another's entry" => write(x, |v| A.puts("k", v)),
-        // undoing a fire writes nothing
-        "signal" if other != "undo" && x.on == THING => write(x, |v| A.fires(v)),
-        "destroyed" if x.on == THING && matches!(x.what, What::Write(_) | What::Keep(_) | What::Purge(_) | What::Snapshot) => x.on(&v("note", n)),
+        // undoing a fire writes nothing, and no snapshot carries one
+        "signal" if !["undo", "false copy"].contains(&other) && x.on == THING => write(x, |v| A.fires(v)),
+        _ if ends(name).is_some() && x.on == THING && matches!(x.what, What::Write(_) | What::FalseCopy { .. } | What::Keep(_) | What::Purge(_) | What::Snapshot) => x.on(&v(ends(name).unwrap(), n)),
         _ => x,
     };
     steps.into_iter().map(there).collect()
@@ -85,12 +93,13 @@ fn with_every(name: &str) {
         let issue = FAILING.iter().find(|x| (x.0, x.1) == (f.0, g.0)).map(|x| x.2);
         let r = std::panic::catch_unwind(|| {
             let [a, x] = [a, x].map(|s| meet_at(g.0, "22", f.0, s));
-            // what follows a destruction finds nothing to write on
-            let [b, y] = [b, y].map(|s| if f.0 == "destroyed" { s } else { meet_at(f.0, "1", g.0, s) });
+            // what follows its end finds nothing to write on
+            let [b, y] = [b, y].map(|s| if ends(f.0).is_some() { s } else { meet_at(f.0, "1", g.0, s) });
             let mut steps = [vec![A.keeps(DAY)], a, b, x, y].concat();
-            if g.0 == "destroyed" && f.0 != "destroyed" {
-                steps.retain(|s| !matches!(s.what, What::Mint));
-                steps.splice(0..0, [A.mints("note22"), A.keeps(DAY).on("note22")]);
+            if let (Some(t), None) = (ends(g.0), ends(f.0)) {
+                let t = v(t, "22");
+                steps.retain(|s| !matches!(&s.what, What::Mint(x) if *x == t));
+                steps.splice(0..0, [A.mints(&t), A.keeps(DAY).on(&t)]);
             }
             let h = play_allowing(&steps);
             assert_eq!(h.refused.len(), refused, "refused: {:#?}", h.refused);
@@ -128,4 +137,7 @@ rows! {
     permanent: "permanent",
     signal: "signal",
     destroyed: "destroyed",
+    let_go: "let go",
+    ephemeral: "ephemeral",
+    false_copy: "false copy",
 }

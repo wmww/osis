@@ -1,6 +1,7 @@
 //! The reader given a history, and `check`.
 
 use super::*;
+use osis_base::Classified;
 use osis_engine::engine::listing::{CommitFrom, PartBody};
 use osis_engine::{Cause, Event, Reason};
 
@@ -9,7 +10,7 @@ use osis_engine::{Cause, Event, Reason};
 enum Way {
     /// There all along: each commit as it was made, what is due done in between.
     Live,
-    /// `Live`, opened again after every commit.
+    /// `Live`, opened again after every commit, what it held in memory given again.
     Restarted,
     /// Everything at the end, last made first.
     Reversed,
@@ -18,13 +19,15 @@ enum Way {
     /// Each commit of several parts with one part first (`last`: its last), the whole of it after
     /// everything else.
     Split { last: bool },
+    /// As made, every blob but the commits' own after everything else.
+    PagesLate,
     /// From a node that was `Live`, the writers gone: what it dropped is nowhere.
     SecondHand,
     /// `A`'s own node, which made its commits and received the others', while it has a role.
     Writer,
 }
 
-const WAYS: [Way; 8] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::SecondHand, Way::Writer];
+const WAYS: [Way; 9] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Split { last: false }, Way::Split { last: true }, Way::PagesLate, Way::SecondHand, Way::Writer];
 
 /// Past every bound a history sets.
 const LATER: u64 = 1_000 * DAY;
@@ -36,7 +39,11 @@ pub struct Node<'a> {
     /// What those it syncs with hold: where it fetches what it misses.
     source: Vec<Package>,
     keeps_every_body: bool,
+    fell: Fell,
 }
+
+/// The things an ephemeral part fell on at a node, as sync follows them.
+pub type Fell = osis_base::memo::Feed<Tid>;
 
 /// What a node shows: the reads and errors by aspect, the listed history, the rosters, and what
 /// waits.
@@ -53,12 +60,12 @@ pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
     whole.give(&all);
     whole.settle();
     let want = whole.shown();
-    assert!(!want.keys().any(|k| k.ends_with(" waits")), "given everything, a commit waits: {want:#?}");
+    assert!(!want.iter().any(|(k, why)| k.ends_with(" waits") && why != "Parked"), "given everything, a commit waits: {want:#?}");
     let gone = h.gone(&mut whole, h.now);
     // what reads is found in the store: the search for what is gone finds what is there
     let held = plaintexts(&mut whole.peer);
-    for v in h.values.keys().filter(|v| want.iter().any(|(k, x)| k.ends_with(" read") && x.contains(&format!("{v:?}")))) {
-        assert!(held.iter().any(|x| contains(x, &osis_base::encode(&s(v)))), "{v:?} reads, and is not found in the store");
+    for (v, n) in h.values.iter().filter(|(v, n)| !n.on.1.ephemeral() && want.iter().any(|(k, x)| k.ends_with(" read") && x.contains(&format!("{v:?}")))) {
+        assert!(held.iter().any(|x| contains(x, &n.bytes(v))), "{v:?} reads, and is not found in the store");
     }
     claim(&mut whole);
     whole.pass(LATER);
@@ -85,8 +92,9 @@ pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
 }
 
 impl Played {
-    /// The values purged or expired by `at`, but those an undo wrote back: a write of its own.
-    fn gone(&self, whole: &mut Node, at: Time) -> Vec<String> {
+    /// The values purged or expired by `at`, or on a thing not held then, but those an undo wrote back: a
+    /// write of its own.
+    fn gone(&self, whole: &mut Node, at: Time) -> Vec<(String, Vec<u8>)> {
         let shown = whole.shown();
         let replaced = |n: &Named| !shown.get(&format!("{} {} read", self.name(&n.on.0), n.on.1.as_str())).is_some_and(|x| self.values.iter().any(|(v, m)| m.commit == n.commit && x.contains(&format!("{v:?}"))));
         let undone = |v: &str| self.made.iter().any(|x| self.undos.contains(&x.pack.id) && contains(&x.pack.bytes, &osis_base::encode(&s(v))));
@@ -94,8 +102,8 @@ impl Played {
             let e = &whole.peer.engine;
             e.header(c).is_some_and(|h| h.aspects.iter().all(|a| e.body_valid(c, &a.tid, &a.ak) == Some(true)))
         };
-        let ended = self.values.iter().filter(|(_, n)| n.expires.is_some_and(|t| t <= at) || n.purges.iter().any(|c| stands(whole, c)) || n.on_replace && !n.on.1.signal() && replaced(n));
-        ended.map(|x| x.0.clone()).filter(|v| !undone(v)).collect()
+        let ended = self.values.iter().filter(|(_, n)| !whole.peer.engine.closure_holds(&n.on.0) || n.expires.is_some_and(|t| t <= at) || n.purges.iter().any(|c| stands(whole, c)) || n.on_replace && !n.on.1.signal() && replaced(n));
+        ended.filter(|(v, _)| !undone(v)).map(|(v, n)| (v.clone(), n.bytes(v))).collect()
     }
 
     /// The history's things commit `c` writes on.
@@ -121,15 +129,50 @@ pub fn compact(p: &mut Peer) {
     p.engine.forget_commits(&done).unwrap();
 }
 
+/// The commits `p` holds, ephemeral ones too.
+pub fn held(p: &Peer) -> Vec<CommitId> {
+    p.engine.commit_ids().into_iter().chain(p.engine.memory_commits().into_iter().map(|x| x.0)).collect()
+}
+
+/// Commit `c` as `p` gives it on.
+pub fn package(p: &mut Peer, c: &CommitId) -> Option<Package> {
+    if p.engine.holds_memory(c) {
+        return p.engine.memory_blob(c).unwrap().map(|b| Package { id: *c, bytes: b.encode(), blobs: Vec::new() });
+    }
+    p.engine.package(c).unwrap()
+}
+
+fn is_ephemeral(pack: &Package) -> bool {
+    osis_commit::CommitBlob::decode(&pack.bytes).is_ok_and(|b| b.header.ephemeral.is_some())
+}
+
+/// `p` receives a commit, ephemeral or not. One with a bad part is told as refused though the rest of it
+/// is taken (spec/commits.md §4 Judged alone).
+pub fn take(p: &mut Peer, pack: &Package) -> Result<(), Error> {
+    if let Ok(b) = osis_commit::CommitBlob::decode(&pack.bytes)
+        && b.header.ephemeral.is_some()
+    {
+        p.engine.note_delivered(&b);
+        return p.engine.ingest_memory(&pack.bytes).map(|_| ());
+    }
+    match p.receive(&pack.bytes, pack.blobs.clone()) {
+        Err(e) if e.class() != osis_base::ErrorClass::BadInput || p.engine.header(&pack.id).is_none() => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// The commits of `source` that `p` does not hold, forgotten ones among them, or counts a part of
-/// as missing: a sync brings them again.
-pub fn missing(p: &mut Peer, source: &[Package]) -> BTreeSet<CommitId> {
+/// as missing: a sync brings them again, and every ephemeral one again once a part of one fell.
+pub fn missing(p: &mut Peer, source: &[Package], fell: &mut Fell) -> BTreeSet<CommitId> {
     let e = &mut p.engine;
     let mut out: BTreeSet<CommitId> = e.commit_parts_missing().into_iter().filter(|x| !x.1.is_empty()).map(|x| x.0).collect();
+    out.extend(e.parts_counting_missing().into_keys());
+    let fell = !fell.added().is_empty();
     out.retain(|c| source.iter().any(|x| x.id == *c));
     let pending: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
-    for c in source.iter().map(|x| x.id) {
-        if e.header(&c).is_none() && !pending.contains(&c) {
+    for (c, x) in source.iter().map(|x| (x.id, x)) {
+        let forgotten = !fell && is_ephemeral(x);
+        if e.header(&c).is_none() && !pending.contains(&c) && !forgotten {
             out.insert(c);
         }
         let n = e.header(&c).map_or(0, |h| h.aspects.len());
@@ -150,7 +193,7 @@ impl<'a> Node<'a> {
     fn new(of: &'a Played, source: Vec<Package>) -> Node<'a> {
         let peer = of.reader.borrow_mut().copy().unwrap();
         record(&peer);
-        Node { peer, of, source, keeps_every_body: false }
+        Node { fell: peer.engine.fell_feed(), peer, of, source, keeps_every_body: false }
     }
 
     /// A node that came by the history `way`; `None` where that is no different from another.
@@ -168,7 +211,11 @@ impl<'a> Node<'a> {
                     n.settle();
                     if way == Way::Restarted {
                         n.peer.restart(0).unwrap();
+                        n.fell = n.peer.engine.fell_feed();
+                        // what it held in memory alone, from those still up
+                        (0..=i).filter(|j| is_ephemeral(&h.made[*j].pack)).for_each(|j| n.give(&[j]));
                     }
+                    n.settle();
                 }
                 n.peer.clock.set(h.now);
                 n.settle();
@@ -176,6 +223,7 @@ impl<'a> Node<'a> {
             }
             Way::Writer => {
                 n.peer = h.writer.borrow_mut().take().unwrap();
+                n.fell = n.peer.engine.fell_feed();
                 n.peer.engine.roster(&h.things[THING]).get(&h.people[&A])?;
                 n.settle();
                 return Some(n);
@@ -202,6 +250,18 @@ impl<'a> Node<'a> {
                 n.source.extend(late);
                 order = (0..n.source.len()).collect();
             }
+            Way::PagesLate => {
+                let late: Vec<_> = n.source.iter_mut().flat_map(|x| std::mem::take(&mut x.blobs)).collect();
+                if late.is_empty() {
+                    return None;
+                }
+                n.peer.clock.set(h.now);
+                n.give(&order);
+                n.due();
+                n.peer.engine.put_blobs(late).unwrap();
+                n.source.clone_from_slice(&h.made.iter().map(|x| x.pack.clone()).collect::<Vec<_>>());
+                order.clear();
+            }
             Way::SecondHand => {
                 n.source = live.to_vec();
                 order = (0..n.source.len()).collect();
@@ -213,12 +273,15 @@ impl<'a> Node<'a> {
         Some(n)
     }
 
-    /// The history's commits as this node gives them on: without what it dropped.
+    /// The history's commits as this node gives them on: without what it dropped, one that waits as
+    /// it came.
     fn relays(&mut self) -> Vec<Package> {
         let e = &mut self.peer.engine;
         let mut held: Vec<_> = self.of.made.iter().map(|x| x.pack.id).filter_map(|c| e.header(&c).map(|h| (h.ts, c))).collect();
         held.sort();
-        held.into_iter().filter_map(|(_, c)| e.package(&c).unwrap()).collect()
+        let waits: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
+        let came = |c: &CommitId| waits.contains(c).then(|| self.of.made.iter().find(|x| x.pack.id == *c).unwrap().pack.clone());
+        held.into_iter().filter_map(|(_, c)| came(&c).or_else(|| package(&mut self.peer, &c))).collect()
     }
 
     /// Hands over `source`'s commits in this order. A thing that comes to be held is fetched from
@@ -255,7 +318,11 @@ impl<'a> Node<'a> {
 
     fn hand(&mut self, i: usize) {
         let pk = &self.source[i];
-        self.peer.receive(&pk.bytes, pk.blobs.clone()).unwrap_or_else(|e| panic!("commit {i} of the history is refused: {e}"));
+        match take(&mut self.peer, pk) {
+            // a copy of bad parts alone
+            Err(e) if self.of.garbled.contains(&pk.id) && e.class() == osis_base::ErrorClass::BadInput => {}
+            r => r.unwrap_or_else(|e| panic!("commit {i} of the history is refused: {e}")),
+        }
     }
 
     /// Does what is due, takes the same side in a fork as every other node here, and drops what a
@@ -272,7 +339,7 @@ impl<'a> Node<'a> {
     fn settle(&mut self) {
         self.due();
         self.upkeep();
-        let mut was = missing(&mut self.peer, &self.source);
+        let mut was = missing(&mut self.peer, &self.source, &mut self.fell);
         while !was.is_empty() {
             for i in 0..self.source.len() {
                 if was.contains(&self.source[i].id) {
@@ -280,7 +347,7 @@ impl<'a> Node<'a> {
                 }
             }
             self.due();
-            let now = missing(&mut self.peer, &self.source);
+            let now = missing(&mut self.peer, &self.source, &mut self.fell);
             if now == was {
                 break;
             }
@@ -323,7 +390,9 @@ impl<'a> Node<'a> {
             if !matches!(read, Ok(None)) {
                 out.insert(format!("{at} read"), format!("{read:?}"));
             }
-            if !a.as_str().starts_with("t:") {
+            // an ephemeral aspect's history goes with what superseded it
+            // (issues/ephemeral-history-setting-late.md)
+            if !a.as_str().starts_with("t:") || a.ephemeral() {
                 continue;
             }
             let mut listed = Vec::new();
@@ -343,13 +412,14 @@ impl<'a> Node<'a> {
             }
         }
         for (n, t) in &self.of.things {
+            out.insert(format!("{n} held"), (e.closure_holds(t) && !e.destroyed(t)).to_string());
             let roster = e.roster(t);
             if !roster.is_empty() {
                 out.insert(format!("{n} roster"), roster.iter().map(|(h, g)| format!("{}: {g:?}", self.of.name(h))).collect::<Vec<_>>().join(", "));
             }
         }
         // whether each write can be undone here, and would change anything
-        for (i, x) in self.of.made.iter().enumerate() {
+        for (i, x) in self.of.made.iter().enumerate().filter(|(_, x)| !is_ephemeral(&x.pack)) {
             if e.header(&x.pack.id).is_some_and(|h| h.kind == osis_commit::Kind::Content)
                 && matches!(e.check_revertible(&x.pack.id), Ok(true))
             {
@@ -366,13 +436,13 @@ impl<'a> Node<'a> {
         out
     }
 
-    fn holds_none_of(&mut self, gone: &[String], way: Way) {
+    fn holds_none_of(&mut self, gone: &[(String, Vec<u8>)], way: Way) {
         if gone.is_empty() {
             return;
         }
         let held = plaintexts(&mut self.peer);
-        for v in gone {
-            assert!(!held.iter().any(|x| contains(x, &osis_base::encode(&s(v)))), "{way:?}: {v:?} is gone, and its bytes are in the store");
+        for (v, bytes) in gone {
+            assert!(!held.iter().any(|x| contains(x, bytes)), "{way:?}: {v:?} is gone, and its bytes are in the store");
         }
     }
 
@@ -409,6 +479,15 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The list of `THING`.
+    pub fn lines(&mut self) -> Vec<String> {
+        match self.value(THING, LINES) {
+            Some(Value::List(x)) => x.iter().map(|v| if let Value::Str(v) = v { v.to_string() } else { panic!("{v:?}") }).collect(),
+            None => Vec::new(),
+            x => panic!("{x:?}"),
+        }
+    }
+
     /// The text of `THING`.
     pub fn text(&mut self) -> String {
         match self.value(THING, WORDS) {
@@ -416,6 +495,25 @@ impl<'a> Node<'a> {
             None => String::new(),
             x => panic!("{x:?}"),
         }
+    }
+
+    /// What fills page `i` of the book, by the write's name.
+    pub fn page(&mut self, i: usize) -> Option<String> {
+        match self.value(THING, BOOK) {
+            Some(Value::Map(m)) => m.get(&s(&format!("page {i}"))).map(|v| if let Value::Str(v) = v { v.split(' ').next().unwrap().into() } else { panic!("{v:?}") }),
+            None => None,
+            x => panic!("{x:?}"),
+        }
+    }
+
+    /// How many commits wait, whole or in part.
+    pub fn waits(&self) -> usize {
+        self.peer.engine.pending().len()
+    }
+
+    /// Whether this node holds thing `t`.
+    pub fn has(&self, t: &str) -> bool {
+        self.peer.engine.closure_holds(&self.thing(t))
     }
 
     /// Whether the history of the aspect `v` was written to lists it.

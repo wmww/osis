@@ -1,0 +1,98 @@
+//! What a hostile party can sign, and what everyone then reads: a write past its role
+//! (`anyway`), a snapshot saying what no one wrote (`misquotes`, `invents`), a second commit on
+//! used counters (`repeats`).
+
+use super::*;
+use Role::*;
+
+// spec/validity.md §2.1: what its author's role does not allow changes nothing.
+#[test]
+fn a_write_past_its_writers_role_changes_nothing() {
+    for act in [C.sets("evil").anyway(), C.drops("tag").anyway(), C.counts("k", 7).anyway(), C.takes_out("k").anyway()] {
+        let h = play(&[B.sets("real").with(B.adds("tag")).with(B.puts("k", "item")), A.lowers(C, Read), act]);
+        check(&h, |n| {
+            assert_eq!((n.read().as_deref(), n.tags()), (Some("real"), vec!["tag".to_string()]));
+            assert_eq!(n.value(THING, ITEMS), Some(Value::Map([(s("k"), item("item", 1))].into())));
+        });
+    }
+}
+
+// spec/validity.md §2.2: an admin's aspect is written by an admin alone: a writer is refused, and
+// what it signs all the same changes nothing, nor does its snapshot of one.
+#[test]
+fn an_admins_aspect_is_an_admins_to_write() {
+    let h = play_allowing(&[A.posts("real"), B.posts("refused"), B.posts("evil").anyway(), B.invents(A.posts("worse")), B.misquotes("real", A.posts("forged"))]);
+    assert_eq!(h.refused.len(), 1, "{:?}", h.refused);
+    check(&h, |n| assert_eq!(n.value(THING, NOTICE), Some(s("real"))));
+    let h = play(&[A.grants(B, Admin), B.posts("notice"), A.lowers(B, Write)]);
+    check(&h, |n| assert_eq!(n.value(THING, NOTICE), Some(s("notice"))));
+}
+
+// spec/validity.md §2.6: a reader's snapshot gives nothing, covers nothing and voids no copy in
+// another's.
+#[test]
+fn a_readers_snapshot_changes_nothing() {
+    for real in [B.adds("real"), B.adds("real").unlinked()] {
+        for lie in [C.invents(B.adds("evil")), C.invents(C.adds("evil")), C.misquotes("real", B.adds("evil"))] {
+            let h = play(&[real.clone(), A.lowers(C, Read), A.snapshots(), lie, B.adds("more"), A.snapshots()]);
+            check(&h, |n| assert_eq!(n.tags(), ["more", "real"]));
+        }
+    }
+}
+
+// spec/validity.md §2.6: a writer's snapshot vouches for what it carries, true or not, as the
+// writer could have written it itself. Of two copies of one write the greater reads
+// (spec/crdt.md §4.1), the longer text here. It falls with its writer, and the true write reads
+// again.
+#[test]
+fn a_writers_false_copy_counts_until_its_writer_falls() {
+    for real in [B.sets("real"), B.sets("real").unlinked()] {
+        for (lie, read) in [(C.misquotes("real", B.sets("forged")), "forged"), (C.misquotes("real", B.sets("lie")), "real"), (C.invents(B.sets("evil")), "evil")] {
+            let h = play(&[real.clone(), lie.clone()]);
+            check(&h, |n| assert_eq!(n.read().as_deref(), Some(read)));
+            let h = play(&[real.clone(), apart(C), lie, A.removes(C), meet()]);
+            check(&h, |n| assert_eq!(n.read().as_deref(), Some("real")));
+        }
+    }
+}
+
+// spec/crdt.md §5.6: one write creates one entry: copied under another key, the write whose commit
+// is held keeps its own.
+#[test]
+fn an_entry_copied_under_another_key() {
+    let h = play(&[B.puts("k", "item"), C.misquotes("item", B.puts("evil", "item"))]);
+    check(&h, |_| {});
+}
+
+// spec/commits.md §4 Verification: two commits on one range of counters are both void; a snapshot
+// made before the second keeps what it carried (spec/validity.md §4).
+#[test]
+fn a_commit_on_used_counters_voids_both() {
+    let h = play(&[A.sets("old"), B.sets("one"), B.repeats("one", B.sets("two"))]);
+    check(&h, |n| assert_eq!(n.read().as_deref(), Some("old")));
+    let h = play(&[A.sets("old"), B.sets("one"), A.snapshots(), B.repeats("one", B.sets("two"))]);
+    check(&h, |n| assert_eq!(n.read().as_deref(), Some("one")));
+    // removed, on counters a removal and a snapshot cover (spec/validity.md §1.7 List: IDs, never counters)
+    let h = play(&[B.sets("one"), A.sets("two"), A.snapshots(), apart(B), A.removes(B), B.repeats("one", B.sets("evil")), meet()]);
+    check(&h, |n| assert_eq!(n.read().as_deref(), Some("two")));
+}
+
+// spec/validity.md §2.1 Position: a write in the very millisecond of its writer's removal, or of
+// its grant, comes before it.
+#[test]
+fn a_write_at_the_moment_of_a_removal_or_a_grant_comes_before_it() {
+    let h = play(&[A.sets("old"), apart(B), A.removes(B), B.sets("evil").at_once(), meet()]);
+    check(&h, |n| assert_eq!(n.read().as_deref(), Some("old")));
+    // nor does a snapshot made beside it keep it
+    let h = play(&[apart(B), apart(C), A.removes(B), B.adds("late").at_once(), C.adds("carol"), meet(), C.snapshots()]);
+    check(&h, |n| assert_eq!(n.tags(), ["carol"]));
+    let h = play(&[A.posts("old"), apart(B), A.grants(B, Admin), B.posts("evil").anyway().at_once(), meet()]);
+    check(&h, |n| assert_eq!(n.value(THING, NOTICE), Some(s("old"))));
+}
+
+// spec/history.md §5 Never received: a snapshot claiming what it never had hides nothing.
+#[test]
+fn a_snapshot_claiming_all_to_come_hides_nothing() {
+    let h = play(&[C.invents(B.adds("evil")), B.sets("later").with(B.adds("more")), A.sets("last").with(A.adds("tag"))]);
+    check(&h, |n| assert_eq!(n.tags(), ["evil", "more", "tag"]));
+}

@@ -259,26 +259,6 @@ fn every_entry_of_an_addenda_delta_vouches() {
     }
 }
 
-// spec/validity.md §2.3 (Addenda): a removed writer's compaction snapshot is no plain content
-// commit: no addendum lists it, and it falls with the removal while its delta, vouched for,
-// stays (what it covered is fetched again, spec/validity.md §2.6 Snapshot).
-#[test]
-fn a_removed_writers_snapshot_is_not_vouched_for() {
-    let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
-    let e = write(&mut lp, 1, t, "x:e.0", 7);
-    let snap = lp.peers[1].engine.snapshot(&t, &ak("x:e.0")).unwrap().unwrap();
-    lp.advance(1000);
-    lp.sync(1, 2).unwrap();
-    let r = remove(&mut lp, 0, t, 1);
-    assert!(!lp.peers[0].engine.core.ix.commits.get(&r).unwrap().view.frontier.as_ref().unwrap().covers(&snap));
-    lp.sync_all().unwrap();
-    for p in [0, 2] {
-        assert!(valid(&lp, p, &e, t, "x:e.0"), "peer {p}: the delta");
-        assert!(!valid(&lp, p, &snap, t, "x:e.0"), "peer {p}: the snapshot");
-        assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "peer {p}");
-    }
-}
-
 // spec/validity.md §2.3 (Addenda): an addendum is the entry its own delta creates. Dave holds
 // Carol's answer to the removal (an entry at the same key) when he answers: his addendum is a new
 // entry beside hers, counts, and is written once, however many transactions follow.
@@ -412,129 +392,6 @@ fn a_removed_writers_invalid_commits_are_forgotten() {
     let last = *edits.last().unwrap();
     assert!(valid(&lp, 0, &last, t, "x:e.0"), "received again and judged valid");
     assert_eq!(reads(&mut lp, 0, t, "x:e.0"), Some(Value::Int(29)));
-}
-
-// spec/overview.md Convergence, spec/validity.md §2.1 (Position), §2.3 (Addenda), §2.6 (compaction
-// snapshot): Bob writes in the very `ts` of his removal, Alice not having it. Carol received it
-// first and compacts the register over it, or Bob compacts in that `ts` himself (a snapshot, no
-// plain content: no addendum lists it). Every peer, a restarted one and fresh nodes handed every
-// commit in either order read alike: Bob's write stands by Carol's addendum when she had it, and
-// Bob's own snapshot never stands, whatever the tids (both orders of the tied pair's).
-#[test]
-fn a_compaction_around_a_write_at_its_removals_ts_reads_alike() {
-    for [a, b, c] in [[0, 1, 2], [1, 0, 2]] {
-        for bob_compacts in [false, true] {
-            let mut lp = LocalPeer::fresh(3, T0);
-            lp.sync_all().unwrap();
-            let alice = lp.peers[a].engine.tid();
-            let mut m = Mutation::new();
-            let t = lp.peers[a].engine.new_thing(&mut m, alice);
-            m.set(t, &ak("x:v.0"), &Value::Int(0)).unwrap();
-            lp.peers[a].commit(m).unwrap();
-            lp.hold(t);
-            let (bob, carol) = (lp.peers[b].engine.tid(), lp.peers[c].engine.tid());
-            for who in [bob, carol] {
-                lp.peers[a].engine.grant(&t, &who, &grant(Role::Write)).unwrap();
-            }
-            lp.sync_all().unwrap();
-            lp.advance(1000);
-            let mut m = Mutation::new();
-            m.set(t, &ak("x:v.0"), &Value::Int(5)).unwrap();
-            let w = lp.peers[b].commit(m).unwrap().unwrap();
-            let snap = bob_compacts.then(|| lp.peers[b].engine.snapshot(&t, &ak("x:v.0")).unwrap().unwrap());
-            let pk = lp.peers[b].engine.package(&w).unwrap().unwrap();
-            lp.deliver(c, &pk).unwrap();
-            if let Some(s) = snap {
-                let pk = lp.peers[b].engine.package(&s).unwrap().unwrap();
-                lp.deliver(c, &pk).unwrap();
-            }
-            let r = *lp.peers[a].engine.lower(&t, &Lowering { holder: bob, new: None, retain: None }).unwrap().commits.last().unwrap();
-            let r_ts = lp.peers[a].engine.header(&r).unwrap().ts;
-            let at = format!("Alice {a}, Bob {b}, Carol {c}, Bob compacts {bob_compacts}");
-            assert_eq!(lp.peers[b].engine.header(&w).unwrap().ts, r_ts, "{at}: the tie");
-            if !bob_compacts {
-                lp.advance(1);
-                lp.peers[c].engine.snapshot(&t, &ak("x:v.0")).unwrap().unwrap();
-            }
-            lp.advance(1);
-            for _ in 0..3 {
-                lp.sync_all().unwrap();
-            }
-            let want = Some(Value::Int(5));
-            for i in holding(&lp, t) {
-                assert_eq!(reads(&mut lp, i, t, "x:v.0"), want, "{at}: peer {i}");
-                if let Some(s) = snap {
-                    assert!(!valid(&lp, i, &s, t, "x:v.0"), "{at}: peer {i}: Bob's snapshot");
-                }
-            }
-            lp.peers[c].restart(1).unwrap();
-            assert_eq!(reads(&mut lp, c, t, "x:v.0"), want, "{at}: Carol restarted");
-            // a fresh node holding t, granted read by Alice (Carol has the grant), handed
-            // everything Alice or Carol holds
-            let mut fresh = lp.fresh_reader(a, t, 3);
-            lp.sync(a, c).unwrap();
-            for from in [a, c] {
-                let mut pks = lp.packages_to_peer(from, &mut fresh).unwrap();
-                for rev in [false, true] {
-                    if rev {
-                        pks.reverse();
-                    }
-                    let mut f = fresh.copy().unwrap();
-                    for _ in 0..2 {
-                        for pk in &pks {
-                            f.receive(&pk.bytes, pk.blobs.clone()).unwrap();
-                        }
-                    }
-                    assert_eq!(f.engine.get(&t, &ak("x:v.0")).unwrap(), want, "{at}: a fresh node from {from}, reversed {rev}");
-                }
-            }
-        }
-    }
-}
-
-// spec/validity.md §2.1 (Position), §2.5 (re-grant: security): Alice grants Bob write, and a write of
-// Bob's (forged: he did not hold write yet) carries the grant's very `ts`. Ordered before the
-// grant whatever the tids, it is invalid at both though Bob holds write for good; his next
-// write, after the grant, stands.
-#[test]
-fn a_write_at_its_authors_grants_ts_is_before_the_grant() {
-    for [a, b] in [[0, 1], [1, 0]] {
-        let mut lp = LocalPeer::fresh(2, T0);
-        lp.sync_all().unwrap();
-        let alice = lp.peers[a].engine.tid();
-        let mut m = Mutation::new();
-        let t = lp.peers[a].engine.new_thing(&mut m, alice);
-        m.set(t, &ak("x:v.0"), &Value::Int(0)).unwrap();
-        lp.peers[a].commit(m).unwrap();
-        lp.hold(t);
-        // a random write epoch: the write grant below rotates nothing, its grant write takes the
-        // next ts
-        crate::rotation::tests::rotate_random(&mut lp, a, t, &[Role::Write].into());
-        let bob = lp.peers[b].engine.tid();
-        lp.peers[a].engine.grant(&t, &bob, &grant(Role::Read)).unwrap();
-        lp.sync_all().unwrap();
-        lp.advance(1000);
-        let mut m = Mutation::new();
-        m.set(t, &ak("x:v.0"), &Value::Int(5)).unwrap();
-        m.unchecked = true;
-        lp.peers[b].engine.core.faults.skip_writer_rules = true;
-        let w = lp.peers[b].commit(m).unwrap().unwrap();
-        lp.peers[b].engine.core.faults.skip_writer_rules = false;
-        let g = *lp.peers[a].engine.grant(&t, &bob, &grant(Role::Write)).unwrap().commits.last().unwrap();
-        let at = format!("Alice {a}, Bob {b}");
-        assert_eq!(lp.peers[b].engine.header(&w).unwrap().ts, lp.peers[a].engine.header(&g).unwrap().ts, "{at}: the tie");
-        lp.advance(1);
-        lp.sync_all().unwrap();
-        for p in 0..2 {
-            assert!(!valid(&lp, p, &w, t, "x:v.0"), "{at}: peer {p}: the write at the grant's ts");
-            assert_eq!(reads(&mut lp, p, t, "x:v.0"), Some(Value::Int(0)), "{at}: peer {p}");
-        }
-        let later = write(&mut lp, b, t, "x:v.0", 6);
-        lp.sync_all().unwrap();
-        for p in 0..2 {
-            assert!(valid(&lp, p, &later, t, "x:v.0"), "{at}: peer {p}: the write after the grant");
-        }
-    }
 }
 
 /// Peer `p` covers `(t, a)` with a snapshot of its own and forgets every held commit of
@@ -768,43 +625,6 @@ fn purge_on_replace_keeps_what_an_own_cover_covers() {
             assert!(!lp.peers[p].engine.core.ix.commits.get(&own[0]).is_some_and(|m| m.valid_at(0)), "ahead {ahead}: peer {p}: the own cover fell with its removal");
             assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "ahead {ahead}: peer {p}: Dave's snapshot carries the edit");
         }
-    }
-}
-
-/// Peer 0 (Alice) lowers Bob (peer 1, an admin) on `t` to `to` (`None`: removes him), a second
-/// after everything so far.
-fn lower_to(lp: &mut LocalPeer, t: Tid, to: Option<Role>) -> CommitId {
-    lp.advance(1000);
-    let bob = lp.peers[1].engine.tid();
-    let d = Lowering { holder: bob, new: to.map(grant), retain: None };
-    let id = *lp.peers[0].engine.lower(&t, &d).unwrap().commits.last().unwrap();
-    lp.advance(1000);
-    id
-}
-
-// spec/validity.md §2.3 (addenda; gives write just before a's key, and admin where the
-// delta needs admin): as above, but only Dave, a writer, received Bob's admin-only write; his
-// addendum listing it (written by hand: the state rule writes none) keeps nothing.
-#[test]
-fn admin_only_content_is_not_kept_by_a_writers_addendum() {
-    let (mut lp, t) = world(4, &[Role::Admin, Role::Admin, Role::Write]);
-    for p in &mut lp.peers {
-        p.engine.write_addenda(false);
-    }
-    let e = write(&mut lp, 1, t, "x:p^.0", 7);
-    lp.sync(1, 3).unwrap();
-    lp.advance(1);
-    let r = lower_to(&mut lp, t, None);
-    lp.sync(0, 3).unwrap();
-    let mut m = Mutation::new();
-    let list = ct::Frontier { commits: [e].into_iter().collect() };
-    m.op(t, &ct::ADDENDA, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::bytes(&r.0))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&list)) }).unwrap();
-    let a = lp.peers[3].commit(m).unwrap().unwrap();
-    lp.advance(1000);
-    lp.sync_all().unwrap();
-    for p in holding(&lp, t) {
-        assert!(valid(&lp, p, &a, t, ct::ADDENDA_AK), "peer {p}: Dave's addendum is a valid write of his");
-        assert!(!valid(&lp, p, &e, t, "x:p^.0"), "peer {p}: a writer's addendum keeps no admin-only write");
     }
 }
 
