@@ -1373,21 +1373,23 @@ fn check(steps: &[Step]) {
     for last in [false, true] {
         let mut early = played.packs.clone();
         let mut late = Vec::new();
-        for i in played.base..early.len() {
-            let mut b = osis_commit::CommitBlob::decode(&early[i].bytes).unwrap();
+        let mut expires = played.expires.clone();
+        for (pk, expire) in early.iter_mut().zip(&played.expires).skip(played.base) {
+            let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
             let ais: BTreeSet<usize> = b.parts.iter().map(|x| x.ai).collect();
             if let (Some(&a), Some(&z)) = (ais.first(), ais.last())
                 && a != z
             {
                 b.parts.retain(|x| x.ai == if last { z } else { a });
-                late.push(early[i].clone());
-                early[i].bytes = b.encode();
+                late.push(pk.clone());
+                expires.push(*expire);
+                pk.bytes = b.encode();
             }
         }
         if late.is_empty() {
             break;
         }
-        let split = Played { packs: early.into_iter().chain(late).collect(), expires: Vec::new(), ..played.clone() };
+        let split = Played { packs: early.into_iter().chain(late).collect(), expires, ..played.clone() };
         let mut p = deliver(&split, &(0..split.packs.len()).collect::<Vec<_>>());
         node_checks(&mut p, played, &o).unwrap_or_else(|d| panic!("late parts ({last}): {d}"));
     }
