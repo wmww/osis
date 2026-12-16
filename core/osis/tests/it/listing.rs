@@ -327,8 +327,7 @@ fn page_bound_counts_large_values() {
 // spec/history.md §8 (fixed retention; which carries no `expires`): a setting with an
 // expiry on every aspect reaches no `purge.0`, so delete for everyone still works in a
 // disappearing chat (its messages' history kept, so a purged one lists as purged, §13 Listed
-// parts); a request beside a write of the thing goes under that write, with its expiry (an edit
-// purging old text).
+// parts), also beside a write of the thing that takes the expiry (an edit purging old text).
 #[test]
 fn purge_takes_no_setting_expiry() {
     use osis::core::{RetentionEntry, RetentionSetting};
@@ -349,7 +348,7 @@ fn purge_takes_no_setting_expiry() {
     let rq = w.commit().unwrap().unwrap().stamp.id;
     let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Oldest, 1)).unwrap();
     assert_eq!(part(&got.commits[0], t, &msg()).body, Body::Purged { by: rq, author: Some(db.author()) });
-    // beside a write of the thing, a request goes under it and takes its expiry: one commit
+    // beside a write of the thing that does take it: one commit
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).set(&s("y")).unwrap();
     let b = w.commit().unwrap().unwrap().stamp.id;
@@ -357,7 +356,7 @@ fn purge_takes_no_setting_expiry() {
     w.at(t, untyped("t:other.0")).set(&s("z")).unwrap();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(b)).unwrap();
     let done = w.commit().unwrap().unwrap();
-    assert!(done.parts().all(|(_, ak, _)| ak.as_str() != "purge.0"), "no purge.0 write: {done:?}");
+    assert!(done.parts().all(|(_, ak, _)| ak.as_str() != "purge.0"), "an app is told of no purge.0 write: {done:?}");
     let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Oldest, 8)).unwrap();
     assert!(got.commits.iter().any(|k| k.stamp.id == b && part(k, t, &msg()).body == Body::Purged { by: done.stamp.id, author: Some(db.author()) }), "{got:?}");
 }

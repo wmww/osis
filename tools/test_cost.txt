@@ -8,7 +8,7 @@ osis-account/it 120
 osis-app/it 500
 osis-cli/it 140
 osis-crdt/osis_crdt 82
-osis-engine/it 2800
+osis-engine/it 1900
 osis-engine/osis_engine 1300
 osis-kit/it 240
 osis-sync/it 1800

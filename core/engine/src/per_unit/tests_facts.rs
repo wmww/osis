@@ -70,6 +70,45 @@ fn a_blob_under_another_expiry_is_refused() {
     assert!(framed(Some(expires)).is_ok(), "the commit's own");
 }
 
+// spec/sync-store.md §1, spec/wire.md §5: a blob holds deltas of one expiry. One commit's deltas ending
+// apart, put in one blob by a hostile peer, are refused under either's end, opened or not; each in the
+// blob of its end opens.
+#[test]
+fn a_blob_of_deltas_ending_apart_is_refused() {
+    let mut lp = LocalPeer::new(1, 0, T0).unwrap();
+    let e = &mut lp.peers[0].engine;
+    let d = e.tid();
+    let mut m = Mutation::new();
+    let things = [e.new_thing(&mut m, d), e.new_thing(&mut m, d)];
+    e.commit(m).unwrap().unwrap();
+    let ends = osis_base::Time(e.wall().0 + 60_000);
+    let mut m = Mutation::new();
+    for t in things {
+        m.set(t, &ak("x:a.0"), &Value::Int(1)).unwrap();
+    }
+    m.expires(things[0], &ak("x:a.0"), ends).unwrap();
+    let c = e.commit(m).unwrap().unwrap();
+    let rng = &mut osis_crypto::SeededRng::from_u64(7);
+    let opened = e.bodies(&c).unwrap().into_iter().map(|b| {
+        let s = e.seal(&b, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
+        osis_commit::Envelope::decode(&osis_blob::open(&s.blob, &s.key).unwrap().1).unwrap()
+    });
+    let [never, soon] = <[_; 2]>::try_from(opened.collect::<Vec<_>>()).ok().expect("a blob per end");
+    let mut both = never.clone();
+    both.sections.extend(soon.sections.clone());
+    both.sections.sort_by(|a, b| a.ais.cmp(&b.ais));
+    let mut open = |env: &osis_commit::Envelope, at| {
+        let p = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(rng), at).unwrap();
+        let (key, blob) = osis_blob::frame(&p, &env.encode(), rng).unwrap();
+        e.open_commit(&blob, &key).map(drop).map_err(|x| format!("{x:?}"))
+    };
+    assert_eq!((open(&never, None), open(&soon, Some(ends))), (Ok(()), Ok(())), "control");
+    for at in [None, Some(ends)] {
+        assert!(open(&both, at).is_err_and(|x| x.contains("ending at different times")), "both under {at:?}");
+    }
+    assert!(open(&never, Some(ends)).is_err() && open(&soon, None).is_err(), "each under the other's end");
+}
+
 // spec/sync-judgement.md §2 (Certificate blobs; spec/wire.md §4: a header-only copy has no
 // section): a blob of no section, a header alone, holds a header-only body whichever kind it was
 // noted as. Opening it again (a peer relaying it under another unit, where nothing in its

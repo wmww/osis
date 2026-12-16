@@ -19,6 +19,7 @@ A deleted element leaves a record of a few bytes, since later elements take thei
 Each rotation leaves a tombstone per box it removes (40 B) and per keyset (50 B per role). They name the commit that wrote the record, which judgements read. Possible: a reset of the field by a rotator once every holder has passed it.
 
 ## Also
+- A purge request stays for good, though one naming deltas by commit reaches nothing once each of them is past its `expires`. Proposed: forget it then, where the node held their headers as it applied (a node without them cannot tell). Not modelled.
 - A removal's list outlives the commits it names (issues/removal-list-cost.md).
 - Rows kept per thing ever seen: learned schemas (`d/`), held snapshots (`cv/`). What bounds them is not checked.
 - A commit with one part nothing covers stays whole, and is judged again at every later replace of its other aspects.

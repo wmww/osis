@@ -215,7 +215,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
 }
 
 /// Whether `s` is another node's own cover at a removal (its header's marker, spec/wire.md §4
-/// field 17; spec/validity.md §1.7, Own cover). It stands on that removal, which may fall (its
+/// field 12; spec/validity.md §1.7, Own cover). It stands on that removal, which may fall (its
 /// author removed by an admin that never received it), so only the node that wrote it drops a
 /// body under it (spec/history.md §5 Covered), whether or not the removal is held yet: every other
 /// holder keeps what it held as before.

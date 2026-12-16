@@ -376,6 +376,47 @@ fn a_purged_or_replaced_part_is_unrecoverable_from_the_sync_store() {
     }
 }
 
+// spec/history.md §9 Expiry, spec/crypto.md (Deleted stays deleted), spec/sync-judgement.md §1 Bodies: a
+// commit of a delta that ends and one that lasts shows whole at once at a reader, though it comes as two
+// blobs; past the end no copy of the ended one is left on either device (stores and blob seals included)
+// while the commit stays for the other, at a node that was off then and starts after as well.
+#[test]
+fn an_ended_part_is_unrecoverable_beside_one_that_lasts() {
+    const HOUR: u64 = 3_600_000;
+    let (mut w, t, _, _) = replaced_beside_a_kept_part();
+    w.horizon_ms = 60_000;
+    let (brief, stays) = (Ak::new("u:p.0").unwrap(), Ak::new("u:k.0").unwrap());
+    let marks = ["ENDED-MARK-5e1f", "LASTS-MARK-3b7c"].map(|x| format!("{x}{}", "x".repeat(300)));
+    w.write(0, |e| {
+        let ends = osis_base::Time(e.wall().0 + HOUR);
+        let mut m = Mutation::new();
+        m.set(t, &brief, &Value::Str(marks[0].clone())).unwrap().expires(t, &brief, ends).unwrap();
+        m.set(t, &stays, &Value::Str(marks[1].clone())).unwrap();
+        e.commit(m).unwrap().unwrap()
+    });
+    while w.step_or_wake() {
+        let e = w.engine(1);
+        let shows = [&brief, &stays].map(|k| e.get(&t, k).unwrap().is_some());
+        assert_eq!(shows[0], shows[1], "half of the commit shows");
+    }
+    let found = |w: &mut World, i: usize| {
+        let attack = w.forensic(i);
+        [0, 1].map(|m| attack.iter().any(|r| r.plain.windows(15).any(|x| x == &marks[m].as_bytes()[..15])))
+    };
+    assert_eq!([found(&mut w, 0), found(&mut w, 1)], [[true; 2]; 2], "control: the attack finds both");
+    w.power_off(1);
+    w.advance(HOUR + 1_000);
+    w.run();
+    w.power_off(0);
+    w.power_on(1);
+    w.run();
+    for i in 0..2 {
+        assert_eq!(found(&mut w, i), [false, true], "node {i}: [ended, lasting] recovered");
+    }
+    let e = w.engine(1);
+    assert_eq!([&brief, &stays].map(|k| e.get(&t, k).unwrap()), [None, Some(Value::Str(marks[1].clone()))]);
+}
+
 // spec/history.md §8 (Dropping a body; Purge request): a part already dropped as covered on an
 // aspect that does not purge on replace, its blob kept as the commit's (it holds a part that
 // stays), is named by a purge request: every local copy goes, the blob's included, at both
