@@ -194,12 +194,13 @@ fn purge_without_the_right_is_refused() {
 // spec/validity.md §5.1 (Trust set: a node's side is its own), notes/api.md Forks: two admins
 // remove each other, neither having seen the other's removal; a third node takes the side of the
 // removal it held first, is told, lists the fork and can switch; each party stands with
-// itself. Either removal may name the fork (the walk's key order picks which one is open), so
-// the sides are read from the one told. A fork's id reads back from its text; a side of
+// itself. A fork's id reads back from its text; a side of
 // another kind is `Invalid`.
 #[test]
 fn forks_listed_told_and_chosen() {
-    let (a, b, c) = (db(1), db(2), db(3));
+    let ahead = crate::common::clock();
+    let (a, c) = (db(1), db(3));
+    let b = osis::internals::create(crate::common::cfg(2, osis::MemStore::new(), &ahead)).unwrap();
     deliver(&b, &a);
     deliver(&c, &a);
     let g = a.commit_with(|w| w.create_held()).unwrap();
@@ -212,6 +213,8 @@ fn forks_listed_told_and_chosen() {
     deliver(&a, &c);
     crate::common::told(&a, &b, g);
     crate::common::told(&a, &c, g);
+    // the later of the two: held first, it has a side (spec/validity.md §5.2 Held first)
+    ahead.advance(1_000);
     b.set_role(g, a.author(), None, SetRoleOpts::default()).unwrap();
     a.set_role(g, b.author(), None, SetRoleOpts::default()).unwrap();
     deliver(&b, &c);
