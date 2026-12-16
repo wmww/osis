@@ -98,17 +98,6 @@ impl Core {
         }
     }
 
-    /// `ix.writes_at` for commit `id`: the keys its held sections are sealed under, as they were opened
-    /// or sealed here (`per_unit::opened`).
-    pub(crate) fn index_under(&mut self, id: &CommitId, was: &BTreeSet<(Tid, osis_base::KeyId)>, now: &BTreeSet<(Tid, osis_base::KeyId)>) {
-        for k in was.difference(now) {
-            self.ix.writes_at.own(Filing(())).remove(k, id);
-        }
-        for k in now.difference(was) {
-            self.ix.writes_at.own(Filing(())).insert(*k, *id);
-        }
-    }
-
     /// The verdicts of commit `id`'s addenda on `things` moved: what they list is touched and
     /// judged again. Whether any was.
     fn addenda_moved(&mut self, id: &CommitId, things: &[Tid]) -> bool {

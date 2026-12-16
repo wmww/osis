@@ -247,12 +247,9 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 /// count as never received; the next carrier bringing it brings it back. A memory commit's copy
 /// is the memory lane's, and stays. Whether there was one.
 pub(crate) fn forget(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
-    let Some(osis_store::Pending { bytes, .. }) = tx.txn.get_pending(id)? else { return Ok(false) };
-    let blob = osis_commit::CommitBlob::decode_stored(&bytes).ok();
-    let things: Vec<Tid> = blob.filter(|b| b.header.kind.is_role()).map(|b| b.header.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
+    if tx.txn.get_pending(id)?.is_none() {
+        return Ok(false);
+    }
     super::drop_pending(tx, id)?;
-    super::keys::forget_unchecked(tx, id)?;
-    // secrets read from its boxes go unless something else reads them
-    crate::rotation::touch_held(tx, things);
     Ok(true)
 }

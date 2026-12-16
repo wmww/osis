@@ -6,8 +6,7 @@
 //! the node before its counters are durable.
 
 use super::blobs::{ListBlobs, TxBlobs};
-use super::secrets::CommitSecrets;
-use super::{Core, Engine, Tx};
+use super::{Core, Engine, State, Tx};
 use crate::error::{Error, Result};
 use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, PurgeItem, writer_ctx};
 use osis_base::{Ak, BlobId, ChainStep, CommitId, CreationRecord, Actor, Role, Tid, Ts, Value, Time, record_chain};
@@ -75,8 +74,6 @@ pub struct Mutation {
     pub(crate) fresh: std::collections::BTreeSet<osis_base::BlobId>,
     /// The commit's `ts`, when taken before the commit (an ephemeral mutation's, a revert's).
     pub(crate) ts: Option<Ts>,
-    /// The header's blind, when taken before the commit (a rotation's departs mark names it).
-    pub(crate) blind: Option<[u8; 16]>,
     /// The keys of its thing a role commit's new key supersedes (spec/keys.md §1).
     pub(crate) supersedes: Vec<osis_base::KeyId>,
     /// What a role commit names of its thing's others, where its flow read it (as `path`); none: what
@@ -99,7 +96,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None, path: None, supersedes: Vec::new(), head: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -259,8 +256,7 @@ impl Mutation {
 }
 
 /// The role a write of `ak` needs (spec/permissions.md §1.1, spec/keys.md §4 Boxes, spec/validity.md §2): admin for grants,
-/// `actor.0` and admin-only (`^`) aspects; write for rotations
-/// (`secrets.0`, `keys.0`) and other content.
+/// `actor.0` and admin-only (`^`) aspects; write for keys and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
     match ak {
         "roles.0" | "actor.0" => Role::Admin,
@@ -269,18 +265,8 @@ pub(crate) fn required_role(ak: &str) -> Role {
     }
 }
 
-/// The role a snapshot of `ak` needs (spec/validity.md §2.6): the strictest any
-/// write it carries could need, so admin for `keys.0` and `secrets.0` (admin keysets,
-/// admin boxes and tombstones), else the aspect's role.
-pub(crate) fn snapshot_role(ak: &str) -> Role {
-    match ak {
-        "keys.0" | "secrets.0" => Role::Admin,
-        _ => required_role(ak),
-    }
-}
-
 pub fn role_of(core: &crate::engine::State, node: &Tid, tid: &Tid, ts: Ts) -> Option<Role> {
-    core.timelines().role(node, tid, At::now(ts))
+    core.timelines().role(&Actor::Thing(*node), tid, At::now(ts))
 }
 
 /// What a fire its thing's setting keeps no history for fails with (spec/history.md §7 Signals:
@@ -409,7 +395,7 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
     }
     let mut need: BTreeMap<Tid, Role> = BTreeMap::new();
     for w in writes {
-        let r = if plan.kind.is_compaction() { snapshot_role(w.ak.as_str()) } else { required_role(w.ak.as_str()) };
+        let r = required_role(w.ak.as_str());
         let e = need.entry(w.tid).or_insert(r);
         *e = (*e).max(r);
     }
@@ -535,13 +521,7 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
             },
             None if frozen && mint.is_some() => role_with(core, node, records, &t, plan.ts).and_then(|r| through(core, node, records, mint?, Need::Role(r), plan.ts)),
             None => {
-                // a role snapshot is of `keys.0` or `secrets.0`, needing admin (`snapshot_role`)
-                let found = if plan.kind.is_compaction() {
-                    path_with(core, node, records, &t, Need::Role(Role::Admin), plan.ts)
-                } else {
-                    let keys_only = !grants.iter().any(|(x, _, _)| *x == t);
-                    keys_only.then(|| keys_path(core, node, &t, plan.ts)).flatten().or_else(|| role_with(core, node, records, &t, plan.ts).and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts)))
-                };
+                let found = role_with(core, node, records, &t, plan.ts).and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts));
                 let own = grants.iter().any(|(x, h, _)| *x == t && *h == Actor::Thing(node));
                 match (found, plan.creates.get(&t).or_else(|| core.created(&t)).and_then(CreationRecord::mint_admin)) {
                     (Some((listed, _, _)), Some(m)) if own && listed.is_empty() && m != node => path_with(core, node, records, &m, Need::Role(Role::Admin), plan.ts).map(|(mut l, marks, _)| {
@@ -756,8 +736,8 @@ pub(crate) struct CommitPlan {
     pub author: Tid,
     /// The key it is signed by where that is not `author`'s record's (the header names it).
     pub key: Option<osis_base::KeyActorId>,
-    /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
-    pub blind: [u8; 16],
+    /// What a role commit names of its thing's others (spec/commits.md §2 Basis).
+    pub role: Option<osis_commit::RoleHead>,
     /// The own-cover marker (`retention::snapshot::write_own_cover`).
     pub own_cover: bool,
     /// The things it writes a frozen keyset of: their paths go through their mint admin
@@ -765,13 +745,6 @@ pub(crate) struct CommitPlan {
     pub frozen_on: BTreeSet<Tid>,
     /// A role commit's path as its flow read it (`Mutation::path`).
     pub path: Option<osis_commit::Path>,
-}
-
-/// A fresh header blind.
-pub(crate) fn draw_blind(rng: &mut dyn osis_crypto::CryptoRngCore) -> [u8; 16] {
-    let mut b = [0u8; 16];
-    rng.fill_bytes(&mut b);
-    b
 }
 
 /// What a delta's header entry says of its retention (spec/history.md §2, §3, §9): as asked, or
@@ -823,7 +796,7 @@ pub(crate) fn settle(core: &Core, own: &OwnSettings, memory: bool, kind: Kind, t
     } else {
         match kind {
             // a snapshot's own (`Engine::snapshot`), never from schema defaults
-            Kind::ContentSnapshot | Kind::RoleSnapshot => asked.purge_by.unwrap_or_else(|| osis_commit::retention::snapshot_purge_by(ak.as_str())),
+            Kind::Snapshot => asked.purge_by.unwrap_or_else(|| osis_commit::retention::snapshot_purge_by(ak.as_str())),
             // a hostile test writer writes the purge-by it is told
             _ => match asked.purge_by.filter(|_| core.faults.skip_writer_rules) {
                 Some(r) => r,
@@ -841,7 +814,7 @@ pub(crate) fn settle(core: &Core, own: &OwnSettings, memory: bool, kind: Kind, t
             osis_commit::retention::write_expires(ak.as_str(), ts, defaults.as_ref(), e)?
         }
         // an expiring snapshot's: the expiry of the values it carries (spec/crdt.md §8)
-        Kind::ContentSnapshot => asked.expires.flatten(),
+        Kind::Snapshot => asked.expires.flatten(),
         _ => None,
     };
     let value = kind == Kind::Content && !ak.signal() && !fixed;
@@ -849,12 +822,16 @@ pub(crate) fn settle(core: &Core, own: &OwnSettings, memory: bool, kind: Kind, t
     Ok(Settled { purge_by, purge_on_replace, expires })
 }
 
+/// `t`'s dedup secret, held or minted by the commit.
+pub(crate) fn dedup_of(core: &State, creates: &Creates, t: &Tid) -> Option<osis_crypto::Secret32> {
+    creates.get(t).map(|r| osis_crypto::dedup_secret(r.nonce())).or_else(|| core.dedup(t))
+}
+
 /// Blob framing of one aspect's delta ending at `expires` in a commit creating `creates`
 /// (spec/wire.md §5): its thing's dedup secret, of the class of `memory` (a memory commit's blobs are held in
 /// memory).
 pub(crate) fn framing_for(core: &Core, memory: bool, creates: &Creates, tid: &Tid, expires: Option<u64>) -> Result<Framing> {
-    let secrets = CommitSecrets { core, created: creates, gives: None };
-    let dedup = osis_commit::Secrets::dedup(&secrets, tid).ok_or(Error::UnknownThing(*tid))?;
+    let dedup = dedup_of(core, creates, tid).ok_or(Error::UnknownThing(*tid))?;
     let class = if memory { osis_blob::Class::Ephemeral } else { osis_blob::Class::Durable };
     Ok(Framing { dedup, expiry: expires.map(Time), class })
 }
@@ -907,17 +884,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     }
     let received = tx.now();
     crate::apply::apply_local(tx, &built.commit, built.signed, received)?;
-    // the epoch each content part was made under, where it has a floor (spec/keys.md §17
-    // Passing on)
-    crate::per_unit::opened::note_own(tx, &built.commit)?;
-    // what it names is what its encryptions go under: its newest current epoch held now
-    #[cfg(debug_assertions)]
-    if !tx.core.faults.skip_writer_rules {
-        for (t, _) in built.commit.header.epochs.iter().filter(|_| !built.commit.header.kind.is_role()) {
-            let now = tx.core.epochs(t).and_then(|e| osis_keys::wrap_epoch(&e.read));
-            debug_assert_eq!(tx.core.written_under(&built.commit.header, t).map(|x| x.0), now, "the write epoch of {t:?} is not the one sealed under");
-        }
-    }
+    crate::per_unit::opened::note_own(tx, &built.commit);
     Ok(id)
 }
 
@@ -942,11 +909,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     let node = plan.author;
     let grants = if plan.kind == Kind::Role { crate::apply::validity::grant_writes(tx.core, deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment))) } else { Vec::new() };
     let mut writes = Vec::with_capacity(deltas.len());
-    let mut gives: BTreeMap<Tid, Gives> = BTreeMap::new();
     for mut d in deltas {
-        if plan.kind.is_role() {
-            gives.entry(d.tid).or_default().note(tx.core, &d);
-        }
         let Settled { purge_by, purge_on_replace, expires } = d.settled;
         let framing = framing_for(tx.core, tx.txn.is_memory(), &plan.creates, &d.tid, expires)?;
         let cx = writer_ctx(plan.form, plan.kind, plan.ts, node, d.lo, d.hi);
@@ -994,8 +957,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
             b.path = p;
         }
         Stated::Split(author, paths) => {
-            // each thing's path key from its write epoch (`ready_to_write` saw one is held)
-            let things = paths.into_iter().map(|(t, listed)| Ok((t, (listed, write_under(tx.core, &plan.creates, &t).ok_or(Error::Permission { tid: t, needs: Role::Write })?.1)))).collect::<Result<_>>()?;
+            // each thing's path key from its write key (`ready_to_write` saw one is held)
+            let things = paths.into_iter().map(|(t, listed)| Ok((t, (listed, write_under(tx.core, &plan.creates, &t).ok_or(Error::Permission { tid: t, needs: Role::Write })?.1.roles_secret())))).collect::<Result<_>>()?;
             b.split = Some(osis_commit::SplitWrite { author, things });
         }
     }
@@ -1003,13 +966,12 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     b.purge = plan.purge;
     b.undoes = plan.undoes;
     b.frontier = plan.frontier.map(|f| f.ids());
-    b.blind = Some(plan.blind);
+    b.role = plan.role;
     b.own_cover = plan.own_cover;
     // a commit built in a memory transaction is a memory commit (spec/commits.md §2, §3)
     b.ephemeral = tx.txn.is_memory().then_some(osis_commit::EphClass::Plain);
     let built = {
         let core: &Core = tx.core;
-        let secrets = CommitSecrets { core, created: &plan.creates, gives: Some(&gives) };
         let mut seed = [0u8; 32];
         tx.rng.fill_bytes(&mut seed);
         let mut list_rng = osis_crypto::SeededRng::from_seed(seed);
@@ -1019,8 +981,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
             Some((s, k)) if k == plan.key => s,
             _ => return Err(Error::Misuse("no key held with a grant on the author")),
         };
-        b.name_key = plan.key.is_some();
-        b.build(signing, &secrets, &mut sink, &mut *tx.rng)
+        b.key = plan.key;
+        b.build(signing, &|t| dedup_of(core, &plan.creates, t), &mut sink, &mut *tx.rng)
     };
     let built = match built {
         // an ephemeral commit that still does not fit a blob, chunked and paged, is refused at the
@@ -1032,13 +994,6 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
 }
 
 impl Engine {
-    /// Tests: entries per claim page this node writes (spec/wire.md §5 Claim pages), so a few
-    /// holders page; readers take pages of any size.
-    #[doc(hidden)]
-    pub fn set_claim_page(&mut self, per_page: usize) {
-        self.core.faults.claim_page = Some(per_page);
-    }
-
     /// Tests: a new thing whose mint admin is `admin`, created by `m` (spec/data-model.md §1) and
     /// held where it lives (`hold_where_it_lives`).
     #[doc(hidden)]
@@ -1153,6 +1108,28 @@ fn node_part(m: &mut Mutation, n: Tid) -> Option<Mutation> {
     Some(l)
 }
 
+/// What role commit `m` names (spec/commits.md §2): its basis and the list beside it, as its flow read
+/// them or as held now, and the keys it supersedes. It writes one thing.
+fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
+    let mut on = m.aspects.keys().map(|k| k.0);
+    let t = on.next().ok_or(Error::Misuse("an empty role commit"))?;
+    if on.any(|x| x != t) {
+        return Err(Error::Misuse("a role commit writes one thing"));
+    }
+    let mut head = match m.head.take() {
+        Some(h) => h,
+        None => tx.core.role_head(&t).ok_or(Error::NotHeld(t))?,
+    };
+    head.supersedes = std::mem::take(&mut m.supersedes);
+    for l in [&mut head.basis, &mut head.beside] {
+        l.sort();
+        l.dedup();
+    }
+    head.supersedes.sort();
+    head.supersedes.dedup();
+    Ok(head)
+}
+
 /// `commit_in` for any mutation.
 pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
     tx.core.work.own_made += 1;
@@ -1236,8 +1213,13 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let item = tx.core.purge_item(&c, tid, ak).ok_or(Error::UnknownCommit(c))?;
         m.purge.push(item);
     }
-    let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Put(v) if crate::apply::keys::keyset_of_value(v).is_some_and(|ks| ks.frozen.is_some())))).map(|((t, _), _)| *t).collect();
-    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), own_cover: false, frozen_on, path: m.path.take() };
+    let frozen = |o: &PathOp| matches!(&o.op, osis_crdt::Op::Put(v) if <ct::KeyRecord as osis_schema::Codec>::from_value(v).is_ok_and(|r| r.base.is_some()));
+    let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(frozen)).map(|((t, _), _)| *t).collect();
+    let role = match kind {
+        Kind::Role => Some(role_head(tx, &mut m)?),
+        _ => None,
+    };
+    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, role, own_cover: false, frozen_on, path: m.path.take() };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;
     }
@@ -1271,7 +1253,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 // node granted without history after it lists the edit nowhere, as it holds no
                 // version of the original (spec/history.md §7 Signals, spec/keys.md §17 Passing on)
                 am.original_floor = match tx.core.ix.commits.get(&o).and_then(|m| m.aspect(&tid, &ak)) {
-                    Some(oai) => crate::per_unit::opened::part_floor(tx, &o, oai, &tid)?.unwrap_or(0),
+                    Some(oai) => tx.core.part_floor(&o, oai, &tid),
                     None => 0,
                 };
                 #[cfg(test)]
@@ -1413,14 +1395,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         };
         let out = if m.sweeps.contains(&(tid, ak.clone())) { sweep_of(tx, &tid, &ak, &w2.delta_stamp())?.map(|f| (f, w2.range())) } else { out };
         let Some((fragment, range)) = out else { continue };
-        // a `keys.0` or `secrets.0` delta needs the role its receivers judge it by (a role commit
-        // acts for its author, so for a confined write too): one they hold invalid is refused here
-        // (tests: `skip_writer_rules` forges past it)
-        if !m.unchecked && !tx.core.faults.skip_writer_rules
-            && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment, &|d| d.origin().src == own_source(form, node) && range.lo <= d.origin().ctr && d.origin().ctr < range.hi)
-        {
-            check_role(tx.core, node, &|t| plan.creates.get(t), &tid, need, ts)?;
-        }
         if form == Form::Commit {
             next_ctr = range.hi;
         }

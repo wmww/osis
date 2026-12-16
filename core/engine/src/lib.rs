@@ -1,7 +1,7 @@
 //! osis-engine: the node's engine. Engine (identity, clock, writing, reads), apply (receiving,
 //! pending and parking, apply, validity and un-merge, receipts), retention (when
 //! replaced, bounds, expiry, purge, snapshots), undo, engine events, `unit_tids`, `flows` and `rotation`
-//! (role changes), `local_peer` (engines exchanging commits directly), `sync` (the facade sync
+//! (role changes), `peer` (engines exchanging commits directly), `sync` (the facade sync
 //! reads the engine through). Sync runs above it.
 //! Modules: notes/engine.md. Layer 7 (notes/architecture.md).
 #![forbid(unsafe_code)]
@@ -15,7 +15,7 @@ pub mod events;
 pub mod flows;
 pub mod identity;
 pub mod per_unit;
-pub mod local_peer;
+pub mod peer;
 pub mod retention;
 pub mod keys;
 pub mod sides;

@@ -38,7 +38,12 @@ pub(crate) fn table(subjects: &crate::engine::maps::JSet<Part>) -> Table {
 /// floor, a value part listed to it, `listing::Ends`), each read from the header alone. A fire
 /// with no floor goes as its aspect's history cursor passes it (`leaving`).
 pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
-    m.is_dropped(ai) || !m.valid_at(ai) || m.header.ends(ai).is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
+    m.is_dropped(ai) || !m.valid_at(ai) || keyed(m, ai) || m.header.ends(ai).is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
+}
+
+/// Whether part `ai` of `m` writes keys, which goes once each key it writes at is spent (spec/keys.md §9).
+fn keyed(m: &Meta, ai: usize) -> bool {
+    m.view.aspects.get(ai).is_some_and(|a| crate::keys::only_added(a.ak.as_str()))
 }
 
 /// The drop verdict of part `k` (the module doc): a dropped part stays dropped for its reason
@@ -54,8 +59,9 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
     let m = st.ix.commits.get(c)?;
     match m.dropped(ai) {
         Some(d) if stands(st, c, m, ai, d) => Some(d.why),
-        Some(_) => [DropFor::Invalid, DropFor::Other, DropFor::Destroyed].into_iter().find(|w| other_stands(st, c, m, ai, *w)),
+        Some(_) => [DropFor::Invalid, DropFor::Other, DropFor::Destroyed, DropFor::Spent].into_iter().find(|w| other_stands(st, c, m, ai, *w)),
         None if (m.holds(ai) || m.missing(ai)) && super::drops_invalid(st, c, m, ai) => Some(DropFor::Invalid),
+        None if m.holds(ai) && keyed(m, ai) && st.keys_spent(c) => Some(DropFor::Spent),
         None => (m.holds(ai) && floor_due(st, &m.header, ai) || expiry_due(st, c, m, ai)).then_some(DropFor::Other),
     }
 }
@@ -97,7 +103,9 @@ fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     }
     match d.why {
         DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, d.dated)) && st.ix.drops.chained.contains(&(*c, ai)),
-        DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
+        DropFor::Invalid => !m.valid_at(ai) || past_signal_bound(st, &m.header, ai),
+        // a spent key needed again is not looked for (spec/keys.md §9)
+        DropFor::Spent => true,
         why => other_stands(st, c, m, ai, why),
     }
 }
@@ -114,7 +122,7 @@ fn other_stands(st: &State, c: &CommitId, m: &Meta, ai: usize, why: DropFor) -> 
         DropFor::Invalid => super::drops_invalid(st, c, m, ai),
         DropFor::Other => m.header.ends(ai).is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded(m, ai),
         DropFor::Destroyed => st.destroyed(&a.tid) && destroy::destruction_drops(destroy::Destruction::of(st, &a.tid).as_ref(), a.ak.as_str(), &m.header),
-        DropFor::Cover => false,
+        DropFor::Cover | DropFor::Spent => false,
     }
 }
 
@@ -345,7 +353,6 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
     // the aspects a part dropped as covered reopened on (the state held its covers' copies as its
     // writes), and the things a `keys.0` part reopened on (its keysets left with it)
     let mut rebuilt: BTreeSet<(Tid, Ak)> = BTreeSet::new();
-    let mut keys: BTreeSet<Tid> = BTreeSet::new();
     // the aspects an expiry changed (told as one event)
     let mut expired: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     crate::apply::run_batched(tx, |tx| {
@@ -362,13 +369,11 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
                     if why == DropFor::Cover {
                         rebuilt.insert((a.tid, a.ak.clone()));
                     }
-                    if a.ak.as_str() == "keys.0" {
-                        keys.insert(a.tid);
-                    }
                     Ok(())
                 }
                 (Some(_), Some(why)) => super::drop_again(tx, c, *ai, *why),
                 (None, Some(DropFor::Invalid)) if held => super::drop_part_for(tx, c, *ai, DropFor::Invalid),
+                (None, Some(DropFor::Spent)) if held => super::drop_part_for(tx, c, *ai, DropFor::Spent),
                 (None, Some(DropFor::Invalid)) if missing => super::drop_missing_invalid(tx, c, *ai),
                 (None, Some(DropFor::Other)) if held || missing => bounded(tx, c, *ai, &mut expired),
                 _ => Ok(()),
@@ -378,9 +383,6 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
     })?;
     if !expired.is_empty() {
         tx.core.events.queue(crate::events::Event::Changed { cause: crate::events::Cause::Expiry, changed: expired.into_iter().collect() });
-    }
-    if !keys.is_empty() {
-        crate::apply::keys::rebuild_keysets(tx, &keys)?;
     }
     for (tid, ak) in rebuilt {
         crate::apply::rebuild(tx, &tid, &ak)?;

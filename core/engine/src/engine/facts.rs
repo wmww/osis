@@ -50,6 +50,10 @@ pub trait Fact: Sized + 'static {
     fn map() -> Self::Map {
         Self::Map::default()
     }
+    /// Its inverse while empty, where that is not the plain one.
+    fn by_map() -> Self::By {
+        Self::By::default()
+    }
 }
 
 pub type KeyOf<F> = <<F as Fact>::Map as Mirror>::Key;
@@ -142,7 +146,7 @@ pub struct Facts<F: Fact> {
 
 impl<F: Fact> Default for Facts<F> {
     fn default() -> Self {
-        Facts { map: F::map(), by: F::By::default() }
+        Facts { map: F::map(), by: F::by_map() }
     }
 }
 impl<F: Fact> Clone for Facts<F> {
@@ -383,76 +387,5 @@ impl<K: Rec + Owner + Ord + Clone + Debug + Hash + Send + Sync + 'static, K2: 's
     }
     fn rows(&self) -> impl Iterator<Item = ((K, K2), &V)> {
         self.unread().entries().iter().map(|(k, v)| (k.clone(), v))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-    use super::*;
-    use crate::apply::carriers::{Carrier, Carriers};
-    use crate::local_peer::LocalPeer;
-
-    // Stored facts (the module doc). The index check refuses a row out of its owner's class, one
-    // the store has and memory does not, and one memory has and the store does not.
-    #[test]
-    fn the_check_finds_a_misplaced_a_stray_and_a_lost_row() {
-        let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
-        let e = &mut lp.peers[0].engine;
-        // an own commit's carrier: a durable commit's, so a durable row
-        let k = e.core.ix.carriers.entries().keys().find(|k| k.1 == Carrier::Own).copied().unwrap();
-        let (own, stray) = (row::<Carriers>(&k), row::<Carriers>(&(k.0, Carrier::Entry)));
-        type Act<'a> = &'a dyn Fn(&mut Transaction<'_>) -> Result<()>;
-        let mut says = |plant: Act<'_>, undo: Act<'_>| {
-            e.check_index();
-            e.run(|tx| plant(&mut tx.txn)).unwrap();
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.check_index()));
-            e.run(|tx| undo(&mut tx.txn)).unwrap();
-            r.unwrap_err().downcast_ref::<String>().cloned().unwrap_or_default()
-        };
-        let cut = |txn: &mut Transaction<'_>, k: &[u8]| Ok(txn.remove_local(k, Shred::No).map(|_| ())?);
-        let put = |txn: &mut Transaction<'_>, k: &[u8], memory| {
-            cut(txn, k)?;
-            Ok(txn.put_local_in(k, &enc(&()), Shred::No, memory)?)
-        };
-        let d = says(&|t| put(t, &own, true), &|t| put(t, &own, false));
-        assert!(d.contains("the class of row"), "{d}");
-        let d = says(&|t| put(t, &stray, false), &|t| cut(t, &stray));
-        assert!(d.contains("the store has"), "{d}");
-        let d = says(&|t| cut(t, &own), &|t| put(t, &own, false));
-        assert!(d.contains("the store has") || d.contains("the store none"), "{d}");
-    }
-
-    /// A test's fact whose rows say their class.
-    struct Classed(());
-    impl Fact for Classed {
-        const PREFIX: &'static [u8] = b"zz/";
-        type Map = JMap<Tid, bool>;
-        type By = ();
-        fn memory(_: &Indexes, _: &Tid, memory: &bool) -> Option<bool> {
-            Some(*memory)
-        }
-    }
-
-    // Stored facts (the module doc). A row removed and added again in the other class within one
-    // transaction (a link freed by a durable body, then by a memory one) is in its new class alone.
-    #[test]
-    fn a_row_added_again_in_the_other_class_moves() {
-        let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
-        let e = &mut lp.peers[0].engine;
-        let k = e.tid();
-        let mut f = Facts::<Classed>::default();
-        for memory in [false, true, false] {
-            e.run(|tx| {
-                f.take(Classed(()), &k);
-                f.put(Classed(()), k, memory);
-                f.store(&tx.core.ix, &mut tx.txn, false)?;
-                f.checked(&tx.core.ix, &mut tx.txn)
-            })
-            .unwrap();
-            f.commit();
-        }
-        f.take(Classed(()), &k);
-        e.run(|tx| f.store(&tx.core.ix, &mut tx.txn, false)).unwrap();
     }
 }

@@ -1,0 +1,287 @@
+//! The sync set (spec/sync-set.md §2): each thing held under its own unit, the kept units a reader
+//! holds for its stores, and the log of each actor a held thing reaches (spec/sync-judgement.md §2
+//! Logs).
+//!
+//! Logs: a thing reaches what its roster names as an actor and its mint admin, and what those reach; a
+//! box is sealed to none but these. The grants held say so both ways (`Held::named_on`), so whether a
+//! log is followed is walked up from the actor to the first thing held. The role commits of an actor not
+//! held are held as any other's, kept while a held thing needs them (`retention::needed`) and read by
+//! `State::role_reading`; what its log left out reads as absent.
+//!
+//! Through whom a log may be named for a thing follows from the same walk and from one stored fact,
+//! the things peers named it for (`Named`).
+
+use crate::engine::facts::Fact;
+use crate::engine::maps::JSetMap;
+use crate::engine::{Engine, State};
+use crate::error::Result;
+use crate::events::Origin;
+use crate::sync::{Holding, Unit};
+use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
+use osis_base::{Actor, Tid};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Per actor whose log is held, the things peers named that log for.
+pub struct Named(());
+
+impl Fact for Named {
+    const PREFIX: &'static [u8] = b"ln/";
+    type Map = JSetMap<Tid, Tid>;
+    type By = ();
+}
+
+impl State {
+    /// The units `t` is synced under, each with how it is held: one that left the node closure as it was
+    /// held until it is released (spec/sync-set.md §3).
+    pub(crate) fn holdings(&self, t: &Tid) -> Vec<(Unit, Holding)> {
+        let cl = &self.ix.closure;
+        let mut out = Vec::new();
+        match cl.class(t).or_else(|| cl.left_at(t)) {
+            Some(super::Class::Read) => {
+                out.push((Unit::thing(*t), Holding::Read));
+                if self.kept_at_readers.contains(t) {
+                    out.push((Unit::kept(*t), Holding::Read));
+                }
+            }
+            Some(super::Class::Kept) => out.push((Unit::kept(*t), Holding::Kept)),
+            None => {}
+        }
+        if self.follows_log(t) {
+            out.push((Unit::log(*t), Holding::Log));
+        }
+        out
+    }
+
+    /// The things `t` reaches in one step.
+    fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
+        self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
+    }
+
+    /// Whether a held thing reaches `m`, so its log is in the sync set.
+    pub(crate) fn follows_log(&self, m: &Tid) -> bool {
+        self.reached_by(m, &mut |x| self.ix.closure.holds(x))
+    }
+
+    /// Whether `at` is true of a thing that reaches `m`, nearest first.
+    fn reached_by(&self, m: &Tid, at: &mut dyn FnMut(&Tid) -> bool) -> bool {
+        let mut seen = BTreeSet::from([*m]);
+        let mut go = vec![*m];
+        while let Some(y) = go.pop() {
+            for x in self.ix.held.named_on(y) {
+                if seen.insert(*x) {
+                    if at(x) {
+                        return true;
+                    }
+                    go.push(*x);
+                }
+            }
+        }
+        false
+    }
+
+    /// The held things for which this node may name `m`'s log to whom it shares them with
+    /// (spec/sync-judgement.md §2 Logs).
+    ///
+    /// Invariant: a grant on a thing shows nothing of the actor it names, so a log starts out only from a
+    /// node that had the thing through the actor or wrote it along it: its own act, which nobody's grant
+    /// made for it; and goes on for that thing alone.
+    pub(crate) fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
+        let mut out = BTreeSet::new();
+        self.reached_by(m, &mut |t| {
+            if self.ix.closure.holds(t) && self.may_name(m, t, &mut BTreeSet::new()) {
+                out.insert(*t);
+            }
+            false
+        });
+        out
+    }
+
+    /// Whether this node may name `m`'s log for `t`; `seen`: the actors asked about on the way here.
+    fn may_name(&self, m: &Tid, t: &Tid, seen: &mut BTreeSet<Tid>) -> bool {
+        if !seen.insert(*m) {
+            return false;
+        }
+        if self.ix.log_named.contains(m, t) || self.ix.closure.holds(m) && (self.only_through(m, t) || self.wrote_through(m, t)) {
+            return true;
+        }
+        // through `y`, whose log it may name for `t`, and `m`'s for `y`
+        let on: Vec<Tid> = self.ix.held.named_on(m).filter(|y| *y != t).copied().collect();
+        on.into_iter().any(|y| self.reached_by(&y, &mut |x| x == t) && self.may_name(&y, t, seen) && self.may_name(m, &y, &mut BTreeSet::new()))
+    }
+
+    /// Whether the node has a role on `t`, and every way it has runs through `m`.
+    fn only_through(&self, m: &Tid, t: &Tid) -> bool {
+        let way = |without: Option<&Tid>| {
+            let mut seen = BTreeSet::from([*t]);
+            let mut go = vec![*t];
+            while let Some(x) = go.pop() {
+                for (a, _) in self.standing(&x) {
+                    if a == Actor::PUBLIC || self.acts_as(&a) {
+                        return true;
+                    }
+                    go.extend(a.thing().filter(|y| Some(y) != without && seen.insert(*y)));
+                }
+            }
+            false
+        };
+        m != t && way(None) && !way(Some(m))
+    }
+
+    /// Whether a commit of this node's own writes `t` along a path through `m`.
+    fn wrote_through(&self, m: &Tid, t: &Tid) -> bool {
+        self.on_thing(t).any(|c| {
+            let Some(x) = self.ix.commits.get(&c).filter(|x| x.origin == Origin::Local) else { return false };
+            x.header.author == *m || crate::apply::validity::stated(&x.header, &x.view, t).is_some_and(|(along, ..)| along.contains(m))
+        })
+    }
+}
+
+/// The sync set as rows, followed per thing: a change re-judges the things it moved.
+#[derive(Clone)]
+pub(crate) struct SyncRows {
+    things: Effects<Tid, Judged>,
+    units: BTreeMap<Tid, Vec<(Unit, Holding)>>,
+    pub(crate) held: Stamped<Unit, Holding>,
+    ids: StampedSet<Unit>,
+    /// The things newly held, newly left, and newly kept for stores.
+    feeds: Option<[Feed<Tid>; 2]>,
+}
+
+/// A thing's units, and what it reaches while it has any.
+type Judged = (Vec<(Unit, Holding)>, BTreeSet<Tid>);
+
+impl Default for SyncRows {
+    fn default() -> SyncRows {
+        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), feeds: None }
+    }
+}
+
+impl SyncRows {
+    fn follow(&mut self, st: &State) {
+        let _u = Unrecorded::start();
+        match &mut self.feeds {
+            Some(fs) => fs.iter_mut().flat_map(|f| f.added()).for_each(|t| self.things.want(t)),
+            None => {
+                self.feeds = Some([st.ix.closure.things_feed(), st.kept_at_readers.feed()]);
+                st.ix.closure.things().chain(st.ix.closure.left().keys()).copied().for_each(|t| self.things.want(t));
+            }
+        }
+        loop {
+            let due = self.things.due();
+            if due.is_empty() {
+                return;
+            }
+            for t in due {
+                let judge = || {
+                    let units = st.holdings(&t);
+                    let on = if units.is_empty() { BTreeSet::new() } else { st.reaches(&t) };
+                    (units, on)
+                };
+                let Some((_, (units, on))) = self.things.settle(&t, judge) else { continue };
+                if units.is_empty() {
+                    self.things.unwant(&t);
+                }
+                on.into_iter().for_each(|m| self.things.want(m));
+                self.set(t, units);
+            }
+        }
+    }
+
+    fn set(&mut self, t: Tid, units: Vec<(Unit, Holding)>) {
+        for (u, _) in self.units.remove(&t).unwrap_or_default() {
+            if !units.iter().any(|x| x.0 == u) {
+                self.held.remove(&u);
+                self.ids.remove(&u);
+            }
+        }
+        for (u, h) in &units {
+            self.held.insert(*u, *h);
+            self.ids.insert(*u);
+        }
+        if !units.is_empty() {
+            self.units.insert(t, units);
+        }
+    }
+}
+
+impl Engine {
+    /// Brings the sync set up to date with what moved.
+    pub(crate) fn follow_units(&mut self) {
+        let mut r = std::mem::take(&mut self.core.closure.sync_rows);
+        r.follow(&self.core.st);
+        self.core.closure.sync_rows = r;
+    }
+
+    /// How this node holds unit `u`, where the sync set has it (spec/sync-set.md §2 Sync set).
+    pub fn sync_held(&mut self, u: &Unit) -> Result<Option<Holding>> {
+        self.follow_units();
+        Ok(self.core.closure.sync_rows.held.get(u).copied())
+    }
+
+    /// The units that came into the sync set since `f`'s last read; its first gives every one.
+    pub fn sync_held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
+        self.follow_units();
+        let ids = &self.core.closure.sync_rows.ids;
+        Ok(match f {
+            Some(f) => f.added(),
+            None => {
+                *f = Some(ids.feed());
+                ids.iter().copied().collect()
+            }
+        })
+    }
+
+    /// The things this node wants (spec/sync-opens.md §4 Wanted): each a strong, a link or a locator
+    /// names, whose roster it does not hold or that gives it no role.
+    pub fn wants(&self, t: &Tid) -> bool {
+        self.core.ix.closure.wants(t) || self.core.followed.is_locator_target(t) && !self.core.ix.closure.holds(t)
+    }
+
+    /// Every thing `wants` is true of.
+    pub fn wanted(&self) -> Vec<Tid> {
+        let mut out: BTreeSet<Tid> = self.core.ix.closure.wanted().into_iter().collect();
+        out.extend(self.core.followed.locator_targets().filter(|t| !self.core.ix.closure.holds(t)));
+        out.into_iter().collect()
+    }
+
+    /// Cursors over the things that may have come to be wanted.
+    pub fn wanted_feed(&self) -> [Feed<Tid>; 2] {
+        [self.core.ix.closure.reached_feed(), self.core.followed.feed()]
+    }
+
+    /// A peer named actor `m`'s log for `t`: this node may pass it on for that thing. Kept while it
+    /// follows the log.
+    pub fn log_named(&mut self, m: Tid, t: Tid) -> Result<()> {
+        if self.core.ix.log_named.contains(&m, &t) || !self.judged(|st| st.follows_log(&m)) {
+            return Ok(());
+        }
+        self.run(|tx| {
+            tx.core.ix.log_named.put(Named(()), (m, t), ());
+            Ok(())
+        })
+    }
+
+    /// The held things for which this node may name actor `m`'s log to the peers sharing them
+    /// (`State::log_for`).
+    pub fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
+        self.judged(|st| st.log_for(m))
+    }
+
+    /// Sets whether this node, reading `t`, holds its kept unit for a store that names it
+    /// (spec/sync-set.md §2 Kept units at readers).
+    pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) -> Result<()> {
+        match on {
+            true => drop(self.core.kept_at_readers.insert(t)),
+            false => drop(self.core.kept_at_readers.remove(&t)),
+        }
+        self.moved_between()
+    }
+}
+
+/// Thing `m` goes: what its log was named for goes with it.
+pub(crate) fn forget(tx: &mut crate::engine::Tx<'_>, m: &Tid) {
+    let on: Vec<Tid> = tx.core.ix.log_named.get(m).into_iter().flatten().copied().collect();
+    for t in on {
+        tx.core.ix.log_named.take(Named(()), &(*m, t));
+    }
+}

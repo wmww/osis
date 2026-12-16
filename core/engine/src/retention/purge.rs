@@ -10,7 +10,7 @@ use crate::engine::records::{self, Rd};
 use crate::engine::judge::Judge;
 use crate::engine::{Core, State, Engine, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{Actor, Ak, CommitId, Tid, Ts};
 use osis_commit::{AspectEntry, Header, PurgeItem};
 use osis_perm::Point;
 use osis_store::Shred;
@@ -176,7 +176,7 @@ pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak)
     if p.kind.is_compaction() {
         let valid = core.ix.commits.get(pc).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai)));
         let at = osis_perm::At::before(Point { ts: p.ts, node: p.author, commit: *pc });
-        return if valid { Grade::of_role(core.timelines().role(&p.author, tid, at)) } else { Grade::default() };
+        return if valid { Grade::of_role(core.timelines().role(&osis_base::Actor::Thing(p.author), tid, at)) } else { Grade::default() };
     }
     // its items on one (thing, aspect) are one request there: one path, one right
     let Some(j) = p.purge.iter().position(|it| it.tid() == tid && it.ak() == ak) else { return Grade::default() };
@@ -242,10 +242,11 @@ pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, c
 /// inputs only widen it.
 fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_crdt::Fact) -> bool {
     let held = &core.ix.held;
+    let in_set = |s: BTreeSet<Actor>, t: &Tid| s.contains(&Actor::Thing(*t));
     let could = |who: &Tid| {
-        held.ever_admins(tid).contains(who)
-            || (f.by.writer() && held.ever_writers(tid).contains(who))
-            || f.purge_author.is_some_and(|x| (*who == x || held.ever_writers(&x).contains(who)) && held.ever_writers(tid).contains(&x))
+        in_set(held.ever_admins(tid), who)
+            || (f.by.writer() && in_set(held.ever_writers(tid), who))
+            || f.purge_author.is_some_and(|x| (*who == x || in_set(held.ever_writers(&x), who)) && in_set(held.ever_writers(tid), &x))
     };
     let p_author = p.purge_author();
     could(&p.author) && (p_author == p.author || could(&p_author))
@@ -392,10 +393,10 @@ pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid
     let mut out = Vec::new();
     for (pc, m) in core.ix.commits.iter().filter(|(_, m)| m.view.purges) {
         let purge_author = m.view.purge_author;
-        if !(m.view.author == *node || purge_author == *node || writers.contains(&m.view.author) || writers.contains(&purge_author)) {
+        if !(m.view.author == *node || purge_author == *node || writers.contains(&Actor::Thing(m.view.author)) || writers.contains(&Actor::Thing(purge_author))) {
             continue;
         }
-        let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || !core.ix.held.ever_writers(t).is_disjoint(things));
+        let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || core.ix.held.ever_writers(t).iter().filter_map(Actor::thing).any(|x| things.contains(&x)));
         if m.header.purge.iter().map(|i| *i.tid()).collect::<BTreeSet<_>>().iter().any(on) {
             out.push(*pc);
         }

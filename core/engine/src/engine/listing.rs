@@ -182,7 +182,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     // at or above its floor is no past fire, whatever the edit says
     if let Some((o, f)) = edits {
         let floor = own_floor(tx.core, &tid);
-        if f < floor && !opened_at(tx, &o, &tid, &ak, floor)? {
+        if f < floor && !opened_at(tx, &o, &tid, &ak, floor) {
             return Ok(None);
         }
     }
@@ -202,11 +202,9 @@ fn own_floor(core: &Core, tid: &Tid) -> u64 {
     core.own_floor(tid)
 }
 
-/// Whether held commit `o`'s part on `(tid, ak)` was opened (or, this node's own, written) under
-/// an epoch of floor at least `floor` (`per_unit::opened::part_floor`).
-fn opened_at(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor: u64) -> Result<bool> {
-    let Some(oai) = tx.core.ix.commits.get(o).and_then(|m| m.aspect(tid, ak)) else { return Ok(false) };
-    Ok(crate::per_unit::opened::part_floor(tx, o, oai, tid)?.is_some_and(|f| f >= floor))
+/// Whether held commit `o`'s part on `(tid, ak)` came under a key of floor at least `floor`.
+fn opened_at(tx: &Tx<'_>, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor: u64) -> bool {
+    tx.core.ix.commits.get(o).and_then(|m| m.aspect(tid, ak)).is_some_and(|ai| tx.core.part_floor(o, ai, tid) >= floor)
 }
 
 /// The wall ms before which purged part `ai` of `c` is listed: its keep rule counted from its own

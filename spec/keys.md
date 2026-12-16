@@ -56,7 +56,7 @@ Everything here is judged by each node in its own reading, from the role commits
 - **Current keys** of a boxed X: the keys with a record that nothing supersedes. Concurrent rotations leave several. All of them stand, every reading actor is boxed at each, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
 - **Asked**: at a current key k of X the roster asks for one box for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
 - **Due**: each current key's boxes are compared with what is asked. A box that is asked for and absent is added (§6 Re-seal). A rotation of X is due at a node where adding boxes cannot mend a current key k:
-  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current once a pass of X and of that actor's log has ended without it. k's author counts as boxed at k, and must still read X;
+  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current once a pass of X and of that actor's log has ended without it. k's author counts as boxed at k, and must still read X, by the grants of X and of the actors on the way read as here, every `until` disregarded;
   - k's floor is below that of a reading actor, so no box may be added for it;
   - the node writes X and does not open k. Any one such key, not the last: whatever is boxed to X is sealed to every current key of X;
   - or X is boxed and has no current key.

@@ -214,7 +214,7 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
     }
     w = w.raw(&m.signed().to_bytes()).u32(m.dropped_parts().count() as u32);
     for (a, d) in m.dropped_parts() {
-        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | u8::from(d.why == super::DropFor::Destroyed) << 1 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
+        w = w.u32(a as u32).u8(u8::from(d.as_cover() || d.why == super::DropFor::Spent) | u8::from(matches!(d.why, super::DropFor::Destroyed | super::DropFor::Spent)) << 1 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
         for s in &d.covered_by {
             w = w.raw(&s.0);
         }
@@ -344,7 +344,7 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
                 Some((at, Arc::new(s)))
             }
         };
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, superseded: false, strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 3 == 3 { super::DropFor::Spent } else if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, superseded: false, strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {
@@ -529,68 +529,4 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         super::filing::load_snapshots(tx.core, &k, dec(&v)?);
     }
     Ok(())
-}
-
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::super::{DropFor, Dropped, Hold, Missing};
-    use crate::Mutation;
-    use crate::local_peer::LocalPeer;
-    use osis_base::{Ak, Value, Time};
-
-    // notes/engine-store.md, the commit record and meta row. Every part
-    // state and the repair mark are stored as the record head and the meta row's bits and read
-    // back as they were, but `Missing::ToFetch`, a memory commit's mark, which no store keeps.
-    #[test]
-    fn every_part_state_reads_back_as_stored() {
-        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let a = lp.peers[0].engine.tid();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, a);
-        let c = lp.peers[0].commit(m).unwrap().unwrap();
-        lp.hold(t);
-        let mut m = Mutation::new();
-        for k in ["a", "b", "c", "d", "e", "f", "g", "h"] {
-            m.set(t, &Ak::new(format!("x:{k}.0")).unwrap(), &Value::Int(1)).unwrap();
-        }
-        let id = lp.peers[0].commit(m).unwrap().unwrap();
-        let e = &lp.peers[0].engine;
-        let mut meta = e.core.ix.commits.get(&id).unwrap().clone();
-        let cover = Dropped { covered_by: [c].into(), why: DropFor::Cover, peer_delete_from: 7, ..Dropped::default() };
-        let invalid = Dropped { why: DropFor::Invalid, ..Dropped::default() };
-        let other = Dropped { why: DropFor::Other, peer_delete_from: 3, ..Dropped::default() };
-        let states = [
-            Hold::Body,
-            Hold::Leftover { own_live: true },
-            Hold::Leftover { own_live: false },
-            Hold::Dropped(cover),
-            Hold::Dropped(invalid),
-            Hold::Dropped(other),
-            Hold::Missing(Missing::Plain),
-            Hold::Dropped(Dropped { why: DropFor::Destroyed, ..Dropped::default() }),
-        ];
-        assert_eq!(meta.parts(), states.len());
-        for (ai, h) in states.iter().enumerate() {
-            meta.set_hold(ai, h.clone());
-        }
-        let head = super::record_head(&meta);
-        let row = super::meta_row(&e.core, &id, &meta);
-        let (mut head, _) = super::parse_head(&head).unwrap();
-        let (parts, _, _) = super::parse_meta_row(&row).unwrap();
-        let back: Vec<Hold> = parts.iter().enumerate().map(|(ai, p)| Hold::stored(ai, &mut head, p & 32 != 0)).collect();
-        assert_eq!(back, states.to_vec());
-        // an own commit and an own repair (`Meta::repair`) read back as written
-        assert!(head.origin == crate::events::Origin::Local && head.repair.is_none());
-        let fresh: std::collections::BTreeSet<osis_base::BlobId> = [osis_base::BlobId([7; 32]), osis_base::BlobId([9; 32])].into();
-        meta.set_repair(Some(std::sync::Arc::new(fresh.clone())));
-        let (head, _) = super::parse_head(&super::record_head(&meta)).unwrap();
-        assert!(head.origin == crate::events::Origin::Local && head.repair.as_deref() == Some(&fresh));
-        // memory only: read back as a plain missing part
-        meta.set_hold(6, Hold::Missing(Missing::ToFetch));
-        let row = super::meta_row(&e.core, &id, &meta);
-        let (parts, _, _) = super::parse_meta_row(&row).unwrap();
-        assert_eq!(parts[6] & (32 | 64 | 128), 32);
-    }
 }

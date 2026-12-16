@@ -863,9 +863,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
         } else {
             DeltaClass::Plain
         };
-        let needs = if h.kind.is_compaction() {
-            crate::engine::write::snapshot_role(ak)
-        } else if crate::keys::only_added(ak) {
+        let needs = if crate::keys::only_added(ak) {
             core.ix.said.get(id).map_or(Role::Write, |p| core.keys_need(id, p))
         } else {
             required_role(ak)

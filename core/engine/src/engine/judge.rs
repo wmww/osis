@@ -310,6 +310,16 @@ impl<'j, 'a> Judge<'j, 'a> {
         crate::apply::resolve_held(self, h)
     }
 
+    /// `apply::key_wait`.
+    pub(crate) fn key_wait(&self, h: &Header, author: &CreationRecord) -> Option<Reason> {
+        crate::apply::key_wait(self.st(), h, author)
+    }
+
+    /// `apply::basis_wait`.
+    pub(crate) fn basis_wait(&self, h: &Header) -> Option<CommitId> {
+        crate::apply::basis_wait(self.st(), h)
+    }
+
     /// What part `a` of `h` waits for (`apply::part_wait`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, path: Option<(&[Tid], osis_base::format::PathMarks)>, record: &dyn Fn(&Tid) -> Option<CreationRecord>, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Reason> {

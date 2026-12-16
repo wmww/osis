@@ -45,17 +45,11 @@ pub struct State {
     /// `refs::kept::holds_history` per thing (`memo::Cutoff`): a commit's kept references verdict
     /// reads its row, so a setting change leaving it as it was moves none of them.
     pub(crate) kept_on: memo::Cutoff<Tid, bool>,
-    /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
-    /// `Engine::set_found` sets it.
-    pub(crate) found: crate::sync::Found,
     /// The links and locators this node redeems. In memory only: sync holds them durably.
     pub(crate) followed: crate::flows::followed::Followed,
     /// The trees of each thing's sources, counted as their roots moved (`tree_refs`), read by
     /// (thing, blob): stamped, so a verdict reads them.
     pub(crate) reach: super::tree_refs::Reaches,
-    /// How each thing syncs (`State::thing_sync`, the one copy of it, `memo::Cutoff`, refreshed
-    /// first by `Engine::follow_thing_rows`).
-    pub(crate) thing_syncs: memo::Cutoff<Tid, crate::sync::ThingSync>,
     /// The things whose kept unit this node holds while it reads them, as sync's records found
     /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
     pub(crate) kept_at_readers: memo::StampedSet<Tid>,
@@ -71,7 +65,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, keys, link_actors, retained, kept_on, found, fork_views, followed, reach, thing_syncs, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -84,11 +78,9 @@ impl State {
             link_actors: link_actors.clone(),
             retained: retained.share(),
             kept_on: kept_on.share(),
-            found: found.clone(),
             fork_views: fork_views.share(),
             followed: followed.clone(),
             reach: reach.clone(),
-            thing_syncs: thing_syncs.share(),
             kept_at_readers: kept_at_readers.clone(),
             flights: flights.clone(),
             loose: loose.clone(),
@@ -99,7 +91,6 @@ impl State {
     pub(crate) fn freeze(&self, due: &mut memo::Due) {
         self.keys.freeze(due);
         self.kept_on.freeze(due);
-        self.thing_syncs.freeze(due);
     }
 }
 

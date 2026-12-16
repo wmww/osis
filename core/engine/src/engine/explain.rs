@@ -7,7 +7,6 @@ use super::testing::family;
 use super::{Core, Engine};
 use crate::error::Result;
 use crate::retention::needed::{self, Need, Root};
-use crate::closure::Kind;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -34,8 +33,6 @@ pub struct Row {
 fn label(core: &Core, t: &Tid) -> String {
     let what = if core.tid() == *t {
         " (node thing)"
-    } else if core.link_keys.contains_key(t) {
-        " (a held link key)"
     } else {
         ""
     };
@@ -46,24 +43,12 @@ fn short(c: &CommitId) -> String {
     c.0.iter().take(6).map(|b| format!("{b:02x}")).collect()
 }
 
-fn ctx(c: &Kind) -> String {
-    match c {
-        Kind::Reach => "reach".into(),
-        Kind::Stub => "stub".into(),
-    }
-}
-
 /// The node closure's path to `t`, one strong per step with the context it is taken in.
 fn path(core: &Core, t: &Tid) -> String {
     let Some(p) = core.ix.closure.path(t) else { return "no path".into() };
     let mut out = String::new();
-    for (i, (c, x)) in p.iter().enumerate() {
-        match i {
-            0 => out.push_str(&label(core, x)),
-            _ => {
-                let _ = write!(out, " -[{}]-> {}", ctx(c), label(core, x));
-            }
-        }
+    for (i, x) in p.iter().enumerate() {
+        let _ = write!(out, "{}{}", if i == 0 { "" } else { " -> " }, label(core, x));
     }
     out
 }
@@ -71,7 +56,6 @@ fn path(core: &Core, t: &Tid) -> String {
 fn root(core: &Core, x: &Tid, r: &Root) -> String {
     match r {
         Root::Held if core.ix.closure.holds(x) => format!("in the node closure: {}", path(core, x)),
-        Root::Held if core.ix.closure.stub_only(x) => format!("held as a stub: {}", path(core, x)),
         Root::Held => "leaving the node closure, not released yet".into(),
         Root::Copy => "a retained copy".into(),
         Root::SelfRemoval(c) => format!("an own self-removal from it (c:{}) waits to be sealed", short(c)),
@@ -88,7 +72,6 @@ fn need(core: &Core, x: &Tid, n: &Need) -> String {
         Need::Acting(c) => format!("held commit c:{} on {x} acts as it", short(c)),
         Need::Missing(c) => format!("held commit c:{} on it has a part missing on {x}", short(c)),
         Need::Strong(ak) => format!("{x}'s {ak} holds a strong to it"),
-        Need::Named(c) => format!("a keyset or left-out record of {x} names c:{} on it", short(c)),
     }
 }
 
@@ -101,8 +84,8 @@ fn held_of(core: &Core, t: &Tid) -> String {
         n @ 1..=6 => out.push(format!("{n} commits on it {}", on.join(" "))),
         n => out.push(format!("{n} commits on it {} ...", on.get(..6).unwrap_or_default().join(" "))),
     }
-    if core.ix.secrets.get(t).is_some() {
-        out.push("secrets".into());
+    if core.holds_key(t) {
+        out.push("a key".into());
     }
     if crate::apply::awaited(core, t) {
         out.push("a pending part awaits its record or its entry".into());
@@ -111,94 +94,15 @@ fn held_of(core: &Core, t: &Tid) -> String {
 }
 
 
-/// The things whose roles are the node's (`rotation::role_here`): its node thing, its held link
-/// keys, each named.
-fn ours(core: &Core) -> Vec<(Tid, &'static str)> {
-    let mut out: Vec<(Tid, &'static str)> = vec![(core.tid(), "node thing")];
-    out.extend(core.link_keys.keys().map(|k| (*k, "link key")));
-    out
-}
-
-/// The widest paths into `t` over the timelines' current grants (each thing's roster now, its
-/// record grant included; with no timeline, its mint admin), as `View::roles_to` walks them for
-/// `role_now`: per holder reached, its role and the next step toward `t`.
-fn widest_to(core: &Core, t: &Tid) -> BTreeMap<Tid, (Role, Option<Tid>)> {
-    let at = osis_perm::At::now(crate::flows::now_ts(core));
-    let mut best: BTreeMap<Tid, (Role, Option<Tid>)> = BTreeMap::from([(*t, (Role::Admin, None))]);
-    let mut stack = vec![*t];
-    while let Some(x) = stack.pop() {
-        let Some(&(level, _)) = best.get(&x) else { continue };
-        let holders: Vec<(Tid, Role)> = match core.timelines().on(&x) {
-            Some(on) => on.roster(at).into_iter().map(|(m, e)| (m, e.role)).collect(),
-            None => core.mint_admin(&x).map(|a| (a, Role::Admin)).into_iter().collect(),
-        };
-        for (h, r) in holders {
-            let v = level.min(r);
-            if best.get(&h).is_none_or(|(b, _)| v > *b) {
-                best.insert(h, (v, Some(x)));
-                stack.push(h);
-            }
-        }
+/// `t`'s roster as keys read it, its keys and what this node opens of them.
+fn key_lines(core: &Core, t: &Tid, out: &mut String) {
+    let _ = write!(out, "\n  readers for keys: {:?}", core.key_readers(t));
+    let keys = core.thing_keys(t);
+    for k in keys.known() {
+        let state = if keys.current().contains(&k) { "current" } else if keys.tips().contains(&k) { "tip" } else { "earlier" };
+        let _ = write!(out, "\n  key {k:?}: {state}, {}, record {:?}, boxes {:?}, carries {:?}", if core.read_key(t, &k).is_some() { "opened" } else { "not opened" }, keys.records.get(&k).map(|r| (r.n, r.floor, short(&r.commit))), keys.boxes.get(&k), keys.carries.get(&k));
     }
-    best
-}
-
-/// One grant of a path: holder `h` on `x`, by the role commit in force or its record grant.
-fn grant(core: &Core, h: &Tid, x: &Tid) -> String {
-    let on = core.timelines().on(x);
-    let r = match &on {
-        Some(o) => o.roster(osis_perm::At::now(crate::flows::now_ts(core))).get(h).map(|e| format!("{:?}{}", e.role, e.until.map_or(String::new(), |u| format!(" until {}", u.0)))),
-        None => Some("Admin".into()),
-    };
-    let by = match on.as_ref().and_then(|o| o.in_force(h)) {
-        Some(c) => format!("c:{}", short(&c)),
-        None if core.mint_admin(x) == Some(*h) => "record grant".into(),
-        None => "no grant write in force".into(),
-    };
-    format!("-[{} {by}]->", r.unwrap_or_else(|| "?".into()))
-}
-
-/// `why_role`'s lines for `t`.
-fn role_lines(tx: &mut crate::engine::Tx<'_>, t: &Tid, out: &mut String) -> Result<()> {
-    let core = &*tx.core;
-    let (role, keyed) = (crate::rotation::node_role(core, t), crate::rotation::role_here(core, t));
-    let _ = write!(out, "{}: role {role:?}", label(core, t));
-    if keyed != role {
-        let _ = write!(out, "\n  for keys: {keyed:?}");
-    }
-    let paths = widest_to(core, t);
-    for (id, what) in ours(core) {
-        let (now, keyed) = (core.role_now(&id, t), core.keyed_role_now(&id, t));
-        if now.is_none() && keyed.is_none() && !paths.contains_key(&id) {
-            continue;
-        }
-        let _ = write!(out, "\n  as {what} {}: role {now:?}{}", label(core, &id), if keyed != now { format!(", {keyed:?} with key access (a keyless grant on the way)") } else { String::new() });
-        if id == *t {
-            out.push_str(" (it is the thing)");
-            continue;
-        }
-        let Some((r, _)) = paths.get(&id) else {
-            out.push_str("; no current path");
-            continue;
-        };
-        let mut steps = vec![label(core, &id)];
-        let mut x = id;
-        let mut n = 0;
-        while let Some((_, Some(next))) = paths.get(&x) {
-            steps.push(grant(core, &x, next));
-            steps.push(label(core, next));
-            x = *next;
-            n += 1;
-        }
-        let kind = match (what, n) {
-            ("account", 1) => "account, direct",
-            ("account", _) => "account, chain",
-            (_, 1) => "direct",
-            _ => "chain",
-        };
-        let _ = write!(out, "; {kind} path at {r:?}: {}", steps.join(" "));
-    }
-    Ok(())
+    let _ = write!(out, "\n  derives from {:?}; rotation due: {:?}; boxes missing: {:?}; void: {:?}; gap: {}", core.derives_from(t), core.rotation_why(t), core.boxes_missing(t), core.role_reading(t).void(), core.role_reading(t).gap());
 }
 
 /// `why_role`'s kept-copy line for `t` (`retention::forget`'s retain decision): whether it is
@@ -206,8 +110,8 @@ fn role_lines(tx: &mut crate::engine::Tx<'_>, t: &Tid, out: &mut String) -> Resu
 /// holders its kept mark (`Core::ix.kept`) hangs on.
 fn kept_lines(core: &Core, t: &Tid, out: &mut String) {
     let copy = if crate::retention::forget::is_copy(core, t) { "yes" } else { "no" };
-    let marks = core.ix.kept.get(t).map_or("none".to_owned(), |hs| hs.iter().map(|h| label(core, h)).collect::<Vec<_>>().join(", "));
-    let _ = write!(out, "\n  kept copy: {copy} (a held path reads it: {}); kept marks: {marks} ({} in all)", crate::retention::forget::read_path(core, t), core.ix.kept.keys().count());
+    let marks = core.ix.kept.get(t).map_or("none".to_owned(), |hs| hs.iter().map(|h| format!("{h:?}")).collect::<Vec<_>>().join(", "));
+    let _ = write!(out, "\n  kept copy: {copy}; hanging on: {marks}");
 }
 
 impl Engine {
@@ -283,12 +187,8 @@ impl Engine {
         r.unwrap_or_else(|e| format!("{t}: why_kept failed: {e:?}"))
     }
 
-    /// Debug builds: the node's role on `t` and its secrets, read from the rule's own code
-    /// (notes/test-harnesses.md, Why kept and row dumps): the role `rotation::node_role` gives and,
-    /// where other, what it holds for keys (`rotation::role_here`); per identity of the node (account, itself, link
-    /// keys) its role and the widest current path to `t` (direct, chain, account),
-    /// each grant by the role commit in force or the record grant; the secrets held of the thing `t`'s derive from, with that thing's role
-    /// when it is another, and `lost_due`'s clauses (without its side effects).
+    /// Debug builds: the node's role on `t`, each actor's, its keys as the node reads them, and whether
+    /// it is lost.
     #[doc(hidden)]
     pub fn why_role(&mut self, t: &Tid) -> String {
         let t = *t;
@@ -296,13 +196,11 @@ impl Engine {
             osis_base::memo::unrecorded(|| {
                 self.read(|tx| {
                     let mut out = String::new();
-                    role_lines(tx, &t, &mut out)?;
-                    let public = tx.core.keyed_role_now(&Tid::PUBLIC, &t);
-                    let _ = write!(out, "\n  the public: {public:?} by its grant");
-                    let due = crate::rotation::explain_due(tx, &t)?;
-                    let _ = write!(out, "\n  lost access: {due}");
-                    let u = tx.core.unread(&t);
-                    let _ = write!(out, "\n  kept in a blind store: sync secrets held {:?}", u.secrets.keys().map(|e| e.n()).collect::<Vec<_>>());
+                    let core = &*tx.core;
+                    let _ = write!(out, "{}: role {:?}, usable {:?}", label(core, &t), core.role_here(&t), core.node_role(&t));
+                    let _ = write!(out, "\n  roles now: {:?}", core.roles_in(core.timelines(), &t));
+                    key_lines(core, &t, &mut out);
+                    let _ = write!(out, "\n  loss: {:?}", core.loss(&t));
                     let cl = &tx.core.ix.closure;
                     let _ = write!(out, "\n  node closure: class {:?}, left {:?}, reads {}, content held {}, record held {}", cl.class(&t), cl.left().get(&t), crate::closure::reads(tx.core, &t), crate::retention::needed::holds_content(tx.core, &t), tx.core.created(&t).is_some());
                     kept_lines(tx.core, &t, &mut out);
@@ -328,7 +226,7 @@ impl Engine {
     pub fn describe_rows(&self, rows: Vec<(Vec<u8>, Vec<u8>)>, prefix: &[u8], tid: Option<&Tid>) -> Vec<Row> {
         let ix = &self.core.ix;
         let mut known: BTreeSet<Tid> = ix.commits.values().flat_map(|m| m.view.aspects.iter().map(|a| a.tid)).collect();
-        known.extend(ix.closure.things().copied().chain(ix.closure.left().keys().copied()).chain(ix.held.things().copied()).chain(ix.secrets.keys().copied()).chain(ix.kept.keys().copied()));
+        known.extend(ix.closure.things().copied().chain(ix.closure.left().keys().copied()).chain(ix.held.things().copied()).chain(ix.kept.keys().copied()));
         known.insert(self.core.tid());
         let mut out = Vec::new();
         for (k, v) in rows {

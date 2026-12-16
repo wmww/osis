@@ -15,10 +15,7 @@
 //! whole re-attaches each member a referrer outside it still reaches, and drops the rest. So a
 //! removal costs at most twice the smaller search, never the target's fan-in from outside.
 
-pub(crate) mod rows;
-pub(crate) mod set;
-#[cfg(test)]
-mod tests;
+pub(crate) mod units;
 
 use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};
 use crate::engine::{Engine, Tx};
@@ -31,17 +28,12 @@ use std::sync::Arc;
 crate::engine::group::derived! {
 /// What follows the node closure: the sync set and its rows.
 pub(crate) struct Kept {
-    /// `Engine::sync_things`: asked every sync step and every ephemeral write, built
-    /// again only when a closure, the shared set or the sync root it read moved.
-    sync_things: Memo<(), Arc<BTreeSet<Tid>>> = "sync: things",
     /// `Engine::sync_unit` per thing.
     unit_of: Memo<Tid, Arc<BTreeSet<Tid>>> = "sync: unit of",
-    /// The sync set per unit (`rows`), followed per thing.
-    sync_rows: rows::SyncRows,
+    /// The sync set per unit (`units`), followed per thing.
+    sync_rows: units::SyncRows,
     /// The follower of the node closure's out-lists (`settle`).
     closure_follow: Follow,
-    /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
-    kept_scopes: set::KeptScopes,
     /// The (context, thing) members entering the node closure since the pend table's acts last
     /// ran (`take_entered`): while one did, the flows run again (`entering`).
     entered: Option<osis_base::memo::Feed<Tid>>,
@@ -49,14 +41,6 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    /// The sync set's rows, as last followed (`Engine::follow_rows`).
-    pub(crate) fn sync_rows(&self) -> &rows::SyncRows {
-        &self.sync_rows
-    }
-    /// Follows the scope of `t`'s kept unit at readers.
-    pub(crate) fn follow_kept(&mut self, t: Tid) {
-        self.kept_scopes.want(t);
-    }
     pub(crate) fn committed(&mut self) {
         self.closure_follow.committed();
     }

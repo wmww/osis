@@ -157,7 +157,7 @@ fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, m: &crate
 /// `Engine::covered_drops` and `Engine::drop_body`, `memory::drop_covered`, `replace`'s settle)
 /// and the drop verdict (`retention::drops`) ask it, so none makes a drop another undoes.
 pub(crate) fn cover_due(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize, keep: u64) -> bool {
-    !super::cover_waits(core, m, ai) && keep < osis_commit::FOREVER && core.time.reached(keep) && !super::role_keeps(core, c, m, ai)
+    !m.view.kind.is_role() && keep < osis_commit::FOREVER && core.time.reached(keep)
 }
 
 /// `cover_bounds` on the clock (`at_clock`) of dropped part `ai` of `m` (commit `c`), replaced at
@@ -1006,7 +1006,7 @@ impl Engine {
     /// `retention::drops_as_covered`).
     pub fn droppable_if_covered(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
         let Some(m) = self.core.ix.commits.get(c) else { return false };
-        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(&self.core, c, m, ai, self.core.now().0))
+        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(m, ai, self.core.now().0))
     }
 
     /// The snapshots that covered `c`'s part on `(tid, ak)` when it dropped, and those that

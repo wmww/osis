@@ -1,27 +1,18 @@
-//! What waits for sync's word (spec/sync-status.md §1-§3): self-removals whose lost secrets drop
-//! once sync is done waiting for the removal (spec/keys.md §15 Lost access), and complete passes:
-//! the units some rule waits on a pass of (`passes_wanted`), and the last pass noted per sync
-//! ID, which the re-seal and history-add triggers and history completeness read.
+//! What waits for sync's word (spec/sync-status.md §1-§3): own self-removals, until they are out
+//! (spec/keys.md §12), and complete passes, the last noted per unit.
 //!
-//! Passes and role arrivals are ordered by one count, the pass place (`Core::place`): a role
-//! commit applied from elsewhere takes the next place, and so does each pass begun
-//! (`Engine::begin_pass`). A pass counts for what arrived at place `n` only when it began at a
-//! place above `n` (spec/keys.md §14 Complete pass: a Pull sent before a commit arrived
-//! ends no pass after it), whatever the clock reads.
-//!
-//! A rule that waits for a pass after its cause (the lost-access drop, a link's finalization) waits for one begun after the place this node first judged the cause at
-//! (`Cause`), not after the newest role arrival: role commits arriving faster than a pass ends
-//! never hold it off. The place is kept while the cause holds and forgotten once it does not.
+//! Passes and role arrivals are ordered by one count, the pass place (`Core::place`): a role commit
+//! applied from elsewhere takes the next place, and so does each pass begun (`Engine::begin_pass`). A
+//! pass counts for what arrived at place `n` only when it began above `n`, whatever the clock reads.
 
 use crate::sync::Unit;
-use crate::sync::ThingSync;
-use crate::engine::facts::{Fact, Owner};
+use crate::sync::UnitKind;
+use crate::engine::facts::Fact;
 use crate::engine::maps::{JMap, JSet};
-use crate::engine::rec::Rec;
 use crate::engine::{Engine, Indexes, Tx};
 use crate::error::Result;
-use osis_base::{CommitId, Tid, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use osis_base::{Actor, CommitId, Role, Tid};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// The self-removals sync waits on.
@@ -51,137 +42,64 @@ impl Fact for Arrivals {
     type By = ();
 }
 
-/// Per cause, the place this node first judged it at.
-pub struct Causes(());
+/// Per link's thing K owed a finalization (spec/links.md §4), the place this node first judged it so at:
+/// it waits for a pass begun after that, so later arrivals never hold it off.
+pub struct FinalizeFrom(());
 
-impl Fact for Causes {
+impl Fact for FinalizeFrom {
     const PREFIX: &'static [u8] = b"jc/";
-    type Map = JMap<Cause, u64>;
+    type Map = JMap<Tid, u64>;
     type By = ();
 }
-
-/// A cause a rule waits a complete pass after (spec/keys.md §15 Lost access, spec/links.md §4 Finalized).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Cause {
-    /// Read access to the thing lost by every path (`lost_due`).
-    Lost(Tid),
-    /// A link of link's thing K owed its finalization (`link_finalize_due`).
-    Finalize(Tid),
-}
-
-impl Rec for Cause {
-    fn to(&self) -> Value {
-        match self {
-            Cause::Lost(a) => (0u32, *a),
-            Cause::Finalize(k) => (1, *k),
-        }
-        .to()
-    }
-    fn from(v: &Value) -> Option<Cause> {
-        match Rec::from(v)? {
-            (0u32, a) => Some(Cause::Lost(a)),
-            (1, k) => Some(Cause::Finalize(k)),
-            _ => None,
-        }
-    }
-}
-impl Owner for Cause {}
 
 /// The role aspects whose commits from elsewhere a complete pass must follow.
 const ROLE_ASPECTS: [&str; 3] = ["roles.0", "secrets.0", "keys.0"];
 
 /// The highest pass place stored: places go on from it (an open or reload).
 pub(crate) fn last_place(ix: &Indexes) -> u64 {
-    let places = ix.passes.values().chain(ix.role_arrivals.values()).chain(ix.cause_at.values()).copied();
-    let asked = ix.asks.values().map(|a| a.at).chain(ix.reseal_asks.values().map(|a| a.at));
+    let places = ix.passes.values().chain(ix.role_arrivals.values()).chain(ix.finalize_from.values()).copied();
+    let asked = ix.asks.values().map(|a| a.at);
     places.chain(asked).chain(ix.resnapshots_owed.values().filter_map(|o| o.after)).max().unwrap_or(0)
 }
 
-/// Cause `c` holds no more.
-pub(crate) fn forget_cause(tx: &mut Tx<'_>, c: &Cause) {
-    tx.core.ix.cause_at.take(Causes(()), c);
-}
-
-/// A role commit with header `h`, applied from elsewhere in this transaction (or late parts of it), arrived:
-/// each thing whose `roles.0`, `secrets.0` or `keys.0` it writes, each thing whose re-seal
-/// trigger names a holder whose `keys.0` it writes (its keysets are what Seal boxes that holder
-/// at: a holder left out is re-sealed once one exists, spec/keys.md §12 Seal; a holder's
-/// routine re-key makes no pass of the things it is named on due), its record held, gets the
-/// next pass place (a part on a thing whose record is not held is on nothing here).
-pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<()> {
-    let held = |tx: &Tx<'_>, t: &Tid| tx.core.created(t).is_some();
-    let mut things: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| a.tid).collect();
-    let keyed: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
-    for m in keyed {
-        // the things `m` holds a role on that may box it: those a grant write names it on, and
-        // those minted with it that hold boxes (`flows::holds_boxes`); one holding none boxes its
-        // mint admin nothing (its epochs derive from the mint admin's, which are never boxed to
-        // it): its trigger never names `m`. So things minted with `m` and shared with nobody
-        // cost nothing here.
-        let below = tx.core.ix.boxes_below.get(&m).into_iter().flatten().filter(|x| tx.core.mint_admin(x) == Some(m));
-        let mut on: BTreeSet<Tid> = tx.core.ix.held.granted_on(&m).chain(below).copied().collect();
-        osis_base::costs::count("held: things judged for a holder's keys", on.len() as u64);
-        on.retain(|x| held(tx, x) && crate::closure::plain_admin(tx.core, x).is_none());
-        #[cfg(debug_assertions)]
-        {
-            let all: BTreeSet<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::closure::plain_admin(tx.core, x).is_none() && !on.contains(x)).collect();
-            for x in all {
-                debug_assert!(!crate::rotation::reseal_candidates(tx, &x)?.iter().any(|(h, _)| *h == m), "{x}'s trigger names {m}, which is named on it by its record alone and holds no boxes");
-            }
-        }
-        for a in on {
-            if crate::rotation::reseal_candidates(tx, &a)?.iter().any(|(h, _)| *h == m) {
-                things.insert(a);
-            }
-        }
-    }
-    if things.is_empty() {
-        return Ok(());
-    }
+/// Role commit `h`, applied from elsewhere in this transaction (or late parts of it), arrived: its thing
+/// gets the next pass place, where its record is held.
+pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) {
+    let on = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str())).map(|a| a.tid).find(|t| tx.core.created(t).is_some());
+    let Some(t) = on else { return };
     tx.core.place += 1;
     let at = tx.core.place;
-    for a in things {
-        tx.core.ix.role_arrivals.put(Arrivals(()), a, at);
-        undecided_moved(tx, &a)?;
-    }
-    Ok(())
+    tx.core.ix.role_arrivals.put(Arrivals(()), t, at);
 }
 
-/// Whether the node's role on `a` is undecided (`rotation::undecided`) may have moved (a role
-/// arrival, a complete pass, a pass forgotten): what it holds for reading only meanwhile is what
-/// the whole `secrets.0` state gives (spec/keys.md §15 Undecided), so it is read whole where that
-/// may change: some such secret is held, or its boxes give what its roles keep out
-/// (`Indexes::untaken`). O(things whose undecided-ness moved), each read whole only then.
-pub(crate) fn undecided_moved(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
-    if tx.core.ix.untaken.contains_key(a) || tx.core.ix.secrets.get(a).is_some_and(|e| e.holds_undecided()) {
-        crate::flows::observe_secrets(tx, a)?;
-    }
-    Ok(())
-}
-
-/// Thing `a`'s secrets go (a loss, a destruction, `a` forgotten): its role arrival, its
-/// causes, its timed-loss record and its per-thing rows (`Core::unfollow_thing_rows`) go with
-/// them, so nothing left names it.
-pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
-    crate::rotation::forget_timed(tx, a)?;
-    crate::rotation::claimed::forget(tx, a)?;
-    tx.core.unfollow_thing_rows(a);
+/// Thing `a` is forgotten: its role arrival, marks and what its log was named for go with it.
+pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) {
     crate::per_unit::ground::forget_thing(tx, a);
+    crate::closure::units::forget(tx, a);
     tx.core.ix.role_arrivals.take(Arrivals(()), a);
-    forget_cause(tx, &Cause::Lost(*a));
-    Ok(())
 }
 
-/// Role commit `c`, applied in this transaction with grant writes on `rosters`, waits for sync
-/// (held elsewhere, or no peer to take it) when it is an own self-removal
-/// (`rotation::own_self_removal`): at every node of the account alike, the one that made it and
-/// the siblings that apply it (spec/keys.md §15 Lost access: whichever node of the account
-/// made it). The secrets it lost stay meanwhile: the node must still seal it under the units
-/// it leaves.
-pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId, rosters: &BTreeSet<Tid>) {
-    if !rosters.is_empty() && !tx.core.ix.held_wait.contains(c) && crate::rotation::own_self_removal(tx.core, c, rosters) {
+/// Role commit `c` was applied in this transaction: it waits to be out where it is a self-removal of an
+/// actor this node acts through, at every node of an account alike.
+pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
+    if !tx.core.ix.held_wait.contains(c) && own_self_removal(&tx.core.st, c) {
         tx.core.ix.held_wait.put(Waiting(()), *c, ());
     }
+}
+
+fn own_self_removal(st: &crate::engine::State, c: &CommitId) -> bool {
+    let (Some(m), Some(rc)) = (st.ix.commits.get(c), st.ix.held.grant_commit(c)) else { return false };
+    let tl = st.timelines().verdicts(c);
+    (0u32..).zip(&rc.ops).any(|(i, op)| {
+        // its path ends at the actor whose grant it lowers
+        let ends_at = crate::apply::validity::stated(&m.header, &m.view, &op.target).map(|(along, ..)| along.last().copied().unwrap_or(m.header.author));
+        let of_itself = match op.actor {
+            Actor::Thing(t) => ends_at == Some(t) && op.target != t,
+            Actor::Key(k) => op.target == m.header.author && crate::apply::validity::signing_key(st, &m.view) == k,
+        };
+        let gone = op.grant.is_none_or(|g| g.says_retain() || g.role < Role::Read);
+        of_itself && gone && st.has(&op.actor) && tl.is_applied(&osis_perm::WriteId(*c, i))
+    })
 }
 
 impl Engine {
@@ -190,270 +108,119 @@ impl Engine {
         Arc::new(self.core.ix.held_wait.iter().copied().collect())
     }
 
-    /// Whether an own self-removal sync waits on has a body under `s` (`own_commits`): a unit
-    /// leaving the sync set stops only once none does (spec/sync-set.md §3 Release), so the
-    /// removal still reaches the peers it waits for there.
-    pub fn removal_waits_under(&mut self, s: &Unit) -> Result<bool> {
-        let own = self.own_commits(s)?;
-        Ok(own.iter().any(|c| self.core.ix.held_wait.contains(c)))
+    /// Whether a self-removal this node waits on has a body under `s` (spec/sync-set.md §3 Stopping).
+    pub fn removal_waits_under(&self, s: &Unit) -> bool {
+        self.judged(|st| st.ix.held_wait.iter().filter_map(|c| st.ix.held.grant_commit(c)).any(|rc| rc.ops.iter().any(|op| op.target == s.tid)))
     }
 
-    /// Whether a peer that proved node thing `peer` counts toward own commit `c` being held
-    /// elsewhere (spec/sync-status.md §2): where `c` is a self-removal this node waits on, only
-    /// if `peer` holds a role, by this node's reading (the leave applied), on every thing `c`
-    /// removes a holder from; a peer proving nothing never does. Any other commit: every peer.
-    pub fn counts_for_leave(&self, c: &CommitId, peer: Option<&Tid>) -> bool {
-        if !self.core.ix.held_wait.contains(c) {
-            return true;
-        }
-        let Some(peer) = peer else { return false };
-        let Some(rc) = self.core.timelines().role_commit(c) else { return true };
-        rc.ops.iter().all(|op| self.core.role_now(peer, &op.target).is_some())
-    }
-
-    /// Sync is done waiting for `c` (held elsewhere, or no peer to wait for where it goes): each
-    /// thing lost with no own self-removal behind it still waiting drops (`lost_leaving`, per
-    /// thing: one that cannot be placed holds back nothing else; spec/keys.md §15 Lost
-    /// access). The drop goes first: a crash before `c` leaves the wait finds it waiting, and
-    /// sync tells it done again.
+    /// `c` is out (spec/keys.md §12 By its own self-removal): held elsewhere, or no peer is to be waited
+    /// for. What it lost is lost now (`Engine::lost`).
     pub fn removal_done(&mut self, c: &CommitId) -> Result<()> {
-        if !self.core.ix.held_wait.contains(c) {
+        let c = *c;
+        if !self.core.ix.held_wait.contains(&c) {
             return Ok(());
         }
-        let leaving = self.lost_leaving()?;
-        let wait = &self.core.ix.held_wait;
-        let ready: Vec<Tid> = leaving.things.iter().filter(|(_, cs)| cs.iter().all(|x| x == c || !wait.contains(x))).map(|(a, _)| *a).collect();
-        if !ready.is_empty() {
-            self.forget_lost(crate::rotation::LostScope::Only(&ready))?;
-        }
-        let c = *c;
         self.run(|tx| {
             tx.core.ix.held_wait.take(Waiting(()), &c);
             Ok(())
         })
     }
 
-    /// A complete pass of `s` begun at place `began` ended (spec/sync-status.md §1): kept
-    /// durably, the last one alone per unit, while this node reads `s` (`forget_read`).
+    /// A complete pass of `s` begun at place `began` ended (spec/sync-status.md §1): kept durably, the
+    /// last one alone per unit, while this node reads `s`.
     pub(crate) fn note_complete_pass_now(&mut self, s: &Unit, began: u64) -> Result<()> {
-        if self.core.ix.passes.get(s).is_some_and(|b| *b >= began) || !self.reads_now(s)? {
+        let s = *s;
+        let reads = self.judged(|st| st.holdings(&s.tid).iter().any(|(u, h)| *u == s && *h != crate::sync::Holding::Kept));
+        if !reads || self.core.ix.passes.get(&s).is_some_and(|b| *b >= began) {
             return Ok(());
         }
-        let s = *s;
         self.run(|tx| {
             tx.core.ix.passes.put(Passes(()), s, began);
-            if !s.is_kept() {
-                undecided_moved(tx, &s.tid)?;
-            }
             Ok(())
         })
     }
 
-    /// This node opens `s` by a read secret (its sync set holds it read or as a stub): a complete
-    /// pass of it is noted, of role entries alone where it is held as a stub (spec/sync-set.md §2).
-    fn reads_now(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.sync_held(s)?.is_some_and(|h| h.opens()))
-    }
-
-    /// Brings the passes wanted per unit asked up to date: whether any moved.
-    pub(crate) fn follow_passes_wanted(&mut self) -> Result<bool> {
-        osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.asked.pass_wanted, |e, s| e.pass_wanted_fresh(s))
-    }
-
-    /// `s` is read here no more: its passes go with it, so a unit read again wants a pass of
-    /// its own (history read since it left is not here), and so do the certificate blobs sealed
-    /// under it (`certblobs`: read logs them again if it reads `s` again).
-    pub fn forget_read(&mut self, s: &Unit) -> Result<()> {
-        self.core.asked.pass_wanted.unfollow(s);
-        self.core.units.unfollow_unit(s);
-        // a node keeping `s` in a blind store holds its certificate blobs as a reader does (it opens its
-        // role entries): they go once `s` is synced no more
-        let certs = crate::per_unit::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
-        if !self.core.ix.passes.contains_key(s) && !certs {
+    /// `s` is synced here no more: its pass goes, so that one read again wants a pass of its own.
+    pub fn forget_pass(&mut self, s: &Unit) -> Result<()> {
+        if !self.core.ix.passes.contains_key(s) {
             return Ok(());
         }
         let s = *s;
         self.run(|tx| {
             tx.core.ix.passes.take(Passes(()), &s);
-            if !s.is_kept() {
-                undecided_moved(tx, &s.tid)?;
-            }
-            if certs {
-                crate::per_unit::certblobs::forget(tx, &s);
-            }
             Ok(())
         })
     }
 
-    /// What `forget_read` drops, of each unit not read here (one left while the node was
-    /// down): `Engine::forget_unread`.
-    pub fn forget_unread(&mut self) -> Result<()> {
-        let gone: BTreeSet<Unit> = self.core.ix.passes.keys().chain(self.core.ix.cert_blobs.keys().map(|k| &k.0)).copied().collect();
-        for s in gone {
-            if !self.reads_now(&s)? {
-                self.forget_read(&s)?;
-            }
-        }
-        Ok(())
+    /// The place a complete pass of `s` must begin after, while some rule waits on one: the newest role
+    /// commit on its thing that came from elsewhere, an ask for a part missing there, a link's
+    /// finalization owed. One pass of every unit read is always wanted (spec/sync-status.md §3).
+    pub fn pass_wanted(&self, s: &Unit) -> Option<u64> {
+        self.judged(|st| {
+            let a = s.tid;
+            let own = (s.kind != UnitKind::Log).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.finalize_from.get(&a).copied()]).into_iter().flatten().flatten();
+            let since = own.chain(st.role_arrival(&a)).fold(0, u64::max);
+            st.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since)
+        })
     }
 
-    /// The units some rule waits on a complete pass of (`pass_wanted` of each read one), whole:
-    /// for tests and listing; status follows each unit it reads.
-    pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<Unit, u64>>> {
-        self.follow_rows()?;
-        let read: Vec<Unit> = self.core.closure.sync_rows().held.iter().filter(|(_, h)| h.opens()).map(|(s, _)| *s).collect();
-        let mut out = BTreeMap::new();
-        for s in read {
-            if let Some(since) = self.pass_wanted(&s)? {
-                out.insert(s, since);
-            }
-        }
-        Ok(Arc::new(out))
-    }
-
-    /// The place a complete pass of `s` must begin after, while some rule waits on one; `None`
-    /// once its last complete pass began after it, or when `s` is not read here. Kept per sync
-    /// ID from its first ask (`waits::Kept::pass_wanted`, a `memo::Cutoff` refreshed by `follow`;
-    /// `forget_read` lets it go), derived at an open as before it, so a restart wants what it
-    /// wanted:
-    /// - spec/keys.md §14 Complete pass: the newest role commit applied here from elsewhere
-    ///   on S's thing;
-    /// - spec/keys.md §15 Lost access: the loss of S's thing, from when it was judged
-    ///   (`Cause::Lost`);
-    /// - spec/history.md §3 Waiting for the setting: every read unit carrying a thing whose setting this
-    ///   node waits for, from where the wait began (the setting wait is its ask in `waits::missing`);
-    /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
-    pub fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
-        self.follow_rows()?;
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.asked.pass_wanted, s, |e, s| e.pass_wanted_fresh(s))
-    }
-
-    pub(crate) fn pass_wanted_fresh(&mut self, s: &Unit) -> Result<Option<u64>> {
-        if !self.core.closure.sync_rows().held.get(s).is_some_and(|h| h.opens()) {
-            return Ok(None);
-        }
-        // after the newest role commit on S's thing from elsewhere: what the
-        // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
-        // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded) left unmet: tried again at a pass's end; an open ask on a missing part on S's thing (`waits::missing`); a link of S's thing owed its finalization
-        // (`link_finalize_due`)
-        let a = s.tid;
-        let since = [crate::waits::missing::wanted_since(&self.core, &a), self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(0, u64::max);
-        Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))
-    }
-
-    /// The place the newest role commit on `thing` (`roles.0`, `secrets.0`, `keys.0`) applied
-    /// here from elsewhere arrived at (spec/keys.md §14 Re-seal: a Pull sent before it ends no pass
-    /// after it).
-    pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
-        self.core.role_arrival(thing)
-    }
-
-    /// The place this node first judged `c` at, while it holds.
-    pub(crate) fn cause_place(&self, c: &Cause) -> Option<u64> {
-        self.core.ix.cause_at.get(c).copied()
-    }
-
-    /// `c` holds here (`holds`): the place it was first judged at, noted now (the place now) if
-    /// it was not; or it holds no more, and its place is forgotten (a later cause is judged
-    /// afresh). Kept durably: a restart waits for what it waited for.
-    pub(crate) fn judge_cause(&mut self, c: Cause, holds: bool) -> Result<u64> {
-        match (self.cause_place(&c), holds) {
+    /// The finalization of link's thing `k` is owed or not (`owed`): the place it was first judged so at.
+    pub(crate) fn finalize_from(&mut self, k: Tid, owed: bool) -> Result<u64> {
+        match (self.core.ix.finalize_from.get(&k).copied(), owed) {
             (Some(at), true) => Ok(at),
             (None, false) => Ok(0),
-            (_, true) => {
+            (None, true) => {
                 let at = self.core.place;
                 self.run(|tx| {
-                    tx.core.ix.cause_at.put(Causes(()), c, at);
+                    tx.core.ix.finalize_from.put(FinalizeFrom(()), k, at);
                     Ok(at)
                 })
             }
             (Some(_), false) => self.run(|tx| {
-                forget_cause(tx, &c);
+                tx.core.ix.finalize_from.take(FinalizeFrom(()), &k);
                 Ok(0)
             }),
         }
     }
 
-    /// At an open: forgets each cause whose subject went while the node was down or before its
-    /// follower judged it again (a loss of a thing no longer held, a finalization of a link whose
-    /// seed went): rows `jc/` stay bounded by what is held.
-    pub(crate) fn forget_gone_causes(&mut self) -> Result<()> {
-        let links = self.held_links()?;
-        let gone: Vec<Cause> = self.core.ix.cause_at.keys().filter(|c| match c {
-            Cause::Lost(a) => !self.core.ix.secrets.contains_key(a),
-            Cause::Finalize(k) => !links.iter().any(|h| h.k == *k),
-        }).copied().collect();
-        for c in gone {
-            self.judge_cause(c, false)?;
-        }
-        Ok(())
-    }
-
-    /// `State::passed_after`.
-    pub(crate) fn passed_after<'a>(&self, ids: impl Iterator<Item = &'a Unit>, since: u64) -> bool {
-        self.core.passed_after(ids, since)
-    }
-
-    /// Begins a complete pass: the next pass place, which the pass is noted with
-    /// (`note_complete_pass_now`) and leaving compares with.
+    /// Begins a complete pass: the next pass place.
     pub(crate) fn begin_pass_now(&mut self) -> u64 {
         self.core.place += 1;
         self.core.place
     }
 
-    fn asked_at(&self, thing: &Tid) -> Option<u64> {
-        self.core.asked_at(thing)
-    }
-
-    /// spec/sync-status.md §3 History complete for `thing`: a complete pass of every unit
-    /// carrying it (its own and those of the sync units holding it, read here) noted.
-    pub fn history_complete(&mut self, thing: &Tid) -> Result<bool> {
-        let ids = self.carrying_now(thing, true)?;
-        Ok(!ids.is_empty() && ids.iter().all(|s| self.core.ix.passes.contains_key(s)))
-    }
-
-    /// The units carrying `thing` here: its thing unit read here (`read`), or its unit read or
-    /// kept in a blind store.
-    pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<Unit>> {
-        Ok(match self.thing_sync(thing)? {
-            ThingSync::Read(v) => v.into_iter().collect(),
-            ThingSync::Unread(v) if !read => v.into_iter().collect(),
-            _ => BTreeSet::new(),
-        })
+    /// spec/sync-status.md §3 History complete for `t`: a complete pass of its thing unit noted.
+    pub fn history_complete(&self, t: &Tid) -> bool {
+        self.core.ix.passes.contains_key(&Unit::thing(*t))
     }
 }
 
 impl crate::engine::State {
-    /// The place the newest role commit on `thing` applied here from elsewhere arrived at
-    /// (`Engine::role_arrival`).
-    pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
-        self.ix.role_arrivals.get(thing).copied()
+    /// The place the newest role commit on `t` applied here from elsewhere arrived at.
+    pub(crate) fn role_arrival(&self, t: &Tid) -> Option<u64> {
+        self.ix.role_arrivals.get(t).copied()
     }
 
-    /// The pass place the newest re-seal ask on `thing` from a stranded report was taken at
-    /// (`waits::stranded`).
-    pub(crate) fn asked_at(&self, thing: &Tid) -> Option<u64> {
-        self.ix.reseal_asks.iter().filter(|((a, _), k)| a == thing && !k.met).map(|(_, k)| k.at).max()
+    /// The unit this node reads `t`'s role commits under.
+    fn read_under(&self, t: &Tid) -> Option<Unit> {
+        self.holdings(t).into_iter().find(|(u, _)| u.kind != UnitKind::Kept).map(|x| x.0)
     }
 
-    /// Whether a complete pass of each of `ids` noted here began after pass place `since` (one
-    /// begun at it is not after it): the one comparison every rule waiting on a pass makes.
-    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a Unit>, since: u64) -> bool {
-        ids.all(|s| self.ix.passes.get(s).is_some_and(|b| *b > since))
+    /// Whether `t`'s role commits are read here under some unit.
+    pub(crate) fn reads_under(&self, t: &Tid) -> bool {
+        self.read_under(t).is_some()
     }
 
-    /// Whether each unit of `thing` read here had a complete pass begun after place `since`;
-    /// false for a thing with no unit read here.
-    pub(crate) fn thing_passed_after(&self, thing: &Tid, since: u64) -> bool {
-        let ThingSync::Read(ids) = self.thing_sync(thing) else { return false };
-        !ids.is_empty() && self.passed_after(ids.iter(), since)
+    /// Whether `t` is read here under a unit a complete pass of which began after place `since`.
+    pub(crate) fn thing_passed_after(&self, t: &Tid, since: u64) -> bool {
+        self.read_under(t).is_some_and(|u| self.ix.passes.get(&u).is_some_and(|b| *b > since))
     }
 
-    /// Whether each unit of `thing` read here had a complete pass begun after the newest role
-    /// commit on it applied from elsewhere (spec/keys.md §14 Complete pass: the re-seal
-    /// trigger waits for one). False for a thing with no unit read here.
-    pub(crate) fn complete_pass(&self, thing: &Tid) -> bool {
-        self.thing_passed_after(thing, self.role_arrival(thing).max(self.asked_at(thing)).unwrap_or(0))
+    /// Whether a complete pass of `t`, and one of each actor's log its roster names, ended since the
+    /// newest role commit on `t` came from elsewhere: what its boxes name and is not held then is
+    /// nowhere (spec/keys.md §4 Due).
+    pub(crate) fn complete_pass(&self, t: &Tid) -> bool {
+        let since = self.role_arrival(t).unwrap_or(0);
+        self.thing_passed_after(t, since) && self.key_readers(t).keys().filter_map(Actor::thing).filter(|m| !m.is_public()).all(|m| self.thing_passed_after(&m, since))
     }
 }

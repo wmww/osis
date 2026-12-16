@@ -273,7 +273,7 @@ impl Engine {
     /// admin on K; L's grant on K expired (`until`, read on the memo clock, so its passing moves
     /// this), or its last write is not explicit (a self-removal, a finalize, a may-grant grant
     /// renewing it); and a complete pass of each
-    /// unit of K read here began after this node first judged it so (`Cause::Finalize`, noted
+    /// unit of K read here began after this node first judged it so (noted
     /// here; spec/sync-status.md §1), so for an expiry the pass ended after `until`, and the
     /// frontier covers the joins that reached K's sources while the link worked. Idempotent
     /// across nodes: any one's finalization is that explicit write.
@@ -298,7 +298,7 @@ impl Engine {
             }
             _ => Vec::new(),
         };
-        let since = self.judge_cause(crate::waits::held::Cause::Finalize(*k), !due.is_empty())?;
+        let since = self.finalize_from(*k, !due.is_empty())?;
         if due.is_empty() {
             return Ok(due);
         }

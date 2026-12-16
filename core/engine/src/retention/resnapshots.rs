@@ -168,14 +168,11 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     // carries (and with no named body applied here, it alone decides); and one under an epoch of
     // at least the floor this node seals under (0 where `tid` was never granted without history): what a holder
     // granted without history reads (spec/keys.md §17, Granted without history)
-    let floor = tx.core.seal_epoch(tid).map_or(0, |x| x.1);
+    let floor = tx.core.write_floor(tid);
     let mut snaps = Vec::new();
     for s in tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect::<Vec<_>>() {
         let ai = tx.core.ix.commits.get(&s).and_then(|m| m.aspect(tid, ak));
-        let reads = floor == 0 || match ai {
-            Some(ai) => crate::per_unit::opened::part_floor(tx, &s, ai, tid)?.is_some_and(|f| f >= floor),
-            None => false,
-        };
+        let reads = floor == 0 || ai.is_some_and(|ai| tx.core.part_floor(&s, ai, tid) >= floor);
         if reads {
             snaps.push(s);
         }
@@ -204,36 +201,4 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
             Ok(())
         })
         .err())
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::*;
-    use crate::local_peer::LocalPeer;
-
-    // spec/history.md §12 (Past what is kept, the released thing is unknown): a duty that went
-    // leaves the commits it named nowhere on the device, in no old version of its row.
-    #[test]
-    fn a_duty_gone_is_gone_from_the_device() {
-        let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
-        let p = &mut lp.peers[0];
-        p.backend.record_history();
-        let me = p.engine.tid();
-        let mut m = crate::Mutation::new();
-        let t = p.engine.new_thing(&mut m, me);
-        let ak = Ak::new("x:a.0").unwrap();
-        m.set(t, &ak, &osis_base::Value::Int(1)).unwrap();
-        p.commit(m).unwrap();
-        let named = CommitId(std::array::from_fn(|i| i as u8 ^ 0xa5));
-        p.engine.run(|tx| owe(tx, &t, &ak, BTreeSet::from([named]), true)).unwrap();
-        let found = |p: &mut crate::local_peer::Peer| p.engine.forensic(&p.backend, &p.blob_disk.0).unwrap().iter().any(|r| r.plain.windows(32).any(|w| w == named.0));
-        assert!(found(p), "control: the duty is stored");
-        p.engine.run(|tx| {
-            unowe(tx, &t, &ak);
-            Ok(())
-        })
-        .unwrap();
-        assert!(!found(p));
-    }
 }

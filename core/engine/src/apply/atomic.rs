@@ -576,13 +576,11 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     }
     let flipped = rejudged(tx, held_changed)?;
     let changed = j.changed;
-    let rosters: BTreeSet<Tid> = if h.kind.is_role() { h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect() } else { BTreeSet::new() };
-    // a roster change may end this node's read access (spec/keys.md §15 Lost access): the drop is a
-    // value of the state (`Engine::lost_due`); an own self-removal, made here or at a sibling,
-    // drops what it lost once sync is done waiting
-    crate::waits::held::wait_if_own(tx, &id, &rosters);
+    if h.kind.is_role() {
+        crate::waits::held::wait_if_own(tx, &id);
+    }
     if origin == Origin::Remote && h.kind.is_role() {
-        crate::waits::held::note_arrival(tx, &h)?;
+        crate::waits::held::note_arrival(tx, &h);
     }
     // a memory commit is ephemeral state to watchers; sync carries its bodies as any
     // commit's
@@ -595,8 +593,8 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     if !flipped.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
     }
-    for thing in rosters {
-        tx.core.events.queue(Event::Roster { thing });
+    for a in h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())) {
+        tx.core.events.queue(Event::Roster { thing: a.tid });
     }
     for a in h.aspects.iter().filter(|a| a.ak.as_str() == "created.0") {
         tx.core.events.queue(Event::Created { thing: a.tid });
@@ -741,13 +739,12 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let flipped = rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §14 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
-        crate::waits::held::note_arrival(tx, &h)?;
+        crate::waits::held::note_arrival(tx, &h);
     }
     if grants {
-        let rosters: BTreeSet<Tid> = h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect();
-        crate::waits::held::wait_if_own(tx, id, &rosters);
-        for thing in rosters {
-            tx.core.events.queue(Event::Roster { thing });
+        crate::waits::held::wait_if_own(tx, id);
+        for a in h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())) {
+            tx.core.events.queue(Event::Roster { thing: a.tid });
         }
     }
     tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });

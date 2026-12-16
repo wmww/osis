@@ -79,7 +79,7 @@ pub(crate) fn waiting(core: &crate::engine::State, t: &Tid) -> bool {
 
 /// The place an open ask on a missing part on `t` began at, the newest: a pass of `t`'s units
 /// begun after it is wanted (`Engine::pass_wanted`).
-pub(crate) fn wanted_since(core: &Core, t: &Tid) -> Option<u64> {
+pub(crate) fn wanted_since(core: &State, t: &Tid) -> Option<u64> {
     let aks: Vec<osis_base::Ak> = core.ix.missing_things.get(t).into_iter().flatten().cloned().collect();
     aks.into_iter().flat_map(|ak| core.ix.missing.get(&(ak, *t)).into_iter().flatten().copied().collect::<Vec<_>>()).filter_map(|c| core.ix.asks.get(&c).filter(|a| !a.ended).map(|a| a.at)).max()
 }
@@ -120,13 +120,8 @@ fn judge(st: &State, c: &CommitId) -> Asked {
             if a.ended {
                 return Asked::Stands { ended: true, unread: a.unread };
             }
-            let mut ids = BTreeSet::new();
-            for t in things(st, c) {
-                if let crate::sync::ThingSync::Read(v) = st.thing_sync(&t) {
-                    ids.extend(v);
-                }
-            }
-            Asked::Stands { ended: !ids.is_empty() && st.passed_after(ids.iter(), a.at), unread: ids.is_empty() }
+            let on: Vec<Tid> = things(st, c).into_iter().filter(|t| st.reads_under(t)).collect();
+            Asked::Stands { ended: !on.is_empty() && on.iter().all(|t| st.thing_passed_after(t, a.at)), unread: on.is_empty() }
         }
         _ => Asked::Place(parts),
     }

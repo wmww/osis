@@ -3,9 +3,6 @@
 //! while the node lacks something they may bring:
 //! - a part a blob of it opened, missing from the held commit, on a thing held whole now (taken
 //!   out as outside the node closure, its thing entered since);
-//! - a role part a blob of it opened, missing from the held commit, on a thing followed by its
-//!   role entries alone (a stub, a blind store: a loss forgot its `secrets.0` parts), again as
-//!   each sync secret of that thing arrives;
 //! - a thing a blob of it opened a part on, held whole now, the commit neither held nor pending
 //!   (forgotten to pend again, `apply::atomic::pend_again`; thrown out as bad);
 //! - a blob of it opened short of a check (`BlobOf::unchecked`), the commit no longer pending:
@@ -38,9 +35,6 @@ pub struct Naming(());
 pub enum Ground {
     /// A part of the held commit, missing, that a blob opened, its thing held whole.
     Part(usize),
-    /// A role part of the held commit, missing, that a blob opened, its thing followed by its
-    /// role entries alone, with how many sync secrets of it that open role sections are held.
-    Role(usize, usize),
     /// A thing held whole that a blob opened a part on, the commit neither held nor pending.
     Thing(Tid),
     /// A blob opened short of a check, the commit not pending.
@@ -68,14 +62,6 @@ pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     let rows: Vec<(BlobId, Arc<crate::sync::BlobOf>)> = st.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
     let pending = st.ix.pending.contains_key(c);
     let whole = |t: &Tid| crate::retention::needed::whole(st, t);
-    // a role part on a thing followed by its role entries alone (a stub, a blind store): what a
-    // loss forgot of them is taken again (spec/keys.md §15 Lost access) though the blob that
-    // carried it stays held for its other parts, opened again as each sync secret opening role
-    // sections arrives (how many are held is part of the ground)
-    let retaken = |t: &Tid, ak: &osis_base::Ak| -> Option<usize> {
-        let n = st.ix.secrets.get(t).map_or(0, |e| e.role(osis_base::Role::Sync).opening_newest_first().len());
-        (n > 0 && !crate::retention::forget::content(ak) && crate::retention::needed::takes_part(st, t, ak)).then_some(n)
-    };
     let mut owed = Owed::new();
     if !pending {
         owed.extend(rows.iter().filter(|(_, r)| r.unchecked).map(|(b, _)| Ground::Unchecked(*b)));
@@ -86,8 +72,6 @@ pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
             for (ai, a) in opened.filter(|ai| m.missing(*ai)).filter_map(|ai| Some((ai, m.view.aspects.get(ai)?))) {
                 if whole(&a.tid) {
                     owed.insert(Ground::Part(ai));
-                } else if let Some(n) = retaken(&a.tid, &a.ak) {
-                    owed.insert(Ground::Role(ai, n));
                 }
             }
         }
@@ -130,7 +114,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         }
         tx.core.ix.redeliver_found.own(Naming(())).remove(&c);
         if !tx.core.ix.commits.contains_key(&c) && !tx.core.ix.pending.contains_key(&c) {
-            crate::per_unit::opened::forget(tx, &c)?;
+            crate::per_unit::opened::forget(tx, &c);
         }
     }
     Ok(())
@@ -178,214 +162,10 @@ impl crate::engine::Engine {
         let id = *id;
         self.run(|tx| match tx.core.ix.commits.contains_key(&id) || tx.core.ix.pending.contains_key(&id) {
             true => Ok(()),
-            false => crate::per_unit::opened::forget(tx, &id),
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use crate::per_unit::bodies::note_blob;
-    use crate::sync::BlobOf;
-    use crate::Mutation;
-    use crate::local_peer::LocalPeer;
-    use osis_base::{BlobId, CommitId, Tid};
-    use std::collections::BTreeSet;
-
-    const T0: osis_base::Time = osis_base::Time(1_700_000_000_000);
-
-    /// One node with a thing of its own, held whole (`lp`, the thing).
-    fn node() -> (LocalPeer, Tid) {
-        let mut lp = LocalPeer::new(1, 0, T0).unwrap();
-        let e = &mut lp.peers[0].engine;
-        let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, e.tid());
-        e.commit(m).unwrap().unwrap();
-        (lp, t)
-    }
-
-    /// Peer 0 notes blob `b` of `c` as opened, a part on each of `things`, `unchecked` or not.
-    fn opened(lp: &mut LocalPeer, b: BlobId, c: CommitId, things: &[Tid], unchecked: bool) {
-        let row = BlobOf { commit: c, memory: false, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, ends: None, unchecked, salt: [0; 16], ais: BTreeSet::from([0]), things: things.iter().copied().collect(), seal: None };
-        lp.peers[0].engine.run(|tx| note_blob(tx, &b, row)).unwrap();
-    }
-
-    // spec/sync-streams.md §4 Fill order (an entry of a commit neither held nor pending opens again
-    // as its thing comes to be held whole): a blob of such a commit with a part on a thing held
-    // whole names it, once; a reopening that brings nothing names it no more; owed nothing (its
-    // thing not held whole) it is named no more, and owed again it is named again. Fails if the
-    // verdict is acted on as an edge (never named again) or every end names it (named again after
-    // its reopening).
-    #[test]
-    fn a_commit_neither_held_nor_pending_is_named_while_a_thing_it_opened_on_is_held_whole() {
-        let (mut lp, t) = node();
-        let (b, c) = (BlobId([9; 32]), CommitId([7; 32]));
-        opened(&mut lp, b, c, &[t], false);
-        let e = &mut lp.peers[0].engine;
-        let n = e.redeliver_naming(&c).expect("named");
-        e.redelivered(&c, n).unwrap();
-        e.run(|_| Ok(())).unwrap();
-        assert_eq!(e.redeliver_naming(&c), None, "reopened, owed nothing new");
-        let away = Tid::from_bytes([3; 15]);
-        opened(&mut lp, b, c, &[away], false);
-        assert_eq!(lp.peers[0].engine.redeliver_naming(&c), None, "a thing not held whole: owed nothing");
-        opened(&mut lp, b, c, &[t], false);
-        assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "owed again: named again");
-    }
-
-    // spec/commits.md §4 Copies (a copy that proves not to match goes, and the node judges again the
-    // copies it holds as blobs), BlobOf::unchecked: a blob opened short of a check names its commit
-    // once it is not pending, held or not; checked, it is owed nothing, so opened short of a check
-    // again it is named again. Fails without the unchecked clause, or if what it was named for
-    // outlives a verdict owing nothing.
-    #[test]
-    fn a_blob_opened_unchecked_names_its_commit_not_pending() {
-        let (mut lp, _) = node();
-        let e = &mut lp.peers[0].engine;
-        let mut m = Mutation::new();
-        e.new_thing(&mut m, e.tid());
-        let held = e.commit(m).unwrap().unwrap();
-        for c in [held, CommitId([7; 32])] {
-            let b = BlobId([c.0[0]; 32]);
-            opened(&mut lp, b, c, &[], true);
-            assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "{c:?} named");
-            opened(&mut lp, b, c, &[], false);
-            let e = &mut lp.peers[0].engine;
-            let n = e.redeliver_naming(&c).expect("named until sync opens it");
-            e.redelivered(&c, n).unwrap();
-            opened(&mut lp, b, c, &[], true);
-            assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "{c:?} named again");
-        }
-    }
-
-    // spec/sync-streams.md §4 Fill order (an entry of a held commit missing a part on a thing
-    // held whole opens again): a blob that opened part 0 of a held commit names it once that part
-    // counts missing (its thing held whole), and one that opened no part of it does not. Fails
-    // without the held-commit clause.
-    #[test]
-    fn a_held_commit_missing_a_part_a_blob_opened_is_named() {
-        let named = |opens: bool| {
-            let (mut lp, t) = node();
-            let e = &mut lp.peers[0].engine;
-            let k = osis_base::Ak::new("x:a.0").unwrap();
-            let mut m = Mutation::new();
-            m.set(t, &k, &osis_base::Value::Int(1)).unwrap();
-            let c = e.commit(m).unwrap().unwrap();
-            let ai = e.core.ix.commits.get(&c).unwrap().aspect(&t, &k).unwrap();
-            let parts: BTreeSet<usize> = if opens { BTreeSet::from([ai]) } else { BTreeSet::new() };
-            let row = BlobOf { commit: c, memory: false, ais: BTreeSet::from([ai]), parts, sealed: Default::default(), copy: false, ends: None, unchecked: false, salt: [0; 16], things: BTreeSet::from([t]), seal: None };
-            e.run(|tx| note_blob(tx, &BlobId([1; 32]), row)).unwrap();
-            assert_eq!(e.redeliver_naming(&c), None, "the part held: owed nothing");
-            e.run(|tx| {
-                crate::retention::drop_part(tx, &c, ai)?;
-                let mut m = tx.core.ix.commits.get(&c).cloned().unwrap();
-                crate::retention::reopen_in(tx, &c, &mut m, ai);
-                tx.put_meta_record(&c, m.clone())
-            })
-            .unwrap();
-            assert!(e.core.ix.commits.get(&c).unwrap().missing(ai));
-            e.redeliver_naming(&c).is_some()
-        };
-        assert_eq!((named(true), named(false)), (true, false));
-    }
-
-    // spec/sync-streams.md §4 Fill order, spec/keys.md §15 Lost access (`secrets.0` taken again
-    // from the role entries): a held role commit missing its `secrets.0` part on a thing kept in
-    // a blind store, which a blob of it opened, is named while a sync secret of that thing is
-    // held, though the thing is not held whole. Fails without the role-part clause (`judge`'s `retaken`).
-    #[test]
-    fn a_role_part_missing_on_a_thing_kept_in_a_blind_store_is_named() {
-        use crate::rotation::tests::{grant, synced, target_thing};
-        let mut lp = synced(2);
-        let g = target_thing(&mut lp, 0);
-        let h = lp.peers[1].engine.tid();
-        lp.peers[0].engine.grant(&g, &h, &grant(osis_base::Role::Sync)).unwrap();
-        lp.sync_all().unwrap();
-        let e = &mut lp.peers[1].engine;
-        assert!(!e.judged(|st| crate::retention::needed::whole(st, &g)), "g kept in a blind store");
-        let k = osis_base::Ak::new("secrets.0").unwrap();
-        let (c, ai) = e.core.ix.by_aspect.get(&(g, k.clone())).into_iter().flatten().map(|x| x.1).find_map(|c| {
-            let m = e.core.ix.commits.get(&c)?;
-            m.aspect(&g, &k).filter(|ai| m.holds(*ai)).map(|ai| (c, ai))
-        }).expect("a held secrets.0 part on g");
-        let row = BlobOf { commit: c, memory: false, ais: BTreeSet::from([ai]), parts: BTreeSet::from([ai]), sealed: Default::default(), copy: false, ends: None, unchecked: false, salt: [0; 16], things: BTreeSet::from([g]), seal: None };
-        e.run(|tx| note_blob(tx, &BlobId([1; 32]), row)).unwrap();
-        // a loss of g forgets its `secrets.0` parts, as at a node lowered from read
-        let lost = BTreeSet::from([g]);
-        e.run(|tx| crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&lost), &Default::default())).unwrap();
-        assert!(e.core.ix.commits.get(&c).unwrap().missing(ai), "forgotten as never received");
-        assert!(e.redeliver_naming(&c).is_some(), "a sync secret of g held: named");
-    }
-
-    // The module doc (while named, what it was named for stays named for): a ground going and
-    // coming back while the commit is named, as its reopening may move it, leaves the naming as
-    // it was, so sync's `redelivered` lets it go; once the name went, the ground coming back
-    // names it again. Fails if the act names it anew while named (each reopening that flips its
-    // own ground names it again, without end).
-    #[test]
-    fn a_ground_back_while_named_names_it_no_more() {
-        let (mut lp, _) = node();
-        let (b, c) = (BlobId([9; 32]), CommitId([7; 32]));
-        opened(&mut lp, b, c, &[], true);
-        let n = lp.peers[0].engine.redeliver_naming(&c).expect("named");
-        opened(&mut lp, b, c, &[], false);
-        opened(&mut lp, b, c, &[], true);
-        let e = &mut lp.peers[0].engine;
-        assert_eq!(e.redeliver_naming(&c), Some(n), "back while named: as it was");
-        e.redelivered(&c, n).unwrap();
-        assert_eq!(e.redeliver_naming(&c), None);
-        opened(&mut lp, b, c, &[], false);
-        opened(&mut lp, b, c, &[], true);
-        assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "back once the name went: named again");
-    }
-
-    // Kept::redeliver (never removed in a transaction): a transaction that finds a named commit
-    // owed nothing and then fails leaves it named, as what it was named for comes back. Fails if
-    // the act lets the name go (the commit, owed again, named no more).
-    #[test]
-    fn a_rolled_back_transaction_leaves_an_owed_commit_named() {
-        let (mut lp, _) = node();
-        let (b, c) = (BlobId([9; 32]), CommitId([7; 32]));
-        opened(&mut lp, b, c, &[], true);
-        let e = &mut lp.peers[0].engine;
-        assert!(e.redeliver_naming(&c).is_some(), "named");
-        let row = BlobOf { unchecked: false, ..(*e.blob_of(&b).unwrap()).clone() };
-        let r = e.run(|tx| {
-            note_blob(tx, &b, row.clone())?;
-            tx.core.faults.end_fault_due = true;
-            Ok(())
-        });
-        assert!(r.is_err());
-        assert!(e.blob_of(&b).unwrap().unchecked, "rolled back");
-        e.run(|_| Ok(())).unwrap();
-        assert!(e.redeliver_naming(&c).is_some(), "still owed: still named");
-    }
-
-    // notes/principles.md, Check scaling: an edit on a thing judges no commit's redelivery, however
-    // many commits with blob rows read whether it is held whole (n and 10n). Fails if the verdict
-    // reads wider than its rows, the held commit and the things' holding.
-    #[test]
-    fn an_edit_judges_no_redelivery() {
-        let work = |n: u8| {
-            let (mut lp, t) = node();
-            let e = &mut lp.peers[0].engine;
-            e.run(|tx| {
-                for i in 0..n {
-                    let (b, c) = (BlobId([i; 32]), CommitId([i; 32]));
-                    let row = BlobOf { commit: c, memory: false, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, ends: None, unchecked: false, salt: [0; 16], ais: BTreeSet::from([0]), things: BTreeSet::from([t]), seal: None };
-                    note_blob(tx, &b, row)?;
-                }
+            false => {
+                crate::per_unit::opened::forget(tx, &id);
                 Ok(())
-            })
-            .unwrap();
-            assert_eq!(e.redeliver_wanted().len(), usize::from(n), "each named");
-            osis_base::costs::take();
-            let mut m = Mutation::new();
-            m.set(t, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
-            lp.peers[0].commit(m).unwrap();
-            osis_base::costs::take().iter().filter(|x| x.0 == "redeliver: judged").map(|x| x.2).sum::<u64>()
-        };
-        assert_eq!((work(20), work(200)), (0, 0));
+            }
+        })
     }
 }

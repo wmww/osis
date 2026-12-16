@@ -130,6 +130,8 @@ pub enum DropFor {
     Invalid,
     /// Its thing was destroyed (`retention::destroy`): as `Other`, but an own-gone leftover goes too.
     Destroyed,
+    /// Every key a role commit's part on keys writes at is spent (spec/keys.md §9).
+    Spent,
 }
 
 /// What a dropped part keeps in its commit record (spec/history.md §8).
@@ -416,9 +418,6 @@ pub struct Indexes {
     /// Per aspect, the commits forgotten here whose writes a held snapshot of it still carries,
     /// each with its stamp and purge facts from its header (`retention::names`): what a purge names it by and judges it by.
     pub forgotten_names: Facts<crate::retention::names::Names>,
-    /// Per key, the content commits with a held section under it (spec/wire.md §4): what keeps a key that
-    /// does not count (spec/keys.md §9).
-    pub writes_at: Sole<filing::Filing, JSetMap<(Tid, osis_base::KeyId), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
     /// Where a later memory part finds what it supersedes.
     pub supersedable: crate::retention::memory::Supersedable = apart,
     /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
@@ -478,18 +477,18 @@ pub struct Indexes {
     /// Per pending commit, its carriers (`apply::carriers`, rows `pc/`): an event, not derived
     /// from the commits held, so no rebuild compares it.
     pub carriers: Facts<crate::apply::carriers::Carriers>,
-    /// Per thing, the commits with an opening written under an epoch of it (`per_unit::opened`,
-    /// `records::OPENED_UNDER`): what goes with the thing.
-    pub opened_under: Sole<crate::per_unit::opened::Rowed, JSetMap<Tid, CommitId>>,
+    /// The key each held content part came under.
+    pub opened_under: Facts<crate::per_unit::opened::OpenedUnder>,
+    /// Per actor whose log is held, the things peers named it for.
+    pub log_named: Facts<crate::closure::units::Named>,
     /// Per unit, the place (`Core::place`) the last complete pass sync noted of it began at
     /// (`waits::held`): an event, not derived from the commits held, so no rebuild compares it.
     pub passes: Facts<crate::waits::held::Passes>,
     /// Per thing, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
     /// `keys.0`) applied from elsewhere arrived at (`waits::held`): an event, as `passes`.
     pub role_arrivals: Facts<crate::waits::held::Arrivals>,
-    /// Per cause a rule waits a complete pass after (`waits::held::Cause`), the place (`Core::place`)
-    /// this node first judged it at (`waits::held`): an event, as `passes`.
-    pub cause_at: Facts<crate::waits::held::Causes>,
+    /// Per link's thing owed a finalization, the place it was first judged so at.
+    pub finalize_from: Facts<crate::waits::held::FinalizeFrom>,
     /// Per held commit with a missing part, its ask (`waits::missing`): an event, as `passes`.
     pub asks: Facts<crate::waits::missing::Asks>,
     /// Per commit owed redelivery, what it was owed for when last named (`waits::redeliver`):
@@ -631,8 +630,6 @@ pub struct Core {
     pub(crate) facade: crate::sync::Memos,
     /// What sync is asked for.
     pub(crate) asked: crate::waits::Kept,
-    /// What a fork's readings give.
-    pub(crate) views: crate::sides::Memos,
     /// The tables that take waiting copies in.
     pub(crate) applying: crate::apply::Kept,
     /// What each gathered removal owes at this node and may write now (`flows::addenda::Decides`),
@@ -1116,7 +1113,6 @@ impl Core {
             st: State {
                 followed: Default::default(),
                 reach: Default::default(),
-                thing_syncs: memo::Cutoff::new("sync: thing sync"),
                 kept_at_readers: memo::StampedSet::default(),
                 flights: Default::default(),
                 loose: Default::default(),
@@ -1125,7 +1121,6 @@ impl Core {
                 keys: Default::default(),
                 fork_views: Default::default(),
                 kept_on: memo::Cutoff::new("history holds targets"),
-                found: Default::default(),
                 id,
                 timelines: held::Timelines::default(),
                 sides: crate::sides::Sides::default(),
@@ -1146,7 +1141,7 @@ impl Core {
             closure: Default::default(),
             facade: Default::default(),
             asked: Default::default(),
-            views: Default::default(),
+
             applying: Default::default(),
             work: Default::default(),
             addenda_owed: Default::default(),
@@ -1664,7 +1659,6 @@ impl Engine {
         self.reload()?;
         // a reload inside a transaction is no step's end
         self.settle_outside()?;
-        self.forget_gone_causes()?;
         #[cfg(debug_assertions)]
         {
             self.checks.load(false);
@@ -2117,10 +2111,6 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
-        for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {
-            fresh.closure.follow_kept(t);
-        }
-        fresh.found = std::mem::take(&mut self.core.found);
         // the passes in flight are sync's, stated between transactions
         fresh.flights = std::mem::take(&mut self.core.flights);
         // loose records are carried by sync's entries, with the table judging them
@@ -2188,266 +2178,5 @@ impl Engine {
     /// on may raise one.
     fn start_detection(&mut self) {
         self.core.detect = true;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::local_peer::{LocalPeer, Peer};
-    use crate::Mutation;
-    use osis_base::{Ak, Role, Tid, Value, Time};
-    use std::collections::BTreeSet;
-
-    // spec/history.md §8 (Dropping a body): what each part state answers. One state per part, so
-    // no part is both held and dropped or missing.
-    #[test]
-    fn each_part_state_answers_alone() {
-        use super::{Dropped, Hold, Missing};
-        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let a = lp.peers[0].engine.tid();
-        let mut m = Mutation::new();
-        lp.peers[0].engine.new_thing(&mut m, a);
-        let id = lp.peers[0].commit(m).unwrap().unwrap();
-        let mut meta = lp.peers[0].engine.core.ix.commits.get(&id).unwrap().clone();
-        meta = super::Meta::of(meta.view.clone(), meta.header.clone(), meta.received, meta.origin, None, meta.signed(), vec![true], vec![Hold::Body]);
-        // (holds, body gone, leftover, own live, bare, dropped, missing)
-        let answers = |m: &super::Meta| (m.holds(0), m.body_gone(0), m.stripped(0), m.own_live(0), m.own_gone(0), m.is_dropped(0), m.missing(0));
-        let cases = [
-            (Hold::Body, (true, false, false, false, false, false, false)),
-            (Hold::Leftover { own_live: true }, (true, true, true, true, false, false, false)),
-            (Hold::Leftover { own_live: false }, (true, true, true, false, true, false, false)),
-            (Hold::Dropped(Dropped::default()), (false, true, false, false, false, true, false)),
-            (Hold::Missing(Missing::ToFetch), (false, false, false, false, false, false, true)),
-        ];
-        for (h, want) in cases {
-            meta.set_hold(0, h.clone());
-            assert_eq!(answers(&meta), want, "{h:?}");
-        }
-        // no such part: nothing held, nothing set
-        meta.set_hold(1, Hold::Body);
-        assert!(meta.parts() == 1 && !meta.holds(1) && !meta.missing(1));
-    }
-
-    fn digest(p: &Peer) -> String {
-        format!("{:?}\n{}", p.engine.core.ix, p.engine.perm_digest(false))
-    }
-
-    /// Runs `f` with the store's next write failing and checks that every index is as it was
-    /// (the rollback a fault takes too; counting the failures in `failed`), and that the node,
-    /// closed, opens again to the same indexes (`check_index`), then runs `f` again there.
-    fn failing<T>(p: &mut Peer, failed: &mut usize, mut f: impl FnMut(&mut super::Engine) -> crate::Result<T>) -> T {
-        let before = digest(p);
-        let held = p.engine.core.ix.clone();
-        p.backend.faults().at(0, osis_store::Fault::Fail);
-        let r = f(&mut p.engine);
-        p.backend.faults().revive();
-        match r {
-            Ok(v) => v,
-            Err(_) => {
-                *failed += 1;
-                assert_eq!(digest(p), before, "a failed transaction changed the indexes");
-                assert!(p.engine.closed(), "a failed write closes the node");
-                p.restart(*failed as u64).unwrap();
-                // what waited on a pass ends with the open
-                let held = crate::engine::Indexes { needed: Default::default(), ..held };
-                assert_eq!(format!("{:?}", p.engine.core.ix), format!("{held:?}"), "the open reads the indexes as they were");
-                p.engine.check_index();
-                f(&mut p.engine).unwrap()
-            }
-        }
-    }
-
-    use crate::rotation::tests::grant;
-
-    fn write(m: &mut Mutation, t: Tid, v: &str) {
-        m.set(t, &Ak::new("t:reg.0").unwrap(), &Value::Str(v.into())).unwrap();
-    }
-
-    // A read changes nothing (`Engine::read`): one that writes is
-    // caught (debug builds) rather than undone at every call.
-    #[test]
-    #[cfg(debug_assertions)]
-    #[should_panic(expected = "Engine::read changed")]
-    fn a_read_that_writes_is_caught() {
-        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let p = &mut lp.peers[0];
-        let a = p.engine.tid();
-        let mut m = Mutation::new();
-        let t = p.engine.new_thing(&mut m, a);
-        p.engine.commit(m).unwrap();
-        let _ = p.engine.read(|tx| {
-            let mut m = Mutation::new();
-            write(&mut m, t, "read");
-            super::Engine::commit_tx(tx, m)
-        });
-    }
-
-    // spec/commits.md §4 (applies in one storage transaction): a transaction whose store commit
-    // fails leaves every index (`Indexes`) and the timelines as they were, for local
-    // commits and for received ones, applied or pending.
-    #[test]
-    fn failed_transaction_restores_indexes() {
-        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-        let mut failed = 0;
-        let new_thing = |e: &mut super::Engine, admin: Tid, actor: bool| {
-            let mut m = Mutation::new();
-            let t = if actor { e.new_actor_in(&mut m, admin) } else { e.new_thing(&mut m, admin) };
-            write(&mut m, t, "new");
-            e.commit(m).map(|_| t)
-        };
-        let g = failing(&mut lp.peers[0], &mut failed, |e| new_thing(e, a, true));
-        lp.hold(g);
-        failing(&mut lp.peers[0], &mut failed, |e| e.grant(&g, &b, &grant(Role::Write)));
-        failing(&mut lp.peers[0], &mut failed, |e| e.grant(&g, &c, &grant(Role::Admin)));
-        lp.sync(0, 1).unwrap();
-        lp.advance(1_000);
-        failing(&mut lp.peers[1], &mut failed, |e| {
-            let mut m = Mutation::new();
-            write(&mut m, g, "b");
-            e.commit(m)
-        });
-        lp.sync(1, 0).unwrap();
-        lp.advance(1_000);
-        failing(&mut lp.peers[0], &mut failed, |e| new_thing(e, g, false));
-        failing(&mut lp.peers[0], &mut failed, |e| e.lower(&g, &crate::flows::Lowering { holder: b, new: None, retain: None }));
-        // received in reverse: most wait for what they depend on, then apply together
-        // what g's unit carries
-        let mut pks = lp.packages_of(0, &g).unwrap();
-        pks.retain(|p| !lp.peers[2].engine.core.ix.commits.contains_key(&p.id));
-        pks.reverse();
-        for pk in &pks {
-            failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&pk.bytes, pk.blobs.clone()));
-        }
-        // what waited comes again, as node-sync fetches it
-        for pk in pks.iter().rev() {
-            failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&pk.bytes, pk.blobs.clone()));
-        }
-        assert!(failed >= 6 + pks.len() / 2, "{failed} of {} failed", 6 + pks.len());
-        lp.sync(0, 2).unwrap();
-        // every commit on g applied (what waited came again, then as node-sync fetches what it
-        // lacks); beside them only peer 2's own (its addendum to the removal)
-        let own = [c, lp.peers[2].engine.tid()];
-        let others = |p: &Peer| p.engine.core.ix.commits.iter().filter(|(_, m)| !own.contains(&m.view.author) && m.view.aspects.iter().any(|a| a.tid == g)).map(|(id, _)| *id).collect::<BTreeSet<_>>();
-        assert_eq!(others(&lp.peers[2]), others(&lp.peers[0]));
-        assert!(lp.peers[2].engine.core.ix.pending.is_empty());
-    }
-
-    // spec/commits.md §4, spec/history.md §5: the same for compaction, purge-on-replace covers and expiry by `tick`,
-    // and a commit received a part at a time.
-    #[test]
-    fn failed_transaction_restores_indexes_retention() {
-        use osis_schema::{PurgeBy};
-        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let (reg, kept) = (Ak::new("t:reg.0").unwrap(), Ak::new("t:kept.0").unwrap());
-        let mut failed = 0;
-        let g = failing(&mut lp.peers[0], &mut failed, |e| {
-            let mut m = Mutation::new();
-            let t = e.new_thing(&mut m, a);
-            write(&mut m, t, "new");
-            // `kept` purged on replace
-            m.set(t, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(kept.clone(), osis_schema::core_types::RetentionEntry::PURGE_ON_REPLACE)).unwrap();
-            e.commit(m).map(|_| t)
-        });
-        lp.hold(g);
-        let c = lp.peers[2].engine.tid();
-        failing(&mut lp.peers[0], &mut failed, |e| e.grant(&g, &b, &grant(Role::Write)));
-        failing(&mut lp.peers[0], &mut failed, |e| e.grant(&g, &c, &grant(Role::Read)));
-        lp.sync(0, 1).unwrap();
-        lp.sync(0, 2).unwrap();
-        lp.advance(10);
-        // an older write by 1, delivered last
-        let mut m = Mutation::new();
-        m.set(g, &kept, &Value::Str("v".into())).unwrap();
-        let v = lp.peers[1].commit(m).unwrap().unwrap();
-        lp.advance(10);
-        let keep0 = PurgeBy::Writer;
-        let now = lp.peers[0].engine.wall();
-        let two = failing(&mut lp.peers[0], &mut failed, |e| {
-            // two aspects: received a part at a time below; both expire
-            let mut m = Mutation::new();
-            m.purge_by(g, &kept, keep0).unwrap();
-            m.set(g, &kept, &Value::Str("w".into())).unwrap();
-            write(&mut m, g, "w");
-            m.expires(g, &reg, Time(now.0 + 60_000)).unwrap();
-            m.expires(g, &kept, Time(now.0 + 60_000)).unwrap();
-            e.commit(m).map(Option::unwrap)
-        });
-        lp.advance(10);
-        failing(&mut lp.peers[0], &mut failed, |e| {
-            let mut m = Mutation::new();
-            m.set(g, &kept, &Value::Str("y".into())).unwrap();
-            e.commit(m)
-        });
-        failing(&mut lp.peers[0], &mut failed, |e| e.snapshot(&g, &reg));
-        let vpk = lp.packages_for(1, 0).unwrap().into_iter().find(|p| p.id == v).unwrap();
-        failing(&mut lp.peers[0], &mut failed, |e| e.ingest(&vpk.bytes, vpk.blobs.clone()));
-        // peer 2: what g's unit carries, the two-aspect commit's parts one at a time
-        let pks = lp.packages_of(0, &g).unwrap();
-        let tpk = pks.iter().find(|p| p.id == two).unwrap().clone();
-        let blob = osis_commit::CommitBlob::decode(&tpk.bytes).unwrap();
-        let first = osis_commit::rewrite(&blob, |ai| ai != 0).encode();
-        for pk in pks.iter().filter(|p| p.id != two) {
-            failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&pk.bytes, pk.blobs.clone()));
-        }
-        failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&first, tpk.blobs.clone()));
-        failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&tpk.bytes, tpk.blobs.clone()));
-        failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&vpk.bytes, vpk.blobs.clone()));
-        // past the expiry: drops and expiry run on both. The open after a failed tick acts on
-        // what the clock turned, as the tick would have: the tick then finds nothing
-        lp.advance(2 * 3_600_000);
-        for i in [0, 2] {
-            let p = &mut lp.peers[i];
-            let before = digest(p);
-            p.backend.faults().at(0, osis_store::Fault::Fail);
-            let r = p.tick();
-            p.backend.faults().revive();
-            assert!(r.is_err() && digest(p) == before, "a failed tick changed the indexes");
-            failed += 1;
-            p.restart(failed as u64).unwrap();
-            p.engine.check_index();
-            let opened = digest(p);
-            p.tick().unwrap();
-            assert_eq!(digest(p), opened, "the open acted on what the clock turned");
-        }
-        let s = failing(&mut lp.peers[0], &mut failed, |e| e.snapshot(&g, &kept)).unwrap();
-        let spk = lp.peers[0].engine.package(&s).unwrap().unwrap();
-        failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&spk.bytes, spk.blobs.clone()));
-        assert!(failed >= 12, "{failed} failed");
-        assert_eq!(lp.peers[2].engine.get(&g, &kept).unwrap(), lp.peers[0].engine.get(&g, &kept).unwrap());
-        assert!(lp.peers[2].engine.core.ix.pending.is_empty());
-    }
-
-    // The local schema of an app AK, notes/data-model.md AKs: the highest
-    // version registered or written with types it, also after a restart; a stale registration
-    // never downgrades it; an equal version registered again replaces it.
-    #[test]
-    fn local_schema_keeps_highest_version() {
-        let parse = |rev: u64, ty: &str| std::sync::Arc::new(osis_schema::parse("t.osis", &format!("revision {rev};\naspect t:a.0: {ty};\n")).unwrap());
-        let rev = |p: &Peer| p.engine.core.schemas.get("t:a.0").map(|s| (s.revision, s.aspects["t:a.0"].ty.clone()));
-        let mut p = Peer::new(0, Time(1_700_000_000_000)).unwrap();
-        let (v2, v1, v2b) = (parse(2, "int"), parse(1, "string"), parse(2, "bool"));
-        p.engine.register_schema(v2.clone()).unwrap();
-        p.engine.register_schema(v1).unwrap();
-        assert_eq!(rev(&p), Some((2, v2.aspects["t:a.0"].ty.clone())), "a lower version never replaces");
-        p.restart(0).unwrap();
-        assert_eq!(rev(&p), Some((2, v2.aspects["t:a.0"].ty.clone())), "kept in the store");
-        p.engine.register_schema(v2b.clone()).unwrap();
-        p.restart(0).unwrap();
-        assert_eq!(rev(&p), Some((2, v2b.aspects["t:a.0"].ty.clone())), "an equal version registered again replaces");
-        // a failed transaction's registration goes with its record, and a later one keeps it
-        let v3 = parse(3, "int");
-        let r: crate::Result<()> = p.engine.run(|tx| {
-            crate::engine::write::keep_schema(tx, &v3, true)?;
-            Err(crate::Error::Misuse("fails after registering"))
-        });
-        assert!(r.is_err());
-        assert_eq!(rev(&p).map(|r| r.0), Some(2), "rolled back");
-        p.engine.register_schema(v3).unwrap();
-        p.restart(0).unwrap();
-        assert_eq!(rev(&p).map(|r| r.0), Some(3), "registered again after a failed transaction");
     }
 }

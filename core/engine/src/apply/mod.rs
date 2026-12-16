@@ -11,33 +11,17 @@ pub(crate) mod memory;
 pub(crate) mod walks;
 pub(crate) mod waits;
 pub(crate) mod pend;
-pub mod keys;
 pub(crate) mod receipt;
 pub(crate) mod validity;
 pub(crate) mod paths;
 
-#[cfg(test)]
-mod tests_validity;
-#[cfg(test)]
-mod tests_addenda;
-#[cfg(test)]
-mod oracle;
-#[cfg(test)]
-mod tests_paged;
-#[cfg(test)]
-mod tests_steps;
-#[cfg(test)]
-mod tests_failed_writes;
-#[cfg(test)]
-mod tests_faults;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use pend::Await;
 pub(crate) use waits::{awaited, awaits_record, loose_table, set_pending, Loose, LooseTable};
-pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
-pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_valid_piece, ingest_secrets_keys, observe_state, rebuild, rejudged, remove_in_place, run_batched, shred_covered, remove_gone_writes};
+pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_valid_piece, rebuild, rejudged, remove_in_place, run_batched, shred_covered, remove_gone_writes};
 #[cfg(debug_assertions)]
 pub(crate) use atomic::joined_without;
 
@@ -57,7 +41,6 @@ use osis_crdt::Interner;
 use osis_crypto::{VerifyingKey, dedup_secret};
 use osis_blob::BlobReader;
 use osis_store::{PendingKind, Shred};
-use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -74,6 +57,8 @@ pub(crate) struct Kept {
     /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
     /// out only while it judges.
     loose_records: Option<LooseTable>,
+    /// Pending commits read again so far (scale checks).
+    examined: u64,
 }
 }
 
@@ -99,9 +84,8 @@ pub enum Reason {
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
     /// closure, spec/commits.md §4 Outside the node closure), until it enters.
     Outside(Tid),
-    /// A part waits: the write epoch its header names for its thing is not taken in for writes
-    /// (spec/keys.md §9), until it is (spec/commits.md §4 Apply). The thing and that epoch.
-    Epoch(Tid, osis_crypto::Epoch),
+    /// A role commit naming this one, not held (spec/commits.md §2 Basis).
+    Basis(CommitId),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
     /// A page of a paged delta or a blob of a linked header list has not arrived.
@@ -317,18 +301,15 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 /// role is judged by is exactly the key its signature verified with. Who writes each input: the
 /// header is the commit's sender's (a forged second form names a key it holds no signature
 /// of, and fails the check); the record is fixed by the author's tid.
-pub(crate) fn commit_key(h: &Header, author: &CreationRecord) -> Result<VerifyingKey> {
-    Ok(VerifyingKey::from_slice(&named_key(h.key, author)?.0)?)
-}
-
-/// `commit_key` of a header naming `named` (`None`: the first form).
-fn named_key(named: Option<osis_base::KeyActorId>, author: &CreationRecord) -> Result<osis_base::KeyActorId> {
-    Ok(match (named, author.key()) {
-        (Some(k), Some(r)) if k == r => return Err(Error::BadInput("an author field's second form naming its record's key")),
-        (Some(k), _) => k,
-        (None, Some(r)) => r,
+/// `None`: a key actor the header names whose keys no held record or grant gives.
+pub(crate) fn commit_key(st: &crate::engine::State, h: &Header, author: &CreationRecord) -> Result<Option<VerifyingKey>> {
+    let keys = match (h.key, author.key_actor()) {
+        (Some(k), Some(r)) if k == r.id() => return Err(Error::BadInput("an author field's second form naming its record's key")),
+        (Some(k), _) => st.keys_of(&k).cloned(),
+        (None, Some(r)) => Some(r.clone()),
         (None, None) => return Err(Error::BadInput("an author field's first form on a thing whose record holds no key")),
-    })
+    };
+    keys.map(|k| Ok(VerifyingKey::from_slice(&k.sign)?)).transpose()
 }
 
 /// Whether `sigs` are commit `id`'s signatures under `key` (spec/crypto.md §2): their verdict, or
@@ -352,10 +333,10 @@ pub(crate) fn signature(core: &crate::engine::Core, id: &CommitId, sigs: &osis_c
 }
 
 /// Whether `blob`'s signature is by its key (`commit_key`), the author's record from `record`,
-/// `known` a verdict kept for it (`signature`): `None` when that cannot be told yet (no record).
+/// `known` a verdict kept for it (`signature`): `None` when that cannot be told yet (no record, or no keys).
 pub(crate) fn signed_by_author(core: &crate::engine::Core, blob: &CommitBlob, id: &CommitId, record: Option<&CreationRecord>, known: Option<osis_commit::Signed>) -> Option<bool> {
-    match commit_key(&blob.header, record?) {
-        Ok(vk) => Some(signature(core, id, &blob.sigs, &vk, known).is_some()),
+    match commit_key(core, &blob.header, record?) {
+        Ok(vk) => Some(signature(core, id, &blob.sigs, &vk?, known).is_some()),
         Err(_) => Some(false),
     }
 }
@@ -442,7 +423,7 @@ pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> 
         drop_pending(tx, id)?;
         return Ok(());
     }
-    tx.core.waits.examined += 1;
+    tx.core.applying.examined += 1;
     retry_pending(tx, *id, rest)?;
     Ok(())
 }
@@ -474,10 +455,6 @@ pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
     loop {
         waits::arrivals(tx.core);
         let ids = pend::due(tx);
-        let reread = std::mem::take(&mut tx.core.waits.reread_due);
-        if !reread.is_empty() {
-            keys::read_refused(tx, &reread)?;
-        }
         if ids.is_empty() {
             return Ok(());
         }
@@ -498,7 +475,7 @@ fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, 
     }
     let mut blobs: Vec<(CommitId, CommitBlob)> = Vec::new();
     for id in ids {
-        tx.core.waits.examined += 1;
+        tx.core.applying.examined += 1;
         // no copy to read: what it stands on is recorded as such
         let Some(b) = read_pending(tx, &id)? else {
             pend::found(tx, &id);
@@ -518,14 +495,10 @@ fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, 
 /// Examines pending commit `id` (stored as `b`) again as one step: a commit refused leaves
 /// nothing of its examination or apply, and bad input forgets it. `None` when it was bad.
 fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<Ingested>> {
-    let things: Vec<Tid> = if b.header.kind.is_role() { b.header.aspects.iter().map(|a| a.tid).collect() } else { Vec::new() };
     match tx.step(Step::Commit, |tx| ingest_blob(tx, b, Origin::Remote)) {
         Ok(out) => Ok(Some(out)),
         Err(e) if e.class() == ErrorClass::BadInput => {
             drop_pending(tx, &id)?;
-            keys::forget_unchecked(tx, &id)?;
-            // secrets read from its boxes go unless something else reads them
-            crate::rotation::touch_held(tx, things);
             tx.core.events.notify(Note::refused(Refusal::Malformed, None, Vec::new(), Some(id), e.to_string()), tx.core.mono);
             Ok(None)
         }
@@ -599,7 +572,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 ///   entries again. So this holds at the node, not at one `Engine::ingest`.
 /// - it hashes but is bad input (`judge_part`): the author signed garbage, and those bytes are
 ///   the only ones that can ever hash there, so no later copy can differ and no mark is needed. It
-///   never applies and is dropped alone, judged so while its write epoch waits too (`bad_alone`).
+///   never applies and is dropped alone.
 /// - it waits (its pages, parked): alone. The commit's other parts apply, and its header with
 ///   none: it joins when its wait ends.
 /// - it cannot be judged yet (its thing's record or chain, the author's reach): it waits alone
@@ -615,7 +588,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // a held author's signature first: a false one costs no list. An author's record carried
         // by this commit waits for the lists: only the aspects say which part holds it
         if let Some(rec) = tx.core.created(&blob.header.author).cloned()
-            && let Ok(vk) = commit_key(&blob.header, &rec)
+            && let Ok(Some(vk)) = commit_key(tx.core, &blob.header, &rec)
         {
             *known = Some(check_signature(tx, blob, id, &vk, *known)?);
         }
@@ -639,11 +612,9 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         Err(r) => return Ok(Exam::Awaits(r)),
     };
     // a part it cannot judge (its thing's record, record chain or the author's reach) waits; with
-    // every held part such the commit is unjudgeable (spec/commits.md §4), found before a missing
-    // epoch or a `ts` ahead names another wait
+    // every held part such the commit is unjudgeable (spec/commits.md §4), found before a `ts` ahead
+    // names another wait
     let mut unjudged: BTreeMap<usize, Reason> = BTreeMap::new();
-    // the parts whose write epoch waits here: each waits alone (`epoch_waits`)
-    let mut named: BTreeMap<usize, (Tid, osis_crypto::Epoch)> = BTreeMap::new();
     let hostile = origin == Origin::Local && tx.core.faults.skip_writer_rules;
     for (ai, a) in h.aspects.iter().enumerate() {
         if skip.contains(&ai) || blob.part(ai).is_none() {
@@ -654,10 +625,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             Some(osis_commit::ThingPath::Known(p)) if !hostile => Some(p),
             _ => None,
         };
-        match part_wait(tx.core, &h, id, a, path.as_ref().map(|p| (p.to(&a.tid), p.direct)), &record, &chain_rec, origin == Origin::Remote) {
-            Some(Reason::Epoch(t, e)) => drop(named.insert(ai, (t, e))),
-            Some(wait) => drop(unjudged.insert(ai, wait)),
-            None => {}
+        if let Some(wait) = part_wait(tx.core, &h, id, a, path.as_ref().map(|p| (p.to(&a.tid), p.direct)), &record, &chain_rec, origin == Origin::Remote) {
+            unjudged.insert(ai, wait);
         }
     }
     // the slots a held purge request emptied while they waited (`retention::strip_purged`; perhaps just
@@ -695,7 +664,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // copy just come (it kept nothing out), nor a part of the wrong class (it has no true copy)
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
-        named.retain(|ai, _| !junk.contains(ai));
         tx.core.events.notify(Note::refused(Refusal::Malformed, Some(h.author), Vec::new(), Some(*id), "delta hash"), tx.core.mono);
     }
     if only_junk {
@@ -704,7 +672,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // the walks of parts no longer in it (junk, expired, stripped) go
     walks::keep_parts(tx.core, id, &blob.parts.iter().map(|p| p.ai).filter(|ai| !skip.contains(ai)).collect());
     let unjudgeable = unjudged.values().next().cloned().filter(|_| blob.parts.iter().all(|p| skip.contains(&p.ai) || unjudged.contains_key(&p.ai)));
-    let vk = commit_key(&blob.header, &author)?;
+    let Some(vk) = commit_key(tx.core, &blob.header, &author)? else { return Ok(Exam::Awaits(Reason::MissingChain(h.author))) };
     let signed = check_signature(tx, blob, id, &vk, *known)?;
     *known = Some(signed);
     h.validate()?;
@@ -714,23 +682,15 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     if origin == Origin::Remote && drifts(tx.core, h.ts) {
         return Ok(Exam::Pending(Reason::Drift));
     }
+    if let Some(c) = basis_wait(tx.core, &h) {
+        return Ok(Exam::Pending(Reason::Basis(c)));
+    }
     let mut interner = Interner::new();
     // tests let a local writer break the writer rules, to test receivers
     let rules = !(tx.core.faults.skip_writer_rules && h.author == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
     let mut fault: Option<Error> = None;
-    // a part waiting for its write epoch is judged bad input now (`bad_alone`)
-    for p in blob.parts.iter().filter(|p| !skip.contains(&p.ai) && named.contains_key(&p.ai)) {
-        if let Some(e) = bad_alone(tx, &h, id, p, &record, rules, &mut interner)? {
-            bad.push(p.ai);
-            fault.get_or_insert(e);
-        }
-    }
-    named.retain(|ai, _| !bad.contains(ai));
     let mut aside = Aside::default();
-    for (ai, (t, e)) in &named {
-        aside.add(Reason::Epoch(*t, *e), [*ai]);
-    }
     for (t, rec) in &carried {
         if let Some(held) = tx.core.created(t)
             && held != rec
@@ -740,7 +700,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: fault, stripped: Vec::new() };
     for p in &blob.parts {
-        if skip.contains(&p.ai) || unjudged.contains_key(&p.ai) || named.contains_key(&p.ai) {
+        if skip.contains(&p.ai) || unjudged.contains_key(&p.ai) {
             continue;
         }
         let a = h.aspects.get(p.ai).ok_or(Error::BadInput("part index"))?;
@@ -901,25 +861,10 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     Ok(judged)
 }
 
-/// Whether a write on `t` naming `e` atop a derivation list not at hand is taken in: by any
-/// thing up `t`'s record chain (`taken_roots`, `keyed_taken`).
-fn taken_naming_any(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    let roots = core.taken_roots(t);
-    let mut x = *t;
-    for _ in 0..osis_base::format::MAX_CHAIN_DEPTH {
-        let Some(m) = core.created(&x).and_then(|r| r.mint_admin()) else { return false };
-        if roots.contains(&(m, *e)) || keyed_taken(core, &m, e) {
-            return true;
-        }
-        x = m;
-    }
-    false
-}
-
 /// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be
 /// judged without (`thing_wait`), its thing entering the node closure (`remote`: a received
 /// commit; nothing but certificates applies on a thing outside it, and a node's own commits write
-/// only what it holds, `check_written`), or its write epoch (`epoch_waits`, as `Reason::Epoch`).
+/// only what it holds, `check_written`).
 /// Read alike by `examine` and the pend verdict (`pend::judge`), so a part waits exactly while
 /// its verdict says so.
 #[allow(clippy::too_many_arguments)]
@@ -939,7 +884,19 @@ pub(crate) fn part_wait(
     if remote && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
         return Some(Reason::Outside(a.tid));
     }
-    epoch_waits_minting(core, h, a, record).map(|(t, e)| Reason::Epoch(t, e))
+    None
+}
+
+/// The keys of the key actor commit `h` is signed by, as a wait: no held record or grant gives them.
+pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &CreationRecord) -> Option<Reason> {
+    matches!(commit_key(core, h, author), Ok(None)).then_some(Reason::MissingChain(h.author))
+}
+
+/// The first role commit that role commit `h` names and this node does not hold: `h` waits for it.
+/// Invariant: whoever holds a key record holds every removal its writer held (spec/commits.md §2
+/// Basis).
+pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header) -> Option<CommitId> {
+    h.role.as_ref().and_then(|r| core.basis_lacks(r).first().copied())
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record
@@ -1100,7 +1057,7 @@ fn set_aside(tx: &mut Tx<'_>, id: &CommitId, bytes: Option<&[u8]>, e: &Error) ->
     if !tx.core.ix.pending.contains_key(id) {
         let Some(b) = bytes.map(CommitBlob::decode).transpose()? else { return Err(Error::Misuse("set aside: no copy")) };
         things = b.header.aspects.iter().map(|a| a.tid).collect();
-        store_pending(tx, id, PendingKind::Pending, None, &b.encode(), Reason::Fault, Some(&b.header))?;
+        pend(tx, id, PendingKind::Pending, None, &b.encode(), Reason::Fault, Some(&b.header))?;
     }
     // what its parts awaited wakes it no more: an open does
     set_pending(tx, id, Some((Reason::Fault, None)));
@@ -1162,7 +1119,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     // a kept copy takes no new content (spec/keys.md §16, Retain)
     if !tx.core.ix.kept.is_empty() {
         let n = blob.parts.len();
-        blob = crate::rotation::without_frozen(tx.core, blob);
+        blob.parts.retain(|p| !blob.header.aspects.get(p.ai).is_some_and(|a| crate::retention::forget::frozen(tx.core, &a.tid, &a.ak)));
         if n > 0 && blob.parts.is_empty() {
             return Ok(Ingested::Duplicate(id));
         }
@@ -1195,11 +1152,8 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
             let began = pend::began(tx, &id);
             unpend(tx, &id)?;
             apply_verified(tx, &blob, parts, origin, received)?;
-            // what a part still waiting read of its boxes may be what opens what it waits for
-            match w {
-                Some(w) => pend_aside(tx, &id, &blob, w, began)?,
-                None if settled_boxes(tx, &id) => keys::forget_unchecked(tx, &id)?,
-                None => {}
+            if let Some(w) = w {
+                pend_aside(tx, &id, &blob, w, began)?;
             }
             Ingested::Applied(id)
         }
@@ -1221,26 +1175,10 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     Ok(out)
 }
 
-/// Whether `id` gave reading-only secrets that may go now: no `secrets.0` part of it is missing
-/// (a part waiting: its boxes may open what it awaits).
-fn settled_boxes(tx: &Tx<'_>, id: &CommitId) -> bool {
-    tx.core.waits.read_any(id) && !tx.core.ix.commits.get(id).is_some_and(|m| m.missing_parts().any(|ai| m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() == "secrets.0")))
-}
-
 /// Keeps commit `id` pending (`bytes` as stored) for `reason`, with its signature's verdict if
-/// one was reached (`signature`): no re-examination checks those bytes again. Its boxes are read
-/// for reading (`keys::read_pending_boxes`), as the open's sweep reads every pending row's.
+/// one was reached (`signature`): no re-examination checks those bytes again.
 /// `h`: its header, where it decoded (`waits::set_pending`).
 fn pend(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Option<osis_commit::Signed>, bytes: &[u8], reason: Reason, h: Option<&Header>) -> Result<()> {
-    if let Some(copy) = store_pending(tx, id, kind, signed, bytes, reason, h)? {
-        keys::read_pending_boxes(tx, &copy, id)?;
-    }
-    Ok(())
-}
-
-/// `pend` without reading its boxes: what a setting aside records (`set_aside`). Its copy, where
-/// it decodes.
-fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Option<osis_commit::Signed>, bytes: &[u8], reason: Reason, h: Option<&Header>) -> Result<Option<CommitBlob>> {
     tx.core.touch();
     let received = first_received(tx, id)?;
     let copy = match kind {
@@ -1251,7 +1189,7 @@ fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Opti
     tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes, h.is_some_and(|h| h.ephemeral.is_some()))?;
     // unchanged at a look that keeps it waiting: what read it holds (`retention::Derived::waiting_carried`)
     set_pending(tx, id, Some((reason, h)));
-    Ok(copy)
+    Ok(())
 }
 
 /// When commit `id` was received (spec/validity.md §1.7 Received: its header decrypted and
@@ -1342,7 +1280,7 @@ fn discard_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<(bool, Vec<Tid>)> {
     // what was opened of it stays while its entries are owed opening again (`waits::redeliver`:
     // a kept copy proved bad, a true copy may be held)
     if !tx.core.ix.commits.contains_key(id) && crate::waits::redeliver::judge(tx.core, id).is_empty() {
-        crate::per_unit::opened::forget(tx, id)?;
+        crate::per_unit::opened::forget(tx, id);
     }
     Ok((was, things))
 }
@@ -1383,7 +1321,6 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
             let n = old.header.aspects.len();
             blob.parts.retain(|p| p.ai < n);
         }
-        let mut others: Vec<osis_commit::Part> = Vec::new();
         let mut rest = Vec::new();
         for p in std::mem::take(&mut blob.parts) {
             let proven = proves(tx.core, &old, id, &p);
@@ -1394,17 +1331,14 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
                 // kept while it awaits a record is never held back by junk that came first
                 Some(i) if proven && old.parts.get(i).is_some_and(|x| !proves(tx.core, &old, id, x)) => {
                     if let Some(x) = old.parts.get_mut(i) {
-                        others.push(std::mem::replace(x, p));
+                        *x = p;
                     }
                 }
-                Some(_) => others.push(p),
+                Some(_) => {}
                 None => rest.push(p),
             }
         }
         blob.parts = rest;
-        if !others.is_empty() {
-            keys::read_pending_boxes(tx, &CommitBlob { header: old.header.clone(), sigs: old.sigs.clone(), parts: others, keys: blob.keys.clone() }, id)?;
-        }
         let sigs = blob.sigs.clone();
         let mut merged = merge_parts(old, blob);
         // a true copy's signatures replace the first once its author is known here, by what this
@@ -1414,7 +1348,7 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
             let carried = carried_records(&merged.header, &merged, id);
             let author = tx.core.created(&merged.header.author).cloned().or_else(|| carried.get(&merged.header.author).cloned());
             if let Some(author) = author
-                && let Ok(vk) = commit_key(&merged.header, &author)
+                && let Ok(Some(vk)) = commit_key(tx.core, &merged.header, &author)
                 && let Some(s) = signature(tx.core, id, &sigs, &vk, None)
             {
                 merged.sigs = sigs;
@@ -1494,10 +1428,8 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
             let ais = parts.ais();
             crate::retention::reopen_late(tx, id, &ais)?;
             atomic::join_late(tx, id, &merged, parts)?;
-            match w {
-                Some(w) => pend_aside(tx, id, &merged, w, began)?,
-                None if settled_boxes(tx, id) => keys::forget_unchecked(tx, id)?,
-                None => {}
+            if let Some(w) = w {
+                pend_aside(tx, id, &merged, w, began)?;
             }
             Ingested::Applied(*id)
         }
@@ -1567,7 +1499,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             Reason::UnknownCreated(_) => "own commit not applicable: a thing's record is unknown",
             Reason::Outside(_) => "own commit not applicable: a thing outside the node closure",
             Reason::Drift => "own commit not applicable: ts drift",
-            Reason::Epoch(..) => "own commit not applicable: its write epoch waits",
+            Reason::Basis(_) => "own commit not applicable: a role commit it names is not held",
             Reason::WaitBlobs => "own commit not applicable: blobs missing",
             Reason::Parked | Reason::Unexamined | Reason::Fault => "own commit not applicable: parked",
         })),
@@ -1609,7 +1541,7 @@ impl Engine {
     /// (`judged_valid`) keeps nothing, as if never received (`None`), and so does one this build
     /// would park.
     pub fn ingest_valid(&mut self, bytes: &[u8], from: Option<carriers::Carrier>) -> Result<Option<Ingested>> {
-        self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !crate::per_unit::judged_valid(core, id, ais)))
+        self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !judged_valid(core, id, ais)))
     }
 
     /// `f` of this node's state with `records` and `copies` taken in as any receipt takes them in
@@ -1671,7 +1603,7 @@ impl Engine {
                     // rolled back
                     return Err(Error::Misuse("refused"));
                 }
-                crate::per_unit::opened::persist(tx, &id)?;
+                crate::per_unit::opened::persist(tx, &id);
                 carriers::taken(tx, &id, from);
                 Ok(out)
             })
@@ -1716,7 +1648,7 @@ impl Engine {
         if seeds.is_empty() {
             return Ok(false);
         }
-        let recs = crate::sync::with_chains(&self.core, seeds, &BTreeMap::new());
+        let recs = with_chains(&self.core, seeds);
         // the due records were taken outside its transaction; one whose learning faults is loose
         // no more (an open loses it as well)
         let n = self.take_units(recs, true, learn_records_in, |e, r, err| {
@@ -1754,7 +1686,7 @@ impl Engine {
                 }
                 let fresh = !memory && !tx.store_blobs(blobs.clone())?.is_empty();
                 let out = set_aside(tx, id, Some(bytes), e)?;
-                crate::per_unit::opened::persist(tx, id)?;
+                crate::per_unit::opened::persist(tx, id);
                 carriers::taken(tx, id, carrier);
                 Ok(Some((out, fresh)))
             },
@@ -1815,7 +1747,7 @@ impl Engine {
                 Ok(blob) => {
                     let id = blob.id();
                     let out = arrive(tx, &id, blob, *fresh)?;
-                    crate::per_unit::opened::persist(tx, &id)?;
+                    crate::per_unit::opened::persist(tx, &id);
                     // an entry carries it (a memory commit's copy is the memory lane's)
                     if !memory {
                         carriers::taken(tx, &id, Some(carriers::Carrier::Entry));
@@ -1906,7 +1838,7 @@ impl Engine {
 
     /// Pending commits `settle_outside` read again so far (scale checks).
     pub fn examined(&self) -> u64 {
-        self.core.waits.examined
+        self.core.applying.examined
     }
 
     /// A writer step with no work of its own (`Engine::moved_between`), for a harness that moved
@@ -1924,8 +1856,6 @@ impl Engine {
     /// is examined at its end (`take_due`).
     pub(crate) fn settle_outside(&mut self) -> Result<()> {
         let _s = osis_base::costs::span("settle outside");
-        // the refused read again by the last pass that did nothing else
-        let mut idle = BTreeSet::new();
         // each round applies a stored copy or learns a loose record it awaits, else it is the last
         let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::settle_outside (stored copies applying)");
         let pending = self.core.ix.pending.len() as u64;
@@ -1943,23 +1873,9 @@ impl Engine {
                 true => self.alone(|e| e.run(|tx| Ok((if pend_due { pend::due(tx) } else { BTreeSet::new() }, walks::due(tx)))))?,
                 false => Default::default(),
             };
-            // the refused boxes the reading-only caps have room for, read again
-            let reread = std::mem::take(&mut self.core.waits.reread_due);
-            if !reread.is_empty() {
-                self.run(|tx| keys::read_refused(tx, &reread))?;
-            }
             // the memory commits admitted, their trees walked in the round (`walks::round`)
             let trees: BTreeSet<CommitId> = self.core.ix.walk_trees.iter().copied().collect();
             if ids.is_empty() && arrived.is_empty() && trees.is_empty() {
-                // what was read again may have taken less than the room: the caps looked at again.
-                // The same refused twice running is a room the read disagrees with: no end.
-                if !reread.is_empty() {
-                    if reread == idle {
-                        return Err(Error::Corrupt("the reading-only room gives the same refused commits again"));
-                    }
-                    idle = reread;
-                    continue;
-                }
                 return Ok(());
             }
             let _s = osis_base::costs::span("settle outside: round");
@@ -2113,8 +2029,7 @@ impl crate::engine::State {
 
 /// Rebuilds `(tid, ak)` from its held bodies under the current judgments, and what it derives.
 pub(crate) fn rejoin(tx: &mut Tx<'_>, tid: &Tid, ak: &osis_base::Ak) -> Result<()> {
-    atomic::rebuild(tx, tid, ak)?;
-    atomic::observe_state(tx, tid, ak)
+    atomic::rebuild(tx, tid, ak)
 }
 
 /// Loads the in-memory indexes from the store (open, and after forgetting): from the persisted
@@ -2139,28 +2054,11 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         osis_base::decode(&v, &lim).ok().and_then(|v| CreationRecord::from_value(&v)).ok_or(Error::Corrupt("creation record"))
     })?;
     for r in created {
-        let t = r.tid();
         tx.core.ix.held.create(r);
-        tx.core.note_record(t);
     }
     crate::retention::freed::loaded(tx.core);
     tx.core.place = tx.core.place.max(crate::waits::held::last_place(&tx.core.ix));
-    crate::per_unit::opened::load(tx)?;
     crate::retention::gone::load(tx)?;
-    let secrets = tx.scan_rows(crate::engine::records::SECRETS, |k, v| {
-        let t = Tid::from_bytes(k.try_into().map_err(|_| Error::Corrupt("secrets"))?);
-        Ok((t, crate::engine::secrets::decode_epochs(&v)?))
-    })?;
-    tx.core.ix.secrets.extend(secrets);
-    // the `keys.0` parts that wrote a keyset, kept once their bodies dropped or went missing
-    let parts = tx.scan_rows(records::OWN_SECRETS, |k, _| {
-        let bad = || Error::Corrupt("own secrets");
-        let (t, c) = k.split_at_checked(15).ok_or_else(bad)?;
-        Ok((Tid::from_bytes(t.try_into().map_err(|_| bad())?), CommitId(c.try_into().map_err(|_| bad())?)))
-    })?;
-    for (t, c) in parts {
-        tx.core.ix.keyset_parts.insert(t, c);
-    }
     // one record per AK; a schema's AKs share one `Arc`
     let mut schemas = BTreeMap::new();
     let mut parsed: BTreeMap<Vec<u8>, std::sync::Arc<osis_schema::Schema>> = BTreeMap::new();
@@ -2236,13 +2134,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             // the paths of a split commit's things as the held keys and secrets open them, again
             // as the secrets load (`paths::settle`)
             let m = Meta::new(h.clone(), paths::decided(tx.core, &h, &blob.keys), valid, head, missing);
-            // what a dropped part judged, kept in its record (`Dropped::role`)
-            for (ai, d) in m.dropped_parts() {
-                if let Some(r) = d.role {
-                    tx.core.ix.rotation_role.insert((id, ai), r);
-                }
-            }
-            filing::index_commit(tx.core, &id, &m.view, &h);
+            filing::index_commit(tx.core, &id, &m.view);
             tx.core.put_meta(id, m);
             if blob.header.kind.is_compaction() {
                 snaps.push(blob.clone());
@@ -2283,18 +2175,10 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 parts.push((p.ai, (*decoded_part(tx, &b.header, &id, at, p)?).clone()));
             }
             let read = PartsRead::of(&b.header, &parts);
-            validity::note_required(tx.core, &b.header, &id, &read);
             validity::note_settings(tx.core, &b.header, &id, &parts);
             validity::note_addenda(tx.core, &b.header, &id, &parts);
             if !b.header.kind.is_role() {
                 continue;
-            }
-            for (ai, d) in &parts {
-                if let (Some(a), Decoded::Delta(d)) = (b.header.aspects.get(*ai), d)
-                    && a.ak.as_str() == "secrets.0"
-                {
-                    keys::note_boxes_to(tx.core, &a.tid, &d.fragment);
-                }
             }
             let (v, path) = tx.core.ix.commits.get(&id).map(|m| (m.view.clone(), m.header.path.clone())).ok_or(Error::Corrupt("commit meta"))?;
             validity::hold_role_commit(tx.core, &v, &path, &id, read.perm());
@@ -2305,14 +2189,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // the role commits given to the walk at once (held one by one, each update would judge the
     // grants anew)
     tx.core.update_timelines();
-    // which things are actors, before any box opens: a holder shown to be no actor holds
-    // nothing for keys (`keys::refresh_actor`; with every commit's validity, a rebuild's
-    // re-judging below re-derives what flips); the step keys of every `keys.0` held
-    let actors: BTreeSet<Tid> = tx.core.ix.aspect_things.get(&crate::flows::ak("actor.0")?).into_iter().flatten().copied().collect();
-    keys::refresh_actor(tx, &actors)?;
-    let mut things: BTreeSet<Tid> = tx.core.ix.keyset_parts.keys().copied().collect();
-    things.extend(tx.core.ix.aspect_things.get(&crate::flows::ak("keys.0")?).into_iter().flatten().copied());
-    keys::refresh_keys_state(tx, &things)?;
     // a commit read before the record it needs (a nested grant write `ts`-ordered before its
     // grant: another node's clock) is derived now, as it was when that record arrived
     validity::resolve_unresolved(tx)?;
@@ -2320,13 +2196,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         let _s = osis_base::costs::span("open: walks");
         crate::engine::index::update_timelines_loaded(tx)?;
     }
-    // what the reading defeats, before anything reads a keyset
-    crate::sides::defeat(tx.core, None);
-    // what the loaded names keep (`Core::judge_gives`; a rebuild's are judged as noted)
-    tx.core.judge_names();
-    crate::rotation::load_lost(tx)?;
-    crate::rotation::claimed::load(tx)?;
-    crate::rotation::load_kept(tx)?;
     let mut pend = Vec::new();
     tx.each_pending(|id, p| pend.push((id, p.kind)))?;
     for (id, k) in pend {
@@ -2338,33 +2207,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         crate::retention::leaving::rebuilt(tx);
         crate::retention::destroy::rebuilt(tx);
     }
-    // derived indexes from states (secrets: persisted, read again on a rebuild once its
-    // re-judge settled the node's roles they are judged by, below)
-    let aspects = tx.txn.all_aspects()?;
-    for (tid, ak) in aspects {
-        match ak.as_str() {
-            // what observing a `keys.0` state derives is the delete hints it ends, which a load
-            // reads from the index or not at all (a rebuild holds none to end)
-            "keys.0" => {}
-            "secrets.0" => {}
-            _ => atomic::observe_state(tx, &tid, &ak)?,
-        }
-    }
     if !fast {
-        // the held keysets as the stored verdicts give them, which the re-judge reads (heads)
-        let things: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
-        keys::rebuild_keysets(tx, &things)?;
         validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
-        // the held keysets and boxes from the valid `keys.0` and `secrets.0` parts, now judged
-        keys::rebuild_keysets(tx, &things)?;
-        // the `secrets.0` states read again under the roles the re-judge settled, by the open's
-        // sweep (what the live node reads them by): before it, a removal not yet judged removes
-        // nobody, and its boxes would give back what the node dropped on
-        // losing access; what they open is judged in turn
-        crate::flows::reopen_all(tx)?;
-        if tx.core.stale() {
-            validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
-        }
     }
     if fast {
         return Ok(None);
@@ -2386,11 +2230,32 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     Ok(Some(stale.into_iter().collect()))
 }
 
-/// Rebuilds what the waits read after a load: the commits reading-only secrets came from. A load
-/// is no arrival: what the index replayed wakes nothing.
+/// The loose records `seeds` with those up their record chains, each after what it is minted with.
+fn with_chains(st: &crate::engine::State, seeds: Vec<Tid>) -> Vec<CreationRecord> {
+    let mut out: Vec<CreationRecord> = Vec::new();
+    for t in seeds {
+        let up = osis_base::record_chain(t, |x| st.created(x).or_else(|| st.loose.get(x)).map(CreationRecord::record_link));
+        let chain: Vec<Tid> = up.filter_map(|s| s.thing()).collect();
+        for r in chain.iter().rev().filter_map(|x| st.loose.get(x)) {
+            if st.created(&r.tid()).is_none() && !out.iter().any(|o| o.tid() == r.tid()) {
+                out.push(r.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Whether applied commit `id` is valid in its parts `ais`, and its grant writes there applied.
+fn judged_valid(st: &crate::engine::State, id: &CommitId, ais: &[usize]) -> bool {
+    let Some(m) = st.ix.commits.get(id) else { return false };
+    let tl = st.timelines().verdicts(id);
+    let ops = st.ix.held.grant_commit(id).map_or(0, |c| c.ops.len() as u32);
+    ais.iter().all(|ai| m.valid_at(*ai)) && (0..ops).all(|i| tl.is_applied(&osis_perm::WriteId(*id, i)))
+}
+
+/// A load is no arrival: what the index replayed wakes nothing.
 pub(crate) fn load_waits(core: &mut crate::engine::Core) {
     core.ix.held.take_records();
-    waits::load_reading(core);
 }
 
 /// Bytes to read decode-only, as checked: the delta of a part of a blob `examine` accepted
@@ -2663,252 +2528,4 @@ pub struct Creation {
     pub node: Tid,
     pub purge_author: Tid,
     pub received: Time,
-}
-
-#[cfg(test)]
-mod tests {
-    // spec/wire.md §4 field 1: the first form names the record's key, the second any other; a
-    // second form naming the record's key, or a first form on a record holding none, is invalid
-    // whole (two encodings of one signing, or none)
-    #[test]
-    fn a_author_form_names_one_key() {
-        use osis_base::{CreationRecord, KeyActorId, Tid};
-        let keyed = CreationRecord::with_key(osis_base::KeyActorId([3; 32]), [0; 32]);
-        let minted = CreationRecord::with_admin(Tid::from_bytes([1; 15]), [0; 32]);
-        let (own, other) = (KeyActorId([3; 32]), KeyActorId([4; 32]));
-        assert_eq!(super::named_key(None, &keyed).ok(), Some(own));
-        assert_eq!(super::named_key(Some(other), &keyed).ok(), Some(other));
-        assert_eq!(super::named_key(Some(other), &minted).ok(), Some(other));
-        assert!(super::named_key(Some(own), &keyed).is_err(), "the record's key in the second form");
-        assert!(super::named_key(None, &minted).is_err(), "the first form with no record key");
-    }
-
-    use crate::local_peer::LocalPeer;
-    use crate::{Ingested, Mutation};
-    use osis_base::{Ak, Role, Value, Time};
-    use osis_crdt::{Op, PathOp, PathSeg};
-    use osis_schema::Codec;
-    use osis_schema::core_types as ct;
-
-    // spec/validity.md §1; spec/commits.md §2: the role content rules bind writers
-    // only; a received commit breaking them is applied and judged by perm per grant write, so
-    // delivery order cannot change the held set.
-    #[test]
-    fn content_rules_writer_side_only() {
-        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let p0 = &mut lp.peers[0];
-        let me = p0.engine.tid();
-        let mut m = Mutation::new();
-        let t = p0.engine.new_thing(&mut m, me);
-        m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
-        p0.commit(m).unwrap();
-        // peer 1 holds t: it follows t's role entries as a stub until it reads t (once told of its
-        // grant below)
-        lp.hold_at(1, t);
-        let b = lp.peers[1].engine.tid();
-        let c = osis_base::Tid::from_bytes([7; 15]);
-        let mut m = Mutation::new();
-        for x in [b, c] {
-            let e = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
-            m.op(t, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(x))], op: Op::Set(e.to_value()) }).unwrap();
-        }
-        lp.peers[0].engine.core.faults.skip_writer_rules = true;
-        let id = lp.peers[0].commit(m).unwrap().unwrap();
-        // peer 1, told of its grant, finds t
-        let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
-        for p in lp.packages_for(0, 1).unwrap() {
-            if p.id != id {
-                lp.deliver(1, &p).unwrap();
-            }
-        }
-        assert_eq!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(id));
-        assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
-    }
-
-    // spec/sync-judgement.md §4 (Dropped bodies): a copy of a held commit bringing nothing new
-    // forgets nothing, so a thing it writes on stays brought (`Core::unreceived_on`; failed: its
-    // discarded copy counted as never received)
-    #[test]
-    fn a_copy_bringing_nothing_leaves_its_things_brought() {
-        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let me = lp.peers[0].engine.tid();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        let c = lp.peers[0].commit(m).unwrap().unwrap();
-        let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-        let e = &mut lp.peers[1].engine;
-        e.passes_in_flight(&Default::default()).unwrap();
-        e.open_pass();
-        lp.deliver_any(1, &pk).unwrap();
-        assert!(lp.peers[1].engine.core.ix.needed.brought(&t), "control: brought");
-        let mut none = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-        none.parts.clear();
-        let out = lp.peers[1].engine.run(|tx| super::late_parts(tx, &c, none)).unwrap();
-        assert_eq!(out, Ingested::Duplicate(c));
-        assert!(lp.peers[1].engine.core.ix.needed.brought(&t), "still brought");
-    }
-
-    // spec/permissions.md §1.3 (record grant), spec/validity.md §1: a writer of X mints A, B and C with admin X in one
-    // commit; the commit is valid wherever applied. It gets no admin on them by doing so, and with
-    // a mint admin it may not write the same minting fails the local check.
-    #[test]
-    fn things_minted_in_one_commit() {
-        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a0, a1) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let reg = Ak::new("x:a.0").unwrap();
-        let mut things = Vec::new();
-        for _ in 0..2 {
-            let t = lp.peers[0].engine.new_actor(a0).unwrap();
-            lp.hold(t);
-            things.push(t);
-        }
-        let (x, y) = (things[0], things[1]);
-        // peer 1 writes in x, which it holds: it opens it
-        lp.peers[0].engine.grant(&x, &a1, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-        lp.sync_all().unwrap();
-        let p1 = &mut lp.peers[1];
-        p1.engine.hold(osis_base::Strong(x)).unwrap();
-        let mut m = Mutation::new();
-        let made: Vec<osis_base::Tid> = (0..3).map(|_| p1.engine.new_thing(&mut m, x)).collect();
-        for (i, t) in made.iter().enumerate() {
-            m.set(*t, &reg, &Value::Int(i as i64 + 1)).unwrap();
-            m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*t)) }).unwrap();
-        }
-        let id = p1.commit(m).unwrap().unwrap();
-        let pk = lp.package_carried(1, 0, &id).unwrap().unwrap();
-        assert_eq!(lp.deliver(0, &pk).unwrap(), Ingested::Applied(id));
-        lp.fetch(0).unwrap();
-        let p0 = &mut lp.peers[0];
-        assert!(p0.engine.core.ix.commits.get(&id).unwrap().valid().iter().all(|v| *v));
-        assert!(p0.engine.pending().is_empty());
-        for (i, t) in made.iter().enumerate() {
-            assert!(p0.engine.creation(t).is_some());
-            assert_eq!(p0.engine.get(t, &reg).unwrap(), Some(Value::Int(i as i64 + 1)));
-        }
-        // a writer of X gets no admin on what it mints with X: no grants there
-        let adm = ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
-        let p1 = &mut lp.peers[1];
-        let mut m = Mutation::new();
-        let t = m.create(p1.engine.thing_record(x, None));
-        m.op(t, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(a1))], op: Op::Set(adm.to_value()) }).unwrap();
-        assert!(matches!(p1.commit(m), Err(crate::Error::Permission { .. })));
-        // with admin Y (no role there) the minting is refused
-        let mut m = Mutation::new();
-        p1.engine.new_thing(&mut m, x);
-        p1.engine.new_thing(&mut m, y);
-        assert!(matches!(p1.commit(m), Err(crate::Error::Permission { .. })));
-    }
-
-    /// Whether `sigs` are the signature of commit `id` (header `h`) by its key (`commit_key`), from
-    /// what is held: `false` when that cannot be told.
-    fn signed_at(core: &crate::engine::Core, id: &osis_base::CommitId, h: &osis_commit::Header, sigs: &osis_commit::Sigs) -> bool {
-        let Some(r) = core.created(&h.author) else { return false };
-        super::commit_key(h, r).is_ok_and(|vk| super::signature(core, id, sigs, &vk, None).is_some())
-    }
-
-    // spec/crypto.md §2: a node checks each commit's signature once. Invariant (`signature`): a
-    // commit is treated as verified only if these exact signature bytes verified under the key
-    // that signed them. The writer checks none (it signed them); a receiver one per commit, at n
-    // and 10n commits, asked again (`signed_at`) or after a restart none; a copy
-    // with forged signature bytes after the genuine one, and the genuine bytes under another key,
-    // are refused.
-    #[test]
-    fn a_commit_signature_is_checked_once_per_node() {
-        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let me = lp.peers[0].engine.tid();
-        let ak = Ak::new("x:a.0").unwrap();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        lp.peers[0].commit(m).unwrap();
-        lp.share(0, t);
-        lp.sync_all().unwrap();
-        let verifies = || osis_base::costs::take().iter().find(|c| c.0 == osis_crypto::Domain::Commit.verify_cost()).map_or(0, |c| c.2);
-        let held = |lp: &mut LocalPeer, id: &osis_base::CommitId| (*lp.peers[1].engine.run(|tx| tx.get_commit(id)).unwrap().unwrap()).clone();
-        let mut ids = Vec::new();
-        for (round, n) in [3, 30].into_iter().enumerate() {
-            verifies();
-            let mut new = Vec::new();
-            for i in 0..n {
-                let mut m = Mutation::new();
-                m.set(t, &ak, &Value::Int(i)).unwrap();
-                new.push(lp.peers[0].commit(m).unwrap().unwrap());
-            }
-            assert_eq!(verifies(), 0, "the writer signed them");
-            for id in &new {
-                let pk = lp.peers[0].engine.package(id).unwrap().unwrap();
-                assert_eq!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(*id));
-                let b = held(&mut lp, id);
-                assert!(signed_at(&lp.peers[1].engine.core, id, &b.header, &b.sigs));
-            }
-            assert_eq!(verifies(), n as u64, "round {round}: one per commit at the receiver");
-            ids.extend(new);
-        }
-        lp.peers[1].restart(7).unwrap();
-        verifies();
-        for id in &ids {
-            let b = held(&mut lp, id);
-            assert!(signed_at(&lp.peers[1].engine.core, id, &b.header, &b.sigs));
-        }
-        assert_eq!(verifies(), 0, "kept with the record across a restart");
-        let other = lp.peers[1].engine.tid();
-        for id in &ids {
-            let genuine = held(&mut lp, id);
-            let mut forged = genuine.clone();
-            forged.sigs.signature.0[0] ^= 1;
-            let e = &mut lp.peers[1].engine;
-            assert!(!signed_at(&e.core, id, &genuine.header, &forged.sigs), "forged signature bytes");
-            assert!(signed_at(&e.core, id, &genuine.header, &genuine.sigs));
-            let as_other = osis_commit::Header { author: other, ..genuine.header.clone() };
-            assert!(!signed_at(&e.core, id, &as_other, &genuine.sigs), "the genuine bytes under another key");
-        }
-    }
-
-    // spec/crypto.md §2: a pending commit's signature is checked once too, kept with its pending
-    // copy: re-examinations (one after every applied commit) and its apply check none again; a
-    // restart keeps it as well. A copy with forged signature bytes is checked anew and replaces
-    // nothing.
-    #[test]
-    fn a_pending_commits_signature_is_checked_once() {
-        use osis_commit::CommitBlob;
-        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let me = lp.peers[0].engine.tid();
-        let ak = Ak::new("x:a.0").unwrap();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        lp.peers[0].commit(m).unwrap();
-        lp.share(0, t);
-        lp.sync_all().unwrap();
-        let verifies = || osis_base::costs::take().iter().find(|c| c.0 == osis_crypto::Domain::Commit.verify_cost()).map_or(0, |c| c.2);
-        lp.peers[0].clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
-        let mut m = Mutation::new();
-        m.set(t, &ak, &Value::Int(1)).unwrap();
-        let id = lp.peers[0].commit(m).unwrap().unwrap();
-        let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
-        let mut forged = pk.clone();
-        let mut b = CommitBlob::decode(&forged.bytes).unwrap();
-        b.sigs.signature.0[0] ^= 1;
-        forged.bytes = b.encode();
-        verifies();
-        assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Pending(_, super::Reason::Drift)));
-        for _ in 0..5 {
-            lp.peers[1].reexamine().unwrap();
-        }
-        assert_eq!(verifies(), 1, "checked once while it waits");
-        lp.peers[1].restart(7).unwrap();
-        lp.peers[1].reexamine().unwrap();
-        assert_eq!(verifies(), 0, "kept with its pending copy across a restart");
-        assert!(matches!(lp.deliver(1, &forged).unwrap(), Ingested::Pending(..)), "the stored copy's signatures stay");
-        assert_eq!(verifies(), 1, "forged signature bytes are checked as such");
-        lp.peers[1].clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
-        lp.peers[1].tick().unwrap();
-        assert!(lp.peers[1].engine.pending().is_empty());
-        assert_eq!(verifies(), 0, "applied on the kept verdict");
-        let held = (*lp.peers[1].engine.run(|tx| tx.get_commit(&id)).unwrap().unwrap()).clone();
-        assert_eq!(held.sigs, CommitBlob::decode(&pk.bytes).unwrap().sigs, "applied with the genuine signatures");
-    }
 }

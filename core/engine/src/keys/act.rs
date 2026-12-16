@@ -89,7 +89,7 @@ impl State {
 
     /// The keys of `t` a held section is sealed under.
     fn sections_under(&self, t: &Tid) -> BTreeSet<KeyId> {
-        self.ix.writes_at.run(crate::engine::thing_run(t), (*t, KeyId([0; 32]))..).take_while(|(k, _)| k.0 == *t).map(|(k, _)| k.1).collect()
+        self.ix.opened_under.by().run(crate::engine::thing_run(t), (*t, KeyId([0; 32]))..).take_while(|(k, _)| k.0 == *t).map(|(k, _)| k.1).collect()
     }
 
     /// The things granted read or above on `t` that are closed: a key made now says so.

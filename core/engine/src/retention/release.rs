@@ -21,25 +21,17 @@ impl Engine {
     /// thing outside its node closure (`retention::needed::Holding`): its content goes as never
     /// received, its certificates stay while a held thing needs them, and the store's own
     /// entries of the commits it deleted whole go (`per_unit::bodies::forget`).
-    /// A lost read access to one of them whose drop is due once released is carried out first
-    /// (`lost_at_release`: due, or by an `until` passing alone, whose wait for a pass ends with
-    /// the release), so what it retains stays (spec/sync-set.md §3: a retained copy is excepted).
+    /// A loss of read on one of them is carried out first, so that what it retains stays.
     pub fn released(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
         let out: BTreeSet<Tid> = ts.iter().filter(|t| !self.core.ix.closure.holds(t)).copied().collect();
         if out.is_empty() {
             return Ok(());
         }
-        let things: BTreeSet<Tid> = out.iter().filter(|t| self.core.created(t).is_some() && self.core.ix.secrets.contains_key(t)).copied().collect();
-        let mut due = Vec::new();
-        for a in things {
-            if self.lost_at_release(&a)? {
-                due.push(a);
-            }
-        }
-        if !due.is_empty() {
-            self.forget_lost(crate::rotation::LostScope::Only(&due))?;
-        }
+        let lost: Vec<Tid> = out.iter().filter(|t| self.core.created(t).is_some()).copied().filter(|t| self.judged(|st| matches!(st.loss(t), Some(crate::keys::lost::Loss::Ended | crate::keys::lost::Loss::Timed(_))))).collect();
         self.run(|tx| {
+            if !lost.is_empty() {
+                crate::keys::lost::drop_things(tx, &lost, &[])?;
+            }
             for t in &out {
                 tx.core.ix.closure.released(t);
             }

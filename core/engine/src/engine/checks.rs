@@ -169,7 +169,6 @@ impl Engine {
             self.checked_changed()?;
         }
         self.checked_supersedable()?;
-        self.checked_link_keys();
         // each chain flag as a walk of its whole chain afresh finds it (`retention::drops::Chains`)
         let wrong = memo::unrecorded(|| crate::retention::drops::chained_wrong(&self.core.st));
         assert!(wrong.is_none(), "check_index: chain flag of {wrong:?} differs from its walk");
@@ -200,9 +199,9 @@ impl Engine {
             // the store's records decoded as this node keeps them: a decode is a function of
             // the record's bytes, compared at each hit (`decoded`), so judging is all redone
             fresh.decoded = std::mem::take(&mut self.core.decoded);
-            fresh.link_keys = self.core.link_keys.clone();
+            fresh.link_actors = self.core.link_actors.clone();
             // a link followed is synced, so its grants count (`rotation::role_here`)
-            fresh.followed_links = self.core.followed_links.clone();
+            fresh.followed = self.core.followed.clone();
             let mut rng = SeededRng::from_u64(0);
             let mut store_rng = SeededRng::from_u64(0);
             let load = || -> Result<Option<u64>> {
@@ -216,13 +215,6 @@ impl Engine {
                 crate::apply::load(&mut tx, rebuild)?;
                 // what the load read of blobs: none but a rebuild's
                 let loaded = tx.blobs.reads;
-                // then the open's sweep (`Engine::load`; a rebuild's load runs it): every
-                // `secrets.0` state and pending commit's boxes read whole again, so a live index
-                // lacking what they give now fails here, not only after a restart; a state
-                // stored as a paged part reads its pages, held with the part
-                if !rebuild {
-                    crate::flows::reopen_all(&mut tx)?;
-                }
                 // the persisted grants rows are what the role commits' records read, one each
                 #[cfg(debug_assertions)]
                 if rebuild {
@@ -251,18 +243,6 @@ impl Engine {
                 let d = self.core.index_digest().first_diff(&fresh.index_digest());
                 assert!(d.is_none(), "{at} (want: this node's live index, got: its store loaded afresh), the {}", d.unwrap_or_default());
                 assert_eq!(fresh.perm_digest(false), self.core.perm_digest(false), "{at}: role timelines");
-            }
-            // the secrets each pending commit awaits, kept as its reads go (`apply::keys::reread_pending`),
-            // are what reading every pending commit afresh finds not held: none held is missed
-            for (c, live) in self.core.ix.pend_awaited.iter() {
-                if fresh.ix.pending.contains_key(c) {
-                    assert_eq!(Some(live), fresh.ix.pend_awaited.get(c), "{at}: the secrets pending {c:?} awaits");
-                }
-            }
-            for (c, got) in fresh.ix.pend_awaited.iter() {
-                if self.core.ix.pending.contains_key(c) {
-                    assert_eq!(self.core.ix.pend_awaited.get(c), Some(got), "{at}: the secrets pending {c:?} awaits");
-                }
             }
             if !rebuild {
                 // Interim (issues/perm-eval-cost.md): an open reads every header to

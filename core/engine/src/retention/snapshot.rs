@@ -1028,11 +1028,7 @@ pub(crate) fn may_snapshot_held(st: &State, tid: &Tid, ak: &Ak, memory: bool, sk
 /// The role a snapshot of `ak` needs (`None`: none). `skip`: tests let local commits break the
 /// writer-side role rules (`Faults::skip_writer_rules`).
 fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<osis_base::Role> {
-    match (skip, memory) {
-        (true, true) => None,
-        (true, false) => Some(crate::engine::write::required_role(ak.as_str())),
-        (false, _) => Some(crate::engine::write::snapshot_role(ak.as_str())),
-    }
+    (!(skip && memory)).then(|| crate::engine::write::required_role(ak.as_str()))
 }
 
 /// The one rule of `may_snapshot`: what it waits for (`snapshot_waits`), then the role `need`
@@ -1054,33 +1050,7 @@ fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Optio
 /// may only `Later` waits (`Indexes::cover_waiting`) on this one rule, the may-write table's
 /// verdict (`replace::wake_covers`).
 pub(crate) fn snapshot_waits<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<MayWrite> {
-    if is_content(ak.as_str()) && !carried_passes_on(tx, tid, ak)? {
-        return Ok(MayWrite::Later);
-    }
     Ok(crate::engine::write::may_write_held(tx.st(), tid))
-}
-
-/// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this
-/// node's epoch (`per_unit::opened::passes_on`): a write it read only under an epoch not
-/// established here waits for that epoch (its withheld removal arriving) or stays uncompacted.
-/// A body none of whose writes lives in the state gives the snapshot nothing (spec/keys.md §17
-/// Passing on binds the writes a snapshot carries): a writer granted later holds a thing's
-/// first writes under epochs it reads but never establishes (derived from its mint admin's
-/// secrets), and their replacement leaves them nothing to pass on. A snapshot carries state, not
-/// the commits: the floor clause binds it not, so one written after a grant without history carries
-/// the state written before it to the grant's holder (spec/keys.md §17, Granted without history).
-pub(crate) fn carried_passes_on<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let held: Vec<(CommitId, usize)> = tx.st().ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().filter_map(|(_, c)| {
-        let m = tx.st().ix.commits.get(c)?;
-        let ai = m.aspect(tid, ak)?;
-        matches!(m.hold(ai), Some(crate::engine::Hold::Body | crate::engine::Hold::Leftover { .. })).then_some((*c, ai))
-    }).collect();
-    for (c, ai) in held {
-        if !crate::per_unit::opened::passes_on(tx, &c, ai, tid, ak.as_str(), None)? && super::bounds::live(tx, &c, ai)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// `Engine::snapshot` in `tx` (`memory`: the aspect is ephemeral, `tx` in the memory class):
@@ -1124,14 +1094,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
         return Ok(None);
     }
     let node = tx.core.tid();
-    let Some(mut st) = snapshot_state(tx, &tid, &ak, ends)? else { return Ok(None) };
-    // what a `secrets.0` snapshot leaves out reads its value whole: a roster's keys, not a large state
-    let left_out = if ak.as_str() == "secrets.0" {
-        st = SnapState::from(st.whole(tx, &tid, &ak)?);
-        crate::apply::keys::vouched_only(tx.core, &tid, &mut st.skeleton)?
-    } else {
-        Default::default()
-    };
+    let Some(st) = snapshot_state(tx, &tid, &ak, ends)? else { return Ok(None) };
     let valid_on = |c: &CommitId| claims(tx.core, c, &tid, &ak);
     // frontiers cover only counters whose writes this state reflects: applied, valid, from the
     // held valid snapshots' frontiers on (`frontiers_now`); `build_snapshot` lists the sessions
@@ -1145,7 +1108,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
     let mut absorbed = std::collections::BTreeMap::new();
     for (_, c) in tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten() {
         let Some(m) = tx.core.ix.commits.get(c) else { continue };
-        if by_id(m.header.kind, m.header.form) && valid_on(c) && !left_out.contains(c) {
+        if by_id(m.header.kind, m.header.form) && valid_on(c) {
             absorbed.insert(*c, m.header.author);
         }
     }
@@ -1160,7 +1123,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
 /// cover when `own_cover` (`write_own_cover`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, node: Tid, mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
-    let kind = if is_role_class(ak.as_str()) { Kind::RoleSnapshot } else { Kind::ContentSnapshot };
+    let kind = Kind::Snapshot;
     let cx = osis_commit::writer_ctx(Form::Commit, kind, ts, node, 0, 0);
     let mut listed = st.walk(&mut tx.txn, &tid, &ak, |p| osis_crdt::sources_of(p, &cx))?;
     let held = held_sources(tx.core, &tid, &ak);
@@ -1174,7 +1137,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), own_cover, frozen_on: Default::default(), path: None };
+    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, role: None, own_cover, frozen_on: Default::default(), path: None };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }

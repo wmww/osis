@@ -14,49 +14,15 @@ use osis_commit::{Header, ThingPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// The path commit header `h` states for the thing `t` at place `i`, opened here: under `key`
-/// where an encryption carried it, else under the read roles secrets held of the things up `t`'s
-/// record chain (`t` itself, its mint admin, …), newest first. `None`: nothing held is the key
-/// the entry commits to. Every route gives that one key (`Split::open`), so which route or roles
-/// secret found it changes nothing.
-pub(crate) fn open(core: &crate::engine::State, h: &Header, key: Option<&[u8; 32]>, i: usize, t: &Tid) -> Option<ThingPath> {
+/// The path commit header `h` states for the thing `t` at place `i`, opened here: under `key` where an
+/// encryption carried it, else under each roles secret held of `t`. `None`: nothing held is the key the
+/// entry commits to. Every route gives that one key (`Split::open`), so which route or secret found it
+/// changes nothing.
+pub(crate) fn open(core: &State, h: &Header, key: Option<&[u8; 32]>, i: usize, t: &Tid) -> Option<ThingPath> {
     if let Some(k) = key {
         return h.open_path(i, k);
     }
-    // the roles secrets held (spec/crypto.md §4: a reader tries every one), read from the held
-    // secrets alone, never the established view: a load decides paths before the walk is given
-    // what it loaded. Of each thing up the chain, and of `t` derived from the
-    // first one whose secrets are held (a thing nothing rotated has no secrets of its own,
-    // spec/keys.md §3 Derived epochs)
-    let try_all = |e: &osis_keys::ThingEpochs| {
-        let mut eps: Vec<_> = e.read.epochs().map(|(ep, _)| *ep).collect();
-        eps.reverse();
-        eps.into_iter().find_map(|ep| e.read.roles_secret(&ep).and_then(|s| h.open_path(i, &osis_commit::path_key(&s, &h.blind, t))))
-    };
-    // the things below the first one whose secrets are held, `t` first; `None` once past it
-    let mut below = Some(Vec::new());
-    for cur in up_chain(core, t) {
-        match core.ix.secrets.get(&cur).cloned().or_else(|| core.link_key_epochs(&cur)) {
-            Some(e) => {
-                if let Some(p) = try_all(&e) {
-                    return Some(p);
-                }
-                if let Some(b) = below.take().filter(|b| !b.is_empty()) {
-                    let derived = b.iter().rev().fold(e, |e, x| osis_keys::ThingEpochs::derived(&e, x));
-                    if let Some(p) = try_all(&derived) {
-                        return Some(p);
-                    }
-                }
-            }
-            None => below.iter_mut().for_each(|b| b.push(cur)),
-        }
-    }
-    None
-}
-
-/// The things up `t`'s record chain as held, `t` first (`osis_base::record_chain`).
-fn up_chain<'a>(core: &'a State, t: &Tid) -> impl Iterator<Item = Tid> + 'a {
-    osis_base::record_chain(*t, |x| core.created(x).map(osis_base::CreationRecord::record_link)).filter_map(|s| s.thing())
+    core.roles_secrets(t).iter().find_map(|s| h.open_path(i, &osis_commit::path_key(s, &h.blind, t)))
 }
 
 /// What this node decided of the path split commit header `h` states for each thing: its path,
@@ -92,8 +58,7 @@ pub(crate) fn table(commits: &crate::engine::Commits) -> Table {
 }
 
 /// What this node decides of held split commit `id`'s paths now (`decided`): under the path keys
-/// its record's encryptions carry, else under the roles secrets held up each thing's record
-/// chain. Its fixed facts are read (`Commits::get`): its own act moves them, judged once more. A
+/// its record's encryptions carry, else under the roles secrets held of each thing. Its fixed facts are read (`Commits::get`): its own act moves them, judged once more. A
 /// record that fails to read leaves the held decision.
 fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Option<Arc<Decided>> {
     let (h, held) = j.st().ix.commits.get(id).map(|m| (m.header.clone(), m.view.paths.clone()))?;

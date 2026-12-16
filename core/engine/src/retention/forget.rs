@@ -130,25 +130,15 @@ fn lost_aspects<'a>(core: &Core, scope: Scope<'_>, aspects: impl Iterator<Item =
     out
 }
 
-/// Per `secrets.0` aspect, a role commit's header and part index on it, and the bodies forgotten.
-type BoxesGone = BTreeMap<(Tid, Ak), (std::sync::Arc<Header>, usize, Vec<osis_crdt::Fragment>)>;
-
 /// Parts `ais` of held commit `id` are forgotten (`rest`: its record without them): each held
 /// one counts as never received (missing), as an open of the rewritten record reads it.
-/// A role commit's `secrets.0` body goes into `boxes` (its aspect's, with the header and index
-/// to name it by): what keys noted from them goes once per aspect (`keys::forget_dropped`).
-fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option<&CommitBlob>, boxes: &mut BoxesGone) -> Result<()> {
+fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option<&CommitBlob>) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(id).cloned() else { return Ok(()) };
     let held: Vec<usize> = ais.iter().copied().filter(|ai| m.holds(*ai)).collect();
     let moved = !held.is_empty();
     for ai in held {
         let Some(a) = m.view.aspects.get(ai).cloned() else { continue };
         tx.core.unreceived_on(&a.tid);
-        if m.view.kind.is_role() && a.ak.as_str() == "secrets.0" {
-            let body = crate::apply::held_fragment(tx, id, ai)?;
-            let e = boxes.entry((a.tid, a.ak.clone())).or_insert_with(|| (m.header.clone(), ai, Vec::new()));
-            e.2.extend(body);
-        }
         if m.stripped(ai) {
             super::leftover::remove(tx, &a.tid, &a.ak, id, ai)?;
         }
@@ -222,7 +212,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     let mut parts: BTreeMap<CommitId, BTreeSet<usize>> = BTreeMap::new();
     // the links of the parts forgotten, by thing: the pieces they reach may go (`freed::lost`)
     let mut links: BTreeMap<Tid, Vec<osis_base::Link>> = BTreeMap::new();
-    let mut boxes = BoxesGone::new();
     // the commits forgotten whole, with their things
     let mut whole: BTreeMap<CommitId, BTreeSet<Tid>> = BTreeMap::new();
     let ids: BTreeSet<CommitId> = aspects.iter().flat_map(|k| tx.core.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1)).collect();
@@ -262,15 +251,12 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
             // its blobs go with it, the store's own entries of them too (`bodies::forget`)
             crate::per_unit::bodies::forget(tx, &id)?;
         } else {
-            unreceive(tx, &id, &ais, rest.as_ref(), &mut boxes)?;
+            unreceive(tx, &id, &ais, rest.as_ref())?;
         }
         parts.insert(id, ais);
     }
     // the timelines follow the held set once, whatever it forgot whole (`Core::mark`)
     tx.core.update_timelines();
-    for (h, ai, bodies) in boxes.into_values() {
-        crate::apply::keys::forget_dropped(tx, &h, ai, &bodies)?;
-    }
     // pending and parked commits (and late parts waiting under an applied commit's ID) on the
     // things reached, by the things their headers write on (`pend::Found::on`), and those not
     // examined yet: a walk of the pending set, on this rare path
@@ -305,14 +291,13 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         crate::apply::rebuild(tx, t, ak)?;
         crate::engine::refs::clear(tx, t, ak)?;
         tx.txn.drop_aspect(t, ak)?;
-        crate::apply::observe_state(tx, t, ak)?;
         super::destroy::forget_aspect_rows(tx, t, ak)?;
     }
     // the things' history cursors and rows (`leaving`)
     super::leaving::forget_aspects(tx, all)?;
     for t in &things {
         // its role arrival and loss place: nothing left names it
-        crate::waits::held::forget_thing(tx, t)?;
+        crate::waits::held::forget_thing(tx, t);
     }
     // what a purge request dropped there (`retention::lasting`): on the things, and of the
     // requests forgotten whole

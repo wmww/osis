@@ -24,32 +24,6 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
-    /// How many things `flows::retake` lists (`Indexes::untaken`): each entry is owned by its
-    /// thing's `secrets.0` state, so none outlives it.
-    #[doc(hidden)]
-    pub fn retake_listed(&self) -> usize {
-        self.core.ix.untaken.len()
-    }
-
-    /// Tests only: rotates `roles` of `a` boxing every holder this node would but `skip`, as a
-    /// rotation that left them out (a holder left out of a rotation, spec/sync-status.md §4
-    /// Stranded). The commit made.
-    #[doc(hidden)]
-    pub fn rotate_leaving_out(&mut self, a: &Tid, roles: &[osis_base::Role], skip: &[Tid]) -> Result<Option<CommitId>> {
-        let (a, roles): (Tid, BTreeSet<osis_base::Role>) = (*a, roles.iter().copied().collect());
-        let skip: Vec<(Tid, Option<osis_base::Role>)> = skip.iter().map(|t| (*t, None)).collect();
-        self.run(|tx| {
-            let held = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the thing"))?;
-            let me = tx.core.tid();
-            let holders = crate::rotation::recipients(tx, &me, &a, &skip)?;
-            let mut m = crate::Mutation::new();
-            let r = crate::rotation::rotation_into(tx, &mut m, a, &roles, &held, &holders, crate::rotation::Departs::No)?;
-            let c = Engine::commit_tx(tx, m)?;
-            crate::rotation::recorded(tx, a, c, &r, &mut crate::flows::Done::default())?;
-            Ok(c)
-        })
-    }
-
     /// Tests only: an exact copy of this engine as it stands, on `clock`, sharing no mutable
     /// state with it (notes/test-harnesses.md, Copied worlds): its store over test copies of the backend
     /// and root (`osis_store::Store::test_copy`), its indexes, caches and memos, its rngs
@@ -79,7 +53,6 @@ impl Engine {
                 blob_stamps: self.blob_stamps.clone(),
                 blob_seq: self.blob_seq,
                 depth: 0,
-                in_duty: false,
                 shut: self.shut,
                 store_rng: self.store_rng.test_copy(),
                 rng: self.rng.test_copy(),
@@ -130,65 +103,15 @@ impl Engine {
         Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
-    /// Rotates `roles` of each of `things` in one commit as a hostile writer would: boxing only
-    /// those of its current holders in `boxed` (itself alone locks out the rest: notes/keys.md,
-    /// Lockouts).
+    /// Rotates `t` as a hostile writer would: the new key boxed to those of `boxed` alone.
     #[doc(hidden)]
-    pub fn rotate_boxing_only(&mut self, things: &[Tid], roles: &[osis_base::Role], boxed: &[Tid]) -> Result<Option<CommitId>> {
-        let roles = roles.iter().copied().collect();
+    pub fn rotate_boxing_only(&mut self, t: &Tid, boxed: &[osis_base::Actor]) -> Result<()> {
+        let (t, boxed) = (*t, boxed.to_vec());
         self.run(|tx| {
-            let mut m = crate::Mutation::new();
-            let mut rots = Vec::new();
-            for a in things {
-                let held = tx.core.epochs(a).ok_or(Error::Misuse("no secrets held for the thing"))?;
-                let mut holders = crate::rotation::recipients(tx, &tx.core.tid(), a, &[])?;
-                holders.holders.retain(|r| boxed.contains(&r.holder));
-                rots.push((*a, crate::rotation::rotation_into(tx, &mut m, *a, &roles, &held, &holders, crate::rotation::Departs::No)?));
-            }
-            let c = Engine::commit_tx(tx, m)?;
-            for (a, rot) in &rots {
-                crate::rotation::record(tx, *a, rot)?;
-            }
-            Ok(c)
+            let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |r| r.retain(|a, _| boxed.contains(a)));
+            w.rotate(tx, false)?;
+            crate::keys::act::commit(tx, crate::Mutation::new(), w, &mut crate::flows::Done::default())
         })
-    }
-
-    /// `rotate_boxing_only` of `a`, then a box to each of `junk` at the new read epoch, as a
-    /// hostile writer would: each one's box from the newest read epoch before, sealed to its
-    /// keyset, so it looks like any other box and opens nothing. Returns the new read epoch.
-    #[doc(hidden)]
-    pub fn rotate_boxing_junk(&mut self, a: &Tid, roles: &[osis_base::Role], boxed: &[Tid], junk: &[Tid]) -> Result<osis_crypto::Epoch> {
-        let newest = |e: &Self| e.core.epochs(a).and_then(|x| x.read.newest_held().map(|x| x.0)).ok_or(Error::Misuse("no read secret held"));
-        let key = |m: &Tid, e| osis_keys::aspects::box_key(*m, osis_base::Role::Read, e);
-        let before = newest(self)?;
-        let secrets = self.get_typed(a, &osis_schema::core_types::SECRETS)?.ok_or(Error::Misuse("no secrets held for the thing"))?;
-        let old: Vec<_> = junk.iter().map(|m| secrets.boxes.get(&key(m, &before)).cloned().map(|b| (*m, b)).ok_or(Error::Misuse("no box to junk"))).collect::<Result<_>>()?;
-        self.rotate_boxing_only(&[*a], roles, boxed)?;
-        let e = newest(self)?;
-        if !old.is_empty() {
-            let w = osis_keys::SecretsWrite { boxes: old.into_iter().map(|(m, b)| (key(&m, &e), b)).collect(), ..Default::default() };
-            let mut m = crate::Mutation::new();
-            crate::flows::put_secrets(&mut m, *a, &w, false)?;
-            self.commit(m)?;
-        }
-        Ok(e)
-    }
-
-    /// Tests only: what `LocalPeer`'s plaintext delivery stands for. A package stands for an
-    /// entry sealed under the newest read epoch of each of its things whose secret is held here,
-    /// established or not (its writer sealed under its newest; a newer one here is only
-    /// stricter): each part is noted opened under it (`per_unit::opened`), as `open_commit` notes
-    /// a section's. Nothing is noted for a thing with no read secret held.
-    #[doc(hidden)]
-    pub fn note_delivered(&mut self, b: &osis_commit::CommitBlob) {
-        let mut by: std::collections::BTreeMap<Tid, Vec<&osis_commit::Part>> = std::collections::BTreeMap::new();
-        for p in &b.parts {
-            if let Some(a) = b.header.aspects.get(p.ai) {
-                by.entry(a.tid).or_default().push(p);
-            }
-        }
-        let under: Vec<_> = by.into_iter().filter_map(|(t, ps)| Some((t, self.epochs(&t)?.read.held_newest_first().first()?.0, ps))).collect();
-        self.note_opened(&b.header, &under);
     }
 
     /// `(tid, ak)`'s state encoded as a snapshot fragment with its pages (empty: no state):
@@ -255,7 +178,8 @@ impl Engine {
         ev.sealed.extend(blobs.sealed());
         let tids: std::collections::BTreeSet<Tid> = self.all_aspects()?.into_iter().map(|(t, _)| t).collect();
         for t in tids {
-            ev.secrets.extend(self.opening_secrets_of(&t).iter().map(|s| *s.expose()));
+            ev.secrets.extend(self.core.read_keys_of(&t).iter().map(|(_, k)| *k.secret().expose()));
+            ev.secrets.extend(self.core.roles_secrets(&t).iter().map(|s| *s.expose()));
         }
         Ok(osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)))
     }
@@ -312,13 +236,6 @@ impl Engine {
     pub fn part_valid(&self, c: &CommitId, ai: usize) -> Option<bool> {
         let m = self.core.ix.commits.get(c)?;
         Some(m.valid().get(ai).copied().unwrap_or(true))
-    }
-
-    /// Removes `holders` from `target` in one commit under one rotation (spec/commits.md §2), as
-    /// a link removal does (tests: an explicit removal of several holders).
-    #[doc(hidden)]
-    pub fn remove_holders(&mut self, target: &Tid, first: &Tid, others: &[Tid]) -> Result<crate::flows::Done> {
-        self.remove_signed(None, target, &crate::flows::Lowering { holder: *first, new: None, retain: None }, others)
     }
 
     /// Whether held commit `c` is a role commit whose removal resets an entry of unknown
@@ -424,11 +341,11 @@ impl Engine {
     /// The commits this node pends that it may not pend at quiet, and why (the quiet checks of
     /// the osis world and the osis-sync harness; notes/pending.md, The rule): at quiet a node
     /// pends a commit only on a local input not in hand (`Drift`, `Fault`, `Parked`, `Outside`,
-    /// or an `Epoch` the caller's `excluded` says its side excludes: spec/validity.md §5.4), and
+    /// or a `Basis` nobody holds), and
     /// only while something carries it (`apply::carriers`: a carrier row or the memory lane).
     /// What sources serve has come at quiet.
     #[doc(hidden)]
-    pub fn pends_at_quiet(&mut self, excluded: impl Fn(&Tid, &osis_crypto::Epoch) -> bool) -> Result<Vec<(CommitId, crate::Reason)>> {
+    pub fn pends_at_quiet(&mut self) -> Result<Vec<(CommitId, crate::Reason)>> {
         use crate::Reason;
         let pending = self.pending();
         self.read(|tx| {
@@ -438,8 +355,7 @@ impl Engine {
                 .filter(|(c, r)| {
                     let local = match r {
                         Reason::Drift | Reason::Fault | Reason::Parked | Reason::Outside(_) => true,
-                        Reason::Epoch(t, e) => excluded(t, e),
-                        Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
+                        Reason::Basis(_) | Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
                     };
                     let carried = j.st().ix.carriers.contains_key(c) || crate::apply::carriers::in_memory_lane(&mut j, c);
                     !(local && carried)
@@ -495,13 +411,6 @@ impl Engine {
                 _ => Ok(0),
             }
         })
-    }
-
-    /// Whether held commit `c` introduces a keyset of `t` (its rotation, `Indexes::epoch_intro`):
-    /// not merely a `keys.0` part (a step write is one too). Tests: delivering the
-    /// keyset commits apart.
-    pub fn writes_keyset(&self, t: &Tid, c: &CommitId) -> bool {
-        self.core.ix.epoch_intro.iter().any(|(k, v)| k.0 == *t && v.commit == *c)
     }
 
     /// Drops the cached state of `(tid, ak)` and its loaded pages: a new session holds neither.
@@ -684,7 +593,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
 /// The role timelines' verdicts `Core::perm_digest` shows: per held thing its roster (`None`: no
 /// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
-type PermParts = (Vec<(Tid, Option<BTreeMap<Tid, osis_perm::Grant>>)>, BTreeMap<osis_perm::WriteId, osis_perm::paths::Applied>, BTreeSet<osis_perm::WriteId>, BTreeSet<(Tid, Tid)>);
+type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Actor, osis_perm::Grant>>)>, BTreeMap<osis_perm::WriteId, osis_perm::paths::Applied>, BTreeSet<osis_perm::WriteId>);
 
 impl super::Core {
     /// `Engine::index_digest`.
@@ -755,17 +664,13 @@ impl super::Core {
                 }
             }
         }
-        let keyless = match &full {
-            Some(tl) => crate::rotation::members::keyless_in(tl),
-            None => (*self.timelines().keyless()).clone(),
-        };
-        (rosters, applied, dropped, keyless)
+        (rosters, applied, dropped)
     }
 
     /// `Engine::perm_digest`.
     pub(crate) fn perm_digest(&self, from_scratch: bool) -> String {
         use std::fmt::Write;
-        let (rosters, applied, dropped, keyless) = self.perm_parts(from_scratch);
+        let (rosters, applied, dropped) = self.perm_parts(from_scratch);
         let mut out = String::new();
         for (t, r) in rosters {
             let _ = match r {
@@ -773,7 +678,7 @@ impl super::Core {
                 None => writeln!(out, "{t:?} no timeline"),
             };
         }
-        let _ = writeln!(out, "applied {applied:?}\nnot applied {dropped:?}\nkeyless {keyless:?}");
+        let _ = writeln!(out, "applied {applied:?}\nnot applied {dropped:?}");
         out
     }
 }
@@ -914,85 +819,4 @@ fn table_entries(t: Option<&Vec<(String, String)>>) -> BTreeMap<&str, Vec<&str>>
 fn keyed<K: Ord + Clone, V: PartialEq>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>, f: impl Fn(K) -> IndexField, out: &mut Vec<IndexField>) {
     let keys: std::collections::BTreeSet<&K> = a.keys().chain(b.keys()).collect();
     out.extend(keys.into_iter().filter(|k| a.get(*k) != b.get(*k)).map(|k| f(k.clone())));
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::*;
-
-    // A section key planted on the device opens its section
-    // in the attack (`Section::may_open_with` never rules out a real one), for sections of two
-    // parts and of more parts than one CBOR head byte counts; without the key it stays shut.
-    #[test]
-    fn forensic_opens_a_section_by_its_planted_key() {
-        use osis_base::{Value, Time};
-        let mut lp = crate::local_peer::LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let e = &mut lp.peers[0].engine;
-        let me = e.tid();
-        let mut m = crate::Mutation::new();
-        let (one, many) = (e.new_thing(&mut m, me), e.new_thing(&mut m, me));
-        m.set(one, &Ak::new("x:a.0").unwrap(), &Value::Str("PLANTED-ONE".into())).unwrap();
-        for i in 0..30 {
-            m.set(many, &Ak::new(format!("x:a{i:02}.0")).unwrap(), &Value::Str(format!("PLANTED-MANY-{i}"))).unwrap();
-        }
-        let id = e.commit(m).unwrap().unwrap();
-        // the commit blob as units carry it: its key planted, no wrap or read secret on the device
-        let body = e.bodies(&id).unwrap().remove(0);
-        let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(0)).unwrap().unwrap();
-        let env = osis_commit::Envelope::decode(&osis_blob::open(&sealed.blob, &sealed.key).unwrap().1).unwrap();
-        let bk = sealed.key;
-        let framed = sealed.blob;
-        let reads: Vec<_> = [one, many].iter().flat_map(|t| e.opening_secrets_of(t)).collect();
-        let attack = |secrets: Vec<[u8; 32]>| {
-            let ev = osis_store::Evidence { secrets, blobs: vec![(sealed.id, Some(framed.clone()))], ..Default::default() };
-            osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)).into_iter().map(|r| r.plain).collect::<Vec<_>>()
-        };
-        let has = |found: &[Vec<u8>], marker: &[u8]| found.iter().any(|x| x.windows(marker.len()).any(|w| w == marker));
-        assert!(!has(&attack(vec![*bk.expose()]), b"PLANTED"), "shut without its key");
-        let mut tried = Vec::new();
-        for s in &env.sections {
-            let Some(key) = reads.iter().find(|r| s.opens_under(&env.id(), r)).map(|r| osis_crypto::section_key(r, &env.id(), &s.nonce)) else { continue };
-            let found = attack(vec![*bk.expose(), *key.expose()]);
-            let marker: &[u8] = if s.ais.len() >= 24 { b"PLANTED-MANY-29" } else { b"PLANTED-ONE" };
-            assert!(has(&found, marker), "{} parts", s.ais.len());
-            tried.push(s.ais.len());
-        }
-        tried.sort();
-        assert_eq!(tried, [2, 31], "each thing's creation and its aspects");
-    }
-
-    // A key that failed on a section in one attack still
-    // opens a section of the same commit at the same place in a later attack when that one was
-    // sealed again under it (the attack's memo of failed tries is by a section's bytes).
-    #[test]
-    fn forensic_retries_a_resealed_section() {
-        use osis_base::{Value, Time};
-        let mut lp = crate::local_peer::LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let e = &mut lp.peers[0].engine;
-        let me = e.tid();
-        let mut m = crate::Mutation::new();
-        let t = e.new_thing(&mut m, me);
-        m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Str("RESEALED".into())).unwrap();
-        let id = e.commit(m).unwrap().unwrap();
-        let body = e.bodies(&id).unwrap().remove(0);
-        let reads = e.opening_secrets_of(&t);
-        let mut seal = |seed| {
-            let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(seed)).unwrap().unwrap();
-            let env = osis_commit::Envelope::decode(&osis_blob::open(&sealed.blob, &sealed.key).unwrap().1).unwrap();
-            let keys: Vec<[u8; 32]> = env.sections.iter().filter_map(|s| reads.iter().find(|r| s.opens_under(&env.id(), r)).map(|r| osis_crypto::section_key(r, &env.id(), &s.nonce))).map(|k| *k.expose()).collect();
-            (sealed, env, keys)
-        };
-        let (a, env_a, keys_a) = seal(0);
-        let (b, env_b, keys_b) = seal(1);
-        assert_eq!(env_a.id(), env_b.id(), "one commit");
-        assert!(!keys_b.is_empty() && keys_b.iter().all(|k| !keys_a.contains(k)), "sealed again under other keys");
-        let attack = |s: &crate::per_unit::Sealed, keys: &[[u8; 32]]| {
-            let secrets = [&[*s.key.expose()][..], keys].concat();
-            let ev = osis_store::Evidence { secrets, blobs: vec![(s.id, Some(s.blob.clone()))], ..Default::default() };
-            osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)).into_iter().any(|r| r.plain.windows(8).any(|w| w == b"RESEALED"))
-        };
-        assert!(!attack(&a, &keys_b), "b's keys fail on a's sections");
-        assert!(attack(&b, &keys_b), "and open b's");
-    }
 }

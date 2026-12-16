@@ -1,13 +1,11 @@
 //! Around what waits (spec/commits.md §4): the one door to the pending set (`set_pending`), what
-//! awaits what (from the pend table, `pend`), loose records, the reading-only budget's refusals,
-//! and the waits of held parts on their write epochs.
+//! awaits what (from the pend table, `pend`), and loose records.
 
-use osis_base::memo::Effects;
 use super::Reason;
 use super::pend::{self, Await};
 use crate::engine::{Core, Tx};
-use osis_base::{BlobId, CommitId, CreationRecord, Role, Tid};
-use std::collections::{BTreeMap, BTreeSet};
+use osis_base::{BlobId, CommitId, CreationRecord, Tid};
+use std::collections::BTreeSet;
 
 /// Asked for by every change of `pending`, `pend_since`, `pend_by` and `pend_needs` (`maps::Sole`).
 pub struct Pending(());
@@ -68,7 +66,6 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
             }
         }
         None => {
-            crate::apply::keys::note_awaits(core, id, Vec::new());
             core.ix.pending.own(Pending(())).remove(id);
             core.ix.pend_since.own(Pending(())).remove(id);
         }
@@ -84,11 +81,11 @@ pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
 }
 
 /// Whether something here awaits record `t` (spec/commits.md §4 Records): a stored copy whose
-/// verdict names it (`pend::Await`), a held strong to it (`Closure::awaits_record`), or a
-/// locator being redeemed naming it as its target (`Engine::follow_locator`): what names a loose
+/// verdict names it (`pend::Await`), a held strong to it (`Closure::wants`), or a
+/// link or locator being redeemed naming it: what names a loose
 /// record, so it is learned.
 pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
-    pend::awaited(core, &Await::Record(*t)) || core.ix.closure.awaits_record(t) || core.followed_links.is_locator_target(t)
+    pend::awaited(core, &Await::Record(*t)) || core.ix.closure.wants(t) || core.followed.contains(t)
 }
 
 /// Records known here only from record blobs no awaiting commit named yet (spec/commits.md §4
@@ -169,289 +166,10 @@ pub(crate) fn loose_may_be_due(core: &Core) -> bool {
     core.applying.loose_records.as_ref().is_some_and(|t| t.may_be_due())
 }
 
-/// Pending commits whose boxes a reading-only cap refused (spec/keys.md §9 Established and current), each under the caps
-/// that refused it: as a cap's room frees, that many of its commits are read again in commit-id
-/// order (`arrivals`), the order the open's sweep reads every pending commit in (`flows::reopen_all`),
-/// so the live node reads what an open of its store does. In memory: the open's sweep notes
-/// them again.
-/// A cap of a thing's role (`osis_keys::Cap`).
-type RoleCap = (Tid, Role, osis_keys::Cap);
-
-#[derive(Clone, Default)]
-struct Refused {
-    /// Under the cap on things held through reading-only secrets alone (`Core::reading_full`).
-    reading_cap: BTreeSet<CommitId>,
-    /// Under a thing's role caps.
-    caps: BTreeMap<Tid, BTreeMap<(Role, osis_keys::Cap), BTreeSet<CommitId>>>,
-    /// Each commit under a role cap: its author and the caps.
-    of: BTreeMap<CommitId, (Tid, BTreeSet<RoleCap>)>,
-    /// The commits under an author cap by author, moved from the chainless authors' budget to its
-    /// own as its chain comes (`rekey`).
-    signed: BTreeMap<Tid, BTreeSet<CommitId>>,
-}
-
-impl Refused {
-    fn note(&mut self, c: CommitId, author: Tid, thing: Tid, r: Role, cap: osis_keys::Cap) {
-        self.caps.entry(thing).or_default().entry((r, cap)).or_default().insert(c);
-        self.of.entry(c).or_insert_with(|| (author, BTreeSet::new())).1.insert((thing, r, cap));
-        if matches!(cap, osis_keys::Cap::Author(_)) {
-            self.signed.entry(author).or_default().insert(c);
-        }
-    }
-
-    fn forget(&mut self, c: &CommitId) {
-        self.reading_cap.remove(c);
-        let Some((author, caps)) = self.of.remove(c) else { return };
-        for (a, r, cap) in caps {
-            self.unlist(&a, r, cap, c);
-        }
-        if let Some(s) = self.signed.get_mut(&author) {
-            s.remove(c);
-            if s.is_empty() {
-                self.signed.remove(&author);
-            }
-        }
-    }
-
-    fn unlist(&mut self, a: &Tid, r: Role, cap: osis_keys::Cap, c: &CommitId) {
-        let Some(m) = self.caps.get_mut(a) else { return };
-        if let Some(l) = m.get_mut(&(r, cap)) {
-            l.remove(c);
-            if l.is_empty() {
-                m.remove(&(r, cap));
-            }
-        }
-        if m.is_empty() {
-            self.caps.remove(a);
-        }
-    }
-
-    /// Author `t`'s commits under author caps moved to the budget its chain gives now (`chained`):
-    /// the things whose caps they are under. O(those commits).
-    fn rekey(&mut self, t: &Tid, chained: bool) -> BTreeSet<Tid> {
-        let now = osis_keys::Cap::Author(chained.then_some(*t));
-        let mut things = BTreeSet::new();
-        for c in self.signed.get(t).cloned().unwrap_or_default() {
-            let Some((_, caps)) = self.of.get(&c).cloned() else { continue };
-            for (a, r, cap) in caps {
-                if matches!(cap, osis_keys::Cap::Author(_)) && cap != now {
-                    self.unlist(&a, r, cap, &c);
-                    self.caps.entry(a).or_default().entry((r, now)).or_default().insert(c);
-                    if let Some((_, s)) = self.of.get_mut(&c) {
-                        s.remove(&(a, r, cap));
-                        s.insert((a, r, now));
-                    }
-                }
-                things.insert(a);
-            }
-        }
-        things
-    }
-
-    /// Per cap of `thing`, its first `room` commits in commit-id order, each forgotten here (a
-    /// read again notes where it is refused then).
-    fn take_room(&mut self, thing: &Tid, room: impl Fn(Role, osis_keys::Cap) -> usize) -> BTreeSet<CommitId> {
-        let ids: BTreeSet<CommitId> = self.caps.get(thing).into_iter().flatten().flat_map(|((r, cap), l)| l.iter().take(room(*r, *cap))).copied().collect();
-        for c in &ids {
-            self.forget(c);
-        }
-        ids
-    }
-}
-
-/// The reading-only caps' refused commits, and what reading-only secrets were read from: not
-/// an index, and rebuilt at load (`load_reading`).
-#[derive(Clone, Default)]
-pub(crate) struct Waits {
-    /// Commits read again by `settle_outside` so far (scale checks).
-    pub examined: u64,
-    /// Commits whose boxes a reading-only cap refused (`box_refused`, `cap_refused`).
-    refused: Refused,
-    /// Commits reading-only secrets came from, with their authors.
-    reading: BTreeMap<CommitId, Tid>,
-    /// `reading` by author: a source author whose chain comes moves the author budgets.
-    reading_signed: BTreeMap<Tid, BTreeSet<CommitId>>,
-    /// Things whose caps freed room the last `arrivals` read again: looked at again at the next, in
-    /// case what it read took less than the room.
-    reread_caps: BTreeSet<Tid>,
-    /// The refused commits `arrivals` found room for, to read again (`keys::read_refused`).
-    pub reread_due: BTreeSet<CommitId>,
-    /// The wait of each write epoch held commits name (`Indexes::by_named_epoch`), followed by
-    /// what it reads (`named_due`): a held part waits again once its epoch does
-    /// (`atomic::wait_again`).
-    named_follow: EpochFollow,
-    /// Epochs `named_due` stopped following in the transaction running: a rollback, which
-    /// brings back the commits naming them, follows them again (`named_rolled_back`).
-    unnamed: Vec<(Tid, osis_crypto::Epoch)>,
-}
-
-/// `Waits::named_follow`.
-#[derive(Clone)]
-struct EpochFollow(Effects<(Tid, osis_crypto::Epoch), bool>);
-
-impl Default for EpochFollow {
-    fn default() -> Self {
-        EpochFollow(Effects::new("write epoch: named"))
-    }
-}
-
-impl Waits {
-    /// A commit's boxes had no room in the reading-only budget (`read_pending_boxes`).
-    pub fn box_refused(&mut self, id: CommitId) {
-        self.refused.reading_cap.insert(id);
-    }
-
-    /// Cap `cap` of `thing`'s role `r` refused a new epoch from `from` (`read_pending_boxes`).
-    pub fn cap_refused(&mut self, from: osis_keys::Unchecked, thing: Tid, r: Role, cap: osis_keys::Cap) {
-        self.refused.note(from.commit, from.author, thing, r, cap);
-    }
-
-    /// Reading-only secrets came from `from`.
-    pub fn read_from(&mut self, from: osis_keys::Unchecked) {
-        self.reading.insert(from.commit, from.author);
-        self.reading_signed.entry(from.author).or_default().insert(from.commit);
-    }
-
-    /// Whether `id` gave reading-only secrets (`keys::forget_unchecked`).
-    pub fn read_any(&self, id: &CommitId) -> bool {
-        self.reading.contains_key(id)
-    }
-
-    /// A held commit names write epoch `k` (`atomic::index_commit`).
-    pub fn follow_named(&mut self, k: (Tid, osis_crypto::Epoch)) {
-        self.named_follow.0.want(k);
-    }
-
-    /// The held commits naming a write epoch (`ids`, `Indexes::by_named_epoch`) that `waits` now
-    /// judges waiting, of the epochs newly followed or whose inputs moved; an epoch no held
-    /// commit names is followed no more.
-    pub fn named_due(&mut self, waits: impl Fn(&Tid, &osis_crypto::Epoch) -> bool, ids: impl Fn(&(Tid, osis_crypto::Epoch)) -> Vec<CommitId>) -> Vec<CommitId> {
-        let mut out = Vec::new();
-        for k in self.named_follow.0.due() {
-            let named = ids(&k);
-            if named.is_empty() {
-                self.named_follow.0.unwant(&k);
-                self.unnamed.push(k);
-                continue;
-            }
-            let now = match self.named_follow.0.settle(&k, || waits(&k.0, &k.1)) {
-                Some((_, now)) => now,
-                None => self.named_follow.0.current(&k).unwrap_or(false),
-            };
-            if now {
-                out.extend(named);
-            }
-        }
-        out
-    }
-
-    /// The transaction committed: an epoch `named_due` stopped following stays so.
-    pub fn named_committed(&mut self) {
-        self.unnamed.clear();
-    }
-
-    /// The transaction (or a step of it) rolled back: the epochs `named_due` stopped following
-    /// are followed again.
-    pub fn named_rolled_back(&mut self) {
-        for k in self.unnamed.drain(..) {
-            self.named_follow.0.want(k);
-        }
-    }
-
-
-    /// `id`'s reading-only secrets went, or it no longer awaits.
-    pub fn forgot(&mut self, id: &CommitId) {
-        if let Some(t) = self.reading.remove(id)
-            && let Some(s) = self.reading_signed.get_mut(&t)
-        {
-            s.remove(id);
-            if s.is_empty() {
-                self.reading_signed.remove(&t);
-            }
-        }
-        self.refused.forget(id);
-    }
-}
-
-/// Takes what arrived since: records learned, by whatever path, are loose no more (a carrier left
-/// carrying nothing gives something held), and the refused boxes the reading-only caps have room
-/// for now are named to read again (`Waits::reread_due`).
+/// Records learned since, by whatever path, are loose no more (a carrier left carrying nothing gives
+/// something held).
 pub(crate) fn arrivals(core: &mut Core) {
-    let records = core.ix.held.take_records();
-    for t in &records {
-        core.st.loose.learned(t);
-    }
-    let reread = refused_with_room(core, &records);
-    core.waits.reread_due.extend(reread);
-}
-
-/// The refused commits the reading-only caps have room for now: per cap, its first in commit-id
-/// order, as many as its room (`Refused`). A cap's room frees as its thing's epochs change (a
-/// source applying, dropped or forgotten, an epoch checked, the thing's secrets lost) or as a
-/// source author's chain comes (`records`): only those things' caps are looked at, so the work is
-/// the room freed, never the commits refused. A record going frees no room (its author's sources
-/// join the chainless authors' budget), and retention keeps an author's record while a pending
-/// commit it signed writes on a held thing (`retention::needed`), so nothing listed is left under
-/// a budget gone; were it, that budget's room reads as unused and takes it to be listed again.
-fn refused_with_room(core: &mut Core, records: &[Tid]) -> BTreeSet<CommitId> {
-    let room = core.reading_room();
-    let mut reread: BTreeSet<CommitId> = std::iter::from_fn(|| core.waits.refused.reading_cap.pop_first()).take(room).collect();
-    let mut things = core.ix.secrets.take_written();
-    things.extend(std::mem::take(&mut core.waits.reread_caps));
-    for t in records {
-        // a source author's chain moves its sources from the chainless authors' budget to its
-        // own: the room it frees in the former is wherever that one refused
-        if core.waits.reading_signed.contains_key(t) {
-            things.extend(core.waits.refused.caps.iter().filter(|(_, m)| m.keys().any(|(_, c)| *c == osis_keys::Cap::Author(None))).map(|(a, _)| *a));
-        }
-        let chained = core.created(t).is_some();
-        things.extend(core.waits.refused.rekey(t, chained));
-    }
-    for a in things {
-        if !core.waits.refused.caps.contains_key(&a) {
-            continue;
-        }
-        let mut e = core.ix.secrets.get(&a).cloned().unwrap_or_default();
-        core.set_chainless(&mut e, None);
-        let mut ids = core.waits.refused.take_room(&a, |r, cap| e.role(r).room(cap));
-        if !ids.is_empty() {
-            core.waits.reread_caps.insert(a);
-        }
-        reread.append(&mut ids);
-    }
-    reread
-}
-
-/// The commits reading-only secrets came from, after a load.
-pub(crate) fn load_reading(core: &mut Core) {
-    let from: BTreeSet<osis_keys::Unchecked> = core.ix.secrets.values().flat_map(|e| osis_keys::ROLES.iter().flat_map(|r| e.role(*r).epochs().flat_map(|(_, i)| i.sources().copied()).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
-    for u in from {
-        core.waits.read_from(u);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // spec/keys.md §9 (Reading-only secrets): a commit an author budget refused is listed under
-    // the budget its author has now: the chainless authors' while no chain of it is held, its own
-    // once one is, and back once it goes; a cap gives its room to its lowest commits first.
-    #[test]
-    fn refusals_follow_the_authors_chain() {
-        use osis_keys::Cap;
-        let (a, x) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
-        let (c, d) = (CommitId([3; 32]), CommitId([4; 32]));
-        let mut r = Refused::default();
-        r.note(d, x, a, Role::Read, Cap::Author(None));
-        r.note(c, x, a, Role::Read, Cap::Author(None));
-        let only = |want: Cap| move |_: Role, cap: Cap| usize::from(cap == want);
-        assert_eq!(r.rekey(&x, true), [a].into());
-        assert!(r.clone().take_room(&a, only(Cap::Author(None))).is_empty());
-        r.rekey(&x, false);
-        assert_eq!(r.take_room(&a, only(Cap::Author(None))), [c].into(), "the lowest first");
-        r.rekey(&x, true);
-        assert_eq!(r.take_room(&a, only(Cap::Author(Some(x)))), [d].into());
-        assert!(r.caps.is_empty() && r.of.is_empty() && r.signed.is_empty());
+    for t in core.ix.held.take_records() {
+        core.st.loose.learned(&t);
     }
 }

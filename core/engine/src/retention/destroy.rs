@@ -276,7 +276,6 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         crate::engine::refs::clear(tx, t, ak)?;
         tx.txn.drop_aspect(t, ak)?;
         // what the state gave goes with it
-        crate::apply::observe_state(tx, t, ak)?;
         // as a node that never held it (spec/history.md §12 Forgetting); no write on it is owed
         super::names::forget_aspect(tx, t, ak);
         crate::apply::unindex::unforgotten(tx, &k);

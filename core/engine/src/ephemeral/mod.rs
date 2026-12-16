@@ -79,7 +79,7 @@ impl Engine {
         // the rotations and finalizes the write is due first are durable role commits, made before
         // it is stamped (spec/keys.md §11 Writing)
         let things: std::collections::BTreeSet<Tid> = eph_ops.iter().map(|x| x.0).filter(|t| self.core.writable(t)).collect();
-        self.run(|tx| crate::engine::write::ready_to_write(tx, node, &crate::engine::write::Creates::new(), &things))?;
+        self.run(|tx| crate::engine::write::ready_to_write(tx, &crate::engine::write::Creates::new(), &things))?;
         let ts = self.core.next_ts();
         let now = self.core.now();
         let mut signals = Vec::new();

@@ -26,6 +26,8 @@ pub(crate) struct Views {
     readers: Cutoff<Tid, Arc<Readers>> = "keys: readers",
     /// `State::derived_keys`.
     derived: Memo<Tid, Arc<BTreeMap<KeyId, (KeyId, ReadKey)>>> = "keys: derived",
+    /// `State::unspent`.
+    unspent: Cutoff<Tid, Arc<BTreeSet<KeyId>>> = "keys: unspent",
     /// `State::rotation_why`.
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
 }
@@ -36,6 +38,7 @@ impl Views {
     pub(crate) fn freeze(&self, due: &mut osis_base::memo::Due) {
         self.rows.freeze(due);
         self.readers.freeze(due);
+        self.unspent.freeze(due);
         self.whys.freeze(due);
     }
 
@@ -44,6 +47,7 @@ impl Views {
     pub(crate) fn follow(st: &State) {
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.whys, |s, t| Ok(s.read_why(t))));
     }
 }
@@ -61,6 +65,18 @@ pub(crate) struct Reading {
     /// Whether some commit's basis is not held whole, so whether what it says counts cannot be told:
     /// nothing is written on the thing meanwhile, or sealed to its keys.
     gap: bool,
+}
+
+impl Reading {
+    /// The keys shown that count for nothing by their own commit.
+    #[cfg(debug_assertions)]
+    pub(crate) fn void(&self) -> &BTreeSet<KeyId> {
+        &self.heard.void
+    }
+    /// Whether something a basis rests on is not held, so what counts cannot be told.
+    pub(crate) fn gap(&self) -> bool {
+        self.gap
+    }
 }
 
 impl PartialEq for Reading {
@@ -185,8 +201,35 @@ impl State {
         let Some(on) = self.timelines().on(t) else {
             return self.created(t).map(|r| (r.actor(), 0)).into_iter().collect();
         };
-        let reads = |a: &Actor, g: &osis_perm::Grant| g.role >= Role::Read && !g.says_retain() && !a.thing().is_some_and(|m| self.unmade(&m));
-        on.actors().into_iter().filter(|(a, g)| reads(a, g)).map(|(a, _)| (a, on.floor(&a))).collect()
+        self.standing(t).into_iter().filter(|(_, r)| *r >= Role::Read).map(|(a, _)| (a, on.floor(&a))).collect()
+    }
+
+    /// Each actor whose grant on `t` stands, every `until` disregarded, with its role.
+    pub(crate) fn standing(&self, t: &Tid) -> Vec<(Actor, Role)> {
+        let Some(on) = self.timelines().on(t) else {
+            return self.created(t).map(|r| (r.actor(), Role::Admin)).into_iter().collect();
+        };
+        on.actors().into_iter().filter(|(a, g)| !g.says_retain() && !a.thing().is_some_and(|m| self.unmade(&m))).map(|(a, g)| (a, g.role)).collect()
+    }
+
+    /// Whether `who` reads `t` by the grants that stand, as keys read a roster: with no clock
+    /// (spec/keys.md §4 Reading actors). Yes where an actor on the way is one this node holds no roster of.
+    /// Invariant: whether a rotation is due never turns on when a node looks.
+    pub(crate) fn reads_standing(&self, who: &Actor, t: &Tid) -> bool {
+        let mut seen = BTreeSet::from([*t]);
+        let mut go = vec![*t];
+        while let Some(x) = go.pop() {
+            if self.created(&x).is_none() {
+                return true;
+            }
+            for a in self.key_readers(&x).keys() {
+                if a == who || *a == Actor::PUBLIC {
+                    return true;
+                }
+                go.extend(a.thing().filter(|m| seen.insert(*m)));
+            }
+        }
+        false
     }
 
     /// Whether `t` is shown here to be no actor: it is closed. One whose `actor.0` is not held is not: a
@@ -253,6 +296,15 @@ impl State {
         }
     }
 
+    /// Every roles secret of `t` held, by itself or by its key.
+    pub(crate) fn roles_secrets(&self, t: &Tid) -> Vec<Secret32> {
+        let own = self.opened(t).map(|(_, s)| match s {
+            Secret::Key(k, _) => k.roles_secret(),
+            Secret::Roles(s, _) => s.clone(),
+        });
+        own.chain(self.derived_keys(t).values().map(|(_, k)| k.roles_secret())).collect()
+    }
+
     /// Whether this node holds a key of `t`.
     pub(crate) fn holds_key(&self, t: &Tid) -> bool {
         self.opened(t).any(|(_, s)| matches!(s, Secret::Key(..))) || !self.derived_keys(t).is_empty()
@@ -278,9 +330,17 @@ impl State {
         Some((id, self.read_key(t, &id)?))
     }
 
-    /// The floor a key of `t` has (spec/keys.md §8): 0 for a derived one.
+    /// The floor a key of `t` has (spec/keys.md §8): a derived one's is its base's.
     pub(crate) fn key_floor(&self, t: &Tid, id: &KeyId) -> u64 {
-        self.thing_keys(t).floor(id).unwrap_or(0)
+        match self.derived_keys(t).get(id) {
+            Some((base, _)) => self.mint_admin(t).map_or(0, |m| self.key_floor(&m, base)),
+            None => self.thing_keys(t).floor(id).unwrap_or(0),
+        }
+    }
+
+    /// The floor of the key this node writes `t` under.
+    pub(crate) fn write_floor(&self, t: &Tid) -> u64 {
+        self.write_key(t).map_or(0, |(k, _)| self.key_floor(t, &k))
     }
 
     /// The floor the node reads `t` from: the least of those of its ways there.
@@ -318,7 +378,7 @@ impl State {
 
     fn with_roster<T>(&self, t: &Tid, f: impl FnOnce(&World, &Roster) -> T) -> T {
         let readers = self.key_readers(t);
-        let author_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| self.role_now(Actor::Key(crate::apply::validity::signing_key(self, &m.view)), t) >= Some(Role::Read));
+        let author_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| self.reads_standing(&Actor::Key(crate::apply::validity::signing_key(self, &m.view)), t));
         let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads, passed: self.complete_pass(t) };
         f(&self.world_of(t), &roster)
     }
@@ -396,7 +456,11 @@ impl State {
 
     /// The unspent keys of `t` (spec/keys.md §9): its tips, and those a box at an unspent key of a thing
     /// held here is sealed to.
-    pub(crate) fn unspent(&self, t: &Tid) -> BTreeSet<KeyId> {
+    pub(crate) fn unspent(&self, t: &Tid) -> Arc<BTreeSet<KeyId>> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.unspent, t, |s, t| Ok(Arc::new(s.read_unspent(t)))))
+    }
+
+    fn read_unspent(&self, t: &Tid) -> BTreeSet<KeyId> {
         let keys = self.thing_keys(t);
         let mut out = keys.tips();
         let mut seen = BTreeSet::from([*t]);
@@ -410,7 +474,7 @@ impl State {
         let world = self.key_world(seen);
         out.extend(osis_keys::unspent(&world).remove(t).unwrap_or_default());
         // a key that does not count stays while a held section names it and no tip carries it
-        let named = self.role_reading(t).heard.void.iter().filter(|k| self.ix.writes_at.contains_key(&(*t, **k)) && !out.iter().any(|x| keys.carries(x, k))).copied().collect::<Vec<_>>();
+        let named = self.role_reading(t).heard.void.iter().filter(|k| self.ix.opened_under.by().contains_key(&(*t, **k)) && !out.iter().any(|x| keys.carries(x, k))).copied().collect::<Vec<_>>();
         out.extend(named);
         out
     }

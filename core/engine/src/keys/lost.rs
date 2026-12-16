@@ -85,7 +85,7 @@ impl State {
     }
 
     /// Whether this node acts as `m`, or reads the thing it is.
-    fn has(&self, m: &Actor) -> bool {
+    pub(crate) fn has(&self, m: &Actor) -> bool {
         *m == Actor::PUBLIC || self.acts_as(m) || m.thing().is_some_and(|t| self.role_given(&t) >= Some(Role::Read))
     }
 
@@ -138,6 +138,15 @@ impl State {
     }
 }
 
+/// Every secret held of `a`'s keys goes.
+pub(crate) fn drop_secrets(tx: &mut Tx<'_>, a: &Tid) {
+    let keys: Vec<KeyId> = tx.core.opened(a).map(|x| x.0).collect();
+    for k in keys {
+        tx.core.ix.opened.take(Opened(()), &(*a, k));
+    }
+    tx.core.ix.timed_lost.take(Timed(()), a);
+}
+
 /// Drops the keys and content of `lost`, keeping the copies their ways keep, and erases each copy held
 /// that none keeps now, or that is in `erase`. In the caller's transaction.
 pub(crate) fn drop_things(tx: &mut Tx<'_>, lost: &[Tid], erase: &[Tid]) -> Result<()> {
@@ -153,11 +162,7 @@ pub(crate) fn drop_things(tx: &mut Tx<'_>, lost: &[Tid], erase: &[Tid]) -> Resul
         tx.core.ix.kept.put(Retained(()), *a, via.clone());
     }
     for a in lost {
-        let keys: Vec<KeyId> = tx.core.opened(a).map(|x| x.0).collect();
-        for k in keys {
-            tx.core.ix.opened.take(Opened(()), &(*a, k));
-        }
-        tx.core.ix.timed_lost.take(Timed(()), a);
+        drop_secrets(tx, a);
         let say = if kept.contains_key(a) { "lost read access: its keys dropped, a read-only copy kept" } else { "lost read access: its keys and content dropped" };
         tx.core.events.notify(crate::Note::lost_access(*a, say), tx.core.mono);
     }

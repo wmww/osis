@@ -137,7 +137,7 @@ impl Rec for osis_commit::SectionSeal {
     }
 }
 use crate::sync::BlobSeal;
-rec!(BlobSeal { len, key, sections, blocks });
+rec!(BlobSeal { len, key, sections });
 
 impl Rec for osis_base::ActorKeys {
     fn to(&self) -> Value {

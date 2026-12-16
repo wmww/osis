@@ -25,9 +25,9 @@ fn address(key: &[u8], urls: &[String]) -> Option<Address> {
 impl Engine {
     /// See `Engine::dial_peers`.
     pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
-        let Some(holding) = self.synced_holding(s)? else { return Ok(Arc::default()) };
+        let Some(holding) = self.sync_held(s)? else { return Ok(Arc::default()) };
         let mut out: BTreeMap<[u8; 32], (Tid, Address)> = BTreeMap::new();
-        if holding != Holding::Unread {
+        if holding == Holding::Read {
             for (n, d) in self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default() {
                 if let Some(x) = address(&d.key, &d.urls) {
                     out.entry(x.key).or_insert((n.0, x));
@@ -35,15 +35,6 @@ impl Engine {
             }
         }
         Ok(Arc::new(out.into_values().collect()))
-    }
-
-    /// How this node holds S; a unit left that sync still syncs: as read while its thing's read
-    /// secrets are held.
-    pub(crate) fn synced_holding(&mut self, s: &Unit) -> Result<Option<Holding>> {
-        Ok(match self.sync_holder(s)? {
-            Some(h) => Some(h),
-            None => self.opening_thing(s)?.map(|_| Holding::Read),
-        })
     }
 
     /// Publishes where this node is dialed (spec/sync-transport.md §3, §5 Key change;
@@ -121,7 +112,7 @@ impl Engine {
         let me = Weak(n);
         let mut out = Vec::new();
         for t in std::iter::once(n).chain(on.iter().copied()) {
-            if t != n && (self.role_on(&t)? < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
+            if t != n && (self.role_on(&t) < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
                 continue;
             }
             if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(d) {
