@@ -1,90 +1,173 @@
 #!/usr/bin/env python3
-"""A thing T above a forked actor M (review keys-attack; spec/keys.md §1 Counts, §4 Due).
+"""Things above a forked actor M (review keys-attack; spec/keys.md §1 Counts, §4 Due, §6 Left out).
 
-M: admins A and B remove each other (ends RA, RB). P reads on A's side, Q on B's; both stay members on
-both sides and write T through M. M's keys: k0 (before), kA (rests on RA, boxes A P Q), kB (rests on RB,
-boxes B P Q). T's keys rest on no end of T, so by §1 all of them count at both nodes.
+M: admins A and B remove each other. P reads on A's side, Q on B's; both stay members on both sides
+and write every thing here through M. M's keys: k0 (before), kA (boxes A P Q), kB (boxes B P Q), each
+counting on its own side alone.
 
-Rules: `spec` (a key of T counts by T's ends alone), `fix` (and only where every key its boxes are
-sealed to counts). Explores every interleaving of P acting, Q acting and a sync, to `MAX` keys of T.
-  Bounded: T is never rotated past MAX - 1 times.
+Rules: `own` (a key counts by its own thing's commits alone), `sealed` (and only where every key the
+boxes of its own commit are sealed to counts, a key whose record is not held counting; a box added
+later is there only where every key it is sealed to counts), `anybox` (`sealed`, but a box added later
+unmakes its key like one of the key's own commit). Worlds: `one` (T read by M), `two` (G read by T read
+by M), `ring` (X and Y read each other, M reads both), `norecord` (`one`, Q never holding kA's record),
+`hostile` (`one`, and a writer valid on both sides adds HOSTILE boxes for M, at any key of T, sealed to
+any one key of M). Every interleaving of a node rotating or re-sealing a thing and of a sync.
+  Bounded: no thing comes to MAX keys.
   NoOpen:  no key a node made is opened by the admin its side removed.
-  Reads:   at rest each node opens the key it writes under, and every key of T held.
-Run: python3 fork_above.py   (spec fails Bounded; fix passes all three)
+  Rest:    with nothing left to do, each node has a current key of each thing with every reader boxed.
+Run: python3 fork_above.py   (`own` fails Bounded in every world; `sealed` passes; `anybox` fails Rest
+in `hostile`: one box sealed to the other side's key leaves a side with no key that counts but the first)
 """
 import sys
 from collections import deque
 
-MAX = 8
+MAX = 7
+HOSTILE = 2
 SIDE = {"P": "A", "Q": "B"}
-M_KEYS = {"k0": (None, {"A", "B", "P", "Q"}), "kA": ("A", {"A", "P", "Q"}), "kB": ("B", {"B", "P", "Q"})}
-REMOVED = {"A": "B", "B": "A"}  # the admin each side removed
+REMOVED = {"A": "B", "B": "A"}
+M_SIDE = {"k0": None, "kA": "A", "kB": "B"}
+M_BOXED = {"k0": "ABPQ", "kA": "APQ", "kB": "BPQ"}
+WORLDS = {  # thing: the actors that read it
+    "one": {"T": ["M"]},
+    "two": {"T": ["M"], "G": ["T"]},
+    "ring": {"X": ["M", "Y"], "Y": ["M", "X"]},
+    "norecord": {"T": ["M"]},
+    "hostile": {"T": ["M"]},
+}
+# a key: (thing, n, maker, supersedes); a box: (key, actor, sealed_to, of the key's own commit);
+# a node holds (keys, boxes)
 
 
-def m_counts(k, side):
-    return M_KEYS[k][0] in (None, side)
+class View:
+    def __init__(self, node, held, rule, world):
+        self.node, self.side, self.rule = node, SIDE[node], rule
+        self.keys, every = held
+        self.readers = WORLDS[world]
+        self.blind = world == "norecord" and node == "Q"
+        bad = {k for k in M_SIDE if not self.m_counts(k)}
+        while rule != "own":
+            more = {b[0] for b in every if b[2] & bad and (b[3] or rule == "anybox")} - bad
+            if not more:
+                break
+            bad |= more
+        self.bad = bad
+        self.boxes = frozenset(b for b in every if rule == "own" or not b[2] & bad)
+        self.every = every
 
+    def m_counts(self, k):
+        if self.blind and k == "kA":
+            return True  # no record held: nothing shows it does not count
+        return M_SIDE[k] in (None, self.side)
 
-def m_current(side):
-    # kA and kB each supersede k0
-    return frozenset(k for k in ("kA", "kB") if m_counts(k, side))
+    def counts(self, k):
+        return k not in self.bad
+
+    def current(self, thing):
+        if thing == "M":
+            if self.blind:
+                return frozenset({"kB"})
+            return frozenset(k for k in ("kA", "kB") if self.m_counts(k))
+        c = [k for k in self.keys if k[0] == thing and self.counts(k)]
+        gone = {s for k in c for s in k[3]}
+        return frozenset(k for k in c if k not in gone)
+
+    def leads_back(self, actor, thing, old):
+        seen, go = set(), list(self.current(actor))
+        while go:
+            k = go.pop()
+            if k in seen or isinstance(k, str):
+                continue
+            seen.add(k)
+            if k[0] == thing and old(k):
+                return True
+            go += [s for b in self.boxes if b[0] == k for s in b[2]]
+        return False
+
+    def seal(self, thing, actor, old):
+        cur = self.current(actor)
+        if not cur or (actor != "M" and self.leads_back(actor, thing, old)):
+            return None
+        return cur
+
+    def step(self, thing):
+        cur = self.current(thing)
+        not_cur = lambda k: k not in cur
+        for k in cur:
+            for b in self.boxes:
+                if b[0] == k and not (b[2] <= self.current(b[1]) and self.seal(thing, b[1], not_cur)):
+                    return self.rotate(thing, cur)
+        add = set()
+        for k in cur:
+            for a in self.readers[thing]:
+                to = self.seal(thing, a, not_cur)
+                if to and not any(b[0] == k and b[1] == a for b in self.boxes):
+                    add.add((k, a, to, False))
+        return (self.keys, self.every | add) if add else None
+
+    def rotate(self, thing, cur):
+        n = 1 + max(k[1] for k in self.keys if k[0] == thing)
+        new = (thing, n, self.node, cur)
+        boxes = set()
+        for a in self.readers[thing]:
+            to = self.seal(thing, a, lambda k: True)
+            if to:
+                boxes.add((new, a, to, True))
+        return (self.keys | {new}, self.every | boxes)
+
+    def rests(self):
+        for thing, readers in self.readers.items():
+            cur = self.current(thing)
+            if not cur or any(not any(b[0] == k and b[1] == a for b in self.boxes) for k in cur for a in readers):
+                return False
+        return True
 
 
 def opens_m(who):
-    return {k for k, (_, boxed) in M_KEYS.items() if who in boxed}
+    return {k for k, boxed in M_BOXED.items() if who in boxed}
 
 
-# a key of T: (id, supersedes, sealed_to, maker)
-def counts(key, side, rule):
-    return rule == "spec" or all(m_counts(k, side) for k in key[2])
-
-
-def current(held, side, rule):
-    c = [k for k in held if counts(k, side, rule)]
-    gone = {s for k in c for s in k[1]}
-    return frozenset(k for k in c if k[0] not in gone)
-
-
-def due(held, side, rule):
-    return any(not k[2] <= m_current(side) for k in current(held, side, rule))
-
-
-def act(held, node, rule, nxt):
-    side = SIDE[node]
-    if not due(held, side, rule):
-        return None
-    cur = current(held, side, rule)
-    return held | {(nxt, frozenset(k[0] for k in cur), m_current(side), node)}
-
-
-def run(rule):
-    t0 = (0, frozenset(), frozenset({"k0"}), None)
-    start = (frozenset({t0}), frozenset({t0}))
+def run(rule, world):
+    keys = frozenset((t, 0, None, frozenset()) for t in WORLDS[world])
+    first = {t: (t, 0, None, frozenset()) for t in WORLDS[world]}
+    boxes = frozenset((first[t], a, frozenset({"k0"} if a == "M" else {first[a]}), True) for t, rs in WORLDS[world].items() for a in rs)
+    start = ((keys, boxes), (keys, boxes), 0)
     seen, todo, worst = {start}, deque([start]), 1
+    name = f"{rule:6} {world:8}"
     while todo:
-        p, q = todo.popleft()
-        n = len(p | q)
-        worst = max(worst, n)
-        if n >= MAX:
-            return f"{rule}: FAILS Bounded ({MAX} keys of T, {len(seen)} states)"
-        for k in p | q:
-            if k[3] and k[2] <= opens_m(REMOVED[SIDE[k[3]]]):
-                return f"{rule}: FAILS NoOpen: {k}"
-        moves = [(act(p, "P", rule, n), q), (p, act(q, "Q", rule, n)), (p | q, p | q)]
-        moves = [(a, b) for a, b in moves if a is not None and b is not None and (a, b) != (p, q)]
-        if not moves:
-            for node, held in (("P", p), ("Q", q)):
-                cur = current(held, SIDE[node], rule)
-                if not cur or not all(k[2] <= opens_m(node) for k in held):
-                    return f"{rule}: FAILS Reads at {node}"
+        p, q, h = todo.popleft()
+        both = (p[0] | q[0], p[1] | q[1])
+        most = max(sum(1 for k in both[0] if k[0] == t) for t in WORLDS[world])
+        worst = max(worst, most)
+        if most >= MAX + 3 * h:
+            return f"{name} FAILS Bounded ({len(seen)} states)"
+        for k, a, to, own in both[1]:
+            if own and a == "M" and k[2] and to <= opens_m(REMOVED[SIDE[k[2]]]):
+                return f"{name} FAILS NoOpen: {k}"
+        vp, vq = View("P", p, rule, world), View("Q", q, rule, world)
+        moves = [(vp.step(t), q, h) for t in WORLDS[world]] + [(p, vq.step(t), h) for t in WORLDS[world]] + [(both, both, h)]
+        if world == "hostile" and h < HOSTILE:
+            for k in both[0]:
+                for m in M_SIDE:
+                    junk = (k, "M", frozenset({m}), False)
+                    if junk not in both[1]:
+                        moves.append(((p[0] | {k}, p[1] | {junk}), (q[0] | {k}, q[1] | {junk}), h + 1))
+        moves = [m for m in moves if m[0] is not None and m[1] is not None and m != (p, q, h)]
+        if not moves and not (vp.rests() and vq.rests()):
+            return f"{name} FAILS Rest"
         for s in moves:
             if s not in seen:
                 seen.add(s)
                 todo.append(s)
-    return f"{rule}: pass ({len(seen)} states, at most {worst} keys of T)"
+    return f"{name} pass ({len(seen)} states, at most {worst} keys a thing)"
 
 
 if __name__ == "__main__":
-    out = [run("spec"), run("fix")]
-    print("\n".join(out))
-    sys.exit(0 if "FAILS Bounded" in out[0] and "pass" in out[1] else 1)
+    ok = True
+    for world in WORLDS:
+        own, sealed = run("own", world), run("sealed", world)
+        print(own, sealed, sep="\n")
+        ok &= "FAILS Bounded" in own and "pass" in sealed
+    anybox = run("anybox", "hostile")
+    print(anybox)
+    ok &= "FAILS" in anybox
+    sys.exit(0 if ok else 1)

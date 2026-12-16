@@ -195,6 +195,6 @@ A fork is two lowerings each cutting the other off, neither author having seen t
 - A node reports each open fork once, keyed by (R, the actor it lowers). The walk reads the trust set alone.
 
 ### 5.4 Keys on a side
-- Every rule of spec/keys.md is read in the node's own reading, so a side has its own current keys: one resting on the other side's removal does not count there (spec/keys.md §1), and one boxed to whom this side removed is due (spec/keys.md §4). A node that takes a side rotates as at any removal it learns of.
+- Every rule of spec/keys.md is read in the node's own reading, so a side has its own current keys, of the forked thing and of every thing it reads: one resting on the other side's removal, or sealed to such a key, does not count there (spec/keys.md §1), and one boxed to whom this side removed is due (spec/keys.md §4). A node that takes a side rotates as at any removal it learns of.
 - Content is judged by its path alone, whatever side made the key it is under (spec/keys.md §10). A part under a key the node does not hold is one it cannot open, nothing more.
 - A node of one side holds and hands on the other side's role commits that give (§4), and opens nothing by their boxes but what was written under those keys.

@@ -21,9 +21,14 @@
   - `base`, only for a derived key (§2).
 - **Key ID**: a hash of the check and of the rest, the record or, for a derived key, the base, with X's tid (spec/wire.md §7). So a key or roles secret is told from a false one by its ID alone, whether or not its record is still held. A record filed under another ID is bad input.
 - The **commit of** a key is the role commit that wrote its record. Its header names the keys it **supersedes**, every current key of X (§4) its writer held. Headers are kept for good, so a key is known to be superseded however few records are left.
-- A key **counts** at a node where its commit's `keys.0` part is valid (spec/validity.md §2) and every end that commit rests on stands in the node's reading (spec/commits.md §2 Basis). What is said below of records, boxes, history and what a header supersedes is said of those that count. So a key made on one side of a fork is nothing on the other.
+- A key **counts** at a node where all of these hold in the node's reading:
+  - its commit's `keys.0` part is valid (spec/validity.md §2);
+  - every end that commit rests on stands (spec/commits.md §2 Basis);
+  - every key that a box of its own commit is sealed to counts. A commit seals only to keys made before it, so this never turns on itself, also where things read each other. A key whose record the node does not hold counts: nothing held says it does not.
+- A box or history entry that a later part adds at a key is **there** where that part is valid and every key the box is sealed to counts. It never decides whether its key counts: no later writer unmakes a key.
+- What is said below of records, boxes, history and what a header supersedes is said of keys that count and of boxes and entries that are there. So a key made on one side of a fork is nothing on the other, and neither is a key of a thing above that is sealed to it, at any height: each side has its own current keys of everything the forked actor reads, and supersedes only its own.
 - **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
-- **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors that grant writes of its own commit, applied in the timeline, give read or above, with what Freezing (§2) adds for them. What an invalid part adds is not there: no box of it is compared (§4), opened for anything but reading, or sealed to.
+- **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors that grant writes of its own commit, applied in the timeline, give read or above, with what Freezing (§2) adds for them.
 
 ## 2. Derived keys
 A thing read only through its mint admin needs no boxes: its key follows its mint admin's.
@@ -49,7 +54,7 @@ Everything here is judged by each node in its own reading, from the role commits
 - **Current keys** of a boxed X: the keys with a record that nothing supersedes. Concurrent rotations leave several. All of them stand, every reading actor is boxed at each, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
 - **Asked**: at a current key k of X the roster asks for one box for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
 - **Due**: each current key's boxes are compared with what is asked. A box that is asked for and absent is added (§6 Re-seal). A rotation of X is due at a node where adding boxes cannot mend a current key k:
-  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. k's author counts as boxed at k, and must still read X;
+  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current once a pass of X has ended without it: the record comes with the box (§6). k's author counts as boxed at k, and must still read X;
   - k's floor is below that of a reading actor, so no box may be added for it;
   - the node writes X and does not open k. Any one such key, not the last: whatever is boxed to X is sealed to every current key of X;
   - or X is boxed and has no current key.
