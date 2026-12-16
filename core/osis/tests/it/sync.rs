@@ -536,6 +536,32 @@ fn status_lists_no_actor_only_followed() {
     assert!(!listed.contains(&n.node()) && !listed.contains(&b.node()), "{listed:?}");
 }
 
+// spec/links.md §2 Redeem: a link is joined unless its joiner has what it gives already. B reads T as everyone does:
+// a write link gives B write, and redeeming it again, or a link giving no more, is done at once.
+#[test]
+fn a_link_giving_more_than_the_joiner_has_is_joined() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 60, &c);
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let b = on(&net, 61, &c);
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    a.grant(t, osis::Actor::PUBLIC, Role::Read, Default::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
+    net.run();
+    assert_eq!(b.role_on(t).unwrap(), Some(Role::Read));
+    let link = |r| a.make_link(t, r, a.node(), LinkOpts::default()).unwrap();
+    let (write, read) = (link(Role::Write), link(Role::Read));
+    assert_eq!(drive(&net, b.redeem(&write, b.node())).unwrap(), t);
+    assert_eq!(b.role_on(t).unwrap(), Some(Role::Write));
+    net.run();
+    net.set_online(0, false);
+    for l in [&write, &read] {
+        let mut f = std::pin::pin!(b.redeem(l, b.node()));
+        assert!(matches!(f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())), std::task::Poll::Ready(Ok(x)) if x == t), "nothing to join");
+    }
+}
+
 // `ActorKind::Unknown`: an actor whose creation is not here is never taken for another kind, at any
 // message of B's first sync of T.
 #[test]

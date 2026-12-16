@@ -90,6 +90,17 @@ impl Engine {
         })
     }
 
+    /// Whether `link` is known here to give `joiner` nothing more: it has joined (`joined_link`), or it has a
+    /// role on the target by its grants (the public's aside, which may end) and the link has ended or its thing
+    /// holds at most that role there.
+    pub fn gives_no_more(&mut self, link: &ShareLink, joiner: &Tid) -> bool {
+        if self.joined_link(&link.k) {
+            return true;
+        }
+        let Some(has) = self.acting_role(joiner, &link.target) else { return false };
+        self.link_ended(link) || self.judged(|st| st.grant_now(&link.target, &Actor::Thing(link.k))).is_some_and(|g| g.role <= has)
+    }
+
     /// Whether this node can write a link's join now (spec/links.md §2): both grants are held, and it
     /// opens K's current key, which the join boxes.
     pub fn redeemable(&mut self, link: &ShareLink) -> bool {

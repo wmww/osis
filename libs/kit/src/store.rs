@@ -700,7 +700,7 @@ const JOIN_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 impl Data {
     /// Redeems an `osis://` link: the target, once here, so it shows in `things`. Blocks until the
     /// link is confirmed or `JOIN_WAIT` passes, which says so: nothing is left half done. A
-    /// target this account already reaches for good at the link's role opens at once (`Osis::redeem`).
+    /// target the joiner already has a role on that is no less than the link's opens at once (`Osis::redeem`).
     pub fn redeem(&self, link: &str) -> Result<Tid> {
         let l: osis::Link = link.trim().parse().map_err(|e| osis::Error::Invalid(format!("not a link: {e}")))?;
         // the account joins, else this node

@@ -28,7 +28,7 @@
   2. Wait until the held role commits show K's grant on the target; grant nothing without it.
   3. As L, on K, grant the **joiner** (the thing the redeemer joins for: an own thing, or a thing its own things administer, such as its account) role r by a may-grant grant, with its boxes. Every node holding K takes it on its own signature (spec/sync-store.md §3).
 - **Redeeming** writes, in the join's transaction, strongs to K and to the target in the joiner's `holds.0`, each unless a strong in the node closure reaches it already (the link alone holding it is not enough, spec/sync-set.md §4).
-- A thing holding K by a grant (joined by any node acting as it) writes no other join: a redeem of the link for it is done at once, and one under way stops.
+- A thing holding K by a grant (joined by any node acting as it) writes no other join: a redeem of the link for it is done at once, and one under way stops. A client SHOULD also start none for a joiner whose role on the target, the public's aside, is by the grants held at least what the link gives, or that has one where the link has ended.
 - A redeemer keeps the seed until its grant is held by another node holding K, proving L on every connection to the link's peers until then, and SHOULD discard it then.
 - **Kept peers**: once its join is held, the redeemer keeps the link's peers, not the seed, as addresses to dial (spec/sync-opens.md §1 Where to dial) while it follows the thing they serve: an own thing holds a role on K by a grant, that join may still stand (it grants an own thing, and L's grant is lowered with no explicit write since: an unfinalized single-use race, §4), or a strong in the node closure names K or the target.
 - **The link has ended**, and the redeemer stops, when held role commits, or what a peer answers of an ended role (spec/sync-opens.md §6), show L's grant, or K's on the target, removed or past `until`.
@@ -56,4 +56,4 @@ A link ends when nobody but K's admins may add actors to it; a sharer node's exp
 - It **reaches** the target once the node holds a role on it, the public's counting. The node then writes a strong to it in the joiner's `holds.0` unless the node closure holds it, and nothing else.
 - Once the node closure holds the target, the node keeps the locator's peers as a link's (§2 Kept peers), the target in K's place.
 - A locator is followed as a redeemer not joined is (§2), except one to the thing its node thing's `settings^.0` names (spec/sync-set.md §1 Settings): that one is followed until the node closure holds it.
-- **Shown keys**: a user hands an actor to be granted as text: a key actor's public keys, or a thing actor's creation record and current key records with the evidence that judges them.
+- **Shown keys**: a user hands a key actor to be granted as text, its public keys (spec/wire.md §3).

@@ -681,10 +681,11 @@ impl Osis {
 
     /// Redeems a link for `joiner`: reaches what it names and joins it, returning the thing.
     /// `joiner` is the thing given the role and holding the thing by a strong from its `holds.0`
-    /// (`node()`, or a thing this node writes). Returns once this node holds a role on the thing
-    /// here other than through the link itself, so the join is written; it waits for the link's node meanwhile, for about an hour from the first call (this
+    /// (`node()`, or a thing this node writes). Returns once the join is written here; it waits for the
+    /// link's node meanwhile, for about an hour from the first call (this
     /// node's policy), then fails with `Network` and keeps nothing: redeem it again to try again. A
-    /// link to a thing this node already reaches joins nothing. What a share link holds is kept
+    /// link known here to give `joiner` no more than it has, or to have ended while `joiner` has a role, joins
+    /// nothing and returns at once. What a share link holds is kept
     /// until the join is held elsewhere or the node gives up, a dropped call included. A locator
     /// joins nothing: `joiner` holds the thing by its strong, written once the thing is
     /// found public or this node is found to hold a role on it.
@@ -701,22 +702,19 @@ impl Osis {
         let link = link.parse()?;
         let target = link.target();
         let mut started = false;
-        // a share link to a thing this node reaches joins nothing; a locator is redeemed whatever
-        // this node reaches, since its redeem writes the joiner's strong (spec/links.md §5). A
-        // share link's L reads the target before the join and its strongs are written: a role
-        // there counts once joined, or while this node follows no L of the link
-        let k = match &link {
-            osis_blob::Link::Share(l) => Some(l.k),
-            osis_blob::Link::Locator(_) => None,
-        };
+        // a locator is redeemed whatever this node reaches, since its redeem writes the joiner's strong
+        // (spec/links.md §5)
+        let locator = matches!(link, osis_blob::Link::Locator(_));
         Ok(self.waiting(move |db| {
-            if k.is_none() && let Some(e) = redeem_started(db, &link, joiner, &mut started) {
+            if locator && let Some(e) = redeem_started(db, &link, joiner, &mut started) {
                 return Some(e);
             }
-            let reached = db.locked(|l| {
-                let not_by_l = k.is_none_or(|k| !l.node.redeeming(&k) || l.engine().joined_link(&k));
-                let e = l.engine();
-                not_by_l && e.core.exists(&target) && e.node_role(&target).is_some()
+            let reached = db.engine(|e| {
+                let given = match &link {
+                    osis_blob::Link::Share(l) => e.gives_no_more(l, &joiner),
+                    osis_blob::Link::Locator(_) => true,
+                };
+                given && e.core.exists(&target) && e.node_role(&target).is_some()
             });
             if reached {
                 return Some(Ok(target));
