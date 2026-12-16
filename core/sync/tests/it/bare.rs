@@ -1,7 +1,7 @@
 //! Nothing is answered to a bare name (spec/sync-opens.md §4 What a request is answered,
 //! spec/sync-opens.md What a peer learns): a peer that knows only a thing's tid, proving nothing, learns from a
 //! node holding the thing nothing a random tid would not tell it: not whether the node holds it,
-//! its head, nor any of its activity.
+//! nor any of its activity.
 
 use crate::harness::history::world_of;
 use crate::harness::{World, grant};
@@ -10,7 +10,7 @@ use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
 use osis_engine::sync::Holding;
 use osis_proto::limits::{NO_RECORD_ID, REPLY_BUDGET, TOP_BIT};
-use osis_proto::{DepositItem, Flow, FrameDecoder, Hello, Msg, OfferItem, Pull, encode_frame};
+use osis_proto::{Flow, FrameDecoder, Hello, Msg, Pull, encode_frame};
 use osis_schema::core_types as ct;
 use osis_sync::{ConnId, Input, NodeKey, Out};
 
@@ -44,7 +44,7 @@ fn held() -> (World, Tid) {
     });
     w.run();
     let s = t;
-    assert_eq!(w.engine(1).sync_holder(&osis_blob::Unit::kept(s)).unwrap(), Some(Holding::Unread), "node 1 keeps T in a blind store");
+    assert_eq!(w.store(1).synced(&osis_blob::Unit::kept(s)), Some(Holding::Kept), "node 1 keeps T in a blind store");
     (w, s)
 }
 
@@ -88,9 +88,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
     let u = osis_blob::Unit::kept(s).name();
     let asks = [
-        Msg::Head { id: 2, unit_tid: s },
-        Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, sig: osis_crypto::Signature([7; 64]) }] },
-        Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { unit: u, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
+        Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, by: osis_blob::Along { author: s, key: None, path: Default::default() }, sig: osis_crypto::Signature([7; 64]) }] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![blob])] },
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![osis_proto::WantId { commit, ends: None }])] },
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(u, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false, anchor: None })),
@@ -116,9 +114,9 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 }
 
 // spec/sync-opens.md §4 (What a request is answered), spec/sync-opens.md What a peer learns: a peer proving
-// nothing that knows T's tid asks a reader of T and a node keeping T in a blind store for T's head, a
-// Delete, a Deposit, a Fetch, a Want and a Pull joining T: every answer is the one a
-// random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
+// nothing that knows T's tid asks a reader of T and a node keeping T in a blind store for a
+// Delete, a Fetch, a Want and a Pull joining T: every answer is the one a
+// random tid gets, also once the public holds a role on T.
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns() {
     let (mut w, s) = held();
@@ -145,7 +143,6 @@ fn a_bare_name_learns_what_a_random_tid_learns() {
     w.run();
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
-        assert!(matches!(&known[0], Msg::HeadReply { head, .. } if !head.sync.is_empty()), "node {i} answers the public Head: {:?}", known[0]);
-        assert_eq!(mask(&known[1..]), mask(&unknown[1..]), "node {i} answers the rest as for a random tid");
+        assert_eq!(mask(&known), mask(&unknown), "node {i} answers as for a random tid: nothing of T is shared here");
     }
 }

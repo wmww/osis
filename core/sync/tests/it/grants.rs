@@ -176,7 +176,7 @@ fn a_reader_granted_again_reads_again() {
         w.expect_lost(1);
         let bob = w.node(1).account.unwrap();
         let new = lowered.then_some(grant(Role::Sync));
-        w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new, retain: None })).unwrap();
+        w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new, retain: None })).unwrap();
         w.run();
         w.told(0, t, bob, &grant(Role::Read)).unwrap();
         w.run();
@@ -232,7 +232,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T in a blind store");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     let claims = w.store(1).head_claim_keys(&s).unwrap().len();
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
@@ -258,7 +258,7 @@ fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
     w.run();
     root_strong(&mut w, 1, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T in a blind store");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     let c = w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
     w.engine(1).core.faults.open_fault = w.engine(0).commit_blobs(&c).unwrap().iter().copied().collect();
     assert!(!w.engine(1).core.faults.open_fault.is_empty(), "the rotation's blobs");
@@ -288,7 +288,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store() {
         root_strong(&mut w, i, t, true);
     }
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T in a blind store");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     // from here every entry of Bob and Dave is in a page: a grant's 2 pad to 4
     w.write(0, |e| e.set_claim_page(2));
     for h in [bob, dave] {
@@ -418,7 +418,7 @@ fn a_link_joiners_write_reaches_another_reader() {
 /// Node 0 removes node 1's account from `t`.
 fn remove_bob(w: &mut World, t: Tid) {
     let bob = w.node(1).account.unwrap();
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new: None, retain: None })).unwrap();
 }
 
 /// Node 0 grants node 1's account `role` on `t`, telling nobody.
@@ -454,7 +454,7 @@ fn a_reader_removed_then_granted_sync_keeps_it_in_a_blind_store() {
     remove_bob(&mut w, t);
     give_bob(&mut w, t, Role::Sync);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
     let dropped = osis_base::costs::take().into_iter().filter(|(k, _, _)| *k == "lost access: sync secrets alone dropped").count();
     assert_eq!(dropped, 0, "a node holding sync secrets alone dropped them for lost access");
 }
@@ -476,7 +476,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
     }
     root_strong(&mut w, 1, t, true);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
     let s = Unit::kept(t);
     let head = w.store(0).head(&s).unwrap().expect("a head");
     assert!(w.engine(1).kept_sync_secrets(&s).unwrap().iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Bob holds the head's sync secret");
@@ -500,7 +500,7 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction() {
     }
     root_strong(&mut w, 1, t, true);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
 }
 
 // spec/sync-judgement.md §2 (Logging certificates: a record a role entry's evidence names goes as a
@@ -548,7 +548,7 @@ fn a_told_sync_grantee_keeps_the_thing_in_a_blind_store() {
     tell_bob(&mut w, t);
     let bob = w.node(1).account.unwrap();
     assert!(w.engine(1).get_typed(&bob, &ct::HOLDS).unwrap().unwrap_or_default().contains(&osis_base::Ref::Strong(osis_base::Strong(t))), "the redemption wrote the strong");
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
 }
 
 /// Bob's account (nodes 1 and 3) reads Alice's T; Carol (node 2) keeps T in a blind store and is the
@@ -634,7 +634,7 @@ fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     let before = newest_read(&mut w, 0, &t);
     w.partition(2, n3);
     let node3 = w.engine(n3).tid();
-    w.write(n3, |e| e.lower(&bob, &osis_engine::flows::Lowering { holder: node3, new: None, retain: None })).unwrap();
+    w.write(n3, |e| e.lower(&bob, &osis_engine::flows::Lowering { actor: node3.into(), new: None, retain: None })).unwrap();
     w.run();
     w.partition(1, n3);
     w.run();

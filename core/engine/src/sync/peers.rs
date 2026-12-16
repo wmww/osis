@@ -119,10 +119,11 @@ impl State {
         out
     }
 
-    /// The actors among what `p` proves, each by which a role on a thing may be told to have ended.
+    /// The actors a peer that proves `p` acts as, the public among them: each by which a role on a thing may be
+    /// told to have ended.
     fn peer_actors(p: &Proven) -> impl Iterator<Item = Actor> + '_ {
         let signed = p.signed.iter().flat_map(|(k, ps)| std::iter::once(Actor::Key(*k)).chain(ps.iter().flatten().map(|t| Actor::Thing(*t))));
-        signed.chain(p.keyed.iter().map(|t| Actor::Thing(*t)))
+        signed.chain(p.keyed.iter().map(|t| Actor::Thing(*t))).chain([Actor::PUBLIC])
     }
 
     /// The least role of the grants the path `by` states to `t` rests on, in reading `r`; none where one gives
@@ -267,7 +268,7 @@ impl Engine {
             if st.role_here(t).is_some() {
                 return None;
             }
-            let mine = |a: &Actor| st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
+            let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
             let gone = st.timelines().on(t)?.actors_gone(crate::flows::ts_at(st.time.now()));
             gone.into_iter().filter(|(a, _)| mine(a)).filter_map(|(_, (_, at, _))| at).max().map(|e| e.commit)
         })
@@ -277,7 +278,7 @@ impl Engine {
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
             let Some(on) = st.timelines().on(t) else { return BTreeSet::new() };
-            let mine = |a: &Actor| st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
+            let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
             on.actors().into_iter().filter(|(a, _)| mine(a)).filter_map(|(a, _)| on.in_force(&a)).collect()
         })
     }
@@ -285,7 +286,7 @@ impl Engine {
     /// Held role commits `seeds` as another is shown them: each after the role commits it names, with the grants
     /// its path rests on, as copies without boxes, and the records of their things.
     pub fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
-        let (mut order, mut seen) = (Vec::new(), BTreeSet::new());
+        let (mut order, mut seen, mut things) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         let mut go: Vec<(CommitId, bool)> = seeds.iter().map(|c| (*c, false)).collect();
         while let Some((c, named)) = go.pop() {
             if named {
@@ -303,12 +304,13 @@ impl Engine {
                 let Some((along, marks, _)) = crate::apply::validity::stated(&m.header, &m.view, &t) else { continue };
                 let key = crate::apply::validity::signing_key(st, &m.view);
                 for (a, x) in st.timelines().path_hops(key, m.header.author, &along, marks, t).into_iter().flatten().filter(|h| h.1 != t) {
+                    // its record too: where it was minted with the one before it, that is the grant
+                    things.insert(x);
                     go.extend(st.ix.held.writes_on(a, &x, None).map(|p| (p.commit, false)));
                 }
             }
         }
         let mut out = Certificates::default();
-        let mut things = BTreeSet::new();
         for c in order {
             let Some(blob) = self.read(|tx| tx.get_commit(&c))? else { continue };
             let Some(h) = self.header(&c) else { continue };
@@ -329,7 +331,10 @@ impl Engine {
             Err(e) if e.is_store() => Err(e),
             _ => Ok(()),
         };
-        take(self.learn_records(shown.records.clone()).map(drop))?;
+        let new: Vec<_> = shown.records.iter().filter(|r| self.core.created(&r.tid()).is_none()).cloned().collect();
+        if !new.is_empty() {
+            take(self.learn_records(new).map(drop))?;
+        }
         for v in &shown.commits {
             let bytes = osis_base::cbor::encode(v);
             let Ok(b) = osis_commit::CommitBlob::decode(&bytes) else { continue };
@@ -342,6 +347,12 @@ impl Engine {
     }
 
     // ---- stamps and deletes ----
+
+    /// Whether this node writes `t` now, so signs stamps and deletes there (`signer_of`): it moves with its
+    /// roles, not with the clock.
+    pub fn writes(&self, t: &Tid) -> bool {
+        self.judged(|st| st.node_role(t) >= Some(Role::Write))
+    }
 
     /// Whom this node signs a stamp or a delete on `t` as, where it writes `t` now.
     pub fn signer_of(&self, t: &Tid) -> Option<Signer> {

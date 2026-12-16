@@ -248,11 +248,11 @@ fn a_source_coming_back_judges_only_what_is_owed_there() {
 #[test]
 fn a_unit_kept_in_a_blind_store_by_a_grant_stays_synced_across_a_restart() {
     let (mut w, _, s) = three();
-    let unread = Some(osis_engine::sync::Holding::Unread);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept in a blind store before");
+    let unread = Some(osis_engine::sync::Holding::Kept);
+    assert_eq!(w.store(1).synced(&s), unread, "kept in a blind store before");
     w.power_off(1);
     w.power_on(1);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept in a blind store after the restart");
+    assert_eq!(w.store(1).synced(&s), unread, "kept in a blind store after the restart");
 }
 
 /// Node 2 writes `value_ak` (marked) and `u:n.0` in one commit, both purgeable by any writer.
@@ -284,7 +284,7 @@ fn a_purge_of_one_part_rewrites_the_blob_everywhere() {
     purge(&mut w, 2, t, c);
     w.run();
     let now = at_unread(&mut w, 2, &s, &c);
-    assert!(!now.contains(&old[0]), "the old blob left node 1");
+    assert!(!now.contains(&old[0]), "the old blob left node 1 {old:?} {now:?}");
     assert!(!now.is_empty(), "node 1 holds the rewrite");
     let mut logged = std::collections::BTreeSet::new();
     for i in [0, 2] {
@@ -487,7 +487,7 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
     let n = w.pair(0);
     w.run();
     assert!(w.engine(n).holds_commit(&c), "the new node holds the commit");
-    assert!(!w.engine(n).read_facts(&s, &osis_engine::sync::BodyId::unit(c, None)).unwrap().missing, "no part of it counts missing");
+    assert!(!w.engine(n).body_facts(&s, &osis_engine::sync::BodyId::first(c)).unwrap().missing, "no part of it counts missing");
     assert_eq!(w.engine(n).get(&t, &value_ak()).unwrap(), Some(Value::Str("final".into())));
     assert_eq!(w.engine(n).get(&t, &Ak::new("u:n.0").unwrap()).unwrap(), Some(Value::Str("kept".into())));
 }
@@ -548,7 +548,7 @@ fn covers_cover(purge_on_replace: bool) {
     w.run();
     let s = Unit::thing(t);
     assert!(w.engine(0).holds_commit(&c), "the reader holds the minting commit");
-    assert!(!w.engine(0).read_facts(&s, &osis_engine::sync::BodyId::unit(c, None)).unwrap().missing, "no part of it counts missing");
+    assert!(!w.engine(0).body_facts(&s, &osis_engine::sync::BodyId::first(c)).unwrap().missing, "no part of it counts missing");
     assert!(w.engine(0).get(&t, &value_ak()).unwrap().is_some(), "the reader reads the value");
 }
 
@@ -713,13 +713,14 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither() {
     let h = w.engine(0).header(&x).unwrap();
     let ai = |t: Tid| h.aspects.iter().position(|e| e.tid == t && e.ak == value_ak()).unwrap();
     for (id, r) in [(ra, &by_1), (rb, &by_2)] {
-        w.engine(3).open_entry(&s, &id, &r.wrap, &r.bytes, &[]).unwrap();
+        w.engine(3).open_entry(&s, &r.wrap, &r.bytes).unwrap();
         assert!(w.engine(3).blob_of(&id).is_some(), "node 3 opened a rewrite");
     }
     let rng = &mut osis_crypto::SeededRng::from_u64(1);
-    let (sealed, _) = w.engine(3).seal_body(&s, &osis_engine::sync::BodyId::unit(x, None), &[first, by_2], rng).unwrap().expect("node 3 encrypts the commit");
-    assert!(!sealed.ais.contains(&ai(a)) && !sealed.ais.contains(&ai(b)), "node 3's fresh encryption keeps a purged section: {:?}", sealed.ais);
-    assert!(sealed.ais.contains(&ai(c)), "it carries C's part");
+    let made = w.engine(3).seal_body(&s, &osis_engine::sync::BodyId::first(x), &[first, by_2], rng).unwrap().expect("node 3 encrypts the commit");
+    let parts = w.engine(3).blob_of(&made.id).expect("as sealed here").parts.clone();
+    assert!(!parts.contains(&ai(a)) && !parts.contains(&ai(b)), "node 3's fresh encryption keeps a purged section: {:?}", parts);
+    assert!(parts.contains(&ai(c)), "it carries C's part");
 }
 
 // spec/sync-judgement.md §3 (Loggable; Per blob: the rewrite is the rest of the body, a fresh
@@ -752,7 +753,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
     w.heal();
     w.run();
     assert!(w.engine(2).holds_commit(&c), "node 2 holds the minting commit");
-    assert!(!w.engine(2).read_facts(&s, &osis_engine::sync::BodyId::unit(c, None)).unwrap().missing, "no part of it counts missing");
+    assert!(!w.engine(2).body_facts(&s, &osis_engine::sync::BodyId::first(c)).unwrap().missing, "no part of it counts missing");
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("v1".into())));
 }
 

@@ -615,7 +615,9 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
         }
     }
     let logs = held.iter().copied().filter(|b| whole(b) && !held.iter().any(|o| beats(o, b))).min();
-    if logs.is_none() && !needs.is_empty() && g.may_log_records(s, open) && g.pullable(s)? {
+    // one a source shows that carries them all is on its way here
+    let coming = blobs.iter().any(|(b, x)| whole(b) && !x.shown.is_empty() && !x.tombstoned);
+    if logs.is_none() && !coming && !needs.is_empty() && g.may_log_records(s, open) && g.pullable(s)? {
         // logged here only once S's first sync here ended, or a complete pass of S begun after what they are
         // last moved did
         match g.first_synced(s)? || g.passed(s, since) {
@@ -906,8 +908,10 @@ fn dup((b, x): &(BlobId, BlobInfo)) -> Dup<'_> {
 #[allow(clippy::too_many_arguments)]
 fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, at: Source, full: bool, seen: &Seen, s: &Unit, c: &BodyId, verdict: &Verdict, role: bool) -> Result<()> {
     let Some(body) = mine.carried(s, c).filter(|_| *verdict == Verdict::Must) else { return Ok(()) };
-    // what the source holds of it carries the body (spec/sync-judgement.md §4 Neither): nothing to relay
-    if !seen.present.is_empty() && (seen.present.iter().any(|b| g.holds_body(body, b)) || g.neither(s, c, &seen.present)?) {
+    // what the source holds of it carries the body (spec/sync-judgement.md §4 Neither): nothing to relay. A
+    // blob carrying a part that strips here is none of it: the rest goes there, and then it is deleted
+    let there: BTreeSet<BlobId> = seen.present.iter().copied().filter(|b| g.gone(b).is_none()).collect();
+    if !there.is_empty() && (there.iter().any(|b| g.holds_body(body, b)) || g.neither(s, c, &there)?) {
         return Ok(());
     }
     let mut own = g.own(s, c)?;

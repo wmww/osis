@@ -54,8 +54,6 @@ struct Cost {
     /// Blobs fetched that the minting node (node 0) holds no entry of at the end: its record blob
     /// that the grant made lose, which a reader fetches or not as timing has it.
     lost: BTreeSet<BlobId>,
-    /// Per node, the units it holds entries of, and those of them with no head logged.
-    heads: Vec<(usize, Vec<osis_engine::sync::Unit>)>,
     costs: Vec<(&'static str, u64)>,
 }
 
@@ -97,14 +95,7 @@ fn first(w: &mut World) -> Cost {
             }
         }
     }
-    let heads = (0..3)
-        .map(|i| {
-            let store = w.store(i).clone();
-            let held: Vec<_> = store.syncs().into_keys().filter(|s| !store.entries(s).unwrap().is_empty()).collect();
-            (held.len(), held.into_iter().filter(|s| store.head(s).unwrap().is_none()).collect())
-        })
-        .collect();
-    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, carriers, lost, heads, costs }
+    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, carriers, lost, costs }
 }
 
 /// `first` over the closure of `n` members, once per process (a world is a function of its seed).
@@ -194,20 +185,6 @@ fn what_a_reader_fetches_and_drops_does_not_grow() {
     }
 }
 
-// spec/sync-streams.md §4 (Reading: a server reads its log after its served heads are logged;
-// Pushes: ephemeral entries go only in a message with a cursor): a node holding an entry of S has
-// S's head logged, so its log names a position whenever it serves S and no ephemeral entry is
-// held back for one: the minting node, the node keeping the closure in a blind store and the new reader
-// alike.
-#[test]
-fn a_node_holding_an_entry_of_s_has_its_head_logged() {
-    let c = cost(N);
-    for (i, (held, missing)) in c.heads.iter().enumerate() {
-        assert!(*held > 0, "node {i} holds entries");
-        assert!(missing.is_empty(), "node {i} holds entries of {missing:?} with no head logged");
-    }
-}
-
 /// `world_of(0, 2, 3)` where node 2 has made thing t and node 0 is cut off from node 2; built once
 /// per process (`fixture_with`).
 fn cut_off() -> (World, osis_base::Tid) {
@@ -219,12 +196,14 @@ fn cut_off() -> (World, osis_base::Tid) {
     })
 }
 
-/// Node 0 grants node 1's account sync on t (a new kept unit S at the store, node 1), stepped until
+/// Node 2 grants node 1's account sync on t (a kept unit S at the store, node 1), node 0 away; then node 0 and
+/// node 1 meet, stepped until
 /// node 0 shares S with node 1 (held by spec/sync-set.md §2 Kept units at readers), then cut off
 /// from it too, before its first sync of S ends: its log of node 2's bodies under S waits for a
 /// complete pass, which waits for node 1, recorded holding S. S.
 fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
-    play(w, &[Grant(0, 0, 1, Gives::Syncs)]);
+    play(w, &[Partition(0, 1), Grant(2, 0, 1, Gives::Syncs), Run]);
+    w.rejoin(0, 1);
     let s = osis_engine::sync::Unit::kept(t);
     let mut steps = 0;
     while !w.node(0).node.status_of(&s).is_some_and(|x| !x.sources.is_empty()) {
@@ -238,7 +217,7 @@ fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
 
 /// Whether node 2's bodies are must-hold under S at node 0, and node 0 logs each.
 fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) -> bool {
-    let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, &osis_engine::sync::BodyId::unit(*c, None)) == Some(osis_sync::read::Verdict::Must)).collect();
+    let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, &osis_engine::sync::BodyId::first(*c)) == Some(osis_sync::read::Verdict::Must)).collect();
     !must.is_empty() && must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some()))
 }
 

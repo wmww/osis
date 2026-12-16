@@ -14,7 +14,7 @@
 - The **read key** of a thing is a 32-byte secret. Its content is encrypted under it. Nothing else a role gives is secret. A rotation (§5) makes a new one; the earlier ones still open what was written under them.
 - **Key record** of a key k of thing X (spec/wire.md §7), in X's `keys.0`, in the clear:
   - `suite`;
-  - `n`: one more than the greatest `n` of the keys it supersedes, 1 where there are none. A record whose `n` is more than one above the number of role commits its commit's basis reaches counts for nothing: `n` is its writer's word, floors are compared by it (§8), and one at the greatest number would leave every later key the same `n`;
+  - `n`: one more than the greatest `n` of the keys it supersedes, 1 where there are none. A record whose `n` is more than one above the number of role commits its commit's basis reaches, or more than two where that commit records a derived key too (§2 Freezing), counts for nothing: `n` is its writer's word, floors are compared by it (§8), and one at the greatest number would leave every later key the same `n`;
   - `check`: a hash of k, by which whoever opens k or its roles secret knows it;
   - `kem`: the public key of k's **actor key**, the KEM key pair derived from k (spec/crypto.md §3), to which other things' keys are boxed for X;
   - `floor` (§8);

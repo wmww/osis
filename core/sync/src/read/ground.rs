@@ -109,7 +109,7 @@ pub trait Ground {
     /// Source `at`'s stream shows an entry of S this node wants and lacks (`Streams::shows_wanted`):
     /// a delete or a logging again there waits (spec/sync-judgement.md §4 Inputs first).
     fn shows_wanted(&mut self, s: &Unit, at: &Source) -> bool;
-    /// Whether this node writes S's thing now, so stamps and deletes there (`Engine::signer_of`).
+    /// Whether this node writes S's thing now, so stamps and deletes there (`Engine::writes`).
     fn writes(&mut self, s: &Unit) -> bool;
     /// This node opens S, or keeps it in a blind store and judges its role entries (`Store::holding`): read
     /// judges nothing else.

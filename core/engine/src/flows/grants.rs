@@ -120,17 +120,15 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             if let Some(a) = tx.core.derives_from(&target).filter(|a| Actor::Thing(*a) != actor) {
                 w.freeze(tx, &a)?;
             }
+            // an actor with keys not held here would be boxed nowhere (spec/permissions.md §2.4)
+            if let Actor::Thing(x) = actor
+                && !actor_keys_held(&tx.core.st, &x)
+            {
+                return Err(Error::Misuse("the actor's current keys are not held"));
+            }
             match history {
                 History::None => grant.floor = Some(w.rotate(tx, true)?),
-                History::All => {
-                    w.box_at(tx, &actor)?;
-                    // an actor with keys not held here would be boxed nowhere (spec/permissions.md §2.4)
-                    if let Actor::Thing(x) = actor
-                        && !actor_keys_held(&tx.core.st, &x)
-                    {
-                        return Err(Error::Misuse("the actor's current keys are not held"));
-                    }
-                }
+                History::All => w.box_at(tx, &actor)?,
             }
             Some(w)
         }

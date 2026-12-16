@@ -103,7 +103,7 @@ impl State {
     pub(crate) fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
         let mut out = BTreeSet::new();
         self.reached_by(m, &mut |t| {
-            if (self.ix.closure.holds(t) || self.brings_logs(t)) && self.may_name(m, t, &mut BTreeSet::new()) {
+            if (self.ix.closure.holds(t) || self.brings_logs(t)) && self.may_name(m, t) {
                 out.insert(*t);
             }
             false
@@ -128,17 +128,28 @@ impl State {
         Some(x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && shown(a.ak.as_str())).map(|x| x.0).collect())
     }
 
-    /// Whether this node may name `m`'s log for `t`; `seen`: the actors asked about on the way here.
-    fn may_name(&self, m: &Tid, t: &Tid, seen: &mut BTreeSet<Tid>) -> bool {
-        if !seen.insert(*m) {
-            return false;
+    /// Whether this node may name `m`'s log for `t`: of itself (`names_itself`), or for a thing that reaches `m`
+    /// whose own log it may name for `t`. A peer names the logs an actor reaches for that actor, however far up.
+    fn may_name(&self, m: &Tid, t: &Tid) -> bool {
+        let mut seen = BTreeSet::from([*m]);
+        let mut go = vec![*m];
+        while let Some(x) = go.pop() {
+            if self.reached_by(&x, &mut |y| y == t) && self.names_itself(&x, t) {
+                return true;
+            }
+            self.reached_by(&x, &mut |y| {
+                if y != t && !seen.contains(y) && self.names_itself(&x, y) {
+                    seen.insert(*y);
+                    go.push(*y);
+                }
+                false
+            });
         }
-        if self.ix.log_named.contains(m, t) || self.ix.closure.holds(m) && (self.only_through(m, t) || self.wrote_through(m, t)) {
-            return true;
-        }
-        // through `y`, whose log it may name for `t`, and `m`'s for `y`
-        let on: Vec<Tid> = self.ix.held.named_on(m).filter(|y| *y != t).copied().collect();
-        on.into_iter().any(|y| self.reached_by(&y, &mut |x| x == t) && self.may_name(&y, t, seen) && self.may_name(m, &y, &mut BTreeSet::new()))
+        false
+    }
+
+    fn names_itself(&self, m: &Tid, t: &Tid) -> bool {
+        self.ix.log_named.contains(m, t) || self.ix.closure.holds(m) && (self.only_through(m, t) || self.wrote_through(m, t))
     }
 
     /// Whether the node has a role on `t`, and every way it has runs through `m`.
@@ -163,7 +174,12 @@ impl State {
     fn wrote_through(&self, m: &Tid, t: &Tid) -> bool {
         self.on_thing(t).any(|c| {
             let Some(x) = self.ix.commits.get(&c).filter(|x| x.origin == Origin::Local) else { return false };
-            x.header.author == *m || crate::apply::validity::stated(&x.header, &x.view, t).is_some_and(|(along, ..)| along.contains(m))
+            // the hops, as a path leaves out what creation records give
+            let hops = || {
+                let (along, direct, _) = crate::apply::validity::stated(&x.header, &x.view, t)?;
+                self.timelines().path_hops(crate::apply::validity::signing_key(self, &x.view), x.header.author, &along, direct, *t)
+            };
+            x.header.author == *m || hops().is_some_and(|hs| hs.iter().any(|(_, on)| on == m))
         })
     }
 }

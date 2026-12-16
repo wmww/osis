@@ -123,7 +123,14 @@ impl Engine {
             let bad = |ai: usize| m.dropped_invalid(ai) || m.holds(ai) && !m.valid_at(ai) && crate::apply::judged_invalid(&self.core, c, &h, &m.view, ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
-            f.invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));
+            // a request's header is judged by its request alone, once nothing missing may be why it fails
+            let undecided = |t: &Tid| crate::apply::validity::undecided(&self.core, self.core.timelines(), c, &h, &m.view, t);
+            let void = || crate::retention::purge::drops_nothing(&self.core, c, &h);
+            f.invalid = match m.view.purges {
+                true if parts.is_empty() => !role && void() && !h.purge.iter().any(|i| undecided(i.tid())),
+                true => none && void(),
+                false => none,
+            };
             f.kept = parts.iter().any(|ai| keeps.get(*ai).is_some_and(|k| !self.core.time.reached(*k)));
             f.peer_delete_from = parts.iter().map(|ai| match m.dropped(*ai) {
                 Some(d) => d.peer_delete_from,
@@ -346,6 +353,15 @@ impl Engine {
         let secrets = self.judged(|st| st.unit_secrets(&u.tid));
         let (_, key) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
         Some((key, osis_blob::wrap_order(secrets.iter().map(|x| &x.0), b, wrap)?))
+    }
+
+    /// Tests only: the key of blob `b` under `u`, the secret its wrap opened by, and its order.
+    #[doc(hidden)]
+    pub fn unwrap_entry(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> Option<(Secret32, Secret32, u64)> {
+        let secrets = self.judged(|st| st.unit_secrets(&u.tid));
+        let (by, _) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap)?;
+        let (key, order) = self.unwrap_at(u, b, wrap)?;
+        Some((key, secrets.get(by?)?.0.clone(), order))
     }
 
     /// The fetch order of blob `b` under `u` by its wrap, where a key held opens it (spec/crypto.md §4).

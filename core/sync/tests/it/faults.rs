@@ -206,7 +206,7 @@ fn a_pairing_hit_by_a_store_failure_pairs_when_tried_again() {
         w.run();
         assert!(w.store_faults(0).writes() > 0, "{f:?}: the planned write came");
         assert_eq!(w.engine(n).settings_thing().unwrap(), account, "{f:?}");
-        assert!(w.engine(0).roster(&account.unwrap()).contains_key(&w.engine(n).tid()), "{f:?}: granted");
+        assert!(w.engine(0).roster(&account.unwrap()).contains_key(&osis_base::Actor::Thing(w.engine(n).tid())), "{f:?}: granted");
     }
 }
 

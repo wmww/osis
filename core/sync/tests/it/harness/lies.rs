@@ -30,8 +30,8 @@ pub enum Lie {
     /// Says it is full for every unit it is shown an entry of (spec/sync-streams.md §4 Full),
     /// once per connection, while it takes them all.
     Full,
-    /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1), while it
-    /// takes them.
+    /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1) and shows none of
+    /// them, while it takes them.
     RefuseRoles,
     /// Declares this class for every unit of a kind it fits that it names or answers (`class` in
     /// its Units pages, spec/wire.md §11.2: store a kept unit's, stub a thing unit's), whatever it
@@ -115,11 +115,11 @@ impl Liar {
         match (self.lie, m) {
             (Lie::Hold, m) if flow(m.kind()) == Some(Flow::Reply) => Vec::new(),
             (Lie::Unanswering, Msg::Units { kind: osis_proto::UnitsKind::Answer, .. }) | (Lie::Unreporting, Msg::Applied { .. }) => Vec::new(),
-            (Lie::Withhold | Lie::Forget, Msg::Stream(mut s)) => {
+            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles, Msg::Stream(mut s)) => {
                 s.events = self.log(s.events);
                 vec![Msg::Stream(s)]
             }
-            (Lie::Withhold | Lie::Forget, Msg::PullReply(mut r)) => {
+            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles, Msg::PullReply(mut r)) => {
                 r.events = self.log(r.events);
                 vec![Msg::PullReply(r)]
             }
@@ -145,6 +145,7 @@ impl Liar {
             .into_iter()
             .filter_map(|(s, e)| match (self.lie, e) {
                 (Lie::Withhold, Event::Added { .. }) => None,
+                (Lie::RefuseRoles, Event::Added { wrap, .. }) if wrap.is_open() => None,
                 (Lie::Forget, Event::Added { blob_id, .. }) => Some((s, Event::Deleted(blob_id))),
                 (_, e) => Some((s, e)),
             })
@@ -170,7 +171,13 @@ impl Liar {
                 let hello = !std::mem::replace(&mut f.out_hello, true);
                 bodies.push((hello, body));
             }
+            // what the lie owes goes first, as a node tells a refusal before it reports the message applied
             let mut sent = Vec::new();
+            if bodies.first().is_some_and(|b| !b.0) {
+                for m in self.owed.remove(&conn).unwrap_or_default() {
+                    sent.extend(encode_frame(&m.encode()));
+                }
+            }
             for (hello, body) in bodies {
                 match (hello, Msg::decode(&body)) {
                     (false, Ok(m)) => {
@@ -179,11 +186,6 @@ impl Liar {
                         }
                     }
                     _ => sent.extend(encode_frame(&body)),
-                }
-            }
-            if self.conns.get(&conn).is_some_and(|f| f.out_hello) {
-                for m in self.owed.remove(&conn).unwrap_or_default() {
-                    sent.extend(encode_frame(&m.encode()));
                 }
             }
             if !sent.is_empty() {

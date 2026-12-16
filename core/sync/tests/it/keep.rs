@@ -25,7 +25,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
     w.cap = crate::harness::WIDE_CAP;
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
@@ -53,7 +53,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
@@ -262,7 +262,7 @@ fn a_head_blocked_whole_is_served() {
     assert!(!before.write.is_empty(), "a head write key");
     w.partition(0, 1);
     w.partition(0, 2);
-    w.write(2, |e| e.lower(&t, &Lowering { holder: a2, new: None, retain: None })).unwrap();
+    w.write(2, |e| e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None })).unwrap();
     w.run();
     let judged = w.engine(1).unit_head(&t).unwrap().unwrap().head.clone();
     assert!(judged.is_empty(), "every epoch blocked at node 1: {judged:?}");
@@ -280,7 +280,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     let (mut w, t, s) = three(Gives::Reads, 2);
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Kept));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).unwrap().iter().map(|(e, _)| *e).collect();
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
@@ -350,7 +350,7 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
         // X's bodies, not the certificates its thing unit carries: T's blind stores take those of T's
         // walk by T's thing unit
         let xu = osis_blob::Unit::thing(x);
-        let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, osis_engine::sync::BodyId::unit(*c, None))).is_some_and(|m| !m.certificate)).collect();
+        let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, osis_engine::sync::BodyId::first(*c))).is_some_and(|m| !m.certificate)).collect();
         let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
         crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run]);
         let (after1, after2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
@@ -427,7 +427,7 @@ fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
     for i in [1, 2] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread));
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Kept));
     }
     w.partition(0, 2);
     w.partition(1, 2);

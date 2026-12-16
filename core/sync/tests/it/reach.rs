@@ -1,6 +1,6 @@
-//! How a removal reaches a far unit (notes/write-path.md §2, How a removal reaches a far thing):
-//! a node syncing the unit that holds the removal logs it there, stamped where it writes the
-//! unit, else deposited (spec/sync-judgement.md §2 Logging certificates).
+//! How a removal reaches a far thing (notes/write-path.md §2, How a removal reaches a far thing): by the log
+//! of the actor it was removed from, which every node holding a thing that actor has a role on follows
+//! (spec/sync-judgement.md §2 Logs).
 
 use crate::harness::{RULE_CAP, World, grant};
 use osis_base::{Ak, Role, Tid, Value};
@@ -44,12 +44,10 @@ fn actor(w: &mut World) -> Tid {
     g
 }
 
-/// Node `i` grants node `j`'s account `role` on `t`, taking its keys by hand, and tells it.
+/// Node `i` grants node `j`'s account `role` on `t`, and tells it.
 fn give(w: &mut World, i: usize, t: Tid, j: usize, role: Role) {
     let h = w.node(j).account.unwrap();
-    let keys = w.engine(j).holder_keys(&h).unwrap();
-    w.write(i, |e| e.grant_shown(&t, &h, &keys, &grant(role))).unwrap();
-    w.tell(i, t, h);
+    w.told(i, t, h, &grant(role)).unwrap();
 }
 
 fn read(w: &mut World, i: usize, t: Tid) -> Option<Value> {
@@ -57,8 +55,8 @@ fn read(w: &mut World, i: usize, t: Tid) -> Option<Value> {
 }
 
 /// X mints actor A, granting K's account write and Eve's read on it. Alice mints T and grants
-/// Eve read and Carol sync on it, and write to A or, `deep`, to actor O that A writes (X's). K
-/// and Eve hold A (and O), K, Eve and Carol hold T. X never holds T, Alice never A.
+/// Carol sync on it, and write to A or, `deep`, to actor O that A writes (X's). K
+/// and Eve hold A (and O), K, Eve and Carol hold T. X never holds T, Alice never A, and Eve has T through A alone.
 fn world(deep: bool) -> (World, Tid, Tid) {
     let mut w = World::new(0);
     w.cap = RULE_CAP * 5;
@@ -98,13 +96,12 @@ fn world(deep: bool) -> (World, Tid, Tid) {
     });
     w.run();
     let g = o.unwrap_or(a);
-    let keys = w.engine(X).holder_keys(&g).unwrap();
-    w.write(ALICE, |e| e.grant_shown(&t, &g, &keys, &grant(Role::Write))).unwrap();
-    give(&mut w, ALICE, t, EVE, Role::Read);
+    w.grants(ALICE, t, g, &grant(Role::Write)).unwrap();
     give(&mut w, ALICE, t, CAROL, Role::Sync);
     w.run();
     let link = w.locator(ALICE, t).unwrap();
     w.redeem_any(K, &link);
+    w.redeem_any(EVE, &link);
     w.run();
     for i in [K, EVE, CAROL] {
         hold(&mut w, i, t);
@@ -114,11 +111,10 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 
 /// A removed key writes on (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X removes K's account from A; then K, unaware, writes T
-/// through A and gives it to Carol's store alone. Eve reads T and holds the removal; she does
-/// not write T, so she logs the removal's copy under T's thing unit unstamped. Carol, keeping T
-/// unread, holds that unit as a stub and pulls it by the stream (spec/sync-judgement.md §4 Between
-/// readers: no Deposit item goes there) and logs it (her own copy, or Alice's stamped one once
-/// Alice holds it), and Alice, who meets only Carol, drops K's write.
+/// through A and gives it to Carol's store alone. Eve reads T through A alone, so names
+/// A's log for T, and holds the removal. Carol, keeping T in a
+/// blind store, follows the log of every actor T's roster reaches and takes it there from Eve; Alice, who
+/// meets only Carol, takes it from her and drops K's write.
 fn removed_key_writes(deep: bool) {
     let (mut w, a, t) = world(deep);
     // K's account removed from A: K loses read, its writes after fall
@@ -133,7 +129,7 @@ fn removed_key_writes(deep: bool) {
         }
     }
     let k = w.node(K).account.unwrap();
-    let removal = w.write(X, |e| e.lower(&a, &Lowering { holder: k, new: None, retain: None })).unwrap().commits[0];
+    let removal = w.write(X, |e| e.lower(&a, &Lowering { actor: k.into(), new: None, retain: None })).unwrap().commits[0];
     w.run();
     w.write(K, |e| {
         let mut m = Mutation::new();
@@ -143,26 +139,22 @@ fn removed_key_writes(deep: bool) {
     w.rejoin(K, CAROL);
     w.run();
     let blobs = w.engine(CAROL).commit_blobs(&removal).unwrap();
-    let logged = blobs.iter().any(|b| w.store(CAROL).entry(&osis_blob::Unit::thing(t), b).unwrap().is_some());
-    assert!(logged, "deep {deep}: Carol logs the removal under T");
+    let logged = blobs.iter().any(|b| w.store(CAROL).entry(&osis_blob::Unit::log(a), b).unwrap().is_some());
+    assert!(logged, "deep {deep}: Carol holds the removal in A's log");
     for i in [EVE, ALICE] {
         assert!(w.engine(i).header(&removal).is_some(), "deep {deep}: node {i} holds the removal");
         assert_eq!(read(&mut w, i, t), Some(Value::Str("hi".into())), "deep {deep}: node {i} drops K's write");
     }
 }
 
-// spec/sync-judgement.md §2 (Logging certificates; Public key record: a holder's current key
-// commits go under the unit, a removal's grant parts beside its rotation's keys): A, on T's
-// roster, is the hop removed, so the removal is A's current key commit, in T's walk's excerpt.
+// spec/sync-judgement.md §2 (Logs): A is on T's roster.
 #[test]
-fn a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit() {
+fn a_removal_from_an_actor_reaches_by_its_log() {
     removed_key_writes(false);
 }
 
-// spec/sync-judgement.md §2 (Logging certificates; Evidence of a unit), spec/keys.md §5 (Carried
-// lowerings): the hop removed, K's grant on A, is on the write's path but A is not on T's roster:
-// the removal reaches T as evidence of K's write and as the lowering O's new keyset carries.
+// spec/sync-judgement.md §2 (Logs): A is on the roster of O, which is on T's.
 #[test]
-fn a_reader_holding_a_removal_on_the_path_logs_it_in_the_unit() {
+fn a_removal_from_an_actor_further_up_reaches_by_its_log() {
     removed_key_writes(true);
 }

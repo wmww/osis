@@ -151,7 +151,9 @@ impl State {
                 heard.frozen.extend(records.map(|x| *x.0));
                 continue;
             }
-            let bounded = records.clone().filter(|(_, r)| r.base.is_none()).all(|(_, r)| out.log.bounds(c, r.n));
+            // one superseding a derived key recorded beside it is the thing's second at its first role commit
+            let beside = u64::from(records.clone().any(|(_, r)| r.base.is_some()));
+            let bounded = records.clone().filter(|(_, r)| r.base.is_none()).all(|(_, r)| out.log.bounds(c, r.n.saturating_sub(beside)));
             let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| by.map_or_else(|| self.closed(&x), |w| w.tl.paths().closed(&x, None) || self.destroyed(&x))));
             let counts = self.key_part_valid(by, c, m, ai) && closed && stands == Counts::Yes && bounded && !records.clone().any(false_one);
             match (counts, part) {
@@ -542,12 +544,11 @@ impl crate::Engine {
             if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) {
                 return None;
             }
-            let at = st.derives_from(t).unwrap_or(*t);
-            let keys = st.thing_keys(&at);
-            if keys.current().iter().any(|k| st.read_key(&at, k).is_some()) {
+            if st.holds_key(t) {
                 return None;
             }
-            Some(st.stranded_by(&at, &keys.current()))
+            let at = st.derives_from(t).unwrap_or(*t);
+            Some(st.stranded_by(&at, &st.thing_keys(&at).current()))
         })
     }
 }

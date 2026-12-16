@@ -549,7 +549,7 @@ impl Opens {
     }
 
     /// Whether a peer is to be waited for on S (spec/sync-set.md §3): one sharing it, connected or by its
-    /// record, that the roster held here still gives a role; or one connected and not found yet, which its
+    /// record, that the roster held here still gives a role; or one connected that named it, or was named it and did not answer yet; or one connected and not found yet, which its
     /// stall bounds. `but`: peers the caller does not count, by node thing and connection.
     pub fn waited(&self, s: &Unit, but: impl Fn(Option<Tid>, Option<ConnId>) -> bool) -> bool {
         self.stamps.peers.read(s);
@@ -557,7 +557,12 @@ impl Opens {
         self.set.read(s);
         let shares = |id: &RecordId| self.records.get(id).is_some_and(|r| !but(r.node, self.on.get(id).copied()) && self.serves(*id, s));
         let unfound = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && !c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found);
-        self.stamps.held.get(s).into_iter().flatten().any(shares) || self.conns.iter().any(unfound)
+        // a store that named S and shares it once this node answered: what it holds stands as the log
+        let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&s.name()) && !r.members.contains_key(s) && !but(r.node, self.on.get(id).copied()));
+        let asked = || s.is_kept() && self.askers.get(&share::split(&s.name()).1).into_iter().flatten().any(named);
+        // one this side names S to, its answer not read: it may share it
+        let naming = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some());
+        self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.iter().any(unfound) || self.conns.iter().any(naming)
     }
 
     /// Whether a connected peer shares S without a role there by the roster held here, so only by what is about

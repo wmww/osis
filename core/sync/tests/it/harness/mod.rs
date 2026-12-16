@@ -712,7 +712,11 @@ impl World {
         let j = self.add_bare_node();
         let (acc, profile) = (self.node(i).account.expect("an account"), self.node(i).profile);
         let node = self.engine(j).tid();
-        self.grants(i, acc, node, &grant(osis_base::Role::Admin)).expect("pair");
+        let admin = grant(osis_base::Role::Admin);
+        match self.grants(i, acc, node, &admin) {
+            Err(osis_engine::Error::Store(_)) => drop(self.grants(i, acc, node, &admin).expect("pairing again after a store failure")),
+            r => drop(r.expect("pair")),
+        }
         // A's locator, naming where the pairer is dialed: the new node redeems it for its
         // node thing, entering A by its role at the pairer
         let link = self.locator(i, acc).expect("A's locator");
@@ -782,6 +786,11 @@ impl World {
     /// Node `i` grants `holder` `grant` on `t`, shown `holder`'s role commits first where it follows none of them
     /// (spec/permissions.md §2.4: a granter holds the grantee's current keys).
     pub fn grants(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+        self.grants_with(i, t, holder, grant, osis_engine::flows::grants::History::All)
+    }
+
+    /// `grants`, handing `history` of what was written before it.
+    pub fn grants_with(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
         let pass = self.engine(i).open_pass();
         if holder != Tid::PUBLIC && self.engine(i).challenge_keys(&holder).is_empty() {
             let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&holder));
@@ -789,7 +798,7 @@ impl World {
                 let e = self.engine(j);
                 let on: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&holder))).collect();
                 let shown = e.shown(&on)?;
-                self.engine(i).take_shown(&shown)?;
+                self.write(i, |e| e.take_shown(&shown))?;
             }
         }
         let done = self.write(i, |e| {
@@ -797,7 +806,7 @@ impl World {
             if holder != Tid::PUBLIC && e.role_on(&holder) >= Some(osis_base::Role::Write) {
                 e.set_actor(&holder, true)?;
             }
-            e.grant(&t, holder, grant)
+            e.grant_with(&t, holder, grant, history)
         });
         if !self.node_mut(i).node.engine().closed() {
             self.engine(i).close_pass(pass)?;

@@ -51,7 +51,7 @@ fn held_reads_by_container_probe() {
     let (mut w, t) = world();
     write_values(&mut w, t, 0, n);
     for i in 0..2 {
-        let held: Vec<_> = w.engine(i).sync_held_reads().into_iter().chain(w.node(i).node.read().held_reads()).collect();
+        let held: Vec<_> = w.node(i).node.read().held_reads();
         let mut total = std::collections::BTreeMap::<(&str, &str), usize>::new();
         for h in &held {
             let reads: Vec<String> = h.reads.iter().map(|(c, k)| format!("{} {k}", unpathed(c))).collect();
@@ -89,7 +89,7 @@ fn unpathed(s: &str) -> String {
 
 /// The reads both nodes' followers of held commits hold (engine rows and sync read).
 fn reads_held(w: &mut World) -> usize {
-    (0..2).map(|i| w.engine(i).sync_reads_held() + w.node(i).node.read().reads_held()).sum()
+    (0..2).map(|i| w.node(i).node.read().reads_held()).sum()
 }
 
 /// Node 0 writes `n` small values on `t`, each synced to node 1 a second apart.

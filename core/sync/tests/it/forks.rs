@@ -41,8 +41,8 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run]);
-    w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
     w.run();
     let x = Value::Str("a's".into());
     w.write(0, |e| {
@@ -99,8 +99,8 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
     let x = write_own(&mut w, 2, t, 0);
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
-    w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
     w.run();
     assert!(!w.engine(2).roster(&t).contains_key(&b), "c holds a's removal of b");
     let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
@@ -209,8 +209,8 @@ fn fork() -> (World, (Tid, Tid, Tid)) {
         w.partition(x, y);
     }
     w.run();
-    w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
     w.run();
     (w, (t, a, b))
 }

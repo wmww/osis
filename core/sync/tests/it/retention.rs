@@ -93,28 +93,6 @@ fn a_covered_body_leaves_by_time_alone() {
     }
 }
 
-// spec/sync-store.md §2 (A thing's `created.0` writes go where its other parts go),
-// spec/history.md §12 (What a held thing needs): node 0 mints t, gives node 1's account read on
-// it, mints u with admin t, gives node 1 sync on u (u gets a unit, its keysets written to `keys.0`
-// on u), telling it of both, and node 1 holds both. Node 0 then drops t's strong to u and forgets u whole; node 1, which still
-// holds u, carries u's `keys.0` write under u's unit only, never under t's, so the quiet
-// check (a caught-up reader of t's unit lacks no body a holder there must hold) passes.
-#[test]
-fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
-    let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run]);
-    let (t, u) = (w.history.things[0].0, w.history.things[1].0);
-    let s = osis_engine::sync::Unit::thing(t);
-    let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "keys.0"))).collect();
-    assert!(!writes.is_empty(), "u's unit is written");
-    play(&mut w, &[Unstrong(0, Some(0), 1), Run]);
-    assert!(w.engine(0).core.created(&u).is_none(), "node 0 forgot u");
-    for c in &writes {
-        assert!(w.engine(1).holds_commit(c), "node 1 holds u's keys.0 write {c:?}");
-        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's unit carries u's keys.0 write {c:?}");
-    }
-}
-
 // spec/history.md §12 (Judged at the end of the pass; The passes): a peer that never stops
 // sending holds no judgement back. Node 0 writes thing 0's value, too large to come inline,
 // twice per two world steps, so node 1 is never without a body of it to fetch; meanwhile node 1
@@ -163,7 +141,10 @@ fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
     });
     assert!(w.engine(1).core.created(&t).is_some(), "control: T arrived inside a delivery");
     let mut gone = false;
-    for _ in 0..20 {
+    for _ in 0..120 {
+        if gone {
+            break;
+        }
         chat(&mut w);
         gone |= w.engine(1).core.created(&t).is_none();
     }

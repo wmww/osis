@@ -1154,9 +1154,9 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
         }
         // a peer the roster gives nothing, as one that leaves by the same self-removal, holds nothing for those
         // who stay (roles-model leave, control `-any-source`)
-        let leavers = g.leavers(s);
-        for &(conn, src, left) in srcs.iter().filter(|x| !leavers.contains(&x.0)) {
-            if holds_entry(g, s, &b, first, conn, &src, left) {
+        // (asked last: it moves with every connection)
+        for &(conn, src, left) in srcs.iter() {
+            if holds_entry(g, s, &b, first, conn, &src, left) && !g.leavers(s).contains(&conn) {
                 return Ok(Held::Yes(own.then_some(b).into_iter().collect()));
             }
         }

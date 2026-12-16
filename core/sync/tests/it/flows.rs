@@ -21,7 +21,7 @@ fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
     w.expect_lost(2);
     let a2 = w.node(2).account.unwrap();
     w.write(0, |e| {
-        e.lower(&t, &Lowering { holder: a2, new: None, retain: None })?;
+        e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None })?;
         let mut m = Mutation::new();
         m.set(t, &osis_base::Ak::new("u:w.0").unwrap(), &Value::Str("after".into())).unwrap();
         e.commit(m)
@@ -49,7 +49,7 @@ fn a_removal_is_logged_before_what_was_written_after_it() {
             e.commit(m).unwrap().unwrap()
         };
         let mut made = vec![write(e, 0)];
-        made.push(e.lower(&t, &Lowering { holder: a2, new: None, retain: None }).unwrap().commits[0]);
+        made.push(e.lower(&t, &Lowering { actor: a2.into(), new: None, retain: None }).unwrap().commits[0]);
         for i in 1..6 {
             made.push(write(e, i));
         }
@@ -94,15 +94,13 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     assert_eq!(before.len(), 2, "two writes before the grant");
     let now = w.engine(0).get(&t, &value_ak()).unwrap().expect("a current value");
     let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None)).unwrap();
+    w.grants_with(0, t, a1, &grant(Role::Read), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, a1);
     w.run();
     crate::harness::play(&mut w, &[Strong(1, None, 0), Run]);
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(now), "the current state");
     for (v, c) in &before {
-        let e = w.engine(1);
-        let parts = e.bodies(c).unwrap().into_iter().flat_map(|b| b.parts).collect::<Vec<_>>();
-        let held = e.header(c).is_some_and(|h| parts.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid == t && a.ak == value_ak())));
+        let held = w.engine(1).held_body_ids(&t, &value_ak()).contains(c);
         assert!(!held, "node 1 holds the write of {v:?} from before its grant");
     }
     let c = w.write(0, |e| {
@@ -113,30 +111,5 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     assert!(c.unwrap().is_some());
     w.run();
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(Value::Str("after".into())), "what follows the grant");
-}
-
-// spec/history.md §2 (Fixed retention), §5 (Covered), spec/keys.md §9 (Established: a `secrets.0`
-// snapshot keys its epochs): node 0 grants and removes node 1 three times on t (each removal
-// rotates), node 2 writing; past `ROLE_KEEP` its role-class snapshots cover the replaced boxes,
-// which every node drops. Three: after two the bodies cost about twice the snapshot, on the
-// trigger's edge (spec/sync-compaction.md §1), so whether it fires turns on the boxes' sizes. Node 3, granted afterwards, holds what the others hold and judges every
-// commit as they do (the reference), reading t.
-#[test]
-fn a_reader_joining_after_role_compaction_judges_alike() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, check, oracle_world, value_ak};
-    let mut w = oracle_world(0, 4, 4);
-    w.expect_lost(1);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Write(2, 0), Run]);
-    let t = w.history.things[0].0;
-    let secrets = osis_base::Ak::new("secrets.0").unwrap();
-    let before = w.engine(0).held_bodies(&t, &secrets);
-    w.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
-    w.run();
-    crate::harness::play(&mut w, &[Write(0, 0), Run]);
-    assert!(w.engine(0).held_bodies(&t, &secrets) < before, "node 0 dropped replaced `secrets.0` bodies");
-    crate::harness::play(&mut w, &[Grant(0, 0, 3, Gives::Reads), Run, Strong(3, None, 0), Run]);
-    assert_eq!(w.engine(3).get(&t, &value_ak()).unwrap(), w.engine(0).get(&t, &value_ak()).unwrap(), "node 3 reads t");
-    check(&mut w);
 }
 

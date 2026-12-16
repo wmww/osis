@@ -67,7 +67,7 @@ impl State {
         if !self.is_actor(t) && self.derives_from(t).is_some() && self.states_behind(t).is_empty() {
             return Owed::default();
         }
-        if !self.writes_keys(t) || !(self.flights.none() || self.complete_pass(t)) {
+        if !self.writes_keys(t) {
             return Owed::default();
         }
         let actor = self.is_actor(t);
@@ -76,7 +76,13 @@ impl State {
         let add = self.derives_from(t).is_none() && (!self.boxes_missing(t).is_empty() || !self.history_missing(t).is_empty());
         let owed = |ak: &osis_base::Ak| self.ix.resnapshots_owed.contains_key(&(*t, ak.clone()));
         let state = self.states_behind(t).iter().any(|(ak, _)| !owed(ak));
-        Owed { finalize, rotate, add, state }
+        let owed = Owed { finalize, rotate, add, state };
+        // nothing on partial evidence. Read last, only where something is owed: a pass begins and ends with every
+        // delivery, and would judge every thing again
+        match owed == Owed::default() || self.flights.none() || self.complete_pass(t) {
+            true => owed,
+            false => Owed::default(),
+        }
     }
 
     /// The keys held of `t` that are no tip, no tip carries, and some current key held may carry

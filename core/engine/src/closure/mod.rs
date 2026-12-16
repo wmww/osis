@@ -362,12 +362,14 @@ pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
 }
 
 /// How the node holds reached thing `x` (spec/sync-set.md §2): by its role there, whether or not a
-/// key of it has come. None where `x`'s record is not held or its roster gives no role.
+/// key of it has come. None where `x`'s record is not held or its roster gives no role. A destroyed thing is
+/// held as any: what judges its destruction stays while something here reaches it (spec/history.md §11), or it
+/// would be wanted, found and let go again without end.
 fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {
     if *x == st.tid() {
         return Some(Class::Read);
     }
-    let role = Some(()).filter(|()| st.exists(x)).and_then(|()| st.role_here(x))?;
+    let role = st.created(x).and_then(|_| st.role_here(x))?;
     Some(if role >= Role::Read && !st.fork_pending(x) { Class::Read } else { Class::Kept })
 }
 

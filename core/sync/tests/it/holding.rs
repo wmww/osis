@@ -135,7 +135,7 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
     let h: Vec<Holding> = set.ids.iter().filter(|(s, _)| s.tid == *t).map(|(_, h)| *h).collect();
     h.iter().copied().max_by_key(|h| match h {
         Holding::Read => 2,
-        Holding::Unread => 1,
+        Holding::Kept => 1,
         Holding::Stub => 0,
     })
 }
@@ -221,7 +221,7 @@ fn a_key_change_keeps_a_sync_only_holder() {
         e.commit(m).unwrap();
     });
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "still kept in a blind store");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "still kept in a blind store");
     assert!(w.store(1).entries(&s).unwrap().len() > before, "the store takes what came after");
 }
 
@@ -240,12 +240,12 @@ fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them() {
     w.run();
     strong(&mut w, 1, None, t, true);
     w.told(0, t, carol, &grant(Role::Sync)).unwrap();
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: carol, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: carol.into(), new: None, retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: Some(grant(Role::Sync)), retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new: Some(grant(Role::Sync)), retain: None })).unwrap();
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept in a blind store");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
     w.engine(1).check_index();
 }
 
@@ -329,7 +329,7 @@ fn lowering_the_only_path_to_sync_keeps_the_thing_in_a_blind_store() {
     w.run();
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob still reads T1");
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost read on T1");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps it in a blind store at sync");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps it in a blind store at sync");
 }
 
 // spec/sync-judgement.md §6 (Read and unread move), spec/sync.md §3 (Held sync secrets): Alice,
@@ -346,7 +346,7 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
     lower_record_grant(&mut w, 0, t1, t0, Some(Role::Sync));
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None);
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread));
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept));
     strong(&mut w, 1, None, t1, true);
     w.run();
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob holds it later and reads");
@@ -410,13 +410,13 @@ fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync() {
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
     w.partition(1, 2);
-    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.told(1, t1, alice, &grant(Role::Sync)).unwrap();
     strong(&mut w, 0, None, t1, true);
     w.heal();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads none of T1");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 in a blind store");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps T1 in a blind store");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 given
@@ -445,7 +445,7 @@ fn a_reader_removed_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_i
     strong(&mut w, 0, None, t1, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1 through T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.told(2, t1, alice, &grant(Role::Sync)).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
@@ -755,7 +755,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     w.write(1, |e| e.grant(&t, &alice, &grant(Role::Read))).unwrap();
     lower_record_grant(&mut w, 1, t, t0, Some(Role::Sync));
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "Bob keeps T in a blind store");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "Bob keeps T in a blind store");
     assert_eq!(holding(&mut w, 0, &t), None, "Alice holds no T yet");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
@@ -775,7 +775,7 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
     w.told(2, t2, bob, &grant(Role::Admin)).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 through T0");
-    w.write(2, |e| e.lower(&t2, &osis_engine::flows::Lowering { holder: t0, new: None, retain: None })).unwrap();
+    w.write(2, |e| e.lower(&t2, &osis_engine::flows::Lowering { actor: t0.into(), new: None, retain: None })).unwrap();
     w.run();
     let s0 = Unit::thing(t0);
     refile(&mut w, 2, 0, &s0, false);
@@ -863,17 +863,17 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     w.run();
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
     assert!(holds_value(&mut w, 1, &t));
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: Some(grant(Role::Sync)), retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new: Some(grant(Role::Sync)), retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept in a blind store");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
     assert!(!holds_value(&mut w, 1, &t), "lowered: holds T's value");
     let s = Unit::thing(t);
     refile(&mut w, 0, 1, &s, false);
     w.power_off(1);
     w.power_on(1);
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread));
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept));
     assert!(!holds_value(&mut w, 1, &t), "restarted: holds T's value");
     assert_eq!(value(&mut w, 1, &t), None);
 }
@@ -893,12 +893,12 @@ fn a_thing_read_through_one_unit_and_kept_in_a_blind_store_directly() {
     strong(&mut w, 0, None, t2, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 through T0");
-    w.write(1, |e| e.lower(&t2, &osis_engine::flows::Lowering { holder: t0, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t2, &osis_engine::flows::Lowering { actor: t0.into(), new: None, retain: None })).unwrap();
     w.run();
     let s0 = Unit::thing(t0);
     refile(&mut w, 1, 0, &s0, false);
     assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
-    assert_eq!(holding(&mut w, 0, &t2), Some(Holding::Unread), "kept in a blind store by her sync grant");
+    assert_eq!(holding(&mut w, 0, &t2), Some(Holding::Kept), "kept in a blind store by her sync grant");
     assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
 }
 
@@ -925,7 +925,7 @@ fn a_keyless_grant_keeps_no_copy() {
     let (mut w, (alice, t0, t1)) = keyless_way();
     w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more: {}", w.why_role(0, &t0));
@@ -940,7 +940,7 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy() {
     let (mut w, (alice, t0, t1)) = keyed_way();
     w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
-    w.write(1, |e| e.lower(&t1, &osis_engine::flows::Lowering { holder: alice, new: None, retain: Some(true) })).unwrap();
+    w.write(1, |e| e.lower(&t1, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
     let mut kept = w.engine(0).kept_copies();
     kept.sort();
@@ -981,7 +981,7 @@ fn an_ended_way_found_keyless_drops_its_copy() {
     strong(&mut w, 1, Some(t1), t0, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: t1, new: None, retain: Some(true) })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
     assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept: {}", w.why_role(0, &t0));
     w.heal();
@@ -1047,7 +1047,7 @@ fn an_ended_keyed_grant_keeps_a_copy() {
     let (mut w, (_, t0, t1)) = keyed_way();
     w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: t1, new: None, retain: Some(true) })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
     assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept: {}", w.why_role(0, &t0));
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
@@ -1068,7 +1068,7 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
     strong(&mut w, 0, None, t, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
-    w.write(1, |e| e.lower(&t, &osis_engine::flows::Lowering { holder: alice, new: None, retain: Some(true) })).unwrap();
+    w.write(1, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
     assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept: {}", w.why_role(0, &t));
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads: {}", w.why_role(0, &t));
@@ -1136,9 +1136,9 @@ fn an_ended_keyless_grant_keeps_no_copy() {
     let (mut w, (alice, t0, t1)) = keyless_way();
     w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: t1, new: None, retain: Some(true) })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
     w.run();
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
     assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
@@ -1202,7 +1202,7 @@ fn a_reader_judges_its_removal_by_a_author_new_to_it() {
     strong(&mut w, 0, None, t0, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
-    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.run();
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
@@ -1236,7 +1236,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     assert_eq!(holding(&mut w, 0, &t0), Some(Holding::Stub), "she holds T0 as a stub");
     w.partition(0, 1);
     w.partition(0, 2);
-    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
     w.flush();
     let k = make(&mut w, 1, None, "k");
     w.told(1, t0, k, &grant(Role::Read)).unwrap();
@@ -1245,7 +1245,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     w.run();
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 in a blind store");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps T1 in a blind store");
 }
 
 // spec/crypto.md §4 (Who wraps under what), spec/sync-opens.md §6 (outdated: a removed holder is
@@ -1268,7 +1268,7 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation() {
     w.partition(0, 1);
     w.partition(0, 2);
     for (i, h) in [(2, alice), (1, k)] {
-        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: h, new: None, retain: None })).unwrap();
+        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: h.into(), new: None, retain: None })).unwrap();
         w.flush();
     }
     w.heal();
@@ -1333,7 +1333,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
     w.partition(0, 1);
     w.partition(0, 2);
     for (i, h) in [(2, alice), (1, k)] {
-        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: h, new: None, retain: None })).unwrap();
+        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: h.into(), new: None, retain: None })).unwrap();
         w.flush();
     }
     let node2 = w.engine(2).tid();
@@ -1400,7 +1400,7 @@ fn cert_epoch_walks_grow_with_the_change_not_the_history() {
         let round = |w: &mut World| {
             w.told(1, t0, k, &grant(Role::Read)).unwrap();
             w.run();
-            w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: k, new: None, retain: None })).unwrap();
+            w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: k.into(), new: None, retain: None })).unwrap();
             w.run();
         };
         for _ in 0..r {

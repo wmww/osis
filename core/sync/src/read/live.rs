@@ -147,9 +147,20 @@ impl Live<'_, '_> {
         Ok(())
     }
 
-    /// Logs `m` as this node's own entry of S, unstamped: one goes on where a store source lacks it.
+    /// The stamp an entry of S this node logs goes with: a kept unit is for a store, which takes no other. An
+    /// entry of a thing unit is stamped once a store source lacks it.
+    fn stamp_logged(&self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<Stamp> {
+        if !s.is_kept() || wrap.is_open() || !self.cx.engine.writes(&s.tid) {
+            return None;
+        }
+        let w = self.cx.engine.signer_of(&s.tid)?;
+        Some(Stamp::sign(&w.key, w.by, &s.name(), b, wrap))
+    }
+
+    /// Logs `m` as this node's own entry of S.
     fn log_made(&mut self, s: &Unit, m: Made) -> Result<Option<BlobId>> {
-        let e = Entry { blob: m.id, wrap: m.wrap, stamp: None, own: true, class: Class::Durable, expires: None };
+        let stamp = self.stamp_logged(s, &m.id, &m.wrap);
+        let e = Entry { blob: m.id, wrap: m.wrap, stamp, own: true, class: Class::Durable, expires: None };
         let code = self.cx.store.log(s, e, Some(m.bytes))?;
         Ok((code == Code::OK).then_some(m.id))
     }
@@ -313,7 +324,7 @@ impl Ground for Live<'_, '_> {
         self.streams.shows_wanted(*at, s)
     }
     fn writes(&mut self, s: &Unit) -> bool {
-        self.cx.engine.signer_of(&s.tid).is_some()
+        self.cx.engine.writes(&s.tid)
     }
     fn reads(&mut self, s: &Unit) -> bool {
         self.cx.store.holding(s).is_some_and(|h| h != Holding::Wanted)
@@ -510,7 +521,8 @@ impl Ground for Live<'_, '_> {
                 let Some(wrap) = self.cx.engine.rewrap(&body, &b, &from, &e.wrap, s).isolate()?.flatten() else { continue };
                 #[cfg(debug_assertions)]
                 osis_base::trace::note(|| format!("logged {b:?} under {s:?} verbatim"));
-                let code = self.cx.store.log(s, Entry { blob: b, wrap, stamp: None, own: true, class: e.class, expires: None }, None)?;
+                let stamp = self.stamp_logged(s, &b, &wrap);
+                let code = self.cx.store.log(s, Entry { blob: b, wrap, stamp, own: true, class: e.class, expires: None }, None)?;
                 return Ok((code == Code::OK).then_some(b));
             }
         }

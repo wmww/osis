@@ -70,21 +70,19 @@ fn restart(w: &mut World, i: usize) {
 
 // spec/sync-judgement.md §5 (logs the body again once; a restart is no change of ground), §4
 // (Role entries first: a full source is skipped): node 0 sees its write deleted at node 1
-// while node 1 lacks a role commit of node 0's (node 0 answers none of its requests), so
-// logging again waits; node 0 restarts, then node 1 tells it is full for S, which ends the
+// while node 1 refuses a role commit of node 0's, so logging again waits; node 0 restarts, then node 1 tells it is full for S, which ends the
 // wait: node 0 logs the write there again once.
 #[test]
 fn a_delete_seen_before_a_restart_is_logged_again_once_after() {
     let (mut w, t, s, c) = setup();
     let before = encryptions(&mut w, &c);
-    w.lie(0, Some(Lie::Hold));
+    w.lie(1, Some(Lie::RefuseRoles));
     grant_reader(&mut w, t);
     w.run();
     store_deletes(&mut w, &s, &c);
     w.run();
     assert_eq!(encryptions(&mut w, &c), before, "logging again waits on the role commit");
     // from the restart on node 1 says it is full for S once shown an entry, which ends the wait
-    w.lie(0, None);
     w.lie(1, Some(Lie::Full));
     restart(&mut w, 0);
     w.write(0, |e| {
@@ -132,9 +130,9 @@ fn a_body_expiring_within_max_drift_is_not_logged_again() {
 
 // spec/sync-judgement.md §5 (a restart is no change of ground; Once the head moves): node 0 logged its write again once
 // past node 1's delete, node 1 deleted that too, and node 0 restarted: the restart allows nothing,
-// and S's head moving there afterwards (a reader removed) allows one more per change of ground.
+// and a reader removed afterwards (a role commit on the thing) allows one more per change of ground.
 #[test]
-fn a_head_move_after_a_restart_logs_again_once_more() {
+fn a_removal_after_a_restart_logs_again_once_more() {
     let (mut w, t, s, c) = setup();
     let x = grant_reader(&mut w, t);
     w.run();
@@ -147,12 +145,9 @@ fn a_head_move_after_a_restart_logs_again_once_more() {
     restart(&mut w, 0);
     w.run();
     assert_eq!(encryptions(&mut w, &c), before + 1, "a restart is no change of ground");
-    // removing the reader rotates S: its head moves at node 1
-    let head = w.store(1).head_id(&s).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { holder: x, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { actor: x.into(), new: None, retain: None })).unwrap();
     w.run();
-    assert_ne!(w.store(1).head_id(&s).unwrap(), head, "node 1's head moved");
-    assert_eq!(encryptions(&mut w, &c), before + 2, "the head moved: logged again once more");
+    assert_eq!(encryptions(&mut w, &c), before + 2, "the roles moved: logged again once more");
     assert!(!at_store(&mut w, &s, &c).is_empty(), "node 1 holds the write again");
     // the rotation's later commits on t, held after that logging, are a change of ground too
     // (spec/sync-judgement.md §5: any input of the body's verdict moving): one more at most, then

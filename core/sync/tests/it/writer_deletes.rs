@@ -1,6 +1,6 @@
 //! Deletes at a node keeping S in a blind store (spec/sync-store.md §6 Delete, spec/history.md §8 At
-//! stores): such a store cannot judge validity, so it takes a Delete signed by a write key of its
-//! head and nothing else. World: deletes.rs's `three` (node 0 admin, node 1 keeping thing 0
+//! stores): such a store cannot judge validity, so it takes a Delete signed by a writer by the roster
+//! it holds and nothing else. World: deletes.rs's `three` (node 0 admin, node 1 keeping thing 0
 //! unread, node 2 a writer).
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, three};
@@ -10,17 +10,17 @@ use osis_blob::{DeleteItem, Unit};
 use osis_engine::Mutation;
 use osis_proto::Code;
 
-/// The role keys node `by` holds for node 1's head of S (thing `t`'s).
-fn head_keys(w: &mut World, by: usize, t: Tid, s: &Unit) -> osis_engine::per_unit::HeadKeys {
-    let head = w.store(1).head(s).unwrap().expect("node 1 keeps S");
-    w.engine(by).head_keys(&t, &head).unwrap()
+/// A Delete of `b` under `s` as node `by` signs it now, if it writes the thing.
+fn item(w: &mut World, by: usize, s: &Unit, b: BlobId) -> Option<DeleteItem> {
+    let k = w.engine(by).signer_of(&s.tid)?;
+    Some(DeleteItem::sign(&k.key, (*k.by).clone(), &s.name(), b, None))
 }
 
-/// Node 1's store takes `item` under `s` by a store credential, judged by its engine (`Store::take_delete`).
+/// Node 1's store answers `item` under `s`, judged by its engine (`Store::take_delete`).
 fn take(w: &mut World, s: &Unit, item: DeleteItem) -> Code {
     let mut st = w.store(1).clone();
     let e = w.engine(1);
-    st.take_delete(s, &[item], crate::store::OPEN, &mut |k, a| Ok(e.store_deletes(&s.tid, k, a).unwrap())).unwrap()[0]
+    st.take_delete(s, &[item], &mut |d, stamp| e.along_key(&d.by).is_some_and(|k| d.verify(&k, &s.name()).is_ok()) && e.deletes(&s.tid, &d.by, stamp.map(|x| &*x.by))).unwrap()[0]
 }
 
 /// Node `i` writes `ak` of thing `t`, purgeable by `by`.
@@ -58,32 +58,13 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let c = write(&mut w, 2, t, "u:a.0", PurgeBy::AuthorOrAdmin);
     w.run();
     let b = entry(&mut w, 2, &s, &c);
-    let old = head_keys(&mut w, 2, t, &s).write.expect("a writer holds the head write key");
-    let head = w.store(1).head_id(&s).unwrap();
+    let old = item(&mut w, 2, &s, b).expect("node 2 writes thing 0");
     play(&mut w, &[Lower(0, 0, Holder::Node(2), Gives::Reads), Run]);
-    assert_ne!(w.store(1).head_id(&s).unwrap(), head, "the head moved");
-    assert!(head_keys(&mut w, 2, t, &s).write.is_none(), "node 2 holds no head write key");
-    assert_eq!(take(&mut w, &s, DeleteItem::sign(&old, &s.name(), b, None)), Code::REFUSED);
+    assert!(item(&mut w, 2, &s, b).is_none(), "node 2 signs no delete");
+    assert_eq!(take(&mut w, &s, old), Code::REFUSED);
     assert!(held(&w, &s, &b), "the blob stays");
-    let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
-    assert_eq!(take(&mut w, &s, DeleteItem::sign(&admin, &s.name(), b, None)), Code::OK);
+    let admin = item(&mut w, 0, &s, b).expect("node 0 writes thing 0");
+    assert_eq!(take(&mut w, &s, admin), Code::OK);
     assert!(!held(&w, &s, &b));
 }
 
-// Store::take_delete: a judgement failing (`Engine::store_deletes` erring, run under the store's
-// lock) fails the take, and the entry it judged stays. Fails with a judge that reads a failure as
-// an answer.
-#[test]
-fn a_failed_judgement_deletes_nothing() {
-    let (mut w, t, s) = three(Gives::Writes, 2);
-    let s = Unit::kept(s);
-    let c = write(&mut w, 2, t, "u:a.0", PurgeBy::AuthorOrAdmin);
-    w.run();
-    let b = entry(&mut w, 2, &s, &c);
-    let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
-    let mut st = w.store(1).clone();
-    let item = DeleteItem::sign(&admin, &s.name(), b, None);
-    let failed = || Err(osis_sync::Error::Engine(osis_engine::Error::Store(osis_store::Error::Broken)));
-    assert!(st.take_delete(&s, &[item], crate::store::OPEN, &mut |_, _| failed()).is_err());
-    assert!(held(&w, &s, &b), "the entry stays");
-}

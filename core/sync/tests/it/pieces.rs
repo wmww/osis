@@ -121,7 +121,7 @@ fn a_reused_chunk_a_purger_deleted_is_repaired() {
     assert_eq!(read_big(&mut w, 0, &t), Some(Value::Bytes(v)), "node 0 reads the repaired value whole");
     assert!(reused.is_disjoint(&live(&mut w, 2, &t)), "node 2's value links no deleted chunk");
     let own: Vec<CommitId> = w.engine(2).own_commits(&s).unwrap().iter().copied().collect();
-    let repairs: Vec<_> = own.iter().map(|c| w.engine(2).read_facts(&s, &osis_engine::sync::BodyId::unit(*c, None)).unwrap().repair_fresh).filter(|f| !f.is_empty()).collect();
+    let repairs: Vec<_> = own.iter().map(|c| w.engine(2).body_facts(&s, &osis_engine::sync::BodyId::first(*c)).unwrap().repair_fresh).filter(|f| !f.is_empty()).collect();
     assert_eq!(repairs.len(), 1, "one commit, marked a repair");
     // marked with what it encrypted afresh alone: the chunks it reused stay repairable through it
     let now = live(&mut w, 2, &t);
@@ -184,7 +184,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
     w.run();
     let mut out = Vec::new();
     for c in w.engine(0).commit_ids() {
-        if before.contains(&c) || !w.engine(0).sync_bodies(&c).unwrap().contains_key(&(s, osis_engine::sync::BodyId::unit(c, None))) {
+        if before.contains(&c) || !w.engine(0).body_units(&c).unwrap().contains(&s) {
             continue;
         }
         let blobs: BTreeSet<BlobId> = [0, 2].iter().flat_map(|i| w.engine(*i).commit_blobs(&c).unwrap().to_vec()).collect();
@@ -233,19 +233,20 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     });
     let e = w.engine(0);
     assert!(!e.header_list_blobs(&c).unwrap().is_empty(), "the aspect list goes by link");
-    let body = e.bodies(&c).unwrap().remove(0);
     let rng = &mut osis_crypto::SeededRng::from_u64(9);
-    let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
-    let (prefix, pt) = osis_blob::open(&sealed.blob, &sealed.key).unwrap();
+    let id = osis_engine::sync::BodyId::first(c);
+    let made = e.seal_body(&s, &id, &[], rng).unwrap().expect("sealed");
+    let (key, secret, order) = e.unwrap_entry(&s, &made.id, &made.wrap).expect("its key");
+    let (prefix, pt) = osis_blob::open(&made.bytes, &key).unwrap();
     let p = osis_blob::Prefix::new(*prefix.salt(), prefix.expiry()).unwrap().with_class(osis_blob::Class::Ephemeral);
     let (key, bytes) = osis_blob::frame(&p, &pt, rng).unwrap();
     let framed = osis_blob::blob_id(&bytes);
-    let ws = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().expect("a wrap secret");
-    let wrap = osis_crypto::wrap(&ws, &framed, &key, body.order).unwrap();
-    let stamp = osis_blob::sign_stamp(&e.signing_keys(&s).unwrap().stamp.expect("a writer"), &s.name(), &framed, &wrap, false);
-    let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), deposited: false, own: false, role: false, class: osis_blob::Class::Durable, expires: None };
+    let wrap = osis_sync::types::Wrap::Sealed(osis_crypto::wrap(&secret, &framed, &key, order).unwrap());
+    let w0 = e.signer_of(&t).expect("a writer");
+    let stamp = osis_blob::Stamp::sign(&w0.key, w0.by, &s.name(), &framed, &wrap);
+    let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), own: false, class: osis_blob::Class::Durable, expires: None };
     w.flush();
-    w.store(0).clone().log(&s, entry, Some(bytes), false).unwrap();
+    w.store(0).clone().log(&s, entry, Some(bytes)).unwrap();
     w.heal();
     w.run();
     assert_eq!(w.engine(1).get(&t, &Ak::new("u:a0.0").unwrap()).unwrap(), Some(Value::Int(1)), "the reader reads the commit");

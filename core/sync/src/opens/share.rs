@@ -191,6 +191,11 @@ pub(super) struct Sharing {
 }
 
 impl Sharing {
+    /// Whether S is to be stated yet.
+    pub(super) fn states(&self, s: &Unit) -> bool {
+        self.units.contains(s)
+    }
+
     pub(super) fn idle(&self) -> bool {
         self.pages.is_empty() && self.units.is_empty() && self.names.is_empty() && self.logs.is_empty()
     }
@@ -221,7 +226,7 @@ impl Opens {
     }
 
     /// This side's class for S toward record `rid`'s peer.
-    fn own(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
+    pub(super) fn own(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         named_to(self.set.naming.get(s), s, self.actors_of(rid)?)
     }
 
@@ -651,7 +656,10 @@ impl Opens {
             true => drop(self.askers.entry(address).or_default().insert(rid)),
             false => drop_from(&mut self.askers, &address, &rid),
         }
-        self.founds_due.extend(self.set.thing_at(&address));
+        if let Some(t) = self.set.thing_at(&address) {
+            self.founds_due.insert(t);
+            self.stamps.peers.wrote(&Unit::kept(t), true);
+        }
     }
 
     /// What `rid`'s peer asks for is looked at again: its record is in memory again, or its role may have moved.
@@ -734,7 +742,8 @@ impl Opens {
             }
             let (kind, address) = split(&n.unit);
             let theirs = said.get(&address).map(Vec::as_slice).unwrap_or_default();
-            if kind < 2 {
+            // the answer to one named no more says nothing of what the peer asks for
+            if kind < 2 && n.class.is_some() {
                 let of = |k: u8| theirs.iter().find(|x| split(&x.unit).0 == k).and_then(|x| x.class);
                 let mut thing = n.unit;
                 thing.0[0] = 0;
@@ -759,6 +768,7 @@ impl Opens {
                 continue;
             }
             let s = unit_of(kind, t);
+            self.stamps.peers.wrote(&s, true);
             let class = theirs.iter().find(|x| x.unit == n.unit || x.class == Some(SourceClass::Wanted)).and_then(|x| x.class);
             let own = self.own(rid, &s);
             let now = own.zip(class).filter(|(o, c)| fits(&s, *o, *c)).map(|(own, class)| Member { class, own });
