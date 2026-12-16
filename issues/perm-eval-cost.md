@@ -10,3 +10,5 @@ A face of issues/work-grows-past-change.md. Counted in notes/perm-paths.md (Cost
 - **Role commits taken one by one** cost the square of their number in one component (a node just paired, engine `scale::pairing_a_node`).
 
 **A hostile path joins components.** A role write joins the histories of all the grants on its path, even if it never applies, and components never split. So anyone whose role commits a node holds can join unrelated things, one write each. Nothing reads differently; later replays are longer. If it ever shows: split when the joining write is forgotten, or join only through grants that could give what the write needs.
+
+Not checked since d984529ec3.

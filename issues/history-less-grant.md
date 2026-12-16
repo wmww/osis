@@ -25,3 +25,5 @@ Cost: a snapshot per aspect of T for each such join. Grants without history are 
 - The newcomer must fetch role commits from before its grant wherever they lie in the log. Untested where the author is no contact.
 - A body from before the grant that must be logged again is not, as no epoch fits both newcomer and others.
 - It fetches old content it cannot open, for nothing (issues/partial-history-fetch.md).
+
+Not checked since 83f4478f82.

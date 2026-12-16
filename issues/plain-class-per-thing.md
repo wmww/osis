@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, sync, performance, keys-rethink
 
-Test: engine `scale::removing_a_node_is_flat_in_unshared_things`, ignored on this issue (14 classes judged at n, 104 at 10n; role walks and epochs grow alike).
+Test: engine `scale::removing_a_node_is_flat_in_unshared_things`, ignored on this issue (17 classes judged at n, 107 at 10n; role walks and epochs grow alike).
 
 Cause checked: `closure::class_of` reads the node's role on the thing and the secrets it holds, and both come from A. The removal really changes each thing's roster and derived epochs, only not the answer. So every key is due, and a cutoff per thing still judges each.
 

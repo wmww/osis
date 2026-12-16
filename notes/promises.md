@@ -21,22 +21,22 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds except blind-store-learns-past-promise (headers of role commits).
 - [may-grant] **May-grant gives up to the holder's own role** (spec/permissions.md §2.3): holds where every hop of the path is admin or carries the flag.
 - [least-role] **A role through a chain is the least of the chain**: holds for judging; for reading, except mutual-holders-read-one-way.
-- [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds.
+- [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds except granted-strong-target-unfound, claimants-moved-while-away.
 - [edits-merge] **Edits merge with no user intervention, recursively**: holds.
 - [commit-any-parts] **A commit has any number of parts on any number of things**: holds except removal-list-cost (rule: a removal listing over two million commits cannot be written).
 
 ## Forks (vision/forks.md)
-- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what it holds roles on, cannot be read or written**: holds, but choosing a removal does not yet decide the lowerings that cannot stand beside it (notes/forks.md, Pending and ending).
+- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what it holds roles on, cannot be read or written**: holds, but choosing a removal does not yet decide the lowerings that cannot stand beside it (notes/forks.md, Pending and ending), and the model of the rules fails in a few worlds (roles-model-defeat-dropped).
 - [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds except store-sides-found.
-- [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds.
+- [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except key-grant-forks-unlisted, resource-limits (a flood pushes forks off the list).
 - [fork-resolves] **A fork ends everywhere once a party is removed on every side**: not built, fork-ends-when-a-party-is-removed-everywhere.
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except overlap-among-valid-commits, resource-limits, freed-row-held-by-foreign-entry.
+- [hostile-writers] **Hostile writers are bounded**: holds except cover-that-covers-nothing (one writer's snapshot hangs every other writer), overlap-among-valid-commits, forged-copy-undetected, backdated-rewrite-takes-an-epoch, dial-candidates, claim-page-owner-overwritten, resource-limits, freed-row-held-by-foreign-entry.
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader; and whoever holds the deposit key can fill the deposit budget or deposit junk, so others wait for a writer (rules: spec/sync-deposits.md; waits-on-a-designated-node).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds; one that misbehaves is untested end to end (sync-tests-owed).
-- [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), removed-key-writes-show-far.
+- [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-removed-write, removed-key-writes-show-far.
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds except mutual-holders-read-one-way (some writes refused until another rotates; rule: spec/keys.md §11).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (timed-loss-wait; rule: spec/keys.md §15). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
@@ -89,11 +89,11 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on how epochs are kept).
-- [no-incidental-dependence] **No incidental dependence**: holds except reach-page-linked-twice, end-link-before-its-seed, walk-open-readings.
+- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-removed-write), reach-page-linked-twice, end-link-before-its-seed, walk-open-readings.
 - [no-designated-node] **No designated node**: holds except waits-on-a-designated-node.
-- [history-verified] **History is verified or absent**: holds except sync-unbuilt (every page says it is complete), history-less-grant.
-- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, history-boxes-grow, told-grantee-storage.
+- [history-verified] **History is verified or absent**: holds except history-less-grant.
+- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, removal-list-cost, history-boxes-grow, told-grantee-storage.
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
-- [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5).
+- [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-removed-node, field-rows-too-large.
 - [spec-defines] **The spec defines the implementation**: holds except spec-code-gaps, stated-path-certificates, carried-logging-unbuilt. Not testable: checked by the conformance vectors and by the models built from the spec alone.

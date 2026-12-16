@@ -12,3 +12,5 @@
    - the sync trace: why an entry stays unopened.
 2. **A census of generators**: which of a model's generators write a given shape. And a knob in the sync harness that holds pushes back.
 3. The engine's rotation tests sit in the lib binary, so each edit rebuilds it. `tools/mutate.py` credits a test that fails with or without the fault.
+
+Not checked since 0e6b4ab9a8.

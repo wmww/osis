@@ -4,3 +4,5 @@
 > Tags: app
 
 Untraced. Direction: reproduce with the gui-testing skill on the demo store, then trace why two tiles share a place and why the held chat is not listed.
+
+Not checked since d05c5eac5c.

@@ -15,3 +15,5 @@ An actor's epochs are random, so a derivation should be one hop. But an actor al
 Tried, and it failed. A node that lacks the admin's own mint admin cannot tell a derived epoch from a random one. It derived a thing's epoch from one, and granted under an epoch that other nodes say does not exist, so the grantee never read it (osis-sync `holding::a_reader_takes_a_concurrent_first_grant_alone` and others).
 
 Needed first: a rule every node reads alike for "a random epoch of M", such as a held keyset that is not frozen; and making a thing an actor rotates it before anything is minted with it.
+
+Not checked since 4dd59d569f.

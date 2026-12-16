@@ -6,3 +6,5 @@
 `State::taken_roots` (a memo per view: where each taken read epoch ends up its derivation list) made the derivation walk a lookup (`scale::a_derived_write_epoch_is_looked_up`: 28 and 118 epochs walked per write without it, 0 with). The other half, `keyed_taken`'s view over the mint admin's keysets, is memoized the same way (`State::keyset_view`), but in that test's world the reader finds the root among its taken roots and never asks it (0 views judged with or without the memo).
 
 Direction: a world where a reader holds the thing's view frozen and no view of its mint admin (spec/keys.md §9: a reader granted at a freeze), its mint admin rotated n and 10n times, counting `epochs: keyset view judged` per write.
+
+Not checked since 479f8c3131.

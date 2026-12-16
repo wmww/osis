@@ -26,3 +26,5 @@ Built but untested: issues/sync-tests-owed.md. Spec and code disagreeing: issues
 - A body a source dropped under a snapshot before showing it never counts as held there (spec/sync-status.md §2).
 - A refused open is not reported to the user.
 - A commit listing cannot say whether older commits may still arrive: nothing asks `history_complete` (spec/sync-status.md §3).
+
+Not checked since 59e8279e65.

@@ -22,3 +22,5 @@ Whole loads show as `paged op whole:` in `costs`. Flat and tested: `scale::map_e
 **Bytes**: a cold text edit writes about twice its own pages, for the placement table. Byte-packed blocks would halve that. After many moves, following one can read most blocks.
 
 By nature whole: a reset of a collection, a rebuild after a validity change.
+
+Not checked since a13a8d32c7.

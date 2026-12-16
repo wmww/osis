@@ -6,3 +6,5 @@
 Only the whole check finds a row derived wrongly from records other than those just changed, a stored row unlike memory, or memory unlike the store. With it run only where an engine's own work covers its history (`Engine::whole_check_due`), planted faults of that kind are all still caught.
 
 Direction: as indexes become memos over the records (notes/engine-verdicts.md), each row can be checked against its own inputs in the transaction. Build it with that work, not apart. Rejected: reusing the live engine's decoded states or opened boxes in the check.
+
+Not checked since c46d77fe7d.

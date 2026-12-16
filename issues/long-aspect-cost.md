@@ -10,3 +10,5 @@ In order of damage:
 2. **An aspect written in parts** (a map, a list) reads every body when a role change brings writes back or a winner falls. It needs an index from a write to the bodies it superseded.
 3. **A hostile admin's changes** that bring R named purge requests back cost every node R in one transaction, again and again.
 4. Store writes per message grow with the aspect, though stored size does not. CPU per message grows while filling and is flat after a reopen: unexplained.
+
+Not checked since f14d35bf71.

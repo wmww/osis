@@ -34,3 +34,5 @@ Both must be true of a fix: every recipient lacking e finds its box, and X does 
 - The blob's key sealed per holder: shows X who was boxed, or costs trial decryption by every holder at each rotation.
 
 Tess: a violation, not to be acted on before shipping unless a way without added complexity comes up.
+
+Not checked since c0a69e6db2.

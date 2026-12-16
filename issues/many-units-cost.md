@@ -20,3 +20,5 @@ A face of issues/work-grows-past-change.md. Counted now: core/sync/tests/it/idle
 - Removing one reader from a thing that reads n others: each of them rotates.
 - A first sync through a blind store alone, or interrupted.
 - An attach, against the size of the attached thing and of the unit it joins.
+
+Not checked since 6a60e13953.

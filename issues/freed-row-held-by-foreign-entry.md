@@ -5,3 +5,5 @@
 
 - Cost: one row per hostile link at each honest writer, while the other thing's chunk lives at a store; the writer's own written links bound it.
 - Options: a link leaves the set once every store showing it answered its delete; or the store answers a salt not borne with a code that ends the row.
+
+Not checked since 14071411c1.

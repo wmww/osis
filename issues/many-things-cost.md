@@ -11,3 +11,5 @@ Cause checked by profile. A single make is flat (`minting::*`), and a snapshot o
 The lever for all three: a snapshot that links the unchanged pages of the last one. That is a spec change (spec/crdt.md §8 reuses pages for deltas only), and a page can be reused only while the source tables it names stay the same.
 
 Tests off or by hand: osis-kit `layout::a_scroll_costs_the_same_at_any_length` (mints 1,100 things, past the gate's limit under load); osis `commits::changes_on_as_many_things`.
+
+Not checked since 41232d753f.

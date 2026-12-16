@@ -9,3 +9,5 @@
 - **Trying a wrong secret on a section** costs a pass over the whole section, for every epoch held. Trying the blob's own key first would make copies cost one pass.
 - **`records_moved`** puts off logging a new reader's record blob to the next pass each time. If records move more often than passes complete, it never goes.
 - **A chosen side is forgotten at a release**, so a node that syncs the thing again may take the side its user decided against.
+
+Not checked since 92a85a5b16.

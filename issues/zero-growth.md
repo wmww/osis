@@ -22,3 +22,5 @@ Each rotation leaves a tombstone per box it removes (40 B) and per keyset (50 B 
 - A removal's list outlives the commits it names (issues/removal-list-cost.md).
 - Rows kept per thing ever seen: learned schemas (`d/`), held snapshots (`cv/`). What bounds them is not checked.
 - A commit with one part nothing covers stays whole, and is judged again at every later replace of its other aspects.
+
+Not checked since 42a2145b17.

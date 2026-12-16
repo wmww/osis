@@ -13,3 +13,5 @@
 - **A removed client's thing stays**, with its secrets.
 - **Stalls**: one worker serves every connection, and a big write holds the engine lock throughout.
 - **No deadline on a call**: the stall timer counts any bytes, so a node that trickles them holds the caller. A deadline must not fail an honest large reply on a slow link.
+
+Not checked since c77e6dc4ed.

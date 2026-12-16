@@ -31,3 +31,5 @@ A decision that waits is stamped by its reads. One that failed has none, so `add
 
 ## Pruning removal stamps
 The routine prune of a store table's removal stamps makes judgements run again though nothing they read changed, and checks every reader of an absent row. Fix: bound the stamps by the readers too.
+
+Not checked since a13a8d32c7.

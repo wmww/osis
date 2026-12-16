@@ -11,3 +11,5 @@ A face of issues/work-grows-past-change.md. The full list of fallbacks: the modu
 - **Writers**: `DeltaBuilder` copies the state where a reset lies above the position.
 - **Texts at a `Slots` position**: a join that changes the register embeds every slot again.
 - The chunks of the dot map split and never merge between rebuilds.
+
+Not checked since c720ead263.

@@ -25,3 +25,5 @@ Rejected: a higher `opt-level` for dependencies (a few percent); fake or remembe
 
 ## Method
 `tools/pertest.py` per test or module, `tools/icount` for a binary, `tools/cpuprof` for a profile, `osis_base::costs::take()` for why a judgement ran again. Compare instructions, not seconds.
+
+Not checked since 5bdf109e8b.

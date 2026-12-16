@@ -10,3 +10,5 @@ Waiting for the role an act needs is fine. These are waits for a particular node
 - **An ended link that every source refuses.** If a link ends before any source took the join (finalized, or its one use taken), the redeemer is refused everywhere and goes on dialing the sharer. It is shown the rotation that ended the link, so it should end the link then, as no store can ever take its join. Not built or modelled.
 
 Untested: the tip add and the sealing again of an overlooked holder, when a reader does them; a purge reaching another unit's stores through a writer of that unit.
+
+Not checked since 582f76547e.

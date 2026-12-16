@@ -12,3 +12,5 @@ Asked of Tess in issues/roster-shown-past-promise.md. Each way was found by read
 - **The filter** a node shows on connecting tells anyone who knows a thing's public values that the node keeps it (issues/privacy.md).
 
 Allowed by the spec: that a store knows whose account it works for, and that units share a writer.
+
+Not checked since 6e62ad9cc8.

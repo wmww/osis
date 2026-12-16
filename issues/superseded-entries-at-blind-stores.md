@@ -8,3 +8,5 @@ Checked by a probe: a value made and edited three times leaves four entries at t
 Direction: a node dropping a part as superseded keeps the entry's blob id only while a store shows it, and deletes it there once the newer entry is held there. Then state follows what stores hold, not how often the value was edited. Test: entries at the store after n and 10n edits.
 
 Also: when a snapshot in memory falls, this node should lift its own tombstones of what it had dropped under it, or a relisted entry is not fetched again (spec/sync-compaction.md §1). `Streams::ephemeral_again` only asks again. It needs a world test.
+
+Not checked since 01e506afcb.

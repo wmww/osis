@@ -9,3 +9,5 @@ Tess: a holder that cannot read old content and one that chose not to fetch it m
 - **Pages on demand** move a range to the front of the queue. Pointless until there is a limit.
 - **Listing** shows every entry before the first body, 160 bytes each, most of the time spent checking stamps. Checking in batches would help.
 - **Letting go of bodies**: a node short of storage keeps every body until a writer compacts. The state is the join of the bodies held, so dropping one loses its live writes. Ideas, none designed: a local snapshot that is no body, dropping only bodies whose writes are all dead, asking a writer to compact.
+
+Not checked since 0b11fb0396.

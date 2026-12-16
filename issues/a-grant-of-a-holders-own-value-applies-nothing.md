@@ -4,3 +4,5 @@
 > Tags: engine, keys-rethink
 
 Seen in osis-sync `growth::a_released_things_forgotten_commits_leave_no_own_entry`, which used such a grant as its role commit on T until it applied nothing. Untraced: whether other flows (pairing, links) write one.
+
+Not checked since b0dc526ac3.
