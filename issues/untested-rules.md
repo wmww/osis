@@ -31,7 +31,7 @@ Judging and dropping:
 - `retention/leaving.rs` `own_gone`, `retention/bounds.rs` and `retention/mod.rs`'s bounds at equality.
 - `engine/reads.rs` `replaced_at` read later in the transaction that moved it.
 
-Keys: planted at random in `keys/` and `engine/roles.rs`, 20 faults, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends (`void_for_good`), a removal saying retain counted as a grant of read (`granted_by`). What sync asks the engine about is left to its own tests: `per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; `waits/missing.rs`.
+Keys: planted at random in `keys/` and `engine/roles.rs`, 20 faults, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a removal saying retain counted as a grant of read (`granted_by`). What sync asks the engine about is left to its own tests: `per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; `waits/missing.rs`.
 - `closure/mod.rs`: only a thing held read reaches by its strongs. Only a thing pending on a fork tells the difference.
 
 ## osis-sync
