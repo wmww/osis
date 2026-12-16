@@ -60,7 +60,7 @@ Everything here is judged by each node in its own reading, from the role commits
   - A write that takes an actor below read (a removal, a lowering, a finalize) carries the rotation in its own commit, also where it closes X to its own author. A self-removal carries none.
   - Where a rotation of an actor is due, it is made when the sync pass that made it due ends (spec/sync-status.md §1 Complete pass), at once where nothing is being synced.
   - Where a rotation of any other thing is due, it is made before the node next encrypts under it.
-  - A node goes on until nothing it may write is due and no box is missing that it may add: after a rotation, the things its thing reads or is read by, where it writes them. It writes these together. Stopped part way, it finds the rest due when it next looks. So two things that read each other, one of them written only through the other, come to rest.
+  - A node goes on until none of the rotations above is left to it and no box is missing that it may add: after a rotation, the actors its thing reads or is read by, where it writes them. It writes these together. A thing that is no actor still waits for its next write, however many are due. Stopped part way, it finds the rest due when it next looks. So two things that read each other, one of them written only through the other, come to rest.
 - A node that may not rotate X encrypts nothing under X's keys while a rotation of X is due there.
 - **Making a thing an actor** writes its `actor.0` true, with a rotation where the thing is derived.
 
