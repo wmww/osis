@@ -1,0 +1,204 @@
+//! When a node compacts of its own accord, and what goes with the bodies a snapshot or a purge drops
+//! (spec/sync-compaction.md §1): the pieces nothing links any more, and no other.
+
+use crate::common::*;
+use crate::covered::drop_all_covered;
+use osis_base::{BlobId, Role, Strong, Tid, Value};
+use osis_crypto::{RngCore, SeededRng};
+use osis_engine::Mutation;
+use osis_engine::peer::Peer;
+use osis_schema::Aspect;
+use osis_schema::core_types as ct;
+use std::collections::BTreeSet;
+
+const FILE: Aspect<Value> = Aspect::new("t:blob.0", &TEST);
+
+/// Node 0 made `t`; node 1 has `role` on it.
+fn two(role: Role) -> (Vec<Peer>, Tid) {
+    let mut nodes = Nodes::new(2, 13).peers;
+    let who = [0, 1].map(|i| nodes[i].engine.tid());
+    let t = thing(&mut nodes[0], who[0]);
+    nodes[0].engine.grant(&t, who[1], &grant(role)).unwrap();
+    nodes[1].engine.hold(Strong(t)).unwrap();
+    hand(&mut nodes, t);
+    (nodes, t)
+}
+
+fn thing(p: &mut Peer, me: Tid) -> Tid {
+    let mut m = Mutation::new();
+    let t = p.engine.new_thing(&mut m, me);
+    p.commit(m).unwrap();
+    t
+}
+
+/// Node 1 hears what node 0 wrote of `t`.
+fn hand(nodes: &mut [Peer], t: Tid) {
+    let has: BTreeSet<_> = nodes[1].engine.commit_ids().into_iter().collect();
+    let mut ids: Vec<_> = nodes[0].engine.commit_ids().into_iter().filter(|c| !has.contains(c)).map(|c| (nodes[0].engine.header(&c).unwrap(), c)).filter(|(h, _)| h.aspects.iter().any(|a| a.tid == t)).map(|(h, c)| (h.kind != osis_commit::Kind::Role, h.ts, c)).collect();
+    ids.sort();
+    for (.., c) in ids {
+        let pk = nodes[0].engine.package(&c).unwrap().unwrap();
+        nodes[1].receive(&pk).unwrap();
+    }
+    nodes[1].engine.passes_in_flight(&BTreeSet::new()).unwrap();
+}
+
+fn set(p: &mut Peer, t: Tid, k: &Aspect<Value>, v: &Value) -> osis_base::CommitId {
+    p.clock.advance(1_000);
+    let mut m = Mutation::new();
+    m.set(t, k, v).unwrap();
+    p.commit(m).unwrap().unwrap()
+}
+
+fn add(p: &mut Peer, t: Tid, i: usize) {
+    p.clock.advance(1_000);
+    let mut m = Mutation::new();
+    m.op(t, &BIG, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s(&format!("k{i:03}")))], op: osis_crdt::Op::Set(s("a value")) }).unwrap();
+    p.commit(m).unwrap();
+}
+
+/// Compacts what `p` finds due and drops what that covers: the snapshots it wrote.
+fn compact(p: &mut Peer) -> usize {
+    let n = p.engine.compactions().unwrap().len();
+    drop_all_covered(&mut p.engine).unwrap();
+    n
+}
+
+// §1 trigger: what a writer holds of an aspect stays within a few times what it reads, at a few snapshots; a reader
+// writes none, nor does a writer while history keeps the bodies. Any of them that comes to count starts it, with no
+// write: the role, or a setting.
+#[test]
+fn a_writer_compacts_what_piles_up() {
+    let (mut nodes, t) = two(Role::Read);
+    let mut snaps = 0;
+    for i in 0..60 {
+        add(&mut nodes[0], t, i);
+        let mut quiet = nodes[0].copy().unwrap();
+        snaps += compact(&mut nodes[0]);
+        assert_eq!(compact(&mut nodes[0]), 0, "once");
+        assert!(nodes[0].engine.held_bodies(&t, &BIG.name()) <= 40, "{i}");
+        if i == 30 {
+            // partway through an input it writes nothing
+            quiet.engine.begin_batch();
+            (0..60).for_each(|i| add(&mut quiet, t, 100 + i));
+            assert_eq!(quiet.engine.compactions().unwrap(), []);
+            quiet.engine.end_batch().unwrap();
+            assert!(compact(&mut quiet) > 0);
+        }
+    }
+    assert!((2..=20).contains(&snaps), "{snaps}");
+    let want = nodes[0].engine.get(&t, &BIG.name()).unwrap();
+    nodes[0].restart(1).unwrap();
+    assert_eq!(nodes[0].engine.get(&t, &BIG.name()).unwrap(), want);
+    // a reader, of writes no snapshot covers
+    let [me, who] = [0, 1].map(|i| nodes[i].engine.tid());
+    let u = thing(&mut nodes[0], me);
+    nodes[0].engine.grant(&u, who, &grant(Role::Read)).unwrap();
+    nodes[1].engine.hold(Strong(u)).unwrap();
+    (0..60).for_each(|i| add(&mut nodes[0], u, i));
+    hand(&mut nodes, u);
+    assert_eq!(compact(&mut nodes[1]), 0);
+    nodes[0].engine.grant(&u, who, &grant(Role::Write)).unwrap();
+    hand(&mut nodes, u);
+    assert_eq!(compact(&mut nodes[1]), 1, "once it may write");
+    let keeps = |p: &mut Peer, history| {
+        let mut m = Mutation::new();
+        m.set(u, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history, ..Default::default() }), ..Default::default() }).unwrap();
+        p.clock.advance(1_000);
+        p.commit(m).unwrap();
+    };
+    compact(&mut nodes[0]);
+    keeps(&mut nodes[0], Some(osis_schema::History::Forever));
+    (60..120).for_each(|i| add(&mut nodes[0], u, i));
+    assert_eq!(compact(&mut nodes[0]), 0, "kept by history");
+    keeps(&mut nodes[0], None);
+    assert!(compact(&mut nodes[0]) > 0, "once none keeps them");
+}
+
+fn bytes(seed: u64) -> Vec<u8> {
+    let mut b = vec![0u8; 1 << 20];
+    SeededRng::from_u64(seed).fill_bytes(&mut b);
+    b
+}
+
+fn file(p: &mut Peer, t: Tid) -> Option<Value> {
+    p.engine.get_full(&t, &FILE.name()).unwrap()
+}
+
+fn trees(p: &mut Peer, t: Tid) -> BTreeSet<BlobId> {
+    p.engine.live_trees(&t).unwrap().blobs
+}
+
+fn freed(p: &mut Peer) -> BTreeSet<BlobId> {
+    p.engine.freed_rows().into_iter().map(|x| x.0).collect()
+}
+
+// §1 Freed links: a value edited and compacted frees the pieces the edit replaced, and none it still links: their
+// bytes go, and they are named for peers to delete, over an open, until told done; a value that links one again takes
+// it back.
+#[test]
+fn the_pieces_an_edit_replaced_go() {
+    let (mut nodes, t) = two(Role::Read);
+    let p = &mut nodes[0];
+    set(p, t, &FILE, &Value::Bytes(bytes(1)));
+    let first = trees(p, t);
+    let mut now = bytes(1);
+    now[500_000] ^= 1;
+    set(p, t, &FILE, &Value::Bytes(now.clone()));
+    let second = trees(p, t);
+    assert_eq!(freed(p), BTreeSet::new(), "while the first is held");
+    p.engine.snapshot(&t, &FILE.name()).unwrap().unwrap();
+    drop_all_covered(&mut p.engine).unwrap();
+    let gone: BTreeSet<BlobId> = first.difference(&second).copied().collect();
+    assert!(!gone.is_empty() && gone.len() < first.len());
+    for opened in [false, true] {
+        if opened {
+            p.restart(1).unwrap();
+        }
+        assert_eq!(freed(p), gone, "opened {opened}");
+        assert!(gone.iter().all(|b| !p.engine.holds_blob(b).unwrap()));
+        assert_eq!(file(p, t), Some(Value::Bytes(now.clone())));
+        assert!(second.iter().all(|b| p.engine.holds_blob(b).unwrap()));
+    }
+    // purged, all of it goes
+    let mut m = Mutation::new();
+    m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: FILE.name() });
+    p.clock.advance(1_000);
+    p.commit(m).unwrap();
+    assert_eq!(freed(p), first.union(&second).copied().collect());
+    assert!(second.iter().all(|b| !p.engine.holds_blob(b).unwrap()));
+}
+
+// §1 Freed links, spec/crypto.md §5 piece salt: a thing's links free that thing's pieces alone: whoever links another
+// thing's value there, as it is or forged to pass for this thing's, has nothing of it freed here, nor at peers.
+#[test]
+fn a_link_to_another_things_piece_frees_nothing() {
+    for forged in [false, true] {
+        let (mut nodes, t) = two(Role::Read);
+        let me = nodes[0].engine.tid();
+        let p = &mut nodes[0];
+        let u = thing(p, me);
+        set(p, t, &FILE, &Value::Bytes(bytes(1)));
+        let mine = trees(p, t);
+        let Some(Value::Link(mut l)) = p.engine.get(&t, &FILE.name()).unwrap() else { panic!("a link") };
+        if forged {
+            let dedup = osis_crypto::dedup_secret(p.engine.get_typed(&u, &ct::CREATED).unwrap().unwrap().nonce());
+            let (_, plain) = osis_blob::open(&p.engine.blob(&l.blob).unwrap().unwrap(), &osis_crypto::Secret32::from_bytes(l.key)).unwrap();
+            let (level, kids) = osis_blob::tree::parse_node(&plain).unwrap();
+            (l.hash, l.salt) = (osis_blob::tree::node_hash(&dedup, level, &kids), osis_crypto::piece_salt(&dedup, &l.key));
+        }
+        let other = ak("x:file.0");
+        for v in [Value::Link(l), Value::Int(1)] {
+            p.clock.advance(1_000);
+            let mut m = Mutation::new();
+            m.set(u, &other, &v).unwrap();
+            p.commit(m).unwrap();
+        }
+        p.engine.snapshot(&u, &other).unwrap().unwrap();
+        drop_all_covered(&mut p.engine).unwrap();
+        assert_eq!(p.engine.held_bodies(&u, &other), 1, "the snapshot alone");
+        assert_eq!(freed(p), BTreeSet::new(), "forged {forged}");
+        assert!(mine.iter().all(|b| p.engine.holds_blob(b).unwrap()));
+        assert_eq!(file(p, t), Some(Value::Bytes(bytes(1))));
+    }
+}

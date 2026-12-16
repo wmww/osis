@@ -729,6 +729,10 @@ fn an_ephemeral_signal_is_its_readers() {
     let sent = w.nodes[0].engine.take_relays(&mut w.rng).unwrap();
     let [(_, under)] = sent.as_slice() else { panic!("{sent:?}") };
     let [(u, m)] = under.as_slice() else { panic!("{under:?}") };
+    // past its time it is nobody's
+    let mut late = w.nodes[1].copy().unwrap();
+    late.clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
+    assert!(!matches!(late.engine.open_entry(u, &m.wrap, &m.bytes), Ok(Opened::Relayed(true))));
     for new in [true, false] {
         assert!(matches!(w.nodes[1].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Relayed(x) if x == new));
     }

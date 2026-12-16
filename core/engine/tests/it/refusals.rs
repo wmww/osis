@@ -53,6 +53,7 @@ const ROWS: &[Row] = &[
     ("a thing nothing is known of is written", 0, |p, _, _| { let mut m = Mutation::new(); m.set(Tid::from_bytes([9; 15]), &REG, &s("x"))?; p.commit(m).map(drop) }, |e| matches!(e, Error::UnknownThing(_))),
     ("what is no actor is granted a role", 0, |p, _, t| { let mut m = Mutation::new(); let me = p.engine.tid(); let x = p.engine.new_thing(&mut m, me); p.commit(m)?; p.engine.grant(&t, x, &grant(Role::Read)).map(drop) }, |e| matches!(e, Error::NotActor(_))),
     ("a grant that lowers", 0, |p, who, t| p.engine.grant(&t, who[1], &grant(Role::Read)).map(drop), |e| matches!(e, Error::Misuse(_))),
+    ("a lowering that raises", 0, |p, who, t| lower(p, t, who[2], Some(grant(Role::Write)), None), |e| matches!(e, Error::Misuse(_))),
     ("a lowering that says retain", 0, |p, who, t| lower(p, t, who[1], Some(grant(Role::Read)), Some(true)), |e| matches!(e, Error::Misuse(_))),
     ("a grant that says what a retaining removal does", 0, |p, who, t| lower(p, t, who[1], Some(ct::Grant { until: Some(Time(0)), ..grant(Role::Read) }), None), |e| matches!(e, Error::Misuse(_))),
     ("the last admin goes", 0, |p, who, t| lower(p, t, who[0], None, None), |e| matches!(e, Error::LeavesNoAdmin(_))),

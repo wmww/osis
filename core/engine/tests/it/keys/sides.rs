@@ -215,3 +215,53 @@ fn a_side_that_only_its_counter_removal_shows_is_told() {
     let told = w.nodes[3].engine.forks(usize::MAX).0;
     assert!(told.iter().any(|f| f.commit == second.last().unwrap().id && f.side.is_some_and(|s| s.trust)), "{told:?}");
 }
+
+// §5.2 Its own: who made a lowering reads by it, whatever it hears after, opened again too; §5: nothing signed without
+// the role makes a fork.
+#[test]
+fn a_remover_stands_by_its_own() {
+    let (mut w, [zero, one]) = apart();
+    w.hears_of(0, &one);
+    w.hears_of(1, &zero);
+    for (i, want) in [(0, [true, false]), (1, [false, true])] {
+        for _ in 0..2 {
+            assert_eq!(w.admins(i), want);
+            let f = w.nodes[i].engine.forks(usize::MAX).0;
+            assert!(f.len() == 1 && f[0].side.is_some_and(|s| !s.chosen), "{f:?}");
+            w.nodes[i].restart(1).unwrap();
+        }
+    }
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
+    w.signs(2, "t", &["#0"], false, true, &[("#0", None)], &["roles.0"]);
+    let by = w.made_by(0, |w| w.removes(0, "t", "#2"));
+    w.hears_of(3, &by);
+    assert_eq!(w.admins(3), [true, true]);
+    assert!(w.nodes[3].engine.forks(usize::MAX).0.is_empty());
+    assert!(w.reads(3, "t").is_none() && !w.nodes[3].engine.core.fork_pending(&w.things["t"]));
+}
+
+// §5.2 Own writes, Pending: what a node owes of a side it writes once it is on one: here the word of a witness.
+#[test]
+fn a_node_with_no_side_vouches_once_it_takes_one() {
+    let mut w = World::new(5);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Read)]);
+    let seen = w.made_by(3, |w| _ = w.writes(3, "t", "witnessed").unwrap());
+    w.hears_of(2, &seen);
+    let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
+    let zero = w.made_by(0, |w| { w.removes(0, "t", "#1"); w.removes(0, "t", "#3") });
+    w.nodes[2].engine.begin_batch();
+    w.hears_of(2, &one);
+    w.hears_of(2, &zero);
+    w.nodes[2].engine.end_batch().unwrap();
+    assert!(w.made_by(2, |w| w.nodes[2].engine.passes_in_flight(&BTreeSet::new()).unwrap()).is_empty());
+    let said = w.made_by(2, |w| w.sides(2, 0));
+    assert!(said.iter().any(|x| CommitBlob::decode(&x.bytes).unwrap().header.aspects.iter().any(|a| a.ak.as_str() == "addenda.0")), "{said:?}");
+    // dropped as invalid, it comes again once vouched for
+    for x in [&zero, &seen, &said, &seen] {
+        w.hears_of(4, x);
+    }
+    assert_eq!((w.reads(2, "t").as_deref(), w.reads(4, "t").as_deref()), (Some("witnessed"), Some("witnessed")));
+}
