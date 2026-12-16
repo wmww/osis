@@ -291,7 +291,7 @@ fn signal_without_ephemeral_is_history() {
     let got = db.at(t, log.clone()).fired(&page(osis::CommitFrom::Oldest, 10)).unwrap();
     let bodies: Vec<_> = got.commits.iter().map(|c| c.at(t, log.clone()).unwrap().body).collect();
     assert_eq!(bodies, vec![osis::Body::Held(Some(s("hi"))), osis::Body::Held(Some(s("yo")))]);
-    assert!(db.at(t, log.clone()).writes(&osis::CommitQuery::default()).unwrap().commits.is_empty(), "a signal lists no writes");
+    assert!(db.writes(&one(t, &log), &osis::CommitQuery::default()).unwrap().commits.is_empty(), "a signal lists no writes");
     assert!(matches!(db.revert(got.commits[0].stamp.id), Err(Error::NotUndoable { reason: osis::NotUndoableReason::Superseded, .. })));
 }
 
@@ -321,7 +321,7 @@ fn dynamic_key_crossing_kinds() {
     db.commit_set(t, n.clone(), &s("v")).unwrap();
     db.commit_fire(t, log.clone(), &s("f")).unwrap();
     assert_eq!(db.at(t, log.clone()).get().unwrap(), None, "a signal reads absent");
-    assert!(db.at(t, log.clone()).writes(&osis::CommitQuery::default()).unwrap().commits.is_empty(), "a signal lists no writes");
+    assert!(db.writes(&one(t, &log), &osis::CommitQuery::default()).unwrap().commits.is_empty(), "a signal lists no writes");
     assert!(db.at(t, n.clone()).fired(&osis::CommitQuery::default()).unwrap().commits.is_empty(), "a value aspect lists no fires");
     assert_eq!(db.at(t, log.clone()).fired(&osis::CommitQuery::default()).unwrap().commits.len(), 1);
     assert_eq!(db.at(t, n).get().unwrap(), Some(s("v")));

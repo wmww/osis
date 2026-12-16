@@ -312,7 +312,7 @@ A register is present iff it holds a surviving write, and a composite iff its **
 - Only explicit `W` is stored. The rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence.
 - `W` is a commit-level write. A writer writes it only when creating or replacing a composite with no content writes in the delta, such as an empty set or an empty struct.
 - `W` is a write like any other for frontiers and un-merge.
-- An aspect is present on a thing iff its root fragment is. `aspects.0` reads the present ones.
+- An aspect is present on a thing iff its root fragment is.
 
 ### 4.4 Read
 A fragment not present reads absent; each encoding's read is in §5.

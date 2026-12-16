@@ -147,8 +147,6 @@ pub mod core {
 /// let _ = db.at(t, N).get().unwrap();
 /// let _ = db.at(t, N).path(p![]).get::<i64>().unwrap();
 /// let _ = db.at(t, N).on_change(|_, _| {}).unwrap();
-/// let _ = db.at(t, N).writes(&CommitQuery::default()).unwrap();
-/// let _ = db.at(t, N).on_write(|_, _| {}).unwrap();
 /// assert_eq!(db.at(t, PING).fired(&CommitQuery::default()).unwrap().commits.len(), 1);
 /// let _ = db.at(t, PING).on_fire(|_, _| {}).unwrap();
 /// ```
@@ -175,22 +173,6 @@ pub mod core {
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = db.at(t, PING).on_change(|_, _| {});
-/// ```
-///
-/// `writes` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = db.at(t, PING).writes(&CommitQuery::default());
-/// ```
-///
-/// `on_write` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = db.at(t, PING).on_write(|_, _| {});
 /// ```
 ///
 /// `keep_alive` on a signal:

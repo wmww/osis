@@ -1048,7 +1048,7 @@ fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
     };
     let lines: Vec<String> = page.commits.iter().map(|c| commit_line(ctx, c)).collect();
     let commits = J::Arr(page.commits.iter().map(commit_j).collect());
-    ctx.emit(&lines, J::obj([("commits", commits), ("more", J::Bool(page.more)), ("complete", J::Bool(page.complete))]))
+    ctx.emit(&lines, J::obj([("commits", commits), ("more", J::Bool(page.more))]))
 }
 
 fn body_text(b: &osis::Body<Value>) -> String {

@@ -389,7 +389,7 @@ form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
 form_struct!(BacklinkPage, "page", [backlinks, more]);
 form_struct!(Holder, "holder", [thing, kind, role, until, through]);
 form_struct!(CommitQuery, "query", [from, limit, authors, kinds, reverts, reverted_by, in_effect]);
-form_struct!(CommitPage, "page", [commits, more, complete]);
+form_struct!(CommitPage, "page", [commits, more]);
 form_struct!(PathOp, "path op", [path, op]);
 
 form_enum!(Step, "path step", { 0 => Field(id), 1 => Case(id), 2 => Key(k), 3 => Index(i), 4 => Elem(e) });

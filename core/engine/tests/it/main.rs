@@ -26,7 +26,7 @@ mod receive;
 mod sessions;
 mod review;
 mod shred;
-mod synthetic;
+mod notifications;
 mod validity;
 mod waits;
 mod expiry_model;

@@ -128,7 +128,6 @@ impl View {
             return Ok(None);
         }
         match ak.as_str() {
-            "aspects.0" => Ok(Some(Value::Set(self.aspects_within(tid, max)?.into_iter().map(|a| Value::Str(a.as_str().to_string())).collect()))),
             "roles.0" => Ok(self.judged(|st| super::read::roles_value(st, tid))),
             _ => self.read(|j| {
                 let mut bound = max.map(super::pages::Budget::new);
@@ -141,7 +140,7 @@ impl View {
 
     /// The value at `path` inside `(tid, ak)` (`Engine::get_at_within`): only that position read.
     pub fn get_at_within(&self, tid: &Tid, ak: &Ak, path: &[PathSeg], max: Option<usize>) -> Result<Option<Value>> {
-        if path.is_empty() || super::read::synthetic_ak(ak.as_str()) {
+        if path.is_empty() || ak.as_str() == "roles.0" {
             return Ok(self.get_within(tid, ak, max)?.and_then(|v| osis_crdt::value_at(&v, path).cloned()));
         }
         if !self.knows(tid) {
@@ -159,7 +158,7 @@ impl View {
     /// The visible elements `r` of the text or list at `path` inside `(tid, ak)`
     /// (`Engine::get_range`).
     pub fn get_range(&self, tid: &Tid, ak: &Ak, path: &[PathSeg], r: std::ops::Range<usize>) -> Result<Option<Value>> {
-        if super::read::synthetic_ak(ak.as_str()) || !self.knows(tid) {
+        if ak.as_str() == "roles.0" || !self.knows(tid) {
             return Ok(None);
         }
         let path = super::read::lookup_path(&self.0.st, tid, path)?;

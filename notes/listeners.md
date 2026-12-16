@@ -6,7 +6,7 @@
 - A **value** has a "now". Its listener is called once with the current value, then when it differs. Calls coalesce.
 - A **list of commits** has none. Its listener is called once per commit whose listed form reads otherwise, and never coalesces. Subscribe first, then read a page.
 
-**Values are written, signals are fired.** A listing and its listener share the act's word: `get`/`on_change`, `writes`/`on_write`, `fired`/`on_fire`. To hear one map entry, listen at its path.
+**Values are written, signals are fired.** A listing and its listener share the act's word: `get`/`on_change`, `writes`/`on_write`, `fired`/`on_fire`. Writes are listed by scope, fires at the signal's key. To hear one map entry, listen at its path.
 - A scope (a thing, or some aspects) lists writes, never signals. So "edited 5 minutes ago" and undo never step through messages.
 - Rejected: one `commits` listing everywhere; signals heard through a thing's `on_write`; a list of changed paths in a change event (a derived change could only say "maybe everything").
 - Local writes are always included. `commit.stamp.author` says whose they are.

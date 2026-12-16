@@ -1,5 +1,4 @@
-//! Reads (notes/api.md Reads): aspect values from local state, the synthetic aspect `aspects.0`
-//! (spec/data-model.md §9), `roles.0` as the role timeline's roster (spec/permissions.md §1.1) and
+//! Reads (notes/api.md Reads): aspect values from local state, `roles.0` as the role timeline's roster (spec/permissions.md §1.1) and
 //! roles.
 
 use super::{Engine, State};
@@ -11,11 +10,6 @@ use osis_schema::RawKey;
 use osis_schema::Codec;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-
-/// Aspects read from the in-memory indexes, not from a state.
-pub(crate) fn synthetic_ak(ak: &str) -> bool {
-    matches!(ak, "aspects.0" | "roles.0")
-}
 
 fn grant_value(e: &Grant) -> Value {
     crate::apply::validity::schema_grant(e).to_value()
@@ -140,7 +134,7 @@ impl Engine {
         }
     }
 
-    /// AKs present on the thing (`aspects.0`).
+    /// AKs present on the thing.
     pub fn aspects(&self, tid: &Tid) -> Result<Vec<Ak>> {
         self.aspects_within(tid, None)
     }

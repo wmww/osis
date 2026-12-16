@@ -122,7 +122,7 @@ fn print_since(ctx: &mut Ctx<'_>, t: Tid, s: &osis_chat::Since, from: Option<&Cu
     }
     let cursor = s.cursor.as_ref().or(from);
     if json {
-        ctx.line(&J::obj([("cursor", opt_str(cursor.map(Cursor::to_string))), ("more", J::Bool(s.more)), ("complete", J::Bool(s.complete))]).text())
+        ctx.line(&J::obj([("cursor", opt_str(cursor.map(Cursor::to_string))), ("more", J::Bool(s.more))]).text())
     } else if let Some(c) = cursor {
         ctx.line(&format!("cursor {c}"))
     } else {
@@ -191,10 +191,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
                 Some(b) => CommitFrom::Before(find(ctx, t, &b)?.pos()),
                 None => CommitFrom::Newest,
             };
-            let (mut got, mut more, mut complete) = (Vec::new(), true, true);
+            let (mut got, mut more) = (Vec::new(), true);
             while got.len() < max && more {
                 let p = db.at(t, MSG).fired(&CommitQuery { from, limit: Some(max - got.len()), kinds: vec![CommitKind::Content], ..Default::default() })?;
-                (more, complete) = (p.more, complete && p.complete);
+                more = p.more;
                 let Some(last) = p.commits.last().map(Commit::pos) else { break };
                 from = CommitFrom::Before(last);
                 got.extend(p.commits);
@@ -202,7 +202,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
             // the cursor to go on from is the last arrived entry, whatever the page shows
             let cursor = osis_chat::cursor(&db, t)?;
             got.reverse();
-            print_since(ctx, t, &osis_chat::Since { messages: got, cursor, more, complete }, None)
+            print_since(ctx, t, &osis_chat::Since { messages: got, cursor, more }, None)
         }
         ChatCmd::Watch { chat, count, after } => {
             let t = ctx.tid(&chat)?;

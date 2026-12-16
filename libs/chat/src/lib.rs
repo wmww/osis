@@ -173,20 +173,17 @@ pub struct Since {
     /// Where to go on from: the entry that arrived last of those read (`None`: nothing read).
     pub cursor: Option<Cursor>,
     pub more: bool,
-    /// `false`: messages may yet arrive anywhere, older ones too (`CommitPage::complete`).
-    pub complete: bool,
 }
 
 fn content(from: CommitFrom) -> CommitQuery {
     CommitQuery { from, kinds: vec![CommitKind::Content], ..Default::default() }
 }
 
-/// Every page of `page`, from the newest; and whether all were complete.
-fn all(page: impl Fn(CommitFrom) -> Result<osis::CommitPage>) -> Result<(Vec<Commit>, bool)> {
-    let (mut out, mut complete, mut from) = (Vec::new(), true, CommitFrom::Newest);
+/// Every page of `page`, from the newest.
+fn all(page: impl Fn(CommitFrom) -> Result<osis::CommitPage>) -> Result<Vec<Commit>> {
+    let (mut out, mut from) = (Vec::new(), CommitFrom::Newest);
     loop {
         let p = page(from)?;
-        complete &= p.complete;
         let Some(last) = p.commits.last().map(Commit::pos) else { break };
         out.extend(p.commits);
         if !p.more {
@@ -194,7 +191,7 @@ fn all(page: impl Fn(CommitFrom) -> Result<osis::CommitPage>) -> Result<(Vec<Com
         }
         from = CommitFrom::Before(last);
     }
-    Ok((out, complete))
+    Ok(out)
 }
 
 /// Every message here, and each entry's arrival with the message it is of: a message's own and,
@@ -202,23 +199,21 @@ fn all(page: impl Fn(CommitFrom) -> Result<osis::CommitPage>) -> Result<(Vec<Com
 struct Arrivals {
     messages: BTreeMap<CommitId, Commit>,
     entries: Vec<(Cursor, CommitId)>,
-    complete: bool,
 }
 
 fn arrivals(db: &ReadOnly, c: Tid) -> Result<Arrivals> {
-    let (fires, mut complete) = all(|f| db.at(c, MSG).fired(&content(f)))?;
+    let fires = all(|f| db.at(c, MSG).fired(&content(f)))?;
     let mut entries = Vec::new();
     for k in &fires {
         let id = k.stamp.id;
         if k.at(c, MSG).is_some_and(|p| p.edited.is_some()) {
-            let (versions, done) = all(|f| db.at(c, MSG).versions(id, &content(f)))?;
-            complete &= done;
+            let versions = all(|f| db.at(c, MSG).versions(id, &content(f)))?;
             entries.extend(versions.iter().map(|v| (arrival(v), id)));
         } else {
             entries.push((arrival(k), id));
         }
     }
-    Ok(Arrivals { messages: fires.into_iter().map(|k| (k.stamp.id, k)).collect(), entries, complete })
+    Ok(Arrivals { messages: fires.into_iter().map(|k| (k.stamp.id, k)).collect(), entries })
 }
 
 /// What arrived after `after` (`None`: from the start), `n` entries at most, read in arrival
@@ -227,7 +222,7 @@ fn arrivals(db: &ReadOnly, c: Tid) -> Result<Arrivals> {
 /// Limit: an entry arriving in the cursor's millisecond with a lesser place, or after this node's
 /// clock jumped back past the cursor, is not returned.
 pub fn since(db: &ReadOnly, c: Tid, after: Option<&Cursor>, n: usize) -> Result<Since> {
-    let Arrivals { messages, mut entries, complete } = arrivals(db, c)?;
+    let Arrivals { messages, mut entries } = arrivals(db, c)?;
     entries.retain(|e| after.is_none_or(|a| e.0 > *a));
     entries.sort();
     let more = entries.len() > n;
@@ -235,7 +230,7 @@ pub fn since(db: &ReadOnly, c: Tid, after: Option<&Cursor>, n: usize) -> Result<
     let touched: BTreeSet<CommitId> = entries.iter().map(|e| e.1).collect();
     let mut shown: Vec<Commit> = messages.into_iter().filter(|(id, _)| touched.contains(id)).map(|x| x.1).collect();
     shown.sort_by_key(Commit::pos);
-    Ok(Since { messages: shown, cursor: entries.last().map(|e| e.0), more, complete })
+    Ok(Since { messages: shown, cursor: entries.last().map(|e| e.0), more })
 }
 
 /// The cursor of everything here: the entry that arrived last.

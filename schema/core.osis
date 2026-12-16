@@ -4,10 +4,7 @@
 revision 1;
 
 // ---- Identity ----
-// What every thing has from the start: its tid, which aspects it has, and how it was created.
-
-/// The AKs present on the thing: computed by each node, never written.
-aspect aspects.0: set<string>;
+// What every thing has from the start: how it was created.
 
 /// A public signing key. ed25519: 32 bytes.
 type signing_key = enum {

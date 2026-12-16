@@ -55,13 +55,13 @@ fn titles(db: &Osis, t: osis::Tid) -> Vec<String> {
 }
 
 // spec/data-model.md §9: no op writes what the engine alone writes (core's `engine_written`: grants,
-// rotations, addenda, the creation record) nor the computed `aspects.0`: each is refused at the
+// rotations, addenda, the creation record): each is refused at the
 // op, as `Invalid` naming it, before anything is written.
 #[test]
 fn ops_never_write_engine_aspects() {
     let db = common::db(0);
     let t = db.commit_with(|w| w.create_held()).unwrap();
-    for ak in ["roles.0", "keys.0", "addenda.0", "created.0", "aspects.0"] {
+    for ak in ["roles.0", "keys.0", "addenda.0", "created.0"] {
         let mut w = db.write();
         let r = w.at(t, osis::DynamicAspectKey::untyped(osis::Ak::new(ak).unwrap())).set(&Value::Int(1));
         assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains("written only by the engine")), "{ak}: {r:?}");
@@ -871,7 +871,7 @@ fn commit_places_and_text_forms_api_design() {
     w.at(t, k.clone()).set(&Value::Int(1)).unwrap();
     let done = w.commit().unwrap().unwrap();
     assert_eq!(done.stamp.id.to_string().parse::<osis::CommitId>().unwrap(), done.stamp.id);
-    let pages = |f: F| db.at(t, k.clone()).writes(&page(f, 10)).unwrap().commits;
+    let pages = |f: F| db.writes(&one(t, &k), &page(f, 10)).unwrap().commits;
     let pos = pages(F::Newest)[0].pos();
     assert_eq!(pos, done.pos());
     assert_eq!(pos.commit(), Some(done.stamp.id));

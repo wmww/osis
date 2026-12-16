@@ -82,7 +82,7 @@ fn keep_alive_rewrites_until_dropped() {
     let ka = db.at(t, on.clone()).keep_alive(&Value::Int(1)).unwrap();
     let get = || db.at(t, on.clone()).get().unwrap();
     // the commit the value reads from: a rewrite is a new one
-    let newest = || db.at(t, on.clone()).writes(&osis::CommitQuery::default()).unwrap().commits.first().map(|k| k.stamp.id);
+    let newest = || db.writes(&one(t, &on), &osis::CommitQuery::default()).unwrap().commits.first().map(|k| k.stamp.id);
     assert_eq!(get(), Some(Value::Int(1)));
     // after each rewrite seen the clock moves 20 ms: five moves outlast the first write's 60 ms
     for _ in 0..5 {
@@ -120,7 +120,7 @@ fn a_text_session_commits_when_idle() {
     let k = db.aspect_key("n:body.0").unwrap();
     let t = db.commit_with(|w| w.create_held()).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
-    let _w = db.at(t, k.clone()).on_write(move |_, e| drop(tx.send(e))).unwrap();
+    let _w = db.on_write(&one(t, &k), move |_, e| drop(tx.send(e))).unwrap();
     let s = db.at(t, k.clone()).path(osis::p![]).edit_text().unwrap();
     s.edit("", "typed").unwrap();
     recv(&rx);

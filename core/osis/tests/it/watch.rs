@@ -640,7 +640,7 @@ fn path_listener_hears_an_expiry_and_a_purge() {
     w.at(t, m()).path(osis::p!["a"]).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     db.commit_with(|w| w.at(t, m()).path(osis::p!["c"]).set(&Value::Int(1))).unwrap();
-    let cid = db.at(t, m()).writes(&osis::CommitQuery { from: osis::CommitFrom::Newest, limit: Some(1), ..Default::default() }).unwrap().commits[0].stamp.id;
+    let cid = db.writes(&one(t, &m()), &osis::CommitQuery { from: osis::CommitFrom::Newest, limit: Some(1), ..Default::default() }).unwrap().commits[0].stamp.id;
     let (_a, a) = at_path(&db, t, "t:m.0", osis::p!["a"]);
     let (_b, b) = at_path(&db, t, "t:m.0", osis::p!["b"]);
     let (_c, cc) = at_path(&db, t, "t:m.0", osis::p!["c"]);

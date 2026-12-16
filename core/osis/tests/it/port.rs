@@ -251,6 +251,42 @@ fn write_call(nonce: u64, thing: Tid, t: Tid, n: i64) -> Msg {
     Msg::Call { id: 3, max_reply: 1 << 20, method: osis::internals::port_method::WRITE, args }
 }
 
+// spec/wire.md §11.2 (row 10): a write whose op is not of a listed form (a field missing or over,
+// a case no API op has, a step into a set element) is refused whole as code 8, and writes nothing.
+#[test]
+fn a_malformed_write_is_refused() {
+    let w = world(None);
+    let u = Value::uint;
+    let l = Value::List;
+    let write = |nonce, ops: Vec<Value>| {
+        let Msg::Call { id, max_reply, method, mut args } = write_call(nonce, w.a.author(), w.t, 6) else { unreachable!() };
+        let Value::List(good) = &mut args[3] else { unreachable!() };
+        good.extend(ops);
+        Msg::Call { id, max_reply, method, args }
+    };
+    let t = || Value::bytes(w.t.as_bytes());
+    let path = |path: Vec<Value>, op: Vec<Value>| l(vec![u(2), t(), u(0), l(vec![l(path), l(op)])]);
+    let run = |nonce, ops| osis::internals::port_answers(&w.a, nonce, true, vec![auth_as(None, 1), write(nonce, ops)]).remove(1);
+    for (i, (what, op)) in [
+        ("no op", l(vec![])),
+        ("no such op", l(vec![u(8), t()])),
+        ("a field over", l(vec![u(5), t(), u(0), u(0)])),
+        ("a field missing", l(vec![u(5), t()])),
+        ("a key index past u32", l(vec![u(5), t(), u(1 << 40)])),
+        ("no such purge-by", l(vec![u(4), t(), u(0), u(9)])),
+        ("no path op", path(vec![], vec![])),
+        ("no such path op", path(vec![], vec![u(11), u(0)])),
+        ("a path op's field missing", path(vec![], vec![u(8), u(0)])),
+        ("a step into a set element", path(vec![l(vec![u(4), u(1)])], vec![u(1), u(1)])),
+    ].into_iter().enumerate() {
+        let got = run(i as u64 + 1, vec![op]);
+        assert!(matches!(outcome(&got), Outcome::Err { code: ApiCode::INVALID, detail } if matches!(&detail[..], [Value::Str(m)] if m.starts_with("malformed"))), "{what}: {got:?}");
+        assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)), "{what}");
+    }
+    assert!(matches!(outcome(&run(100, vec![])), Outcome::Ok { .. }), "the write alone is taken");
+    assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(6)));
+}
+
 const RESENT: u64 = 1 << 62;
 
 fn outcome(m: &Msg) -> &Outcome {
@@ -870,7 +906,7 @@ fn a_listing_page_fits_a_reply_notes_client_port() {
     let all = |db: &Osis| {
         let (mut got, mut from, mut pages) = (Vec::new(), osis::CommitFrom::Newest, 0);
         loop {
-            let p = db.at(t, v()).writes(&osis::CommitQuery { from, ..Default::default() }).unwrap();
+            let p = db.writes(&crate::common::one(t, &v()), &osis::CommitQuery { from, ..Default::default() }).unwrap();
             pages += 1;
             got.extend(p.commits.iter().map(|c| c.stamp.id));
             match p.commits.last() {
@@ -908,7 +944,7 @@ fn commit_listeners_through_a_socket_notes_client_port() {
     let (txf, fires) = channel();
     let (txw, writes) = channel();
     let f = cl.at(t, signal()).on_fire(move |_, e| txf.send(e).unwrap()).unwrap();
-    let _w = cl.at(t, v()).on_write(move |_, e| txw.send(e).unwrap()).unwrap();
+    let _w = cl.on_write(&crate::common::one(t, &v()), move |_, e| txw.send(e).unwrap()).unwrap();
     let (txh, here) = channel();
     let _h = a.at(t, signal()).on_fire(move |_, e| txh.send(e).unwrap()).unwrap();
     let fired = crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("new"))).stamp.id;

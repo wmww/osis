@@ -330,7 +330,7 @@ fn replaced_commit_without_history_is_told_leaving() {
     let c0 = commit_with(&db, |w| w.at(t, untyped("t:a.0")).set(&Value::Int(1))).stamp.id;
     let told: Arc<std::sync::Mutex<Vec<(osis::CommitId, bool)>>> = Arc::default();
     let r = told.clone();
-    let _s = db.at(t, untyped("t:a.0")).on_write(move |_, ev| {
+    let _s = db.on_write(&one(t, &untyped("t:a.0")), move |_, ev| {
         if let osis::CommitEvent::Commit { id, commit } = ev {
             r.lock().unwrap().push((id, commit.is_some()));
         }

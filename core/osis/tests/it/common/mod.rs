@@ -40,6 +40,11 @@ pub fn ak(s: &str) -> Ak {
     Ak::new(s).unwrap()
 }
 
+/// The scope of one aspect.
+pub fn one(t: Tid, k: &osis::DynamicAspectKey) -> osis::Scope {
+    osis::Scope::Aspects(vec![(t, k.name())])
+}
+
 /// The untyped key of aspect `k`.
 pub fn untyped(k: &str) -> osis::DynamicAspectKey {
     osis::DynamicAspectKey::untyped(ak(k))

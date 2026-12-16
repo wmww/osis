@@ -114,7 +114,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 
 | aspect | owner |
 |---|---|
-| `aspects.0`, `created.0` | the AKs present (computed by each node, never written); the creation record, §1 and spec/history.md §11 Destruction |
+| `created.0` | the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
 | `roles.0` | read as the role timeline's roster, key grants included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |

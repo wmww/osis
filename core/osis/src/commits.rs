@@ -18,7 +18,7 @@ use osis_base::{Ak, Tid, Ts, Value};
 use osis_commit::Kind;
 use osis_engine::engine::listing::{CommitRow, PartBody};
 use osis_engine::undo::Reverted;
-use osis_schema::{AspectKey, SignalKey, ValueKey};
+use osis_schema::{AspectKey, SignalKey};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Weak;
 
@@ -80,11 +80,6 @@ pub struct CommitPage {
     pub commits: Vec<Commit>,
     /// More commits may lie that way: past `limit`, a page's cap or the read limit.
     pub more: bool,
-    /// Past the last commit there is nothing this node knows of. `false`: a sync carrying the
-    /// address has not caught up, so commits may yet arrive anywhere, older ones too: not fetched,
-    /// not absent. `true` says nothing of nodes not connected, and stays true offline (always, until
-    /// sync is built).
-    pub complete: bool,
 }
 
 /// What a commit listener hears.
@@ -565,7 +560,7 @@ pub enum NotUndoableReason {
 }
 
 impl<K: AspectKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
-    /// Commit `id` as `writes` or `fired` here would list it now, with every listed part the
+    /// Commit `id` as `fired` here, or `Osis::writes` of this aspect, would list it now, with every listed part the
     /// caller may read; `None` when it is not listed here (not held, not a commit of this aspect,
     /// or no longer listed). A fire its author replaced reads as its newest replacement, under its
     /// own id; a replacement is listed only under the fire it replaces. What a reply quoting a
@@ -577,26 +572,8 @@ impl<K: AspectKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
     }
 }
 
-impl<K: ValueKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
-    /// A page of the commits listed at this value aspect (as `Osis::writes` of
-    /// `Scope::Aspects` naming it, where a signal's key does not compile): those with a listed part here, each with every listed part
-    /// the caller may read (`Commit::at` reads this one typed). A dynamic key of a signal lists
-    /// nothing.
-    pub fn writes(&self, q: &CommitQuery) -> Result<CommitPage> {
-        self.ro().listing(&Address::Writes(Scope::Aspects(vec![(self.tid, ak_of(&self.key)?)])), q)
-    }
-}
-
-impl<K: ValueKey> AspectRef<'_, K> {
-    /// Calls `f` for each commit that reads otherwise at this value aspect (`writes`), one call
-    /// per commit, with the commit as it reads then. Subscribe first, then read pages.
-    pub fn on_write(&self, f: impl FnMut(&Osis, CommitEvent) + Send + 'static) -> Result<Subscription> {
-        self.db.on_commits(Address::Writes(Scope::Aspects(vec![(self.tid, ak_of(&self.key)?)])), Box::new(f))
-    }
-}
-
 impl<K: SignalKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
-    /// A page of this signal's fires, as `writes`. A dynamic key of a value aspect lists nothing.
+    /// A page of this signal's fires, each a commit as `Osis::writes` lists it. A dynamic key of a value aspect lists nothing.
     pub fn fired(&self, q: &CommitQuery) -> Result<CommitPage> {
         self.ro().listing(&Address::Fired(self.tid, ak_of(&self.key)?), q)
     }
@@ -611,7 +588,7 @@ impl<K: SignalKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
 }
 
 impl<K: SignalKey> AspectRef<'_, K> {
-    /// Calls `f` for each fire of this signal that reads otherwise (`fired`), as `on_write`.
+    /// Calls `f` for each fire of this signal that reads otherwise (`fired`), as `Osis::on_write`.
     /// Each fire of an ephemeral signal is one call, local ones too, with the commit as it
     /// arrived.
     pub fn on_fire(&self, f: impl FnMut(&Osis, CommitEvent) + Send + 'static) -> Result<Subscription> {
@@ -683,7 +660,6 @@ impl crate::handle::ReadOnly {
         let limit = q.limit.unwrap_or(COMMIT_PAGE);
         let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
         self.locked(|l| {
-            let complete = true;
             let mut r = ra.on(l.engine());
             let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.acting.is_none_or(|a| e.readable_by(&a, t));
             let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
@@ -737,7 +713,7 @@ impl crate::handle::ReadOnly {
             more |= cut && commits.len() == limit;
             let report = Reporter(Some(std::sync::Arc::downgrade(&self.inner)));
             let commits = commits.into_iter().map(|c| Commit { report: report.clone(), ..c }).collect();
-            Ok(CommitPage { commits, more, complete })
+            Ok(CommitPage { commits, more })
         })
     }
 

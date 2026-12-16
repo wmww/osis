@@ -190,19 +190,19 @@ fn one_moment_many_commits_lose_none_api_commits() {
     assert!(made.iter().all(|m| m.stamp.written == at), "the clock did not move");
     assert_eq!(made.windows(2).filter(|w| w[0].pos() < w[1].pos()).count(), 4, "in the order written");
     let newest_first: Vec<_> = made.iter().rev().map(|m| m.stamp.id).collect();
-    let ids = |from| db.at(t, k.clone()).writes(&page(from, 10)).unwrap().commits.into_iter().map(|e| e.stamp.id).collect::<Vec<_>>();
+    let ids = |from| db.writes(&one(t, &k), &page(from, 10)).unwrap().commits.into_iter().map(|e| e.stamp.id).collect::<Vec<_>>();
     assert_eq!(ids(osis::CommitFrom::Newest), newest_first);
     assert_eq!(ids(osis::CommitFrom::Before(osis::CommitPos::time(osis::Time(at.0 + 1)))), newest_first, "the moment holds them all");
     assert_eq!(ids(osis::CommitFrom::Before(osis::CommitPos::time(at))), vec![], "all before none of them");
     // one by one, by a commit's place, both ways
     let (mut seen, mut from) = (Vec::new(), osis::CommitFrom::Newest);
-    while let Some(e) = db.at(t, k.clone()).writes(&page(from, 1)).unwrap().commits.pop() {
+    while let Some(e) = db.writes(&one(t, &k), &page(from, 1)).unwrap().commits.pop() {
         seen.push(e.stamp.id);
         from = osis::CommitFrom::Before(e.pos());
     }
     assert_eq!(seen, newest_first);
     let (mut seen, mut from) = (Vec::new(), osis::CommitFrom::After(osis::CommitPos::time(at)));
-    while let Some(e) = db.at(t, k.clone()).writes(&page(from, 1)).unwrap().commits.pop() {
+    while let Some(e) = db.writes(&one(t, &k), &page(from, 1)).unwrap().commits.pop() {
         seen.push(e.stamp.id);
         from = osis::CommitFrom::After(e.pos());
     }

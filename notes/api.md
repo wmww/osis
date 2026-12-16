@@ -57,7 +57,7 @@ A signal has no current value: it is fired, listed by `fired` and heard by `on_f
 
 ## Commits
 One `Commit` type for all that is listed, heard or made (notes/listeners.md, The commit).
-- Listings are paged. `CommitPage::complete` does not yet say when commits may still arrive (issues/sync-unbuilt.md).
+- Listings are paged. A page does not yet say when commits may still arrive (issues/sync-unbuilt.md).
 - **Delete for everyone** is a purge, judged by who may purge each write (spec/history.md §2). Purging a live value shows what it had replaced.
 - **Undo/redo** go back over the handle's author's own commits in a scope. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only kept history can be undone (notes/listeners.md, Undo touches only kept history).
 

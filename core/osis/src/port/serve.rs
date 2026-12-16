@@ -420,7 +420,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
 /// `p` cut to what a Reply of at most `limit` bytes carries, `more` set when cut (a single
 /// commit past it still goes: the Reply is then `TooLarge`).
 fn fitted(mut p: crate::CommitPage, limit: usize) -> crate::CommitPage {
-    let empty = crate::CommitPage { commits: Vec::new(), more: true, complete: p.complete };
+    let empty = crate::CommitPage { commits: Vec::new(), more: true };
     // the Reply around the page, and the list header growing with its length
     let mut used = reply(Outcome::Ok { value: empty.to_wire() }).encode().len() + 9;
     let mut keep = 0;

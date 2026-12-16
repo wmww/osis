@@ -12,7 +12,7 @@ fn ms(d: Duration) -> u64 {
 /// What a thing keeps of a write once something replaces it (`RetentionEntry::history`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum History {
-    /// Kept, and listed (`AspectRef::writes`), until `until` and for `after_replaced` after something
+    /// Kept, and listed (`Osis::writes`), until `until` and for `after_replaced` after something
     /// replaces the write, whichever is later; earlier it goes only by a purge or its expiry. A
     /// zero or a past bound keeps nothing: with both, this is no promise, written as `None`.
     Keep {
