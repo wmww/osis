@@ -209,6 +209,20 @@ Rough lines are non-test Rust, from `tools/loc.py`.
 - **Cost of "leads back"**: one walk of the actors' boxes per rotation.
 - Bounds: every pass is "no failure this small".
 
+## 8. Found by review (keys-attack)
+Fixed in the spec, each its own commit: a thing above a forked actor rotating without end (a key counts only where the keys its own commit seals to count; `fork_above.py`); a basis that could not name an applied removal (held beside); Carried, now one log unit per actor, served only for a thing the actor is used on (spec/sync-judgement.md §2 Logs); a close on one side of a fork (the mark); signatures passing a grant above sync; `n` bounded; a reader's boxes needing its grant applied; derived keys under a due base; expired grants on actors; eager rotation for actors only.
+
+**Open, to decide**
+- **Deletes at a store in a fork**: spec/sync-store.md §4 takes a delete whose path gives write in one reading. Any removed admin makes a side by a backdated lowering and deletes every entry at every store, again after each logging again. §6 above argues "on every side on which the entry's stamp holds"; then a fork blocks one side's purges of what a both-sides writer stamped, until such a writer deletes. Recommended: §6's rule.
+- **What following costs in privacy**: a thing reaches the readers of its actors' actors (boxes), so a party with sync on one thing follows the log of every actor below it: for a company actor, each member account's device history. Counting exactly needs it; cutting reach at plain readers makes a follower count a key a holder does not (it ends, argued).
+- **No route**: C was the only member of M that ever took T up. C is removed from M. Nobody left uses M on T, so T's holders never get M's new key, challenge the old one and serve C for good, until a member of M holds T or an admin of T acts.
+- **Un-making an actor**: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it; a leave per thing needs knowing each. Cutting it removes two sentences (spec/permissions.md §1.1, §1.5) and "or was" in spec/keys.md §2; closes, and the mark, stay for destruction. Recommended: keep, and name it in vision-inconsistencies.
+- **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know; and a thing nobody writes keeps M's old rotation, with its box per reader, for good. Only the record is needed above. Not fixed.
+- **Floors stop at one thing**: an actor granted M without history reads all history of every boxed thing M reads, none of a derived one, and all of a derived one once anybody freezes it (the frozen record has floor 0). Derived and boxed differ (issues/history-less-grant.md).
+- **Smaller**: a reader with may-grant forces a rotation per grant by sealing to a stale key; a second holder of a used single-use link reads through K until a sharer node rotates it; with every writer gone a reader holding a key cannot re-seal a reader that lacks it.
+- **Argued, not modelled**: the mark for closes, who is served a log, a follower counting from its log, held beside.
+- **Code**: `osis_keys::plan` saturates `n` and takes it over every held record; `RoleLog::ends` passes over commits it does not hold.
+
 ## 7. For Tess
 1. Ends of sync-only members travel in the clear to everything above (one rule). Or only once the party acts there: private, and one window of ciphertext at a time of its choosing.
 2. Rings: both ways with a wait (leads back), or one way as today.
