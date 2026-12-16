@@ -66,7 +66,7 @@ fn merges(s: &TextSession) -> (osis::Subscription, Receiver<String>) {
 /// The commits listed at `k` of `t`, as they arrive.
 fn commits(db: &Osis, t: Tid, k: &DynamicAspectKey) -> (osis::Subscription, Receiver<osis::CommitEvent>) {
     let (tx, rx) = channel();
-    let sub = db.on_write(&one(t, &k), move |_, e| tx.send(e).unwrap()).unwrap();
+    let sub = db.on_write(&one(t, k), move |_, e| tx.send(e).unwrap()).unwrap();
     (sub, rx)
 }
 
