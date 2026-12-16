@@ -8,7 +8,7 @@
 - **A removed writer stops**: once a store holds a writer's removal, at any depth of its path, it takes no new stamp or delete of it, whatever time it claims. What it held stays, and a current writer stamps again whatever honest readers still need.
 - **What a store learns**: the thing's roster, the logs of the actors it reaches (spec/sync-judgement.md §2 What a follower learns), which actor opens it, which node stamped or deleted each entry, and the number, size, timing and expiry of entries. It learns no content, and nothing of the things its kept unit carries besides: no tid, roster or structure.
 - **Writers at stores**: a current writer of a thing can stamp and delete any entry of its units at a store until the store holds its removal; honest nodes holding it log each back once per change of ground (spec/sync-judgement.md §5), and what a reader holds is not lost.
-- **Stores serve every side** of a fork: a store takes, keeps and serves for each side that gives it a role, for as long as the fork stands.
+- **Stores serve every side** of a fork: a store takes, keeps and serves for each side that gives it a role, for as long as the fork stands. No side deletes there what a writer of the other stamped: a purge reaches a store's copy of an entry only by a writer of every side its stamp holds on, so a fork can hold one side's purge up there until it ends.
 
 ## 1. Blobs
 - A **blob** is one of:
@@ -55,7 +55,7 @@
 ## 4. Stamps and deletes
 - A **stamp** vouches for one entry (a blob and its wrap) under one unit. It names, as a commit does, the thing and key actor it is signed as, and the path to the unit's thing T, and is signed by that key actor (spec/wire.md §9).
 - A **delete** names one entry the same way, and the piece salt it expects where it deletes a freed link (spec/sync-compaction.md §1).
-- **Judged**: a store takes either only where the path gives write on T in one of its readings, at its own clock, by the roles it holds now. The time it was made is neither stated nor asked. The grants of the path are read from T's roster and the logs the store follows.
+- **Judged**: a store takes a stamp only where its path gives write on T in one of its readings, at its own clock, by the roles it holds now; a delete only where its path gives write in every reading in which the path of the entry's stamp does, and in one at least. The time it was made is neither stated nor asked. The grants of the path are read from T's roster and the logs the store follows.
 - A stamp once taken stays good; its entry leaves only by a delete, expiry or caps.
 - A reader keeps the stamp an entry came with, so any holder passes a stamped entry on.
 - **Writers stamp**: a writer of T syncing with a store stamps every entry that its judgement says the unit needs and the store lacks (spec/sync-judgement.md §4), where it has no stamp the store would take. A blob ID the store has deleted goes again only as a fresh encryption.
