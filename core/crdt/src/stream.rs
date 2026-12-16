@@ -165,7 +165,7 @@ pub(crate) fn stream<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner
         if snapshot {
             enc.put_frontiers(&mut again, &frontiers)?;
             enc.put_absorbed(&mut again, &absorbed)?;
-            enc.put_facts(&mut again, &facts)?;
+            enc.put_facts(&mut again, &facts, &absorbed)?;
         }
         Ok(again)
     })();

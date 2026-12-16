@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: spec, engine, retention, api, crdt, tess-call, purge
 
-Claims are marked **proved** (argued in full here), **modelled** (bounds under The model), **read** or **guessed**. Purge on replace as a bit on the delta (`077b635a4a`) is taken as given.
+Claims are marked **proved** (argued in full here), **modelled** (bounds under The model), **read** or **guessed**. Purge on replace as a bit on the delta is taken as given, and purge by author is already gone.
 
 ## Principle
 **A purge is an edit, and a request that what is replaced goes now.** The edit alone decides every read, by the ordinary merge. The request only makes replaced content leave at once and never be history. Dropping replaced content changes no read, so no read turns on who compacted, who could judge the request, or what arrived first.
@@ -79,10 +79,9 @@ A node there all along dates "one" as replaced at "two", so it left history an h
 ## What falls away
 | | falls? | why |
 |---|---|---|
-| Purge by author: its form, `MAX_AUTHOR_ITEMS`, the one huge transaction | yes | rule 5 names many deltas in one request; issues/long-aspect-cost.md, 1 closes (read) |
 | A forgotten commit's name (§12, `retention/names.rs`) | yes | rule 7: the purger holds the header; a node without it judges nothing (rule 8) |
 | The re-snapshot duty after a purge | its three purge calls and `may_bring_back` | nothing reads again. `resnapshots.rs` stays for grants without history and fallen ephemeral snapshots (read) |
-| `Facts` | purge-by and purge author go; the purge-on-replace bit stays | rule 8 judges by headers only; a snapshot must still know a marked write (run, by `content-build`) |
+| `Facts` | purge-by and purge author go; the purge-on-replace bit stays | rule 8 judges by headers only; a snapshot must still know a marked write (run, by `content-build`). Until then a purge by name needs them where only a snapshot carries the write, or that node reads on what others purged (run: engine `retention::tests_carried`) |
 | Kept until T (§3, §4) | yes | rule 4 |
 | Gone by purge (crdt §4.7, half), judging without the header, falling, purge leftovers | yes | a purged delta is a replaced one. A dropped body whose request falls is any drop whose reason fell (§1). Expiry keeps §4.7. A leftover that was the only body of other live writes cannot arise: rule 10 |
 | Lasting headers, "listed as purged", "permanent" (§8, §13) | yes, if Tess agrees | the purge's commit is the record: it names D's stamp and is history like any delta. Question 3 |
@@ -101,7 +100,10 @@ A commit is one blob today, but already exists as several where a unit takes a p
 
 ## The build
 Each step lands alone. Lines are rough.
-1. **History** (rules 3, 4): spec −25 +10; `retention/bounds.rs`, `leaving.rs`, `history.rs` −200 +80; the API's `until` goes.
+1. **History** (rules 3, 4): spec −25 +10; `retention/bounds.rs`, `leaving.rs`, `history.rs` −200 +80; the API's `until` goes. Read in the code, not run:
+   - "Kept while live" and "in history" become one question, when a delta written at w and replaced at r (or not) leaves: the start of the first setting in force since w that keeps nothing, or the first moment from r past r + D. `Kept::leaves_at` and `live_until` merge.
+   - Settings must be kept longer. Whether a live delta is in history turns on every setting since its own `ts`, so the oldest held setting may go only once a delta written just before the next one, live or replaced, would be out for every AK (today: only a replaced one). An aspect keeping history throughout therefore keeps every setting since, one body per change by an admin.
+   - The current value of an aspect without history is listed nowhere, nor is any snapshot. Many listing tests assume otherwise.
 2. **Expiry per delta** (rule 11): spec/wire.md, commits.md, sync-store.md §1, history.md §9 ±20; osis-commit, write path, blob prefix check +300 −50.
 3. **Merge** (rules 1, 2): spec/crdt.md +8 −2; crdt-model first, then osis-crdt and the vectors, +300.
 4. **Purge** (rules 5 to 10): spec/history.md §8 from 37 lines to about 12, §12 −5, §13 −2, crdt §4.7 −4, §8 `Facts` −5. Code: `names.rs` −168, `leftover.rs` −67 less what expiry needs, about half of `purge.rs` (967), the purge calls in `resnapshots.rs`, `Facts` judging in osis-crdt, engine and sync −150, tests −600; the edit builder and the two forms +350.

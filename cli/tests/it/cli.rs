@@ -726,7 +726,7 @@ fn node_trace_prints_a_daemons_frames() {
 }
 
 // CLI `writes`, `fired`, `purge`: pages by place, each part in its line, a purged part, purge by
-// commit and by author; a signal's fires; `--follow`; a thing destroyed.
+// commit; a signal's fires; `--follow`; a thing destroyed.
 #[test]
 fn writes_and_purge_commands_plan_cli() {
     let s = S::mem();
@@ -748,8 +748,8 @@ fn writes_and_purge_commands_plan_cli() {
     s.ok(&["purge", &t, "note:m.0", "--commit", one]);
     let lines = s.ok(&["writes", &t, "note:m.0"]).out;
     assert!(lines.lines().any(|l| l.contains(one) && l.contains("purged=")), "{lines}");
-    let me = rows[0].split(' ').nth(2).unwrap();
-    s.ok(&["purge", &t, "note:m.0", "--author", me]);
+    let other = rows[0].split(' ').next().unwrap().split('/').nth(1).unwrap();
+    s.ok(&["purge", &t, "note:m.0", "--commit", other]);
     // what was written, every line purged (a writer may add a snapshot of the aspect)
     let lines = s.ok(&["writes", &t, "note:m.0", "--kind", "content"]).out;
     assert!(lines.lines().count() == 2 && lines.lines().all(|l| l.contains("purged=")), "{lines}");

@@ -1,7 +1,7 @@
 //! Commit listings and their listeners (notes/api.md Commits): which parts a commit shows (in the
 //! read, kept by history until its bound, purged and still listed by its header, this node's own invalid write), at an
 //! aspect, a thing and the things it holds, typed and untyped; pages, memory commits; delete for
-//! everyone and purge by author.
+//! everyone.
 
 use osis::internals::Internals as _;
 use crate::common::*;
@@ -196,7 +196,7 @@ fn a_part_kept_by_its_purge_floor_is_told_leaving_at_the_floor() {
 
 // spec/history.md §13 (Listed parts: a purged part is listed while a body of it replaced at its own
 // `ts` would be in history): a replaced part past its keep bound has left the listing; a purge
-// naming it then lists nothing again, by commit or by author; a live part written before the
+// naming it then lists nothing again; a live part written before the
 // bound is not listed purged either, one written within it is.
 #[test]
 fn a_purge_lists_no_part_that_had_left_the_listing() {
@@ -206,7 +206,7 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
     let t = thing(&db);
     let k = ak("t:kept.0");
     let a = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("a"))).stamp.id;
-    commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("b")));
+    let b = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("b"))).stamp.id;
     c.advance(2 * 86_400_000);
     db.engine(|e| e.tick().unwrap());
     assert_eq!(bodies(&db, t, &k), vec![Body::Held(Some(s("b")))], "a left the listing");
@@ -214,11 +214,14 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
     assert_eq!(bodies(&db, t, &k), vec![Body::Held(Some(s("b")))], "purged by commit: a stays unlisted");
     // b is live, but its keep counted from its own `ts` has passed: purged, it lists nowhere;
     // c, written now, lists as purged
-    commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("c")));
-    let me = db.author();
-    commit_with(&db, |w| w.at(t, key(k.clone())).purge(osis::Purge::Author(me)));
+    let c = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("c"))).stamp.id;
+    let mut w = db.write();
+    for x in [b, c] {
+        w.at(t, key(k.clone())).purge(osis::Purge::Commit(x)).unwrap();
+    }
+    w.commit().unwrap();
     let got = bodies(&db, t, &k);
-    assert!(got.len() == 1 && matches!(got[0], Body::Purged { .. }), "purged by author: c alone listed, as purged: {got:?}");
+    assert!(got.len() == 1 && matches!(got[0], Body::Purged { .. }), "both purged: c alone listed, as purged: {got:?}");
 }
 
 // notes/api.md Commits (the commit): a commit writing two things lists at an aspect of one with
@@ -443,13 +446,11 @@ fn purge_goes_under_its_thing_and_reaches_what_it_names() {
     let db = db(0);
     let t = thing(&db);
     let a = say(&db, t, "secret");
-    for what in [osis::Purge::Commit(a), osis::Purge::Author(db.author())] {
-        let mut w = db.write();
-        w.at(t, key(ak("t:other.0"))).set(&s("z")).unwrap();
-        w.at(t, untyped("t:msg.0")).purge(what).unwrap();
-        w.expires(osis::Expiry::In(std::time::Duration::from_secs(600)));
-        assert!(matches!(w.commit(), Err(Error::Invalid(_))), "an expiring commit cannot reach a permanent delta");
-    }
+    let mut w = db.write();
+    w.at(t, key(ak("t:other.0"))).set(&s("z")).unwrap();
+    w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
+    w.expires(osis::Expiry::In(std::time::Duration::from_secs(600)));
+    assert!(matches!(w.commit(), Err(Error::Invalid(_))), "an expiring commit cannot reach a permanent delta");
     assert_eq!(bodies(&db, t, &msg()), vec![Body::Held(Some(s("secret")))]);
     commit_with(&db, |w| w.at(t, key(ak("t:other.0"))).set(&s("z")));
     let u = thing(&db);

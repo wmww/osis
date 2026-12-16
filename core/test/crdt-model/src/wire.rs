@@ -1319,11 +1319,12 @@ pub fn decode_snapshot(bytes: &[u8], cx: &mut Ctx) -> Result<(Frag, Vec<(Source,
         (Item::Bytes(n), sources, commits, f, fr) if n.len() == 16 => {
             cx.load_sources(sources)?;
             cx.load_commits(commits)?;
-            // one per commit entry: a class, with a purge author where not the author (not modeled)
-            let class = |x: &Item| x.uint().is_ok_and(|c| (1..=3).contains(&c)); // spec/wire.md §1
+            // one per commit entry: a `by` (spec/wire.md §4), `author_or_admin` with a purge author
+            // where not the author (not modeled)
+            let by = |x: &Item, all: &[u64]| x.uint().is_ok_and(|c| all.contains(&c));
             let fact = |x: &Item| match x {
-                Item::Array(v) => matches!(v.as_slice(), [c, Item::Bytes(b)] if class(c) && b.len() == 15),
-                x => class(x),
+                Item::Array(v) => matches!(v.as_slice(), [c, Item::Bytes(b)] if by(c, &[2, 6]) && b.len() == 15),
+                x => by(x, &[1, 2, 3, 5, 6, 7]),
             };
             if facts.len() != cx.commits.len() || !facts.iter().all(fact) {
                 return Err(Error::Bad("facts"));

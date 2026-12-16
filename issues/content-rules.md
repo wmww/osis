@@ -60,7 +60,7 @@ A purge may let older content read again, so every writer owes a snapshot of the
 
 ### 4. A purge names what a node can list. Settled by vision (issues/purge-history-expiry.md).
 A node forgetting a commit keeps its name (ID, stamp, purge-by, purge author, expiry) while a snapshot carries its writes, so a purge by commit ID still works there (§12; `bc14309bf4`).
-- **Proposal**: no names. A purge by commit works while the header is held; compacted content is purged by author or whole, or kept out of history by purge on replace.
+- **Proposal**: no names. A purge by commit works while the header is held; compacted content is purged whole, or kept out of history by purge on replace.
 - **Deletes**: §12 A forgotten commit's name, `retention/names.rs` (214 lines), its rows.
 - **Why**: it works only at nodes that happened to hold the header; a late joiner refuses the same ID. And a node with the name judges a request by the header's facts, one without by the snapshot's `Facts` and "no expiry" (§8 Without the header), so two nodes holding the same commits can judge one request differently (read, not run). No listing shows a forgotten commit, so an app has its ID only if it stored it.
 

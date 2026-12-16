@@ -201,6 +201,17 @@ struct Arrivals {
     entries: Vec<(Cursor, CommitId)>,
 }
 
+/// Purges every message `account` sent that is here, its edits too.
+pub fn purge_sent(db: &Osis, c: Tid, account: Tid) -> Result<()> {
+    let mut w = db.write();
+    for k in all(|f| db.at(c, MSG).fired(&content(f)))? {
+        if k.stamp.author == account {
+            w.at(c, MSG).purge(Purge::Commit(k.stamp.id))?;
+        }
+    }
+    w.commit().map(drop)
+}
+
 fn arrivals(db: &ReadOnly, c: Tid) -> Result<Arrivals> {
     let fires = all(|f| db.at(c, MSG).fired(&content(f)))?;
     let mut entries = Vec::new();

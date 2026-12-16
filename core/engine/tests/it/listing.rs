@@ -1,5 +1,5 @@
 //! What an engine holds of each commit's part on an aspect (`Engine::held_parts`, under notes/api.md
-//! Commits) and purge by author (spec/wire.md §4, spec/history.md §8, §2): what
+//! Commits) and purge (spec/wire.md §4, spec/history.md §8, §2): what
 //! a part reads, which change each commit makes known, and order independence.
 
 use crate::common::*;
@@ -384,13 +384,13 @@ fn events_per_commit_exact() {
 // requests stand, and a receiver takes the snapshot.
 #[test]
 fn purge_aspect_compacts() {
-    let (mut lp, d, ids) = setup();
+    let (mut lp, d, _) = setup();
     let a = write(&mut lp, 1, d, PurgeBy::default(), "one");
     lp.sync_all().unwrap();
     let k = ak("purge.0");
     let item = lp.peers.iter().find_map(|p| p.engine.purge_item(&a, d, reg())).unwrap();
     let rq = purge(&mut lp, 0, item);
-    purge(&mut lp, 0, PurgeItem::Author { tid: d, ak: reg(), author: ids[3] });
+    purge(&mut lp, 0, PurgeItem::Aspect { tid: d, ak: reg() });
     let snap = lp.peers[0].engine.snapshot(&d, &k).unwrap().unwrap();
     let h = lp.peers[0].engine.header(&snap).unwrap();
     assert_eq!(Some(h.aspects[0].purge_by), osis_commit::retention::fixed_purge_by("purge.0"));
@@ -401,34 +401,13 @@ fn purge_aspect_compacts() {
     assert!(got.is_some());
 }
 
-// spec/wire.md §2, spec/commits.md §4 (`MAX_AUTHOR_ITEMS`): one commit names so many authors at most, its author's
-// node stopping it and a receiver refusing it: each walks the aspect.
-#[test]
-fn author_items_are_bounded() {
-    let (mut lp, d, _) = setup();
-    let items = |n: usize, m: &mut Mutation| {
-        for i in 0..n {
-            m.purge(PurgeItem::Author { tid: d, ak: reg(), author: Tid::from_bytes([i as u8 + 1; 15]) });
-        }
-    };
-    let max = osis_base::format::MAX_AUTHOR_ITEMS;
-    for (n, ok) in [(max, true), (max + 1, false)] {
-        let mut m = Mutation::new();
-        let now = lp.peers[0].engine.wall();
-        m.set(d, &ct::PURGE, &now).unwrap();
-        items(n, &mut m);
-        assert_eq!(lp.peers[0].commit(m).is_ok(), ok, "{n} items");
-        lp.advance(1_000);
-    }
-}
-
-// spec/history.md §8, §2: a purge by author drops exactly the author's deltas
-// stamped before it, each only if the request holds the right over that delta at its own key. The
+// spec/history.md §8, §2: a purge drops exactly the delta it names, only if the request holds the
+// right over it at its own key. The
 // same in every arrival order of the delta, the setting
 // requiring its retention, the author's lowering and the request, a delta arriving after the
 // request falling under it; what another wrote and what the author writes later stay.
 #[test]
-fn purge_by_author_any_order() {
+fn purge_any_order() {
     for by in PurgeBy::ALL {
         // requester: 0 the mint admin, 2 an admin, 1 the author itself, 3 another writer
         for who in [0, 1, 3] {
@@ -451,7 +430,8 @@ fn purge_by_author_any_order() {
             let pc = pack(&mut lp, 1, &c);
             let po = pack(&mut lp, 3, &other);
             lp.sync_all().unwrap();
-            let rq = purge(&mut lp, who, PurgeItem::Author { tid: d, ak: reg(), author: ids[1] });
+            let item = lp.peers[1].engine.purge_item(&c, d, reg()).unwrap();
+            let rq = purge(&mut lp, who, item);
             let prq = pack(&mut lp, who, &rq);
             // an honest lowering: it lists the delta and the request (spec/validity.md §1.7 List)
             let f = ct::Frontier { commits: [c, rq].into_iter().collect() };
@@ -491,15 +471,14 @@ fn purge_by_author_any_order() {
     }
 }
 
-// spec/history.md §8: a request by author reaches the deltas stamped before it only: what the
-// author writes later stays, whichever arrives first.
+// spec/history.md §8: a request on the whole aspect reaches the deltas stamped before it only.
 #[test]
-fn purge_by_author_spares_later_writes() {
-    let (mut lp, d, ids) = setup();
+fn purge_of_an_aspect_spares_later_writes() {
+    let (mut lp, d, _) = setup();
     let r = PurgeBy::default();
     let before = write(&mut lp, 1, d, r, "before");
     lp.sync_all().unwrap();
-    let rq = purge(&mut lp, 0, PurgeItem::Author { tid: d, ak: reg(), author: ids[1] });
+    let rq = purge(&mut lp, 0, PurgeItem::Aspect { tid: d, ak: reg() });
     lp.sync_all().unwrap();
     let after = write(&mut lp, 1, d, r, "after");
     lp.sync_all().unwrap();
@@ -507,27 +486,6 @@ fn purge_by_author_spares_later_writes() {
         assert_eq!(held(&mut lp.peers[i], d, &before).body, PartBody::Purged(rq), "peer {i}");
         assert_eq!(held(&mut lp.peers[i], d, &after).body, PartBody::Held(Some(s("after"))), "peer {i}");
         assert_eq!(lp.peers[i].engine.get(&d, &reg()).unwrap(), Some(s("after")));
-    }
-}
-
-// spec/history.md §8: a purge by author names the author's snapshot too (as a whole-aspect purge
-// does), which takes nothing of it (it has no values of its own): it stays held, and another's
-// value it carried stays in every node's read.
-#[test]
-fn purge_by_author_of_a_snapshot_keeps_anothers_value() {
-    let (mut lp, d, ids) = setup();
-    let r = PurgeBy::default();
-    let dan = write(&mut lp, 3, d, r, "dan's");
-    lp.sync_all().unwrap();
-    let snap = lp.peers[1].engine.snapshot(&d, &reg()).unwrap().unwrap();
-    lp.advance(1_000);
-    lp.sync_all().unwrap();
-    purge(&mut lp, 0, PurgeItem::Author { tid: d, ak: reg(), author: ids[1] });
-    lp.sync_all().unwrap();
-    for i in 0..4 {
-        assert_eq!(held(&mut lp.peers[i], d, &snap).body, PartBody::Held(Some(s("dan's"))), "peer {i}");
-        assert_eq!(held(&mut lp.peers[i], d, &dan).body, PartBody::Held(Some(s("dan's"))), "peer {i}");
-        assert_eq!(lp.peers[i].engine.get(&d, &reg()).unwrap(), Some(s("dan's")), "peer {i}");
     }
 }
 

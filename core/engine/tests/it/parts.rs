@@ -910,8 +910,7 @@ fn purge_whose_only_part_is_parked_applies() {
         m.set(x, &REG, &s("ok")).unwrap();
         let w = f.lp.peers[0].commit(m).unwrap().unwrap();
         let w = f.lp.peers[0].engine.package(&w).unwrap().unwrap();
-        let me = f.lp.peers[0].engine.tid();
-        let b = forge_with(&mut f, &[(x, "t:future.0", Made::Parked, None)], vec![osis_commit::PurgeItem::Author { tid: x, ak: ak("t:reg.0"), author: me }]);
+        let b = forge_with(&mut f, &[(x, "t:future.0", Made::Parked, None)], vec![osis_commit::PurgeItem::Aspect { tid: x, ak: ak("t:reg.0") }]);
         // a node holding x, granted read on it: it keeps what it is given of x
         let mut p = f.lp.fresh_reader(0, x, FRESH);
         // what peer 0 sends it: what the units it comes to sync carry

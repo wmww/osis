@@ -100,29 +100,47 @@ pub struct Snapshot {
     /// Commit-form commits whose writes in this aspect the
     /// writer had applied, with their authors (§8).
     pub absorbed: BTreeMap<CommitId, Tid>,
-    /// The purge facts of the commits whose stamps the fragment carries, by `(ts, source)`
-    /// (§8 `Facts`), but `Fact::NARROWEST`, which a missing one stands for.
+    /// The facts of the commits whose stamps the fragment carries (§8 `Facts`).
     pub facts: Facts,
 }
 
-/// A carried commit's facts a purge judges it by where its header is not held (§8 `Facts`,
-/// spec/history.md §8 Purge): its purge-by class on the aspect, and its purge author where
-/// that is not its author.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// What a commit's writes are judged by where its header is not held (§8 `Facts`): who may purge
+/// them (spec/history.md §8) and whether they are purged on replace (§3). Statements about one
+/// commit join (`join`), so a snapshot stating the join of all its writer holds covers each body
+/// that made one (spec/history.md §5 Covered).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Fact {
     pub by: osis_base::PurgeBy,
+    /// Set exactly under `author_or_admin`, which alone reads it.
+    pub purge_author: Option<Tid>,
     /// Purged on replace (spec/history.md §3).
     pub on_replace: bool,
-    pub purge_author: Option<Tid>,
 }
 
 impl Fact {
-    /// `admin`, the author its purge author: what only admins may purge, whoever wrote it.
-    pub const NARROWEST: Fact = Fact { by: osis_base::PurgeBy::Admin, on_replace: false, purge_author: None };
+    /// Purgeable by admins alone, kept when replaced.
+    pub const ADMIN: Fact = Fact { by: osis_base::PurgeBy::Admin, purge_author: None, on_replace: false };
+
+    pub fn new(by: osis_base::PurgeBy, purge_author: Tid, on_replace: bool) -> Fact {
+        Fact { by, purge_author: (by == osis_base::PurgeBy::AuthorOrAdmin).then_some(purge_author), on_replace }
+    }
+
+    /// Both statements: purged on replace where either says so, purgeable only by whom both let.
+    /// A lattice join, so a false statement narrows who may purge and never widens it.
+    #[must_use]
+    pub fn join(self, o: Fact) -> Fact {
+        use osis_base::PurgeBy::Writer;
+        let who = match (self.by, o.by) {
+            (Writer, _) => o,
+            (_, Writer) => self,
+            _ if (self.by, self.purge_author) == (o.by, o.purge_author) => self,
+            _ => Fact::ADMIN,
+        };
+        Fact { on_replace: self.on_replace || o.on_replace, ..who }
+    }
 }
 
-/// A snapshot's facts per `Commits` entry `(ts, source)`; a commit is judged by its origin
-/// source's entry (`fact_source`).
+/// A snapshot's facts per carried commit, by its `(ts, source)` (`fact_source`).
 pub type Facts = BTreeMap<(Ts, Source), Fact>;
 
 /// The source a carried commit's facts are keyed by: a `Derived` one's origin (§2.1: its writes
@@ -131,6 +149,16 @@ pub fn fact_source(src: &Source) -> Source {
     match src.kind() {
         SourceKind::Derived(d) => fact_source(&d.src),
         _ => src.clone(),
+    }
+}
+
+/// The author of the commit writing as `src`, as a snapshot names it (§8 `Facts`): a session's
+/// tid, or the one a commit-form commit's `Absorbed` entry names.
+fn author_of(src: &Source, absorbed: &BTreeMap<CommitId, Tid>) -> Option<Tid> {
+    match src.kind() {
+        SourceKind::Session(s) => Some(s.node),
+        SourceKind::Commit(id) => absorbed.get(id).copied(),
+        SourceKind::Derived(_) => None,
     }
 }
 
@@ -532,11 +560,14 @@ impl<'p> Enc<'p> {
     }
 
     /// `Facts := [Fact*]`, `Fact := by | [by, tid]` (§8): one per `Commits` entry, in table
-    /// order; a commit `facts` misses gets `Fact::NARROWEST`.
-    pub(crate) fn put_facts(&mut self, out: &mut Vec<u8>, facts: &Facts) -> Result<(), Error> {
+    /// order; a commit `facts` misses gets `Fact::ADMIN`.
+    pub(crate) fn put_facts(&mut self, out: &mut Vec<u8>, facts: &Facts, absorbed: &BTreeMap<CommitId, Tid>) -> Result<(), Error> {
         self.put_table(out, self.commits.len(), |enc, i, out| {
-            let f = enc.commits.get(i).and_then(|c| facts.get(&(c.ts, c.src.clone()))).copied().unwrap_or(Fact::NARROWEST);
-            match f.purge_author {
+            let Some(c) = enc.commits.get(i) else { return };
+            let src = fact_source(&c.src);
+            let author = author_of(&src, absorbed);
+            let f = facts.get(&(c.ts, src)).copied().unwrap_or(Fact::ADMIN);
+            match f.purge_author.filter(|a| Some(*a) != author) {
                 None => put_uint(out, f.by.to_wire(f.on_replace)),
                 Some(a) => {
                     put_array(out, 2);
@@ -955,9 +986,8 @@ impl<'a> Dec<'a> {
         self.commits.len()
     }
 
-    /// Reads the `Facts` entry (§8) of `Commits` entry `k` into `out`: its `by`,
-    /// a purge author only where it is not the commit's author (its session's tid; a
-    /// commit-form one's `Absorbed` author where listed). The narrowest are left out.
+    /// Reads the `Facts` entry (§8) of `Commits` entry `k` into `out`. One a `Derived` source's
+    /// entry states otherwise than its origin's is refused by the re-encoding.
     pub(crate) fn add_fact(&self, k: usize, f: Item, absorbed: &BTreeMap<CommitId, Tid>, out: &mut Facts) -> Result<(), Error> {
         let c = self.commits.get(k).ok_or(Error::Malformed("facts not one per commit entry"))?;
         let (by, purge_author) = match f.as_list().map(List::tuple) {
@@ -966,18 +996,16 @@ impl<'a> Dec<'a> {
             None => (as_uint(f)?, None),
         };
         let (by, on_replace) = osis_base::PurgeBy::from_wire(by).ok_or(Error::Malformed("fact class"))?;
-        let author = match fact_source(&c.src).kind() {
-            SourceKind::Session(s) => Some(s.node),
-            SourceKind::Commit(id) => absorbed.get(id).copied(),
-            SourceKind::Derived(_) => None,
+        let src = fact_source(&c.src);
+        let author = author_of(&src, absorbed);
+        if purge_author.is_some() && (purge_author == author || by != osis_base::PurgeBy::AuthorOrAdmin) {
+            return Err(Error::Malformed("fact naming a purge author that is its commit's author or unread"));
+        }
+        let purge_author = match by {
+            osis_base::PurgeBy::AuthorOrAdmin => Some(purge_author.or(author).ok_or(Error::Malformed("fact naming no purge author"))?),
+            _ => None,
         };
-        if purge_author.is_some() && purge_author == author {
-            return Err(Error::Malformed("fact naming its commit's author as purge author"));
-        }
-        let f = Fact { by, on_replace, purge_author };
-        if f != Fact::NARROWEST {
-            out.insert((c.ts, c.src.clone()), f);
-        }
+        out.insert((c.ts, src), Fact { by, purge_author, on_replace });
         Ok(())
     }
 

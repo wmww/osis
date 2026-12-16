@@ -58,8 +58,7 @@ prop_compose! {
             epochs: Vec::new(),
             purge: purge.into_iter().map(|(c, tid)| match c {
                 Some(c) => PurgeItem::Commit { tid, ak: Ak::new("p.0").unwrap(), ts: ts(c[0] as u64), src: if c[1] % 2 == 0 { osis_crdt::Source::commit(CommitId(c)) } else { osis_crdt::Source::session(osis_crdt::Session { node: tid, nonce: [c[2]; 16] }) } },
-                None if tid.as_bytes()[0] % 2 == 0 => PurgeItem::Aspect { tid, ak: Ak::new("p.0").unwrap() },
-                None => PurgeItem::Author { tid, ak: Ak::new("p.0").unwrap(), author: tid },
+                None => PurgeItem::Aspect { tid, ak: Ak::new("p.0").unwrap() },
             }).collect(),
             undoes: undoes.map(CommitId), blind,
             frontier: frontier.map(|n| (0..n).map(|i| CommitId([i; 32])).collect()),

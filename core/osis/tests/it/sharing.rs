@@ -175,7 +175,6 @@ fn purge_without_the_right_is_refused() {
         matches!(x.commit(), Err(Error::Permission { tid, needs: Role::Admin }) if tid == g) && commits(&bob) == n
     };
     assert!(refused(osis::Purge::Commit(hers)), "another's write by commit");
-    assert!(refused(osis::Purge::Author(alice.author())), "another's writes by author");
     let his = commit_with(&bob, |w| w.at(g, k()).set(&s("his, by default"))).stamp.id;
     assert!(refused(osis::Purge::Commit(his)), "his own, under the default");
     let mine = commit_with(&bob, |w| w.at(g, k()).purge_by(osis::PurgeBy::AuthorOrAdmin).set(&s("his"))).stamp.id;

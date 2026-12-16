@@ -679,17 +679,17 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
 - **Absence**: a commit the tables do not name left no write in the fragment.
   - A reader takes a commit's absence for that, never for "not received".
   - A `Frontiers` entry of 0 says the writer applied none of the source's writes contiguously.
-- **Facts** holds one entry per `Commits` entry, in table order: what that commit's writes are judged by where its header is not held: by a purge (spec/history.md §8), and for purge on replace (spec/history.md §3).
+- **Facts** holds one entry per `Commits` entry, in table order: what that commit's writes are judged by where its header is not held, by a purge (spec/history.md §8) and for purge on replace (spec/history.md §3).
   - `by` is the `by` of the commit's delta on this aspect (spec/wire.md §4): its purge-by and whether it is purged on replace.
-  - The entry adds the commit's purge author (spec/history.md §2) where that is not its author.
-  - The author is a session's tid, or the tid a commit-form commit's `Absorbed` entry names.
-  - A writer states the facts from the commit's header, else as a held valid snapshot carrying its writes states them.
-  - A reader judges a commit by its origin source's entry. A `Derived` source states nothing.
+  - Under `author_or_admin` the entry adds the commit's purge author (spec/history.md §2) where that is not its author. The author is a session's tid, or the tid a commit-form commit's `Absorbed` entry names.
+  - A `Derived` source's entry is that of its underlying source's commit.
+  - Statements about one commit **join**: purged on replace where either says so; purge-by `writer` gives way to the other's; two equal ones stay; any other two give `admin`.
+  - A writer states the join of what it holds stated of the commit: by its header, and by the `Facts` of every held valid snapshot of the aspect carrying its writes.
 - Bad input:
   - a `Frontiers` entry missing, repeated, out of order or naming a source of another kind;
   - a stamp whose ts is above the snapshot's own;
   - a `Facts` `by` that is none of spec/wire.md §4;
-  - a `Facts` purge author equal to the author.
+  - a `Facts` purge author equal to the author or beside another purge-by than `author_or_admin`, or none there where `Absorbed` does not name the author.
 - Frontiers and `Absorbed` are no receipts (spec/validity.md §1): they serve covering (spec/history.md §5).
 - **Values**: a snapshot's copy of a value never outlives the value.
   - A snapshot without an expiry carries its writer's state as it reads once every write with an end has ended. That is the join of the bodies the writer holds, each without:

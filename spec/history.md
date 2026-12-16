@@ -92,7 +92,7 @@ A body is covered by a held valid snapshot when joining the body into it changes
 - A node MUST NOT count a body covered unless the snapshot holds each live write of the body with the body's payload; a copy held with another payload leaves it uncovered whichever wins the copy order (spec/crdt.md §4.1).
 - A snapshot body is covered only by a snapshot stamped no earlier.
 - A snapshot with an expiry T covers only a body whose commit expires no later than T; one without covers any. A snapshot without an expiry carries no write of a delta with one (spec/crdt.md §8), so covers such a delta only once none of its writes lives.
-- The snapshot must state, where it carries the commit's writes, the purge-by, purge on replace and purge author the commit's header gives (spec/crdt.md §8 `Facts`), and of a snapshot body, those that body states for each commit both carry. A snapshot's purge author for a commit is its fact's, else the commit's author as that snapshot names it.
+- The snapshot states no less than the body of each commit both carry: joining the body's statement (the commit's header's; a snapshot body's `Facts`) into the snapshot's `Facts` (spec/crdt.md §8) changes nothing.
 - A valid snapshot body's copies all count in the join. An invalid snapshot's copies of writes whose own delta the node holds valid are left out.
 - A body the node cannot join, a snapshot whose pages it has not fetched, or a snapshot body it has not received establishes nothing: the body is neither covered nor uncovered (spec/sync-judgement.md §3).
 - A body holding no delta is covered, unless it is session-form and the snapshot's `Frontiers` has an entry for its session short of its counters. A lasting header is must-hold all the same (spec/sync-judgement.md §3).
@@ -117,7 +117,6 @@ A durable fire is history from the moment it is written.
 A purge request drops the deltas it names that its author may purge, at every node, for good.
 - A **purge request** is a header field (spec/wire.md §4 field 8) naming earlier deltas on an aspect of a thing:
   - **by commit**: that one delta, by its stamp (`ts` and own source), stamped before the request;
-  - **by author** P: the deltas on the aspect stamped before it whose purge author is exactly P;
   - **by whole aspect**: every delta on the aspect stamped before it.
 - **Edits, not values**: a purge drops single edits. Where one's header stays (Lasting), its time, author and aspect stay visible.
 - It names only deltas with writes of their own, never a snapshot's. It MUST NOT name role parts. An item on `created.0` is a destruction (§11).
@@ -129,8 +128,7 @@ A purge request drops the deltas it names that its author may purge, at every no
 - A request with an `expires` reaches only deltas of commits whose `expires` is at most its own (a delta with none is beyond it); a writer refuses one naming anything else.
 - A node does not sign a purge request that would drop none of the held deltas it names.
 - **Without the header**: a node judges a named delta whose header it does not hold by the held valid snapshots carrying its writes.
-  - It judges the delta as stamped with its copies' `ts` and source, with no expiry, and with the purge-by and purge author the snapshots' `Facts` state (spec/crdt.md §8).
-  - The delta drops only if some held valid snapshot carrying it states a purge-by and purge author, and the request may purge it by what each such snapshot states. A snapshot naming no author states nothing and is left out.
+  - It judges the delta as stamped with its copies' `ts` and source, with no expiry, and with the purge-by and purge author those snapshots' `Facts` state, joined (spec/crdt.md §8).
   - The delta's writes are its copies, stamped so. They are gone until the request no longer stands by them, or until the node holds the header, which then decides.
   - A node keeping the commit's name (§12) judges by the name's facts as by the header.
 - **Falling**: a request's judgement follows the role timeline the node holds, whatever the arrival order.
@@ -180,7 +178,7 @@ A node keeps no delta it judges invalid, but its own and role commits'.
 A thing is destroyed once every minting of it is gone; nothing is written on it after.
 - A **minting** is a `created.0` delta, one minting of the thing's creation record (spec/commits.md §2); it needs no authority (spec/permissions.md §1). A thing is known by its creation record and parts on it are judged by it. A node writes to a thing only while it holds a minting of it.
 - `created.0` is purgeable by `admin` alone (a part of another purge-by is bad input) and never leaves history. A commit carrying a minting expires exactly at its record's `expires` (spec/wire.md §3), or not at all where the record has none.
-- A purge item on `created.0` names every minting of its thing, whatever its `ts`: the only such item is the whole aspect, and one by commit or by author is bad input (spec/commits.md §4 Header faults). It is a closing part (spec/permissions.md §1 Close) and may purge exactly where the role timeline applies it (spec/validity.md §1), judged over every held grant write, those on the thing stamped after it included. So a lowering of a grant its path rests on drops it unless the lowering's list names it, however late the lowering's `ts`.
+- A purge item on `created.0` names every minting of its thing, whatever its `ts`: the only such item is the whole aspect, and one by commit is bad input (spec/commits.md §4 Header faults). It is a closing part (spec/permissions.md §1 Close) and may purge exactly where the role timeline applies it (spec/validity.md §1), judged over every held grant write, those on the thing stamped after it included. So a lowering of a grant its path rests on drops it unless the lowering's list names it, however late the lowering's `ts`.
 - A thing whose every held minting is gone (spec/crdt.md §4.7) is **destroyed**.
 - **Witness**: the **witness** is the held minting ordered last, ties going to the lowest commit ID. Mintings are ordered first by whether they are gone, every one not gone after every gone one, then by when they go.
   - A held minting **goes** at the earlier of its expiry and the earliest held request dropping it. One with neither never goes.

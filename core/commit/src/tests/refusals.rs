@@ -10,7 +10,7 @@ use crate::tests::{Fitted, SESSION, header_value, sample_header, t, ts};
 use crate::*;
 use osis_base::DecodeError::{IntOutOfRange, Shape};
 use osis_base::cbor::Item;
-use osis_base::format::{CHUNK_THRESHOLD, MAX_AUTHOR_ITEMS, MAX_CHAIN_DEPTH, MAX_PATH_THINGS, TID_LEN};
+use osis_base::format::{CHUNK_THRESHOLD, MAX_CHAIN_DEPTH, MAX_PATH_THINGS, TID_LEN};
 use osis_base::{Ak, CommitId, Link, Tid, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
@@ -76,7 +76,7 @@ const RECORD: Error = Invalid("created.0 in a commit without own writes or an ep
 const REPLACE: Error = Invalid("purge on replace of a delta that is no value's write");
 const FORM: Error = Invalid("session form outside a content commit");
 const OWN_COVER: Error = Invalid("own cover not a durable content snapshot");
-const CREATED_ITEM: Error = Invalid("purge item on created.0 by commit or by author");
+const CREATED_ITEM: Error = Invalid("purge item on created.0 by commit");
 const EPOCH_LIST: Error = Malformed("write epoch derivation list");
 const GROUP: Error = Malformed("aspect group arity");
 const GROUP_EPOCH: Error = Malformed("aspect group write epoch");
@@ -87,7 +87,6 @@ const FIXED: Error = Malformed("purge-by of a fixed-retention aspect");
 #[test]
 fn content_headers() {
     let item = |tid, a: &str| PurgeItem::Aspect { tid: t(tid), ak: ak(a) };
-    let by = |n: usize| tids(n).into_iter().map(|author| PurgeItem::Author { tid: t(3), ak: ak("app:title.0"), author }).collect::<Vec<_>>();
     let wall = sample_header().ts.wall_ms().0;
     table(&sample_header(), &received, &[
         ("no aspect", &|h| { h.aspects.clear(); h.epochs.clear() }, Err(Malformed("no aspects"))),
@@ -111,9 +110,6 @@ fn content_headers() {
         ("purging a role aspect", &|h| h.purge = vec![item(3, "roles.0")], Err(Invalid("purge request naming role-class deltas"))),
         ("destroying a thing", &|h| h.purge = vec![item(3, "created.0")], Ok(())),
         ("purging a record by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(CREATED_ITEM)),
-        ("purging a record by author", &|h| h.purge = vec![PurgeItem::Author { tid: t(3), ak: ak("created.0"), author: t(4) }], Err(CREATED_ITEM)),
-        ("MAX_AUTHOR_ITEMS", &|h| h.purge = by(MAX_AUTHOR_ITEMS), Ok(())),
-        ("one more", &|h| h.purge = by(MAX_AUTHOR_ITEMS + 1), Err(Invalid("too many purge items by author"))),
         ("a frontier", &|h| h.frontier = Some([].into()), Err(FRONTIER)),
         ("an own cover", &|h| h.own_cover = true, Err(OWN_COVER)),
         ("a group without its write epoch", &|h| h.epochs.clear(), Err(GROUP)),

@@ -25,7 +25,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 ## osis-engine
 Judging and dropping:
 - `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.6).
-- `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8). Needs a valid one stating no facts beside an invalid one that does. Also whose purge it is (`*who == purge_author`).
+- `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8). Needs a valid one beside an invalid one stating less of who may purge. Also whose purge it is (`*who == purge_author`).
 - `retention/pending.rs` `stripped_joined`: a part no request drops is fetched again. Needs a purge that falls while the part waits.
 - `retention/freed.rs` `lost`: a piece another source still links is not released.
 - `retention/leaving.rs` `own_gone`, `retention/bounds.rs` and `retention/mod.rs`'s bounds at equality.

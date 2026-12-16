@@ -56,9 +56,9 @@ pub(crate) enum Step {
     /// `by` purges `t`'s register, with a write there: one of `of`'s last commits by name, or (no
     /// such commit) the whole aspect.
     Purge { by: usize, t: usize, of: usize, back: u8, v: u8 },
-    /// `by` purges `t`'s register by author: `of`'s deltas (spec/history.md §8 Purge), as the API does:
-    /// no write on the register, a `purge.0` one.
-    PurgeAuthor { by: usize, t: usize, of: usize },
+    /// `by` purges `of`'s last commit on `t`'s messages, held by `by` or not, as the API does: no
+    /// write there, a `purge.0` one.
+    PurgeMessage { by: usize, t: usize, of: usize },
     /// Every commit `from` holds to `to`.
     Sync { from: usize, to: usize },
     /// One of `from`'s last commits to `to`.
@@ -764,13 +764,13 @@ pub(crate) fn play(steps: &[Step]) -> Played {
                 }
                 Some(by)
             }
-            Step::PurgeAuthor { by, t, of } => {
-                let (t, author) = (th(t), lp.peers[of].engine.tid());
+            Step::PurgeMessage { by, t, of } => {
+                let t = th(t);
                 let mut m = Mutation::new();
                 let now = lp.peers[by].engine.wall();
                 m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
-                let item = osis_commit::PurgeItem::Author { tid: t, ak: msg(), author };
-                m.purge(item);
+                let c = own[of].iter().rev().find_map(|c| lp.peers[of].engine.purge_item(c, t, msg())).unwrap();
+                m.purge(c);
                 lp.peers[by].commit(m).unwrap();
                 Some(by)
             }
@@ -2260,14 +2260,14 @@ fn expired_part_given_before_its_record_reads_what_came_before() {
 
 // spec/crdt.md §4.7, spec/history.md §8 Purge: a purged write has no effect on the read at any
 // node, whether or not it held the body. 0 writes m4 and 1 m8 on G's register; 0 lowers 1
-// backdated and grants it write again, so m8 is valid; 2, holding none of it, purges 1's deltas
+// backdated and grants it write again, so m8 is valid; 2, holding none of it, purges m8
 // there. Given it in that order a node drops m8 as invalid, counts it missing once valid, and holds
 // it missing when purged; given m8 last, valid under the purge, it holds m8 and removes its
 // writes. Both read m4, the value m8 replaced.
 #[test]
 fn a_purged_write_reads_as_never_held_whatever_reaches_first() {
     use Step::*;
-    let h = vec![Message { by: 0, t: 0, v: 4 }, Advance { who: None, ms: 1000 }, Message { by: 1, t: 0, v: 8 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Write) }, Advance { who: None, ms: 1000 }, PurgeAuthor { by: 2, t: 0, of: 1 }];
+    let h = vec![Message { by: 0, t: 0, v: 4 }, Advance { who: None, ms: 1000 }, Message { by: 1, t: 0, v: 8 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Write) }, Advance { who: None, ms: 1000 }, PurgeMessage { by: 2, t: 0, of: 1 }];
     let played = play(&h);
     let n = played.packs.len();
     // the last four packs: m8, the lowering, the re-grant, the purge

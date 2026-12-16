@@ -703,7 +703,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
             let st = Stamp { ts: ts(ts_), dot: Dot::new(src.clone(), ctr) };
             let reg = reg(st.clone(), i64::try_from(ts_).unwrap());
             elems.insert(st.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg))), gone: None });
-            s.facts.insert((st.ts, src), crate::Fact { by: PurgeBy::Writer, on_replace: true, purge_author: Some(tid(k, 3)) });
+            s.facts.insert((st.ts, src), crate::Fact::new(PurgeBy::AuthorOrAdmin, tid(k, 3), true));
         }
         let only = Source::session(crate::Session { node: tid(k, 4), nonce: [9; crate::SESSION_NONCE_LEN] });
         s.frontiers.insert(&only, k + 1);
@@ -764,6 +764,24 @@ fn absorbed_sorted_each_once() {
         let e = crate::stream_snapshot(&bytes, &scx(), &mut Interner::new(), None, &mut |_| Ok(())).unwrap_err();
         assert!(e.to_string().contains(why), "streamed: {e}");
     }
+}
+
+/// §8 Facts: under `author_or_admin` a fact naming no purge author means the commit's author, so
+/// one of a commit-form commit `Absorbed` does not list is bad input.
+#[test]
+fn a_fact_of_a_commit_with_no_author_names_its_purge_author() {
+    let mut s = many_commits(1);
+    for ((_, src), f) in &mut s.facts {
+        if let crate::SourceKind::Commit(c) = src.kind() {
+            *f = crate::Fact::new(osis_base::PurgeBy::AuthorOrAdmin, s.absorbed[c], false);
+        }
+    }
+    let root = encode_snapshot(&s, &scx(), None).unwrap();
+    assert_eq!(decode_snapshot(&root, &scx(), &mut Interner::new(), None).unwrap().facts, s.facts);
+    let Value::List(mut items) = osis_base::decode(&root, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
+    items[5] = Value::List(vec![]);
+    let e = decode_snapshot(&osis_base::encode(&Value::List(items)), &scx(), &mut Interner::new(), None).unwrap_err();
+    assert!(e.to_string().contains("fact naming no purge author"), "{e}");
 }
 
 /// §8, spec/wire.md §6: a root table pages by the rule element arrays do: one paged below the

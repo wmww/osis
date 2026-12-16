@@ -111,11 +111,11 @@ fn a_thing_relying_on_a_destroyed_thing_keeps_its_record() {
 }
 
 // spec/history.md §11 (Destruction), notes/engine-retention.md Rows: a thing keeping
-// history, its register written twice and every part of it purged by author (each keeps a row at
+// history, its register written twice and every part of it purged (each keeps a row at
 // its own `ts`, none held), then destroyed: the destruction drops no part there, yet the aspect
 // is forgotten and no row of it stays (`Engine::check_index`: the rows as the held set dates them).
 #[test]
-fn a_destruction_after_a_purge_by_author_leaves_no_row() {
+fn a_destruction_after_a_purge_leaves_no_row() {
     let (mut lp, ps) = people(1);
     let t = thing_of(&mut lp, 0, ps[0]);
     let e = &mut lp.peers[0].engine;
@@ -130,7 +130,7 @@ fn a_destruction_after_a_purge_by_author_leaves_no_row() {
     let mut m = Mutation::new();
     let now = e.wall();
     m.set(t, &ct::PURGE, &now).unwrap();
-    m.purge(osis_commit::PurgeItem::Author { tid: t, ak: REG.name(), author: ps[0] });
+    m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: REG.name() });
     e.commit(m).unwrap();
     e.check_index();
     lp.advance(1_000);

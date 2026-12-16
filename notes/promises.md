@@ -33,7 +33,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except cover-that-covers-nothing (one writer's snapshot hangs every other writer), overlap-among-valid-commits, forged-copy-undetected, backdated-rewrite-takes-an-epoch, dial-candidates, claim-page-owner-overwritten, resource-limits, freed-row-held-by-foreign-entry.
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot hangs every other writer), overlap-among-valid-commits, forged-copy-undetected, backdated-rewrite-takes-an-epoch, dial-candidates, claim-page-owner-overwritten, resource-limits, freed-row-held-by-foreign-entry.
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader; and whoever holds the deposit key can fill the deposit budget or deposit junk, so others wait for a writer (rules: spec/sync-deposits.md; waits-on-a-designated-node).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds; one that misbehaves is untested end to end (sync-tests-owed).
 - [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-removed-write, removed-key-writes-show-far.

@@ -614,7 +614,7 @@ fn write_snapshot<'p>(cx: &DeltaCtx, pages: Option<&'p mut dyn PageSink>, oracle
     encode_fragment(&mut enc, &mut out, skeleton)?;
     enc.put_frontiers(&mut out, frontiers)?;
     enc.put_absorbed(&mut out, absorbed)?;
-    enc.put_facts(&mut out, facts)?;
+    enc.put_facts(&mut out, facts, absorbed)?;
     Ok(out)
 }
 

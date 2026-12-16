@@ -196,9 +196,6 @@ pub enum PurgeItem {
     Commit { tid: Tid, ak: Ak, ts: Ts, src: osis_crdt::Source },
     /// Every delta on that aspect of every commit with a smaller `ts`.
     Aspect { tid: Tid, ak: Ak },
-    /// Every delta on that aspect of every commit with a smaller `ts` whose purge author is
-    /// `author` (spec/history.md §8 Purge).
-    Author { tid: Tid, ak: Ak, author: Tid },
 }
 
 /// The index of the entry on `(tid, ak)` in `items`, sorted as a header's aspects are
@@ -273,12 +270,12 @@ impl Header {
 impl PurgeItem {
     pub fn tid(&self) -> &Tid {
         match self {
-            PurgeItem::Commit { tid, .. } | PurgeItem::Aspect { tid, .. } | PurgeItem::Author { tid, .. } => tid,
+            PurgeItem::Commit { tid, .. } | PurgeItem::Aspect { tid, .. } => tid,
         }
     }
     pub fn ak(&self) -> &Ak {
         match self {
-            PurgeItem::Commit { ak, .. } | PurgeItem::Aspect { ak, .. } | PurgeItem::Author { ak, .. } => ak,
+            PurgeItem::Commit { ak, .. } | PurgeItem::Aspect { ak, .. } => ak,
         }
     }
 }
@@ -402,12 +399,6 @@ fn put_purge(out: &mut Vec<u8>, p: &PurgeItem) {
             put_array(out, 2);
             put_tid_bytes(out, tid);
             put_text(out, ak.as_str());
-        }
-        PurgeItem::Author { tid, ak, author } => {
-            put_array(out, 3);
-            put_tid_bytes(out, tid);
-            put_text(out, ak.as_str());
-            put_tid_bytes(out, author);
         }
     }
 }
@@ -733,7 +724,6 @@ fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<AspectEntry, Error> {
 fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {
     match r.array()? {
         2 => Ok(PurgeItem::Aspect { tid: read_tid(r)?, ak: read_ak(r)? }),
-        3 => Ok(PurgeItem::Author { tid: read_tid(r)?, ak: read_ak(r)?, author: read_tid(r)? }),
         4 => {
             let (tid, ak) = (read_tid(r)?, read_ak(r)?);
             let ts = Ts::from_u64(r.uint()?).ok_or(Error::Malformed("purge ts"))?;

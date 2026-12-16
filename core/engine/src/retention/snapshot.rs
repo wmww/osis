@@ -648,24 +648,10 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
     frontiers
 }
 
-/// What delta `a` of a commit with view `v` is judged by in a purge (spec/crdt.md §8 `Facts`):
-/// its purge-by, whether it is purged on replace, and its purge author where that is not its author.
-pub(crate) fn header_fact(v: &crate::engine::View, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
-    osis_crdt::Fact { by: a.purge_by, on_replace: a.purge_on_replace, purge_author: v.other_purge_author() }
-}
-
-/// What a snapshot's `Facts` (with its `Absorbed` authors, `absorbed`) state of carried commit
-/// `k` (spec/crdt.md §8): its purge-by, its purge author (the author where the fact names
-/// none) and whether it is purged on replace (a session's tid; a commit-form commit's `Absorbed` author). `None` where the snapshot
-/// names no author (a commit-form commit it does not list as absorbed): it states nothing of it.
-pub(crate) fn stated(facts: &osis_crdt::Facts, absorbed: &dyn Fn(&CommitId) -> Option<Tid>, k: &(Ts, osis_crdt::Source)) -> Option<(osis_base::PurgeBy, Tid, bool)> {
-    let f = facts.get(k).copied().unwrap_or(osis_crdt::Fact::NARROWEST);
-    let author = match k.1.kind() {
-        osis_crdt::SourceKind::Session(s) => Some(s.node),
-        osis_crdt::SourceKind::Commit(c) => absorbed(c),
-        osis_crdt::SourceKind::Derived(_) => None,
-    };
-    Some((f.by, f.purge_author.or(author)?, f.on_replace))
+/// What delta `a` of a commit whose purge author is `purge_author` is judged by, as a snapshot
+/// carrying its writes states it (spec/crdt.md §8 `Facts`).
+pub(crate) fn header_fact(purge_author: Tid, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
+    osis_crdt::Fact::new(a.purge_by, purge_author, a.purge_on_replace)
 }
 
 /// The carried commits `(ts, origin source)` whose writes `f` holds.
@@ -688,64 +674,37 @@ pub(crate) fn held_by_stamp(core: &Core, tid: &Tid, ak: &Ak, ts: Ts, src: &osis_
     .collect()
 }
 
-/// The facts of the commits whose stamps `st` carries (spec/crdt.md §8 `Facts`): a held
-/// commit's from its header, else as the first held valid snapshot of the aspect by `(ts, ID)`
-/// carrying it states them. One neither gives (none should be) is left to `Fact::NARROWEST`.
-pub(crate) fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> Result<osis_crdt::Facts> {
+/// The facts of the commits whose stamps `st` carries (spec/crdt.md §8 `Facts`): the join of all
+/// this node holds stated of each, by its header and by every held valid snapshot. So a snapshot
+/// states no less than any body it covers, whatever another writer's snapshot states.
+fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> Result<osis_crdt::Facts> {
     let mut carried = BTreeSet::new();
     st.each_piece(tx, tid, ak, &mut |f| {
         carried.extend(stamps_of(f));
         false
     })?;
-    let mut out = osis_crdt::Facts::new();
-    let mut rest = BTreeSet::new();
-    for (ts, src) in carried {
-        let held = held_by_stamp(tx.core, tid, ak, ts, &src);
-        let fact = held.first().and_then(|(c, ai)| {
-            let m = tx.core.ix.commits.get(c)?;
-            Some(header_fact(&m.view, m.header.aspects.get(*ai)?))
-        });
-        match fact {
-            Some(f) => {
-                out.insert((ts, src), f);
-            }
-            None => {
-                rest.insert((ts, src));
-            }
+    let mut said = Vec::new();
+    let snaps: Vec<(CommitId, usize)> = tx.core.held_snapshots(&(*tid, ak.clone())).filter_map(|x| Some((x.1, super::held_part(tx.core, &x.1, tid, ak)?))).collect();
+    for (s, sai) in snaps.into_iter().filter(|x| crate::apply::copies::snapshot_valid(tx.core, &x.0, tid, ak)).collect::<Vec<_>>() {
+        if let Some(Some((_, _, facts))) = crate::apply::PartAt::open(tx, &s, sai)?.gives {
+            said.push(facts);
         }
     }
-    let snaps: Vec<CommitId> = if rest.is_empty() { Vec::new() } else { tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).collect() };
-    for s in snaps {
-        if rest.is_empty() {
-            break;
-        }
-        let Some(sai) = super::held_part(tx.core, &s, tid, ak) else { continue };
-        if !crate::apply::copies::snapshot_valid(tx.core, &s, tid, ak) {
-            continue;
-        }
-        let mut part = Fragment::default();
-        let Some(Some((_, _, facts))) = crate::apply::each_held_piece(tx, &s, sai, &mut |_, f| {
-            part.join(f);
-            Ok(())
-        })?
-        else {
-            continue;
-        };
-        // a commit it carries with no fact left out is stated the narrowest
-        let carries = stamps_of(&part);
-        rest.retain(|k| {
-            if !carries.contains(k) {
-                return true;
-            }
-            out.insert(k.clone(), facts.get(k).copied().unwrap_or(osis_crdt::Fact::NARROWEST));
-            false
+    let mut out = osis_crdt::Facts::new();
+    for k in carried {
+        let held = held_by_stamp(tx.core, tid, ak, k.0, &k.1);
+        let headers = held.iter().filter_map(|(c, ai)| {
+            let m = tx.core.ix.commits.get(c)?;
+            Some(header_fact(m.view.purge_author, m.header.aspects.get(*ai)?))
         });
+        if let Some(f) = headers.chain(said.iter().filter_map(|facts| facts.get(&k).copied())).reduce(osis_crdt::Fact::join) {
+            out.insert(k, f);
+        }
     }
     #[cfg(test)]
     if let Some(lie) = &tx.core.faults.lie_facts {
         out.extend(lie.clone());
     }
-    out.retain(|_, f| *f != osis_crdt::Fact::NARROWEST);
     Ok(out)
 }
 
@@ -850,8 +809,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // are left out
     let strip = is_snapshot && !crate::apply::copies::snapshot_valid(tx.st(), c, tid, ak);
     let body = covered_body(tx, s, sai, c, cai, strip, tid, ak)?;
-    let (held, gives) = (body.held, body.gives);
-    let body_facts = body.facts;
+    let (held, gives) = (body.held, &body.gives);
     // counted: tests read how much of the snapshot a judgment walks
     osis_base::costs::count("covered: snapshot part bytes", body.part_bytes);
     // a snapshot never carries an expiring delta's writes (spec/crdt.md §8): held, the join
@@ -861,23 +819,15 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         return Ok(Some(false));
     }
     // the snapshot not held: nothing is established
-    let Some((fr, abs, facts)) = &gives else { return Ok(None) };
+    let Some((fr, abs, facts)) = gives else { return Ok(None) };
     let h = &m.header;
-    // the snapshot states what a purge judges the body's writes by as the body does
-    // (spec/history.md §5 Covered): a cover never leaves another class or purge author standing
-    // for them where the header is not held. Judged on the commits both carry, each as
-    // stated (a fact left out is the narrowest, its purge author the author where it names none)
-    let both: Vec<_> = if held { body.stamps.intersection(&body.part_stamps).cloned().collect() } else { Vec::new() };
-    let cover = |k: &(Ts, osis_crdt::Source)| stated(facts, &|x| abs.iter().find(|a| a.0 == *x).map(|a| a.1), k);
-    let same = match &body_facts {
-        Some((bf, babs)) => both.iter().all(|k| stated(bf, &|x| babs.get(x).copied(), k) == cover(k)),
-        None => {
-            let k = (h.ts, h.form.own_source(h.author, *c));
-            !both.contains(&k) || h.aspects.get(cai).is_none_or(|a| cover(&k) == Some((a.purge_by, m.view.purge_author, a.purge_on_replace)))
+    // the snapshot states no less than the body does of each commit both carry (spec/history.md §5
+    // Covered): `facts_of` joins every held statement, so a writer's own snapshot always does
+    if held {
+        let own = h.aspects.get(cai).filter(|_| !is_snapshot).map(|a| ((h.ts, h.form.own_source(h.author, *c)), header_fact(m.view.purge_author, a)));
+        if body.facts.iter().flatten().map(|(k, f)| (k, *f)).chain(own.iter().map(|(k, f)| (k, *f))).any(|(k, f)| facts.get(k).is_some_and(|g| g.join(f) != *g)) {
+            return Ok(Some(false));
         }
-    };
-    if held && !same {
-        return Ok(Some(false));
     }
     // a held body is judged by the join below whatever the tables say; its session listed
     // short of it only says what the writer had applied, and the writer may never get it
@@ -924,11 +874,8 @@ struct CoveredBody {
     held: bool,
     /// The snapshot's frontiers, `Absorbed` and facts (`held_part_at`); `None`: not held.
     gives: Option<crate::engine::Gives>,
-    /// A snapshot body's facts and `Absorbed`.
-    facts: Option<(osis_crdt::Facts, BTreeMap<CommitId, Tid>)>,
-    /// The stamps of the body's writes, and of the snapshot's at the body's positions.
-    stamps: BTreeSet<(Ts, osis_crdt::Source)>,
-    part_stamps: BTreeSet<(Ts, osis_crdt::Source)>,
+    /// A snapshot body's facts.
+    facts: Option<osis_crdt::Facts>,
     part_bytes: u64,
     /// Some group was judged.
     judged: bool,
@@ -938,17 +885,16 @@ struct CoveredBody {
 }
 
 /// Reads body `c` a piece at a time (`each_held_piece`; `strip`: an invalid snapshot's copies
-/// of what a valid delta supplies taken out): its writes by dot and stamps,
-/// then judges it against the snapshot's part at its positions (`held_part_at`) in groups of
-/// its pages, each with its skeleton (where pages meet: their paths' records and resets), so a
-/// judgment holds the skeleton and pages of about the two parts' root bytes, not the body.
+/// of what a valid delta supplies taken out): its writes by dot, then judges it against the
+/// snapshot's part at its positions (`held_part_at`) in groups of its pages, each with its
+/// skeleton (where pages meet: their paths' records and resets), so a judgment holds the skeleton and pages of about the two parts' root bytes, not the body.
 /// Positions join independently (spec/crdt.md §4.1), so the groups' judgments are the whole
 /// body's. A body that fits one group is read once.
 #[allow(clippy::too_many_arguments)]
 fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: usize, c: &CommitId, cai: usize, strip: bool, tid: &Tid, ak: &Ak) -> Result<CoveredBody> {
     let root = |tx: &mut R, x: &CommitId, ai: usize| -> Result<usize> { Ok(tx.get_commit(x)?.and_then(|b| b.part(ai).map(|p| p.delta.len())).unwrap_or(0)) };
     let room = root(tx, s, sai)?.saturating_add(root(tx, c, cai)?);
-    let mut out = CoveredBody { held: false, gives: None, facts: None, stamps: BTreeSet::new(), part_stamps: BTreeSet::new(), part_bytes: 0, judged: false, unchanged: true };
+    let mut out = CoveredBody { held: false, gives: None, facts: None, part_bytes: 0, judged: false, unchanged: true };
     let mut ix = osis_crdt::CopyIndex::default();
     let mut skeleton: Option<Fragment> = None;
     // the body joined while it fits one group
@@ -972,7 +918,6 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
         };
         let f = read(tx, f);
         ix.extend(f.copy_index());
-        out.stamps.extend(stamps_of(&f));
         // the skeleton, in every group, counts in none
         if skeleton.is_none() {
             skeleton = Some(f.clone());
@@ -989,7 +934,7 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
         Ok(())
     })?;
     out.held = body_gives.is_some();
-    out.facts = body_gives.flatten().map(|(_, abs, facts)| (facts, abs.into_iter().collect()));
+    out.facts = body_gives.flatten().map(|x| x.2);
     // the snapshot's root and tables decoded once, each group reading its own pages
     let mut snap = crate::apply::PartAt::open(tx, s, sai)?;
     let gives = snap.gives.clone().flatten();
@@ -998,7 +943,6 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
         let mut part = snap.at(tx, &group)?;
         osis_base::costs::peak("covered: body group held", group.approx_bytes() as u64);
         out.part_bytes = out.part_bytes.saturating_add(part.approx_bytes() as u64);
-        out.part_stamps.extend(stamps_of(&part));
         if !std::mem::replace(&mut out.judged, true) {
             out.gives = gives.clone();
         }

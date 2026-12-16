@@ -310,7 +310,7 @@ type retention_setting = struct {
 /// What this thing keeps of replaced content.
 admin aspect retention^.0: retention_setting;
 
-/// Written by a request to purge by name or by author; the time is all it says.
+/// Written by a request to purge by name; the time is all it says.
 aspect purge.0: timestamp;
 
 

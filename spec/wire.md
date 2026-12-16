@@ -36,7 +36,6 @@ Format version 1, spec/versioning.md §1:
 | `MAX_CHAIN_DEPTH` | 64 hops in a section's or write epoch's derivation list (spec/keys.md §3 Derived epochs) |
 | `MAX_PATH_THINGS` | 64 things listed in one stated path (§4) |
 | `MAX_RETENTION_ENTRIES` | 64 entries in the `rules` of one `retention^.0` delta (spec/history.md §3) |
-| `MAX_AUTHOR_ITEMS` | 32 items by author in one commit's `purge` (spec/commits.md §4 Header faults) |
 
 ### Protocol version 1 limits
 Not format constants (§11). Per-message caps: §11.2.
@@ -117,7 +116,7 @@ Header fields by position:
 7. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
    - A group holds, after its tid, the thing's **write epoch**: the epoch the commit's section of its parts on the thing is sealed under (spec/crypto.md §4 Section). Of a content commit (`kind` 0 or 2) it is a read epoch (spec/keys.md §11 Writing; a part waits on it, spec/commits.md §4 Apply); of a role commit writing the thing's `keys.0` or `secrets.0`, the sync epoch its role parts there go under, at every node (spec/crypto.md §4 Who wraps under what). It is named with its derivation list, read as a `Section`'s: per hop up the record chain while the epoch is derived, the mint admin, ending at a random or frozen epoch (spec/keys.md §3 Freezing); the epoch named is that one, of the list's last thing (of the thing itself where the list is empty), the one a rotation commit made. A role commit's list is empty. A role commit's other groups have none.
    - Bad input: a group without a write epoch where one is due, or with one where none is; a derivation list longer than `MAX_CHAIN_DEPTH`, listing a tid twice or the group's own tid.
-8. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, author]` by author, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
+8. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
 9. `undoes`: `Opt(commit_id)` (spec/history.md §14).
 10. `blind`: 16 random bytes (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
 11. `list`: `Opt(frontier)`, the list of the commit's lowerings made as explicit writes (spec/validity.md §1.7 List), a value of the core schema's `frontier` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`, inline or linked. Any other value there is bad input.

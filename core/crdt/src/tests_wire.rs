@@ -192,7 +192,7 @@ fn snapshot_frontiers() {
     let b = encode_snapshot(&s, &scx, None).unwrap();
     let back = decode_snapshot(&b, &scx, &mut Interner::new(), None).unwrap();
     assert!(back.frontiers.lists(&Source::session(session)) && back.frontiers.of(&Source::session(session)) == 0, "the session is listed with 0");
-    assert_eq!(Snapshot { frontiers: back.frontiers.clone().without_zeros(), ..back.clone() }, s);
+    assert_eq!(Snapshot { frontiers: back.frontiers.clone().without_zeros(), facts: Default::default(), ..back.clone() }, s);
     let top = osis_base::decode(&b, &osis_base::Limits::DEFAULT).unwrap();
     let Value::List(a) = top else { panic!() };
     assert_eq!(a[1], l(vec![Value::Bytes(first.to_bytes().to_vec()), Value::Bytes(session.to_bytes().to_vec()), Value::Bytes(vec![7; 32])]));
@@ -321,16 +321,32 @@ fn snap_ok(b: &[u8], cx: &DeltaCtx) -> bool {
     decode_snapshot(b, cx, &mut Interner::new(), None).is_ok()
 }
 
-/// §8 Facts: a fact's purge author is never its commit's author (node 1's session here); another
-/// tid is one.
+/// §8 Facts: a fact names a purge author under `author_or_admin` alone, and never its commit's
+/// author (node 1's session here).
 #[test]
-fn a_fact_naming_its_author_as_purge_author_is_bad_input() {
+fn a_fact_naming_a_purge_author_it_implies_or_never_reads_is_bad_input() {
     let reg = l(vec![i(0), l(vec![i(1)]), i(1), i(7)]);
-    let fact = |a: Tid| Some(l(vec![l(vec![i(1), Value::Bytes(a.as_bytes().to_vec())])]));
-    let (b, cx) = snap_facts(vec![], vec![], reg.clone(), fact(tid(7)));
-    assert!(snap_ok(&b, &cx));
-    let (b, cx) = snap_facts(vec![], vec![], reg, fact(tid(1)));
-    assert!(matches!(decode_snapshot(&b, &cx, &mut Interner::new(), None), Err(crate::Error::Malformed(m)) if m.contains("its commit's author as purge author")));
+    for (by, a, ok) in [(2, 7, true), (6, 7, true), (2, 1, false), (1, 7, false), (3, 7, false), (5, 7, false)] {
+        let (b, cx) = snap_facts(vec![], vec![], reg.clone(), Some(l(vec![l(vec![i(by), Value::Bytes(tid(a).as_bytes().to_vec())])])));
+        assert_eq!(snap_ok(&b, &cx), ok, "by {by}, purge author {a}");
+    }
+}
+
+/// §8 Facts: statements join as a lattice, so the join of several states no less than each, in any
+/// order and grouping.
+#[test]
+fn facts_join_as_a_lattice() {
+    use osis_base::PurgeBy::{Admin, AuthorOrAdmin, Writer};
+    let all: Vec<crate::Fact> = [false, true].into_iter().flat_map(|r| [(Admin, 0), (AuthorOrAdmin, 1), (AuthorOrAdmin, 2), (Writer, 0)].map(|(by, a)| crate::Fact::new(by, tid(a), r))).collect();
+    for a in &all {
+        assert_eq!(a.join(*a), *a);
+        for b in &all {
+            assert_eq!(a.join(*b), b.join(*a));
+            for c in &all {
+                assert_eq!(a.join(*b).join(*c), a.join(b.join(*c)));
+            }
+        }
+    }
 }
 
 /// §3.3 rules 5, 7, §4.2, §5.1: a delta carries no write its own resets prune: a register's reset
@@ -485,7 +501,7 @@ fn links_compare_by_bytes() {
     let snap = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [0; 16], fragment: Fragment::Map(Map::new(Meta::default(), entries)), frontiers: Frontiers::default() };
     let bytes = encode_snapshot(&snap, &scx, None).unwrap();
     let mut back = decode_snapshot(&bytes, &scx, &mut Interner::new(), None).unwrap();
-    back.frontiers = back.frontiers.without_zeros();
+    (back.frontiers, back.facts) = (back.frontiers.without_zeros(), Default::default());
     assert_eq!(back, snap);
 }
 

@@ -296,9 +296,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             let retain_copy = (erase || retain_copy).then_some(retain_copy);
             db.set_role(t, p, None, SetRoleOpts { retain_copy, ..SetRoleOpts::default() })?;
             if purge {
-                let mut w = db.write();
-                w.at(t, MSG).purge(osis::Purge::Author(p))?;
-                w.commit()?;
+                osis_chat::purge_sent(&db, t, p)?;
             }
             Ok(())
         }

@@ -379,7 +379,8 @@ fn snapshots(st: &MFrag, mfr: &[(MSource, u64)], gone: &Gone, honest: bool, twin
         }
         if honest {
             let mut back = back.unwrap();
-            back.frontiers = back.frontiers.without_zeros();
+            // none given: each carried commit's is written as `Fact::ADMIN`
+            (back.frontiers, back.facts) = (back.frontiers.without_zeros(), Default::default());
             assert_eq!(back, Snapshot { fragment: as_carried(&s.fragment), ..s.clone() }, "{what} snapshot round trip");
         }
     };

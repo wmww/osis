@@ -22,7 +22,7 @@ use crate::engine::maps::JNested;
 use crate::engine::rec::rec;
 use crate::engine::{Core, Tx};
 use crate::error::Result;
-use osis_base::{Ak, CommitId, PurgeBy, Tid, Ts};
+use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_crdt::Source;
 use std::collections::BTreeSet;
 
@@ -32,19 +32,18 @@ pub struct Name {
     pub ts: Ts,
     /// Its own source (spec/crdt.md §2.1).
     pub src: Source,
-    pub purge_author: Tid,
-    pub by: PurgeBy,
+    pub fact: osis_crdt::Fact,
     pub expires: Option<u64>,
 }
 
 impl Name {
     /// The delta it names on `(tid, ak)`, as a request judges it.
     pub(crate) fn target(&self, tid: Tid, ak: Ak) -> Target {
-        Target { tid, ak, ts: self.ts, src: self.src.clone(), purge_author: self.purge_author, by: self.by, expires: self.expires, own_writes: true }
+        Target { tid, ak, ts: self.ts, src: self.src.clone(), fact: self.fact, expires: self.expires, own_writes: true }
     }
 
 }
-rec!(Name { ts, src, purge_author, by, expires });
+rec!(Name { ts, src, fact, expires });
 
 /// Per aspect, the names of forgotten commits held snapshots carry.
 pub struct Names(());
@@ -70,7 +69,7 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) {
         if tx.core.ix.snapshots.get(&k).is_none() {
             continue;
         }
-        let n = Name { ts: h.ts, src: src.clone(), purge_author, by: a.purge_by, expires: h.expires };
+        let n = Name { ts: h.ts, src: src.clone(), fact: super::snapshot::header_fact(purge_author, a), expires: h.expires };
         tx.core.ix.forgotten_names.put(Names(()), (k, *id), n);
     }
 }

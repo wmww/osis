@@ -27,7 +27,7 @@ Counts by `keys-rethink`, `purge` (the purge design decides it) or neither tag, 
 
 **Behind the 62 that wait on the rethink**: the roster is locked by a secret it controls (opens, claims, certificates, stubs), a removal reaches back into writes others took in, and who may see what was never settled.
 
-**The worst that needs no rethink**: one hostile writer's snapshot makes every other writer of an aspect loop without end (issues/cover-that-covers-nothing.md). The purge design closes it.
+**The worst that needs no rethink**: one hostile writer's snapshot makes every other writer of an aspect loop without end (issues/false-copies-loop-covers.md). The purge design closes it.
 
 **Sound**: no open issue touches a promise in the commit format and what is refused of a peer's bytes (osis-commit, osis-proto, osis-blob), the crypto, schemas, things and their aspects, or the merge rule itself. The merge has cost issues and one fault no API reaches; the store has one gap, erasing its root key. 27 of 75 lines in notes/promises.md hold with no exception.
 
@@ -52,7 +52,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 5. **Evidence as the spec says** (issues/stated-path-certificates.md, issues/spec-code-gaps.md), and no designated node (issues/waits-on-a-designated-node.md).
 6. **Open bugs there**: issues/honest-run-stranded-left-out.md (fails on main), issues/public-role-stale-certificate.md, issues/stale-role-entries-while-wants-unanswered.md, issues/batch-removal-check-mid-batch.md, issues/key-grant-forks-unlisted.md.
 
-**The purge design's** (tag `purge`): issues/purge-history-expiry.md, which closes issues/cover-that-covers-nothing.md, issues/strip-behind-a-gap.md and issues/rotations-first-or-last-pends.md, or must be shown not to.
+**The purge design's** (tag `purge`): issues/purge-history-expiry.md, which closes issues/false-copies-loop-covers.md, issues/strip-behind-a-gap.md and issues/rotations-first-or-last-pends.md, or must be shown not to.
 
 **Stands either way**:
 1. **What a hostile party can add up to** (What the issues show, 1), then the security review, begun with issues/leaving-node-trusts-one-reader.md.

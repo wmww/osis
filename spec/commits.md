@@ -76,8 +76,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
   - purge on replace on a delta of a snapshot or role commit, of a signal or of an aspect of fixed retention;
   - `expires` or a purge item on a role commit;
   - a purge item naming a role aspect;
-  - a purge item on `created.0` by commit or by author;
-  - more than `MAX_AUTHOR_ITEMS` purge items by author;
+  - a purge item on `created.0` by commit;
   - a lowering's list outside a role commit.
 - **Path entries**: a split commit's entry for a thing T (spec/wire.md §4 `Split`) that its committed key does not open, whose plaintext is no padded path list, whose list breaks a `Path`'s rules, lists T other than last, or whose members leave out the purge author, leaves T's parts holding nothing, as bytes not matching their delta hash, at every reader of T alike.
 - Bytes that do not match the header's delta hash, or a part index naming no aspect, are not that delta: dropped, and any copy matching the hash is taken as if they never came. A blob holding nothing else is bad input.

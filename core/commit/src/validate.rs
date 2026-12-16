@@ -99,10 +99,7 @@ impl Header {
             }
             // a thing is destroyed or not: only a whole-aspect item names its mintings (spec/history.md §11 Destruction)
             if self.purge.iter().any(|p| p.ak().as_str() == CREATED && !matches!(p, PurgeItem::Aspect { .. })) {
-                return Err(Error::Invalid("purge item on created.0 by commit or by author"));
-            }
-            if self.purge.iter().filter(|p| matches!(p, PurgeItem::Author { .. })).count() > osis_base::format::MAX_AUTHOR_ITEMS {
-                return Err(Error::Invalid("too many purge items by author"));
+                return Err(Error::Invalid("purge item on created.0 by commit"));
             }
         }
         if self.frontier.is_some() && kind != Kind::Role {

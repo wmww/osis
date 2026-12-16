@@ -433,19 +433,14 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             };
             listing(ctx, &at, &list)
         }
-        Cmd::Purge { t, ak, commit, author } => {
+        Cmd::Purge { t, ak, commit } => {
             let tid = ctx.tid(&t)?;
             let commit = commit.as_deref().map(parse_id).transpose()?;
-            let author = author.as_deref().map(|a| ctx.tid(a)).transpose()?;
             let mut w = db.write();
-            match (ak, commit, author) {
-                (None, None, None) => w.purge(tid)?,
-                (None, ..) => return Err(usage("--commit and --author purge an aspect's writes: name the AK")),
-                (Some(ak), c, a) => w.at(tid, ctx.aspect_key(&ak)?).purge(match (c, a) {
-                    (Some(c), _) => osis::Purge::Commit(c),
-                    (_, Some(a)) => osis::Purge::Author(a),
-                    _ => osis::Purge::All,
-                })?,
+            match (ak, commit) {
+                (None, None) => w.purge(tid)?,
+                (None, _) => return Err(usage("--commit purges an aspect's write: name the AK")),
+                (Some(ak), c) => w.at(tid, ctx.aspect_key(&ak)?).purge(c.map_or(osis::Purge::All, osis::Purge::Commit))?,
             }
             let done = w.commit()?;
             emit_commit(ctx, done.map(|d| d.stamp.id))

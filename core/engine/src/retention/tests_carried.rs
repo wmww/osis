@@ -44,7 +44,15 @@ fn written(lp: &mut LocalPeer, t: Tid, by: PurgeBy) -> (CommitId, CommitId) {
 
 /// Peer `by`'s request carrying `item` (past its own refusal: receivers judge it).
 fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
+    request_as(lp, by, None, t, item)
+}
+
+/// `request`, acting as thing `x`.
+fn request_as(lp: &mut LocalPeer, by: usize, x: Option<Tid>, t: Tid, item: PurgeItem) -> CommitId {
     let mut m = Mutation::new();
+    if let Some(x) = x {
+        m.act_as(x);
+    }
     m.set(t, &ct::PURGE, &lp.peers[by].engine.wall()).unwrap();
     m.purge(item);
     let p = lp.peers[by].engine.commit_hostile(m).unwrap().unwrap();
@@ -54,22 +62,18 @@ fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
 
 // spec/history.md §8 Purge (Without the header), spec/crdt.md §4.7 Gone writes, §8 Facts: a node that
 // never received the purged commit, holding only a snapshot carrying it and the request, in
-// either order, removes its copy: by stamp or by author, an admin's request or its
+// either order, removes its copy: an admin's request or its
 // author's under `author_or_admin`. Its author's under `admin` takes nothing, there as where the
 // header is held: the snapshot states the class.
 #[test]
 fn snapshot_and_request_alone_take_the_copy() {
     let cases = [(0, PurgeBy::Admin, true), (1, PurgeBy::AuthorOrAdmin, true), (1, PurgeBy::Admin, false)];
     for (by, class, takes) in cases {
-        for author in [false, true] {
             for request_first in [false, true] {
-                let what = format!("purger {by}, {class:?}, by author {author}, request first {request_first}");
+                let what = format!("purger {by}, {class:?}, request first {request_first}");
                 let (mut lp, t) = world();
                 let (c, s) = written(&mut lp, t, class);
-                let item = match author {
-                    false => lp.peers[0].engine.purge_item(&c, t, reg()).unwrap(),
-                    true => PurgeItem::Author { tid: t, ak: reg(), author: lp.peers[1].engine.tid() },
-                };
+                let item = lp.peers[0].engine.purge_item(&c, t, reg()).unwrap();
                 let p = request(&mut lp, by, t, item);
                 let (sp, pp) = (lp.peers[1].engine.package(&s).unwrap().unwrap(), lp.peers[by].engine.package(&p).unwrap().unwrap());
                 let order = if request_first { [&pp, &sp] } else { [&sp, &pp] };
@@ -85,7 +89,6 @@ fn snapshot_and_request_alone_take_the_copy() {
                 let e = &mut lp.peers[0].engine;
                 assert_eq!(e.get(&t, &reg()).unwrap() == Some(Value::Str("SECRET".into())), !takes, "{what}: at the admin");
             }
-        }
     }
 }
 
@@ -123,7 +126,7 @@ fn a_wider_fact_never_covers() {
     lp.sync(1, 3).unwrap();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
     let PurgeItem::Commit { ts, src, .. } = item.clone() else { unreachable!() };
-    lp.peers[3].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::Writer, on_replace: false, purge_author: None })].into());
+    lp.peers[3].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact::new(PurgeBy::Writer, lp.peers[1].engine.tid(), false))].into());
     let s2 = lp.peers[3].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
     let p = request(&mut lp, 3, t, item);
@@ -135,6 +138,96 @@ fn a_wider_fact_never_covers() {
     assert!(!e.commit_ids().contains(&c));
     assert_eq!(e.run(|tx| super::snapshot::covered_join(tx, &s2, &s1, &t, &reg())).unwrap(), Some(false), "the wider statement covers the honest one");
     assert_eq!(e.get(&t, &reg()).unwrap(), Some(Value::Str("SECRET".into())), "the liar's purge took another's admin-class write");
+}
+
+/// Writer 3's snapshot of the thing's aspect, false of the commit stamped so.
+type Lie<'a> = dyn Fn(&mut LocalPeer, Tid, &Ak, (osis_base::Ts, osis_crdt::Source)) -> CommitId + 'a;
+
+/// Writer 1 sets `d`, for an hour where `expires`, and writer 3 `k`, purged on replace, on one map;
+/// writer 3 makes a snapshot of both by `lie` (given the stamp of `d`), and writer 1 replaces `k`.
+/// Writer 1 ends holding one snapshot, its own, and reads both.
+fn a_forged_snapshot_is_covered(expires: bool, lie: &Lie<'_>) {
+    let (mut lp, t) = four();
+    let ak = Ak::new("x:m.0").unwrap();
+    let set = |lp: &mut LocalPeer, i: usize, k: &str, v: i64, gone: bool| {
+        let mut m = Mutation::new();
+        m.op(t, &ak, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str(k.into()))], op: osis_crdt::Op::Set(Value::Int(v)) }).unwrap();
+        m.purge_on_replace(t, &ak, gone).unwrap();
+        if expires && k == "d" {
+            m.expires(t, &ak, osis_base::Time(lp.peers[i].engine.wall().0 + 3_600_000)).unwrap();
+        }
+        let c = lp.peers[i].commit(m).unwrap().unwrap();
+        lp.advance(1_000);
+        c
+    };
+    let d = set(&mut lp, 1, "d", 1, false);
+    lp.sync(1, 3).unwrap();
+    set(&mut lp, 3, "k", 1, true);
+    let PurgeItem::Commit { ts, src, .. } = lp.peers[3].engine.purge_item(&d, t, ak.clone()).unwrap() else { unreachable!() };
+    let s = lie(&mut lp, t, &ak, (ts, src));
+    lp.advance(1_000);
+    lp.sync(3, 1).unwrap();
+    assert!(lp.peers[1].engine.commit_ids().contains(&s), "writer 1 holds the forged snapshot");
+    set(&mut lp, 1, "k", 2, false);
+    let e = &mut lp.peers[1].engine;
+    assert!(!e.body_not_dropped(&s, &t, &ak), "the replaced `k` left with the snapshot carrying it");
+    assert_eq!(own_snapshots(&lp, 1, t, &ak), 1, "one cover");
+    let Some(Value::Map(m)) = lp.peers[1].engine.get(&t, &ak).unwrap() else { panic!() };
+    assert_eq!(m.len(), 2);
+}
+
+// spec/history.md §5 Covered, spec/crdt.md §8 Facts: a snapshot states each carried write as every
+// held statement of it joined, so a writer's own cover covers another's snapshot whatever that
+// one states falsely. Fails (the transaction never ends) with a fact taken from the header alone.
+#[test]
+fn a_false_fact_never_stops_a_cover() {
+    for fact in [osis_crdt::Fact { on_replace: true, ..osis_crdt::Fact::ADMIN }, osis_crdt::Fact::new(PurgeBy::Writer, Tid::from_bytes([0; 15]), false), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, Tid::from_bytes([9; 15]), false)] {
+        a_forged_snapshot_is_covered(false, &|lp, t, ak, k| {
+            lp.peers[3].engine.core.faults.lie_facts = Some([(k, fact)].into());
+            lp.peers[3].engine.snapshot(&t, ak).unwrap().unwrap()
+        });
+    }
+}
+
+// spec/history.md §5 Covered: a cover must hold each live write as the body does, so a writer's own
+// cover, holding one copy of a write, never covers another's snapshot holding a false one: the
+// transaction never ends.
+#[test]
+#[ignore = "issues/false-copies-loop-covers.md"]
+fn repro_a_false_copy_stops_every_cover() {
+    for v in [0, 9] {
+        a_forged_snapshot_is_covered(false, &|lp, t, ak, (ts, src)| {
+            lp.peers[3].engine.run(|tx| {
+                let mut st = tx.state(&t, ak)?.cloned().unwrap();
+                let dots: Vec<_> = st.writes().into_iter().filter(|(d, at)| d.src == src && *at == Some(ts)).map(|x| x.0).collect();
+                let lo = dots.iter().map(|d| d.ctr).min().unwrap();
+                st.remove_writes(&|d| dots.contains(d));
+                let empty = osis_crdt::Fragment::default();
+                let mut b = osis_crdt::DeltaBuilder::new(&empty, osis_crdt::Writer::new(ts, src.clone(), lo));
+                b.apply(&osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str("d".into()))], op: osis_crdt::Op::Set(Value::Int(v)) }, &osis_crdt::AnyView).unwrap();
+                st.join(b.finish().unwrap().0);
+                let (at, node) = (tx.core.next_ts(), tx.core.tid());
+                super::snapshot::build_snapshot(tx, t, ak.clone(), st.into(), at, node, Default::default(), Default::default(), None, false)
+            })
+            .unwrap()
+        });
+    }
+}
+
+// spec/history.md §5 Covered, spec/crdt.md §8 Values: a lasting snapshot carries no write that
+// ends, so a writer's own cover lacks one another's lasting snapshot falsely carries, and never
+// covers that snapshot: the transaction never ends.
+#[test]
+#[ignore = "issues/false-copies-loop-covers.md"]
+fn repro_a_false_lasting_copy_stops_every_cover() {
+    a_forged_snapshot_is_covered(true, &|lp, t, ak, _| {
+        lp.peers[3].engine.run(|tx| {
+            let st = tx.state(&t, ak)?.cloned().unwrap();
+            let (at, node) = (tx.core.next_ts(), tx.core.tid());
+            super::snapshot::build_snapshot(tx, t, ak.clone(), st.into(), at, node, Default::default(), Default::default(), None, false)
+        })
+        .unwrap()
+    });
 }
 
 /// At peer `i`: every body a held valid snapshot of `ak` covers is dropped, then every
@@ -403,11 +496,12 @@ fn written_as_x(lp: &mut LocalPeer, t: Tid) -> (Tid, CommitId, CommitId) {
     (x, c, s)
 }
 
-/// Whether reader 2, given packages `ids` (by peer) and admin 0's request by author `author`
-/// and never the commit `c`, reads `SECRET`.
-fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)], author: Tid) -> bool {
-    let p = request(lp, 0, t, PurgeItem::Author { tid: t, ak: reg(), author });
-    for (from, id) in ids.iter().chain([&(0, p)]) {
+/// Whether reader 2, given packages `ids` (by peer) and writer 1's request purging `c`, made as
+/// itself or as thing `x`, and never `c`, reads `SECRET`.
+fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)], x: Option<Tid>) -> bool {
+    let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
+    let p = request_as(lp, 1, x, t, item);
+    for (from, id) in ids.iter().chain([&(1, p)]) {
         let pk = lp.peers[*from].engine.package(id).unwrap().unwrap();
         lp.deliver(2, &pk).unwrap();
     }
@@ -420,25 +514,23 @@ fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)
 // spec/history.md §8 (Without the header): admin 0's snapshot states, for writer 1's write made as X, the
 // purge author its own commit named: X, neither writer 1 (its author) nor admin 0 (the
 // snapshot's). Reader 2, holding the snapshot and never the commit, has the copy taken by a
-// request by author X and kept against one by author writer 1. Fails with a fact naming the
+// request of writer 1 as X and kept against one as itself. Fails with a fact naming the
 // snapshot's author or the carried commit's.
 #[test]
 fn a_snapshot_states_each_carried_writes_own_purge_author() {
-    for (by_x, takes) in [(true, true), (false, false)] {
+    for as_x in [true, false] {
         let (mut lp, t) = world();
         let (x, c, s) = written_as_x(&mut lp, t);
-        let author = if by_x { x } else { lp.peers[1].engine.tid() };
-        assert_eq!(!reads_after(&mut lp, t, c, &[(0, s)], author), takes, "by author X {by_x}");
+        assert_eq!(!reads_after(&mut lp, t, c, &[(0, s)], as_x.then_some(x)), as_x, "as X {as_x}");
     }
 }
 
-// spec/history.md §8 (Without the header: dropped only if it stands by every held valid snapshot),
+// spec/history.md §8 (Without the header: judged by what the held snapshots state joined),
 // issues/forged-copy-undetected.md (a snapshot's word for a carried write is never compared with
 // the original): admin 0's snapshot
-// misnames writer 1's write made as X, stating its author, writer 1, as its purge author
-// (a fact naming none). Reader 2 holding that
-// snapshot alone has the copy taken by a request by author writer 1, as by any snapshot's word
-// (today's behaviour, the owner's question); holding writer 1's honest snapshot too, the two
+// misnames writer 1's write made as X, stating its author, writer 1, as its purge author. Reader 2 holding that
+// snapshot alone has the copy taken by a request of writer 1 as itself, as by any snapshot's word;
+// holding writer 1's honest snapshot too, the two
 // disagree and the request takes nothing.
 #[test]
 fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
@@ -449,7 +541,7 @@ fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
         let honest = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
         let item = lp.peers[0].engine.purge_item(&c, t, reg()).unwrap();
         let PurgeItem::Commit { ts, src, .. } = item else { unreachable!() };
-        lp.peers[0].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::AuthorOrAdmin, on_replace: false, purge_author: None })].into());
+        lp.peers[0].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, me, false))].into());
         lp.advance(1_000);
         let lie = lp.peers[0].engine.snapshot(&t, &reg()).unwrap().unwrap();
         lp.advance(1_000);
@@ -457,13 +549,13 @@ fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
         if honest_too {
             held.push((1, honest));
         }
-        assert_eq!(reads_after(&mut lp, t, c, &held, me), honest_too, "honest snapshot held too {honest_too}");
+        assert_eq!(reads_after(&mut lp, t, c, &held, None), honest_too, "honest snapshot held too {honest_too}");
     }
 }
 
 // spec/history.md §8 (Without the header), spec/history.md §2 (author: the purge author with
 // write on the thing), issues/forged-copy-undetected.md: a writer's snapshot misnaming the purge
-// author of an ADMIN's write as the writer itself lets the writer's own request by author take
+// author of an ADMIN's write as the writer itself lets the writer's own request take
 // that write at a node holding the snapshot and the request alone: a writer erases a write only
 // admins may purge (`author_or_admin`, the admin its author), there. Admin 0, holding the header,
 // still reads it; reader 2 reads it again once the commit reaches it (the header decides), so
@@ -481,11 +573,11 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
     lp.sync(0, 1).unwrap();
     let forger = lp.peers[1].engine.tid();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
-    let PurgeItem::Commit { ts, src, .. } = item else { unreachable!() };
-    lp.peers[1].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::AuthorOrAdmin, on_replace: false, purge_author: Some(forger) })].into());
+    let PurgeItem::Commit { ts, src, .. } = item.clone() else { unreachable!() };
+    lp.peers[1].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, forger, false))].into());
     let lie = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
-    let p = request(&mut lp, 1, t, PurgeItem::Author { tid: t, ak: reg(), author: forger });
+    let p = request(&mut lp, 1, t, item);
     let secret = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.get(&t, &reg()).unwrap() == Some(Value::Str("SECRET".into()));
     for id in [lie, p] {
         let pk = lp.peers[1].engine.package(&id).unwrap().unwrap();

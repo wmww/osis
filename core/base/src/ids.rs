@@ -529,7 +529,7 @@ impl fmt::Debug for Link {
 }
 
 /// Who may purge a write: admins always may; by default only they may.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum PurgeBy {
     /// Its thing's admins.
     #[default]

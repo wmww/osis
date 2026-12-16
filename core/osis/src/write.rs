@@ -45,9 +45,6 @@ pub enum Purge {
     /// elsewhere, or later, still shows. A commit unknown here is refused (`Invalid`): this node
     /// holds nothing of that commit (never received, or forgotten once nothing of it was left).
     Commit(CommitId),
-    /// Every write by this author (`Stamp::author`) stamped before this commit, those arriving
-    /// later too. What the author writes later stays.
-    Author(Tid),
 }
 
 /// One API op of a write in wire-ready form: tids resolved, aspects by index into the write's
@@ -68,8 +65,6 @@ pub(crate) enum WriteOp {
     Purge { tid: Tid, key: u32 },
     /// Purges one commit's deltas on the aspect.
     PurgeCommit { tid: Tid, key: u32, commit: osis_base::CommitId },
-    /// Purges an author's deltas on the aspect.
-    PurgeAuthor { tid: Tid, key: u32, author: Tid },
     /// Destroys the thing for everyone: purges its creation.
     PurgeThing(Tid),
 }
@@ -183,7 +178,7 @@ impl<'d> Write<'d> {
             .iter()
             .flat_map(|o| match o {
                 WriteOp::Create(r) | WriteOp::CreateActor(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
-                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } | WriteOp::PurgeAuthor { tid, .. } => vec![*tid],
+                WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
                 WriteOp::PurgeThing(t) => vec![*t],
             })
             .filter(|t| !self.created.contains(t))
@@ -502,10 +497,6 @@ impl<'d> Write<'d> {
                     }
                     m.purge_commit(commit, tid, ak);
                 }
-                WriteOp::PurgeAuthor { tid, key: k, author } => {
-                    m.op(tid, &PURGE, stamped(r))?;
-                    m.purge(PurgeItem::Author { tid, ak: key(k)?.ak.clone(), author });
-                }
                 WriteOp::PurgeThing(tid) => {
                     m.op(tid, &PURGE, stamped(r))?;
                     m.purge(PurgeItem::Aspect { tid, ak: CREATED.name() });
@@ -551,7 +542,7 @@ impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
         Ok(v)
     }
 
-    /// Drops writes on the aspect for everyone (`Purge`). A request for one commit or one author
+    /// Drops writes on the aspect for everyone (`Purge`). A request for one commit
     /// is itself a write on the thing, so it fails `Permission` without write on the thing.
     /// `Purge::All` of a value aspect removes it too. A purge is a durable write, also on an
     /// ephemeral aspect: beside an ephemeral write it fails `commit` with `Invalid`.
@@ -560,7 +551,6 @@ impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
         match what {
             Purge::All => self.push(WriteOp::Purge { tid: self.tid, key }),
             Purge::Commit(CommitId(commit)) => self.push(WriteOp::PurgeCommit { tid: self.tid, key, commit }),
-            Purge::Author(author) => self.push(WriteOp::PurgeAuthor { tid: self.tid, key, author }),
         }
         Ok(())
     }

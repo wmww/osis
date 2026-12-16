@@ -26,6 +26,7 @@ Whether a dropped part stays dropped, and why, is one verdict of what is held (`
 A cover drops a body when it carries every live write of it and the body is past its keep bound, judged per part. Every duty to write one only decides who writes it.
 - Of two equal snapshots at one time only the lower ID covers, or each would drop the other.
 - Covering is judged by the join, on canonical bytes, never by a frontier alone: a snapshot can carry writes past its frontier.
+- **A snapshot's facts are the join of every held statement** (who may purge a write, whether it goes on replace), so a hostile writer's false one never keeps another writer's snapshot from covering: it narrows who may purge, marks a write, and never widens. A false payload still keeps it from covering (issues/false-copies-loop-covers.md).
 - A snapshot's frontier lists the sessions in its state, walked from the held snapshots' frontiers, not from the first counter: a forgotten commit leaves a hole there for good.
 
 ### Own live bodies
@@ -82,7 +83,7 @@ An expired or purged write has no effect on the read. It is removed from every h
 ## Purge requests
 - Its author must be one who may purge, along the path the request states, at its own time (notes/deletion.md). Requests are listed before their commit joins, so a later delta is purged on arrival.
 - **After a purge of a replacing write, a node that had dropped the old value may owe a snapshot**, as it takes no copy of that body again. Hence spec/overview.md's "once a writer of that data has synced".
-- Items name a commit by time and source, so a node that forgot its header still finds the copies. Who may purge comes from each snapshot's word, read at its narrowest: a lie can block a purge, never widen one.
+- Items name a commit by time and source, so a node that forgot its header still finds the copies. Who may purge comes from the snapshots' word, joined: a lie can block a purge, and widens one only where no honest snapshot is held.
 - A part that is pending loses its purged writes too, once its thing's record is held.
 
 ## Undo
