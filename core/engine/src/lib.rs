@@ -17,7 +17,7 @@ pub mod identity;
 pub mod per_unit;
 pub mod local_peer;
 pub mod retention;
-pub mod rotation;
+pub mod keys;
 pub mod sides;
 pub mod sync;
 pub mod undo;

@@ -111,6 +111,9 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         true => {
             let floor = grant.floor.unwrap_or(0).max(author_floor);
             let mut w = KeyWrite::new(&tx.core.st, target, |r: &mut Readers| drop(r.insert(actor, floor)));
+            if let Some(k) = &grant.keys {
+                w.knows(k.clone());
+            }
             if let Some(a) = tx.core.derives_from(&target).filter(|a| Actor::Thing(*a) != actor) {
                 w.freeze(tx, &a)?;
             }

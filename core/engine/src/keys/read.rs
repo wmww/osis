@@ -31,6 +31,23 @@ pub(crate) struct Views {
 }
 }
 
+impl Views {
+    /// Every row due now, for a view published now (`memo::Cutoff::freeze`).
+    pub(crate) fn freeze(&self, due: &mut osis_base::memo::Due) {
+        self.rows.freeze(due);
+        self.readers.freeze(due);
+        self.whys.freeze(due);
+    }
+
+    /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
+    /// refreshes it.
+    pub(crate) fn follow(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.whys, |s, t| Ok(s.read_why(t))));
+    }
+}
+
 /// The held role commits of one thing as this node reads them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Reading {

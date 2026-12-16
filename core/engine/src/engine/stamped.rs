@@ -32,14 +32,14 @@ pub struct State {
     /// transaction, node-sync's step), the one time every rule reads (`Core::now`); a memo reads
     /// it whole or up to the next time that moves its answer (`until`).
     pub time: memo::Clock,
-    /// Link keys whose seed this node holds for now: they sign commits (`Mutation::sign_as`) and
-    /// open their boxes by their seed's secrets. Derived: each is held exactly while
-    /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
-    pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
+    /// The key actors of links whose seeds this node holds for now (spec/links.md §2): they sign commits
+    /// (`Mutation::sign_as`) and open what is boxed to them. Derived: each is held exactly while
+    /// `Engine::hold_link` or a followed link names it. In memory only.
+    pub link_actors: memo::Stamped<osis_base::KeyActorId, Arc<osis_crypto::KeyActor>>,
     /// What the forks held give each thing.
     pub(crate) fork_views: crate::sides::Views,
-    /// Each thing's epochs as held.
-    pub(crate) key_views: crate::engine::secrets::Views,
+    /// What is derived of things' keys.
+    pub(crate) keys: crate::keys::read::Views,
     /// What retention derives from the held set.
     pub(crate) retained: crate::retention::Derived,
     /// `refs::kept::holds_history` per thing (`memo::Cutoff`): a commit's kept references verdict
@@ -48,11 +48,8 @@ pub struct State {
     /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
     /// `Engine::set_found` sets it.
     pub(crate) found: crate::sync::Found,
-    /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
-    /// `link_keys`. K's unit, its tid, is in the sync set while followed
-    /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
-    /// at a start.
-    pub(crate) followed_links: crate::per_unit::heads::FollowedLinks,
+    /// The links and locators this node redeems. In memory only: sync holds them durably.
+    pub(crate) followed: crate::flows::followed::Followed,
     /// The trees of each thing's sources, counted as their roots moved (`tree_refs`), read by
     /// (thing, blob): stamped, so a verdict reads them.
     pub(crate) reach: super::tree_refs::Reaches,
@@ -74,7 +71,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, key_views, link_keys, retained, kept_on, found, fork_views, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, keys, link_actors, retained, kept_on, found, fork_views, followed, reach, thing_syncs, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -83,13 +80,13 @@ impl State {
             sides: sides.clone(),
             schemas: schemas.clone(),
             time: time.share(),
-            key_views: key_views.share(),
-            link_keys: link_keys.clone(),
+            keys: keys.share(),
+            link_actors: link_actors.clone(),
             retained: retained.share(),
             kept_on: kept_on.share(),
             found: found.clone(),
             fork_views: fork_views.share(),
-            followed_links: followed_links.clone(),
+            followed: followed.clone(),
             reach: reach.clone(),
             thing_syncs: thing_syncs.share(),
             kept_at_readers: kept_at_readers.clone(),
@@ -100,6 +97,7 @@ impl State {
 
     /// Every cutoff's keys due now, for a view published now (`memo::Cutoff::freeze`).
     pub(crate) fn freeze(&self, due: &mut memo::Due) {
+        self.keys.freeze(due);
         self.kept_on.freeze(due);
         self.thing_syncs.freeze(due);
     }

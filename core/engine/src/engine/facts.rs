@@ -10,9 +10,7 @@
 //! writes them (`Owner`). `Facts::checked` compares every row and its class with memory, and
 //! `check_records` the class of the records below (`Engine::check_index`).
 //!
-//! Not here: the rows of keys and roles (`records`), which
-//! issues/keys-permissions-rethink.md replaces and which their modules still write by hand, and
-//! records no copy of which is held in memory (commit records, leftovers, purge requests).
+//! Not here: records no copy of which is held in memory (commit records, leftovers, purge requests).
 
 use super::Indexes;
 use super::maps::{Indexed, JMap, JNested, JSet, JSetMap};
@@ -66,6 +64,7 @@ pub trait Owner {
     }
 }
 impl Owner for Tid {}
+impl Owner for osis_base::KeyId {}
 impl Owner for BlobId {}
 impl Owner for Ts {}
 impl Owner for crate::sync::Unit {}

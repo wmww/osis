@@ -5,7 +5,6 @@
 use super::{Core, DropFor, Dropped, Gives, HeldSnapshot, Hold, Meta, edits};
 use crate::retention::snapshot::Carried;
 use osis_base::{Ak, CommitId, Tid, Ts};
-use osis_commit::Header;
 use std::collections::BTreeSet;
 
 /// Asked for by every change of what is filed here (`maps::Sole`).
@@ -25,15 +24,10 @@ impl Core {
     /// Sets `id`'s meta: every change to what a part holds goes through here or `take_meta`, so
     /// the indexes derived from it stay exact.
     pub(crate) fn put_meta(&mut self, id: CommitId, mut m: Meta) {
-        // whether it is kept is the keep rule's (`judge_gives`): a commit new here is judged
-        // below where named
-        let new = match self.ix.commits.get(&id) {
-            Some(o) => {
-                m.set_kept(o.kept());
-                false
-            }
-            None => true,
-        };
+        // whether it is kept is the keep rule's (`judge_gives`)
+        if let Some(o) = self.ix.commits.get(&id) {
+            m.set_kept(o.kept());
+        }
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
@@ -43,7 +37,6 @@ impl Core {
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.own(Filing(())).insert((a.tid, a.ak.clone()), (m.view.ts, id));
         }
-        self.index_writes(&id, &m, true);
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         self.touches.note(&id, &m);
@@ -55,9 +48,6 @@ impl Core {
         self.ix.commits.insert(id, m);
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
-        if new && self.ix.named_on.contains_key(&id) {
-            self.judge_gives([id]);
-        }
         if parts_moved {
             let from: Vec<CommitId> = self.ix.reads_from.get(&id).into_iter().flatten().copied().collect();
             self.judge_gives(from);
@@ -79,7 +69,6 @@ impl Core {
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.own(Filing(())).remove(&(a.tid, a.ak.clone()), &(m.view.ts, *id));
         }
-        self.index_writes(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
         Some(m)
@@ -109,24 +98,14 @@ impl Core {
         }
     }
 
-    /// `ix.writes_at` for commit `id` as `m` now stands: a content commit, a snapshot included,
-    /// is under each epoch a part it holds names (`add`: false, gone with its commit).
-    fn index_writes(&mut self, id: &CommitId, m: &Meta, add: bool) {
-        if m.view.kind.is_role() {
-            return;
+    /// `ix.writes_at` for commit `id`: the keys its held sections are sealed under, as they were opened
+    /// or sealed here (`per_unit::opened`).
+    pub(crate) fn index_under(&mut self, id: &CommitId, was: &BTreeSet<(Tid, osis_base::KeyId)>, now: &BTreeSet<(Tid, osis_base::KeyId)>) {
+        for k in was.difference(now) {
+            self.ix.writes_at.own(Filing(())).remove(k, id);
         }
-        let named = |ai: usize| {
-            let t = m.header.aspects.get(ai)?.tid;
-            let w = m.header.epoch_of(&t)?;
-            Some((*w.chain.last().unwrap_or(&t), w.epoch))
-        };
-        let now: BTreeSet<(Tid, osis_crypto::Epoch)> = (0..m.parts()).filter(|ai| add && m.holds(*ai)).filter_map(named).collect();
-        for k in (0..m.parts()).filter_map(named) {
-            if now.contains(&k) {
-                self.ix.writes_at.own(Filing(())).insert(k, *id);
-            } else {
-                self.ix.writes_at.own(Filing(())).remove(&k, id);
-            }
+        for k in now.difference(was) {
+            self.ix.writes_at.own(Filing(())).insert(*k, *id);
         }
     }
 
@@ -250,20 +229,11 @@ pub(crate) fn index_acting(core: &mut Core, id: &CommitId, h: &super::View) {
     }
 }
 
-/// Adds a commit to the per-aspect and session range indexes, and to the commits by the write
-/// epochs header `hd` names, each epoch's wait followed (`Waits::follow_named`): a content
-/// commit's, which its parts wait on (a role commit's parts never do, `epoch_waits`).
-pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View, hd: &Header) {
-    for (t, w) in hd.epochs.iter().filter(|_| !hd.kind.is_role()) {
-        let k = (*t, w.epoch);
-        core.ix.by_named_epoch.own(Filing(())).insert(k, *id);
-        core.waits.follow_named(k);
-    }
+/// Adds a commit to the per-aspect and session range indexes.
+pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
     for a in &h.aspects {
         core.ix.by_aspect.own(Filing(())).insert((a.tid, a.ak.clone()), (h.ts, *id));
-        if core.ix.aspect_things.own(Filing(())).insert(a.ak.clone(), a.tid) && a.ak.as_str() == "secrets.0" {
-            core.note_boxes(a.tid);
-        }
+        core.ix.aspect_things.own(Filing(())).insert(a.ak.clone(), a.tid);
         core.ix.by_thing.own(Filing(())).insert((a.tid, h.author), *id);
         if h.purges {
             core.ix.purges_on.own(Filing(())).insert(a.tid, *id);
@@ -278,15 +248,13 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View, hd: 
 
 /// Takes commit `id`, as it was held, out of what `index_commit` and its snapshots put.
 pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
-    let (h, v) = (&m.header, &m.view);
-    for (t, w) in h.epochs.iter().filter(|_| !h.kind.is_role()) {
-        core.ix.by_named_epoch.own(Filing(())).remove(&(*t, w.epoch), id);
-    }
+    crate::keys::forget_commit(&mut core.st.ix, id);
+    let v = &m.view;
     for a in &v.aspects {
         let k = (a.tid, a.ak.clone());
         core.ix.by_aspect.own(Filing(())).remove(&k, &(v.ts, *id));
-        if !core.ix.by_aspect.contains_key(&k) && core.ix.aspect_things.own(Filing(())).remove(&a.ak, &a.tid) && a.ak.as_str() == "secrets.0" {
-            core.note_boxes(a.tid);
+        if !core.ix.by_aspect.contains_key(&k) {
+            core.ix.aspect_things.own(Filing(())).remove(&a.ak, &a.tid);
         }
         core.ix.invalid.own(Filing(())).remove(&k, id);
         core.ix.by_thing.own(Filing(())).remove(&(a.tid, v.author), id);

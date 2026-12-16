@@ -29,17 +29,6 @@ const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/", env!("OSIS_INDEX_R
 pub(super) const METAS: &[u8] = b"node/metas";
 // The derived indexes live in rebuildable store index tables of their own (a node's local
 // records table is not deepened by them).
-const BOXES_TO: &[u8] = b"node/boxes to";
-const EPOCH_INTRO: &[u8] = b"node/epoch intro";
-const KEYSETS: &[u8] = b"node/keysets";
-const SEALED: &[u8] = b"node/sealed";
-const BOXED: &[u8] = b"node/boxed";
-const STEPS: &[u8] = b"node/steps";
-const KEYSETS_INVALID: &[u8] = b"node/invalid-keysets";
-const KEYSETS_INVALID_NAMES: &[u8] = b"node/invalid-keyset-names";
-const SEALED_INVALID: &[u8] = b"node/sealed-invalid";
-const NAMES: &[u8] = b"node/names";
-const OUT_CAUSES: &[u8] = b"node/out-causes";
 const RETENTION: &[u8] = b"node/retention";
 const ORIGINALS: &[u8] = b"node/originals";
 const SNAPSHOTS: &[u8] = b"node/snapshots";
@@ -225,44 +214,9 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
     }
     w = w.raw(&m.signed().to_bytes()).u32(m.dropped_parts().count() as u32);
     for (a, d) in m.dropped_parts() {
-        let role = d.role.map_or(0, |r| 1 + r as u8);
-        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | u8::from(d.why == super::DropFor::Destroyed) << 1 | role << 2 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
+        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | u8::from(d.why == super::DropFor::Destroyed) << 1 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
         for s in &d.covered_by {
             w = w.raw(&s.0);
-        }
-        w = w.u32(d.keysets.len() as u32);
-        for k in &d.keysets {
-            w = w.u8(k.role as u8).u64(k.epoch.n()).raw(k.epoch.nonce()).u32(k.lists.len() as u32);
-            for x in &k.lists {
-                w = w.u64(x.n()).raw(x.nonce());
-            }
-            w = match &k.kem {
-                Some(x) => w.u8(1).bytes(x.as_bytes()),
-                None => w.u8(0),
-            };
-            w = w.raw(&k.names).u32(k.left_out.len() as u32);
-            for (m, x, causes) in &k.left_out {
-                w = w.raw(m.as_bytes()).u64(x.n()).raw(x.nonce()).u32(causes.len() as u32);
-                for c in causes {
-                    w = w.raw(&c.0);
-                }
-            }
-            w = w.u32(k.lowerings.len() as u32);
-            for c in &k.lowerings {
-                w = w.raw(&c.0);
-            }
-            w = w.u32(k.by.len() as u32);
-            for c in &k.by {
-                w = w.raw(&c.0);
-            }
-            w = match &k.key {
-                Some(b) => w.u8(1).raw(b),
-                None => w.u8(0),
-            };
-            w = match k.at {
-                Some(t) => w.u8(1).u64(t.to_u64()),
-                None => w.u8(0),
-            };
         }
         w = w.u64(d.peer_delete_from);
         w = match d.dated {
@@ -297,8 +251,7 @@ pub(super) fn meta_row(core: &Core, id: &CommitId, m: &Meta) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + m.parts() + rights.len());
     out.extend_from_slice(&(m.parts() as u32).to_be_bytes());
     for (ai, v) in m.valid().iter().enumerate() {
-        let role = core.ix.rotation_role.get(&(*id, ai)).map_or(0, |r| 1 + *r as u8);
-        out.push(u8::from(*v) | (role << 1) | (u8::from(m.missing(ai)) << 5));
+        out.push(u8::from(*v) | (u8::from(m.missing(ai)) << 5));
     }
     out.extend_from_slice(&(rights.len() as u32).to_be_bytes());
     out.extend(rights.iter().map(|g| g.byte()));
@@ -376,39 +329,6 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
         for _ in 0..r.u32()? {
             covered_by.insert(CommitId(r.arr()?));
         }
-        let mut keysets = Vec::new();
-        for _ in 0..r.u32()? {
-            let role = Role::ALL.get(<usize as From<u8>>::from(r.u8()?)).copied().ok_or(Error::Corrupt("dropped keyset role"))?;
-            let e = osis_crypto::Epoch::new(r.u64()?, r.arr()?).map_err(|_| Error::Corrupt("dropped keyset epoch"))?;
-            let mut lists = Vec::new();
-            for _ in 0..r.u32()? {
-                lists.push(osis_crypto::Epoch::new(r.u64()?, r.arr()?).map_err(|_| Error::Corrupt("dropped keyset epoch"))?);
-            }
-            let key = || Error::Corrupt("dropped keyset key");
-            let kem = if r.u8()? != 0 { Some(osis_crypto::KemPublicKey::from_slice(r.bytes()?).map_err(|_| key())?) } else { None };
-            let names = r.arr()?;
-            let mut left_out = Vec::new();
-            for _ in 0..r.u32()? {
-                let m = Tid::from_bytes(r.arr()?);
-                let x = osis_crypto::Epoch::new(r.u64()?, r.arr()?).map_err(|_| Error::Corrupt("dropped keyset epoch"))?;
-                let mut causes = Vec::new();
-                for _ in 0..r.u32()? {
-                    causes.push(CommitId(r.arr()?));
-                }
-                left_out.push((m, x, causes));
-            }
-            let mut lowerings = Vec::new();
-            for _ in 0..r.u32()? {
-                lowerings.push(CommitId(r.arr()?));
-            }
-            let mut by = Vec::new();
-            for _ in 0..r.u32()? {
-                by.push(CommitId(r.arr()?));
-            }
-            let key = if r.u8()? != 0 { Some(r.arr()?) } else { None };
-            let at = if r.u8()? != 0 { Some(Ts::from_u64(r.u64()?).ok_or(Error::Corrupt("dropped keyset stamp"))?) } else { None };
-            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, by, key, at });
-        }
         let peer_delete_from = r.u64()?;
         let ts = |n| Ts::from_u64(n).ok_or(Error::Corrupt("dropped part's date"));
         let dated = match r.u8()? {
@@ -424,8 +344,7 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
                 Some((at, Arc::new(s)))
             }
         };
-        let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, role, keysets, superseded: false, strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, superseded: false, strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {
@@ -451,9 +370,7 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     let ids: Vec<CommitId> = if all {
         c.ix.commits.keys().copied().collect()
     } else {
-        let mut s: BTreeSet<CommitId> = c.ix.commits.logged().into_iter().collect();
-        s.extend(c.ix.rotation_role.logged().into_iter().map(|k| k.0));
-        s.into_iter().collect()
+        c.ix.commits.logged().into_iter().collect::<BTreeSet<_>>().into_iter().collect()
     };
     if !ids.is_empty() {
         let t = txn.index(METAS)?;
@@ -469,44 +386,9 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
             };
         }
     }
-    put_setmap(txn, BOXES_TO, &c.ix.boxes_to, all)?;
-    put_map(txn, EPOCH_INTRO, &c.ix.epoch_intro, all)?;
-    put_map(txn, KEYSETS, &c.ix.keysets, all)?;
-    put_map(txn, SEALED, &c.ix.sealed, all)?;
-    put_map(txn, BOXED, &c.ix.boxed, all)?;
-    put_setmap(txn, STEPS, &c.ix.steps, all)?;
-    put_setmap(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
-    put_setmap(txn, KEYSETS_INVALID_NAMES, &c.ix.keysets_invalid_names, all)?;
-    put_setmap(txn, SEALED_INVALID, &c.ix.sealed_invalid, all)?;
-    put_setmap(txn, OUT_CAUSES, &c.ix.out_causes, all)?;
-    put_setmap(txn, NAMES, &c.ix.names_on, all)?;
     put_nested(txn, RETENTION, &c.ix.retention, all)?;
     put_setmap(txn, ORIGINALS, &c.ix.originals, all)?;
     put_aspect_nested(txn, SNAPSHOTS, &c.ix.snapshots, all)?;
-    write_secrets(tx, all)?;
-    Ok(())
-}
-
-/// The held epochs' rows (`records::SECRETS`, shredded): what the running transaction changed of
-/// `Indexes::secrets` (`all`: every thing, and no row for one not held). The one place they are
-/// written, so the store holds what the index does by construction.
-fn write_secrets(tx: &mut Tx<'_>, all: bool) -> Result<()> {
-    let row = |a: &Tid| [records::SECRETS, a.as_bytes()].concat();
-    let mut things: BTreeSet<Tid> = if all { tx.core.ix.secrets.keys().copied().collect() } else { tx.core.ix.secrets.logged().into_iter().collect() };
-    if all {
-        tx.scan(records::SECRETS, |k, _| {
-            things.insert(Tid::from_bytes(k.try_into().map_err(|_| Error::Corrupt("secrets"))?));
-            Ok(())
-        })?;
-    }
-    for a in things {
-        match tx.core.ix.secrets.get(&a) {
-            Some(e) => tx.txn.put_local(&row(&a), &super::secrets::encode_epochs(e), Shred::Yes)?,
-            None => {
-                tx.txn.remove_local(&row(&a), Shred::Yes)?;
-            }
-        }
-    }
     Ok(())
 }
 
@@ -626,9 +508,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         for (ai, p) in parts.iter().enumerate() {
             valid.push(p & 1 != 0);
             hold.push(super::Hold::stored(ai, &mut head, p & 32 != 0));
-            if let Some(r) = Role::ALL.get(<usize as From<u8>>::from((p >> 1) & 7).wrapping_sub(1)) {
-                tx.core.ix.rotation_role.insert((id, ai), *r);
-            }
         }
         let view = Arc::new(super::View::of(&header, paths));
         super::filing::index_commit(tx.core, &id, &view, &header);
@@ -638,41 +517,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.index_validity(&id);
     }
     drop(_ms);
-    for ((m, x), _) in scan::<(Tid, (Tid, Value))>(tx, BOXES_TO)? {
-        if tx.core.ix.boxes_to.insert(m, x) {
-            tx.core.note_boxes(m);
-        }
-    }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, EPOCH_INTRO)? {
-        tx.core.ix.epoch_intro.insert(k, dec(&v)?);
-    }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, KEYSETS)? {
-        tx.core.ix.keysets.insert(k, dec(&v)?);
-    }
-    for (k, v) in scan::<(Tid, CommitId, Role, osis_crypto::Epoch)>(tx, SEALED)? {
-        tx.core.ix.sealed.insert(k, dec(&v)?);
-    }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch, CommitId)>(tx, BOXED)? {
-        tx.core.ix.boxed.insert(k, dec(&v)?);
-    }
-    for ((k, x), _) in scan::<((Tid, osis_crypto::Epoch), ([u8; 32], osis_crypto::Epoch))>(tx, STEPS)? {
-        tx.core.ix.steps.insert(k, x);
-    }
-    for ((k, c), _) in scan::<((Tid, Role, osis_crypto::Epoch), CommitId)>(tx, KEYSETS_INVALID)? {
-        tx.core.ix.keysets_invalid.insert(k, c);
-    }
-    for ((k, c), _) in scan::<((Tid, Role, osis_crypto::Epoch), CommitId)>(tx, KEYSETS_INVALID_NAMES)? {
-        tx.core.ix.keysets_invalid_names.insert(k, c);
-    }
-    for ((k, x), _) in scan::<((Tid, Role, osis_crypto::Epoch), (Tid, osis_crypto::Epoch))>(tx, SEALED_INVALID)? {
-        tx.core.ix.sealed_invalid.insert(k, x);
-    }
-    for ((k, c), _) in scan::<((Tid, CommitId, Tid), CommitId)>(tx, OUT_CAUSES)? {
-        tx.core.ix.out_causes.insert(k, c);
-    }
-    for ((a, c), _) in scan::<(Tid, CommitId)>(tx, NAMES)? {
-        tx.core.name(a, c);
-    }
     for ((k, x), _) in scan::<((Tid, osis_base::Ak), (Ts, CommitId))>(tx, ORIGINALS)? {
         super::edits::load_original(tx.core, k, x);
     }

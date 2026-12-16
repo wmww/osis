@@ -9,16 +9,14 @@ use super::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::undo::Reverted;
 use crate::flows::Done;
-use crate::rotation;
-use osis_base::{Ak, CommitId, Role, Tid, Ts};
-use osis_perm::At;
+use osis_base::{Actor, Ak, CommitId, Role, Tid, Ts};
 use std::collections::BTreeSet;
 
 impl crate::engine::State {
     /// Whether a client of this node, `thing`, reads `t` here by its roles: its keys open `t`, or a kept
     /// copy it reads (`copy_readable_by`).
     pub(crate) fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        self.keys_open(thing, t) || crate::rotation::lost::copy_readable_by(self, thing, t)
+        self.keys_open(thing, t) || self.copy_readable_by(thing, t)
     }
 }
 
@@ -87,29 +85,16 @@ impl Engine {
         })
     }
 
-    /// The things `holder` holds a current grant on.
-    pub fn grants_of(&self, holder: &Tid) -> Vec<Tid> {
+    /// The things `actor` holds a current grant on.
+    pub fn grants_of(&self, actor: impl Into<Actor>) -> Vec<Tid> {
+        let a = actor.into();
         self.judged(|st| {
-            let Some(tl) = st.timelines().get(holder) else { return Vec::new() };
-            let ts = crate::flows::ts_at(st.time.now());
-            let grants = tl.edges_at(At::now(ts).point);
-            let mut out: Vec<Tid> = grants.targets(holder).copied().collect();
-            out.retain(|t| st.roster(t).contains_key(holder));
-            out
+            let on: Vec<Tid> = st.ix.held.named_on(a).copied().collect();
+            on.into_iter().filter(|t| st.grant_now(t, &a).is_some()).collect()
         })
     }
 
-    /// Whether this node holds `holder`'s current keys to seal a grant to it (spec/permissions.md
-    /// §2.5 Granting to a thing, spec/sync-judgement.md §2 Public key record: a holder's keys travel under the unit of each thing it holds
-    /// a role on): `holder` is the public, a thing this node reads, or a current holder of one.
-    /// Keys held otherwise (of a thing this node read once) may be stale, so they do not count.
-    pub fn keys_current(&self, holder: &Tid) -> bool {
-        // a write refused for want of an epoch still reads (`role_on`)
-        let reads = |t: &Tid| self.core.exists(t) && crate::rotation::node_role(&self.core, t) >= Some(osis_base::Role::Read);
-        holder.is_public() || reads(holder) || self.grants_of(holder).iter().any(reads)
-    }
-
-    /// Mints things as actors (spec/keys.md §1 Actors), each with its mint admin (a thing, or one
+    /// Mints things as actors (spec/permissions.md §1.1), each with its mint admin (a thing, or one
     /// minted before it here), then commits what `also` builds for them, in order, all in one
     /// transaction: a crash or a failure leaves all or none (`flows::links` shares the shape). Their
     /// tids, in `admins`' order.
@@ -135,11 +120,11 @@ impl Engine {
     }
 }
 
-/// Mints the things of `recs` as actors (spec/keys.md §1 Epochs and keysets), in order, each one's record in
+/// Mints the things of `recs` as actors (spec/keys.md §5), in order, each one's record in
 /// the rotation making it one, ahead of the commits the transaction writes for them.
 pub(crate) fn mint_actors_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, done: &mut Done) -> Result<()> {
     for rec in recs {
-        rotation::mint_actor(tx, rec, None, done)?;
+        crate::keys::act::make_actor(tx, rec.tid(), Some(rec), done)?;
     }
     Ok(())
 }

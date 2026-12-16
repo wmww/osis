@@ -136,6 +136,11 @@ impl KeyWrite {
         KeyWrite { key_actors: st.public_keys(&readers), closed: st.closed_readers(&t), ring: st.ring_for(&t), thing: t, readers, world, earlier, allowed, made: Made::default() }
     }
 
+    /// `keys` are those of a key actor granted here for the first time.
+    pub(crate) fn knows(&mut self, keys: ActorKeys) {
+        self.key_actors.insert(keys.id(), keys);
+    }
+
     fn with<T>(&mut self, tx: &mut Tx<'_>, f: impl FnOnce(&mut KeyWriter<'_>, &mut Made) -> std::result::Result<T, osis_keys::Error>) -> Result<T> {
         let allowed = &self.allowed;
         let allows = |k: &KeyId| allowed.contains(k);

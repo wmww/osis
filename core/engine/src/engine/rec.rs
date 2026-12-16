@@ -6,7 +6,6 @@ use crate::error::{Error, Result};
 use osis_base::{BlobId, CommitId, Role, Tid, Time, Ts, Value};
 use osis_crdt::Dot;
 use osis_schema::Codec;
-use osis_schema::core_types::BoxKey;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -52,10 +51,10 @@ macro_rules! bytes {
 }
 bytes! {
     CommitId: |c| c.0.to_vec(), |b| Some(CommitId(b.try_into().ok()?));
+    osis_base::KeyId: |k| k.0.to_vec(), |b| Some(osis_base::KeyId(b.try_into().ok()?));
     BlobId: |c| c.0.to_vec(), |b| Some(BlobId(b.try_into().ok()?));
     Tid: |t| t.as_bytes().to_vec(), |b| Some(Tid::from_bytes(b.try_into().ok()?));
     crate::sync::Unit: |s| s.to_bytes().to_vec(), crate::sync::Unit::from_bytes;
-    osis_blob::ClaimBlock: |b| { let mut v = Vec::new(); b.write(&mut v); v }, |v| osis_blob::ClaimBlock::parse(v).ok().filter(|x| x.1 == v.len()).map(|x| x.0);
     osis_crypto::Secret32: |k| k.expose().to_vec(), |b| Some(osis_crypto::Secret32::from_bytes(b.try_into().ok()?));
 }
 
@@ -183,10 +182,6 @@ impl Rec for Time {
         Rec::from(v).map(Time)
     }
 }
-use super::{HeldKeyset, Intro, SealedAt};
-rec!(Intro { ts, commit, own });
-rec!(HeldKeyset { lists, kem_in, since, names, left_out, lowerings, by, rotations, key });
-rec!(SealedAt { keysets });
 use osis_crdt::Fact;
 rec!(Fact { by, on_replace, purge_author });
 use osis_perm::{Grant, Point};
@@ -227,20 +222,12 @@ impl Rec for Role {
         Role::from_value(v).ok()
     }
 }
-impl Rec for BoxKey {
+impl Rec for osis_schema::core_types::BoxKey {
     fn to(&self) -> Value {
         self.to_value()
     }
     fn from(v: &Value) -> Option<Self> {
-        BoxKey::from_value(v).ok()
-    }
-}
-impl Rec for osis_crypto::Epoch {
-    fn to(&self) -> Value {
-        self.to_wire()
-    }
-    fn from(v: &Value) -> Option<Self> {
-        osis_crypto::Epoch::from_wire(v).ok()
+        Codec::from_value(v).ok()
     }
 }
 impl Rec for Value {
