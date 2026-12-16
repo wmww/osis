@@ -11,10 +11,6 @@ fn l(n: u8) -> osis_blob::Unit {
     osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
 }
 
-fn tid(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
-}
-
 fn b(n: u32) -> BlobId {
     let mut id = [0; 32];
     id[..4].copy_from_slice(&n.to_be_bytes());

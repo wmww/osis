@@ -94,7 +94,7 @@ impl State {
         false
     }
 
-    /// The held things for which this node may name `m`'s log to whom it shares them with
+    /// The held and wanted things for which this node may name `m`'s log to whom it shares them with
     /// (spec/sync-judgement.md §2 Logs).
     ///
     /// Invariant: a grant on a thing shows nothing of the actor it names, so a log starts out only from a
@@ -103,7 +103,7 @@ impl State {
     pub(crate) fn log_for(&self, m: &Tid) -> BTreeSet<Tid> {
         let mut out = BTreeSet::new();
         self.reached_by(m, &mut |t| {
-            if self.ix.closure.holds(t) && self.may_name(m, t, &mut BTreeSet::new()) {
+            if (self.ix.closure.holds(t) || self.brings_logs(t)) && self.may_name(m, t, &mut BTreeSet::new()) {
                 out.insert(*t);
             }
             false

@@ -77,22 +77,21 @@ impl State {
         }
     }
 
-    /// The role `p` gives a peer on `t` in reading `r` (spec/sync-opens.md §3).
+    /// The actors whose grants count for a peer that proved `p`, each with the most it gets by one
+    /// (spec/sync-opens.md §3).
     ///
     /// Invariant: a thing is proven by signature only along grants giving sync and no more. One removed from an
     /// actor it read is known to the things above by the actor's new key alone, and would pass by its
     /// signature.
-    fn peer_role_in(&self, r: &Reading<'_>, t: &Tid, p: &Proven) -> Option<Role> {
-        let of = |a: &Actor| self.grant_in(r, t, a).map(|g| g.role);
-        let by_key = p.signed.keys().map(|k| of(&Actor::Key(*k))).chain(p.keyed.iter().map(|m| of(&Actor::Thing(*m)))).chain([of(&Actor::PUBLIC)]).flatten().max();
-        let mut passed = BTreeSet::new();
+    fn peer_actors_now(&self, p: &Proven) -> BTreeMap<Actor, Role> {
+        let shown = p.signed.keys().map(|k| Actor::Key(*k)).chain(p.keyed.iter().map(|m| Actor::Thing(*m))).chain([Actor::PUBLIC]);
+        let mut out: BTreeMap<Actor, Role> = shown.map(|a| (a, Role::Admin)).collect();
         for (k, paths) in &p.signed {
             for path in paths {
                 let mut from = Actor::Key(*k);
                 for x in path {
-                    let syncs = self.grant_in(r, x, &from).is_some_and(|g| g.role == Role::Sync && !g.may_grant);
-                    if syncs {
-                        passed.insert(*x);
+                    if self.readings(x, |r| self.grant_in(r, x, &from).is_some_and(|g| g.role == Role::Sync && !g.may_grant)).contains(&true) {
+                        out.entry(Actor::Thing(*x)).or_insert(Role::Sync);
                     } else if !p.keyed.contains(x) {
                         break;
                     }
@@ -100,7 +99,24 @@ impl State {
                 }
             }
         }
-        by_key.max(passed.iter().any(|x| of(&Actor::Thing(*x)).is_some()).then_some(Role::Sync))
+        out
+    }
+
+    /// Each actor `t`'s roster gives a role, with the greatest any reading here gives it.
+    fn served_now(&self, t: &Tid) -> BTreeMap<Actor, Role> {
+        let of = |r: &Reading<'_>| match r {
+            Reading::Own => self.roster_of(t),
+            Reading::Side(w) => self.time.at(|now| {
+                let g = w.tl.roster(t, At::now(crate::flows::ts_at(now)));
+                let until = g.values().filter_map(|g| g.until).map(|u| u.0).filter(|u| *u > now).min();
+                (g, until)
+            }),
+        };
+        let mut out: BTreeMap<Actor, Role> = BTreeMap::new();
+        for (a, g) in self.readings(t, of).into_iter().flatten() {
+            out.entry(a).and_modify(|r| *r = g.role.max(*r)).or_insert(g.role);
+        }
+        out
     }
 
     /// The actors among what `p` proves, each by which a role on a thing may be told to have ended.
@@ -165,9 +181,13 @@ impl Engine {
         Ok((out, self.shown(&seeds)?))
     }
 
-    /// The thing actors this node reads, whose keys it can show (spec/sync-opens.md §2 Key proof).
-    pub fn actors_read(&self) -> BTreeSet<Tid> {
-        self.judged(|st| st.ix.closure.read_set().iter().filter(|t| st.is_actor(t) && st.thing_keys(t).current().iter().any(|k| st.read_key(t, k).is_some())).copied().collect())
+    /// The thing actors this node reads, whose keys it can show (spec/sync-opens.md §2 Key proof), each with a
+    /// mark that moves as it opens other current keys of it.
+    pub fn actors_read(&self) -> BTreeMap<Tid, [u8; 32]> {
+        self.judged(|st| {
+            let opened = |t: &Tid| st.thing_keys(t).current().iter().filter(|k| st.read_key(t, k).is_some()).flat_map(|k| k.0).collect::<Vec<u8>>();
+            st.ix.closure.read_set().iter().filter(|t| st.is_actor(t)).map(|t| (*t, opened(t))).filter(|x| !x.1.is_empty()).map(|(t, ks)| (t, osis_base::hash::hash(&ks))).collect()
+        })
     }
 
     /// The actors whose names this node knows: those held, and those it follows.
@@ -212,10 +232,20 @@ impl Engine {
 
     // ---- what a peer is served as ----
 
-    /// The role a peer that proved `p` has on `t` here (spec/sync-opens.md §3): the greatest any reading this node
-    /// answers by gives.
+    /// The actors a peer that proved `p` is served as, each with the most it gets by one.
+    pub fn peer_actors(&self, p: &Proven) -> BTreeMap<Actor, Role> {
+        self.judged(|st| st.peer_actors_now(p))
+    }
+
+    /// The actors `t` is served to, each with its role: the greatest any reading this node answers by gives.
+    pub fn served(&self, t: &Tid) -> BTreeMap<Actor, Role> {
+        self.judged(|st| st.served_now(t))
+    }
+
+    /// The role a peer that proved `p` has on `t` here (spec/sync-opens.md §3).
     pub fn peer_role(&self, t: &Tid, p: &Proven) -> Option<Role> {
-        self.judged(|st| st.readings(t, |r| st.peer_role_in(r, t, p)).into_iter().flatten().max())
+        let served = self.served(t);
+        self.peer_actors(p).iter().filter_map(|(a, most)| served.get(a).map(|r| *r.min(most))).max()
     }
 
     /// The write by which the role `p` gave on `t` ended, where one did and no role stands
@@ -227,6 +257,19 @@ impl Engine {
         self.judged(|st| {
             let gone = st.timelines().on(t)?.actors_gone(crate::flows::ts_at(st.time.now()));
             State::peer_actors(p).filter_map(|a| gone.get(&a)?.1).max().map(|e| e.commit)
+        })
+    }
+
+    /// The write by which this node's own role on `t` ended, where none stands (spec/sync-opens.md §6 Passing it
+    /// on).
+    pub fn own_role_ended(&self, t: &Tid) -> Option<CommitId> {
+        self.judged(|st| {
+            if st.role_here(t).is_some() {
+                return None;
+            }
+            let mine = |a: &Actor| st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
+            let gone = st.timelines().on(t)?.actors_gone(crate::flows::ts_at(st.time.now()));
+            gone.into_iter().filter(|(a, _)| mine(a)).filter_map(|(_, (_, at, _))| at).max().map(|e| e.commit)
         })
     }
 
