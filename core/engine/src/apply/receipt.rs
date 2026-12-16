@@ -27,7 +27,7 @@ impl Engine {
         let (mut f, content, requests) = self.frontier_and_requests(scope, as_of)?;
         f.commits.extend(keep.iter().copied());
         let out: Vec<CommitId> = content.into_iter().chain(requests).filter(|c| !keep.contains(c)).collect();
-        fit(&mut f, &out, self.core.list_bound);
+        fit(&mut f, &out, self.core.faults.list_bound.unwrap_or(osis_commit::MAX_LIST_BYTES));
         Ok(f)
     }
 

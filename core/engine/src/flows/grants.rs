@@ -249,7 +249,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, h
     }
     super::put_keysets(&mut m, target, &keys)?;
     #[cfg(test)]
-    if let Some(w) = tx.core.junk_boxes.take() {
+    if let Some(w) = tx.core.faults.junk_boxes.take() {
         put_secrets(&mut m, target, &w, !admin)?;
     }
     if let Some(f) = frontier {

@@ -50,13 +50,13 @@ pub(crate) fn get<R: crate::engine::reads::Reads + ?Sized>(tx: &mut R, tid: &Tid
 pub(crate) fn put(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize, l: &Leftover) -> Result<()> {
     let key = records::leftover_key(tid, ak, c, ai);
     let enc = l.encode()?;
-    tx.core.bodies_rewritten.push((*tid, ak.clone(), *c));
+    tx.core.work.dating.rewrote((*tid, ak.clone()), *c);
     Ok(tx.txn.put_local_in(&key, &enc, Shred::Yes, ak.ephemeral())?)
 }
 
 /// Forgets the leftover of part `ai` of `c`, shredded.
 pub(crate) fn remove(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<()> {
-    tx.core.bodies_rewritten.push((*tid, ak.clone(), *c));
+    tx.core.work.dating.rewrote((*tid, ak.clone()), *c);
     tx.txn.remove_local(&records::leftover_key(tid, ak, c, ai), Shred::Yes)?;
     Ok(())
 }

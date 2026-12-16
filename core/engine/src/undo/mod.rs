@@ -372,7 +372,7 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
     let (mut deltas, expires) = loop {
         let (deltas, copies) = inverse(tx, &parts, ts, nonce)?;
         // tests: a writer predating the undo expiry rule (spec/history.md §14)
-        let expires = if tx.core.skip_writer_rules { None } else { copy_expiry(&copies)? };
+        let expires = if tx.core.faults.skip_writer_rules { None } else { copy_expiry(&copies)? };
         if !memory || expires.is_none() || nonce == expiring {
             break (deltas, expires);
         }

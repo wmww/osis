@@ -208,9 +208,9 @@ fn a_readers_addendum_counts_for_nothing() {
     let op = osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::bytes(&r.0))], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&ct::Frontier { commits: [e].into_iter().collect() })) };
     m.op(t, &ct::ADDENDA, op).unwrap();
     m.unchecked = true;
-    lp.peers[2].engine.core.skip_writer_rules = true;
+    lp.peers[2].engine.core.faults.skip_writer_rules = true;
     let forged = lp.peers[2].commit(m).unwrap().unwrap();
-    lp.peers[2].engine.core.skip_writer_rules = false;
+    lp.peers[2].engine.core.faults.skip_writer_rules = false;
     lp.sync_all().unwrap();
     for p in [0, 2] {
         assert!(!valid(&lp, p, &forged, t, ct::ADDENDA_AK), "peer {p}");
@@ -291,9 +291,9 @@ fn forge_entries(lp: &mut LocalPeer, by: usize, t: Tid, entries: &[(CommitId, &[
         m.op(t, &ct::ADDENDA, op).unwrap();
     }
     m.unchecked = true;
-    lp.peers[by].engine.core.skip_writer_rules = true;
+    lp.peers[by].engine.core.faults.skip_writer_rules = true;
     let id = lp.peers[by].commit(m).unwrap().unwrap();
-    lp.peers[by].engine.core.skip_writer_rules = false;
+    lp.peers[by].engine.core.faults.skip_writer_rules = false;
     lp.advance(1000);
     id
 }
@@ -642,9 +642,9 @@ fn a_write_at_its_authors_grants_ts_is_before_the_grant() {
         let mut m = Mutation::new();
         m.set(t, &ak("x:v.0"), &Value::Int(5)).unwrap();
         m.unchecked = true;
-        lp.peers[b].engine.core.skip_writer_rules = true;
+        lp.peers[b].engine.core.faults.skip_writer_rules = true;
         let w = lp.peers[b].commit(m).unwrap().unwrap();
-        lp.peers[b].engine.core.skip_writer_rules = false;
+        lp.peers[b].engine.core.faults.skip_writer_rules = false;
         let g = *lp.peers[a].engine.grant(&t, &bob, &grant(Role::Write)).unwrap().commits.last().unwrap();
         let at = format!("Alice {a}, Bob {b}");
         assert_eq!(lp.peers[b].engine.header(&w).unwrap().ts, lp.peers[a].engine.header(&g).unwrap().ts, "{at}: the tie");

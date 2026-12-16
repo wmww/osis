@@ -464,7 +464,7 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
     for r in records {
         #[cfg(test)]
         {
-            tx.core.end_fault_due |= tx.core.end_fault == Some(crate::engine::EndFault::Record(r.tid()));
+            tx.core.faults.end_fault_due |= tx.core.faults.end_fault == Some(crate::engine::faults::EndFault::Record(r.tid()));
         }
         n += usize::from(atomic::learn_record(tx, r)?);
     }
@@ -655,7 +655,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     let mut unjudged: BTreeMap<usize, Reason> = BTreeMap::new();
     // the parts whose write epoch waits here: each waits alone (`epoch_waits`)
     let mut named: BTreeMap<usize, (Tid, osis_crypto::Epoch)> = BTreeMap::new();
-    let hostile = origin == Origin::Local && tx.core.skip_writer_rules;
+    let hostile = origin == Origin::Local && tx.core.faults.skip_writer_rules;
     for (ai, a) in h.aspects.iter().enumerate() {
         if skip.contains(&ai) || blob.part(ai).is_none() {
             continue;
@@ -727,7 +727,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     let mut interner = Interner::new();
     // tests let a local writer break the writer rules, to test receivers
-    let rules = !(tx.core.skip_writer_rules && h.author == tx.core.tid());
+    let rules = !(tx.core.faults.skip_writer_rules && h.author == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
     let mut fault: Option<Error> = None;
     // a part waiting for its write epoch is judged bad input now (`bad_alone`)
@@ -878,7 +878,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     let carries = h.kind.delta_kind() == osis_crdt::DeltaKind::Snapshot;
     let mut late = false;
     #[cfg(test)]
-    let whole = osis_schema::core_types::engine_written(a.ak.as_str()) || tx.core.whole_apply;
+    let whole = osis_schema::core_types::engine_written(a.ak.as_str()) || tx.core.faults.whole_apply;
     #[cfg(not(test))]
     let whole = osis_schema::core_types::engine_written(a.ak.as_str());
     let r = if whole {
@@ -1170,10 +1170,10 @@ pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header
 /// A memory commit (session-form content or commit-form snapshot, spec/commits.md §2-§3) is applied as memory work: every row it
 /// derives stays in the store's memory overlay, pending ones included.
 fn ingest_blob(tx: &mut Tx<'_>, blob: CommitBlob, origin: Origin) -> Result<Ingested> {
-    let planted = tx.core.apply_fault.is_some_and(|c| c == blob.id());
+    let planted = tx.core.faults.apply_fault.is_some_and(|c| c == blob.id());
     #[cfg(test)]
     {
-        tx.core.end_fault_due |= tx.core.end_fault == Some(crate::engine::EndFault::Commit(blob.id()));
+        tx.core.faults.end_fault_due |= tx.core.faults.end_fault == Some(crate::engine::faults::EndFault::Commit(blob.id()));
     }
     let out = ingest_blob_class(tx, blob, origin);
     if planted {
@@ -1673,10 +1673,10 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
         Exam::Awaits(Reason::MissingChain(s)) if s == h.author => Err(ungranted(0)),
         Exam::Ready(parts) if parts.waiting.is_some() => Err(Error::Misuse("own commit not applicable: a part waits")),
         // a node never writes a part others would drop
-        Exam::Ready(Parts { bad: Some(e), .. }) if !tx.core.skip_writer_rules => Err(e),
+        Exam::Ready(Parts { bad: Some(e), .. }) if !tx.core.faults.skip_writer_rules => Err(e),
         Exam::Ready(parts) => {
             // writer-side rules: a received commit is judged by perm instead
-            if !tx.core.skip_writer_rules {
+            if !tx.core.faults.skip_writer_rules {
                 validity::check_content_rules(tx.core, &b.header, &parts.whole)?;
             }
             apply_verified(tx, &b, parts, Origin::Local, received)?;
@@ -1685,7 +1685,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
                 carriers::taken(tx, &id, Some(carriers::Carrier::Own));
             }
             // never emit a delta others would un-merge
-            if !tx.core.skip_writer_rules && tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
+            if !tx.core.faults.skip_writer_rules && tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
                 return Err(Error::Permission { tid: b.header.aspects.first().map_or(b.header.author, |a| a.tid), needs: osis_base::Role::Write });
             }
             Ok(())
@@ -2471,7 +2471,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             let (v, path) = tx.core.ix.commits.get(&id).map(|m| (m.view.clone(), m.header.path.clone())).ok_or(Error::Corrupt("commit meta"))?;
             validity::hold_role_commit(tx.core, &v, &path, &id, read.perm());
             #[cfg(debug_assertions)]
-            tx.core.rebuilt_perm.insert(id, read.perm().clone());
+            tx.core.unchecked.perm.insert(id, read.perm().clone());
         }
     }
     // the role commits given to the walk at once (held one by one, each update would judge the
@@ -2899,7 +2899,7 @@ mod tests {
             let e = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
             m.op(t, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(x))], op: Op::Set(e.to_value()) }).unwrap();
         }
-        lp.peers[0].engine.core.skip_writer_rules = true;
+        lp.peers[0].engine.core.faults.skip_writer_rules = true;
         let id = lp.peers[0].commit(m).unwrap().unwrap();
         // peer 1, told of its grant, finds t
         let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();

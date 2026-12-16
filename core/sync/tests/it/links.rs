@@ -222,7 +222,7 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
-/// `redeeming(false)` with K's keyset refused at node 1 as it arrives (`Core::open_fault`), stepped
+/// `redeeming(false)` with K's keyset refused at node 1 as it arrives (`Faults::open_fault`), stepped
 /// until L's grant is there and a minute on, without `run`'s checks (a must-hold body is
 /// refused): the world, the link and when the redeem began.
 fn keyset_refused() -> (World, ShareLink, osis_base::Time) {
@@ -233,7 +233,7 @@ fn keyset_refused() -> (World, ShareLink, osis_base::Time) {
     let e0 = w.engine(0);
     let cs: Vec<_> = e0.commit_ids().into_iter().filter(|c| e0.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == link.k && a.ak == KEYS.name()))).collect();
     let blobs = cs.iter().flat_map(|c| e0.commit_blobs(c).unwrap().to_vec()).collect();
-    w.engine(1).core.open_fault = blobs;
+    w.engine(1).core.faults.open_fault = blobs;
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
     while !w.engine(1).roster(&link.k).contains_key(&l) && w.step_or_wake() {}
     w.advance(60_000);

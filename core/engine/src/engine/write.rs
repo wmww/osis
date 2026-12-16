@@ -433,7 +433,7 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
         let Some(path) = path.filter(|(p, _)| p.things.iter().collect::<BTreeSet<_>>().len() == p.things.len() && !p.things.contains(&node)) else {
             // a write no path gives the role for is refused (spec/permissions.md §1.4 Path); a
             // writer past the rules (tests: `skip_writer_rules`) states the thing alone
-            if !core.skip_writer_rules {
+            if !core.faults.skip_writer_rules {
                 return Err(Error::Permission { tid: t, needs: r });
             }
             return Ok(fallback);
@@ -582,7 +582,7 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
     let one = osis_commit::Path::one_of(each.iter(), node, node);
     // the flows write each role commit's grants on one target, so one path serves; a hostile
     // writer past them (`skip_writer_rules`: grant writes on several things) states the empty one
-    debug_assert!(one.is_some() || each.is_empty() || core.skip_writer_rules, "a role commit's things are reached along one path: {each:?}");
+    debug_assert!(one.is_some() || each.is_empty() || core.faults.skip_writer_rules, "a role commit's things are reached along one path: {each:?}");
     Ok(one)
 }
 
@@ -832,7 +832,7 @@ fn read_keys_of(below: Vec<Tid>, e: Arc<osis_keys::ThingEpochs>) -> ReadKeys {
 /// made, and every encryption its writer makes of the thing's parts goes under it
 /// (`Core::written_under`): readers gate the parts, and forks exclude them, by what they are under.
 pub(crate) fn ready_to_write(tx: &mut Tx<'_>, who: Tid, creates: &Creates, things: &BTreeSet<Tid>) -> Result<()> {
-    if tx.core.skip_writer_rules {
+    if tx.core.faults.skip_writer_rules {
         return Ok(());
     }
     for t in things {
@@ -881,7 +881,7 @@ pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, acts_for:
 /// writer's check, `NotActor` naming any other.
 pub(crate) fn check_mint_admin(core: &Core, rec: &CreationRecord) -> Result<()> {
     match rec.mint_admin() {
-        Some(m) if !core.is_actor(&m) && !core.skip_writer_rules => Err(Error::NotActor(m)),
+        Some(m) if !core.is_actor(&m) && !core.faults.skip_writer_rules => Err(Error::NotActor(m)),
         _ => Ok(()),
     }
 }
@@ -990,7 +990,7 @@ pub(crate) fn draw_blind(rng: &mut dyn osis_crypto::CryptoRngCore) -> [u8; 16] {
 pub(crate) fn settle(core: &Core, memory: bool, kind: Kind, ts: Ts, tid: &Tid, ak: &Ak, schema: Option<&Schema>, replaces: bool, r: Option<PurgeBy>, mut e: Option<u64>) -> Result<(PurgeBy, Option<u64>)> {
     let defaults = schema.and_then(|s| s.defaults(ak.as_str()));
     // a hostile test writer writes what it is told
-    if kind == Kind::Content && !core.skip_writer_rules && !ak.ephemeral() && osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()
+    if kind == Kind::Content && !core.faults.skip_writer_rules && !ak.ephemeral() && osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()
         && let Some(s) = crate::apply::validity::setting_now(core, tid)
         && let Some(q) = s.entry(ak)
     {
@@ -1009,7 +1009,7 @@ pub(crate) fn settle(core: &Core, memory: bool, kind: Kind, ts: Ts, tid: &Tid, a
             // a snapshot's own (`Engine::snapshot`), never from schema defaults
             Kind::ContentSnapshot | Kind::RoleSnapshot => r.unwrap_or_else(|| osis_commit::retention::snapshot_purge_by(ak.as_str())),
             // a hostile test writer writes the purge-by it is told
-            _ => match r.filter(|_| core.skip_writer_rules) {
+            _ => match r.filter(|_| core.faults.skip_writer_rules) {
                 Some(r) => r,
                 None => osis_commit::retention::write_purge_by(ak.as_str(), defaults.as_ref(), r)?,
             },
@@ -1133,12 +1133,12 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     let built = build(tx, plan, deltas)?;
     let id = built.commit.id();
     // rights are checked before anything leaves the node: a request dropping nothing is refused
-    if !tx.core.skip_writer_rules {
+    if !tx.core.faults.skip_writer_rules {
         crate::retention::check_request(tx.core, &built.commit.header, &id)?;
     }
     // hostile test authors: the blob as sent, whatever this node's own copy drops of it
-    if !tx.core.forge_bad.is_empty() || tx.core.skip_writer_rules {
-        tx.core.forged.insert(id, built.commit.encode());
+    if !tx.core.faults.forge_bad.is_empty() || tx.core.faults.skip_writer_rules {
+        tx.core.faults.forged.insert(id, built.commit.encode());
     }
     let received = tx.now();
     crate::apply::apply_local(tx, &built.commit, built.signed, received)?;
@@ -1147,7 +1147,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     crate::per_unit::opened::note_own(tx, &built.commit)?;
     // what it names is what its encryptions go under: its newest current epoch held now
     #[cfg(debug_assertions)]
-    if !tx.core.skip_writer_rules {
+    if !tx.core.faults.skip_writer_rules {
         for (t, _) in built.commit.header.epochs.iter().filter(|_| !built.commit.header.kind.is_role()) {
             let now = tx.core.epochs(t).and_then(|e| osis_keys::wrap_epoch(&e.read));
             debug_assert_eq!(tx.core.written_under(&built.commit.header, t).map(|x| x.0), now, "the write epoch of {t:?} is not the one sealed under");
@@ -1156,7 +1156,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     Ok(id)
 }
 
-/// `b` with every `from` replaced by `to` (tests: `Core::snap_swap`).
+/// `b` with every `from` replaced by `to` (tests: `Faults::snap_swap`).
 #[cfg(test)]
 fn swap_bytes(b: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
@@ -1222,9 +1222,9 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         }
         // hostile test authors only (`Engine::commit_forged`): the header hashes what is sent, one
         // undecodable delta
-        let bytes = if tx.core.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
+        let bytes = if tx.core.faults.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
         #[cfg(test)]
-        let bytes = if snapshot { tx.core.snap_swap.iter().fold(bytes, |b, (from, to)| swap_bytes(b, from, to)) } else { bytes };
+        let bytes = if snapshot { tx.core.faults.snap_swap.iter().fold(bytes, |b, (from, to)| swap_bytes(b, from, to)) } else { bytes };
         let purge_on_replace = purges_on_replace(tx.core, plan.kind, &d, &own);
         writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, purge_on_replace, replaces: d.replaces, original_floor: d.original_floor });
     }
@@ -1278,7 +1278,7 @@ impl Engine {
     /// holders page; readers take pages of any size.
     #[doc(hidden)]
     pub fn set_claim_page(&mut self, per_page: usize) {
-        self.core.claim_page = per_page;
+        self.core.faults.claim_page = Some(per_page);
     }
 
     /// Tests: a new thing whose mint admin is `admin`, created by `m` (spec/data-model.md §1) and
@@ -1391,7 +1391,7 @@ fn node_part(m: &mut Mutation, n: Tid) -> Option<Mutation> {
 
 /// `commit_in` for any mutation.
 pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
-    tx.core.own_in_tx += 1;
+    tx.core.work.own_made += 1;
     let (node, key) = match m.author {
         Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?.1),
         None => (tx.core.tid(), None),
@@ -1404,7 +1404,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // minted once: a record held ahead of its minting is the one the rotation minting it an
     // actor carries (`rotation::mint_actor`)
     for (t, rec) in &m.creates {
-        if tx.core.created(t).is_some_and(|r| r != rec || tx.core.mintings(t).next().is_some()) && !tx.core.skip_writer_rules {
+        if tx.core.created(t).is_some_and(|r| r != rec || tx.core.mintings(t).next().is_some()) && !tx.core.faults.skip_writer_rules {
             return Err(Error::Misuse("thing already exists"));
         }
     }
@@ -1414,7 +1414,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     // an aspect's class is its key's `+` marker (spec/commits.md §2); tests let a local writer
     // break this, to test receivers
-    if !tx.core.skip_writer_rules && m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
+    if !tx.core.faults.skip_writer_rules && m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
         return Err(Error::Misuse(if memory { "a memory commit writes ephemeral aspects only" } else { "a durable commit writes durable aspects only" }));
     }
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
@@ -1427,7 +1427,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let cl = &tx.core.ix.closure;
         let unheld = m.aspects.keys().map(|(t, _)| *t).filter(|t| !m.creates.contains_key(t) && !cl.holds(t) && !(cl.holds_any(t) && role_only(t))).map(Written::Held);
         let written: Vec<Written> = made.chain(unheld).collect();
-        tx.core.wrote_on.extend(written);
+        tx.core.work.wrote_on.extend(written);
     }
     for (&t, rec) in &m.creates {
         let e = m.aspects.entry((t, Ak::new(CREATED.ak()).map_err(|_| Error::Misuse("ak"))?)).or_default();
@@ -1456,7 +1456,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
     // every minting's commit expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
-        if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.skip_writer_rules {
+        if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.faults.skip_writer_rules {
             return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires().unwrap_or(0))));
         }
     }
@@ -1500,7 +1500,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         }
         let (r, e) = {
             if let Some(o) = am.replaces {
-                if !tx.core.skip_writer_rules && (memory || kind != Kind::Content || !super::edits::durable_signal(&ak)) {
+                if !tx.core.faults.skip_writer_rules && (memory || kind != Kind::Content || !super::edits::durable_signal(&ak)) {
                     return Err(Error::Misuse("only a durable signal's fire is replaced"));
                 }
                 // an edit ends with its original (spec/history.md §7 Signals)
@@ -1513,14 +1513,14 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                     None => 0,
                 };
                 #[cfg(test)]
-                if let Some(f) = tx.core.lie_floor {
+                if let Some(f) = tx.core.faults.lie_floor {
                     am.original_floor = f;
                 }
             }
             settle(tx.core, memory, kind, ts, &tid, &ak, am.schema.as_deref(), am.replaces.is_some(), am.purge_by, am.expires)?
         };
         // a signal write is a whole value, history from the start (spec/history.md §7 Signals)
-        if ak.signal() && !tx.core.skip_writer_rules {
+        if ak.signal() && !tx.core.faults.skip_writer_rules {
             if !matches!(am.ops.as_slice(), [op] if op.path.is_empty() && matches!(op.op, Op::Set(_))) || m.dead_resets.contains_key(&(tid, ak.clone())) {
                 return Err(Error::Misuse("a signal is fired once per commit: one set at the root"));
             }
@@ -1531,7 +1531,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
         }
         // a role commit never expires, so it creates no expiring thing
-        if ak.as_str() == CREATED.ak() && !tx.core.skip_writer_rules && let Some(want) = base.creates.get(&tid).map(CreationRecord::expires)
+        if ak.as_str() == CREATED.ak() && !tx.core.faults.skip_writer_rules && let Some(want) = base.creates.get(&tid).map(CreationRecord::expires)
             && e != want
         {
             return Err(Error::Clash(format!("{tid} expires, and a commit of roles does not: create it in a write of its own")));
@@ -1560,7 +1560,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let mut deltas: Vec<Resolved> = Vec::new();
     for ((tid, ak), mut am) in aspects {
         // a `retention^.0` delta is read alone: it writes the whole value
-        if ak.as_str() == osis_commit::retention::RETENTION && !tx.core.skip_writer_rules {
+        if ak.as_str() == osis_commit::retention::RETENTION && !tx.core.faults.skip_writer_rules {
             for o in &mut am.ops {
                 match (o.path.is_empty(), &o.op) {
                     (true, osis_crdt::Op::Set(v)) => o.op = osis_crdt::Op::Replace(v.clone()),
@@ -1621,7 +1621,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
         let keyed = osis_schema::core_types::is_role_class(ak.as_str());
         // a hostile writer (tests) mints a held record again: as over no state
-        let remint = tx.core.skip_writer_rules && ak.as_str() == CREATED.ak();
+        let remint = tx.core.faults.skip_writer_rules && ak.as_str() == CREATED.ak();
         let w = seeing(tx, &tid, &ak, &am.ops, Writer::new(ts, own_source(form, node), lo).keyed_removals(keyed))?;
         let run = |tx: &Tx<'_>| {
             let state = if remint { &empty } else { tx.cached(&tid, &ak).unwrap_or(&empty) };
@@ -1657,7 +1657,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         // a `keys.0` or `secrets.0` delta needs the role its receivers judge it by (a role commit
         // acts for its author, so for a confined write too): one they hold invalid is refused here
         // (tests: `skip_writer_rules` forges past it)
-        if !m.unchecked && !tx.core.skip_writer_rules
+        if !m.unchecked && !tx.core.faults.skip_writer_rules
             && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment, &|d| d.origin().src == own_source(form, node) && range.lo <= d.origin().ctr && d.origin().ctr < range.hi)
         {
             check_role(tx.core, node, &|t| plan.creates.get(t), &tid, need, ts)?;

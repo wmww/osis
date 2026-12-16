@@ -603,7 +603,7 @@ mod tests {
         let mut m = Mutation::new();
         m.set(t, &ak, &Value::Int(2)).unwrap();
         m.unchecked = true;
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let bad = lp.peers[1].commit(m).unwrap().unwrap();
         lp.sync(1, 2).unwrap();
         let e = &mut lp.peers[2].engine;

@@ -1,12 +1,12 @@
 //! Work that fails for a fault of this node (`Error::is_fault`) is set aside by its unit
 //! (`Engine::take_units`): a received commit whose taking faults pends (`apply::set_aside`), a
 //! drop table subject's act is left undone (`retention::drops::act_steps`), a record unlearned; the node goes on with everything else, the app
-//! is told, and an open takes the unit again. Planted in a commit's own step (`Core::apply_fault`)
-//! or in a unit's work (`Core::end_fault`).
+//! is told, and an open takes the unit again. Planted in a commit's own step (`Faults::apply_fault`)
+//! or in a unit's work (`Faults::end_fault`).
 //! spec: spec/commits.md §4 (No local error from peer bytes).
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use crate::engine::EndFault;
+use crate::engine::faults::EndFault;
 use crate::local_peer::LocalPeer;
 use crate::{Ingested, Mutation, Reason};
 use osis_base::format::MAX_DRIFT_MS;
@@ -60,7 +60,7 @@ fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on() {
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let pk2 = lp.peers[0].engine.package(&c2).unwrap().unwrap();
     let pk3 = lp.peers[0].engine.package(&c3).unwrap().unwrap();
-    lp.peers[1].engine.core.apply_fault = Some(c2);
+    lp.peers[1].engine.core.faults.apply_fault = Some(c2);
     assert_eq!(lp.peers[1].receive(&pk2.bytes, pk2.blobs.clone()).unwrap(), Ingested::Pending(c2, Reason::Fault));
     assert_eq!(lp.peers[1].receive(&pk3.bytes, pk3.blobs.clone()).unwrap(), Ingested::Applied(c3));
     assert_eq!(lp.peers[1].receive(&pk2.bytes, pk2.blobs.clone()).unwrap(), Ingested::Pending(c2, Reason::Fault), "again");
@@ -88,8 +88,8 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone() {
             assert!(matches!(lp.peers[1].receive(&pk.bytes, pk.blobs).unwrap(), Ingested::Pending(_, Reason::Drift)));
         }
         match end {
-            false => lp.peers[1].engine.core.apply_fault = Some(c2),
-            true => lp.peers[1].engine.core.end_fault = Some(EndFault::Commit(c2)),
+            false => lp.peers[1].engine.core.faults.apply_fault = Some(c2),
+            true => lp.peers[1].engine.core.faults.end_fault = Some(EndFault::Commit(c2)),
         }
         lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
         lp.peers[1].reexamine().unwrap();
@@ -123,7 +123,7 @@ fn an_expiry_faulting_is_set_aside_alone() {
     };
     let ca = expiring("x:a.0");
     expiring("x:b.0");
-    lp.peers[0].engine.core.end_fault = Some(EndFault::Commit(ca));
+    lp.peers[0].engine.core.faults.end_fault = Some(EndFault::Commit(ca));
     lp.peers[0].clock.advance(120_000);
     lp.peers[0].tick().unwrap();
     let mut m = Mutation::new();
@@ -147,9 +147,9 @@ fn a_fault_at_a_steps_end_is_no_fault_of_its_arrival() {
     let pk = lp.peers[0].engine.package(&c3).unwrap().unwrap();
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let e = &mut lp.peers[1].engine;
-    e.core.end_fault = Some(EndFault::StepEnd);
+    e.core.faults.end_fault = Some(EndFault::StepEnd);
     assert_eq!(e.ingest(&pk.bytes, pk.blobs).unwrap(), Ingested::Applied(c3), "the step's end faults after the arrival committed");
-    e.core.end_fault = None;
+    e.core.faults.end_fault = None;
     assert!(!e.core.ix.pending.contains_key(&c3), "the arrival applied, not set aside");
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())));
     assert_eq!(faults_told(e), vec![(None, 1)], "told, no commit blamed");
@@ -170,8 +170,8 @@ fn an_arrival_whose_setting_aside_faults_on_a_record_is_set_aside_alone() {
     let pk2 = lp.peers[0].engine.package(&c2).unwrap().unwrap();
     let pk3 = lp.peers[0].engine.package(&c3).unwrap().unwrap();
     let e = &mut lp.peers[1].engine;
-    e.core.apply_fault = Some(c2);
-    e.core.end_fault = Some(EndFault::Record(u));
+    e.core.faults.apply_fault = Some(c2);
+    e.core.faults.end_fault = Some(EndFault::Record(u));
     assert_eq!(e.ingest_carrying(&pk2.bytes, pk2.blobs.clone(), vec![ru]).unwrap(), Ingested::Pending(c2, Reason::Fault));
     assert!(e.core.created(&u).is_none(), "the record left unlearned");
     assert_eq!(e.ingest(&pk3.bytes, pk3.blobs.clone()).unwrap(), Ingested::Applied(c3));
@@ -195,7 +195,7 @@ fn a_commit_set_aside_on_arrival_keeps_its_blobs() {
     let want = lp.peers[0].engine.get(&t, &ak("x:c.0")).unwrap();
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let e = &mut lp.peers[1].engine;
-    e.core.apply_fault = Some(c);
+    e.core.faults.apply_fault = Some(c);
     assert_eq!(e.ingest(&pk.bytes, pk.blobs.clone()).unwrap(), Ingested::Pending(c, Reason::Fault));
     lp.peers[1].restart(1).unwrap();
     let e = &mut lp.peers[1].engine;
@@ -234,7 +234,7 @@ fn a_commit_woken_by_an_arrival_faults_alone() {
         lp.peers[1].receive(&pk.bytes, pk.blobs).unwrap();
     }
     assert!(lp.peers[1].engine.core.ix.pending.contains_key(&cy), "cy waits for w to enter");
-    lp.peers[1].engine.core.end_fault = Some(EndFault::Commit(cy));
+    lp.peers[1].engine.core.faults.end_fault = Some(EndFault::Commit(cy));
     let pk = lp.peers[0].engine.package(&x).unwrap().unwrap();
     assert_eq!(lp.peers[1].receive(&pk.bytes, pk.blobs).unwrap(), Ingested::Applied(x), "the arrival applies");
     let e = &mut lp.peers[1].engine;

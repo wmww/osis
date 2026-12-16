@@ -129,9 +129,9 @@ mod tests {
         crate::flows::put_grant(&mut m, t, c, &read).unwrap();
         crate::flows::put_secrets(&mut m, t, &osis_keys::SecretsWrite { boxes: [(ck, bx)].into_iter().collect(), ..Default::default() }, true).unwrap();
         m.unchecked = true;
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let id = lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.peers[1].engine.core.faults.skip_writer_rules = false;
         lp.sync_all().unwrap();
         for i in 0..3 {
             let h = lp.peers[i].engine.header(&id).unwrap();
@@ -222,7 +222,7 @@ mod tests {
         lp.peers[0].engine.grant(&t, &c, &read).unwrap();
         lp.sync_all().unwrap();
         let before = lp.peers[0].engine.epochs(&t).unwrap().read.current();
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let id = lp.peers[1]
             .engine
             .run(|tx| {
@@ -236,7 +236,7 @@ mod tests {
             })
             .unwrap()
             .unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.peers[1].engine.core.faults.skip_writer_rules = false;
         lp.sync_all().unwrap();
         for fresh in [false, true] {
             for i in [0, 2] {
@@ -291,7 +291,7 @@ mod tests {
         let w = osis_keys::KeysWrite { out: [(ck, [(x, [id].into_iter().collect())].into_iter().collect())].into_iter().collect(), ..Default::default() };
         crate::flows::put_keysets(&mut m, t, &w).unwrap();
         m.unchecked = true;
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let id = lp.peers[1].commit(m).unwrap().unwrap();
         lp.sync_all().unwrap();
         let h = lp.peers[3].engine.header(&id).unwrap();
@@ -326,7 +326,7 @@ mod tests {
                 mu.op(t, &ct::KEYS, o).unwrap();
             }
             mu.unchecked = true;
-            lp.peers[by].engine.core.skip_writer_rules = true;
+            lp.peers[by].engine.core.faults.skip_writer_rules = true;
             lp.peers[by].commit(mu).unwrap().unwrap()
         };
         let read = write(&mut lp, 2, vec![frozen(Role::Read)]);
@@ -365,7 +365,7 @@ mod tests {
             let mut m = Mutation::new();
             m.op(t, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
             m.unchecked = true;
-            lp.peers[by].engine.core.skip_writer_rules = true;
+            lp.peers[by].engine.core.faults.skip_writer_rules = true;
             let c = lp.peers[by].commit(m).unwrap().unwrap();
             lp.sync_all().unwrap();
             let h = lp.peers[2].engine.header(&c).unwrap();
@@ -392,7 +392,7 @@ mod tests {
         let mut m = Mutation::new();
         let path = vec![osis_crdt::PathSeg::Key(Value::Weak(b)), osis_crdt::PathSeg::Field(0)];
         m.op(t, &ct::ROLES, osis_crdt::PathOp { path, op: osis_crdt::Op::Set(Value::Enum(2, None)) }).unwrap();
-        lp.peers[0].engine.core.skip_writer_rules = true;
+        lp.peers[0].engine.core.faults.skip_writer_rules = true;
         let id = lp.peers[0].commit(m).unwrap().unwrap();
         let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
         assert!(matches!(lp.peers[1].receive(&pk.bytes, pk.blobs), Err(crate::Error::BadInput(_))));
@@ -428,7 +428,7 @@ mod tests {
         m.op(t, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(0)], op: Op::Remove(ek.to_value()) }).unwrap();
         m.op(t, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(1)], op: Op::Remove(hk.to_value()) }).unwrap();
         m.unchecked = true;
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let bad = lp.peers[1].commit(m).unwrap().unwrap();
         let bad = lp.peers[1].engine.package(&bad).unwrap().unwrap();
         // receiver 3 gets the bad grant first, receiver 4 after the grant of e
@@ -523,9 +523,9 @@ mod tests {
         let mut m = Mutation::new();
         crate::flows::put_grant(&mut m, t, h, &read).unwrap();
         m.unchecked = true;
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let again = lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.peers[1].engine.core.faults.skip_writer_rules = false;
         let again = lp.peers[1].engine.package(&again).unwrap().unwrap();
         let id = write.id;
         for pk in [&write, &left, &again] {
@@ -568,9 +568,9 @@ mod keys_tests {
         let mut m = Mutation::new();
         m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(2)], op: Op::Replace(std::collections::BTreeMap::<ct::Epoch, ct::Keyset>::new().to_value()) }).unwrap();
         assert!(lp.peers[1].commit(m.clone()).is_err(), "refused writer-side");
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.peers[1].engine.core.faults.skip_writer_rules = false;
         lp.sync_all().unwrap();
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap(), before);
         // spec/keys.md §2 Holders for keys: a writer rotates read and write only; an admin history box is
@@ -580,9 +580,9 @@ mod keys_tests {
         let mut m = Mutation::new();
         m.op(t, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(1), PathSeg::Key(hk.to_value())], op: Op::Set(Value::Bytes(vec![0; 48])) }).unwrap();
         assert!(lp.peers[1].commit(m.clone()).is_err(), "refused writer-side");
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.peers[1].engine.core.faults.skip_writer_rules = false;
         lp.sync_all().unwrap();
         let s = lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
         assert_ne!(s.history.get(&hk), Some(&vec![0; 48]));
@@ -592,9 +592,9 @@ mod keys_tests {
     fn force(lp: &mut LocalPeer, i: usize, mut m: Mutation) {
         assert!(lp.peers[i].commit(m.clone()).is_err(), "refused writer-side");
         m.unchecked();
-        lp.peers[i].engine.core.skip_writer_rules = true;
+        lp.peers[i].engine.core.faults.skip_writer_rules = true;
         lp.peers[i].commit(m).unwrap().unwrap();
-        lp.peers[i].engine.core.skip_writer_rules = false;
+        lp.peers[i].engine.core.faults.skip_writer_rules = false;
     }
 
     // spec/keys.md §2 (who rotates), §4 (a write or reset of the whole value),
@@ -661,11 +661,11 @@ mod keys_tests {
         let snap = lp.peers[1]
             .engine
             .run(|tx| {
-                tx.core.unchecked_tx = true;
-                tx.core.skip_writer_rules = true;
+                tx.core.work.unchecked = true;
+                tx.core.faults.skip_writer_rules = true;
                 tx.core.states.insert((t, keys_ak.clone()), Some(st));
                 let snap = crate::retention::write_snapshot(tx, &t, &keys_ak, false);
-                tx.core.skip_writer_rules = false;
+                tx.core.faults.skip_writer_rules = false;
                 snap
             })
             .unwrap()
@@ -982,7 +982,7 @@ mod close_tests {
         let mut m = Mutation::new();
         m.op(g, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
         m.unchecked = true;
-        lp.peers[0].engine.core.skip_writer_rules = true;
+        lp.peers[0].engine.core.faults.skip_writer_rules = true;
         lp.peers[0].commit(m).unwrap().unwrap();
         lp.sync_all().unwrap();
         assert_eq!(lp.peers[2].engine.core.ix.actors.get(&g), Some(&true), "G's actor.0 says true");
@@ -1016,7 +1016,7 @@ mod close_tests {
         let mut m = Mutation::new();
         m.op(g, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
         m.unchecked = true;
-        lp.peers[0].engine.core.skip_writer_rules = true;
+        lp.peers[0].engine.core.faults.skip_writer_rules = true;
         let remade = lp.peers[0].commit(m).unwrap().unwrap();
         let pk = lp.peers[0].engine.package(&remade).unwrap().unwrap();
         lp.deliver(2, &pk).unwrap();

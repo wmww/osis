@@ -267,9 +267,9 @@ fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<To>, ts: Option<Ts>) -> (Com
             mu.unchecked();
             crate::flows::put_secrets(&mut mu, a, &rot.secrets, false)?;
             crate::flows::put_keysets(&mut mu, a, &rot.keys)?;
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, mu);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c?;
             super::record(tx, a, &rot)?;
             Ok(rot.rotated.iter().map(|x| (a, x.role, x.epoch)).collect::<BTreeSet<_>>())
@@ -341,9 +341,9 @@ fn attack(s: &mut Shape, how: Attack, rm: &Removal) -> BTreeSet<Key> {
                     let mut m = Mutation::new();
                     m.unchecked();
                     crate::flows::put_secrets(&mut m, g, &w, false)?;
-                    tx.core.skip_writer_rules = true;
+                    tx.core.faults.skip_writer_rules = true;
                     let c = crate::engine::Engine::commit_tx(tx, m);
-                    tx.core.skip_writer_rules = false;
+                    tx.core.faults.skip_writer_rules = false;
                     c.map(|_| ())
                 })
                 .unwrap();
@@ -500,9 +500,9 @@ fn rotation_removing_its_own_route_leaks_nothing() {
             crate::flows::grants::removal(tx, &mut mu, m, s)?;
             let rot = super::rotation_into(tx, &mut mu, m, &[Role::Read, Role::Write].into(), &held, &holders, super::Departs::Holder)?;
             mu.unchecked();
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, mu);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c?;
             super::record(tx, m, &rot)?;
             Ok(rot.rotated.iter().map(|r| (m, r.role, r.epoch)).collect::<BTreeSet<_>>())

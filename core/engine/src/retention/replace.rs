@@ -137,7 +137,7 @@ pub(crate) fn none_table(on_replace: &crate::engine::maps::JSetMap<(Tid, Ak), (T
 }
 
 /// The purge-on-replace verdict of aspect `k` (`Owed`), `skip` the writer-rule test switch
-/// (`Core::skip_writer_rules`). A read failing owes nothing: judged again when what it read moves.
+/// (`Faults::skip_writer_rules`). A read failing owes nothing: judged again when what it read moves.
 fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
     owed(j, k, skip).unwrap_or_default()
 }
@@ -231,7 +231,7 @@ fn agrees(core: &Core, k: &(Tid, Ak), v: &Owed) -> bool {
 /// given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
     let Some(mut t) = tx.core.tables.none.take() else { return Vec::new() };
-    let skip = tx.core.skip_writer_rules;
+    let skip = tx.core.faults.skip_writer_rules;
     let keys = t.due(tx, |tx, k| tx.core.ix.on_replace.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
     let memory_only = tx.txn.is_memory();
     let out = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();

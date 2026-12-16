@@ -71,7 +71,7 @@ pub(crate) fn index_validity(core: &mut Core, id: &CommitId) {
 pub(crate) fn time_passed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) {
     if let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)).filter(|a| durable_signal(&a.ak)) {
         let k = (a.tid, a.ak.clone(), *c);
-        tx.core.refold.insert(k);
+        tx.core.work.refold.insert(k);
     }
 }
 
@@ -157,14 +157,14 @@ fn reclaim(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId, v: &CommitId, ts: 
     Ok(())
 }
 
-/// At the end of a transaction: `originals` from the commits it changed (`Core::commit_changes`'s
+/// At the end of a transaction: `originals` from the commits it changed (`listing::tell_changed`'s
 /// changed commits), each claim's and each named original's fold judged again from what stands now; a
 /// purged part's listing end armed. O(changed commits), and the claims of the originals among them.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     if tx.txn.is_memory() {
         return Ok(());
     }
-    let mut whole: BTreeSet<(Tid, Ak, CommitId)> = std::mem::take(&mut tx.core.refold);
+    let mut whole: BTreeSet<(Tid, Ak, CommitId)> = std::mem::take(&mut tx.core.work.refold).into_iter().collect();
     let mut claims: BTreeSet<(Tid, Ak, CommitId, CommitId, Ts)> = BTreeSet::new();
     let changed: Vec<(CommitId, std::sync::Arc<View>, bool, bool)> = tx.core.ix.commits.before().iter().filter_map(|(id, old)| {
         let new = tx.core.ix.commits.get(id);

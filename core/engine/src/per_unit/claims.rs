@@ -155,7 +155,7 @@ impl Engine {
                         }
                     }
                 }
-                out.push(ClaimBlock::sign_paged(sync_key, &b.unit_tid, salt, claims, self.core.claim_page, frame, rng)?.block);
+                out.push(ClaimBlock::sign_paged(sync_key, &b.unit_tid, salt, claims, self.core.faults.claim_page.unwrap_or(osis_blob::CLAIM_PAGE), frame, rng)?.block);
             }
         }
         Ok(out)

@@ -123,7 +123,7 @@ fn a_wider_fact_never_covers() {
     lp.sync(1, 3).unwrap();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
     let PurgeItem::Commit { ts, src, .. } = item.clone() else { unreachable!() };
-    lp.peers[3].engine.core.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::Writer, on_replace: false, purge_author: None })].into());
+    lp.peers[3].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::Writer, on_replace: false, purge_author: None })].into());
     let s2 = lp.peers[3].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
     let p = request(&mut lp, 3, t, item);
@@ -449,7 +449,7 @@ fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
         let honest = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
         let item = lp.peers[0].engine.purge_item(&c, t, reg()).unwrap();
         let PurgeItem::Commit { ts, src, .. } = item else { unreachable!() };
-        lp.peers[0].engine.core.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::AuthorOrAdmin, on_replace: false, purge_author: None })].into());
+        lp.peers[0].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::AuthorOrAdmin, on_replace: false, purge_author: None })].into());
         lp.advance(1_000);
         let lie = lp.peers[0].engine.snapshot(&t, &reg()).unwrap().unwrap();
         lp.advance(1_000);
@@ -482,7 +482,7 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
     let forger = lp.peers[1].engine.tid();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
     let PurgeItem::Commit { ts, src, .. } = item else { unreachable!() };
-    lp.peers[1].engine.core.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::AuthorOrAdmin, on_replace: false, purge_author: Some(forger) })].into());
+    lp.peers[1].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact { by: PurgeBy::AuthorOrAdmin, on_replace: false, purge_author: Some(forger) })].into());
     let lie = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
     let p = request(&mut lp, 1, t, PurgeItem::Author { tid: t, ak: reg(), author: forger });

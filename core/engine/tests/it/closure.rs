@@ -1168,9 +1168,9 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew() {
     m.create(rec);
     m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
     // peer 0 holds Y: it mints again only past its writer rules, as a hostile writer would
-    e0.core.skip_writer_rules = true;
+    e0.core.faults.skip_writer_rules = true;
     e0.commit(m).unwrap().unwrap();
-    e0.core.skip_writer_rules = false;
+    e0.core.faults.skip_writer_rules = false;
     let back: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     assert_eq!(back.len(), 1, "one commit mints Y again and adds the strong");
     assert_eq!(lp.peers[0].engine.mintings_of(&y).len(), 2, "Y minted twice");

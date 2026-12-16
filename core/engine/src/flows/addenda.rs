@@ -158,7 +158,7 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
     let mut first = true;
     while gather_due(tx, &mut ds) || first {
         first = false;
-        if !tx.core.addenda_on || out.is_err() {
+        if tx.core.faults.no_addenda || out.is_err() {
             break;
         }
         // partway through an input the decides wait for its end (`engine::own`)

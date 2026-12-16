@@ -742,7 +742,7 @@ pub(crate) fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> R
         });
     }
     #[cfg(test)]
-    if let Some(lie) = &tx.core.lie_facts {
+    if let Some(lie) = &tx.core.faults.lie_facts {
         out.extend(lie.clone());
     }
     out.retain(|_, f| *f != osis_crdt::Fact::NARROWEST);
@@ -1061,7 +1061,7 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
 /// may write one a receiver judges invalid). `write_snapshot`'s check, so what a
 /// purge-on-replace cover, the compaction trigger and an owed re-snapshot ask.
 pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {
-    let (me, skip) = (tx.core.tid(), tx.core.skip_writer_rules);
+    let (me, skip) = (tx.core.tid(), tx.core.faults.skip_writer_rules);
     may_snapshot_by(tx, tid, ak, need_to_snapshot(ak, memory, skip), |st| crate::engine::write::role_of(st, &me, tid, ts))
 }
 
@@ -1082,7 +1082,7 @@ pub(crate) fn may_snapshot_held(st: &State, tid: &Tid, ak: &Ak, memory: bool, sk
 }
 
 /// The role a snapshot of `ak` needs (`None`: none). `skip`: tests let local commits break the
-/// writer-side role rules (`Core::skip_writer_rules`).
+/// writer-side role rules (`Faults::skip_writer_rules`).
 fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<osis_base::Role> {
     match (skip, memory) {
         (true, true) => None,
@@ -1281,7 +1281,7 @@ impl Engine {
             return Ok(None);
         }
         #[cfg(test)]
-        if self.core.snapshot_fault.as_ref() == Some(&(tid, ak.clone())) {
+        if self.core.faults.snapshot_fault.as_ref() == Some(&(tid, ak.clone())) {
             return Err(Error::Crdt(osis_crdt::Error::Mismatch("snapshot fault")));
         }
         // an ephemeral aspect's snapshot is a memory commit (spec/commits.md §2)

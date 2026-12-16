@@ -503,7 +503,7 @@ fn counted<T>(tx: &mut Tx<'_>, t: &Tid, states: bool, answer: impl FnOnce(&[&Rea
     // afresh next time
     let fresh = !tx.core.reach.things.contains_key(&t);
     let mut r = tx.core.reach.things.remove(&t).map(Arc::unwrap_or_clone).unwrap_or_default();
-    tx.core.reach_log.push(t);
+    tx.core.work.counted.push_back(t);
     let stamps = tx.core.reach.stamps.clone();
     let at = Stamping { stamps: &stamps, t };
     if fresh {

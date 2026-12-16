@@ -554,7 +554,7 @@ fn a_snapshot_through_a_grant_across_sides_keys_nothing() {
     let c = lp.peers[A].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();
     let made: Vec<_> = held_by(&lp, A, &[y]).into_iter().filter(|k| k.1 == Role::Write).map(|k| k.2).collect();
     assert!(!made.is_empty(), "a holds the write epoch it made");
-    lp.peers[A].engine.core.vouch_all = true;
+    lp.peers[A].engine.core.faults.vouch_all = true;
     let snaps: Vec<CommitId> = ["keys.0", "secrets.0"].iter().map(|ak| lp.peers[A].engine.snapshot(&y, &Ak::new(*ak).unwrap()).unwrap().unwrap()).collect();
     send(&mut lp, A, o, &[r]);
     send(&mut lp, B, o, &[w]);
@@ -583,7 +583,7 @@ fn a_snapshot_dot_names_no_rotation_commit() {
     assert!(!made.is_empty(), "a holds the write epoch it made");
     // an honest commit on y with no `keys.0` part (so not yet in the snapshot's tables) whose
     // path rests: Bob's write
-    lp.peers[A].engine.core.vouch_all = true;
+    lp.peers[A].engine.core.faults.vouch_all = true;
     let ss = lp.peers[A].engine.snapshot(&y, &Ak::new("secrets.0").unwrap()).unwrap().unwrap();
     // the snapshot's source table is sorted by commit ID, so the swap keeps its bytes canonical
     // only where g sorts as c does among the table's other commits: Bob writes again until one
@@ -594,9 +594,9 @@ fn a_snapshot_dot_names_no_rotation_commit() {
             m.set(y, &Ak::new(REG).unwrap(), &Value::Int(v)).unwrap();
             let g = lp.peers[BOB].engine.commit(m).unwrap().unwrap();
             send(&mut lp, BOB, A, &[g]);
-            lp.peers[A].engine.core.snap_swap = vec![(c.0.to_vec(), g.0.to_vec())];
+            lp.peers[A].engine.core.faults.snap_swap = vec![(c.0.to_vec(), g.0.to_vec())];
             let ks = lp.peers[A].engine.snapshot(&y, &Ak::new("keys.0").unwrap());
-            lp.peers[A].engine.core.snap_swap.clear();
+            lp.peers[A].engine.core.faults.snap_swap.clear();
             match ks {
                 Err(crate::Error::Data(osis_commit::Error::Delta(osis_crdt::Error::Malformed("not canonical")))) => None,
                 ks => Some((g, ks.unwrap().unwrap())),

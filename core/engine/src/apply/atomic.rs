@@ -320,7 +320,7 @@ pub(super) fn each_piece(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &Comm
     let mut index = osis_crdt::PageIndex::default();
     stream_stored(tx, h, id, s.ai, super::checked(&p.delta), &s.dedup, None, &mut |tx: &mut Tx<'_>, p| {
         #[cfg(test)]
-        if let Some(n) = tx.core.piece_fault.as_mut() {
+        if let Some(n) = tx.core.faults.piece_fault.as_mut() {
             if *n == 0 {
                 // a store failure: the transaction fails (a fault would set the commit aside)
                 return Err(Error::Store(osis_store::Error::Misuse("test: piece fault")));
@@ -378,7 +378,7 @@ struct Joins {
 
 /// Joins every part of commit `id` (`valid`: per aspect), in part order, a piece at a time.
 ///
-/// Invariant (the differential `tests_paged` checks it against `Core::whole_apply`, where every
+/// Invariant (the differential `tests_paged` checks it against `Faults::whole_apply`, where every
 /// part decodes whole and joins by `oracle::join_into_state`, all else of `join_part` the same):
 /// joining a delta a piece at a time, each piece's state pages written to the store and dropped
 /// from the cache before the next, leaves exactly the state,
@@ -446,7 +446,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         j.touched.note(&tid, &ak, &f);
         // the oracle world joins whole (`tests_paged`): only the join differs
         #[cfg(test)]
-        if tx.core.whole_apply {
+        if tx.core.faults.whole_apply {
             ch.merge(super::oracle::join_into_state(tx, &tid, &ak, f, bounded.then_some(&mut dead))?);
             return Ok(());
         }
@@ -1060,7 +1060,7 @@ fn observe_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: 
         crate::flows::reopen_from(tx, *thing)?;
     }
     #[cfg(test)]
-    if tx.core.check_ingest {
+    if tx.core.faults.check_ingest {
         // the whole state's ingestion learns nothing the entries' did not
         let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
         let before = tx.core.ix.secrets.get(thing).cloned();
@@ -1104,10 +1104,10 @@ pub(crate) fn observe_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// with no new commit naming it is checked now: every such change is a rebuild, so this checks
 /// that a rebuild is a fixpoint, and for an invalid part that it changes nothing. An aspect only
 /// valid whole joins or drops as covered (`shred_covered`, the state left as it was) touched
-/// joins `Core::unchecked_states`, checked at the end of the engine's history
+/// joins `Unchecked::states`, checked at the end of the engine's history
 /// (`Engine::checked_states`): a check per change would cost O(the aspect) per commit, and a
 /// wrong state stays wrong until a rebuild of the aspect rewrites it (checked then). A
-/// transaction a test hook marks (`Core::unchecked_tx`) checks none of what it touched. Whether
+/// transaction a test hook marks (`Work::unchecked`) checks none of what it touched. Whether
 /// the transaction changed a state or a part.
 #[cfg(debug_assertions)]
 pub(crate) fn check_rebuilt(tx: &mut Tx<'_>) -> Result<bool> {
@@ -1136,20 +1136,20 @@ pub(crate) fn check_rebuilt(tx: &mut Tx<'_>) -> Result<bool> {
             }
         }
     }
-    now.extend(tx.core.written.iter().filter(|k| !later.contains(*k)).cloned());
+    now.extend(tx.core.work.written.iter().filter(|k| !later.contains(*k)).cloned());
     later.retain(|k| !now.contains(k));
     let changed = !now.is_empty() || !later.is_empty();
-    // a test hook wrote states no body gives (`Core::unchecked_tx`): no check reads them
-    if tx.core.unchecked_tx {
+    // a test hook wrote states no body gives (`Work::unchecked`): no check reads them
+    if tx.core.work.unchecked {
         for k in now.iter().chain(&later) {
-            tx.core.unchecked_states.remove(k);
+            tx.core.unchecked.states.remove(k);
         }
         return Ok(changed);
     }
     for k in &now {
-        tx.core.unchecked_states.remove(k);
+        tx.core.unchecked.states.remove(k);
     }
-    tx.core.unchecked_states.extend(later);
+    tx.core.unchecked.states.extend(later);
     check_states(tx, now)?;
     Ok(changed)
 }
@@ -1266,23 +1266,23 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     // (spec/history.md §7 Signals), and so which fires' references are known
     if ak.signal() {
         let memory = tx.txn.is_memory();
-        if let Some(b) = &mut tx.core.batched {
+        if let Some(b) = &mut tx.core.work.batched {
             b.entry((*tid, ak.clone())).or_default().memory |= memory;
             return Ok(());
         }
         return crate::engine::refs::resync_fires(tx, tid, ak);
     }
-    tx.core.rebuilds += 1;
+    tx.core.faults.rebuilds += 1;
     let k = (*tid, ak.clone());
     let memory = tx.txn.is_memory();
-    if let Some(b) = &mut tx.core.batched {
+    if let Some(b) = &mut tx.core.work.batched {
         let e = b.entry(k).or_default();
         e.memory |= memory;
         return Ok(());
     }
     let _s = osis_base::costs::span("rebuild");
     crate::engine::listing::before_rebuild(tx, tid, ak)?;
-    let listed = tx.core.gone_dirty.contains(&k).then(|| tx.core.ix.gone.of(&k).iter().cloned().collect::<Vec<_>>()).filter(|l| !l.is_empty());
+    let listed = tx.core.work.gone.contains(&k).then(|| tx.core.ix.gone.of(&k).iter().cloned().collect::<Vec<_>>()).filter(|l| !l.is_empty());
     let mut carriers = Vec::new();
     let st = rebuilt(tx, tid, ak, listed.as_deref().map(|l| (l, &mut carriers)))?;
     for (c, ai) in &carriers {
@@ -1301,7 +1301,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// already reads the bodies without them.
 pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment, own: &[Owned]) -> Result<()> {
     let k = (*tid, ak.clone());
-    if ak.signal() || tx.core.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
+    if ak.signal() || tx.core.work.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
         return Ok(());
     }
     let _s = osis_base::costs::span("gone: in place");
@@ -1337,7 +1337,7 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
 /// still held. A rebuild asked in this batch already writes the aspect whole.
 pub(crate) fn shred_covered(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<()> {
     let k = (*tid, ak.clone());
-    if tx.core.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
+    if tx.core.work.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
         return Ok(());
     }
     let _s = osis_base::costs::span("covered drop: shred");
@@ -1377,18 +1377,18 @@ pub(crate) fn shred_covered(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid,
     Ok(())
 }
 
-/// Runs `f` with the rebuilds it asks batched (`Core::batched`): each aspect rebuilt once at the
+/// Runs `f` with the rebuilds it asks batched (`Work::batched`): each aspect rebuilt once at the
 /// end (a rebuild reads the held bodies, so one per
 /// aspect instead of one per change keeps a round of `n` expiries on an aspect linear in `n`).
 /// `f` must read no state it changed: its bodies and indexes are current, the states not. Within
 /// an outer batch, `f` joins it.
 pub(crate) fn run_batched<T>(tx: &mut Tx<'_>, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-    if tx.core.batched.is_some() {
+    if tx.core.work.batched.is_some() {
         return f(tx);
     }
-    tx.core.batched = Some(BTreeMap::new());
+    tx.core.work.batched = Some(BTreeMap::new());
     let r = f(tx);
-    let asked = tx.core.batched.take().unwrap_or_default();
+    let asked = tx.core.work.batched.take().unwrap_or_default();
     let r = r?;
     for ((tid, ak), b) in asked {
         tx.in_class(b.memory, |tx| {

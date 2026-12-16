@@ -1,7 +1,7 @@
 //! Applying a delta a piece at a time leaves what applying it whole does (notes/
 //! engine-paged.md, Streamed apply; spec/crdt.md §8): scripted histories run in two worlds of four
 //! nodes, one applying every part decoded whole through the pre-streaming join
-//! (`Core::whole_apply`, `oracle::join_into_state`; every other decision of a part's apply is
+//! (`Faults::whole_apply`, `oracle::join_into_state`; every other decision of a part's apply is
 //! `atomic::join_part`'s in both worlds), and each node's ingest outcomes, states, indexes and
 //! when each body was replaced must agree. Histories: paged maps and sets filled, edited and
 //! replaced (root resets), turned into registers (encoding changes), a map with a paged part and
@@ -80,7 +80,7 @@ fn build(seed: u64) -> (LocalPeer, Tid) {
 /// One world over `lp`, its nodes applying whole if `whole`.
 fn of(mut lp: LocalPeer, t: Tid, whole: bool) -> World {
     for p in &mut lp.peers {
-        p.engine.core.whole_apply = whole;
+        p.engine.core.faults.whole_apply = whole;
     }
     // a hand-built commit stamped `now` comes after the steps whose keys it lists
     lp.advance(1);
@@ -852,7 +852,7 @@ fn failed_streamed_apply_leaves_nothing() {
     // two parts of a skeleton and a page each: fail in the first part's page, the second
     // part's skeleton, its page
     for k in [1usize, 2, 3] {
-        p.engine.core.piece_fault = Some(k);
+        p.engine.core.faults.piece_fault = Some(k);
         let wrote = p.backend.faults().writes();
         let e = p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap_err();
         assert!(e.to_string().contains("piece fault"), "{e}");
@@ -860,7 +860,7 @@ fn failed_streamed_apply_leaves_nothing() {
         assert!(p.backend.faults().writes() > wrote, "nothing spilled");
         assert_eq!(read(p), before, "after a fault at piece {k}");
     }
-    p.engine.core.piece_fault = None;
+    p.engine.core.faults.piece_fault = None;
     // the failed engine gone, the spilled rows are rolled back
     let spare = crate::Engine::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::BlobArea::memory().unwrap(), crate::engine::Config::default(), p.clock.clone(), Box::new(osis_crypto::SeededRng::from_u64(0))).unwrap();
     drop(std::mem::replace(&mut p.engine, spare));

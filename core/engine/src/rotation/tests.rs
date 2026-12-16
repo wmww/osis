@@ -1618,14 +1618,14 @@ fn removal_with(bad: &[&str], leave_out: bool) -> Vec<String> {
     let (mut lp, g, ids) = granted(4, &[(1, Role::Admin), (2, Role::Write), (3, Role::Read)]);
     let before: BTreeSet<_> = lp.peers[0].engine.commit_ids().into_iter().collect();
     lp.advance(1000);
-    lp.peers[0].engine.core.forged.clear();
-    lp.peers[0].engine.core.skip_writer_rules = true;
-    lp.peers[0].engine.core.forge_bad = bad.iter().map(|a| (g, osis_base::Ak::new(*a).unwrap())).collect();
+    lp.peers[0].engine.core.faults.forged.clear();
+    lp.peers[0].engine.core.faults.skip_writer_rules = true;
+    lp.peers[0].engine.core.faults.forge_bad = bad.iter().map(|a| (g, osis_base::Ak::new(*a).unwrap())).collect();
     lp.peers[0].engine.lower(&g, &Lowering { holder: ids[3], new: None, retain: None }).unwrap();
-    lp.peers[0].engine.core.forge_bad = Default::default();
-    lp.peers[0].engine.core.skip_writer_rules = false;
+    lp.peers[0].engine.core.faults.forge_bad = Default::default();
+    lp.peers[0].engine.core.faults.skip_writer_rules = false;
     // what the lowering built, as sent: the rotation's parts on `bad` do not decode
-    let forged = std::mem::take(&mut lp.peers[0].engine.core.forged);
+    let forged = std::mem::take(&mut lp.peers[0].engine.core.faults.forged);
     assert!(forged.values().any(|f| osis_commit::CommitBlob::decode(f).unwrap().header.aspects.iter().any(|a| bad.contains(&a.ak.as_str()))));
     for i in [1, 2, 3] {
         for pk in lp.packages_for(0, i).unwrap() {
@@ -2643,9 +2643,9 @@ fn admin_through_a_thing_with_derived_epochs(n: usize) -> (LocalPeer, Tid, Tid, 
         .run(|tx| {
             let mut m = Mutation::new();
             crate::flows::put_grant(&mut m, d, t, &grant(Role::Admin))?;
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, m);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c.map(|_| ())
         })
         .unwrap();

@@ -57,7 +57,7 @@ impl Core {
         };
     }
 
-    /// Notes in `learned_due` the epochs whose secret `thing`'s record comes to hold as `new`:
+    /// Notes in `Work::learned` the epochs whose secret `thing`'s record comes to hold as `new`:
     /// for reading, or checked. O(`new`'s epochs), as the compare that found it changed.
     pub(crate) fn note_learned(&mut self, thing: &Tid, new: &ThingEpochs) {
         let before = self.ix.secrets.get(thing);
@@ -73,7 +73,7 @@ impl Core {
             }
         }
         if !learned.is_empty() {
-            self.learned_due.entry(*thing).or_default().extend(learned);
+            self.work.learned.entry(*thing).or_default().extend(learned);
         }
     }
 
@@ -961,7 +961,7 @@ mod tests {
         seed.read.set_secret(held, Secret32::from_bytes([1; 32]));
         let n = osis_keys::Names { list: [Name::applied(osis_keys::Key { ts: 1, node: thing, commit: osis_base::CommitId([1; 32]) }, thing)].into(), departs: None };
         seed.read.set_history(unheld, [n].into(), [held], None);
-        lp.peers[0].engine.index_poked = true;
+        lp.peers[0].engine.checks.poked = true;
         let core = &mut lp.peers[0].engine.core;
         core.ix.secrets.insert(thing, seed);
         let mut secrets = Secrets::default();

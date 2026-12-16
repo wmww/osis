@@ -1043,7 +1043,7 @@ pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Re
     const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/keys.md §4 Boxes)");
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
     #[cfg(test)]
-    if core.vouch_all {
+    if core.faults.vouch_all {
         return Ok(Default::default());
     }
     let e = core.epochs(thing).unwrap_or_default();
@@ -1276,7 +1276,7 @@ pub(crate) fn note_awaits(core: &mut Core, id: &CommitId, mut awaits: Vec<osis_k
 
 /// After `opener` learned secrets (`flows::reopen_from`), the pending commits awaiting one now
 /// held (`Indexes::pend_awaits`) have their boxes read again (`read_boxes`), in commit-id order:
-/// those awaiting a secret its record gained (`Core::learned_due`), or with `moved` (its view
+/// those awaiting a secret its record gained (`Work::learned`), or with `moved` (its view
 /// moved past its record: derived epochs, a link key taken up) every one awaiting a secret of
 /// it. Invariant: a pending commit's read gives more than its last only once a secret it
 /// awaits is held (what else it rests on, the reading-only caps, wakes it through `Waits`), so
@@ -1284,7 +1284,7 @@ pub(crate) fn note_awaits(core: &mut Core, id: &CommitId, mut awaits: Vec<osis_k
 /// with `moved` those awaited of `opener`, and the commits read), never the commits merely
 /// naming it. The things that learned.
 pub(crate) fn reread_pending(tx: &mut Tx<'_>, opener: &Tid, moved: bool) -> Result<Vec<Tid>> {
-    let learned = tx.core.learned_due.remove(opener).unwrap_or_default();
+    let learned = tx.core.work.learned.remove(opener).unwrap_or_default();
     let mut due = std::collections::BTreeSet::new();
     if let Some(awaiting) = tx.core.ix.pend_awaits.get(opener) {
         let mut looked = 0;
@@ -1485,7 +1485,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         };
         let (p1, p2) = (grant(&t1), grant(&t2));
         let g1 = *p1.last().unwrap();
-        lp.peers[1].engine.index_poked = true;
+        lp.peers[1].engine.checks.poked = true;
         // a pass in flight: the things below, held of nothing else, wait for it
         let p = lp.peers[1].engine.begin_pass();
         lp.peers[1].engine.passes_in_flight(&[p].into()).unwrap();
@@ -1703,9 +1703,9 @@ fn refused_boxes_read_when_a_grant_applies() {
             let mut mu = Mutation::new();
             mu.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(0), PathSeg::Key(junk.epoch.to_value())], op: Op::Put(junk.to_value()) }).unwrap();
             mu.unchecked();
-            lp.peers[1].engine.core.skip_writer_rules = true;
+            lp.peers[1].engine.core.faults.skip_writer_rules = true;
             lp.peers[1].commit(mu).unwrap().unwrap();
-            lp.peers[1].engine.core.skip_writer_rules = false;
+            lp.peers[1].engine.core.faults.skip_writer_rules = false;
             if junk_first {
                 lp.sync(1, 0).unwrap();
             }
@@ -2045,7 +2045,7 @@ fn refused_boxes_read_when_a_grant_applies() {
     fn applied_commit_hands_reading_only_thing_to_lost_trigger() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let (x, c) = (Tid::from_bytes([9; 15]), CommitId([9; 32]));
-        lp.peers[0].engine.index_poked = true;
+        lp.peers[0].engine.checks.poked = true;
         lp.peers[0].engine.core.ix.secrets.insert(x, reading_only(9, c));
         lp.peers[0].engine.run(|tx| super::forget_unchecked(tx, &c)).unwrap();
         assert!(lp.peers[0].engine.lost_due(&x).unwrap());

@@ -97,9 +97,9 @@ pub(super) fn leave(lp: &mut LocalPeer, i: usize, g: Tid, how: Forge) -> crate::
         }
         m.unchecked();
         // past this node's own refusal (a reader writing `secrets.0`): receivers judge it
-        tx.core.skip_writer_rules = true;
+        tx.core.faults.skip_writer_rules = true;
         let c = crate::engine::Engine::commit_tx(tx, m);
-        tx.core.skip_writer_rules = false;
+        tx.core.faults.skip_writer_rules = false;
         let c = c?;
         if let Forge::Listed | Forge::Backdated = how {
             let mut m = Mutation::new();
@@ -120,9 +120,9 @@ pub(super) fn leave(lp: &mut LocalPeer, i: usize, g: Tid, how: Forge) -> crate::
                 }
             }
             m.unchecked();
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, m);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c?;
         }
         Ok(out)
@@ -314,9 +314,9 @@ fn holder_lowered_by_its_own_admin() {
             let holders = super::recipients(tx, &me, &a, &[(m, Some(Role::Write))])?;
             let rot = super::rotation_into(tx, &mut m_, a, &[Role::Read, Role::Admin].into(), &held, &holders, crate::rotation::Departs::Holder)?;
             assert!(rot.names.departs.is_some());
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, m_);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c?;
             Ok(rot.rotated.iter().filter(|r| r.role == Role::Admin).map(|r| r.epoch).collect::<BTreeSet<Epoch>>())
         })

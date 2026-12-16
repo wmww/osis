@@ -33,6 +33,7 @@ use std::ops::Bound;
 pub(crate) mod bounds;
 pub mod compact;
 pub(crate) mod history;
+pub(crate) mod dating;
 pub(crate) mod leaving;
 pub(crate) mod leftover;
 mod pending;
@@ -290,7 +291,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     // as covered the state keeps its value (its coverer carries the body's writes): the rows
     // holding the body go shredded, read while it is held (`apply::shred_covered`); while the
     // aspect's gone list changed in this transaction the rebuild below strips carriers
-    let in_place = why == DropFor::Cover && !a.ak.signal() && !tx.core.gone_dirty.contains(&k);
+    let in_place = why == DropFor::Cover && !a.ak.signal() && !tx.core.work.gone.contains(&k);
     if in_place {
         crate::apply::shred_covered(tx, c, ai, &a.tid, &a.ak)?;
     }
@@ -596,7 +597,7 @@ pub(crate) fn off_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, gone: &[Owned]) {
     }
     if any {
         tx.core.touch();
-        tx.core.gone_dirty.insert(k);
+        tx.core.work.gone.insert(k);
     }
 }
 
@@ -612,7 +613,7 @@ fn list_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &[Owned]) -> bool {
     }
     if new {
         tx.core.touch();
-        tx.core.gone_dirty.insert(k);
+        tx.core.work.gone.insert(k);
     }
     new
 }
@@ -987,7 +988,7 @@ fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(T
 
 /// Writes the gone lists changed in this transaction, each once however many parts joined it.
 pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
-    for (tid, ak) in std::mem::take(&mut tx.core.gone_dirty) {
+    for (tid, ak) in std::mem::take(&mut tx.core.work.gone) {
         match tx.core.ix.gone.get(&(tid, ak.clone())) {
             Some(list) => {
                 let list: Vec<Owned> = list.iter().cloned().collect();
@@ -1883,7 +1884,7 @@ mod tests {
         lp.sync(1, 0).unwrap();
         assert!(lp.peers[0].engine.delta_live(&c, &t, &ak).unwrap(), "W's write is the value");
         // no addendum of A's would list it
-        lp.peers[0].engine.core.addenda_on = false;
+        lp.peers[0].engine.core.faults.no_addenda = true;
         lp.advance(1_000);
         lp.peers[2].engine.lower(&t, &Lowering { holder: w, new: None, retain: None }).unwrap();
         lp.sync(2, 0).unwrap();

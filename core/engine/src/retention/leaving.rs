@@ -73,13 +73,13 @@ fn leaves(k: &history::Kept, ts: Ts) -> u64 {
 
 fn put_row(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) {
     #[cfg(debug_assertions)]
-    tx.core.unchecked_rows.insert((*tid, ak.clone()));
+    tx.core.unchecked.rows.insert((*tid, ak.clone()));
     tx.core.ix.leaving.put(Leaving(()), ((*tid, ak.clone()), p), ());
 }
 
 fn remove_row(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) {
     #[cfg(debug_assertions)]
-    tx.core.unchecked_rows.insert((*tid, ak.clone()));
+    tx.core.unchecked.rows.insert((*tid, ak.clone()));
     tx.core.ix.leaving.take(Leaving(()), &((*tid, ak.clone()), p));
 }
 
@@ -194,84 +194,18 @@ fn noted(m: &crate::engine::Meta, ai: usize) -> Noted {
 }
 
 /// Whether a dated aspect's rows may lag its held set in the running transaction: a commit with
-/// a part on it changed (`Commits::changed_on`), or it was rebuilt (`ToDate::has`), since the
+/// a part on it changed (`Commits::changed_on`), or it was rebuilt (`Dating::is_whole`), since the
 /// rows were last dated (`date_due`). Two lookups, whatever the transaction changed.
 pub(crate) fn dating_due(core: &Core, tid: &Tid, ak: &Ak) -> bool {
-    core.to_date.has(tid, ak) || core.ix.commits.changed_on(tid, ak)
-}
-
-/// Dated aspects whose every part's replaced-at the running transaction may have moved (a
-/// rebuild; `true`: turned dated, a row landing in history told), dated whole at its end
-/// (`date_due`): a list cut back to a mark's length by a rollback, and its aspects counted, so
-/// `has` is one lookup.
-#[derive(Clone, Default)]
-pub(crate) struct ToDate {
-    list: Vec<(Tid, Ak, bool)>,
-    on: BTreeMap<(Tid, Ak), usize>,
-    /// How many were pushed in the running transaction, those a pass took included, and on
-    /// which aspects (one a rollback cut stays: a superset).
-    pushes: usize,
-    pushed: BTreeSet<(Tid, Ak)>,
-}
-
-impl ToDate {
-    pub(crate) fn push(&mut self, tid: Tid, ak: Ak, tell: bool) {
-        *self.on.entry((tid, ak.clone())).or_default() += 1;
-        self.pushed.insert((tid, ak.clone()));
-        self.list.push((tid, ak, tell));
-        self.pushes += 1;
-    }
-    pub(crate) fn len(&self) -> usize {
-        self.list.len()
-    }
-    /// The aspects pushed in the running transaction.
-    pub(crate) fn pushed_aspects(&self) -> impl Iterator<Item = &(Tid, Ak)> {
-        self.pushed.iter()
-    }
-    /// Cuts the list back to its first `n` (a rollback to a mark).
-    pub(crate) fn truncate(&mut self, n: usize) {
-        for (t, a, _) in self.list.drain(n.min(self.list.len())..) {
-            let k = (t, a);
-            if let Some(c) = self.on.get_mut(&k) {
-                *c -= 1;
-                if *c == 0 {
-                    self.on.remove(&k);
-                }
-            }
-        }
-    }
-    /// The list, emptied.
-    pub(crate) fn take(&mut self) -> Vec<(Tid, Ak, bool)> {
-        self.on.clear();
-        std::mem::take(&mut self.list)
-    }
-    pub(crate) fn clear(&mut self) {
-        self.take();
-        self.pushes = 0;
-        self.pushed.clear();
-    }
-    /// Whether `(tid, ak)` was pushed since the transaction began, taken or not.
-    pub(crate) fn pushed(&self, tid: &Tid, ak: &Ak) -> bool {
-        self.pushed.contains(&(*tid, ak.clone()))
-    }
-    /// How many were pushed since the transaction began (`clear`), taken or not.
-    pub(crate) fn pushes(&self) -> usize {
-        self.pushes
-    }
-    /// Whether `(tid, ak)` is listed. Debug builds check it against the list.
-    pub(crate) fn has(&self, tid: &Tid, ak: &Ak) -> bool {
-        let has = self.on.contains_key(&(*tid, ak.clone()));
-        debug_assert_eq!(has, self.list.iter().any(|(t, a, _)| t == tid && a == ak), "to_date's count of {tid:?} {ak:?}");
-        has
-    }
+    core.work.dating.is_whole(&(*tid, ak.clone())) || core.ix.commits.changed_on(tid, ak)
 }
 
 /// At a transaction's end: each dated aspect's rows follow its held set, so a row is its part's
 /// replaced-at (`bounds::held_date`), exact. Every changed aspect's held writes, dated or not,
 /// are brought up to date with the commits the transaction changed (`bounds::settle_index`: each body joined or left
 /// costs its own writes and those whose death it moves), and the parts rowed again are the
-/// changed ones and those whose date that moved (`Core::dates_moved`): O(what the change
-/// supersedes), whatever the aspect's history. Where the aspect was rebuilt (`Core::to_date`: a
+/// changed ones and those whose date that moved (`Dating::moved`): O(what the change
+/// supersedes), whatever the aspect's history. Where the aspect was rebuilt (`Dating::rebuild`: a
 /// validity flip, an un-merge) or turned dated (`true`, also on a dated aspect with no cursor
 /// yet: a row landing in history is told), every part is rowed again: O(the aspect's parts) row
 /// reads, no body read but to build held writes it has none of. A row that moves is marked for
@@ -280,10 +214,7 @@ impl ToDate {
 /// Debug builds check the rows written against the state (`check_rows`).
 pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
     // per aspect: whole (telling rows landing in history), or the changed commits
-    let mut whole: BTreeMap<(Tid, Ak), bool> = BTreeMap::new();
-    for (t, a, tell) in tx.core.to_date.take() {
-        *whole.entry((t, a)).or_default() |= tell;
-    }
+    let whole = tx.core.work.dating.take_whole();
     let mut changed: BTreeMap<(Tid, Ak), BTreeSet<CommitId>> = BTreeMap::new();
     for (id, old) in tx.core.st.ix.commits.before() {
         let new = tx.core.st.ix.commits.get(id);
@@ -293,15 +224,15 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
                 continue;
             }
             #[cfg(debug_assertions)]
-            tx.core.unchecked_rows.insert((a.tid, a.ak.clone()));
+            tx.core.unchecked.rows.insert((a.tid, a.ak.clone()));
             if old.map(|m| noted(m, ai)) != new.map(|m| noted(m, ai)) {
                 changed.entry((a.tid, a.ak.clone())).or_default().insert(*id);
             }
         }
     }
     // a signal's fires are placed by their own `ts`, never dated
-    for (t, a, c) in tx.core.bodies_rewritten.iter().chain(&tx.core.dates_moved).filter(|x| !x.1.signal()) {
-        changed.entry((*t, a.clone())).or_default().insert(*c);
+    for (k, c) in tx.core.work.dating.bodies().filter(|x| !x.0.1.signal()) {
+        changed.entry(k.clone()).or_default().insert(*c);
     }
     let keys: BTreeSet<(Tid, Ak)> = whole.keys().chain(changed.keys()).cloned().collect();
     let now = tx.now().0;
@@ -324,7 +255,7 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
             every(tx.core)
         } else {
             let mut on = changed.remove(&key).unwrap_or_default();
-            on.extend(tx.core.dates_moved.iter().filter(|x| x.0 == tid && x.1 == ak).map(|x| x.2));
+            on.extend(tx.core.work.dating.moved_on(&key));
             on
         };
         #[cfg(debug_assertions)]
@@ -373,7 +304,7 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
 /// gives (`Core::unchecked_tx`): no check reads them.
 #[cfg(debug_assertions)]
 fn check_rows(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, rows: &[(CommitId, Option<Ts>)]) -> Result<()> {
-    if tx.core.unchecked_tx {
+    if tx.core.work.unchecked {
         return Ok(());
     }
     let (mut parts, mut want) = (Vec::new(), Vec::new());
@@ -422,7 +353,7 @@ fn rows_exact_on(tx: &mut Tx<'_>, key: &(Tid, Ak), when: &str) -> Result<()> {
 }
 
 /// Debug builds, at the end of the engine's history (with the index check, `Engine::check_index`,
-/// never per transaction): every held part of each aspect of `keys` (`Core::unchecked_rows`:
+/// never per transaction): every held part of each aspect of `keys` (`Unchecked::rows`:
 /// those whose rows a transaction wrote or should have written since the last check) has its row
 /// at `row_at`, and no other row is left, so no dating missed a part whose date moved. Each row
 /// written is checked against the state where it is dated (`check_rows`), not here.
@@ -452,13 +383,13 @@ pub(crate) fn forget_aspects(tx: &mut Tx<'_>, keys: impl IntoIterator<Item = (Ti
             continue;
         }
         #[cfg(debug_assertions)]
-        tx.core.unchecked_rows.insert((tid, ak.clone()));
+        tx.core.unchecked.rows.insert((tid, ak.clone()));
         let rows: Vec<Place> = tx.core.ix.leaving.get(&(tid, ak.clone())).into_iter().flatten().copied().collect();
         for p in rows {
             remove_row(tx, &tid, &ak, p);
         }
         set_from(tx, &tid, &ak, None);
-        tx.core.to_date.push(tid, ak, false);
+        tx.core.work.dating.rebuild((tid, ak), false);
     }
     Ok(())
 }
@@ -528,7 +459,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let now = tx.now().0;
     for ((tid, ak), to) in due {
         #[cfg(debug_assertions)]
-        tx.core.unchecked_rows.insert((tid, ak.clone()));
+        tx.core.unchecked.rows.insert((tid, ak.clone()));
         let key = (tid, ak.clone());
         let Some(to) = to else {
             undated(tx, &tid, &ak);
@@ -538,7 +469,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             Some(f) => f,
             None => {
                 if history::of(tx.core, &tid, &ak).keeps() {
-                    tx.core.to_date.push(tid, ak.clone(), true);
+                    tx.core.work.dating.rebuild(key.clone(), true);
                 }
                 set_from(tx, &tid, &ak, Some(None));
                 None

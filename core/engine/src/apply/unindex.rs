@@ -155,7 +155,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         if owned.is_empty() {
             continue;
         }
-        match &mut tx.core.batched {
+        match &mut tx.core.work.batched {
             Some(b) => {
                 // a memory aspect's rebuild: in the memory class however it was asked
                 let e = b.entry((a.tid, a.ak.clone())).or_default();

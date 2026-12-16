@@ -345,7 +345,7 @@ fn an_ended_links_joiner_stays_until_removed() {
 }
 
 // spec/links.md §2 Redeem: a share link's redeem returns once its join is written, not once the
-// link key L reads the target. K's keyset kept from B (`Core::open_fault`), the join waits on it
+// link key L reads the target. K's keyset kept from B (`Faults::open_fault`), the join waits on it
 // while L's grant is here and L reads t: the redeem waits too.
 #[test]
 fn a_redeem_returns_once_joined() {
@@ -366,7 +366,7 @@ fn a_redeem_returns_once_joined() {
         let cs: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.tid == k && x.ak == keys))).collect();
         cs.iter().flat_map(|c| e.commit_blobs(c).unwrap().to_vec()).collect()
     });
-    b.engine(|e| e.core.open_fault = blobs);
+    b.engine(|e| e.core.faults.open_fault = blobs);
     let mut f = std::pin::pin!(b.redeem(&link, b.node()));
     let mut poll = || f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
     assert!(poll().is_pending());

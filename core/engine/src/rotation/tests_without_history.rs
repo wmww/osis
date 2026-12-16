@@ -266,9 +266,9 @@ fn hostile_rotation(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch
             crate::flows::put_secrets(&mut m, g, &rot.secrets, false)?;
             crate::flows::put_keysets(&mut m, g, &rot.keys)?;
             m.unchecked();
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, m);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c?;
             super::record(tx, g, &rot)?;
             Ok(rot.rotated[0].epoch)
@@ -545,9 +545,9 @@ fn forged_floor_on_a_concurrent_epoch_beside_the_grant_carries_nothing() {
             sw.history.insert(osis_keys::aspects::history_key(Role::Read, &beside), entry);
             crate::flows::put_secrets(&mut m, g, &sw, false)?;
             m.unchecked();
-            tx.core.skip_writer_rules = true;
+            tx.core.faults.skip_writer_rules = true;
             let c = crate::engine::Engine::commit_tx(tx, m);
-            tx.core.skip_writer_rules = false;
+            tx.core.faults.skip_writer_rules = false;
             c.map(|_| ())
         })
         .unwrap();

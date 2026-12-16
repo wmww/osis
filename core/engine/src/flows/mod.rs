@@ -282,7 +282,7 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     for s in held_in(tx, t)? {
         osis_base::costs::count("units pulled anew", 1);
         tx.blobs.refetch(&s);
-        if let Some(w) = &mut tx.core.pulled_anew {
+        if let Some(w) = &mut tx.core.faults.pulled_anew {
             w.insert(s);
         }
     }

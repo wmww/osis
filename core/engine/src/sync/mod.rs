@@ -407,11 +407,6 @@ impl Default for Found {
 }
 
 impl Found {
-    /// The wanted things found, each with its chain.
-    pub(crate) fn chains(&self) -> &BTreeMap<Tid, Vec<Tid>> {
-        &self.chains
-    }
-
     /// The thing above `x` on a found chain (`x` a found thing or one of its chain's): the
     /// mint admin a peer named, by which the secrets tried on `x`'s record blobs and role entries
     /// are picked while its record is not held (spec/sync-opens.md §4 Wanted).

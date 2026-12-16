@@ -59,21 +59,17 @@ impl Engine {
     /// world copy (`osis_base::copying`) to copy several nodes and what they share as one.
     #[doc(hidden)]
     pub fn test_copy(&self, clock: std::sync::Arc<dyn osis_base::Clock>) -> Result<Engine> {
-        // the end checks' debt (`end_checks`): where this one's work owes the whole check, the
-        // copies share it as a past, checked once by whichever ends first (`pasts_for_copy`: a
-        // cached world's original never ends); else each copy owes what changed since, as this
-        // one does, checked in proportion to it
+        // the whole check, where owed, is a past the copies share (`Checks::copied`)
         #[cfg(debug_assertions)]
-        let inherits = !self.own_whole_due();
+        let whole = self.own_whole_due();
         osis_base::copying::copying(|| {
             #[cfg(debug_assertions)]
             let mut core = self.core.test_copy();
             #[cfg(not(debug_assertions))]
             let core = self.core.test_copy();
             #[cfg(debug_assertions)]
-            if !inherits {
-                core.unchecked_states.clear();
-                core.unchecked_rows.clear();
+            if whole {
+                core.unchecked = Default::default();
             }
             Ok(Engine {
                 instance: self.instance,
@@ -91,25 +87,7 @@ impl Engine {
                 clock,
                 cfg: self.cfg.clone(),
                 #[cfg(debug_assertions)]
-                index_unchecked: inherits && self.index_unchecked,
-                // the verdict checks run inside the whole check alone: a copy owes them as its
-                // original does, whichever way it owes that
-                #[cfg(debug_assertions)]
-                verdicts_unchecked: self.verdicts_unchecked,
-                #[cfg(debug_assertions)]
-                changed_since_whole: if inherits { self.changed_since_whole } else { 0 },
-                #[cfg(debug_assertions)]
-                rolled_back: false,
-                #[cfg(debug_assertions)]
-                pasts: self.pasts_for_copy(),
-                #[cfg(debug_assertions)]
-                last_tx_wall: self.last_tx_wall,
-                #[cfg(debug_assertions)]
-                loading: self.loading,
-                #[cfg(test)]
-                index_poked: self.index_poked,
-                #[cfg(debug_assertions)]
-                check_every_tx: self.check_every_tx,
+                checks: self.checks.copied(whole),
             })
         })
     }
@@ -127,10 +105,10 @@ impl Engine {
     #[doc(hidden)]
     pub fn commit_hostile(&mut self, mut m: crate::Mutation) -> Result<Option<CommitId>> {
         m.unchecked();
-        self.core.forged.clear();
-        let was = std::mem::replace(&mut self.core.skip_writer_rules, true);
+        self.core.faults.forged.clear();
+        let was = std::mem::replace(&mut self.core.faults.skip_writer_rules, true);
         let r = self.commit(m);
-        self.core.skip_writer_rules = was;
+        self.core.faults.skip_writer_rules = was;
         r
     }
 
@@ -138,16 +116,16 @@ impl Engine {
     /// this node's own copy may have dropped of it); since the last `commit_hostile` began.
     #[doc(hidden)]
     pub fn take_forged(&mut self, id: &CommitId) -> Option<Vec<u8>> {
-        self.core.forged.remove(id)
+        self.core.faults.forged.remove(id)
     }
 
     /// `commit_hostile` with every delta on the aspects `bad` replaced by bytes that do not decode
     /// (the header hashing them), and the blob as sent: this node's own copy drops them.
     #[doc(hidden)]
     pub fn commit_forged(&mut self, m: crate::Mutation, bad: std::collections::BTreeSet<(osis_base::Tid, osis_base::Ak)>) -> Result<Option<(CommitId, Vec<u8>)>> {
-        self.core.forge_bad = bad;
+        self.core.faults.forge_bad = bad;
         let r = self.commit_hostile(m);
-        self.core.forge_bad = Default::default();
+        self.core.faults.forge_bad = Default::default();
         Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
@@ -309,14 +287,14 @@ impl Engine {
     /// addendum depends on what it had received when the removal came).
     #[doc(hidden)]
     pub fn write_addenda(&mut self, on: bool) {
-        self.core.addenda_on = on;
+        self.core.faults.no_addenda = !on;
     }
 
     /// The list bound in place of `MAX_LIST_BYTES` (tests: frontiers, thing lists and listings
     /// fit end to end).
     #[cfg(test)]
     pub(crate) fn list_bound(&mut self, bytes: usize) {
-        self.core.list_bound = bytes;
+        self.core.faults.list_bound = Some(bytes);
     }
 
     /// Whether the delta of `(tid, ak)` in `c` is valid here (`None`: no such delta). Tests: the
@@ -556,7 +534,7 @@ impl Engine {
     /// Aspect rebuilds run so far. Tests: a validity change on a signal rebuilds nothing.
     #[doc(hidden)]
     pub fn rebuilds(&self) -> u64 {
-        self.core.rebuilds
+        self.core.faults.rebuilds
     }
 
     /// Every applied durable commit with its parts not received here (`commit_ids` with
@@ -582,7 +560,7 @@ impl Engine {
             return self.run(|tx| {
                 #[cfg(debug_assertions)]
                 {
-                    tx.core.unchecked_tx = true;
+                    tx.core.work.unchecked = true;
                 }
                 let aspects: Vec<(Tid, osis_base::Ak)> = tx.core.ix.invalid.keys().cloned().collect();
                 for (tid, ak) in aspects {

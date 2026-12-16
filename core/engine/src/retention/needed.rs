@@ -200,11 +200,6 @@ impl Flights {
         self.at.insert(p);
         ended
     }
-
-    /// Debug builds: the state, set outside transactions (`Core::rollback_classes`).
-    pub(crate) fn state(&self) -> (Vec<u64>, Vec<u64>, Option<u64>) {
-        memo::unrecorded(|| (self.at.iter().copied().collect(), self.opened.iter().copied().collect(), self.standing))
-    }
 }
 
 /// A thing's verdict (`judge`).

@@ -349,7 +349,7 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
         e.commit(m).unwrap().unwrap()
     });
     let c = write(&mut w, value_ak(), "set aside");
-    w.engine(2).core.apply_fault = Some(c);
+    w.engine(2).core.faults.apply_fault = Some(c);
     write(&mut w, Ak::new("u:w.0").unwrap(), "after");
     w.run();
     assert_eq!(w.closes, 0, "no step failed");
@@ -405,7 +405,7 @@ fn a_refused_entry_is_set_aside_and_sync_goes_on() {
     let (mut w, t, _) = three(Gives::Reads, 1);
     let c = write_at_0(&mut w, t, "u:v.0", "refused");
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
-    w.engine(2).core.open_fault = blobs.iter().copied().collect();
+    w.engine(2).core.faults.open_fault = blobs.iter().copied().collect();
     write_at_0(&mut w, t, "u:w.0", "after");
     w.run();
     assert_eq!(w.closes, 0, "no step failed");

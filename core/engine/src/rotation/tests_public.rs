@@ -107,9 +107,9 @@ fn junk_at_the_public() -> (LocalPeer, Tid, BTreeSet<(Role, osis_crypto::Epoch)>
         m.op(g, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(0), PathSeg::Key(key.to_value())], op: Op::Set(junk.to_value()) }).unwrap();
     }
     m.unchecked();
-    lp.peers[1].engine.core.skip_writer_rules = true;
+    lp.peers[1].engine.core.faults.skip_writer_rules = true;
     lp.peers[1].commit(m).unwrap().unwrap();
-    lp.peers[1].engine.core.skip_writer_rules = false;
+    lp.peers[1].engine.core.faults.skip_writer_rules = false;
     lp.sync_all().unwrap();
     let s = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     assert!(current.iter().all(|(r, e)| !osis_keys::has_box(&g, &s, &osis_keys::aspects::box_key(Tid::PUBLIC, *r, e))), "the junk applied, ignored");
@@ -169,9 +169,9 @@ fn a_replayed_open_box_is_resealed_over_once() {
     let mut m = crate::Mutation::new();
     m.op(g, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(0), PathSeg::Key(key.to_value())], op: Op::Set(replay.to_value()) }).unwrap();
     m.unchecked();
-    lp.peers[1].engine.core.skip_writer_rules = true;
+    lp.peers[1].engine.core.faults.skip_writer_rules = true;
     lp.peers[1].commit(m).unwrap().unwrap();
-    lp.peers[1].engine.core.skip_writer_rules = false;
+    lp.peers[1].engine.core.faults.skip_writer_rules = false;
     lp.sync_all().unwrap();
     let s = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     assert_eq!(s.boxes.get(&key), Some(&replay), "the replay applied");

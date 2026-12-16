@@ -679,7 +679,7 @@ fn forged_keyset_invalid_where_removal_arrived() {
     }
     mu.unchecked();
     lp.peers[2].clock.advance(60_000);
-    lp.peers[2].engine.core.skip_writer_rules = true;
+    lp.peers[2].engine.core.faults.skip_writer_rules = true;
     lp.peers[2].commit(mu).unwrap().unwrap();
     let held = |lp: &LocalPeer, i: usize| lp.peers[i].engine.core.ix.keysets.contains_key(&(m, Role::Read, x_d));
     send_skipping(&mut lp, 2, 0, &c_m);
@@ -1068,12 +1068,12 @@ fn reader_junk_boxes_force_no_rotation() {
             .engine
             .run(|tx| {
                 // as R's engine would refuse to: every node judges it invalid
-                tx.core.skip_writer_rules = true;
+                tx.core.faults.skip_writer_rules = true;
                 let mut m = Mutation::new();
                 m.unchecked();
                 crate::flows::put_secrets(&mut m, g, &w, true)?;
                 crate::engine::Engine::commit_tx(tx, m)?;
-                tx.core.skip_writer_rules = false;
+                tx.core.faults.skip_writer_rules = false;
                 Ok(())
             })
             .unwrap();
@@ -2482,9 +2482,9 @@ fn a_record_with_no_cause_is_bad_input() {
                 crate::flows::put_secrets(&mut mu, a, &rot.secrets, false)?;
                 crate::flows::put_keysets(&mut mu, a, &rot.keys)?;
                 mu.unchecked();
-                tx.core.skip_writer_rules = true;
+                tx.core.faults.skip_writer_rules = true;
                 let c = crate::engine::Engine::commit_tx(tx, mu);
-                tx.core.skip_writer_rules = false;
+                tx.core.faults.skip_writer_rules = false;
                 c?;
                 super::record(tx, a, &rot)
             })

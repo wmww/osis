@@ -12,6 +12,8 @@ pub(crate) mod commits;
 pub use commits::{Commits, Meta};
 pub(crate) mod decoded;
 pub(crate) mod edits;
+pub(crate) mod faults;
+pub(crate) mod checks;
 pub(crate) mod held;
 pub(crate) use held::On;
 pub mod listing;
@@ -39,6 +41,7 @@ mod tx;
 mod testing;
 #[cfg(debug_assertions)]
 mod explain;
+pub(crate) mod work;
 pub mod write;
 
 #[doc(hidden)]
@@ -58,7 +61,6 @@ use crate::apply::Reason;
 use crate::error::{Error, Result};
 use crate::events::{Event, Events};
 use crate::identity::Identity;
-use crate::sync::units::Written;
 use clock::Hlc;
 use facts::Facts;
 use osis_commit::{CommitBlob, Form, Header};
@@ -413,7 +415,7 @@ pub(crate) fn decode_stored_header(id: &CommitId, bytes: &[u8]) -> Option<Header
 
 /// The rebuild of one aspect `apply::run_batched` runs.
 #[derive(Default, Clone, PartialEq)]
-pub struct Batched {
+pub(crate) struct Batched {
     /// Asked in the memory class.
     pub memory: bool,
     /// Writes of forgotten memory commits to take off the gone list once rebuilt
@@ -843,48 +845,21 @@ pub(crate) enum Step {
     Drop,
 }
 
-/// Tests: after `skip` more steps of kind `site` run, every later one fails (`BadInput`), before
-/// it runs or, `after`, once it ran in full.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct StepFault {
-    pub site: Step,
-    pub after: bool,
-    pub skip: u32,
-}
-
-/// Whether a commit listener is on a thing (`Engine::listen_commits`).
-pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
-
-/// A point `Core::rollback_to` goes back to: the indexes, sides and schemas as they were (clones:
-/// persistent, `maps`), the lengths of the lists that only grow within a transaction, and the
-/// work lists a step's start holds (a copy: they are empty or small there).
+/// A point `Core::rollback_to` goes back to: what a rollback restores, as it was (clones:
+/// persistent, `maps`).
 pub(crate) struct CoreMark {
     ix: Indexes,
     timelines: held::TlMark,
     sides: crate::sides::Sides,
     schemas: JMap<String, Arc<osis_schema::Schema>>,
-    written: usize,
     events: (usize, usize),
-    commits_named: usize,
-    listed_before: usize,
-    killed: usize,
-    to_date: usize,
-    dates_moved: usize,
-    bodies_rewritten: usize,
-    died: usize,
+    pub(crate) work: work::Work,
+    /// `took`'s length.
     took: usize,
-    own_in_tx: u64,
-    /// `wrote_on`'s length: a write undone owes no holding.
-    wrote_on: usize,
-    batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// `refetch`: things a rolled-back fall named are named no more.
     refetch: BTreeSet<Tid>,
-    dirty: bool,
     /// `store_rows`: a row written alone (a commit record, a leftover) changes no index.
     records: u64,
-    /// `reach_log`'s length.
-    reached: usize,
 }
 
 /// A step entry: its step key and claim epoch (`Indexes::steps`).
@@ -1025,65 +1000,32 @@ pub struct Core {
     /// Page indexes of the cached states kept paged in the store.
     pub pages: HashMap<(Tid, Ak), pages::StatePages>,
     pub detect: bool,
-    /// The running transaction called `touch` (`rollback` drops the caches).
-    pub dirty: bool,
+    /// What the running transaction has yet to settle.
+    pub(crate) work: work::Work,
+    /// What tests planted.
+    #[doc(hidden)]
+    pub faults: faults::Faults,
+    /// What the end checks have yet to read.
+    #[cfg(debug_assertions)]
+    pub(crate) unchecked: checks::Unchecked,
     /// The reading-only budget's refusals, and the followed waits of held parts' write epochs
     /// (`apply::Waits`).
     pub(crate) waits: crate::apply::Waits,
-    /// Whether this node answers removals with addenda (tests: an oracle checking that reads
-    /// are a function of the received commits turns it off, `Engine::write_addenda`).
-    pub addenda_on: bool,
     pub events: Events,
-    /// States the running transaction wrote (dropped from the cache on rollback).
-    pub written: Vec<(Tid, Ak)>,
-    /// Tests: let local commits break the writer-side role rules (to test receivers).
-    pub skip_writer_rules: bool,
     /// The grant writes signed meanwhile may leave a thing with no untimed admin (`Engine::leaving_adminless`).
     pub(crate) leave_adminless: bool,
-    /// Someone may listen to commit changes (`Engine::watch_commits`).
-    pub(crate) commits_watched: bool,
+    /// Who listens to commit changes.
+    pub(crate) listeners: listing::Listeners,
     /// Someone may listen to backlinks (`Engine::watch_references`).
     pub(crate) refs_watched: bool,
-    /// What `Core::commits_named` noted in the running transaction.
-    commits_named: Vec<(Tid, Ak, CommitId)>,
-    /// Whether a commit listener is on a thing (`Engine::listen_commits`).
-    pub(crate) commit_listeners: Option<CommitListeners>,
-    /// Per listened aspect the running transaction rebuilt whole (a validity flip, an un-merge,
-    /// a drop), the commits listed there by state before it (`listing::before_rebuild`).
-    pub(crate) listed_before: Vec<((Tid, Ak), BTreeSet<CommitId>)>,
-    /// Commits with a write a join of the running transaction superseded, on listened aspects
-    /// (`listing::listing_moved`).
-    pub(crate) killed: Vec<(Tid, Ak, CommitId)>,
-    /// Dated aspects whose every part's replaced-at the running transaction may have moved
-    /// (`retention::leaving::ToDate`).
-    pub(crate) to_date: crate::retention::leaving::ToDate,
-    /// The bodies whose replaced-at the running transaction's changes of the held writes may
-    /// have moved (`retention::bounds::settle_index`), for `date_due` to row.
-    pub(crate) dates_moved: Vec<(Tid, Ak, CommitId)>,
-    /// The parts whose leftover the running transaction wrote or removed (`leftover::put`): a
-    /// body whose bytes may have changed under an unchanged form, joined again in its aspect's
-    /// held writes (`retention::bounds::settle_index`).
-    pub(crate) bodies_rewritten: Vec<(Tid, Ak, CommitId)>,
-    /// Per aspect, how far the running transaction's changes are in its held writes
-    /// (`retention::bounds::settle_index`): the lengths of the commits log and of
-    /// `bodies_rewritten` then. Emptied by a rollback (every change is looked at again).
-    pub(crate) index_settled: BTreeMap<(Tid, Ak), (usize, usize, usize, usize)>,
-    /// The dated aspects on which a join of the running transaction superseded a write
-    /// (`retention::mark_killed`): an aspect keeps held writes from its first death
-    /// (`retention::bounds::settle_index`).
-    pub(crate) died: Vec<(Tid, Ak)>,
     /// The commits the walk took fresh in the running batch (`Changed::fresh`): first held after
     /// the same reading, in whatever turn the walk took them (spec/validity.md §5.2 No order, no
     /// side). A batch is a delivery (`Engine::begin_batch`), else a writer step.
     pub(crate) took: Vec<CommitId>,
     /// A delivery's batch runs (`Engine::begin_batch`): its writer steps end no batch.
     pub(crate) batch: bool,
-    /// The running transaction is partway through an input (`own`): the node's own writes wait.
-    pub(crate) own_wait: bool,
     /// What the node owes of its own, left for its input's end (`own::Owed`).
     pub(crate) own_owed: own::Owed,
-    /// Own commits the running transaction made (`write::commit_mutation`).
-    pub(crate) own_in_tx: u64,
     /// Own commits made partway through an input, ever (`Engine::own_written_partway`): none,
     /// unless a write goes around `own`.
     pub(crate) own_partway: u64,
@@ -1096,30 +1038,6 @@ pub struct Core {
     /// back by a rollback: naming one a rollback undid costs a look; never removed in a
     /// transaction, so a rollback leaves no owed commit unnamed.
     pub(crate) redeliver: memo::Stamped<CommitId, u64>,
-    /// Aspects whose deltas `Engine::commit_forged` replaces by bytes that do not decode.
-    pub(crate) forge_bad: BTreeSet<(Tid, Ak)>,
-    /// Tests: the running transaction writes states no held body gives (`Engine::damage_index`:
-    /// another build's rules), so the rebuild check (`apply::check_rebuilt`) skips it.
-    #[cfg(debug_assertions)]
-    pub(crate) unchecked_tx: bool,
-    /// Debug builds: the aspects valid whole joins or covered drops changed since the rebuild
-    /// check last read them (`apply::check_rebuilt`), checked at the end of the engine's history
-    /// (`Engine::checked_states`). A copy keeps them, but where it owes its original's whole check
-    /// (`Engine::test_copy`).
-    #[cfg(debug_assertions)]
-    pub(crate) unchecked_states: BTreeSet<(Tid, Ak)>,
-    /// Debug builds: the aspects whose history rows a transaction wrote or should have written
-    /// since the row check last read them (`retention::leaving::rows_exact`), checked at the end
-    /// of the engine's history. A copy keeps them, as for `unchecked_states`.
-    #[cfg(debug_assertions)]
-    pub(crate) unchecked_rows: BTreeSet<(Tid, Ak)>,
-    /// Debug builds: what a load from the commit records read of each role commit's grant writes
-    /// (`apply::load`), for `Engine::check_index` to compare with the persisted rows.
-    #[cfg(debug_assertions)]
-    pub(crate) rebuilt_perm: BTreeMap<CommitId, crate::apply::validity::PermParts>,
-    /// Each commit built past the writer's rules, as sent, by ID (`Engine::take_forged`): one
-    /// transaction may build more than the commit asked for (a writer's compaction after it).
-    pub(crate) forged: BTreeMap<CommitId, Vec<u8>>,
     /// This open's session (spec/crdt.md §2.1): the own source of its content commits, durable
     /// and memory; its counters live in the store's memory overlay.
     pub session: osis_crdt::Session,
@@ -1138,84 +1056,19 @@ pub struct Core {
     /// Drop table subjects whose act faulted alone (`retention::drops::act_steps`): taken as
     /// agreeing with their verdict until the next open, which starts it empty.
     pub(crate) drops_aside: BTreeSet<(CommitId, usize)>,
-    /// Tests: after each per-entry `secrets.0` ingestion, check that ingesting the whole state
-    /// learns nothing more (`apply::atomic::observe_secrets_keys`).
-    #[cfg(test)]
-    pub check_ingest: bool,
-    /// Tests: apply every part decoded whole through the pre-streaming join (`apply::oracle`),
-    /// the differential's oracle.
-    #[cfg(test)]
-    pub whole_apply: bool,
-    /// Tests: the streamed apply fails after this many more pieces (`apply::atomic::each_piece`).
-    #[cfg(test)]
-    pub piece_fault: Option<usize>,
-    /// Tests: steps of a kind fail (`Tx::step`).
-    #[cfg(test)]
-    pub(crate) step_fault: Option<StepFault>,
-    /// Tests (osis-sync's too): applying this received commit faults every time, once it ran in
-    /// full (`apply::ingest_blob`). Not carried over a reload.
-    #[doc(hidden)]
-    pub apply_fault: Option<CommitId>,
-    /// Tests (osis-sync's): opening these blobs as entries (`Engine::open_entry`,
-    /// `take_unread_entry`) refuses every time, with no store failure: a refusal of a peer's
-    /// bytes. Not carried over a reload.
-    #[doc(hidden)]
-    pub open_fault: BTreeSet<BlobId>,
-    /// Tests (osis-sync's too): a trial switch to another side (`Engine::trial_sides`) faults
-    /// once the switch ran, every time. Not carried over a reload.
-    #[doc(hidden)]
-    pub trial_fault: bool,
-    /// Tests: a transaction doing this work (`EndFault`) faults at its end, every time, outside
-    /// any step (as end work or a round's shared part erring would). Not carried over a reload.
-    #[cfg(test)]
-    pub(crate) end_fault: Option<EndFault>,
-    /// Tests: this transaction did `end_fault`'s work (set where it does, read at its end).
-    #[cfg(test)]
-    pub(crate) end_fault_due: bool,
     /// The running transaction takes one unit alone (`Engine::split_units`; an arrival tried
     /// again after a fault): the commits a thing entering the node closure wakes are left to
     /// the next transaction (`apply::take_due`), so a fault of theirs is theirs alone.
     pub(crate) alone: bool,
-    /// Tests: the facts this node's snapshots state, over the true ones (`snapshot::facts_of`).
-    #[cfg(test)]
-    pub(crate) lie_facts: Option<osis_crdt::Facts>,
-    /// Tests: this node's snapshots of this aspect fail with a local error of their own
-    /// (`Engine::snapshot`), as one it cannot encode would.
-    #[cfg(test)]
-    pub(crate) snapshot_fault: Option<(Tid, Ak)>,
-    /// Tests: the original's floor this node's edits claim, over the true one (`commit_in`).
-    #[cfg(test)]
-    pub(crate) lie_floor: Option<u64>,
-    /// Tests: boxes this node's next grant writes beside its grantee's (`flows::grants`): a
-    /// hostile granter's junk.
-    #[cfg(test)]
-    pub(crate) junk_boxes: Option<osis_keys::SecretsWrite>,
-    /// Tests: this node's `secrets.0` snapshots key every epoch, verified or not
-    /// (`apply::keys::vouched_only`): a hostile snapshot writer.
-    #[cfg(test)]
-    pub(crate) vouch_all: bool,
-    /// Tests: byte strings this node's snapshot deltas have swapped, each `(from, to)`, before
-    /// hashing: a hostile snapshot writer forging what its copies name.
-    #[cfg(test)]
-    pub(crate) snap_swap: Vec<(Vec<u8>, Vec<u8>)>,
     /// Per unit, the heads Head answers gave, one per source that answered on a connection up
     /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
     /// are computed at and found by beside this node's own. In memory only.
     pub(crate) heard: memo::Stamped<Tid, Arc<Vec<osis_blob::WireHead>>>,
     /// Claim keys derived for the units of the sync set (`ClaimKeys`). In memory only.
     pub(crate) claim_keys: crate::sync::ClaimKeys,
-    /// Entries per claim page this node writes (spec/wire.md §5 Claim pages): `CLAIM_PAGE`, a
-    /// smaller power of two in tests (`Engine::set_claim_page`).
-    pub(crate) claim_page: usize,
     /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
     /// bearer use).
     pub(crate) held_link_keys: BTreeMap<Tid, Arc<Identity>>,
-    /// The list bound, `MAX_LIST_BYTES` (tests: `Engine::list_bound`): what `receipt::fit` fits a
-    /// frontier to and each listing is cut to; a thing list, written inline only, fits the smaller
-    /// of it and `CHUNK_THRESHOLD`.
-    pub list_bound: usize,
-    /// Gone lists changed in this transaction, written at its end (`retention::persist_gone`).
-    pub gone_dirty: BTreeSet<(Tid, Ak)>,
     /// Things a minting of arrived while the node held none, by the pass place it arrived at
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
     /// nothing anew (`sync::units::refetch`). One goes once every pass in flight as it arrived
@@ -1226,9 +1079,6 @@ pub struct Core {
     /// The (context, thing) members entering the node closure since the pend table's acts last
     /// ran (`apply::take_entered`): while one did, the flows run again (`apply::entering`).
     pub(crate) entered: Option<memo::Feed<Tid>>,
-    /// While `Some` (a tick round's expiries): the rebuilds asked, one per aspect, run once
-    /// when it ends (`apply::run_batched`).
-    pub batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// Per aspect undo has checked, which held parts write each position (`undo::touch`).
     pub(crate) touches: crate::undo::touch::Touches,
     /// `Engine::part_keeps` per commit but for the clock (`retention::bounds::commit_bounds`,
@@ -1236,21 +1086,6 @@ pub struct Core {
     pub(crate) part_bounds: memo::Memo<CommitId, Arc<Vec<(u64, u64)>>>,
     /// The roots each source of a thing links (`Engine::tree_refs`, `memo`).
     pub(crate) tree_roots: memo::Memo<(Tid, tree_refs::Source), Arc<Vec<osis_base::Link>>>,
-    /// The things whose count (`State::reach`) was taken since the transaction began: a failed
-    /// step or transaction drops theirs (`forget_reach_since`), as it may have read blobs it held.
-    pub(crate) reach_log: Vec<Tid>,
-    /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
-    /// `Core::unname`): judged again by the keep rule there.
-    pub names_moved: BTreeSet<CommitId>,
-    /// Per thing, the epochs whose secret its record came to hold this transaction (for reading,
-    /// or checked), till the pending commits awaiting them are read (`apply::keys::reread_pending`).
-    pub learned_due: BTreeMap<Tid, BTreeSet<(osis_base::Role, osis_keys::Epoch)>>,
-    /// The commits on durable signal aspects `edits::settle` refolds besides those the changed commits
-    /// names: a keep bound passed with no meta changing (`edits::time_passed`).
-    pub refold: BTreeSet<(Tid, Ak, CommitId)>,
-    /// The units pulled anew (`flows::pull_anew`) since a test peer last took them
-    /// (`Engine::take_pulled_anew`; `None`: nothing kept).
-    pub pulled_anew: Option<BTreeSet<crate::sync::Unit>>,
     /// Openings of sections not yet written beside their commit (`per_unit::opened`): `ou/` rows
     /// by commit, written with its record (`Tx::put_commit`), read as rows until then; a commit
     /// never held (a relay-only one) is judged on them alone.
@@ -1268,8 +1103,6 @@ pub struct Core {
     pub(crate) pieces_below: memo::Memo<crate::sync::PieceLink, Option<Arc<Vec<crate::sync::PieceLink>>>>,
     /// `Engine::piece_roots` per (commit, parts) (`memo`): a body's links, decoded once while held.
     pub(crate) piece_roots: memo::Memo<(CommitId, crate::sync::PartSet), Arc<Vec<crate::sync::PieceLink>>>,
-    /// Aspect rebuilds run (`apply::rebuild`). Tests: what a validity change costs.
-    pub rebuilds: u64,
     /// Stored commit records and their parts, decoded once per write of the record
     /// (`decoded::DecodedCommits`).
     pub(crate) decoded: decoded::DecodedCommits,
@@ -1295,9 +1128,6 @@ pub struct Core {
     pub(crate) closure_follow: crate::sync::units::Follow,
     /// `Engine::sync_unit` per thing (`memo`).
     pub(crate) unit_of: memo::Memo<Tid, Arc<BTreeSet<Tid>>>,
-    /// The things the running transaction's own commits made or wrote, each held at its end as
-    /// it says (spec/sync-set.md §2 Writing, Minting a thing).
-    pub(crate) wrote_on: Vec<Written>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
     pub(crate) kept_scopes: crate::sync::KeptScopes,
 }
@@ -1308,7 +1138,7 @@ impl Core {
     /// again); event subscribers neither (`Events`).
     pub(crate) fn test_copy(&self) -> Core {
         let mut c = self.clone();
-        c.commit_listeners = None;
+        c.listeners = Default::default();
         c
     }
 }
@@ -1606,7 +1436,7 @@ impl Core {
     pub(crate) fn name(&mut self, a: Tid, c: CommitId) {
         if self.ix.names_on.insert(a, c) {
             if !self.ix.named_on.contains_key(&c) {
-                self.names_moved.insert(c);
+                self.work.names_moved.insert(c);
             }
             self.ix.named_on.insert(c, a);
         }
@@ -1620,14 +1450,14 @@ impl Core {
             self.ix.names_on.remove(a, &c);
             self.ix.named_on.remove(&c, a);
             if !self.ix.named_on.contains_key(&c) {
-                self.names_moved.insert(c);
+                self.work.names_moved.insert(c);
             }
         }
     }
 
     /// Judges again by the keep rule the commits whose naming moved (`judge_gives`).
     pub(crate) fn judge_names(&mut self) {
-        let moved = std::mem::take(&mut self.names_moved);
+        let moved = std::mem::take(&mut self.work.names_moved);
         self.judge_gives(moved);
     }
 
@@ -1800,12 +1630,12 @@ impl Core {
 
     /// Notes that the running transaction writes the state of `k` (evicted on rollback).
     pub fn wrote(&mut self, k: (Tid, Ak)) {
-        self.written.push(k);
+        self.work.written.push_back(k);
     }
 
     /// Notes that the running transaction changes the indexes or a state (drops derived caches).
     pub fn touch(&mut self) {
-        self.dirty = true;
+        self.work.dirty = true;
     }
 
     /// The running transaction committed: what it changed is forgotten.
@@ -1815,15 +1645,15 @@ impl Core {
         self.schemas.commit();
         self.sides.commit();
         self.waits.named_committed();
-        self.written.clear();
-        self.reach_log.clear();
-        self.dirty = false;
+        self.work.written.clear();
+        self.work.counted.clear();
+        self.work.dirty = false;
     }
 
-    /// Drops the count of every thing counted since `n` (`reach_log`): what it read of a blob a
-    /// failed step or transaction held is read anew.
-    pub(crate) fn forget_reach_since(&mut self, n: usize) {
-        for t in self.reach_log.split_off(n.min(self.reach_log.len())) {
+    /// Drops the count of every thing counted since `m` (`Work::counted`): what it read of a blob
+    /// a failed step or transaction held is read anew.
+    pub(crate) fn forget_reach_since(&mut self, m: &CoreMark) {
+        for t in self.work.counted.skip(m.work.counted.len()) {
             self.st.reach.forget(&t);
         }
     }
@@ -1838,23 +1668,11 @@ impl Core {
             timelines: self.timelines.mark(),
             sides: self.sides.clone(),
             schemas: self.schemas.clone(),
-            written: self.written.len(),
             events: self.events.queued(),
-            commits_named: self.commits_named.len(),
-            listed_before: self.listed_before.len(),
-            killed: self.killed.len(),
-            to_date: self.to_date.len(),
-            dates_moved: self.dates_moved.len(),
-            bodies_rewritten: self.bodies_rewritten.len(),
-            died: self.died.len(),
+            work: self.work.clone(),
             took: self.took.len(),
-            own_in_tx: self.own_in_tx,
-            wrote_on: self.wrote_on.len(),
-            batched: self.batched.clone(),
             refetch: self.refetch.clone(),
-            dirty: self.dirty,
             records: self.store_rows.get(),
-            reached: self.reach_log.len(),
         }
     }
 
@@ -1862,7 +1680,7 @@ impl Core {
     /// for).
     fn changed_since(&mut self, m: &CoreMark) -> bool {
         // a record written alone (`put_commit`, `leftover::put`) changes no index: its stamp says
-        self.dirty || self.written.len() > m.written || self.ix.writes() != m.ix.writes() || self.store_rows.get() != m.records
+        self.work.dirty || self.work.written.len() > m.work.written.len() || self.ix.writes() != m.ix.writes() || self.store_rows.get() != m.records
     }
 
     /// What `rollback_to` would restore that moved since `m`, by name (`Engine::read`'s check).
@@ -1872,18 +1690,8 @@ impl Core {
             ("indexes", self.ix.writes() != m.ix.writes()),
             ("sides", self.sides.writes() != m.sides.writes()),
             ("schemas", self.schemas.writes() != m.schemas.writes()),
-            ("written", self.written.len() != m.written),
             ("events", self.events.queued() != m.events),
-            ("commits_named", self.commits_named.len() != m.commits_named),
-            ("listed_before", self.listed_before.len() != m.listed_before),
-            ("killed", self.killed.len() != m.killed),
-            ("to_date", self.to_date.len() != m.to_date),
-            ("dates_moved", self.dates_moved.len() != m.dates_moved),
-            ("bodies_rewritten", self.bodies_rewritten.len() != m.bodies_rewritten),
-            ("died", self.died.len() != m.died),
-            ("wrote_on", self.wrote_on.len() != m.wrote_on),
-            ("batched", self.batched != m.batched),
-            ("dirty", self.dirty != m.dirty),
+            ("work", self.work.moved_since(&m.work)),
             ("records", self.store_rows.get() != m.records),
         ]
         .into_iter()
@@ -1891,12 +1699,13 @@ impl Core {
         .collect()
     }
 
-    /// Puts back the indexes, the timelines, the sides, the queued events and the work lists as
-    /// they were at `m`, and drops every cache (they stay when nothing was changed: a failed read
-    /// keeps them). Each field's class is listed in
-    /// `rollback_classes`. Inside an `Undoable` stretch the caller ends undone (or, a commit that
-    /// may have landed in part, `end_values`): that puts back the stamps of what is put back
-    /// here by value (`Stamps::restored`).
+    /// Puts back what `m` holds, and drops every cache where anything changed (they stay when
+    /// nothing was: a failed read keeps them). The rest of `Core` needs no undoing: memos and
+    /// followed tables move with the stamps of what is put back, a set-aside, a hint or an
+    /// estimate may name more than stands (its reader checks), and what is set outside
+    /// transactions none changes. Inside an `Undoable` stretch the caller ends undone (or, a
+    /// commit that may have landed in part, `end_values`): that puts back the stamps of what is
+    /// put back here by value (`Stamps::restored`).
     pub(crate) fn rollback_to(&mut self, mut m: CoreMark) {
         let changed = self.changed_since(&m);
         self.sides = std::mem::take(&mut m.sides);
@@ -1904,14 +1713,11 @@ impl Core {
             // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)
             self.closure_follow.rolled_back();
             self.touches.clear();
-            // every cache goes (`dirty` is restored below)
-            self.touch();
-            for k in self.written.split_off(m.written) {
+            for k in self.work.written.skip(m.work.written.len()) {
                 self.states.remove(&k);
                 self.pages.remove(&k);
             }
         }
-        self.dirty = m.dirty;
         self.waits.named_rolled_back();
         // the held set keeps its queues (`Held::restore`), and the timelines go back beside it:
         // the walk at the mark took every change before it (`mark`), the sides' trust set
@@ -1923,220 +1729,9 @@ impl Core {
         self.timelines.restore(m.timelines);
         self.schemas = m.schemas;
         self.events.truncate(m.events);
-        self.commits_named.truncate(m.commits_named);
-        self.listed_before.truncate(m.listed_before);
-        self.killed.truncate(m.killed);
-        self.to_date.truncate(m.to_date);
-        self.dates_moved.truncate(m.dates_moved);
-        self.bodies_rewritten.truncate(m.bodies_rewritten);
-        self.died.truncate(m.died);
+        self.work = m.work;
         self.took.truncate(m.took);
-        self.own_in_tx = m.own_in_tx;
-        self.index_settled.clear();
-        self.wrote_on.truncate(m.wrote_on);
-        self.batched = m.batched;
         self.refetch = m.refetch;
-    }
-
-    /// What `rollback_to` does with each field: fails to compile when a field is added, so every
-    /// new one is classified. A cache filled from a restored field goes in the dropped class.
-    /// Returns the fields set outside transactions, which every transaction leaves as they were
-    /// (debug builds compare them around each: one a transaction writes belongs in another class).
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
-    fn rollback_classes(c: &Core) -> String {
-        let Core {
-            // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
-            // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, taken_roots_of: _, keyset_views: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, forks: _, forks_of: _, side_walks: _, side_roles: _, fork_pending: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights, loose: _ },
-            events: _,
-            commits_named: _,
-            listed_before: _,
-            killed: _,
-            to_date: _,
-            dates_moved: _,
-            bodies_rewritten: _,
-            index_settled: _,
-            died: _,
-            took: _,
-            own_in_tx: _,
-            revivals: _,
-            wrote_on: _,
-            written: _,
-            batched: _,
-            refetch: _,
-            dirty: _,
-            // a hint, read only for what is lacked still (`Engine::take_wanted`)
-            walks_newly: _,
-            // a failed step or transaction drops the counts it took (`forget_reach_since`)
-            reach_log: _,
-            // memos: each answer holds while what it read does (`memo`); the stamps of what a
-            // rollback restores move
-            role_key_epochs: _,
-            unread_of: _,
-            live_bodies: _,
-            pieces_below: _,
-            piece_roots: _,
-            secrets_read: _,
-            readers_counted: _,
-            own_commits: _,
-            head_keys: _,
-            read_credentials: _,
-            sync_things: _,
-            sync_set: _,
-            dial_peers: _,
-            dial_owed: _,
-            covering: _,
-            stub_covering: _,
-            proven: _,
-            addenda_owed: _,
-            // a verdict table (`memo::Verdicts`): what a rollback restores moves its reads, and a
-            // copy given and not acted on is given again until it agrees
-            pend: _,
-            walk_table: _,
-            tables: _,
-            loose_records: _,
-            // taken by the examination that put it, within its step
-            pend_seen: _,
-            holders_named: _,
-            cert_epochs: _,
-            header_pass: _,
-            record_certs: _,
-            // followed (`Effects`): what a rollback restores moves its reads, so the next follow
-            // indexes again
-            certified: _,
-            evidence: _,
-            cert_records: _,
-            wrap_blocks: _,
-            own_roles: _,
-            read_facts: _,
-            body_units: _,
-            unit_bodies: _,
-            keys_opens: _,
-            read_floors: _,
-            // which `keys_opens` rows there are, true of them whatever a rollback undoes
-            opens_on: _,
-            held_fates: _,
-            unit_heads: _,
-            readings: _,
-            sync_rows: _,
-            pass_wanted: _,
-            read_things: _,
-            links: _,
-            // heard heads: a Head answer's word, kept whatever is undone
-            heard: _,
-            // derived from secrets alone: true whatever is undone
-            claim_keys: _,
-            claim_page: _,
-            unit_of: _,
-            closure_follow: _,
-            part_bounds: _,
-            tree_roots: _,
-            departures: _,
-            grant_departures: _,
-            blocked_roles: _,
-            rotations_due: _,
-            reseal_scans: _,
-            // decodes of commit records kept at each record's stamp (`decoded`): an undo
-            // stamps the rows it restores
-            decoded: _,
-            // caches, dropped when anything changed (`states` and `pages` per written aspect)
-            states: _,
-            pages: _,
-            waits: _,
-            touches: _,
-            // the store's count, read by `changed_since`
-            store_rows: _,
-            // work lists and hints a superset of which is harmless (the consumer re-checks each
-            // entry against the restored state), and what a step only moves forward
-            place: _,
-            // the trigger's estimates and arms: a failed write counted more than landed, which
-            // costs a weighing at most
-            compaction: _,
-            names_moved: _,
-            // a set-aside a rolled-back transaction made waits for the next open
-            drops_aside: _,
-            learned_due: _,
-            refold: _,
-            gone_dirty: _,
-            brought: _,
-            entered: _,
-            pulled_anew: _,
-            openings: _,
-            redeliver: _,
-            missed: _,
-            alone: _,
-            hlc: _,
-            mono: _,
-            session: _,
-            expiring: _,
-            later_sessions: _,
-            rebuilds: _,
-            // set outside transactions: identity, configuration, node-sync's settings; checked
-            // unchanged by every transaction (the value below, `Engine::run`)
-            detect,
-            addenda_on,
-            skip_writer_rules,
-            leave_adminless,
-            commits_watched,
-            refs_watched,
-            commit_listeners,
-            forge_bad,
-            held_link_keys,
-            list_bound,
-            kept_scopes: _,
-            batch,
-            own_wait,
-            // set by a transaction's end, taken at an input's end (`own`)
-            own_owed: _,
-            own_partway: _,
-            // test hooks and debug bookkeeping, set and taken anywhere
-            forged: _,
-            #[cfg(debug_assertions)]
-            unchecked_tx: _,
-            #[cfg(debug_assertions)]
-            unchecked_states: _,
-            #[cfg(debug_assertions)]
-            unchecked_rows: _,
-            #[cfg(debug_assertions)]
-            rebuilt_perm: _,
-            #[cfg(debug_assertions)]
-            #[cfg(test)]
-            check_ingest: _,
-            #[cfg(test)]
-            whole_apply: _,
-            #[cfg(test)]
-            piece_fault: _,
-            #[cfg(test)]
-            step_fault: _,
-            apply_fault: _,
-            open_fault: _,
-            trial_fault: _,
-            #[cfg(test)]
-            end_fault: _,
-            #[cfg(test)]
-            end_fault_due: _,
-            #[cfg(test)]
-            lie_facts: _,
-            #[cfg(test)]
-            snapshot_fault: _,
-            #[cfg(test)]
-            lie_floor: _,
-            #[cfg(test)]
-            junk_boxes: _,
-            #[cfg(test)]
-            vouch_all: _,
-            #[cfg(test)]
-            snap_swap: _,
-        } = c;
-        let things = |m: &mut dyn Iterator<Item = &Tid>| m.copied().collect::<Vec<_>>();
-        format!(
-            "{:?}",
-            (
-                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless, batch, own_wait),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, list_bound, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
-                (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
-            )
-        )
     }
 
     /// Begins new plain and expiring sessions (spec/crdt.md §2.1), once an own session-form
@@ -2305,104 +1900,45 @@ impl Core {
             held_fates: memo::Cutoff::new("sync: held fate"),
             pages: HashMap::new(),
             detect: false,
-            addenda_on: true,
-            dirty: false,
+            work: Default::default(),
+            faults: Default::default(),
+            #[cfg(debug_assertions)]
+            unchecked: Default::default(),
             waits: crate::apply::Waits::default(),
             events: Events::default(),
-            written: Vec::new(),
-            skip_writer_rules: false,
             leave_adminless: false,
-            commits_watched: false,
+            listeners: Default::default(),
             refs_watched: false,
-            commits_named: Vec::new(),
-            commit_listeners: None,
-            listed_before: Vec::new(),
-            killed: Vec::new(),
-            to_date: Default::default(),
-            dates_moved: Vec::new(),
-            bodies_rewritten: Vec::new(),
-            index_settled: BTreeMap::new(),
-            died: Vec::new(),
             took: Vec::new(),
             batch: false,
-            own_wait: false,
             own_owed: Default::default(),
-            own_in_tx: 0,
             own_partway: 0,
             revivals: 0,
             redeliver: memo::Stamped::named("engine: redeliver"),
-            forge_bad: BTreeSet::new(),
-            #[cfg(debug_assertions)]
-            unchecked_tx: false,
-            #[cfg(debug_assertions)]
-            unchecked_states: BTreeSet::new(),
-            #[cfg(debug_assertions)]
-            unchecked_rows: BTreeSet::new(),
-            #[cfg(debug_assertions)]
-            rebuilt_perm: BTreeMap::new(),
-            forged: BTreeMap::new(),
             session,
             expiring,
             later_sessions: 0,
             compaction: Default::default(),
             refetch: Default::default(),
             drops_aside: Default::default(),
-            #[cfg(test)]
-            check_ingest: false,
-            #[cfg(test)]
-            whole_apply: false,
-            #[cfg(test)]
-            piece_fault: None,
-            #[cfg(test)]
-            step_fault: None,
-            apply_fault: None,
-            open_fault: BTreeSet::new(),
-            trial_fault: false,
-            #[cfg(test)]
-            end_fault: None,
-            #[cfg(test)]
-            end_fault_due: false,
             alone: false,
-            #[cfg(test)]
-            lie_facts: None,
-            #[cfg(test)]
-            snapshot_fault: None,
-            #[cfg(test)]
-            lie_floor: None,
-            #[cfg(test)]
-            junk_boxes: None,
-            #[cfg(test)]
-            vouch_all: false,
-            #[cfg(test)]
-            snap_swap: Vec::new(),
             heard: Default::default(),
             claim_keys: Default::default(),
-            claim_page: osis_blob::CLAIM_PAGE,
             held_link_keys: Default::default(),
             role_key_epochs: memo::Memo::new("role key epochs"),
             unread_of: memo::Memo::new("unread"),
             store_rows,
-            // judged once after an open: a commit applied before a restart left it owed
-            list_bound: osis_commit::MAX_LIST_BYTES,
-            gone_dirty: BTreeSet::new(),
             // what arrived before the open but was not judged yet: all judged at the first settle
             brought: BTreeMap::new(),
             entered: None,
-            batched: None,
             touches: Default::default(),
             part_bounds: memo::Memo::new("part bounds"),
             tree_roots: memo::Memo::new("tree roots"),
-            reach_log: Vec::new(),
-            names_moved: BTreeSet::new(),
-            learned_due: BTreeMap::new(),
-            refold: BTreeSet::new(),
-            pulled_anew: None,
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
             live_bodies: memo::Memo::new("delta live"),
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),
-            rebuilds: 0,
             decoded: Default::default(),
             walks_newly: BTreeSet::new(),
             unit_heads: memo::Memo::new("unit heads"),
@@ -2414,7 +1950,6 @@ impl Core {
             links: memo::Memo::new("held links"),
             closure_follow: Default::default(),
             unit_of: memo::Memo::new("sync: unit of"),
-            wrote_on: Vec::new(),
             kept_scopes: Default::default(),
             pend: None,
             walk_table: None,
@@ -2451,76 +1986,6 @@ impl Core {
     pub(crate) fn peek_ts(&self) -> Ts {
         self.hlc.peek(self.now())
     }
-
-
-    /// Queues `changes` as a commit event, if anyone may listen.
-    pub(crate) fn commits_touched(&mut self, changes: Vec<(Tid, Ak, CommitId)>) {
-        if self.commits_watched && !changes.is_empty() {
-            self.events.queue(crate::events::Event::Commits(Arc::new(changes.into_iter().map(|(t, a, id)| crate::events::CommitChange::held(t, a, id)).collect())));
-        }
-    }
-
-    /// Queues ephemeral signal fires (`CommitChange::fired`), if anyone may listen, and sends
-    /// them: no transaction to wait for.
-    pub(crate) fn commits_fired(&mut self, fired: Vec<crate::events::CommitChange>) {
-        if self.commits_watched && !fired.is_empty() {
-            self.events.queue(crate::events::Event::Commits(Arc::new(fired)));
-        }
-        self.events.flush();
-    }
-
-    /// Commit `c`'s part on `(tid, ak)` reads otherwise, by a change its meta does not show (its
-    /// part gone already, now purged): told at the end of the transaction, with `commit_changes`.
-    pub(crate) fn commits_named(&mut self, tid: Tid, ak: Ak, c: CommitId) {
-        if self.commits_watched {
-            self.commits_named.push((tid, ak, c));
-        }
-    }
-
-    /// At the end of a transaction: the commits it changed whose part on an aspect holds or is
-    /// judged otherwise now (`Engine::commit_row`), per aspect, from the changed commits: O(commits
-    /// changed), in one place, whichever path changed them. Nothing without a commit watch: a fall of an aspect
-    /// would hold every commit of it here.
-    fn commit_changes(tx: &mut Tx<'_>) -> Result<()> {
-        if !tx.core.commits_watched {
-            return Ok(());
-        }
-        let state = |m: &Meta, ai: usize| (m.valid_at(ai), m.is_dropped(ai), m.stripped(ai), m.missing(ai));
-        let mut out: BTreeSet<_> = std::mem::take(&mut tx.core.commits_named).into_iter().collect();
-        // each changed commit's view (its last if gone) and whether it was held when the
-        // transaction began
-        let mut views: BTreeMap<CommitId, (Arc<View>, bool)> = BTreeMap::new();
-        for (id, old) in tx.core.ix.commits.before() {
-            let new = tx.core.ix.commits.get(id);
-            let Some(m) = new.or(old) else { continue };
-            views.insert(*id, (m.view.clone(), old.is_some()));
-            for (ai, a) in m.view.aspects.iter().enumerate() {
-                if old.map(|m| state(m, ai)) != new.map(|m| state(m, ai)) {
-                    out.insert((a.tid, a.ak.clone(), *id));
-                }
-            }
-        }
-        // an honored version reads only through its original, which `edits::settle` names when
-        // the version changed: one shown alone neither before nor after is not told, so a
-        // listener hears an edit once, under the original
-        let start = tx.core.ix.originals.was_in();
-        let mut told = Vec::with_capacity(out.len());
-        for (t, ak, c) in out {
-            let view = match views.get(&c) {
-                Some((v, existed)) => Some((v.clone(), *existed)),
-                None => tx.core.ix.commits.get(&c).map(|m| (m.view.clone(), true)),
-            };
-            if let Some((v, existed)) = view
-                && edits::unheard(tx, &c, &v, &t, &ak, &start, existed)?
-            {
-                continue;
-            }
-            told.push((t, ak, c));
-        }
-        tx.core.commits_touched(told);
-        Ok(())
-    }
-
 
     /// Sets `id`'s meta: every change to what a part holds goes through here or `take_meta`, so
     /// the indexes derived from it stay exact.
@@ -2811,53 +2276,9 @@ pub struct Engine {
     /// `judging`) and to a driver's waits (`mono`): nothing inside a step reads it (`Core::now`).
     clock: Arc<dyn Clock>,
     pub(crate) cfg: Config,
-    /// Debug builds: a durable transaction changed a state or a commit's parts, or a transaction
-    /// rolled back, since the end checks last ran (`end_checks`: at the drop).
+    /// What the end checks have yet to check.
     #[cfg(debug_assertions)]
-    index_unchecked: bool,
-    /// Debug builds: a transaction ran since `checked_verdicts` last did.
-    #[cfg(debug_assertions)]
-    verdicts_unchecked: bool,
-    /// Debug builds: commits this engine's transactions changed since the whole index check last
-    /// ran (`whole_check_due`).
-    #[cfg(debug_assertions)]
-    changed_since_whole: u64,
-    /// Debug builds: a transaction rolled back since the whole index check last ran: only it
-    /// checks that memory is what the store loads.
-    #[cfg(debug_assertions)]
-    rolled_back: bool,
-    /// Debug builds: the pasts this engine shares with copies (`Pasts`).
-    #[cfg(debug_assertions)]
-    pasts: std::sync::Mutex<Pasts>,
-    /// Debug builds: the wall time the last transaction ran at, which the index is as of
-    /// (`check_index`).
-    #[cfg(debug_assertions)]
-    last_tx_wall: Option<u64>,
-    /// Debug builds: a load (`load`) began and has not finished, so the core is half loaded and
-    /// the drop checks nothing.
-    #[cfg(debug_assertions)]
-    loading: bool,
-    /// Tests: an index was edited in memory past the store, so `check_index` does not run.
-    #[cfg(test)]
-    pub(crate) index_poked: bool,
-    /// Debug builds, set by a test (`Engine::check_every_tx`): `check_index` after every durable
-    /// transaction and every rollback, not only at the end (to find the
-    /// transaction that diverged, or to hold an input's every step to a fresh load).
-    #[cfg(debug_assertions)]
-    pub(crate) check_every_tx: bool,
-}
-
-/// Tests: the work that faults (`Core::end_fault`), at the end of its transaction unless said.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EndFault {
-    /// Examining this commit (`apply::ingest_blob`), or acting on its part's bounds
-    /// (`retention::drops`).
-    Commit(CommitId),
-    /// Learning this thing's record (`apply::learn_records_in`).
-    Record(Tid),
-    /// A writer step's end (`Engine::step_end`), once its acts ran: work of no unit.
-    StepEnd,
+    pub(crate) checks: checks::Checks,
 }
 
 type Nonce = [u8; osis_crdt::SESSION_NONCE_LEN];
@@ -2999,28 +2420,23 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 /// and stored.
 fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::persist_gone(tx));
-    tx.core.gone_dirty.clear();
     // the listing bounds the clock passed, told (`listing::Ends`), a fire's versions refolded
     r = then(r, || listing::settle_ends(tx));
     r = then(r, || edits::settle(tx));
-    tx.core.refold.clear();
     // freed links judged once every rebuild ran: a walked one keeps no key here
     r = then(r, || crate::retention::freed::settle(tx));
     r = then(r, || crate::retention::names::settle(tx));
     r = then(r, || crate::apply::settle_forgotten(tx));
     r = then(r, || crate::retention::handed::settle(tx));
     r = then(r, || listing::listing_moved(tx));
-    tx.core.listed_before.clear();
-    tx.core.killed.clear();
     // the node closure follows every change above (spec/sync-set.md §2), and holds
     // what this transaction made
     r = then(r, || crate::sync::units::settle(tx).and_then(|()| crate::sync::units::check_written(tx)));
-    tx.core.wrote_on.clear();
     // what stopped pending above loses its carriers
     if !tx.txn.is_memory() {
         r = then(r, || crate::apply::carriers::settle(tx));
     }
-    tx.core.learned_due.clear();
+    tx.core.work.learned.clear();
     // the blob waits of what pends no more go (`apply::walks::settle`)
     crate::apply::walks::settle(tx);
     // the held writes follow every change of what is held above, so a verdict reads them from
@@ -3029,11 +2445,7 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::leaving::date_due(tx));
     // the cursors follow the rows dated last
     r = then(r, || crate::retention::leaving::settle(tx));
-    tx.core.to_date.clear();
-    tx.core.dates_moved.clear();
-    tx.core.bodies_rewritten.clear();
-    tx.core.index_settled.clear();
-    tx.core.died.clear();
+    tx.core.work.dating = Default::default();
     r
 }
 
@@ -3048,9 +2460,9 @@ fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     }
     // every state written above stored in its form (`Tx::settle_states`)
     r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
-    r = then(r, || Core::commit_changes(tx));
+    r = then(r, || listing::tell_changed(tx));
     #[cfg(test)]
-    if std::mem::take(&mut tx.core.end_fault_due) {
+    if std::mem::take(&mut tx.core.faults.end_fault_due) {
         r = r.and(Err(Error::Corrupt("an end-work fault (tests)")));
     }
     r
@@ -3187,7 +2599,7 @@ impl Engine {
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, shut: false, depth: 0, in_duty: false, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, shut: false, depth: 0, in_duty: false, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] checks: Default::default() }
     }
 
     /// A new node over an empty backend: a fresh signing key and its node thing (`bootstrap`).
@@ -3233,7 +2645,7 @@ impl Engine {
     fn load(&mut self) -> Result<()> {
         #[cfg(debug_assertions)]
         {
-            self.loading = true;
+            self.checks.load(true);
         }
         self.settle_blobs()?;
         self.reload()?;
@@ -3242,7 +2654,7 @@ impl Engine {
         self.forget_gone_causes()?;
         #[cfg(debug_assertions)]
         {
-            self.loading = false;
+            self.checks.load(false);
         }
         Ok(())
     }
@@ -3363,7 +2775,7 @@ impl Engine {
     /// (a test peer's stand-in for sync's fetch from the start).
     #[doc(hidden)]
     pub fn take_pulled_anew(&mut self) -> BTreeSet<crate::sync::Unit> {
-        self.core.pulled_anew.replace(BTreeSet::new()).unwrap_or_default()
+        self.core.faults.pulled_anew.replace(BTreeSet::new()).unwrap_or_default()
     }
 
     /// What `f` returns, run as a read: in a store transaction dropped after, and whatever `f`
@@ -3482,7 +2894,7 @@ impl Engine {
         // the step is an input of its own outside a batch: its own writes now (`own`)
         let r = r.and_then(|()| self.write_own().map(drop));
         #[cfg(test)]
-        if self.core.end_fault == Some(EndFault::StepEnd) {
+        if self.core.faults.end_fault == Some(faults::EndFault::StepEnd) {
             return r.and(Err(Error::Corrupt("a step's end fault (tests)")));
         }
         r
@@ -3516,22 +2928,14 @@ impl Engine {
         self.core.committed();
         #[cfg(test)]
         {
-            self.core.end_fault_due = false;
+            self.core.faults.end_fault_due = false;
         }
         // partway through an input past a writer step's outermost transaction (`own`)
-        self.core.own_wait = self.core.batch || self.depth > 1;
-        self.core.own_in_tx = 0;
+        self.core.work.own_wait = self.core.batch || self.depth > 1;
         // a rolled-back transaction leaves what a computation running it read as it was
         // (`memo::Undoable`: the indexes and the store are put back whole)
         let undoable = memo::Undoable::start();
         let start = self.core.mark();
-        #[cfg(debug_assertions)]
-        {
-            self.core.unchecked_tx = false;
-        }
-        // debug builds: what is set outside transactions, which this one leaves as it is
-        #[cfg(debug_assertions)]
-        let outside = memo::unrecorded(|| Core::rollback_classes(&self.core));
         // debug builds: whether the transaction changed a state or a part
         #[cfg(debug_assertions)]
         let mut changed = false;
@@ -3641,33 +3045,24 @@ impl Engine {
             Ok(v) => {
                 undoable.end(false);
                 self.core.committed();
-                if self.core.own_wait {
-                    self.core.own_partway += self.core.own_in_tx;
+                let work = std::mem::take(&mut self.core.work);
+                if work.own_wait {
+                    self.core.own_partway += work.own_made;
                 }
                 // the node closure is settled as of a committed transaction (a rolled-back one
                 // undid its settle)
-                #[cfg(debug_assertions)]
-                {
-                    self.last_tx_wall = Some(now);
-                }
-                #[cfg(debug_assertions)]
-                assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a transaction changed what is set outside transactions (`Core::rollback_classes`)");
                 self.core.events.flush();
                 #[cfg(debug_assertions)]
                 {
-                    self.index_unchecked |= changed;
-                    self.verdicts_unchecked = true;
-                    self.changed_since_whole += commits_changed;
-                    self.pasts.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).current = None;
-                }
-                #[cfg(debug_assertions)]
-                if durable && !self.loading && self.check_every_tx && !self.index_poked() {
-                    self.check_index();
+                    self.checks.committed(now, changed, commits_changed);
+                    if durable && self.checks.each_tx() {
+                        self.check_index();
+                    }
                 }
                 Ok(v)
             }
             Err(e) => {
-                self.core.forget_reach_since(start.reached);
+                self.core.forget_reach_since(&start);
                 self.core.rollback_to(start);
                 // the store's work may have landed in part: only what went back by value is undone
                 if committing {
@@ -3677,12 +3072,9 @@ impl Engine {
                 }
                 #[cfg(debug_assertions)]
                 {
-                    assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a rolled-back transaction changed what is set outside transactions (`Core::rollback_classes`)");
                     osis_base::trace::mark_since(trace_mark, " (rolled back)");
                     osis_base::trace::note(|| format!("tx rolled back at {}:{}: {e:?} ({e})", caller.file().rsplit("src/").next().unwrap_or(caller.file()), caller.line()));
-                    // memory must be what the store loads: checked at the end of history
-                    self.index_unchecked = true;
-                    self.rolled_back = true;
+                    self.checks.rolled_back();
                 }
                 Err(e)
             }
@@ -3707,7 +3099,7 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         // things to fetch again (a superset is harmless; no open derives them)
         fresh.refetch = std::mem::take(&mut self.core.refetch);
-        fresh.pulled_anew = self.core.pulled_anew.take();
+        fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {
             fresh.kept_scopes.fx.want(t);
@@ -3721,8 +3113,7 @@ impl Engine {
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]
         {
-            fresh.unchecked_states = std::mem::take(&mut self.core.unchecked_states);
-            fresh.unchecked_rows.extend(std::mem::take(&mut self.core.unchecked_rows));
+            fresh.unchecked = std::mem::take(&mut self.core.unchecked);
         }
         // and so is what the sync set's walk takes no path through: the fresh closure is built with the same things away
         self.core = fresh;
@@ -3733,7 +3124,7 @@ impl Engine {
         };
         crate::apply::load_waits(&mut self.core);
         #[cfg(debug_assertions)]
-        self.core.rebuilt_perm.clear();
+        self.core.unchecked.perm.clear();
         self.core.committed();
         r
     }
@@ -3743,283 +3134,10 @@ impl Engine {
         let mut fresh = Core::new(self.core.id.clone(), at, self.core.session, self.core.expiring, self.store.row_changes());
         fresh.later_sessions = self.core.later_sessions;
         fresh.hlc = Hlc::new(self.core.hlc.last());
-        fresh.commits_watched = self.core.commits_watched;
+        fresh.listeners = self.core.listeners.clone();
         fresh.refs_watched = self.core.refs_watched;
-        fresh.commit_listeners = self.core.commit_listeners.clone();
-        fresh.skip_writer_rules = self.core.skip_writer_rules;
-        #[cfg(test)]
-        {
-            fresh.check_ingest = self.core.check_ingest;
-            fresh.whole_apply = self.core.whole_apply;
-        }
+        fresh.faults = self.core.faults.reloaded();
         fresh
-    }
-
-    /// An open from the persisted index and a rebuild from the commit records each compute the
-    /// indexes and role timelines this node holds (spec/validity.md §1.6: validity is
-    /// a function of the held set), the open's load reading no blob (what a held
-    /// record needs is in the store, whatever blobs expiry or a drop took; its sweep reads the
-    /// `secrets.0` states whole, a paged one's pages too) and judging every part as held. Both load in a transaction that is dropped, so the store is as it was. Panics with the
-    /// difference. Debug builds run it at the end of the engine's history (its drop), with the
-    /// verdicts (`checked_verdicts`) and states (`checked_states`) left unchecked; tests call it
-    /// where a reproducer's point is.
-    #[doc(hidden)]
-    pub fn check_index(&mut self) {
-        let r = self.checked_index();
-        assert!(r.is_ok(), "check_index: {:?}", r.err());
-    }
-
-    /// Debug builds: `check_index` after every transaction from now on (`check_every_tx`), so a
-    /// test holds each step of an input to a fresh load, not only the input's end; nothing in
-    /// release builds.
-    #[doc(hidden)]
-    pub fn check_every_tx(&mut self, on: bool) {
-        #[cfg(debug_assertions)]
-        {
-            self.check_every_tx = on;
-        }
-        let _ = on;
-    }
-
-    /// Whether a test edited an index in memory past the store (`index_poked`).
-    #[cfg(debug_assertions)]
-    fn index_poked(&self) -> bool {
-        #[cfg(test)]
-        return self.index_poked;
-        #[cfg(not(test))]
-        false
-    }
-
-    /// `check_index`, a store failure returned (every other failure panics, naming the engine
-    /// copy: `NamesCopy`).
-    fn checked_index(&mut self) -> Result<()> {
-        #[cfg(debug_assertions)]
-        let _named = NamesCopy("index check");
-        #[cfg(debug_assertions)]
-        {
-            self.checked_verdicts();
-            // the walk reads every held commit as the index says now: an input moved untouched
-            // leaves it behind for good
-            let behind = self.core.walk_behind(self.core.ix.commits.keys());
-            assert!(behind.is_none(), "check_index: the walk reads {behind:?} behind the index");
-            self.checked_changed()?;
-        }
-        // each filed part is held, under the key it is filed by (`retention::memory::index_part`)
-        for ((c, ai), k) in self.core.ix.supersedable_at.iter() {
-            let m = self.core.ix.commits.get(c);
-            assert!(m.is_some_and(|m| m.holds(*ai) && self.core.ix.supersedable.contains(k, &(m.view.ts, *c))), "supersedable: {c:?} part {ai} filed but not held");
-        }
-        assert_eq!(self.core.ix.supersedable.entries().len(), self.core.ix.supersedable_at.iter().count(), "supersedable: one key per filed part");
-        // and each held part of a plain memory commit that expires is filed, under its least
-        // place: one left out is never superseded here, though it is at a holder that filed it
-        let parts: Vec<(CommitId, usize)> = self.core.ix.commits.iter().filter(|(_, m)| crate::retention::memory::plain_memory(m) && m.header.expires.is_some()).flat_map(|(c, m)| (0..m.parts()).filter(|ai| m.holds(*ai)).map(move |ai| (*c, ai))).collect();
-        for (c, ai) in parts {
-            let least = self.read(|tx| crate::retention::memory::joined(tx, &c, ai))?.places().into_iter().next();
-            assert_eq!(self.core.ix.supersedable_at.get(&(c, ai)).map(|k| &k.3), least.as_ref(), "supersedable: {c:?} part {ai} filed under its least place");
-        }
-        // link keys are derived: held exactly while `hold_link_key` or a followed link names them
-        let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
-        assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");
-        // each chain flag as a walk of its whole chain afresh finds it (`retention::drops::Chains`)
-        let wrong = memo::unrecorded(|| crate::retention::drops::chained_wrong(&self.core.st));
-        assert!(wrong.is_none(), "check_index: chain flag of {wrong:?} differs from its walk");
-        // the node closure is as of the last transaction: a role ending at an `until` since moves
-        // it at the next one (`Engine::tick`), and a walk afresh now reads the clock past it
-        #[cfg(debug_assertions)]
-        let settled = self.last_tx_wall.is_none_or(|w| w == self.wall().0);
-        #[cfg(not(debug_assertions))]
-        let settled = true;
-        match if settled { self.checked_closure() } else { Ok(()) } {
-            Err(e @ Error::Store(_)) => return Err(e),
-            r => assert!(r.is_ok(), "node closure walked afresh: {:?}", r.err()),
-        }
-        // the index is as of the last transaction: what the clock turned since has not acted
-        #[cfg(debug_assertions)]
-        let at = self.last_tx_wall.unwrap_or(self.core.time.now());
-        #[cfg(not(debug_assertions))]
-        let at = self.core.time.now();
-        // every stored fact as held, each row in its owner's class
-        memo::unrecorded(|| {
-            self.read(|Tx { core, txn, .. }| {
-                core.ix.checked(&core.ix, txn)?;
-                facts::check_records(&core.ix, txn)
-            })
-        })?;
-        for rebuild in [false, true] {
-            let mut fresh = self.blank_core((at, self.core.mono));
-            // the store's records decoded as this node keeps them: a decode is a function of
-            // the record's bytes, compared at each hit (`decoded`), so judging is all redone
-            fresh.decoded = std::mem::take(&mut self.core.decoded);
-            fresh.link_keys = self.core.link_keys.clone();
-            // a link followed is synced, so its grants count (`rotation::role_here`)
-            fresh.followed_links = self.core.followed_links.clone();
-            let mut rng = SeededRng::from_u64(0);
-            let mut store_rng = SeededRng::from_u64(0);
-            let load = || -> Result<Option<u64>> {
-                let txn = self.store.transaction(&mut store_rng)?;
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, 0), core: &mut fresh, rng: &mut rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
-                // a transaction that left the index stale (`index::invalidate`: commit records
-                // changed outside the in-memory indexes) is followed by a reload
-                if !index::current(&mut tx)? {
-                    return Ok(None);
-                }
-                crate::apply::load(&mut tx, rebuild)?;
-                // what the load read of blobs: none but a rebuild's
-                let loaded = tx.blobs.reads;
-                // then the open's sweep (`Engine::load`; a rebuild's load runs it): every
-                // `secrets.0` state and pending commit's boxes read whole again, so a live index
-                // lacking what they give now fails here, not only after a restart; a state
-                // stored as a paged part reads its pages, held with the part
-                if !rebuild {
-                    crate::flows::reopen_all(&mut tx)?;
-                }
-                // the persisted grants rows are what the role commits' records read, one each
-                #[cfg(debug_assertions)]
-                if rebuild {
-                    let mut rows = index::load_perm(&mut tx)?;
-                    for (id, parts) in std::mem::take(&mut tx.core.rebuilt_perm) {
-                        assert_eq!(rows.remove(&id), Some(parts), "node/perm row of {id:?} is stale");
-                    }
-                    assert!(rows.is_empty(), "node/perm rows without a role commit: {:?}", rows.keys().collect::<Vec<_>>());
-                }
-                Ok(Some(loaded))
-            };
-            // its work is not the measured code's (scale checks count work)
-            let r = osis_base::costs::paused(|| osis_perm::uncounted(load));
-            // what it decoded is the store's as well (the load's transaction is dropped: a
-            // record it wrote moved its stamp, so nothing it kept matches)
-            self.core.decoded = std::mem::take(&mut fresh.decoded);
-            let at = if rebuild { "rebuilt from the commit records" } else { "opened from the persisted index" };
-            if let Err(e @ Error::Store(_)) = r {
-                return Err(e);
-            }
-            assert!(r.is_ok(), "{at}: {:?}", r.err());
-            let Ok(Some(reads)) = r else { return Ok(()) };
-            assert!(rebuild || reads == 0, "{at}: {reads} blob reads");
-            // compared typed; the digests' text only for the message
-            if !self.core.same_index(&fresh) {
-                let d = self.core.index_digest().first_diff(&fresh.index_digest());
-                assert!(d.is_none(), "{at} (want: this node's live index, got: its store loaded afresh), the {}", d.unwrap_or_default());
-                assert_eq!(fresh.perm_digest(false), self.core.perm_digest(false), "{at}: role timelines");
-            }
-            // the secrets each pending commit awaits, kept as its reads go (`apply::keys::reread_pending`),
-            // are what reading every pending commit afresh finds not held: none held is missed
-            for (c, live) in self.core.ix.pend_awaited.iter() {
-                if fresh.ix.pending.contains_key(c) {
-                    assert_eq!(Some(live), fresh.ix.pend_awaited.get(c), "{at}: the secrets pending {c:?} awaits");
-                }
-            }
-            for (c, got) in fresh.ix.pend_awaited.iter() {
-                if self.core.ix.pending.contains_key(c) {
-                    assert_eq!(self.core.ix.pend_awaited.get(c), Some(got), "{at}: the secrets pending {c:?} awaits");
-                }
-            }
-            if !rebuild {
-                // Interim (issues/perm-eval-cost.md): an open reads every header to
-                // give the walk its delta facts (`validity::reading`), until the walk's store is
-                // the engine's index; then: no header of an unlinked commit is decoded
-                assert_eq!(crate::apply::validity::misjudged(&fresh), None, "{at}: judged anew");
-            }
-        }
-        #[cfg(debug_assertions)]
-        self.checked_whole();
-        Ok(())
-    }
-
-    /// Debug builds: what changed since the end checks last ran, checked in proportion to it:
-    /// each aspect a transaction joined or dropped into holds its bodies' join
-    /// (`checked_states`), and each aspect whose rows a transaction wrote or should have has a
-    /// row for every held part and no other (`leaving::rows_exact`).
-    #[cfg(debug_assertions)]
-    fn checked_changed(&mut self) -> Result<()> {
-        self.checked_states()?;
-        let rows = std::mem::take(&mut self.core.unchecked_rows);
-        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(|tx| crate::retention::leaving::rows_exact(tx, &rows)))))?;
-        self.index_unchecked = false;
-        Ok(())
-    }
-
-    /// Debug builds: the whole index check ran, so this engine's history and every past shared
-    /// with its copies is checked (`whole_check_due`).
-    #[cfg(debug_assertions)]
-    fn checked_whole(&mut self) {
-        self.changed_since_whole = 0;
-        self.rolled_back = false;
-        let pasts = std::mem::take(self.pasts.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner));
-        for p in pasts.all.iter().chain(&pasts.current) {
-            p.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    /// Debug builds: whether the end checks run the whole index check (`check_index`, O(the
-    /// history held)), so its cost stays in proportion to this engine's own work: where its
-    /// transactions changed at least as many commits as it holds since the check last ran, where
-    /// one rolled back (only the whole check compares memory with the store), or where a past it
-    /// shares with a copy is not checked yet (a copied world's history, checked by the first of
-    /// its copies to end). Otherwise only what changed is checked (`checked_changed`). Not
-    /// caught but by the whole check: an index row derived wrongly from records other than those
-    /// a transaction changed (one the incremental path should have rewritten when another record
-    /// arrived), and memory left unlike the store where nothing rolled back.
-    #[cfg(debug_assertions)]
-    fn whole_check_due(&self) -> bool {
-        let pasts = self.pasts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.own_whole_due() || pasts.all.iter().any(|p| !p.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    /// Debug builds: whether this engine's own work since the whole index check last ran owes it
-    /// (`whole_check_due`, pasts shared with copies aside).
-    #[cfg(debug_assertions)]
-    pub(crate) fn own_whole_due(&self) -> bool {
-        self.rolled_back || self.changed_since_whole > 0 && self.changed_since_whole >= self.core.ix.commits.len() as u64
-    }
-
-    /// Debug builds: the pasts a copy of this engine starts with: this one's and, where its own
-    /// work owes the whole check (`own_whole_due`), the past up to now, shared with every copy
-    /// taken since its last transaction.
-    #[cfg(debug_assertions)]
-    pub(crate) fn pasts_for_copy(&self) -> std::sync::Mutex<Pasts> {
-        let mut mine = self.pasts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        mine.all.retain(|p| !p.load(std::sync::atomic::Ordering::Relaxed));
-        let mut all = mine.all.clone();
-        if mine.current.is_none() && self.own_whole_due() {
-            let p = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            mine.all.push(p.clone());
-            mine.current = Some(p);
-        }
-        all.extend(mine.current.clone());
-        std::sync::Mutex::new(Pasts { all, current: None })
-    }
-
-    /// Debug builds: the whole verdict checks, run at the end of the history (not per
-    /// transaction: each costs O(everything held)) when a transaction ran since they last did.
-    /// Every held commit's flags are what judging it now gives (`validity::misjudged`: what was
-    /// not re-judged has not changed). Panics with the first difference.
-    #[cfg(debug_assertions)]
-    fn checked_verdicts(&mut self) {
-        if !std::mem::take(&mut self.verdicts_unchecked) {
-            return;
-        }
-        let core = &self.core;
-        osis_base::costs::paused(|| {
-            osis_perm::uncounted(|| {
-                memo::unrecorded(|| {
-                    let d = crate::apply::validity::misjudged(core);
-                    assert!(d.is_none(), "end of history: {} changed outside the re-judged set", d.unwrap_or_default());
-                })
-            })
-        });
-    }
-
-    /// Debug builds: each aspect valid joins or covered drops changed since the rebuild check
-    /// last read it (`Core::unchecked_states`) holds exactly the join of its held bodies
-    /// (`apply::check_states`), read in a transaction dropped after. Panics with the difference; a failing read returned.
-    #[cfg(debug_assertions)]
-    fn checked_states(&mut self) -> Result<()> {
-        let aspects = std::mem::take(&mut self.core.unchecked_states);
-        if aspects.is_empty() {
-            return Ok(());
-        }
-        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(|tx| crate::apply::check_states(tx, aspects)))))
     }
 
     /// Rebuilds every in-memory cache and index from the store, then re-opens every held
@@ -4056,85 +3174,6 @@ impl Engine {
         self.core.detect = true;
     }
 }
-
-/// Debug builds: the end of the engine's history checks what its transactions left unchecked
-/// (`check_index`, `checked_states`), unless a panic is already unwinding.
-#[cfg(debug_assertions)]
-impl Drop for Engine {
-    fn drop(&mut self) {
-        // nor on a half-loaded core, nor on a closed node (its memory is what no open reads)
-        if std::thread::panicking() || self.loading || self.closed() {
-            return;
-        }
-        // a by-hand replay inspecting a failing world (`OSIS_NO_END_CHECKS=1`)
-        if !osis_base::testenv::end_checks() {
-            return;
-        }
-        #[cfg(test)]
-        if self.index_poked {
-            return;
-        }
-        let whole = self.whole_check_due();
-        let r = self.end_checks();
-        // a store that fails (a crash test's) has nothing to check
-        assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "end of history: {:?}", r.err());
-        if r.is_ok() {
-            // every held blob with a seal is made again byte for byte (notes/engine-store.md,
-            // Blob seals): O(the blobs held), so with the whole index check
-            if whole {
-                let (_, failed) = self.check_seals();
-                assert!(failed.is_empty(), "held blobs not made again from their seals at the end of history:\n{}", failed.join("\n"));
-            }
-            // every strip due is written in the transaction that makes it due
-            let unwritten = self.unwritten_strips();
-            assert!(unwritten.is_empty(), "strips due and not written at the end of history: {unwritten:?}");
-        }
-    }
-}
-
-/// Debug builds: the stretches of history an engine shares with its copies, each set once one
-/// of the engines sharing it ran the whole index check, which read it (`whole_check_due`): a
-/// copied world's history is checked once, by the first of its copies to end.
-#[cfg(debug_assertions)]
-#[derive(Default)]
-pub(crate) struct Pasts {
-    /// Every past not known checked: those this engine was copied with and those it gave copies.
-    all: Vec<Arc<std::sync::atomic::AtomicBool>>,
-    /// The past up to now, given to copies taken since this engine's last transaction.
-    current: Option<Arc<std::sync::atomic::AtomicBool>>,
-}
-
-/// Debug builds: a check failing past it prints which engine copy it failed in
-/// (`osis_base::trace::copy()`), as the panic unwinds: copies of one node (a world played twice, a
-/// shrink's candidates, the reference twins) share its tid and session.
-#[cfg(debug_assertions)]
-struct NamesCopy(&'static str);
-
-#[cfg(debug_assertions)]
-impl Drop for NamesCopy {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            eprintln!("{} failed in engine copy {}", self.0, osis_base::trace::copy());
-        }
-    }
-}
-
-#[cfg(debug_assertions)]
-impl Engine {
-    /// Debug builds: the end of the history's index checks: the whole check where due
-    /// (`whole_check_due`), else what changed (`checked_changed`).
-    fn end_checks(&mut self) -> Result<()> {
-        if self.whole_check_due() {
-            self.checked_index()
-        } else if self.index_unchecked {
-            self.checked_changed()
-        } else {
-            Ok(())
-        }
-    }
-
-}
-
 
 #[cfg(test)]
 mod tests {

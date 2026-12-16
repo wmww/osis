@@ -177,10 +177,10 @@ pub(crate) fn destroying_requests(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
     per_minting(core, t).into_iter().flat_map(|h| h.by).map(|p| p.commit).collect()
 }
 
-/// Ends the things a gone list changed on in this transaction (`Core::gone_dirty`,
+/// Ends the things a gone list changed on in this transaction (`Work::gone`,
 /// taken at the end of the transaction, so any arrival order lands here).
 pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
-    let dirty: BTreeSet<Tid> = tx.core.gone_dirty.iter().filter(|(_, ak)| ak.as_str() == CREATED).map(|(t, _)| *t).collect();
+    let dirty: BTreeSet<Tid> = tx.core.work.gone.iter().filter(|(_, ak)| ak.as_str() == CREATED).map(|(t, _)| *t).collect();
     let (due, fell): (BTreeSet<Tid>, BTreeSet<Tid>) = dirty.into_iter().partition(|t| tx.core.destroyed(t));
     for t in &due {
         note(tx, t, true);
@@ -281,7 +281,7 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
             tx.core.touch();
         }
-        tx.core.gone_dirty.insert(k.clone());
+        tx.core.work.gone.insert(k.clone());
         changed.insert(k);
     }
     // its history cursors and rows (`leaving`), purged parts' included: the parts it dropped may

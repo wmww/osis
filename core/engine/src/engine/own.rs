@@ -6,7 +6,7 @@
 //! to `Engine::end_batch`), else a writer step: an API call, a tick or an ingest, its
 //! transactions past the outermost one (`Engine::in_step`, `step_end`) partway through it.
 //!
-//! Partway through an input (`Core::own_wait`) the verdicts are still judged; an act that would
+//! Partway through an input (`Work::own_wait`) the verdicts are still judged; an act that would
 //! write is left undone, its key left disagreeing with the held state, so what is owed is read
 //! from the state at the input's end, not from a record of what moved. There `Engine::write_own`
 //! runs a transaction whose end writes it, and the upkeeps, re-seals and repairs the input asked
@@ -54,10 +54,10 @@ impl Core {
     /// partway through an input (`own_wait`). Where it may not and `owed`, the input's end
     /// runs a transaction for it.
     pub(crate) fn writes_own(&mut self, owed: bool) -> bool {
-        if self.own_wait && owed {
+        if self.work.own_wait && owed {
             self.own_owed.ends = true;
         }
-        !self.own_wait
+        !self.work.own_wait
     }
 }
 

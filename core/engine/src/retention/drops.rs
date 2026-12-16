@@ -252,7 +252,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         // partway through an input, while addenda wait (`engine::own`), a body judged invalid
         // stays till its end, where they vouch for what they list first
         let invalid = |v: &Option<DropFor>| *v == Some(DropFor::Invalid);
-        if tx.core.addenda_on && tx.core.addenda_owed.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
+        if !tx.core.faults.no_addenda && tx.core.addenda_owed.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
             due.retain(|(_, v)| !invalid(v));
         }
         if due.is_empty() {
@@ -357,7 +357,7 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
 /// the expiry changed go to `changed`.
 fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     #[cfg(test)]
-    if tx.core.end_fault == Some(crate::engine::EndFault::Commit(*c)) {
+    if tx.core.faults.end_fault == Some(crate::engine::faults::EndFault::Commit(*c)) {
         return Err(crate::Error::Corrupt("a drop act's fault (tests)"));
     }
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };

@@ -4,7 +4,7 @@
 //! notes/engine.md, Atomic steps.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use crate::engine::{Step, StepFault};
+use crate::engine::{Step, faults::StepFault};
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
 use crate::{Engine, Mutation};
@@ -50,7 +50,7 @@ fn pending_then_applied(f: Option<StepFault>) -> (LocalPeer, CommitId) {
     e.ingest(&pk(c1).bytes, pk(c1).blobs.clone()).unwrap();
     e.ingest(&pk(c2).bytes, pk(c2).blobs.clone()).unwrap();
     assert!(e.core.ix.pending.contains_key(&c2), "ahead of the clock: waits");
-    e.core.step_fault = f;
+    e.core.faults.step_fault = f;
     lp.peers[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
     lp.peers[1].reexamine().unwrap();
     (lp, c2)
@@ -93,7 +93,7 @@ fn reexamined_commit_failing_keeps_nothing() {
 /// Peer 1 holds thing `t` from peer 0, then receives peer 0's commit with parts on two aspects.
 fn two_parts(f: Option<StepFault>) -> (LocalPeer, CommitId) {
     let (mut lp, c) = LocalPeer::cached("apply::tests_steps::two_parts", two_parts_setup);
-    lp.peers[1].engine.core.step_fault = f;
+    lp.peers[1].engine.core.faults.step_fault = f;
     // the commit alone (peer 0's node thing's content commits, which peer 1 does not keep, are no sync's)
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.deliver(1, &pk).unwrap();
@@ -170,7 +170,7 @@ fn removal_setup() -> (LocalPeer, Tid, CommitId) {
 /// `removal_to_answer`, peer 2 receiving the removal with `f`.
 fn removal_answered(f: Option<StepFault>) -> (LocalPeer, Tid, CommitId) {
     let (mut lp, t, r) = removal_to_answer();
-    lp.peers[2].engine.core.step_fault = f;
+    lp.peers[2].engine.core.faults.step_fault = f;
     lp.sync(0, 2).unwrap();
     (lp, t, r)
 }
@@ -202,7 +202,7 @@ fn answer_failing_keeps_nothing() {
 #[test]
 fn failing_answer_never_blocks_ingest() {
     let (mut lp, t, r) = removal_to_answer();
-    lp.peers[2].engine.core.step_fault = fault(Step::Addenda, true, 0);
+    lp.peers[2].engine.core.faults.step_fault = fault(Step::Addenda, true, 0);
     lp.sync(0, 2).unwrap();
     assert!(lp.peers[2].engine.core.ix.commits.contains_key(&r), "the removal applies");
     // more from the remover: applied though the answer keeps failing
@@ -217,7 +217,7 @@ fn failing_answer_never_blocks_ingest() {
     let reported: Vec<_> = e.noted().into_iter().filter(|(n, _)| matches!(n.kind, osis_schema::core_types::NotificationKind::Uncommitted(_))).collect();
     assert_eq!(reported.len(), 1, "one report: {reported:?}");
     assert!(reported[0].0.details.contains(&osis_base::hex::encode(&r.0)), "{reported:?}");
-    e.core.step_fault = None;
+    e.core.faults.step_fault = None;
     e.run(|_| Ok(())).unwrap();
     assert!(!crate::flows::addenda::owing(&lp.peers[2].engine.core, &r), "answered");
     assert_eq!(addenda_by(&lp, 2, t), 1);
@@ -254,7 +254,7 @@ fn bad_pending_commit_forgets_its_leftovers() {
     })
     .unwrap();
     assert!(leftovers(e) > 0);
-    e.core.step_fault = fault(Step::Commit, false, 0);
+    e.core.faults.step_fault = fault(Step::Commit, false, 0);
     lp.peers[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
     lp.peers[1].reexamine().unwrap();
     let e = &mut lp.peers[1].engine;

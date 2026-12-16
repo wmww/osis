@@ -114,7 +114,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         return Ok(());
     }
     super::bounds::settle_changed(tx)?;
-    let skip = tx.core.skip_writer_rules;
+    let skip = tx.core.faults.skip_writer_rules;
     let keys = t.due(tx, |tx, k| tx.core.ix.resnapshots_owed.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |_, _, due| !*due);
     tx.core.tables.resnapshots = Some(t);
     // partway through an input each waits for its end, left due (`engine::own`)

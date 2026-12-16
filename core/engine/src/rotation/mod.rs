@@ -630,7 +630,7 @@ pub(crate) fn record(tx: &mut Tx<'_>, a: Tid, rot: &Rotation) -> Result<()> {
     tx.core.ix.secrets.insert(a, e);
     // the history boxes the new secrets open (spec/keys.md §7 History), as a rebuild reads them
     crate::apply::observe_state(tx, &a, &flows::ak("secrets.0")?)?;
-    if tx.core.learned_due.contains_key(&a) {
+    if tx.core.work.learned.contains_key(&a) {
         flows::reopen_from(tx, a)?;
     }
     Ok(())

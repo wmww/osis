@@ -578,7 +578,7 @@ pub(crate) fn table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, Com
 }
 
 /// The trigger verdict of aspect `k` (`Judged`; `None`: not compactable), `skip` the writer-rule
-/// test switch (`Core::skip_writer_rules`). Reads no body: the role and the thing's state, the
+/// test switch (`Faults::skip_writer_rules`). Reads no body: the role and the thing's state, the
 /// setting timeline and, for a role aspect, where the clock stands among its bodies by
 /// `ts` (`Indexes::by_aspect`, read per aspect).
 fn judge(st: &crate::engine::State, k: &(Tid, Ak), skip: bool) -> Option<Judged> {
@@ -642,7 +642,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.tables.trigger = Some(t);
         return Ok(());
     }
-    let skip = tx.core.skip_writer_rules;
+    let skip = tx.core.faults.skip_writer_rules;
     // an aspect no longer held is no subject: what the trigger keeps of it goes
     let present = |tx: &mut Tx<'_>, k: &(Tid, Ak)| {
         let held = tx.core.ix.by_aspect.contains_key(k);
@@ -972,7 +972,7 @@ mod tests {
             fill(p, &y, i);
         }
         // x is weighed first
-        p.engine.core.snapshot_fault = Some((t, x.clone()));
+        p.engine.core.faults.snapshot_fault = Some((t, x.clone()));
         osis_base::costs::take();
         // T's (the peer's node thing may be due too)
         let done = p.engine.compactions().unwrap().into_iter().filter(|c| c.0 == t).map(|c| c.1).collect::<Vec<_>>();
@@ -998,10 +998,10 @@ mod tests {
         // the failure mark is memory only: after a restart x is weighed at its first body (and,
         // failing again, not at the next)
         p.restart(1).unwrap();
-        p.engine.core.snapshot_fault = Some((t, x.clone()));
+        p.engine.core.faults.snapshot_fault = Some((t, x.clone()));
         assert_eq!(weighed(p, 1), 1, "weighed at the first body after a restart");
         assert_eq!(weighed(p, 1), 0, "then not at the next");
-        p.engine.core.snapshot_fault = None;
+        p.engine.core.faults.snapshot_fault = None;
         let mut tries = 0;
         let done = loop {
             fill(p, &x, tries);

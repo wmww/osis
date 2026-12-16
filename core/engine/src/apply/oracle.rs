@@ -1,6 +1,6 @@
 //! The join of a part before streaming (notes/engine-paged.md, Streamed apply), kept as the
 //! oracle of `atomic::join_into_state`: every part decoded whole (`examine` under
-//! `Core::whole_apply`), joined whole, a reset or encoding change of a paged collection loading
+//! `Faults::whole_apply`), joined whole, a reset or encoding change of a paged collection loading
 //! and rewriting the whole state. `tests_paged` requires both to leave the same.
 
 use super::atomic::remove_gone_writes;
@@ -11,7 +11,7 @@ use osis_base::{Ak, Tid};
 use osis_crdt::{Changes, Fragment};
 use osis_store::Shred;
 
-/// Joins `delta` into `(tid, ak)` whole (`atomic::join_part` under `Core::whole_apply`, in place
+/// Joins `delta` into `(tid, ak)` whole (`atomic::join_part` under `Faults::whole_apply`, in place
 /// of `atomic::join_into_state`): the state loaded and rewritten as before streaming. Only the
 /// join differs: every other decision of a part's apply is `join_part`'s in both worlds.
 pub(super) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fragment, dead: Option<&mut Killed>) -> Result<Changes> {

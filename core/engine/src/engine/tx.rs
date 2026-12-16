@@ -62,7 +62,7 @@ impl Tx<'_> {
         let sp = self.txn.savepoint();
         let held = self.blobs.mark();
         #[cfg(test)]
-        let r = match self.core.step_fault.as_mut().filter(|x| x.site == site) {
+        let r = match self.core.faults.step_fault.as_mut().filter(|x| x.site == site) {
             Some(x) if x.skip > 0 => {
                 x.skip -= 1;
                 f(self)
@@ -86,7 +86,7 @@ impl Tx<'_> {
                 self.txn.rollback_to(sp);
                 self.held_pages.clear();
                 self.blobs.rollback_to(held);
-                self.core.forget_reach_since(m.reached);
+                self.core.forget_reach_since(&m);
                 self.core.rollback_to(m);
                 stretch.end(true);
                 Err(e)
@@ -168,7 +168,7 @@ impl Tx<'_> {
     /// (`pages::unplaced`): the writer pays for it, and a read never writes.
     pub(crate) fn settle_placements(&mut self) -> Result<()> {
         let mut seen = BTreeSet::new();
-        for k in self.core.written.clone() {
+        for k in self.core.work.written.clone() {
             if !seen.insert(k.clone()) {
                 continue;
             }
@@ -185,7 +185,7 @@ impl Tx<'_> {
     /// makes the reference exact whatever normalised the state.
     pub(crate) fn settle_states(&mut self) -> Result<()> {
         let mut seen = BTreeSet::new();
-        for k in self.core.written.clone() {
+        for k in self.core.work.written.clone() {
             if !seen.insert(k.clone()) || self.core.pages.contains_key(&k) {
                 continue;
             }

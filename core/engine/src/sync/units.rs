@@ -1200,7 +1200,7 @@ fn strong_in_closure(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
 }
 
 /// A thing a transaction's own commits made or wrote, as it must be held at its end.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Written {
     /// In the node closure.
     Held(Tid),
@@ -1215,11 +1215,10 @@ pub(crate) enum Written {
 /// only what it holds; it fires at what it does not). A hostile writer (`skip_writer_rules`)
 /// checks nothing: a writer's rule.
 pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
-    if tx.core.skip_writer_rules {
-        tx.core.wrote_on.clear();
+    let written = std::mem::take(&mut tx.core.work.wrote_on);
+    if tx.core.faults.skip_writer_rules {
         return Ok(());
     }
-    let written = std::mem::take(&mut tx.core.wrote_on);
     let core = &*tx.core;
     let holder = |t: &Tid| core.ix.held.named_on(t).any(|y| core.ix.closure.holds(y) && core.keyed_role_now(t, y).is_some());
     for w in written {

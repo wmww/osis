@@ -1190,7 +1190,7 @@ impl Engine {
     /// A blob opening bad is no blob of its commit here, whatever an earlier opening noted (one
     /// opened again once its parts can be checked, `BlobOf::unchecked`).
     pub fn open_entry(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>]) -> Result<Opened> {
-        if self.core.open_fault.contains(blob) {
+        if self.core.faults.open_fault.contains(blob) {
             return Err(Error::BadInput("an entry refused (planted)"));
         }
         let o = self.open_entry_once(s, blob, wrap, bytes, pages)?;
@@ -1244,7 +1244,7 @@ impl Engine {
     /// `open_entry` opens one: its role parts on S's thing applied, the boxes to this node's
     /// holders giving its sync secrets.
     pub fn take_unread_entry(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>]) -> Result<Opened> {
-        if self.core.open_fault.contains(blob) {
+        if self.core.faults.open_fault.contains(blob) {
             return Err(Error::BadInput("an entry refused (planted)"));
         }
         // opened here before: it gives nothing new

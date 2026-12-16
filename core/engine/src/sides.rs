@@ -1085,7 +1085,7 @@ impl crate::engine::Engine {
     /// caller's but the trial's, told and `None`, so no peer's data makes a read that trials
     /// fail (notes/sync-driver.md, Failures). Invariant (security): `Err` is a store failure.
     pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<Option<T>> {
-        let planted = self.core.trial_fault;
+        let planted = self.core.faults.trial_fault;
         let r = self.undone(|tx| {
             choose_in(tx, sides)?;
             if planted {
@@ -1572,9 +1572,9 @@ mod tests {
             let mut m = crate::Mutation::new();
             crate::flows::put_grant(&mut m, g, x, &grant(Role::Read)).unwrap();
             m.unchecked();
-            lp.peers[1].engine.core.skip_writer_rules = true;
+            lp.peers[1].engine.core.faults.skip_writer_rules = true;
             cs.push(lp.peers[1].commit(m).unwrap().unwrap());
-            lp.peers[1].engine.core.skip_writer_rules = false;
+            lp.peers[1].engine.core.faults.skip_writer_rules = false;
         }
         lp.sync_all().unwrap();
         let [a, b] = cs[..] else { panic!("two grants: {cs:?}") };
@@ -1657,9 +1657,9 @@ mod tests {
         lp.peers[i].engine.run(|tx| f(tx, &mut m)).unwrap();
         m.ts = Some(osis_base::Ts::make(osis_base::Time(lp.peers[i].engine.wall().0 - ms), 0).unwrap());
         m.unchecked();
-        lp.peers[i].engine.core.skip_writer_rules = true;
+        lp.peers[i].engine.core.faults.skip_writer_rules = true;
         let c = lp.peers[i].commit(m).unwrap().unwrap();
-        lp.peers[i].engine.core.skip_writer_rules = false;
+        lp.peers[i].engine.core.faults.skip_writer_rules = false;
         c
     }
 
@@ -1746,9 +1746,9 @@ mod tests {
         m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
         m.ts = Some(osis_base::Ts::make(osis_base::Time(crate::rotation::tests::T0.0 + 5_000), 0).unwrap());
         m.unchecked();
-        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].engine.core.faults.skip_writer_rules = true;
         let junk = lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.peers[1].engine.core.faults.skip_writer_rules = false;
         let pk = lp.peers[1].engine.package(&junk).unwrap().unwrap();
         lp.deliver(0, &pk).unwrap();
         let e = &mut lp.peers[0].engine;

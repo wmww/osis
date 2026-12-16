@@ -553,10 +553,10 @@ fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Re
 /// dead: while no held write supersedes another, every
 /// date is none and nothing is kept, so a join that supersedes nothing writes nothing (a thing's
 /// role aspects and an aspect only added to cost no row). A join that supersedes a write says so
-/// (`Core::died`, from the state's winners it killed or its own it brought dead:
+/// (`Dating::death`, from the state's winners it killed or its own it brought dead:
 /// `retention::Killed`; while none is superseded every held write wins in the state, since a
 /// write the state holds dead is superseded by a live one, which a held body or cover carries).
-/// Where the state was rebuilt or the aspect turned dated (`Core::to_date`, or kept with no
+/// Where the state was rebuilt or the aspect turned dated (`Dating::rebuild`, or kept with no
 /// cursor yet) the held bodies are read to see. Then they are built from every held valid body,
 /// once for the aspect: its first death reads its held bodies.
 ///
@@ -564,24 +564,23 @@ fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Re
 /// changes from where it stood, and the parts whose leftover was written) leaves if it is
 /// joined in another form than it is held now, or its bytes were rewritten, and joins as it is
 /// held: a join reads its own body, a leave none. The bodies whose dates moved are noted for
-/// `leaving::date_due` (`Core::dates_moved`).
+/// `leaving::date_due` (`Dating::moved`).
 pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     let k = (*tid, ak.clone());
     // a memory transaction changes no durable body, and every row it writes is memory's
     if tx.txn.is_memory() && !ak.ephemeral() {
         return Ok(());
     }
-    let now = (tx.core.ix.commits.changes_len(), tx.core.bodies_rewritten.len(), tx.core.died.len(), tx.core.to_date.pushes());
-    let from = tx.core.index_settled.get(&k).copied();
+    let now = tx.core.work.dating.at(tx.core.ix.commits.changes_len());
+    let from = tx.core.work.dating.settled(&k);
     if from == Some(now) {
         return Ok(());
     }
     let built = tx.txn.table(tid, ak, HELD_TABLE)?.is_some();
     if !built {
-        tx.core.index_settled.insert(k.clone(), now);
-        let died = tx.core.died.contains(&k);
-        let unsure = tx.core.to_date.pushed(tid, ak) || super::history::of(tx.core, tid, ak).keeps() && !tx.core.ix.leave_from.contains_key(&k);
-        if !died && !unsure {
+        tx.core.work.dating.settle(k.clone(), now);
+        let unsure = tx.core.work.dating.may_be_dead(&k) || super::history::of(tx.core, tid, ak).keeps() && !tx.core.ix.leave_from.contains_key(&k);
+        if !unsure {
             return Ok(());
         }
         let mut fresh = built_fresh(tx, tid, ak)?;
@@ -591,14 +590,14 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
         }
         let moved = fresh.take_moved();
         index(tx, tid, ak, Shred::No)?.rows.fill(&fresh.rows.0)?;
-        tx.core.dates_moved.extend(moved.into_iter().map(|x| (*tid, ak.clone(), x)));
-        tx.core.index_settled.insert(k, now);
+        tx.core.work.dating.moved(&k, moved);
+        tx.core.work.dating.settle(k, now);
         return Ok(());
     }
     let (commits, rewritten): (BTreeSet<CommitId>, BTreeSet<CommitId>) = {
-        let (log, re, ..) = from.unwrap_or((0, 0, 0, 0));
-        let re: BTreeSet<CommitId> = tx.core.bodies_rewritten.get(re..).unwrap_or_default().iter().filter(|x| x.0 == *tid && x.1 == *ak).map(|x| x.2).collect();
-        let mut all = tx.core.ix.commits.changed_from(log, tid, ak);
+        let from = from.unwrap_or_default();
+        let re = tx.core.work.dating.rewritten_since(&k, from);
+        let mut all = tx.core.ix.commits.changed_from(from.log, tid, ak);
         all.extend(re.iter().copied());
         (all, re)
     };
@@ -629,7 +628,7 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
             ix.join(&b, &w, &tag(f))?;
             moved.extend(ix.take_moved());
         }
-        tx.core.dates_moved.extend(moved.into_iter().map(|x| (*tid, ak.clone(), x)));
+        tx.core.work.dating.moved(&k, moved);
     }
     // the last body gone: nothing is kept, so an aspect holding no valid body costs no row; but
     // while an expiring part is held, invalid or dropped as such, they stay (`follow`): valid
@@ -637,7 +636,7 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     if left && index(tx, tid, ak, Shred::No)?.empty()? && !expiring_held(tx.core, tid, ak) {
         return drop_index(tx, tid, ak);
     }
-    tx.core.index_settled.insert(k, now);
+    tx.core.work.dating.settle(k, now);
     Ok(())
 }
 
@@ -646,9 +645,7 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// the rows (`held_write_in`), never settling them itself.
 pub(crate) fn settle_changed(tx: &mut Tx<'_>) -> Result<()> {
     let mut on: BTreeSet<(Tid, Ak)> = tx.core.ix.commits.changed_aspects().cloned().collect();
-    on.extend(tx.core.bodies_rewritten.iter().map(|x| (x.0, x.1.clone())));
-    on.extend(tx.core.died.iter().cloned());
-    on.extend(tx.core.to_date.pushed_aspects().cloned());
+    on.extend(tx.core.work.dating.aspects().cloned());
     for (tid, ak) in on {
         settle_index(tx, &tid, &ak)?;
     }
@@ -686,13 +683,14 @@ pub(crate) fn follow(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     if followed(tx, tid, ak)? {
         return Ok(());
     }
+    let k = (*tid, ak.clone());
     let mut fresh = built_fresh(tx, tid, ak)?;
     fresh.rows.0.insert(FOLLOWED.to_vec(), Vec::new());
     let moved = fresh.take_moved();
     index(tx, tid, ak, Shred::No)?.rows.fill(&fresh.rows.0)?;
-    tx.core.dates_moved.extend(moved.into_iter().map(|x| (*tid, ak.clone(), x)));
-    let now = (tx.core.ix.commits.changes_len(), tx.core.bodies_rewritten.len(), tx.core.died.len(), tx.core.to_date.pushes());
-    tx.core.index_settled.insert((*tid, ak.clone()), now);
+    tx.core.work.dating.moved(&k, moved);
+    let now = tx.core.work.dating.at(tx.core.ix.commits.changes_len());
+    tx.core.work.dating.settle(k, now);
     Ok(())
 }
 
@@ -711,8 +709,9 @@ pub(crate) fn followed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
 /// its last body left): the table, shredded.
 pub(crate) fn drop_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     tx.txn.drop_table(tid, ak, HELD_TABLE)?;
-    tx.held_pages.remove(&(*tid, ak.clone()));
-    tx.core.index_settled.remove(&(*tid, ak.clone()));
+    let k = (*tid, ak.clone());
+    tx.held_pages.remove(&k);
+    tx.core.work.dating.unsettle(&k);
     Ok(())
 }
 
@@ -906,7 +905,7 @@ pub(crate) fn mark_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, dead: &Killed) {
     }
     // the aspect's held writes are kept from its first death (`settle_index`)
     if bounded(tx.core, tid, ak) {
-        tx.core.died.push((*tid, ak.clone()));
+        tx.core.work.dating.death((*tid, ak.clone()));
     }
     let core = &*tx.core;
     let mut on: BTreeSet<CommitId> = dead.dots.iter().filter_map(|d| core.commit_of(tid, ak, d)).collect();
@@ -918,7 +917,7 @@ pub(crate) fn mark_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, dead: &Killed) {
 /// body's date is judged again (`leaving::date_due`), as writes may have left the held set.
 pub(crate) fn mark_bounded(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
     if bounded(tx.core, tid, ak) {
-        tx.core.to_date.push(*tid, ak.clone(), false);
+        tx.core.work.dating.rebuild((*tid, ak.clone()), false);
     }
 }
 

@@ -303,7 +303,7 @@ mod tests {
         let row = BlobOf { unchecked: false, ..(*e.blob_of(&b).unwrap()).clone() };
         let r = e.run(|tx| {
             note_blob(tx, &b, row.clone())?;
-            tx.core.end_fault_due = true;
+            tx.core.faults.end_fault_due = true;
             Ok(())
         });
         assert!(r.is_err());

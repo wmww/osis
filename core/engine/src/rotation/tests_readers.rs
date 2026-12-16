@@ -55,9 +55,9 @@ fn reader_box(lp: &mut LocalPeer, i: usize, g: Tid, to: Tid, ts: Option<Ts>, jun
         let mut m = Mutation::new();
         m.ts = ts;
         crate::flows::put_secrets(&mut m, g, &osis_keys::SecretsWrite { readers: boxes, ..Default::default() }, false)?;
-        tx.core.skip_writer_rules = ts.is_some();
+        tx.core.faults.skip_writer_rules = ts.is_some();
         let c = crate::engine::Engine::commit_tx(tx, m);
-        tx.core.skip_writer_rules = false;
+        tx.core.faults.skip_writer_rules = false;
         c.map(|_| ())
     })
     .unwrap();
