@@ -318,7 +318,8 @@ impl World {
         self.rests += 1;
         let p = &mut self.nodes[self.rests % here.len().max(1)];
         if p.engine.core.link_actors.is_empty() {
-            reopened(&mut p.copy().unwrap(), 5);
+            // the check's own work, none of what is measured
+            osis_base::costs::paused(|| reopened(&mut p.copy().unwrap(), 5));
         }
     }
 
