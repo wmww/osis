@@ -27,7 +27,7 @@
   - `~` in place of `.`, **signal**: the aspect has no current value and always reads absent; any other aspect is a **value aspect**. A write of a signal, a **fire**, is one whole value never joined into state. A fire of an ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear it once where it is fired and once where it is delivered, and no listing shows it. A durable fire is history from the moment it is written (spec/history.md §7 Signals).
 - A signal is only fired and a value aspect only written: a write of the other kind is refused before anything applies, and a read of the other kind finds nothing.
 - An aspect is present iff its root fragment is present (spec/crdt.md §4.3).
-- A schema (§10) declares per AK its type, its default purge-by (`admin`, `author_or_admin` or `writer`, spec/history.md §2; `admin` unless declared) and an optional default expiry duration from the write (spec/history.md §9), and the local flags `synthetic` and `guaranteed`, which nothing on the wire enforces. An ephemeral AK declares no purge-by; an ephemeral signal neither purge-by nor expiry.
+- A schema (§10) declares per AK its type, its default purge-by (`admin`, `author_or_admin` or `writer`, spec/history.md §2; `admin` unless declared) and an optional default expiry duration from the write (spec/history.md §9). An ephemeral AK declares no purge-by; an ephemeral signal neither purge-by nor expiry.
 - A schema declares at most one AK per tid segment, name segments and version: changing an aspect's markers takes a new version.
 
 ## 3. Types
@@ -106,7 +106,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references; `tag.0` marks it as one users see.
 
 ## 9. Core schema
-The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types, flags and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable; `notification~0` is the one signal among them.
+The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable; `notification~0` is the one signal among them.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
 - **Role aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
@@ -114,7 +114,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 
 | aspect | owner |
 |---|---|
-| `aspects.0`, `created.0` | the AKs present (synthetic); the creation record, §1 and spec/history.md §11 Destruction |
+| `aspects.0`, `created.0` | the AKs present (computed by each node, never written); the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
 | `roles.0` | read as the role timeline's roster, key grants included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |

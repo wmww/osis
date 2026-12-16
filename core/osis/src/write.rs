@@ -118,11 +118,10 @@ impl Osis {
     }
 }
 
-/// Why no op may name `ak`: a synthetic aspect (the core schema's `synthetic`) or one the engine and
-/// the sharing calls write (`engine_written`).
+/// Why no op may name `ak`: the computed `aspects.0`, or one the engine and the sharing calls write
+/// (`engine_written`).
 fn not_writable(ak: &str) -> Option<String> {
-    let synthetic = osis_schema::core_schema().aspects.get(ak).is_some_and(|a| a.flags.contains(&osis_schema::Flag::Synthetic));
-    (synthetic || osis_schema::core_types::engine_written(ak)).then(|| format!("{ak} is written only by the engine or the sharing calls"))
+    (ak == osis_schema::core_types::ASPECTS_AK || osis_schema::core_types::engine_written(ak)).then(|| format!("{ak} is written only by the engine or the sharing calls"))
 }
 
 pub(crate) fn segs(p: &Path) -> Result<Vec<PathSeg>> {

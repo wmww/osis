@@ -23,9 +23,7 @@ fn example_schema_parses_items() {
     assert_eq!(s.default_of(&task.fields[&1]), None);
     assert_eq!(s.aspects["note:last_opened.0"].expires, Some(30 * 86_400_000));
     assert_eq!(s.aspects["note:pinned.0"].purge_by, PurgeBy::Writer);
-    assert!(s.aspects["note:body.0"].flags.is_empty());
     assert_eq!(s.aspects["note:body.0"].doc.as_deref(), Some("Markdown; not guaranteed valid."));
-    assert!(s.aspects["note:typing+~0"].flags.is_empty());
     assert_eq!(s.aspects["note:aliases.0"].purge_by, PurgeBy::AuthorOrAdmin);
     assert_eq!(s.aspects["note:cursor+^.0"].expires, Some(30_000));
     assert!(s.aspects["note:title.1"].succeeds.is_empty(), "a higher version succeeds the lower implicitly");
@@ -74,10 +72,9 @@ fn trailing_commas_docs_and_recursion() {
     let s = app(
         "/// A tree.\ntype tree = struct { kids 0: list<tree>, name 1: string, };\n\
          type e = enum { a 0, b 1 (int), reserved (2, 3,), };\n\
-         synthetic guaranteed aspect x:t.0: tree;\naspect x:old.0: int;\naspect x:new.0: int succeeds (x:old.0,);",
+         aspect x:t.0: tree;\naspect x:old.0: int;\naspect x:new.0: int succeeds (x:old.0,);",
     )
     .unwrap();
-    assert!(s.aspects["x:t.0"].flags.contains(&Flag::Guaranteed));
     let Type::Enum(e) = &s.types["e"].body else { panic!() };
     assert_eq!(e.reserved.len(), 2);
     assert!(s.aspects["x:new.0"].succeeds.contains("x:old.0"));
@@ -229,8 +226,6 @@ fn prefix_modifiers() {
         let s = app(src).unwrap_or_else(|e| panic!("{src}: {e}"));
         s.aspects.into_values().next().unwrap()
     };
-    assert_eq!(a("synthetic aspect x:a.0: int;").flags, [Flag::Synthetic].into());
-    assert_eq!(a("guaranteed synthetic aspect x:a.0: int;").flags, [Flag::Synthetic, Flag::Guaranteed].into());
     assert_eq!(a("aspect x:a.0: int;").purge_by, PurgeBy::Admin, "the default");
     for (by, want) in [("writer", PurgeBy::Writer), ("author, admin", PurgeBy::AuthorOrAdmin), ("admin, author", PurgeBy::AuthorOrAdmin)] {
         assert_eq!(a(&format!("purge_by({by}) aspect x:a.0: int;")).purge_by, want, "{by}");
@@ -241,7 +236,7 @@ fn prefix_modifiers() {
     for (src, needle) in [
         ("aspect x:a.0: int [synthetic];", "expected `;`"),
         ("aspect x:a.0: int [by: writer];", "expected `;`"),
-        ("synthetic synthetic aspect x:a.0: int;", "duplicate synthetic"),
+        ("expires(5s) expires(5s) aspect x:a.0: int;", "duplicate expires"),
         ("purge_by(everyone) aspect x:a.0: int;", "purge_by takes"),
         ("purge_by(author_or_admin) aspect x:a.0: int;", "purge_by takes"),
         ("purge_by(author, writer) aspect x:a.0: int;", "purge_by takes"),

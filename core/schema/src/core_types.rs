@@ -46,6 +46,9 @@ pub fn engine_written(ak: &str) -> bool {
     is_role_class(ak) || is_addenda(ak) || ak == "created.0"
 }
 
+/// `aspects.0`, the AKs present: computed by each node, never written.
+pub const ASPECTS_AK: &str = "aspects.0";
+
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
 /// creation record, no role aspects, no retention rule (spec/history.md §3) and no addenda.
 pub fn is_content(ak: &str) -> bool {

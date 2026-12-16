@@ -6,8 +6,8 @@ revision 1;
 // ---- Identity ----
 // What every thing has from the start: its tid, which aspects it has, and how it was created.
 
-/// The AKs present on the thing.
-synthetic guaranteed aspect aspects.0: set<string>;
+/// The AKs present on the thing: computed by each node, never written.
+aspect aspects.0: set<string>;
 
 /// A public signing key. ed25519: 32 bytes.
 type signing_key = enum {
@@ -30,7 +30,8 @@ type creation = struct {
     expires 5: timestamp,
 };
 
-guaranteed aspect created.0: creation;
+/// On every thing.
+aspect created.0: creation;
 
 // ---- Content ----
 // General-purpose aspects any app can use, so that apps agree on what to call and show a thing.

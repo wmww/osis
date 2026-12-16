@@ -4,12 +4,12 @@
 
 use crate::codec::Codec;
 use crate::error::Error;
-use crate::schema::{AspectDef, Flag, Schema, TypeDef};
+use crate::schema::{AspectDef, Schema, TypeDef};
 use crate::statics::StaticSchema;
 use crate::typed::typed_read;
 use crate::types::{Case, EnumType, Field, StructType, Type};
 use osis_base::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Source of the schema of schemas (spec/data-model.md §10).
 pub const META_SRC: &str = include_str!("../../../schema/meta.osis");
@@ -68,8 +68,7 @@ impl Schema {
     pub fn to_value(&self) -> Value {
         let types = self.types.iter().map(|(n, d)| (n.to_value(), st(vec![d.params.to_value(), type_value(&d.body), d.doc.to_value()])));
         let aspects = self.aspects.iter().map(|(ak, a)| {
-            let flags = Value::Set(a.flags.iter().map(|f| Value::Enum(*f as u64, None)).collect());
-            (ak.to_value(), st(vec![type_value(&a.ty), a.purge_by.to_value(), a.expires.to_value(), flags, a.succeeds.to_value(), a.doc.to_value()]))
+            (ak.to_value(), st(vec![type_value(&a.ty), a.purge_by.to_value(), a.expires.to_value(), a.succeeds.to_value(), a.doc.to_value()]))
         });
         st(vec![self.revision.to_value(), Value::Map(types.collect()), Value::Map(aspects.collect()), self.doc.to_value()])
     }
@@ -90,15 +89,7 @@ impl Schema {
         }
         for (ak, a) in f.get::<BTreeMap<String, Value>>(2)? {
             let a = Fields::of(&a)?;
-            let flags = a
-                .get::<BTreeSet<Value>>(3)?
-                .into_iter()
-                .map(|f| match f {
-                    Value::Enum(c, None) => Flag::from_id(c).ok_or_else(|| Error::Form("flag case".into())),
-                    _ => Err(Error::Form("flag".into())),
-                })
-                .collect::<Result<_, _>>()?;
-            let def = AspectDef { ty: read_type(a.val(0)?)?, purge_by: a.get(1)?, expires: a.get(2)?, flags, succeeds: a.get(4)?, doc: a.get(5)? };
+            let def = AspectDef { ty: read_type(a.val(0)?)?, purge_by: a.get(1)?, expires: a.get(2)?, succeeds: a.get(3)?, doc: a.get(4)? };
             s.aspects.insert(ak, def);
         }
         s.doc = f.get(3)?;

@@ -90,21 +90,13 @@ type purge_by = enum {
     writer 3,
 };
 
-type flag = enum {
-    /// Computed by each node, never written.
-    synthetic 0,
-    /// Present on every thing.
-    guaranteed 1,
-};
-
 type aspect_def = struct {
     type 0: type_expr,
     /// Who may purge its writes by default.
     purge_by 1: purge_by,
     /// Default expiry, after the write.
     expires 2: option<duration>,
-    flags 3: set<flag>,
     /// The AKs this one replaces.
-    succeeds 4: set<string>,
-    doc 5: option<string>,
+    succeeds 3: set<string>,
+    doc 4: option<string>,
 };

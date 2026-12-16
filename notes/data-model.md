@@ -30,7 +30,7 @@
 Hand-written parser in `core/schema/src/parse.rs`; a worked example covering most of it is core/schema/tests/example.osis.
 - `[modifiers] [ephemeral] [admin] (aspect | signal) <ak>: <type> [succeeds <ak>];`. The key is written in full as on the wire, and the keywords must agree with its markers: they are there for readers who do not know the grammar.
 - Versions of one name succeed each other by number. `succeeds` is for renames.
-- Modifiers: `synthetic`, `guaranteed`, `purge_by(..)`, `expires(..)`. What history keeps is each thing's setting, never the schema's.
+- Modifiers: `purge_by(..)`, `expires(..)`. What history keeps is each thing's setting, never the schema's.
 - Field and case numbers are explicit and never reused (`reserved`).
 - Generated constant names are not unique for every pair of keys, so codegen refuses a schema whose names collide.
 - No output of codegen is tracked: core/osis/build.rs generates it, and osis's `it` tests exercise it.

@@ -6,8 +6,7 @@
 //! file    := innerdoc* "revision" INT ";" item*
 //! item    := doc* ( "type" IDENT ("<" IDENT,+ ">")? "=" type ";"
 //!                 | mod* "ephemeral"? "admin"? ("aspect" | "signal") AK ":" type succeeds? ";" )
-//! mod     := "synthetic" | "guaranteed"
-//!          | "purge_by" "(" IDENT ("," IDENT)? ")" | "expires" "(" DUR ")"
+//! mod     := "purge_by" "(" IDENT ("," IDENT)? ")" | "expires" "(" DUR ")"
 //! type    := IDENT ("<" type,+ ">")? | "struct" "{" field,* "}" | "enum" "{" case,* "}"
 //! field   := doc* (IDENT INT ":" type ("=" lit)? succeeds? | "reserved" ids)
 //! case    := doc* (IDENT INT ("(" type ")")? succeeds? | "reserved" ids)
@@ -20,7 +19,7 @@
 
 use crate::error::ParseError;
 use crate::lex::{Tok, Token, lex};
-use crate::schema::{AspectDef, Flag, PurgeBy, Schema, TypeDef};
+use crate::schema::{AspectDef, PurgeBy, Schema, TypeDef};
 use crate::types::{Case, EnumType, Field, StructType, Type};
 use osis_base::{Ak, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -186,7 +185,7 @@ impl<'a> Parser<'a> {
                 }
                 Tok::Ident(k) if k == "revision" => return self.err_at(at, "duplicate revision"),
                 Tok::Ident(_) => {
-                    let mut def = AspectDef { ty: Type::Any, purge_by: PurgeBy::default(), expires: None, flags: BTreeSet::new(), succeeds: BTreeSet::new(), doc: item_doc };
+                    let mut def = AspectDef { ty: Type::Any, purge_by: PurgeBy::default(), expires: None, succeeds: BTreeSet::new(), doc: item_doc };
                     self.modifiers(&mut def)?;
                     let (ephemeral, admin) = (self.eat_kw("ephemeral"), self.eat_kw("admin"));
                     let kat = self.here();
@@ -246,7 +245,7 @@ impl<'a> Parser<'a> {
         loop {
             let at = self.here();
             let Tok::Ident(name) = self.tok().clone() else { return Ok(()) };
-            if !matches!(name.as_str(), "synthetic" | "guaranteed" | "purge_by" | "expires") {
+            if !matches!(name.as_str(), "purge_by" | "expires") {
                 return Ok(());
             }
             self.pos += 1;
@@ -254,12 +253,6 @@ impl<'a> Parser<'a> {
                 return self.err_at(at, format!("duplicate {name}"));
             }
             match name.as_str() {
-                "synthetic" => {
-                    def.flags.insert(Flag::Synthetic);
-                }
-                "guaranteed" => {
-                    def.flags.insert(Flag::Guaranteed);
-                }
                 "purge_by" => {
                     self.expect('(')?;
                     let mut who = vec![self.ident("writer, or author, admin")?];

@@ -35,24 +35,8 @@ pub struct AspectDef {
     pub purge_by: PurgeBy,
     /// Default expiry, ms after the write (spec/history.md §9).
     pub expires: Option<u64>,
-    pub flags: BTreeSet<Flag>,
     pub succeeds: BTreeSet<String>,
     pub doc: Option<String>,
-}
-
-/// Aspect flags (spec/data-model.md §2): local, nothing on the wire enforces them. Being
-/// ephemeral, admin-only or a signal is the AK's marker, not a flag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Flag {
-    Synthetic = 0,
-    Guaranteed = 1,
-}
-
-impl Flag {
-    pub const ALL: [Flag; 2] = [Flag::Synthetic, Flag::Guaranteed];
-    pub fn from_id(id: u64) -> Option<Flag> {
-        Flag::ALL.into_iter().find(|f| *f as u64 == id)
-    }
 }
 
 /// Wall ms meaning forever in `History::Keep::until` (spec/wire.md §4).
