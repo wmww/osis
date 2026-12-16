@@ -94,9 +94,9 @@ impl Set {
     }
 }
 
-fn drop_from<K: Ord>(ix: &mut BTreeMap<K, BTreeSet<Unit>>, k: &K, s: &Unit) {
+pub(super) fn drop_from<K: Ord, V: Ord>(ix: &mut BTreeMap<K, BTreeSet<V>>, k: &K, v: &V) {
     if let Some(x) = ix.get_mut(k) {
-        x.remove(s);
+        x.remove(v);
         if x.is_empty() {
             ix.remove(k);
         }
@@ -188,9 +188,6 @@ pub(super) struct Sharing {
     /// The actors the peer was served as at the last statement; `again`: they may have moved.
     stated_as: BTreeMap<Actor, Role>,
     again: bool,
-    /// The things read here whose kept unit the peer would share, were it held (spec/sync-set.md §2 Kept
-    /// units at readers).
-    pub(super) asks: BTreeSet<Tid>,
 }
 
 impl Sharing {
@@ -602,6 +599,7 @@ impl Opens {
             }
             return;
         }
+        self.asks(rid, n.unit, n.class);
         // a thing not held, nor wanted: as it is answered wherever nothing is known of it
         let Some(t) = self.set.thing_at(&address) else { return };
         let s = unit_of(kind, t);
@@ -614,8 +612,7 @@ impl Opens {
             }
         }
         let Some(class) = n.class else {
-            self.set_member(rid, s, None, false, moved);
-            return self.asks(conn, t, false);
+            return self.set_member(rid, s, None, false, moved);
         };
         match self.fitting(rid, s, class) {
             Some((u, own)) => {
@@ -631,8 +628,6 @@ impl Opens {
             None => {
                 self.set_member(rid, s, None, false, moved);
                 let role = self.actors_of(rid).and_then(|a| role_of(self.set.naming.get(&Unit::thing(t))?, a));
-                // a thing read here, to a peer it gives sync: its kept unit is, once held here
-                self.asks(conn, t, class != SourceClass::Reader && self.set.reads(&t) && role.is_some());
                 if role.is_none()
                     && let Some(c) = self.conns.get_mut(&conn)
                 {
@@ -642,11 +637,27 @@ impl Opens {
         }
     }
 
-    fn asks(&mut self, conn: ConnId, t: Tid, on: bool) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
-        if if on { c.share.asks.insert(t) } else { c.share.asks.remove(&t) } {
-            self.founds_due.insert(t);
+    /// The peer states `name` as `class`: kept where it asks for what this node would hold for it alone.
+    fn asks(&mut self, rid: RecordId, name: UnitName, class: Option<SourceClass>) {
+        let on = matches!(class, Some(SourceClass::Store | SourceClass::Wanted));
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        if !(if on { r.asks.insert(name) } else { r.asks.remove(&name) }) {
+            return;
         }
+        let address = split(&name).1;
+        let any = r.asks.iter().any(|n| split(n).1 == address);
+        self.dirty(rid).asks.insert(name);
+        match any {
+            true => drop(self.askers.entry(address).or_default().insert(rid)),
+            false => drop_from(&mut self.askers, &address, &rid),
+        }
+        self.founds_due.extend(self.set.thing_at(&address));
+    }
+
+    /// What `rid`'s peer asks for is looked at again: its record is in memory again, or its role may have moved.
+    pub(super) fn asked_again(&mut self, rid: RecordId) {
+        let asks = self.records.get(&rid).into_iter().flat_map(|r| &r.asks);
+        self.founds_due.extend(asks.filter_map(|n| self.set.thing_at(&split(n).1)).collect::<Vec<_>>());
     }
 
     /// The unit this side shares with a peer naming `s` as `class`, and its own class there.
@@ -723,6 +734,15 @@ impl Opens {
             }
             let (kind, address) = split(&n.unit);
             let theirs = said.get(&address).map(Vec::as_slice).unwrap_or_default();
+            if kind < 2 {
+                let of = |k: u8| theirs.iter().find(|x| split(&x.unit).0 == k).and_then(|x| x.class);
+                let mut thing = n.unit;
+                thing.0[0] = 0;
+                self.asks(rid, thing, of(0));
+                if kind == 1 {
+                    self.asks(rid, n.unit, of(1));
+                }
+            }
             let Some(t) = self.set.thing_at(&address) else { continue };
             if kind == 2 {
                 let heard = theirs.iter().find(|x| x.unit == n.unit).cloned();
@@ -857,12 +877,15 @@ impl Opens {
 
     // ---- kept units at readers ----
 
-    /// Whether this node holds T's kept unit while reading T (spec/sync-set.md §2): for a peer that keeps it in
-    /// a blind store, or would.
+    /// Whether this node holds T's kept unit while reading T (spec/sync-set.md §2): for a peer with a role on T
+    /// that keeps it in a blind store, or wants T with no role to read it.
     fn founds(&self, t: &Tid) -> bool {
-        let s = Unit::kept(*t);
-        let stores = |r: &RecordId| self.records.get(r).and_then(|r| r.members.get(&s)).is_some_and(|m| m.class != SourceClass::Reader);
-        self.stamps.held.get(&s).into_iter().flatten().any(stores) || self.conns.values().any(|c| c.share.asks.contains(t))
+        let (s, u) = (Unit::kept(*t), Unit::thing(*t));
+        let (kept, thing) = (s.name(), u.name());
+        self.set.reads(t) && self.askers.get(&split(&kept).1).into_iter().flatten().any(|rid| {
+            let Some((r, role)) = self.records.get(rid).zip(self.actors_of(*rid).and_then(|a| role_of(self.set.naming.get(&u)?, a))) else { return false };
+            r.asks.contains(&kept) || r.asks.contains(&thing) && role < Role::Read
+        })
     }
 
     /// The things whose kept unit this node comes to hold as their reader, or no more, since the last call.

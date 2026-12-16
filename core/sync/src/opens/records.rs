@@ -3,7 +3,7 @@
 //! step's sends go.
 
 use super::{Member, RecPos, Record};
-use crate::store::rows::tag::{LOGS, LOG_SAID, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
+use crate::store::rows::tag::{ASKED, LOGS, LOG_SAID, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
 use osis_base::{Actor, KeyActorId, Role, Tid};
 use osis_proto::RecordAt;
@@ -22,6 +22,7 @@ pub(super) struct Dirty {
     pub logs: BTreeSet<Unit>,
     pub logs_said: BTreeSet<UnitName>,
     pub shown: BTreeSet<Tid>,
+    pub asks: BTreeSet<UnitName>,
 }
 
 type Res<T> = std::result::Result<T, Error>;
@@ -132,6 +133,9 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>
     for (k, v) in t.record_wide_rows(id, LOG_SAID)? {
         r.logs_said.insert(name_of(&k)?, items(&v)?.into_iter().collect());
     }
+    for (k, _) in t.record_wide_rows(id, ASKED)? {
+        r.asks.insert(name_of(&k)?);
+    }
     for (s, _, v) in t.record_tag_rows(id, SHOWN)? {
         r.shown.insert(s.tid, v.as_slice().try_into().map_err(|_| corrupt())?);
     }
@@ -168,6 +172,9 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     };
     for n in d.owing {
         wide(t, OWING, &n, r.owing.contains(&n).then(Vec::new))?;
+    }
+    for n in d.asks {
+        wide(t, ASKED, &n, r.asks.contains(&n).then(Vec::new))?;
     }
     for n in d.logs_said {
         wide(t, LOG_SAID, &n, r.logs_said.get(&n).map(|a| a.iter().flatten().copied().collect()))?;

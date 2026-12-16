@@ -195,7 +195,11 @@ impl Opens {
             c.actors = ctx.holds.actors(&c.proven);
             ctx.holds.follow(conn, Some(c.proven.clone()));
             c.share.again();
+            let rec = c.rec;
             self.stamps.peers.wrote("conns", true);
+            if let Some(rid) = rec {
+                self.asked_again(rid);
+            }
         }
         if let Some(src) = self.source_of(conn) {
             let now = self.agreed(conn);

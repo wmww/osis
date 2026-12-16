@@ -163,6 +163,9 @@ struct Record {
     /// Per log shared or offered, the things this side named it for, and the addresses the peer did.
     logs: BTreeMap<Unit, BTreeSet<Tid>>,
     logs_said: BTreeMap<UnitName, BTreeSet<[u8; 32]>>,
+    /// The units the peer last stated it keeps in a blind store, or wants, whatever this node makes of it: what a
+    /// reader holds a kept unit for may come before it reads the thing.
+    asks: BTreeSet<UnitName>,
     /// Per thing the peer refused, a digest of the grants it was last shown.
     shown: BTreeMap<Tid, [u8; 32]>,
     pos: RecPos,
@@ -236,6 +239,8 @@ pub struct Opens {
     /// The things whose kept unit this node holds as their reader, and those to look at (`founding`).
     founded: BTreeSet<Tid>,
     founds_due: BTreeSet<Tid>,
+    /// The records in memory whose peer asks for a unit of each address (`Record::asks`).
+    askers: BTreeMap<[u8; 32], BTreeSet<RecordId>>,
     stamps: Read,
 }
 
@@ -275,6 +280,7 @@ impl Default for Opens {
             started: false,
             founded: BTreeSet::new(),
             founds_due: BTreeSet::new(),
+            askers: BTreeMap::new(),
             stamps: Read {
                 reports: Stamps::named("opens: reports"),
                 peers: Stamps::named("opens: peers"),
@@ -761,7 +767,11 @@ impl Opens {
 
     fn insert_record(&mut self, id: RecordId, r: Record) {
         let units: Vec<Unit> = r.members.keys().copied().collect();
+        for n in &r.asks {
+            self.askers.entry(share::split(n).1).or_default().insert(id);
+        }
         self.records.insert(id, r);
+        self.asked_again(id);
         for s in units {
             self.share_index(s, id, true);
         }
@@ -907,6 +917,9 @@ impl Opens {
         let src = self.source(id);
         let Some(r) = self.records.remove(&id) else { return };
         self.unloaded.push(id);
+        for n in &r.asks {
+            share::drop_from(&mut self.askers, &share::split(n).1, &id);
+        }
         for s in r.members.keys() {
             self.share_index(*s, id, false);
             if let Some(src) = src {
