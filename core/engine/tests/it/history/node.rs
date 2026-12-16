@@ -291,6 +291,11 @@ impl<'a> Node<'a> {
                 n.peer = h.writer.borrow_mut().take().unwrap();
                 n.fell = n.peer.engine.fell_feed();
                 n.peer.engine.roster(&h.things[THING]).get(&h.people[&A].into())?;
+                // what it reads by itself alone is no reader's to compare
+                let reads = |t: &Tid, who: Tid| n.peer.engine.roster(t).get(&who.into()).is_some_and(|g| g.role >= Role::Read);
+                if h.things.values().any(|t| *t != h.things[THING] && reads(t, h.people[&A]) && !reads(t, h.things[THING])) {
+                    return None;
+                }
                 n.settle();
                 return Some(n);
             }

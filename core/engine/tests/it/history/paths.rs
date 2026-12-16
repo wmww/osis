@@ -105,3 +105,11 @@ fn a_commit_through_two_holders() {
     check(&play(&steps), |n| assert_eq!((n.read_on("left box").as_deref(), n.read_on("right box").as_deref()), (Some("old left"), Some("there"))));
     check(&play(&[&steps[..], &[A.grants(B, Write).on("left")]].concat()), |n| assert_eq!(n.read_on("left box").as_deref(), Some("here")));
 }
+
+// spec/keys.md §12 Lost, spec/crypto.md Deleted stays deleted: who loses the last role on the way to a thing holds
+// nothing of it after.
+#[test]
+fn a_thing_no_path_reads_any_more_goes() {
+    let h = then(&[A.adds("ours").on("box"), A.removes(THING).on("box")]);
+    check(&h, |n| assert!(!n.finds("ours")));
+}
