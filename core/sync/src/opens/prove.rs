@@ -117,7 +117,7 @@ impl Opens {
                     c.prove.ours.remove(&name);
                     if c.prove.asks.remove(m).is_some() {
                         c.prove.unknown.insert(name);
-                        c.prove.moved |= c.proven.keyed.remove(m).is_some();
+                        c.prove.moved |= c.proven.lapse(m);
                     }
                 }
             }
@@ -186,11 +186,14 @@ impl Opens {
         // what it counts as by the rest of what it proved
         let open = |a: &Ask| *a == Ask::Due || *a == Ask::Counts && c.prove.moved;
         let open: Vec<Tid> = c.prove.asks.iter().filter(|(_, a)| open(a)).map(|(m, _)| *m).collect();
-        let rest = osis_engine::sync::Proven { keyed: c.proven.keyed.iter().filter(|(m, _)| !open.contains(m)).map(|(m, k)| (*m, *k)).collect(), ..c.proven.clone() };
+        let mut rest = c.proven.clone();
+        for m in &open {
+            rest.lapse(m);
+        }
         let counts = if open.is_empty() { Roles::new() } else { ctx.holds.actors(&rest) };
         for m in open {
             if counts.get(&By::Actor(osis_base::Actor::Thing(m))) == Some(&osis_base::Role::Admin) {
-                c.prove.moved |= c.proven.keyed.remove(&m).is_some();
+                c.prove.moved |= c.proven.lapse(&m);
                 c.prove.moved |= c.prove.asks.insert(m, Ask::Counts) != Some(Ask::Counts);
                 continue;
             }
@@ -199,7 +202,7 @@ impl Opens {
                 None => Ask::Failed,
             };
             if now == Ask::Failed {
-                c.prove.moved |= c.proven.keyed.remove(&m).is_some();
+                c.prove.moved |= c.proven.lapse(&m);
             }
             c.prove.asks.insert(m, now);
         }
@@ -236,11 +239,11 @@ impl Opens {
         let held = shown.and_then(|(i, mac)| want.get(usize::try_from(i).ok()?).filter(|(_, w)| answers(w, &mac)));
         let now = match held {
             Some((k, _)) => {
-                c.prove.moved |= c.proven.keyed.insert(m, *k) != Some(*k);
+                c.prove.moved |= c.proven.answer(m, *k);
                 Ask::Shown(*k)
             }
             None => {
-                c.prove.moved |= c.proven.keyed.remove(&m).is_some();
+                c.prove.moved |= c.proven.lapse(&m);
                 Ask::Failed
             }
         };

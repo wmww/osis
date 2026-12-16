@@ -262,7 +262,7 @@ fn strangers_prove_to_each_other() {
     for (by, at, node) in [(&p.ds, &p.ls, p.d.node()), (&p.ls, &p.ds, p.l.node())] {
         let acted = by.acted_for().expect("proved");
         assert_eq!(acted.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), [node.into_iter().collect::<Vec<_>>()], "acted for its node");
-        let proven: Vec<_> = at.proven().signed.signed.iter().map(|(k, paths)| (*k, paths.iter().cloned().collect::<Vec<_>>())).collect();
+        let proven: Vec<_> = at.proven().signed.claims().0.iter().map(|(k, paths)| (*k, paths.iter().cloned().collect::<Vec<_>>())).collect();
         assert_eq!(proven, acted.iter().map(|(k, p)| (*k, vec![p.clone()])).collect::<Vec<_>>(), "and is judged by that");
     }
 }
@@ -278,7 +278,7 @@ fn proofs_stop_at_the_first_bad() {
     let after = link_key(3).sign(false, &b.listener_challenge, &LISTEN.0);
     let wrong_side = link_key(4).sign(true, &b.listener_challenge, &LISTEN.0);
     ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![good.clone(), bad, after] }), &mut l.cx()).expect("kept");
-    assert_eq!(ls.proven().signed.signed.keys().copied().collect::<Vec<_>>(), [good.key.id()]);
+    assert_eq!(ls.proven().signed.claims().0.keys().copied().collect::<Vec<_>>(), [good.key.id()]);
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![wrong_side] }), &mut l.cx()).expect("kept");
     assert!(ls.proven().is_empty(), "a proof made as the listener proves nothing from the dialer");
@@ -296,7 +296,7 @@ fn either_side_proves_again() {
     let by = |seed, by_listener, challenge: &[u8; 32]| link_key(seed).sign(by_listener, challenge, &LISTEN.0);
     let (one, two) = (by(1, false, &b.listener_challenge), by(2, false, &b.listener_challenge));
     let (theirs, forged) = (by(3, true, &b.dialer_challenge), by(4, false, &b.dialer_challenge));
-    let keys = |s: &Session| s.proven().signed.signed.keys().copied().collect::<Vec<_>>();
+    let keys = |s: &Session| s.proven().signed.claims().0.keys().copied().collect::<Vec<_>>();
     for (id, x) in [(1_000, &one), (1_001, &two)] {
         let ins = p.ls.receive(&prove(id, vec![x.clone()]), &mut p.l.cx()).expect("kept");
         assert!(matches!(ins[..], [osis_sync::session::Incoming::Proved]));

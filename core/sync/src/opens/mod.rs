@@ -189,7 +189,7 @@ enum Phase {
 #[derive(Clone, Debug)]
 struct Conn {
     bind: Bind,
-    proven: osis_engine::sync::Proven,
+    proven: osis_engine::sync::Presented,
     node: Option<Tid>,
     phase: Phase,
     rec: Option<RecordId>,
@@ -666,8 +666,7 @@ impl Opens {
         let Some((bind, Proven { node, signed })) = ctx.wire.bind(conn) else { return };
         if let Some(c) = self.conns.get_mut(&conn) {
             // the peer acts for more than it did: what it showed of keys stands
-            c.prove.moved |= c.proven.signed != signed.signed;
-            c.proven.signed = signed.signed;
+            c.prove.moved |= c.proven.sign_again(signed);
             return;
         }
         let mut c = Conn {

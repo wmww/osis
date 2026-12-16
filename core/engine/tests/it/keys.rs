@@ -12,7 +12,7 @@ use osis_commit::CommitBlob;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
 use osis_engine::peer::{Package, Peer};
-use osis_engine::sync::{Entry, Opened, Proven, Unit};
+use osis_engine::sync::{Entry, Opened, Presented, Unit};
 use osis_engine::{Error, Mutation};
 use osis_schema::RawKey;
 use osis_schema::core_types as ct;
@@ -191,8 +191,11 @@ impl World {
     /// Node `from` tells node `to` of the writes that ended its roles on what it holds (spec/sync-opens.md §6).
     fn says_what_ended(&mut self, from: usize, to: usize) {
         let e = &self.nodes[to].engine;
-        let signed = [(e.identity().actor().id(), [vec![self.node(to)]].into())].into();
-        let p = osis_engine::sync::Proven { signed, keyed: e.actors_read() };
+        let mut p = Presented::default();
+        p.sign(e.identity().actor().id(), vec![self.node(to)]);
+        for (m, k) in e.actors_read() {
+            p.answer(m, k);
+        }
         for t in self.things.values().filter(|t| e.closure_holds(t)).copied().collect::<Vec<_>>() {
             for (on, c) in self.nodes[from].engine.roles_ended(&t, &p) {
                 let shown = self.nodes[from].engine.shown(Some(&on), &[c].into()).unwrap();
@@ -209,15 +212,17 @@ impl World {
 
     /// What node `to` proves to node `from` (spec/sync-opens.md §2): its signed proofs, and the actors of which it
     /// opens every current key of one side there.
-    fn proven(&mut self, from: usize, to: usize) -> Proven {
-        let mut p = Proven::default();
+    fn proven(&mut self, from: usize, to: usize) -> Presented {
+        let mut p = Presented::default();
         for x in self.nodes[to].engine.provers() {
-            p.signed.entry(x.key.id()).or_default().insert(x.record.iter().map(osis_base::CreationRecord::tid).chain(x.path).collect());
+            p.sign(x.key.id(), x.record.iter().map(osis_base::CreationRecord::tid).chain(x.path).collect());
         }
         let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
         for m in b.actors_read().into_keys() {
             let side = a.challenge_keys(&m).into_iter().find(|ks| !ks.is_empty() && ks.iter().all(|k| b.opens(&m, &k.0)));
-            p.keyed.extend(side.map(|ks| (m, osis_engine::sync::key_mark(ks.into_iter().map(|k| k.0)))));
+            if let Some(ks) = side {
+                p.answer(m, osis_engine::sync::key_mark(ks.into_iter().map(|k| k.0)));
+            }
         }
         p
     }

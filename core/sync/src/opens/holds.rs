@@ -6,7 +6,7 @@ use osis_base::memo::{Effects, Feed};
 use osis_base::{CommitId, KeyId, Tid, Value};
 use osis_blob::{Certificates, UnitKind};
 use osis_crypto::{KeyProof, NodeRng};
-use osis_engine::sync::{Proven, Roles, key_mark};
+use osis_engine::sync::{Presented, Roles, key_mark};
 use osis_proto::ChallengeSet;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,16 +69,16 @@ pub trait Holds {
     fn naming(&mut self, s: &Unit) -> Option<Naming>;
 
     /// The actors a peer that proved `p` is served as, each with the most it gets by one.
-    fn actors(&mut self, p: &Proven) -> Roles;
+    fn actors(&mut self, p: &Presented) -> Roles;
     /// `due.peers` names `conn` as `actors` of `p` may move; none: no more.
-    fn follow(&mut self, conn: ConnId, p: Option<Proven>);
+    fn follow(&mut self, conn: ConnId, p: Option<Presented>);
     /// The marks of the sets of keys a peer reading `m` may show it opens, one per side.
     fn marks(&mut self, m: &Tid) -> Vec<[u8; 32]>;
     fn challenge(&mut self, m: &Tid, by: &KeyProof<'_>) -> Option<Asked>;
     fn answer(&mut self, m: &Tid, by: &KeyProof<'_>, sets: &[ChallengeSet]) -> Option<(u64, [u8; 32])>;
 
     /// The write by which the role `p` gave on `t` ended, where one did and none stands.
-    fn ended(&mut self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)>;
+    fn ended(&mut self, t: &Tid, p: &Presented) -> BTreeSet<(Tid, CommitId)>;
     /// The role commits of `t` that give this node its role.
     fn given(&mut self, t: &Tid) -> BTreeSet<CommitId>;
     /// Held role commits as another is shown them for T, each after those it names.
@@ -101,7 +101,7 @@ pub struct Fx {
     units: Effects<Unit, Option<Naming>>,
     actors: Effects<(), ActorsNow>,
     keys: Effects<Tid, Vec<[u8; 32]>>,
-    proven: BTreeMap<ConnId, Proven>,
+    proven: BTreeMap<ConnId, Presented>,
     peers: Effects<ConnId, Roles>,
     lost: Effects<Tid, Option<CommitId>>,
 }
@@ -236,11 +236,11 @@ impl Holds for NodeHolds<'_, '_> {
         self.fx.units.value(s).flatten()
     }
 
-    fn actors(&mut self, p: &Proven) -> Roles {
+    fn actors(&mut self, p: &Presented) -> Roles {
         self.cx.engine.peer_actors(p)
     }
 
-    fn follow(&mut self, conn: ConnId, p: Option<Proven>) {
+    fn follow(&mut self, conn: ConnId, p: Option<Presented>) {
         if p.as_ref() == self.fx.proven.get(&conn) {
             return;
         }
@@ -275,7 +275,7 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.answer_challenge(m, by, sets)
     }
 
-    fn ended(&mut self, t: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
+    fn ended(&mut self, t: &Tid, p: &Presented) -> BTreeSet<(Tid, CommitId)> {
         self.cx.engine.roles_ended(t, p)
     }
 

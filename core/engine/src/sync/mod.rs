@@ -4,6 +4,7 @@
 
 pub(crate) mod dial;
 pub(crate) mod peers;
+mod presented;
 
 pub use crate::per_unit::pieces::PieceLink;
 pub use crate::per_unit::facts::BodyFacts;
@@ -11,7 +12,8 @@ pub use crate::per_unit::own::OwnFeed;
 pub use crate::per_unit::units::{Bodies, BodyId, Entry, Form, Made, Opened, Sent};
 pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
 pub use crate::keys::lost::Loss as Lost;
-pub use peers::{By, Prover, Proven, Roles, Signer, key_mark};
+pub use peers::{By, Prover, Roles, Signer, key_mark};
+pub use presented::Presented;
 
 use crate::Engine;
 use crate::error::Result;

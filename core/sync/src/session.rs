@@ -128,7 +128,7 @@ pub struct Close(pub &'static str);
 pub struct Proven {
     /// The peer's node thing: its first proof's, where the key that signed made it.
     pub node: Option<osis_base::Tid>,
-    pub signed: osis_engine::sync::Proven,
+    pub signed: osis_engine::sync::Presented,
 }
 
 impl Proven {
@@ -653,9 +653,9 @@ impl Session {
     /// What verified proofs claim.
     fn judge(&self, proofs: Vec<Proof>) -> Proven {
         let node = proofs.first().and_then(Proof::node);
-        let mut signed = osis_engine::sync::Proven::default();
+        let mut signed = osis_engine::sync::Presented::default();
         for p in proofs {
-            signed.signed.entry(p.key.id()).or_default().insert(p.claims());
+            signed.sign(p.key.id(), p.claims());
         }
         Proven { node, signed }
     }

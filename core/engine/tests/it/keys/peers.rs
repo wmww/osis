@@ -6,11 +6,16 @@ use osis_crypto::{KeyProof, SeededRng};
 
 impl World {
     /// What node `i` proves: its key, claiming its node thing then `path`, and by key `keyed`.
-    fn proves(&self, i: usize, path: &[&str], keyed: &[&str]) -> Proven {
+    fn proves(&self, i: usize, path: &[&str], keyed: &[&str]) -> Presented {
         let tid = |n: &&str| self.actor(n).thing().unwrap();
         let claims = std::iter::once(self.node(i)).chain(path.iter().map(tid)).collect();
         let key = self.nodes[i].engine.identity().actor().id();
-        Proven { signed: [(key, [claims].into())].into(), keyed: keyed.iter().map(|n| (tid(n), self.mark(i, tid(n)))).collect() }
+        let mut p = Presented::default();
+        p.sign(key, claims);
+        for n in keyed {
+            p.answer(tid(n), self.mark(i, tid(n)));
+        }
+        p
     }
 
     /// The mark of the current keys of `m` as node `i` reads them.
@@ -38,12 +43,12 @@ fn a_signature_goes_no_further_than_sync() {
     w.make(&["A", "B", "t"]);
     w.given(&[("A", "#1", Read), ("B", "#1", Sync), ("t", "A", Write), ("t", "B", Write)]);
     let t = w.things["t"];
-    let role = |p: Proven| w.nodes[0].engine.peer_role(&t, &p);
+    let role = |p: Presented| w.nodes[0].engine.peer_role(&t, &p);
     assert_eq!(role(w.proves(1, &[], &[])), Some(Write), "its key actor reads its node thing, which reads A");
     assert_eq!(role(w.proves(2, &["A"], &["#2"])), None, "a path no grant joins");
     w.removes(0, "A", "#1");
     let t = w.things["t"];
-    let role = |p: Proven| w.nodes[0].engine.peer_role(&t, &p);
+    let role = |p: Presented| w.nodes[0].engine.peer_role(&t, &p);
     assert_eq!(role(w.proves(1, &["A"], &["#1"])), None, "removed");
     assert_eq!(role(w.proves(1, &["B"], &[])), Some(Sync), "at most sync, whatever B holds");
     assert_eq!(role(w.proves(2, &["B"], &["#2"])), None, "a path no grant joins");
@@ -317,7 +322,7 @@ fn a_claimed_path_is_told_no_end() {
     w.given(&[("A", "#1", Read), ("t", "A", Write)]);
     w.removes(0, "t", "A");
     let t = w.things["t"];
-    let told = |p: Proven| w.nodes[0].engine.roles_ended(&t, &p).len();
+    let told = |p: Presented| w.nodes[0].engine.roles_ended(&t, &p).len();
     assert_eq!(told(w.proves(1, &[], &["A"])), 1, "a reader of A");
     assert_eq!(told(w.proves(2, &["A"], &[])), 0, "a stranger that only names A");
 }
@@ -387,4 +392,24 @@ fn a_store_that_tried_not_every_side_takes_no_delete_for_them() {
         assert!(e.stamps(&t, &by[0]) && e.deletes(&t, &by[0], Some(&by[0])), "{n} forks: its own");
         assert_eq!(e.deletes(&t, &by[0], Some(&by[1])), takes, "{n} forks: another's");
     }
+}
+
+// spec/permissions.md §1.7, §2 Signed proof: sync on an actor is sync on what the actor has a role on, whether or not
+// its grant may be granted on; and no more once it is removed.
+#[test]
+fn sync_that_may_grant_goes_along_a_signed_path() {
+    let mut w = World::new(2);
+    w.make(&["A", "t"]);
+    w.given(&[("t", "A", Write)]);
+    let (a, t) = (w.things["A"], w.things["t"]);
+    let who = w.actor("#1");
+    let pass = w.nodes[0].engine.open_pass();
+    w.show(0, w.node(1));
+    let g = osis_schema::core_types::Grant { may_grant: true, ..grant(Sync) };
+    w.nodes[0].engine.grant_with(&a, who, &g, History::All).unwrap();
+    w.nodes[0].engine.close_pass(pass).unwrap();
+    let role = |w: &World| w.nodes[0].engine.peer_role(&t, &w.proves(1, &["A"], &[]));
+    assert_eq!(role(&w), Some(Sync));
+    w.removes(0, "A", "#1");
+    assert_eq!(role(&w), None);
 }

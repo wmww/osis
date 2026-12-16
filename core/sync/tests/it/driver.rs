@@ -251,7 +251,7 @@ fn acting_for_a_new_actor_proves_it_on_the_connection() {
     for n in [0, 1] {
         let mut w = configured(two_nodes());
         let peer = 1 - n;
-        let at = |w: &World, n: usize| w.links_of(n).iter().find_map(|(c, _)| w.node(n).node.session(*c).filter(|s| s.proofs_done()).map(|s| s.proven().signed.signed.len()));
+        let at = |w: &World, n: usize| w.links_of(n).iter().find_map(|(c, _)| w.node(n).node.session(*c).filter(|s| s.proofs_done()).map(|s| s.proven().signed.claims().0.len()));
         while at(&w, 0).is_none() || at(&w, 1).is_none() {
             assert!(w.step(), "the dial came up and proved");
         }

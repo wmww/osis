@@ -5,7 +5,7 @@
 use osis_base::{Actor, CommitId, KeyActorId, KeyId, Role, Tid, Value};
 use osis_blob::{Certificates, Unit};
 use osis_crypto::{KemSecret, KeyProof, NodeRng, Secret32, SeededRng};
-use osis_engine::sync::{By, Proven, Roles};
+use osis_engine::sync::{By, Presented, Roles};
 use osis_proto::msg::Flow;
 use osis_proto::{ChallengeSet, Id, Msg, SourceClass, UnitsKind};
 use osis_store::{MemoryBackend, MemoryRoot};
@@ -60,7 +60,7 @@ struct Facts {
     opened: BTreeSet<(Tid, u8)>,
     /// Per log, the things it was named for, by whom whatever.
     logs: BTreeMap<Tid, BTreeSet<Tid>>,
-    proven: BTreeMap<ConnId, Proven>,
+    proven: BTreeMap<ConnId, Presented>,
     was: Was,
     /// Actors it acts as besides, each with the most it gets by one.
     also: BTreeMap<Actor, Role>,
@@ -157,11 +157,11 @@ impl Holds for Facts {
         self.was.units.get(s).cloned()
     }
 
-    fn actors(&mut self, p: &Proven) -> Roles {
+    fn actors(&mut self, p: &Presented) -> Roles {
         self.served_as(p)
     }
 
-    fn follow(&mut self, conn: ConnId, p: Option<Proven>) {
+    fn follow(&mut self, conn: ConnId, p: Option<Presented>) {
         match p {
             Some(p) => {
                 self.was.peers.insert(conn, self.served_as(&p));
@@ -198,7 +198,7 @@ impl Holds for Facts {
         })
     }
 
-    fn ended(&mut self, x: &Tid, p: &Proven) -> BTreeSet<(Tid, CommitId)> {
+    fn ended(&mut self, x: &Tid, p: &Presented) -> BTreeSet<(Tid, CommitId)> {
         let (roster, as_) = (self.roster(x), self.served_as(p));
         if roster.iter().any(|(a, r)| as_.contains_key(&By::Actor(*a)) && r.1.is_some()) {
             return BTreeSet::new();
@@ -255,11 +255,12 @@ impl Facts {
     }
 
     /// What proofs give: keys and actors shown by key whatever their grant gives; a thing on a signed path, by
-    /// a grant of sync and no more, at most sync.
-    fn served_as(&self, p: &Proven) -> Roles {
+    /// a grant of sync, at most sync.
+    fn served_as(&self, p: &Presented) -> Roles {
         let mut out = Roles::from([(By::Actor(Actor::PUBLIC), Role::Admin)]);
-        out.extend(p.keyed.keys().map(|m| (By::Actor(Actor::Thing(*m)), Role::Admin)));
-        for (k, paths) in &p.signed {
+        let (signed, keyed) = p.claims();
+        out.extend(keyed.keys().map(|m| (By::Actor(Actor::Thing(*m)), Role::Admin)));
+        for (k, paths) in signed {
             out.insert(By::Actor(Actor::Key(*k)), Role::Admin);
             for x in paths.iter().flatten() {
                 if self.roster(x).get(&Actor::Key(*k)).is_some_and(|r| r.1 == Some(Role::Sync)) {
@@ -405,7 +406,8 @@ impl Nodes {
         let (d, l) = (challenge(1), challenge(2));
         for (n, c, dialer, own, peer, of, claims) in [(i, ci, true, d, l, j, claims[1]), (j, cj, false, l, d, i, claims[0])] {
             let bind = Bind { dialer, own_challenge: own, peer_challenge: peer, listener_key: [9; 32], rank: self.rank };
-            let signed = Proven { signed: BTreeMap::from([(key(of), BTreeSet::from([[&[node(of)], claims].concat()]))]), keyed: BTreeMap::new() };
+            let mut signed = Presented::default();
+            signed.sign(key(of), [&[node(of)], claims].concat());
             let peer = match self.silent.contains(&of) {
                 true => osis_sync::session::Proven::default(),
                 false => osis_sync::session::Proven { node: Some(node(of)), signed },
