@@ -209,10 +209,14 @@ def run_used(variant, length):
 
 
 def run_stranger(variant, length):
-    """X, never granted, signs a leave; G, a writer, names it in the basis of a key. A holder has no grant write
-    of X: the leave pends, and so does G's key. `any leave`: a follower takes a leave by its signature alone, so
-    it stands and G's key counts. `opened`: it takes one only where a held header carries a mark that the leave's
-    secrets open; a stranger knows none."""
+    """X, never granted, signs a leave; G, a writer, names it in the basis of a key. A holder judging by the
+    grant parts has no grant write of X: the leave pends, and so does G's key.
+      `any leave`    a follower takes a leave by its signature alone: it stands, G's key counts
+      `unbound mark` a leave opens a mark by a secret alone: X, a reader, puts another member's secret in its leave
+      `bound mark`   a mark binds the actor, a leave opens one by its secret and the ID it ends: X opens none
+      `false mark, parts`   a granter's header carries a mark made for X, its part grants another; the follower
+                     takes X's leave by the header, the holder judges by the part
+      `false mark, header`  everyone judges a key actor's leave by headers alone: the leave stands at both"""
     n = 0
     for acts in itertools.product(ACTS_USED, repeat=length - 1):
         commits = FIRST_USED + [("leave", "X", "X", None)] + list(acts) + [("rotate", "G", None, None)]
@@ -223,18 +227,19 @@ def run_stranger(variant, length):
         log = used(commits, True) - {at}
         for trust in (None, "A", "B"):
             n += 1
-            holder = keys(commits, full, trust, b) - {last}
-            follower = keys(commits, log | {at}, trust, b) if variant == "any leave" else keys(commits, log, trust, b) - {last}
+            taken = variant in ("any leave", "unbound mark", "false mark, parts", "false mark, header")
+            holder = keys(commits, full | {at}, trust, b) if variant == "false mark, header" else keys(commits, full, trust, b) - {last}
+            follower = keys(commits, log | {at}, trust, b) if taken else keys(commits, log, trust, b) - {last}
             if holder != follower:
-                return f"{variant:14} FAILS Same, trusting {trust}: {acts}: holder {sorted(holder)}, follower {sorted(follower)}"
-    return f"{variant:14} pass ({n} readings)"
+                return f"{variant:20} FAILS Same, trusting {trust}: {acts}: holder {sorted(holder)}, follower {sorted(follower)}"
+    return f"{variant:20} pass ({n} readings)"
 
 
 if __name__ == "__main__":
     length = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     out = [run(v, length) for v in ("shown", "ends hidden", "writers hidden")]
     out += [run_used(v, length) for v in ("used", "bare leave", "held back", "untold", "false tag", "tag shown")]
-    out += [run_stranger(v, length) for v in ("any leave", "opened")]
+    out += [run_stranger(v, length) for v in ("any leave", "unbound mark", "bound mark", "false mark, parts", "false mark, header")]
     print("\n".join(out))
-    ok = ["pass" in o for o in out] == [True, False, False, True, True, True, False, False, True, False, True]
+    ok = ["pass" in o for o in out] == [True, False, False, True, True, True, False, False, True, False, False, True, False, True]
     sys.exit(0 if ok else 1)
