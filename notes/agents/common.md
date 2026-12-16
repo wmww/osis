@@ -14,7 +14,7 @@
 - `tools/policy.py`, run by `tools/land`. Never edit a human-owned file to satisfy it.
 
 ## Building and testing
-- Work in a task worktree: `W=$(tools/claim <branch>)` from the main checkout, and `wt release` inside it as your very last step. If `wt` is not on PATH, stop and ask Tess to install the reasonable-rust-builds plugin. Never build in the main checkout. Set work aside with a wip commit: `git stash` is shared by every worktree, and denied.
+- Work in a task worktree (the directory you start in is the coordinator's: give every tool the full path of your own): `W=$(tools/claim <branch>)` from the main checkout, and `wt release` inside it as your very last step. If `wt` is not on PATH, stop and ask Tess to install the reasonable-rust-builds plugin. Never build in the main checkout. Set work aside with a wip commit: `git stash` is shared by every worktree, and denied.
 - Use only the command forms of notes/build.md (Profile and command forms). Never wrap cargo in `timeout`: a killed build can leave a broken link (`cargo clean -p <crate>` fixes it). No release builds or timing runs inside a task.
 - **Code reaches main only after the merge gate passes on it** (notes/gate.md). Notes, spec and issues alone land on policy. A failure main already had goes on an issue and is landed over with `--fixed`; tell the coordinator. Never weaken a test to land (notes/gate.md, Failures).
 - A run that uses every core goes through `tools/heavy <cmd...>`, or `tools/heavy --short` when it is under about 100 CPU-s (notes/build.md, Heavy lock). Builds and one crate's tests need no lock.
