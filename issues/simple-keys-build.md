@@ -196,7 +196,7 @@ Second round:
 7. **Left out of the first build**, each addable without a format change elsewhere:
    - *Deposits of content.* Cost (modelled): a write to a thing carried in T's kept unit, by a party that cannot write T, reaches T's blind stores only through a writer of T.
    - *Budgets*: nothing bounds what an actor's members bring until issues/resource-limits.md is settled, as today.
-   - *The public above read*: the granting check stays at read without may-grant until budgets exist.
+   - *The public above read*: left out of the first build; the granting check stays at read without may-grant for now (not blocked on budgets).
    - *Grants without history through a blind store's kept unit*: only the `kdf("roles", key)` wrap goes in now.
    - *Beacons*: from the creation nonce. A separate secret is one derivation to swap.
    - *Re-seals by readers*: a left-out actor waits for a writer.
