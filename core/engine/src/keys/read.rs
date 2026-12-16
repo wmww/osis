@@ -58,11 +58,14 @@ pub(crate) struct Reading {
     heard: Arc<Heard>,
     /// The commit of each key a held record is of, counting or not.
     made: BTreeMap<KeyId, CommitId>,
+    /// Whether some commit's basis is not held whole, so whether what it says counts cannot be told:
+    /// nothing is written on the thing meanwhile, or sealed to its keys.
+    gap: bool,
 }
 
 impl PartialEq for Reading {
     fn eq(&self, o: &Reading) -> bool {
-        self.heard == o.heard && self.fallen == o.fallen && self.made == o.made && format!("{:?}", self.log) == format!("{:?}", o.log)
+        self.heard == o.heard && self.fallen == o.fallen && self.made == o.made && self.gap == o.gap && format!("{:?}", self.log) == format!("{:?}", o.log)
     }
 }
 
@@ -115,9 +118,15 @@ impl State {
                 let mint = self.mint_admin(t);
                 r.base.is_some_and(|b| mint.is_some_and(|m| self.read_key(&m, &b).is_some()) && !derived.get(k).is_some_and(|(_, d)| osis_schema::core_types::KemKey::X25519MlKem768(d.actor_key().as_bytes().to_vec()) == r.kem))
             };
-            let bounded = records.clone().all(|(_, r)| r.base.is_some() || out.log.bounds(c, r.n) == Some(true));
+            let stands = out.log.counts(c, |e| !out.fallen.contains(e));
+            let bounds: Vec<Option<bool>> = records.clone().filter(|(_, r)| r.base.is_none()).map(|(_, r)| out.log.bounds(c, r.n)).collect();
+            let bounded = !bounds.contains(&Some(false));
+            if stands.is_none() || bounds.contains(&None) && bounded {
+                out.gap = true;
+                continue;
+            }
             let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| self.closed(&x)));
-            let counts = m.valid_at(ai) && closed && out.log.counts(c, |e| !out.fallen.contains(e)) == Some(true) && bounded && !records.clone().any(false_one);
+            let counts = m.valid_at(ai) && closed && stands == Some(true) && bounded && !records.clone().any(false_one);
             match (counts, part) {
                 (true, Some(p)) => heard.said.push(osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes)),
                 (true, None) => heard.said.push(osis_keys::Said { supersedes: r.supersedes.clone(), ..Default::default() }),
@@ -284,7 +293,8 @@ impl State {
     /// Whether the node writes `t`'s keys now: write or above by its own key actor, usable, on a thing it
     /// holds whole that is pending on no fork.
     pub(crate) fn writes_keys(&self, t: &Tid) -> bool {
-        self.ix.closure.reads_now(t) && !self.fork_pending(t) && self.usable(t, self.own_role(t)) >= Some(Role::Write)
+        let told = || !std::iter::once(*t).chain(self.key_readers(t).keys().filter_map(Actor::thing)).any(|x| self.role_reading(&x).gap);
+        self.ix.closure.reads_now(t) && !self.fork_pending(t) && self.usable(t, self.own_role(t)) >= Some(Role::Write) && told()
     }
 
     /// Why a rotation of `t` is due here (spec/keys.md §4), none for a derived thing, whose keys follow its

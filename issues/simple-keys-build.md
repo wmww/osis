@@ -9,30 +9,39 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 **Done**: steps 1 and 2 of Order, and the crates under the engine.
 - **Spec** written. Where it differs from §1 below, the spec wins (Decided while building).
 - **Deleted** whole: old core/keys; of the engine, rotation, key application, secrets, claims, certificates, heads, stranded waits and proofs; of sync, opens, deposits, stranded reports and the store's claims; of blob, claims and heads; their tests; nine notes.
-- **osis-base, schema, crypto, keys, perm, commit, blob, proto, store and vectors** compile and pass their tests and clippy alone. osis-engine and everything above it do not compile; **no line of the engine is written yet**.
+- **osis-base, schema, crypto, keys, perm, commit, blob, proto, store and vectors** compile and pass their tests alone, the closed mark, the list held beside a basis and what counts across things (`osis_keys::world`) among them.
+- **osis-engine does not compile** (`cargo check -p osis-engine`: about 470 errors, none of them in the files of the next list). Nothing there has run. No test of it is written or ported.
 
-**Waiting on the spec**, so not built:
-- **A key counts only where every key its boxes are sealed to counts** (core/test/tla/keys/fork_above.py). It goes in osis-keys beside `RoleLog::counts`. The model has one commit per key, so the spec must also say: whether a *re-seal* made on the other side of M's fork, sealed to a key of M that does not count here, stops a key that counted (P and Q write T; Q re-seals T's key k to M's kB; does k now count for P?), or only that box is disregarded; what keys sealed to each other in a ring do; and what a target whose record is not held does.
-- **A second list in a role commit's header**, the applied role commits the basis may not reach: a field of `osis_commit::RoleHead`, its row in `refusals.rs`.
-- **Carried goes** for a role log per actor under a unit of its own: build nothing of `per_unit`'s carrying, of the node closure following actors, or of evidence rows in units.
+**Written anew in the engine**; every one type-checks, so far as the compiler gets with the rest broken (it has not reached the borrow checker):
+- `keys/`: `mod` (two stored facts: `Said`, what each held role commit says of keys in the clear, and `Opened`, the secrets), `read` (all that is derived: `role_reading`, `thing_keys`, `key_readers`, `rotation_why`, `write_key`, `may_encrypt`, `role_head`), `open`, `act` (`KeyWrite`, rotate, box, freeze, `finish`), `lost` (losses, copies).
+- `engine/roles.rs` (whom the node acts as, its role anywhere), `engine/held.rs` (actors throughout), `identity/`, `flows/` whole, `closure/mod.rs` (no stubs, no sharing points: a thing is read, kept, or reached and wanted).
+- Most of `engine/write.rs` and `apply/validity.rs`, `apply/atomic.rs`, `engine/{index,filing,own,work,facts}.rs`.
 
-**Left for later steps**: §5's steps 3 to 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
+**Where an actor's role commits come from** is `State::role_commits` alone, read by `role_reading`. A log's copies held as commits are read by it as they are. A commit whose basis is not held whole sets `Reading::gap`: nothing is written on the thing or sealed to its keys.
 
-**What step 3 needs to know**
-- `osis_keys::World` is built per reading from the role commits whose keys count: `RoleLog::counts`, and `RoleLog::bounds` for a record's `n`. `Timeline::end` says whether a commit is an end and whether it stands; the engine names its closing parts. A plain grant is no end.
-- `RoleLog::ends`, `counts`, `bounds` and `newest` answer `None` where the basis has a gap. The caller waits, or refuses to write; it never reads that as "no end".
-- `ThingKeys::add` takes a commit's header (what it supersedes) even when its parts are gone: that set must never shrink.
-- `due` and `missing` are one comparison. A node loops over both, rotations first, for every thing it writes, and commits the lot in one transaction: osis-keys' `walks` tests show a ring that never rests where writers stop after each commit.
-- `Ring::open` is called again over all parts until it gives nothing new. It takes no secret that does not match its key's ID.
-- `Timeline::floor` gives an actor's floor; pass it, not the grant's own.
-- `Roster.author_reads` wants the effective role of the commit's author on the thing.
+**Written with no caller yet.** Each is needed for the behaviour to be right:
+- `commit_mutation` (engine/write.rs) must give the builder its `RoleHead`: `Mutation::head`, else `State::role_head`, with `Mutation::supersedes`; a `None` refuses the write. `CommitPlan::frozen_on` goes by whether `keys.0` records a `base`.
+- `State::basis_lacks`: a received role commit pends while it names one not held, a new `Reason` (apply/pend.rs, apply/waits.rs).
+- `State::keys_spent`: retention drops `keys.0` and `secrets.0` parts by it (spec/keys.md §9), and such a part gives nothing (`Core::judge_gives`).
+- `Indexes::reads_from` must also hold what a role commit's header names (`RoleHead::names`), so that gives with it.
+- `keys::only_added`: those two aspects join no state. Skip them in joins, rebuilds and `check_rebuilt`, as signals are.
+- `osis_keys::well_formed` over both parts of a commit once both are held: `keys::check_part` judges each alone.
+- `Core::index_under`: which keys a commit's held sections are under, from `per_unit::opened`.
+- `keys::read::Views::follow` in `Engine::follow`; `keys::open::settle` at a transaction's end, before validity settles.
+- Until sync first says which passes are in flight, one stands from the open (`retention::needed::Flights`), so `finish` writes nothing: a test node says so itself (`Engine::passes_in_flight`).
 
-**Where the engine is touched** (read, not yet changed)
-- **Identity**: a node acts as its key actors, and roles are held by `Actor`. `State::is_own`, `link_keys`, `Timelines::role_now(&tid, ..)` and all of `engine/held.rs` still take a holding thing: start here, since every role question rests on it.
-- **Goes from `Indexes`** (`engine/mod.rs`): `secrets`, `actors`' old reading, `keyset_parts`, `epoch_intro`, `keysets`, `keysets_invalid`, `keysets_invalid_names`, `sealed`, `sealed_invalid`, `out_causes`, `boxed`, `steps`, `names_on`, `named_on`, `rotation_role`, `untaken`, `pend_awaits`, `pend_awaited`, `boxes_to`, `boxes_below`, `boxes_up`, `claimed`, `reseal_asks`, `defeated`, `forks`, `by_named_epoch`; `KeysetRec`, `HeldKeyset`, `SealedAt`, `Intro`, `Dropped::keysets` and `Work::learned`. `writes_at` stays, by the `KeyId` a held section names.
-- **Comes**: one module, `engine/src/keys/`, with (1) one stored fact, the secrets held by thing and key ID with the rest of the ID, shredded as they go; (2) one derived row per thing, its `ThingKeys`, behind a `Cutoff`; (3) the verdicts `due`, `missing` and the history owed, over (2) and the roster; (4) the act, at the writer step's end, in one transaction. Current keys of an actor are read through one function, so that where its role log comes from can change under it.
-- **No wait for a key**: a content part waits for none, so `apply/waits.rs` loses its epoch waits and gains the basis of a role commit.
-- **What a section is under** is `Section::under`; a blob opens by the one key named. `seal_commit` takes the key's ID with its secret. A wrap is `osis_blob::Wrap`, sealed or open.
+**What is left, by area** (errors), and what each becomes:
+- `apply/waits.rs`, `apply/mod.rs`, `apply/paths.rs`, `apply/carriers.rs` (84): delete `Waits`, the caps, refused and unchecked reads, boxes of pending commits, `Reason::Epoch` with all that names an epoch. A part waits for its pages, its record, its path and its thing being held, never for a key.
+- `per_unit/` (128): `blobs` and `bodies` seal and open by `write_key`, `read_key` and `roles_secret`, with `osis_blob::Wrap` and `osis_commit::Section::under`; passing on is spec/keys.md §10 by `key_floor`. Delete heads, claims, certificate blobs, `Walk`, `unread.rs`. Evidence rows in units go: a log unit carries them (spec/sync-judgement.md §2 Logs). To answer still: through which actors, and for which things, this node holds a log.
+- `closure/set.rs` (44), `closure/rows.rs`, `sync/` (20): the sync set is each held thing's unit by its class, and the log units; proofs, credentials, lineage, superseding and read paths go. Better written from spec/sync-set.md than trimmed.
+- `sides.rs` (25): `defeat`, `fork_lowerings`, the defeated and fork indexes and the trial readings of heads go: a side's keys follow from `role_reading`.
+- `waits/` (20): `stranded`, `undecided`, the re-seal asks and what a claim gave go. `Cause::Lost` waits are `Engine::lost` and `lose`.
+- `retention/` (45): `Dropped::{role, keysets}`, keysets as needs, `ContentSnapshot` (now `Snapshot`).
+- `engine/{checks,explain,testing,tables}.rs`, the rest of `write.rs` (76), `local_peer.rs` (37), `ephemeral/` (6): diagnostics and the exchange between test nodes. `LocalPeer` need not survive: the histories hand packages to a `Peer` (core/engine/tests/it/history/node.rs).
+
+**After it compiles**: core/engine/tests/it/history, removals and forks first. Its `people` become key actors or accounts, and their locators what `LocalPeer::meet` did. Then new ones: mutual readers both ways, a removal deep in a chain, a rotation stopped after each commit, a grant without history, a writer that cannot open a current key. Tests inside the moved files (`engine/mod.rs`, `engine/held.rs`, `sides.rs`) still speak of the old keys: delete them.
+
+**Left for later steps**: §5's steps 4 and 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
 
 ### Decided while building
 1. **One comparison.** Due and re-seal are the two halves of comparing a current key's boxes with the roster (spec/keys.md §4). The basis is only for what counts and for handing on.
@@ -227,7 +236,6 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 - **A used single-use link**: a second holder of its text reads through K until a sharer node next syncs and rotates K. A window like any leave's.
 - With every writer gone, a reader holding a key cannot re-seal a reader that lacks it (left out of the first build, §3).
 - **Argued, not modelled**: `log_counts.py` has a simplified walk and one actor; a follower's judging through a chain of logs, and "cannot tell" while evidence is on its way, rest on a log copy pending as any role commit.
-- **Code**: `osis_keys::plan` saturates `n` and takes it over every held record.
 
 ## 7. For Tess
 1. Ends of sync-only members travel in the clear to everything above (one rule). Or only once the party acts there: private, and one window of ciphertext at a time of its choosing.
