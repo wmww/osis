@@ -15,7 +15,7 @@ It lands when all of this holds:
 It is worth landing only as a clear improvement: less code, fewer rules, and main's faults that it fixes: one nonce used for several history entries, and deleted content left in the store file (both filed on main as critical).
 
 ## Next, in this order, each alone
-1. **Vision's words**, in one pass while nothing else is in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md). With it, every issue tagged `keys-rethink` is judged again: closed by the new design, or restated in its terms.
+1. **Vision's words**, in one pass while nothing else is in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md).
 2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md). Early, because it changes every format and every size. Crates first, then signatures and tids, then the transport.
 3. **Who may do what**, one line of work on the walk and grants, modelled and attacked before it is built:
    - two admins revoking one actor apart is no fork (issues/two-removals-of-one-actor-fork.md): a user meets this with nobody hostile;

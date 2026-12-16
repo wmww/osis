@@ -790,7 +790,7 @@ def dead_words():
 # The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
 TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "kit", "cli", "chat", "accounts",
         "android", "base", "bench", "blob", "commit", "core-ask", "crdt", "crypto", "data-model", "engine", "ephemeral",
-        "keys", "keys-rethink", "memo", "naming", "notes", "osis", "perm", "proto", "purge", "retention", "schema",
+        "keys", "memo", "naming", "notes", "osis", "perm", "proto", "purge", "retention", "schema",
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
 # A note states the design; who decided it is in git (notes/agents/standing-jobs.md, Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")

@@ -19,6 +19,8 @@ Millions of small things under one account must cost about their content, and a 
 - **Never to a key that leads back** to an old key of the thing. Two things that read each other would otherwise seal each to the other's current key, rotate against each other without end, and give a removed party every key made. The price: after a rotation in such a ring, the others wait for one round of rotations.
 - **Never left out for anything else.** A writer that knows of a removal further down still seals to the actor's current key. Leaving the actor out locks honest members out until somebody of theirs acts; today's rule lets the removed party read on until each actor above has rotated (issues/removed-party-reads-until-actors-rotate.md). Hence actors rotate at once and other things before their next write.
 
+- **Every key has a public half**, not only an actor's. A writer that had not heard that a thing became an actor makes its next key, and others must be able to seal to it.
+
 ## What counts
 - A key made on one side of a fork, or resting on a removal that falls, must be nothing to the others, or the sides rotate against each other for ever. So every role commit names what its writer held, and a key counts only where the ends it rests on stand. The same holds for a key of a thing above that is sealed to it.
 - **Only a key's own commit decides about it.** If a box added later could, a hostile writer could unmake honest keys.
@@ -31,6 +33,7 @@ Millions of small things under one account must cost about their content, and a 
 - A box or entry in the clear that another commit could overwrite would need merging and winners. `keys.0` and `secrets.0` are only added to, and an opener tries everything there.
 - Every history entry has a nonce of its own: several may stand under one key.
 - A key made on one side is carried only by keys resting on the same ends, or a node that switched sides would hand one side's key to the party that side removed.
+- **A key's ID binds a check on its secret**, so a false secret handed on in an entry is told apart with the record long gone.
 - The roles secret of an earlier key opens no content. It goes to those granted without history, who must still judge what came before (notes/history-less-grant.md).
 
 ## Stores need no key
