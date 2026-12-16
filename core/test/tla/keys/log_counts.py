@@ -149,7 +149,7 @@ def run_used(variant, length):
     """`used`: an honest server. `bare leave`: and a leave shows nothing of who left. `held back`: a server holds
     one shown part back; the follower, told by the header that the commit writes a grant of a party it saw sign,
     reads every key that part could change as undecided. `untold`: the header says nothing, the part reads as absent
-    (a key whose signer no held grant names waits).
+    (a key whose signing key no held grant names waits).
     `false tag`: a granter marks a grant to one party as being to another, which signed; shown by its receiver
     alone, the part never comes and the other's keys stay undecided. `tag shown`: a part is shown also once the
     party its header marks signed, so the follower reads whom it is really to.
@@ -188,7 +188,7 @@ def run_used(variant, length):
                     worlds = [keys(alt(r), log, trust, b) for r in ("S", "R", "RF", "W", "WF", "A")] + [keys(commits, log - {w}, trust, b)]
                 yes, maybe = set.intersection(*worlds), set.union(*worlds)
                 if variant == "untold":
-                    # a commit whose signer no held grant names waits for one (spec/commits.md §4 Unjudgeable)
+                    # a commit whose signing key no held grant names waits for one (spec/commits.md §4 Unjudgeable)
                     named = {"A"}
                     while True:
                         more = {commits[i][2] for i in log - {w} if commits[i][0] == "grant" and commits[i][1] in named} - named
