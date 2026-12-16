@@ -19,6 +19,7 @@ mod kept;
 mod needed;
 mod nested;
 mod node;
+mod paged;
 mod pairs;
 mod parts;
 mod removals;
@@ -37,7 +38,7 @@ use osis_schema::core_types::{self as ct, RetentionEntry, RetentionSetting};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use Who::*;
-pub use node::{Node, check};
+pub use node::{Node, check, check_in_pages};
 
 pub const MINUTE: u64 = 60_000;
 pub const HOUR: u64 = 60 * MINUTE;

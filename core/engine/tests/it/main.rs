@@ -7,6 +7,7 @@ mod covered;
 mod faults;
 mod history;
 mod keys;
+mod pages;
 mod refusals;
 mod values;
 

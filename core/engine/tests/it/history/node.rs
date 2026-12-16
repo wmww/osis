@@ -21,7 +21,7 @@ enum Way {
     Split { last: bool },
     /// As made, a copy of each come first by a peer that had emptied its parts.
     Junk,
-    /// As made, every blob but the commits' own after everything else.
+    /// As made, every blob but the commits' own after everything else, one at a time.
     PagesLate,
     /// Everything at the end, as blind stores still hold it: without the deltas that had expired.
     Stored,
@@ -65,7 +65,12 @@ type Shown = BTreeMap<String, String>;
 
 /// Gives the history to a node in each `Way`. Each shows what a node keeping every body shows,
 /// now and long after, holds no value that is purged or expired, and satisfies `claim`.
-pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
+pub fn check(h: &Played, claim: impl FnMut(&mut Node)) {
+    checked(h, claim);
+}
+
+/// `check`, and what the node keeping every body shows.
+fn checked(h: &Played, mut claim: impl FnMut(&mut Node)) -> Shown {
     let mut whole = Node::new(h, h.made.iter().map(|x| x.pack.clone()).collect());
     whole.peer.engine.keep_bodies();
     whole.keeps_every_body = true;
@@ -102,6 +107,23 @@ pub fn check(h: &Played, mut claim: impl FnMut(&mut Node)) {
         n.pass(LATER);
         same(&later, n.shown(), "later");
         n.holds_none_of(&gone_later, way);
+    }
+    want
+}
+
+/// `check` of `steps` as they are and with every collection of a few entries in pages: both read alike.
+pub fn check_in_pages(steps: &[Step], mut claim: impl FnMut(&mut Node)) {
+    let plain = checked(&play(steps), &mut claim);
+    let params = osis_crdt::PageParams { target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
+    let _small;
+    // made before: an actor's record is larger than such a page
+    drop(stage());
+    _small = osis_crdt::PageParams::set_test(Some(params));
+    let h = play(steps);
+    assert!(h.paged(), "no pages");
+    let paged = checked(&h, claim);
+    for k in plain.keys().chain(paged.keys()) {
+        assert_eq!(paged.get(k), plain.get(k), "{k} (left: in pages, right: without)");
     }
 }
 
@@ -318,7 +340,7 @@ impl<'a> Node<'a> {
                 // once they are here
                 let asked: Vec<_> = gone.iter().filter(|(v, _)| !h.values[v].purges.is_empty() || h.values[v].expires.is_some()).cloned().collect();
                 n.holds_none_of(&asked, way);
-                n.peer.engine.put_blobs(late).unwrap();
+                late.into_iter().rev().for_each(|b| n.peer.engine.put_blobs(vec![b]).unwrap());
                 n.source.clone_from_slice(&h.made.iter().map(|x| x.pack.clone()).collect::<Vec<_>>());
                 order.clear();
             }
