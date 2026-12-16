@@ -215,7 +215,7 @@ fn grown(m: &Msg, pos: usize, n: usize) -> Value {
     Value::List(items)
 }
 
-// spec/wire.md §11.2 (per-message caps): Units, Actors, Prove (proofs and copies), Resume, Fetch, Want: every list cap takes its cap and refuses one more
+// spec/wire.md §11.2 (per-message caps): Units, Actors, Prove, Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
 fn list_caps() {
     use crate::limits::*;
@@ -229,7 +229,6 @@ fn list_caps() {
         ("wanted", 2, MAX_FETCH_IDS),
         ("actors", 2, MAX_UNITS),
         ("prove", 2, MAX_PROOFS),
-        ("prove", 3, MAX_PROOF_COPIES),
         ("resume", 3, MAX_RESUME_TAGS),
         ("units list", 5, MAX_UNITS),
     ];
@@ -238,9 +237,8 @@ fn list_caps() {
         let at = enc(grown(m, pos, cap));
         assert!(at.len() <= MAX_MESSAGE, "{name}: {} bytes at its cap", at.len());
         assert!(Msg::decode(&at).is_ok(), "{name} at its cap");
-        // past the cap: refused as over it (copies, a list of osis-blob's, as malformed)
         let e = rejected(grown(m, pos, cap + 1)).error;
-        assert!(matches!(e, Error::Cap(_)) || e == Error::Blob(osis_blob::Error::Malformed("certificate commits")), "{name} past its cap: {e}");
+        assert!(matches!(e, Error::Cap(_)), "{name} past its cap: {e}");
     }
     // a Fetch names each blob ID once: its cap of distinct ones
     let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![({ let mut n = [0x0a; 33]; n[0] = 0; osis_blob::UnitName(n) }, (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };

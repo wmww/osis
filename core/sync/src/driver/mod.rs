@@ -313,10 +313,7 @@ impl Node {
             return out;
         }
         self.owe();
-        if self.proving(&mut out).or_fail(&mut self.engine, &self.store).is_none() {
-            self.shut(None, &mut out);
-            return out;
-        }
+        self.proving(&mut out);
         self.dial(&mut out);
         self.keep_or_close(&mut out);
         for c in self.driver.sessions.closing() {
@@ -585,13 +582,13 @@ impl Node {
     /// makes a signed proof it did not make there (none, a policy proving nothing,
     /// counts) closes, and this node dials the peer again at once, whichever side dialed it: by
     /// the connection's dial, or by the dial list entries of the node thing the peer proved there.
-    fn proving(&mut self, out: &mut Vec<Out>) -> Result<()> {
+    fn proving(&mut self, out: &mut Vec<Out>) {
         let fx = &mut self.driver.proving.0;
         if fx.due().is_empty() {
-            return Ok(());
+            return;
         }
         let engine = &mut self.engine;
-        let Some((_, now)) = fx.try_settle(&(), || engine.provers().local().map(|p| crate::session::claims(&p.0)))? else { return Ok(()) };
+        let Some((_, now)) = fx.settle(&(), || crate::session::claims(&engine.provers())) else { return };
         let stale: Vec<ConnId> = self.driver.sessions.conns().filter(|c| self.driver.sessions.get(*c).is_some_and(|s| s.acted_for().is_some_and(|was| !now.is_subset(was)))).collect();
         for c in stale {
             let node = self.driver.sessions.get(c).and_then(|s| s.proven().node);
@@ -599,7 +596,6 @@ impl Node {
             out.push(Out::Close(c));
             self.closed(c, "this node proves what it did not there", out);
         }
-        Ok(())
     }
 
     /// The dials the node makes now (spec/sync-opens.md §1): the dial peers that moved, a change

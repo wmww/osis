@@ -289,10 +289,8 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    /// Proofs, and certificate copies of grant writes on their key hops and claimed paths with
-    /// their evidence and records (spec/wire.md §11.2 Prove).
-    Prove { id: Id, proofs: Vec<Proof>, copies: Certificates },
-    Proved { id: Id, proofs: Vec<Proof>, copies: Certificates },
+    Prove { id: Id, proofs: Vec<Proof> },
+    Proved { id: Id, proofs: Vec<Proof> },
     /// Each listed record's tag, with the latest record position of the listener's it was given.
     Resume { id: Id, nonce: [u8; 32], tags: Vec<([u8; 32], Option<RecordAt>)> },
     /// The tag of a listed record held, with the latest record position of the dialer's it was
@@ -504,10 +502,7 @@ impl Msg {
             M::Sub { max_reply, filter, .. } => vec![k, id, Value::uint(*max_reply), filter.clone()],
             M::Unsub { sub_id, .. } => vec![k, id, Value::uint(u64::from(*sub_id))],
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
-            M::Prove { proofs, copies, .. } | M::Proved { proofs, copies, .. } => {
-                let [commits, records] = copies.to_values();
-                vec![k, id, proofs_value(proofs), commits, records]
-            }
+            M::Prove { proofs, .. } | M::Proved { proofs, .. } => vec![k, id, Value::List(proofs.iter().map(Proof::to_value).collect())],
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
             M::Actors { names } => vec![k, id, Value::List(names.iter().map(|n| Value::bytes(n)).collect())],
@@ -613,14 +608,8 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
         27 => Msg::Sub { id, max_reply: max_reply(f)?, filter: value(f.next()?)? },
         28 => Msg::Unsub { id, sub_id: sub_id(f)? },
         29 => Msg::Notify { sub_id: sub_id(f)?, payload: Payload::from_value(f.next()?)? },
-        32 => {
-            let (proofs, copies) = proofs(f)?;
-            Msg::Prove { id, proofs, copies }
-        }
-        33 => {
-            let (proofs, copies) = proofs(f)?;
-            Msg::Proved { id, proofs, copies }
-        }
+        32 => Msg::Prove { id, proofs: proofs(f)? },
+        33 => Msg::Proved { id, proofs: proofs(f)? },
         34 => Msg::Resume {
             id,
             nonce: f.fixed()?,
@@ -725,22 +714,16 @@ fn challenge_set(v: Value) -> Result<ChallengeSet, Error> {
 fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
     let address = f.fixed()?;
     let (commits, records) = (f.next()?, f.next()?);
-    let shown = Certificates::from_values(&commits, &records, usize::MAX)?;
+    let shown = Certificates::from_values(&commits, &records)?;
     if shown.commits.is_empty() {
         return Err(Error::Malformed("no commit shown"));
     }
     Ok((address, shown))
 }
 
-/// `[proof*], [copy*], [creation*]`: past `MAX_PROOFS` or `MAX_PROOF_COPIES` refused whole.
-fn proofs(f: &mut Fields) -> Result<(Vec<Proof>, Certificates), Error> {
-    let proofs = f.list(0, MAX_PROOFS, "proofs")?.into_iter().map(Proof::from_value).collect::<Result<_, _>>()?;
-    let (commits, records) = (f.next()?, f.next()?);
-    Ok((proofs, Certificates::from_values(&commits, &records, MAX_PROOF_COPIES)?))
-}
-
-fn proofs_value(proofs: &[Proof]) -> Value {
-    Value::List(proofs.iter().map(Proof::to_value).collect())
+/// `[proof*]`: past `MAX_PROOFS` refused whole.
+fn proofs(f: &mut Fields) -> Result<Vec<Proof>, Error> {
+    f.list(0, MAX_PROOFS, "proofs")?.into_iter().map(Proof::from_value).collect()
 }
 
 /// A reply allowance: `SMALL_REPLY..=REPLY_BUDGET` (spec/wire.md §11.2).

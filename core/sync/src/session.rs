@@ -14,10 +14,9 @@
 use crate::types::{ConnId, Cx, NodeKey, Out};
 use osis_base::{Mono, Time};
 use osis_proto::frame::MAX_HELLO_BODY;
-use osis_proto::limits::{MAX_ID, MAX_MESSAGE, MAX_PROOF_COPIES, MAX_PROOFS, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT, WINDOW};
+use osis_proto::limits::{MAX_ID, MAX_MESSAGE, MAX_PROOFS, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT, WINDOW};
 use osis_proto::msg::{Flow, answers, peek_head};
 use osis_proto::prove::verified;
-use osis_blob::Certificates;
 use osis_proto::{ClockSamples, Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, OffsetSample, PROTOCOL_VERSION, Proof, Prover, encode_frame, negotiate};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -130,8 +129,6 @@ pub struct Proven {
     /// The peer's node thing: its first proof's, where the key that signed made it.
     pub node: Option<osis_base::Tid>,
     pub signed: osis_engine::sync::Proven,
-    /// The evidence that came with them.
-    pub copies: Certificates,
 }
 
 impl Proven {
@@ -613,7 +610,7 @@ impl Session {
         self.binding = Some(Binding { dialer_challenge, listener_challenge, listener_key: self.listener_key.0 });
         self.proofs = Proofs::Proving;
         if self.dialer && !self.client {
-            self.prove(cx)?;
+            self.prove(cx);
         }
         self.next_ping();
         Ok(())
@@ -621,36 +618,35 @@ impl Session {
 
     /// The dialer's Prove (spec/sync-opens.md §2 Signed proof): its node thing's proofs, then its
     /// link keys'; none where its policy proves nothing to this peer (`Policy::identify`).
-    fn prove(&mut self, cx: &mut Cx) -> Result<(), Close> {
-        let Some(b) = self.binding else { return Ok(()) };
-        let (proofs, copies) = self.signed(cx, cx.policy.identify(None), false, &b.listener_challenge)?;
-        self.send_request(None, Msg::Prove { id: 0, proofs, copies });
-        Ok(())
+    fn prove(&mut self, cx: &mut Cx) {
+        let Some(b) = self.binding else { return };
+        let proofs = self.signed(cx, cx.policy.identify(None), false, &b.listener_challenge);
+        self.send_request(None, Msg::Prove { id: 0, proofs });
     }
 
     /// This node's proofs over `challenge`, by `by_listener`, in proof order, at most
-    /// `MAX_PROOFS`, with their copies, at most `MAX_PROOF_COPIES`; none unless `identify` (its
-    /// policy). What it acts for is noted either way.
-    fn signed(&mut self, cx: &mut Cx, identify: bool, by_listener: bool, challenge: &[u8; 32]) -> Result<(Vec<Proof>, Certificates), Close> {
-        let (provers, mut copies) = cx.engine.provers().map_err(|_| Close("engine"))?;
+    /// `MAX_PROOFS`; none unless `identify` (its policy). What it acts for is noted either way.
+    ///
+    /// Invariant: the proofs alone go: what judges a path is its actors' to show, and who the peer is is not known
+    /// yet.
+    fn signed(&mut self, cx: &mut Cx, identify: bool, by_listener: bool, challenge: &[u8; 32]) -> Vec<Proof> {
+        let provers = cx.engine.provers();
         self.acted_for = Some(claims(&provers));
         if !identify {
-            return Ok((Vec::new(), Certificates::default()));
+            return Vec::new();
         }
         let listener = self.listener_key.0;
-        let proofs = provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record, path: x.path }.sign(by_listener, challenge, &listener)).collect();
-        copies.commits.truncate(MAX_PROOF_COPIES);
-        Ok((proofs, copies))
+        provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record, path: x.path }.sign(by_listener, challenge, &listener)).collect()
     }
 
-    /// What verified proofs claim, with the copies they came with.
-    fn judge(&self, proofs: Vec<Proof>, copies: Certificates) -> Proven {
+    /// What verified proofs claim.
+    fn judge(&self, proofs: Vec<Proof>) -> Proven {
         let node = proofs.first().and_then(Proof::node);
         let mut signed = osis_engine::sync::Proven::default();
         for p in proofs {
             signed.signed.entry(p.key.id()).or_default().insert(p.claims());
         }
-        Proven { node, signed, copies }
+        Proven { node, signed }
     }
 
     /// One frame after Hello: whether it is a reply to the oldest request out, the stall clock's
@@ -692,7 +688,7 @@ impl Session {
         // answered here (Ping, Prove) or handed on
         match m {
             Msg::Ping { .. } => self.answer(id, Msg::Pong { id, wall_ms: self.now.0 }),
-            Msg::Prove { proofs, copies, .. } => self.proved_to(id, proofs, copies, cx, ins)?,
+            Msg::Prove { proofs, .. } => self.proved_to(id, proofs, cx, ins)?,
             m => ins.push(Incoming::Request(id, m)),
         }
         Ok(())
@@ -700,19 +696,19 @@ impl Session {
 
     /// The dialer's Prove at the listener: its proofs judged, then the listener's own, by its
     /// policy (spec/sync-opens.md §1 Policy, §2 Order).
-    fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, copies: Certificates, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
+    fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
         let Some(b) = self.binding.filter(|_| !self.dialer && self.proofs == Proofs::Proving) else {
             self.answer(id, Msg::Error { id, code: Code::MALFORMED });
             return Ok(());
         };
-        let proven = self.judge(verified(proofs, false, &b.listener_challenge, &b.listener_key), copies);
+        let proven = self.judge(verified(proofs, false, &b.listener_challenge, &b.listener_key));
         if !cx.policy.sync_with(&proven) {
             return Err(Close("policy"));
         }
-        let (proofs, copies) = self.signed(cx, cx.policy.identify(Some(&proven)), true, &b.dialer_challenge)?;
+        let proofs = self.signed(cx, cx.policy.identify(Some(&proven)), true, &b.dialer_challenge);
         self.proven = proven;
         self.proofs = Proofs::Done;
-        self.answer(id, Msg::Proved { id, proofs, copies });
+        self.answer(id, Msg::Proved { id, proofs });
         ins.push(Incoming::Proved);
         Ok(())
     }
@@ -748,9 +744,9 @@ impl Session {
     /// The answer to the session's own Prove or Ping.
     fn own_reply(&mut self, kind: u64, m: Msg, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
         match (kind, m) {
-            (32, Msg::Proved { proofs, copies, .. }) => {
+            (32, Msg::Proved { proofs, .. }) => {
                 let Some(b) = self.binding else { return Ok(()) };
-                self.proven = self.judge(verified(proofs, true, &b.dialer_challenge, &b.listener_key), copies);
+                self.proven = self.judge(verified(proofs, true, &b.dialer_challenge, &b.listener_key));
                 if !cx.policy.sync_with(&self.proven) {
                     return Err(Close("policy"));
                 }

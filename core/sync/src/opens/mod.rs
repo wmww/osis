@@ -663,12 +663,11 @@ impl Opens {
     }
 
     fn proved(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some((bind, signed)) = ctx.wire.bind(conn) else { return };
-        let proven = ctx.holds.proved(&signed);
+        let Some((bind, Proven { node, signed })) = ctx.wire.bind(conn) else { return };
         let mut c = Conn {
             bind,
-            proven,
-            node: signed.node,
+            proven: signed,
+            node,
             phase: Phase::Waiting,
             rec: None,
             prove: prove::Proofs::default(),
@@ -682,7 +681,6 @@ impl Opens {
             stated: false,
         };
         c.actors = ctx.holds.actors(&c.proven);
-        let node = c.node;
         self.conns.insert(conn, c);
         self.stamps.peers.wrote("conns", true);
         ctx.holds.follow(conn, self.conns.get(&conn).map(|c| c.proven.clone()));

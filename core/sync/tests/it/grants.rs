@@ -504,3 +504,43 @@ fn one_left_out_of_a_rotation_is_boxed_by_another() {
     assert_eq!(w.engine(2).get(&t, &ak()).unwrap(), Some(Value::Str("then".into())), "Carol reads on");
     assert!(w.engine(2).stranded(&t).is_none());
 }
+
+// spec/sync-opens.md §2 Signed proof, §6 Show: a store acting by a path proves it by its word alone, and what gives it
+// the path is shown once a peer refuses it. Alice grants Bob sync on M, admin of T; Carol, a reader of T, hears of it
+// from nobody but Bob, and then gives him what she writes on T.
+#[test]
+fn a_store_shows_the_path_its_peer_had_not_heard_of() {
+    let mut w = crate::harness::history::world_of(0, 3, 3);
+    let m = make_actor(&mut w, 0, "m");
+    let alice = w.node(0).account.unwrap();
+    let t = w.write(0, |e| {
+        let mut b = Mutation::new();
+        let t = e.new_thing(&mut b, m);
+        b.set(t, &ak(), &Value::Str("hi".into())).unwrap();
+        b.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        e.commit(b).unwrap();
+        t
+    });
+    let (bob, carol) = (w.node(1).account.unwrap(), w.node(2).account.unwrap());
+    w.told(0, t, carol, &grant(Role::Write)).unwrap();
+    w.run();
+    root_strong(&mut w, 2, t, true);
+    w.partition(0, 2);
+    w.partition(1, 2);
+    w.told(0, m, bob, &grant(Role::Sync)).unwrap();
+    w.run();
+    root_strong(&mut w, 1, t, true);
+    let s = Unit::kept(t);
+    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept), "Bob keeps T in a blind store, by M");
+    assert!(!w.engine(2).roster(&m).contains_key(&osis_base::Actor::Thing(bob)), "Carol has not heard");
+    w.power_off(0);
+    let c = w.write(2, |e| {
+        let mut b = Mutation::new();
+        b.set(t, &ak(), &Value::Str("carol's".into())).unwrap();
+        e.commit(b).unwrap().unwrap()
+    });
+    w.rejoin(1, 2);
+    w.run();
+    let blobs = w.engine(2).commit_blobs(&c).unwrap();
+    assert!(blobs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some()), "Bob's store has her write");
+}

@@ -68,8 +68,6 @@ pub trait Holds {
     fn due(&mut self) -> Due;
     fn naming(&mut self, s: &Unit) -> Option<Naming>;
 
-    /// What a connection's signed proofs prove, their evidence taken.
-    fn proved(&mut self, p: &crate::session::Proven) -> Proven;
     /// The actors a peer that proved `p` is served as, each with the most it gets by one.
     fn actors(&mut self, p: &Proven) -> Roles;
     /// `due.peers` names `conn` as `actors` of `p` may move; none: no more.
@@ -236,13 +234,6 @@ impl Holds for NodeHolds<'_, '_> {
 
     fn naming(&mut self, s: &Unit) -> Option<Naming> {
         self.fx.units.value(s).flatten()
-    }
-
-    fn proved(&mut self, p: &crate::session::Proven) -> Proven {
-        // evidence that is bad or cannot be judged gives nothing; a store failure closes the node
-        let r = self.take(&p.copies);
-        crate::types::OrFail::or_fail(r, self.cx.engine, self.cx.store);
-        p.signed.clone()
     }
 
     fn actors(&mut self, p: &Proven) -> Roles {

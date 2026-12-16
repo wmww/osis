@@ -254,9 +254,8 @@ impl Engine {
     // ---- what this node proves ----
 
     /// The signed proofs this node makes, its node's first (spec/sync-opens.md §2 Signed proof): its node
-    /// thing, with a path to each actor it has only sync on, then each link it redeems; and the role commits
-    /// that judge the paths.
-    pub fn provers(&mut self) -> Result<(Vec<Prover>, Certificates)> {
+    /// thing, with a path to each actor it has only sync on, then each link it redeems.
+    pub fn provers(&self) -> Vec<Prover> {
         let me = self.core.tid();
         let st = &self.core.st;
         let ts = crate::flows::ts_at(st.time.now());
@@ -273,15 +272,7 @@ impl Engine {
         let node = |path| Prover { key: st.id.actor().clone(), record: Some(st.id.record().clone()), path };
         let mut out: Vec<Prover> = if paths.is_empty() { vec![node(Vec::new())] } else { paths.iter().cloned().map(node).collect() };
         out.extend(st.link_actors.values().map(|a| Prover { key: (**a).clone(), record: None, path: Vec::new() }));
-        let mut seeds = BTreeSet::new();
-        for path in &paths {
-            let mut from = Actor::Thing(me);
-            for x in path {
-                seeds.extend(st.timelines().on(x).and_then(|on| on.in_force(&from)));
-                from = Actor::Thing(*x);
-            }
-        }
-        Ok((out, self.shown(None, &seeds)?))
+        out
     }
 
     /// The thing actors this node reads, whose keys it can show (spec/sync-opens.md §2 Key proof), each with a

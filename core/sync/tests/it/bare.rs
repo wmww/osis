@@ -82,7 +82,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let challenge = [0x3c; 32];
     let now = w.now().0;
     let bytes = |m: &Msg| encode_frame(&m.encode());
-    let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new(), copies: Default::default() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
+    let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
     let u = osis_blob::Unit::kept(s).name();

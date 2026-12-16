@@ -209,7 +209,7 @@ impl World {
     /// opens every current key of one side there.
     fn proven(&mut self, from: usize, to: usize) -> Proven {
         let mut p = Proven::default();
-        for x in self.nodes[to].engine.provers().unwrap().0 {
+        for x in self.nodes[to].engine.provers() {
             p.signed.entry(x.key.id()).or_default().insert(x.record.iter().map(osis_base::CreationRecord::tid).chain(x.path).collect());
         }
         let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);

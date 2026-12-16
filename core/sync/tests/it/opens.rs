@@ -157,10 +157,6 @@ impl Holds for Facts {
         self.was.units.get(s).cloned()
     }
 
-    fn proved(&mut self, p: &osis_sync::session::Proven) -> Proven {
-        p.signed.clone()
-    }
-
     fn actors(&mut self, p: &Proven) -> Roles {
         self.served_as(p)
     }
@@ -412,7 +408,7 @@ impl Nodes {
             let signed = Proven { signed: BTreeMap::from([(key(of), BTreeSet::from([[&[node(of)], claims].concat()]))]), keyed: BTreeMap::new() };
             let peer = match self.silent.contains(&of) {
                 true => osis_sync::session::Proven::default(),
-                false => osis_sync::session::Proven { node: Some(node(of)), signed, copies: Certificates::default() },
+                false => osis_sync::session::Proven { node: Some(node(of)), signed },
             };
             self.nodes[n].ends.conns.insert(c, End { bind, peer, out: VecDeque::new(), asked: BTreeSet::new(), closed: false });
         }

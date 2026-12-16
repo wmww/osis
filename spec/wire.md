@@ -48,7 +48,6 @@ Not format constants (§11). Per-message caps: §11.2.
 | `MAX_CONNS_PER_CLIENT` | 8 authenticated sessions of one client's thing (§11.2) |
 | `MAX_WRITE_OPS` | 1024 ops in one `write` (§11.2) |
 | `MAX_PROOFS` | 256 proofs in one Prove or Proved (§11.2) |
-| `MAX_PROOF_COPIES` | 256 certificate copies in one Prove or Proved (§11.2) |
 | `MAX_FETCH_IDS` | 1024 IDs in one Fetch (blob IDs) or bodies in one Want (§11.2) |
 | `MAX_RESUME_TAGS` | ⌊(`MAX_MESSAGE` − 64) / 63⌋ items in one Resume (§11.2; an item's encoding is at most 63 bytes) |
 
@@ -215,8 +214,8 @@ Reply     [26, id, outcome]
 Sub       [27, id, max_reply, filter]          -> Reply | Error
 Unsub     [28, id, sub_id]                     -> Ok
 Notify    [29, 0, sub_id, payload]
-Prove     [32, id, [proof*], [CommitBlobPlaintext*], [creation*]]  -> Proved | Error
-Proved    [33, id, [proof*], [CommitBlobPlaintext*], [creation*]]
+Prove     [32, id, [proof*]]                   -> Proved | Error
+Proved    [33, id, [proof*]]
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
 Resumed   [35, id, nonce, Opt(tag), Opt(at)]
 Actors    [36, 0, [name*]]
@@ -243,7 +242,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9.
 
 Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
 
-- **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves key actor `key` (its `actor_keys`), which made `sig`, and claims the thing whose creation record `creation` is (§3; the thing is its tid), on which `key` is the record's or holds a grant, and the path from it; with none, nothing more and an empty path. `sig` by `key` under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key. `[tid*]` lists the things it claims to act through, in order, under a `Path`'s rules for listed things (§4 field 2: at most `MAX_PATH_THINGS`, none twice, none the proven thing; else the proof is malformed). The copies are certificate copies (spec/sync-judgement.md §2) of grant writes on the proofs' key hops and claimed paths, with their evidence, the prover's choice; the creations their records, ascending by tid, distinct. A message carries at most `MAX_PROOFS` proofs and `MAX_PROOF_COPIES` copies; past either it is refused whole. Proved carries the listener's proofs, possibly none, under the same rules.
+- **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves key actor `key` (its `actor_keys`), which made `sig`, and claims the thing whose creation record `creation` is (§3; the thing is its tid), on which `key` is the record's or holds a grant, and the path from it; with none, nothing more and an empty path. `sig` by `key` under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key. `[tid*]` lists the things it claims to act through, in order, under a `Path`'s rules for listed things (§4 field 2: at most `MAX_PATH_THINGS`, none twice, none the proven thing; else the proof is malformed). A message carries at most `MAX_PROOFS` proofs; past that it is refused whole. Proved carries the listener's proofs, possibly none, under the same rules.
 - **Actors** (spec/sync-opens.md §2): actor names, at most 4096 a message, each `kdf("actor name", M's tid, challenge)`, `challenge` the receiver's Hello challenge. Sent once after the proofs, with no name where the sender reads no actor, and again for each actor of which the sender comes to open another set of current keys.
 - **Challenge**: `name` one the receiver sent; per set, the sender's current keys of M in one reading, ascending by ID, each with a fresh random 32-byte secret sealed (§7) to the key's `kem` under AD = canonical `["osis v1 challenge", by_listener, M's tid, key_id, dialer challenge, listener challenge, listener's transport key]`, `by_listener` the sender's side (0 the dialer, 1 the listener). **Answer**: the index of a set the answerer opens whole and `mac` = `kdf("key proof", its secrets in order, the AD's items but key_id as a canonical array)`; none: out of date. An AEAD payload that is no 32 bytes opens nothing.
 - **NoRecord** (spec/sync-opens.md §5): id `2^31`.
@@ -257,7 +256,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
   - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only), 255 gone (in a name page only).
   - `more`: in a list, true on every page but the last; false otherwise.
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
-- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it with their evidence and records: each after those it names that go with it, in one message or several.
+- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it with their evidence, as certificate copies (spec/sync-judgement.md §2), and the creation records of their things, ascending by tid, distinct: each commit after those it names that go with it, in one message or several.
 - **Resume** (spec/sync-opens.md §5): `nonce` 32 random bytes; each `tag` 32 bytes, with `at` the latest record position of that record the listener gave (none: none given), at most `MAX_RESUME_TAGS` items, as many as fit one message. **Resumed**: the listener's own `nonce`, and `tag` when it holds a listed record, with `at` the latest record position of the dialer's it was given. An `at`'s `incarnation` is 16 bytes (spec/sync-opens.md §5 Record position).
 - **Delete** (spec/sync-store.md §6): `salt` 16 bytes. Status gives one code per item in order.
 - **Events**: 0 an entry added, or its stamp replaced, 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused).

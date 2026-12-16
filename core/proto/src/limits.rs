@@ -24,8 +24,6 @@ pub const MAX_SUBS: usize = 4096;
 pub const MAX_CONNS_PER_CLIENT: usize = 8;
 /// Proofs in one Prove or Proved (spec/wire.md §2).
 pub const MAX_PROOFS: usize = 256;
-/// Certificate copies in one Prove or Proved (spec/wire.md §2).
-pub const MAX_PROOF_COPIES: usize = 256;
 /// Items in one Resume: ⌊(`MAX_MESSAGE` − 64) / 63⌋, an item's encoding at most 63 bytes
 /// (spec/wire.md §2).
 pub const MAX_RESUME_TAGS: usize = (MAX_MESSAGE - 64) / 63;

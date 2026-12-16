@@ -115,15 +115,8 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("notify", Msg::Notify { sub_id: 27, payload: Payload::Delivery { value: Value::uint(9) } }),
         ("notify lapsed", Msg::Notify { sub_id: 27, payload: Payload::Lapsed }),
         ("notify too large", Msg::Notify { sub_id: 27, payload: Payload::TooLarge { source: Value::Str("t:reg.0".into()) } }),
-        (
-            "prove",
-            Msg::Prove {
-                id: 32,
-                proofs: vec![proof(0x32), proof(0x33)],
-                copies: certificates(),
-            },
-        ),
-        ("proved", Msg::Proved { id: 32, proofs: vec![], copies: osis_blob::Certificates::default() }),
+        ("prove", Msg::Prove { id: 32, proofs: vec![proof(0x32), proof(0x33)] }),
+        ("proved", Msg::Proved { id: 32, proofs: vec![] }),
         ("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x35; 32], Some(RecordAt { inc: [0x38; 16], count: i64::MAX as u64 })), ([0x36; 32], None)] }),
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]), at: Some(RecordAt { inc: [0x39; 16], count: 7 }) }),
         ("actors", Msg::Actors { names: vec![osis_crypto::actor_name(&f.tid, &CHALLENGE), [0x24; 32]] }),

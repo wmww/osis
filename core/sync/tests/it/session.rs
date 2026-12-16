@@ -277,10 +277,10 @@ fn proofs_stop_at_the_first_bad() {
     let bad = link_key(2).sign(false, &[0; 32], &LISTEN.0);
     let after = link_key(3).sign(false, &b.listener_challenge, &LISTEN.0);
     let wrong_side = link_key(4).sign(true, &b.listener_challenge, &LISTEN.0);
-    ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![good.clone(), bad, after], copies: Default::default() }), &mut l.cx()).expect("kept");
+    ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![good.clone(), bad, after] }), &mut l.cx()).expect("kept");
     assert_eq!(ls.proven().signed.signed.keys().copied().collect::<Vec<_>>(), [good.key.id()]);
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
-    ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![wrong_side], copies: Default::default() }), &mut l.cx()).expect("kept");
+    ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![wrong_side] }), &mut l.cx()).expect("kept");
     assert!(ls.proven().is_empty(), "a proof made as the listener proves nothing from the dialer");
 }
 
@@ -289,13 +289,13 @@ fn proofs_stop_at_the_first_bad() {
 #[test]
 fn one_prove_from_the_dialer() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
-    ls.receive(&frame(&Msg::Prove { id: 4, proofs: Vec::new(), copies: Default::default() }), &mut l.cx()).expect("kept");
+    ls.receive(&frame(&Msg::Prove { id: 4, proofs: Vec::new() }), &mut l.cx()).expect("kept");
     ls.take_bytes();
-    let ins = ls.receive(&frame(&Msg::Prove { id: 5, proofs: Vec::new(), copies: Default::default() }), &mut l.cx()).expect("kept");
+    let ins = ls.receive(&frame(&Msg::Prove { id: 5, proofs: Vec::new() }), &mut l.cx()).expect("kept");
     assert!(ins.is_empty());
     assert_eq!(frames(&ls.take_bytes(), false).1, [Msg::Error { id: 5, code: Code::MALFORMED }]);
     let mut p = quiet_pair();
-    let ins = p.ds.receive(&frame(&Msg::Prove { id: 6, proofs: Vec::new(), copies: Default::default() }), &mut p.d.cx()).expect("kept");
+    let ins = p.ds.receive(&frame(&Msg::Prove { id: 6, proofs: Vec::new() }), &mut p.d.cx()).expect("kept");
     assert!(ins.is_empty());
     assert_eq!(frames(&p.ds.take_bytes(), false).1, [Msg::Error { id: 6, code: Code::MALFORMED }]);
 }
