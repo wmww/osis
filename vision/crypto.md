@@ -6,6 +6,7 @@ The osis permissions system is built on post-quantum cryptography.
 - Symmetric encryption: XChaCha20-Poly1305
 - Asymmetric encryption: X25519 + ML-KEM-768
 - Signing: ML-DSA-65
+- Transport: TLS 1.3 (over QUIC) using post-quantum standards
 
 We're likely to migrate to new crypto standards in the future.
 
