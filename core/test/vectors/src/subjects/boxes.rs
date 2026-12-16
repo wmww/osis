@@ -29,7 +29,7 @@ pub fn boxes() -> VecFile {
     let [one, two] = [0, 1].map(|i| KemSecret::derive(&seeds[i]));
     let mut cases = Vec::new();
 
-    let sealed = seal_with(one.public(), b"ad", b"payload", &Secret32::from_bytes(EPH), &M).unwrap();
+    let sealed = seal(one.public(), b"ad", b"payload", &mut FixedRng::new(&[&EPH, &M])).unwrap();
     let hybrid = |name: &str| case(name, "spec/crypto.md §1").with("recipient-kem-seed", hex(seeds[0].expose()));
     cases.push(hybrid("hybrid sealed box").with("recipient-public", hex(one.public().as_bytes())).with("ephemeral", hex(&EPH)).with("mlkem-m", hex(&M)).with("ad", hex(b"ad")).with("payload", hex(b"payload")).with("sealed", hex(&sealed)));
     let mut t = sealed.clone();

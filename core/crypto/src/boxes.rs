@@ -115,14 +115,13 @@ pub type Carried = ([u8; 32], Secret32);
 
 /// An entry at `key` (`id`) of `thing` holding `carried` in the order of the names beside it.
 pub fn seal_history(thing: &Tid, id: &KeyId, key: &Secret32, carried: &[Carried], rng: &mut dyn CryptoRngCore) -> Result<([u8; HISTORY_NONCE_LEN], Vec<u8>), Error> {
-    let mut nonce = [0; HISTORY_NONCE_LEN];
-    rng.fill_bytes(&mut nonce);
+    let nonce = aead::draw(rng);
     let mut pt = Zeroizing::new(Vec::with_capacity(64 * carried.len()));
     for (rest, s) in carried {
         pt.extend_from_slice(rest);
         pt.extend_from_slice(s.expose());
     }
-    Ok((nonce, aead::seal(history_key(key, &nonce).expose(), &ZERO_NONCE, &history_ad(thing, id), &pt)?))
+    Ok((nonce, aead::seal(history_key(key, &nonce).expose(), &ZERO_NONCE, &history_ad(thing, id), &pt, &nonce)?))
 }
 
 /// The `count` keys an entry holds.

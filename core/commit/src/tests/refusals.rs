@@ -354,11 +354,12 @@ fn stated_paths() {
 #[test]
 fn path_entries() {
     let k = [3u8; 32];
-    let entry = |pt: &[u8]| [&key_commitment(&k)[..], &osis_crypto::aead::seal(&k, &[0; 24], &[], pt).unwrap()].concat();
-    let good = Split::seal(&k, &[t(2)], 0).unwrap();
+    // a commit of its own each: its blind drawn anew
+    let entry = |pt: &[u8]| [&key_commitment(&k)[..], &osis_crypto::seal_path_entry(&k, &osis_crypto::aead::draw(&mut rng()), pt).unwrap()].concat();
+    let good = Split::seal(&k, &osis_crypto::aead::draw(&mut rng()), &[t(2)], 0).unwrap();
     assert_eq!(Split::open(&k, &good), Some(Some((vec![t(2)], 0))));
     assert_eq!(Split::open(&[4; 32], &good), None, "no key of this entry");
-    let pt = osis_crypto::aead::open(&k, &[0; 24], &[], &good[COMMITMENT_LEN..]).unwrap();
+    let pt = osis_crypto::open_path_entry(&k, &good[COMMITMENT_LEN..]).unwrap();
     assert_eq!(entry(&pt), good);
     let mut dirty = pt.clone();
     *dirty.last_mut().unwrap() = 1;

@@ -172,22 +172,16 @@ fn padded_len(row: &[u8], len: usize) -> usize {
 
 /// `nonce || AEAD(key, AD row, plaintext || 0x80 || zeros)` up to `padded_len`.
 fn seal(key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
-    let mut nonce = [0u8; NONCE_LEN];
-    rng.fill_bytes(&mut nonce);
     let len = NONCE_LEN + padded_len(row, plaintext.len());
     // `nonce || padded plaintext`, sealed in place: once sealed it holds no plaintext, so unlike
     // a padded copy it needs no wipe (`Zeroizing` byte by byte was half of a seal's work)
     let mut out = Vec::with_capacity(len + TAG_LEN);
-    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&[0; NONCE_LEN]);
     out.extend_from_slice(plaintext);
     out.push(0x80);
     out.resize(len, 0);
-    let (_, padded) = out.split_at_mut(NONCE_LEN);
-    match aead::seal_in_place(key.expose(), &nonce, row, padded) {
-        Ok(tag) => {
-            out.extend_from_slice(&tag);
-            Ok(out)
-        }
+    match aead::seal_drawn(key.expose(), row, &mut out, rng) {
+        Ok(()) => Ok(out),
         Err(_) => {
             drop(Zeroizing::new(out));
             Err(Error::Misuse("unit too large"))
@@ -1687,7 +1681,11 @@ mod tests {
     fn row_padding_rejects_other_shapes() {
         let key = Secret32::from_bytes([5; 32]);
         let (unit, node) = (unit_row(3, 1), node_row(0, 2, 1));
-        let raw = |row: &[u8], padded: &[u8]| [&[0u8; NONCE_LEN][..], &aead::seal(key.expose(), &[0; NONCE_LEN], row, padded).unwrap()].concat();
+        let raw = |row: &[u8], padded: &[u8]| {
+            let mut out = [&[0u8; NONCE_LEN][..], padded].concat();
+            aead::seal_drawn(key.expose(), row, &mut out, &mut SeededRng::from_u64(1)).unwrap();
+            out
+        };
         let mut marker_then_byte = vec![0x80; 1];
         marker_then_byte.resize(UNIT_MIN, 0);
         marker_then_byte[UNIT_MIN - 1] = 1;

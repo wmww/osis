@@ -595,7 +595,7 @@ pub fn regenerate(c: &CommitBlob, resolved: &Header, seals: &[SectionSeal]) -> R
         };
         let mut pt = Vec::new();
         encode_contents(&parts, keys.as_ref(), &mut pt);
-        let ciphertext = osis_crypto::reseal_section(&id, key, &pt)?;
+        let ciphertext = osis_crypto::reseal_section(&id, key, nonce, &pt)?;
         sections.push(Section { ais: ais.clone(), under: *under, nonce: *nonce, ciphertext });
     }
     Ok(Envelope { header: c.header.clone(), sigs: c.sigs.clone(), sections })

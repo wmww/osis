@@ -205,22 +205,21 @@ pub(crate) fn encapsulate(pk: &KemPublicKey, m: &[u8; 32]) -> ([u8; MLKEM_CT_LEN
 
 /// Hybrid sealed box `ct_x || ct_m || AEAD_K(nonce 0, ad, payload)` (spec/crypto.md §1).
 pub fn seal(pk: &KemPublicKey, ad: &[u8], payload: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
-    let eph = Secret32::random(rng);
+    let eph = Secret32::from_bytes(aead::draw(rng));
     let mut m = Zeroizing::new([0u8; 32]);
     rng.fill_bytes(&mut m[..]);
     seal_with(pk, ad, payload, &eph, &m)
 }
 
 /// `seal` with explicit randomness: the ephemeral X25519 private key, then the ML-KEM
-/// encapsulation bytes, in the order `seal` draws them. For tests and vectors: reused randomness
-/// breaks the box.
-pub fn seal_with(pk: &KemPublicKey, ad: &[u8], payload: &[u8], eph: &Secret32, m: &[u8; 32]) -> Result<Vec<u8>, Error> {
+/// encapsulation bytes, in the order `seal` draws them. Reused randomness breaks the box.
+fn seal_with(pk: &KemPublicKey, ad: &[u8], payload: &[u8], eph: &Secret32, m: &[u8; 32]) -> Result<Vec<u8>, Error> {
     let e = X25519Secret::from_secret(eph);
     let ct_x = e.public();
     let ss_x = e.dh(&pk.x25519())?;
     let (ct_m, ss_m) = encapsulate(pk, m);
     let k = combine(&ss_x, &ss_m, &ct_x, &ct_m, pk);
-    let body = aead::seal(k.expose(), &ZERO_NONCE, ad, payload)?;
+    let body = aead::seal(k.expose(), &ZERO_NONCE, ad, payload, eph.expose())?;
     let mut out = Vec::with_capacity(SEALED_OVERHEAD + payload.len());
     out.extend_from_slice(&ct_x);
     out.extend_from_slice(&ct_m);

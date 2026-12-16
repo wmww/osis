@@ -61,7 +61,7 @@ pub struct BlobKey(Secret32);
 
 impl BlobKey {
     pub fn fresh(rng: &mut dyn CryptoRngCore) -> BlobKey {
-        BlobKey(Secret32::random(rng))
+        BlobKey(Secret32::from_bytes(aead::draw(rng)))
     }
 
     pub fn secret(&self) -> &Secret32 {
@@ -83,7 +83,7 @@ impl BlobKey {
         }
         let mut blob = Vec::with_capacity(total);
         blob.extend_from_slice(prefix);
-        blob.extend_from_slice(&aead::seal(self.0.expose(), &ZERO_NONCE, prefix, &pad(plaintext))?);
+        blob.extend_from_slice(&aead::seal(self.0.expose(), &ZERO_NONCE, prefix, &pad(plaintext), self.0.expose())?);
         Ok((self.0, blob))
     }
 }
@@ -136,7 +136,7 @@ pub fn read_open_wrap(wrap: &[u8]) -> Result<(Secret32, u64), Error> {
 /// `order` is the fetch order (spec/crypto.md §4).
 pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
     let pt = wrap_plain(blob_key, order);
-    aead::seal(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", &pt[..])?.try_into().map_err(|_| Error::Malformed("wrap length"))
+    aead::seal(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", &pt[..], blob_key.expose())?.try_into().map_err(|_| Error::Malformed("wrap length"))
 }
 
 /// Opens a wrap; a reader tries its read secrets newest first.
@@ -175,7 +175,7 @@ pub struct Trial {
 impl Trial {
     pub fn new(key: &[u8; 32]) -> Trial {
         let key = Secret32::from_bytes(*key);
-        Trial { zero: aead::Keystream::new(key.expose(), &ZERO_NONCE), wrap: wrap_key(&key), key }
+        Trial { zero: aead::Keystream::zero(key.expose()), wrap: wrap_key(&key), key }
     }
 
     pub fn key(&self) -> &Secret32 {
@@ -224,22 +224,31 @@ pub fn section_key(secret: &Secret32, commit: &CommitId, nonce: &[u8; SECTION_NO
 /// (`section_key`, used for this one plaintext only), AEAD nonce zero, AD = the commit ID
 /// (spec/wire.md §4). Returns the nonce, the section key and the ciphertext.
 pub fn seal_section(secret: &Secret32, commit: &CommitId, plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<([u8; SECTION_NONCE_LEN], Secret32, Vec<u8>), Error> {
-    let mut nonce = [0u8; SECTION_NONCE_LEN];
-    rng.fill_bytes(&mut nonce);
+    let nonce = aead::draw(rng);
     let key = section_key(secret, commit, &nonce);
-    let ct = aead::seal(key.expose(), &aead::ZERO_NONCE, &commit.0, plaintext)?;
+    let ct = aead::seal(key.expose(), &ZERO_NONCE, &commit.0, plaintext, &nonce)?;
     Ok((nonce, key, ct))
 }
 
 /// A section's ciphertext under its key again (`seal_section`'s, regenerated from a seal): the
 /// caller checks the blob it goes into against its ID, so the key seals that one plaintext only.
-pub fn reseal_section(commit: &CommitId, key: &Secret32, plaintext: &[u8]) -> Result<Vec<u8>, Error> {
-    aead::seal(key.expose(), &aead::ZERO_NONCE, &commit.0, plaintext)
+pub fn reseal_section(commit: &CommitId, key: &Secret32, nonce: &[u8; SECTION_NONCE_LEN], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
+    aead::seal(key.expose(), &ZERO_NONCE, &commit.0, plaintext, nonce)
 }
 
 /// Opens a section's ciphertext under its key.
 pub fn open_section(commit: &CommitId, key: &Secret32, ciphertext: &[u8]) -> Result<Vec<u8>, Error> {
-    aead::open(key.expose(), &aead::ZERO_NONCE, &commit.0, ciphertext)
+    aead::open(key.expose(), &ZERO_NONCE, &commit.0, ciphertext)
+}
+
+/// Seals a path entry's padded list under the thing's path key, which comes from `blind`, drawn
+/// for its commit (spec/crypto.md §4 Path entry).
+pub fn seal_path_entry(key: &[u8; 32], blind: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
+    aead::seal(key, &ZERO_NONCE, &[], plaintext, blind)
+}
+
+pub fn open_path_entry(key: &[u8; 32], ciphertext: &[u8]) -> Result<Vec<u8>, Error> {
+    aead::open(key, &ZERO_NONCE, &[], ciphertext)
 }
 
 /// Random bytes in a wrap's place: a chunk, tree or page blob.
@@ -348,7 +357,7 @@ mod tests {
         let f = filler_wrap(&mut SeededRng::from_u64(0));
         assert!(unwrap(&s, &id, &f).is_err());
         // sealed under the wrap key: another suite parks, another length is no wrap
-        let of = |suite, n| unwrap(&s, &id, &aead::seal(wrap_key(&s).expose(), &wrap_nonce(&id), b"", &[vec![suite], vec![0; n]].concat()).unwrap());
+        let of = |suite, n| unwrap(&s, &id, &aead::seal(wrap_key(&s).expose(), &wrap_nonce(&id), b"", &[vec![suite], vec![0; n]].concat(), &aead::draw::<32>(&mut SeededRng::from_u64(0))).unwrap());
         assert!(of(1, 40).is_ok());
         assert_eq!(of(2, 40), Err(Error::UnknownSuite(2)));
         let length = Err(Error::Malformed("wrap length"));

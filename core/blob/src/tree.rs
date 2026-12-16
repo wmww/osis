@@ -403,6 +403,7 @@ mod tests {
     fn reframed(store: &MemoryBlobs, link: &Link) -> Vec<u8> {
         let (p, pt) = open(&store.0[&link.blob], &Secret32::from_bytes(link.key)).unwrap();
         let p2 = Prefix::new(*p.salt(), Some(Time(1_000))).unwrap().with_class(p.class());
+        osis_crypto::aead::drawn_again(&link.key);
         crate::blob::frame_under(osis_crypto::BlobKey::of_blob(Secret32::from_bytes(link.key)), &p2, &pt).unwrap().1
     }
 

@@ -236,7 +236,7 @@ impl Split {
     /// Thing `t`'s entry: the commitment to its path key, then its listed things, canonical,
     /// zero-padded to their class, sealed under that key, nonce zero, empty AD (one plaintext per
     /// key: the blind is fresh per commit).
-    pub fn seal(key: &[u8; 32], listed: &[Tid], direct: Marks) -> Result<Vec<u8>, Error> {
+    pub fn seal(key: &[u8; 32], blind: &[u8; 16], listed: &[Tid], direct: Marks) -> Result<Vec<u8>, Error> {
         let len = entry_len(listed.len()).ok_or(Error::Build("path longer than MAX_PATH_THINGS"))? - COMMITMENT_LEN - osis_crypto::aead::TAG_LEN;
         if past(direct, listed.len()) {
             return Err(Error::Build("path marks a hop past its own"));
@@ -245,7 +245,7 @@ impl Split {
         put_listed(&mut pt, None, listed, direct);
         pt.resize(len, 0);
         let mut out = key_commitment(key).to_vec();
-        out.extend(osis_crypto::aead::seal(key, &osis_crypto::aead::ZERO_NONCE, &[], &pt)?);
+        out.extend(osis_crypto::seal_path_entry(key, blind, &pt)?);
         Ok(out)
     }
 
@@ -264,7 +264,7 @@ impl Split {
         if *commitment != key_commitment(key) {
             return None;
         }
-        let Ok(pt) = osis_crypto::aead::open(key, &osis_crypto::aead::ZERO_NONCE, &[], sealed) else { return Some(None) };
+        let Ok(pt) = osis_crypto::open_path_entry(key, sealed) else { return Some(None) };
         let Ok(head) = osis_base::cbor::item_prefix(&pt, &crate::header::LIMITS) else { return Some(None) };
         let listed = Item::parse(head, &crate::header::LIMITS).ok().and_then(|v| item::list(v).ok()).and_then(|l| read_listed(&l.iter().collect::<Vec<_>>()).ok());
         let padded = listed.as_ref().is_some_and(|(l, _)| entry_len(l.len()) == Some(entry.len()) && pt.get(head.len()..).is_some_and(|r| r.iter().all(|b| *b == 0)));

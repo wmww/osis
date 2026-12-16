@@ -109,8 +109,7 @@ impl CommitBuilder {
     /// `dedup` gives each thing's dedup secret.
     pub fn build(mut self, key: &SigningSecret, dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRngCore) -> Result<Built, Error> {
         let kind = self.kind;
-        let mut blind = [0u8; 16];
-        rng.fill_bytes(&mut blind);
+        let blind = osis_crypto::aead::draw(rng);
 
         // parts in canonical order, with their delta hashes
         let mut hashed = Vec::with_capacity(self.aspects.len());
@@ -160,7 +159,7 @@ impl CommitBuilder {
                 for (i, t) in things.iter().enumerate() {
                     let (listed, roles) = sw.things.get(t).ok_or(Error::Build("a split path other than one per thing written"))?;
                     let key = crate::path::path_key(roles, &blind, t);
-                    es.push(Split::seal(&key, &listed.0, listed.1)?);
+                    es.push(Split::seal(&key, &blind, &listed.0, listed.1)?);
                     path_keys.insert(i, key);
                 }
                 Paths::Split(Split { author: sw.author.filter(|a| *a != self.author), entries: es })

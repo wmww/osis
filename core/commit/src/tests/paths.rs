@@ -200,7 +200,7 @@ fn an_entry_accepts_only_the_key_it_commits_to() {
     let (k1, k2) = (c.keys[&i], [0x77; 32]);
     let mut f = c.clone();
     if let Paths::Split(s) = &mut f.header.path {
-        s.entries[i] = [key_commitment(&k1).to_vec(), Split::seal(&k2, &[t(9), t(2)], 0).unwrap()[COMMITMENT_LEN..].to_vec()].concat();
+        s.entries[i] = [key_commitment(&k1).to_vec(), Split::seal(&k2, &c.header.blind, &[t(9), t(2)], 0).unwrap()[COMMITMENT_LEN..].to_vec()].concat();
     }
     f.sigs = Sigs::signed(&f.id(), &key());
     assert_eq!(f.header.open_path(i, &k2), None, "k2 is no key of the entry");
@@ -282,12 +282,12 @@ fn marks_round_trip() {
     }
     assert_eq!(Path { purge: 0, things: vec![t(2)], direct: 0b10 }.encode().len(), Path::through(t(2)).encode().len() + 2);
     assert_eq!(crate::marks_bytes(1 << MAX_PATH_THINGS).len(), 9);
-    assert!(Split::seal(&[3; 32], &[t(2)], 0b100).is_err(), "a writer seals no mark past its hops");
+    assert!(Split::seal(&[3; 32], &[3; 16], &[t(2)], 0b100).is_err(), "a writer seals no mark past its hops");
     let mut b = content(1);
     b.path = Path { purge: 0, things: vec![t(2)], direct: 0b100 };
     assert!(matches!(b.build(&key(), &dedup, &mut MemoryBlobs::default(), &mut rng()), Err(Error::Build(_))), "a writer states no mark past its hops");
     for (listed, direct) in [(vec![], 1), (vec![t(2), t(4), t(5), t(6)], 0b11111), (many[..16].to_vec(), 1 << 16), (many.clone(), all_hops)] {
-        let e = Split::seal(&[3; 32], &listed, direct).unwrap();
+        let e = Split::seal(&[3; 32], &osis_crypto::aead::draw(&mut rng()), &listed, direct).unwrap();
         assert_eq!(Some(e.len()), entry_len(listed.len()), "a mark keeps the entry's class");
         assert_eq!(Split::open(&[3; 32], &e), Some(Some((listed, direct))));
     }

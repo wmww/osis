@@ -794,7 +794,7 @@ impl osis_store::Section for ForensicSection {
         let may = |z: &osis_crypto::aead::Keystream| self.s.may_open_with(z, false) || self.s.may_open_with(z, true);
         let open = |k: &osis_crypto::Secret32| osis_crypto::open_section(&self.id, k, &self.s.ciphertext).ok();
         let derived = t.section_key(&self.id, &self.s.nonce);
-        let dz = osis_crypto::aead::Keystream::new(derived.expose(), &osis_crypto::aead::ZERO_NONCE);
+        let dz = osis_crypto::aead::Keystream::zero(derived.expose());
         may(&dz).then(|| open(&derived)).flatten().or_else(|| may(t.zero()).then(|| open(t.key())).flatten())
     }
 }

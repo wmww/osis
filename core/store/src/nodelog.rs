@@ -380,11 +380,9 @@ impl Transaction<'_> {
     }
 
     fn seal_cursor(&mut self, m: &Meta, pos: u64) -> Result<Vec<u8>, Error> {
-        let mut nonce = [0u8; NONCE_LEN];
-        self.rng().fill_bytes(&mut nonce);
-        let plain = W::new().raw(&m.incarnation).u64(pos).take();
-        let sealed = aead::seal(&m.key, &nonce, &[], &plain).map_err(|_| Error::Corrupt("node log cursor"))?;
-        Ok([nonce.as_slice(), &sealed].concat())
+        let mut out = W::new().raw(&[0; NONCE_LEN]).raw(&m.incarnation).u64(pos).take();
+        aead::seal_drawn(&m.key, &[], &mut out, self.rng()).map_err(|_| Error::Corrupt("node log cursor"))?;
+        Ok(out)
     }
 
     /// A cursor for position `pos` of this store's history, naming the current incarnation.

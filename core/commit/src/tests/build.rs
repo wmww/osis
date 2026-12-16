@@ -401,7 +401,7 @@ fn section_key_filter_keeps_the_key() {
             let parts: Vec<Part> = (0..n).map(|ai| Part { ai: ai * 30, delta: osis_base::encode(&Value::Int(ai as i64)) }).collect();
             let s = Section::seal(&commit, &parts, split.then_some(&keys), Some(KeyId([1; 32])), &secret, &mut rng).unwrap();
             let key = osis_crypto::section_key(&secret, &commit, &s.nonce);
-            let zero = |k: &[u8; 32]| osis_crypto::aead::Keystream::new(k, &osis_crypto::aead::ZERO_NONCE);
+            let zero = |k: &[u8; 32]| osis_crypto::aead::Keystream::zero(k);
             assert!(s.may_open_with(&zero(key.expose()), split), "{n} parts");
             wrong += (0..64u8).filter(|i| s.may_open_with(&zero(&[*i; 32]), split)).count();
         }
