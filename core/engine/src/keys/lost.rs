@@ -79,6 +79,29 @@ impl State {
         }
     }
 
+    /// Whether this node lost `a` by its own act alone: every grant that gave it a role there, of itself or
+    /// of an actor it administers, last changed by a self-removal. One another ended makes the loss
+    /// another's, though the node left by another way itself first.
+    fn left_itself(&self, a: &Tid) -> bool {
+        let administers = |x: &Actor| self.acts_as(x) || x.thing().is_some_and(|t| self.own_role(&t) == Some(Role::Admin));
+        let (mut seen, mut go, mut left) = (BTreeSet::from([*a]), vec![*a], false);
+        while let Some(x) = go.pop() {
+            go.extend(self.mint_admin(&x).filter(|m| !administers(&Actor::Thing(*m)) && seen.insert(*m)));
+            let Some(tl) = self.timelines().get(&x) else { continue };
+            for h in self.ix.held.actors_of(&x) {
+                if !administers(h) {
+                    go.extend(h.thing().filter(|t| !t.is_public() && seen.insert(*t)));
+                } else if let Some((w, _)) = tl.paths().last(h, &x) {
+                    if !crate::waits::held::self_removes(self, &w.0, |m, on| m == h && *on == x) {
+                        return false;
+                    }
+                    left = true;
+                }
+            }
+        }
+        left
+    }
+
     /// `a` and every thing a role on it comes through, by any grant ever held there.
     fn reaching(&self, a: &Tid) -> BTreeSet<Tid> {
         self.ix.held.upstream(Actor::Thing(*a)).iter().filter_map(Actor::thing).collect()
@@ -109,9 +132,8 @@ impl State {
         let mut go: Vec<Tid> = of.iter().copied().collect();
         while let Some(a) = go.pop() {
             if let std::collections::btree_map::Entry::Vacant(e) = ways.entry(a) {
-                let to = self.ways(&a);
+                let to = e.insert(self.ways(&a));
                 go.extend(to.keys().filter_map(Actor::thing).filter(|m| self.ix.kept.contains_key(m) || self.loss(m).is_some()));
-                e.insert(to);
             }
         }
         let read_then = |m: &Actor, end: Option<Point>| {
@@ -175,7 +197,10 @@ pub(crate) fn drop_things(tx: &mut Tx<'_>, lost: &[Tid], erase: &[Tid]) -> Resul
     for a in lost {
         drop_secrets(tx, a);
         let say = if kept.contains_key(a) { "lost read access: its keys dropped, a read-only copy kept" } else { "lost read access: its keys and content dropped" };
-        tx.core.events.notify(crate::Note::lost_access(*a, say), tx.core.mono);
+        // by its own leave: the user's act, told nothing
+        if !tx.core.left_itself(a) {
+            tx.core.events.notify(crate::Note::lost_access(*a, say), tx.core.mono);
+        }
     }
     let gone: BTreeSet<Tid> = lost.iter().copied().chain(was.into_iter().filter(|a| !kept.contains_key(a) && !again.contains(a))).collect();
     crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&gone))?;

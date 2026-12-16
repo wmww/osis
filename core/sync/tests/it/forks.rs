@@ -6,41 +6,24 @@ use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, value_ak, world_of};
 use crate::harness::{World, grant};
 use osis_base::{Role, Tid, Value};
-use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
-use osis_schema::Codec;
-use osis_schema::core_types as ct;
-use std::collections::BTreeSet;
-
-/// The grant writes engine `e` trusts (spec/validity.md §5.1 Trust set), read off its forks:
-/// the harness's oracles compare nodes on one side only (`World::unreached_must_holds`).
-pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitId, u32, osis_base::Actor)> {
-    e.forks(usize::MAX).0.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).map(|d| (d.commit, d.op, d.holder)).collect()
-}
-
-/// The things engine `e` reports a fork on: the pending quiet check counts an epoch of one as
-/// excluded (`World::stuck_at_quiet`).
-pub(crate) fn forked_things(e: &osis_engine::Engine) -> BTreeSet<Tid> {
-    e.forks(usize::MAX).0.into_iter().map(|d| d.target).collect()
-}
 
 // spec/validity.md §5.2 A side is an answer (what the new reading makes valid and the node lacks
 // is fetched like anything newly valid), spec/validity.md §4 What gives: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
 // on b's side. a then writes a value and floods T with role commits: on b's side they give c
-// nothing, yet c holds each, and the value, under a's key, waits. c takes a's side: once a's keys rotate
-// next it reads the value (issues/side-switch-waits-for-a-rotation.md).
+// nothing, yet c holds each, and the value, under a's key, waits. c takes a's side: over real connections, with
+// nothing written since, it reads the value.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
-    w.expect_stranded(2);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
@@ -80,20 +63,13 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let roster = w.engine(2).roster(&t);
     assert!(roster.contains_key(&osis_base::Actor::Thing(a)) && !roster.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
     w.run();
-    // c dropped the box of a's key as spent on b's side (spec/keys.md §9): a's next rotation brings the history
-    let c = w.node(2).account.unwrap();
-    w.write(0, |e| e.rotate_boxing_only(&t, &[a.into(), c.into()])).unwrap();
-    w.run();
     assert_eq!(reads(&mut w, 2), Some(x), "a's write fetched");
 }
 
-// spec/crypto.md §4 Who wraps under what, spec/sync-judgement.md §4 Own store: admins a (node 0)
-// and b (node 1) of T remove each other apart; writer c (node 2), holding a's removal alone,
-// logs its own write x, made before the fork, afresh (its entry lost) under a's new epoch. It
-// takes b's side: that epoch is no wrap for T there (b's side holds none of its secrets), so c
-// logs x again under a wrap of b's side and its entry under a's epoch leaves. Fails with an
-// entry's wrap not judged (it is stamped in place under b's side's head, and no reader on b's side
-// opens c's log of x: world seeds 953788512289, 29738303640).
+// spec/keys.md §10, spec/sync-judgement.md §4 Own store: admins a (node 0) and b (node 1) of T remove each other
+// apart; writer c (node 2), holding a's removal alone, logs its own write x, made before the fork, afresh (its entry
+// lost) under a's new key. It takes b's side: that key counts for nothing there, so c logs x again under one that
+// does and its entry under a's leaves. Fails with an entry's wrap not judged.
 #[test]
 fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let mut w = world_of(0, 3, 3);
@@ -103,7 +79,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let t = w.history.things[0].0;
     let s = osis_engine::sync::Unit::thing(t);
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     let x = write_own(&mut w, 2, t, 0);
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
@@ -148,27 +124,15 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
     })
 }
 
-// notes/forks-principle.md (The store), notes/forks-store.md (One view; At a store),
-// spec/sync-store.md §3 Head, §6 Delete: admins a (node 0) and b (node 1) of T remove each other
-// apart; node 3, another node of a's account, holds a's removal first (held first), and node 4,
-// of b's, b's, the earlier (no order: pending until it takes b's side, as its user would, before
-// the end). Then each side's members reach one another only through store node 2, which
-// keeps T's unit in a blind store and comes to hold both removals in an order drawn per seed (both at once,
-// or either side first). Drawn per seed too: once the store holds the fork, one side removes the
-// store's holder (none, the side the store holds first, or the other), and one side's reader
-// is cut from the store while its side rotates three times. Each side writes and rotates at
-// random, before and after the store joins. Each reader of a side keeping the store's holder
-// holds every write of its side made after the fork (served through the store: opened there by
-// its own side's head, its stamps taken under it, caught up from three rotations behind) and none
-// of the other side's (no key crosses); then b, removed on a's side, signs a Delete of every entry
-// the store holds with its own head write key: where a's side keeps the store's holder, every
-// entry of a's side's writes after the fork stays. Fails with the store judging by its own reading alone (a side's stamps refused, its
-// reader not served), with a Delete taken under any head write key (b deletes a's side's writes),
-// with an open of the head by one head sync key alone (a side's members served outdated), with a
-// reader behind its side's head left behind: its outdated open served only the store's own
-// superseding entries, served out by the store's own roles, or the peer's proofs judged without
-// their copies; or with the store dropping its sync secrets once its own side removes its holder
-// though the other keeps it. Every history starts from one fork (`fork`), built once per process.
+// spec/sync-store.md §3 (every side's readings), §4 (a delete holds on every side its entry's stamp does): admins a
+// (node 0) and b (node 1) of T remove each other apart; node 3 is a's account's second node, node 4 b's. Each
+// side's members then reach one another only through node 2, which keeps T in a blind store and comes to hold both
+// removals in an order drawn per seed. Drawn too: whether a side removes the store's holder once the store holds the
+// fork, and which side's reader is cut off while its side rotates three times. Each side writes and rotates at
+// random throughout. Each reader of a side keeping the store's holder holds every write its side made after the
+// fork and none of the other's; a delete b signs of every entry takes none of a's side's where that side keeps the
+// store's holder. Fails with the store judging by its own reading alone, or dropping a key spent on that alone.
+// Every history starts from one fork (`fork`), built once per process.
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 0..4; 0..40 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
@@ -194,7 +158,7 @@ fn fork() -> (World, (Tid, Tid, Tid)) {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     w.run();
     // each side apart, the store with neither
     for (x, y) in [(0, 1), (0, 4), (1, 3), (3, 4), (0, 2), (1, 2), (2, 3), (2, 4)] {

@@ -3,22 +3,23 @@
 //! API error maps onto a Reply's outcome and back (spec/wire.md §11.2 Outcome error codes). One
 //! `Form` per type, used by both sides.
 
-use crate::core::{ForkSide, StrandAct, StrandedBy};
+use crate::actor::Grantee;
+use crate::core::ForkSide;
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
 use crate::read::{Grant, Grants, Stamp};
-use crate::share::{GrantOpts, Holder, HolderKind, Keys, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
+use crate::share::{ActorKind, ActorRole, GrantOpts, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
 use crate::forks::{Fork, ForkId};
 use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
-use osis_base::{Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
+use osis_base::{Actor, ActorKeys, Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_proto::api::{ApiCode, Outcome};
-use osis_schema::{Path, PurgeBy, Step};
+use osis_schema::{Codec, Path, PurgeBy, Step};
 use std::time::Duration;
 
 /// A method row's argument list or result as it travels (`port::serve::row`,
@@ -155,6 +156,28 @@ impl Form for Tid {
     }
     fn from_wire(v: Value) -> Result<Tid> {
         v.as_array().map(Tid::from_bytes).ok_or_else(|| bad("tid"))
+    }
+}
+
+/// As `roles.0` names an actor.
+impl Form for Actor {
+    fn to_wire(&self) -> Value {
+        Codec::to_value(self)
+    }
+    fn from_wire(v: Value) -> Result<Actor> {
+        Codec::from_value(&v).map_err(|_| bad("actor"))
+    }
+}
+
+/// `[actor, Opt(public keys)]`
+impl Form for Grantee {
+    fn to_wire(&self) -> Value {
+        (self.actor, self.keys.as_ref().map(ActorKeys::to_value)).to_wire()
+    }
+    fn from_wire(v: Value) -> Result<Grantee> {
+        let (actor, keys): (_, Option<Value>) = Form::from_wire(v)?;
+        let keys = keys.map(|k| ActorKeys::from_value(&k).ok_or_else(|| bad("key actor"))).transpose()?;
+        Ok(Grantee { actor, keys })
     }
 }
 
@@ -335,7 +358,7 @@ macro_rules! form_place {
 }
 form_place!(DerivedFrom, "origin", [DerivedFrom::ValidityChanged, DerivedFrom::Expired, DerivedFrom::Purged, DerivedFrom::Arrived, DerivedFrom::LostAccess, DerivedFrom::Released]);
 form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role, CommitKind::Snapshot]);
-form_place!(HolderKind, "holder kind", [HolderKind::Thing, HolderKind::Link, HolderKind::Key, HolderKind::Public]);
+form_place!(ActorKind, "actor kind", [ActorKind::Thing, ActorKind::Node, ActorKind::Link, ActorKind::Key, ActorKind::Public]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
 form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
 
@@ -352,7 +375,7 @@ macro_rules! form_text {
         }
     )+};
 }
-form_text!(Link, Keys, ForkId);
+form_text!(Link, ForkId);
 
 /// A link's id: its thing.
 impl Form for LinkId {
@@ -365,29 +388,17 @@ impl Form for LinkId {
 }
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
 form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
-form_place!(ForkSide, "side", [ForkSide::Author, ForkSide::Holder]);
-form_place!(StrandAct, "strand act", [StrandAct::BadBox, StrandAct::RemovedBox, StrandAct::LeftOut]);
-
-/// `[tid, did]`, did as `StrandAct` places it.
-impl Form for StrandedBy {
-    fn to_wire(&self) -> Value {
-        (self.party.0, self.did).to_wire()
-    }
-    fn from_wire(v: Value) -> Result<StrandedBy> {
-        let (party, did) = Form::from_wire(v)?;
-        Ok(StrandedBy { party: osis_base::Weak(party), did })
-    }
-}
+form_place!(ForkSide, "side", [ForkSide::Author, ForkSide::Removed]);
 
 form_struct!(GrantOpts, "grant options", [until, retain_copy, may_grant, reads, leave_adminless]);
 form_struct!(SetRoleOpts, "role options", [retain_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [id, target, role, until, single_use]);
-form_struct!(Fork, "fork", [id, target, author, holder, commit, side, chosen]);
+form_struct!(Fork, "fork", [id, target, author, removed, commit, side, chosen]);
 form_struct!(Client, "client", [thing, until]);
 form_struct!(Backlink, "backlink", [ak, tid, kind]);
 form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
 form_struct!(BacklinkPage, "page", [backlinks, more]);
-form_struct!(Holder, "holder", [thing, kind, role, until, through]);
+form_struct!(ActorRole, "actor", [actor, kind, role, until, through]);
 form_struct!(CommitQuery, "query", [from, limit, authors, kinds, reverts, reverted_by, in_effect]);
 form_struct!(CommitPage, "page", [commits, more]);
 form_struct!(PathOp, "path op", [path, op]);
@@ -507,7 +518,7 @@ impl Form for Commit {
     }
 }
 
-/// `grants`: `[[holder, role, Opt(until), retain_copy, may_grant, from_now]*]`.
+/// `grants`: `[[actor, role, Opt(until), retain_copy, may_grant, from_now]*]`.
 impl Form for Grants {
     fn to_wire(&self) -> Value {
         self.iter().map(|(h, g)| (*h, g.role, g.until, g.retain_copy, g.may_grant, g.from_now)).collect::<Vec<_>>().to_wire()
@@ -528,8 +539,8 @@ impl Form for Stamp {
     }
 }
 
-/// `status`: `[connected, [[tid, state, not_taking, [[tid, did]*]]*]]`, state 0 synced, 1
-/// syncing, 2 not connected, 3 stranded; did 0 bad box, 1 removed box, 2 left out.
+/// `status`: `[connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1
+/// syncing, 2 not connected, 3 stranded, by whom.
 impl Form for Status {
     fn to_wire(&self) -> Value {
         let things: Vec<_> = self.things.iter().map(|(t, g)| (*t, g.state, g.not_taking, g.stranded_by.iter().copied().collect::<Vec<_>>())).collect();
@@ -598,7 +609,6 @@ macro_rules! error_codes {
 }
 error_codes! {
     UNKNOWN_THING => UnknownThing { tid },
-    UNKNOWN_KEYS => UnknownKeys { tid },
     PERMISSION => Permission { tid, needs },
     TYPE => Type { path, reason },
     TOO_LARGE => TooLarge { limit },

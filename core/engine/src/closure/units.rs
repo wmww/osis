@@ -158,11 +158,12 @@ impl State {
             let mut seen = BTreeSet::from([*t]);
             let mut go = vec![*t];
             while let Some(x) = go.pop() {
-                for (a, _) in self.standing(&x) {
+                // the node thing is a way through itself, its key actor's
+                for (a, _) in self.standing(&x).into_iter().filter(|(a, _)| a.thing().as_ref() != without || without.is_none()) {
                     if a == Actor::PUBLIC || self.acts_as(&a) {
                         return true;
                     }
-                    go.extend(a.thing().filter(|y| Some(y) != without && seen.insert(*y)));
+                    go.extend(a.thing().filter(|y| seen.insert(*y)));
                 }
             }
             false

@@ -611,15 +611,6 @@ impl W {
         self.g.conns.insert(at, conn);
     }
 
-    fn edit_source(&mut self, at: Source, f: impl Fn(&mut SrcView)) {
-        for s in [S, S2] {
-            let mut v = (*self.g.sources(&s)).clone();
-            v.iter_mut().filter(|x| x.at == at).for_each(&f);
-            self.g.set_sources(s, v);
-        }
-        self.settle();
-    }
-
     /// The engine holds `c` with a body under each of `ids`, judged `f`.
     fn hold(&mut self, c: CommitId, ids: &[Unit], f: Fx) {
         for s in ids {

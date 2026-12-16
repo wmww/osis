@@ -4,14 +4,13 @@
 **Principle**: sync reads the engine's judgements as values, never `Core`, its indexes or a commit's `Meta`. Most are here; sync also calls other `Engine` methods (issues/core-structure.md). Every value call is a memo or reads stamped rows, so a module reading it depends on exactly what the engine read. `Engine::follow` refreshes the rows once per settle round, never inside a transaction.
 
 ## Sealing
-- `seal_body` is the only fresh encryption of a body, and `rewrap` logs a held blob under another unit. Both wrap by `wrap_secret`, which gives nothing under a blocked epoch (spec/keys.md §11). `may_log` is true exactly where one of them would pass the body on.
-- Sealing each section under the epoch it was opened under is safe too, but a second rule beside spec/keys.md §17.
+- `seal_body` is the only fresh encryption of a body, and `rewrap` logs a held blob under another unit. Both encrypt only under the newest key of the thing, and not while its rotation is due (spec/keys.md §10). `may_log` is true exactly where one of them would pass the body on.
 
 ## Per-key rows
-Values derived from walks that move far more often than the answer are kept per key (notes/engine.md, Per-key rows): a unit's certificates, a commit's body in a unit, whether an epoch is blocked, how each unit is synced.
+Values derived from walks that move far more often than the answer are kept per key (notes/engine.md, Per-key rows): what a unit carries, a commit's body in a unit, which keys count, how each unit is synced.
 
 ## Pending
-Every stored copy is a key of the pend table (notes/engine-verdicts.md), so whatever moves an input examines it again. Outside that table stand blob waits, and boxes refused by the budget for reading-only secrets, which are read again as room comes.
+Every stored copy is a key of the pend table (notes/engine-verdicts.md), so whatever moves an input examines it again. Outside that table stand blob waits.
 
 ## Blob waits
 Each waiting part keeps only the edge of its walk (`apply/walks.rs`), indexed by the blob it lacks. So many commits over one held tree cost an edge each, and a page costs one walk step, whatever order a server sends them in. A part is not decoded until it has every blob.

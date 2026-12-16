@@ -256,7 +256,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
         assert_ne!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())));
     }
     let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant(&t, &a1, &grant(Role::Write))).unwrap();
+    w.write(0, |e| e.grant(&t, a1, &grant(Role::Write))).unwrap();
     w.run();
     for i in 0..3 {
         assert_eq!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())), "node {i} reads the re-granted writer's last write");
@@ -305,7 +305,7 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
     w.run();
     assert_ne!(w.engine(2).get(&t, &key).unwrap(), Some(Value::Str("x".into())), "node 2 judges the write invalid");
     assert!(at_store(&mut w), "node 3 keeps its entry (none deleted for being invalid)");
-    w.write(0, |e| e.grant(&t, &a1, &grant(Role::Write))).unwrap();
+    w.write(0, |e| e.grant(&t, a1, &grant(Role::Write))).unwrap();
     w.run();
     assert_eq!(w.engine(2).get(&t, &key).unwrap(), Some(Value::Str("x".into())), "node 2 reads the write valid again, from node 3");
 }
@@ -351,14 +351,14 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     w.run();
     assert!(!w.engine(0).holds_commit(&q), "node 0 forgot the invalid commit");
     assert_eq!(w.engine(0).get(&u, &y).unwrap(), mine, "its request void at node 0");
-    w.write(0, |e| e.grant(&u, &a1, &grant(Role::Write))).unwrap();
+    w.write(0, |e| e.grant(&u, a1, &grant(Role::Write))).unwrap();
     w.run();
     for i in 0..2 {
         assert_eq!(w.engine(i).get(&u, &y).unwrap(), None, "node {i} reads the purge given force");
     }
 }
 
-// spec/sync-opens.md §6 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S in a blind store ends the
+// spec/sync-opens.md §5 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S in a blind store ends the
 // readers' opens by the old sync key, and each reader opens S again by the new one: both sides
 // rejoin from where they stopped, so what a reader and the store send each other per head move
 // does not grow with the n entries of S (no listing from the start either way), at n and 10n.
@@ -545,8 +545,8 @@ fn fresh_node() -> (World, Held) {
 // notes/test-harnesses.md, Why kept and row dumps).
 #[test]
 fn releasing_own_things_returns_storage_to_a_fresh_nodes() {
-    let (mut wf, fresh) = fresh_node();
-    let [(mut wa, a), (mut wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| own_round(w), aged);
+    let (_wf, fresh) = fresh_node();
+    let [(_wa, a), (_wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| own_round(w), aged);
     as_fresh(&a, &fresh, 4, "1 round");
     as_fresh(&b, &fresh, 10 * 4, "10 rounds");
     assert_eq!(a.0.get("cv/"), b.0.get("cv/"), "cv/ flat");
@@ -581,8 +581,8 @@ fn expiry_round(w: &mut World) {
 // included (gone with their adds, spec/crdt.md §4.7).
 #[test]
 fn expired_things_return_storage_to_a_fresh_nodes() {
-    let (mut wf, fresh) = fresh_node();
-    let [(mut wa, a), (mut wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| expiry_round(w), aged);
+    let (_wf, fresh) = fresh_node();
+    let [(_wa, a), (_wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| expiry_round(w), aged);
     as_fresh(&a, &fresh, 0, "1 round");
     as_fresh(&b, &fresh, 0, "10 rounds");
 }
@@ -642,8 +642,8 @@ fn history_round(w: &mut World) {
 // tombstones (one removal a round).
 #[test]
 fn releasing_held_history_returns_storage_to_a_fresh_nodes() {
-    let (mut wf, fresh) = fresh_node();
-    let [(mut wa, a), (mut wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| history_round(w), aged);
+    let (_wf, fresh) = fresh_node();
+    let [(_wa, a), (_wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| history_round(w), aged);
     as_fresh(&a, &fresh, 1, "1 round");
     as_fresh(&b, &fresh, 10, "10 rounds");
     assert_eq!(a.0.get("cv/"), b.0.get("cv/"), "cv/ flat");
@@ -830,12 +830,12 @@ fn redeem_round(w: &mut World) {
 /// removals at most `removals` a node, and nothing listed for `flows::retake` beyond what a fresh
 /// node lists (an in-memory row owned by its thing's `secrets.0` state).
 fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
-    let (mut wf, fresh) = fixture_with("growth grants fresh", || {
+    let (_wf, fresh) = fixture_with("growth grants fresh", || {
         let mut w = world_of(0, 2, 2);
         let held = settled(&mut w);
         (w, held)
     });
-    let ([(mut wa, a), (mut wb, b)], work) = grant_rounds(held, redeem);
+    let ([(_wa, a), (_wb, b)], work) = grant_rounds(held, redeem);
     // the redeem round's set removals: the link's seed thing's and K's strongs beside the thing's
     let extra = if redeem { 4 } else { 0 };
     for (i, who) in ["the minting node", "the grantee"].iter().enumerate() {
@@ -888,7 +888,7 @@ fn granted_and_redeemed_things_return_storage_to_a_fresh_worlds() {
 /// `grants_as_fresh`'s check of one world of `world_of(0, 2, 2)` after `settled`: each node as a
 /// fresh world's, with at most `removals` set removals a node.
 fn two_as_fresh(mut w: World, removals: usize, what: &str) {
-    let (mut wf, fresh) = fixture_with("growth grants fresh", || {
+    let (_wf, fresh) = fixture_with("growth grants fresh", || {
         let mut w = world_of(0, 2, 2);
         let held = settled(&mut w);
         (w, held)
@@ -931,7 +931,7 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let (a0, a1) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &a1, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, a1, &grant(Role::Admin))).unwrap();
     play(&mut w, &[Run, Partition(0, 1)]);
     w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: None, retain: None })).unwrap();
     w.write(1, |e| e.lower(&t, &Lowering { actor: a0.into(), new: None, retain: None })).unwrap();
@@ -939,7 +939,7 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "forked");
 }
 
-// Its retained copy arm (spec/keys.md §16 Retain: the user may erase a copy at any time,
+// Its retained copy arm (spec/keys.md §13 Retain: the user may erase a copy at any time,
 // with what is kept only through it): node 0 removes node 1's account from thing 0 saying
 // retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
 // fresh world's.
@@ -1032,7 +1032,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
 // logging a record blob of the same records every round leave a store holding S as many
 // entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
 // thing 0, node 1 keeps it in a blind store and follows S, its thing unit (a kept unit carries no records:
-// spec/sync-judgement.md §2 Copies); each round every writer seals a record blob
+// spec/sync-judgement.md §2 Certificate); each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
 #[test]
@@ -1067,7 +1067,7 @@ fn record_blobs_at_a_store_stay_flat() {
 
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
-/// (spec/sync-judgement.md §2 Public key record). (bytes every other node sent it, distinct blobs fetched, fetches.)
+/// (spec/sync-judgement.md §2 Logs). (bytes every other node sent it, distinct blobs fetched, fetches.)
 fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     let mut w = world_of(0, 3, 3);
     let mut steps = Vec::new();
@@ -1095,7 +1095,7 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
 }
 
-// spec/sync-judgement.md §2 (Copies: one blob per distinct excerpt), spec/sync-judgement.md §2 (Public key
+// spec/sync-judgement.md §2 (Certificate: one blob per distinct excerpt), spec/sync-judgement.md §2 (Public key
 // record): a reader of
 // k things another account holds a role on fetches that account's public key record once, not
 // once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without

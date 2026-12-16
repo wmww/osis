@@ -8,7 +8,7 @@ use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
 
-// spec/sync-opens.md §4 (Admissible: tests the claim keys at the source's head), §5 (Testing: a
+// spec/sync-opens.md §3 (Testing: a
 // claim key's Hit refused asks that peer Head): node 0 removes node 2 from t and writes. Node 2 asks
 // both its sources Head; node 1, keeping t in a blind store, answers its own older head, node 0 the new
 // one. Each source's head counts for its own connection, so node 2's claim keys settle and it goes
@@ -79,7 +79,7 @@ fn a_paired_node_pairs_another() {
     assert_eq!(w.engine(n).settings_thing().unwrap(), w.node(1).account, "the third node acts for the account");
 }
 
-// spec/keys.md §17 (Granted without history), §17 (Passing on: floors), notes/history-less-grant.md (What
+// spec/keys.md §8, §10, §11, notes/history-less-grant.md (What
 // a newcomer gets): node 0 writes t twice, then grants node 1's account read without
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.

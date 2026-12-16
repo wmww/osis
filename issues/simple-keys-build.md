@@ -16,30 +16,16 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 `per_unit/units.rs`: the entries a commit has under a unit (`unit_entries`: bodies by expiry, role entries, what a log shows, a kept unit's copies and certificates), sealed and opened (`seal_entry`, `open_entry`), record blobs (`unit_records`, `seal_records`) and relays (`take_relays`).
 
-`per_unit/facts.rs`: what an entry is judged by (`BodyFacts`), carriers, how one blob loses to another, `may_log`, `seal_body` and `rewrap`. `per_unit/rows.rs`: those and a commit's units and entries as followed rows (`Engine::follow`). `per_unit/own.rs`: this node's own commits per unit. `closure/units.rs` `Over`: which kept units cover a thing. `sync/peers.rs`: what this node proves, the keys a peer is challenged on (a set per side of a fork), the role proofs give, the write that ended one, what is shown, whom a stamp is signed as, whether a store takes a stamp or a delete. **Tested**: peers.rs (core/engine/tests/it/keys/peers.rs; three of its refusals shown to fail when undone). **Not tested yet**: facts, rows, own, `seal_body` from held sections, `take_unresolved`, the per-side key sets, and that a challenge set lacking a key is not sent. They are main's code carried over in the main, and first run under sync's tests.
+`per_unit/facts.rs`: what an entry is judged by (`BodyFacts`), carriers, how one blob loses to another, `may_log`, `seal_body` and `rewrap`. `per_unit/rows.rs`: those and a commit's units and entries as followed rows (`Engine::follow`). `per_unit/own.rs`: this node's own commits per unit. `closure/units.rs` `Over`: which kept units cover a thing. `sync/peers.rs`: what this node proves, the keys a peer is challenged on (a set per side of a fork), the role proofs give, the write that ended one, what is shown, whom a stamp is signed as, whether a store takes a stamp or a delete. **Tested**: peers.rs (core/engine/tests/it/keys/peers.rs; three of its refusals shown to fail when undone). Facts, rows and own run under sync's tests. **Not tested yet**: `take_unresolved`, and that a challenge set lacking a key is not sent.
 
-### osis-sync: `opens`, `store`, `streams` and `session` done
-They compile and pass 194 module tests over fakes. `src/lib.rs` and `tests/it/main.rs` hold the rest commented out (`//~mod`): turn a module on, rewrite it, adapt its tests. It is all still of the old design.
+### osis-sync: whole
+Every module is on the new design and no test file is off. It passes 567 tests: modules over fakes, and whole nodes on the real engine through the test `World`. The notes (notes/sync.md and its index) say how it is built.
 
-**`opens`** (its module docs say how):
-- It asks the engine through `opens::Holds` alone. `Opens::live` builds that over `Cx`; the driver keeps the `holds::Fx`.
-- **The driver** gives every message of a connection to `Opens::holds_back` first: one held goes to `hold`, and after each step it hands on what `releasing` and `released` give, to whichever module it is for. `agreed` is false while the peer owes a proof: nothing is served then, streams' pushes included.
-- `founding` before the sync set is followed (`Engine::set_kept_at_readers`); `flush` before the step's sends go; `Moved` to streams, status and dials.
-- `waited(s, but)` is whom a duty waits for; `leavers(s)` the connected peers sharing S that the roster gives nothing; `passed_on(t, write)` whether the write that ended this node's role (`Engine::own_role_ended`) went to whoever shares T: `leave` lets T go only then.
-- A wanted thing's unit that a peer names is a member of own class Wanted: `leave` holds it in the store as `Holding::Wanted` while it is (`Opens::member_at`), and opens ignores that holding in what it names.
+**Two real nodes** pair, share by grant, link and locator, remove, rejoin by link, keep things in blind stores, hear of a removal inside an actor, catch up after a partition, take sides of a fork through a store, and forget what they lost. An idle reconnect costs the same at n and 10n things.
 
-**`streams`**: role entries are fetched before all else, and a stamp is judged once the source's own role entries are here (`want::roles_in`). `Ground::stamp_taken`, `logs`. Logs go as any unit; `read` logs them.
+**main's tests**: what each was, and what checks its rule now, is in the commit messages by name; those of `opens` in "Every side of a fork keeps its keys; main's tests of opens accounted for". Off or by hand: 17, each with its reason at `#[ignore]`.
 
-**What each other module becomes**:
-- `read`: `body_units` covers every unit, so no certificates beside it; record blobs of two kinds, open and sealed; log units judged too, and a kept unit's role entries; at a store no head, a role commit never deleted there, `Engine::signer_of` for stamps and deletes, `Store::take_delete` with `Engine::deletes` for the peer's Delete (`To::Read`). No deposits, promotions or mintings. A stamp goes on an entry a store source lacks, where none it bears would be taken.
-- `leave`: `Engine::lost` and `lose` as passes end; an own self-removal out before its unit stops.
-- `status`: sources by what opens shares; stranded is what this node opens, with nothing sent.
-- `redeem`: links by key actor (`follow_link`), done when the join is held elsewhere.
-- `driver`: reports `passes_in_flight` at each step, or no duty of keys is run; `session::claims` in place of `proving`; no deposits, stranded or unread.
-
-**Not proven yet**: `NodeHolds` and streams' `EngineGround`, the two that join these modules to the engine, have never run. Neither has anything between whole nodes.
-
-**Left for later steps**: the rest of §5's step 4, and step 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
+**Left for later steps**: the API, apps and bindings (step 5 of Order): `osis` and above do not compile. tools/policy.py still reports about 700 lines, most of them citations in notes, issues and crates of sections the spec no longer has, and its counts for osis-sync can go down. `#[ignore]`d property: run `forks::a_store_serves_every_side_of_a_fork_plain` with OSIS_FULL=1 before landing. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion; no model has a history box checked against an end inside an actor (spec/keys.md §7).
 
 ### Decided while building
 1. **One comparison.** Due and re-seal are the two halves of comparing a current key's boxes with the roster (spec/keys.md §4). The basis is only for what counts and for handing on.
@@ -69,31 +55,51 @@ They compile and pass 194 module tests over fakes. `src/lib.rs` and `tests/it/ma
 23. **A derived key is one only of a thing that was derived**: one whose first commit made its own key has none, or its first writer owes a history entry for keys never used.
 
 ### The engine's tests: what main's checked, and where it stands
-From each deleted file of main's core/engine, the properties not about the old keys. **Back**: checked again, where said. **Owed**: read off main's test names, not yet checked here; an existing history may cover some of it.
+From each deleted file of main's core/engine, the properties not about the old keys, each with where it is checked again. Files are under core/engine/tests/it. "Read off": not reached again, with why or what is owed.
 
-| main's file | back | owed |
+| main's file | checked again | read off |
 |---|---|---|
-| crash, corrupt, failed_reads, apply/tests_failed_writes, tests_faults, tests_steps | `faults`: all of it, over one list of operations | a fault at a step's own end, outside any unit's work |
-| shred, resnapshot, retention/tests_carried, tests_forged | `history::erased`, every `check` (a search of the store), the pair rows "paged", "paged set" | names kept of forgotten commits, misnamed purge authors, forged copies of embeddings and undeletes |
-| destruction, waits (held by what) | `history::needed`, the pairs "destroyed" | a destroyed thing keeping its record while a held one needs it |
-| scale, thing_cost, caches' counts | `counts` | absolute bytes of a thing and a small commit; a huge text's edits; memory held by ephemeral lists; first sync of a value's blobs |
-| step_time, memory, caches | - | one time inside a step; resident memory (by hand); damaged caches rebuilt at an open |
-| listing, notifications, edits | the listener in `check`, `history::signals`, `values::commits_are_read_a_page_at_a_time` | an own invalid write shown to its author, coalescing, `final` |
-| setting, expiry_model, covers | `history::kept`, `history::rules`, `refusals`, the pairs | carried copies of an expiring write that link a thing |
-| write, encodings, tests_paged | `history::parts`, `counts` (pages loaded), `values` (texts and lists against plain ones, large members by value) | counters and forms, structs and maps in pages against a plain model, hostile page trees, a fill arriving a page at a time |
-| refs | the listener's backlinks, `values::what_counts_as_a_reference` | hidden writes, history that holds its targets, a large value's chunks come late |
-| receive, waits, parts, carriers, outside, order | `check`'s ways (late, split, reversed, emptied copies first) | a bad signature refused, parked forms after an upgrade, carriers, timers set for waits |
-| closure, own_things, accounts | `history::needed`, `keys`, `counts` | ephemeral and historical strongs as holds, retained copies, pulled anew |
-| sessions | `faults::two_live_copies_of_one_store_converge` | frontiers across sessions |
-| finalize | `keys::finalize` | a removal shaped as a finalize, of a grant not ended |
-| validity, forks, flows, role_paths, evidence, apply/tests_validity, tests_addenda | `history::removals`, `history::hostile`, `keys`, `keys::sides`, `refusals`; osis-perm's `paths::` for verdicts | not gone through test by test: paths stated, frontiers, addenda once and by whom, links, what of the other side of a fork is kept |
+| crash, corrupt, failed_reads, apply/tests_failed_writes, tests_faults, tests_steps | `faults`, over one list of operations | owed: a fault at a step's own end, outside any unit's work |
+| shred, resnapshot, retention/tests_carried, tests_forged, `retention::tests` | `history::erased`, every `check` (a search of the store), `history::kept`, the pairs "paged", "paged set" | owed: misnamed purge authors |
+| destruction | `history::needed`, `history::paths` (a close), `history::removals` (one that falls), the pairs "destroyed" | |
+| scale, thing_cost, caches' counts | `counts`, `pages` (a fill) | owed: absolute bytes of a thing and a small commit; memory held by ephemeral lists |
+| step_time, memory, caches | - | by hand; owed: damaged caches rebuilt at an open |
+| listing, notifications, edits | the listener in `check`, `history::signals`, `values` (pages of commits, when a thing changed, strongs not held) | owed: an own invalid write shown to its author, `final` |
+| setting, expiry_model, covers | `history::kept`, `history::rules`, `history::holding`, `refusals`, the pairs | |
+| `compact`, `freed` (unit tests) | `compaction` | judgements that wait for a tree node not held |
+| write, encodings, tests_paged | `pages` (forged trees, waits, failed writes), `history::paged` (a history whole and in pages), `history::parts`, `values` (texts, lists and maps against plain ones, every kind written by two at once, repair of lost chunks) | |
+| refs | `history::holding`, the listener's backlinks, `values::what_counts_as_a_reference` | |
+| receive, waits, parts, carriers, outside, order | `waits`, `check`'s ways | a later build reading what it parked: no build here is older than another. `waits::redeliver`'s unit tests: what sync opens again is osis-sync's to check |
+| closure, own_things, accounts | `history::needed`, `history::holding`, `keys::retained`, `keys`, `counts` | pulled anew: the harness fetches again what the engine names, and no history reads otherwise |
+| sessions | `faults::two_live_copies_of_one_store_converge` | |
+| validity, role_paths, evidence, apply/tests_validity | `history::paths`, `history::removals`, `history::hostile`, `keys::stated`, `keys::withheld`, `refusals`; osis-perm's `paths::` for verdicts | the old keys' roles; which evidence a unit carries, gone with the units of certificates (logs: `keys::whom_a_log_is_named_for`, `keys::peers`) |
+| forks, `sides` (unit tests) | `keys::sides`, `history::removals`; osis-perm | epochs resting on the other side's removals |
+| apply/tests_addenda | `history::addenda`, `history::removals`, `keys::sides` | |
+| flows, finalize, key_grants, facade, pairing | `keys::links`, `keys::finalize`, `keys::retained`, `history::paths` (may-grant, `until`), `refusals` (the last admin) | rotation, boxes and deposits of the old keys. Owed: a thing with several key actors signing as it |
 
-**Planted faults** (tools/plant_sites.py, at random, the engine outside `keys/`): 28 of a sample of 60 were run, then the run was stopped for time. The branch caught 6. Of the 15 of them run on main too, the branch caught 2 and main 5, so the branch is still behind. Since: two more of those 15 are caught (how duplicates are told, `values`; a lowering that says retain, `refusals`), one caught on main alone is equivalent here (a stamp of `JSetMap` nothing but a check reads), and one caught on main alone is open (`late_parts` telling parked parts from the rest). Of what neither side caught, several only skip work.
+**How the histories were driven**: a thrown-away generator of 1,000 random histories of grants, removals, lowerings, closes, destructions, strongs, purges, settings, snapshots and undos by three writers over a thing, a team and a box. No rule was found wrong by it. Two faults were found and fixed, both by hand-written tests: a destroyed actor had its roles again at a node holding it as a log alone, and a snapshot of a setting kept itself for good (main's too).
+
+**Planted faults** (tools/plant_sites.py, at random; each run against the engine's tests but the pairs table and, on main, rotation's tests):
+
+| where | planted | caught as the tests stood | with the tests added for what it showed |
+|---|---|---|---|
+| the engine outside `keys/` | 60 | 19 | 27 |
+| of those, the 47 places main has too | 47 | branch 15, main 18 | branch 21 |
+| `keys/` and engine/roles.rs | 20 | 4 | 7 |
+
+- The last column is no new measure: those tests were written knowing the faults.
+- Main alone still catches two: an answer kept from a later time given for an earlier one (`held.rs`, `Now::at`; a unit test of main's), and one that costs work alone.
+- Of the rest missed on both, most skip or repeat work. Not checked by any engine test and worth a look: the entries sync asks the engine about (`per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; whether an ask that ended stays so, `waits/missing.rs`), left to osis-sync's tests.
+- In `keys/` the misses are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends (`void_for_good`), a removal saying retain counted as a grant of read (`granted_by`). No engine test signs either.
 
 ### Doubts
-- Every rotation of an actor M makes each connection of its members stop until they answer for the new keys. A member that has not the rotation yet answers out of date, so all it has through M is taken back and named again a moment later, one statement per thing.
-- A refusal cannot be told from a thing not taken up, so a peer granted a role on many things it never took is shown the grants of each, once.
-- `served` gives an actor its greatest role over a fork's sides, and `peer_actors` a path's over them, apart: at a store a path one side gives may meet a grant another gives.
+Settled by running them:
+- **A rotation of an actor costs its members nothing**: a peer counts as every actor whose roster gives read to one it proved, so no proof is asked again and nothing is taken back. Removing one device of an account: 135 deliveries, as many at 2 and at 20 things, nothing held fetched again.
+- **A role over two sides of a fork**: a removed party was served as an admin by a path on one side and a grant on the other. Each side is now judged whole by itself, at a peer's role as at stamps and deletes.
+- **A refusal** looks like a thing not taken up: such a peer is shown what gives the shower its role once per thing, and nothing on later connections.
+
+Open:
+- A node whose role comes through an actor it does not hold is told it was left out: issues/stranded-without-the-actor.md.
 - A lowering of one's own grant that leaves write, its part held back for good, freezes what its author writes after. Its own doing, and it stops nobody else.
 - A frozen key lasts while the part is held back: content under it is read by whom it boxes and handed to nobody else. Its signer can hold it back for good.
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
@@ -258,6 +264,12 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 - **No route**: issues/removed-party-reads-until-actors-rotate.md, 4.
 - **A fork holds up a purge at a store**: no side deletes there what a writer of the other stamped (spec/sync-store.md, Properties).
 - **Un-making an actor** stays: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it. Vision does not name it (issues/vision-inconsistencies.md should).
+- **A statement shows one member**: a member that takes T up through M alone, and writes nothing else there, signs a role commit on T with no part: T's holders, stores included, see the thing and key it signs as. Without it only a peer's word could say M is used on T, and a word leaks M's log to whoever administers a thing a follower holds (`log_served.py`).
+
+**Logs by what the thing shows: what the code must change**
+- **osis-commit**: a role commit may have no aspect (a statement); any other commit with none stays bad input.
+- **engine**: `used(T, M)` from held data: T's record chain, or a held role commit of T whose stated path runs through M and gives a role now, or through a thing between. A node holding T by M alone, T not showing M used, writes a statement; again when the path of the one that stood ends. A statement gives (is kept and logged) while its path gives a role.
+- **sync**: a log unit is named to a peer while a shared thing reaches the actor and shows it used; nothing a peer says about logs is recorded or acted on ("named for", the list of things in a name, the per-log set of things all go). Past the end of the last path that showed it, serve the log as far as the commits ending that path.
 
 **Not fixed; each can wait until the branch has landed**
 - **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know, and a thing nobody writes keeps M's old rotation with its box per reader. Storage only: nothing reads wrongly.

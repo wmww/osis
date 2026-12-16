@@ -879,8 +879,7 @@ fn a_node_removed_on_its_side_stays_there_through_the_other_partys_grant() {
     assert_eq!(w.log.sides[&t].get(&2), Some(&1), "on the side it heard first");
     w.remove(1, t, 2).unwrap();
     w.quiet();
-    let keys = w.db(2).keys(w.party(2)).unwrap();
-    w.db(0).grant_keys(t, &keys, Role::Write, GrantOpts::default()).unwrap();
+    w.granting(0, t, 2, Role::Write, GrantOpts::default()).unwrap();
     let v = w.write(0, t, 0).unwrap();
     w.quiet();
     assert_eq!((w.read(0, t, 0), w.read(2, t, 0), w.pending(2, t)), (Some(v), None, false));
@@ -1300,8 +1299,8 @@ fn a_blind_store_learns_neither_roster_nor_content() {
     let (vt, vu) = (w.write(0, t, 0).unwrap(), w.write(0, u, 0).unwrap());
     w.quiet();
     w.check();
-    let roster = |i: usize, x: Tid| w.db(i).holders(x).map(|hs| hs.iter().map(|h| (h.thing, h.role)).collect::<BTreeSet<_>>());
-    let want: BTreeSet<_> = [(w.party(0), Role::Admin), (w.party(1), Role::Sync), (w.party(2), Role::Read)].into();
+    let roster = |i: usize, x: Tid| w.db(i).actors(x).map(|hs| hs.iter().map(|h| (h.actor, h.role)).collect::<BTreeSet<_>>());
+    let want: BTreeSet<_> = [(w.party(0).into(), Role::Admin), (w.party(1).into(), Role::Sync), (w.party(2).into(), Role::Read)].into();
     assert_eq!(roster(2, t).unwrap(), want, "a reader sees the roster");
     assert_eq!((w.read(2, t, 0), w.read(1, u, 0)), (Some(vt), Some(vu)));
     assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
@@ -1521,7 +1520,7 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
         assert!(forks.is_empty(), "node {j}: {forks:?}");
     }
     for (x, v) in [(t, v[0]), (u, v[1])] {
-        assert_eq!(w.db(0).grants(x).unwrap().get(&w.party(1)).map(|g| g.role), Some(Role::Read));
+        assert_eq!(w.db(0).grants(x).unwrap().get(&w.party(1).into()).map(|g| g.role), Some(Role::Read));
         assert!(!w.pending(2, x));
         assert_eq!(w.read(2, x, 0), Some(v));
     }
@@ -1957,15 +1956,15 @@ fn a_things_unit_outlives_its_rotations() {
     let blobs: BTreeSet<_> = osis::internals::with_engine(w.db(2), |e| e.commit_blobs(&first).unwrap().iter().copied().collect());
     let before = held(&w, 2);
     assert!(!blobs.is_empty() && blobs.is_subset(&before));
-    let epochs = |w: &World| osis::internals::with_engine(w.db(0), |e| e.epochs(&t).unwrap().read.epochs().count());
-    let n = epochs(&w);
+    let keys = |w: &World| osis::internals::with_engine(w.db(0), |e| e.secrets_held(&t).keys.len());
+    let n = keys(&w);
     w.online(2, false);
     w.remove(0, t, 1).unwrap();
     w.run();
     let v = w.write(0, t, 1).unwrap();
     w.quiet();
     w.check();
-    assert!(epochs(&w) > n, "the removal rotated");
+    assert!(keys(&w) > n, "the removal rotated");
     assert_eq!(w.read(2, t, 1), Some(v));
     let after = held(&w, 2);
     assert!(blobs.is_subset(&after), "the write before the rotation is held under the unit still");
