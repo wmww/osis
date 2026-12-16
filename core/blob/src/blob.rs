@@ -150,9 +150,7 @@ impl Prefix {
         let mut e = [0u8; 8];
         e.copy_from_slice(expiry);
         let t = u64::from_le_bytes(e);
-        let p = Prefix { salt: s, expiry: (t != 0).then_some(Time(t)), class, blocks };
-        p.validate()?;
-        Ok(p)
+        Ok(Prefix { salt: s, expiry: (t != 0).then_some(Time(t)), class, blocks })
     }
 
     /// Whether this prefix is what an encryption of a commit's deltas computes (spec/commits.md
@@ -221,7 +219,6 @@ pub fn open(blob: &[u8], key: &Secret32) -> Result<(Prefix, Vec<u8>), Error> {
 
 /// `open` of a commit blob, whose prefix may carry claim blocks (spec/wire.md §5).
 pub fn open_commit(blob: &[u8], key: &Secret32) -> Result<(Prefix, Vec<u8>), Error> {
-    check_size(blob)?;
     let p = Prefix::parse(blob)?;
     let pt = decrypt_blob(blob, p.len(), key)?;
     Ok((p, pt))

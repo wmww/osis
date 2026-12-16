@@ -146,10 +146,10 @@ pub fn open_box(kem: &KemSecret, slot: &BoxSlot, form: BoxForm, sealed: &[u8]) -
     box_item(slot, &payload)
 }
 
-/// A sealed form (else `Malformed(other)`); without a keyset, an unknown suite parks.
+/// A sealed form (else `Malformed(other)`) of a known suite (an unknown one parks).
 fn sealed_form(form: BoxForm, other: &'static str) -> Result<(), Error> {
     match form {
-        BoxForm::Sealed { keyset: None, suite, .. } if suite != u64::from(SUITE_1) => Err(Error::UnknownSuite(suite)),
+        BoxForm::Sealed { suite, .. } if suite != u64::from(SUITE_1) => Err(Error::UnknownSuite(suite)),
         BoxForm::Symmetric { .. } | BoxForm::Joint { .. } => Err(Error::Malformed(other)),
         BoxForm::Sealed { .. } => Ok(()),
     }
@@ -442,7 +442,10 @@ mod tests {
         assert_eq!(open_joint_box(&[&k1, &k2], &at, &[e1, e2], 1, &b).unwrap(), item);
         assert!(open_joint_box(&[&k2, &k1], &at, &[e1, e2], 1, &b).is_err(), "out of order");
         assert!(open_joint_box(&[&k1, &k1], &at, &[e1, e2], 1, &b).is_err(), "one keyset's secret only");
-        assert!(open_joint_box(&[&k1], &at, &[e1], 1, &b).is_err());
+        assert_eq!(open_joint_box(&[&k1, &k2], &at, &[e1, e2], 2, &b), Err(Error::UnknownSuite(2)), "parked");
+        for (kems, keysets) in [(vec![&k1], vec![e1]), (vec![&k1], vec![e1, e2]), (vec![&k1, &k1], vec![e1, e1]), (vec![&k2, &k1], vec![e2, e1])] {
+            assert_eq!(open_joint_box(&kems, &at, &keysets, 1, &b), Err(Error::Malformed("joint box keysets")));
+        }
         assert!(open_box(&k1, &at, BoxForm::Sealed { keyset: Some(e1), suite: 1 }, &b).is_err(), "not a sealed box to one keyset");
         assert!(seal_joint_box(&[(e2, k2.public()), (e1, k1.public())], &at, &item, &mut rng).is_err(), "keysets ascending");
         assert!(seal_joint_box(&[(e1, k1.public())], &at, &item, &mut rng).is_err(), "at least two");
@@ -482,7 +485,7 @@ mod tests {
             assert_eq!(open_box(&kem, &at, wrong, &b), Err(Error::Decrypt));
         }
         assert!(open_box(&kem, &at, BoxForm::Symmetric { epoch_s: ks }, &b).is_err());
-        let parked = BoxForm::Sealed { keyset: None, suite: 2 };
+        let parked = BoxForm::Sealed { keyset: Some(ks), suite: 2 };
         assert_eq!(open_box(&kem, &at, parked, &b), Err(Error::UnknownSuite(2)));
         // An item at an epoch its secret does not name, or other than the box's key, is not
         // sealed.
@@ -536,6 +539,9 @@ mod tests {
         let w = wrap_symmetric_box(&s, &at, es, &sec(6)).unwrap();
         assert_eq!(w, wrap_symmetric_box(&s, &at, es, &sec(6)).unwrap());
         assert_eq!(open_symmetric_box(&s, &at, es, &w), Ok(sec(6)));
+        let ad = at.ad(BoxForm::Symmetric { epoch_s: es }).unwrap();
+        let other = aead::seal(kdf(kdf::BOX, s.expose(), b"").expose(), &ad_nonce(&ad), &ad, &[2; 33]).unwrap();
+        assert_eq!(open_symmetric_box(&s, &at, es, &other), Err(Error::UnknownSuite(2)), "parked");
         assert_eq!(open_symmetric_box(&sec(5), &at, es, &w), Err(Error::Decrypt));
         assert_eq!(open_symmetric_box(&s, &slot(1, 2, Role::Write, ep(Role::Read, 1, 6)), es, &w), Err(Error::Decrypt));
         assert_eq!(open_symmetric_box(&s, &at, Epoch::new(6, [7; 32]).unwrap(), &w), Err(Error::Decrypt));
@@ -596,13 +602,15 @@ mod tests {
         assert_eq!(seal_history(&s, &a, Role::Read, &e3, &entry(&lie)), Err(Error::Malformed("history epoch")));
         let lie_roles = HistoryEntry { roles: vec![(ep(Role::Read, 1, 2), sec(2))], ..entry(&[]) };
         assert_eq!(seal_history(&s, &a, Role::Read, &e3, &lie_roles), Err(Error::Malformed("history epoch")));
-        // A box out of order (built by hand) is rejected on open.
+        // A box out of order or naming an epoch twice (built by hand) is rejected on open.
         let key = kdf(kdf::HISTORY, s.expose(), b"");
         let item = |n: i64, b: u8| Value::List(vec![Value::Int(n), Value::Bytes(vec![b; 32])]);
         let none = Value::List(vec![]);
-        let pt = encode(&Value::List(vec![Value::List(vec![item(2, 2), item(1, 3)]), names(), Value::Int(0), none.clone()]));
-        let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &pt).unwrap();
-        assert_eq!(open_history(&s, &a, Role::Read, &e3, &ct), Err(Error::Malformed("history order")));
+        for second in [item(1, 3), item(2, 2)] {
+            let pt = encode(&Value::List(vec![Value::List(vec![item(2, 2), second]), names(), Value::Int(0), none.clone()]));
+            let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &pt).unwrap();
+            assert_eq!(open_history(&s, &a, Role::Read, &e3, &ct), Err(Error::Malformed("history order")));
+        }
         // the plaintext is exactly [pairs, names, floor, roles]
         for pt in [Value::List(vec![item(1, 3)]), Value::List(vec![none.clone(), names(), Value::Int(0)]), Value::List(vec![none.clone(), names(), Value::Int(0), none.clone(), none.clone()])] {
             let ct = aead::seal(key.expose(), &ZERO_NONCE, &history_ad(&a, Role::Read, &e3), &encode(&pt)).unwrap();

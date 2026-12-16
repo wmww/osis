@@ -1,7 +1,7 @@
-//! Stated paths in the header and sections (spec/wire.md §4 fields 1, 2, 17; `Path`, `Paths`,
+//! Stated paths in the header and sections, what is refused of them aside (refusals.rs;
+//! spec/wire.md §4 fields 1, 2, 17; `Path`, `Paths`,
 //! `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry).
 
-use crate::tests::Fitted;
 use crate::tests::build::{content, key, rng};
 use crate::tests::verify::TestSecrets;
 use crate::tests::{sample_header, t};
@@ -40,54 +40,6 @@ fn path_len(h: &Header) -> usize {
     out.len()
 }
 
-// spec/wire.md §4 field 2: a path in the clear round-trips with the empty path, one listed thing
-// and MAX_PATH_THINGS of them; the decoder rejects a path past MAX_PATH_THINGS, an index past
-// its things, a thing twice, the author listed, a key commitment in a path in the clear; a split
-// path of one entry, an entry of no padded length (one without its commitment), two entries
-// committing to one key, or naming its author as purge author.
-#[test]
-fn paths_decode_by_their_rules() {
-    let many: Vec<_> = (0..MAX_PATH_THINGS).map(|i| osis_base::Tid::from_bytes([i as u8 + 20; 15])).collect();
-    for p in [Path::default(), Path::through(t(2)), Path { purge: 3, things: many.clone(), direct: 0 }] {
-        let h = one(p);
-        assert_eq!(Header::decode(&h.encode()).unwrap(), h);
-    }
-    let mut longer = many.clone();
-    longer.push(t(200));
-    for (p, why) in [
-        (Path { purge: 0, things: longer, direct: 0 }, "longer than MAX_PATH_THINGS"),
-        (Path { purge: 2, things: vec![t(2)], direct: 0 }, "index out of range"),
-        (Path { purge: 0, things: vec![t(2), t(2)], direct: 0 }, "thing twice"),
-        (Path { purge: 0, things: vec![t(1)], direct: 0 }, "the author"),
-    ] {
-        assert!(matches!(Header::decode(&one(p).encode()), Err(Error::Malformed(_))), "{why}");
-    }
-    // a `Path` has no place for a commitment: `[0, commitment]` reads it as a listed tid
-    let mut clear = Vec::new();
-    osis_base::cbor::put_array(&mut clear, 2);
-    osis_base::cbor::put_uint(&mut clear, 0);
-    osis_base::cbor::put_bytes(&mut clear, &key_commitment(&[7; 32]));
-    assert!(matches!(Path::read(osis_base::cbor::Item::parse(&clear, &crate::header::LIMITS).unwrap(), &t(1)), Err(Error::Malformed(_))), "a commitment in a path in the clear");
-    // entry `n` of class `k`: its commitment (first byte) distinct per `n`
-    let e = |k: usize, n: u8| [vec![n], vec![7u8; entry_len(k).unwrap() - 1]].concat();
-    let sp = |author, entries| Header { path: Paths::Split(Split { author, entries }), ..sample_header() };
-    for h in [sp(None, vec![e(0, 0), e(5, 1)]), sp(Some(t(2)), vec![e(64, 0), e(1, 1), e(16, 2)])] {
-        assert_eq!(Header::decode(&h.encode()).unwrap(), h);
-    }
-    let bare = |k: usize| vec![7u8; entry_len(k).unwrap() - COMMITMENT_LEN];
-    for (h, why) in [
-        (sp(None, vec![e(0, 0)]), "one entry"),
-        (sp(None, vec![e(0, 0), vec![7; 50]]), "no padded length"),
-        (sp(None, vec![e(0, 0), bare(0)]), "an entry without its commitment"),
-        (sp(None, vec![e(0, 0), [vec![9], bare(0)].concat()]), "a commitment of 1 byte"),
-        (sp(None, vec![e(0, 0), e(0, 0)]), "two entries committing to one key"),
-        (sp(None, vec![e(0, 3), e(16, 3)]), "one commitment on entries of two classes"),
-        (sp(Some(t(1)), vec![e(0, 0), e(0, 1)]), "the author as purge author"),
-    ] {
-        assert!(matches!(Header::decode(&h.encode()), Err(Error::Malformed(_))), "{why}");
-    }
-}
-
 // For Tess 3 (notes/path-form.md): an entry's size shows only its class: up to 4 listed things,
 // up to 16, up to MAX_PATH_THINGS (each with its 32-byte key commitment), room for every hop
 // marked direct (`marks`) in each, so a mark shows nothing either.
@@ -97,32 +49,6 @@ fn entries_pad_to_their_class() {
     assert_eq!([5, 16].map(|k| entry_len(k).unwrap()), [309; 2]);
     assert_eq!([17, MAX_PATH_THINGS].map(|k| entry_len(k).unwrap()), [1084; 2]);
     assert_eq!(entry_len(MAX_PATH_THINGS + 1), None);
-}
-
-// spec/wire.md §4 field 2: one path in the clear stands for any number of things written; the
-// split form has an entry per thing written, never on a role commit.
-#[test]
-fn path_forms_by_the_things_written() {
-    let mut h = sample_header();
-    h.fitted().validate().unwrap();
-    let e = vec![7u8; entry_len(0).unwrap()];
-    h.path = Paths::Split(Split { author: None, entries: vec![e.clone(), e.clone()] });
-    assert!(matches!(h.fitted().validate(), Err(Error::Malformed(_))), "split on one thing");
-    let mut b = h.aspects[0].clone();
-    b.tid = t(4);
-    h.aspects.push(b);
-    h.fitted().validate().unwrap();
-    h.path = Paths::Split(Split { author: None, entries: vec![e.clone(), e.clone(), e.clone()] });
-    assert!(matches!(h.fitted().validate(), Err(Error::Malformed(_))), "three entries for two things");
-    h.path = Paths::One(Path::through(t(2)));
-    h.fitted().validate().unwrap();
-    let mut r = crate::tests::validate::role_header("roles.0");
-    let mut b = r.aspects[0].clone();
-    b.tid = t(4);
-    r.aspects.push(b);
-    r.fitted().validate().unwrap();
-    r.path = Paths::Split(Split { author: None, entries: vec![e.clone(), e] });
-    assert!(r.fitted().validate().unwrap_err().to_string().contains("split"), "a role commit states one path");
 }
 
 // spec/wire.md §4 field 2: the one path off which each thing's own
@@ -254,88 +180,6 @@ fn a_header_only_copy_carries_the_destroyed_things_path_key() {
     assert!(Envelope::decode(&forged.encode()).is_err(), "a section of no part beside a path in the clear");
 }
 
-// spec/wire.md §4 `Split`: a forged entry harms only its own thing, alike at every reader of it:
-// an encryption carrying a key its entry does not commit to (a key for another entry, an entry
-// sealed under another key, entries swapped) holds nothing; an entry opening to a list breaking `Path`'s rules
-// or leaving out the purge author leaves its thing's parts holding nothing, whichever encryption
-// carried them; the other things' parts and paths stand.
-#[test]
-fn a_forged_entry_harms_only_its_own_thing() {
-    let c = built(split(3));
-    let things = c.header.things();
-    let first = things[0];
-    let blob = Secret32::from_bytes([3; 32]);
-    let secret = |r: &Tid| Secret32::from_bytes([r.as_bytes()[0]; 32]);
-    let theirs = |c: &CommitBlob, x: &Tid| c.parts.iter().filter(|p| c.header.aspects[p.ai].tid == *x).count();
-    // the same commit with the first entry replaced under its own key, re-signed (a writer
-    // refuses to build it)
-    let with_entry = |listed: &[Tid]| -> CommitBlob {
-        let mut f = c.clone();
-        if let Paths::Split(s) = &mut f.header.path {
-            s.entries[0] = Split::seal(&c.keys[&0], listed, 0).unwrap();
-        }
-        f.sigs = Sigs::signed(&f.id(), &key());
-        f
-    };
-    let mut b = split(3);
-    b.split.as_mut().unwrap().things.get_mut(&first).unwrap().0 = (vec![t(9), t(9)], 0);
-    assert!(b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).is_err());
-    for (forged, why) in [(with_entry(&[t(9), t(9)]), "a thing twice"), (with_entry(&[t(1)]), "the author"), (with_entry(&[t(8)]), "author left out"), (with_entry(&[first, t(2)]), "the thing not last")] {
-        assert_eq!(forged.path(&first), Some(ThingPath::Bad), "{why}");
-        for (sel, name) in [(true, "own section"), (false, "copy")] {
-            let env = if sel {
-                seal_commit(&forged, &forged.header, |ai| forged.header.aspects[ai].tid, |r, _| Some((secret(r), vec![])), &[], &mut rng()).unwrap()
-            } else {
-                seal_commit(&forged, &forged.header, |_| (), |_, _| Some((blob.clone(), vec![])), &[], &mut rng()).unwrap()
-            };
-            let o = env.open(|s| vec![secret(&forged.header.aspects[s.ais[0]].tid), blob.clone()]).unwrap().commit;
-            assert_eq!(theirs(&o, &first), 0, "{why}, {name}");
-            assert!(things[1..].iter().all(|x| theirs(&o, x) == 1 && matches!(o.path(x), Some(ThingPath::Known(_)))), "{why}, {name}");
-        }
-    }
-    // keys their entries do not commit to: the section carrying them holds nothing (a swap
-    // leaves both things' keys committed nowhere)
-    let mut swapped = c.clone();
-    if let Paths::Split(s) = &mut swapped.header.path {
-        s.entries.swap(0, 1);
-    }
-    swapped.sigs = Sigs::signed(&swapped.id(), &key());
-    let mut wrong = c.clone();
-    wrong.keys.insert(0, [1; 32]);
-    for (e, why) in [(seal_commit_unchecked(&swapped, &secret), "entries swapped"), (seal_commit_unchecked(&wrong, &secret), "a key that opens nothing")] {
-        let o = e.open(|s| vec![secret(&e.header.aspects[s.ais[0]].tid)]).unwrap().commit;
-        assert_eq!(theirs(&o, &first), 0, "{why}");
-        assert_eq!(theirs(&o, &things[2]), 1, "{why}");
-        assert!(matches!(o.path(&things[2]), Some(ThingPath::Known(_))), "{why}");
-    }
-    // one encoding: a section carrying a key beyond its parts' things (its entry commits to it) holds
-    // nothing; a section of no part carrying the key of a thing the commit does not destroy too
-    let id = c.id();
-    let mut sections: Vec<Section> = things
-        .iter()
-        .enumerate()
-        .map(|(i, x)| {
-            let ps: Vec<&Part> = c.parts.iter().filter(|p| c.header.aspects[p.ai].tid == *x).collect();
-            let keys = if i == 0 { c.keys.clone() } else { BTreeMap::from([(i, c.keys[&i])]) };
-            Section::seal(&id, &ps, Some(&keys), vec![], &secret(x), &mut rng()).unwrap()
-        })
-        .collect();
-    sections.push(Section::seal(&id, &[] as &[Part], Some(&BTreeMap::from([(1, c.keys[&1])])), vec![], &blob, &mut rng()).unwrap());
-    sections.sort_by_key(|s| s.ais.first().copied());
-    let extra = Envelope { header: c.header.clone(), sigs: c.sigs.clone(), sections };
-    let o = extra.open(|s| s.ais.first().map_or(vec![blob.clone()], |ai| vec![secret(&c.header.aspects[*ai].tid)])).unwrap().commit;
-    assert_eq!(theirs(&o, &first), 0, "extra keys");
-    assert!(things[1..].iter().all(|x| theirs(&o, x) == 1), "extra keys harm only their section");
-    assert_eq!(o.keys.keys().copied().collect::<Vec<_>>(), vec![1, 2], "no key from a refused section");
-    // a key from another commit's entry: opens nothing here
-    let mut o = split(3);
-    o.blind = Some([9; 16]);
-    let other = built(o);
-    assert_eq!(c.header.open_path(0, &other.keys[&0]), None);
-    // the stored form refuses a key its entry does not commit to
-    assert!(CommitBlob::decode(&wrong.encode()).is_err());
-}
-
 // spec/wire.md §4 `Split`, `PathKey`; spec/crypto.md §4 Path entry (an entry commits to its path
 // key; a reader accepts no other): the destroyed thing's entry commits to its true key `k1`, its
 // ciphertext sealed under `k2` (what a ciphertext opening under two keys gives a writer:
@@ -408,8 +252,7 @@ fn seal_commit_unchecked(c: &CommitBlob, secret: &dyn Fn(&Tid) -> Secret32) -> E
 }
 
 // Interim (issues/stated-path-certificates.md): the walk reads every thing a commit writes as acting
-// for its one purge author, in the clear in either form, the author for index 0. A role commit
-// whose index names a listed thing is invalid.
+// for its one purge author, in the clear in either form, the author for index 0.
 #[test]
 fn interim_acting_is_the_one_purge_author() {
     let deep = Path { purge: 1, things: vec![t(2), t(4)], direct: 0 };
@@ -424,20 +267,13 @@ fn interim_acting_is_the_one_purge_author() {
     b.split.as_mut().unwrap().author = None;
     b.split.as_mut().unwrap().things.values_mut().for_each(|p| p.0 = (vec![], 0));
     assert_eq!(built(b).header.purge_author(), t(1));
-    one(Path { purge: 0, things: vec![t(2)], direct: 0 }).fitted().validate().unwrap();
-    let mut r = crate::tests::validate::role_header("roles.0");
-    r.path = Paths::One(Path::through(t(9)));
-    assert!(r.fitted().validate().unwrap_err().to_string().contains("a path this commit may not state"), "a role commit's index names its author");
-    r.path = Paths::One(Path { purge: 0, things: vec![t(9)], direct: 0 });
-    r.fitted().validate().unwrap();
 }
 
 // spec/wire.md §4 `marks`: a path marking hops direct round-trips in the clear and in a split
-// entry, costing nothing where no hop is marked and 2 bytes where hops below 8 are; the decoder
-// rejects marks that are empty, end in a zero byte, set a bit past the hop past the last listed
-// thing, or run past 9 bytes; a split entry likewise reads as bad.
+// entry, costing nothing where no hop is marked and 2 bytes where hops below 8 are; a writer
+// states none past its hops.
 #[test]
-fn marks_decode_by_their_rules() {
+fn marks_round_trip() {
     let many: Vec<_> = (0..MAX_PATH_THINGS).map(|i| osis_base::Tid::from_bytes([i as u8 + 20; 15])).collect();
     let all_hops: crate::Marks = (1 << (MAX_PATH_THINGS + 1)) - 1;
     for p in [Path { purge: 0, things: vec![], direct: 1 }, Path { purge: 1, things: vec![t(2)], direct: 0b10 }, Path { purge: 0, things: vec![t(2), t(4)], direct: 0b101 }, Path { purge: 3, things: many.clone(), direct: all_hops }, Path { purge: 0, things: many.clone(), direct: 1 << MAX_PATH_THINGS }] {
@@ -446,26 +282,6 @@ fn marks_decode_by_their_rules() {
     }
     assert_eq!(Path { purge: 0, things: vec![t(2)], direct: 0b10 }.encode().len(), Path::through(t(2)).encode().len() + 2);
     assert_eq!(crate::marks_bytes(1 << MAX_PATH_THINGS).len(), 9);
-    // hand-built tails: [0, t(2), marks]
-    let raw = |marks: &[u8]| {
-        let mut b = Vec::new();
-        osis_base::cbor::put_array(&mut b, 3);
-        osis_base::cbor::put_uint(&mut b, 0);
-        osis_base::cbor::put_bytes(&mut b, t(2).as_bytes());
-        osis_base::cbor::put_bytes(&mut b, marks);
-        Path::read(osis_base::cbor::Item::parse(&b, &crate::header::LIMITS).unwrap(), &t(1))
-    };
-    assert_eq!(raw(&[0b11]).unwrap(), Path { purge: 0, things: vec![t(2)], direct: 0b11 });
-    for (m, why) in [(&[][..], "empty"), (&[1, 0][..], "a trailing zero byte"), (&[0b100][..], "a bit past the hop past the end"), (&[0; 10][..], "past 9 bytes")] {
-        assert!(matches!(raw(m), Err(Error::Malformed(_))), "{why}");
-    }
-    // a list past 127 things with marks: malformed, not a shift past the marks' width
-    let mut b = Vec::new();
-    osis_base::cbor::put_array(&mut b, 202);
-    osis_base::cbor::put_uint(&mut b, 0);
-    (0..200u32).for_each(|i| osis_base::cbor::put_bytes(&mut b, osis_base::Tid::from_bytes([(i % 250) as u8, (i / 250) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]).as_bytes()));
-    osis_base::cbor::put_bytes(&mut b, &[1]);
-    assert!(matches!(Path::read(osis_base::cbor::Item::parse(&b, &crate::header::LIMITS).unwrap(), &t(1)), Err(Error::Malformed(_))));
     assert!(Split::seal(&[3; 32], &[t(2)], 0b100).is_err(), "a writer seals no mark past its hops");
     let mut b = content(1);
     b.path = Path { purge: 0, things: vec![t(2)], direct: 0b100 };

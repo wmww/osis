@@ -58,11 +58,8 @@ impl Unit {
 
     /// `to_bytes` read back; `None` for any other bytes.
     pub fn from_bytes(b: &[u8]) -> Option<Unit> {
-        if b.len() != UNIT_LEN {
-            return None;
-        }
-        let (t, k) = b.split_at(TID_LEN);
-        let tid = Tid::from_bytes(t.try_into().ok()?);
+        let (t, k) = b.split_first_chunk::<TID_LEN>()?;
+        let tid = Tid::from_bytes(*t);
         match k {
             [0] => Some(Unit::thing(tid)),
             [1] => Some(Unit::kept(tid)),
@@ -76,5 +73,21 @@ impl Unit {
         out[0] = self.kind_byte();
         out[1..].copy_from_slice(&osis_crypto::kdf::address(self.tid.as_bytes()));
         UnitName(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // a row's unit reads back from exactly its bytes
+    #[test]
+    fn row_bytes() {
+        for u in [Unit::thing(Tid::from_bytes([1; 15])), Unit::kept(Tid::from_bytes([1; 15]))] {
+            assert_eq!(Unit::from_bytes(&u.to_bytes()), Some(u));
+        }
+        for b in [vec![1; UNIT_LEN - 1], vec![0; UNIT_LEN + 1], vec![2; UNIT_LEN]] {
+            assert_eq!(Unit::from_bytes(&b), None);
+        }
     }
 }

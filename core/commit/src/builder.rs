@@ -161,7 +161,9 @@ impl CommitBuilder {
                 true => secrets.role_epoch(&t),
                 false => secrets.write_epoch(&t),
             };
-            epochs.push((t, e.ok_or(Error::Build("no epoch to write a thing under"))?));
+            let e = e.ok_or(Error::Build("no epoch to write a thing under"))?;
+            e.check(&t, kind.is_role()).map_err(build_err)?;
+            epochs.push((t, e));
         }
         let mut path_keys = BTreeMap::new();
         let path = match &self.split {

@@ -141,7 +141,7 @@ pub fn box_holder(k: &osis_base::Value) -> Option<Tid> {
 }
 
 /// The rules a delta's fragment answers to by itself (spec/commits.md §4), per record and position.
-fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
+pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
     check_entry_keys(ak, f)?;
     check_types(ak, f)?;
     // a role-class value stays inline (spec/data-model.md §6). Role kinds write only role-class

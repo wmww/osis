@@ -134,9 +134,6 @@ fn text_of(v: &Value) -> String {
 
 fn value_of_text(s: &str) -> Result<Value, Error> {
     let rest = s.strip_prefix(LINK_PREFIX).ok_or(Error::Malformed("text form prefix"))?;
-    if rest.len() > LIMITS.max_bytes * 2 {
-        return Err(Error::Malformed("text form too long"));
-    }
     Ok(decode(&base64url::decode(rest).ok_or(Error::Malformed("base64url"))?, &LIMITS)?)
 }
 
@@ -262,15 +259,11 @@ impl ShareLink {
             _ => (rest, false),
         };
         let [seed, target, k, Value::List(peers)] = rest else { return Err(Error::Malformed("link")) };
-        if peers.len() > MAX_PEERS {
-            return Err(Error::Malformed("more than 4 peers"));
-        }
-        let peers = peers.iter().map(|p| DialHint::from_value(p, MAX_URLS, "link peer")).collect::<Result<_, _>>()?;
         Ok(ShareLink {
             seed: Secret32::from_bytes(get_bytes(seed, "link seed")?),
             target: get_tid(target, "link target")?,
             k: get_tid(k, "link k")?,
-            peers,
+            peers: peers_from(peers)?,
             single_use,
         })
     }
@@ -365,8 +358,10 @@ pub(crate) mod tests {
         }
         assert_eq!(Link::from_value(&v), Err(Error::UnknownVersion(3)));
         assert!(ShareLink::from_text("osis://link/!!").is_err());
-        // a read peer of more URLs than the cap
+        // as read: peers, and a peer's URLs
         let hint = |n: usize| Value::List(vec![Value::bytes(&[1; 32]), Value::List(vec![Value::Str("r".into()); n])]);
+        assert_eq!(peers_from(&vec![hint(0); 4]).map(|p| p.len()), Ok(4));
+        assert_eq!(peers_from(&vec![hint(0); 5]), Err(Error::Malformed("more than 4 peers")));
         assert!(DialHint::from_value(&hint(4), 4, "peer").is_ok());
         assert_eq!(DialHint::from_value(&hint(5), 4, "peer"), Err(Error::Malformed("peer")));
     }
@@ -402,7 +397,15 @@ pub(crate) mod tests {
         let t = p.to_text().unwrap();
         assert_eq!(Link::from_text(&t).unwrap(), Link::Locator(p.clone()));
         assert_eq!(Link::from_text(&l.to_text().unwrap()).unwrap(), Link::Share(l));
-        assert!(ShareLink::from_text(&t).is_err(), "a locator is no share link");
+        // each reads its own format alone, whatever the rest
+        let share = link().to_value().unwrap();
+        for (v, n, share_reads) in [(p.to_value().unwrap(), 1, false), (share, 2, true)] {
+            let Value::List(mut x) = v else { panic!() };
+            x[0] = Value::Int(n);
+            let v = Value::List(x);
+            let got = if share_reads { ShareLink::from_value(&v).map(drop) } else { Locator::from_value(&v).map(drop) };
+            assert_eq!(got, Err(Error::Malformed(if share_reads { "not a share link" } else { "not a locator" })));
+        }
         let Value::List(mut items) = p.to_value().unwrap() else { panic!() };
         items.push(Value::Int(1));
         assert!(Link::from_value(&Value::List(items.clone())).is_err(), "no flags");

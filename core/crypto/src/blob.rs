@@ -135,9 +135,6 @@ fn wrap_key(read_secret: &Secret32) -> Secret32 {
 
 /// `unwrap_order` under the read secret's `wrap_key`.
 fn unwrap_under(wrap_key: &Secret32, blob: &BlobId, wrap: &[u8]) -> Result<(Secret32, u64), Error> {
-    if wrap.len() != WRAP_LEN {
-        return Err(Error::Malformed("wrap length"));
-    }
     let pt = Zeroizing::new(aead::open(wrap_key.expose(), &wrap_nonce(blob), b"", wrap)?);
     let (suite, rest) = pt.split_first().ok_or(Error::Decrypt)?;
     if *suite != SUITE_1 {
@@ -320,6 +317,8 @@ mod tests {
         assert_eq!(decrypt_blob(&b1, 26, &k2), Err(Error::Decrypt));
         let big = vec![0u8; MAX_BLOB];
         assert_eq!(encrypt_blob(&prefix, &big, &mut rng).err(), Some(Error::TooLarge));
+        assert_eq!(decrypt_blob(&big, 26, &k1), Err(Error::Decrypt), "MAX_BLOB is tried");
+        assert_eq!(decrypt_blob(&[&big[..], &[0]].concat(), 26, &k1), Err(Error::Malformed("blob too large")));
     }
 
     // spec/crypto.md §4: wraps are deterministic, 57 bytes, bound to the blob ID and secret.
@@ -334,6 +333,11 @@ mod tests {
         assert_eq!(unwrap(&Secret32::from_bytes([5; 32]), &id, &w), Err(Error::Decrypt));
         let f = filler_wrap(&mut SeededRng::from_u64(0));
         assert!(unwrap(&s, &id, &f).is_err());
+        // sealed under the wrap key: another suite parks, another length is no wrap
+        let of = |suite, n| unwrap(&s, &id, &aead::seal(wrap_key(&s).expose(), &wrap_nonce(&id), b"", &[vec![suite], vec![0; n]].concat()).unwrap());
+        assert!(of(1, 40).is_ok());
+        assert_eq!(of(2, 40), Err(Error::UnknownSuite(2)));
+        assert_eq!((of(1, 39), of(1, 41)), (Err(Error::Decrypt), Err(Error::Decrypt)));
     }
 
     // A prepared candidate never rules out a blob's own

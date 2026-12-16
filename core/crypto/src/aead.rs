@@ -154,9 +154,6 @@ pub(crate) fn seal_suite_key(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8],
 
 /// Opens a `suite || key` wrap; an unknown suite parks.
 pub(crate) fn open_suite_key(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8], wrap: &[u8]) -> Result<Secret32, Error> {
-    if wrap.len() != SUITE_KEY_LEN {
-        return Err(Error::Malformed("wrap length"));
-    }
     let pt = Zeroizing::new(open(key, nonce, ad, wrap)?);
     let (suite, k) = pt.split_first().ok_or(Error::Decrypt)?;
     if *suite != SUITE_1 {

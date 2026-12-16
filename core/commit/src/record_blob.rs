@@ -56,6 +56,8 @@ mod tests {
         bad.reverse();
         let unsorted = osis_base::encode(&Value::List(vec![Value::Str(RECORDS_TAG.into()), Value::List(bad.iter().map(|r| r.to_value()).collect())]));
         assert!(decode_record_blob(&unsorted).is_err());
+        let tagged = osis_base::encode(&Value::List(vec![Value::Str("record".into()), Value::List(want.iter().map(|r| r.to_value()).collect())]));
+        assert_eq!(decode_record_blob(&tagged), Err(Error::Malformed("record blob tag")));
         let junk = osis_base::encode(&Value::List(vec![Value::Str(RECORDS_TAG.into()), Value::List(vec![Value::Int(1)])]));
         assert!(decode_record_blob(&junk).is_err());
     }

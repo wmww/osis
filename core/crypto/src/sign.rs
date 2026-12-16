@@ -295,7 +295,10 @@ mod tests {
             let mut top = [0xffu8; 32];
             top[0] = lo;
             top[31] = 0x7f;
-            cases.extend([small, top]);
+            // the last byte, or all but the last, of those near p
+            let (mut last, mut mid) = (small, top);
+            (last[31], mid[31]) = (0x7f, 0x7e);
+            cases.extend([small, top, last, mid]);
         }
         cases.extend((0u32..512).map(|i| *blake3::hash(&i.to_le_bytes()).as_bytes()));
         for mut b in cases {

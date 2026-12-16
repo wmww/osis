@@ -148,9 +148,12 @@ pub struct WriteEpoch {
 }
 
 impl WriteEpoch {
-    /// Its layout rules for thing `t` (spec/wire.md §4): at most `MAX_CHAIN_DEPTH` things, none
-    /// twice, not `t`.
-    pub(crate) fn check(&self, t: &Tid) -> Result<(), Error> {
+    /// Its layout rules for thing `t` (spec/wire.md §4 field 7): at most `MAX_CHAIN_DEPTH` things,
+    /// none twice, not `t`; none in a `role` commit, which names its epoch as itself.
+    pub(crate) fn check(&self, t: &Tid, role: bool) -> Result<(), Error> {
+        if role && !self.chain.is_empty() {
+            return Err(Error::Malformed("a role commit's write epoch with a derivation list"));
+        }
         let mut seen = std::collections::BTreeSet::from([*t]);
         if self.chain.len() > osis_base::format::MAX_CHAIN_DEPTH || !self.chain.iter().all(|x| seen.insert(*x)) {
             return Err(Error::Malformed("write epoch derivation list"));
@@ -167,18 +170,14 @@ impl WriteEpoch {
         self.chain.iter().for_each(|t| put_tid_bytes(out, t));
     }
 
-    fn read(r: &mut Reader<'_>, t: &Tid) -> Result<WriteEpoch, Error> {
+    fn read(r: &mut Reader<'_>, t: &Tid, role: bool) -> Result<WriteEpoch, Error> {
         if r.array()? != 2 || r.array()? != 2 {
             return Err(Error::Malformed("write epoch arity"));
         }
         let epoch = Epoch::new(r.uint()?, r.fixed::<32>()?).map_err(|_| Error::Malformed("write epoch n"))?;
-        let k = r.array()?;
-        if k > osis_base::format::MAX_CHAIN_DEPTH {
-            return Err(Error::Malformed("write epoch derivation list"));
-        }
-        let chain = (0..k).map(|_| read_tid(r)).collect::<Result<Vec<_>, _>>()?;
+        let chain = (0..r.array()?).map(|_| read_tid(r)).collect::<Result<Vec<_>, _>>()?;
         let e = WriteEpoch { epoch, chain };
-        e.check(t)?;
+        e.check(t, role)?;
         Ok(e)
     }
 }
@@ -661,7 +660,7 @@ fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<WriteEpoch>
         return Err(Error::Malformed("aspect group arity"));
     }
     let tid = read_tid(r)?;
-    let epoch = if with_epoch { Some(WriteEpoch::read(r, &tid)?) } else { None };
+    let epoch = if with_epoch { Some(WriteEpoch::read(r, &tid, role)?) } else { None };
     let mut aspects: Vec<AspectEntry> = Vec::new();
     for _ in 0..(n - head) / ASPECT_ITEMS {
         let a = read_aspect(r, tid)?;

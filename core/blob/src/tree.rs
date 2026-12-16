@@ -203,19 +203,19 @@ impl Reuse {
     pub fn index(root: &Link, framing: Framing, fetch: &mut dyn BlobFetch, params: ChunkParams, max_len: usize) -> Result<Reuse, Error> {
         let mut r = Reuse { framing, chunks: HashMap::new(), nodes: HashMap::new() };
         let mut budget = (max_len / params.min.max(1)).saturating_add(1);
-        let mut stack = vec![(*root, None)];
+        let mut stack = vec![*root];
         let mut seen = std::collections::HashSet::new();
-        while let Some((link, expect)) = stack.pop() {
+        while let Some(link) = stack.pop() {
             if !seen.insert(link.hash) {
                 continue;
             }
-            let Some((prefix, level, kids)) = Self::node(&r.framing, fetch, &link, expect)? else { continue };
+            let Some((prefix, level, kids)) = Self::node(&r.framing, fetch, &link)? else { continue };
             if r.framing.keeps(&prefix, &link) {
                 r.nodes.insert(link.hash, (link, kids_digest(&kids)));
             }
             for (l, _) in kids.into_iter().rev() {
                 if level > 1 {
-                    stack.push((l, Some(level - 1)));
+                    stack.push(l);
                     continue;
                 }
                 if budget == 0 {
@@ -228,10 +228,10 @@ impl Reuse {
         Ok(r)
     }
 
-    fn node(framing: &Framing, fetch: &mut dyn BlobFetch, link: &Link, expect: Option<u64>) -> Result<Option<(Prefix, u64, Vec<Kid>)>, Error> {
+    fn node(framing: &Framing, fetch: &mut dyn BlobFetch, link: &Link) -> Result<Option<(Prefix, u64, Vec<Kid>)>, Error> {
         let Some((prefix, pt)) = open_held(fetch, link)? else { return Ok(None) };
         let Ok((level, kids)) = parse_node(&pt) else { return Ok(None) };
-        if expect.is_some_and(|e| e != level) || node_hash(&framing.dedup, level, &kids) != link.hash {
+        if node_hash(&framing.dedup, level, &kids) != link.hash {
             return Ok(None);
         }
         Ok(Some((prefix, level, kids)))
@@ -468,6 +468,15 @@ mod tests {
         bad = link;
         bad.blob = BlobId([1; 32]);
         assert_eq!(r.get(&bad), Err(PageError::Missing));
+        bad = Link { suite: 2, ..link };
+        assert_eq!(r.plaintext(&bad), Err(Error::Crypto(osis_crypto::Error::UnknownSuite(2))), "parked");
+        // spec/commits.md §4: judged, a page bears its link's salt and its commit's expiry and class
+        let mut get = |link: &Link, expiry, class| BlobReader { judging: Some(Judging { expiry, class }), ..BlobReader::new(&dedup, &mut store) }.get(link).map(drop);
+        use crate::Class::{Durable, Ephemeral};
+        assert_eq!(get(&link, f.expiry, Durable), Ok(()));
+        for (link, expiry, class) in [(Link { salt: [9; 16], ..link }, f.expiry, Durable), (link, None, Durable), (link, f.expiry, Ephemeral)] {
+            assert_eq!(get(&link, expiry, class), Err(PageError::Framing));
+        }
     }
 
     // spec/crdt.md §8, spec/sync-streams.md §5, spec/commits.md §1: a paged snapshot goes out through

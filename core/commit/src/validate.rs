@@ -9,8 +9,9 @@ use osis_schema::PurgeBy;
 use osis_schema::core_types::is_role_class;
 
 impl Header {
-    /// Checks every layout rule and every rule of spec/commits.md §2 a header shows: sort orders,
-    /// indices, ranges, kinds and aspect classes, fixed retention, expiry, purge, frontier. Linked lists must be resolved first.
+    /// Checks the rules of spec/commits.md §2, and the layout rules decoding leaves to this or a
+    /// builder's input can break: sort orders, ranges, kinds and aspect classes, fixed retention,
+    /// expiry, purge, frontier. Linked lists must be resolved first.
     pub fn validate(&self) -> Result<(), Error> {
         if !self.is_resolved() {
             return Err(Error::Missing);
@@ -36,17 +37,6 @@ impl Header {
         }
 
         let kind = self.kind;
-        // a group names the epoch its section is sealed under: every thing a content commit
-        // writes, each thing a role commit writes `keys.0` or `secrets.0` on (spec/wire.md §4 `Group`)
-        let named: Vec<osis_base::Tid> = self.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| crate::header::names_epoch(kind.is_role(), g)).filter_map(|g| g.first().map(|a| a.tid)).collect();
-        ord(self.epochs.iter().map(|(t, _)| *t).eq(named), "write epochs other than one per group sealed under one")?;
-        for (t, e) in &self.epochs {
-            e.check(t)?;
-            // a role commit names its epoch as itself (spec/wire.md §4 field 7)
-            if kind.is_role() && !e.chain.is_empty() {
-                return Err(Error::Invalid("a role commit's write epoch with a derivation list"));
-            }
-        }
         // session form belongs to content commits: role writes are commit form, so no later commit
         // can void them, and a snapshot has no own writes (spec/commits.md §3)
         if matches!(self.form, Form::Session(_)) && kind != Kind::Content {
@@ -56,7 +46,7 @@ impl Header {
         for a in &self.aspects {
             let ak = a.ak.as_str();
             // indices and ranges
-            ord(a.lo <= FOREVER && a.hi <= FOREVER, "integer above 2^63 - 1")?;
+            ord(a.hi <= FOREVER, "integer above 2^63 - 1")?;
             if kind.has_own_writes() {
                 ord(1 <= a.lo && a.lo < a.hi, "counter range")?;
             } else {

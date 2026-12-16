@@ -234,9 +234,6 @@ pub fn seal_with(pk: &KemPublicKey, ad: &[u8], payload: &[u8], eph: &Secret32, m
 
 /// Opens a sealed box; any malformed or tampered box is `BadInput`.
 pub fn open_sealed(sk: &KemSecret, ad: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    if sealed.len() < SEALED_OVERHEAD {
-        return Err(Error::Malformed("sealed box length"));
-    }
     let (ct_x, rest) = sealed.split_first_chunk::<32>().ok_or(Error::Malformed("sealed box length"))?;
     let (ct_m, body) = rest.split_first_chunk::<MLKEM_CT_LEN>().ok_or(Error::Malformed("sealed box length"))?;
     let ss_x = sk.x.dh(ct_x)?;
@@ -402,7 +399,10 @@ mod tests {
             let mut top = [0xffu8; 32];
             top[0] = lo;
             top[31] = 0x7f;
-            cases.extend([small, top]);
+            // the last byte, or all but the last, of those near p
+            let (mut last, mut mid) = (small, top);
+            (last[31], mid[31]) = (0x7f, 0x7e);
+            cases.extend([small, top, last, mid]);
         }
         let order_8 = cases[..8].iter().filter(|u| u[0] != 0 && u[0] != 1).copied().collect::<Vec<_>>();
         for u in order_8 {

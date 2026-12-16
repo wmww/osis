@@ -277,7 +277,7 @@ mod tests {
         for k in [1u16, 3] {
             let mut bad = out.clone();
             bad[32..34].copy_from_slice(&k.to_le_bytes());
-            assert!(ClaimBlock::parse(&bad).is_err());
+            assert_eq!(ClaimBlock::parse(&bad), Err(Error::Malformed("claim count not a power of two at least 2")));
         }
         assert!(ClaimBlock::parse(&out[..out.len() - 1]).is_err());
     }
@@ -290,7 +290,7 @@ mod tests {
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
         let (s, salt, key) = (Tid::from_bytes([7; 15]), [2; 16], Secret32::from_bytes([9; 32]));
-        let real: Vec<Claim> = (0..5u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
+        let real: Vec<Claim> = (0..3u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
         let mut blobs = Vec::new();
         let mut frame = |ps: &[u8; 16], b: &ClaimBlock| {
             let page = frame_page(Prefix::new(*ps, None)?, b, &key)?;
@@ -300,7 +300,7 @@ mod tests {
         };
         let p = ClaimBlock::sign_paged(&k, &s, &salt, real.clone(), 2, &mut frame, &mut rng).unwrap();
         assert!(p.block.claims().is_empty());
-        assert_eq!(p.block.pages().len(), 4, "8 padded claims, 2 a page");
+        assert_eq!(p.block.pages().len(), 2, "4 padded claims, 2 a page");
         assert!(p.block.verifies(&s, &salt));
         let mut found = 0;
         for (page, id) in blobs.iter().zip(p.block.pages()) {
@@ -318,16 +318,22 @@ mod tests {
         assert_eq!(ClaimBlock::parse(&out).unwrap(), (p.block.clone(), out.len()));
         // a page count of 1 or 3 is bad input
         for m in [1u32, 3] {
-            let mut bad = out.clone();
+            let mut bad = [&out[..], &[0; 32]].concat();
             bad[34..38].copy_from_slice(&m.to_le_bytes());
-            assert!(ClaimBlock::parse(&bad).is_err());
+            assert_eq!(ClaimBlock::parse(&bad), Err(Error::Malformed("claim page count not a power of two at least 2")));
         }
+        let paged = p.block;
         // at or below a page, inline
         let p = ClaimBlock::sign_paged(&k, &s, &salt, real, 8, &mut |_, _| unreachable!(), &mut rng).unwrap();
-        assert!(p.pages.is_empty() && p.block.claims().len() == 8);
+        assert!(p.pages.is_empty() && p.block.claims().len() == 4);
         // a blob of one such block and a plaintext of its own is no page
         let (_, commit) = crate::frame(&Prefix::new(salt, None).unwrap().with_blocks(vec![p.block]).unwrap(), b"pt", &mut rng).unwrap();
         assert!(!is_claim_page(&commit) && read_page(&commit).is_none());
+        // nor is one of the empty plaintext with no block, or one naming pages itself
+        for blocks in [vec![], vec![paged]] {
+            let (_, b) = crate::frame(&Prefix::new(salt, None).unwrap().with_blocks(blocks).unwrap(), b"", &mut rng).unwrap();
+            assert!(!is_claim_page(&b) && read_page(&b).is_none());
+        }
     }
 
 }

@@ -466,6 +466,7 @@ mod tests {
         assert!(matches!(read_tree(&top, &d, &mut src, SMALL, usize::MAX), Err(Error::Malformed("tree length"))));
         let two = encode(&Value::List(vec![Value::Int(1), Value::List(vec![Value::link(ca); 2]), Value::List(vec![Value::Int(20)])]));
         assert!(parse_node(&two).is_err());
+        assert_eq!(parse_node(&[node_plaintext(1, &[(ca, 20)]).unwrap(), vec![0]].concat()), Err(Error::Cbor(osis_base::DecodeError::Trailing)));
         let neg = encode(&Value::List(vec![Value::Int(1), Value::List(vec![Value::link(ca)]), Value::List(vec![Value::Int(-1)])]));
         assert!(parse_node(&neg).is_err());
         let over = encode(&Value::List(vec![Value::Int(1), Value::List(vec![Value::link(ca); 3]), Value::List(vec![Value::Int(i64::MAX); 3])]));
@@ -517,6 +518,11 @@ mod tests {
         src.0.insert(ca.hash, b);
         assert!(matches!(read_tree(&n1, &d, &mut src, SMALL, usize::MAX), Err(Error::Corrupt)));
         src.0.insert(ca.hash, vec![1u8; 20]);
+        // another node under the node's link: its lengths hold, its chunks' links are its own
+        let cb = src.chunk(&[2u8; 20]).unwrap();
+        src.0.insert(n1.hash, node_plaintext(1, &[(cb, 20)]).unwrap());
+        assert!(matches!(read_tree(&n1, &d, &mut src, SMALL, usize::MAX), Err(Error::Corrupt)));
+        put_node(&mut src, &d, 1, &[(ca, 20)]);
         // a level-1 node under a level-3 root
         let n2 = put_node(&mut src, &d, 2, &[(n1, 20)]);
         assert_eq!(read_tree(&n2, &d, &mut src, SMALL, usize::MAX).unwrap().len(), 20);

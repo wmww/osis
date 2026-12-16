@@ -117,8 +117,9 @@ impl CommitBlob {
     }
 
     /// Checks `keys` against the header: none where the path is in the clear; else each in range
-    /// and the key its entry commits to (spec/wire.md §4); once the aspect list is resolved, every
-    /// held part's thing with its key and a path that is not bad (`settle_paths` makes it so).
+    /// and the key its entry commits to (spec/wire.md §4); once the aspect list is resolved (before,
+    /// `held_things` knows none), every held part's thing with its key and a path that is not bad
+    /// (`settle_paths` makes it so).
     pub fn check_paths(&self) -> Result<(), Error> {
         let h = &self.header;
         let entries = match &h.path {
@@ -131,7 +132,7 @@ impl CommitBlob {
                 return Err(Error::Malformed("a path key its entry does not commit to"));
             }
         }
-        if h.is_resolved() && self.held_things().keys().any(|i| !matches!(self.keys.get(i).and_then(|k| h.open_path(*i, k)), Some(ThingPath::Known(_)))) {
+        if self.held_things().keys().any(|i| !matches!(self.keys.get(i).and_then(|k| h.open_path(*i, k)), Some(ThingPath::Known(_)))) {
             return Err(Error::Malformed("a part without its thing's path"));
         }
         Ok(())
@@ -154,14 +155,14 @@ impl CommitBlob {
     /// against the header by [`crate::verify_part`], paths by `check_paths` once resolved.
     pub fn decode(b: &[u8]) -> Result<CommitBlob, Error> {
         let items: Vec<Item> = item::list(Item::parse(b, &LIMITS)?)?.iter().collect();
-        let (Some([hv, sv, pv]), tv) = (items.get(..3).and_then(|x| <[Item; 3]>::try_from(x).ok()), items.get(3)) else { return Err(Error::Malformed("commit blob arity")) };
-        if items.len() > 4 {
-            return Err(Error::Malformed("commit blob arity"));
-        }
+        let (hv, sv, pv, keys) = match *items.as_slice() {
+            [h, s, p] => (h, s, p, BTreeMap::new()),
+            [h, s, p, k] => (h, s, p, decode_keys(k)?),
+            _ => return Err(Error::Malformed("commit blob arity")),
+        };
         let header = Header::read(hv, false)?;
         let sigs = Sigs::read(sv)?;
         let parts = decode_parts(pv)?;
-        let keys = tv.map(|t| decode_keys(*t, false)).transpose()?.unwrap_or_default();
         let blob = CommitBlob { header, sigs, parts, keys };
         if blob.encode() != b {
             return Err(Error::Malformed("commit blob not canonical"));
@@ -195,7 +196,7 @@ impl CommitBlob {
             }
             parts.push(Part { ai, delta: r.item()?.to_vec() });
         }
-        let keys = if n == 4 { decode_keys(Item::parse(r.item()?, &LIMITS)?, false)? } else { BTreeMap::new() };
+        let keys = if n == 4 { decode_keys(Item::parse(r.item()?, &LIMITS)?)? } else { BTreeMap::new() };
         r.end()?;
         if !strictly_ascending(&parts, |p| p.ai) {
             return Err(Error::Malformed("parts not sorted and distinct"));
@@ -250,8 +251,8 @@ fn encode_keys<'a>(keys: impl ExactSizeIterator<Item = (usize, &'a [u8; 32])>, o
     }
 }
 
-/// `[PathKey*]`, ascending by index, distinct; at least one where `empty_ok` is false.
-fn decode_keys(v: Item, empty_ok: bool) -> Result<BTreeMap<usize, [u8; 32]>, Error> {
+/// `[PathKey*]`, ascending by index, distinct.
+fn decode_keys(v: Item) -> Result<BTreeMap<usize, [u8; 32]>, Error> {
     let mut out = BTreeMap::new();
     let mut last = None;
     for x in item::list(v)? {
@@ -262,9 +263,6 @@ fn decode_keys(v: Item, empty_ok: bool) -> Result<BTreeMap<usize, [u8; 32]>, Err
         }
         last = Some(i);
         out.insert(i, item::bytes(k)?);
-    }
-    if out.is_empty() && !empty_ok {
-        return Err(Error::Malformed("an empty path key list"));
     }
     Ok(out)
 }
@@ -410,20 +408,16 @@ impl Section {
     pub fn open_keyed_by(&self, commit: &CommitId, split: bool, secrets: &[Secret32], keys: &[Secret32]) -> Result<Option<OpenedSection>, Error> {
         let derived = secrets.iter().map(|s| (osis_crypto::section_key(s, commit, &self.nonce), Some(s)));
         let Some((pt, key, by)) = derived.chain(keys.iter().map(|k| (k.clone(), None))).find_map(|(k, by)| osis_crypto::open_section(commit, &k, &self.ciphertext).ok().map(|pt| (pt, k, by.cloned()))) else { return Ok(None) };
+        // canonical items, each read exactly: what opens is the one encoding of its contents
         let v = Item::parse(&pt, &LIMITS)?;
         let (parts, keys) = if split {
             let Some([pv, kv]) = item::list(v)?.tuple() else { return Err(Error::Malformed("section contents arity")) };
-            (decode_parts(pv)?, decode_keys(kv, true)?)
+            (decode_parts(pv)?, decode_keys(kv)?)
         } else {
             (decode_parts(v)?, BTreeMap::new())
         };
         if !parts.iter().map(|p| p.ai).eq(self.ais.iter().copied()) {
             return Err(Error::Malformed("section parts disagree with its aspect list"));
-        }
-        let mut canon = Vec::new();
-        encode_contents(&parts, split.then_some(&keys), &mut canon);
-        if canon != pt {
-            return Err(Error::Malformed("section not canonical"));
         }
         Ok(Some(OpenedSection { contents: Contents { parts, keys }, key, by }))
     }
@@ -552,7 +546,6 @@ impl Envelope {
         parts.sort_by_key(|p| p.ai);
         let mut commit = CommitBlob { header: h.clone(), sigs: self.sigs.clone(), parts, keys };
         commit.settle_paths();
-        commit.check_paths()?;
         Ok(Opened { commit, sealed, seals, by })
     }
 }

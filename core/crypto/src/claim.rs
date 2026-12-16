@@ -157,6 +157,7 @@ mod tests {
         let mut p = public_w(&keys);
         assert_eq!(p.len(), W_LEN);
         assert_eq!(read_public_w(&p), Some(keys));
+        assert_eq!(read_public_w(&[&p[..], &[0]].concat()), None);
         p[W_PAYLOAD_LEN] = 1;
         assert_eq!(read_public_w(&p), None);
     }
