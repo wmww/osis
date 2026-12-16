@@ -1380,3 +1380,39 @@ fn only_an_entry_and_its_pages_carry_its_claim_keys() {
     assert!(st.carries_claim(&s.id, &plant, &k).unwrap(), "its own block carries k");
     assert!(!st.carries_claim(&s.id, &content, &k).unwrap(), "named as a page, it carries nothing");
 }
+
+// spec/sync-streams.md §5 (a blob waited for): the pages of a body taken by the store
+// before anything waited for them are handed to the engine
+// once the commit that links them waits for them, though the follow began before the commit
+// came. Fails without the handover: the commit waits for good.
+#[test]
+fn a_blob_held_before_it_is_wanted_is_handed_over() {
+    use osis_engine::local_peer::LocalPeer;
+    let mut lp = LocalPeer::new(2, 0, Time(1_700_000_000_000)).unwrap();
+    lp.sync_all().unwrap();
+    let mut m = osis_engine::Mutation::new();
+    let me = lp.peers[0].engine.tid();
+    let t = lp.peers[0].engine.new_thing(&mut m, me);
+    lp.peers[0].commit(m).unwrap();
+    lp.share(0, t);
+    lp.sync_all().unwrap();
+    let ak = osis_base::Ak::new("x:v.0").unwrap();
+    // a map past several pages, whose body goes as a tree of them
+    let v = osis_base::Value::Map((0..4000).map(|i| (osis_base::Value::Int(i), osis_base::Value::Str(format!("{:0>60}", i * 7919)))).collect());
+    let mut m = osis_engine::Mutation::new();
+    m.set(t, &ak, &v).unwrap();
+    let c = lp.peers[0].commit(m).unwrap().unwrap();
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+    assert!(pk.blobs.len() > 1, "pages: {}", pk.blobs.len());
+
+    let dev = Dev::new();
+    let (mut st, mut follow) = (dev.open(), osis_sync::store::Follow::default());
+    let e = &mut lp.peers[1].engine;
+    follow.settle(e, &mut st, Time(0)).unwrap();
+    st.with_tx(|t| pk.blobs.iter().try_for_each(|(b, bytes)| t.put_blob(b, bytes.clone()))).unwrap();
+    let got = e.ingest(&pk.bytes, Vec::new()).unwrap();
+    assert_eq!(e.pending().len(), 1, "it waits for its pages: {got:?}");
+    while follow.settle(e, &mut st, Time(0)).unwrap() {}
+    assert!(e.pending().is_empty() && e.blob_wants().unwrap().missing.is_empty());
+    assert_eq!(e.get(&t, &ak).unwrap(), Some(v));
+}

@@ -45,6 +45,8 @@ pub struct Follow {
     /// The units read here.
     read: BTreeSet<Unit>,
     carriers: Carriers,
+    /// The blobs waiting commits come to want (`Engine::wants_feed`).
+    wants: Option<Feed<BlobId>>,
 }
 
 /// The engine's cursors over what makes a blob row no entry names change its fate
@@ -336,7 +338,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parks: Effects::new("store: parks"), parked: Parked::default(), entries: None, unnamed: None, anew: None, read: BTreeSet::new(), carriers: Carriers::default() }
+        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parks: Effects::new("store: parks"), parked: Parked::default(), entries: None, unnamed: None, anew: None, read: BTreeSet::new(), carriers: Carriers::default(), wants: None }
     }
 }
 
@@ -479,7 +481,14 @@ impl Follow {
         // as one arriving wanted is (`Engine::open_entry`); what the walk wants next comes at
         // the next settle
         let mut wanted = Vec::new();
-        for b in engine.take_wanted() {
+        let newly: Vec<BlobId> = match self.wants.as_mut() {
+            Some(f) => f.added().into_iter().filter(|b| engine.wants_blob(b)).collect(),
+            None => {
+                self.wants = Some(engine.wants_feed());
+                engine.blob_wants().local()?.missing.into_iter().collect()
+            }
+        };
+        for b in newly {
             if let Some(bytes) = blob_bytes(engine, store, &b)? {
                 wanted.push((b, bytes));
             }

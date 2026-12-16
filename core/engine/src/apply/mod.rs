@@ -71,9 +71,6 @@ pub(crate) struct Kept {
     /// The walk table (`walks`), its subjects the blobs kept walks lack; out only while
     /// it judges (`walks::due`).
     walk_table: Option<walks::Table>,
-    /// Blobs kept walks came to lack since `Engine::take_wanted` last took them (a rolled-back
-    /// one too: taken only while lacked).
-    walks_newly: BTreeSet<BlobId>,
     /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
     /// out only while it judges.
     loose_records: Option<LooseTable>,

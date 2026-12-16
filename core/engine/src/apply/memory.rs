@@ -93,10 +93,10 @@ impl Engine {
         })
     }
 
-    /// The things a held memory part fell on since the last call (`Core::refetch`): node-sync
+    /// A cursor over the things a held memory part falls on from now on (`Core::fell`): node-sync
     /// asks its peers for their live ephemeral entries of the units holding them again.
-    pub fn take_refetch(&mut self) -> std::collections::BTreeSet<osis_base::Tid> {
-        std::mem::take(&mut self.core.refetch)
+    pub fn fell_feed(&self) -> osis_base::memo::Feed<osis_base::Tid> {
+        self.core.fell.feed()
     }
 
     /// Held memory commits: id, how many of its parts are held, whether this node authored it

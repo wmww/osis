@@ -757,8 +757,6 @@ pub(crate) struct CoreMark {
     pub(crate) work: work::Work,
     /// `took`'s length.
     took: usize,
-    /// `refetch`: things a rolled-back fall named are named no more.
-    refetch: BTreeSet<Tid>,
     /// `store_rows`: a row written alone (a commit record, a leftover) changes no index.
     records: u64,
 }
@@ -861,8 +859,10 @@ pub struct Core {
     pub compaction: crate::retention::compact::Trigger,
     /// Things a held memory part fell on (turned invalid or purged, `retention::memory::fell`):
     /// node-sync asks its peers for their live ephemeral entries of the units holding them again
-    /// (`Engine::take_refetch`, spec/sync-compaction.md §1 A snapshot turning invalid).
-    pub refetch: BTreeSet<Tid>,
+    /// (`Engine::fell_feed`, spec/sync-compaction.md §1 A snapshot turning invalid). Each is told
+    /// to the feed and goes (`fell`): the set holds none. One told in a transaction rolled back
+    /// is asked for needlessly.
+    pub fell: memo::StampedSet<Tid>,
     /// Drop table subjects whose act faulted alone (`retention::drops::act_steps`): taken as
     /// agreeing with their verdict until the next open, which starts it empty.
     pub(crate) drops_aside: BTreeSet<(CommitId, usize)>,
@@ -1398,7 +1398,6 @@ impl Core {
             events: self.events.queued(),
             work: self.work.clone(),
             took: self.took.len(),
-            refetch: self.refetch.clone(),
             records: self.store_rows.get(),
         }
     }
@@ -1458,7 +1457,6 @@ impl Core {
         self.events.truncate(m.events);
         self.work = m.work;
         self.took.truncate(m.took);
-        self.refetch = m.refetch;
     }
 
     /// Begins new plain and expiring sessions (spec/crdt.md §2.1), once an own session-form
@@ -1595,7 +1593,7 @@ impl Core {
             expiring,
             later_sessions: 0,
             compaction: Default::default(),
-            refetch: Default::default(),
+            fell: Default::default(),
             drops_aside: Default::default(),
             alone: false,
             store_rows,
@@ -2550,8 +2548,7 @@ impl Engine {
         // the trigger's estimates and due aspects (in memory, an open starts them empty): a write
         // that failed counted more than landed, which costs a weighing at most
         fresh.compaction = std::mem::take(&mut self.core.compaction);
-        // things to fetch again (a superset is harmless; no open derives them)
-        fresh.refetch = std::mem::take(&mut self.core.refetch);
+        fresh.fell = self.core.fell.clone();
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {

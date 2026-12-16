@@ -291,7 +291,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) {
 fn index(core: &mut Core, c: CommitId, s: Slot, w: &mut Walk) {
     for (b, add) in w.moved.drain(..) {
         if add {
-            core.applying.walks_newly.insert(b);
             core.ix.lacked.own(Walking(())).insert(b, (c, s));
         } else {
             core.ix.lacked.own(Walking(())).remove(&b, &(c, s));
@@ -639,13 +638,13 @@ impl Engine {
         Ok(Wants { missing: self.core.ix.lacked.keys().copied().collect() })
     }
 
-    /// The blobs commits here came to wait for since the last call and still do: what a holder
-    /// of blobs outside the engine's store (sync's own store) looks up once, so a blob it took
-    /// before any walk named it (a chunk arriving ahead of the node above it) is handed over when
-    /// the walk reaches it. O(the blobs newly wanted).
-    pub fn take_wanted(&mut self) -> Vec<BlobId> {
-        let core = &mut self.core;
-        std::mem::take(&mut core.applying.walks_newly).into_iter().filter(|b| core.st.ix.lacked.contains_key(b)).collect()
+    /// A cursor over the blobs commits here come to wait for from now on (`blob_wants`;
+    /// `memo::Feed`; one may be waited for no more, `wants_blob`): what a holder of blobs outside
+    /// the engine's store (sync's own store) looks up once, so a blob it took before any walk
+    /// named it (a chunk arriving ahead of the node above it) is handed over when the walk
+    /// reaches it.
+    pub fn wants_feed(&self) -> osis_base::memo::Feed<BlobId> {
+        self.core.ix.lacked.feed()
     }
 
     /// Whether a commit here waits for blob `b` (`blob_wants`, one blob: O(log)).

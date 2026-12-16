@@ -35,7 +35,7 @@ pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
 /// parts; a snapshot's covered bodies likewise, §1 A snapshot turning invalid). Each part dropped
 /// as superseded on the aspect whose commit is still known is fetched again (its mark cleared,
 /// `drops` reopens it), and node-sync asks its peers for their live ephemeral entries of the
-/// units holding `tid` (`Core::refetch`), so one forgotten comes back from any holder. Each is
+/// units holding `tid` (`Core::fell`), so one forgotten comes back from any holder. Each is
 /// judged again on arrival: one a standing part supersedes drops again. Invariant: a node holds
 /// no part as superseded that no valid held part supersedes, beyond the time to fetch it again;
 /// the trigger is a held part's validity or purge, each judged alike from the held set.
@@ -50,7 +50,8 @@ pub(crate) fn fell(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
         }
         tx.core.put_meta(c, m);
     }
-    tx.core.refetch.insert(*tid);
+    tx.core.fell.insert(*tid);
+    tx.core.fell.remove(tid);
 }
 
 /// Forgets memory commit `c` once no part of it is held (each dropped or never received) and

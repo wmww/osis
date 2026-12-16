@@ -107,6 +107,8 @@ struct Driver {
     /// (`Engine::open_pass`, spec/history.md §12 The passes): closed at a settle's end once
     /// streams has none of it under way (`Streams::deliveries`).
     delivering: BTreeSet<u64>,
+    /// The things a held ephemeral part falls on (`Engine::fell_feed`).
+    fell: Option<osis_base::memo::Feed<osis_base::Tid>>,
 }
 
 /// The client port as the node's owner sees it (spec/wire.md §11.2 kinds 24-29): sync carries
@@ -851,7 +853,7 @@ impl Node {
             acted |= acts.by(Act::Stranded, osis_base::costs::scoped("stranded", || self.stranded.settle(&mut cx, sessions, &self.opens, &self.status))?);
             let mut cx = cx!(self, out);
             // a held ephemeral part fell: the streams carrying its thing ask again
-            let fell = cx.engine.take_refetch();
+            let fell: BTreeSet<_> = self.driver.fell.get_or_insert_with(|| cx.engine.fell_feed()).added().into_iter().collect();
             if !fell.is_empty() {
                 let mut units = BTreeSet::new();
                 for s in self.streams.units(&self.opens) {

@@ -16,7 +16,6 @@ Convergence:
 - Deleter and holder judge a part differently: no endless loop of delete and log again.
 - A body held only by readers comes back with its chunks, tree nodes and pages.
 - A deposit whose parts a held snapshot carries is not promoted.
-- Wanted-blob handover (`Engine::take_wanted`): the chunk arrives before the node above it. Without the handover the commit waits for good, and no test builds that order on purpose.
 - A delete or promotion on partial evidence would lose a write (a lowering not yet arrived): only tested on a fake ground.
 
 Hostile parties:

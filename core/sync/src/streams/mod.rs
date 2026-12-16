@@ -598,7 +598,7 @@ impl Streams {
         }
     }
 
-    /// A held ephemeral part fell on a thing of each of `units` (`Engine::take_refetch`): each
+    /// A held ephemeral part fell on a thing of each of `units` (`Engine::fell_feed`): each
     /// stream carrying one asks the peer's live ephemeral entries again (a Pull with
     /// `ephemeral`), so what the fallen part superseded comes back from any holder
     /// (spec/sync-compaction.md §2 Superseded parts, §1 A snapshot turning invalid).
