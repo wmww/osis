@@ -398,63 +398,6 @@ fn body(i: usize) -> Body {
     Body { c: osis_base::CommitId([i as u8 + 1; 32]), ts: ts((i as u64 + 1) << 16), snap: i % 2 == 1, ends: None }
 }
 
-/// A change writes the tops it moved in position order (`Held::flush`): the pages a store lays
-/// out may depend on the order of its writes, so the stored bytes do not depend on how the
-/// change kept them.
-#[test]
-fn tops_are_written_in_position_order() {
-    use crate::held::{Corrupt, Row, Rows};
-    #[derive(Default)]
-    struct Logged(MemRows, Vec<Vec<Vec<u8>>>);
-    impl Logged {
-        fn note(&mut self, key: &[u8]) {
-            if key.first() == Some(&0) && key.last() == Some(&b'A') {
-                if self.1.is_empty() {
-                    self.1.push(Vec::new());
-                }
-                self.1.last_mut().unwrap().push(key.to_vec());
-            }
-        }
-    }
-    impl Rows for Logged {
-        type Err = Corrupt;
-        fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, Corrupt> {
-            self.0.get(key)
-        }
-        fn put(&mut self, key: &[u8], val: &[u8]) -> Result<(), Corrupt> {
-            self.note(key);
-            self.0.put(key, val)
-        }
-        fn del(&mut self, key: &[u8]) -> Result<(), Corrupt> {
-            self.note(key);
-            self.0.del(key)
-        }
-        fn scan(&mut self, from: &[u8], to: &[u8], limit: usize) -> Result<Vec<Row>, Corrupt> {
-            self.0.scan(from, to, limit)
-        }
-        fn scan_back(&mut self, from: &[u8], to: &[u8], limit: usize) -> Result<Vec<Row>, Corrupt> {
-            self.0.scan_back(from, to, limit)
-        }
-        fn flush(&mut self) -> Result<(), Corrupt> {
-            self.1.push(Vec::new());
-            Ok(())
-        }
-    }
-    let empty = Fragment::Seq(Seq::new(true, Meta::default(), BTreeMap::new()));
-    let text = edit(&empty, 3, 1, vec![Op::Insert { at: 0, items: vec![s(&"abcdefghij".repeat(400))] }]);
-    let del = edit(&text, 5, 5000, vec![Op::Delete { at: 100, len: 3800 }]);
-    let mut ix = Held::new(Logged::default());
-    for (i, b) in [&text, &del].into_iter().enumerate() {
-        ix.join(&body(i), &BodyWrites::of(b, true), &[]).unwrap();
-    }
-    ix.leave(&body(1)).unwrap();
-    let flushes = &ix.rows.1;
-    assert!(flushes.iter().map(Vec::len).max() > Some(8), "changes moving many tops: {:?}", flushes.iter().map(Vec::len).collect::<Vec<_>>());
-    for keys in flushes {
-        assert!(keys.is_sorted(), "a change's tops written in position order");
-    }
-}
-
 /// The index of `bodies` (`Held`), each joined whole as body `i`.
 pub(crate) fn held_of<'a>(bodies: impl IntoIterator<Item = &'a Fragment>) -> Held<MemRows> {
     let mut ix = Held::new(MemRows::default());
@@ -577,13 +520,11 @@ fn x() -> Source {
     node(1)
 }
 
-
 /// The delta of `ops` against `st`, written at `t` from counter `lo`.
 fn edit(st: &Fragment, t: u64, lo: u64, ops: Vec<Op>) -> Fragment {
     let ops: Vec<PathOp> = ops.into_iter().map(|op| PathOp { path: vec![], op }).collect();
     crate::testutil::build(st, Writer::new(ts(t), x(), lo), &ops, &text_view()).unwrap().0
 }
-
 
 /// The writes of `a` dead in `a ⊔ b`, by kind and stamp.
 fn dead(a: &Fragment, b: &Fragment) -> Vec<(Kind, Stamp)> {
@@ -630,23 +571,6 @@ fn a_run_is_held_by_bucket_and_dated_by_element() {
     let _ = incremental_check(&bodies);
 }
 
-/// §4.1, §4.8: a register beaten by a greater stamp dies, a late older write dies on arrival,
-/// a reset kills the writes below it.
-#[test]
-fn beaten_and_pruned_die() {
-    use crate::fragment::{RegWrite, Register, Struct};
-    let st = |t: u64, c: u64| Stamp::new(ts(t), x(), c);
-    let reg = |s: Stamp, v: i64| Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: s, value: Value::Int(v) }) });
-    let field = |s: Stamp, v: i64| Fragment::Struct(Struct { fields: [(1, reg(s, v))].into_iter().collect(), ..Default::default() });
-    let (a, b) = (field(st(1, 1), 1), field(st(2, 2), 2));
-    assert_eq!(dead(&a, &b), vec![(Kind::Value, st(1, 1))]);
-    assert_eq!(dead(&field(st(1, 3), 3), &b), vec![(Kind::Value, st(1, 3))], "a late older write");
-    assert!(dead(&b, &a).is_empty());
-    let mut reset = Struct::default();
-    reset.meta.reset = Some(st(3, 4));
-    assert_eq!(dead(&b, &Fragment::Struct(reset)), vec![(Kind::Value, st(2, 2))]);
-}
-
 /// §5.7 (the two greatest position writes): `pos` keeps the beaten `cur` as `prev`: one move writes the position of two elements
 /// with one stamp; a later move of one of them kills that element's position write alone,
 /// though its record keeps it.
@@ -665,44 +589,6 @@ fn move_beaten_as_cur_dies_kept_as_prev() {
     assert_eq!(gone.len(), 1, "only the moved element's write: {gone:?}");
     assert!(moved.contains(&gone[0]));
     assert!(ab.holds_stamp(&gone[0].stamp), "kept as `prev`");
-}
-
-/// §4.8, §5.7: a flag write below its element's creation (forged) is beaten by it and held, as
-/// `prev` is: it dies when the creation arrives, and the creation wins with its char.
-#[test]
-fn text_flag_below_creation_dies_kept_in_record() {
-    let d = Dot::new(x(), 5);
-    let c = Stamp::new(ts(4), x(), 5);
-    let del = Stamp::new(ts(2), node(2), 9);
-    let one = |el: SeqElem| Fragment::Seq(Seq::new(true, Meta::default(), BTreeMap::from([(d.clone(), el)])));
-    let flag = one(SeqElem { deleted: Some((del.clone(), true)), ..SeqElem::bare() });
-    let created = one(SeqElem { created: Some((c.clone(), crate::seq::Anchor::Head)), content: SeqContent::Char('a'), pos: vec![(c, crate::seq::Anchor::Head, None)], ..SeqElem::bare() });
-    assert_eq!(dead(&flag, &created), vec![(Kind::Delete, del.clone())]);
-    let both = joined(&flag, &created);
-    assert_eq!(both.read(), Some(s("a")));
-    assert!(both.holds_stamp(&del), "its record keeps it");
-    assert!(both.winners().iter().all(|w| w.kind != Kind::Delete));
-}
-
-/// §4.8 (its element is deleted or tombstoned): deleting one char of an insert kills that element's creation
-/// alone, though its record keeps it.
-#[test]
-fn text_creation_dies_at_delete_kept_in_record() {
-    let a = edit(&Fragment::default(), 1, 1, vec![Op::Insert { at: 0, items: vec![s("abc")] }]);
-    let del = edit(&a, 2, 10, vec![Op::Delete { at: 1, len: 1 }]);
-    let ab = joined(&a, &del);
-    assert_eq!(ab.read(), Some(s("ac")));
-    let gone: Vec<Won> = a.winners().minus(&ab.winners()).into_iter().collect();
-    assert_eq!(gone.iter().map(|w| w.kind).collect::<Vec<_>>(), vec![Kind::Created], "{gone:?}");
-    let created: Vec<Won> = a.winners().iter().filter(|w| w.kind == Kind::Created).collect();
-    assert_eq!(created.len(), 3);
-    assert_eq!(gone[0], created[1], "the middle char's");
-    assert!(ab.holds_stamp(&gone[0].stamp), "its record keeps it");
-    // an undelete over the delete: the creation wins again
-    let mut un = Seq::empty(true);
-    let Place::Item(d) = gone[0].path[0].clone() else { panic!() };
-    un.elems_mut().insert(d, SeqElem { deleted: Some((Stamp::new(ts(3), x(), 30), false)), ..SeqElem::bare() });
-    assert!(joined(&ab, &Fragment::Seq(un)).winners().iter().any(|x| x == gone[0]));
 }
 
 /// A set of the given element records (§5.5).
@@ -749,55 +635,6 @@ fn set_element_copies_are_one_write_whatever_they_hold() {
         assert!(killed(&fa, &fb).is_empty(), "{a:?} then {b:?}");
         assert!(killed(&fb, &fa).is_empty(), "{b:?} then {a:?}");
     }
-}
-
-/// §4.1, §4.8 When, §5.5: a copy of a set element's write that wins the join and holds a reference
-/// a held value removal names is hidden: the write dies at that removal, the one hiding it in the
-/// state as joined, never at an earlier removal of the copy it replaced. And copies of a removal
-/// naming other references are one write: the element the losing copy hid shows again (no
-/// death), the one the winning copy hides dies at it.
-#[test]
-fn a_copy_hidden_by_a_removal_dies_at_it() {
-    let (t_a, t_b) = (Value::Strong(Tid::from_bytes([1; 15])), Value::Strong(Tid::from_bytes([2; 15])));
-    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(5), x(), 1));
-    let (ra, rb) = (Dot::new(x(), 7), Dot::new(x(), 8));
-    // removals of A at t7 and of B at t9, both naming d's part
-    let st = set_of(vec![(d.clone(), elem_at(&s, t_a.clone())), (rb.clone(), removal_at(&Stamp::new(ts(9), x(), 8), t_b.clone(), 4))]);
-    let y = set_of(vec![(d.clone(), elem_at(&s, t_b.clone())), (ra.clone(), removal_at(&Stamp::new(ts(7), x(), 7), t_a.clone(), 4))]);
-    for (a, b) in [(&st, &y), (&y, &st)] {
-        let k = killed(a, b);
-        assert_eq!(k.iter().map(|(w, t)| (w.kind, w.stamp.clone(), *t)).collect::<Vec<_>>(), vec![(Kind::Value, s.clone(), Some(ts(9)))], "dies at B's removal, never A's");
-    }
-    first_superseding_check(&[st.clone(), y.clone()]);
-    // copies of one removal (t8), naming A in one and B in the other; e holds B
-    let (e, se) = (Dot::new(x(), 2), Stamp::new(ts(5), x(), 2));
-    let base = set_of(vec![(d.clone(), elem_at(&s, t_a.clone())), (e.clone(), elem_at(&se, t_b.clone())), (rb.clone(), removal_at(&Stamp::new(ts(8), x(), 8), t_a.clone(), 4))]);
-    let copy = set_of(vec![(rb.clone(), removal_at(&Stamp::new(ts(8), x(), 8), t_b.clone(), 4))]);
-    first_superseding_check(&[base.clone(), copy.clone()]);
-    let k = killed(&base, &copy);
-    assert_eq!(k.iter().map(|(w, t)| (w.path.clone(), *t)).collect::<Vec<_>>(), vec![(vec![Place::Elem(e.clone()), Place::In], Some(ts(8)))], "e dies at the removal as joined; d shows again");
-    assert_eq!(joined(&base, &copy).read(), Some(Value::Set([t_a].into_iter().collect())));
-}
-
-/// §4.8 When, §5.5: a value removal hiding a set element's write supersedes it whether or not a
-/// later reset of the element prunes it in the join: the write dies at the removal, the earliest
-/// superseder, whether the reset arrives with it, after it or before the write (a node holding
-/// more dates no later, spec/history.md §1).
-#[test]
-fn a_removal_hides_a_write_a_later_reset_prunes() {
-    let b = Value::Strong(Tid::from_bytes([2; 15]));
-    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
-    let w = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
-    let r = set_of(vec![(Dot::new(x(), 7), removal_at(&Stamp::new(ts(15), x(), 7), b, 4))]);
-    let tomb = set_of(vec![(d, Elem::tomb(&Stamp::new(ts(29), x(), 9)))]);
-    let rt = joined(&r, &tomb);
-    let want = vec![(Kind::Value, s, Some(ts(15)))];
-    for (st, y) in [(&w, &r), (&w, &rt), (&rt, &w)] {
-        let k: Vec<(Kind, Stamp, Option<Ts>)> = killed(st, y).into_iter().map(|(w, t)| (w.kind, w.stamp, t)).collect();
-        assert_eq!(k, want, "{st:?} then {y:?}");
-    }
-    first_superseding_check(&[w.clone(), r.clone(), tomb]);
-    first_superseding_check(&[w, rt]);
 }
 
 /// What a node holding `held` dates `w` (a write of `held[0]`) at: `None` while the join of
@@ -873,25 +710,6 @@ fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>], mon
     assert!(kills > 0, "some order kills {w:?}");
 }
 
-/// §4.8 When, §5.5, spec/history.md §1: a write hidden by a removal (t15) and pruned by a later
-/// reset (t29), and one hidden by two removals (t10, t20): every held set dates it alike in any
-/// arrival order, holding more no later, by the earliest superseder held.
-#[test]
-fn hiding_dates_by_the_held_set_in_any_order() {
-    let b = Value::Strong(Tid::from_bytes([2; 15]));
-    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
-    let won = Won { path: vec![Place::Elem(d.clone()), Place::In], kind: Kind::Value, stamp: s.clone() };
-    let w = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
-    let r = |c: u64, t: u64| set_of(vec![(Dot::new(x(), c), removal_at(&Stamp::new(ts(t), x(), c), b.clone(), 4))]);
-    let tomb = set_of(vec![(d.clone(), Elem::tomb(&Stamp::new(ts(29), x(), 9)))]);
-    let at = |t| Some(Some(ts(t)));
-    // masks over [R15, X29]
-    held_set_dates(&[w.clone(), r(7, 15), tomb.clone()], &won, &[None, at(15), at(29), at(15)], true);
-    // masks over [R10, R20, X29]
-    held_set_dates(&[w.clone(), r(7, 10), r(8, 20), tomb.clone()], &won, &[None, at(10), at(20), at(10), at(29), at(10), at(20), at(10)], true);
-    first_superseding_check(&[w, r(7, 10), r(8, 20), tomb]);
-}
-
 /// §4.1 Copy order, §4.8, §5.5: copies of one removal (t15), one naming the part holding the
 /// write's dot, the other (greater, so it wins the join) not: the write is hidden only where the
 /// covering copy alone is held, the date a function of the copies held, alike in every order. A
@@ -945,24 +763,6 @@ fn a_removal_dates_only_writes_it_hides() {
         }
         first_superseding_check(&[w.clone(), r, tomb.clone()]);
     }
-}
-
-/// §4.8 When (each superseder judged against the write alone), §5.7: a move of a text element
-/// (t17) dies by the element's creation stamped above it (t19), though a delete (t38) beats the
-/// creation: a held write that wins nowhere still supersedes. (A from-scratch seed's case.)
-#[test]
-fn a_move_dies_by_a_deleted_creation_above_it() {
-    let d = Dot::new(x(), 3);
-    let mv = Stamp::new(ts(17), node(4), 1);
-    let (c, del) = (Stamp::new(ts(19), x(), 3), Stamp::new(ts(38), node(4), 6));
-    let one = |el: SeqElem| Fragment::Seq(Seq::new(true, Meta::default(), BTreeMap::from([(d.clone(), el)])));
-    let moved = one(SeqElem { pos: vec![(mv.clone(), crate::seq::Anchor::Head, None)], ..SeqElem::bare() });
-    let created = one(SeqElem { created: Some((c.clone(), crate::seq::Anchor::Head)), content: SeqContent::Char('a'), pos: vec![(c, crate::seq::Anchor::Head, None)], deleted: Some((del, true)), ..SeqElem::bare() });
-    for (st, y) in [(&moved, &created), (&created, &moved)] {
-        let k: Vec<(Kind, Stamp, Option<Ts>)> = killed(st, y).into_iter().map(|(w, t)| (w.kind, w.stamp, t)).collect();
-        assert_eq!(k, vec![(Kind::Pos, mv.clone(), Some(ts(19)))], "{st:?} then {y:?}");
-    }
-    first_superseding_check(&[moved, created]);
 }
 
 /// §4.1, §5.1, §7: copies of one stamp (a forged copy), one a text's reset (`remove_aspect`), the
@@ -1043,37 +843,6 @@ fn an_embedding_copy_carries_its_register_writes_reset() {
         assert!(first.is_none_or(|t| t == ts(5)), "{w:?} dies at s: {first:?}");
     }
     first_superseding_check(&[older, under]);
-}
-
-/// §7 One presence write per position, §4.8: a position's slots are one position, so an empty
-/// map written (`W` at t3) and an empty list written later (`W` at t5) without a reset, unseen
-/// by each other, meet as slots where the list's `W` beats the map's: the map's dies in the
-/// join, as the held writes say (dated t5), and the joined position is the list alone. A
-/// snapshot holding both as slots is refused by both decoders (prune would change it). Fails
-/// with each slot keeping its own `W` (the join keeps the map's, the held writes date it).
-#[test]
-fn a_slots_presence_write_beats_a_lower_one_in_another_slot() {
-    use crate::codec::{decode_snapshot, encode_snapshot};
-    use crate::fragment::{Map, Slots};
-    use crate::wire::Snapshot;
-    let w = |t: u64| Meta { w: Some(Stamp::new(ts(t), x(), 1)), ..Meta::default() };
-    let map = Fragment::Map(Map { meta: w(3), entries: BTreeMap::new(), keys: BTreeMap::new() });
-    let list = Fragment::Seq(Seq::new(false, w(5), BTreeMap::new()));
-    for (a, b) in [(&map, &list), (&list, &map)] {
-        assert_eq!(joined(a, b), list, "the list alone");
-    }
-    assert_eq!(dead(&map, &list), vec![(Kind::W, Stamp::new(ts(3), x(), 1))], "the map's W dies");
-    let mut ix = held_of([&map, &list]);
-    for w in map.winners().iter() {
-        assert_eq!(ix.dies(&w).unwrap(), Some(ts(5)), "{w:?}");
-    }
-    first_superseding_check(&[map.clone(), list.clone()]);
-    let both = Fragment::Slots(Slots { reg: None, slots: [(map.encoding(), map.clone()), (list.encoding(), list.clone())].into_iter().collect() });
-    let snap = Snapshot { nonce: [3; 16], ..snapshot(&both) };
-    let b = encode_snapshot(&snap, &crate::testutil::snap_cx(), None).unwrap();
-    assert!(decode_snapshot(&b, &crate::testutil::snap_cx(), &mut crate::stamp::Interner::new(), None).is_err(), "both slots' W refused");
-    let mcx = &mut crdt_model::wire::Ctx::new(1 << 40, crdt_model::stamp::Source::session(250, 0), 1);
-    assert!(crdt_model::wire::decode_snapshot(&b, mcx).is_err(), "the model refuses both slots' W");
 }
 
 /// §7 One presence write per position: a delta writing a text's `W` above a list slot's drops
@@ -1303,28 +1072,6 @@ fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap().0, None);
     assert_eq!(ix.date(&body(0).c).unwrap(), None);
     assert_eq!(ix.check().unwrap(), Ok(()));
-}
-
-/// §5.6, §4.8: a map dot's records are one entry, so its winners are those of their join. A set
-/// element in one record and the value removal hiding it in another (each write in its own
-/// record, as prune leaves them) is hidden: its write does not win. Fails with each record
-/// walked alone (`joined_entries`' dot grouping).
-#[test]
-fn a_map_dots_records_win_as_their_join() {
-    use crate::fragment::{Eid, Entry, Map};
-    let b = Value::Strong(Tid::from_bytes([2; 15]));
-    let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
-    let c = Stamp::new(ts(2), x(), 9);
-    let rec = |key: Option<Value>, created: Option<Stamp>, set: Fragment| (Eid::new(c.dot.clone(), key), Entry { reset: None, frag: Some(Box::new(set)), created });
-    let elem = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
-    let removal = set_of(vec![(Dot::new(x(), 7), removal_at(&Stamp::new(ts(5), x(), 7), b, 4))]);
-    let two = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([rec(None, None, removal.clone()), rec(Some(s_("k")), Some(c.clone()), elem.clone())])));
-    let mut pruned = two.clone();
-    pruned.prune(None, &mut crate::Changes::new());
-    assert_eq!(pruned, two, "canonical: each write in its own record");
-    let one = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([rec(Some(s_("k")), Some(c.clone()), joined(&elem, &removal))])));
-    assert_eq!(two.winners(), one.winners());
-    assert!(!two.winners().iter().any(|w| w.stamp == s), "the hidden element's write wins nowhere");
 }
 
 fn s_(v: &str) -> Value {

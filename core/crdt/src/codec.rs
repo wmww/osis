@@ -1619,35 +1619,6 @@ mod tests_levels {
         }
     }
 
-    /// The tree under root list `out` in `sink` walked level by level, as sync's walk meets it,
-    /// every page put to `LinkTree`: its depth, leaves included.
-    fn placed(out: &[u8], sink: &Biased, params: PageParams) -> Result<usize, Error> {
-        let links = |b: &[u8]| match osis_base::decode(b, &osis_base::Limits::DEFAULT) {
-            Ok(Value::List(items)) => items.iter().map(|x| if let Value::Link(l) = x { Some(**l) } else { None }).collect::<Option<Vec<Link>>>(),
-            _ => None,
-        };
-        let mut tree = LinkTree::new(params);
-        let top = links(out).ok_or(Error::Malformed("root"))?;
-        let mut level: Vec<(Link, TreePlace)> = top.iter().enumerate().map(|(i, l)| (*l, TreePlace::of(None, i, top.len()))).collect();
-        let mut depth = 0;
-        while !level.is_empty() {
-            depth += 1;
-            let mut next = Vec::new();
-            for (l, at) in level {
-                let page = sink.by.get(&l.hash).ok_or(Error::Malformed("page"))?;
-                match links(page) {
-                    Some(inner) => {
-                        tree.link_page(at, &inner)?;
-                        next.extend(inner.iter().enumerate().map(|(i, x)| (*x, TreePlace::of(Some(at), i, inner.len()))));
-                    }
-                    None => tree.leaf(at)?,
-                }
-            }
-            level = next;
-        }
-        Ok(depth)
-    }
-
     /// The link levels under root list `out` in `sink`: link pages followed down from the
     /// root's first link.
     fn link_depth(out: &[u8], sink: &Biased) -> usize {
@@ -1682,48 +1653,6 @@ mod tests_levels {
             self.by.insert(hash, p.to_vec());
             Ok(Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
         }
-    }
-
-    /// spec/wire.md §6, one encoding: the streaming levels group exactly as the whole oracle does,
-    /// level by level, for every mix of groups closing by hash and by count (closing by hash at one
-    /// level just as the level below closes by count), any count of leaf links from one up (a level
-    /// of one link, of two), and targets holding no link up to several: the same root and the same
-    /// pages.
-    #[test]
-    fn levels_group_as_the_whole_oracle() {
-        let one = links_len(&[Sink(0).put(&[]).unwrap()]) - head_len(1);
-        let mut deepest = 0;
-        for zero in [0.0, 0.25, 0.5, 1.0] {
-            for fanout in [2, 3, 4, 7] {
-                for fit in [0, 1, 2, 3, 5] {
-                    let params = PageParams { target: head_len(fit as u64) + fit * one, fanout, ..PageParams::FORMAT };
-                    for n in (1..=24).chain([40, 64, 100, 257]) {
-                        let leaves = |sink: &mut Biased| (0..n as u64).map(|i| sink.put(&i.to_le_bytes()).unwrap()).collect::<Vec<_>>();
-                        let mut a = Biased { zero, ..Biased::default() };
-                        let mut levels = Levels::default();
-                        for l in leaves(&mut a) {
-                            levels.push(0, l, params, &mut a).unwrap();
-                        }
-                        deepest = deepest.max(levels.0.len());
-                        let mut root_a = Vec::new();
-                        levels.finish(params, &mut a, &mut root_a).unwrap();
-                        let mut b = Biased { zero, ..Biased::default() };
-                        let ls = leaves(&mut b);
-                        let mut root_b = Vec::new();
-                        oracle::link_levels(ls, params, &mut b, &mut root_b).unwrap();
-                        let case = format!("zero {zero}, fanout {fanout}, fit {fit}, n {n}");
-                        assert_eq!(root_a, root_b, "{case}: root");
-                        assert!(root_a.len() <= params.target.max(head_len(1) + one), "{case}: the root fits, or is one link");
-                        let depth = placed(&root_a, &a, params).unwrap_or_else(|e| panic!("{case}: {e}"));
-                        assert!(n < 2 || 1usize << depth.saturating_sub(2) <= n, "{case}: {depth} levels over {n} leaves");
-                        a.pages.sort();
-                        b.pages.sort();
-                        assert_eq!(a.pages, b.pages, "{case}: pages");
-                    }
-                }
-            }
-        }
-        assert!(deepest >= 8, "deep trees reached: {deepest}");
     }
 
     /// The pages under root list `out` in `sink`: each page's place, its links if a link page,

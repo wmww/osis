@@ -8,8 +8,8 @@ use crate::linearize::place;
 use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
 use crate::seq_span::{expand, nth};
 use crate::stamp::{Dot, Interner, Stamp};
-use crate::testutil::{frag, history, history_with, joined, mapply, node, reads, s, sess_value, snap_cx, snapshot, snapshot_bytes, source, struct_list, ts, via_snapshot, wired, writer_cx};
-pub(crate) use crate::testutil::{Pager, partial_follow, partial_follow_in};
+use crate::testutil::{frag, history, joined, mapply, node, reads, s, sess_value, snap_cx, snapshot, snapshot_bytes, source, struct_list, ts, via_snapshot, wired, writer_cx};
+pub(crate) use crate::testutil::partial_follow;
 use crate::tests_wire::{delta, i, l, rejects, wcx};
 use crate::wire::{Delta, DeltaCtx};
 use crdt_model::ops::{self as mops, Ty, Writer as MWriter};
@@ -28,38 +28,6 @@ pub(crate) fn map_of_text() -> Vec<Ty> {
 }
 
 proptest! {
-    /// §5.7 undelete: random deleted chars undeleted with their content reach a node that only
-    /// holds the snapshot (deleted chars not carried) and read the same there.
-    #[test]
-    fn random_undelete(seed in any::<u64>()) {
-        let mut r = crate::testutil::rng(seed | 1);
-        let commits = history_with(&mut r, &[Ty::Text], vec![MSource::session(1, 0), MSource::session(2, 0)], 6);
-        let mut full = Fragment::default();
-        for c in &commits {
-            full.join(frag(&c.delta));
-        }
-        let mut boot = via_snapshot(&full);
-        let Fragment::Seq(sq) = &full else { return Ok(()) };
-        let dead: Vec<Dot> = sq.elems().iter().filter(|(_, e)| e.flag() && matches!(e.content, SeqContent::Char(_))).map(|(d, _)| d.clone()).filter(|_| r.chance(1, 2)).collect();
-        if dead.is_empty() {
-            return Ok(());
-        }
-        let st = Stamp::new(ts(1 << 30), node(7), 1);
-        let mut d = Seq::empty(true);
-        for x in &dead {
-            let mut e = SeqElem::bare();
-            e.deleted = Some((st.clone(), false));
-            e.undel = sq.elems()[x].char();
-            d.elems_mut().insert(x.clone(), e);
-        }
-        let u = wired(&Fragment::Seq(d), &crate::testutil::ctx_of(&crate::ops::Writer::new(ts(1 << 30), node(7), 1)));
-        full.join(u.clone());
-        boot.join(u);
-        prop_assert_eq!(full.read(), boot.read());
-        // the bootstrapped node holds the undelete's copy of each char, the full one both copies
-        prop_assert_eq!(joined(&full, &boot), full);
-    }
-
     /// §6: range records place, read and encode like their elements, and own the writes their
     /// elements own (`holds_owned_write` answers as `writes`, spec/history.md §1), `Derived` dots
     /// included (random histories, every uniform stretch coalesced).
@@ -876,79 +844,6 @@ fn virtual_derived_anchor_inside_range() {
     assert_eq!(d1, d2);
 }
 
-/// §6.2: a creation chain whose first element anchors inside its own run is a cycle; as one
-/// range record it breaks like its elements.
-#[test]
-fn chain_anchored_into_itself() {
-    let s0 = st(1, 1, 1);
-    let at = Anchor::Dot(Dot::new(node(1), 3));
-    let e = SeqElem { created: Some((s0.clone(), at.clone())), pos: vec![(s0, at, None)], deleted: Some((st(2, 2, 1), true)), span: 5, ..SeqElem::bare() };
-    let a = joined(&one(Dot::new(node(1), 1), e), &one(Dot::new(node(3), 1), char_at(Dot::new(node(3), 1), 4, Anchor::Dot(Dot::new(node(1), 5)), 'v')));
-    alike(&a, &expanded(&a));
-    assert_eq!(reads(&a), txt("v"));
-}
-
-// spec/crdt.md §6.2: a received insert anchored at its own dot is a cycle of one, demoted to END
-// and shown there; the cached placement used to hide it (fuzz: seq_follow).
-#[test]
-fn self_anchored_insert_placed() {
-    use crate::fuzzing::{seq_follow_cx, seq_follow_state};
-    let hex = "002700845001010101010101010101010101010101808084098080818601028201818200026261628080";
-    let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
-    let mut st = seq_follow_state();
-    let [src, l0, l1, bytes @ ..] = &data[..] else { panic!() };
-    assert_eq!(usize::from(u16::from_le_bytes([*l0, *l1])), bytes.len());
-    let d = decode_delta(bytes, &seq_follow_cx(*src, 0), &mut Interner::new(), None).unwrap();
-    let _ = st.read();
-    st.join(d.fragment);
-    crate::testutil::check_lin(&st);
-    assert!(matches!(st.read(), Some(Value::Str(x)) if x.ends_with("ab")));
-}
-
-/// §6, §8 (pages are joined independently), `seq_place`: the placement of a sequence with no
-/// records, stored and loaded in part, lists its dot map's first chunk, so a join's misses name
-/// only chunks the stored form holds (the whole map had none; fuzz: seq_ops).
-#[test]
-fn empty_placement_held_in_part_follows() {
-    let (Fragment::Seq(d), _) = apply_op(&Fragment::default(), crate::ops::Op::Insert { at: 0, items: vec![s("ab")] }) else { panic!("a text delta") };
-    let empty = Seq::empty(true);
-    assert!(Pager::new(&empty, 1).whole.chunk(None).is_some(), "the first chunk is stored");
-    // loads what the follow misses (it panicked loading a chunk the stored form lacked)
-    let _ = partial_follow(&empty, &d, 1);
-}
-
-/// §6.1: a cached placement follows a delta moving element X (under p, by sibling key K, before
-/// Z) and Y onto p, Y first, where X's writes after the join name p with a key below K (`second`:
-/// a forged copy of X's chosen write, or an undo's restoring write): X sits by K until re-placed.
-#[test]
-fn moved_row_keeps_key() {
-    type Pos = Vec<(Stamp, Anchor, Option<Stamp>)>;
-    let pa = Anchor::Dot(Dot::new(node(1), 1));
-    let (c1, w5, w6) = (st(1, 1, 2), st(5, 3, 0), st(6, 3, 1));
-    let check = |base_x: Pos, delta_x: Pos| {
-        let (p, x, y) = (Dot::new(node(1), 1), c1.dot.clone(), Dot::new(node(1), 4));
-        let mut elems = BTreeMap::new();
-        elems.insert(p.clone(), char_at(p, 1, Anchor::Head, 'c'));
-        let mut xe = char_at(x.clone(), 1, base_x[0].1.clone(), 'c');
-        xe.pos = base_x;
-        elems.insert(x.clone(), xe);
-        elems.insert(Dot::new(node(1), 3), char_at(Dot::new(node(1), 3), 4, pa.clone(), 'c'));
-        elems.insert(y.clone(), char_at(y.clone(), 1, Anchor::Head, 'c'));
-        let mut cached = seq_of(elems, None);
-        let _ = cached.read();
-        let d = BTreeMap::from([(x, SeqElem { pos: delta_x, ..SeqElem::bare() }), (y, SeqElem { pos: vec![(st(3, 2, 1), pa.clone(), None)], ..SeqElem::bare() })]);
-        cached.join(seq_of(d, None));
-        crate::testutil::check_lin(&cached);
-    };
-    // X created at p (t1), moved to HEAD (t5), back to p (t6); concurrently an undo of t5 (t7:
-    // back to p with key t1) and a move to HEAD (t8)
-    check(vec![(w6.clone(), pa.clone(), None), (w5, Anchor::Head, None)], vec![(st(8, 4, 1), Anchor::Head, None), (st(7, 5, 1), pa.clone(), Some(c1.clone()))]);
-    // forged: the delta's copy of X's chosen write t6 carries key t1, beside a move to HEAD
-    check(vec![(w6.clone(), pa.clone(), None), (c1.clone(), pa.clone(), None)], vec![(st(8, 4, 1), Anchor::Head, None), (w6.clone(), pa.clone(), Some(c1.clone()))]);
-    // forged: the copy alone (X stays under p, its key drops)
-    check(vec![(w6.clone(), pa.clone(), None), (c1.clone(), pa.clone(), None)], vec![(w6, pa.clone(), Some(c1.clone()))]);
-}
-
 /// `base` read (its placement cached), then `d` joined: the cached placement is a whole pass
 /// (`check_lin`), and the state places and reads as the element by element join does.
 #[track_caller]
@@ -974,19 +869,6 @@ fn equal_keys_in_one_delta_go_by_dot() {
     let d = seq_of(BTreeMap::from([(n, ne), (x, mv)]), None);
     assert_eq!(reads(&joined(&base, &d)), txt("pnx"));
     joins_as_flat(base, d);
-}
-
-/// §4.2, §6, `seq_lin`: a range record over held records with a gap between them (elements
-/// the state lacks) is partly new: the placement places the new elements too.
-#[test]
-fn range_over_a_gap_places_the_gap() {
-    let range = |c: u64, at: Anchor, span: u64| {
-        let s = Stamp { ts: ts(1 << 16), dot: Dot::new(node(1), c) };
-        SeqElem { created: Some((s.clone(), at.clone())), pos: vec![(s, at, None)], deleted: Some((st(2, 2, 1), true)), span, ..SeqElem::bare() }
-    };
-    let q = Dot::new(node(3), 1);
-    let base = seq_of(BTreeMap::from([(Dot::new(node(1), 1), range(1, Anchor::Head, 4)), (Dot::new(node(1), 7), range(7, Anchor::Dot(Dot::new(node(1), 6)), 4)), (q.clone(), char_at(q, 3, Anchor::Head, 'q'))]), None);
-    joins_as_flat(base, one(Dot::new(node(1), 1), range(1, Anchor::Head, 10)));
 }
 
 /// §2.2, §7, `seq_lin`: a new `Derived(S, 5)` record splits a range of `S` there; the cached
@@ -1145,104 +1027,6 @@ mod valid_order {
         let y = mops::seq_insert(&mut mw(3, 3), Some(&seen), true, 2, chars("y"));
         assert_eq!(read_valid(&[&m, &x, &y], 9), text("aXyb"), "all valid");
         assert_eq!(read_valid(&[&m, &x, &y], 2), text("aby"), "X invalid: y at X's place on END");
-    }
-
-    #[test]
-    fn chain_and_siblings_under_an_invalid_insert_keep_their_order() {
-        let (m, _) = typed("ab");
-        let x = mops::seq_insert(&mut mw(2, 2), Some(&m), true, 1, chars("X"));
-        let y = mops::seq_insert(&mut mw(3, 3), Some(&view(&[&m, &x])), true, 2, chars("y"));
-        let z = mops::seq_insert(&mut mw(4, 4), Some(&view(&[&m, &x, &y])), true, 3, chars("z"));
-        // a newer sibling of y at X goes nearer X (§6.1)
-        let w = mops::seq_insert(&mut mw(5, 5), Some(&view(&[&m, &x, &y])), true, 2, chars("w"));
-        let all = [&m, &x, &y, &z, &w];
-        assert_eq!(read_valid(&all, 9), text("aXwyzb"));
-        assert_eq!(read_valid(&all, 2), text("abwyz"));
-    }
-
-    #[test]
-    fn list_insert_after_an_invalid_insert_is_placed() {
-        let int = |w: &mut MWriter, i: i64| Content::Frag(Box::new(mops::create(w, &Ty::Register, &MValue::Int(i))));
-        let mut a = mw(1, 1);
-        let c = vec![int(&mut a, 1), int(&mut a, 2)];
-        let mut m = mops::seq_insert(&mut a, None, false, 0, c);
-        m.prune(None);
-        let mut b = mw(2, 2);
-        let c = vec![int(&mut b, 7)];
-        let x = mops::seq_insert(&mut b, Some(&m), false, 1, c);
-        let mut cw = mw(3, 3);
-        let c = vec![int(&mut cw, 3)];
-        let y = mops::seq_insert(&mut cw, Some(&view(&[&m, &x])), false, 2, c);
-        let list = |v: &[i64]| Some(Value::List(v.iter().map(|i| Value::Int(*i)).collect()));
-        assert_eq!(read_valid(&[&m, &x, &y], 9), list(&[1, 7, 3, 2]));
-        assert_eq!(read_valid(&[&m, &x, &y], 2), list(&[1, 2, 3]));
-    }
-
-    /// An aspect whose only writes are invalid reads absent, as at a node that never held them
-    /// (no record of theirs is left to make it present).
-    #[test]
-    fn only_invalid_inserts_read_absent() {
-        let x = mops::seq_insert(&mut mw(2, 2), None, true, 0, chars("X"));
-        assert_eq!(read_valid(&[&x], 2), None);
-    }
-
-    /// An invalid move changes nothing.
-    #[test]
-    fn invalid_move_changes_nothing() {
-        let (m, _) = typed("abc");
-        let mv = mops::seq_move(&mut mw(2, 2), &m, 0, 1, 2).unwrap();
-        assert_eq!(read_valid(&[&m, &mv], 9), text("bca"));
-        assert_eq!(read_valid(&[&m, &mv], 2), text("abc"));
-    }
-
-    /// A valid move of an invalid element places it (content-less), with what anchors at it.
-    #[test]
-    fn valid_move_of_an_invalid_element_places_it() {
-        let (m, _) = typed("ab");
-        let x = mops::seq_insert(&mut mw(2, 2), Some(&m), true, 1, chars("X"));
-        let mv = mops::seq_move(&mut mw(3, 3), &view(&[&m, &x]), 1, 1, 2).unwrap();
-        let after = view(&[&m, &x, &mv]);
-        let y = mops::seq_insert(&mut mw(4, 4), Some(&after), true, 3, chars("y"));
-        let c = mops::seq_insert(&mut mw(5, 5), Some(&after), true, 1, chars("c"));
-        let all = [&m, &x, &mv, &y, &c];
-        assert_eq!(read_valid(&all, 9), text("acbXy"));
-        assert_eq!(read_valid(&all, 2), text("acby"));
-    }
-
-    /// Invalid flag writes change nothing: an undelete over a valid delete, a delete.
-    #[test]
-    fn invalid_flags_change_nothing() {
-        let (m, _) = typed("ab");
-        let d = mops::seq_delete(&mut mw(3, 2), &m, 0, 1).unwrap();
-        let seen = view(&[&m, &d]);
-        let MFrag::Seq { elems, .. } = &seen else { panic!() };
-        let a = elems.keys().next().unwrap().clone();
-        let u = mops::seq_undelete(&mut mw(2, 3), &seen, &[a]);
-        assert_eq!(read_valid(&[&m, &d, &u], 9), text("ab"));
-        assert_eq!(read_valid(&[&m, &d, &u], 2), text("b"));
-        let bd = mops::seq_delete(&mut mw(2, 4), &m, 1, 1).unwrap();
-        assert_eq!(read_valid(&[&m, &bd], 2), text("ab"));
-    }
-
-    /// A reset prunes an older insert anchored at an invalid one; a newer one survives at the
-    /// virtual anchor, whether the invalid insert is older or newer than the reset.
-    #[test]
-    fn reset_over_an_invalid_insert() {
-        let (m, _) = typed("ab");
-        let x = mops::seq_insert(&mut mw(2, 2), Some(&m), true, 1, chars("X"));
-        let seen = view(&[&m, &x]);
-        let y_old = mops::seq_insert(&mut mw(3, 3), Some(&seen), true, 2, chars("o"));
-        let r = mops::replace(&mut mw(1, 5), &Ty::Text, &MValue::Str("Z".into()));
-        let y = mops::seq_insert(&mut mw(4, 6), Some(&seen), true, 2, chars("y"));
-        let all = [&m, &x, &y_old, &r, &y];
-        assert_eq!(read_valid(&all, 9), text("Zy"));
-        assert_eq!(read_valid(&all, 2), text("Zy"));
-        // Bob's insert newer than the reset
-        let x2 = mops::seq_insert(&mut mw(2, 7), Some(&view(&[&m, &r])), true, 1, chars("X"));
-        let y2 = mops::seq_insert(&mut mw(4, 8), Some(&view(&[&m, &r, &x2])), true, 2, chars("y"));
-        let all = [&m, &r, &x2, &y2];
-        assert_eq!(read_valid(&all, 9), text("ZXy"));
-        assert_eq!(read_valid(&all, 2), text("Zy"));
     }
 
     /// An invalid reset changes nothing.

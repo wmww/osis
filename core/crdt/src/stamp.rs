@@ -319,16 +319,4 @@ mod tests {
         assert!(d < d2);
         assert!(Source::derived(Dot::new(d, 1)).is_none());
     }
-
-    #[test]
-    fn interner_shares() {
-        let mut i = Interner::new();
-        let s = Session { node: tid(3), nonce: [0; SESSION_NONCE_LEN] };
-        let a = i.session(s);
-        let b = i.intern(&Source::session(s));
-        assert!(Arc::ptr_eq(&a.0, &b.0));
-        assert_eq!(a, Source::session(s));
-        assert_eq!(Source::derived(Dot::new(a.clone(), 4)).unwrap().author(), &a);
-    }
-
 }

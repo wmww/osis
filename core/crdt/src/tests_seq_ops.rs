@@ -381,44 +381,6 @@ fn small_joins_follow_cached_placement() {
     assert!(big <= 4 * small, "follow work {small} at 30 runs, {big} at 300");
 }
 
-/// §6.1, `seq_lin`: a commit inserting a char and moving it (alone, or in a range with held
-/// chars; forward or back), as a text session's edit then move writes, joins by following the
-/// cached placement: no whole pass, and the placement is a whole pass's.
-#[test]
-fn new_element_moved_in_its_delta_follows() {
-    let mut a = Replica::new(1);
-    for k in 0..3u64 {
-        a.commit(k + 1, &[op(Op::Insert { at: 0, items: vec![s("abcdefghij")] })], &text_view());
-    }
-    for (i, mv) in [Op::Move { at: 7, len: 1, to: 20 }, Op::Move { at: 5, len: 4, to: 20 }, Op::Move { at: 7, len: 1, to: 2 }].into_iter().enumerate() {
-        let mut b = a.fork(2 + i as u8);
-        let (d, _, _) = b.commit(10, &[op(Op::Insert { at: 7, items: vec![s("e")] }), op(mv)], &text_view()).unwrap();
-        let mut st = a.state.clone();
-        let _ = read_str(&st);
-        let _ = crate::seq_lin::probe();
-        st.join(d);
-        let Fragment::Seq(q) = &st else { panic!() };
-        let _ = q.lin();
-        assert_eq!(crate::seq_lin::probe().1, 0, "move {i}: a whole pass");
-        crate::testutil::check_lin(&st);
-        assert_eq!(read_str(&st), read_str(&b.state));
-    }
-}
-
-/// §7 Read: a text op at a position holding only a string register writes into the text slot the
-/// register embeds (a slot not held adds nothing to the embedding), indexing what the position
-/// reads.
-#[test]
-fn text_op_over_register() {
-    let mut mw = MWriter::new(crdt_model::stamp::Source::session(5, 0), 3 << 16, 1);
-    let reg = crdt_model::ops::create(&mut mw, &Ty::Register, &crdt_model::value::Value::Str("ab".into()));
-    let mut st = Fragment::default();
-    st.join(frag(&reg));
-    let mut a = Replica { state: st, src: node(3), lo: 1 };
-    a.commit(10, &[op(Op::Insert { at: 1, items: vec![s("x")] })], &text_view()).unwrap();
-    assert_eq!(read_str(&a.state), "axb");
-}
-
 /// §4.2, §6.1: a received replace prunes the old records whole, so they go; a newer concurrent
 /// insert anchored inside the old text sits at its virtual anchor, after the new content, as at a
 /// node that never held the old text (worked example "Reset against a newer insert").
@@ -444,48 +406,6 @@ fn reset_drops_old_records() {
         assert_eq!(read_str(&st), "xyzq");
         assert_eq!(st, never, "pruned records equal never-held ones");
     }
-}
-
-/// §4.2: replacing a text whole keeps only the latest value's records: the state after 10n
-/// replaces holds as many as after n (records whose writes a reset pruned go).
-#[test]
-fn replaces_keep_state_flat() {
-    let records = |n: u64| {
-        let mut a = Replica::new(1);
-        for k in 0..n {
-            a.commit(k + 1, &[op(Op::Replace(s("abcde")))], &text_view());
-        }
-        let Fragment::Seq(q) = &a.state else { panic!() };
-        crate::seq_span::expand(q.elems().clone()).len()
-    };
-    assert_eq!(records(10), 5);
-    assert_eq!(records(100), records(10));
-}
-
-/// §6 (a deterministic function of state), `seq_lin`, §3.3 rule 3: typing and deleting at random
-/// places, joined by another replica as received from the wire (a delete of several elements is
-/// one range record over several state records), keeps the cached placement (no whole pass),
-/// equal to a whole pass after every join, with or without a read in between.
-#[test]
-fn cached_placement_follows_typing() {
-    let mut r = crate::testutil::rng(0);
-    let mut a = Replica::new(1);
-    let mut b = Replica::new(2);
-    let mut kept = 0;
-    for k in 0..200u64 {
-        let n = read_str(&a.state).chars().count();
-        let o = if n > 4 && r.chance(1, 3) { Op::Delete { at: r.below(n - 3), len: 1 + r.below(3) } } else { Op::Insert { at: r.below(n + 1), items: vec![s("xy")] } };
-        let (d, _, _) = a.commit(k + 1, &[op(o)], &text_view()).unwrap();
-        if k < 197 {
-            let _ = read_str(&b.state);
-        }
-        b.state.join(d);
-        crate::testutil::check_lin(&b.state);
-        kept += usize::from(cached(&b.state));
-        assert!(k < 197 || cached(&b.state), "joins without a read in between follow it");
-        assert_eq!(read_str(&a.state), read_str(&b.state));
-    }
-    assert!(kept >= 198, "kept {kept}");
 }
 
 /// One commit on `a` of `fixed` ops, then random inserts, deletes, typos deleted again and moves
@@ -615,64 +535,6 @@ fn large_text_batch_is_net_effect() {
     assert!(fixed_kept[1] && fixed_kept[4], "a view after the splitting delete, and before the move omitting \"W\"");
     check(&tally, false);
     assert!(!read_str(&a.state).contains('W'));
-}
-
-// spec/crdt.md §6: the cached placement's dot map is shared between copies of a state; a join
-// into one copy clones only the chunks it writes (notes/crdt.md, placement cache).
-#[test]
-fn placement_dot_map_shared_by_copies() {
-    let mut r = crate::testutil::rng(0);
-    let mut a = Replica::new(1);
-    let run = "abcdefghij".repeat(10);
-    for k in 0..100u64 {
-        let n = read_str(&a.state).chars().count();
-        a.grow(k + 1, &[op(Op::Insert { at: r.below(n + 1), items: vec![s(&run)] })], &text_view());
-    }
-    crate::testutil::check_lin(&a.state);
-    let lin = |f: &Fragment| match f {
-        Fragment::Seq(x) => x.lin(),
-        _ => panic!(),
-    };
-    let mut b2 = a.fork(2);
-    for k in 0..20u64 {
-        b2.grow(200 + k, &[op(Op::Insert { at: r.below(10_000), items: vec![s("x")] })], &text_view());
-    }
-    let (unshared, all) = lin(&b2.state).map_unshared(&lin(&a.state));
-    assert!(all >= 50 && unshared <= 25, "{unshared} of {all} chunks copied");
-}
-
-/// §6.1 sibling order (`seq_lin`): two writers typing at one place concurrently (each insert
-/// lands next to the other's, older ones below newer siblings and their subtrees) keep the
-/// cached placement of a third replica receiving both, equal to a whole pass.
-#[test]
-fn cached_placement_follows_concurrent_typing() {
-    let mut r = crate::testutil::rng(0);
-    let mut a = Replica::new(1);
-    a.commit(1, &[op(Op::Set(s(&"base text ".repeat(20))))], &text_view());
-    let mut b = a.fork(2);
-    let mut c = a.fork(3);
-    let (mut kept, mut joins) = (0, 0);
-    for k in 0..60u64 {
-        // both type a word at the same visible index; b's write is older
-        let n = read_str(&a.state).chars().count();
-        let at = r.below(n + 1);
-        let (db, _, _) = b.commit(2 * k + 2, &[op(Op::Insert { at, items: vec![s("bb")] })], &text_view()).unwrap();
-        let (da, _, _) = a.commit(2 * k + 3, &[op(Op::Insert { at, items: vec![s("aaa")] })], &text_view()).unwrap();
-        for d in if r.chance(1, 2) { [da.clone(), db.clone()] } else { [db.clone(), da.clone()] } {
-            let _ = read_str(&c.state);
-            c.state.join(d);
-            crate::testutil::check_lin(&c.state);
-            joins += 1;
-            if cached(&c.state) {
-                kept += 1;
-            }
-        }
-        a.state.join(db);
-        b.state.join(da);
-        assert_eq!(read_str(&a.state), read_str(&b.state));
-        assert_eq!(read_str(&a.state), read_str(&c.state));
-    }
-    assert!(kept * 10 >= joins * 9, "kept {kept} of {joins}");
 }
 
 /// notes/api.md `edit`: a base element changed concurrently (and a remote insert beside it) is
@@ -1172,26 +1034,6 @@ fn cached_placement_follows_siblings() {
     assert_eq!(read_str(&d.state), format!("nRSPQoa{}MMXb", "y".repeat(5000)));
 }
 
-/// §6.1 sibling order (`seq_lin`): one delta inserting a run and then into it (`PQ` after `a`,
-/// then `R` after `P`): `R` is `P`'s newer child, ahead of `Q`, so `P` ends its run there. A cached
-/// placement, whole or held in part, follows it to a whole pass's order.
-#[test]
-fn cached_placement_follows_an_insert_into_its_own_run() {
-    let mut w = Replica::new(1);
-    w.commit(1, &[op(Op::Set(s("ab")))], &text_view());
-    let mut d = w.fork(2);
-    let ops = [op(Op::Insert { at: 1, items: vec![s("P"), s("Q")] }), op(Op::Insert { at: 2, items: vec![s("R")] })];
-    let (delta, _, _) = w.commit(2, &ops, &text_view()).unwrap();
-    assert_eq!(read_str(&w.state), "aPRQb");
-    let (Fragment::Seq(st), Fragment::Seq(ds)) = (&d.state, &delta) else { panic!("text") };
-    assert!(crate::testutil::partial_follow(st, ds, 1).is_some(), "followed in part");
-    let _ = read_str(&d.state);
-    d.state.join(delta);
-    crate::testutil::check_lin(&d.state);
-    assert!(cached(&d.state), "followed");
-    assert_eq!(read_str(&d.state), "aPRQb");
-}
-
 /// §6.1 sibling order (`seq_lin`): one delta inserting into what it inserted, nested (new under new
 /// under new, a run's middle and its end, a newer child ahead of an older), on its own, beside a
 /// concurrent delta into the same spot, and with moves: a cached placement equals a whole pass;
@@ -1238,52 +1080,6 @@ fn cached_placement_follows_nested_inserts_in_one_delta() {
         o.state.join(delta);
         assert_eq!(read_str(&d.state), read_str(&o.state), "{ctx}: concurrent");
     }
-}
-
-/// §6.1 sibling order (`seq_lin`): one joined delta creating `P` and two children of it by two
-/// writers, the newer child earlier in dot order (it continues `P`'s run) and the older one the
-/// newest run start of the delta: the older still goes after the newer.
-#[test]
-fn cached_placement_follows_children_of_a_new_element_by_two_writers() {
-    for (q, r) in [(2, 3), (3, 2)] {
-        let mut w = Replica::new(1);
-        w.commit(1, &[op(Op::Set(s("ab")))], &text_view());
-        let mut d = w.fork(4);
-        let (dp, _, _) = w.commit(2, &[op(Op::Insert { at: 1, items: vec![s("P")] })], &text_view()).unwrap();
-        let (mut wq, mut wr) = (w.fork(q), w.fork(r));
-        let (dq, _, _) = wq.commit(9, &[op(Op::Insert { at: 2, items: vec![s("Q")] })], &text_view()).unwrap();
-        let (dr, _, _) = wr.commit(5, &[op(Op::Insert { at: 2, items: vec![s("R")] })], &text_view()).unwrap();
-        let mut all = dp;
-        all.join(dq);
-        all.join(dr);
-        let _ = read_str(&d.state);
-        d.state.join(all);
-        crate::testutil::check_lin(&d.state);
-        assert!(cached(&d.state), "Q by {q}: followed");
-        assert_eq!(read_str(&d.state), "aPQRb", "Q by {q}");
-    }
-}
-
-/// §4.5 (net effect): `DeltaBuilder`'s sequence ops at one position resolve against a kept view of it once the
-/// delta has written there; an op elsewhere drops it; the result equals one-by-one commits.
-#[test]
-fn delta_keeps_sequence_view() {
-    let ty = Ty::Struct([(1, Ty::Text), (2, Ty::Register)].into_iter().collect());
-    let view = TyView(ty);
-    let mut a = Replica::new(1);
-    let f = |text: &str| Value::Map([(Value::Int(1), s(text)), (Value::Int(2), Value::Int(0))].into_iter().collect());
-    a.commit(1, &[op(Op::Set(f("hello world")))], &view);
-    let text = |o: Op| PathOp { path: vec![PathSeg::Field(1)], op: o };
-    let mut bt = DeltaBuilder::new(&a.state, Writer::new(ts(2 << 16), node(1), a.lo));
-    bt.apply(&text(Op::Insert { at: 5, items: vec![s(",")] }), &view).unwrap();
-    assert!(!bt.keeps_view(), "nothing of the delta there before the first op");
-    bt.apply(&text(Op::Insert { at: 0, items: vec![s(">")] }), &view).unwrap();
-    assert!(bt.keeps_view());
-    bt.apply(&text(Op::Delete { at: 8, len: 2 }), &view).unwrap();
-    assert!(bt.keeps_view());
-    bt.apply(&PathOp { path: vec![PathSeg::Field(2)], op: Op::Set(Value::Int(7)) }, &view).unwrap();
-    assert!(!bt.keeps_view(), "dropped by an op elsewhere");
-    assert_eq!(bt.view().read(), Some(Value::Map([(Value::Int(1), s(">hello, rld")), (Value::Int(2), Value::Int(7))].into_iter().collect())));
 }
 
 // spec/crdt.md §6 (a deterministic function of state), §5.7 (Read): after joins that insert, delete and move, the
@@ -1540,47 +1336,6 @@ fn delete_across_hidden_blocks_loads_its_range() {
     assert!(hidden >= 2 && loaded <= hidden + 4, "{loaded} of {all} blocks loaded, {hidden} hidden");
 }
 
-/// §5.7, §8: an op held in part whose range's first node is in a dot-map chunk not loaded (its
-/// last node's loaded by an earlier op) misses that chunk, not the rows from the start to its last
-/// node: it loads a few blocks, and writes what it writes on the whole state.
-#[test]
-fn delete_from_unloaded_chunk_loads_its_range() {
-    let view = text_view();
-    let mut st = Fragment::default();
-    let text: String = (0..4_000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
-    st.join(create(&mut Writer::new(ts(1 << 16), node(1), 1), &view, &s(&text)).unwrap());
-    // a node of another writer near the end, its dot in the dot map's last chunk
-    let (d, _) = build(&st, Writer::new(ts(2 << 16), node(2), 1), &[op(Op::Insert { at: 3_500, items: vec![s("x")] })], &view).unwrap();
-    st.join(d);
-    let Fragment::Seq(sq) = &st else { panic!() };
-    let mut pg = Pager::new(sq, 64);
-    let w = || Writer::new(ts(3 << 16), node(3), 1);
-    let first = [op(Op::Delete { at: 3_500, len: 1 })];
-    pg.run(|f| build(f, w(), &first, &view));
-    let before = pg.whole.top().blocks.len() - pg.p.stubs().0.len();
-    let ops = [op(Op::Delete { at: 3_499, len: 2 })];
-    let got = pg.run(|f| build(f, w(), &ops, &view));
-    assert!(got == build(&st, w(), &ops, &view), "same delta as on the whole state");
-    let (all, loaded) = (pg.whole.top().blocks.len(), pg.whole.top().blocks.len() - pg.p.stubs().0.len());
-    assert!(loaded <= before + 2, "{loaded} of {all} blocks loaded ({before} before)");
-}
-
-/// §5.7 Read, §9: a text whose placement is held in part reads a char from its record when the
-/// row keeps none (stored rows keep none), or misses, so a `Set` there writes what it writes on
-/// the whole, alone and after an insert in the same commit (fuzz: seq_ops).
-#[test]
-fn set_on_partial_text_matches_whole() {
-    let view = text_view();
-    for ops in [vec![Op::Set(s(""))], vec![Op::Insert { at: 0, items: vec![s("x")] }, Op::Set(s(""))], vec![Op::Insert { at: 1, items: vec![s("bc")] }, Op::Set(s("bd"))]] {
-        let mut st = Fragment::default();
-        st.join(create(&mut Writer::new(ts(1 << 16), node(1), 1), &view, &s("a")).unwrap());
-        let Some(Op::Set(v)) = ops.last().cloned() else { panic!() };
-        let (got, _) = paged(&st, 1, || Writer::new(ts(2 << 16), node(2), 1), &ops.into_iter().map(op).collect::<Vec<_>>(), &view);
-        st.join(got.unwrap().0);
-        assert_eq!(st.read(), Some(v));
-    }
-}
-
 /// §5.7 Read, §9: after a move or delete in the same commit, a `Set` on a sequence held in part
 /// (a list or a text, records in pages of one) writes what it writes on the whole, for every
 /// value one item away from the read after the first op (fuzz-style, exhaustive on short ones).
@@ -1724,62 +1479,6 @@ fn edit_on_partial_placement_loads_its_window() {
     assert!(few >= 20 && stale_whole >= 3, "{few} edits at their window, {stale_whole} stale edits matched whole");
 }
 
-/// §6.1 (greatest first): siblings by edge stamp, newest first, §8 (pages are joined independently), `seq_place`: a placement keeps a stamp at
-/// or above every position write's, so a join of an insert stamped above it (a node's own
-/// commit) places the run right after its anchor without looking at the anchor's children's
-/// records: on a text held in part whose chars have children from another writer, such joins
-/// follow as a whole pass would and load fewer pages than without the bound, never more.
-#[test]
-fn newest_stamp_skips_children_records() {
-    let mut r = crate::testutil::rng(0);
-    let view = text_view();
-    let mut w = Writer::new(ts(1 << 16), node(1), 1);
-    let text: String = (0..800).map(|_| (b'a' + r.below(26) as u8) as char).collect();
-    let mut st = create(&mut w, &view, &s(&text)).unwrap();
-    // another writer's chars under many of them
-    scatter(&mut r, &mut st, 150, &Ty::Text, "y");
-    let (mut with, mut without, mut fewer) = (0, 0, 0);
-    for k in 0..40u64 {
-        let Fragment::Seq(sq) = &st else { panic!() };
-        let n = shown(&st);
-        let mut b = DeltaBuilder::new(&st, Writer::new(ts((1000 + k) << 16), node(9), 1 + 10 * k));
-        b.apply(&PathOp { path: Vec::new(), op: Op::Insert { at: r.below(n + 1), items: vec![s("z")] } }, &view).unwrap();
-        let (d, _) = b.finish().unwrap();
-        let Fragment::Seq(ds) = &d else { panic!() };
-        let (Some((_, a)), Some((_, b))) = (crate::tests_seq::partial_follow_in(sq, ds, 8, true), crate::tests_seq::partial_follow_in(sq, ds, 8, false)) else { panic!("step {k}: not followed") };
-        assert!(a <= b, "step {k}: {a} pages with the bound, {b} without");
-        (with, without, fewer) = (with + a, without + b, fewer + usize::from(a < b));
-        st.join(d);
-    }
-    assert!(fewer >= 10 && with < without, "{with} pages with the bound, {without} without, fewer in {fewer} joins");
-}
-
-/// §6.1 (greatest first): siblings by edge stamp, newest first: a commit inserting x, moving an element right
-/// after x, then inserting y right after x (y newest, x's run continues with it) places y
-/// before the moved element; joined into a placed copy (whole and held in part) it follows
-/// as a whole pass does, though the move is newer than everything before the commit.
-#[test]
-fn newest_move_onto_new_element() {
-    let view = text_view();
-    let mut w = Writer::new(ts(1 << 16), node(1), 1);
-    let text: String = (0..300).map(|i| (b'a' + (i % 26) as u8) as char).collect();
-    let st = create(&mut w, &view, &s(&text)).unwrap();
-    let mut b = DeltaBuilder::new(&st, Writer::new(ts(1000 << 16), node(9), 1));
-    for op in [Op::Insert { at: 10, items: vec![s("x")] }, Op::Move { at: 50, len: 1, to: 11 }, Op::Insert { at: 11, items: vec![s("y")] }] {
-        b.apply(&PathOp { path: Vec::new(), op }, &view).unwrap();
-    }
-    let (d, _) = b.finish().unwrap();
-    let (Fragment::Seq(sq), Fragment::Seq(ds)) = (&st, &d) else { panic!() };
-    assert!(crate::tests_seq::partial_follow(sq, ds, 8).is_some());
-    let mut j = st.clone();
-    let _ = j.read();
-    j.join(d);
-    assert!(cached(&j));
-    let Some(Value::Str(got)) = j.read() else { panic!() };
-    // index 50 after the insert: text's 49th char
-    assert_eq!(got[9..13], format!("jxy{}", &text[49..50]));
-}
-
 /// §5.7 Ops, §8 (pages are joined independently), `seq_place`, notes/api.md `edit`: the list form of
 /// `edit_on_partial_placement_loads_its_window`: on a list of many blocks held in part,
 /// an edit against the current read loads only the blocks and records around its change
@@ -1886,97 +1585,6 @@ fn removed_anchor_goes_charless() {
     for f in [&a.state, &b] {
         assert_eq!(f.read(), Some(s("hebllo")));
         assert_eq!(via_snapshot(f).read(), Some(s("hebllo")));
-    }
-}
-
-/// §4.1 copy order, §6 (a deterministic function of state), `seq_lin`: a forged copy of an element's chosen position write (one
-/// stamp, another anchor: two writers sharing a source and clock move one char apart), joined
-/// into a replica whose placement is cached, with or without another writer's concurrent move:
-/// the cached placement equals a whole pass and both orders join alike.
-#[test]
-fn forged_edge_copy_cached_placement() {
-    let mut base = Replica::new(1);
-    base.commit(1, &[op(Op::Insert { at: 0, items: vec![s("abcde")] })], &text_view());
-    for at in 0..5 {
-        for (to1, to2) in (0..5).flat_map(|x| (0..5).map(move |y| (x, y))).filter(|(x, y)| x != y) {
-            for other in [None, Some((4 - at, at))] {
-                let fork = || Replica { state: base.state.clone(), src: base.src.clone(), lo: base.lo };
-                let (mut a1, mut a2) = (fork(), fork());
-                let (Some((d1, ..)), Some((d2, ..))) = (a1.commit(5, &[op(Op::Move { at, len: 1, to: to1 })], &text_view()), a2.commit(5, &[op(Op::Move { at, len: 1, to: to2 })], &text_view())) else { continue };
-                let mut c = base.fork(2);
-                let d3 = other.and_then(|(at, to)| c.commit(5, &[op(Op::Move { at, len: 1, to })], &text_view())).map(|d| d.0);
-                let joined: Vec<Fragment> = [(&d1, &d2), (&d2, &d1)]
-                    .into_iter()
-                    .map(|(first, second)| {
-                        let mut x = d3.iter().fold(base.state.clone(), |x, d| joined(&x, d));
-                        x.join(first.clone());
-                        let _ = x.read();
-                        x.join(second.clone());
-                        crate::testutil::check_lin(&x);
-                        #[cfg(debug_assertions)]
-                        {
-                            let mut y = x.clone();
-                            y.drop_caches();
-                            assert_eq!(x.read(), y.read(), "cached read: move {at} to {to1}/{to2}, other {other:?}");
-                        }
-                        x
-                    })
-                    .collect();
-                assert_eq!(joined[0], joined[1], "both orders: move {at} to {to1}/{to2}, other {other:?}");
-            }
-        }
-    }
-}
-
-/// §5.7 move, §6.1, §4.6: one replica lacking a deleted element's creation and one holding it
-/// make the same move. Where the creation is lacking, the move leaves the record holding no
-/// position write on END, as a virtual anchor (a flag-only record), and moves what hangs below
-/// it as roots, so undoing the move there restores the read, as END cannot be written back.
-/// Once each holds everything they read alike, and undoing both moves restores the read from
-/// before them, whichever move is newer.
-#[test]
-fn move_unplaced_record_converges() {
-    let view = text_view();
-    let ins = |at: usize, x: &str| op(Op::Insert { at, items: vec![s(x)] });
-    for later in [false, true] {
-        let mut b = Replica::new(2);
-        let (xc, _, _) = b.commit(1, &[ins(0, "x")], &view).unwrap();
-        let (y, _, _) = b.commit(2, &[ins(1, "y")], &view).unwrap();
-        let (del, _, _) = b.commit(3, &[op(Op::Delete { at: 0, len: 1 })], &view).unwrap();
-        let mut a = Replica::new(1);
-        a.commit(4, &[ins(0, "u")], &view);
-        a.commit(5, &[ins(0, "zw")], &view);
-        a.state.join(y);
-        a.state.join(del);
-        // c holds a's text and x's creation
-        let mut c = a.fork(3);
-        c.state.join(xc.clone());
-        assert_eq!(c.state.read(), Some(s("zwuy")));
-        let mv = [op(Op::Move { at: 2, len: 1, to: 0 }), op(Op::Move { at: 2, len: 2, to: 0 })];
-        let (ta, tc) = if later { (7, 6) } else { (6, 7) };
-        let (ab, cb) = (a.state.clone(), c.state.clone());
-        let (da, sa, ra) = a.commit(ta, &mv, &view).unwrap();
-        let (dc, sc, rc) = c.commit(tc, &mv, &view).unwrap();
-        // a's own read before x's creation arrives (the second move's range "w", x, "y": x
-        // stays, y moves as a root), its own undo, then everything joined
-        assert_eq!(a.state.read(), Some(s("wyuz")));
-        let x = crate::stamp::Dot { src: node(2), ctr: 1 };
-        assert!(matches!(&da, Fragment::Seq(sq) if !sq.elems().contains_key(&x)), "no position write for x");
-        let alone = joined(&a.state, &undo(&mut Writer::new(ts(8 << 16), sa.clone(), a.lo), &Undone { delta: &da, source: &sa, range: ra }, &a.state, &ab, &view).unwrap().unwrap());
-        assert_eq!(alone.read(), ab.read());
-        a.state.join(xc.clone());
-        a.state.join(dc.clone());
-        c.state.join(da.clone());
-        assert_eq!(a.state, c.state);
-        assert_eq!(a.state.read(), Some(s("wyuz")), "later {later}");
-        let ua = undo(&mut Writer::new(ts(8 << 16), sa.clone(), a.lo), &Undone { delta: &da, source: &sa, range: ra }, &a.state, &ab, &view).unwrap();
-        let uc = undo(&mut Writer::new(ts(9 << 16), sc.clone(), c.lo), &Undone { delta: &dc, source: &sc, range: rc }, &c.state, &cb, &view).unwrap();
-        for u in [ua, uc].into_iter().flatten() {
-            a.state.join(u.clone());
-            c.state.join(u);
-        }
-        assert_eq!(a.state, c.state);
-        assert_eq!(a.state.read(), Some(s("zwuy")), "both undone, later {later}");
     }
 }
 

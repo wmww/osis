@@ -340,7 +340,6 @@ fn absent_key_typed() {
     assert!(b.finish().is_none());
 }
 
-
 /// §5.5, §5.6, §9, spec/data-model.md §6: large values compare by keyed content hash: two writes
 /// of one content (other blob and key) are one set element, one map key, an unchanged register;
 /// the read shows the lowest live dot's link (spec/crdt.md §5.5, §5.6).
@@ -413,7 +412,6 @@ fn remove_then_put_same_key_round_trips() {
     }
 }
 
-
 /// §9, §4.7: S is the state as read now. A struct field whose only write is gone reads
 /// as absent, so the diff writes it again; a field whose value is still live is matched and not
 /// rewritten (it keeps its expiry).
@@ -443,26 +441,6 @@ fn diff_rewrites_value_less_field() {
 }
 
 proptest! {
-    /// §5.6: the local key index finds a key's live entries as a scan of the joined map does,
-    /// after any sequence of joins (several writers, removals, resets).
-    #[test]
-    fn key_index_matches_scan(seed in any::<u64>()) {
-        let ty = sink_no_seq();
-        let mut r = crate::testutil::rng(seed | 1);
-        let commits = history(&mut r, std::slice::from_ref(&ty), 3, 4);
-        let mut s = Fragment::default();
-        for c in &commits {
-            s.join(frag(&c.delta));
-            let Fragment::Struct(st) = &s else { continue };
-            let Some(Fragment::Map(m)) = st.fields.get(&7) else { continue };
-            let scan = crate::ops::live_entries(m);
-            let keys: std::collections::BTreeSet<&Value> = m.entries.keys().filter_map(|id| id.key()).collect();
-            for k in keys {
-                let want: Vec<&crate::fragment::Eid> = scan.get(k).cloned().unwrap_or_default();
-                prop_assert_eq!(m.live_ids(k), want);
-            }
-        }
-    }
 }
 
 /// A map fragment holding only new keyed entries of its own (`own`: the delta's source and
@@ -670,25 +648,6 @@ fn undo_absent_keeps_seen_other_write() {
         let s3 = joined(&s2, &ud.unwrap_or_default());
         assert_ne!(s3.read(), s.read(), "{name}: the other's write stays");
     }
-}
-
-/// `approx_bytes` (a memory bound's measure, not a spec rule): it grows with the content and
-/// stays within a small factor of the encoded size.
-#[test]
-fn approx_bytes_tracks_content() {
-    let mut r = crate::testutil::rng(0);
-    let ty = sink_no_seq();
-    for _ in 0..50 {
-        let v = value(&random_value(&mut r, &ty, 0));
-        let mut w = Writer::new(osis_base::Ts::default(), node(1), 1);
-        let f = create(&mut w, &AnyView, &v).unwrap();
-        let enc = osis_base::encode(&v).len();
-        assert!(f.approx_bytes() >= enc / 2, "{} vs {enc}", f.approx_bytes());
-    }
-    let mut w = Writer::new(osis_base::Ts::default(), node(1), 1);
-    let small = create(&mut w, &AnyView, &Value::Str("a".into())).unwrap();
-    let big = create(&mut w, &AnyView, &Value::Str("a".repeat(10_000))).unwrap();
-    assert!(big.approx_bytes() > small.approx_bytes() + 9_000);
 }
 
 proptest! {

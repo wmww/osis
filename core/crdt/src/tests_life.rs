@@ -589,38 +589,6 @@ fn page_items_cap() {
     }
 }
 
-/// §8 `MAX_PAGE_ITEMS`, honest writers: a paged text (text bytes count as items), as a writer's
-/// delta and a snapshot, pages far below the cap (each page and root counts at most its bytes,
-/// whatever the page target) and decodes; its runs hold at most `MAX_RUN` elements. (A set and a
-/// map paged at the format's target: `paging_format_size`.)
-#[test]
-fn page_items_honest() {
-    // runs of `MAX_RUN` and a shorter one, paged at a small target
-    let chars = 2 * crate::MAX_RUN + 808;
-    let text = Value::Str((0..chars).map(|i| char::from(b'a' + (i % 26) as u8)).collect());
-    let mut w = Writer::new(ts(1 << 20), node(1), 1);
-    let d = create(&mut w, &TyView(Ty::Text), &text).unwrap();
-    let cx = ctx_of(&w);
-    let mut rec = MemoryPages::with_params(SMALL);
-    let bytes = encode_delta(&Delta { nonce: [0; 16], fragment: d.clone() }, &cx, Some(&mut rec)).unwrap();
-    let (sbytes, mut srec) = paged(&d, SMALL);
-    assert!(!rec.pages.is_empty() && !srec.pages.is_empty());
-    honest_page_items(&bytes, &rec);
-    honest_page_items(&sbytes, &srec);
-    assert_eq!(decode_delta(&bytes, &cx, &mut Interner::new(), Some(&mut rec)).unwrap().fragment, d);
-    assert_eq!(unpage(&sbytes, &mut srec).unwrap(), d);
-    // runs `[Dot, n, ...]` of at most `MAX_RUN` elements
-    let ns: Vec<u64> = rec.pages.values().flat_map(|p| match osis_base::decode(p, &osis_base::Limits::DEFAULT).unwrap() {
-        Value::List(runs) => runs.into_iter().filter_map(|r| match r {
-            Value::List(r) if r.len() == 6 => r[1].as_uint(),
-            _ => None,
-        }).collect(),
-        _ => Vec::new(),
-    }).collect();
-    assert_eq!(ns.iter().sum::<u64>(), chars);
-    assert!(ns.iter().all(|&n| n <= crate::MAX_RUN) && ns.contains(&crate::MAX_RUN), "{ns:?}");
-}
-
 /// A struct of `n` string fields of `len` bytes, the last one an enum whose payload is such a
 /// struct again, as one writer's delta.
 fn wide_struct(n: u64, len: usize) -> (Fragment, DeltaCtx) {

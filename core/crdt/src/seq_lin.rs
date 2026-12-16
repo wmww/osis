@@ -1204,14 +1204,6 @@ impl Lin {
         counts && map && arena && p.len == p.iter().count() && p.shown == p.vis().count()
     }
 
-    /// Chunks of the dot map not shared with `o`'s, and all chunks (tests).
-    #[cfg(test)]
-    pub(crate) fn map_unshared(&self, o: &Lin) -> (usize, usize) {
-        let (a, b) = (&self.at, &o.at);
-        let same = |c: &MapChunk, x: &MapChunk| matches!((&c.e, &x.e), (Some(c), Some(x)) if Arc::ptr_eq(c, x));
-        (a.chunks.iter().filter(|c| !b.chunks.iter().any(|x| same(c, x))).count(), a.chunks.len())
-    }
-
     /// Position of the node starting at `d`.
     pub(crate) fn index(&self, d: &Dot) -> Option<usize> {
         let (b, o) = self.loc(d)?;

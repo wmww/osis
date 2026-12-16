@@ -43,3 +43,25 @@ Keys, to leave for the rethink:
 
 ## osis
 - `syncing.rs`: an actor's `connected` counts only connections that share a thing it reads.
+
+## From samples, not read through
+Planted at random and caught by no test of their own crate (osis-commit's also not by osis-vectors). The crates above were not run against them, so read each first; some will be equivalent or only cost.
+
+osis-commit, all checks on bytes from a peer unless said:
+- `blob.rs`: a path key its entry does not commit to; path keys in order; an empty path key list; a part's delta that is no array; a section that is not canonical (`canon != pt`); a header-only copy carrying path keys of things it does not destroy.
+- `header.rs`: a derivation list past `MAX_CHAIN_DEPTH`; an aspect group with nothing after its head.
+- `path.rs`: a path entry's padding being zeros; a listed path breaking its rules (`listed_ok`).
+- `tree.rs`: a tree node's hash against its link (`node_hash(..) != link.hash`); a tree with more than one root.
+- `builder.rs` (the writer): a split path missing a thing written.
+
+osis-crdt `seq_wire.rs`: a run longer than `MAX_RUN`; a writer's run starting at a `Derived` source; a run's positions and undeletes outside the writer's counter range. `codec.rs` (about line 1180): a snapshot whose reset, value removal or enum case is stamped `Derived`; `Slots` differing from the register's embedding (`carried != ..`). `lifecycle.rs` and `undo.rs`: several sites of `remove_writes` and of what an undo copies.
+
+osis-store: `btree.rs` `shred || !merged` (a page left by a merge while shredding); `root.rs`'s magic bytes, a failed sync of the root file, and the sync of its directory when created.
+
+osis-schema: `check.rs`'s `MAX_CHECK_WORK`; reserved names and identifiers checked in a schema given as a value (`schema.rs`).
+
+osis-engine (its lib and `it` tests):
+- `apply/walks.rs` `w.missing.contains_key(..)`; `apply/validity.rs` `h.kind != Kind::Role` and `at == p`; `apply/unindex.rs` `m.holds(*ai)`.
+- `engine/write.rs`: the record's expiry (`rec.expires()`) and `form == Form::Commit`; `per_unit/blobs.rs` `MAX_CHAIN_DEPTH` at equality.
+- `retention/`: `drops.rs` and `mod.rs` `why == DropFor::Cover`; `mod.rs` `purged_unlisted` and `m.holds(ai)`; `purge.rs` `i.ak() == &t.ak`; `forget.rs` `Fate::Stays` and `Scope::Whole`; `snapshot.rs` `snapshot_valid`; `compact.rs` `role_kept`.
+- `undo/mod.rs` `!memory` beside the undo expiry.
