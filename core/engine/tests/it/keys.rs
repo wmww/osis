@@ -1,0 +1,463 @@
+//! Who opens what, as rosters change (spec/keys.md): nodes that get every commit made, of content the parts
+//! whose key they hold, and beside each an eavesdropper who gets all of it, keeps every key the node ever
+//! opened, and opens what can be opened with them.
+//!
+//! `World` speaks of nodes by number and of things by name. `tell` gives everyone everything until nothing
+//! new is written: what a sync with everyone comes to.
+
+use crate::common::*;
+use osis_base::{Actor, CommitId, KeyId, Role, Strong, Tid, Value};
+use osis_commit::CommitBlob;
+use osis_engine::flows::Lowering;
+use osis_engine::flows::grants::History;
+use osis_engine::peer::{Package, Peer};
+use osis_engine::{Error, Mutation};
+use osis_keys::Ring;
+use osis_schema::RawKey;
+use osis_schema::core_types as ct;
+use std::collections::{BTreeMap, BTreeSet};
+
+use Role::*;
+
+struct World {
+    nodes: Vec<Peer>,
+    /// Every commit made, oldest first.
+    made: Vec<Package>,
+    /// Per node, what one who was it ever opens.
+    ears: Vec<Ring>,
+    things: BTreeMap<&'static str, Tid>,
+    /// The nodes that are gone: they make and take nothing.
+    gone: BTreeSet<usize>,
+}
+
+impl World {
+    fn new(n: usize) -> World {
+        let nodes = Nodes::new(n, 2).peers;
+        let ears = nodes.iter().map(|p| {
+            let mut r = Ring::default();
+            r.act_as(p.engine.identity().actor().clone());
+            r
+        });
+        let mut w = World { ears: ears.collect(), nodes, made: Vec::new(), things: BTreeMap::new(), gone: BTreeSet::new() };
+        w.tell();
+        w
+    }
+
+    fn node(&self, i: usize) -> Tid {
+        self.nodes[i].engine.tid()
+    }
+
+    /// Node 0 makes things: those named with a capital are actors.
+    fn make(&mut self, names: &[&'static str]) {
+        for n in names {
+            let admin = self.node(0);
+            let e = &mut self.nodes[0].engine;
+            let mut m = Mutation::new();
+            let t = if n.starts_with(char::is_uppercase) { e.new_actor_in(&mut m, admin) } else { e.new_thing(&mut m, admin) };
+            e.commit(m).unwrap();
+            self.things.insert(n, t);
+            for (i, p) in self.nodes.iter_mut().enumerate() {
+                if i > 0 {
+                    p.engine.hold(Strong(t)).unwrap();
+                }
+            }
+        }
+        self.tell();
+    }
+
+    /// The actor `name` is: a thing's, or `#i` for node i's own thing.
+    fn actor(&self, name: &str) -> Actor {
+        match name.strip_prefix('#') {
+            Some(i) => Actor::Thing(self.node(i.parse().unwrap())),
+            None => Actor::Thing(self.things[name]),
+        }
+    }
+
+    /// Node `by` grants, and tells.
+    fn grants(&mut self, by: usize, on: &str, to: &str, role: Role) {
+        self.grants_with(by, on, to, role, History::All);
+        self.tell();
+    }
+
+    /// Node `by` grants, shown the records of whom, telling nobody yet.
+    fn grants_with(&mut self, by: usize, on: &str, to: &str, role: Role, history: History) {
+        let (t, a) = (self.things[on], self.actor(to));
+        let pass = self.nodes[by].engine.open_pass();
+        for pack in self.made.clone() {
+            self.give(by, &pack);
+        }
+        self.nodes[by].engine.grant_with(&t, a, &grant(role), history).unwrap();
+        self.nodes[by].engine.close_pass(pass).unwrap();
+        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    }
+
+    /// Node `by` removes, telling nobody yet.
+    fn removes(&mut self, by: usize, on: &str, who: &str) {
+        let (t, a) = (self.things[on], self.actor(who));
+        self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain: None }).unwrap();
+        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    }
+
+    fn writes(&mut self, by: usize, on: &str, v: &str) -> Result<CommitId, Error> {
+        let mut m = Mutation::new();
+        m.set(self.things[on], &REG, &s(v)).unwrap();
+        let r = self.nodes[by].engine.commit(m).map(Option::unwrap);
+        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        r
+    }
+
+    fn reads(&mut self, i: usize, on: &str) -> Option<String> {
+        match self.nodes[i].engine.get(&self.things[on], &REG.name()).unwrap() {
+            Some(Value::Str(x)) => Some(x.to_string()),
+            None => None,
+            x => panic!("{x:?}"),
+        }
+    }
+
+    /// Takes up what was made since. Oldest first at each node.
+    fn note(&mut self) -> usize {
+        let before = self.made.len();
+        for (_, p) in self.nodes.iter_mut().enumerate().filter(|(i, _)| !self.gone.contains(i)) {
+            let mut new: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| !self.made.iter().any(|x| x.id == *c)).map(|c| (p.engine.header(&c).unwrap(), c)).collect();
+            new.retain(|(h, _)| h.kind == osis_commit::Kind::Role || h.aspects.iter().all(|a| self.things.values().any(|t| *t == a.tid)));
+            new.sort_by_key(|(h, _)| h.ts);
+            for (_, c) in new {
+                self.made.push(p.engine.package(&c).unwrap().unwrap());
+            }
+        }
+        self.made.len() - before
+    }
+
+    /// Gives node `i` commit `pack` as a unit does: of content, the parts it opens.
+    fn give(&mut self, i: usize, pack: &Package) {
+        let p = &mut self.nodes[i];
+        let mut pack = pack.clone();
+        let mut b = CommitBlob::decode(&pack.bytes).unwrap();
+        let shut: Vec<usize> = pack.under.iter().filter(|(_, t, k)| !p.engine.opens(t, k)).map(|x| x.0 as usize).collect();
+        b.parts.retain(|x| !shut.contains(&x.ai));
+        let held = p.engine.header(&pack.id).is_some() && !p.engine.commit_parts_missing().get(&pack.id).is_some_and(|m| b.parts.iter().any(|x| m.contains(&x.ai)));
+        if held || b.parts.is_empty() {
+            return;
+        }
+        pack.bytes = b.encode();
+        p.receive(&pack).unwrap();
+    }
+
+    /// Gives node `i` everything made, in one pass.
+    fn sync(&mut self, i: usize) {
+        let pass = self.nodes[i].engine.open_pass();
+        for _ in 0..2 {
+            for pack in self.made.clone() {
+                self.give(i, &pack);
+            }
+        }
+        self.nodes[i].engine.close_pass(pass).unwrap();
+        self.nodes[i].engine.passes_in_flight(&BTreeSet::new()).unwrap();
+    }
+
+    /// Everyone gets everything until nothing new is written.
+    fn tell(&mut self) {
+        self.note();
+        for round in 0.. {
+            assert!(round < 20, "they never come to rest");
+            for i in (0..self.nodes.len()).filter(|i| !self.gone.contains(i)).collect::<Vec<_>>() {
+                self.sync(i);
+            }
+            if self.note() == 0 {
+                break;
+            }
+        }
+        self.listen();
+    }
+
+    /// The eavesdroppers open what they can: of every key part ever made.
+    fn listen(&mut self) {
+        let mut parts = Vec::new();
+        for pack in &self.made {
+            let b = CommitBlob::decode(&pack.bytes).unwrap();
+            let on = b.header.aspects.first().unwrap().tid;
+            let read = |ak: &str| b.parts.iter().find(|p| b.header.aspects[p.ai].ak.as_str() == ak).and_then(|p| part(&b, p.ai));
+            if let (Some(k), Some(x)) = (read("keys.0"), read("secrets.0")) {
+                parts.push((on, ct::KEYS.decode(&k).unwrap(), ct::SECRETS.decode(&x).unwrap()));
+            }
+        }
+        let rests: BTreeMap<KeyId, [u8; 32]> = parts.iter().flat_map(|(t, k, _)| k.records.iter().map(|(id, r)| (*id, osis_keys::rest(t, r)))).collect();
+        for r in &mut self.ears {
+            while parts.iter().any(|(t, k, x)| r.open(t, k, x, |id| rests.get(id).copied())) {}
+        }
+    }
+
+    /// Whether one who was node `i` opens commit `c`'s content, by every key it ever came by.
+    fn hears(&mut self, i: usize, c: &CommitId) -> bool {
+        self.listen();
+        let under = self.made.iter().find(|x| x.id == *c).expect("told").under.clone();
+        assert!(!under.is_empty(), "nothing says which key it is under");
+        under.iter().any(|(_, t, k)| {
+            let mut r = self.ears[i].clone();
+            let bases: Vec<KeyId> = r.keys().map(|x| *x.0).collect();
+            bases.iter().for_each(|b| drop(r.derive(t, b)));
+            r.holds(k)
+        })
+    }
+}
+
+/// What part `ai` of `b` reads as.
+fn part(b: &CommitBlob, ai: usize) -> Option<Value> {
+    let mut interner = osis_crdt::Interner::new();
+    let id = b.id();
+    osis_commit::read_part_whole(&b.header, &id, ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut interner, None).ok()?.fragment().read()
+}
+
+/// `t` is read by G1, that by G2, that by G3, which nodes 1 and 2 read; node 3 writes `t` by its own grant;
+/// node 4 is an admin of every actor beside node 0.
+fn deep() -> World {
+    let mut w = World::new(5);
+    w.make(&["G1", "G2", "G3", "t"]);
+    for (on, to) in [("t", "G1"), ("G1", "G2"), ("G2", "G3"), ("G3", "#1"), ("G3", "#2")] {
+        w.grants(0, on, to, Read);
+    }
+    w.grants(0, "t", "#3", Write);
+    for on in ["G1", "G2", "G3", "t"] {
+        w.grants(0, on, "#4", Admin);
+    }
+    w
+}
+
+// §Properties: nobody is locked out, at any depth; and the mint admin's own reader is none of them.
+#[test]
+fn who_reads_an_actor_reads_what_it_reads() {
+    let mut w = deep();
+    let c = w.writes(3, "t", "one").unwrap();
+    w.tell();
+    for i in 0..5 {
+        assert_eq!(w.reads(i, "t").as_deref(), Some("one"), "node {i}");
+        assert!(w.hears(i, &c), "node {i}");
+    }
+}
+
+// §Properties, Removed readers stop: what is written once the removal and what follows from it are told is
+// shut to the party removed, three actors deep; the rest read on.
+#[test]
+fn a_removal_three_actors_deep() {
+    let mut w = deep();
+    w.removes(0, "G3", "#1");
+    w.tell();
+    let c = w.writes(3, "t", "two").unwrap();
+    w.tell();
+    assert!(!w.hears(1, &c), "the one removed opens it");
+    for i in [0, 2, 3, 4] {
+        assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "node {i}");
+    }
+    assert_eq!(w.reads(1, "t"), None, "lost is dropped");
+}
+
+// §5 When: the rotations a removal makes due are several commits. Its writer gone for good after any of them,
+// the others who may write go on from what they hold.
+#[test]
+fn a_rotation_stopped_after_each_of_its_commits() {
+    for stop in 1.. {
+        let mut w = deep();
+        w.removes(0, "G3", "#1");
+        let made = w.note();
+        let whole = w.made.len() - made;
+        if stop > made {
+            assert!(stop > 2, "a removal three actors deep is one commit an actor at least");
+            break;
+        }
+        w.made.truncate(whole + stop);
+        w.gone.insert(0);
+        w.tell();
+        let c = w.writes(3, "t", "two").unwrap();
+        w.tell();
+        assert!(!w.hears(1, &c), "stopped after {stop}: the one removed opens it");
+        for i in [2, 3, 4] {
+            assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "stopped after {stop}: node {i}");
+        }
+    }
+}
+
+/// `X` and `Y` read each other: node 1 reads `X`, node 2 `Y`, node 3 writes both, `t` is read by `X`.
+fn mutual() -> World {
+    let mut w = World::new(4);
+    w.make(&["X", "Y", "t"]);
+    for (on, to, role) in [("X", "Y", Read), ("Y", "X", Read), ("X", "#1", Read), ("Y", "#2", Read), ("X", "#3", Admin), ("Y", "#3", Admin), ("t", "X", Read), ("t", "#3", Write)] {
+        w.grants(0, on, to, role);
+    }
+    w
+}
+
+// §6 Left out: whichever of two things that read each other a party is removed from, it opens neither after,
+// nor what they read, and whoever is left reads on by either.
+#[test]
+fn things_that_read_each_other() {
+    for (from, who, gone, stays) in [("X", "#1", 1, 2), ("Y", "#2", 2, 1)] {
+        let mut w = mutual();
+        let c = w.writes(3, "t", "one").unwrap();
+        w.tell();
+        assert!(w.hears(1, &c) && w.hears(2, &c), "both read it by X or through Y");
+        w.removes(0, from, who);
+        w.tell();
+        for on in ["X", "Y", "t"] {
+            let c = w.writes(3, on, "two").unwrap();
+            w.tell();
+            assert!(!w.hears(gone, &c), "{who} removed from {from} opens {on}");
+            assert_eq!(w.reads(stays, on).as_deref(), Some("two"), "{on} at node {stays}");
+        }
+    }
+}
+
+// §5: the same where one of the two is written only through the other.
+#[test]
+fn things_that_read_each_other_one_written_through_the_other() {
+    let mut w = World::new(4);
+    w.make(&["X", "Y"]);
+    for (on, to, role) in [("X", "Y", Read), ("X", "#1", Read), ("X", "#3", Write), ("Y", "X", Write), ("Y", "#2", Read)] {
+        w.grants(0, on, to, role);
+    }
+    w.removes(0, "X", "#1");
+    w.note();
+    w.gone.insert(0);
+    w.tell();
+    for on in ["X", "Y"] {
+        let c = w.writes(3, on, "two").unwrap();
+        w.tell();
+        assert!(!w.hears(1, &c), "{on}");
+        assert_eq!(w.reads(2, on).as_deref(), Some("two"), "{on}");
+    }
+}
+
+// §8, §11: one granted without history reads what stands, and opens nothing written before; another granted
+// with it later reads it all.
+#[test]
+fn a_grant_without_history() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.grants(0, "t", "#3", Write);
+    let before = w.writes(3, "t", "one").unwrap();
+    w.tell();
+    w.grants_with(0, "t", "#1", Read, History::None);
+    w.tell();
+    assert_eq!(w.reads(1, "t").as_deref(), Some("one"), "it reads what stands");
+    assert!(!w.hears(1, &before), "it opens the write");
+    let after = w.writes(3, "t", "two").unwrap();
+    w.tell();
+    assert!(w.hears(1, &after));
+    assert_eq!(w.reads(1, "t").as_deref(), Some("two"));
+    w.grants(0, "t", "#2", Read);
+    assert!(w.hears(2, &before), "one granted with history reads from before");
+    assert!(!w.hears(1, &before), "and gives the first nothing of it");
+}
+
+// §8: the same of an actor, for what is minted with it and shared with nobody else. (What is boxed gives its
+// whole history to whoever reads the actor: issues/simple-keys-build.md §6, Floors stop at one thing.)
+#[test]
+fn a_grant_without_history_on_a_mint_admin() {
+    let mut w = World::new(2);
+    w.make(&["M"]);
+    let admin = w.things["M"];
+    let e = &mut w.nodes[0].engine;
+    let mut m = Mutation::new();
+    let t = e.new_thing(&mut m, admin);
+    m.set(t, &REG, &s("one")).unwrap();
+    let before = e.commit(m).unwrap().unwrap();
+    w.things.insert("t", t);
+    w.nodes[1].engine.hold(Strong(t)).unwrap();
+    w.tell();
+    w.grants_with(0, "M", "#1", Read, History::None);
+    w.tell();
+    assert!(!w.hears(1, &before));
+    assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
+    let after = w.writes(0, "t", "two").unwrap();
+    w.tell();
+    assert!(w.hears(1, &after));
+}
+
+// §4 Due, §Properties: a hostile writer makes a key that boxes nobody. The next writer to act replaces it, and
+// the admins see who made it and remove it.
+#[test]
+fn a_hostile_writers_key_that_boxes_nobody() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.grants(0, "t", "#1", Read);
+    w.grants(0, "t", "#2", Write);
+    w.grants(0, "t", "#3", Write);
+    let t = w.things["t"];
+    let itself = [w.actor("#3")];
+    w.nodes[3].engine.rotate_boxing_only(&t, &itself).unwrap();
+    w.tell();
+    let c = w.writes(2, "t", "two").unwrap();
+    w.tell();
+    for i in 0..4 {
+        assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "node {i}");
+    }
+    w.removes(0, "t", "#3");
+    w.tell();
+    assert!(w.hears(3, &c));
+    let c = w.writes(2, "t", "three").unwrap();
+    w.tell();
+    assert!(!w.hears(3, &c));
+    assert_eq!(w.reads(1, "t").as_deref(), Some("three"));
+}
+
+// §5, §10: a writer that cannot open a current key writes under one of its own; what is written meanwhile
+// under either is read by all.
+#[test]
+fn a_writer_that_opens_no_current_key() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.grants(0, "t", "#1", Read);
+    w.grants(0, "t", "#2", Write);
+    w.grants(0, "t", "#3", Write);
+    let t = w.things["t"];
+    let all = ["#1", "#3"].map(|a| w.actor(a));
+    // a pass that never ends: what it owes of boxes waits
+    w.nodes[3].engine.open_pass();
+    w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
+    w.writes(3, "t", "by three").unwrap();
+    // nobody who could box it has acted yet
+    w.note();
+    w.sync(2);
+    assert_eq!(w.reads(2, "t"), None);
+    w.writes(2, "t", "by two").unwrap();
+    w.tell();
+    for i in 0..4 {
+        assert_eq!(w.reads(i, "t").as_deref(), Some("by two"), "node {i}");
+    }
+}
+
+// spec/commits.md §2: role changes on several things are several commits, each whole without the others. In any
+// order, and one at a time, they come to the same.
+#[test]
+fn role_commits_arriving_one_by_one() {
+    let play = |w: &mut World| {
+        w.removes(0, "G3", "#1");
+        w.removes(4, "t", "G1");
+        w.grants_with(4, "t", "G2", Read, History::All);
+        w.note()
+    };
+    let mut want = None;
+    for order in 0..6 {
+        let mut w = deep();
+        let new = play(&mut w);
+        let late = w.made.split_off(w.made.len() - new);
+        let mut order: Vec<usize> = (0..late.len()).map(|i| (i * [1, 1, 5, 7, 11, 13][order] + order) % late.len()).collect();
+        let mut seen = BTreeSet::new();
+        order.retain(|i| seen.insert(*i));
+        order.extend((0..late.len()).filter(|i| !seen.contains(i)));
+        w.gone.extend([0, 4]);
+        for i in order {
+            w.made.push(late[i].clone());
+            for n in 1..4 {
+                w.sync(n);
+            }
+        }
+        w.gone.clear();
+        w.tell();
+        let c = w.writes(3, "t", "two").unwrap();
+        w.tell();
+        assert!(!w.hears(1, &c));
+        let shown: Vec<Option<String>> = (0..5).map(|i| w.reads(i, "t")).collect();
+        assert_eq!(&shown, want.get_or_insert(shown.clone()));
+        assert_eq!(shown[2].as_deref(), Some("two"));
+    }
+}

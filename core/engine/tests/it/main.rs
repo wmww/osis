@@ -4,6 +4,7 @@
 mod common;
 mod covered;
 mod history;
+mod keys;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).
 #[global_allocator]

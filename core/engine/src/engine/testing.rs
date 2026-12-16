@@ -103,6 +103,12 @@ impl Engine {
         Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
+    /// Whether key `k` of `t` is held.
+    #[doc(hidden)]
+    pub fn opens(&self, t: &Tid, k: &osis_base::KeyId) -> bool {
+        self.judged(|st| st.read_key(t, k).is_some())
+    }
+
     /// Rotates `t` as a hostile writer would: the new key boxed to those of `boxed` alone.
     #[doc(hidden)]
     pub fn rotate_boxing_only(&mut self, t: &Tid, boxed: &[osis_base::Actor]) -> Result<()> {
