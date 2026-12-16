@@ -75,7 +75,7 @@ fn cursor(b: u8) -> Cursor {
 pub fn proof(b: u8) -> Proof {
     let key = KeyActor::from_seed(&s32(b));
     let record = CreationRecord::with_key(key.keys().clone(), [b; 32]);
-    Prover { key, record, path: vec![Tid::from_bytes([b; 15])] }.sign(false, &CHALLENGE, &TRANSPORT_KEY)
+    Prover { key, record: Some(record), path: vec![Tid::from_bytes([b; 15])] }.sign(false, &CHALLENGE, &TRANSPORT_KEY)
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.

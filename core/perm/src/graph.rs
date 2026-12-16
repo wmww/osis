@@ -24,6 +24,15 @@ pub struct Records {
     mint_admin_of: SetMap<Actor, Tid>,
 }
 
+impl crate::paths::path::Mint for Records {
+    fn actor_of(&self, t: &Tid) -> Option<Actor> {
+        self.actor(t)
+    }
+    fn count(&self) -> usize {
+        self.things().count()
+    }
+}
+
 impl Records {
     pub fn insert(&mut self, t: Tid, rec: &CreationRecord) {
         self.mint_admin_of.insert(rec.actor(), t);

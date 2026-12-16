@@ -716,6 +716,13 @@ impl<S: Store> Timeline<S> {
         floor
     }
 
+    /// The grants the path rests on that `key`, signing as `author`, states to `on` along `path` marking the hops
+    /// `direct` (spec/permissions.md §1.4): none where it is badly stated.
+    pub fn path_hops(&self, key: osis_base::KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid) -> Option<Vec<(Actor, Tid)>> {
+        let s = crate::paths::path::shape(&self.records, key, author, path, direct, on, None, false);
+        s.well.then_some(s.hops)
+    }
+
     /// The actors whose grant on `thing`, alive at `ts`, gives a role below one an earlier write
     /// of it (or its record grant) gave: lowered, not ended (`ended`).
     pub fn lowered(&self, thing: &Tid, ts: Ts) -> BTreeSet<Actor> {

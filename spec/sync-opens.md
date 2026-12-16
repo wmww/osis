@@ -23,7 +23,7 @@
 
 ## 2. Proofs
 Each side proves on each connection the actors it acts through, over both sides' challenges and the listener's transport key (spec/wire.md §11.2). A proof shows a third party nothing.
-- **Signed proof** of a key actor k: k's signature, with a thing k is granted on and the path claimed on from it (spec/permissions.md §1.4; its node thing, and [A] for its account A). It carries the role commits and records that judge the path, taken as received evidence.
+- **Signed proof** of a key actor k: k's signature, with a thing k is granted on (its node thing; none for a link's key) and a path claimed on from it (spec/permissions.md §1.4), to each actor it has sync on and no more. It carries the role commits and records that judge the path, taken as received evidence.
   - It proves k itself, for what k is granted directly, and each thing on the path up to which **every grant** of the path gives **sync and no more**. A grant giving more proves nothing, whatever the grants after it give: its party proves that grant's thing by its key, and the path goes on from there, by grants giving sync and no more. For a reader removed from an actor, key or thing, is known to the things above by the actor's new key alone, and it, or whoever holds sync on it, would pass by a signature.
   - The dialer proves first (Prove), the listener answers with its own (Proved). Its node's proof comes first, then its other own things' by ascending tid. The verifier stops at the first that does not verify; those before it stand.
 - **Key proof** of a thing actor M, that the peer reads M:

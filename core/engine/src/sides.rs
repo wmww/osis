@@ -540,7 +540,7 @@ pub(crate) type Fork = (WriteId, Actor, Tid);
 pub(crate) struct SideWalk {
     /// The assignment: per fork listed, whether it is trusted.
     trust: Vec<bool>,
-    tl: osis_perm::Timeline,
+    pub(crate) tl: osis_perm::Timeline,
 }
 
 impl PartialEq for SideWalk {

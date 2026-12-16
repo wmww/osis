@@ -254,13 +254,13 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             let proofs = |v: &Value| {
                 list(v, 0, 256, |p| {
                     let p = tuple(p, 4)?;
-                    let me = CreationRecord::from_value(&p[0]).ok_or("record")?.tid();
-                    ok(osis_base::ActorKeys::from_value(&p[1]).is_some(), "key actor")?;
-                    b(&p[2], 64)?;
+                    ok(osis_base::ActorKeys::from_value(&p[0]).is_some(), "key actor")?;
+                    b(&p[1], 64)?;
+                    let me = opt(&p[2])?.map(|r| CreationRecord::from_value(r).ok_or("record").map(|r| r.tid())).transpose()?;
                     list(&p[3], 0, MAX_PATH_THINGS, |t| b(t, 15))?;
                     let path = arr(&p[3])?;
                     let tids: std::collections::BTreeSet<&Value> = path.iter().collect();
-                    ok(tids.len() == path.len() && !path.iter().any(|t| matches!(t, Value::Bytes(t) if t.as_slice() == me.as_bytes())), "path")
+                    ok(tids.len() == path.len() && (me.is_some() || path.is_empty()) && !path.iter().any(|t| matches!((t, &me), (Value::Bytes(t), Some(me)) if t.as_slice() == me.as_bytes())), "path")
                 })
             };
             n(3).and_then(|_| proofs(&a[0])).and_then(|_| list(&a[1], 0, 256, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[2]))

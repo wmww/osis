@@ -3,12 +3,14 @@
 //! reads stamped rows, so a sync effect that reads one depends on exactly what the engine read.
 
 pub(crate) mod dial;
+pub(crate) mod peers;
 
 pub use crate::per_unit::pieces::PieceLink;
 pub use crate::per_unit::facts::BodyFacts;
 pub use crate::per_unit::own::OwnFeed;
 pub use crate::per_unit::units::{Bodies, BodyId, Entry, Form, Made, Opened, Sent};
 pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
+pub use peers::{Prover, Proven, Signer};
 
 use crate::Engine;
 use crate::error::Result;

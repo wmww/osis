@@ -10,7 +10,7 @@
 //! values), the trusted writes left void, the fork set and, per update, `Changed`.
 
 mod content;
-mod path;
+pub(crate) mod path;
 mod walk;
 
 use crate::types::{Grant, Frontier, WriteId};

@@ -17,8 +17,9 @@ use osis_crypto::{Domain, KeyActor, Signature, VerifyingKey, proof_digest};
 pub struct Prover {
     /// A key actor holding a grant on the thing.
     pub key: KeyActor,
-    /// The thing's creation record.
-    pub record: CreationRecord,
+    /// The creation record of the thing it is granted on; none where the prover holds none (a link's, spec/links.md
+    /// §2).
+    pub record: Option<CreationRecord>,
     /// The things it claims to act through, in order.
     pub path: Vec<Tid>,
 }
@@ -29,10 +30,11 @@ impl Prover {
     }
 }
 
-/// A proof `[creation, key, sig, [tid*]]`.
+/// A proof `[key, sig, Opt(creation), [tid*]]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proof {
-    pub record: CreationRecord,
+    /// Of the thing it is granted on: none claims no thing.
+    pub record: Option<CreationRecord>,
     /// The key actor that signed.
     pub key: ActorKeys,
     pub sig: Signature,
@@ -42,9 +44,14 @@ pub struct Proof {
 }
 
 impl Proof {
-    /// The thing proved: the record's tid.
-    pub fn thing(&self) -> Tid {
-        self.record.tid()
+    /// The things it claims: the one its key is granted on, then its path.
+    pub fn claims(&self) -> Vec<Tid> {
+        self.record.iter().map(CreationRecord::tid).chain(self.path.iter().copied()).collect()
+    }
+
+    /// The node thing it proves: one whose record names the key that signed.
+    pub fn node(&self) -> Option<Tid> {
+        self.record.as_ref().filter(|r| r.key_actor() == Some(&self.key)).map(CreationRecord::tid)
     }
 
     /// Whether `key` signed this connection's challenge, as made by `by_listener`.
@@ -53,18 +60,17 @@ impl Proof {
     }
 
     pub fn to_value(&self) -> Value {
-        Value::List(vec![self.record.to_value(), self.key.to_value(), Value::bytes(&self.sig.0), Value::List(self.path.iter().map(|t| Value::bytes(t.as_bytes())).collect())])
+        Value::List(vec![self.key.to_value(), Value::bytes(&self.sig.0), Value::opt(self.record.as_ref().map(CreationRecord::to_value)), Value::List(self.path.iter().map(|t| Value::bytes(t.as_bytes())).collect())])
     }
 
     pub fn from_value(v: Value) -> Result<Proof, Error> {
         dec::tuple(v, "proof", |f| {
-            let record = CreationRecord::from_value(&f.next()?).ok_or(Error::Malformed("proof record"))?;
             let key = ActorKeys::from_value(&f.next()?).ok_or(Error::Malformed("proof key actor"))?;
             let sig = Signature(f.fixed()?);
+            let record = f.opt()?.map(|v| CreationRecord::from_value(&v).ok_or(Error::Malformed("proof record"))).transpose()?;
             let path: Vec<Tid> = f.list(0, MAX_PATH_THINGS, "proof path")?.into_iter().map(|t| dec::fixed(t, "path tid").map(Tid::from_bytes)).collect::<Result<_, _>>()?;
-            let me = record.tid();
-            let mut seen = std::collections::BTreeSet::new();
-            if path.iter().any(|t| *t == me || !seen.insert(*t)) {
+            let mut seen: std::collections::BTreeSet<Tid> = record.iter().map(CreationRecord::tid).collect();
+            if seen.is_empty() && !path.is_empty() || path.iter().any(|t| !seen.insert(*t)) {
                 return Err(Error::Malformed("proof path"));
             }
             Ok(Proof { record, key, sig, path })
@@ -86,7 +92,7 @@ mod tests {
 
     fn prover(seed: u8) -> Prover {
         let key = KeyActor::from_seed(&Secret32::from_bytes([seed; 32]));
-        let record = CreationRecord::with_key(key.keys().clone(), [seed; 32]);
+        let record = Some(CreationRecord::with_key(key.keys().clone(), [seed; 32]));
         Prover { key, record, path: vec![Tid::from_bytes([seed; 15])] }
     }
 
@@ -121,10 +127,16 @@ mod tests {
     #[test]
     fn a_path_is_a_paths_list() {
         let mut p = prover(9).sign(false, &[1; 32], &[2; 32]);
-        p.path = vec![p.thing()];
+        p.path = vec![p.node().unwrap()];
         assert!(Proof::from_value(p.to_value()).is_err(), "the proven thing");
         p.path = vec![Tid::from_bytes([1; 15]); 2];
         assert!(Proof::from_value(p.to_value()).is_err(), "a thing twice");
+        p.record = None;
+        p.path = vec![Tid::from_bytes([1; 15])];
+        assert!(Proof::from_value(p.to_value()).is_err(), "a path from nothing");
+        p.path = Vec::new();
+        assert_eq!(Proof::from_value(p.to_value()).map(|p| p.claims()), Ok(Vec::new()), "a key alone");
+        p.record = prover(9).record;
         p.path = (0..=MAX_PATH_THINGS as u8).map(|i| Tid::from_bytes([i; 15])).collect();
         assert!(Proof::from_value(p.to_value()).is_err(), "past MAX_PATH_THINGS");
     }

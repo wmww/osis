@@ -86,6 +86,9 @@ impl PartialEq for Reading {
     }
 }
 
+/// Whose reading of the role commits: this node's (none), or a side's of a fork.
+type Side<'a> = Option<&'a crate::sides::SideWalk>;
+
 /// An answer that cannot fail.
 fn sure<T>(r: Result<T, Infallible>) -> T {
     match r {
@@ -101,22 +104,38 @@ impl State {
     }
 
     /// Whether held role commit `c` on `t` is an end (spec/commits.md §2 Basis), and whether it stands.
-    fn role_end(&self, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> Option<bool> {
+    fn role_end(&self, by: Side<'_>, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> Option<bool> {
         let closes: Vec<u32> = m.header.aspects.iter().enumerate().filter(|(_, a)| crate::apply::validity::unmaking(self, c, a)).map(|(ai, _)| ai as u32).collect();
-        self.timelines().on(t)?.end(c, &closes)
+        match by {
+            None => self.timelines().on(t)?.end(c, &closes),
+            Some(w) => w.tl.end(c, &closes),
+        }
+    }
+
+    /// Whether part `ai` of role commit `c` is valid.
+    fn key_part_valid(&self, by: Side<'_>, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
+        match by {
+            None => m.valid_at(ai),
+            Some(w) => u32::try_from(ai).ok().and_then(|ai| w.tl.judge(&crate::apply::validity::reading_of(self, c, &m.header, &m.view).deltas(), ai)).is_some_and(|x| matches!(x, osis_perm::paths::Content::Valid(_))),
+        }
+    }
+
+    /// `m`'s keys as side `w` of a fork reads them.
+    pub(crate) fn keys_on(&self, w: &crate::sides::SideWalk, m: &Tid) -> Arc<ThingKeys> {
+        self.keys_by(m, |x| self.read_roles(Some(w), x).heard)
     }
 
     /// What this node reads of `t`'s role commits.
     pub(crate) fn role_reading(&self, t: &Tid) -> Arc<Reading> {
-        self.keys.readings.get(t, || Arc::new(self.read_roles(t)))
+        self.keys.readings.get(t, || Arc::new(self.read_roles(None, t)))
     }
 
-    fn read_roles(&self, t: &Tid) -> Reading {
+    fn read_roles(&self, by: Side<'_>, t: &Tid) -> Reading {
         let mut out = Reading::default();
         let commits: Vec<(CommitId, &crate::engine::Meta)> = self.role_commits(t).collect();
         for (c, m) in &commits {
             let Some(r) = &m.header.role else { continue };
-            let end = self.role_end(t, c, m);
+            let end = self.role_end(by, t, c, m);
             out.log.add(*c, r.basis.clone(), r.beside.clone(), end.is_some());
             if end == Some(false) {
                 out.fallen.insert(*c);
@@ -143,8 +162,8 @@ impl State {
                 out.gap = true;
                 continue;
             }
-            let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| self.closed(&x)));
-            let counts = m.valid_at(ai) && closed && stands == Some(true) && bounded && !records.clone().any(false_one);
+            let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| by.map_or_else(|| self.closed(&x), |w| w.tl.paths().closed(&x, None) || self.destroyed(&x))));
+            let counts = self.key_part_valid(by, c, m, ai) && closed && stands == Some(true) && bounded && !records.clone().any(false_one);
             match (counts, part) {
                 (true, Some(p)) => heard.said.push(osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes)),
                 (true, None) => heard.said.push(osis_keys::Said { supersedes: r.supersedes.clone(), ..Default::default() }),
@@ -176,11 +195,15 @@ impl State {
 
     /// `thing_keys` afresh, over everything its boxes are sealed to keys of.
     pub(crate) fn read_keys(&self, t: &Tid) -> Arc<ThingKeys> {
+        self.keys_by(t, |x| self.role_reading(x).heard.clone())
+    }
+
+    fn keys_by(&self, t: &Tid, heard_of: impl Fn(&Tid) -> Arc<Heard>) -> Arc<ThingKeys> {
         let mut heard: BTreeMap<Tid, Arc<Heard>> = BTreeMap::new();
         let mut go = vec![*t];
         while let Some(x) = go.pop() {
             heard.entry(x).or_insert_with(|| {
-                let h = self.role_reading(&x).heard.clone();
+                let h = heard_of(&x);
                 go.extend(h.sealed_things());
                 h
             });

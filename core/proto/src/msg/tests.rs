@@ -70,7 +70,8 @@ fn rejections() {
     let gone = list(&[list(&[unit.clone(), int(255)])]);
     let me = proof(0x32);
     let tid = |t: Tid| Value::bytes(t.as_bytes());
-    let records = list(&[proof(1).record.to_value(), proof(1).record.to_value()]);
+    let one = proof(1).record.map(|r| r.to_value()).unwrap();
+    let records = list(&[one.clone(), one]);
     for (name, at, v, want) in [
         ("ok", &[1][..], int(0), ID),
         ("ping", &[1], int(0), ID),
@@ -96,7 +97,7 @@ fn rejections() {
         ("notify", &[3, 0], int(3), Error::Malformed("notify payload")),
         ("unsub", &[2], int(0), Error::Malformed("sub id 0")),
         ("unsub", &[2], int(1 << 32), Error::Malformed("sub id")),
-        ("prove", &[2, 0, 3], list(&[tid(me.thing())]), Error::Malformed("proof path")),
+        ("prove", &[2, 0, 3], list(&[tid(me.node().unwrap())]), Error::Malformed("proof path")),
         ("prove", &[2, 0, 3], list(&[bytes(15), bytes(15)]), Error::Malformed("proof path")),
         ("prove", &[3], list(&[int(1)]), BLOB("certificate commits")),
         ("prove", &[4], records, BLOB("creation records not sorted by tid")),
