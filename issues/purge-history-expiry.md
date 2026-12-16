@@ -76,8 +76,6 @@ A node there all along dates "one" as replaced at "two", so it left history an h
 - the cover of "two" states what "two" replaced and when: a hostile writer's false date throws out history only an admin may purge, unless checked against "two"'s header, which would have to stay as long as what it replaced is in history.
 The last is bounded (one header per delta in history that a marked write replaced) and the only one I found no argument against: not modelled. A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
 
-Another, with history kept a day: `B.puts("k", "entry"), C.counts("k", 7), C.snapshots()`, then long after. B's put is half replaced: its history has ended and its name still shows. A node keeping the body lists it for good, one that dropped it as covered lists nothing (pairs write in another's entry + snapshot). This is "listed until compacted" (above) with a setting that keeps history; rule 3 gives it one answer.
-
 ## What falls away
 | | falls? | why |
 |---|---|---|
