@@ -1,7 +1,7 @@
 # Sync: compaction and ephemeral commits
 > Summary: How nodes compact aspects and drop covered bodies (trigger, own bodies, carriers, freed links, sweep, duplicates), and how ephemeral commits are sent, held in memory, compacted, capped and relayed.
 
-**Principle:** spec/sync-judgement.md's: a body S still needs leaves it only by expiry, purge or a right holder's covering snapshot; this file says how such snapshots are made and what they drop.
+**Principle:** spec/sync-judgement.md's: a body S still needs leaves it only by expiry, purge or a covering snapshot; this file says how such snapshots are made and what they drop.
 
 ## 1. Compaction and deletion
 - **Compact**: a node that may write an aspect logs snapshot commits (spec/commits.md §2) for the aspects it compacts, then drops the bodies they cover and deletes, at peers that keep S in a blind store, those it may purge.

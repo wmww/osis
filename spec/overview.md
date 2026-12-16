@@ -10,7 +10,7 @@ Every compatible node has these; the files below give the rules that make them h
 - **Own verification**: a node that can read data checks identity and authorization itself, from what travels with the data, never on the word of the node it came from.
 - **Determinism**: what a node reads and which writes it counts valid are functions of the data it holds and its trust set (spec/validity.md §5.1 Trust set). A node missing some data reads as if it never had it, until it arrives.
 - **Convergence**: nodes that exchange what they hold come to read alike, whatever the order, duplication or partial receipt, at the latest once a writer of that data has synced with them. Ephemeral data converges like durable data.
-- **Commits**: a commit may touch thousands of things, of any readers, with values of any size; a write too large for one commit is refused whole. A node applies all the parts of a commit it may read on things it holds at once, or none; a part on a thing it starts holding later joins then. Each part is authorized on its own thing: removing the author from one thing invalidates only that part.
+- **Commits**: a commit may touch thousands of things, of any readers, with values of any size; a write too large for one commit is refused whole. A node applies at once every part of a commit that is valid and applicable there; one applicable later (its thing, a page or its epoch comes) joins alone then. Each part is authorized on its own thing: removing the author from one thing invalidates only that part.
 - **Clocks**: a wrong local clock harms only that node's own writes.
 
 ## Reading the spec

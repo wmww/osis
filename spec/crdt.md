@@ -370,7 +370,7 @@ Retention dates a replaced body by the deaths of its writes (spec/history.md §1
   - A write is superseded when a greater stamp beats it as a register, case, flag or position winner.
   - A write is superseded when its element is deleted or tombstoned, or when it is a set element a value removal hides (§5.5).
   - A gone write is not dead: it is not held.
-- **When**: a write dies at the earliest ts among the valid writes the node holds, lasting at least as long, that supersede it.
+- **When**: a write dies at the earliest ts among the valid writes the node holds, lasting at least as long, that supersede it, each judged against the write alone.
   - A write that only writes ending sooner supersede has no death: once they end, it reads again.
   - A write is held while any held body holds a copy of it. A register write is also held by a copy of its embedding (§7), which supersedes as the write does.
   - A write's ts is its own commit's, also when a snapshot carries it.

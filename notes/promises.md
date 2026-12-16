@@ -44,7 +44,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [determinism] **Determinism**: holds except end-link-before-its-seed, public-role-stale-certificate, rotations-first-or-last-pends, void-grant-secret-status.
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
-- [commit-whole] **A node applies all parts of a commit it may read at once, or none**: holds (notes/whole-commits.md; a waiting part: spec-contradictions, 2).
+- [commit-whole] **A node applies at once every part of a commit that is valid and applicable there; one applicable later joins alone then**: holds (notes/whole-commits.md).
 - [part-authorized] **Each part is authorized on its own thing**: holds except covered-drop-final (a snapshot that turns invalid takes others' writes with it; rule: spec/validity.md §2.6).
 - [wrong-clock] **A wrong clock harms only that node's own writes**: holds except pass-wait-clock-reset-at-boot.
 

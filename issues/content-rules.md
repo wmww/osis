@@ -43,7 +43,7 @@ Only the spec promises:
 - **Snapshot with purge and expiry**: leftovers, `Facts`, judging without the header, the forgotten commit's name, the re-snapshot duty, "never received unless a request is stamped before the snapshot" (§5), snapshots with an expiry (crdt §8 Values), death only by writes lasting as long (crdt §4.8), a cover's expiry (§5), undo's expiry (§14).
 - **Snapshot with accessible history**: replaced-at of a snapshot's body, kept while live, keep bounds per delta, not held, fetched back, settings kept (§1, §3, §4).
 - **Snapshot with pending parts**: a waiting part keeps its body; what `Frontiers` count as applied (crdt §8); a purge or expiry reaching a waiting part (§8, §9).
-- **A commit waiting whole for one part**: content never does (commits §4). A role commit does (issues/spec-contradictions.md, 3): the keys rethink's.
+- **A commit waiting whole for one part**: content never does (commits §4). A role commit does (issues/spec-contradictions.md, 2): the keys rethink's.
 
 ## Proposals, by value for cost
 
@@ -74,10 +74,6 @@ A node forgetting a commit keeps its name (ID, stamp, purge-by, purge author, ex
 - **Deletes**: §12 A forgotten commit's name, `retention/names.rs` (214 lines), its rows.
 - **Why**: it works only at nodes that happened to hold the header; a late joiner refuses the same ID. And a node with the name judges a request by the header's facts, one without by the snapshot's `Facts` and "no expiry" (§8 Without the header), so two nodes holding the same commits can judge one request differently (read, not run). No listing shows a forgotten commit, so an app has its ID only if it stored it.
 
-### 5. State the commit property as vision does; restore one sentence. Safe now.
-- spec/overview.md says a node applies all the parts it may read at once or none; commits §4 lets a part wait alone (issues/spec-contradictions.md, 2). Vision says "valid and applicable": parts applicable together apply together; one applicable later joins alone. Nothing to build.
-- The edit under Found while reading.
-
 ### 6. Fetch back by asking, not by remembering. Safe now, low value. Guessed.
 A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§4). Instead such a setting makes every dropped part of the aspect count as never received, and holders log what they keep. Deletes `Dropped::dated`. Not modelled.
 
@@ -103,5 +99,4 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
 - Proposals 1 to 6 do not depend on the rethink.
 
 ## Found while reading
-- **An edit changed a rule** (`9edb857812`, history §1). Before: "neither a drop as covered nor one as invalid stands while its part waits". After: "a part that waits is dropped neither as covered nor as invalid". The first also covers a part already dropped that comes to wait (its epoch excluded later): its drop no longer stands, so it is fetched. The engine does that (`retention/drops.rs`, `!cover_waits`). In `51cc809d17` I found renames only (word diff of the four files, not every line weighed).
 - **Vision and spec disagreed unrecorded**: purge on replace, and the kinds of history. Now in issues/vision-inconsistencies.md.
