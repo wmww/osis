@@ -6,7 +6,7 @@
 Single inputs are bounded (notes/decode-bounds.md), totals are not. Tess's questions are at the end of the design note.
 
 ## Stranger records evict honest ones
-Cause checked by a test (`opens::repro_a_stranger_record_evicts_an_honest_one`, osis-sync, ignored). Past `RECORD_BUDGET` the least recently used record with no connection goes, whoever it belongs to. A few dozen strangers with the largest filters fill the default. Honest peers then become first contacts, and what was waited for on them, or owed to them, is gone.
+Past `RECORD_BUDGET` the least recently used record with no connection goes, whoever it belongs to. A few dozen strangers with the largest filters fill the default. Honest peers then become first contacts, and what was waited for on them, or owed to them, is gone.
 
 Fix: charge a record to who pays for it, so that one sharing nothing competes only with other strangers.
 

@@ -29,14 +29,13 @@ pub(crate) fn forked_things(e: &osis_engine::Engine) -> BTreeSet<Tid> {
 // is fetched like anything newly valid), spec/validity.md §4 What gives: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
 // on b's side. a then writes a value and floods T with role commits: on b's side they give c
-// nothing, yet c holds each, and the value, under a's key, waits. c takes a's side: once a's keys rotate
-// next it reads the value (issues/side-switch-waits-for-a-rotation.md).
+// nothing, yet c holds each, and the value, under a's key, waits. c takes a's side: over real connections, with
+// nothing written since, it reads the value.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
-    w.expect_stranded(2);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
@@ -79,10 +78,6 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
     let roster = w.engine(2).roster(&t);
     assert!(roster.contains_key(&osis_base::Actor::Thing(a)) && !roster.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
-    w.run();
-    // c dropped the box of a's key as spent on b's side (spec/keys.md §9): a's next rotation brings the history
-    let c = w.node(2).account.unwrap();
-    w.write(0, |e| e.rotate_boxing_only(&t, &[a.into(), c.into()])).unwrap();
     w.run();
     assert_eq!(reads(&mut w, 2), Some(x), "a's write fetched");
 }

@@ -90,7 +90,7 @@ One rule decides every box, whoever writes it and whatever for.
   - the **roles secrets** (spec/crypto.md §3) of others, which open no content (spec/sync-store.md §2 Wraps).
 - A rotation's entry carries every other key of X its writer holds that it **may** carry, and the roles secret of each whose floor alone forbids it. It may carry a key where:
   - the key's floor is at least the new key's (§8);
-  - every end the key rests on is one the new key rests on, or is **void for good**: standing on no side of any fork the node holds (spec/validity.md §5.2). So a history never hands one side's keys to a party that side removed;
+  - every end the key rests on is one the new key rests on, or is **void for good**: standing on no side of any fork the node holds (spec/validity.md §5.2). Here a key rests besides on the ends of every key its own commit's boxes seal it to, and a derived key on its base's. So a history never hands one side's keys to a party that side removed, from the thing or from an actor that reads it;
   - the key counts, or it is not frozen (§1) and a held section names it (spec/wire.md §4): a writer that had not heard of a removal wrote under it, or one on a side that lost.
 - A writer that holds a key of X that is no tip and that no tip carries adds it, when a pass of the thing ends, in an entry at the newest current key that may carry it.
 - A reader opens every entry at each key it holds.
@@ -106,6 +106,7 @@ A floor keeps earlier keys from an actor granted without history.
 ## 9. Spent keys
 - A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
 - A key is **unspent** while it is a tip, or a box at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
+- A key is unspent while it is on any side of a fork the node holds (spec/validity.md §5.2): a blind store serves every side, and a reader may take another.
 - A frozen key is unspent. A key that does not count is spent unless a held section names it and no tip carries it.
 - A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its grant writes, and hands it on so.
 - So a reading actor reads all it may from the tips alone: each is boxed to it, or its floor forbids it.

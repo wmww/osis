@@ -186,6 +186,28 @@ impl State {
         ends.into_iter().filter(|(a, _)| of(a)).map(|x| x.1.commit).collect::<Vec<_>>().into_iter()
     }
 
+    /// The writes on `t` by which writes held here against the grants of `by` do not apply: each that ended a grant
+    /// such a write's path goes along. One who holds only the write against them, on the other side of a fork,
+    /// gives them a role again by these alone.
+    fn defends(&self, t: &Tid, by: &[Actor]) -> BTreeSet<CommitId> {
+        let Some(on) = self.timelines().on(t) else { return BTreeSet::new() };
+        let against: Vec<CommitId> = by.iter().flat_map(|a| on.held_by(*a)).filter(|(w, _, o)| !on.is_applied(w) && o.grant.is_none_or(|g| on.grant_at(&o.actor, None).is_some_and(|now| g.role < now.role))).map(|x| x.1.id).collect();
+        if against.is_empty() {
+            return BTreeSet::new();
+        }
+        let gone = on.actors_gone(crate::flows::ts_at(self.time.now()));
+        let below = on.actors_below_read();
+        let mut out = BTreeSet::new();
+        for m in against.iter().filter_map(|c| self.ix.commits.get(c)) {
+            let Some((along, marks, _)) = crate::apply::validity::stated(&m.header, &m.view, t) else { continue };
+            let key = crate::apply::validity::signing_key(self, &m.view);
+            for (a, _) in self.timelines().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten().filter(|h| h.1 == *t) {
+                out.extend(gone.get(&a).and_then(|g| g.1).or(below.get(&a).copied()).map(|p| p.commit));
+            }
+        }
+        out
+    }
+
     /// The least role of the grants the path `by` states to `t` rests on, in reading `r`; none where one gives
     /// nothing.
     fn path_role(&self, r: &Reading<'_>, by: &Along, t: &Tid) -> Option<Role> {
@@ -350,6 +372,7 @@ impl Engine {
                 if let Some(on) = st.timelines().on(&x) {
                     let by: Vec<Actor> = on.actors().into_iter().map(|x| x.0).filter(mine).collect();
                     out.extend(by.iter().filter_map(|a| on.in_force(a)));
+                    out.extend(st.defends(&x, &by));
                     go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && seen.insert(*m)));
                 }
                 if x != *t {

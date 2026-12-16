@@ -147,7 +147,7 @@ impl KeyWrite {
     fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<CommitId>) -> KeyWrite {
         let mut readers = Readers::clone(&st.key_readers(&t));
         change(&mut readers);
-        let world = st.key_world(readers.keys().filter_map(Actor::thing).chain([t]).chain(st.mint_admin(&t)));
+        let world = st.key_world(readers.keys().filter_map(Actor::thing).chain([t]).chain(st.mint_admin(&t)), |x| st.thing_keys(x));
         let earlier = st.earlier_keys(&t, &st.thing_keys(&t));
         let allowed = earlier.iter().filter(|k| st.may_carry(&t, k, ends)).copied().collect();
         KeyWrite { key_actors: st.public_keys(&readers), closed: st.closed_readers(&t), ring: st.ring_for(&t), thing: t, readers, world, earlier, allowed, made: Made::default() }
