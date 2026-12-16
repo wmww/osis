@@ -116,7 +116,7 @@ fn a_reader_away_for_a_rotation_catches_up() {
 
 /// Each unit node `i` syncs, with the blobs it holds there.
 fn held_blobs(w: &mut World, i: usize) -> std::collections::BTreeSet<(osis_blob::Unit, osis_base::BlobId)> {
-    let units: Vec<osis_blob::Unit> = w.store(i).synced_units().into_iter().map(|(u, _)| u).collect();
+    let units: Vec<osis_blob::Unit> = w.store(i).syncs().into_keys().collect();
     units.into_iter().flat_map(|s| w.store(i).entries(&s).unwrap().into_iter().map(move |e| (s, e.blob))).collect()
 }
 
@@ -143,10 +143,7 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
         let (t, x) = (w.history.things[0].0, w.history.things[1].0);
         let kept = osis_blob::Unit::kept(t);
         let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
-        // X's bodies, not the certificates its thing unit carries: T's blind stores take those of T's
-        // walk by T's thing unit
-        let xu = osis_blob::Unit::thing(x);
-        let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, osis_engine::sync::BodyId::first(*c))).is_some_and(|m| !m.certificate)).collect();
+        let x_commits = commits_of(&mut w, 0, x_blobs);
         let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
         crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run]);
         let (after1, after2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
@@ -163,18 +160,11 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
     }
 }
 
-// spec/sync-judgement.md §2 (Copies: a kept unit carries S's excerpt where it holds a part the walk's excerpt
-// does not, and nothing under a sync roles secret but its thing's role entries), spec/sync-set.md
-// §2 (Stubs: a blind store follows T's thing unit as a stub, whose walk's excerpt serves it): node 1 keeps
-// T unread and node 2 reads it, reaching node 1 alone. Node 3, newly paired to T's admin account,
-// gives the public sync on T: the evidence of that role entry (the account's grant to node 3)
-// goes in T's thing unit's walk's excerpt and in no copy of T's kept unit, and both node 1 and node 2
-// judge the grant. Every certificate T's kept unit needs here is the walk's (T's writers write
-// T's content along the paths they grant along), so it carries none: no copy, header-only copy
-// or record (fails with a kept unit carrying the walk's copies, its header-only copies or its
-// records).
+// spec/sync-judgement.md §2 Logs: node 1 keeps T in a blind store and node 2 reads it, reaching node 1 alone.
+// Node 3, newly paired to T's admin account, gives the public sync on T: both judge the grant, by the
+// account's log.
 #[test]
-fn a_blind_store_judges_role_entries_by_the_thing_units_walk_alone() {
+fn a_blind_store_and_its_reader_judge_a_new_nodes_grant() {
     use crate::harness::script::*;
     let (mut w, t, _) = crate::harness::history::three(Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
@@ -183,19 +173,11 @@ fn a_blind_store_judges_role_entries_by_the_thing_units_walk_alone() {
     for i in [0, 1, 2] {
         assert!(w.engine(i).roster(&t).contains_key(&osis_base::Actor::Thing(osis_base::Tid::PUBLIC)), "node {i} judges node 3's grant");
     }
-    let kept = osis_blob::Unit::kept(t);
-    for c in w.engine(0).commit_ids() {
-        let bodies = w.engine(0).sync_bodies(&c).unwrap();
-        assert!(!bodies.iter().any(|((s, _), m)| *s == kept && m.certificate), "T's kept unit carries a certificate of {c:?}");
-    }
-    assert!(w.engine(0).certificate_records(&kept).unwrap().is_empty(), "T's kept unit carries records");
 }
 
-// spec/sync-judgement.md §2 (Evidence of a unit: the evidence of each body under S, for each thing
-// of S's scope it has a part on): T strongs D, which grants T read; node 1 keeps T in a blind store and
-// node 2 reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on
-// D (on no path T's writers write along), writes D: node 2 takes it from T's kept unit with its
-// evidence (node 4's record and its account's grant to it) and reads it.
+// spec/sync-judgement.md §2 Logs: T strongs D, which grants T read; node 1 keeps T in a blind store and node 2
+// reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on D, writes D: node 2
+// takes it from T's kept unit with what judges it, and reads it.
 #[test]
 fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers() {
     use crate::harness::script::*;
@@ -209,15 +191,15 @@ fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers(
     assert_eq!(crate::harness::history::reads(w.engine(2), &d).value, want, "node 2 reads node 4's write by T's kept unit");
 }
 
-// spec/sync-opens.md §6 (outdated: served the superseding entries of its epoch alone, at a node keeping S
-// unread too): nodes 1 and 2 keep t in a blind store. Node 2, cut off, is removed; node 0 writes t, then
-// rotates it again, so node 1's head moves twice. Node 2 comes back with its older sync proof:
-// node 1 serves it its epoch's superseding entries and never the write.
+// spec/sync-opens.md §3 Roles: nodes 1 and 2 keep t in a blind store. Node 2, cut off, is removed; node 0 writes
+// t, then rotates it again. Node 2 comes back and meets node 1 alone: it is never served the write, learns its
+// removal and drops its copy.
 #[test]
-fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
+fn a_blind_store_serves_a_removed_holder_its_removal_alone() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
+    w.expect_lost(2);
     w.cap = crate::harness::WIDE_CAP;
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
@@ -228,34 +210,21 @@ fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
     w.partition(0, 2);
     w.partition(1, 2);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run]);
-    let moved = w.store(1).head(&s).unwrap();
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
-    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
+    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).entry(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");
     crate::harness::play(&mut w, &[Rotate(0, 0), Run]);
-    assert_ne!(w.store(1).head(&s).unwrap(), moved, "node 1's head moved again");
+    assert!(!w.store(2).entries(&s).unwrap().is_empty(), "node 2 still keeps t");
     w.rejoin(1, 2);
-    // node 2 stops at its removal and leaves S: node 1 serves it outdated throughout
-    assert!(served_outdated(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
-}
-
-/// Steps `w` up to a minute: whenever node `to` shares S with node `at`, its member there is
-/// ended, and `to` holds none of the blobs `after`. How many steps found it shared.
-fn served_outdated(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: &[osis_base::BlobId]) -> usize {
-    let mut ended = 0;
     let until = w.now().0 + 60_000;
     while w.now().0 < until && w.step_or_wake() {
-        for (conn, peer) in w.links_of(at) {
-            if let Some(m) = w.node(at).node.opens().members(conn).get(&s).filter(|_| peer == to) {
-                assert!(m.outdated.as_ref().is_some_and(|o| !o.at.is_empty()), "node {to} is outdated at its epoch: {:?}", m.outdated);
-                ended += 1;
-            }
-        }
-        let held: Vec<_> = w.store(to).entries(&s).unwrap_or_default().into_iter().map(|e| e.blob).filter(|b| after.contains(b)).collect();
-        assert!(held.is_empty(), "node {to} was served what was written after its removal: {held:?}");
+        let held: Vec<_> = w.store(2).entries(&s).unwrap_or_default().into_iter().map(|e| e.blob).filter(|b| after.contains(b)).collect();
+        assert!(held.is_empty(), "node 2 was served what was written after its removal: {held:?}");
     }
-    ended
+    let account = w.node(2).account.unwrap();
+    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(account)), "node 2 knows its removal");
+    assert!(w.store(2).entries(&s).unwrap_or_default().is_empty(), "node 2 dropped its copy");
 }
 
 // spec/sync-judgement.md §1 (Unjudged blobs), spec/commits.md §4 (Pending storage): node 0 writes
@@ -283,7 +252,7 @@ fn readers_pending_an_entry_let_it_go_and_take_it_back_once_it_applies() {
     let (b, e) = blobs.iter().find_map(|b| Some((*b, w.store(0).entry(&s, b).unwrap()?))).expect("node 0 logged it");
     let bytes = w.bytes(0, &b).expect("its bytes");
     for i in [1, 2] {
-        w.store(i).clone().log(&s, osis_sync::types::Entry { own: false, ..e.clone() }, Some(bytes.clone()), false).unwrap();
+        w.store(i).clone().log(&s, osis_sync::types::Entry { own: false, ..e.clone() }, Some(bytes.clone())).unwrap();
         // a start opens what its store holds
         w.power_off(i);
         w.power_on(i);
