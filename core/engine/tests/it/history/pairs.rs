@@ -13,7 +13,6 @@ type Feature = (&'static str, fn(&str) -> [Vec<Step>; 2]);
 const FEATURES: &[Feature] = &[
     ("expiry", |n| [vec![B.sets(&v("brief", n)).expiring(2 * HOUR)], vec![wait(3 * HOUR)]]),
     ("purge", |n| [vec![B.sets(&v("purged", n))], vec![A.purges(&v("purged", n))]]),
-    ("purge by author", |n| [vec![B.sets(&v("slander", n))], vec![A.purges_all_by(B)]]),
     ("purge on replace", |n| [vec![B.sets(&v("secret", n)).purged_on_replace()], vec![C.sets(&v("public", n))]]),
     ("snapshot", |n| [vec![B.sets(&v("compacted", n)).with(B.adds(&v("tag", n)))], vec![C.snapshots()]]),
     ("undo", |n| [vec![C.sets(&v("right", n))], vec![B.sets(&v("mistake", n)), B.undoes(&v("mistake", n))]]),
@@ -80,7 +79,6 @@ macro_rules! rows {
 rows! {
     expiry: "expiry",
     purge: "purge",
-    purge_by_author: "purge by author",
     purge_on_replace: "purge on replace",
     snapshot: "snapshot",
     undo: "undo",

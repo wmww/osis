@@ -42,6 +42,23 @@ fn written(lp: &mut LocalPeer, t: Tid, by: PurgeBy) -> (CommitId, CommitId) {
     (c.unwrap(), s)
 }
 
+/// Peer `i`'s snapshots state `fact` of the commit stamped `k` from here on.
+fn lie(i: usize, lp: &mut LocalPeer, k: (osis_base::Ts, osis_crdt::Source), fact: osis_crdt::Fact) {
+    lp.peers[i].engine.core.faults.lie_facts = Some([(k, fact)].into());
+}
+
+/// Writer 3 signs a lasting snapshot of `ak` holding what `change` makes of its state.
+fn forge(lp: &mut LocalPeer, t: Tid, ak: &Ak, change: &dyn Fn(&mut osis_crdt::Fragment)) -> CommitId {
+    let e = &mut lp.peers[3].engine;
+    let (at, node) = (osis_base::Ts::make(e.wall(), 0).unwrap(), e.tid());
+    e.run(|tx| {
+        let mut st = tx.state(&t, ak)?.cloned().unwrap();
+        change(&mut st);
+        super::snapshot::build_snapshot(tx, t, ak.clone(), st.into(), at, node, Default::default(), Default::default(), None, false)
+    })
+    .unwrap()
+}
+
 /// Peer `by`'s request carrying `item` (past its own refusal: receivers judge it).
 fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
     request_as(lp, by, None, t, item)
@@ -126,7 +143,8 @@ fn a_wider_fact_never_covers() {
     lp.sync(1, 3).unwrap();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
     let PurgeItem::Commit { ts, src, .. } = item.clone() else { unreachable!() };
-    lp.peers[3].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact::new(PurgeBy::Writer, lp.peers[1].engine.tid(), false))].into());
+    let author = lp.peers[1].engine.tid();
+    lie(3, &mut lp, (ts, src), osis_crdt::Fact::new(PurgeBy::Writer, author, false));
     let s2 = lp.peers[3].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
     let p = request(&mut lp, 3, t, item);
@@ -183,7 +201,7 @@ fn a_forged_snapshot_is_covered(expires: bool, lie: &Lie<'_>) {
 fn a_false_fact_never_stops_a_cover() {
     for fact in [osis_crdt::Fact { on_replace: true, ..osis_crdt::Fact::ADMIN }, osis_crdt::Fact::new(PurgeBy::Writer, Tid::from_bytes([0; 15]), false), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, Tid::from_bytes([9; 15]), false)] {
         a_forged_snapshot_is_covered(false, &|lp, t, ak, k| {
-            lp.peers[3].engine.core.faults.lie_facts = Some([(k, fact)].into());
+            lie(3, lp, k, fact);
             lp.peers[3].engine.snapshot(&t, ak).unwrap().unwrap()
         });
     }
@@ -197,8 +215,7 @@ fn a_false_fact_never_stops_a_cover() {
 fn repro_a_false_copy_stops_every_cover() {
     for v in [0, 9] {
         a_forged_snapshot_is_covered(false, &|lp, t, ak, (ts, src)| {
-            lp.peers[3].engine.run(|tx| {
-                let mut st = tx.state(&t, ak)?.cloned().unwrap();
+            forge(lp, t, ak, &|st| {
                 let dots: Vec<_> = st.writes().into_iter().filter(|(d, at)| d.src == src && *at == Some(ts)).map(|x| x.0).collect();
                 let lo = dots.iter().map(|d| d.ctr).min().unwrap();
                 st.remove_writes(&|d| dots.contains(d));
@@ -206,10 +223,7 @@ fn repro_a_false_copy_stops_every_cover() {
                 let mut b = osis_crdt::DeltaBuilder::new(&empty, osis_crdt::Writer::new(ts, src.clone(), lo));
                 b.apply(&osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str("d".into()))], op: osis_crdt::Op::Set(Value::Int(v)) }, &osis_crdt::AnyView).unwrap();
                 st.join(b.finish().unwrap().0);
-                let (at, node) = (tx.core.next_ts(), tx.core.tid());
-                super::snapshot::build_snapshot(tx, t, ak.clone(), st.into(), at, node, Default::default(), Default::default(), None, false)
             })
-            .unwrap()
         });
     }
 }
@@ -220,14 +234,7 @@ fn repro_a_false_copy_stops_every_cover() {
 #[test]
 #[ignore = "issues/false-copies-loop-covers.md"]
 fn repro_a_false_lasting_copy_stops_every_cover() {
-    a_forged_snapshot_is_covered(true, &|lp, t, ak, _| {
-        lp.peers[3].engine.run(|tx| {
-            let st = tx.state(&t, ak)?.cloned().unwrap();
-            let (at, node) = (tx.core.next_ts(), tx.core.tid());
-            super::snapshot::build_snapshot(tx, t, ak.clone(), st.into(), at, node, Default::default(), Default::default(), None, false)
-        })
-        .unwrap()
-    });
+    a_forged_snapshot_is_covered(true, &|lp, t, ak, _| forge(lp, t, ak, &|_| {}));
 }
 
 /// At peer `i`: every body a held valid snapshot of `ak` covers is dropped, then every
@@ -541,7 +548,7 @@ fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
         let honest = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
         let item = lp.peers[0].engine.purge_item(&c, t, reg()).unwrap();
         let PurgeItem::Commit { ts, src, .. } = item else { unreachable!() };
-        lp.peers[0].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, me, false))].into());
+        lie(0, &mut lp, (ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, me, false));
         lp.advance(1_000);
         let lie = lp.peers[0].engine.snapshot(&t, &reg()).unwrap().unwrap();
         lp.advance(1_000);
@@ -574,7 +581,7 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
     let forger = lp.peers[1].engine.tid();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
     let PurgeItem::Commit { ts, src, .. } = item.clone() else { unreachable!() };
-    lp.peers[1].engine.core.faults.lie_facts = Some([((ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, forger, false))].into());
+    lie(1, &mut lp, (ts, src), osis_crdt::Fact::new(PurgeBy::AuthorOrAdmin, forger, false));
     let lie = lp.peers[1].engine.snapshot(&t, &reg()).unwrap().unwrap();
     lp.advance(1_000);
     let p = request(&mut lp, 1, t, item);

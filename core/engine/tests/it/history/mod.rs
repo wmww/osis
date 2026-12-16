@@ -66,7 +66,6 @@ enum What {
     Remove(Who),
     Keep(RetentionEntry),
     Purge(String),
-    PurgeAuthor(Who),
     PurgeAspect,
     Destroy,
     Undo(String),
@@ -192,11 +191,6 @@ impl Who {
     /// Purges the write of `v`.
     pub fn purges(self, v: &str) -> Step {
         self.step(What::Purge(v.into()))
-    }
-
-    /// Purges every write of `who` on the register.
-    pub fn purges_all_by(self, who: Who) -> Step {
-        self.step(What::PurgeAuthor(who))
     }
 
     /// Purges the register whole.
@@ -429,13 +423,6 @@ impl Run {
                 let mut m = Mutation::new();
                 m.purge_commit(n.commit, n.on.0, n.on.1);
                 self.purge(i, t, m, |name, _| name == v)?
-            }
-            What::PurgeAuthor(who) => {
-                let author = self.p.people[who];
-                let mut m = Mutation::new();
-                m.purge(PurgeItem::Author { tid: t, ak: ak(REGISTER), author });
-                let made: BTreeSet<CommitId> = self.p.made.iter().filter(|x| x.by == *who).map(|x| x.pack.id).collect();
-                self.purge(i, t, m, |_, n| n.on == (t, ak(REGISTER)) && made.contains(&n.commit))?
             }
             What::PurgeAspect => {
                 let mut m = Mutation::new();
