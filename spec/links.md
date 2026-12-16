@@ -17,7 +17,7 @@
 - The sharer writes these in one storage transaction: a role commit on K making it an actor and granting L, one on the target granting K, and the content. A redeemer that meets only some of them waits for the rest (§2).
 - A client making the link writes K's `retention^.0` setting (spec/history.md §3) with `retain` true where the target's default (spec/permissions.md §2.2) then says retain.
 - **Link text** (spec/wire.md §10) encodes the seed, the target's tid, K's tid, and **the link's peers**: the sharer node's dialable key and relays, and the addresses the sharer node is configured to dial.
-- `until` on L's grant expires the link. **Single use** (the link's `flags` bit 0): the join also removes L's own grant, in the same commit (a self-removal, spec/permissions.md §2.3).
+- `until` on L's grant expires the link. **Single use** (the link's `flags` bit 0): the join is followed by L's leave of its own grant, a second role commit in the same transaction (spec/permissions.md §2.3; a leave carries no grant, spec/commits.md §2 Opens).
 - **Bearer use**: acting as L without writing anything. Read only.
 
 ## 2. Redeem

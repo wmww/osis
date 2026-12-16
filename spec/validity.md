@@ -144,7 +144,7 @@ A node writes addenda unasked, for what it had received before a cut that the cu
 ## 3. Evidence of a commit
 A commit's evidence is what a node needs to judge its paths: the grant writes and records they rest on, a function of what the node holds now.
 - **Evidence of a commit** for a thing T it writes, at a node: the least set of what the node holds containing
-  - every grant write on the commit's key hop, on each grant of the path it states for T (a descent's record grants included) and on each grant its own grant writes on T set (the creations a removal's resets name among them, spec/permissions.md §2.1): every kind, whatever its validity or order, each whole (its list inside it), each with the other grant writes of its commit on the same thing;
+  - every grant write on the commit's key hop, on each grant of the path it states for T (a descent's record grants included) and on the grant a finalize of it ends, whose `until` it is judged by: every kind, whatever its validity or order, each whole (its list inside it), each with the other grant writes of its commit on the same thing;
   - every closing part of the actor of each grant above, each with the other grant-class parts of its commit on that thing;
   - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
