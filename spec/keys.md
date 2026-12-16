@@ -102,7 +102,6 @@ A floor keeps earlier keys from an actor granted without history.
 - Any other rotation's key has the greatest floor of the reading actors it boxes.
 - The **floor of an actor** on X is its grant's `floor`, 0 where it has none. A grant's floor counts as at least that of the last grant of the path its writer stated (spec/permissions.md §1.4), so an actor gives no more history than it has. Against X's keys it counts as no more than the greatest `n` of a current key of X.
 - A key whose record is gone (§9) counts as having the greatest floor of a key that carries it.
-- A key is carried by no key of a higher floor (§7) and boxed to no actor of a higher floor (§6).
 
 ## 9. Spent keys
 - A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
