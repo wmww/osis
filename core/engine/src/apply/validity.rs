@@ -18,6 +18,9 @@ use osis_schema::{Codec, Type, typed_read};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// Asked for by every change of `Indexes::retention` (`maps::Sole`).
+pub struct Setting(());
+
 fn typed(v: &Value, name: &str) -> Option<Value> {
     typed_read(osis_schema::core_schema(), v, &Type::Named(name.into(), Vec::new())).ok()
 }
@@ -808,9 +811,14 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
         let ts = if h.kind.is_compaction() { f.winners().iter().map(|w| w.stamp.ts).max().unwrap_or(h.ts) } else { h.ts };
         let p = Point { ts, node: h.author, commit: *id };
         if core.ix.retention.get(&a.tid).is_none_or(|l| !l.contains_key(&p)) {
-            core.ix.retention.insert(a.tid, p, Arc::new(setting.clone()));
+            core.ix.retention.own(Setting(())).insert(a.tid, p, Arc::new(setting.clone()));
         }
     }
+}
+
+/// `s`, what the setting delta at `p` on `t` says, is held.
+pub(crate) fn hold_setting(core: &mut Core, t: Tid, p: Point, s: Arc<ct::RetentionSetting>) {
+    core.ix.retention.own(Setting(())).insert(t, p, s);
 }
 
 /// A `retention^.0` part of commit `id` on `t` no longer held (dropped, forgotten, unindexed):
@@ -818,7 +826,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     let Some(gone) = core.ix.retention.get(t).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect::<Vec<_>>()) else { return };
     for p in &gone {
-        core.ix.retention.remove(t, p);
+        core.ix.retention.own(Setting(())).remove(t, p);
     }
 }
 

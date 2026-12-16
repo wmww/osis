@@ -637,7 +637,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             }
         }
         let view = Arc::new(super::View::of(&header, paths));
-        crate::apply::index_commit(tx.core, &id, &view, &header);
+        super::filing::index_commit(tx.core, &id, &view, &header);
         let mut m = Meta::of(view, header, head.received, head.origin, head.repair.clone(), head.signed, valid, hold);
         m.set_rights(rights);
         tx.core.put_meta(id, m);
@@ -680,20 +680,15 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.name(a, c);
     }
     for ((k, x), _) in scan::<((Tid, osis_base::Ak), (Ts, CommitId))>(tx, ORIGINALS)? {
-        tx.core.ix.originals.insert(k, x);
+        super::edits::load_original(tx.core, k, x);
     }
     for (k, v) in scan::<Tid>(tx, RETENTION)? {
         for (p, s) in dec::<Vec<(osis_perm::Point, std::sync::Arc<osis_schema::core_types::RetentionSetting>)>>(&v)? {
-            tx.core.ix.retention.insert(k, p, s);
+            crate::apply::validity::hold_setting(tx.core, k, p, s);
         }
     }
     for (k, v) in scan::<(Tid, osis_base::Ak)>(tx, SNAPSHOTS)? {
-        for s in dec::<Vec<super::HeldSnapshot>>(&v)? {
-            if !s.5.is_empty() {
-                tx.core.ix.on_replace.insert(k.clone(), (s.0, s.1));
-            }
-            tx.core.ix.snapshots.insert(k.clone(), (s.0, s.1), s);
-        }
+        super::filing::load_snapshots(tx.core, &k, dec(&v)?);
     }
     Ok(())
 }

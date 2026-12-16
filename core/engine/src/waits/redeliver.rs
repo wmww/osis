@@ -30,6 +30,9 @@ use osis_base::{BlobId, CommitId, Tid};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+/// Asked for by every change of `Indexes::redeliver_found` (`maps::Sole`).
+pub struct Naming(());
+
 /// One thing a commit's entries may bring (`judge`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Ground {
@@ -122,10 +125,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             false => v,
         };
         if !covered.is_empty() {
-            tx.core.ix.redeliver_found.insert(c, Arc::new(covered));
+            tx.core.ix.redeliver_found.own(Naming(())).insert(c, Arc::new(covered));
             continue;
         }
-        tx.core.ix.redeliver_found.remove(&c);
+        tx.core.ix.redeliver_found.own(Naming(())).remove(&c);
         if !tx.core.ix.commits.contains_key(&c) && !tx.core.ix.pending.contains_key(&c) {
             crate::per_unit::opened::forget(tx, &c)?;
         }

@@ -17,6 +17,9 @@ use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts};
 use std::collections::BTreeSet;
 
+/// Asked for by every change of `Indexes::versions` and `Indexes::originals` (`maps::Sole`).
+pub struct Folding(());
+
 /// What may carry `replaces` (spec/history.md §7 Signals): a durable signal.
 pub(crate) fn durable_signal(ak: &Ak) -> bool {
     ak.signal() && !ak.ephemeral()
@@ -33,11 +36,16 @@ fn claim(v: &View, a: &AspectView) -> Option<(Tid, Ak, CommitId, Tid)> {
     Some((a.tid, a.ak.clone(), a.replaces?, v.purge_author))
 }
 
+/// Reads back a fire's place (an open from the persisted index).
+pub(super) fn load_original(core: &mut Core, k: (Tid, Ak), at: (Ts, CommitId)) {
+    core.ix.originals.own(Folding(())).insert(k, at);
+}
+
 /// A held commit's claims join `versions` when indexed; `index_validity` takes the invalid out.
 pub(crate) fn index_commit(core: &mut Core, id: &CommitId, v: &View) {
     for (_, a) in signal_parts(v) {
         if let Some(k) = claim(v, a) {
-            core.ix.versions.insert(k, (v.ts, *id));
+            core.ix.versions.own(Folding(())).insert(k, (v.ts, *id));
         }
     }
 }
@@ -47,7 +55,7 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, v: &View) {
 pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, v: &View) {
     for (_, a) in signal_parts(v) {
         if let Some(k) = claim(v, a) {
-            core.ix.versions.remove(&k, &(v.ts, *id));
+            core.ix.versions.own(Folding(())).remove(&k, &(v.ts, *id));
         }
     }
 }
@@ -60,9 +68,9 @@ pub(crate) fn index_validity(core: &mut Core, id: &CommitId) {
     for (ai, a) in signal_parts(&v) {
         let Some(k) = claim(&v, a) else { continue };
         if valid.get(ai).copied().unwrap_or(false) {
-            core.ix.versions.insert(k, (v.ts, *id));
+            core.ix.versions.own(Folding(())).insert(k, (v.ts, *id));
         } else {
-            core.ix.versions.remove(&k, &(v.ts, *id));
+            core.ix.versions.own(Folding(())).remove(&k, &(v.ts, *id));
         }
     }
 }
@@ -122,7 +130,7 @@ fn place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ts: Ts, v: &CommitId, fold: Option
     let at = (ts, *v);
     let folds = fold.is_some_and(|(ots, o, ok)| ok && (ots, o) < at);
     let k = (*tid, ak.clone());
-    if folds { tx.core.ix.originals.remove(&k, &at) } else { tx.core.ix.originals.insert(k, at) }
+    if folds { tx.core.ix.originals.own(Folding(())).remove(&k, &at) } else { tx.core.ix.originals.own(Folding(())).insert(k, at) }
 }
 
 /// Every claim under `o` re-placed; `o` told when its reading may have changed, its moved claims too.
@@ -174,11 +182,11 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         for (_, a) in signal_parts(&view) {
             let k = (a.tid, a.ak.clone());
             if gone {
-                tx.core.ix.originals.remove(&k, &(view.ts, id));
+                tx.core.ix.originals.own(Folding(())).remove(&k, &(view.ts, id));
                 continue;
             }
             if added {
-                tx.core.ix.originals.insert(k, (view.ts, id));
+                tx.core.ix.originals.own(Folding(())).insert(k, (view.ts, id));
             }
             whole.insert((a.tid, a.ak.clone(), id));
             if let Some(o) = a.replaces {
@@ -204,7 +212,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 pub(crate) fn rebuild(tx: &mut Tx<'_>) -> Result<()> {
     let all: Vec<(Tid, Ak, CommitId, Ts, Option<CommitId>)> = tx.core.ix.commits.iter().flat_map(|(c, m)| signal_parts(&m.view).map(move |(_, a)| (a.tid, a.ak.clone(), *c, m.view.ts, a.replaces))).collect();
     for (t, ak, c, ts, _) in &all {
-        tx.core.ix.originals.insert((*t, ak.clone()), (*ts, *c));
+        tx.core.ix.originals.own(Folding(())).insert((*t, ak.clone()), (*ts, *c));
     }
     let named: BTreeSet<(Tid, Ak, CommitId)> = all.into_iter().filter_map(|(t, ak, _, _, o)| Some((t, ak, o?))).collect();
     for (t, ak, o) in &named {

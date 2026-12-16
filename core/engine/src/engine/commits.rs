@@ -375,7 +375,7 @@ impl Commits {
     fn attach(&self, c: &CommitId, m: &mut Meta) {
         m.rec = Rec(Some((self.stamps.reader(), *c)));
     }
-    pub fn insert(&mut self, c: CommitId, mut m: Meta) -> Option<Meta> {
+    pub(super) fn insert(&mut self, c: CommitId, mut m: Meta) -> Option<Meta> {
         self.stamp(&c, self.map.get(&c).map(|m| &**m), Some(&m));
         self.attach(&c, &mut m);
         let view = m.view.clone();
@@ -383,7 +383,7 @@ impl Commits {
         self.note(&c, &view);
         old.map(|o| o.clone_raw())
     }
-    pub fn remove(&mut self, c: &CommitId) -> Option<Meta> {
+    pub(super) fn remove(&mut self, c: &CommitId) -> Option<Meta> {
         // an absent commit: nothing changes
         let old = self.map.remove(c)?;
         self.stamp(c, Some(&old), None);

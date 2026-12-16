@@ -2,6 +2,7 @@
 //! `Engine::forgettable`): `unindex_commit`, the mirror of
 //! what applying a commit indexes (`tests::forget_equals_never_indexed`).
 
+use crate::engine::filing;
 use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;
 use crate::engine::records;
@@ -91,29 +92,16 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     let core = &mut *tx.core;
     let Some(m) = core.take_meta(id) else { return Ok(()) };
-    for (t, w) in m.header.epochs.iter().filter(|_| !m.header.kind.is_role()) {
-        core.ix.by_named_epoch.remove(&(*t, w.epoch), id);
-    }
+    filing::unindex_commit(core, id, &m);
     let v = &m.view;
     for ai in 0..v.aspects.len() {
         unjudge_part(core, id, ai);
     }
     for (ai, a) in v.aspects.iter().enumerate() {
         let k = (a.tid, a.ak.clone());
-        core.ix.by_aspect.remove(&k, &(v.ts, *id));
-        if !core.ix.by_aspect.contains_key(&k) && core.ix.aspect_things.remove(&a.ak, &a.tid) && a.ak.as_str() == "secrets.0" {
-            core.note_boxes(a.tid);
-        }
-        core.ix.invalid.remove(&k, id);
-        core.ix.by_thing.remove(&(a.tid, v.author), id);
-        core.ix.purges_on.remove(&a.tid, id);
         if a.ak.as_str() == osis_commit::retention::RETENTION {
             super::validity::forget_setting(core, &a.tid, id);
         }
-        if v.form.counted() && v.kind.has_own_writes() && a.lo < a.hi {
-            core.ix.ranges.remove(&(a.tid, a.ak.clone(), v.form.own_source(v.author, *id)), &(a.lo, *id));
-        }
-        super::atomic::forget_snapshot(core, &a.tid, &a.ak, id);
         // a memory commit's aspect holds no durable one (ephemeral aspects): one row per aspect;
         // an invalid part replaced nothing (`undo::parts_before` skips it), so it stands for none;
         // nor does a fire: a signal reads absent before and after any write (spec/history.md §14);
@@ -122,10 +110,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         if marks && m.valid_at(ai) && !a.ak.signal() && core.created(&a.tid).is_some() && core.ix.forgotten.get(&k).is_none_or(|t| *t < v.ts) {
             core.ix.forgotten.put(Forgotten(()), k, v.ts);
         }
-    }
-    // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
-    if let Some(x) = v.other_purge_author() {
-        core.ix.by_acting.remove(&(x, v.author), id);
     }
     super::validity::forget_addenda(core, id, &v.aspects);
     crate::engine::edits::unindex_commit(core, id, v);

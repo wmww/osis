@@ -29,7 +29,7 @@ A commit the node writes unasked (an addendum, a cover, a rotation it owes) is w
 
 ## Where state lives
 A fact or derived value is a private field of the module that owns it, and other modules go through its functions.
-- **Indexes**: a module declares its own with `group::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One others may read whole derefs to its map; only its owner changes it.
+- **Indexes**: a module declares its own with `group::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One read all over the engine is a field of `Indexes` itself, changed through a token only its owner's module can make (`Sole`, as `Facts`). What a held commit's record gives is filed in one place, `engine/filing.rs`.
 - **Memos and cutoffs**: `group::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
 - **What tests plant** is `Core::faults`; what the end checks have yet to read is `Engine::checks` and `Core::unchecked`.
 

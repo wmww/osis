@@ -13,10 +13,13 @@ use osis_base::{CommitId, CreationRecord, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// Asked for by every change of `Indexes::pend_found` and `Indexes::awaits` (`maps::Sole`).
+pub struct Finding(());
+
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 2;
 
-/// The pend table (`apply::Kept::pend`).
+/// The pend table (`Core::pend`).
 pub(crate) type Table = Verdicts<CommitId, Stands>;
 
 /// A new table, its subjects the pending set's keys.
@@ -225,10 +228,10 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     let was: BTreeSet<Await> = old.iter().flat_map(|f| f.awaits.iter().copied()).collect();
     let is: BTreeSet<Await> = now.iter().flat_map(|f| f.awaits.iter().copied()).collect();
     for w in was.difference(&is) {
-        tx.core.ix.awaits.remove(w, id);
+        tx.core.ix.awaits.own(Finding(())).remove(w, id);
     }
     for w in is.difference(&was) {
-        tx.core.ix.awaits.insert(*w, *id);
+        tx.core.ix.awaits.own(Finding(())).insert(*w, *id);
         match w {
             Await::Record(t) => {
                 // judged once the pass ends: a record nothing needs is not awaited (`retention::needed`)
@@ -243,8 +246,8 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
         }
     }
     match now {
-        Some(f) => drop(tx.core.ix.pend_found.insert(*id, Arc::new(f))),
-        None => drop(tx.core.ix.pend_found.remove(id)),
+        Some(f) => drop(tx.core.ix.pend_found.own(Finding(())).insert(*id, Arc::new(f))),
+        None => drop(tx.core.ix.pend_found.own(Finding(())).remove(id)),
     }
 }
 

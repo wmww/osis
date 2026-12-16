@@ -9,7 +9,7 @@ pub(crate) mod copies;
 pub(crate) mod unindex;
 pub(crate) mod memory;
 pub(crate) mod walks;
-mod waits;
+pub(crate) mod waits;
 pub(crate) mod pend;
 pub mod keys;
 pub(crate) mod receipt;
@@ -37,10 +37,12 @@ pub(crate) use waits::{awaited, awaits_record, loose_table, set_pending, Loose, 
 pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
-pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_valid_piece, forget_snapshot, index_commit, note_carried, ingest_secrets_keys, observe_state, rebuild, rejudged, remove_in_place, run_batched, shred_covered, remove_gone_writes};
+pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_valid_piece, ingest_secrets_keys, observe_state, rebuild, rejudged, remove_in_place, run_batched, shred_covered, remove_gone_writes};
 #[cfg(debug_assertions)]
 pub(crate) use atomic::joined_without;
 
+pub(crate) use filing::{forget_snapshot, note_carried};
+use crate::engine::filing;
 use crate::engine::reads::Reads;
 use crate::engine::blobs::TxBlobs;
 use crate::engine::{Engine, Meta, Step, Tx, decode_commit_record, records};
@@ -2383,7 +2385,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                     tx.core.ix.rotation_role.insert((id, ai), r);
                 }
             }
-            atomic::index_commit(tx.core, &id, &m.view, &h);
+            filing::index_commit(tx.core, &id, &m.view, &h);
             tx.core.put_meta(id, m);
             if blob.header.kind.is_compaction() {
                 snaps.push(blob.clone());
@@ -2409,8 +2411,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 })?
                 .flatten()
                 {
-                    atomic::note_snapshot(tx.core, &a.tid, &a.ak, blob.header.ts, &id, g);
-                    atomic::note_carried(tx.core, &a.tid, &a.ak, &id, carried);
+                    filing::note_snapshot(tx.core, &a.tid, &a.ak, blob.header.ts, &id, g);
+                    filing::note_carried(tx.core, &a.tid, &a.ak, &id, carried);
                 }
             }
         }

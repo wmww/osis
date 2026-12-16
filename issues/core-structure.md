@@ -37,13 +37,13 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 - **Test harnesses**: notes/test-design.md owns the plan (one world harness in place of `LocalPeer` and the sync `World`). Nothing to add but item 6.
 
 ## Proposals, by value for cost
-**2. Split `Core` by owner and lifetime.** *A part per commit.* The rule and its means are in notes/engine.md (Where state lives). The transaction's work, what tests plant and retention's part are done. Left:
-- Indexes still plain fields of `Indexes`, each to a group of the module that writes it. Those derived from a commit's record (`Core::put_meta`) are one group, beside that function.
-- The memos, cutoffs and flags still plain fields of `Core` and `State`, a group per module.
-- Two groups named for what the rethink replaces (keys and roles; what a unit carries), their insides left alone.
+**2. Split `Core` by owner and lifetime.** *After the purge build, which has retention/ and undo/.* The rule and its means are in notes/engine.md (Where state lives). Left:
+- The keys' and roles' indexes (`secrets`, `keysets`, `sealed`, `boxed`, `names_on`, `addenda`...) are plain fields of `Indexes`, written from apply/keys.rs, rotation/, sides.rs and validity. One group, its insides left alone, so the keys rethink can replace it whole. It renames reads in retention/. What a unit carries (`blob_parts`, `cert_blobs`, the ground marks) is owner-written already (`Facts`) and wants the same group.
+- `Core::pend` and `Core::addenda_owed` go to the groups of apply/ and flows/ once retention's two reads of them may change.
+- `Core` still holds the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into.
 
-**5. Followed keys bound to a feed.** *Any time. One session.*
-`Cutoff` and `Effects` key sets bound to a feed as `Verdicts` is, in osis-base, so the 51 `unfollow` calls go (−100 **g**).
+**5. Followed keys bound to a feed.** *Little left to gain in the engine.*
+Its 14 `unfollow` calls outside tests sit beside the rows they drop, most in `per_unit/rows.rs` and `per_unit/blobs.rs`. Half of them drop a key when sync says it is read no more, which no container's removals say, so binding them needs a stamped set of what sync reads first (item 7). Only the three per-thing rows (`unfollow_thing_rows`) could follow a feed now, and that saves fewer lines than the mechanism costs.
 
 **6. Test support out of product code.** *With notes/test-design.md step 3.*
 `LocalPeer` (1,303 lines, a second copy of how sync delivers), 23 fault fields, at least 83 functions only tests name (about 900 lines) **m**, 96 `doc(hidden)` items. As the world harness takes over, these go or move under `cfg(test)`: about −2,000 implementation lines **g**.

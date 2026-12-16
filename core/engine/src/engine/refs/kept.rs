@@ -25,6 +25,9 @@ use osis_base::{Ak, CommitId, Link, RefKind, Tid, Value};
 use osis_store::Shred;
 use std::collections::BTreeMap;
 
+/// Asked for by every change of `Indexes::kept_parts` (`maps::Sole`).
+pub struct Keeping(());
+
 pub(crate) const PARTS: &[u8] = b"node/refs kept parts";
 pub(crate) const FROM: &[u8] = b"node/refs kept from";
 pub(crate) const TO: &[u8] = b"node/refs kept to";
@@ -251,9 +254,9 @@ fn act(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
             _ => (Part::default(), BTreeMap::new()),
         };
         if now.is_empty() {
-            tx.core.ix.kept_parts.remove(c, &(t, ak.clone(), ai));
+            tx.core.ix.kept_parts.own(Keeping(())).remove(c, &(t, ak.clone(), ai));
         } else {
-            tx.core.ix.kept_parts.insert(*c, (t, ak.clone(), ai));
+            tx.core.ix.kept_parts.own(Keeping(())).insert(*c, (t, ak.clone(), ai));
         }
         if now == have {
             continue;
@@ -298,7 +301,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         let rest = k.get(TID + ak.as_str().len() + 1..).ok_or_else(bad)?;
         let (c, ai) = rest.split_first_chunk::<32>().ok_or_else(bad)?;
         let ai = u32::from_be_bytes(ai.try_into().map_err(|_| bad())?) as usize;
-        tx.core.ix.kept_parts.insert(CommitId(*c), (source, ak, ai));
+        tx.core.ix.kept_parts.own(Keeping(())).insert(CommitId(*c), (source, ak, ai));
     }
     Ok(())
 }
@@ -365,7 +368,7 @@ pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
     let keys: Vec<CommitId> = tx.core.ix.kept_parts.keys_held().copied().collect();
     for c in keys {
         for x in tx.core.ix.kept_parts.get(&c).into_iter().flatten().cloned().collect::<Vec<_>>() {
-            tx.core.ix.kept_parts.remove(&c, &x);
+            tx.core.ix.kept_parts.own(Keeping(())).remove(&c, &x);
         }
     }
     let all: Vec<CommitId> = tx.core.ix.commits.keys().copied().collect();

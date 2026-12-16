@@ -56,6 +56,9 @@ use osis_crypto::Epoch;
 use osis_schema::core_types::is_content;
 use osis_store::Shred;
 
+/// Asked for by every change of `Indexes::opened_under` (`maps::Sole`).
+pub struct Rowed(());
+
 /// `OPENED_UNDER` rows (key, value) of one commit not yet written (`per_unit::Carried::openings`).
 pub type Rows = Vec<(Vec<u8>, Vec<u8>)>;
 
@@ -76,7 +79,7 @@ fn key_thing(k: &[u8]) -> Option<Tid> {
 fn put(tx: &mut Tx<'_>, c: &CommitId, k: &[u8], v: &[u8]) -> Result<()> {
     tx.txn.put_local(k, v, Shred::No)?;
     if let Some(t) = k.get(records::OPENED_UNDER.len()..).and_then(key_thing) {
-        tx.core.ix.opened_under.insert(t, *c);
+        tx.core.ix.opened_under.own(Rowed(())).insert(t, *c);
     }
     Ok(())
 }
@@ -103,7 +106,7 @@ fn remove(tx: &mut Tx<'_>, c: &CommitId, gone: Vec<Vec<u8>>) -> Result<()> {
         tx.txn.remove_local(k, Shred::Yes)?;
     }
     for t in things.difference(&left) {
-        tx.core.ix.opened_under.remove(t, c);
+        tx.core.ix.opened_under.own(Rowed(())).remove(t, c);
     }
     Ok(())
 }
@@ -119,7 +122,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         Ok(())
     })?;
     for (t, c) in rows {
-        tx.core.ix.opened_under.insert(t, c);
+        tx.core.ix.opened_under.own(Rowed(())).insert(t, c);
     }
     Ok(())
 }

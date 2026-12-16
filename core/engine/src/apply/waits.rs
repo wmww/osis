@@ -9,13 +9,16 @@ use crate::engine::{Core, Tx};
 use osis_base::{BlobId, CommitId, CreationRecord, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Asked for by every change of `pending`, `pend_since`, `pend_by` and `pend_needs` (`maps::Sole`).
+pub struct Pending(());
+
 /// What of pending commit `id` nothing carries waits from now, for the passes in flight now
 /// (`carriers::pend_over`): it came to wait on a thing's entry, or that thing's first minting
 /// held arrived, either of which may leave a part of it carried by nothing.
 pub(crate) fn grace_from_now(core: &mut Core, id: &CommitId) {
     if core.ix.pending.contains_key(id) {
         let since = core.st.flights.since_arrival(core.place);
-        core.ix.pend_since.insert(*id, since);
+        core.ix.pend_since.own(Pending(())).insert(*id, since);
     }
 }
 
@@ -44,30 +47,30 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
     };
     if core.ix.pend_needs.get(id).map(|w| w.as_slice()) != Some(needs.as_slice()) {
         for k in core.ix.pend_needs.get(id).cloned().unwrap_or_default().iter() {
-            core.ix.pend_by.remove(k, id);
+            core.ix.pend_by.own(Pending(())).remove(k, id);
         }
         for k in &needs {
-            core.ix.pend_by.insert(*k, *id);
+            core.ix.pend_by.own(Pending(())).insert(*k, *id);
         }
         match needs.is_empty() {
-            true => core.ix.pend_needs.remove(id),
-            false => core.ix.pend_needs.insert(*id, std::sync::Arc::new(needs)),
+            true => core.ix.pend_needs.own(Pending(())).remove(id),
+            false => core.ix.pend_needs.own(Pending(())).insert(*id, std::sync::Arc::new(needs)),
         };
     }
     match r {
         Some((r, _)) => {
             if !core.ix.pending.contains_key(id) {
                 let since = core.st.flights.since_arrival(core.place);
-                core.ix.pend_since.insert(*id, since);
+                core.ix.pend_since.own(Pending(())).insert(*id, since);
             }
             if core.ix.pending.get(id) != Some(&r) {
-                core.ix.pending.insert(*id, r);
+                core.ix.pending.own(Pending(())).insert(*id, r);
             }
         }
         None => {
             crate::apply::keys::note_awaits(core, id, Vec::new());
-            core.ix.pending.remove(id);
-            core.ix.pend_since.remove(id);
+            core.ix.pending.own(Pending(())).remove(id);
+            core.ix.pend_since.own(Pending(())).remove(id);
         }
     }
     super::pend::found(tx, id);

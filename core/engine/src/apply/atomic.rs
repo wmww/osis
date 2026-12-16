@@ -2,6 +2,7 @@
 //! after its role records reach perm, marks the bodies its joins may have replaced, applies expiry and purges, and
 //! re-judges held deltas when the held set changed; events go out after it is durable.
 
+use crate::engine::filing;
 use crate::engine::facts::Fact;
 use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
@@ -32,92 +33,6 @@ impl Fact for Void {
 /// Commit `c` is forgotten: void no more.
 pub(super) fn unvoid(core: &mut Core, c: &CommitId) {
     core.ix.void.take(Void(()), c);
-}
-
-/// Notes a held snapshot of `(tid, ak)` with the frontiers and `Absorbed` its part
-/// gives; what its body carries is noted once read (`note_carried`).
-pub(crate) fn note_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, ts: osis_base::Ts, id: &CommitId, (fr, abs, facts): Gives) {
-    let on_replace: BTreeSet<_> = facts.into_iter().filter(|(_, f)| f.on_replace).map(|(k, _)| k).collect();
-    // keyed by (`ts`, ID), so arrival order (a rebuild's is the store's) does not show
-    let k = (*tid, ak.clone());
-    if !on_replace.is_empty() {
-        core.ix.on_replace.insert(k.clone(), (ts, *id));
-    }
-    let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
-    match at {
-        Some(at) => {
-            if let Some(x) = core.ix.snapshots.get_mut(&k, &at) {
-                x.2 = fr;
-                x.3 = abs;
-                x.5 = on_replace;
-            }
-        }
-        None => {
-            core.ix.snapshots.insert(k, (ts, *id), (ts, *id, fr, abs, Default::default(), on_replace));
-        }
-    }
-}
-
-/// Notes `c`, what held snapshot `id` of `(tid, ak)` carries, from its part as held (or its
-/// leftover): `retention::snapshot::Carried`. Where the writes it holds moved, so did
-/// the commits it carries: the walk reads it again (`validity::reading`).
-pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c: Carried) {
-    let k = (*tid, ak.clone());
-    let Some(at) = core.held_snapshots(&k).find(|x| x.1 == *id && x.4 != c).map(|x| (x.0, x.1)) else { return };
-    if let Some(x) = core.ix.snapshots.get_mut(&k, &at) {
-        x.4 = c;
-    }
-    core.ix.held.touch_commit(*id);
-    core.update_timelines();
-}
-
-/// Forgets snapshot `id` of `(tid, ak)` when its body drops: its index entry is derived from
-/// the body (spec/history.md §8), which a rebuild cannot read.
-pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId) {
-    let k = (*tid, ak.clone());
-    let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
-    if let Some(at) = at {
-        core.ix.snapshots.remove(&k, &at);
-        core.ix.on_replace.remove(&k, &at);
-        // it carries nothing from here on (`retention::snapshot::carried`)
-        core.ix.held.touch_commit(*id);
-        core.update_timelines();
-    }
-}
-
-/// Adds a commit whose purge author is not its author to `Indexes::by_acting` (that thing, a
-/// member of its path, is needed while the commit is held).
-fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
-    // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
-    if let Some(x) = h.other_purge_author() {
-        core.ix.by_acting.insert((x, h.author), *id);
-    }
-}
-
-/// Adds a commit to the per-aspect and session range indexes, and to the commits by the write
-/// epochs header `hd` names, each epoch's wait followed (`Waits::follow_named`): a content
-/// commit's, which its parts wait on (a role commit's parts never do, `epoch_waits`).
-pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::View, hd: &Header) {
-    for (t, w) in hd.epochs.iter().filter(|_| !hd.kind.is_role()) {
-        let k = (*t, w.epoch);
-        core.ix.by_named_epoch.insert(k, *id);
-        core.waits.follow_named(k);
-    }
-    for a in &h.aspects {
-        core.ix.by_aspect.insert((a.tid, a.ak.clone()), (h.ts, *id));
-        if core.ix.aspect_things.insert(a.ak.clone(), a.tid) && a.ak.as_str() == "secrets.0" {
-            core.note_boxes(a.tid);
-        }
-        core.ix.by_thing.insert((a.tid, h.author), *id);
-        if h.purges {
-            core.ix.purges_on.insert(a.tid, *id);
-        }
-        if h.form.counted() && h.kind.has_own_writes() && a.lo < a.hi {
-            core.ix.ranges.insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
-        }
-    }
-    index_acting(core, id, h);
-    crate::engine::edits::index_commit(core, id, h);
 }
 
 /// Commits of the same session whose counter ranges on one aspect overlap this one's
@@ -425,7 +340,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         return Ok(());
     }
     if let Some(fr) = gives {
-        note_snapshot(tx.core, &tid, &ak, h.ts, id, fr);
+        filing::note_snapshot(tx.core, &tid, &ak, h.ts, id, fr);
     }
     // superseded writes date bodies with a relative bound, and make a durable body kept while
     // live one a cover may drop (`retention::bounds::live_keep`)
@@ -455,7 +370,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         Ok(())
     })?;
     if snap {
-        note_carried(tx.core, &tid, &ak, id, carried);
+        filing::note_carried(tx.core, &tid, &ak, id, carried);
     }
     if !v {
         return Ok(());
@@ -650,7 +565,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.core.update_timelines();
         tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author), Vec::new(), Some(id), ""), tx.core.mono);
     }
-    index_commit(tx.core, &id, &view, &h);
+    filing::index_commit(tx.core, &id, &view, &h);
     validity::note_addenda(tx.core, &h, &id, &parts.whole);
     super::keys::note_unmakings(tx, &h, &id, &parts.whole)?;
     let valid = validity::parts_valid(tx.core, &h, &view, &id);
@@ -857,7 +772,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let learned = paths != meta.view.paths;
     if learned {
         meta.view = Arc::new(crate::engine::View { paths, ..(*meta.view).clone() });
-        index_acting(tx.core, id, &meta.view);
+        filing::index_acting(tx.core, id, &meta.view);
         let v = validity::parts_valid(tx.core, &h, &meta.view, id);
         meta.set_valid(v);
     }

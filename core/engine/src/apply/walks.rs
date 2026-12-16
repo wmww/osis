@@ -42,6 +42,9 @@ use osis_crdt::{LinkTree, TreePlace};
 use osis_commit::CommitBlob;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Asked for by every change of `walks`, `lacked` and `walk_trees` (`maps::Sole`).
+pub struct Walking(());
+
 /// What a link is known to be before its blob is opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum At {
@@ -290,9 +293,9 @@ fn index(core: &mut Core, c: CommitId, s: Slot, w: &mut Walk) {
     for (b, add) in w.moved.drain(..) {
         if add {
             core.applying.walks_newly.insert(b);
-            core.ix.lacked.insert(b, (c, s));
+            core.ix.lacked.own(Walking(())).insert(b, (c, s));
         } else {
-            core.ix.lacked.remove(&b, &(c, s));
+            core.ix.lacked.own(Walking(())).remove(&b, &(c, s));
         }
     }
 }
@@ -305,12 +308,12 @@ fn put(core: &mut Core, c: CommitId, s: Slot, mut w: Walk) {
     }
     w.moved = w.missing.keys().map(|b| (*b, true)).collect();
     index(core, c, s, &mut w);
-    core.ix.walks.insert((c, s), w);
+    core.ix.walks.own(Walking(())).insert((c, s), w);
 }
 
 /// Slot `s` of `c` keeps no walk (judged otherwise): its lacked blobs go with it. Whether it kept one.
 pub(crate) fn unkeep(core: &mut Core, c: CommitId, s: Slot) -> bool {
-    let Some(mut w) = core.ix.walks.remove(&(c, s)) else { return false };
+    let Some(mut w) = core.ix.walks.own(Walking(())).remove(&(c, s)) else { return false };
     w.moved = w.missing.keys().map(|b| (*b, false)).collect();
     index(core, c, s, &mut w);
     true
@@ -322,7 +325,7 @@ pub(crate) fn forget(core: &mut Core, c: &CommitId) {
     for s in slots {
         unkeep(core, *c, s);
     }
-    core.ix.walk_trees.remove(c);
+    core.ix.walk_trees.own(Walking(())).remove(c);
 }
 
 /// `c`'s header resolved: its pending slots other than parts `parts` go (parts no longer in
@@ -346,7 +349,7 @@ pub(crate) fn lacks(st: &State, c: &CommitId) -> bool {
 
 /// Memory commit `id` passed its gate: its value trees are walked at the next round.
 pub(crate) fn trees_of(core: &mut Core, id: CommitId) {
-    core.ix.walk_trees.insert(id);
+    core.ix.walk_trees.own(Walking(())).insert(id);
 }
 
 /// Entries the kept walks hold (tests: walk memory, in links and trees).
@@ -579,7 +582,7 @@ fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, BlobId)>) ->
     let mut ready = false;
     let slots: BTreeSet<Slot> = arrived.iter().map(|x| x.0).collect();
     for s in slots {
-        let Some(mut w) = tx.core.ix.walks.remove(&(*c, s)) else { continue };
+        let Some(mut w) = tx.core.ix.walks.own(Walking(())).remove(&(*c, s)) else { continue };
         osis_base::costs::count("reach: walks advanced", 1);
         let mut stack = Vec::new();
         let mut seen = BTreeSet::new();
@@ -593,7 +596,7 @@ fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, BlobId)>) ->
         index(tx.core, *c, s, &mut w);
         match w.missing.is_empty() {
             true => ready |= !matches!(s, Slot::Trees(_)),
-            false => drop(tx.core.ix.walks.insert((*c, s), w)),
+            false => drop(tx.core.ix.walks.own(Walking(())).insert((*c, s), w)),
         }
     }
     Ok(ready)
@@ -611,7 +614,7 @@ pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, trees: &BTreeSet<CommitI
         }
     }
     for &c in trees {
-        tx.core.ix.walk_trees.remove(&c);
+        tx.core.ix.walk_trees.own(Walking(())).remove(&c);
         match tx.core.ix.pending.contains_key(&c) {
             true => drop(out.insert(c)),
             false => wait_trees(tx, &c)?,

@@ -42,6 +42,9 @@ use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// Asked for by every change of `Indexes::addenda_gathered` (`maps::Sole`).
+pub struct Gathering(());
+
 /// What a removal owes at this node and may write now, per thing: the commits its addendum
 /// there lists (`decide`).
 pub(crate) type Owes = Arc<BTreeMap<Tid, BTreeSet<CommitId>>>;
@@ -186,8 +189,8 @@ fn gather_due(tx: &mut Tx<'_>, ds: &mut Decides) -> bool {
             None => ds.unwant(tx.core, &r),
         }
         match g {
-            Some(g) => tx.core.ix.addenda_gathered.insert(r, g),
-            None => tx.core.ix.addenda_gathered.remove(&r),
+            Some(g) => tx.core.ix.addenda_gathered.own(Gathering(())).insert(r, g),
+            None => tx.core.ix.addenda_gathered.own(Gathering(())).remove(&r),
         };
     }
     tx.core.tables.addenda = Some(t);

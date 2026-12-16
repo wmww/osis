@@ -79,6 +79,58 @@ impl<T: std::fmt::Debug + Ord + 'static> Table for OrdSet<T> {
     }
 }
 
+/// Index `M`, read by all and changed by its owner alone: `own` asks for `O`, a type only the
+/// owner's module can make (a private field).
+pub struct Sole<O, M> {
+    map: M,
+    owner: std::marker::PhantomData<fn(O)>,
+}
+
+impl<O, M> Sole<O, M> {
+    pub fn over(map: M) -> Self {
+        Sole { map, owner: std::marker::PhantomData }
+    }
+    pub fn own(&mut self, _: O) -> &mut M {
+        &mut self.map
+    }
+}
+
+impl<O, M: Default> Default for Sole<O, M> {
+    fn default() -> Self {
+        Sole::over(M::default())
+    }
+}
+impl<O, M: Clone> Clone for Sole<O, M> {
+    fn clone(&self) -> Self {
+        Sole::over(self.map.clone())
+    }
+}
+impl<O, M: std::fmt::Debug> std::fmt::Debug for Sole<O, M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.map.fmt(f)
+    }
+}
+impl<O, M> Deref for Sole<O, M> {
+    type Target = M;
+    fn deref(&self) -> &M {
+        &self.map
+    }
+}
+impl<O, M: Indexed> Indexed for Sole<O, M> {
+    fn commit(&mut self) {
+        self.map.commit();
+    }
+    fn name(&mut self, name: &'static str) {
+        self.map.name(name);
+    }
+    fn writes(&self) -> u64 {
+        self.map.writes()
+    }
+    fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn Table)>) {
+        self.map.tables(name, out);
+    }
+}
+
 /// No index.
 impl Indexed for () {
     fn commit(&mut self) {}
