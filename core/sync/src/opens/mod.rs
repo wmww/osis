@@ -664,6 +664,12 @@ impl Opens {
 
     fn proved(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some((bind, Proven { node, signed })) = ctx.wire.bind(conn) else { return };
+        if let Some(c) = self.conns.get_mut(&conn) {
+            // the peer acts for more than it did: what it showed of keys stands
+            c.prove.moved |= c.proven.signed != signed.signed;
+            c.proven.signed = signed.signed;
+            return;
+        }
         let mut c = Conn {
             bind,
             proven: signed,

@@ -37,4 +37,4 @@ Candidates, reasons and retries: the doc of `driver/dials.rs`.
 State per connection, in memory. Requests are answered in order; a reply goes to the module that asked.
 - **Stall clock** (spec/sync-streams.md §1): it runs from the last move of the oldest answer the peer owes. A peer trickling bytes can hold its connection at a bounded cost (issues/stall-rule-reads-one-connection.md).
 - **Bounds per connection**: one partial frame, the bytes of unanswered requests, and unwritten bytes. Nothing bounds the total (issues/resource-limits.md).
-- **Proving again**: a connection proves once. Where a node comes to act for something it did not prove there, it closes and dials again. Proving live would make every module follow a peer's proofs as they move.
+- **Proving again**: where a node comes to act for something it did not prove on a connection, it proves there again (`Session::prove`). Closing and dialing again instead leaves the pair apart for `REDIAL_MS` where only the other side can dial.

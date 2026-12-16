@@ -284,20 +284,33 @@ fn proofs_stop_at_the_first_bad() {
     assert!(ls.proven().is_empty(), "a proof made as the listener proves nothing from the dialer");
 }
 
-// spec/wire.md §11.2 (Prove): at most one per connection, dialer to listener: a second Prove, or
-// one from the listener, is answered Error 2.
+// spec/sync-opens.md §2 Signed proof, spec/wire.md §11.2 (Prove): either side proves again on a connection,
+// over the verifier's challenge; what it proves takes the place of what it signed before, and the answer
+// carries nothing. A listener that has not answered the dialer's first is refused.
 #[test]
-fn one_prove_from_the_dialer() {
-    let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
-    ls.receive(&frame(&Msg::Prove { id: 4, proofs: Vec::new() }), &mut l.cx()).expect("kept");
-    ls.take_bytes();
-    let ins = ls.receive(&frame(&Msg::Prove { id: 5, proofs: Vec::new() }), &mut l.cx()).expect("kept");
-    assert!(ins.is_empty());
-    assert_eq!(frames(&ls.take_bytes(), false).1, [Msg::Error { id: 5, code: Code::MALFORMED }]);
+fn either_side_proves_again() {
+    let prove = |id, proofs| frame(&Msg::Prove { id, proofs });
+    let answered = |s: &mut Session| frames(&s.take_bytes(), false).1;
     let mut p = quiet_pair();
-    let ins = p.ds.receive(&frame(&Msg::Prove { id: 6, proofs: Vec::new() }), &mut p.d.cx()).expect("kept");
-    assert!(ins.is_empty());
-    assert_eq!(frames(&p.ds.take_bytes(), false).1, [Msg::Error { id: 6, code: Code::MALFORMED }]);
+    let b = *p.ds.binding().expect("binding");
+    let by = |seed, by_listener, challenge: &[u8; 32]| link_key(seed).sign(by_listener, challenge, &LISTEN.0);
+    let (one, two) = (by(1, false, &b.listener_challenge), by(2, false, &b.listener_challenge));
+    let (theirs, forged) = (by(3, true, &b.dialer_challenge), by(4, false, &b.dialer_challenge));
+    let keys = |s: &Session| s.proven().signed.signed.keys().copied().collect::<Vec<_>>();
+    for (id, x) in [(1_000, &one), (1_001, &two)] {
+        let ins = p.ls.receive(&prove(id, vec![x.clone()]), &mut p.l.cx()).expect("kept");
+        assert!(matches!(ins[..], [osis_sync::session::Incoming::Proved]));
+        assert_eq!(answered(&mut p.ls), [Msg::Proved { id, proofs: Vec::new() }]);
+        assert_eq!(keys(&p.ls), [x.key.id()]);
+    }
+    p.ds.receive(&prove(1_002, vec![theirs.clone(), forged]), &mut p.d.cx()).expect("kept");
+    assert_eq!(keys(&p.ds), [theirs.key.id()]);
+    let mut p = Pair::new();
+    p.ds.take_bytes();
+    p.ds.receive(&encode_frame(&Hello::new(T0.0, [3; 32]).encode()), &mut p.d.cx()).expect("hello");
+    p.ds.take_bytes();
+    assert!(p.ds.receive(&prove(6, vec![theirs]), &mut p.d.cx()).expect("kept").is_empty());
+    assert_eq!(answered(&mut p.ds), [Msg::Error { id: 6, code: Code::MALFORMED }]);
 }
 
 // spec/wire.md §11.1-§11.2 (ids): requests get nonzero ids not in use; the shared set's and the

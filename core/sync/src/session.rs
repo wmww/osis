@@ -624,11 +624,14 @@ impl Session {
         Ok(())
     }
 
-    /// The dialer's Prove (spec/sync-opens.md §2 Signed proof): its node thing's proofs, then its
-    /// link keys'; none where its policy proves nothing to this peer (`Policy::identify`).
-    fn prove(&mut self, cx: &mut Cx) {
+    /// This side's Prove (spec/sync-opens.md §2 Signed proof), the dialer's first and either's once it acts
+    /// for more: its node thing's proofs, then its link keys'; none where its policy proves nothing to this
+    /// peer (`Policy::identify`).
+    pub fn prove(&mut self, cx: &mut Cx) {
         let Some(b) = self.binding else { return };
-        let proofs = self.signed(cx, cx.policy.identify(None), false, &b.listener_challenge);
+        let identify = cx.policy.identify((self.proofs == Proofs::Done).then_some(&self.proven));
+        let challenge = if self.dialer { b.listener_challenge } else { b.dialer_challenge };
+        let proofs = self.signed(cx, identify, !self.dialer, &challenge);
         self.send_request(None, Msg::Prove { id: 0, proofs });
     }
 
@@ -702,18 +705,22 @@ impl Session {
         Ok(())
     }
 
-    /// The dialer's Prove at the listener: its proofs judged, then the listener's own, by its
-    /// policy (spec/sync-opens.md §1 Policy, §2 Order).
+    /// The peer's Prove, its proofs judged. The dialer's first is answered with the listener's own, by its
+    /// policy (spec/sync-opens.md §1 Policy, §2 Signed proof); a later one, of either side, with none.
     fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
-        let Some(b) = self.binding.filter(|_| !self.dialer && self.proofs == Proofs::Proving) else {
+        let Some(b) = self.binding.filter(|_| self.proofs == Proofs::Done || !self.dialer && self.proofs == Proofs::Proving) else {
             self.answer(id, Msg::Error { id, code: Code::MALFORMED });
             return Ok(());
         };
-        let proven = self.judge(verified(proofs, false, &b.listener_challenge, &b.listener_key));
+        let challenge = if self.dialer { b.dialer_challenge } else { b.listener_challenge };
+        let proven = self.judge(verified(proofs, self.dialer, &challenge, &b.listener_key));
         if !cx.policy.sync_with(&proven) {
             return Err(Close("policy"));
         }
-        let proofs = self.signed(cx, cx.policy.identify(Some(&proven)), true, &b.dialer_challenge);
+        let proofs = match self.proofs {
+            Proofs::Done => Default::default(),
+            _ => self.signed(cx, cx.policy.identify(Some(&proven)), true, &b.dialer_challenge),
+        };
         self.proven = proven;
         self.proofs = Proofs::Done;
         self.answer(id, Msg::Proved { id, proofs });
@@ -752,6 +759,8 @@ impl Session {
     /// The answer to the session's own Prove or Ping.
     fn own_reply(&mut self, kind: u64, m: Msg, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
         match (kind, m) {
+            // a later Prove of this side's was judged
+            (32, Msg::Proved { .. }) if self.proofs == Proofs::Done => {}
             (32, Msg::Proved { proofs, .. }) => {
                 let Some(b) = self.binding else { return Ok(()) };
                 self.proven = self.judge(verified(proofs, true, &b.dialer_challenge, &b.listener_key));

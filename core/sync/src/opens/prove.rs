@@ -41,7 +41,7 @@ pub(super) struct Proofs {
     unknown: BTreeSet<[u8; 32]>,
     asks: BTreeMap<Tid, Ask>,
     /// What the peer is served as is to be read again.
-    moved: bool,
+    pub(super) moved: bool,
     /// This side said it reads no actor.
     told_none: bool,
     /// Whether the connection ran when last looked at.

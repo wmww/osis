@@ -244,39 +244,24 @@ fn max_peers_bounds_dials_in_flight() {
     assert_eq!(w.net.dials.iter().filter(|(f, ..)| *f == 0).count(), 1, "one dial in flight");
 }
 
-// spec/sync-opens.md §1 (proves once): a connection where this node proved its own, after the node
-// came to act for a thing it did not prove there (a link key held), closes and its dialer dials
-// again.
+// spec/sync-opens.md §2 Signed proof: a node, dialer or listener, that comes to act for a thing it did not
+// prove on a connection proves it there, and the peer serves it as that: no connection ends.
 #[test]
-fn acting_for_a_new_actor_redials() {
-    let mut w = configured(two_nodes());
-    // the dial up to node 0's proofs done, the connection live
-    let proved = |w: &World| w.links_of(0).iter().any(|(c, _)| w.node(0).node.session(*c).is_some_and(|s| s.acted_for().is_some()));
-    while !proved(&w) {
-        assert!(w.step(), "the dial came up and proved");
+fn acting_for_a_new_actor_proves_it_on_the_connection() {
+    for n in [0, 1] {
+        let mut w = configured(two_nodes());
+        let peer = 1 - n;
+        let at = |w: &World, n: usize| w.links_of(n).iter().find_map(|(c, _)| w.node(n).node.session(*c).filter(|s| s.proofs_done()).map(|s| s.proven().signed.signed.len()));
+        while at(&w, 0).is_none() || at(&w, 1).is_none() {
+            assert!(w.step(), "the dial came up and proved");
+        }
+        let before = at(&w, peer).unwrap();
+        w.write(n, |e| e.hold_link(&osis_crypto::Secret32::from_bytes([0x33; 32])).unwrap());
+        while at(&w, peer) != Some(before + 1) {
+            assert!(w.step(), "node {peer} never has the new proof");
+        }
+        assert_eq!((dials_to(&w, 0, 1), ups_to(&w, 0, 1)), (1, 1), "on the connection there was");
     }
-    w.write(0, |e| e.hold_link(&osis_crypto::Secret32::from_bytes([0x33; 32])).unwrap());
-    assert_eq!(dials_to(&w, 0, 1), 2, "closed and dialed again at once");
-    w.run();
-    assert_eq!(ups_to(&w, 0, 1), 2);
-}
-
-// spec/sync-opens.md §1 (proves once; Redial: acting for a thing its connection did not prove
-// dials at once): a listener closing an accepted connection for that dials the peer at once,
-// found by the node thing the peer proved there, though its last dial was just now.
-#[test]
-fn a_listener_acting_for_a_new_actor_redials_at_once() {
-    let mut d = Dials::default();
-    let mut t = Table::default();
-    t.set(SID, vec![addr(1)]);
-    d.settle_peers(&mut t, T0);
-    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
-    d.ended(c, None, T0);
-    assert!(d.dial(T0, MAX_PEERS).is_empty(), "waits out the pause");
-    let accepted = ConnId(ConnId::ACCEPTED | 1);
-    d.redial_now(accepted, Some(node(&addr(1).key)), T0);
-    let again: Vec<[u8; 32]> = d.dial(T0, MAX_PEERS).into_iter().map(|(_, a)| a.key).collect();
-    assert_eq!(again, [addr(1).key]);
 }
 
 /// A blob of `class` expiring at `expiry`.

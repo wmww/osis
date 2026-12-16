@@ -578,10 +578,8 @@ impl Node {
         Ok(())
     }
 
-    /// spec/sync-opens.md §1: a connection proves once, at its start: one where this node now
-    /// makes a signed proof it did not make there (none, a policy proving nothing,
-    /// counts) closes, and this node dials the peer again at once, whichever side dialed it: by
-    /// the connection's dial, or by the dial list entries of the node thing the peer proved there.
+    /// spec/sync-opens.md §2 Signed proof: on each connection where this node now acts for something it did
+    /// not when it last proved there, it proves again.
     fn proving(&mut self, out: &mut Vec<Out>) {
         let fx = &mut self.driver.proving.0;
         if fx.due().is_empty() {
@@ -591,10 +589,10 @@ impl Node {
         let Some((_, now)) = fx.settle(&(), || crate::session::claims(&engine.provers())) else { return };
         let stale: Vec<ConnId> = self.driver.sessions.conns().filter(|c| self.driver.sessions.get(*c).is_some_and(|s| s.acted_for().is_some_and(|was| !now.is_subset(was)))).collect();
         for c in stale {
-            let node = self.driver.sessions.get(c).and_then(|s| s.proven().node);
-            self.driver.dials.redial_now(c, node, self.mono);
-            out.push(Out::Close(c));
-            self.closed(c, "this node proves what it did not there", out);
+            let mut cx = cx!(self, out);
+            if let Some(s) = self.driver.sessions.get_mut(c) {
+                s.prove(&mut cx);
+            }
         }
     }
 
