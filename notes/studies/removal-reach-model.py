@@ -13,7 +13,7 @@ live honest node with every other, to a fixpoint) and compared:
   late   (counted, not a failure) a write Mallory first sent after her removal shows
 
 Variants: `vouch` is which of a removed writer's unlisted writes count, `drop` is when replaced data
-may go. Run: removal-reach-model.py [variant ...] [--depth N]. Sizes and results: the note's detail.
+may go. The `witness` variants are judged by `judge_own`. Run: removal-reach-model.py [variant ...] [--depth N]. Sizes and results: the note's detail.
 """
 import sys, itertools, time
 
@@ -29,8 +29,8 @@ def author(c):
 
 
 class Cfg:
-    def __init__(s, vouch, drop, dave=False, erin=False, hostile=False, dels=True, regrant=None):
-        s.vouch, s.drop, s.hostile, s.regrant = vouch, drop, hostile, regrant
+    def __init__(s, vouch, drop, dave=False, erin=False, hostile=False, dels=True, regrant=None, among=False):
+        s.vouch, s.drop, s.hostile, s.regrant, s.among = vouch, drop, hostile, regrant, among
         s.nodes = ('A', 'C') + (('D',) if dave else ()) + (('E',) if erin else ())
         s.admins = ('A',) + (('D',) if dave else ())
         s.writers = s.admins + ('C',)
@@ -42,9 +42,10 @@ class Cfg:
 # commit of another author it ever received; phase 0 = before its author's removal was made,
 # 1 = after, not yet holding it, 2 = holding it.
 
-def removal_of(t, H):
+def removal_of(cfg, t, H):
+    """The removal of t that counts: a removal falls with its writer's own removal unless that lists it."""
     for c in H:
-        if c[0] == R_ and c[2] == t:
+        if c[0] == R_ and c[2] == t and valid(cfg, c, H):
             return c
     return None
 
@@ -55,16 +56,16 @@ def regranted(t, H):
 
 def valid(cfg, c, H):
     t = author(c)
-    R = removal_of(t, H)
+    R = removal_of(cfg, t, H)
     if R is None:
         return True
     if cfg.regrant == 'revive' and regranted(t, H):
         return True
     if c in R[3]:
         return True
-    if c[0] == S_:
+    if c[0] == S_ and cfg.drop != 'own':
         return cfg.drop == 'snap_stands'
-    if c[0] != W_:
+    if c[0] not in (W_, S_):
         return False
     v = cfg.vouch
     for d in H:
@@ -89,9 +90,9 @@ def sources(cfg, H):
 def read(cfg, H):
     s = sources(cfg, H)
     if not s:
-        return (None, None)
+        return (None, None, -1)
     t = max(s, key=lambda x: x[0])
-    return (t[1], t[2])
+    return (t[1], t[2], t[0])
 
 
 def acked_by(H, who, c):
@@ -104,7 +105,7 @@ def settled(cfg, c, H):
     q = all if cfg.drop == 'settled' else any
     if not q(author(c) == a or acked_by(H, a, c) for a in cfg.admins):
         return False
-    R = removal_of(author(c), H)
+    R = removal_of(cfg, author(c), H)
     if R is None or c in R[3]:
         return True
     return any(d[0] == V_ and d[2] == author(c) and c in d[3] and valid(cfg, d, H) and settled(cfg, d, H) for d in H)
@@ -129,8 +130,8 @@ def anchor(cfg, n, c, H):
     raise ValueError(d)
 
 
-def knows_removed(n, H):
-    return removal_of(n, H) is not None and not regranted(n, H)
+def knows_removed(cfg, n, H):
+    return removal_of(cfg, n, H) is not None and not regranted(n, H)
 
 
 def react(cfg, n, node):
@@ -140,13 +141,14 @@ def react(cfg, n, node):
         return node
     H = set(held)
     while True:
-        if knows_removed(n, H):
+        if knows_removed(cfg, n, H):
             break
         new = None
         if cfg.vouch in ('claim', 'heard'):
             lim = 0 if cfg.vouch == 'claim' else 1
             for R in [c for c in H if c[0] == R_ and c[2] != n]:
-                cands = frozenset(c for (c, ph) in recv if c[0] == W_ and author(c) == R[2] and ph <= lim and c not in R[3])
+                kinds = (W_, S_) if cfg.drop == 'own' else (W_,)
+                cands = frozenset(c for (c, ph) in recv if c[0] in kinds and author(c) == R[2] and ph <= lim and c not in R[3])
                 mine = set()
                 for d in H:
                     if d[0] == V_ and d[1] == n and d[2] == R[2]:
@@ -155,7 +157,8 @@ def react(cfg, n, node):
                     new = (V_, n, R[2], cands)
                     break
         if new is None and cfg.vouch in ('ack', 'ack_rej'):
-            cands = set(c for (c, ph) in recv if c[0] == W_ and ph <= 1)
+            kinds = (W_, S_) if cfg.drop == 'own' else (W_,)
+            cands = set(c for (c, ph) in recv if c[0] in kinds and ph <= 1)
             for d in H:
                 if d[0] == K_ and d[1] == n:
                     cands -= d[2]
@@ -189,18 +192,53 @@ def take(cfg, n, node, incoming, exists):
         t = author(c)
         if t == n or c in seen:
             continue
-        ph = 2 if removal_of(t, H) is not None else (1 if t in exists else 0)
+        ph = 2 if removal_of(cfg, t, H) is not None else (1 if t in exists else 0)
         rv.add((c, ph))
     return react(cfg, n, (frozenset(H), frozenset(rv), gone))
 
 
-def compact(cfg, n, node):
+def stamp(c):
+    return c[3] if c[0] == W_ else c[2][0]
+
+
+def compact_own(cfg, n, node, snap):
+    """Drop only under a valid write the node took in itself: its own, or one received while it held
+    no removal of the author. With `snap` a writer first writes a snapshot of that write."""
+    held, recv, gone = node
+    H = set(held)
+    ph = dict(recv)
+    def took(c):
+        return c[0] in (W_, S_) and (author(c) == n or ph.get(c, 2) <= 1) and valid(cfg, c, H)
+    anchors = [c for c in H if took(c)]
+    if not anchors:
+        top = -1
+    else:
+        best = max(anchors, key=stamp)
+        top = stamp(best)
+        if snap and n in cfg.writers and not knows_removed(cfg, n, H):
+            H.add((S_, n, (best[3], best[4], best[1]) if best[0] == W_ else best[2], frozenset()))
+    own_s = any(c[0] == S_ and c[1] == n and stamp(c) == top for c in H)
+    any_s = any(stamp(c) == top and c[0] == S_ for c in H if took(c))
+    def drop(c):
+        if c[0] not in (W_, S_):
+            return False
+        if not valid(cfg, c, H) or stamp(c) < top:
+            return True
+        if stamp(c) == top:
+            return (c[0] == W_ and any_s) or (c[0] == S_ and c[1] != n and own_s)
+        return False
+    return (frozenset(c for c in H if not drop(c)), recv, gone)
+
+
+def compact(cfg, n, node, snap=False):
     held, recv, gone = node
     if gone:
         return node
+    if cfg.drop == 'own':
+        return compact_own(cfg, n, node, snap)
     H = set(held)
     if cfg.drop in ('snap', 'snap_stands'):
-        if n in cfg.writers and not knows_removed(n, H):
+        if n in cfg.writers and not knows_removed(cfg, n, H):
             vw = frozenset(c for c in H if c[0] == W_ and valid(cfg, c, H))
             if vw:
                 s = sources(cfg, H)
@@ -250,16 +288,35 @@ def quiet(cfg, world, exists):
 def judge(cfg, wc, wn, exists, late):
     """Returns (failure or None, a late write shows)."""
     qc, qn = quiet(cfg, wc, exists), quiet(cfg, wn, exists)
-    live = [n for n in cfg.nodes if not qc[cfg.ix[n]][2] and not knows_removed(n, qc[cfg.ix[n]][0])]
+    live = [n for n in cfg.nodes if not qc[cfg.ix[n]][2] and not knows_removed(cfg, n, qc[cfg.ix[n]][0])]
     rc = {n: read(cfg, qc[cfg.ix[n]][0]) for n in live}
     rn = {n: read(cfg, qn[cfg.ix[n]][0]) for n in live}
     fail = None
-    if any(rc[n][0] != rn[n][0] for n in live):
+    if cfg.drop == 'own':
+        fail = judge_own(cfg, qc, live, rc, rn)
+    elif any(rc[n][0] != rn[n][0] for n in live):
         fail = 'same'
     elif len({rc[n][0] for n in live}) > 1 or len({rn[n][0] for n in live}) > 1:
         fail = 'alike'
     shows = any(r[1] in late for r in list(rc.values()) + list(rn.values()))
     return fail, shows, rc, rn
+
+
+def judge_own(cfg, qc, live, rc, rn):
+    """The claim of `witness`: nodes read alike; compaction never shows a later write (`more`); and
+    where a node misses a write the run without compaction shows, no standing writer with a living
+    device ever received it (`rest`, which the claim allows; else `less`)."""
+    if len({rc[n][0] for n in live}) > 1:
+        return 'alike'
+    for n in live:
+        if rc[n][0] == rn[n][0]:
+            continue
+        x = rn[n][1]
+        if rc[n][2] > rn[n][2]:
+            return 'more'
+        had = [k for k in live if k in cfg.writers and any(c[0] == W_ and c[1] == x for (c, _) in qc[cfg.ix[k]][1])]
+        return 'less' if had or x == 'c1' and 'C' in live else 'rest'
+    return None
 
 
 def events(cfg, st, caps):
@@ -273,16 +330,23 @@ def events(cfg, st, caps):
             for y in live:
                 if m not in wc[cfg.ix[y]][0] or m not in wn[cfg.ix[y]][0]:
                     yield ('send', m[1], y)
-    if 'M' not in exists and 'A' in live:
+    if 'M' not in exists and 'A' in live and not knows_removed(cfg, 'A', wc[cfg.ix['A']][0]):
         yield ('remove', 'A', 'M')
     if 'D' in cfg.nodes and 'C' not in exists and 'D' in live:
         yield ('remove', 'D', 'C')
-    if not c1 and 'C' in live and not knows_removed('C', wc[cfg.ix['C']][0]):
+    if cfg.among:
+        if 'C' not in exists and not knows_removed(cfg, 'A', wc[cfg.ix['A']][0]):
+            yield ('remove', 'A', 'C')
+        if 'A' not in exists and 'D' in live:
+            yield ('remove', 'D', 'A')
+    if not c1 and 'C' in live and not knows_removed(cfg, 'C', wc[cfg.ix['C']][0]):
         yield ('write', 'C', 5)
         yield ('write', 'C', 50)
     if n_comp < caps['comp']:
         for n in live:
             yield ('compact', n)
+            if cfg.drop == 'own' and n in cfg.writers:
+                yield ('snap', n)
     if 'gone' not in used and caps['gone']:
         for n in live:
             if n != 'A':
@@ -330,8 +394,8 @@ def step(cfg, st, ev):
             return None                 # an honest stamp is above what its node received
         wc, wn = both(at('C', lambda nd: (nd[0] | {c}, nd[1], nd[2])))
         c1 = True
-    elif k == 'compact':
-        wc = at(ev[1], lambda nd: compact(cfg, ev[1], nd))(wc)
+    elif k in ('compact', 'snap'):
+        wc = at(ev[1], lambda nd: compact(cfg, ev[1], nd, k == 'snap'))(wc)
         n_comp += 1
     elif k == 'gone':
         wc, wn = both(at(ev[1], lambda nd: (nd[0], nd[1], True)))
@@ -400,12 +464,15 @@ VARIANTS = {
     'settled-one':  ('claim', 'settled1', 'control: fails'),
     'taken':        ('ack', 'final', 'holds; late shows'),
     'taken-rejudged': ('ack_rej', 'final', 'control: fails'),
+    'witness':      ('heard', 'own', 'claim to break'),
+    'witness-intake': ('ack_rej', 'own', 'claim to break'),
 }
 SHAPES = {
     # name: (dave, erin, hostile, depth, caps)
     'two':     (False, False, False, 8, dict(sync=4, comp=2, send=3, gone=1)),
     'reader':  (False, True, False, 6, dict(sync=3, comp=2, send=2, gone=1)),
     'witness': (True, False, True, 6, dict(sync=3, comp=2, send=2, gone=0)),
+    'admins':  (True, False, False, 6, dict(sync=3, comp=2, send=2, gone=1)),
 }
 
 
@@ -418,7 +485,7 @@ def main(argv):
         vouch, drop, expect = VARIANTS[name]
         for shape in only:
             dave, erin, hostile, depth, caps = SHAPES[shape]
-            cfg = Cfg(vouch, drop, dave=dave, erin=erin, hostile=hostile, regrant=regrant)
+            cfg = Cfg(vouch, drop, dave=dave, erin=erin, hostile=hostile, regrant=regrant, among=shape == 'admins')
             t = time.time()
             total, fails, shows = search(cfg, depth - less, caps)
             print(f'{name:15} {shape:8} depth {depth - less} states {total:9} {time.time() - t:6.1f}s  '
