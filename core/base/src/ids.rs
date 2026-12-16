@@ -6,6 +6,7 @@ use crate::format::{MAX_AK_BYTES, TID_LEN, TID_TEXT_LEN};
 use crate::value::Value;
 use crate::{ErrorClass, hash};
 use std::fmt;
+use std::sync::Arc;
 
 /// A thing's identity: 120 bits, minted offline when it is created. `Display` and `parse` give its
 /// text form.
@@ -13,7 +14,7 @@ use std::fmt;
 pub struct Tid([u8; TID_LEN]);
 
 impl Tid {
-    /// The zero tid: the public (spec/permissions.md §1.2), a holder that is no thing, standing for
+    /// The zero tid: the public (spec/permissions.md §1.1), an actor that is no thing, standing for
     /// every party. No creation record hashes to it, so nothing signs as it, holds a role on it or
     /// lists it on a path.
     pub const PUBLIC: Tid = Tid([0; TID_LEN]);
@@ -65,55 +66,86 @@ impl std::str::FromStr for Tid {
     }
 }
 
-/// A public signing key (spec/permissions.md §1.2 Signing key): a value with no tid, aspect or
-/// roster. It holds grants on the things it signs as; nothing is sealed to it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SignKey(pub [u8; 32]);
+/// A key actor's public keys (spec/permissions.md §1.1): what it signs with and what things' keys
+/// are boxed to it with. A value, no thing: no tid, aspects or roster.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ActorKeys {
+    /// Its Ed25519 key.
+    pub sign: [u8; 32],
+    /// Its hybrid KEM key, `KEM_KEY_LEN` bytes.
+    kem: Arc<[u8]>,
+}
 
-impl SignKey {
-    /// The `signing_key` value (spec/wire.md §3): `1617([1, h'...'])`, the ed25519 case.
-    pub fn to_value(&self) -> Value {
-        Value::Enum(SIGNING_KEY_ED25519, Some(Box::new(Value::Bytes(self.0.to_vec()))))
+/// Bytes of a `kem_key`, X25519 then ML-KEM-768 (spec/wire.md §3).
+pub const KEM_KEY_LEN: usize = 1216;
+
+impl ActorKeys {
+    pub fn new(sign: [u8; 32], kem: [u8; KEM_KEY_LEN]) -> ActorKeys {
+        ActorKeys { sign, kem: Arc::new(kem) }
     }
-    /// Reads a `signing_key` value of the ed25519 case, 32 bytes; `None` for anything else.
-    pub fn from_value(v: &Value) -> Option<SignKey> {
-        match v {
-            Value::Enum(SIGNING_KEY_ED25519, Some(p)) => match p.as_ref() {
-                Value::Bytes(b) => b.as_slice().try_into().ok().map(SignKey),
+    pub fn kem(&self) -> &[u8] {
+        &self.kem
+    }
+    /// What names it: the hash of both keys (spec/wire.md §3).
+    pub fn id(&self) -> KeyActorId {
+        KeyActorId(hash::hash(&encode(&self.to_value())))
+    }
+    /// The `actor_keys` value (spec/wire.md §3).
+    pub fn to_value(&self) -> Value {
+        let case_1 = |b: &[u8]| Value::Enum(1, Some(Box::new(Value::Bytes(b.to_vec()))));
+        Value::Map([(Value::Int(0), case_1(&self.sign)), (Value::Int(1), case_1(&self.kem))].into_iter().collect())
+    }
+    /// Reads an `actor_keys` value of the known cases and their lengths; `None` for anything else.
+    pub fn from_value(v: &Value) -> Option<ActorKeys> {
+        let Value::Map(m) = v else { return None };
+        let case_1 = |f: i64| match m.get(&Value::Int(f)) {
+            Some(Value::Enum(1, Some(p))) => match p.as_ref() {
+                Value::Bytes(b) => Some(b.as_slice()),
                 _ => None,
             },
             _ => None,
-        }
+        };
+        let (sign, kem) = (case_1(0)?, case_1(1)?);
+        (m.len() == 2 && kem.len() == KEM_KEY_LEN).then_some(())?;
+        Some(ActorKeys { sign: sign.try_into().ok()?, kem: kem.into() })
     }
 }
 
-impl fmt::Debug for SignKey {
+impl fmt::Debug for ActorKeys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SignKey({})", crate::base64url::encode(&self.0[..9]))
+        write!(f, "ActorKeys({:?})", self.id())
     }
 }
 
-/// The holder of a grant (spec/permissions.md §1.1): a thing, or a signing key (a key grant).
-/// Keys order after things.
+/// Who may hold a role (spec/permissions.md §1.1): a thing actor, or the public by the zero tid;
+/// or a key actor by its ID. Key actors order after things.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Holder {
+pub enum Actor {
     Thing(Tid),
-    Key(SignKey),
+    Key(KeyActorId),
 }
 
-impl Holder {
-    /// The thing it is, where it is no key.
+impl Actor {
+    /// Every party (spec/permissions.md §1.1 The public): the zero tid.
+    pub const PUBLIC: Actor = Actor::Thing(Tid::PUBLIC);
+    /// The tid it is named by, where it is no key actor.
     pub fn thing(&self) -> Option<Tid> {
         match self {
-            Holder::Thing(t) => Some(*t),
-            Holder::Key(_) => None,
+            Actor::Thing(t) => Some(*t),
+            Actor::Key(_) => None,
         }
     }
 }
 
-impl From<Tid> for Holder {
-    fn from(t: Tid) -> Holder {
-        Holder::Thing(t)
+impl From<Tid> for Actor {
+    fn from(t: Tid) -> Actor {
+        Actor::Thing(t)
+    }
+}
+
+impl From<KeyActorId> for Actor {
+    fn from(k: KeyActorId) -> Actor {
+        Actor::Key(k)
     }
 }
 
@@ -128,53 +160,49 @@ impl crate::Classified for TidParseError {
 }
 
 /// A thing's creation record (spec/wire.md §3): the `creation` struct of the core schema. How
-/// the thing came to exist is the one fact fixed in it (spec/permissions.md §1.3 Mint admin): minted with a
-/// mint admin, or with a key.
+/// the thing came to exist is the one fact fixed in it (spec/permissions.md §1.3 Mint admin): its mint admin,
+/// a thing or a key actor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreationRecord {
-    /// Its mint admin or its key.
     pub minted_with: MintedWith,
-    /// 32 bytes: random, a link key's from its seed (spec/crypto.md §3).
+    /// 32 random bytes.
     pub nonce: [u8; 32],
-    /// Beside a mint admin: it is a link's thing K, minted for this target; beside a key: it is
-    /// a link key, holding a grant on this K (spec/links.md §1 Link).
+    /// Beside a thing only: it is a link's thing K, minted for this target (spec/links.md §1 Link).
     pub link: Option<Tid>,
-    /// Beside a mint admin only: the wall ms the thing ends at, whatever any minting of it says
+    /// Beside a thing only: the wall ms the thing ends at, whatever any minting of it says
     /// (spec/history.md §11 Destruction).
     pub expires: Option<u64>,
 }
 
-/// What a thing was minted with (spec/permissions.md §1.3 Mint admin): its mint admin, holding its record
-/// grant (admin) from the start, or a key, the record's key, holding admin from the start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A thing's mint admin (spec/permissions.md §1.3 Mint admin), holding admin from the start: a thing,
+/// or a key actor, whose public keys the record holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MintedWith {
     Admin(Tid),
-    Key(SignKey),
+    Key(ActorKeys),
 }
 
-// spec/wire.md §3: `creation = struct { admin 0: weak, key 1: signing_key, nonce 2: blob, link 3: weak, expires 5: timestamp }`.
+// spec/wire.md §3: `creation = struct { admin 0: weak, key 1: actor_keys, nonce 2: blob, link 3: weak, expires 5: timestamp }`.
 const REC_ADMIN: i64 = 0;
 const REC_KEY: i64 = 1;
 const REC_NONCE: i64 = 2;
 const REC_LINK: i64 = 3;
 const REC_EXPIRES: i64 = 5;
-/// `signing_key` case ed25519 (spec/wire.md §3).
-pub const SIGNING_KEY_ED25519: u64 = 1;
 
 impl CreationRecord {
     /// A thing minted with admin `admin`.
     pub fn with_admin(admin: Tid, nonce: [u8; 32]) -> CreationRecord {
         CreationRecord { minted_with: MintedWith::Admin(admin), nonce, link: None, expires: None }
     }
-    /// A thing minted with `key`.
-    pub fn with_key(key: SignKey, nonce: [u8; 32]) -> CreationRecord {
+    /// A thing minted with key actor `key`.
+    pub fn with_key(key: ActorKeys, nonce: [u8; 32]) -> CreationRecord {
         CreationRecord { minted_with: MintedWith::Key(key), nonce, link: None, expires: None }
     }
     /// The record's value; its canonical encoding is what the tid hashes.
     pub fn to_value(&self) -> Value {
         let mut m = crate::ValueMap::new();
-        match self.minted_with {
-            MintedWith::Admin(admin) => m.insert(Value::Int(REC_ADMIN), Value::Weak(admin)),
+        match &self.minted_with {
+            MintedWith::Admin(admin) => m.insert(Value::Int(REC_ADMIN), Value::Weak(*admin)),
             MintedWith::Key(key) => m.insert(Value::Int(REC_KEY), key.to_value()),
         };
         m.insert(Value::Int(REC_NONCE), Value::Bytes(self.nonce.to_vec()));
@@ -186,8 +214,8 @@ impl CreationRecord {
         }
         Value::Map(m)
     }
-    /// Reads a record: exactly one of admin and key, a 32-byte nonce, `link` a weak, `expires`
-    /// only beside admin, no other field, key an ed25519 `signing_key` of 32 bytes. `None` is bad
+    /// Reads a record: exactly one of admin and key, a 32-byte nonce, `link` a weak, `link` and
+    /// `expires` only beside admin, no other field, key an `actor_keys` of the known cases. `None` is bad
     /// input (an unknown key case included: callers that must park it check the enum case
     /// themselves).
     pub fn from_value(v: &Value) -> Option<CreationRecord> {
@@ -198,17 +226,18 @@ impl CreationRecord {
         };
         let minted_with = match (m.get(&Value::Int(REC_ADMIN)), m.get(&Value::Int(REC_KEY))) {
             (Some(Value::Weak(admin)), None) => MintedWith::Admin(*admin),
-            (None, Some(k)) => MintedWith::Key(SignKey::from_value(k)?),
+            (None, Some(k)) => MintedWith::Key(ActorKeys::from_value(k)?),
             _ => return None,
         };
+        let by_thing = matches!(minted_with, MintedWith::Admin(_));
         let link = match m.get(&Value::Int(REC_LINK)) {
             None => None,
-            Some(Value::Weak(t)) => Some(*t),
+            Some(Value::Weak(t)) if by_thing => Some(*t),
             _ => return None,
         };
         let expires = match m.get(&Value::Int(REC_EXPIRES)) {
             None => None,
-            Some(Value::Int(t)) if *t >= 0 && matches!(minted_with, MintedWith::Admin(_)) => Some(t.unsigned_abs()),
+            Some(Value::Int(t)) if *t >= 0 && by_thing => Some(t.unsigned_abs()),
             _ => return None,
         };
         (m.len() == 2 + usize::from(link.is_some()) + usize::from(expires.is_some())).then_some(CreationRecord { minted_with, nonce, link, expires })
@@ -236,33 +265,28 @@ impl CreationRecord {
     }
     /// The target a link's thing K was minted for, as its creator says (spec/links.md §1 Link).
     pub fn link_target(&self) -> Option<Tid> {
-        self.mint_admin().and(self.link)
+        self.link
     }
-    /// The K a link key holds a grant on (spec/links.md §1 Link).
-    pub fn link_key_of(&self) -> Option<Tid> {
-        self.key().and(self.link)
-    }
-    /// The mint admin (spec/permissions.md §1.3 Mint admin): the next thing up the record chain, from whose
-    /// epochs the thing's derived epochs derive (none for a thing minted with a key).
+    /// The mint admin where it is a thing: the next thing up the record chain, from whose key the
+    /// thing's derives (spec/keys.md §2).
     pub fn mint_admin(&self) -> Option<Tid> {
         match self.minted_with {
             MintedWith::Admin(a) => Some(a),
             MintedWith::Key(_) => None,
         }
     }
-    /// The key the record holds (spec/permissions.md §1.2 Key grant), where it names no mint admin.
-    pub fn key(&self) -> Option<SignKey> {
-        match self.minted_with {
+    /// The key actor it was minted with, where its mint admin is no thing.
+    pub fn key_actor(&self) -> Option<&ActorKeys> {
+        match &self.minted_with {
             MintedWith::Admin(_) => None,
             MintedWith::Key(k) => Some(k),
         }
     }
-    /// The holder of the record's admin grant from the start: its mint admin (the record grant) or
-    /// its key (the record's key).
-    pub fn holder(&self) -> Holder {
-        match self.minted_with {
-            MintedWith::Admin(a) => Holder::Thing(a),
-            MintedWith::Key(k) => Holder::Key(k),
+    /// The actor holding the record grant (spec/permissions.md §1.3).
+    pub fn actor(&self) -> Actor {
+        match &self.minted_with {
+            MintedWith::Admin(a) => Actor::Thing(*a),
+            MintedWith::Key(k) => Actor::Key(k.id()),
         }
     }
 }
@@ -504,6 +528,14 @@ byte_id!(
     BlobId, 32
 );
 byte_id!(
+    /// A key actor's name: the hash of its public keys (spec/wire.md §3).
+    KeyActorId, 32
+);
+byte_id!(
+    /// A read key's name: the hash of its thing and its record (spec/wire.md §7 Key ID).
+    KeyId, 32
+);
+byte_id!(
     /// BLAKE3 of a commit header (spec/commits.md §1).
     CommitId, 32
 );
@@ -662,11 +694,9 @@ mod tests {
             CreationRecord::from_value(&Value::Map(m))
         };
         assert!(with(&|m| { m.insert(Value::Int(REC_LINK), Value::Bool(true)); }).is_none());
-        let k = CreationRecord::with_key(crate::SignKey([9; 32]), [1; 32]);
-        // beside a key, `link` makes a link key, naming its K
-        let lk = with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEY), crate::SignKey([9; 32]).to_value()); }).unwrap();
-        assert_eq!((lk.link_key_of(), lk.link_target(), lk.is_link()), (Some(Tid::from_bytes([8; 15])), None, false));
-        assert_eq!(lk, CreationRecord { link: Some(Tid::from_bytes([8; 15])), ..k.clone() });
+        let keys = ActorKeys::new([9; 32], [8; KEM_KEY_LEN]);
+        let k = CreationRecord::with_key(keys.clone(), [1; 32]);
+        assert!(with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEY), keys.to_value()); }).is_none(), "link beside a key actor");
         // `expires`: field 5, a uint beside admin only, in the tid
         let e = CreationRecord { expires: Some(5), ..r.clone() };
         assert_ne!(e.tid(), r.tid(), "the expiry is in the tid");
@@ -683,7 +713,7 @@ mod tests {
         assert!(field(&r, Value::Int(-1)).is_none(), "negative expires");
         assert_eq!(field(&r, Value::Int(0)).and_then(|c| c.expires()), Some(0));
         assert!(field(&r, Value::Bool(true)).is_none(), "expires no uint");
-        let kb = hex(&format!("a2 01 d90651 82 01 5820{} 02 5820{}", "09".repeat(32), "01".repeat(32)));
+        let kb = hex(&format!("a2 01 a2 00 d90651 82 01 5820{} 01 d90651 82 01 5904c0{} 02 5820{}", "09".repeat(32), "08".repeat(KEM_KEY_LEN), "01".repeat(32)));
         for (rec, bytes) in [(r, rb), (k, kb)] {
             assert_eq!(encode(&rec.to_value()), bytes);
             assert_eq!(rec.tid().as_bytes()[..], blake3::hash(&bytes).as_bytes()[..15]);

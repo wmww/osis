@@ -5,7 +5,7 @@
 //! missing field is an error here; typed keys run the typed read first.
 
 use crate::path::{PathError, PathErrorKind, Step};
-use osis_base::{Ak, BlobId, CommitId, Float, Ref, Role, Strong, Ts, Value, Time, Weak};
+use osis_base::{Ak, BlobId, CommitId, KeyId, Float, Ref, Role, Strong, Ts, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A type a key's value or a path's position reads and writes as: `Value` for any value, the plain
@@ -174,6 +174,7 @@ macro_rules! byte_id {
     };
 }
 byte_id!(CommitId);
+byte_id!(KeyId);
 byte_id!(BlobId);
 
 /// `role = enum { read 0, write 1, admin 2, sync 3 }`.

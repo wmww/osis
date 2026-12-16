@@ -7,7 +7,7 @@ use crate::{codec_enum, codec_struct};
 use crate::keys::Aspect;
 use crate::path::{Path, PathError, PathErrorKind};
 use crate::statics::CORE;
-use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, Value, Time, Weak};
+use osis_base::{Actor, ActorKeys, Ak, CommitId, CreationRecord, KeyId, Ref, Role, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
@@ -17,19 +17,10 @@ pub fn is_role_class(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
 }
 
-/// Whether a part on aspect `ak` is sealed, and its blob wrapped, under the roles secret of the
-/// sync epoch its writer chose (spec/keys.md §7, Roles secrets): every role part, what a
-/// holder judges role commits and establishes epochs by. Every holder of the thing opens them, a
-/// sync holder and one with a floor included; their contents are public keys, sealed boxes and
-/// entries, grants and the actor mark. Nothing else goes there.
-pub fn under_roles(ak: &str) -> bool {
-    is_role_class(ak)
-}
-
-/// Whether `ak` is never snapshotted (spec/commits.md §2): the role timeline walks
-/// every grant write.
+/// Whether `ak` is never snapshotted (spec/commits.md §2): the role timeline walks every grant
+/// write, and keys go as they are spent.
 pub fn never_compacted(ak: &str) -> bool {
-    ak == "roles.0"
+    is_role_class(ak)
 }
 
 /// The addenda aspect (spec/validity.md §2.3, Addenda).
@@ -96,10 +87,6 @@ macro_rules! agility {
 }
 
 agility!(
-    /// `signing_key = enum { ed25519 1 (blob) }`, 32 bytes.
-    SigningKey, Ed25519, Some(32)
-);
-agility!(
     /// `kem_key = enum { x25519_mlkem768 1 (blob) }`, `pk_x || pk_m`, 1216 bytes.
     KemKey, X25519MlKem768, Some(1216)
 );
@@ -116,21 +103,33 @@ impl Codec for CreationRecord {
         CreationRecord::to_value(self)
     }
     fn from_value(v: &Value) -> Result<CreationRecord, PathError> {
-        // An unknown signing_key case (ed25519 is 1) parks the thing (spec/wire.md §3).
+        // An unknown case of a key actor's keys parks the thing (spec/wire.md §3).
         if let Value::Map(m) = v
-            && let Some(Value::Enum(c, _)) = m.get(&Value::Int(1))
-            && *c != 1
+            && let Some(k) = m.get(&Value::Int(1))
         {
-            return Err(PathError::new(Path::root().push(crate::Step::Field(1)), PathErrorKind::UnknownCase(*c)));
+            ActorKeys::from_value(k).map_err(|e| e.within(crate::Step::Field(1)))?;
         }
         CreationRecord::from_value(v).ok_or_else(|| mismatch("creation record"))
     }
 }
 
-codec_struct! {
-    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct Epoch { 0 n: u64, 1 nonce: [u8; 32] }
+/// `actor_keys`: a key actor's public keys (spec/wire.md §3).
+impl Codec for ActorKeys {
+    fn to_value(&self) -> Value {
+        ActorKeys::to_value(self)
+    }
+    fn from_value(v: &Value) -> Result<ActorKeys, PathError> {
+        for (f, x) in rt::struct_map(v)?.iter() {
+            if let (Value::Int(f), Value::Enum(c, _)) = (f, x)
+                && *c != 1
+            {
+                return Err(PathError::new(Path::root().push(crate::Step::Field(f.unsigned_abs())), PathErrorKind::UnknownCase(*c)));
+            }
+        }
+        ActorKeys::from_value(v).ok_or_else(|| mismatch("key actor's keys"))
+    }
 }
+
 pub use osis_base::Address;
 
 impl Codec for Address {
@@ -149,73 +148,44 @@ codec_enum! {
     pub enum Source { 0 Commit(c: CommitId), 1 Session(s: [u8; 31]) }
 }
 codec_struct! {
-    /// A role grant; `retain`: with `until`, its passing says retain (spec/keys.md §16,
-    /// Retain); `floor`: the read n its holder reads from, granted without history
-    /// (spec/keys.md §8, Floors).
+    /// A role grant; `retain`: with `until`, its passing says retain (spec/keys.md §13);
+    /// `floor`: the `n` of the key its actor reads from, granted without history (spec/keys.md
+    /// §8); `keys`: a key actor's, on every grant to one (spec/permissions.md §2.2).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Grant { 0 role: Role, 1 until: Option<Time>, 2 may_grant: bool, 3 retain: bool, 4 floor: Option<u64> }
+    pub struct Grant { 0 role: Role, 1 until: Option<Time>, 2 may_grant: bool, 3 retain: bool, 4 floor: Option<u64>, 5 keys: Option<ActorKeys> }
 }
 codec_struct! {
-    /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
-    /// supersedes, names digest, the keysets of each holder its rotation left out at, and
-    /// the lowerings it carries: other commits', and whether its own commit is one, a write
-    /// keyset's write key (`key`), and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles;
-    /// spec/wire.md §7; spec/sync-store.md §3).
+    /// One read key as everyone holding the roster sees it (spec/keys.md §1); `base`: the mint
+    /// admin's key it derives from (spec/keys.md §2).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 12 key: Option<SigningKey>, 14 frozen: Option<Epoch> }
+    pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 supersedes: BTreeSet<KeyId>, 5 floor: u64, 6 base: Option<KeyId> }
 }
 codec_struct! {
-    /// A sync epoch and one of its public step keys (spec/sync-store.md §3 Step key).
-    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct StepKey { 0 epoch: Epoch, 1 key: [u8; 32] }
+    /// A key and the actor it is boxed to.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct BoxKey { 0 key: KeyId, 1 actor: Actor }
 }
 codec_struct! {
-    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct BoxKey { 0 holder: Weak, 1 role: Role, 2 epoch: Epoch }
+    /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7).
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<BoxKey, BTreeSet<KeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
 }
 codec_struct! {
+    /// A history entry at one key (spec/keys.md §7): `boxed` the secrets of the keys the part's
+    /// `carries` names there and the roles secrets of `roles`.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SealedBox { 0 keyset: Option<Epoch>, 1 suite: u64, 2 sealed: Sealed }
+    pub struct HistoryBox { 0 nonce: [u8; 16], 1 roles: BTreeSet<KeyId>, 2 boxed: Vec<u8> }
 }
 codec_struct! {
-    /// `epoch` of s; `wrap` (spec/wire.md §7).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SymmetricBox { 0 epoch: Epoch, 1 wrap: Vec<u8> }
-}
-codec_struct! {
-    /// `keysets`: the holder's keysets it is sealed to, nested in turn (spec/keys.md §12, Seal).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct JointBox { 0 keysets: BTreeSet<Epoch>, 1 suite: u64, 2 sealed: Sealed }
-}
-
-codec_enum! {
-    /// `box = enum { sealed 0 (..), symmetric 1 (..), joint 2 (..), open 3 (blob) }` (spec/keys.md
-    /// §4 Boxes): `Open` the payload in clear, the public's form.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub enum SecretBox { 0 Sealed(b: SealedBox), 1 Symmetric(b: SymmetricBox), 2 Joint(b: JointBox), 3 Open(b: Vec<u8>) }
-}
-codec_struct! {
-    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct HistoryKey { 0 role: Role, 1 epoch: Epoch }
+    /// `secrets.0`: a part's boxes, each a `sealed` value or the public's key itself, and its
+    /// history entries (spec/wire.md §7).
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Secrets { 0 boxes: BTreeMap<BoxKey, Value>, 1 history: BTreeMap<KeyId, HistoryBox> }
 }
 codec_struct! {
     /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 List).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
-}
-codec_struct! {
-    /// `keys.0`: keysets per role (spec/crypto.md §3), step entries and a grant's left-out
-    /// records.
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Keys {
-        0 read: BTreeMap<Epoch, Keyset>, 1 write: BTreeMap<Epoch, Keyset>, 2 admin: BTreeMap<Epoch, Keyset>,
-        7 sync: BTreeMap<Epoch, Keyset>, 9 steps: BTreeMap<StepKey, Epoch>,
-        10 out: BTreeMap<BoxKey, BTreeMap<Epoch, BTreeSet<CommitId>>>,
-    }
-}
-codec_struct! {
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Secrets { 0 boxes: BTreeMap<BoxKey, SecretBox>, 1 history: BTreeMap<HistoryKey, Vec<u8>>, 2 readers: BTreeMap<BoxKey, SecretBox> }
 }
 codec_struct! {
     /// One thing's limits at a node keeping it in a blind store, in place of the policy's.
@@ -342,33 +312,33 @@ codec_struct! {
     pub struct Tag { 0 color: Option<String> }
 }
 
-/// Grants by holder (spec/data-model.md §9 `roles.0`).
-pub type Holders = BTreeMap<osis_base::Holder, Grant>;
+/// Grants by actor (spec/data-model.md §9 `roles.0`).
+pub type Roster = BTreeMap<Actor, Grant>;
 
-/// A `roles.0` key: a weak naming a thing, or a `signing_key` value naming a key.
-impl Codec for osis_base::Holder {
+/// How `roles.0` names an actor: a weak for a thing or the public, a key actor's ID.
+impl Codec for Actor {
     fn to_value(&self) -> Value {
         match self {
-            osis_base::Holder::Thing(t) => Value::Weak(*t),
-            osis_base::Holder::Key(k) => k.to_value(),
+            Actor::Thing(t) => Value::Weak(*t),
+            Actor::Key(k) => Value::Bytes(k.0.to_vec()),
         }
     }
     fn from_value(v: &Value) -> Result<Self, PathError> {
         match v {
-            Value::Weak(t) => Ok(osis_base::Holder::Thing(*t)),
-            v => osis_base::SignKey::from_value(v).map(osis_base::Holder::Key).ok_or_else(|| mismatch("holder")),
+            Value::Weak(t) => Ok(Actor::Thing(*t)),
+            v => v.as_array().map(|b| Actor::Key(osis_base::KeyActorId(b))).ok_or_else(|| mismatch("actor")),
         }
     }
 }
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
-pub const ROLES: Aspect<Holders> = Aspect::new("roles.0", &CORE);
+pub const ROLES: Aspect<Roster> = Aspect::new("roles.0", &CORE);
 /// Removal commit ID -> what the author vouches for (spec/validity.md §2.3, Addenda).
 pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
-/// `actor.0`: whether the thing is an actor (spec/keys.md §1 Actors).
+/// `actor.0`: whether the thing is an actor (spec/permissions.md §1.1).
 pub const ACTOR: Aspect<bool> = Aspect::new("actor.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
