@@ -253,7 +253,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Units** (spec/sync-opens.md §4): at most 4096 units a page.
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class).
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind.
-  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only), 255 gone (in a name page only).
+  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only, the name then followed by the addresses of the things it is named for, spec/sync-judgement.md §2 Logs), 255 gone (in a name page only).
   - `more`: in a list, true on every page but the last; false otherwise.
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
 - **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it with their evidence and records: an Ended's one commit first, a Show's in an order where each follows its basis.

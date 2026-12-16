@@ -52,7 +52,7 @@ A unit is **shared** on a connection while both sides name it in fitting classes
 - **Naming**: a side names to a peer, with its **class** for each:
   - as **reader**, the thing unit of each thing it reads on which the peer's role is read or above, and each kept unit it holds (spec/sync-set.md §2 Kept units at readers) on whose thing the peer's role is sync or above;
   - as **store**, the kept unit of each thing it keeps in a blind store on which the peer's role is sync or above;
-  - as **follower**, the log unit of each thing M it holds or follows, while a thing unit or kept unit it shares with the peer is of a thing it may name the log for (spec/sync-judgement.md §2 Logs);
+  - as **follower**, the log unit of each thing M it holds or follows, with each thing it names it for: one it may name the log for, a thing unit or kept unit of which it shares with the peer (spec/sync-judgement.md §2 Logs);
   - as **wanted**, whatever the peer's role, each thing in its node closure, or of a link or locator it redeems, whose roster it does not hold.
 - **Fitting**: a thing unit by two readers, a kept unit by readers and stores in any mix, a log unit by two followers, a wanted thing by any class.
 - **Wanted**: a peer naming a unit of the wanted thing serves its roster first. The asker then holds the thing by the role the roster gives it and names it so, or, given none, wants it no more from that peer until something changes there.
