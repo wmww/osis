@@ -1961,8 +1961,9 @@ fn the_next_source_takes_over_when_one_fails() {
 }
 
 /// Two sources C and D showing b (as `h`) entry x, too large to go inline: `liar` shows it under another wrap and
-/// stamp, `lie`, and is heard first. Run to quiet.
-fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>)) -> (Pair, Unit, BlobId) {
+/// stamp, `lie`, and is heard first; or, `given`, gives it so when asked; or, `alone`, is asked before the other is
+/// heard. Run to quiet.
+fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>), at: Lies) -> (Pair, Unit, BlobId) {
     const D: ConnId = ConnId(2);
     let mut p = Pair::new();
     let k = Unit::kept(Tid::from_bytes([10; 15]));
@@ -1991,20 +1992,44 @@ fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>)) -> (Pair,
     let mut replies: Vec<_> = from.into_iter().zip(std::mem::take(&mut p.held)).collect();
     replies.sort_by_key(|(c, _)| *c != liar);
     assert_eq!(replies.len(), 2);
+    // what the liar is asked for, it gives as it lies
+    let gives = |p: &mut Pair| {
+        p.run_on(&[C, D], |ab, _, m| ab && m.kind() == 20);
+        let (_, f) = p.held.pop().expect("asked");
+        let (Frame::Ans(id, _), Msg::FetchReply { mut items, .. }) = (f.clone(), f.msg()) else { panic!() };
+        if let Some((_, wrap, stamp)) = &mut items[0].entry {
+            (*wrap, *stamp) = lie.clone();
+        }
+        p.b.with(p.now, |st, c| st.message(c, liar, Incoming::Reply(To::Streams, id, Msg::FetchReply { id, items })));
+    };
     for (c, (_, f)) in replies {
+        if at == Lies::Alone && c != liar {
+            gives(&mut p);
+            assert_eq!(p.b.store.entry(&k, &x).unwrap().map(|e| e.wrap), Some(lie.0), "taken as the liar gave it");
+        }
         let Frame::Ans(id, _) = f else { panic!() };
         let Msg::PullReply(mut r) = f.msg() else { panic!() };
         for (_, e) in &mut r.events {
-            if let (true, Event::Added { wrap, stamp, .. }) = (c == liar, e) {
+            if let (true, Event::Added { wrap, stamp, .. }) = (c == liar && at != Lies::Given, e) {
                 (*wrap, *stamp) = lie.clone();
             }
         }
         p.b.with(p.now, |st, x| st.message(x, c, Incoming::Reply(To::Streams, id, Msg::PullReply(r))));
         p.b.with(p.now, |st, x| st.tick(x).unwrap());
     }
-    // the liar gives what it showed
+    if at == Lies::Given {
+        gives(&mut p);
+    }
     p.run_on(&[C, D], |_, _, _| false);
     (p, k, x)
+}
+
+/// When a lying source lies (`shown_falsely`).
+#[derive(Clone, Copy, PartialEq)]
+enum Lies {
+    Shown,
+    Given,
+    Alone,
 }
 
 // spec/sync-judgement.md §4 Wants, spec/sync-store.md §4: a want is judged by each source's showing for itself. One
@@ -2016,20 +2041,23 @@ fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
     let (b, _) = blob(40_000, Class::Durable);
     let junk = entry(&k, b, Some(2));
     for liar in [C, ConnId(2)] {
-        let (p, k, x) = shown_falsely(Holding::Kept, liar, (junk.wrap, junk.stamp.clone()));
+        let (p, k, x) = shown_falsely(Holding::Kept, liar, (junk.wrap, junk.stamp.clone()), Lies::Shown);
         assert!(held(&p.b, k).contains(&x), "liar {liar:?}");
         // shown open, as a role entry it is not
-        let (p, k, x) = shown_falsely(Holding::Kept, liar, (Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]), None));
+        let (p, k, x) = shown_falsely(Holding::Kept, liar, (Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]), None), Lies::Shown);
         assert!(held(&p.b, k).contains(&x), "shown open, liar {liar:?}");
     }
+    // shown as it is and given otherwise: the first source is asked
+    let (p, k, x) = shown_falsely(Holding::Kept, C, (junk.wrap, junk.stamp), Lies::Given);
+    assert!(held(&p.b, k).contains(&x), "given falsely");
 }
 
 // spec/sync-store.md §6 Wraps of one blob: a reader takes an entry under a wrap that opens, whichever source showed
 // one that does not, and whenever.
 #[test]
 fn a_false_wrap_of_one_source_shuts_no_reader_out() {
-    for liar in [C, ConnId(2)] {
-        let (p, k, x) = shown_falsely(Holding::Read, liar, (sealed(9), None));
+    for (liar, at) in [(C, Lies::Shown), (ConnId(2), Lies::Shown), (C, Lies::Given), (C, Lies::Alone), (ConnId(2), Lies::Alone)] {
+        let (p, k, x) = shown_falsely(Holding::Read, liar, (sealed(9), None), at);
         assert_eq!(p.b.store.entry(&k, &x).unwrap().map(|e| e.wrap), Some(sealed(3)), "liar {liar:?}");
     }
 }

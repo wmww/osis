@@ -105,17 +105,16 @@ impl Wants {
         self.retry.insert((s, b));
     }
 
-    /// Whether role entry `b` of S is to come. Whether that moved.
-    pub(super) fn role(&mut self, s: Unit, b: BlobId, on: bool) -> bool {
+    /// Whether role entry `b` of S is to come.
+    pub(super) fn role(&mut self, s: Unit, b: BlobId, on: bool) {
         if self.roles.get(&s).is_some_and(|x| x.contains(&b)) == on {
-            return false;
+            return;
         }
         self.roles.update(s, |x| {
             let mut x = x.unwrap_or_default();
             if on { x.insert(b) } else { x.remove(&b) };
             Some(x).filter(|x| !x.is_empty())
         });
-        true
     }
 
     /// The want of entry `b` of S is now `v`.
@@ -323,10 +322,8 @@ impl Streams {
         let judged = shows.into_iter().map(|(c, x)| (judge_one(ctx, &mut |ctx| self.roles_in(ctx, &s, &b), &s, &b, &x.0, x.1.as_ref()), c, x));
         let Some((v, conn, (wrap, stamp))) = judged.filter(|x| matches!(x.0, Want::Take | Want::Fetch(_))).min_by_key(|x| x.0.place()) else {
             self.wants.unplaced.entry(s).or_default().insert(b);
-            // no source gives it: nothing waits for it, nor does the entry another source shows it to be
-            if self.wants.role(s, b, false) {
-                self.wants.again(s, b);
-            }
+            // no source gives it: nothing waits for it
+            self.wants.role(s, b, false);
             return None;
         };
         match v {
