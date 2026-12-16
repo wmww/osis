@@ -1,6 +1,6 @@
 # Nothing bounds what a party can make a node hold
 > Summary: No bound on storage or memory that others force on a node. What authors sign has a design waiting on Tess (notes/resource-limits-design.md). What peers bring has none, and where a fixed cap exists strangers win it: fresh node things past `RECORD_BUDGET` evict honest peers' records.
-> Priority: low
+> Priority: normal
 > Tags: security, sync, engine, tess-call
 
 Single inputs are bounded (notes/decode-bounds.md), totals are not. Tess's questions are at the end of the design note.

@@ -1,7 +1,7 @@
 # What an account's nodes add to every unit
 > Summary: Each unit an account writes in carries copies of its keys and grants, only the parts that unit needs. Left: a copy that once held more stays, readable to later readers, and nobody checked that a rotation for thousands of holders fits.
 > Priority: normal
-> Tags: engine, perm, keys, performance
+> Tags: engine, perm, keys, performance, keys-rethink
 
 Costs: notes/thing-cost.md. Pairing a node adds nothing per unit, and equal copies are one blob.
 

@@ -1,7 +1,7 @@
 # A snapshot keeps a removed writer's late write
 > Summary: A removed writer backdates a write and sends it to a writer who has not heard of the removal. If that one compacts first, the write counts everywhere for good, though an addendum would refuse it.
 > Priority: normal
-> Tags: security, spec, engine, tess-call
+> Tags: security, spec, engine, tess-call, keys-rethink
 
 The rule (Tess): a removed writer's earlier write counts only if a party still holding the role received it before the removal's claimed time. Addenda keep it (spec/validity.md §2.4). A valid snapshot vouches for every write it carries, whenever received (§2.6).
 

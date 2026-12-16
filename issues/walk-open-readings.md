@@ -1,7 +1,7 @@
 # Open questions in the role walk
 > Summary: Four rules of the walk (notes/perm-paths.md) that are not settled: which lowerings to test for forks, whether removing with retain counts as giving read, a list naming a snapshot the node lacks, and a write that applies nowhere deciding between two removals.
 > Priority: normal
-> Tags: perm, spec, tess-call
+> Tags: perm, spec, tess-call, keys-rethink
 
 1. **Which lowerings a node tests for forks.** Testing one costs a walk with it trusted, so k candidates cost k walks per change. (a) When to compute is left to the node. (b) Test only lowerings without a verdict, or whose drops removed another lowering or the grant one applied under. (c) Compute when a thing's roles are shown: a fork nobody looks at goes unreported, against spec/validity.md §5.1. To settle: run (b) in the model with the full rule as control.
 2. **Removing with retain** is written as a grant of read with `until` 0, and the walk reads every value's role without its `until`. So the holder counts as restored at read, and a second, concurrent removal then falls. Whether one erases or retains changes which other writes survive. (a) Read an `until` at or before the write's own time as no role; check it against the timed grant that had ended when written (`an_ended_value_restores_its_role`). (b) Only `until` 0. (c) State it. The model has no retain yet.

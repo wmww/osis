@@ -1,7 +1,7 @@
 # History boxes grow with the square of rotations
 > Summary: Each rotation writes a history box holding every earlier secret of the role and the name of every departure the thing ever had, and older history boxes are never removed. So a thing rotated n times keeps, sends and opens data in proportion to n squared.
 > Priority: low
-> Tags: keys, performance
+> Tags: keys, performance, keys-rethink
 
 Checked in spec (spec/keys.md §6 Names, §7 History box, §12: a rotation removes boxes, not history boxes) and code (`osis_keys::rotate_leaving_out`, `removals`). About 40 bytes per earlier epoch and 80 per departure, per box and role. A thousand removals make boxes of about 120 KB each, for read and for sync. A grant or re-seal writes the current one again. The goal (notes/test-scale.md, Scale) lets a thing grow modestly with the role changes on it, not with their square.
 

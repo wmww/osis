@@ -1,7 +1,7 @@
 # A roster that decides who is served it
 > Summary: A candidate design for storing and syncing a thing's roster: a node looks the asker up in its own copy of the roster instead of asking for a secret the roster controls. What each party gets, what goes, the weak points, and what is not yet known. Modelled small, not built.
 > Priority: normal
-> Tags: tess-call, keys, perm, sync, security
+> Tags: tess-call, keys, perm, sync, security, keys-rethink
 
 Detail, the other designs and the model results: notes/studies/served-roster.md. What any design must face: issues/keys-permissions-rethink.md. Below, **modelled** means checked in a small model; the rest is reasoning.
 

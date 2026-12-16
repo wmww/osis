@@ -1,7 +1,7 @@
 # What an update of the role history costs
 > Summary: The walk replays a component's role history from the earliest point an update touches, so many old or void role writes cost their number times the history; opening replays everything; and any role write naming two things joins their histories for good.
-> Priority: low
-> Tags: perm, performance, security
+> Priority: normal
+> Tags: perm, performance, security, keys-rethink
 
 A face of issues/work-grows-past-change.md. Counted in notes/perm-paths.md (Cost shapes).
 

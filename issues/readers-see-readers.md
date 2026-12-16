@@ -1,7 +1,7 @@
 # A thing's readers can always see its other readers
 > Summary: Proposal (not built, not modelled): a hide-readers setting an admin turns on per thing. Grants that never gave write move to a writer tier of role data: writers see every holder, everyone else sees writers, admins and their own path. Rotation forces the line: whoever rotates boxes every holder. Costs: readers stop re-sealing, bridging and granting each other there. For Tess: yes or no.
 > Priority: normal
-> Tags: perm, crypto, sync, spec, tess-call
+> Tags: perm, crypto, sync, spec, tess-call, keys-rethink
 
 ## The option
 An admin turns on hide-readers for a thing (an admin-only role-class aspect). After that, readers and sync holders see who may write and administer, but not each other. Turning it on hides nothing already shared (No taking back). Turning it off shows what it hid.

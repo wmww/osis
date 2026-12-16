@@ -1,5 +1,5 @@
 # Storage that grows with churn
-> Summary: Set and map removals, deleted sequence elements and rotations leave something for good, so storage grows with how much was changed and not with what is live; a removal's list outlives the commits it names. The choices for Tess.
+> Summary: Set and map removals, deleted sequence elements and rotations leave something for good, so storage grows with how much was changed and not with what is live. The choices for Tess.
 > Priority: normal
 > Tags: engine, crdt, perm, spec, tests, tess-call
 
@@ -18,11 +18,7 @@ A deleted element leaves a record of a few bytes, since later elements take thei
 ## Keys
 Each rotation leaves a tombstone per box it removes (40 B) and per keyset (50 B per role). They name the commit that wrote the record, which judgements read. Possible: a reset of the field by a rotator once every holder has passed it.
 
-## A removal's list
-It is part of the removal, kept whole for good (notes/write-path.md §2, E4). Where history was kept, it goes on naming commits long gone: a leak (notes/principles.md, Close leaks). An entry for content is dead at a node that forgot the commit, but must be back if the commit comes back; entries for role commits never die.
-- **Tried in a model**: entries leave with the commit they name and come back with it. That reads right. But every way of carrying them either let a removal arrive without an entry it needs, or kept them all.
-- Rejected: listing only what is recent (the removed party chose the stamps); a later role commit compacting earlier lists (two admins compact differently, giving two readings).
-
 ## Also
+- A removal's list outlives the commits it names (issues/removal-list-cost.md).
 - Rows kept per thing ever seen: learned schemas (`d/`), held snapshots (`cv/`). What bounds them is not checked.
 - A commit with one part nothing covers stays whole, and is judged again at every later replace of its other aspects.

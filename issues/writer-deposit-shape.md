@@ -1,7 +1,7 @@
 # The writer-deposit test has no depositor left
 > Summary: `deposits::a_writer_promotes_a_deposit` (core/sync/tests/it/deposits.rs) builds its deposit from a writer left out of write; such a writer now rotates write at its next step (spec/keys.md §13 Before encrypting, stranded), so it stamps and deposits nothing. The test is ignored until it gets a depositor whose write must go as a deposit.
 > Priority: normal
-> Tags: tests, sync
+> Tags: tests, sync, keys-rethink
 
 Cause checked: run with the rule, `node 2 stands at the new head` fails (deposits.rs:474): node 2's head is its own write rotation's.
 

@@ -1,7 +1,7 @@
 # Grants without history: what is left
 > Summary: A grant from now on (osis `GrantOpts::reads`, notes/history-less-grant.md) works on the thing itself. Through a holder the newcomer may still read a thing's whole past. The design for that, and what is missing in the engine and in sync.
 > Priority: normal
-> Tags: security, spec, perm, keys, crypto, engine, sync
+> Tags: security, spec, perm, keys, crypto, engine, sync, keys-rethink
 
 ## Through a holder
 N is granted G without history, and G holds a role on T. Where T's epochs derive from G's, N reads T's present only. Where they are random, T finds its box to G stale, rotates, and that rotation's history box gives N all of T's past. So what N reads depends on how T's keys are kept, against "Same thing, other cost".

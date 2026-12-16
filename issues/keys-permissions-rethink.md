@@ -1,7 +1,7 @@
 # Keys and permissions: what a rethink starts from
 > Summary: Where to start when rethinking how permissions, rosters and keys work: what vision says and leaves out, what is settled, the open questions with their evidence, what any design must face.
 > Priority: critical
-> Tags: tess-call, keys, perm, sync, spec
+> Tags: tess-call, keys, perm, sync, spec, keys-rethink
 
 Tess is rethinking keys and permissions with an agent and writing the result into vision/. Until it lands, no design below is to be built, and *Removed is never held* stays paused and undecided.
 

@@ -1,7 +1,7 @@
 # Bring history, purge and expiry to vision
 > Summary: The design for vision's History, Purge and Expiry: a purge is an edit placed where the purged delta was plus a request that makes replaced content go; the rules as the spec would state them, what a model showed, what falls away, expiry per delta, the build order, questions for Tess.
 > Priority: normal
-> Tags: spec, engine, retention, api, crdt, tess-call
+> Tags: spec, engine, retention, api, crdt, tess-call, purge
 
 Claims are marked **proved** (argued in full here), **modelled** (bounds under The model), **read** or **guessed**. Purge on replace as a bit on the delta (`077b635a4a`) is taken as given.
 

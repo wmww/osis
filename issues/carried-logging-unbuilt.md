@@ -1,7 +1,7 @@
 # spec/keys.md §12 Carried is not what the code does
 > Summary: The spec says a rotation, grant or re-seal logs, under the same units, the rotation commits of the keysets its boxes name, and their causes. The code logs no such list; what it sends instead probably covers most cases.
 > Priority: normal
-> Tags: keys, engine, spec
+> Tags: keys, engine, spec, keys-rethink
 
 Instead, readers get each holder's public key record (spec/sync-judgement.md §2) and the evidence of the thing's role entries, which takes the lowerings and causes a commit's keysets carry (`Engine::carried_lowerings`).
 

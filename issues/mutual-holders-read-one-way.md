@@ -1,7 +1,7 @@
 # Things that hold roles on each other read only one way
 > Summary: Where X and Y hold roles on each other, the later grant carries no keys, so someone on Y alone cannot read X, though the model says a role reaches through things. A writer whose role comes only through such a grant is also refused while the thing owes a rotation.
 > Priority: normal
-> Tags: keys, engine, spec, tess-call
+> Tags: keys, engine, spec, tess-call, keys-rethink
 
 Part of the rethink (issues/keys-permissions-rethink.md).
 

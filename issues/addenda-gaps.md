@@ -1,7 +1,7 @@
 # Addenda: a removed writer's honest purge is lost
 > Summary: An addendum vouches for content that others had received before a removal, but not for a purge. So a deletion made by a node later removed is undone, though a witness had it. Two smaller gaps in the rules for lists and addenda.
 > Priority: normal
-> Tags: perm, engine, spec, tests
+> Tags: perm, engine, spec, tests, keys-rethink
 
 Rules: spec/validity.md §2.3 and §2.4, notes/addenda.md.
 

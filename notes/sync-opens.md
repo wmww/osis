@@ -1,7 +1,7 @@
 # Sync: opens
 > Summary: Why osis-sync's `opens` module is shaped as it is: an open is judged from the credentials a pair of nodes proved to each other, what they share follows from both sides' statements, and neither is edited by events. What each rule prevents (with the weaker rule that fails), costs, what a peer learns, rejected designs.
 
-The rules: spec/sync-opens.md. What is left: issues/opens-as-a-verdict.md, issues/opens-cost-per-epoch.md, issues/record-own-statements.md. Tess's rethink may replace much of this (issues/keys-permissions-rethink.md): what a design must still do is the table in What the models showed.
+The rules: spec/sync-opens.md. What is left: issues/opens-as-a-verdict.md, issues/record-own-statements.md. Tess's rethink may replace much of this (issues/keys-permissions-rethink.md): what a design must still do is the table in What the models showed.
 
 **Shape: no open is an object that an exchange made and later events change.** Per peer's record and sharing point P, a side keeps what the peer proved (`proven`) and what it stated. Its open, the shared set and what it serves are functions of those and of what it holds now, judged again whenever an input moves, connected or not.
 

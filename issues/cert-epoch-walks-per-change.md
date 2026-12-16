@@ -1,7 +1,7 @@
 # Evidence takes every write on a stated path's grants
 > Summary: A commit's evidence holds every grant write on its path's grants, whatever its order or validity. So certificate epochs of old commits move with every later grant: a removed holder can open later grant writes, a writer can show its readers another thing's roster, and every change walks every giver's evidence again.
 > Priority: normal
-> Tags: engine, sync, perm, security, performance
+> Tags: engine, sync, perm, security, performance, keys-rethink
 
 Spec: spec/validity.md §3, spec/crypto.md §4. Its leaks are part of issues/roster-shown-past-promise.md.
 

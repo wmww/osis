@@ -1,7 +1,7 @@
 # Every holder's role data costs every reader
 > Summary: Every reader of a thing downloads every box of each of its rotations, so a removal among m holders costs the network m squared, and a node joining a chat judges every member's role commits before it reads the newest page.
 > Priority: low
-> Tags: sync, engine, keys
+> Tags: sync, engine, keys, keys-rethink
 
 A face of issues/work-grows-past-change.md. Counted by `thing_cost::what_a_reader_costs`; figures in notes/thing-cost.md.
 

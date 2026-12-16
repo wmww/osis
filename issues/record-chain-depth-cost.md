@@ -1,7 +1,7 @@
 # Work grows with a record chain's depth
 > Summary: A new actor under a chain of d actors, each minted with the last as admin, costs work linear in d: the role walk, the walk of derived epochs, and the records copied up the chain. Nothing is worse than linear.
 > Priority: normal
-> Tags: engine, keys, spec, performance
+> Tags: engine, keys, spec, performance, keys-rethink
 
 Counted by `scale::a_change_under_a_record_chain_is_flat` at d 4 and 40: applying, epoch views and evidence are flat.
 

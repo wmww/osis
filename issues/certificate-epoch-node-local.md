@@ -1,7 +1,7 @@
 # A record's certificate epoch is each node's own newest sync epoch
 > Summary: A record that no evidence names is filed under the newest sync epoch the node knows (spec/crypto.md §4). Two nodes that disagree on it each keep the record blob the other drops, and waits on the unit never end. Whether honest nodes holding the same commits can disagree is open.
 > Priority: low
-> Tags: sync, security
+> Tags: sync, security, keys-rethink
 
 Seen once, with a role part missing at a blind store (fixed). With the same commits held, the two nodes agreed.
 

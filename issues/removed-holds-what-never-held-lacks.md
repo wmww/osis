@@ -1,7 +1,7 @@
 # A node that lost a role holds what a never-held node lacks
 > Summary: Breaks Removed is never held (notes/principles.md): what a removed node still keeps, the designs that failed and why, and where the paused build of the modelled rule stands (notes/never-held.md).
 > Priority: normal
-> Tags: security, sync, keys, tests, tess-call
+> Tags: security, sync, keys, tests, tess-call, keys-rethink
 
 Paused: whether to go on with this rule is part of Tess's rethink (issues/keys-permissions-rethink.md).
 

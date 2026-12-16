@@ -1,7 +1,7 @@
 # Fork state as data on the node thing
 > Summary: Forks are read by a call of their own, `forks()`. They could be a value on the node thing, read and watched like any data, with a side perhaps chosen by writing it.
 > Priority: low
-> Tags: tess-call, osis
+> Tags: tess-call, osis, keys-rethink
 
 **Today**: `forks()` lists open forks and `choose_side` takes one. A notification says when a fork is found, but it expires and merges with others, so it cannot replace the list.
 

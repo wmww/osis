@@ -1,7 +1,7 @@
 # A secret's status is fixed when it is taken, not derived
 > Summary: Whether a box's secret is held for a role or only for opening is fixed when the secret is taken, so a void grant's grantee ends differently by arrival order. The design: record each secret's sources, derive its status from their verdicts and the node's roles now; a judged-void grant keeps nothing (reverses spec/keys.md §15). Not built.
 > Priority: normal
-> Tags: engine, keys
+> Tags: engine, keys, keys-rethink
 
 Spec today: spec/keys.md §9 Reading-only secrets, §15.
 

@@ -1,6 +1,6 @@
-# The stall rule counts bytes, not progress
-> Summary: A peer counts as stalled when its connection moves no bytes (spec/sync-streams.md §1). So a hostile peer that keeps sending holds up every wait on it, and an honest one busy fetching from a third node is cut off.
-> Priority: low
+# The stall rule counts bytes and answers, not progress
+> Summary: The stall rule (spec/sync-streams.md §1) moves on bytes, within a bound, and on answers, whatever they bring. So a hostile peer can hold up every wait on it while it stays connected, and an honest one busy fetching from a third node is cut off.
+> Priority: normal
 > Tags: security, sync, spec
 
 Both by reading, not run.

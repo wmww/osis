@@ -1,7 +1,7 @@
 # Per-thing commit headers
 > Summary: Proposal, not built: the signed header keeps only commit-wide fields and one salted hash per thing written. Each thing's own part travels sealed with that thing's copy, so a holder of one thing learns nothing of the others a commit wrote. Open: a commit with two entries for one thing.
 > Priority: normal
-> Tags: crypto, data-model, sync, tess-call
+> Tags: crypto, data-model, sync, tess-call, keys-rethink
 
 Asked of Tess in issues/roster-shown-past-promise.md.
 

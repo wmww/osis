@@ -1,7 +1,7 @@
 # A claim pays a second key encapsulation beside its holder's box
 > Summary: Each claim is sealed to the holder's key by itself, about 1.1 KB, though the box in the same commit is sealed to the same key. Sharing the encapsulation does not fit as boxes are built; the options.
 > Priority: low
-> Tags: sync, keys, performance
+> Tags: sync, keys, performance, keys-rethink
 
 A read holder pays two claims of 1.2 KB beside its boxes. To share, the holder would have to reach the box's encapsulation before it opens the commit. But the box is inside the encrypted part that the claim gives the key to. And claims are written anew at every fresh encryption, by readers who never knew the box's secret, while boxes travel where no claim does.
 

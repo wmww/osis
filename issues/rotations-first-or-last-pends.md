@@ -1,7 +1,7 @@
 # Whether a dropped signal waits for its epoch depends on arrival order
 > Summary: A signal joined under an epoch, then dropped because the settings keep no history, stays dropped when the epoch's rotation later shows that the epoch waits. Given the rotation first, the node holds the same signal waiting. Reads are alike; what is pending is not.
 > Priority: normal
-> Tags: engine, tests
+> Tags: engine, tests, purge
 
 Test: `order::a_signal_dropped_out_of_history_pends_alike_in_either_order`, ignored on this issue. Cause checked: `apply::atomic::wait_again` takes back only parts still held.
 

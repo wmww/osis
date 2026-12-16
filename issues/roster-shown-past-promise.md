@@ -1,7 +1,7 @@
 # Readers learn rosters the promise keeps from them
 > Summary: Breaks Who sees the roster (spec/permissions.md, Properties): a reader can learn who holds roles on other things, and a removed holder who joins later. The ways, why each exists, and the question for Tess on all privacy promises.
 > Priority: normal
-> Tags: tess-call, security, perm, crypto, sync, spec
+> Tags: tess-call, security, perm, crypto, sync, spec, keys-rethink
 
 ## Question for Tess
 One question for this issue, issues/blind-store-learns-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md and issues/privacy.md. Today a thing's readers can learn who holds roles on other things. A node keeping data in a blind store learns which kept things carry which, every member's list of nodes, and what else a role commit wrote. For alpha:

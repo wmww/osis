@@ -1,7 +1,7 @@
 # A replaced value marked purge on replace can stay in a blind store for good
 > Summary: A blob carrying a replaced marked delta beside a live one is rewritten only once a snapshot's Frontiers reach the delta, and a hole in its author's session stops them for good.
 > Priority: normal
-> Tags: engine, sync, retention, spec
+> Tags: engine, sync, retention, spec, purge
 
 Every cover drops the delta at the nodes that read it. But it strips from its commit's blobs only while a held snapshot reaches it by its tables (spec/sync-judgement.md §3 Per blob, engine `strip_due`), so that a node lacking the part counts it covered and not missing. `Frontiers` stop at the first write of the session the snapshot's writer has not applied (spec/crdt.md §8). So where the commit has another live delta, its blob keeps the old value at blind stores, and new readers fetch it.
 

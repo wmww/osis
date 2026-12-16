@@ -1,7 +1,7 @@
 # roles-model's rules fail in a few random worlds
 > Summary: `paths::tests::random_worlds_hold_large` fails in a few worlds at four start seeds, by the checks `defeat dropped` and `fork`, under the spec's rules for forks. The model alone, not the walk. Untraced.
 > Priority: normal
-> Tags: perm, tests
+> Tags: perm, tests, keys-rethink
 
 Replay: `OSIS_ROLES_START=266925897483 cargo test -p roles-model --lib -- --ignored --exact paths::tests::random_worlds_hold_large` (about 290 CPU-s), also 277180937547. It prints each world: "trusting 18 drops lowerings [49], signed with authority, undefeated".
 

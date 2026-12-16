@@ -1,6 +1,6 @@
 # Spec rules that look like special cases
 > Summary: Rules of the spec that look like carve-outs, each with the simpler rule one would try and why it fails or is still open. Read before simplifying the rule concerned.
-> Priority: normal
+> Priority: low
 > Tags: spec
 
 A simpler rule that changes behaviour is modelled first. Numbers are stable, since other files cite them.

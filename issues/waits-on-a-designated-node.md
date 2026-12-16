@@ -1,7 +1,7 @@
 # Waits that a node already present could end
 > Summary: Cases against No designated node (notes/principles.md): a left-out holder waits to meet a reader in person, deposits wait for a writer, and an ended link that every source refuses is followed for good.
 > Priority: normal
-> Tags: sync, keys, perm
+> Tags: sync, keys, perm, keys-rethink
 
 Waiting for the role an act needs is fine. These are waits for a particular node though another could act.
 

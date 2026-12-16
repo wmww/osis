@@ -158,7 +158,7 @@ A = today plus the never-held rule; B = served roster; C = open to whoever can n
 | Forks | As built | Both ends reach both [M] | Same | Same | Same | Needs both sealed to each |
 | Millions of things shared with nobody | Nothing each | Nothing each (derived key) | Nothing | A key per reference | Nothing | Nothing |
 | m direct holders | Boxes and claims: O(m) per rotation to each of m | Boxes alone: same growth, about half the bytes or less | As B | As B | As A | As B, plus a message per holder per change |
-| Connections | Proofs per epoch held (issues/opens-cost-per-epoch.md) | One beacon per thing, one signature per holder | None | One | Per epoch | Per holder |
+| Connections | Proofs per epoch held (issues/opens-as-a-verdict.md) | One beacon per thing, one signature per holder | None | One | Per epoch | Per holder |
 
 Earlier verdicts in the notes, and whether the reason still stands:
 - **C**, notes/certificates.md ("under a key derived from its tid"): stands.
@@ -235,7 +235,7 @@ Not modelled: content keys with several sources; nested holders (a team inside a
 
 A rough measure of code touched, by word count on main and not a count of lines that would go: "claim" appears on about 850 lines in 87 source files, superseding entries on 96 in 23, step keys on 89 in 18.
 
-**Issues closed or overtaken**: opens-cost-per-epoch, cert-epoch-walks-per-change (its cost and the leak to a removed holder; not the leak to a sync-only holder's readers), certificate-epoch-node-local, claim-encapsulation, claim-page-owner-overwritten, claimants-moved-while-away. In removed-holds-what-never-held-lacks: the first two cases; invalid boxes stay open.
+**Issues closed or overtaken**: opens-as-a-verdict, cert-epoch-walks-per-change (its cost and the leak to a removed holder; not the leak to a sync-only holder's readers), certificate-epoch-node-local, claim-encapsulation, claim-page-owner-overwritten, claimants-moved-while-away. In removed-holds-what-never-held-lacks: the first two cases; invalid boxes stay open.
 
 **Roster privacy, the faces in issues/roster-shown-past-promise.md**:
 - Closed at honest sources: a removed holder opening later grant writes; a departed party reading later role parts; holders of an old epoch opening later commits; a sharing point's peers learning a roster it left.

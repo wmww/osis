@@ -1,7 +1,7 @@
 # Recovery: a key that can take a thing back
 > Summary: Parked by Tess. A key written down is one admin among others, so any admin can remove it first. One that outranks them cannot be told from a hostile admin's takeover. Candidate: a waiting period counted at each node, in which admins are told and may cancel.
 > Priority: low
-> Tags: tess-call, perm
+> Tags: tess-call, perm, keys-rethink
 
 ## Question for Tess, when taken up
 Should a key written down be able to take a thing back from its admins? (1) No, as today: it serves after every node is lost, and loses to any admin that removes it. (2) Yes, with a waiting period, whose length trades protection against a quick takeover for how fast the owner gets the thing back.

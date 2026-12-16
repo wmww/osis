@@ -1,7 +1,7 @@
 # Privacy: who learns addresses and what a node keeps
 > Summary: Who learns a node's IP address, and what connecting to it shows. Nothing to build until Tess asks; two defaults are built so that changing them is cheap.
 > Priority: low
-> Tags: transport, sync, security, tess-call
+> Tags: transport, sync, security, tess-call, keys-rethink
 
 Today any positive act toward a node is consent to show it this node's IP (spec/sync-transport.md §3).
 

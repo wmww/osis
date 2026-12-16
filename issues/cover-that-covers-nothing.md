@@ -1,7 +1,7 @@
 # A false fact in a snapshot makes every writer write covers without end
 > Summary: A writer's snapshot that misstates another's write and carries a marked one is covered by no honest snapshot, so each other writer holding it loops inside one transaction (debug builds panic).
 > Priority: normal
-> Tags: security, engine, retention, spec
+> Tags: security, engine, retention, spec, purge
 
 Reproduced (engine, debug build: the loop guard of `settle_none` panics; by reading, a release build has no guard and loops on).
 

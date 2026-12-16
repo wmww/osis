@@ -1,7 +1,7 @@
 # A blind store learns more than the spec says
 > Summary: Breaks spec/sync.md §2 and spec/sync-store.md §2: a node keeping a thing in a blind store should learn only counts, sizes and timing of what the thing holds, but it sees which things hang together, members' rosters, addresses it can guess, and what else a role commit wrote.
 > Priority: normal
-> Tags: tess-call, security, sync, spec
+> Tags: tess-call, security, sync, spec, keys-rethink
 
 Asked of Tess in issues/roster-shown-past-promise.md. Each way was found by reading the spec; no model checks what a blind store learns. The cause: what it sees follows from how delivery works, never checked against the promise.
 

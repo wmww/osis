@@ -1,7 +1,7 @@
 # A removal judges again how every thing under its admin is held
 > Summary: Removing a node from account A makes the node judge again the class of every thing minted with admin A that has no grants of its own, all unchanged, so a removal costs the number of such things.
 > Priority: normal
-> Tags: engine, sync, performance
+> Tags: engine, sync, performance, keys-rethink
 
 Test: engine `scale::removing_a_node_is_flat_in_unshared_things`, ignored on this issue (14 classes judged at n, 104 at 10n; role walks and epochs grow alike).
 
