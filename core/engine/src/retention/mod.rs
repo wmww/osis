@@ -53,8 +53,6 @@ pub(crate) mod names;
 pub(crate) mod gone;
 pub(crate) mod handed;
 pub(crate) use snapshot::snapshot_state;
-#[cfg(test)]
-pub(crate) use snapshot::write_snapshot;
 
 pub(crate) use replace::settle_none;
 pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, stripped_joined, take_parts, waiting_stripped};
@@ -269,7 +267,10 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     }
     tx.core.put_meta(*c, m);
     crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
-    crate::keys::forget_part(&mut tx.core.ix, c, a.ak.as_str());
+    if osis_schema::core_types::is_role_class(a.ak.as_str()) {
+        crate::apply::unjudge_part(tx.core, c, ai);
+        tx.core.update_timelines();
+    }
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
@@ -1014,13 +1015,6 @@ impl Engine {
         self.core.ix.commits.get(c).is_some_and(kept_invalid)
     }
 
-    /// Whether commit `c` is kept only for its purged parts (`kept_purged`): a memory one is
-    /// charged its own bytes against its units' caps until it is forgotten, not through its
-    /// entries, which the purger deletes at peers.
-    #[cfg(test)]
-    pub(crate) fn kept_purged(&self, c: &CommitId) -> bool {
-        self.core.ix.commits.get(c).is_some_and(|m| kept_purged(&self.core, c, m))
-    }
 
     /// Whether commit `c` may be forgotten, ID included, once node-sync knows no entry of it
     /// (spec/history.md §12, Forgetting): only where forgetting changes no read, every part of

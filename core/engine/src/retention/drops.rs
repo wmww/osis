@@ -395,10 +395,6 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
 /// fire past its keep bound drops, its versions read again (`edits::time_passed`). The aspects
 /// the expiry changed go to `changed`.
 fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    #[cfg(test)]
-    if tx.core.faults.end_fault == Some(crate::engine::faults::EndFault::Commit(*c)) {
-        return Err(crate::Error::Corrupt("a drop act's fault (tests)"));
-    }
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
     if expiry_due(&tx.core.st, c, m, ai) {
         super::expire(tx, c, ai, changed)?;

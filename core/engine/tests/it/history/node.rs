@@ -114,6 +114,10 @@ impl Played {
         b.iter().flat_map(|b| b.header.aspects.iter().map(|a| a.tid)).collect()
     }
 
+    fn actor(&self, a: &osis_base::Actor) -> String {
+        a.thing().map_or_else(|| format!("{a:?}"), |t| self.name(&t))
+    }
+
     pub fn name(&self, t: &Tid) -> String {
         let things = self.things.iter().map(|(n, t)| (n.clone(), t));
         let people = self.people.iter().map(|(w, t)| (format!("{w:?}"), t));
@@ -176,7 +180,6 @@ pub fn take(p: &mut Peer, pack: &Package) -> Result<(), Error> {
 pub fn missing(p: &mut Peer, source: &[Package], fell: &mut Fell) -> BTreeSet<CommitId> {
     let e = &mut p.engine;
     let mut out: BTreeSet<CommitId> = e.commit_parts_missing().into_iter().filter(|x| !x.1.is_empty()).map(|x| x.0).collect();
-    out.extend(e.parts_counting_missing().into_keys());
     let fell = !fell.added().is_empty();
     out.retain(|c| source.iter().any(|x| x.id == *c));
     let pending: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
@@ -235,7 +238,7 @@ impl<'a> Node<'a> {
             Way::Writer => {
                 n.peer = h.writer.borrow_mut().take().unwrap();
                 n.fell = n.peer.engine.fell_feed();
-                n.peer.engine.roster(&h.things[THING]).get(&h.people[&A])?;
+                n.peer.engine.roster(&h.things[THING]).get(&h.people[&A].into())?;
                 n.settle();
                 return Some(n);
             }
@@ -440,7 +443,7 @@ impl<'a> Node<'a> {
             out.insert(format!("{n} held"), (e.closure_holds(t) && !e.destroyed(t)).to_string());
             let roster = e.roster(t);
             if !roster.is_empty() {
-                out.insert(format!("{n} roster"), roster.iter().map(|(h, g)| format!("{}: {g:?}", self.of.name(h))).collect::<Vec<_>>().join(", "));
+                out.insert(format!("{n} roster"), roster.iter().map(|(h, g)| format!("{}: {g:?}", self.of.actor(h))).collect::<Vec<_>>().join(", "));
             }
         }
         // whether each write can be undone here, and would change anything
@@ -555,6 +558,6 @@ impl<'a> Node<'a> {
 
     /// Whether `who` holds a role on `THING`, and which.
     pub fn role(&self, who: Who) -> Option<Role> {
-        self.peer.engine.roster(&self.thing(THING)).get(&self.of.people[&who]).map(|g| g.role)
+        self.peer.engine.roster(&self.thing(THING)).get(&self.of.people[&who].into()).map(|g| g.role)
     }
 }

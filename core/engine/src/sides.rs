@@ -814,41 +814,4 @@ impl crate::engine::Engine {
             _ => Err(Error::UnknownCommit(commit)),
         }
     }
-    /// Takes the side trusting lowering `c` (engine tests switching sides of a fork): the walk's
-    /// side first in every fork listed, then trust in the fork over `c` if one is listed
-    /// (none: the walk applies `c` with nothing trusted).
-    #[cfg(test)]
-    pub(crate) fn side_with(&mut self, c: CommitId) {
-        let (ds, _) = self.forks(usize::MAX);
-        if !ds.iter().any(|d| d.commit == c) {
-            for d in &ds {
-                self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
-            }
-        }
-        if let Some((op, holder)) = self.fork_of(c) {
-            self.choose(c, op, holder, true).unwrap_or_else(|e| panic!("choose: {e:?}"));
-        }
-    }
-    /// The grant write and holder of the fork listed over commit `c`.
-    #[cfg(test)]
-    pub(crate) fn fork_of(&self, c: CommitId) -> Option<(u32, Actor)> {
-        self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).map(|d| (d.op, d.holder))
-    }
-    /// The side recorded in the fork listed over commit `c`.
-    #[cfg(test)]
-    pub(crate) fn side_of(&self, c: CommitId) -> Option<Side> {
-        self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).and_then(|d| d.side)
-    }
-    /// Takes the walk's side in every fork held where this node trusts the author or has no side
-    /// (pending), as a user choosing it would (engine tests settling under the walk). How many
-    /// sides changed.
-    #[cfg(test)]
-    pub(crate) fn take_walk_sides(&mut self) -> usize {
-        let (ds, _) = self.forks(usize::MAX);
-        let trusted: Vec<ForkInfo> = ds.into_iter().filter(|d| d.side.is_none_or(|s| s.trust)).collect();
-        for d in &trusted {
-            self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
-        }
-        trusted.len()
-    }
 }

@@ -527,7 +527,7 @@ struct Stage {
 }
 
 thread_local! {
-    static STAGE: std::cell::RefCell<Option<(Nodes, Tid)>> = const { std::cell::RefCell::new(None) };
+    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Option<(Nodes, Tid)>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// The three writers and the reader before any history: built once per test thread.
@@ -563,6 +563,12 @@ fn staged() -> (Nodes, Tid) {
     for p in &mut lp.peers {
         // no pass is under way: what each owes of keys it writes at once
         p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
+    }
+    for (i, p) in lp.peers.iter_mut().enumerate() {
+        for c in p.engine.commit_ids() {
+            if std::env::var_os("OSIS_PROBE_A").is_some() { eprintln!("{i}: {}", p.engine.describe_commit(&c).unwrap()); }
+        }
+        if std::env::var_os("OSIS_PROBE_A").is_some() { eprintln!("{}", p.engine.why_role(&t)); for q in &people { eprintln!("{}", p.engine.why_role(q)); } }
     }
     lp.advance(1_000);
     (lp, t)

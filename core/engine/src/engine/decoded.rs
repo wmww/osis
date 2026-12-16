@@ -195,10 +195,6 @@ impl DecodedCommits {
         if cfg!(debug_assertions) { n } else { 0 }
     }
 
-    #[cfg(test)]
-    pub(crate) fn clear(&self) {
-        *self.lock() = Tables::default();
-    }
 }
 
 impl Tables {

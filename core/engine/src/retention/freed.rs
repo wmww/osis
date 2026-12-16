@@ -390,15 +390,5 @@ impl Engine {
         })
     }
 
-    /// Every freed link held (tests).
-    #[cfg(test)]
-    pub(crate) fn freed_links(&self) -> Vec<Freed> {
-        self.core.ix.freed.rows.values().map(|f| (**f).clone()).collect()
-    }
 
-    /// The freed links sync deletes (tests: `FreedLinks::freed`).
-    #[cfg(test)]
-    pub(crate) fn freed_now(&self) -> BTreeSet<BlobId> {
-        self.core.ix.freed.freed.keys().map(|k| k.0).collect()
-    }
 }

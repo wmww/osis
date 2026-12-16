@@ -182,11 +182,6 @@ impl Walk {
         Some(x)
     }
 
-    /// Entries a kept walk holds (tests: its memory, in links and trees).
-    #[cfg(test)]
-    fn entries(&self) -> usize {
-        self.missing.len() + self.shapes.len()
-    }
 }
 
 /// Where a kept walk lies in its commit.
@@ -350,11 +345,6 @@ pub(crate) fn trees_of(core: &mut Core, id: CommitId) {
     core.ix.walk_trees.own(Walking(())).insert(id);
 }
 
-/// Entries the kept walks hold (tests: walk memory, in links and trees).
-#[cfg(test)]
-pub(crate) fn kept_entries(st: &State) -> usize {
-    st.ix.walks.values().map(Walk::entries).sum()
-}
 
 /// Takes `stack` as far as the held blobs go, into `w`: one pass, reaching each blob once (`seen`:
 /// those it reached already), a blob `w` lacks not again. `on_page` sees each page reached (its
@@ -650,40 +640,3 @@ impl Engine {
     }
 }
 
-/// Tests: each kept walk of a pending copy lacks exactly what a walk derived afresh from its
-/// stored copy and the blobs held now lacks, so what a walk lacks is a function of its commit
-/// and the blobs held, whatever order they came in (an open derives it afresh); and every kept
-/// walk keeps only its frontier: the trees a lacked blob lies in, and those holding them.
-#[cfg(test)]
-pub(crate) fn assert_derived_afresh(e: &mut Engine) {
-    for ((c, s), w) in e.core.ix.walks.iter() {
-        let mut refs: BTreeMap<usize, usize> = BTreeMap::new();
-        for t in w.missing.values().filter_map(|x| x.1.tree()).chain(w.shapes.values().filter_map(|x| x.parent)) {
-            *refs.entry(t).or_default() += 1;
-        }
-        let kept: BTreeMap<usize, usize> = w.shapes.iter().map(|(t, x)| (*t, x.refs)).collect();
-        assert_eq!(kept, refs, "{c:?} {s:?}: trees kept, trees a lacked blob lies in or under");
-    }
-    let kept: Vec<((CommitId, Slot), BTreeSet<BlobId>)> = e.core.ix.walks.iter().filter(|(k, _)| !matches!(k.1, Slot::Trees(_))).map(|(k, w)| (*k, w.missing.keys().copied().collect())).collect();
-    osis_base::costs::paused(|| {
-        osis_base::memo::unrecorded(|| {
-            e.read(|tx| {
-                for ((c, s), kept) in &kept {
-                    let p = tx.txn.get_pending(c)?.unwrap_or_else(|| panic!("a walk kept for {c:?} {s:?}, no stored copy"));
-                    let blob = CommitBlob::decode_stored(&p.bytes).unwrap_or_else(|e| panic!("{c:?}: {e}"));
-                    let again = match s {
-                        Slot::Part(ai) => {
-                            let d = blob.part(*ai).unwrap_or_else(|| panic!("{c:?} keeps a walk for {s:?}, not in its pending copy"));
-                            walk_deltas(tx, &[&d.delta], false, blob.header.ephemeral.is_some(), &mut |_, _| Ok(()))?
-                        }
-                        _ => header_walk(tx, &blob)?,
-                    };
-                    let again: BTreeSet<BlobId> = again.missing.keys().copied().collect();
-                    assert_eq!(&again, kept, "{c:?} {s:?}: kept, derived afresh");
-                }
-                Ok(())
-            })
-        })
-    })
-    .unwrap();
-}

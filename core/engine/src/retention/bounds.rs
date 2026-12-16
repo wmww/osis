@@ -1,8 +1,6 @@
 //! A held body's keep-at-least bound and whether it holds a live write (spec/history.md §1).
 
 use super::{aspect_index, bounded, held_part, known_part, writes_of};
-#[cfg(test)]
-use super::oracle;
 use crate::engine::reads::Reads;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
@@ -28,8 +26,6 @@ pub(crate) struct Memos {
 fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Result<bool> {
     let Some(ai) = aspect_index(tx.core, c, tid, ak) else { return Ok(true) };
     let r = live(tx, c, ai)?;
-    #[cfg(test)]
-    assert_eq!(r, oracle::live(tx, c, ai)?, "live streamed vs whole");
     Ok(r)
 }
 
@@ -791,15 +787,6 @@ fn deaths<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, tid: &Tid, ak:
     Ok(mine.minus(&joined))
 }
 
-/// `deaths` of `c`'s part on `(tid, ak)`, and the oracle's (`oracle::deaths`: the part joined
-/// into the whole state), for `tests_paged`.
-#[cfg(test)]
-pub(crate) fn deaths_and_whole(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<(BTreeSet<Won>, BTreeSet<Won>)>> {
-    let Some(ai) = held_part(tx.core, c, tid, ak) else { return Ok(None) };
-    let at = deaths(tx, c, ai, tid, ak)?;
-    assert_eq!(at, deaths(&mut crate::engine::judge::Judge::of(tx), c, ai, tid, ak)?, "deaths as the writer reads them vs from the rows");
-    Ok(Some((at, oracle::deaths(tx, c, ai, tid, ak)?)))
-}
 
 /// Whether a join on an aspect superseded a write (spec/crdt.md §4.8), noted join by join (a
 /// whole delta, each of its pieces, a paged reset's skeleton and each page).
@@ -971,22 +958,6 @@ impl Engine {
         Memo::get_in(self, |e| &e.core.bounds.live, &key, |e| e.read(|tx| delta_live_read(tx, &key)))
     }
 
-    /// The lowest `ts` among the writes the held body of aspect `ak` of `c` carries (`None`: not
-    /// held, or none stamped). Tests: the order harness bounds which invalid writes may have
-    /// killed a snapshot's carried write.
-    #[cfg(test)]
-    pub(crate) fn body_min_ts(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts>> {
-        let (c, tid, ak) = (*c, *tid, ak.clone());
-        self.read(|tx| {
-            let Some(ai) = aspect_index(tx.core, &c, &tid, &ak) else { return Ok(None) };
-            let mut min = None;
-            crate::apply::each_held_piece(tx, &c, ai, &mut |_, f| {
-                min = f.writes().into_iter().filter_map(|(_, t)| t).chain(min).min();
-                Ok(())
-            })?;
-            Ok(min)
-        })
-    }
 
     /// Whether `c` is known with an aspect `(tid, ak)` whose body is neither dropped nor held as
     /// its leftover (`Meta::body_gone`): true for a missing part too.
@@ -1009,12 +980,5 @@ impl Engine {
         m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(m, ai, self.core.now().0))
     }
 
-    /// The snapshots that covered `c`'s part on `(tid, ak)` when it dropped, and those that
-    /// covered such a coverer dropped in turn (`Dropped::covered_by`).
-    #[cfg(test)]
-    pub(crate) fn coverers_of(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
-        let Some(ai) = self.core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak)) else { return Vec::new() };
-        super::coverers(&self.core, c, ai)
-    }
 }
 

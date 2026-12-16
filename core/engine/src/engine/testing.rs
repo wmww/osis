@@ -150,12 +150,6 @@ impl Engine {
         self.read(|tx| Ok(tx.txn.census()?))
     }
 
-    /// The KEM key of held keyset `e` of role `r` of `m`, as sealing reads it
-    /// (`apply::keys::keyset_kem`).
-    #[cfg(test)]
-    pub(crate) fn keyset_kem(&mut self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> Result<Option<osis_crypto::KemPublicKey>> {
-        self.read(|tx| crate::apply::keys::keyset_kem(tx, m, r, e))
-    }
 
     /// What the store holds, decrypted (`Store::dump`): tests compare two nodes' stores.
     #[doc(hidden)]
@@ -182,6 +176,15 @@ impl Engine {
             ev.secrets.extend(self.core.roles_secrets(&t).iter().map(|s| *s.expose()));
         }
         Ok(osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)))
+    }
+
+    /// Whether part `ai` of `c`, held as a snapshot's leftover, lacks a write no longer gone: it counts as
+    /// never received whole until a copy replaces it (spec/history.md §8 Falling).
+    #[doc(hidden)]
+    pub fn part_short(&mut self, c: &CommitId, ai: usize) -> Result<bool> {
+        let Some(a) = self.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) else { return Ok(false) };
+        let list = self.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
+        self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(list.members()))))
     }
 
     /// How many parts of commit `id` are gone while they wait (`retention::strip_purged`).
@@ -215,12 +218,6 @@ impl Engine {
         self.core.faults.no_addenda = !on;
     }
 
-    /// The list bound in place of `MAX_LIST_BYTES` (tests: frontiers, thing lists and listings
-    /// fit end to end).
-    #[cfg(test)]
-    pub(crate) fn list_bound(&mut self, bytes: usize) {
-        self.core.faults.list_bound = Some(bytes);
-    }
 
     /// Whether the delta of `(tid, ak)` in `c` is valid here (`None`: no such delta). Tests: the
     /// order harness reads an invalid body's facts.
@@ -399,19 +396,6 @@ impl Engine {
         })
     }
 
-    /// Writes the stored pages of `(tid, ak)` hold that their skeleton prunes
-    /// (`pages::stale_in_pages`; 0 unpaged). Tests: a join that skipped a page write.
-    #[cfg(test)]
-    pub fn stale_page_writes(&mut self, tid: &Tid, ak: &Ak) -> Result<usize> {
-        let k = (*tid, ak.clone());
-        self.read(|tx| {
-            tx.load_lazy(&k.0, &k.1)?;
-            match (tx.core.pages.get(&k), tx.core.states.get(&k)) {
-                (Some(idx), Some(Some(f))) => super::pages::stale_in_pages(&mut tx.txn, &k.0, &k.1, idx, f),
-                _ => Ok(0),
-            }
-        })
-    }
 
     /// Drops the cached state of `(tid, ak)` and its loaded pages: a new session holds neither.
     /// Tests of what an operation loads, each in a new session without a restart (each restart
@@ -423,23 +407,6 @@ impl Engine {
         self.core.pages.remove(&k);
     }
 
-    /// The state of `(tid, ak)` loaded afresh from the store, the cache left as it was. Tests:
-    /// a cached state the store does not hold.
-    #[cfg(test)]
-    pub fn stored_state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<osis_crdt::Fragment>> {
-        let k = (*tid, ak.clone());
-        let (st, idx) = (self.core.states.remove(&k), self.core.pages.remove(&k));
-        let out = self.state(tid, ak);
-        self.core.states.remove(&k);
-        self.core.pages.remove(&k);
-        if let Some(st) = st {
-            self.core.states.insert(k.clone(), st);
-        }
-        if let Some(idx) = idx {
-            self.core.pages.insert(k, idx);
-        }
-        out
-    }
 
     /// Aspect rebuilds run so far. Tests: a validity change on a signal rebuilds nothing.
     #[doc(hidden)]

@@ -897,6 +897,8 @@ impl Timelines {
     /// The first of `ids` the walk does not hold as `held` reads it now (`Timeline::reads_now`),
     /// unstamped: debug checks that no input of a reading moved without a touch.
     #[cfg(debug_assertions)]
+    pub(crate) fn probe(&self, c: &CommitId) -> String { self.of.probe(c) }
+    #[cfg(debug_assertions)]
     pub(crate) fn behind<'a>(&self, held: &dyn osis_perm::HeldSet, mut ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
         ids.find(|c| !self.of.reads_now(held, c)).copied()
     }
@@ -951,17 +953,7 @@ impl Timelines {
         self.stated_by.insert(id, Arc::new(set));
     }
 
-    /// Tests: the keys the grant histories' stamps hold (`history_to`).
-    #[cfg(test)]
-    pub(crate) fn history_stamps(&self) -> usize {
-        self.stamps.history.held()
-    }
 
-    /// Tests: whether commit `id`'s deltas are in `stated_to`.
-    #[cfg(test)]
-    pub(crate) fn states(&self, id: &CommitId) -> bool {
-        self.stated_by.contains_key(id)
-    }
 
     /// Commit `id` left the held set: its deltas leave `stated_to`, and the stamps of a range of
     /// receipts no delta holds any more go (`Stamps::wrote_at`).

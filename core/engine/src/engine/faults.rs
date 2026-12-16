@@ -1,8 +1,6 @@
 //! What tests plant in an engine (`Faults`), as one field of `Core`: rules broken, work made to
 //! fail, switches and counts. Nothing sets any of it in a product.
 
-#[cfg(test)]
-use super::Step;
 use crate::sync::Unit;
 use osis_base::{Ak, BlobId, CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,49 +37,6 @@ pub struct Faults {
     pub pulled_anew: Option<BTreeSet<Unit>>,
     /// Aspect rebuilds run (`apply::rebuild`): what a validity change costs.
     pub rebuilds: u64,
-    /// After each per-entry `secrets.0` ingestion, check that ingesting the whole state
-    /// learns nothing more (`apply::atomic::observe_secrets_keys`).
-    #[cfg(test)]
-    pub(crate) check_ingest: bool,
-    /// Apply every part decoded whole through the pre-streaming join (`apply::oracle`),
-    /// the differential's oracle.
-    #[cfg(test)]
-    pub(crate) whole_apply: bool,
-    /// The streamed apply fails after this many more pieces (`apply::atomic::each_piece`).
-    #[cfg(test)]
-    pub(crate) piece_fault: Option<usize>,
-    /// Steps of a kind fail (`Tx::step`).
-    #[cfg(test)]
-    pub(crate) step_fault: Option<StepFault>,
-    /// A transaction doing this work (`EndFault`) faults at its end, every time, outside
-    /// any step (as end work or a round's shared part erring would).
-    #[cfg(test)]
-    pub(crate) end_fault: Option<EndFault>,
-    /// This transaction did `end_fault`'s work (set where it does, read at its end).
-    #[cfg(test)]
-    pub(crate) end_fault_due: bool,
-    /// The facts this node's snapshots state, over the true ones (`snapshot::facts_of`).
-    #[cfg(test)]
-    pub(crate) lie_facts: Option<osis_crdt::Facts>,
-    /// This node's snapshots of this aspect fail with a local error of their own
-    /// (`Engine::snapshot`), as one it cannot encode would.
-    #[cfg(test)]
-    pub(crate) snapshot_fault: Option<(Tid, Ak)>,
-    /// The original's floor this node's edits claim, over the true one (`commit_in`).
-    #[cfg(test)]
-    pub(crate) lie_floor: Option<u64>,
-    /// Boxes this node's next grant writes beside its grantee's (`flows::grants`): a
-    /// hostile granter's junk.
-    #[cfg(test)]
-    pub(crate) junk_boxes: Option<osis_keys::SecretsWrite>,
-    /// This node's `secrets.0` snapshots key every epoch, verified or not
-    /// (`apply::keys::vouched_only`): a hostile snapshot writer.
-    #[cfg(test)]
-    pub(crate) vouch_all: bool,
-    /// Byte strings this node's snapshot deltas have swapped, each `(from, to)`, before
-    /// hashing: a hostile snapshot writer forging what its copies name.
-    #[cfg(test)]
-    pub(crate) snap_swap: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 impl Faults {
@@ -89,34 +44,9 @@ impl Faults {
     pub(super) fn reloaded(&self) -> Faults {
         Faults {
             skip_writer_rules: self.skip_writer_rules,
-            #[cfg(test)]
-            check_ingest: self.check_ingest,
-            #[cfg(test)]
-            whole_apply: self.whole_apply,
             ..Faults::default()
         }
     }
 }
 
-/// After `skip` more steps of kind `site` run, every later one fails (`BadInput`), before
-/// it runs or, `after`, once it ran in full.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct StepFault {
-    pub site: Step,
-    pub after: bool,
-    pub skip: u32,
-}
 
-/// The work that faults (`Faults::end_fault`), at the end of its transaction unless said.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EndFault {
-    /// Examining this commit (`apply::ingest_blob`), or acting on its part's bounds
-    /// (`retention::drops`).
-    Commit(CommitId),
-    /// Learning this thing's record (`apply::learn_records_in`).
-    Record(Tid),
-    /// A writer step's end (`Engine::step_end`), once its acts ran: work of no unit.
-    StepEnd,
-}

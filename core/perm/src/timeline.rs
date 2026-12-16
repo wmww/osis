@@ -335,6 +335,8 @@ impl<S: Store> Timeline<S> {
         }
     }
 
+    pub fn probe(&self, c: &CommitId) -> String { format!("{:?}", self.roles.get(c)) }
+
     /// Replaces the trust set (spec/validity.md §5.1 Trust set): grant writes (commit, op).
     pub fn set_trust(&mut self, trust: &BTreeSet<WriteId>) -> Changed {
         self.trusted = trust.iter().copied().collect();

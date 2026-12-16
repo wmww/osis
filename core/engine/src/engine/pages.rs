@@ -147,11 +147,6 @@ impl StatePages {
     pub fn whole(&self) -> bool {
         self.sets.values().all(|s| s.whole)
     }
-    /// How many collections are paged.
-    #[cfg(test)]
-    pub fn sets(&self) -> usize {
-        self.sets.len()
-    }
 }
 
 /// The paths of `paths` strictly below `p`, relative to it.
@@ -2130,26 +2125,6 @@ pub(crate) fn joins_by_page(idx: &StatePages, s: &Fragment, over: &Fragment, pre
     idx.sets.iter().all(|(p, set)| j.at_steps(p).is_none_or(|x| x.encoding() == set.enc))
 }
 
-/// Tests: the writes the stored pages of the paged state `f` hold that their own skeleton
-/// prunes (a page left unwritten by a join that changed it: the page's winners that do not win
-/// joined under the skeleton's spine along its path). Loading prunes them again, so reads
-/// never show them.
-#[cfg(test)]
-pub fn stale_in_pages(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &StatePages, f: &Fragment) -> Result<usize> {
-    let t = table(txn, tid, ak)?;
-    let s0 = f.reduced(&idx.paths);
-    let mut n = 0;
-    for (p, set) in &idx.sets {
-        let spine = s0.spine(p, None);
-        each_page(txn, t, set, |pg| {
-            let (mut g, p) = (spine.clone(), Fragment::wrap(&set.path, pg));
-            let held = p.winners();
-            g.join(p);
-            n += held.minus(&g.winners()).len();
-        })?;
-    }
-    Ok(n)
-}
 
 /// A position an op addresses (op path segments), and whether the op reads what lies below it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2322,7 +2297,7 @@ mod tests {
         }
         let mut txn = store.transaction(&mut rng).unwrap();
         let (unit, idx) = write_full(&mut txn, &tid, &ak, Some(&st), false, &SALT).unwrap();
-        assert!(idx.is_some_and(|i| i.sets() == 1));
+        assert!(idx.is_some_and(|i| i.sets.len() == 1));
         let removals = [op(&base, 1, 3, w.range().hi, vec![], Op::Remove(Value::Int(0))), op(&put(3, 1), 4, 3, 1, vec![], Op::Remove(Value::Int(1)))];
         for d in removals {
             let (mut f, mut idx) = open(&unit, &SALT).unwrap();
@@ -2491,7 +2466,7 @@ mod tests {
         let mut ctr = w.range().hi;
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut unit, idx) = write_full(&mut txn, &tid, &ak, Some(&st), false, &SALT).unwrap();
-        assert!(idx.unwrap().sets() >= 2);
+        assert!(idx.unwrap().sets.len() >= 2);
         let whole = |txn: &mut Transaction<'_>, unit: &[u8]| {
             let (mut f, mut idx) = open(unit, &SALT).unwrap();
             load_all(txn, &tid, &ak, &mut idx, &mut f).unwrap();
@@ -2577,7 +2552,7 @@ mod tests {
         let st = create(&mut w, &AnyView, &v).unwrap();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (unit, idx) = write_full(&mut txn, &tid, &ak, Some(&st), false, &SALT).unwrap();
-        assert!(idx.unwrap().sets() >= 2);
+        assert!(idx.unwrap().sets.len() >= 2);
         let ops = [
             PathOp { path: Vec::new(), op: Op::Replace(ints(2, 9)) },
             PathOp { path: Vec::new(), op: Op::Replace(Value::Int(9)) },

@@ -39,7 +39,3 @@ pub use identity::Identity;
 pub use sides::{ForkInfo, Side};
 pub use closure::strongs_in;
 
-#[cfg(test)]
-/// Test binaries only (notes/architecture.md §5, `mimalloc`).
-#[global_allocator]
-static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;

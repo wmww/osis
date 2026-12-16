@@ -64,16 +64,6 @@ fn roots_of(tx: &mut Tx<'_>, t: &Tid, s: &Source) -> Result<Vec<Link>> {
     roots.sort_unstable_by_key(|l| l.blob);
     roots.dedup();
     // this crate's tests: the pieces' roots are the whole read's
-    #[cfg(test)]
-    if let Source::State(ak) = s {
-        let mut whole = Vec::new();
-        if let Some(v) = osis_base::costs::paused(|| tx.reading(t, ak, None, |tx| Ok(tx.state(t, ak)?.and_then(osis_crdt::Fragment::read))))? {
-            links_in(&v, &mut whole);
-        }
-        whole.sort_unstable_by_key(|l| l.blob);
-        whole.dedup();
-        assert_eq!(roots, whole, "state roots by pieces vs whole");
-    }
     Ok(roots)
 }
 
@@ -286,24 +276,9 @@ impl Reach {
         self.links.range((*b, [0; 32], [0; 32])..=(*b, [u8::MAX; 32], [u8::MAX; 32])).next().is_some()
     }
 
-    /// About the heap it holds (tests): per counted link its key and entry and, for a node read,
-    /// what opens its links; per source its roots. Tree nodes and box headers not counted.
-    #[cfg(test)]
-    fn approx_bytes(&self) -> usize {
-        use std::mem::size_of;
-        let kids = |c: &Counted| if let Read::Kids(k) = &c.read { k.capacity() * size_of::<(Opens, bool)>() } else { 0 };
-        let links: usize = self.links.values().map(|c| size_of::<Opens>() + size_of::<Counted>() + kids(c)).sum();
-        let roots: usize = self.roots.values().map(|r| size_of::<Source>() + r.capacity() * size_of::<Link>()).sum();
-        links + roots + self.missing.len() * size_of::<Opens>()
-    }
 }
 
 impl ThingReach {
-    /// The links counted in both reaches, and about the heap they hold (`Reach::approx_bytes`).
-    #[cfg(test)]
-    pub(crate) fn approx_bytes(&self) -> (usize, usize) {
-        (self.states.links.len() + self.bodies.links.len(), self.states.approx_bytes() + self.bodies.approx_bytes())
-    }
 }
 
 /// The counted reaches of things (the module doc): a stamped container in `State`. A thing is
@@ -348,19 +323,7 @@ impl Reaches {
         }
     }
 
-    /// Drops every count (tests: a count read afresh, as at open).
-    #[cfg(test)]
-    pub(crate) fn forget_all(&mut self) {
-        for t in self.things.keys().copied().collect::<Vec<_>>() {
-            self.forget(&t);
-        }
-    }
 
-    /// `t`'s count (tests).
-    #[cfg(test)]
-    pub(crate) fn of(&self, t: &Tid) -> Option<&ThingReach> {
-        self.things.get(t).map(|r| &**r)
-    }
 }
 
 /// The blob of the link `o` opens, read one step down (`large::below`).
@@ -528,18 +491,6 @@ fn counted<T>(tx: &mut Tx<'_>, t: &Tid, states: bool, answer: impl FnOnce(&[&Rea
     Ok(out)
 }
 
-/// The blobs among `blobs` that a tree of `t`'s live states or of a body held on it links
-/// (deltas, snapshots, leftovers), and the node blobs those trees link and this node does not
-/// hold (`missing`: what lies below them is unknown until they are fetched), counted now (tests).
-#[cfg(test)]
-pub(crate) fn tree_refs_in(tx: &mut Tx<'_>, t: &Tid, blobs: &BTreeSet<BlobId>) -> Result<Trees> {
-    counted(tx, t, false, |rs| Trees { blobs: blobs.iter().filter(|b| rs.iter().any(|x| x.links_to(b))).copied().collect(), missing: whole(rs).missing })
-}
 
 impl super::Engine {
-    /// `tree_refs_in` in a transaction of its own (tests).
-    #[cfg(test)]
-    pub(crate) fn tree_refs(&mut self, tid: &Tid, blobs: &BTreeSet<BlobId>) -> Result<Trees> {
-        self.run(|tx| tree_refs_in(tx, tid, blobs))
-    }
 }

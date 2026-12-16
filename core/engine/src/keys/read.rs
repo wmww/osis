@@ -275,10 +275,12 @@ impl State {
         self.ix.opened.run(thing_run(t), (*t, KeyId([0; 32]))..).take_while(move |(k, _)| k.0 == *t).map(|(k, v)| (k.1, v))
     }
 
-    /// The keys of `t` derived from its mint admin's held here, each with its base (spec/keys.md §2).
+    /// The keys of `t` derived from its mint admin's held here, each with its base (spec/keys.md §2): none of
+    /// a thing whose first commit made it a key of its own, as it never was derived.
     pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (KeyId, ReadKey)>> {
         self.keys.derived.get(t, || {
-            let Some(m) = self.mint_admin(t) else { return Arc::default() };
+            let own = self.mintings(t).any(|(c, _)| self.ix.commits.get(&c).is_some_and(|m| m.view.aspect(t, "keys.0").is_some()));
+            let Some(m) = self.mint_admin(t).filter(|_| !own) else { return Arc::default() };
             let derive = |(base, s): (KeyId, &Secret)| match s {
                 Secret::Key(k, _) => {
                     let d = k.derive(t);

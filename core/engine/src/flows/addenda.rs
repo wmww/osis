@@ -299,27 +299,10 @@ fn refresh_roles(core: &mut Core) {
     let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.flows.own_roles, own_role_now);
 }
 
-/// Tests: whether removal `r`'s addenda are still to judge (its gathering kept differs from
-/// its verdict, or its decide unsettled).
-#[cfg(test)]
-pub(crate) fn owing(core: &Core, r: &CommitId) -> bool {
-    let gathered = core.tables.addenda.as_ref().and_then(|t| t.verdict(r));
-    gathered.is_none_or(|g| core.ix.addenda_gathered.get(r) != g.as_ref()) || core.addenda_owed.fx.wants(r) && core.addenda_owed.fx.current(r).is_none()
-}
 
 impl Gathered {
-    /// Tests: whether it lists candidate `c` on some thing.
-    #[cfg(test)]
-    pub(crate) fn lists(&self, c: &CommitId) -> bool {
-        self.addenda.values().any(|cs| cs.contains_key(c))
-    }
 }
 
-/// Tests: the own-role rows held (`flows::Kept::own_roles`).
-#[cfg(test)]
-pub(crate) fn rows_held(core: &Core) -> usize {
-    core.flows.own_roles.rows_held()
-}
 
 /// Writes one `addenda.0` entry on `n` keyed by removal `r` listing `lists`: a new entry of this
 /// delta's own (`put_new`, spec/data-model.md §9), whatever this node holds at the key (another's

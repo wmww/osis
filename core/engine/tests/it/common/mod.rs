@@ -61,6 +61,10 @@ pub fn s(x: &str) -> Value {
     Value::Str(x.into())
 }
 
+pub fn item(name: &str, n: i64) -> Value {
+    Value::Map([(Value::Int(0), s(name)), (Value::Int(1), Value::Int(n))].into_iter().collect())
+}
+
 pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
@@ -71,7 +75,7 @@ pub fn plaintexts(p: &mut Peer) -> Vec<Vec<u8>> {
 }
 
 pub fn grant(role: Role) -> ct::Grant {
-    ct::Grant { role, ..ct::Grant::default() }
+    ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }
 }
 
 /// `n` nodes at `T0`, each holding what it is granted by of the others: their node things' role commits.

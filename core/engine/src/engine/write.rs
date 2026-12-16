@@ -555,21 +555,9 @@ fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts:
     Some((listed, marks))
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Lib tests (`apply::tests_validity::split_and_clear_forms_apply_alike`): every
-    /// commit writing two things or more states the split form, so a suite checks it behaves as the
-    /// clear form for the same write. No build outside the lib's tests has it.
-    pub(crate) static FORCE_SPLIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
 
 /// Whether the split form is forced for a commit writing `things` things (`FORCE_SPLIT`).
 fn forced_split(things: usize) -> bool {
-    #[cfg(test)]
-    {
-        things >= 2 && FORCE_SPLIT.with(std::cell::Cell::get)
-    }
-    #[cfg(not(test))]
     {
         let _ = things;
         false
@@ -888,21 +876,6 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     Ok(id)
 }
 
-/// `b` with every `from` replaced by `to` (tests: `Faults::snap_swap`).
-#[cfg(test)]
-fn swap_bytes(b: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
-    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
-    while i < b.len() {
-        if b[i..].starts_with(from) {
-            out.extend_from_slice(to);
-            i += from.len();
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    out
-}
 
 /// Encodes, pages, reserves counters, builds and signs.
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
@@ -917,8 +890,6 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         if let Some(s) = &d.snapshot {
             osis_base::costs::paused(|| s.state.check_whole(tx, &d.tid, &d.ak, s, &cx))?;
         }
-        #[cfg(test)]
-        let snapshot = d.snapshot.is_some();
         let bytes = {
             let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
             let mut nonce = [0u8; osis_crdt::NONCE_LEN];
@@ -946,8 +917,6 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         // hostile test authors only (`Engine::commit_forged`): the header hashes what is sent, one
         // undecodable delta
         let bytes = if tx.core.faults.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
-        #[cfg(test)]
-        let bytes = if snapshot { tx.core.faults.snap_swap.iter().fold(bytes, |b, (from, to)| swap_bytes(b, from, to)) } else { bytes };
         writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, purge_on_replace, expires, replaces: d.replaces, original_floor: d.original_floor });
     }
     let stated = stated_paths(tx.core, &plan, &writes, &grants)?;
@@ -1256,10 +1225,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                     Some(oai) => tx.core.part_floor(&o, oai, &tid),
                     None => 0,
                 };
-                #[cfg(test)]
-                if let Some(f) = tx.core.faults.lie_floor {
-                    am.original_floor = f;
-                }
             }
             settle(tx.core, &own, memory, kind, ts, &tid, &ak, am.schema.as_deref(), am.replaces.is_some(), Asked { purge_by: am.purge_by, purge_on_replace: am.purge_on_replace, expires: am.expires })?
         };

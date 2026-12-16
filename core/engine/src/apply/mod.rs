@@ -433,10 +433,6 @@ pub(crate) fn unreceive_on(tx: &mut Tx<'_>, id: &CommitId, on: impl Fn(&Tid) -> 
 fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usize> {
     let mut n = 0;
     for r in records {
-        #[cfg(test)]
-        {
-            tx.core.faults.end_fault_due |= tx.core.faults.end_fault == Some(crate::engine::faults::EndFault::Record(r.tid()));
-        }
         n += usize::from(atomic::learn_record(tx, r)?);
     }
     Ok(n)
@@ -826,9 +822,6 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     // exceeds every stamp it holds, §2.2)
     let carries = h.kind.delta_kind() == osis_crdt::DeltaKind::Snapshot;
     let mut late = false;
-    #[cfg(test)]
-    let whole = osis_schema::core_types::engine_written(a.ak.as_str()) || tx.core.faults.whole_apply;
-    #[cfg(not(test))]
     let whole = osis_schema::core_types::engine_written(a.ak.as_str());
     let r = if whole {
         verify_part(h, id, p, dedup, interner, Some(reader)).map(|d| {
@@ -997,10 +990,6 @@ pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header
 /// derives stays in the store's memory overlay, pending ones included.
 fn ingest_blob(tx: &mut Tx<'_>, blob: CommitBlob, origin: Origin) -> Result<Ingested> {
     let planted = tx.core.faults.apply_fault.is_some_and(|c| c == blob.id());
-    #[cfg(test)]
-    {
-        tx.core.faults.end_fault_due |= tx.core.faults.end_fault == Some(crate::engine::faults::EndFault::Commit(blob.id()));
-    }
     let out = ingest_blob_class(tx, blob, origin);
     if planted {
         return out.and(Err(Error::Corrupt("a planted fault (tests)")));

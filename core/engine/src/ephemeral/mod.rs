@@ -156,12 +156,4 @@ impl Engine {
         Written { id, ts: self.core.ix.commits.get(&id).map(|c| c.view.ts).unwrap_or_default() }
     }
 
-    /// Tests: an own memory commit of `m` (what `write` makes of an ephemeral write).
-    #[cfg(test)]
-    pub(crate) fn commit_in_memory(&mut self, m: Mutation) -> Result<Option<CommitId>> {
-        self.run(|tx| {
-            tx.set_memory();
-            commit_in(tx, m)
-        })
-    }
 }

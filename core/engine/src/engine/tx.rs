@@ -61,17 +61,6 @@ impl Tx<'_> {
         let m = self.core.mark();
         let sp = self.txn.savepoint();
         let held = self.blobs.mark();
-        #[cfg(test)]
-        let r = match self.core.faults.step_fault.as_mut().filter(|x| x.site == site) {
-            Some(x) if x.skip > 0 => {
-                x.skip -= 1;
-                f(self)
-            }
-            Some(x) if x.after => f(self).and(Err(Error::BadInput("step fault (tests)"))),
-            Some(_) => Err(Error::BadInput("step fault (tests)")),
-            None => f(self),
-        };
-        #[cfg(not(test))]
         let r = {
             let _ = site;
             f(self)

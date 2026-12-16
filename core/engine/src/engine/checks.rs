@@ -39,9 +39,6 @@ pub(crate) struct Checks {
     /// A load (`load`) began and has not finished, so the core is half loaded and
     /// the drop checks nothing.
     loading: bool,
-    /// An index was edited in memory past the store, so `check_index` does not run.
-    #[cfg(test)]
-    pub(crate) poked: bool,
     /// Set by a test (`Engine::check_every_tx`): `check_index` after every durable
     /// transaction and every rollback, not only at the end (to find the
     /// transaction that diverged, or to hold an input's every step to a fresh load).
@@ -91,10 +88,6 @@ impl Checks {
 
     /// Whether `check_index` runs after each transaction.
     pub(super) fn each_tx(&self) -> bool {
-        #[cfg(test)]
-        if self.poked {
-            return false;
-        }
         self.every_tx && !self.loading
     }
 
@@ -120,8 +113,6 @@ impl Checks {
             pasts: Mutex::new(Pasts { all, current: None }),
             last_tx_wall: self.last_tx_wall,
             loading: self.loading,
-            #[cfg(test)]
-            poked: self.poked,
             every_tx: self.every_tx,
         }
     }
@@ -360,10 +351,6 @@ impl Drop for Engine {
         }
         // a by-hand replay inspecting a failing world (`OSIS_NO_END_CHECKS=1`)
         if !osis_base::testenv::end_checks() {
-            return;
-        }
-        #[cfg(test)]
-        if self.checks.poked {
             return;
         }
         let whole = self.whole_check_due();

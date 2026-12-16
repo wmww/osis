@@ -228,6 +228,8 @@ pub struct View {
     pub purges: bool,
     /// The header's own-cover marker (spec/wire.md §4 field 12; `retention::others_own_cover`).
     pub own_cover: bool,
+    /// The role commits a role commit names (spec/commits.md §2).
+    pub names: Vec<CommitId>,
 }
 
 /// One aspect entry as `View` keeps it.
@@ -261,6 +263,7 @@ impl View {
             frontier: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_frontier(h) } else { None },
             purges: !h.purge.is_empty(),
             own_cover: h.own_cover,
+            names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
         }
     }
 
@@ -911,7 +914,9 @@ impl Core {
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
-        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))))
+        let x = osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))));
+        if let Some(c) = x { eprintln!("PROBE {:?}\n was {}", crate::apply::validity::reading(self, &c), self.timelines().probe(&c)); }
+        x
     }
 
     /// The walk to change in place (`sides`), brought up to the held set first.
@@ -1472,10 +1477,6 @@ fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // every state written above stored in its form (`Tx::settle_states`)
     r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
     r = then(r, || listing::tell_changed(tx));
-    #[cfg(test)]
-    if std::mem::take(&mut tx.core.faults.end_fault_due) {
-        r = r.and(Err(Error::Corrupt("an end-work fault (tests)")));
-    }
     r
 }
 
@@ -1904,10 +1905,6 @@ impl Engine {
         self.depth -= 1;
         // the step is an input of its own outside a batch: its own writes now (`own`)
         let r = r.and_then(|()| self.write_own().map(drop));
-        #[cfg(test)]
-        if self.core.faults.end_fault == Some(faults::EndFault::StepEnd) {
-            return r.and(Err(Error::Corrupt("a step's end fault (tests)")));
-        }
         r
     }
 
@@ -1937,10 +1934,6 @@ impl Engine {
         debug_assert!(!self.core.ix.unstored(), "a stored fact changed outside a transaction: its row is never written");
         // changes made outside a transaction are not this one's to undo
         self.core.committed();
-        #[cfg(test)]
-        {
-            self.core.faults.end_fault_due = false;
-        }
         // partway through an input past a writer step's outermost transaction (`own`)
         self.core.work.own_wait = self.core.batch || self.depth > 1;
         // a rolled-back transaction leaves what a computation running it read as it was

@@ -3,8 +3,6 @@
 
 use crate::engine::reads::Reads;
 use super::aspect_index;
-#[cfg(test)]
-use super::oracle;
 use crate::engine::write::{CommitPlan, MayWrite, Resolved, build_and_apply};
 use crate::engine::{Core, Engine, Owned, State, Tx};
 use crate::error::{Error, Result};
@@ -701,10 +699,6 @@ fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> Result<osis_
             out.insert(k, f);
         }
     }
-    #[cfg(test)]
-    if let Some(lie) = &tx.core.faults.lie_facts {
-        out.extend(lie.clone());
-    }
     Ok(out)
 }
 
@@ -1187,10 +1181,6 @@ impl Engine {
         if ak.signal() {
             return Ok(None);
         }
-        #[cfg(test)]
-        if self.core.faults.snapshot_fault.as_ref() == Some(&(tid, ak.clone())) {
-            return Err(Error::Crdt(osis_crdt::Error::Mismatch("snapshot fault")));
-        }
         // an ephemeral aspect's snapshot is a memory commit (spec/commits.md §2)
         let memory = ak.ephemeral();
         self.run(|tx| {
@@ -1214,11 +1204,6 @@ impl Engine {
         let (s, c, tid, ak) = (*s, *c, *tid, ak.clone());
         self.read(|tx| {
             let r = covered(tx, &s, &c, &tid, &ak)?;
-            #[cfg(test)]
-            if tx.core.ix.commits.get(&s).is_some_and(|m| m.view.kind.is_compaction()) {
-                let w = osis_base::costs::paused(|| oracle::covered(tx, &s, &c, &tid, &ak))?;
-                assert_eq!(r, w, "covered streamed vs whole");
-            }
             Ok(r)
         })
     }

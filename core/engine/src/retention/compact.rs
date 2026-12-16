@@ -818,21 +818,4 @@ impl Engine {
         Ok(())
     }
 
-    /// Per compactable aspect held here, its load (tests, diagnostics: at a writer within
-    /// `FACTOR` times the snapshot plus one body once the trigger ran).
-    #[cfg(test)]
-    pub(crate) fn compaction_load(&mut self) -> Result<Vec<Load>> {
-        let aspects: Vec<(Tid, Ak)> = self.core.ix.by_aspect.keys().filter(|k| compactable(&k.1)).cloned().collect();
-        let mut out = Vec::new();
-        for (tid, ak) in aspects {
-            if self.core.created(&tid).is_none() {
-                continue;
-            }
-            let me = self.core.tid();
-            if let Some(l) = Load::of(self, &tid, &ak, me)? {
-                out.push(l);
-            }
-        }
-        Ok(out)
-    }
 }

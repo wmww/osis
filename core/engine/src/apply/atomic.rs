@@ -222,14 +222,6 @@ pub(super) fn each_piece(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &Comm
     // its page index is kept from this first stream of it (`held_part_at`)
     let mut index = osis_crdt::PageIndex::default();
     stream_stored(tx, h, id, s.ai, super::checked(&p.delta), &s.dedup, None, &mut |tx: &mut Tx<'_>, p| {
-        #[cfg(test)]
-        if let Some(n) = tx.core.faults.piece_fault.as_mut() {
-            if *n == 0 {
-                // a store failure: the transaction fails (a fault would set the commit aside)
-                return Err(Error::Store(osis_store::Error::Misuse("test: piece fault")));
-            }
-            *n -= 1;
-        }
         index.add(&p);
         f(tx, piece_fragment(p))
     })?;
@@ -350,11 +342,6 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
             return Ok(());
         }
         // the oracle world joins whole (`tests_paged`): only the join differs
-        #[cfg(test)]
-        if tx.core.faults.whole_apply {
-            ch.merge(super::oracle::join_into_state(tx, &tid, &ak, f, bounded.then_some(&mut dead))?);
-            return Ok(());
-        }
         ch.merge(join_into_state(tx, &tid, &ak, f, bounded.then_some(&mut dead))?);
         tx.evict_pages(&tid, &ak);
         Ok(())
