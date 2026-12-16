@@ -7,6 +7,7 @@ mod covered;
 mod faults;
 mod history;
 mod keys;
+mod refusals;
 mod values;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).

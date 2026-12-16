@@ -14,20 +14,6 @@ fn budget_creation_record() {
     assert_budget("creation record (thing)", encode(&rec.to_value()).len(), 64);
 }
 
-struct Secrets;
-
-impl osis_commit::Secrets for Secrets {
-    fn dedup(&self, _: &Tid) -> Option<osis_crypto::Secret32> {
-        Some(osis_crypto::Secret32::from_bytes([1; 32]))
-    }
-    fn write_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
-        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(1, [2; 32]).unwrap(), chain: Vec::new() })
-    }
-    fn role_epoch(&self, t: &Tid) -> Option<osis_commit::WriteEpoch> {
-        self.write_epoch(t)
-    }
-}
-
 // spec/commits.md §1: a minimal content commit (header plus one register delta, untyped `author`
 // purge-by) is about 300 bytes before encryption (notes/crdt.md, Commit floor).
 #[test]
@@ -43,7 +29,7 @@ fn budget_minimal_commit() {
     let mut b = CommitBuilder::new(Kind::Content, at, author, osis_commit::Path::through(Tid::from_bytes([2; 15])), form);
     b.aspects.push(AspectWrite::new(Tid::from_bytes([3; 15]), Ak::new("app:title.0").unwrap(), 1, 2, d));
     let key = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]));
-    let c = b.build(&key, &Secrets, &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
+    let c = b.build(&key, &|_: &Tid| Some(osis_crypto::Secret32::from_bytes([1; 32])), &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
     assert_budget("minimal content commit plaintext", c.encode().len(), 350);
 }
 

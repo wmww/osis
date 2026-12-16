@@ -132,6 +132,13 @@ fn a_purge_of_the_whole_aspect() {
     check(&h, |n| assert_eq!(n.read(), None));
     let h = play(&[A.keeps(DAY), B.sets("one"), A.purges_the_register(), B.sets("two")]);
     check(&h, |n| assert!(n.lists("two") && n.read().as_deref() == Some("two")));
+    // each item of a request is its own thing's, also where a role change has requests judged again
+    let before = [A.keeps(DAY), A.grants(C, Role::Admin), A.mints("note"), B.sets("on the note").on("note"), B.sets("one"), B.sets("two")];
+    let after = [C.purges_with_the_register_of("one", "note"), A.lowers(C, Role::Write)];
+    check(&play(&[&before[..], &after].concat()), |n| {
+        assert_eq!((n.read().as_deref(), n.read_on("note")), (Some("two"), None));
+        assert!(!n.lists("one"));
+    });
     // one who may write alone may not
     assert_eq!(play_allowing(&[B.sets("one"), B.purges_the_register()]).refused.len(), 1);
 }

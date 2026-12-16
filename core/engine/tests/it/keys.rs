@@ -22,6 +22,7 @@ use Role::*;
 
 mod finalize;
 mod peers;
+mod sides;
 mod withheld;
 
 /// A commit's parts on the keys of a thing, and what each eavesdropper found of them.

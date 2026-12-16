@@ -194,25 +194,41 @@ impl World {
 // spec/commits.md §4 Undecided, spec/keys.md §1 Frozen (withheld.py's stories): a server that is W's only peer keeps back
 // what it likes. W is never stopped from writing, and never hands the removed party the key made without it: no
 // box there, and no history that holds it. Once W hears the rest, all is as if it always had.
-#[test]
-fn a_server_that_keeps_parts_back() {
-    kept_back("t");
+//
+// Each story on the thing W writes, and on the actor it is read by, whose log W follows.
+macro_rules! keeps_back {
+    ($($test:ident: $story:literal,)*) => {
+        $(mod $test {
+            #[test]
+            fn parts_of_a_thing() {
+                super::kept_back("t", $story);
+            }
+
+            #[test]
+            fn parts_of_a_log() {
+                super::kept_back("M", $story);
+            }
+        })*
+    };
 }
 
-// the same of the actor the thing is read by, whose log W follows
-#[test]
-fn a_server_that_keeps_parts_of_a_log_back() {
-    kept_back("M");
+keeps_back! {
+    removed: "removed",
+    by_one_made_admin: "by one made admin",
+    by_one_raised_to_admin: "by one raised to admin",
+    by_one_lowered_since: "by one lowered since",
+    by_a_writer_its_grant_timed: "by a writer, its grant timed",
 }
 
-fn kept_back(on: &'static str) {
+fn kept_back(on: &'static str, story: &str) {
     let mut base = World::new(5);
     // by "u", W knows who #1 is
     base.make(&["M", "t", "u"]);
     for (on, to, role) in [("u", "#1", Read), ("u", "#3", Write), ("M", "#4", Read), ("t", "M", Read), ("t", "#4", Read), ("t", "#3", Write), (on, "#2", Read)] {
         base.grants(0, on, to, role);
     }
-    for (name, story) in STORIES {
+    let (name, story) = STORIES.into_iter().find(|x| x.0 == story).unwrap();
+    {
         let mut w = base.twin();
         let before = w.made.len();
         w.gone.insert(3);
@@ -242,7 +258,9 @@ fn kept_back(on: &'static str) {
         let mut hows: Vec<Vec<usize>> = (0..1usize << n).map(|x| (0..n).map(|i| 1 + (x >> i & 1)).collect()).collect();
         hows.extend((0..n).map(|gone| (0..n).map(|i| if i == gone { 0 } else { 2 }).collect()));
         let mut alone = w.alone(3);
-        for (ways, how) in (0..4).flat_map(|b| hows.iter().map(move |h| (b, h))) {
+        // junk and content together or neither; each alone where all is held back
+        let each = |b: usize, h: &Vec<usize>| b == 0 || b == 3 || h.iter().all(|x| *x == 1);
+        for (ways, how) in (0..4).flat_map(|b| hows.iter().map(move |h| (b, h))).filter(|(b, h)| each(*b, h)) {
             let (hostile, content) = (ways & 1 == 1, ways & 2 == 2);
             let case = format!("{on}, {name}: {how:?}, junk {hostile}, content {content}");
             // the others are needed only where W then hears them

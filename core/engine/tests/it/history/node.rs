@@ -551,6 +551,19 @@ impl<'a> Node<'a> {
                 out.insert(format!("{at} history"), listed.join(", "));
             }
         }
+        // what sync reads of each: nothing to compare, but debug builds check each answer kept against one
+        // worked out anew
+        e.sync_held_added(&mut None).unwrap();
+        for t in self.of.things.values() {
+            for u in [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::log(*t)] {
+                e.sync_held(&u).unwrap();
+                e.scope(&u).unwrap();
+            }
+            e.sync_unit(t).unwrap();
+            e.log_for(t);
+        }
+        e.wanted();
+        e.check_closure();
         for (n, t) in &self.of.things {
             out.insert(format!("{n} held"), (e.closure_holds(t) && !e.destroyed(t)).to_string());
             let roster = e.roster(t);

@@ -104,6 +104,8 @@ enum What {
     Keep(RetentionEntry),
     Purge(String),
     PurgeAspect,
+    /// In one request, the write so named and the register whole of the thing so named.
+    PurgeBoth(String, String),
     Destroy,
     /// Undoes the write so named, itself called so.
     Undo(String, Option<String>),
@@ -373,6 +375,11 @@ impl Who {
     /// Purges the register whole.
     pub fn purges_the_register(self) -> Step {
         self.step(What::PurgeAspect)
+    }
+
+    /// Purges the write of `v`, and thing `t`'s register whole, in one request.
+    pub fn purges_with_the_register_of(self, v: &str, t: &str) -> Step {
+        self.step(What::PurgeBoth(v.into(), t.into()))
     }
 
     /// Destroys thing `t`.
@@ -795,6 +802,13 @@ impl Run {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ak(REGISTER) });
                 self.purge(i, m, x.anyway, |_, n| n.on == (t, ak(REGISTER)))?
+            }
+            What::PurgeBoth(v, on) => {
+                let (n, whole) = (self.p.values[v].clone(), (self.p.things[on], ak(REGISTER)));
+                let mut m = Mutation::new();
+                m.purge_commit(n.commit, n.on.0, n.on.1);
+                m.purge(PurgeItem::Aspect { tid: whole.0, ak: whole.1.clone() });
+                self.purge(i, m, x.anyway, |name, x| name == v || x.on == whole)?
             }
             What::Destroy => {
                 let mut m = Mutation::new();

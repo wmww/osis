@@ -79,14 +79,16 @@ From each deleted file of main's core/engine, the properties not about the old k
 | scale, thing_cost, caches' counts | `counts` | absolute bytes of a thing and a small commit; a huge text's edits; memory held by ephemeral lists; first sync of a value's blobs |
 | step_time, memory, caches | - | one time inside a step; resident memory (by hand); damaged caches rebuilt at an open |
 | listing, notifications, edits | the listener in `check`, `history::signals`, `values::commits_are_read_a_page_at_a_time` | an own invalid write shown to its author, coalescing, `final` |
-| setting, expiry_model, covers | `history::kept`, `history::rules`, the pairs | a setting past its bounds; carried copies of an expiring write that link a thing |
+| setting, expiry_model, covers | `history::kept`, `history::rules`, `refusals`, the pairs | carried copies of an expiring write that link a thing |
 | write, encodings, tests_paged | `history::parts`, `counts` (pages loaded), `values` (texts and lists against plain ones, large members by value) | counters and forms, structs and maps in pages against a plain model, hostile page trees, a fill arriving a page at a time |
 | refs | the listener's backlinks, `values::what_counts_as_a_reference` | hidden writes, history that holds its targets, a large value's chunks come late |
 | receive, waits, parts, carriers, outside, order | `check`'s ways (late, split, reversed, emptied copies first) | a bad signature refused, parked forms after an upgrade, carriers, timers set for waits |
 | closure, own_things, accounts | `history::needed`, `keys`, `counts` | ephemeral and historical strongs as holds, retained copies, pulled anew |
 | sessions | `faults::two_live_copies_of_one_store_converge` | frontiers across sessions |
 | finalize | `keys::finalize` | a removal shaped as a finalize, of a grant not ended |
-| validity, forks, flows, role_paths, evidence, apply/tests_validity, tests_addenda | `history::removals`, `history::hostile`, `keys` (forks); osis-perm's `paths::` for verdicts | not gone through test by test: paths stated, frontiers, addenda once and by whom, the last admin, links, sides chosen late |
+| validity, forks, flows, role_paths, evidence, apply/tests_validity, tests_addenda | `history::removals`, `history::hostile`, `keys`, `keys::sides`, `refusals`; osis-perm's `paths::` for verdicts | not gone through test by test: paths stated, frontiers, addenda once and by whom, links, what of the other side of a fork is kept |
+
+**Planted faults** (tools/plant_sites.py, at random, the engine outside `keys/`): 28 of a sample of 60 were run, then the run was stopped for time. The branch caught 6. Of the 15 of them run on main too, the branch caught 2 and main 5, so the branch is still behind. Since: two more of those 15 are caught (how duplicates are told, `values`; a lowering that says retain, `refusals`), one caught on main alone is equivalent here (a stamp of `JSetMap` nothing but a check reads), and one caught on main alone is open (`late_parts` telling parked parts from the rest). Of what neither side caught, several only skip work.
 
 ### Doubts
 - Every rotation of an actor M makes each connection of its members stop until they answer for the new keys. A member that has not the rotation yet answers out of date, so all it has through M is taken back and named again a moment later, one statement per thing.

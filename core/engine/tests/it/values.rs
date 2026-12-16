@@ -191,3 +191,26 @@ fn commits_are_read_a_page_at_a_time() {
     assert_eq!(page(&mut p, CommitFrom::After(at[1]), 9, usize::MAX).0, ["c", "d", "e"]);
     assert_eq!(page(&mut p, CommitFrom::Newest, 1, 1).0, ["TooLarge"]);
 }
+
+// spec/sync-compaction.md §1 Duplicates: of two blobs holding the same of one body the one of the higher ID goes,
+// among its kind; a shared one goes beside a unit's own copy, where the body is a copy; a bare header is of either.
+#[test]
+fn which_of_two_blobs_of_a_body_goes() {
+    use osis_engine::sync::Dup;
+    let ids = [1, 2].map(|i| osis_base::BlobId([i; 32]));
+    let (none, one, two) = ([].into(), [0].into(), [0, 1].into());
+    let (open, shut) = ([].into(), [[7; 32]].into());
+    let blob = |id: usize, parts, sealed, copy| Dup { id: &ids[id], parts, sealed, copy };
+    for (what, a, b, body_copy, goes) in [
+        ("the higher of two alike", blob(1, &one, &open, false), blob(0, &one, &open, false), false, true),
+        ("the lower", blob(0, &one, &open, false), blob(1, &one, &open, false), false, false),
+        ("other parts", blob(1, &one, &open, false), blob(0, &two, &open, false), false, false),
+        ("a section not opened", blob(1, &one, &shut, false), blob(0, &one, &open, false), false, false),
+        ("a shared one beside a copy of a copy", blob(0, &one, &open, false), blob(1, &one, &open, true), true, true),
+        ("a shared one beside a copy", blob(1, &one, &open, false), blob(0, &one, &open, true), false, false),
+        ("a copy beside a shared one", blob(1, &one, &open, true), blob(0, &one, &open, false), true, false),
+        ("a bare header of another kind", blob(1, &none, &open, true), blob(0, &none, &open, false), false, true),
+    ] {
+        assert_eq!(a.duplicate_of(&b, body_copy), goes, "{what}");
+    }
+}
