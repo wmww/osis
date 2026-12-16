@@ -3,7 +3,7 @@
 //! does). Its inputs are what the verdict read through the judging view (`Judge`), the time
 //! through the memo clock among them, so whatever moves one judges the part again and nothing is
 //! listed by hand: a cover falling, turning invalid or losing what it carried, a setting heard
-//! late, a validity flip, a purge's fall, a destruction's fall, an epoch coming to wait. The act
+//! late, a validity flip, a purge's fall, a destruction's fall. The act
 //! brings the part's hold into line: dropped for the verdict's reason, or missing and fetched
 //! again (as at a node that never received it) where nothing drops it.
 
@@ -87,15 +87,12 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 /// - As covered, while a held valid snapshot on its chain of covers carries it (`Chains`;
 ///   spec/validity.md §2.6), and while a cover may drop it by what keeps it (`bounds::cover_due`,
 ///   the bound read from the date its drop kept and the setting timeline now: a setting heard
-///   late that puts it back makes it missing, fetched back, spec/history.md §4 Fetched back) and
-///   its write epoch does not wait.
+///   late that puts it back makes it missing, fetched back, spec/history.md §4 Fetched back).
 /// - As invalid, while it is invalid, or a signal past its keep bound (spec/history.md §10).
-/// - Either, never while its write epoch waits: a waiting part keeps its body and is judged once
-///   its wait ends (spec/history.md §4, spec/commits.md §4 Apply).
 /// - Purged, expired or past its bounds, or with its thing's destruction: `other_stands`.
 ///
 /// Inputs: held commits' validity and drops, the gone lists (moved only by purge requests every
-/// holder judges alike), the epochs' waits, the destructions, the setting timelines and the clock.
+/// holder judges alike), the destructions, the setting timelines and the clock.
 /// Each is a function of the held set, so nodes holding the same keep the same drops.
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     if ai >= m.header.aspects.len() {
@@ -347,11 +344,10 @@ fn act_steps(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
 /// or missing, or reopened, missing and fetched again where nothing drops it (a memory commit
 /// stays known while the part is to come, `Missing::ToFetch`). An aspect a part dropped as
 /// covered reopened on is read again without what covers' copies gave as its writes; a part
-/// dropped otherwise gave nothing, so its reopening changes no state. A `keys.0` part's keysets
-/// are noted again.
+/// dropped otherwise gave nothing, so its reopening changes no state.
 fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
     // the aspects a part dropped as covered reopened on (the state held its covers' copies as its
-    // writes), and the things a `keys.0` part reopened on (its keysets left with it)
+    // writes)
     let mut rebuilt: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     // the aspects an expiry changed (told as one event)
     let mut expired: BTreeSet<(Tid, Ak)> = BTreeSet::new();

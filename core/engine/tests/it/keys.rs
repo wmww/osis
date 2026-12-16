@@ -400,6 +400,19 @@ fn a_grant_without_history() {
     assert!(!w.hears(1, &before), "and gives the first nothing of it");
 }
 
+// §11: what the granter had not heard of is in no snapshot of its: another writer writes one that has it.
+#[test]
+fn a_write_made_beside_a_grant_without_history() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.grants(0, "t", "#3", Write);
+    let beside = w.writes(3, "t", "beside").unwrap();
+    w.grants_with(0, "t", "#1", Read, History::None);
+    w.tell();
+    assert!(!w.hears(1, &beside));
+    assert_eq!(w.reads(1, "t").as_deref(), Some("beside"));
+}
+
 // §8: the same of an actor, for what is minted with it and shared with nobody else. (What is boxed gives its
 // whole history to whoever reads the actor: issues/simple-keys-build.md §6, Floors stop at one thing.)
 #[test]

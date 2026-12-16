@@ -117,7 +117,7 @@ pub enum Ingested {
 pub(crate) enum Exam {
     /// `Parts::waiting`: the parts that wait alone, taken out of the blob.
     Ready(Parts),
-    /// The commit itself waits (its header lists, its epoch, drift): never for its parts.
+    /// The commit itself waits (its header lists, what it names, drift): never for its parts.
     Pending(Reason),
     /// The commit, or every held part of it, cannot be judged yet: it pends whole, its verdict
     /// naming what each part awaits (`pend`).
@@ -321,7 +321,7 @@ pub(crate) fn commit_key(st: &crate::engine::State, h: &Header, author: &Creatio
 /// (`Meta::signed`, the verdict on the signatures its record holds) and `known` (one this
 /// ingest already reached, or the author's own) answer only when they are the verdict on exactly
 /// these bytes and key; a copy with other signature bytes, or a key resolved otherwise since
-/// (another record or epoch key for its author), is checked anew.
+/// (another record for its author), is checked anew.
 pub(crate) fn signature(core: &crate::engine::Core, id: &CommitId, sigs: &osis_commit::Sigs, key: &VerifyingKey, known: Option<osis_commit::Signed>) -> Option<osis_commit::Signed> {
     // the held verdict only spares the check, its answer is the check's: read unrecorded, so no
     // memo asking moves with the commit's meta
@@ -439,9 +439,7 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 }
 
 /// Re-judges, inside the running transaction, every judgement letting a part in that an input moved by it
-/// reads (spec/commits.md §4 Judged again), until none moves: validity and the joined
-/// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
-/// validity may move an epoch's wait), then the stored copies whose pend verdict moved
+/// reads (spec/commits.md §4 Judged again), until none moves: validity (`atomic::rejudged`), then the stored copies whose pend verdict moved
 /// (`pend::due`, as `settle_outside` takes them), each judged again as one step. A side chosen is such an input
 /// (`sides::choose_in`), so one transaction leaves the node reading the side it chose.
 pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
@@ -1083,7 +1081,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     let id = blob.id();
     // the stored copy as the clock leaves it, ticks or not
     expire_stored(tx, &id)?;
-    // a kept copy takes no new content (spec/keys.md §16, Retain)
+    // a kept copy takes no new content (spec/keys.md §13 Retain)
     if !tx.core.ix.kept.is_empty() {
         let n = blob.parts.len();
         blob.parts.retain(|p| !blob.header.aspects.get(p.ai).is_some_and(|a| crate::retention::forget::frozen(tx.core, &a.tid, &a.ak)));

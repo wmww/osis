@@ -26,7 +26,7 @@ pub enum Cause {
     Purge,
     /// A late delta of an applied commit joined (spec/commits.md §4).
     LateDelta,
-    /// This node lost read access and forgot the aspects (spec/keys.md §15 Lost access).
+    /// This node lost read access and forgot the aspects (spec/keys.md §12 Lost).
     LostAccess,
     /// This node forgot its local copy of a released thing (spec/sync-set.md §3).
     Released,

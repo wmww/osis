@@ -1,7 +1,7 @@
 //! Debug-build diagnostics for tests (notes/test-harnesses.md, Why kept and row dumps): why a
 //! thing is still held (`Engine::why_kept`, read from the retention rule's own needs) and a
 //! row-level dump of the store's local rows (`Engine::rows`), and the node's role on a thing and
-//! its secrets (`Engine::why_role`, read from `rotation::role_here` and `rotation::lost`'s clauses).
+//! its keys (`Engine::why_role`).
 
 use super::testing::family;
 use super::{Core, Engine};

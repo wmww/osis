@@ -191,7 +191,7 @@ impl Engine {
             // the record's bytes, compared at each hit (`decoded`), so judging is all redone
             fresh.decoded = std::mem::take(&mut self.core.decoded);
             fresh.link_actors = self.core.link_actors.clone();
-            // a link followed is synced, so its grants count (`rotation::role_here`)
+            // a link followed is synced, so its grants count (`State::role_here`)
             fresh.followed = self.core.followed.clone();
             let mut rng = SeededRng::from_u64(0);
             let mut store_rng = SeededRng::from_u64(0);

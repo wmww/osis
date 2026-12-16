@@ -74,7 +74,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             boxes.push((ai, super::held_fragment(tx, id, ai)?.into_iter().collect()));
         }
     }
-    // what sync's facade kept of it: section epochs, blob parts
+    // what sync's facade kept of it: blob parts
     if marks {
         crate::per_unit::bodies::forget(tx, id)?;
     }

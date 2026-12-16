@@ -13,8 +13,7 @@
 //! A verdict per commit (`judge`, a table of stratum 5 over the pending set and the commits with
 //! carrier rows), acted on by `settle`: a durable pending copy nothing carries goes, as never
 //! received, so a copy taken from no carrier goes in the transaction that took it and one goes in
-//! the transaction its last carrier leaves in, a part waiting again (excluded, or for an epoch an
-//! arrival made it need) staying while its entry does; the rows of a commit neither held nor
+//! the transaction its last carrier leaves in, a part waiting again staying while its entry does; the rows of a commit neither held nor
 //! pending go with it.
 //!
 //! Who supplies a carrier: an entry, any peer (unbounded per peer: issues/resource-limits.md);

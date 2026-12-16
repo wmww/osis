@@ -72,7 +72,7 @@ impl Engine {
 
     fn pass_ended(&mut self) -> Result<()> {
         // this node's dial entry goes on the things it names that the pass brought. A write
-        // refused there (a thing whose keys have not all arrived, an epoch blocked) waits for a
+        // refused there (a thing whose keys have not all arrived, a rotation due) waits for a
         // later pass's end: only a store failure fails this one
         match self.refresh_dial() {
             Err(e) if e.is_store() => return Err(e),
@@ -374,7 +374,7 @@ pub(crate) fn applies_on(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
 }
 
 /// Whether the node holds `t` whole, so content on it applies (spec/commits.md §4 Outside the
-/// node closure, spec/keys.md §15 Lost access): the node closure reads it (`closure::reads`:
+/// node closure, spec/keys.md §12 Lost): the node closure reads it (`closure::reads`:
 /// in the local part or a read sync unit, held or leaving), or it is a retained copy. Invariant:
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
 /// part, under whichever unit, opened by whichever held secret, and whenever it arrives against
@@ -419,7 +419,7 @@ fn excess(j: &mut Judge<'_, '_>, t: &Tid) -> Result<bool> {
 pub(crate) enum Root {
     /// In the node closure, or leaving it and not released yet.
     Held,
-    /// A retained copy (`rotation::lost`, `forget::is_copy`).
+    /// A retained copy (`keys::lost`, `forget::is_copy`).
     Copy,
     /// An own self-removal from it waits to be sealed under its units.
     SelfRemoval(osis_base::CommitId),

@@ -802,14 +802,13 @@ impl Core {
     /// created (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
     ///
     /// Invariant: what gives is the least set closed under what its kept grant writes are read
-    /// through and what its held keysets and left-out records name, so a reader logging what
-    /// gives logs all that a node pulling it needs to read those writes and take in those
-    /// keysets (spec/validity.md §4 What gives; spec/sync-judgement.md §3 may-hold; spec/keys.md
-    /// §5 Held keyset, Taken in for keys), and reads naming each other give nothing of
+    /// through and what its role commits name, so a reader logging what gives logs all that a node
+    /// pulling it needs to read those writes (spec/validity.md §4 What gives; spec/sync-judgement.md §3
+    /// may-hold), and reads naming each other give nothing of
     /// themselves (a session writer can reset an entry of its own it has yet to write). Every
     /// role commit brought is held whole whatever it gives. A name keeps a commit only while a
     /// valid body naming it is held. Its inputs: the walk over held signed commits, the entries
-    /// held role commits create and reset, the names of held valid `keys.0` bodies, and the
+    /// held role commits create and reset, what their headers name, and the
     /// sides, local and carried by nothing on the wire. Its cost: what `ids` read through,
     /// transitively, and their readers.
     pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {

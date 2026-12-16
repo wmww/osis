@@ -2,7 +2,7 @@
 //! would otherwise re-derive at every open by decoding every commit and re-judging every delta.
 //! Each applied commit's meta (header and dropped parts in its record's head; per part its
 //! validity and rotation role in a small table), the indexes derived from
-//! role bodies (box keys, epoch introductions, actors, snapshots) and
+//! role bodies (what they say of keys, actors, snapshots) and
 //! perm's reading of each role commit's held parts (`PERM_PARTS`, written with the commit
 //! record) are written in the transaction that changes them, from what the transaction changed in the in-memory
 //! indexes.

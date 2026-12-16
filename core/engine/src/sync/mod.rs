@@ -194,8 +194,7 @@ impl Engine {
     }
 
     /// The nodes this node may dial for S (spec/sync-opens.md §1 Whom to dial), each at the
-    /// address it is known by here, with the node thing its entry is keyed by: of S read or held
-    /// as a stub, those the `dial.0` lists of S's things name (the driver never dials its own
+    /// address it is known by here, with the node thing its entry is keyed by: of S read, those the `dial.0` lists of S's things name (the driver never dials its own
     /// key). A memo per unit; for dialing only, never proof.
     pub fn dial_peers(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.facade.dial_peers, s, |e| e.dial_peers_now(s))
@@ -204,7 +203,7 @@ impl Engine {
     /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §6 Role
     /// entries): a role commit or a commit carrying a purge request. What a
     /// writer stamps under the role-entry domain, and what a peer holding the unit's thing
-    /// as a stub is shown.
+    /// in a blind store is shown.
     pub fn role_commit(&mut self, c: &CommitId) -> bool {
         let Some(h) = self.header(c) else { return false };
         h.kind.is_role() || self.core.ix.commits.get(c).is_some_and(|m| m.view.purges)

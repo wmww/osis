@@ -728,7 +728,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
         held_changed = true;
     }
     let flipped = rejudged(tx, held_changed)?;
-    // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §14 Re-seal)
+    // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §6 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::waits::held::note_arrival(tx, &h);
     }

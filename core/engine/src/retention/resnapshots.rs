@@ -1,4 +1,4 @@
-//! Re-snapshots owed (spec/history.md §8 Purge, spec/keys.md §17 Granted without history,
+//! Re-snapshots owed (spec/history.md §8 Purge, spec/keys.md §11,
 //! spec/sync-compaction.md §2): a writer of an aspect owes a snapshot from its whole state after a
 //! purge dropped something there, where it holds a body below its seal floor, or where a held
 //! valid memory snapshot fell, with the bodies the snapshot must cover
@@ -47,8 +47,8 @@ impl Fact for Resnapshots {
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
 /// the bodies it holds that the snapshot must cover (`held`, joined to any owed already): after a
 /// purge request dropped something there, the named bodies it had applied (spec/history.md §8
-/// Purge); after a grant without history, those written below the floor its newest epoch reads
-/// (spec/keys.md §17, Granted without history). Either way a node that never held those bodies
+/// Purge); after a grant without history, those below the floor of its new key
+/// (spec/keys.md §11). Either way a node that never held those bodies
 /// reads as this one once it holds the snapshot. Durable, so a stop keeps the duty; an ephemeral
 /// aspect's in memory, as its data (it goes with it at a stop). Nothing on an aspect never compacted, or where this node
 /// does not write. `late`: owed for a body that arrived late below a floor, due once a complete
@@ -74,19 +74,37 @@ pub(crate) fn owe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>,
     Ok(())
 }
 
-/// Granted without history on `t` (spec/keys.md §11): this node owes a snapshot of each content aspect
-/// with a state of `t`, and of every thing whose key derives from `t`'s, covering the bodies held, all
-/// written before the new key.
+impl crate::engine::State {
+    /// The content aspects of `t` whose state this node's key there gives nobody (spec/keys.md §11), each with
+    /// the bodies held of a floor below that key's that no held valid snapshot of at least its floor reaches.
+    pub(crate) fn states_behind(&self, t: &Tid) -> Vec<(Ak, BTreeSet<CommitId>)> {
+        let floor = self.write_floor(t);
+        if floor == 0 {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for ((_, ak), cs) in self.aspects_of(t).filter(|((_, ak), _)| osis_schema::core_types::is_content(ak.as_str()) && !ak.signal()) {
+            let k = (*t, ak.clone());
+            let at = |c: &CommitId| self.ix.commits.get(c).and_then(|m| Some((m, m.aspect(t, ak)?)));
+            let snaps: Vec<_> = self.held_snapshots(&k).filter(|s| at(&s.1).is_some_and(|(m, ai)| m.valid_at(ai) && m.holds(ai) && self.part_floor(&s.1, ai, t) >= floor)).collect();
+            let covered = |c: &CommitId, m: &crate::engine::Meta, ai: usize| m.header.aspects.get(ai).is_some_and(|a| snaps.iter().any(|s| s.1 == *c || super::snapshot::reaches((&s.2, &s.3), &m.header, c, a)));
+            let behind = |c: &CommitId| at(c).is_some_and(|(m, ai)| m.holds(ai) && m.valid_at(ai) && m.header.ends(ai).is_none() && self.part_floor(c, ai, t) < floor && !covered(c, m, ai));
+            let held: BTreeSet<CommitId> = cs.iter().map(|x| x.1).filter(behind).collect();
+            if !held.is_empty() {
+                out.push((ak.clone(), held));
+            }
+        }
+        out
+    }
+}
+
+/// Owes a snapshot of each aspect of `t`, and of every thing whose key derives from `t`'s, whose state is
+/// behind its key (`State::states_behind`).
 pub(crate) fn owe_state(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     let below: Vec<Tid> = tx.core.ix.held.mint_admin_of(t).copied().filter(|x| tx.core.derives_from(x).is_some()).collect();
     for x in std::iter::once(*t).chain(below) {
-        let aks: Vec<Ak> = tx.core.aspects_of(&x).map(|((_, ak), _)| ak.clone()).filter(|ak| osis_schema::core_types::is_content(ak.as_str()) && !ak.signal()).collect();
-        for ak in aks {
-            let k = (x, ak);
-            let held: BTreeSet<CommitId> = tx.core.held_on(&k).filter(|c| tx.core.ix.commits.get(c).is_some_and(|m| m.aspect(&k.0, &k.1).is_some_and(|ai| m.holds(ai)))).collect();
-            if !held.is_empty() {
-                owe(tx, &k.0, &k.1, held, false)?;
-            }
+        for (ak, held) in tx.core.states_behind(&x) {
+            owe(tx, &x, &ak, held, false)?;
         }
     }
     Ok(())
@@ -165,9 +183,9 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
         return Ok(None);
     }
     // a snapshot the purge stripped goes at sources (`snapshot_first`): only a whole, valid one
-    // carries (and with no named body applied here, it alone decides); and one under an epoch of
-    // at least the floor this node seals under (0 where `tid` was never granted without history): what a holder
-    // granted without history reads (spec/keys.md §17, Granted without history)
+    // carries (and with no named body applied here, it alone decides); and one under a key of
+    // at least the floor this node writes under (0 where `tid` was never granted without history): what a holder
+    // granted without history reads (spec/keys.md §11)
     let floor = tx.core.write_floor(tid);
     let mut snaps = Vec::new();
     for s in tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect::<Vec<_>>() {

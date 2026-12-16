@@ -494,7 +494,7 @@ pub(crate) fn expiring_copies<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak)
     Ok(out)
 }
 
-/// Granted without history (spec/keys.md §17 Passing on), beside the snapshot from this node's whole state
+/// Granted without history (spec/keys.md §10), beside the snapshot from this node's whole state
 /// (`snapshot_state`): for each expiry still ahead of a body of `owed` with live writes, a
 /// snapshot expiring then carrying the writes the bodies ending then give (`expiring_carriers`)
 /// as this node's state reads just before then (spec/crdt.md §8 Values): the join of the held
@@ -999,8 +999,7 @@ pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak,
     may_snapshot_by(r, tid, ak, need_to_snapshot(ak, memory, skip), |st| st.role_now(me, tid))
 }
 
-/// `may_snapshot_now` but for its writes' epochs (`carried_passes_on`, a wait the may-write table
-/// keeps, `Indexes::cover_waiting`): whether the role and the thing let this node write a
+/// Whether the role and the thing let this node write a
 /// snapshot of `(tid, ak)` now. Reads no body (the trigger table, `compact::judge`).
 pub(crate) fn may_snapshot_held(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> bool {
     let me = st.tid();
@@ -1026,8 +1025,7 @@ fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Optio
     Ok(held)
 }
 
-/// What a snapshot of `(tid, ak)` waits for among the held inputs, whatever the role: every write
-/// it would carry may go under this node's epoch (`carried_passes_on`), and the thing takes
+/// What a snapshot of `(tid, ak)` waits for among the held inputs, whatever the role: the thing takes
 /// writes here (`write::may_write_held`: minting, setting, destruction, a fork pending). A thing whose snapshot
 /// may only `Later` waits (`Indexes::cover_waiting`) on this one rule, the may-write table's
 /// verdict (`replace::wake_covers`).

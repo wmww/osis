@@ -147,8 +147,7 @@ fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, m: &crate
 }
 
 /// Whether a cover may drop part `ai` of commit `c` (`m`) now by what keeps it, `keep` its keep
-/// bound on the clock (`at_clock` of `cover_bounds`): not waiting for its write epoch
-/// (`cover_waits`), not kept by the keys (`role_keeps`) and past its bound. The one rule of a
+/// bound on the clock (`at_clock` of `cover_bounds`): of no role commit and past its bound. The one rule of a
 /// drop as covered by time and waits: every path making one (node-sync's
 /// `Engine::covered_drops` and `Engine::drop_body`, `memory::drop_covered`, `replace`'s settle)
 /// and the drop verdict (`retention::drops`) ask it, so none makes a drop another undoes.

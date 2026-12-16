@@ -15,8 +15,6 @@ pub const HLC: &[u8] = b"hlc";
 /// The wall ms the compaction trigger last acted on a live bound of a durable aspect passing
 /// (`retention::compact`): every bound up to it was counted by then.
 pub const TRIGGER: &[u8] = b"trigger";
-/// A thing's own secrets held (`Indexes::secrets`): `k/` + tid, its epochs.
-pub const SECRETS: &[u8] = b"k/";
 /// Applied commit records: `c/` + commit ID.
 pub const COMMIT: &[u8] = b"c/";
 /// Creation records: `t/` + tid.
@@ -41,17 +39,6 @@ pub const PURGES_NAMED: &[u8] = b"pn/";
 /// commit ID + part index (4 bytes), in its commit's class; written when the part is applied,
 /// gone with the part.
 pub const PAGE_INDEX: &[u8] = b"pi/";
-/// Commits whose `keys.0` part on a thing wrote a keyset in its body (`Indexes::keyset_parts`;
-/// kept while the commit is held, whatever becomes of the body): `g/` + tid + commit ID.
-pub const OWN_SECRETS: &[u8] = b"g/";
-/// The epochs sections of commits another wrote opened under, per part, and those this node's own
-/// content parts were made under where their floor is above 0 (`per_unit::opened`):
-/// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)
-/// + nonce; the value a byte (1: the delta checked against its header) and the delta's hash.
-pub const OPENED_UNDER: &[u8] = b"ou/";
-/// The read floor up to which this node owed the state at a grant without history of a thing's content
-/// (`rotation::floors::owe_state`): `cs/` + tid, the floor (le64).
-pub const CUT_SETTLED: &[u8] = b"cs/";
 /// The local schema of each app AK (`Core::schemas`): `d/` + AK, the schema's canonical form.
 pub const SCHEMAS: &[u8] = b"d/";
 /// Records the API layer keeps (identity choices, settings): `u/` + name.
@@ -121,10 +108,6 @@ pub fn leftover_key(tid: &Tid, ak: &Ak, id: &CommitId, ai: usize) -> Vec<u8> {
 
 pub fn named_permanent_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
     [NAMED_PERMANENT, tid.as_bytes(), &id.0[..]].concat()
-}
-
-pub fn own_secrets_key(tid: &Tid, id: &CommitId) -> Vec<u8> {
-    [OWN_SECRETS, tid.as_bytes(), &id.0[..]].concat()
 }
 
 pub fn commit_key(id: &CommitId) -> Vec<u8> {

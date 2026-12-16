@@ -1,16 +1,15 @@
-//! Forgetting what this node lost read access to (spec/keys.md §15 Lost access: a node that learns it
+//! Forgetting what this node lost read access to (spec/keys.md §12 Lost: a node that learns it
 //! lost read access to a thing drops every local unit it can no longer read by another path;
 //! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.
 //!
 //! A thing is forgotten when it is one of the things just lost and neither the
 //! node nor a held link key may read it now. Of a forgotten thing only what a blind store opens
-//! stays: the role aspects but `secrets.0` (grants, public keysets, units). Everything
+//! stays: the role aspects but `secrets.0` (grants, key records). Everything
 //! else goes, shredded, headers alone included:
 //! aspect units (state, tables), the deltas in commit
 //! records (a commit left with no part is deleted, so a re-grant fetches it again; the others
 //! keep their readable parts, the forgotten ones joining late if they come back), pending parts,
-//! but a re-grant's boxes that may still apply (`rotation::boxes_kept`),
 //! gone lists, leftovers, purge lists and what they dropped, timers, `secrets.0` waits, the
 //! units of forgotten things and the commit blobs holding forgotten parts, and their blob
 //! ciphertexts.
@@ -19,7 +18,7 @@
 //! way for the things named, whose secrets stay: `secrets.0` stays with the role aspects,
 //! so the thing reads again once synced, and what arrives again counts as never received.
 //!
-//! A kept copy (spec/keys.md §16, Retain) goes the same way but for its content, which stays
+//! A kept copy (spec/keys.md §13 Retain) goes the same way but for its content, which stays
 //! whole, state and bodies and timers: only `secrets.0` and the blob ciphertexts nothing still
 //! lists go.
 
@@ -65,7 +64,7 @@ enum Fate {
 }
 
 /// Whether a held path reads `t`, its record held: an own thing (the node's account, itself, a
-/// held link key), or one the node reads by its role there (`rotation::role_here`,
+/// held link key), or one the node reads by its role there (`State::role_here`,
 /// notes/node-closure.md The node's role): the one role the lost-access drop judges by, so what
 /// it keeps is what that role reads.
 pub(crate) fn read_path(core: &State, t: &Tid) -> bool {
@@ -170,8 +169,7 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
 }
 
 /// Forgets what `scope` names (lost: called after the lost secrets are dropped from the store;
-/// either way before the engine reloads its indexes; `held`: the newest read epoch number the
-/// lost things held, `rotation::boxes_kept`).
+/// either way before the engine reloads its indexes).
 pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     if match scope {
         Scope::Lost(x) | Scope::Local(x) | Scope::Whole(x) => x.is_empty(),

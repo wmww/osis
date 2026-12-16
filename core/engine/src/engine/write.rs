@@ -312,8 +312,7 @@ pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MayWrite {
     Yes,
-    /// Not yet: the thing's minting, the setting this node knows it has, or (a snapshot) the
-    /// establishment of an epoch a write it carries was read under is not here; they may arrive.
+    /// Not yet: the thing's minting or the setting this node knows it has is not here; they may arrive.
     /// Or the thing is pending on a fork here (spec/validity.md §5.2 Pending), until a side is chosen.
     Later,
     /// Not on what is held: the thing does not exist here (or was destroyed), or the node lacks the role.
@@ -546,8 +545,8 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
 }
 
 /// The path from `node` into a thing through its mint admin `m` giving `need`, `m` listed last
-/// (its record grant the last hop): what a grant freezing a role of the thing states, its author
-/// holding that role through `m` (spec/keys.md §3 Derived epochs, Freezing), as a grant the
+/// (its record grant the last hop): what a grant recording the thing's derived key states, its author
+/// holding its role through `m` (spec/keys.md §2 Freezing), as a grant the
 /// author gives itself does.
 fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts: Ts) -> Option<(Vec<Tid>, osis_base::format::PathMarks)> {
     let (mut listed, marks, _) = path_with(core, node, records, &m, need, ts)?;
@@ -573,8 +572,7 @@ fn forced_split(things: usize) -> bool {
 /// that the author holds a role on what it writes is what "written by the author" shows. Else what
 /// `q` adds, for a thing `t` one hop past its end (not the end itself), is `t`'s last grant, read by
 /// the readers of every other thing `w` written.
-/// They read it already where `t` derives its read secret from `w` (`w` on `t`'s record chain,
-/// each hop up to `w` read by derived epochs: `w`'s readers read `t` whole, roster and record), or
+/// They read it already where `t`'s key derives from `w`'s (`w` on `t`'s record chain: `w`'s readers read `t` whole, roster and record), or
 /// where that grant is `t`'s record grant (by descent) and `w` descends from `t` (`w`'s readers
 /// hold `w`'s record chain, `t`'s record on it).
 fn clear_tells_nothing(core: &Core, plan: &CommitPlan, q: &osis_commit::Path, each: &BTreeMap<Tid, (osis_commit::Path, bool)>) -> bool {
@@ -728,7 +726,7 @@ pub(crate) struct CommitPlan {
     pub role: Option<osis_commit::RoleHead>,
     /// The own-cover marker (`retention::snapshot::write_own_cover`).
     pub own_cover: bool,
-    /// The things it writes a frozen keyset of: their paths go through their mint admin
+    /// The things whose derived key it records: their paths go through their mint admin
     /// (`role_path`).
     pub frozen_on: BTreeSet<Tid>,
     /// A role commit's path as its flow read it (`Mutation::path`).
@@ -1028,7 +1026,7 @@ impl Engine {
     }
 
     /// Commits `m` as one commit, each thing it mints as an actor in a rotation commit of its own
-    /// ahead of it (spec/keys.md §1 Epochs and keysets); `None` when it changes nothing. `Clash` when its
+    /// ahead of it (spec/keys.md §5); `None` when it changes nothing. `Clash` when its
     /// deltas cannot share one (spec/history.md §3, spec/history.md §9).
     pub fn commit(&mut self, m: Mutation) -> Result<Option<CommitId>> {
         self.run(|tx| commit_in(tx, m))
@@ -1111,8 +1109,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     let core_schema = Arc::new(osis_schema::core_schema().clone());
     let memory = tx.txn.is_memory();
-    // minted once: a record held ahead of its minting is the one the rotation minting it an
-    // actor carries (`rotation::mint_actor`)
+    // minted once: a record held ahead of its minting is the one the rotation making it an
+    // actor carries (`keys::act::make_actor`)
     for (t, rec) in &m.creates {
         if tx.core.created(t).is_some_and(|r| r != rec || tx.core.mintings(t).next().is_some()) && !tx.core.faults.skip_writer_rules {
             return Err(Error::Misuse("thing already exists"));
@@ -1155,7 +1153,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
         ready_to_write(tx, &m.creates, &things)?;
     }
-    // stamped after the rotations it waits for, whose epochs it names
+    // stamped after the rotations it waits for
     let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
     // every minting expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
@@ -1218,9 +1216,9 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 }
                 // an edit ends with its original (spec/history.md §7 Signals)
                 am.expires = am.expires.or_else(|| tx.core.ix.commits.get(&o).and_then(|m| Some(m.header.ends(m.aspect(&tid, &ak)?))));
-                // the original's floor (the floor of the epoch it was opened or written under): a
+                // the original's floor (the floor of the key it came under): a
                 // node granted without history after it lists the edit nowhere, as it holds no
-                // version of the original (spec/history.md §7 Signals, spec/keys.md §17 Passing on)
+                // version of the original (spec/history.md §7 Signals, spec/keys.md §10)
                 am.original_floor = match tx.core.ix.commits.get(&o).and_then(|m| m.aspect(&tid, &ak)) {
                     Some(oai) => tx.core.part_floor(&o, oai, &tid),
                     None => 0,

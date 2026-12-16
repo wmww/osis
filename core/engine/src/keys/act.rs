@@ -24,6 +24,8 @@ pub(crate) struct Owed {
     rotate: bool,
     /// Boxes or history to add.
     add: bool,
+    /// A snapshot of some state behind its key (spec/keys.md §11).
+    state: bool,
 }
 
 /// The order the table of what is owed runs in among the others (notes/engine-verdicts.md).
@@ -67,7 +69,9 @@ impl State {
         let finalize = actor && !self.finalizable(t).is_empty();
         let rotate = actor && self.rotation_why(t).is_some();
         let add = self.derives_from(t).is_none() && (!self.boxes_missing(t).is_empty() || !self.history_missing(t).is_empty());
-        Owed { finalize, rotate, add }
+        let owed = |ak: &osis_base::Ak| self.ix.resnapshots_owed.contains_key(&(*t, ak.clone()));
+        let state = self.states_behind(t).iter().any(|(ak, _)| !owed(ak));
+        Owed { finalize, rotate, add, state }
     }
 
     /// The keys held of `t` that are no tip, no tip carries, and some current key held may carry
@@ -313,13 +317,16 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
         let r = tx.step(crate::engine::Step::Keys, |tx| match o {
             Owed { finalize: true, .. } => finalize(tx, t, &mut wrote),
             Owed { rotate: true, .. } => rotate(tx, t, &mut wrote),
-            _ => add(tx, t, &mut wrote),
+            Owed { add: true, .. } => add(tx, t, &mut wrote),
+            _ => crate::retention::resnapshots::owe_state(tx, &t),
         });
         match r {
             Err(e) if e.is_store() => return Err(e),
             Err(_) => drop(failed.insert(t)),
             // nothing came of it: not owed again here
-            Ok(()) if wrote.commits.is_empty() => drop(failed.insert(t)),
+            Ok(()) if wrote.commits.is_empty() => {
+                failed.insert(t);
+            }
             Ok(()) => done.extend(wrote),
         }
     }

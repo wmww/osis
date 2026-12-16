@@ -1,4 +1,4 @@
-//! A debug-build round guard for loops that run to a fixpoint (node-sync's settle, `LocalPeer`'s
+//! A debug-build round guard for loops that run to a fixpoint (node-sync's settle, a test node's
 //! wake): a loop that never ends panics naming itself and its last rounds' progress, so a hang
 //! fails with a cause instead of running until something kills it. Release builds count nothing.
 

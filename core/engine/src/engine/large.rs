@@ -647,7 +647,7 @@ impl Engine {
             }
             // judged with no commit pending on the aspect (spec/sync-store.md §1), and only
             // while a snapshot of it would not wait (`snapshot_waits`: every write it would carry
-            // may go under this node's epoch, spec/keys.md §17 Passing on). It writes the live value alone,
+            // may go now). It writes the live value alone,
             // where that value's tree reaches a lost blob (`relink_field`): current state, so
             // the floor clause binds it not; a blob only replaced versions reach is never written
             // (`a_repair_after_a_grant_without_history_passes_on_live_state_alone`)

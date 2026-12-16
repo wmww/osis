@@ -399,7 +399,7 @@ fn gather(st: &State, r: &CommitId, me: Tid) -> Option<Gathered> {
 /// candidate still held (the addendum's list) and the roles those unvouched need. It is owed
 /// where this node holds one of those roles now (`may_vouch`: an addendum written now vouches as
 /// a holder of the role a part needs). Reads, beside `g`, its own addenda keyed by R and their
-/// validity (the epoch rule's counting among it) and the commits still held.
+/// validity and the commits still held.
 ///
 /// Who writes each input: R and the candidates are their authors' word, judged by the walk and
 /// layer 2; every addendum on N (any writer's, a removed party's forged ones included) is judged

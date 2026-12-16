@@ -742,7 +742,7 @@ pub(crate) fn parts_valid(core: &State, h: &Header, view: &crate::engine::View, 
 }
 
 /// Whether a removal from `tid` retains by default: the `retain` of its current setting
-/// (spec/keys.md §16 Retain; none: it erases).
+/// (spec/keys.md §13 Retain; none: it erases).
 pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
     setting_now(core, tid).is_some_and(|s| s.retain)
 }
@@ -796,8 +796,7 @@ pub(crate) fn stated(h: &Header, view: &View, t: &Tid) -> Option<(Vec<Tid>, osis
 /// part `ai` is aspect `ai`'s delta along the path the commit states for its thing, needing the
 /// role its aspect does, a closing part where it is an un-making, or
 /// nothing where the walk reads none of it (a grant write's aspect,
-/// `created.0`, a listing, a part whose path is not known, a void commit's, one that does not
-/// pass the epoch rule); then one part per purge item (a destruction: `retention::purge::destroys`); its grant
+/// `created.0`, a listing, a part whose path is not known, a void commit's); then one part per purge item (a destruction: `retention::purge::destroys`); its grant
 /// writes are its `RoleCommit`'s where it counts.
 pub(crate) fn reading(core: &Core, id: &CommitId) -> Option<osis_perm::Held> {
     let m = core.ix.commits.get(id)?;
@@ -932,7 +931,7 @@ impl<'a> Judge<'a> {
         self.by_path(h, view, id, ai, a)
     }
 
-    /// `part` of a part past the epoch rule: valid along the path its commit states for its
+    /// `part` of a part: valid along the path its commit states for its
     /// thing (spec/validity.md §2.1), as the walk judges it.
     fn by_path(&mut self, h: &Header, view: &View, id: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> bool {
         let core = self.core;
