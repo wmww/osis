@@ -7,4 +7,4 @@ Run: `B.sets("one"), C.snapshots(), wait(100 * DAY)` (engine history tests). A n
 
 **Cause**: `State::changed` (engine `apply/mod.rs`) takes the newest held content commit. A forgotten commit has no header (spec/history.md §12), and a snapshot is no change. It also orders by `min(ts, received)`, and `received` is each node's own.
 
-**Direction**: what every node holds is the state, whose writes keep their stamps through any snapshot. The newest stamp among them is alike everywhere, but for a write a later one removed without a trace (a swept delete, an expired write). It names a time and maybe an author, not a commit, so `changed` would return less than a `Stamp`. Settle first what the API promises.
+**Direction**: `changed` goes from the API, the client port and the engine. When something was written is known only where history is kept (vision, History), and nothing else is alike at every node. An app that sorts by last edit keeps a time of its own: libs/kit (`Order::Changed`) writes one on the thing with each edit.

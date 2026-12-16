@@ -1,7 +1,7 @@
 # Bring history, purge and expiry to vision
 > Summary: The design for vision's History, Purge and Expiry: a purge is an edit placed where the purged delta was plus a request that makes replaced content go; the rules as the spec would state them, what a model showed, what falls away, expiry per delta, the build order, questions for Tess.
 > Priority: normal
-> Tags: spec, engine, retention, api, crdt, tess-call, purge
+> Tags: spec, engine, retention, api, crdt, purge
 
 Claims are marked **proved** (argued in full here), **modelled** (bounds under The model), **read** or **guessed**. Built: purge on replace as a bit on the delta, no purge by author, and History (spec/history.md §3, §13, §14: accessible history by settings and stamps alone, no calendar date, nothing listed without history, undo refused where history does not tell what it would restore).
 
@@ -76,7 +76,7 @@ A node there all along dates "one" as replaced at "two", so it left history an h
 
 **No rule dates it exactly without a trace of each purged write** (proved): a write that arrives late may be stamped between any two purged ones, and its date is the next one's stamp. So nodes would keep, for every write purged on replace, its stamp and the places it wrote for as long as history reaches back: for good under keep forever. Headers alone name the aspect, not the place, so an untouched map entry would count as replaced.
 
-**A marked write dates nothing** holds (modelled: the same cases, none differs) and is the smaller rule: history takes no notice of a write purged on replace, for dates and for undo alike, so an undo of "three" gives "one" and spec/history.md §14's rule on marked deltas goes, with the stamp a node keeps for it. Its price departs from vision (history "for a duration after the committed value is replaced"): the last ordinary value of a place stays listed until D after the next ordinary write there, for good where the setting marks every write. An admin's purge of it, or a setting keeping no history, ends it. Question 5.
+**A marked write dates nothing** holds (modelled: the same cases, none differs) and is the smaller rule: history takes no notice of a write purged on replace, for dates and for undo alike, so an undo of "three" gives "one" and spec/history.md §14's rule on marked deltas goes, with the stamp a node keeps for it. Its price departs from vision (history "for a duration after the committed value is replaced"): the last ordinary value of a place stays listed until D after the next ordinary write there, for good where the setting marks every write. An admin's purge of it, or a setting keeping no history, ends it. The other answer is taken (What the open points come to).
 
 A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
 
@@ -87,7 +87,7 @@ A purge's edit (rule 1) has no such hole, as it keeps the purged delta's `ts`.
 | The re-snapshot duty after a purge | its three purge calls and `may_bring_back` | nothing reads again. `resnapshots.rs` stays for grants without history and fallen ephemeral snapshots (read) |
 | `Facts` | purge-by and purge author go; the purge-on-replace bit stays | rule 8 judges by headers only; a snapshot must still know a marked write (run, by `content-build`). Until then a purge by name needs them where only a snapshot carries the write, or that node reads on what others purged (run: engine `retention::tests_carried`) |
 | Gone by purge (crdt §4.7, half), judging without the header, falling, purge leftovers | yes | a purged delta is a replaced one. A dropped body whose request falls is any drop whose reason fell (§1). Expiry keeps §4.7. A leftover that was the only body of other live writes cannot arise: rule 10 |
-| Lasting headers, "listed as purged", "permanent" (§8, §13) | yes, if Tess agrees | the purge's commit is the record: it names D's stamp and is history like any delta. Question 3 |
+| Lasting headers, "listed as purged", "permanent" (§8, §13) | yes | the purge's commit is the record: it names D's stamp and is history like any delta. |
 | A register's reset only at a root (crdt §3.3) | yes | rule 2 |
 | One expiry per commit, and the refusal of a write whose aspects want different ones (§9) | yes | rule 11 |
 
@@ -115,9 +115,11 @@ Each step lands alone. Lines are rough.
 ## What a user notices, beyond the questions
 - A write stamped below D that arrives after D's purge still loses, as it lost to D.
 
-## Questions for Tess
-1. Does a purge bring back what the delta had replaced? I propose not; purging the current value then leaves it empty.
-2. May purged text and list elements leave their places, as deleted ones do?
-3. May the purge's own commit be the only record that something was purged? Today the purged edit stays listed as purged, for good under keep forever.
-4. A purge of everything replaced also reaches the deltas current then: replaced later, they go at once and are never history. "Replaced before the purge", as vision has it, cannot be dated alike at every node, since when a write was replaced is read from the bodies held (modelled: nodes listed differently). Acceptable?
-5. Where a write purged on replace replaced an ordinary one, when does the ordinary one leave history? Nodes can only agree if either the purged write leaves its time and place behind while history reaches back, or it counts for nothing and the older value stays in history until an ordinary write replaces it (Left open by History). I propose the second.
+## What the open points come to
+- A purge never brings back what the delta had replaced: purging the current value leaves it empty. An app that wants the old value undoes first, then purges.
+- Purged text and list elements leave their places, as deleted ones do.
+- The purge's own commit is the only record that something was purged.
+- A purge of everything replaced also marks the deltas current then: replaced later, they go at once and are never history.
+- **A write purged on replace that had replaced an ordinary one** leaves its time and place behind, never its content, for as long as the history setting reaches back to what it replaced. So every node dates the ordinary value alike, and it leaves history when the setting says. "Counts for nothing" is not the answer: the ordinary value would stay far longer.
+- **History is of parts**: what a delta wrote leaves history part by part, each by when it was replaced. A delta with a part still current stays listed as its author's, showing what is current and what is still in history (issues/history-of-a-half-replaced-delta.md).
+- Where history is turned on later, the first edit after cannot be undone: what it replaced was never in history.

@@ -11,6 +11,8 @@ Tess is rewriting the parts on keys and permissions (issues/keys-permissions-ret
 - **What removing a holder promises** (abstract-model.md, Permissions): vision says nothing on its earlier writes or what it may still read.
 - **Node root** (abstract-model.md): the project says **node thing**. And a node also acts through keys it holds (a link's, or an unlinked account's), not only through roles its node thing holds.
 - **History, purge and expiry**: vision is ahead of spec and code (issues/purge-history-expiry.md).
+- **Purging everything replaced** (abstract-model.md, Purge): vision says what "has been replaced before the purge". Nodes cannot all date that alike, so the purge also marks the deltas current then: once replaced, they go at once and never enter history.
+- **A delta replaced in part** (abstract-model.md, History): vision speaks of whole deltas. One can be half replaced, and its replaced part leaves history on its own (issues/history-of-a-half-replaced-delta.md).
 
 **Contradictions in vision**
 - "Node state converges once they sync the same set of commits" (abstract-model.md, Commit) is not so for nodes on different sides of a fork (forks.md).

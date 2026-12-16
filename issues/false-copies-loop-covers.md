@@ -44,7 +44,7 @@ So whether the commit decides may not change during a write's life, and history'
 - Without history every node but the author's drops the original under an altered copy, so removing H no longer heals the thing (the table above). With history every node holds the signed commits anyway.
 - An expired write's lasting copy stays as H's edit, where spec/crdt.md §4.7 takes it away at nodes holding the header. A node without the header reads it already.
 
-**Not chosen: it waits on when a replaced body may go at all** (notes/studies/removal-reach.md, a question for Tess). Under its Hold answer nothing is dropped under a write that can still be cancelled, and a snapshot carries only what is settled, which changes both what H's copy can do and when an original goes. Whether Hold ends the loops and the differing reads is not modelled: the script here has no receipts. Until then the payload rule stays.
+**Not chosen: it waits on which writes a removal may cancel** (notes/studies/removal-reach.md). Keeping the original until every admin device has the replacement is ruled out: an admin that never returns would break zero growth.
 
 **Wrong whatever is chosen**: with history kept, a user today reads H's `b` as the value while the listing shows W's `a`, with nothing saying H changed it (the table above, argued; not run through the listing).
 
