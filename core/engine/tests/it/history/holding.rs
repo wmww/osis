@@ -54,6 +54,11 @@ fn a_strong_anywhere_in_a_value_holds() {
     holds(vec![held_by(C.links_in_a_large_value("k", "note"))], true);
     holds(vec![held_by(C.links_in_a_large_value("k", "note")), vec![B.unlinks("k")]], false);
     holds(vec![held_by(C.links("k", "note").expiring(HOUR)), vec![wait(2 * HOUR)]], false);
+    // a snapshot carrying it ends it as well
+    holds(vec![held_by(C.links("k", "note").expiring(HOUR)), vec![A.snapshots(), B.links("j", "shelf"), A.snapshots(), wait(2 * HOUR)]], false);
+    // while a node holds an ephemeral value
+    holds(vec![held_by(C.shows_link("note"))], true);
+    holds(vec![held_by(C.shows_link("note")), vec![C.shows("nothing")]], false);
 }
 
 // One that a read hides counts for nothing: inside an entry taken out unseen, or written past its writer's role.

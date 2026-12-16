@@ -103,3 +103,27 @@ fn an_ended_admin_is_an_admins_to_remove() {
     assert!(!w.hears(1, &c));
     assert_eq!(w.reads(2, "t").as_deref(), Some("later"));
 }
+
+// spec/permissions.md §2.3 Finalize: shaped as one, of a grant that has not ended or of an admin's by a writer, it takes
+// nobody's role, then or once the grant ends.
+#[test]
+fn a_finalize_of_what_has_not_ended() {
+    for (who, role) in [("#2", Read), ("#1", Read), ("#0", Admin)] {
+        let mut w = timed(Read);
+        w.signs(3, "t", &[who], false, false, &[(who, None)], &["roles.0"]);
+        w.note();
+        w.tell();
+        for i in [0, 2, 3] {
+            assert_eq!(w.role(i, "t", who), Some(role), "{who} at node {i}");
+        }
+        let c = w.writes(3, "t", "on").unwrap();
+        w.tell();
+        assert!(w.hears(1, &c) && w.hears(2, &c));
+        assert_eq!(w.reads(0, "t").as_deref(), Some("on"));
+        // the true one still goes through
+        w.passes(2 * HOUR);
+        let c = w.writes(3, "t", "after").unwrap();
+        w.tell();
+        assert!(!w.hears(1, &c) && w.hears(2, &c) && !w.on_roster(0, "t", "#1"));
+    }
+}

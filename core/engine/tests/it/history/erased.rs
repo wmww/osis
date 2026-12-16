@@ -160,3 +160,11 @@ fn who_may_purge_a_write() {
         }
     }
 }
+
+// spec/history.md §12 A forgotten commit's name: a write is purged by its commit though every node forgot that
+// commit, compacted long ago, and only snapshots carry the write.
+#[test]
+fn a_purge_names_a_commit_forgotten_since() {
+    let h = play(&[B.adds("secret"), B.adds("other"), A.snapshots(), wait(60 * DAY), C.adds("more"), C.snapshots(), wait(60 * DAY), A.purges("secret")]);
+    check(&h, |n| assert_eq!(n.tags(), ["more", "other"]));
+}

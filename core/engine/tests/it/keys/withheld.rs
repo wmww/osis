@@ -14,7 +14,7 @@ fn showing(pack: &Package, keep: &[&str]) -> Package {
 impl World {
     /// Node `by` signs a role commit on `on`, which every other node gets `keep` of.
     #[allow(clippy::too_many_arguments)]
-    fn signs(&mut self, by: usize, on: &str, ends: &[&str], raises: bool, list: bool, grants: &[(&str, Option<Role>)], keep: &[&str]) -> Package {
+    pub(super) fn signs(&mut self, by: usize, on: &str, ends: &[&str], raises: bool, list: bool, grants: &[(&str, Option<Role>)], keep: &[&str]) -> Package {
         let t = self.things[on];
         let ends: Vec<Actor> = ends.iter().map(|a| self.actor(a)).collect();
         let grants: Vec<_> = grants.iter().map(|(a, r)| (self.actor(a), r.map(grant))).collect();
@@ -29,7 +29,7 @@ impl World {
         pack
     }
 
-    fn role(&self, i: usize, on: &str, who: &str) -> Option<Role> {
+    pub(super) fn role(&self, i: usize, on: &str, who: &str) -> Option<Role> {
         let (t, a) = (self.things[on], self.actor(who));
         [Admin, Write, Read, Sync].into_iter().find(|r| self.nodes[i].engine.some_reading_gives(&t, &a, *r))
     }
@@ -45,9 +45,7 @@ fn a_header_alone_stops_nobody() {
             for (ends, raises, list) in [(&[][..], false, false), (&[], true, false), (&every, true, true), (&every, false, false)] {
                 let mut w = World::new(4);
                 w.make(&["M", "t"]);
-                for (on, to, role) in [("M", "#1", Read), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Read), ("t", "#3", Write)] {
-                    w.grants(0, on, to, role);
-                }
+                w.given(&[("M", "#1", Read), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Read), ("t", "#3", Write)]);
                 let case = format!("{on}, removed {removed}, {ends:?}");
                 if removed {
                     w.removes(0, "t", "#1");
@@ -92,9 +90,7 @@ fn a_part_that_does_otherwise_than_its_header() {
     for (name, ends, raises, grants, want) in cases {
         let mut w = World::new(5);
         w.make(&["t"]);
-        for (to, role) in [("#1", Write), ("#2", Write), ("#3", Admin), ("#4", Read)] {
-            w.grants(0, "t", to, role);
-        }
+        w.given(&[("t", "#1", Write), ("t", "#2", Write), ("t", "#3", Admin), ("t", "#4", Read)]);
         let pack = w.signs(3, "t", ends, raises, true, grants, full);
         // one more hears of it by its header, then is offered the part
         let mut late = World::new(5);
@@ -312,9 +308,7 @@ fn kept_back(on: &'static str, story: &str) {
 fn a_key_resting_on_what_cannot_be_judged() {
     let mut w = World::new(5);
     w.make(&["N", "t", "u"]);
-    for (on, to, role) in [("u", "#1", Read), ("u", "#3", Write), ("t", "#2", Read), ("t", "#4", Read), ("t", "#3", Write), ("t", "N", Admin)] {
-        w.grants(0, on, to, role);
-    }
+    w.given(&[("u", "#1", Read), ("u", "#3", Write), ("t", "#2", Read), ("t", "#4", Read), ("t", "#3", Write), ("t", "N", Admin)]);
     let before = w.made.len();
     w.gone.insert(3);
     w.grants(0, "N", "#1", Admin);
@@ -347,9 +341,7 @@ fn a_key_resting_on_what_cannot_be_judged() {
 fn a_frozen_key_is_kept() {
     let mut w = World::new(4);
     w.make(&["t"]);
-    for (to, role) in [("#1", Read), ("#2", Read), ("#3", Write)] {
-        w.grants(0, "t", to, role);
-    }
+    w.given(&[("t", "#1", Read), ("t", "#2", Read), ("t", "#3", Write)]);
     let before = w.made.len();
     w.gone.insert(3);
     w.grants(0, "t", "#1", Admin);
@@ -380,9 +372,7 @@ fn what_is_kept_until_it_can_be_judged() {
     for case in ["after", "before", "removed"] {
         let mut w = World::new(5);
         w.make(&["t"]);
-        for (to, role) in [("#1", Admin), ("#2", Read), ("#3", Write)] {
-            w.grants(0, "t", to, role);
-        }
+        w.given(&[("t", "#1", Admin), ("t", "#2", Read), ("t", "#3", Write)]);
         w.gone.insert(3);
         let writes = |w: &mut World| w.writes(1, "t", "later").unwrap();
         let before = (case == "before").then(|| writes(&mut w));
@@ -421,9 +411,7 @@ fn what_is_kept_until_it_can_be_judged() {
 fn a_false_box_is_added_again() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
-    for (on, to, role) in [("M", "#2", Read), ("M", "#3", Read), ("t", "M", Read), ("t", "#1", Write), ("t", "#3", Write)] {
-        w.grants(0, on, to, role);
-    }
+    w.given(&[("M", "#2", Read), ("M", "#3", Read), ("t", "M", Read), ("t", "#1", Write), ("t", "#3", Write)]);
     let (t, m, of_m) = (w.things["t"], w.actor("M"), w.current("M"));
     let boxed = ["#0", "#1", "#3"].map(|a| w.actor(a));
     w.nodes[1].engine.open_pass();

@@ -37,9 +37,7 @@ impl World {
 fn a_signature_goes_no_further_than_sync() {
     let mut w = World::new(3);
     w.make(&["A", "B", "t"]);
-    for (on, to, role) in [("A", "#1", Read), ("B", "#1", Sync), ("t", "A", Write), ("t", "B", Write)] {
-        w.grants(0, on, to, role);
-    }
+    w.given(&[("A", "#1", Read), ("B", "#1", Sync), ("t", "A", Write), ("t", "B", Write)]);
     let t = w.things["t"];
     let role = |p: Proven| w.nodes[0].engine.peer_role(&t, &p);
     assert_eq!(role(w.proves(1, &[], &[])), Some(Write), "its key actor reads its node thing, which reads A");
@@ -140,9 +138,7 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
 fn a_removed_writer_stamps_nothing() {
     let mut w = World::new(4);
     w.make(&["A", "t"]);
-    for (on, to, role) in [("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)] {
-        w.grants(0, on, to, role);
-    }
+    w.given(&[("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)]);
     let t = w.things["t"];
     let by = |w: &World, i: usize| w.nodes[i].engine.signer_of(&t).map(|s| s.by);
     assert!(by(&w, 2).is_none() && by(&w, 3).is_none(), "no writer");
@@ -160,9 +156,7 @@ fn a_removed_writer_stamps_nothing() {
 fn a_side_deletes_only_what_its_writers_stamped() {
     let mut w = World::new(5);
     w.make(&["t"]);
-    for (to, role) in [("#1", Admin), ("#2", Write), ("#3", Write), ("#4", Sync)] {
-        w.grants(0, "t", to, role);
-    }
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Sync)]);
     let t = w.things["t"];
     // two admins remove each other's writer and each other, neither knowing of the other's
     for (by, other, writer) in [(0, "#1", "#3"), (1, "#0", "#2")] {
@@ -185,9 +179,7 @@ fn a_side_deletes_only_what_its_writers_stamped() {
 fn a_role_joins_no_two_sides() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
-    for (on, to, role) in [("M", "#1", Admin), ("t", "M", Admin), ("t", "#3", Sync)] {
-        w.grants(0, on, to, role);
-    }
+    w.given(&[("M", "#1", Admin), ("t", "M", Admin), ("t", "#3", Sync)]);
     let t = w.things["t"];
     let role = |w: &World, i: usize| w.nodes[3].engine.peer_role(&t, &w.proves(i, &[], &[if i == 0 { "#0" } else { "#1" }]));
     assert_eq!(role(&w, 1), Some(Admin));

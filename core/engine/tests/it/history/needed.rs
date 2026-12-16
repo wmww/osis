@@ -47,3 +47,12 @@ fn what_waits_for_its_thing_goes_when_purged_or_expired() {
         check(&h, |n| assert_eq!(n.read_on("note"), None));
     }
 }
+
+// spec/history.md §11, §12: a destroyed thing's record stays while a held one rests on it: what was minted with it,
+// and what it was granted on, is written and judged as before by whoever has another way.
+#[test]
+fn what_was_minted_with_a_destroyed_thing_lives_on() {
+    let made = [A.mints("team").its_makers().an_actor(), A.grants(THING, Role::Read).on("team"), A.grants(B, Role::Write).on("team"), A.mints("child").under("team"), A.grants(THING, Role::Write).on("child")];
+    let h = play(&[&made[..], &[B.sets("before").on("child"), wait(MINUTE), A.destroys("team"), wait(60 * DAY), C.sets("after").on("child")]].concat());
+    check(&h, |n| assert_eq!(n.read_on("child").as_deref(), Some("after")));
+}

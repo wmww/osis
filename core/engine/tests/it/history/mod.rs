@@ -381,6 +381,11 @@ impl Who {
         self.linking(LINKS, vec![key(k)], Value::List(vec![Value::Bytes(page("", 1).into_bytes().repeat(40)), Value::Strong(NOBODY)]), t)
     }
 
+    /// Sets the ephemeral register to a strong to thing `t`.
+    pub fn shows_link(self, t: &str) -> Step {
+        self.linking(STATUS, vec![], Value::Strong(NOBODY), t)
+    }
+
     /// Fires the signal with a strong to thing `t`.
     pub fn calls(self, t: &str) -> Step {
         self.linking(SIGNAL, vec![], Value::Strong(NOBODY), t)
@@ -988,24 +993,24 @@ impl Run {
                 let n = self.p.values[v].clone();
                 let mut m = Mutation::new();
                 m.purge_commit(n.commit, n.on.0, n.on.1);
-                self.purge(i, m, x.anyway, |name, _| name == v)? && (x.anyway || !self.p.values[v].purges.is_empty())
+                self.purge(i, m, x.anyway, true, |name, _| name == v)?
             }
             What::PurgeAspect => {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ak(REGISTER) });
-                self.purge(i, m, x.anyway, |_, n| n.on == (t, ak(REGISTER)))?
+                self.purge(i, m, x.anyway, false, |_, n| n.on == (t, ak(REGISTER)))?
             }
             What::PurgeBoth(v, on) => {
                 let (n, whole) = (self.p.values[v].clone(), (self.p.things[on], ak(REGISTER)));
                 let mut m = Mutation::new();
                 m.purge_commit(n.commit, n.on.0, n.on.1);
                 m.purge(PurgeItem::Aspect { tid: whole.0, ak: whole.1.clone() });
-                self.purge(i, m, x.anyway, |name, x| name == v || x.on == whole)?
+                self.purge(i, m, x.anyway, false, |name, x| name == v || x.on == whole)?
             }
             What::Destroy => {
                 let mut m = Mutation::new();
                 m.purge(PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
-                self.purge(i, m, x.anyway, |_, n| n.on.0 == t)?
+                self.purge(i, m, x.anyway, false, |_, n| n.on.0 == t)?
             }
             What::Undo(v, called) => {
                 let of = self.p.values[v].clone();
@@ -1115,13 +1120,15 @@ impl Run {
         Ok(true)
     }
 
-    /// Writer `i` commits purge `m`; the values held there that `named` picks are noted as purged by it.
-    fn purge(&mut self, i: usize, m: Mutation, anyway: bool, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
+    /// Writer `i` commits purge `m`; the values that `named` picks are noted as purged by it: those held there, or the
+    /// `one` it names by its commit.
+    fn purge(&mut self, i: usize, m: Mutation, anyway: bool, one: bool, named: impl Fn(&str, &Named) -> bool) -> Result<bool, Error> {
         let p = &mut self.lp.peers[i];
         let Some(c) = (if anyway { p.engine.commit_hostile(m)? } else { p.engine.commit(m)? }) else { return Ok(false) };
         // one it had no right to make asks for nothing
         for (name, n) in self.p.values.iter_mut().filter(|_| !anyway) {
-            if named(name, n) && p.engine.header(&n.commit).is_some() {
+            // a write named by its commit is known though that is forgotten, or the request is refused
+            if named(name, n) && (p.engine.header(&n.commit).is_some() || one) {
                 n.purges.push(c);
             }
         }
