@@ -1806,13 +1806,13 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         let (t, ak) = (e.tid(), osis_base::Ak::new("x:v.0").unwrap());
         let mut feed = e.fell_feed();
-        let mut fall = |tx: &mut crate::engine::Tx<'_>| {
+        let fall = |tx: &mut crate::engine::Tx<'_>| {
             crate::retention::memory::fell(tx, &t, &ak);
             Ok(())
         };
-        e.undone(&mut fall).unwrap();
+        e.undone(fall).unwrap();
         assert_eq!(feed.added(), []);
-        e.run(&mut fall).unwrap();
+        e.run(fall).unwrap();
         assert_eq!(feed.added(), [t]);
     }
 }
