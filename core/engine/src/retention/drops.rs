@@ -7,7 +7,7 @@
 //! brings the part's hold into line: dropped for the verdict's reason, or missing and fetched
 //! again (as at a node that never received it) where nothing drops it.
 
-use super::{DropFor, Dropped, State, destroy, is_gone, signal_bound, snapshot};
+use super::{DropFor, Dropped, State, destroy, is_gone, signal_bound};
 use crate::engine::judge::Judge;
 use crate::engine::{Hold, Meta, Missing, Step, Tx};
 use crate::error::Result;
@@ -77,9 +77,8 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 
 /// Whether dropped part `ai` of `m` (commit `c`, dropped as `d`) stays dropped for its own reason,
 /// from what is held now (notes/convergence-design.md point 5):
-/// - As covered, while a held valid snapshot on its chain of covers carries it (`Chains`), or two
-///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
-///   spec/history.md §6), and while a cover may drop it by what keeps it (`bounds::cover_due`,
+/// - As covered, while a held valid snapshot on its chain of covers carries it (`Chains`;
+///   spec/validity.md §2.6), and while a cover may drop it by what keeps it (`bounds::cover_due`,
 ///   the bound read from the date its drop kept and the setting timeline now: a setting heard
 ///   late that puts it back makes it missing, fetched back, spec/history.md §4 Fetched back) and
 ///   its write epoch does not wait.
@@ -94,7 +93,7 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return true };
     match d.why {
-        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && (st.ix.chained.contains(&(*c, ai)) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
+        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && st.ix.chained.contains(&(*c, ai)),
         DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
         why => other_stands(st, c, m, ai, why),
     }

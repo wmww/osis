@@ -109,7 +109,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
     flat(&n, &n10);
 }
 
-// spec/history.md §6 Own replaces and Forgetting, notes/test-scale.md Scale: one writer replacing
+// spec/history.md §12 Forgetting, notes/test-scale.md Scale: one writer replacing
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S in a blind store once tombstones have aged out.
 #[test]
@@ -335,7 +335,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
         assert_eq!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())), "node {i} reads the re-granted writer's last write");
     }
     for i in [0, 2] {
-        // the author's own replaces cover the rest: never sent again
+        // its first and last write; snapshots cover the rest
         assert!(w.engine(i).holds_commit(&bad[0]) && w.engine(i).holds_commit(&bad[19]), "node {i} holds the writes valid again");
         assert_eq!(w.engine(i).get(&t, &note).unwrap(), None, "node {i}: the request valid again purges");
     }

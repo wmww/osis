@@ -1,5 +1,5 @@
 # Engine: retention
-> Summary: How bodies leave the engine (`core/engine/src/retention/`): the four ways, covers, own replaces, purge on replace, the compaction trigger, when a body was replaced, the history setting, purge and leftovers, undo.
+> Summary: How bodies leave the engine (`core/engine/src/retention/`): the four ways, covers, purge on replace, the compaction trigger, when a body was replaced, the history setting, purge and leftovers, undo.
 
 What each deletion promises users: notes/deletion.md. Deleting at other nodes: notes/sync-read.md.
 
@@ -31,8 +31,8 @@ A cover drops a body when it carries every live write of it and the body is past
 ### Own live bodies
 A node drops its own live write only under its own cover. Another writer's snapshot may later count for nothing, and once every holder dropped the write nothing brings it back.
 
-### Own replaces
-A plain whole replace is its own cover. It takes two later ones, so one that later counts for nothing loses nothing. So a single writer's aspect stays flat though its writer may not purge.
+### Only a snapshot covers
+Two later whole replaces by a body's author could drop it too, saving a snapshot about every second write. But a snapshot vouches for what it carries, and a plain write does not: it can be purged or fall, and what it dropped must then come back.
 
 ### Purge on replace
 A node that may write a snapshot writes one whenever a held body under purge on replace is replaced and no snapshot of someone who may purge it covers it (`retention/replace.rs`).

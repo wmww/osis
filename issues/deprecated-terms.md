@@ -10,7 +10,7 @@ Never add a use of these. The current words: notes/terms.md. `tools/policy.py` (
 |---|---|---|---|
 | **frontier** for what a lowering lists | its **list** (spec/validity.md §1.7) | `frontier` in schema/core.osis, `Header::frontier`, modules, comments, notes | rename the lowering's sense only: a snapshot's `Frontiers` (spec/crdt.md §8) is another thing |
 | **purge right**, **right holder** | a request or node that **may purge** (spec/history.md §2) | `holds_right`, `judge_right`, comments, roles-model | rewrite each comment, rename the identifiers |
-| **kept history**, **keep at least**, **compaction snapshot**, **role-class**, **examined again**, **whole replace** | **accessible history**, **keep bound**, **snapshot**, **role part**, **judged again**, **own replace** | about a hundred files of code, tests and notes | reword where met, then refuse them |
+| **kept history**, **keep at least**, **compaction snapshot**, **role-class**, **examined again** | **accessible history**, **keep bound**, **snapshot**, **role part**, **judged again** | about a hundred files of code, tests and notes | reword where met, then refuse them |
 | **parked** for a commit ahead of the clock | **pending**; parked is what this build cannot read | engine tests | reword |
 | **sid**, `Sid` | `Tid`, `unit_tid` | osis-sync's test harness (`harness/sid.rs`) | rename, then refuse it |
 | **host** for the shared dogfood node | the shared **node** | tools/dogfood-member.sh | rename with its unit and directory names |

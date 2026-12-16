@@ -35,11 +35,11 @@ Only the spec promises:
 | A setting heard late fetches back what a node dropped (§4) | history lists alike on every node; vision says "disregarding edge cases" |
 | Signal edits (`replaces`, `final`, §7) | chat; could be chat's own convention (guessed) |
 | An author keeps its live writes until its own cover (sync-compaction §1) | lowers what a removal can lose |
-| Own replaces (§6), ephemeral superseded parts (sync-compaction §2) | cost only (proposal 2) |
+| Ephemeral superseded parts (sync-compaction §2) | cost only (proposal 2) |
 | Keep until a time T (§3) | not vision's, which has "a duration after a commit"; the spec has that only for fires |
 
 ## The map: rules that exist for a meeting
-- **Snapshot with a change of judgement** (a drop, then the judgement turns): a drop stands while its reason does (history §1), a snapshot turning invalid (validity §2.6, sync-compaction §1, §2), the chain of covers, an author's own bodies, the own cover (validity §1.7), two own replaces, forgetting "as never received" (§12), new sessions after an invalid write. All because a valid snapshot can fall after the bodies it covered are gone.
+- **Snapshot with a change of judgement** (a drop, then the judgement turns): a drop stands while its reason does (history §1), a snapshot turning invalid (validity §2.6, sync-compaction §1, §2), the chain of covers, an author's own bodies, the own cover (validity §1.7), forgetting "as never received" (§12), new sessions after an invalid write. All because a valid snapshot can fall after the bodies it covered are gone.
 - **Snapshot with purge and expiry**: leftovers, `Facts`, judging without the header, the forgotten commit's name, the re-snapshot duty, "never received unless a request is stamped before the snapshot" (§5), snapshots with an expiry (crdt §8 Values), death only by writes lasting as long (crdt §4.8), a cover's expiry (§5), undo's expiry (§14).
 - **Snapshot with accessible history**: replaced-at of a snapshot's body, kept while live, keep bounds per delta, not held, fetched back, settings kept (§1, §3, §4).
 - **Snapshot with pending parts**: a waiting part keeps its body; what `Frontiers` count as applied (crdt §8); a purge or expiry reaching a waiting part (§8, §9).
@@ -56,9 +56,8 @@ Vision bakes purge on replace into the commit, as it does expiry and who may pur
 - **Why the current rule**: `fbc12a15cf` moved history off the wire into the setting, since what is kept must be changeable later; purge on replace went with it. Vision's sentence came after (`2ec4d0336a`). The reason holds for keeping, not for deleting.
 - **Cost**: one header bit.
 
-### 2. Only a snapshot covers. Own replaces: safe now. Superseded parts: needs Tess.
-A snapshot does two jobs: it carries the live writes, and it vouches for them, so the write that replaced a dropped body cannot fall alone. Own replaces and superseded parts drop a body with no snapshot, so the replacing write can fall, and each grew repairs: "two own replaces" (a hedge against one falling, not two; read), and "until a held part on its aspect falls, then ask every stream again".
-- **Own replaces (§6)**: delete. Goes with them: their index, their part in must-hold and uncovering (34 uses), untested validity paths (issues/untested-rules.md), work growing with held commits (issues/zero-growth.md). Their first reason, a writer without the purge right could not drop covered bodies, went when any valid writer's cover came to drop a body out of history (read). **Cost**: an aspect one author rewrites whole gets a snapshot about every second write, about 1.5 times the commits (counted from the trigger and `ENTRY_CHARGE`). Storage stays flat (run: with own replaces off, osis-sync's `growth::` tests pass, `single_writer_replace_grows_nothing` among them; 21 of osis-engine's 1,524 tests fail, each a test of own replaces or a fixture dropping bodies by them). If 1.5 is unwelcome, one own replace covering (issues/spec-rewrite.md, 21) is sound: a remover holds what its list names (argued).
+### 2. Only a snapshot covers. Needs Tess.
+A snapshot does two jobs: it carries the live writes, and it vouches for them, so the write that replaced a dropped body cannot fall alone. Ephemeral superseded parts drop a body with no snapshot, so the replacing write can fall, and grew a repair: "until a held part on its aspect falls, then ask every stream again".
 - **Superseded parts**: delete. Goes with them: `retention/memory.rs` (406 lines), `osis_crdt::supersede` (125), the model's (146); issues/keep-alive-never-sheds.md and issues/superseded-entries-at-blind-stores.md close as designed. **A user notices** memory: a value rewritten faster than it expires holds one commit per rewrite until each expires (`keep_alive`: two or three). That already holds at blind stores and at an aspect's root. Tess's connection-lived design (issues/connection-lived-data.md) replaces the rule anyway.
 
 ### 3. One carrier rule in place of the re-snapshot duty. Waits: what a purge leaves is in question (below).
@@ -86,7 +85,7 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
 
 ## Ideas that failed
 1. **A purged or expired write keeps its stamp and loses only its value.** The stamp lives in the body, which a node that never held it lacks, so reads would depend on arrival; a remnant that syncs is a fingerprint of deleted content. Tess chose the current rule over it (`ce75ee4055`, notes/crdt.md). The reason holds.
-2. **A body drops when the rest of what a node holds reads the same without it**, one rule for snapshots, own replaces and superseded parts. What makes it redundant can fall; only a snapshot vouches. So proposal 2 deletes, not merges.
+2. **A body drops when the rest of what a node holds reads the same without it**, one rule for snapshots, superseded parts and an author's own later replaces. What makes it redundant can fall; only a snapshot vouches. So proposal 2 deletes.
 3. **Purge on replace by stripping the replaced writes from the body.** A stripped delta no longer matches its hash, so nothing can serve it.
 4. **Dating a body by the next commit on its aspect**, headers only. Undo and "the value before" need every write live just before, whichever commit wrote it.
 5. **Undo allowed by one test on the setting.** The replaced body may have been under purge on replace though the test passes (argued); telling needs its header, which reclaim does not keep.

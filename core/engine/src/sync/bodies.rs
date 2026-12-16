@@ -262,8 +262,7 @@ pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {
 /// its tables (`reachers`): a node that never held it then counts it covered too, not missing
 /// (spec/history.md §5 Covered). Elsewhere its blobs keep it: a new reader joins it and judges the
 /// cover itself, as a snapshot covering the reacher may name no session left without a write
-/// (spec/crdt.md §8 Absence), so tables prove nothing for good. One dropped under own replaces
-/// alone goes only with its whole commit.
+/// (spec/crdt.md §8 Absence), so tables prove nothing for good.
 pub(crate) fn strip_due(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips) && m.view.aspects.get(ai).is_some_and(|a| crate::retention::history::of(core, &a.tid, &a.ak).purges()) && !reachers(core, c, m, ai).is_empty()
 }
@@ -635,7 +634,7 @@ impl Engine {
         Ok(BodyFacts { required: true, closure: !b.certificate, dropped, invalid, idle, kept, peer_delete_from, covered, lasting_header: b.header_only })
     }
 
-    /// Whether held snapshots of its aspect, or its author's own replaces, cover delta `ai` of `c`
+    /// Whether held snapshots of its aspect cover delta `ai` of `c`
     /// (header `h`): `None` while a snapshot stamped after it cannot be judged
     /// (spec/sync-judgement.md §3 established uncovered). A
     /// signal's delta is never joined, so never covered.
@@ -647,12 +646,6 @@ impl Engine {
         // dropped as covered: covered while its chain of covers carries it, else it is missing
         // again (`retention::drops`), so no join of a later snapshot is asked
         if self.core.ix.commits.get(c).is_some_and(|m| m.dropped(ai).is_some_and(|d| d.as_cover())) {
-            return Ok(Some(true));
-        }
-        // its author's own replaces cover it by the same test (spec/history.md §6 Own replaces)
-        if let Some(q) = crate::retention::snapshot::own_covers(&self.core, c, &a.tid, &a.ak).first().copied()
-            && self.covered(&q, c, &a.tid, &a.ak)? == Some(true)
-        {
             return Ok(Some(true));
         }
         let snaps: Vec<CommitId> = self.core.held_snapshots(&(a.tid, a.ak.clone())).map(|x| x.1).filter(|x| x != c).collect();

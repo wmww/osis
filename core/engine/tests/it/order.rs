@@ -1481,8 +1481,8 @@ fn deliver_with(played: &Played, order: &[usize], each: &mut dyn FnMut(&mut Peer
     p
 }
 
-/// Covered drops (`crate::covered::drop_all_covered`), run where a node would drop: after each ingest and each tick, so the judged nodes drop what the snapshots and
-/// own replaces they hold let them.
+/// Covered drops (`crate::covered::drop_all_covered`), run where a node would drop: after each ingest and each tick, so the judged nodes drop what the
+/// snapshots they hold let them.
 fn drop_covered(p: &mut Peer) {
     crate::covered::drop_all_covered(&mut p.engine).unwrap();
 }

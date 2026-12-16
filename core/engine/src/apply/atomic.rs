@@ -368,9 +368,6 @@ struct Joins {
     /// joins superseded: the bodies they replaced are judged again (`retention::mark_killed`),
     /// after the commit's record.
     pub joined: Vec<(Tid, Ak, Killed)>,
-    /// The parts found to be whole replaces (`Hold::Body::whole`), marked at once after the
-    /// joins: one `put_meta` per commit, not per part.
-    pub whole: Vec<usize>,
 }
 
 /// Joins every part of commit `id` (`valid`: per aspect), in part order, a piece at a time.
@@ -387,7 +384,6 @@ fn joins(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, parts: &
     for (ai, part) in in_order(parts) {
         join_part(tx, h, id, blob, ai, part, valid.get(ai).copied().unwrap_or(false), &mut j)?;
     }
-    note_whole(tx, id, &j.whole);
     Ok(j)
 }
 
@@ -417,9 +413,6 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
     }
     let gives = part.gives();
     let snap = gives.is_some();
-    // what stands as an own replace: a plain durable commit's whole delta (`Indexes::own_replaces`)
-    let own = !snap && crate::retention::snapshot::may_replace_whole(h, &ak);
-    let mut whole = false;
     // grant and creation aspects reach perm instead
     let perm = validity::perm_ak(ak.as_str());
     if !v && !snap && perm {
@@ -434,20 +427,10 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
     let mut ch = Changes::new();
     let mut dead = Killed::default();
     if !v && !snap {
-        if own {
-            each_piece(tx, h, id, blob, part, &mut |_, f| {
-                whole |= crate::retention::snapshot::replaces(&f);
-                Ok(())
-            })?;
-            if whole {
-                j.whole.push(ai);
-            }
-        }
         return Ok(());
     }
     let mut carried = Carried::default();
     each_piece(tx, h, id, blob, part, &mut |tx, f| {
-        whole |= own && crate::retention::snapshot::replaces(&f);
         if snap {
             carried.add(&f);
         }
@@ -465,9 +448,6 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
         tx.evict_pages(&tid, &ak);
         Ok(())
     })?;
-    if whole {
-        j.whole.push(ai);
-    }
     if snap {
         note_carried(tx.core, &tid, &ak, id, carried);
     }
@@ -669,7 +649,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     super::keys::note_unmakings(tx, &h, &id, &parts.whole)?;
     let valid = validity::parts_valid(tx.core, &h, &view, &id);
     let missing: BTreeSet<usize> = (0..h.aspects.len()).filter(|ai| !parts.has(*ai)).collect();
-    let hold = (0..h.aspects.len()).map(|ai| if missing.contains(&ai) { Hold::Missing(Missing::Plain) } else { Hold::Body { whole: false } }).collect();
+    let hold = (0..h.aspects.len()).map(|ai| if missing.contains(&ai) { Hold::Missing(Missing::Plain) } else { Hold::Body }).collect();
     let meta = Meta::of(view.clone(), h.clone(), received, origin, None, parts.signed, valid.clone(), hold);
     tx.core.put_meta(id, meta.clone());
     tx.core.index_validity(&id);
@@ -734,20 +714,6 @@ fn note_held_rules(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts) ->
         }
     }
     Ok(())
-}
-
-/// Marks parts `whole` of commit `id` as whole replaces (`Hold::Body::whole`), so they stand in
-/// the own indexes (`Core::put_meta`).
-fn note_whole(tx: &mut Tx<'_>, id: &CommitId, whole: &[usize]) {
-    if whole.is_empty() {
-        return;
-    }
-    if let Some(mut m) = tx.core.ix.commits.get(id).cloned() {
-        for ai in whole {
-            m.set_whole(*ai);
-        }
-        tx.core.put_meta(*id, m);
-    }
 }
 
 /// Once commit `id` is stored: the bodies its valid parts' joins replaced are marked.
@@ -891,7 +857,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     }
     for ai in parts.ais() {
         if meta.missing(ai) {
-            meta.set_hold(ai, Hold::Body { whole: false });
+            meta.set_hold(ai, Hold::Body);
         }
     }
     tx.core.put_meta(*id, meta.clone());

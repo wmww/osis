@@ -299,7 +299,7 @@ pub(super) fn meta_row(core: &Core, id: &CommitId, m: &Meta) -> Vec<u8> {
     out.extend_from_slice(&(m.parts() as u32).to_be_bytes());
     for (ai, v) in m.valid().iter().enumerate() {
         let role = core.ix.rotation_role.get(&(*id, ai)).map_or(0, |r| 1 + *r as u8);
-        out.push(u8::from(*v) | (role << 1) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6));
+        out.push(u8::from(*v) | (role << 1) | (u8::from(m.missing(ai)) << 5));
     }
     out.extend_from_slice(&(rights.len() as u32).to_be_bytes());
     out.extend(rights.iter().map(|g| g.byte()));
@@ -631,7 +631,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         let mut hold = Vec::with_capacity(parts.len());
         for (ai, p) in parts.iter().enumerate() {
             valid.push(p & 1 != 0);
-            hold.push(super::Hold::stored(ai, &mut head, p & 32 != 0, p & 64 != 0));
+            hold.push(super::Hold::stored(ai, &mut head, p & 32 != 0));
             if let Some(r) = Role::ALL.get(<usize as From<u8>>::from((p >> 1) & 7).wrapping_sub(1)) {
                 tx.core.ix.rotation_role.insert((id, ai), *r);
             }
@@ -716,7 +716,7 @@ mod tests {
         let c = lp.peers[0].commit(m).unwrap().unwrap();
         lp.hold(t);
         let mut m = Mutation::new();
-        for k in ["a", "b", "c", "d", "e", "f", "g", "h", "i"] {
+        for k in ["a", "b", "c", "d", "e", "f", "g", "h"] {
             m.set(t, &Ak::new(format!("x:{k}.0")).unwrap(), &Value::Int(1)).unwrap();
         }
         let id = lp.peers[0].commit(m).unwrap().unwrap();
@@ -726,10 +726,9 @@ mod tests {
         let invalid = Dropped { why: DropFor::Invalid, ..Dropped::default() };
         let other = Dropped { why: DropFor::Other, peer_delete_from: 3, ..Dropped::default() };
         let states = [
-            Hold::Body { whole: false },
-            Hold::Body { whole: true },
-            Hold::Leftover { whole: true, own_live: true },
-            Hold::Leftover { whole: false, own_live: false },
+            Hold::Body,
+            Hold::Leftover { own_live: true },
+            Hold::Leftover { own_live: false },
             Hold::Dropped(cover),
             Hold::Dropped(invalid),
             Hold::Dropped(other),
@@ -744,7 +743,7 @@ mod tests {
         let row = super::meta_row(&e.core, &id, &meta);
         let (mut head, _) = super::parse_head(&head).unwrap();
         let (parts, _, _) = super::parse_meta_row(&row).unwrap();
-        let back: Vec<Hold> = parts.iter().enumerate().map(|(ai, p)| Hold::stored(ai, &mut head, p & 32 != 0, p & 64 != 0)).collect();
+        let back: Vec<Hold> = parts.iter().enumerate().map(|(ai, p)| Hold::stored(ai, &mut head, p & 32 != 0)).collect();
         assert_eq!(back, states.to_vec());
         // an own commit and an own repair (`Meta::repair`) read back as written
         assert!(head.origin == crate::events::Origin::Local && head.repair.is_none());

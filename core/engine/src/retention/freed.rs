@@ -390,8 +390,8 @@ mod tests {
     use crate::local_peer::LocalPeer;
     use osis_base::{Ak, Value};
 
-    /// A peer holding thing `t`'s 1 MiB value written by three own replaces, each an edit
-    /// reusing most of the last tree, so the first is covered by the two after it (droppable).
+    /// A peer holding thing `t`'s 1 MiB value written three times, each an edit
+    /// reusing most of the last tree, then snapshotted, so the first is covered (droppable).
     fn three_replaces() -> (LocalPeer, Tid, Ak, Vec<CommitId>) {
         replaces_of(1 << 20)
     }
@@ -415,6 +415,7 @@ mod tests {
             m.set(t, &a, &Value::Bytes(x.clone())).unwrap();
             cs.push(lp.peers[0].commit(m).unwrap().unwrap());
         }
+        lp.peers[0].engine.snapshot(&t, &a).unwrap().unwrap();
         (lp, t, a, cs)
     }
 
@@ -604,7 +605,7 @@ mod tests {
     }
 
     /// A writer of t1 who reads t2 sets a t1 value to `forge(t2's value link, t1's dedup secret,
-    /// t2's root plaintext)`, then replaces it twice and drops that body: asserts nothing of t2
+    /// t2's root plaintext)`, then replaces it twice, snapshots it and drops that body: asserts nothing of t2
     /// is freed, released or deleted, and t1's link kept nothing of t2 alive.
     fn copy_into_t1(forge: impl Fn(&Link, &osis_crypto::Secret32, &[u8]) -> Link) {
         let (mut lp, t2, a, _) = three_replaces();
@@ -628,6 +629,7 @@ mod tests {
         }
         let e = &mut lp.peers[0].engine;
         assert_eq!(e.run(|tx| part_links(tx, &cs[0], 0)).unwrap(), vec![l], "t1's body links t2's root");
+        e.snapshot(&t1, &a).unwrap().unwrap();
         e.drop_body(&cs[0], &t1, &a).unwrap();
         assert!(e.freed_now().is_empty(), "nothing of t2 freed under t1");
         assert!(e.freed_links().is_empty(), "the link leaves the set");
@@ -654,7 +656,7 @@ mod tests {
     }
 
     /// A writer of t1 who reads t2 frames a t1 tree node over the chunks of a level-1 node of
-    /// t2's tree and writes it as a t1 value, then replaces it twice; a node holding that node
+    /// t2's tree and writes it as a t1 value, then replaces it twice and snapshots it; a node holding that node
     /// but not the chunks drops that body and judges its links. The node, t1, and each chunk
     /// with its bytes.
     fn framed_over_unheld_chunks() -> (LocalPeer, Tid, Vec<(BlobId, Vec<u8>)>) {
@@ -691,6 +693,7 @@ mod tests {
         }
         let e = &mut lp.peers[0].engine;
         let chunks: Vec<(BlobId, Vec<u8>)> = kids.iter().map(|(l, _)| (l.blob, e.blob(&l.blob).unwrap().unwrap())).collect();
+        e.snapshot(&t1, &a).unwrap().unwrap();
         // not fetched here yet (only a test releases a live tree's pieces)
         e.run(|tx| {
             for (b, _) in &chunks {

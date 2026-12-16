@@ -84,9 +84,8 @@ pub struct Config {
 /// and missing, or held as its leftover and dropped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hold {
-    /// Its body. `whole`: a plain part whose delta replaces the aspect whole
-    /// (`retention::snapshot::replaces`), what stands as an own replace (`Indexes::own_replaces`).
-    Body { whole: bool },
+    /// Its body.
+    Body,
     /// Its leftover: the body without the writes gone here (expired, purged: its own, or copies
     /// it carries; `retention::make_leftover`, `retention::strip_carried`), read from
     /// `records::LEFTOVER` as the body. Held for the engine, no body for node-sync
@@ -94,8 +93,8 @@ pub enum Hold {
     /// always while unexpired), held so only for the copies it lost; such a leftover is a body
     /// like a whole one for keep bounds, covering and a purge naming it. Else its own writes are
     /// gone and it is held for the copies it carries (`Meta::own_gone`; spec/history.md §8
-    /// Dropping a body). `whole` as for `Body`, judged on the leftover (which keeps every reset).
-    Leftover { whole: bool, own_live: bool },
+    /// Dropping a body).
+    Leftover { own_live: bool },
     /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
     Dropped(Dropped),
     /// None of its deltas held here: a part that may still arrive late, or never, or one dropped
@@ -280,16 +279,16 @@ pub(crate) type Gives = (osis_crdt::Frontiers, Vec<(CommitId, Tid)>, osis_crdt::
 
 impl Hold {
     /// Part `ai` as stored: `head`'s dropped and stripped parts (its `Dropped` taken), then the
-    /// meta row's `missing` and `whole` bits (`index::meta_row`).
-    pub(crate) fn stored(ai: usize, head: &mut index::RecordHead, missing: bool, whole: bool) -> Hold {
+    /// meta row's `missing` bit (`index::meta_row`).
+    pub(crate) fn stored(ai: usize, head: &mut index::RecordHead, missing: bool) -> Hold {
         if let Some(d) = head.dropped.remove(&ai) {
             Hold::Dropped(d)
         } else if head.stripped.contains(&ai) {
-            Hold::Leftover { whole, own_live: head.own_live.contains(&ai) }
+            Hold::Leftover { own_live: head.own_live.contains(&ai) }
         } else if missing {
             Hold::Missing(Missing::Plain)
         } else {
-            Hold::Body { whole }
+            Hold::Body
         }
     }
 }
@@ -570,9 +569,6 @@ indexes! {
     /// Per aspect, the commits forgotten here whose writes a held snapshot of it still carries,
     /// each with its stamp and purge facts from its header (`retention::names`): what a purge names it by and judges it by.
     pub forgotten_names: Facts<crate::retention::names::Names>,
-    /// Per (thing, aspect, author) the held parts of plain commits of a coverable aspect (`retention::snapshot::own_aspect`): what an own replace may cover, without
-    /// walking the aspect (derived, as `Core::put_meta` keeps it).
-    pub own_held: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
     /// Per read epoch, the content commits (snapshots included) with a held part naming it as its write epoch (spec/wire.md
     /// §4 field 7: of the thing atop the part's derivation list, else the part's own): what keeps
     /// its rotation commit (`retention::rotation_keeps`; derived, as `Core::put_meta` keeps it).
@@ -585,9 +581,6 @@ indexes! {
     pub supersedable: JSetMap<(Tid, Ak, Tid, Vec<osis_crdt::At>), (Ts, CommitId)>,
     /// `supersedable`'s key per part.
     pub supersedable_at: JMap<(CommitId, usize), (Tid, Ak, Tid, Vec<osis_crdt::At>)>,
-    /// `own_held`'s subset of whole replaces (spec/history.md §6 Own replaces), any validity:
-    /// the candidates that may cover an older commit of the author.
-    pub own_replaces: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
     /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
     pub by_thing: JSetMap<(Tid, Tid), CommitId>,
     /// Held commits carrying a purge request, per thing they have a delta on (a request has one
@@ -2551,7 +2544,6 @@ impl Core {
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
-        self.index_own(&id, &m, true);
         self.index_supersedable(&id, &m, true);
         self.index_writes(&id, &m, true);
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
@@ -2594,7 +2586,6 @@ impl Core {
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());
-        self.index_own(id, &m, false);
         self.index_supersedable(id, &m, false);
         self.index_writes(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
@@ -2643,33 +2634,6 @@ impl Core {
                 self.ix.writes_at.insert(k, *id);
             } else {
                 self.ix.writes_at.remove(&k, id);
-            }
-        }
-    }
-
-    /// `ix.own_held` and `ix.own_replaces` for commit `id` as `m` now stands: a part is in them
-    /// while held (`add`: false, gone with its commit).
-    fn index_own(&mut self, id: &CommitId, m: &Meta, add: bool) {
-        use osis_commit::Kind;
-        if m.view.memory || m.view.kind != Kind::Content {
-            return;
-        }
-        for (ai, a) in m.view.aspects.iter().enumerate() {
-            if !crate::retention::snapshot::own_aspect(&a.ak) {
-                continue;
-            }
-            let k = (a.tid, a.ak.clone(), m.view.author);
-            let e = (m.view.ts, *id);
-            let held = add && m.holds(ai);
-            if held {
-                self.ix.own_held.insert(k.clone(), e);
-            } else {
-                self.ix.own_held.remove(&k, &e);
-            }
-            if held && m.whole(ai) {
-                self.ix.own_replaces.insert(k, e);
-            } else {
-                self.ix.own_replaces.remove(&k, &e);
             }
         }
     }
@@ -4182,7 +4146,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     // spec/history.md §8 (Dropping a body): what each part state answers. One state per part, so
-    // no part is both held and dropped or missing, and only a held one is a whole replace.
+    // no part is both held and dropped or missing.
     #[test]
     fn each_part_state_answers_alone() {
         use super::{Dropped, Hold, Missing};
@@ -4192,27 +4156,22 @@ mod tests {
         lp.peers[0].engine.new_thing(&mut m, a);
         let id = lp.peers[0].commit(m).unwrap().unwrap();
         let mut meta = lp.peers[0].engine.core.ix.commits.get(&id).unwrap().clone();
-        meta = super::Meta::of(meta.view.clone(), meta.header.clone(), meta.received, meta.origin, None, meta.signed(), vec![true], vec![Hold::Body { whole: true }]);
-        // (holds, body gone, leftover, own live, bare, whole, dropped, missing)
-        let answers = |m: &super::Meta| (m.holds(0), m.body_gone(0), m.stripped(0), m.own_live(0), m.own_gone(0), m.whole(0), m.is_dropped(0), m.missing(0));
+        meta = super::Meta::of(meta.view.clone(), meta.header.clone(), meta.received, meta.origin, None, meta.signed(), vec![true], vec![Hold::Body]);
+        // (holds, body gone, leftover, own live, bare, dropped, missing)
+        let answers = |m: &super::Meta| (m.holds(0), m.body_gone(0), m.stripped(0), m.own_live(0), m.own_gone(0), m.is_dropped(0), m.missing(0));
         let cases = [
-            (Hold::Body { whole: true }, (true, false, false, false, false, true, false, false)),
-            (Hold::Body { whole: false }, (true, false, false, false, false, false, false, false)),
-            (Hold::Leftover { whole: true, own_live: true }, (true, true, true, true, false, true, false, false)),
-            (Hold::Leftover { whole: false, own_live: false }, (true, true, true, false, true, false, false, false)),
-            (Hold::Dropped(Dropped::default()), (false, true, false, false, false, false, true, false)),
-            (Hold::Missing(Missing::ToFetch), (false, false, false, false, false, false, false, true)),
+            (Hold::Body, (true, false, false, false, false, false, false)),
+            (Hold::Leftover { own_live: true }, (true, true, true, true, false, false, false)),
+            (Hold::Leftover { own_live: false }, (true, true, true, false, true, false, false)),
+            (Hold::Dropped(Dropped::default()), (false, true, false, false, false, true, false)),
+            (Hold::Missing(Missing::ToFetch), (false, false, false, false, false, false, true)),
         ];
         for (h, want) in cases {
             meta.set_hold(0, h.clone());
             assert_eq!(answers(&meta), want, "{h:?}");
         }
-        // marking a part not held a whole replace changes nothing
-        meta.set_hold(0, Hold::Missing(Missing::Plain));
-        meta.set_whole(0);
-        assert_eq!(meta.hold_all()[0], Hold::Missing(Missing::Plain));
         // no such part: nothing held, nothing set
-        meta.set_hold(1, Hold::Body { whole: true });
+        meta.set_hold(1, Hold::Body);
         assert!(meta.parts() == 1 && !meta.holds(1) && !meta.missing(1));
     }
 

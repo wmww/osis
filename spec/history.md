@@ -1,5 +1,5 @@
 # History
-> Summary: What history keeps of a commit's body and every way a body leaves a node: bodies and deaths, purge-by, the thing's setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid and never received, destruction, forgetting, listing, undo.
+> Summary: What history keeps of a commit's body and every way a body leaves a node: bodies and deaths, purge-by, the thing's setting, keep bounds, covered, signals, purge, expiry, invalid and never received, destruction, forgetting, listing, undo.
 
 **Principle:** a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release.
 
@@ -17,7 +17,7 @@ A node may drop each delta of a commit alone.
 
   | a delta drops | and stays dropped |
   |---|---|
-  | as covered (§5, §6) | while a cover carries it and it is out of history (§4 Fetched back) |
+  | as covered (§5) | while a cover carries it and it is out of history (§4 Fetched back) |
   | by purge (§8) | while a held request drops it |
   | by expiry (§9) | for good |
   | as invalid (§10) | while invalid |
@@ -72,12 +72,12 @@ A thing's `retention^.0` setting says how long history keeps each aspect's repla
 
 ## 4. Keep bounds
 A body in history leaves a node only by purge, expiry or as invalid.
-- **Keep bound**: no cover (§5, §6) drops a body before it leaves history on the node's clock, or, live, before it stops being kept while live. A node that may purge it MUST NOT delete it at peers that keep it in a blind store before `MAX_DRIFT` past that, on its own clock. A node judges the bound alike whether it may write or not.
+- **Keep bound**: no cover (§5) drops a body before it leaves history on the node's clock, or, live, before it stops being kept while live. A node that may purge it MUST NOT delete it at peers that keep it in a blind store before `MAX_DRIFT` past that, on its own clock. A node judges the bound alike whether it may write or not.
 - **Dated per delta**: each delta of a body is dated for these bounds by its own writes alone, and bound by its own AK's entries alone, only where one keeps history; the body leaves when every delta may. A delta replaced at r later than the clock leaves before r only by purge, expiry or as invalid, under purge on replace too. Where no history is kept a delta adds no bound, so a covered body none of whose deltas is kept drops at once.
 - **A request's commit**: every body of a commit carrying a purge request is kept at least until `wall_ms(ts) + ROLE_KEEP` or its `expires`, the earlier.
 - A **waiting part** (spec/commits.md §4) keeps its body until it applies; before that only a purge (§8 Waiting parts) or its expiry (§9) acts on it.
 - **Kept for keys**: a node keeps, whatever covers them, the `keys.0` and `secrets.0` deltas of the rotation commit of an epoch not superseded at the node, and of a read epoch a held content part names as its write epoch, itself or derived from it (spec/wire.md §4 field 7), as kept deltas (spec/sync-judgement.md §3), so a node granted later fetches them (spec/keys.md §1; §9: Established reads its record and boxes, only it takes an epoch in for writes, and nothing stands in for it); and a role commit's `secrets.0` delta while one of its boxes names a keyset not taken in (spec/keys.md §12 Taken in for keys). That is one rotation commit per epoch unsuperseded or written under, and a wait.
-- **Out of history**, every node may drop a covered body (§5, §6) not kept for keys under any held valid writer's cover, whether or not that writer may purge it. A node takes no copy of such a body, fetches none and holds none as must-hold (spec/sync-judgement.md §3). Only a node that may purge it deletes it at peers that keep it in a blind store (spec/sync-compaction.md §1).
+- **Out of history**, every node may drop a covered body (§5) not kept for keys under any held valid writer's cover, whether or not that writer may purge it. A node takes no copy of such a body, fetches none and holds none as must-hold (spec/sync-judgement.md §3). Only a node that may purge it deletes it at peers that keep it in a blind store (spec/sync-compaction.md §1).
 - **Not held**: a valid delta of a held commit the node does not hold (not received, or missing to be fetched back) has no replaced-at: it is bound as if replaced now, by what keeps a live delta, and no cover drops it before that.
 - **Fetched back**: a delta dropped as covered stays dropped only while out of history by its replaced-at and oldest dead write as judged when it dropped (§1 A drop stands while its reason does). Where no setting kept history for its aspect then, it counts as replaced when it dropped, or as live (§3 Kept while live), whichever keeps it longer. A setting held later that puts it back in history (one stamped before it left) makes it missing: fetched from any holder and judged on arrival.
 - **Purge on replace**: for a body under purge on replace (§3):
@@ -101,15 +101,6 @@ A body is covered by a held valid snapshot when joining the body into it changes
 - A cover drops a delta only once the delta is past its keep bounds (§4), live or replaced, durable or ephemeral alike.
 - **Own cover**: a snapshot marked as an own cover (spec/validity.md §1.7 Own cover) drops a held body only at the node that wrote it. A delta never received drops under it at any node.
 - A snapshot cannot give back what it replaced. A dropped delta's writes live on as its cover's copies, which a purge naming it removes (§8).
-
-## 6. Own replaces
-An author's later whole replaces cover its earlier commit as a snapshot would.
-- An **own replace** of an earlier plain content commit C is a valid held plain durable content commit by C's author with a later `ts` and no expiry, whose delta resets a content aspect that is no signal at its root (a root reset or a root register write, spec/crdt.md §5.1), and that covers C by §5 with its delta in place of the snapshot's fragment.
-- C drops as covered once two own replaces of C are held valid, and once out of history, at every node, writer or not. Must-hold judges it covered by the same test (spec/sync-judgement.md §3).
-- A commit with several parts goes only whole: every part it holds is covered by own replaces, and it goes once the latest of their keep bounds passes.
-- A body not yet fetched is not established as covered; a dropped one is.
-- An own replace that turns invalid, is purged or drops other than as covered gives nothing: a commit dropped under own replaces stays dropped only while two of them, or a valid snapshot covering it, are held valid (§1, spec/validity.md §2).
-- A delta with an expiry is judged by the join: a later own replace covers it, expired or not.
 
 ## 7. Signals
 A durable fire is history from the moment it is written.
@@ -218,7 +209,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
 - **As never received**: a forgotten commit reads as never received: no list names it (spec/validity.md §1), and its covers stand for it.
   - A removal of its author names its writer's own cover instead (spec/validity.md §1.7 Own cover).
   - Only a copy arriving again brings it back: it applies, and goes again by the same rules. No judgement moving gives it back, neither a part of it turning valid (§10) nor a cover that falls (a removal of its author by a remover that had not received it, an addendum that falls, an own cover whose removal falls).
-  - Of a cover that falls, its author's copy of a live write still held comes back while the author counts, and a snapshot or own replace that reached a node before the removal's `ts` still counts for what it carries.
+  - Of a cover that falls, its author's copy of a live write still held comes back while the author counts, and a snapshot that reached a node before the removal's `ts` still counts for what it carries.
 - **Undo**: forgetting may narrow what undo allows (§14), never widens it and never brings data back. Only the undoing node judges this.
 - **Last forgotten `ts`**: per aspect of a thing whose record it holds, but a signal, a node keeps across restarts the newest `ts` of a commit it forgot with a part valid there (§14).
 - **A forgotten commit's name**: a node forgetting a commit with writes of its own keeps, per aspect where a held snapshot carries a value-carrying write or a write in a keyed map record (spec/crdt.md §4.7) stamped with the commit's `ts` and own source, across restarts: the commit's ID with that stamp and, from its header, its purge-by there, its purge author there and its `expires`.

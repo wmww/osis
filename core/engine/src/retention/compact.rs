@@ -43,8 +43,7 @@ pub(crate) fn compactable(ak: &Ak) -> bool {
 /// what it may hold (`Est::held`: the cost found when last weighed plus every body counted
 /// since) passes `FACTOR` times the snapshot cost last found, so the work of weighing is O(1)
 /// per byte written, amortized; a change that may let bodies count without a write (a validity
-/// flip, an expiry) asks for a weighing (`weigh`). Bodies held behind a gap in their
-/// session count once a held body or snapshot passes it (`Est::stops`, `Trigger::gap_passed`).
+/// flip, an expiry) asks for a weighing (`weigh`).
 /// What turns without a write (this node coming to may write it, a live bound passing) is the
 /// trigger table's (`judge`, `settle`).
 #[derive(Clone, Debug, Default)]
@@ -70,13 +69,6 @@ struct Est {
     held: usize,
     /// The snapshot cost found then.
     snapshot: usize,
-    /// Per session source with bodies held behind a gap when last weighed: the first counter its
-    /// frontier walk did not pass (`snapshot::walk_source`; a missing or invalid body, or
-    /// counters not held). A body behind it counts for nothing (no snapshot drops it) until a
-    /// held body or snapshot passes the gap (`Trigger::gap_passed`), which counts every body the walk
-    /// then passes: O(the bodies that start to count), so a gap that stays costs writes nothing
-    /// and one closed bit by bit costs each body once.
-    stops: Stops,
 }
 
 impl Trigger {
@@ -94,96 +86,20 @@ impl Trigger {
     /// Part `ai` of commit `id` (header `h`, blob `blob`) is held from now on, applied or late:
     /// what its aspect may hold grows by its cost (`counts`). A snapshot adds nothing of its own:
     /// only writes make one stale, and only what they add makes the trigger weigh (so two
-    /// writers never compact each other's snapshots in turn); but its frontier may pass a gap
-    /// bodies were held behind, and a body may fill one: those bodies count then (`gap_passed`). A
-    /// body behind a gap counts for nothing.
+    /// writers never compact each other's snapshots in turn).
     pub(crate) fn part_held(tx: &mut Tx<'_>, id: &CommitId, h: &Header, blob: &CommitBlob, ai: usize) -> Result<()> {
         let Some(a) = h.aspects.get(ai) else { return Ok(()) };
-        if !compactable(&a.ak) {
+        if !compactable(&a.ak) || !h.kind.has_own_writes() {
             return Ok(());
         }
-        let k = (a.tid, a.ak.clone());
-        if h.kind.is_compaction() {
-            return Trigger::snapshot_held(tx, id, &k);
-        }
-        if !h.kind.has_own_writes() {
-            return Ok(());
-        }
-        if let Some(crate::engine::Owned::Range { src, lo, hi }) = crate::engine::Owned::of(h, id, ai)
-            && let Some(stop) = tx.core.compaction.est.get(&k).and_then(|e| e.stops.get(&src)).copied()
-        {
-            // it fills the gap (holds its first counter), or may pass it as a durable own whole
-            // replace: the walk goes on from the gap (a replace passes it only as the first
-            // range held past it, as in the writer's walk)
-            let fills = lo <= stop && stop < hi || lo > stop && !a.ak.ephemeral() && super::snapshot::own_replace(tx.core, id, &k.0, &k.1);
-            if fills {
-                return Trigger::gap_passed(tx, &k, &src, stop, lo.min(stop), Some((id, blob)));
-            }
-            if lo > stop {
-                return Ok(());
-            }
-        }
-        Trigger::held_counts(tx, id, &k, blob, ai)
-    }
-
-    /// Snapshot `s` on `k` is held: each source whose gap its frontier passes counts the bodies
-    /// held behind it (`gap_passed`).
-    fn snapshot_held(tx: &mut Tx<'_>, s: &CommitId, k: &(Tid, Ak)) -> Result<()> {
-        let Some(stops) = tx.core.compaction.est.get(k).map(|e| e.stops.clone()).filter(|x| !x.is_empty()) else { return Ok(()) };
-        if !super::snapshot::claims(tx.core, s, &k.0, &k.1) {
-            return Ok(());
-        }
-        let Some(fr) = tx.core.held_snapshots(k).find(|x| x.1 == *s).map(|x| x.2.clone()) else { return Ok(()) };
-        for (src, stop) in stops {
-            let f = fr.of(&src);
-            if f >= stop {
-                Trigger::gap_passed(tx, k, &src, f.saturating_add(1), stop, None)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// A gap of session `src` on `k` is passed: its frontier walk goes on from `next` (its first
-    /// counter not reflected now) through the held ranges starting at `from` on
-    /// (`snapshot::walk_source`, the writer's own walk). Each body it passes counts
-    /// (`held_counts`; `filler`, the one passing it, by its blob in hand), and the source's stop
-    /// moves to where the walk stops, if it does. O(the bodies passed).
-    fn gap_passed(tx: &mut Tx<'_>, k: &(Tid, Ak), src: &osis_crdt::Source, next: u64, from: u64, filler: Option<(&CommitId, &CommitBlob)>) -> Result<()> {
-        let mut passed = Vec::new();
-        let (stop, stopped) = {
-            let core = &*tx.core;
-            let valid_on = |c: &CommitId| super::snapshot::claims(core, c, &k.0, &k.1);
-            let ranges = core.ix.ranges.get(&(k.0, k.1.clone(), src.clone())).into_iter().flat_map(|r| r.range((from, CommitId([0; 32]))..));
-            let resets = |c: &CommitId| !k.1.ephemeral() && super::snapshot::own_replace(core, c, &k.0, &k.1);
-            super::snapshot::walk_source(&valid_on, &resets, ranges, next, u64::MAX, &mut |c| passed.push(c))
-        };
-        if let Some(e) = tx.core.compaction.est.get_mut(k) {
-            if stopped {
-                e.stops.insert(src.clone(), stop);
-            } else {
-                e.stops.remove(src);
-            }
-        }
-        for c in passed {
-            let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(&k.0, &k.1)) else { continue };
-            match filler {
-                Some((f, b)) if *f == c => Trigger::held_counts(tx, &c, k, b, ai)?,
-                _ => {
-                    if let Some(b) = tx.get_commit(&c)? {
-                        Trigger::held_counts(tx, &c, k, &b, ai)?;
-                    }
-                }
-            }
-        }
-        Ok(())
+        Trigger::held_counts(tx, id, &(a.tid, a.ak.clone()), blob, ai)
     }
 
     /// `counts` for a held part, unless its setting keeps it while live (spec/history.md §3 Kept
     /// while live) and it is in history, as the weighing looks at it (`droppable`): no
     /// snapshot's to drop, it counts once it leaves history (`leaving::left`) or the live bound
     /// passes (the trigger table, `settle`). A role-class body whose bound passed since the table
-    /// last acted on its aspect is the table's to count. One passed by a gap may have left
-    /// already, uncounted then (`Est::stops`).
+    /// last acted on its aspect is the table's to count.
     fn held_counts(tx: &mut Tx<'_>, c: &CommitId, k: &(Tid, Ak), blob: &CommitBlob, ai: usize) -> Result<()> {
         if uncounted(tx, c, k, ai) {
             return Ok(());
@@ -196,17 +112,10 @@ impl Trigger {
     /// nothing where no cover drops it (`retention::drops_as_covered`: a purge's leftover), as
     /// the weighing counts it. Its tree blobs a drop frees are those the joins since unlinked,
     /// counted as they unlink them (`unlinked`). A snapshot (out of history) counts no deltas,
-    /// as the weighing (`Candidate::body`); a body behind a gap of its session (`Est::stops`)
-    /// nothing.
+    /// as the weighing (`Candidate::body`).
     pub(crate) fn counts(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, blob: &CommitBlob, ai: usize) -> Result<()> {
         let now = tx.now().0;
         if !compactable(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(tx.core, c, m, ai, now)) {
-            return Ok(());
-        }
-        let k = (*tid, ak.clone());
-        if let Some(crate::engine::Owned::Range { src, lo, .. }) = crate::engine::Owned::of(&blob.header, c, ai)
-            && tx.core.compaction.est.get(&k).and_then(|e| e.stops.get(&src)).is_some_and(|stop| lo > *stop)
-        {
             return Ok(());
         }
         if blob.header.kind.is_compaction() {
@@ -422,62 +331,37 @@ fn held_bytes<'b>(tx: &mut Tx<'_>, blobs: impl Iterator<Item = &'b BlobId>) -> R
 
 /// The bodies held of `(tid, ak)` a snapshot written now would cover and drop, with their part
 /// and its cost: those a cover drops (`retention::drops_as_covered`, the drop's own judgment: a
-/// purge's leftover stays), whose writes the snapshot claims (its frontier walk passes them or
-/// `Absorbed` lists them: `snapshot::claims`, the writer's own judgment; not one behind an
-/// invalid or missing body of its session), and not ones with an expiry, which no snapshot
+/// purge's leftover stays), and not ones with an expiry, which no snapshot
 /// covers. Counted otherwise, a body no snapshot drops would fire the trigger at every step.
-/// A leftover counts as a part with no delta bytes. Also,
-/// per session source with a body held behind a gap its walk did not pass, where it stopped
-/// (`Est::stops`). Whether each is past its keep bound is the caller's (`Load::of`). Where
+/// A leftover counts as a part with no delta bytes. Whether each is past its keep bound is the caller's (`Load::of`). Where
 /// the setting keeps live bodies, only bodies out of history are looked at
 /// (`droppable`): kept ones are neither read nor walked past, so a weighing costs what it may
 /// drop, not the accessible history.
-fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candidate>, Stops)> {
+fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<Vec<Candidate>> {
     let memory = ak.ephemeral();
     let now = tx.now().0;
     let pool = droppable(tx, tid, ak);
-    // (commit, part, judged by ID, a snapshot)
-    let ids: Vec<(CommitId, usize, bool, bool)> = pool
+    // (commit, part, a snapshot)
+    let ids: Vec<(CommitId, usize, bool)> = pool
         .into_iter()
         .filter_map(|c| {
             let m = tx.core.ix.commits.get(&c)?;
             let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai) && super::drops_as_covered(tx.core, &c, m, *ai, now))?;
             m.header.aspects.get(ai).filter(|_| m.header.expires.is_none())?;
-            Some((c, ai, super::snapshot::by_id(m.header.kind, m.header.form), m.view.kind.is_compaction()))
+            Some((c, ai, m.view.kind.is_compaction()))
         })
         .collect();
     // counted: tests read how many bodies the trigger weighs
     osis_base::costs::count("compact: bodies weighed", ids.len() as u64);
-    // per session source of a candidate, the last counter to walk to
-    let mut upto: BTreeMap<osis_crdt::Source, u64> = BTreeMap::new();
-    for (c, ai, by_id, snapshot) in &ids {
-        if *by_id || *snapshot {
-            continue;
-        }
-        if let Some(crate::engine::Owned::Range { src, lo, .. }) = tx.core.ix.commits.get(c).and_then(|m| crate::engine::Owned::of(&m.header, c, *ai)) {
-            let e = upto.entry(src).or_insert(lo);
-            *e = (*e).max(lo);
-        }
-    }
-    let valid_on = |c: &CommitId| super::snapshot::claims(tx.core, c, tid, ak);
-    let (frontiers, reflected) = super::snapshot::frontiers_upto(tx, tid, ak, memory, &valid_on, Some(&upto));
-    let mut stops = Stops::new();
     // (commit, part, its weight, a snapshot)
     let mut weighed = Vec::new();
-    for (c, ai, by_id, snapshot) in ids {
+    for (c, ai, snapshot) in ids {
         // a snapshot is no body the trigger counts: each author keeps its own ephemeral one until
         // its next (spec/sync-compaction.md §2), so two authors' would make each compact the other's forever.
         // But the tree blobs it links that no live state links go with it when the new snapshot
         // covers it (durable; ephemeral, the author's own): the bulk of a large value's replaced
         // tree, linked by the snapshot that last carried it
         if snapshot && memory && tx.core.ix.commits.get(&c).is_none_or(|m| m.header.author != me) {
-            continue;
-        }
-        if !snapshot && !by_id && !reflected.contains(&c) {
-            if let Some(crate::engine::Owned::Range { src, .. }) = tx.core.ix.commits.get(&c).and_then(|m| crate::engine::Owned::of(&m.header, &c, ai)) {
-                let stop = frontiers.of(&src).saturating_add(1);
-                stops.insert(src, stop);
-            }
             continue;
         }
         if !snapshot && !memory && covered_already(tx, &c, tid, ak)? {
@@ -503,7 +387,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candi
             out.push(Candidate { c, ai, cost, body: !snapshot });
         }
     }
-    Ok((out, stops))
+    Ok(out)
 }
 
 /// Whether a held valid snapshot of `(tid, ak)` already drops durable body `c` as its cover
@@ -522,9 +406,6 @@ fn covered_already(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<
     }
     Ok(false)
 }
-
-/// Per session source, the first counter its frontier walk did not pass (`Est::stops`).
-type Stops = BTreeMap<osis_crdt::Source, u64>;
 
 /// What a snapshot written now would drop of one held body (`candidates`).
 struct Candidate {
@@ -622,15 +503,14 @@ impl Load {
     /// What the bodies held of `(tid, ak)` a snapshot written now would drop cost (`candidates`
     /// past their keep-at-least bound, a live one kept while live included, read from the
     /// per-commit memo: one judgment per commit), and what the snapshot would, in the class of
-    /// its aspect, with where its sources' walks stopped short of held bodies (`Est::stops`).
-    /// `None`: no state.
-    fn of(e: &mut Engine, tid: &Tid, ak: &Ak, me: Tid) -> Result<Option<(Load, Stops)>> {
+    /// its aspect. `None`: no state.
+    fn of(e: &mut Engine, tid: &Tid, ak: &Ak, me: Tid) -> Result<Option<Load>> {
         let class = |tx: &mut Tx<'_>| {
             if ak.ephemeral() {
                 tx.set_memory();
             }
         };
-        let (cands, stops) = e.run(|tx| {
+        let cands = e.run(|tx| {
             class(tx);
             candidates(tx, tid, ak, me)
         })?;
@@ -653,7 +533,7 @@ impl Load {
         else {
             return Ok(None);
         };
-        Ok(Some((Load { tid: *tid, ak: ak.clone(), held, snapshot, largest, bodies }, stops)))
+        Ok(Some(Load { tid: *tid, ak: ak.clone(), held, snapshot, largest, bodies }))
     }
 }
 
@@ -928,7 +808,7 @@ impl Engine {
         let me = self.core.tid();
         // counted: tests read how often the trigger weighs and fires per write
         osis_base::costs::count("compact: aspects weighed", 1);
-        let Some((l, stops)) = Load::of(self, &tid, &ak, me)? else {
+        let Some(l) = Load::of(self, &tid, &ak, me)? else {
             self.core.compaction.est.remove(k);
             return Ok(());
         };
@@ -948,32 +828,9 @@ impl Engine {
         if self.core.ix.by_aspect.get(k).is_none_or(|s| s.iter().nth(1).is_none()) {
             self.core.compaction.est.remove(k);
         } else {
-            self.core.compaction.est.insert(k.clone(), Est { held, snapshot: l.snapshot, stops });
+            self.core.compaction.est.insert(k.clone(), Est { held, snapshot: l.snapshot });
         }
         Ok(())
-    }
-
-    /// Tests: snapshots every ephemeral aspect held here with a body a snapshot may cover, now.
-    #[cfg(test)]
-    pub(crate) fn compact_memory_now(&mut self) -> Result<Vec<CommitId>> {
-        let aspects: Vec<(Tid, Ak)> = self.core.ix.by_aspect.iter().filter(|(k, s)| k.1.ephemeral() && s.iter().any(|(_, c)| self.holds_memory(c))).map(|(k, _)| k.clone()).collect();
-        let mut out = Vec::new();
-        for (tid, ak) in aspects {
-            if self.core.created(&tid).is_none() || !compactable(&ak) {
-                continue;
-            }
-            let me = self.core.tid();
-            let Some((l, _)) = Load::of(self, &tid, &ak, me)? else { continue };
-            if l.bodies == 0 {
-                continue;
-            }
-            match self.snapshot(&tid, &ak) {
-                Ok(Some(c)) => out.push(c),
-                Ok(None) | Err(Error::Permission { .. }) => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(out)
     }
 
     /// Per compactable aspect held here, its load (tests, diagnostics: at a writer within
@@ -987,7 +844,7 @@ impl Engine {
                 continue;
             }
             let me = self.core.tid();
-            if let Some((l, _)) = Load::of(self, &tid, &ak, me)? {
+            if let Some(l) = Load::of(self, &tid, &ak, me)? {
                 out.push(l);
             }
         }
@@ -1016,10 +873,6 @@ mod tests {
         e.ingest_memory(b).unwrap();
     }
 
-    fn gap_load(e: &mut Engine) -> Load {
-        e.compaction_load().unwrap().into_iter().find(|l| l.ak.as_str() == "x:m+.0").unwrap()
-    }
-
     /// The trigger's step at `e`: (aspects weighed, snapshots written).
     fn step(e: &mut Engine) -> (u64, u64) {
         osis_base::costs::take();
@@ -1029,68 +882,26 @@ mod tests {
         (get("compact: aspects weighed"), get("compact: snapshots written"))
     }
 
-    /// A writer of ephemeral `x:m+.0` with its own session's bodies back after a restart, each
-    /// setting key `k` to a new value: `n` bodies, a first snapshot of the first when `snap`,
-    /// under history setting `keep` when given. Returns the peer and the packed snapshot (if
-    /// any) and bodies, in order, none ingested.
-    fn restarted(n: usize, snap: bool, keep: Option<osis_schema::History>) -> (LocalPeer, Option<Vec<u8>>, Vec<Vec<u8>>) {
+    /// A writer of ephemeral `x:m+.0` after a restart, and its `n` bodies from before it, each
+    /// setting key `k` to a new value, in order, none ingested.
+    fn restarted(n: usize) -> (LocalPeer, Vec<Vec<u8>>) {
         let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
         let p = &mut lp.peers[0];
         let me = p.engine.tid();
         let mut m = Mutation::new();
         let t = p.engine.new_thing(&mut m, me);
-        if let Some(h) = keep {
-            use osis_schema::core_types as ct;
-            m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(Ak::new("x:m+.0").unwrap(), h)).unwrap();
-        }
         p.commit(m).unwrap();
-        let mut s = None;
-        if snap {
-            put(&mut p.engine, t, "k0", "v");
-            let c = p.engine.compact_memory_now().unwrap();
-            assert_eq!(c.len(), 1, "the first body covered");
-            s = Some(p.engine.package(&c[0]).unwrap().unwrap().bytes);
-        }
         let ids: Vec<CommitId> = (0..n).map(|i| put(&mut p.engine, t, "k", &format!("v{i}"))).collect();
         let bodies = ids.iter().map(|c| p.engine.package(c).unwrap().unwrap().bytes).collect();
         p.restart(7).unwrap();
-        (lp, s, bodies)
-    }
-
-    // spec/sync-compaction.md §1 (trigger): bodies held behind a gap in their session no frontier passes
-    // (the author restarted: its first body went with the snapshot that covered it) count for
-    // nothing, and writes behind the gap weigh nothing; once the snapshot that reaches the gap
-    // arrives, though it adds nothing of its own and no write follows, they count and the writer
-    // compacts them, so what it holds stays within `FACTOR` times a snapshot and one body.
-    #[test]
-    fn bodies_behind_a_gap_count_once_a_snapshot_passes_it() {
-        let (mut lp, snap, bodies) = restarted(8, true, None);
-        let e = &mut lp.peers[0].engine;
-        let mut weighed = 0;
-        for (i, b) in bodies.iter().enumerate() {
-            take(e, b);
-            let (w, s) = step(e);
-            assert_eq!(s, 0, "no frontier passes the gap");
-            // the first two weigh (one body is nothing to compact; then the gap is found)
-            if i >= 2 {
-                weighed += w;
-            }
-        }
-        assert_eq!(weighed, 0, "bodies behind a known gap weigh nothing");
-        assert_eq!(gap_load(e).bodies, 0, "nothing counts behind the gap");
-        take(e, &snap.unwrap());
-        let l = gap_load(e);
-        assert!(l.bodies == 8 && l.held > FACTOR * l.snapshot + l.largest, "the eight count now: {l:?}");
-        assert_eq!(step(e), (1, 1), "weighed and compacted at the next step");
-        let l = gap_load(e);
-        assert!(l.held <= FACTOR * l.snapshot + l.largest, "{l:?}");
+        (lp, bodies)
     }
 
     // spec/validity.md §5.2 Own writes: the trigger writes nothing partway through an input; what
     // the batch's bodies made due is weighed and compacted at the first step after it.
     #[test]
     fn the_trigger_waits_for_the_batch_end() {
-        let (mut lp, _, bodies) = restarted(3, false, None);
+        let (mut lp, bodies) = restarted(3);
         let e = &mut lp.peers[0].engine;
         e.begin_batch();
         for b in &bodies {
@@ -1099,40 +910,6 @@ mod tests {
         assert_eq!(step(e), (0, 0), "nothing partway through the batch");
         e.end_batch().unwrap();
         assert_eq!(step(e), (1, 1), "weighed and compacted after it");
-    }
-
-    // spec/sync-compaction.md §1 (trigger): a gap closed by its missing body is noticed as it arrives: the
-    // bodies held behind it count then and are compacted at the next step. With a body missing
-    // at every other counter, filling the gaps one by one counts each body once: the trigger
-    // weighs about once per snapshot's worth of bodies passed, not at each fill, at n and 10n.
-    #[test]
-    fn a_gap_filled_by_its_body_counts_what_it_passes() {
-        let (mut lp, _, bodies) = restarted(3, false, None);
-        let e = &mut lp.peers[0].engine;
-        for b in &bodies[1..] {
-            take(e, b);
-            e.compactions().unwrap();
-        }
-        assert_eq!(gap_load(e).bodies, 0, "behind the gap");
-        take(e, &bodies[0]);
-        assert_eq!(step(e), (1, 1), "the gap filled: weighed and compacted at the next step");
-        for n in [10, 100] {
-            let (mut lp, _, bodies) = restarted(2 * n, false, None);
-            let e = &mut lp.peers[0].engine;
-            for b in bodies.iter().skip(1).step_by(2) {
-                take(e, b);
-                e.compactions().unwrap();
-            }
-            let (mut weighed, mut written) = (0, 0);
-            for b in bodies.iter().step_by(2) {
-                take(e, b);
-                let (w, s) = step(e);
-                (weighed, written) = (weighed + w, written + s);
-            }
-            let l = gap_load(e);
-            assert!(l.held <= FACTOR * l.snapshot + l.largest, "n={n}: {l:?}");
-            assert!(written >= 1 && weighed <= n as u64 / 2, "n={n}: {weighed} weighings, {written} snapshots over {n} fills");
-        }
     }
 
     // spec/sync-compaction.md §1 (trigger): bodies a held valid snapshot already drops as its
@@ -1235,86 +1012,6 @@ mod tests {
             }
         };
         assert_eq!(done.into_iter().map(|c| c.1).collect::<Vec<_>>(), [x], "x compacts at its next weighing ({tries} bodies)");
-    }
-
-    // spec/sync-compaction.md §1 (trigger): where the setting keeps live bodies, those that left history
-    // behind a gap count once their missing body fills it, as they would had they left after.
-    #[test]
-    fn out_of_history_bodies_behind_a_gap_count_once_it_fills() {
-        let (mut lp, _, bodies) = restarted(12, false, Some(osis_schema::History::Keep { until: None, after: Some(2_000) }));
-        for b in &bodies[1..] {
-            take(&mut lp.peers[0].engine, b);
-        }
-        lp.advance(3_000);
-        lp.peers[0].tick().unwrap();
-        let e = &mut lp.peers[0].engine;
-        e.compactions().unwrap();
-        assert_eq!(gap_load(e).bodies, 0, "behind the gap");
-        take(e, &bodies[0]);
-        assert_eq!(step(e), (1, 1), "the replaced bodies count once the gap fills");
-    }
-
-    // spec/sync-compaction.md §1 (trigger): two writers exchanging bodies and snapshots, with a third
-    // writer's session held behind a gap at both (its first body withheld) and growing: the
-    // held-back bodies weigh nothing (no snapshot passes the gap), so the two weigh and compact
-    // alike with the third writing nothing or five bodies a round, each about once per own
-    // write (no snapshot sets the other off), at n and 4n rounds.
-    #[test]
-    fn two_writers_with_a_gap_held_open_weigh_per_write() {
-        use osis_base::Role;
-        use osis_schema::core_types as ct;
-        let run = |rounds: usize, held_back: usize| {
-            let mut lp = LocalPeer::fresh(3, osis_base::Time(1_700_000_000_000));
-            lp.sync_all().unwrap();
-            let [a, b, x] = [0, 1, 2].map(|i| lp.peers[i].engine.tid());
-            let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
-            lp.hold(t);
-            for w in [b, x] {
-                lp.peers[0].engine.grant(&t, &w, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-            }
-            lp.sync_all().unwrap();
-            put(&mut lp.peers[2].engine, t, "x", "withheld");
-            let (mut weighed, mut written) = (0u64, 0u64);
-            let mut out: [Vec<Vec<u8>>; 2] = [Vec::new(), Vec::new()];
-            for i in 0..rounds {
-                lp.advance(10);
-                let xs: Vec<Vec<u8>> = (0..held_back)
-                    .map(|j| {
-                        let c = put(&mut lp.peers[2].engine, t, "x", &format!("v{i}.{j}"));
-                        lp.peers[2].engine.package(&c).unwrap().unwrap().bytes
-                    })
-                    .collect();
-                for n in (0..2).filter(|_| i % 4 == 0) {
-                    let c = put(&mut lp.peers[n].engine, t, &format!("k{n}"), &format!("v{i}"));
-                    out[n].push(lp.peers[n].engine.package(&c).unwrap().unwrap().bytes);
-                }
-                for (n, p) in lp.peers[..2].iter_mut().enumerate() {
-                    for bytes in std::mem::take(&mut out[1 - n]).iter().chain(&xs) {
-                        take(&mut p.engine, bytes);
-                    }
-                }
-                for (p, o) in lp.peers[..2].iter_mut().zip(&mut out) {
-                    osis_base::costs::take();
-                    let snaps = p.engine.compactions().unwrap();
-                    let c = osis_base::costs::take();
-                    weighed += c.iter().find(|x| x.0 == "compact: aspects weighed").map_or(0, |x| x.2);
-                    // t's: a node's own roots' snapshots (its hold of t) are its own
-                    let snaps: Vec<_> = snaps.into_iter().filter(|(x, _, _)| *x == t).collect();
-                    written += snaps.len() as u64;
-                    for (_, _, s) in snaps {
-                        o.push(p.engine.package(&s).unwrap().unwrap().bytes);
-                    }
-                }
-            }
-            (weighed, written)
-        };
-        for rounds in [25, 100] {
-            let (quiet, busy) = (run(rounds, 0), run(rounds, 5));
-            println!("{rounds} rounds (weighed, written): third writer quiet {quiet:?}, five held-back bodies a round {busy:?}");
-            assert!(busy.0 <= quiet.0 + 4 && busy.1 <= quiet.1 + 2, "{rounds} rounds: the held-back bodies weighed: {quiet:?} against {busy:?}");
-            // a few weighs more: the account's `holds.0` and the node thing's, which hold `t`
-            assert!(busy.0 <= rounds as u64 / 2 + 7, "{rounds} rounds: {busy:?}");
-        }
     }
 
     // spec/validity.md §2, spec/sync-compaction.md §2 (dropping covered bodies), random churn seed 913562400022 shrunk:

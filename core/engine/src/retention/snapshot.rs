@@ -610,29 +610,17 @@ pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c
     h.form.counted() && fr.lists(&h.form.own_source(h.author, *c)) && !unseen_by(fr, h, c, hi)
 }
 
-/// The frontiers a snapshot of `(tid, ak)` built now carries, and the session-form commits
-/// they reflect (spec/crdt.md §8: up to the largest counter below which this node applied every
-/// write of the source on the aspect). Per source: from the held valid snapshots' frontiers on
-/// (their writes are in this state; the commits they covered may be forgotten with their
-/// counters, spec/history.md §12 Forgetting), the held valid commits in counter order while they
-/// join without a hole. A held valid own whole replace of the source's author (`own_replace`)
-/// passes a hole below it: its reset drops every earlier write of the author's session on the
-/// aspect (spec/crdt.md §1), so those writes are applied as dead, whether held, forgotten under
-/// own replaces, or never received. An invalid or missing body stops its source's frontier below
-/// it (the snapshot does not carry its writes, so it must not claim them), and what follows in
-/// that source is not reflected (the callers' `valid_on`).
-pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, valid_on: &dyn Fn(&CommitId) -> bool) -> (Frontiers, BTreeSet<CommitId>) {
-    frontiers_upto(tx, tid, ak, memory, valid_on, None)
-}
-
-/// `frontiers_now`, walking only the sources `upto` names, each no further than the commit at
-/// the counter it gives (the compaction trigger asks whether its candidates are reflected, and
-/// walks no source past them). With `upto`, the frontiers are partial.
-pub(crate) fn frontiers_upto(tx: &Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, valid_on: &dyn Fn(&CommitId) -> bool, upto: Option<&BTreeMap<osis_crdt::Source, u64>>) -> (Frontiers, BTreeSet<CommitId>) {
+/// The frontiers a snapshot of `(tid, ak)` built now carries (spec/crdt.md §8: up to the largest
+/// counter below which this node applied every write of the source on the aspect). Per source:
+/// from the held valid snapshots' frontiers on (their writes are in this state; the commits they
+/// covered may be forgotten with their counters, spec/history.md §12 Forgetting), the held valid
+/// commits in counter order while they join without a hole. An invalid or missing body stops its
+/// source's frontier below it: the snapshot does not carry its writes, so it must not claim them
+/// (`claims`).
+pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
     let mut frontiers = Frontiers::default();
-    let mut reflected = BTreeSet::new();
     for (_, s, fr, _, _) in tx.core.held_snapshots(&(*tid, ak.clone())) {
-        if valid_on(s) {
+        if claims(tx.core, s, tid, ak) {
             for (src, f) in fr.sources() {
                 if f > frontiers.of(&src) {
                     frontiers.insert(&src, f);
@@ -642,48 +630,22 @@ pub(crate) fn frontiers_upto(tx: &Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, vali
     }
     let from = (*tid, ak.clone(), osis_crdt::Source::session(osis_crdt::Session { node: Tid::from_bytes([0; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }));
     for ((_, _, n), ranges) in tx.core.ix.ranges.range(from..).take_while(|((t, a, _), _)| t == tid && a == ak) {
-        let max = match upto {
-            Some(u) => match u.get(n) {
-                Some(m) => *m,
-                None => continue,
-            },
-            None => u64::MAX,
-        };
-        let (next, _) = walk_source(valid_on, &|c| !memory && own_replace(tx.core, c, tid, ak), ranges.iter(), frontiers.of(n).saturating_add(1), max, &mut |c| {
-            reflected.insert(c);
-        });
+        let mut next = frontiers.of(n).saturating_add(1);
+        for ((lo, c), hi) in ranges {
+            // reflected already: by a snapshot's frontier, or by one before it
+            if *hi <= next {
+                continue;
+            }
+            if *lo > next || !claims(tx.core, c, tid, ak) {
+                break;
+            }
+            next = *hi;
+        }
         if next > 1 {
             frontiers.insert(n, next - 1);
         }
     }
-    (frontiers, reflected)
-}
-
-/// One session source's frontier walk on `(tid, ak)` (`frontiers_upto`), from `next`, its first
-/// counter not reflected, through `ranges` (its held ranges by start, `Indexes::ranges`, from
-/// any start on) up to start `max`: a range below `next` is reflected (by a snapshot's
-/// frontier); one that joins (starts at or below `next`, or `resets` passes it: a durable own
-/// whole replace, whose reset passes a hole below it) and that `valid_on` passes is reflected and moves `next`
-/// past it; the first other stops the walk. `reflected` gets each one reflected. Returns `next`
-/// and whether a range stopped the walk (the source has held ranges behind a gap at `next`).
-pub(crate) fn walk_source<'r>(valid_on: &dyn Fn(&CommitId) -> bool, resets: &dyn Fn(&CommitId) -> bool, ranges: impl Iterator<Item = (&'r (u64, CommitId), &'r u64)>, mut next: u64, max: u64, reflected: &mut dyn FnMut(CommitId)) -> (u64, bool) {
-    for ((lo, c), hi) in ranges {
-        if *lo > max {
-            break;
-        }
-        // below a snapshot's frontier: reflected by it
-        if *hi <= next {
-            reflected(*c);
-            continue;
-        }
-        let joins = *lo <= next || resets(c);
-        if !joins || !valid_on(c) {
-            return (next, true);
-        }
-        next = *hi;
-        reflected(*c);
-    }
-    (next, false)
+    frontiers
 }
 
 /// What delta `a` of a commit with view `v` is judged by in a purge (spec/crdt.md §8 `Facts`):
@@ -788,11 +750,10 @@ pub(crate) fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> R
 }
 
 /// Whether a snapshot of `(tid, ak)` written now at wall ms `now` claims the writes of `c`'s part
-/// (`frontiers_now`'s walk passes it, `Absorbed` lists it): valid here; held, as a part still
+/// (`frontiers_now` passes it, `Absorbed` lists it): valid here; held, as a part still
 /// missing gives the state nothing (applied without it, spec/commits.md §4), but an expiring
 /// one, whose writes would go here anyway. A part gone for a purge is claimed: its writes have
-/// no effect, and the snapshot carries none of them (spec/crdt.md §4.7). The writer and the
-/// compaction trigger both ask it.
+/// no effect, and the snapshot carries none of them (spec/crdt.md §4.7).
 pub(crate) fn claims(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai) && (!m.missing(ai) || m.header.expires.is_some())))
 }
@@ -818,60 +779,10 @@ pub(super) fn stamped_later(core: &crate::engine::State, c: &CommitId, s: &Commi
     core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction()) && ts(c) > ts(s)
 }
 
-/// Whether `ak` is an aspect its author's own replaces may cover: content, neither ephemeral
-/// nor a signal (spec/history.md §6 Own replaces).
-pub(crate) fn own_aspect(ak: &Ak) -> bool {
-    is_content(ak.as_str()) && !ak.ephemeral() && !ak.signal()
-}
-
 /// Whether fragment `f` is a delta replacing the aspect whole: its root reset, or a register
 /// write, which implies one (spec/crdt.md §5.1).
 pub(crate) fn replaces(f: &Fragment) -> bool {
     f.reset().is_some() || matches!(f, Fragment::Register(_) | Fragment::Slots(_))
-}
-
-/// Whether a part on `ak` of a commit with header `h` may stand as a whole replace
-/// (`Hold::Body::whole`, spec/history.md §6 Own replaces): a plain durable content commit with
-/// no expiry (its writes go at T, spec/crdt.md §4.7, so it covers nothing) on an own aspect. The
-/// one test of apply, a part held again and a load from the commit records.
-pub(crate) fn may_replace_whole(h: &Header, ak: &Ak) -> bool {
-    h.kind == Kind::Content && h.ephemeral.is_none() && h.expires.is_none() && own_aspect(ak)
-}
-
-/// Whether held body `f` of a part on `ak` of a commit with header `h` stands as a whole
-/// replace: `may_replace_whole`, `f` replacing the aspect whole.
-pub(crate) fn whole_replace(h: &Header, ak: &Ak, f: &Fragment) -> bool {
-    may_replace_whole(h, ak) && replaces(f)
-}
-
-/// `author`'s valid own replaces of `(tid, ak)` held here, oldest first.
-fn own_replaces<'c>(core: &'c crate::engine::State, tid: &Tid, ak: &Ak, author: &Tid) -> impl DoubleEndedIterator<Item = (Ts, CommitId)> + 'c {
-    let (tid, ak2) = (*tid, ak.clone());
-    core.ix
-        .own_replaces
-        .get(&(tid, ak2.clone(), *author))
-        .into_iter()
-        .flatten()
-        .filter(move |(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(&tid, &ak2).is_some_and(|ai| m.valid_at(ai))))
-        .copied()
-}
-
-/// Whether held commit `s` stands as an own replace of `(tid, ak)` (spec/history.md §6 Own
-/// replaces): a plain whole replace of its author, valid here.
-pub(crate) fn own_replace(core: &crate::engine::State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-    let Some(m) = core.ix.commits.get(s) else { return false };
-    core.ix.own_replaces.get(&(*tid, ak.clone(), m.view.author)).is_some_and(|x| x.contains(&(m.view.ts, *s))) && m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai))
-}
-
-/// The own replaces that may cover `c` on `(tid, ak)`: its author's two newest valid held
-/// own replaces later than it, none for a memory commit (`covered` asks for two).
-pub(crate) fn own_covers(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
-    let Some(m) = core.ix.commits.get(c) else { return Vec::new() };
-    if m.view.memory || !own_aspect(ak) {
-        return Vec::new();
-    }
-    let ts = m.view.ts;
-    own_replaces(core, tid, ak, &m.view.author).rev().take_while(|x| x.0 > ts).take(2).map(|x| x.1).collect()
 }
 
 /// Whether `s` drops held body `c` as its cover: `covered`, but of two covered-equal snapshots only
@@ -884,35 +795,11 @@ pub(crate) fn drops_under<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commit
     Ok(!(snapshot && c < s && covered(tx, c, s, tid, ak)? == Some(true)))
 }
 
-/// `Engine::covered` in `tx`: a plain commit `s` covers `c` only as its author's own replace
-/// (spec/history.md §6, Own replaces), with a second own replace later than `c`, so what
-/// `c`'s author wrote before their last replace stays: a function of the commits held here,
-/// the same at every node holding them. A memo (`Core::covers`): sync's judgement of a body asks
+/// `Engine::covered` in `tx`. A memo (`Core::covers`): sync's judgement of a body asks
 /// it per snapshot of its aspects at every rerun, and a join reads both bodies.
 pub(crate) fn covered<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
     let key = (*s, *c, *tid, ak.clone());
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.st().covers, &key, |tx| covered_read(tx, &key.0, &key.1, &key.2, &key.3))
-}
-
-/// `covered` read anew.
-fn covered_read<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
-    let Some(sm) = tx.st().ix.commits.get(s) else { return covered_join(tx, s, c, tid, ak) };
-    if sm.view.kind.is_compaction() {
-        return covered_join(tx, s, c, tid, ak);
-    }
-    let (s_author, s_ts) = (sm.view.author, sm.view.ts);
-    let Some(cm) = tx.st().ix.commits.get(c) else { return Ok(None) };
-    let (author, cts) = (cm.view.author, cm.view.ts);
-    let may = own_replace(tx.st(), s, tid, ak) && s_author == author && s_ts > cts && !cm.view.memory && cm.view.kind == Kind::Content;
-    if !may {
-        return Ok(Some(false));
-    }
-    match covered_join(tx, s, c, tid, ak)? {
-        Some(true) => {}
-        other => return Ok(other),
-    }
-    let Some(second) = own_replaces(tx.st(), tid, ak, &author).rev().take_while(|x| x.0 > cts).map(|x| x.1).find(|x| x != s) else { return Ok(Some(false)) };
-    covered_join(tx, &second, c, tid, ak)
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.st().covers, &key, |tx| covered_join(tx, &key.0, &key.1, &key.2, &key.3))
 }
 
 /// The body whole against the snapshot's part at the body's positions (`apply::held_part_at`).
@@ -923,6 +810,10 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // counted: tests read how many pairs are joined
     let _s = osis_base::costs::span("covered: join");
     let (Some(sai), Some(cai)) = (aspect_index(tx.st(), s, tid, ak), aspect_index(tx.st(), c, tid, ak)) else { return Ok(None) };
+    // only a snapshot covers (spec/history.md §5)
+    if !tx.st().ix.commits.get(s).is_some_and(|m| m.view.kind.is_compaction()) {
+        return Ok(Some(false));
+    }
     // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2.6); an expiring
     // one only what ends with it (`expiry_covers`)
     if !crate::apply::copies::snapshot_valid(tx.st(), s, tid, ak) || !expiry_covers(tx.st(), s, c) {
@@ -970,41 +861,39 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         return Ok(Some(false));
     }
     // the snapshot not held: nothing is established
-    let Some(g) = &gives else { return Ok(None) };
-    if let Some((fr, abs, facts)) = g {
-        let h = &m.header;
-        // the snapshot states what a purge judges the body's writes by as the body does
-        // (spec/history.md §5 Covered): a cover never leaves another class or purge author standing
-        // for them where the header is not held. Judged on the commits both carry, each as
-        // stated (a fact left out is the narrowest, its purge author the author where it names none)
-        let both: Vec<_> = if held { body.stamps.intersection(&body.part_stamps).cloned().collect() } else { Vec::new() };
-        let cover = |k: &(Ts, osis_crdt::Source)| stated(facts, &|x| abs.iter().find(|a| a.0 == *x).map(|a| a.1), k);
-        let same = match &body_facts {
-            Some((bf, babs)) => both.iter().all(|k| stated(bf, &|x| babs.get(x).copied(), k) == cover(k)),
-            None => {
-                let k = (h.ts, h.form.own_source(h.author, *c));
-                !both.contains(&k) || h.aspects.get(cai).is_none_or(|a| cover(&k) == Some((a.purge_by, m.view.purge_author)))
-            }
-        };
-        if held && !same {
-            return Ok(Some(false));
+    let Some((fr, abs, facts)) = &gives else { return Ok(None) };
+    let h = &m.header;
+    // the snapshot states what a purge judges the body's writes by as the body does
+    // (spec/history.md §5 Covered): a cover never leaves another class or purge author standing
+    // for them where the header is not held. Judged on the commits both carry, each as
+    // stated (a fact left out is the narrowest, its purge author the author where it names none)
+    let both: Vec<_> = if held { body.stamps.intersection(&body.part_stamps).cloned().collect() } else { Vec::new() };
+    let cover = |k: &(Ts, osis_crdt::Source)| stated(facts, &|x| abs.iter().find(|a| a.0 == *x).map(|a| a.1), k);
+    let same = match &body_facts {
+        Some((bf, babs)) => both.iter().all(|k| stated(bf, &|x| babs.get(x).copied(), k) == cover(k)),
+        None => {
+            let k = (h.ts, h.form.own_source(h.author, *c));
+            !both.contains(&k) || h.aspects.get(cai).is_none_or(|a| cover(&k) == Some((a.purge_by, m.view.purge_author)))
         }
-        // a held body is judged by the join below whatever the tables say; its session listed
-        // short of it only says what the writer had applied, and the writer may never get it
-        if !held && h.aspects.get(cai).is_some_and(|a| unseen_by(fr, h, c, a.hi)) {
-            return Ok(Some(false));
-        }
-        // the snapshot holds nothing of the body's session or commit (spec/crdt.md §8): its
-        // writes are dead where the body is held and joins unchanged (below); a body not held
-        // here establishes nothing, as the writer may never have applied it.
-        let untraced = match (h.form.counted(), by_id(h.kind, h.form)) {
-            (true, _) => !fr.lists(&h.form.own_source(h.author, *c)),
-            (_, true) => !abs.iter().any(|x| x.0 == *c),
-            _ => false,
-        };
-        if untraced && m.missing(cai) {
-            return Ok(None);
-        }
+    };
+    if held && !same {
+        return Ok(Some(false));
+    }
+    // a held body is judged by the join below whatever the tables say; its session listed
+    // short of it only says what the writer had applied, and the writer may never get it
+    if !held && h.aspects.get(cai).is_some_and(|a| unseen_by(fr, h, c, a.hi)) {
+        return Ok(Some(false));
+    }
+    // the snapshot holds nothing of the body's session or commit (spec/crdt.md §8): its
+    // writes are dead where the body is held and joins unchanged (below); a body not held
+    // here establishes nothing, as the writer may never have applied it.
+    let untraced = match (h.form.counted(), by_id(h.kind, h.form)) {
+        (true, _) => !fr.lists(&h.form.own_source(h.author, *c)),
+        (_, true) => !abs.iter().any(|x| x.0 == *c),
+        _ => false,
+    };
+    if untraced && m.missing(cai) {
+        return Ok(None);
     }
     // a part never received, against a snapshot held as its leftover: the copies a strip took
     // may be what its tables vouched for (a purged write that replaced the part), so the tables
@@ -1018,12 +907,8 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         return Ok(None);
     }
     // a body this node holds no delta of (dropped at its keep bounds or as covered, a purge
-    // rewrite) joins nothing: covered. Before an own replace the part must really have
-    // dropped: a part not fetched yet is not established (a set add or map put still to come).
+    // rewrite) joins nothing: covered.
     if !held {
-        if g.is_none() && !m.is_dropped(cai) {
-            return Ok(None);
-        }
         return Ok(Some(true));
     }
     // the snapshot holds the body's live writes as the body does, judged on its part at the
@@ -1038,7 +923,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
 struct CoveredBody {
     held: bool,
     /// The snapshot's frontiers, `Absorbed` and facts (`held_part_at`); `None`: not held.
-    gives: Option<Option<crate::engine::Gives>>,
+    gives: Option<crate::engine::Gives>,
     /// A snapshot body's facts and `Absorbed`.
     facts: Option<(osis_crdt::Facts, BTreeMap<CommitId, Tid>)>,
     /// The stamps of the body's writes, and of the snapshot's at the body's positions.
@@ -1107,7 +992,7 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
     out.facts = body_gives.flatten().map(|(_, abs, facts)| (facts, abs.into_iter().collect()));
     // the snapshot's root and tables decoded once, each group reading its own pages
     let mut snap = crate::apply::PartAt::open(tx, s, sai)?;
-    let gives = snap.gives.clone();
+    let gives = snap.gives.clone().flatten();
     let mut judge = |tx: &mut R, out: &mut CoveredBody, group: Fragment| -> Result<()> {
         osis_base::costs::count("covered: groups judged", 1);
         let mut part = snap.at(tx, &group)?;
@@ -1311,7 +1196,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
     if ends.is_some() {
         return build_snapshot(tx, tid, ak, st, ts, node, Frontiers::default(), Default::default(), ends, own_cover).map(Some);
     }
-    let (frontiers, _) = frontiers_now(tx, &tid, &ak, memory, &valid_on);
+    let frontiers = frontiers_now(tx, &tid, &ak);
     // commit-form commits whose valid writes the state reflects, every one (none left out)
     let mut absorbed = std::collections::BTreeMap::new();
     for (_, c) in tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten() {

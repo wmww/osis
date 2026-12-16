@@ -110,8 +110,7 @@ fn listed_while_in_read_or_kept_api_commits() {
         db.commit_set(t, kept(&db, &decl), &s(v)).unwrap();
         say(&db, t, v);
     }
-    // the trigger compacted `plain` (three own whole replaces: the first covered by the other two,
-    // they by the snapshot): its live value is listed as the snapshot's
+    // the trigger compacted `plain` (three whole writes): its live value is listed as the snapshot's
     assert_eq!(bodies(&db, t, &plain), vec![], "no history: the live write compacted away");
     let all = CommitQuery { kinds: vec![CommitKind::Content, CommitKind::Revert, CommitKind::Snapshot], ..page(CommitFrom::Oldest, 100) };
     let listed: Vec<(CommitKind, Body<Value>)> = db.at(t, key(plain.clone())).writes(&all).unwrap().commits.iter().map(|x| (x.kind, part(x, t, &plain).body)).collect();
@@ -162,8 +161,7 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     assert_eq!(ids(&heard(&db, &rx2)), vec![(x, false)], "to a listener added after its replacement too");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b")))], "as a page reads");
     commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("d")));
-    // its own replaces now cover it: dropped and forgotten (spec/history.md §6 Own replaces,
-    // Forgetting), each a change a listener may hear again, never as listed
+    // a snapshot may cover it now: dropped and forgotten (spec/history.md §12 Forgetting), each a change a listener may hear again, never as listed
     let after = ids(&heard(&db, &rx));
     assert!(after.iter().all(|x| x.0 != a || !x.1), "never listed again: {after:?}");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b"))), Body::Held(Some(s("d")))]);

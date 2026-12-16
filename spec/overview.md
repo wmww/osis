@@ -33,7 +33,7 @@ In the order in which the principles build.
 | spec/versioning.md | formats only grow; what a node cannot read it parks |
 | spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice (stamps, grammar, join, prune, presence, un-merge, gone writes, death, encodings, linearization, slots, paging and snapshots, diff) |
 | spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, unjudgeable, apply) |
-| spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by, setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) |
+| spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by, setting, keep bounds, covered, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) |
 | spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) |
 | spec/validity.md | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names (the walk, frontier and list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) |
 | spec/keys.md | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows |
@@ -89,7 +89,6 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Leftover**: a body held without the gone writes it carried (spec/history.md §8 Effect).
 - **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
 - **Minting**: a `created.0` delta; **witness**: the held minting that decides a thing's destruction (spec/history.md §11).
-- **Own replace**: a later replace of a whole aspect by the same author, covering an earlier commit (spec/history.md §6).
 - **Parked**: not yet received, because this build cannot interpret it (spec/versioning.md §2).
 - **Pending** commit: one that cannot be judged yet; a part alone **waits** (spec/commits.md §4).
 - **Purge-by**, **purge author**: who may purge a delta, and the one author a commit names for that (spec/history.md §2).

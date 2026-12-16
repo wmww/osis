@@ -1,6 +1,5 @@
 //! Covered drops over the engine alone (spec/sync-compaction.md §1, spec/history.md §5): every
-//! durable aspect's held content snapshots judge each body of it, its own replaces their
-//! author's older commits. The order harness runs it where a node would drop.
+//! durable aspect's held content snapshots judge each body of it. The order harness runs it where a node would drop.
 
 use osis_engine::Result;
 use osis_base::{Ak, CommitId, Tid};
@@ -14,16 +13,9 @@ pub fn drop_all_covered(e: &mut osis_engine::Engine) -> Result<Vec<CommitId>> {
     let aspects: Vec<(Tid, Ak)> = e.core.ix.by_aspect.keys().filter(|k| !k.1.ephemeral()).cloned().collect();
     let mut pass = CoverPass { engine: e, covered_judged: BTreeSet::new(), dropped: Vec::new() };
     for (t, a) in aspects {
-        let covers: Vec<(CommitId, bool)> = pass.engine.core.durable_on(&(t, a.clone())).filter_map(|s| {
-            let snapshot = pass.engine.core.ix.commits.get(&s).is_some_and(|m| m.header.kind == Kind::ContentSnapshot);
-            (snapshot || pass.engine.own_replace(&s, &t, &a)).then_some((s, snapshot))
-        }).collect();
-        for (s, snapshot) in covers {
-            let only = (!snapshot).then(|| pass.engine.own_held_before(&s, &t, &a));
-            if only.as_ref().is_some_and(|o| o.is_empty()) {
-                continue;
-            }
-            pass.drop_covered(&t, &a, &s, only.as_deref())?;
+        let snaps: Vec<CommitId> = pass.engine.core.durable_on(&(t, a.clone())).filter(|s| pass.engine.core.ix.commits.get(s).is_some_and(|m| m.header.kind == Kind::ContentSnapshot)).collect();
+        for s in snaps {
+            pass.drop_covered(&t, &a, &s)?;
         }
     }
     Ok(pass.dropped)
@@ -41,15 +33,11 @@ struct CoverPass<'a> {
 }
 
 impl CoverPass<'_> {
-    /// Drops the bodies of `(t, ak)` that snapshot or own replace `s` covers whose keep-at-least
-    /// bound has passed (only those `only` names, when given).
-    fn drop_covered(&mut self, t: &Tid, ak: &Ak, s: &CommitId, only: Option<&[CommitId]>) -> Result<()> {
+    /// Drops the bodies of `(t, ak)` that snapshot `s` covers whose keep bound has passed.
+    fn drop_covered(&mut self, t: &Tid, ak: &Ak, s: &CommitId) -> Result<()> {
         let s = *s;
         let now = self.engine.wall();
-        let held: Vec<CommitId> = match only {
-            Some(o) => o.to_vec(),
-            None => self.engine.core.durable_on(&(*t, ak.clone())).collect(),
-        };
+        let held: Vec<CommitId> = self.engine.core.durable_on(&(*t, ak.clone())).collect();
         for c in held {
             if c == s {
                 continue;
@@ -72,24 +60,16 @@ impl CoverPass<'_> {
             if self.engine.own_kept_under(&s, &c, t, ak)? {
                 continue;
             }
-            let own = self.engine.own_replace(&s, t, ak);
-            if own && self.engine.covered(&s, &c, t, ak)? != Some(true) {
-                continue;
-            }
             // out of history any held valid writer's cover drops it (spec/history.md §4)
             let due = self.engine.drop_from(&c, t, ak)?;
             // not due yet (kept for good while live too: spec/history.md §3 Kept while live)
             if due > now.0 {
                 continue;
             }
-            // spec/history.md §6 Own replaces: a commit goes only whole
-            if own && !self.own_covers_every_part(&c, &h)?.is_some_and(|due| due <= now.0) {
-                continue;
-            }
             match self.engine.covered(&s, &c, t, ak)? {
                 None => continue,
                 Some(false) => {
-                    if (h.expires.is_none() || !self.engine.body_not_dropped(&c, t, ak)) && self.engine.header(&s).is_some_and(|x| is_snapshot(x.kind)) {
+                    if h.expires.is_none() || !self.engine.body_not_dropped(&c, t, ak) {
                         self.covered_judged.insert(k);
                     }
                     continue;
@@ -105,26 +85,5 @@ impl CoverPass<'_> {
             self.dropped.push(c);
         }
         Ok(())
-    }
-
-    /// Whether every part of `c` still held may drop under own replaces (spec/history.md §6):
-    /// covered by its author's own replaces. `Some`: from when all of them may.
-    fn own_covers_every_part(&mut self, c: &CommitId, h: &osis_commit::Header) -> Result<Option<u64>> {
-        let mut due = 0;
-        for (ai, a) in h.aspects.iter().enumerate() {
-            if !self.engine.part_held(c, ai) {
-                continue;
-            }
-            let covers = self.engine.own_covers(c, &a.tid, &a.ak);
-            let mut covered = false;
-            for q in &covers {
-                covered |= self.engine.covered(q, c, &a.tid, &a.ak)? == Some(true);
-            }
-            if !covered {
-                return Ok(None);
-            }
-            due = due.max(self.engine.drop_from(c, &a.tid, &a.ak)?);
-        }
-        Ok(Some(due))
     }
 }

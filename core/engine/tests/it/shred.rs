@@ -632,22 +632,12 @@ fn past_expiry_and_purge_alike_in_every_order_by_hand() {
     past_expiry_and_purge_alike(Cases::Every);
 }
 
-// As above, spec/history.md §6 Own replaces: the request, the true register part, the brief part
-// and the record before T, the rest after it: the register part's leftover is no whole replace
-// (its commit expires), live or loaded afresh (the end-of-history index check).
-#[test]
-fn expired_purged_leftover_no_whole_replace() {
-    past_expiry_and_purge_alike(Cases::One((false, 4, false), &[0, 1, 3, 6, 2, 4, 5]));
-}
-
 /// The cases `past_expiry_and_purge_alike` runs.
 enum Cases {
     /// Each rotation of the order at each place of T, restarting at alternate ones.
     Rotations,
     /// Every order in every shape.
     Every,
-    /// One shape and order.
-    One((bool, usize, bool), &'static [usize]),
 }
 
 fn past_expiry_and_purge_alike(which: Cases) {
@@ -698,16 +688,12 @@ fn past_expiry_and_purge_alike(which: Cases) {
         }
     }
     // (whether it restarts before the fourth item, deliveries before T, whether a tick follows T)
-    let mut shapes: Vec<(bool, usize, bool)> = [false, true].into_iter().flat_map(|restart| [(0, false), (2, false), (2, true), (4, false), (4, true)].map(|(k, tick)| (restart, k, tick))).collect();
+    let shapes: Vec<(bool, usize, bool)> = [false, true].into_iter().flat_map(|restart| [(0, false), (2, false), (2, true), (4, false), (4, true)].map(|(k, tick)| (restart, k, tick))).collect();
     // by hand every order in every shape; else each order and place of T once, restarting at
     // alternate ones
     let cases: Vec<(usize, usize)> = match which {
         Cases::Every => (0..shapes.len()).flat_map(|n| (0..orders.len()).map(move |o| (n, o))).collect(),
         Cases::Rotations => (0..5).flat_map(|t| (0..orders.len()).map(move |o| (t + 5 * ((t + o) % 2), o))).collect(),
-        Cases::One(shape, order) => {
-            (shapes, orders) = (vec![shape], vec![order.to_vec()]);
-            vec![(0, 0)]
-        }
     };
     let outcomes = std::sync::Mutex::new(std::collections::BTreeMap::<String, String>::new());
     // every case starts at one node holding the setup: built once, each case a copy of it

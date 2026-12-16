@@ -86,7 +86,7 @@ impl Meta {
     /// A commit's meta from its decoded header: parts in `missing` missing, the rest as `head`
     /// says (`Hold::stored`).
     pub(crate) fn new(header: Arc<Header>, paths: Option<Arc<super::Decided>>, valid: Vec<bool>, mut head: index::RecordHead, missing: BTreeSet<usize>) -> Meta {
-        let hold = (0..valid.len()).map(|ai| Hold::stored(ai, &mut head, missing.contains(&ai), false)).collect();
+        let hold = (0..valid.len()).map(|ai| Hold::stored(ai, &mut head, missing.contains(&ai))).collect();
         Meta::of(Arc::new(View::of(&header, paths)), header, head.received, head.origin, head.repair.clone(), head.signed, valid, hold)
     }
     /// A meta of its fields.
@@ -183,7 +183,7 @@ impl Meta {
     }
     /// Whether part `ai` is held: its body or its leftover.
     pub fn holds(&self, ai: usize) -> bool {
-        matches!(self.hold(ai), Some(Hold::Body { .. } | Hold::Leftover { .. }))
+        matches!(self.hold(ai), Some(Hold::Body | Hold::Leftover { .. }))
     }
     /// Whether part `ai` is held as its leftover (`Hold::Leftover`).
     pub fn stripped(&self, ai: usize) -> bool {
@@ -198,16 +198,6 @@ impl Meta {
     /// the copies it carries: no writes of its own to keep, so no keep bounds.
     pub fn own_gone(&self, ai: usize) -> bool {
         matches!(self.hold(ai), Some(Hold::Leftover { own_live: false, .. }))
-    }
-    /// Whether held part `ai` replaces its aspect whole (`Hold::Body::whole`).
-    pub fn whole(&self, ai: usize) -> bool {
-        matches!(self.hold(ai), Some(Hold::Body { whole: true } | Hold::Leftover { whole: true, .. }))
-    }
-    /// Marks held part `ai` as a whole replace.
-    pub(crate) fn set_whole(&mut self, ai: usize) {
-        if let Some(Hold::Body { whole } | Hold::Leftover { whole, .. }) = self.hold.get_mut(ai) {
-            *whole = true;
-        }
     }
     /// Whether part `ai` is missing (`Hold::Missing`).
     pub fn missing(&self, ai: usize) -> bool {
@@ -596,10 +586,10 @@ mod tests {
         assert_eq!(settle(&mut fx, &ix, &c), vec![0, 1, 2, 3, 4], "back");
         // a copy's metas read the copy
         let copy = ix.clone();
-        ix.update(&c, |m| m.set_hold(1, Hold::Body { whole: false }));
+        ix.update(&c, |m| m.set_hold(1, Hold::Leftover { own_live: true }));
         assert_eq!(settle(&mut fx, &copy, &c), vec![1, 3, 4], "settled over the copy, moved by the original");
         let mut copy = copy;
-        copy.update(&c, |m| m.set_hold(1, Hold::Body { whole: true }));
+        copy.update(&c, |m| m.set_hold(1, Hold::Body));
         assert_eq!(settle(&mut fx, &copy, &c), vec![1, 3, 4], "moved by the copy it read");
     }
 }

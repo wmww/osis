@@ -669,7 +669,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
   - The writer holds such a commit while it holds a part of it, as its body or its leftover (spec/history.md §8), of any aspect and however judged; a commit it holds the header of alone is not held.
 - **Frontiers** holds one entry per `Session` source of `Sources`, in table order. `Commit` sources have none.
   - `ctr` ≥ 0 is the greatest counter up to which the writer has applied all that source's writes in this aspect. The fragment reflects every write in those ranges.
-  - Applied writes, here, include those a held valid snapshot's `Frontiers` reach, and those below a held valid delta of the source resetting the aspect root or writing it as a register. The fragment reflects them.
+  - Applied writes, here, include those a held valid snapshot's `Frontiers` reach.
   - A pending commit is not applied.
   - A delta its commit was applied without (spec/commits.md §4) is not applied until it joins, unless it has an expiry.
   - A delta whose writes are gone at the writer is applied (Values).

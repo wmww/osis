@@ -1016,7 +1016,7 @@ impl Engine {
 
 
     /// From when any node may drop held part `(tid, ak)` of `c` under a held valid writer's
-    /// cover or its author's own whole replaces (spec/history.md §4 Out of history, spec/sync-compaction.md
+    /// cover (spec/history.md §4 Out of history, spec/sync-compaction.md
     /// §1): its keep-at-least bound on this node's clock (`part_keep`; a local drop changes only
     /// this node's reads, which follow its clock; deleting it at peers waits `MAX_DRIFT` more,
     /// `Dropped::peer_delete_from`). Out of history nothing promises to keep it, so the cover's writer

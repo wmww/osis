@@ -11,10 +11,9 @@ A simpler rule that changes behaviour is modelled first. Numbers are stable, sin
 - **13. Derivation depth** (`MAX_CHAIN_DEPTH`): derive only from random epochs (issues/record-chain-depth-cost.md).
 - **19. Retain** (spec/keys.md §16, a fixpoint over holders): keep a copy only through the node's own grant or a holder it reads directly. Tess: it is a promised property.
 - **20. Naming a forgotten commit** (spec/history.md §12): a purge names a delta by its stamp only.
-- **21. Two own replaces** (spec/history.md §6): one could cover as a snapshot does, once past its keep bounds.
 - **22. "Could hold the role"** (spec/commits.md §4): forgetting could use the request's validity as judged.
 - **23. The witness of a destruction** (spec/history.md §11): the earliest of the record's expiry and the first held valid request on `created.0`.
-- **24. Superseded ephemeral parts** (spec/sync-compaction.md §2): ordinary own replaces could cover them.
+- **24. Superseded ephemeral parts** (spec/sync-compaction.md §2): leave the job to snapshots, as for durable aspects (issues/content-rules.md).
 
 ## Kept: why the simpler rule fails
 - **2, 18. Self-removal and finalize as one kind of grant write.** A self-removal carries no rotation. A finalize carries one and acts on another's grant. Merging them changes who may do what.

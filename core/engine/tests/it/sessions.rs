@@ -127,9 +127,7 @@ fn snapshot_lists_the_held_commits_sessions() {
 }
 
 // spec/history.md §5: a held body is judged by the join, whatever the frontier. W gets only the later
-// of A's two writes per aspect, so its tags snapshot lists A's session short of them; its register
-// snapshot passes the hole (spec/crdt.md §8: the later register write replaces the aspect whole, so
-// every earlier write of A's session there is applied, dead). When the earlier writes come, the
+// of A's two writes per aspect, so its snapshots list A's session short of them. When the earlier writes come, the
 // dead register write is covered (holders must not keep logging it for a right holder to delete,
 // `purge::snapshot_right`), and the live tag is not.
 #[test]
@@ -150,7 +148,7 @@ fn frontier_gap_covers_what_joins_unchanged() {
     let snap_tags = lp.peers[1].engine.snapshot(&t, &tags).unwrap().unwrap();
     let src = source_of(&lp, 0, &new);
     // the register's first write is the thing's creation: `old` is its second, `new` its third
-    for (z, a, stops) in [(&snap, &reg, 3), (&snap_tags, &tags, 0)] {
+    for (z, a, stops) in [(&snap, &reg, 1), (&snap_tags, &tags, 0)] {
         let fr = frontiers_of(&lp.peers[1].engine, z, &t, a);
         assert!(fr.lists(&src) && fr.of(&src) == stops, "the session listed short of the earlier write");
     }

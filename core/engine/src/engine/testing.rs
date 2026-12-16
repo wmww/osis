@@ -793,9 +793,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("opened_under", ix.opened_under.entries()),
         ("gone", ix.gone.entries()),
         ("covered_under", ix.covered_under.entries()),
-        ("own_held", ix.own_held.entries()),
         ("writes_at", ix.writes_at.entries()),
-        ("own_replaces", ix.own_replaces.entries()),
         ("sealed", &*ix.sealed),
         ("boxed", &*ix.boxed),
         ("steps", ix.steps.entries()),
@@ -810,7 +808,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
 /// A commit's `CommitDigest`, its `rest` empty, and what `rest` shows.
 fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::events::Origin, &super::View)) {
     let n = m.parts();
-    let d = CommitDigest { kind: m.view.kind, valid: m.valid().to_vec(), dropped: m.dropped_parts().map(|x| x.0).collect(), stripped: m.stripped_parts().collect(), own_live: (0..n).filter(|ai| m.own_live(*ai)).collect(), missing: m.missing_parts().collect(), whole: (0..n).filter(|ai| m.whole(*ai)).collect(), rest: String::new() };
+    let d = CommitDigest { kind: m.view.kind, valid: m.valid().to_vec(), dropped: m.dropped_parts().map(|x| x.0).collect(), stripped: m.stripped_parts().collect(), own_live: (0..n).filter(|ai| m.own_live(*ai)).collect(), missing: m.missing_parts().collect(), rest: String::new() };
     (d, (&m.received, &m.origin, &*m.view))
 }
 
@@ -938,8 +936,6 @@ pub struct CommitDigest {
     pub stripped: std::collections::BTreeSet<usize>,
     pub own_live: std::collections::BTreeSet<usize>,
     pub missing: std::collections::BTreeSet<usize>,
-    /// Held parts standing as whole replaces (`Hold::Body::whole`).
-    pub whole: std::collections::BTreeSet<usize>,
     /// Received time, origin and view, as text.
     pub rest: String,
 }

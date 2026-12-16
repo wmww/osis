@@ -299,45 +299,6 @@ fn own_snapshots(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> usize {
     e.commit_ids().iter().filter_map(|c| e.header(c)).filter(|h| h.author == me && h.kind.is_compaction() && h.aspects.iter().any(|a| a.tid == t && a.ak == *ak)).count()
 }
 
-// spec/history.md §8 Purge (the re-snapshot duty), Own replaces: a purge of a write its node
-// dropped under its author's own replaces, no cover carrying any write of it, changes nothing,
-// so no writer owes a snapshot. One written would cover the write the latest replaced, so a
-// later purge of the latest could no longer bring it back, as it does at a node that forgot
-// the first write and so could not purge it.
-#[test]
-fn purging_a_write_its_own_replaces_dropped_owes_no_snapshot() {
-    let (mut lp, t) = world();
-    let mut ids = Vec::new();
-    for v in 4..7 {
-        let mut m = Mutation::new();
-        m.set(t, &reg(), &Value::Int(v)).unwrap();
-        ids.push(lp.peers[1].commit(m).unwrap().unwrap());
-        lp.advance(1_000);
-    }
-    lp.sync_all().unwrap();
-    let settle = |lp: &mut LocalPeer| {
-        lp.sync_all().unwrap();
-        for i in 0..3 {
-            compact_maybe_forget(lp, i, t, &reg(), false);
-        }
-    };
-    settle(&mut lp);
-    let before: Vec<usize> = (0..2).map(|i| own_snapshots(&lp, i, t, &reg())).collect();
-    purge_by_id(&mut lp, 0, t, &reg(), ids[0]).unwrap().unwrap();
-    lp.sync_all().unwrap();
-    for (i, n) in before.into_iter().enumerate() {
-        assert_eq!(own_snapshots(&lp, i, t, &reg()), n, "node {i} wrote a snapshot for a purge changing nothing");
-    }
-    settle(&mut lp);
-    purge_by_id(&mut lp, 0, t, &reg(), ids[2]).unwrap().unwrap();
-    lp.sync_all().unwrap();
-    lp.sync_all().unwrap();
-    settle(&mut lp);
-    for i in 0..3 {
-        assert_eq!(lp.peers[i].engine.get(&t, &reg()).unwrap(), Some(Value::Int(5)), "node {i}");
-    }
-}
-
 // spec/history.md §8 Purge (the re-snapshot duty): a purge by ID of a write dead in the state,
 // a copy of it carried by an older snapshot, changes no read, so no writer owes a snapshot:
 // judged by its header, or through its name once its node forgot it.

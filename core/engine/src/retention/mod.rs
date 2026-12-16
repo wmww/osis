@@ -215,8 +215,8 @@ pub(super) fn drop_part_for(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropF
 }
 
 /// `drop_part_for` but the rebuild: whether the aspect's state is to be rebuilt. A snapshot
-/// dropped other than as covered carries nothing, and an own replace dropped replaces nothing: the
-/// parts dropped under them alone are missing again, by their drop verdicts (`drops`).
+/// dropped other than as covered carries nothing: the parts dropped under it alone are missing
+/// again, by their drop verdicts (`drops`).
 fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<bool> {
     tx.core.touch();
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(false) };
@@ -251,7 +251,6 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let stripped = m.stripped(ai);
     // the held valid snapshots covering it: their copies of its writes stay its writes
     // (an invalid body's writes are none of the state's, whatever carries copies of them)
-    // (a plain commit counts only as its author's own whole replace: `snapshot::own_covers`)
     // (a gone delta's writes no body carries: nothing covers it)
     let gone = why == DropFor::Other && is_gone(tx.core, c, ai);
     // a held memory part purged: what it superseded may come back (turning invalid:
@@ -259,7 +258,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     if m.view.memory && m.holds(ai) && gone {
         memory::fell(tx, &a.tid, &a.ak);
     }
-    let snaps: Vec<CommitId> = if invalid || gone || why == DropFor::Destroyed { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
+    let snaps: Vec<CommitId> = if invalid || gone || why == DropFor::Destroyed { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).filter(|s| s != c).collect() };
     let mut covered_by = BTreeSet::new();
     for s in snaps {
         if covered(tx, &s, c, &a.tid, &a.ak)? == Some(true) {
@@ -684,12 +683,9 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
         // else the list alone holds it gone, a copy joins stripped. A part missing when
         // purged counts as received and dropped, so never fetched (spec/history.md §8:
         // `purged_on`, `body_gone`); one dropped already stays so.
-        if m.missing(ai)
-            && let Some(l) = leftover::get(tx, &a.tid, &a.ak, c, ai)?
-        {
-            // as bare as `unstrip` left it; a whole replace by the leftover, as a load reads it
-            let whole = l.gives.is_none() && snapshot::whole_replace(&m.header, &a.ak, &l.fragment);
-            m.set_hold(ai, Hold::Leftover { whole, own_live: false });
+        if m.missing(ai) && leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some() {
+            // as bare as `unstrip` left it
+            m.set_hold(ai, Hold::Leftover { own_live: false });
             tx.put_meta_record(c, m)?;
             crate::apply::rebuild(tx, &a.tid, &a.ak)?;
         } else if m.missing(ai) {
@@ -847,9 +843,6 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
         carried.add(&body);
         crate::apply::note_carried(tx.core, &a.tid, &a.ak, c, carried);
     }
-    // a held body keeps what it was judged; one held again (dropped as covered, missing) is a
-    // whole replace by its leftover, as a load from the commit records reads it
-    let whole_replace = m.whole(ai) || !m.holds(ai) && gives.is_none() && snapshot::whole_replace(&m.header, &a.ak, &body);
     leftover::put(tx, &a.tid, &a.ak, c, ai, &leftover::Leftover { fragment: body, gives, taken })?;
     // an expiring snapshot past its expiry holds no value (`expire_snapshot`)
     let ended = m.header.kind.is_compaction() && m.header.expires.is_some_and(|t| t <= tx.now().0);
@@ -858,7 +851,7 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
         return Ok(());
     }
     let fresh = !m.stripped(ai);
-    m.set_hold(ai, Hold::Leftover { whole: whole_replace, own_live });
+    m.set_hold(ai, Hold::Leftover { own_live });
     // a leftover says no entries (spec/validity.md §2.3, Addenda: a list counts while its
     // body is held)
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
@@ -882,9 +875,7 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
 /// arriving (`takes_late`), whose join brings them back; or on its purge's fall
 /// (`rejudge_purges`), a delta's leftover then `kept` aside for a rise before a copy comes (held
 /// gone again, it holds what it left, as at a node that never saw the fall:
-/// `make_leftover` adopts it). A whole replace missing at the fall is no own replace: the
-/// bodies dropped under it alone are missing again (`drops`), as `drop_part_for` judges an own
-/// cover dropped; for a joining copy the replace stays one.
+/// `make_leftover` adopts it).
 fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(()) };
@@ -1156,23 +1147,6 @@ impl Engine {
         !self.core.tables.moved().is_empty() || self.core.pend.as_ref().is_some_and(|t| t.moved())
     }
 
-    /// Whether held commit `c` is an own replace of `(tid, ak)` (`snapshot::covered`).
-    pub fn own_replace(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-        snapshot::own_replace(&self.core, c, tid, ak)
-    }
-
-    /// `s`'s author's held commits on `(tid, ak)` stamped before `s` (`Indexes::own_held`).
-    pub fn own_held_before(&self, s: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
-        let Some(m) = self.core.ix.commits.get(s) else { return Vec::new() };
-        let ts = m.view.ts;
-        self.core.ix.own_held.get(&(*tid, ak.clone(), m.view.author)).into_iter().flatten().take_while(|x| x.0 < ts).map(|x| x.1).collect()
-    }
-
-    /// The own replaces that may cover `c` on `(tid, ak)` (`snapshot::own_covers`).
-    pub fn own_covers(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
-        snapshot::own_covers(&self.core, c, tid, ak)
-    }
-
     /// Whether part `ai` of commit `c` is held.
     pub fn part_held(&self, c: &CommitId, ai: usize) -> bool {
         self.core.ix.commits.get(c).is_some_and(|m| m.holds(ai))
@@ -1267,13 +1241,12 @@ impl Engine {
     }
 
     /// The parts of durable content or role commit `c` that drop as covered now, for node-sync to drop
-    /// (`drop_body`; spec/history.md §5 Covered, Own replaces, Keep bounds;
+    /// (`drop_body`; spec/history.md §5 Covered, §4 Keep bounds;
     /// spec/sync-compaction.md §1 Own bodies): each covered by a held valid snapshot (of two
-    /// covered-equal ones the higher commit ID goes) or by its author's own replaces, past its
+    /// covered-equal ones the higher commit ID goes), past its
     /// keep-at-least bound (read on the memo clock: a bound ahead wakes the reader then), never a
-    /// delta this node wrote with no dead write under another's snapshot; under own replaces the
-    /// commit goes only whole. A valid part missing here drops as covered by the same rule, under
-    /// a snapshot alone (`snapshot::covered` judges a body not held by the snapshot's tables): a
+    /// delta this node wrote with no dead write under another's snapshot.
+    /// A valid part missing here drops as covered by the same rule (`snapshot::covered` judges a body not held by the snapshot's tables): a
     /// node that never received a part a strip left out reads it as one received and dropped
     /// under that cover, missing again once no coverer carries it (`drops`). A memo-read
     /// judgement: what it read moving makes it due again.
@@ -1287,13 +1260,11 @@ impl Engine {
         // held or missing parts a cover may drop: past their keep bound, an own-gone leftover
         // (never a missing part) only past its expiry
         let mut parts = Vec::new();
-        let mut held = 0;
         for (ai, a) in m.header.aspects.iter().enumerate() {
             let missing = m.missing(ai) && m.valid_at(ai);
             if !missing && (!m.holds(ai) || m.is_dropped(ai)) {
                 continue;
             }
-            held += usize::from(!missing);
             let leftover_due = !m.own_gone(ai) || m.header.expires.is_some_and(|t| reached(self, t));
             let keep = keeps.get(ai).copied().unwrap_or(osis_commit::FOREVER);
             if compact::compactable(&a.ak) && leftover_due && bounds::cover_due(&self.core, c, &m, ai, keep) {
@@ -1302,40 +1273,19 @@ impl Engine {
         }
         let c = *c;
         self.read(|tx| {
-            let mut by_snapshot = Vec::new();
-            let mut by_own = Vec::new();
-            let mut unheld = Vec::new();
+            let mut out = Vec::new();
             for (tid, ak, missing) in parts {
                 let snaps: Vec<CommitId> = tx.core.held_snapshots(&(tid, ak.clone())).map(|x| x.1).filter(|s| *s != c).collect();
-                let mut done = false;
                 for s in snaps {
                     // a part never received holds nothing to keep: any cover drops it,
                     // another node's own cover too (spec/history.md §5 Covered)
                     if snapshot::drops_under(tx, &s, &c, &tid, &ak)? && (missing || !own_kept_under(tx, &s, &c, &tid, &ak)?) {
-                        done = true;
+                        out.push((tid, ak));
                         break;
                     }
                 }
-                if done {
-                    if missing { unheld.push((tid, ak)) } else { by_snapshot.push((tid, ak)) };
-                    continue;
-                }
-                if missing {
-                    continue;
-                }
-                // `covered` asks a plain cover for its second own replace itself
-                if let Some(q) = snapshot::own_covers(tx.core, &c, &tid, &ak).first()
-                    && snapshot::covered(tx, q, &c, &tid, &ak)? == Some(true)
-                {
-                    by_own.push((tid, ak));
-                }
             }
-            // own replaces drop a commit only whole: every part it holds covered (by them or a snapshot)
-            if by_snapshot.len() + by_own.len() == held {
-                by_snapshot.extend(by_own);
-            }
-            by_snapshot.extend(unheld);
-            Ok(by_snapshot)
+            Ok(out)
         })
     }
 
@@ -1375,7 +1325,7 @@ mod tests_forged;
 mod tests {
     #![allow(clippy::unwrap_used)]
     use crate::Mutation;
-    use crate::engine::{DropFor, Hold, Missing};
+    use crate::engine::{DropFor, Hold};
     use crate::flows::Lowering;
     use crate::local_peer::LocalPeer;
     use osis_base::{Ak, CommitId, Role, Value, Time};
@@ -2126,44 +2076,6 @@ mod tests {
         assert!(e.core.ix.commits.get(&c).unwrap().dropped(0).is_some_and(|d| d.why == DropFor::Other), "the purged part is dropped: nothing of it is left");
     }
 
-    // spec/history.md §6 (own replaces; purge), spec/crdt.md §4.7: a purged whole replace is gone,
-    // so no own replace, through a fall (missing: never received) and a rise of its purge
-    // (dropped again); `check_index` compares the index with a load from the commit records.
-    #[test]
-    fn purged_whole_replace_is_no_own_replace_through_a_fall_and_rise() {
-        let (mut lp, t, x, w, reg, other) = purger_and_writer();
-        lp.advance(10);
-        let mut m = Mutation::new();
-        m.set(t, &reg, &Value::Str("secret".into())).unwrap();
-        let c = lp.peers[2].commit(m).unwrap().unwrap();
-        lp.sync_all().unwrap();
-        let hold = |lp: &LocalPeer| lp.peers[2].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
-        let own = |lp: &LocalPeer| lp.peers[2].engine.core.ix.own_replaces.get(&(t, reg.clone(), w)).is_some_and(|s| s.iter().any(|x| x.1 == c));
-        assert_eq!(hold(&lp), Hold::Body { whole: true });
-        // x purges it; the owner removes x before hearing of it, so the purge falls
-        lp.advance(10);
-        let (p1, ds) = falling_purge(&mut lp, t, c, &reg, &other, x);
-        lp.deliver(2, &p1).unwrap();
-        assert!(matches!(hold(&lp), Hold::Dropped(d) if d.why == DropFor::Other), "purged");
-        assert!(!own(&lp));
-        for d in &ds {
-            lp.deliver(2, d).unwrap();
-        }
-        assert_eq!(hold(&lp), Hold::Missing(Missing::Plain), "fallen: never received");
-        assert!(!own(&lp));
-        // the owner purges it: dropped again, no own replace
-        lp.advance(10);
-        let mut m = Mutation::new();
-        m.purge_commit(c, t, reg.clone());
-        m.set(t, &other, &Value::Int(2)).unwrap();
-        let p2 = lp.peers[0].commit(m).unwrap().unwrap();
-        let p2 = lp.peers[0].engine.package(&p2).unwrap().unwrap();
-        lp.deliver(2, &p2).unwrap();
-        assert!(matches!(hold(&lp), Hold::Dropped(d) if d.why == DropFor::Other), "purged again");
-        assert!(!own(&lp));
-        lp.peers[2].engine.check_index();
-    }
-
     /// T of admin A (0) with admin X (1) and writer W (2), `other` set: (lp, T, X, W, reg, other).
     fn purger_and_writer() -> (LocalPeer, osis_base::Tid, osis_base::Tid, osis_base::Tid, Ak, Ak) {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
@@ -2180,63 +2092,6 @@ mod tests {
         lp.peers[0].engine.grant(&t, &w, &write).unwrap();
         lp.sync_all().unwrap();
         (lp, t, x, w, reg, other)
-    }
-
-    /// X purges part `reg` of `c`; the owner removes X before hearing of it, so the purge falls
-    /// where the removal follows it: the purge's package and the removal's.
-    fn falling_purge(lp: &mut LocalPeer, t: osis_base::Tid, c: CommitId, reg: &Ak, other: &Ak, x: osis_base::Tid) -> (crate::local_peer::Package, Vec<crate::local_peer::Package>) {
-        let mut m = Mutation::new();
-        m.purge_commit(c, t, reg.clone());
-        m.set(t, other, &Value::Int(1)).unwrap();
-        let p1 = lp.peers[1].commit(m).unwrap().unwrap();
-        let p1 = lp.peers[1].engine.package(&p1).unwrap().unwrap();
-        lp.advance(10);
-        let d = lp.peers[0].engine.lower(&t, &Lowering { holder: x, new: None, retain: None }).unwrap();
-        let ds: Vec<_> = d.commits.iter().map(|c| lp.peers[0].engine.package(c).unwrap().unwrap()).collect();
-        (p1, ds)
-    }
-
-    // spec/history.md §6 (own replaces; purge), spec/crdt.md §4.7: a purged own replace is gone,
-    // so no cover: a body dropped under it and one other own replace is missing again at the
-    // purge, and stays so through its fall, as at a node that holds the same commits and never saw
-    // the fall. W writes C0, then whole replaces C2, C3; C0 is dropped as covered; the admin X
-    // purges C2; the owner removes X before hearing of it, so the purge falls and C2 is missing.
-    #[test]
-    fn purged_own_replace_uncovers() {
-        let (mut lp, t, x, _, reg, other) = purger_and_writer();
-        let cs: Vec<CommitId> = (0..3)
-            .map(|v| {
-                lp.advance(10);
-                let mut m = Mutation::new();
-                m.set(t, &reg, &Value::Int(v)).unwrap();
-                lp.peers[2].commit(m).unwrap().unwrap()
-            })
-            .collect();
-        let (c0, c2) = (cs[0], cs[1]);
-        lp.sync_all().unwrap();
-        lp.peers[2].engine.drop_body(&c0, &t, &reg).unwrap();
-        let hold = |lp: &LocalPeer, c: &CommitId| lp.peers[2].engine.core.ix.commits.get(c).unwrap().hold_all()[0].clone();
-        assert!(matches!(hold(&lp, &c0), Hold::Dropped(_)), "covered by C2, C3");
-        lp.advance(10);
-        let (p, ds) = falling_purge(&mut lp, t, c2, &reg, &other, x);
-        lp.deliver(2, &p).unwrap();
-        assert_eq!(hold(&lp, &c0), Hold::Missing(Missing::Plain), "C2 purged is no own replace: C0 is missing again");
-        for d in &ds {
-            lp.deliver(2, d).unwrap();
-        }
-        assert_eq!(hold(&lp, &c2), Hold::Missing(Missing::Plain), "fallen: never received");
-        assert_eq!(hold(&lp, &c0), Hold::Missing(Missing::Plain), "C0 stays missing: one own replace covers nothing");
-        assert_eq!(lp.peers[2].engine.get(&t, &reg).unwrap(), Some(Value::Int(2)));
-        lp.peers[2].engine.check_index();
-        // the cycle ends: C2 and C0 fetched back, C0 drops again under C2, C3 and stays dropped
-        lp.sync_all().unwrap();
-        assert!(matches!(hold(&lp, &c2), Hold::Body { whole: true }), "C2 back whole");
-        lp.peers[2].engine.drop_body(&c0, &t, &reg).unwrap();
-        assert!(matches!(hold(&lp, &c0), Hold::Dropped(_)), "covered by C2, C3 again");
-        lp.sync_all().unwrap();
-        assert!(matches!(hold(&lp, &c0), Hold::Dropped(_)), "nothing fetches it back");
-        assert_eq!(lp.peers[2].engine.get(&t, &reg).unwrap(), Some(Value::Int(2)));
-        lp.peers[2].engine.check_index();
     }
 
     // spec/history.md §1 (A drop stands while its reason does), §11 (Destruction): W writes C;
