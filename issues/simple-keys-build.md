@@ -255,7 +255,7 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 
 **For Tess**
 - **What following costs in privacy**: a thing reaches the readers of its actors' actors (boxes), so a party with sync on one thing follows the log of every actor below it: for a company actor, each member account's device history, every party that left or was removed with its former grant, and the count, time and signer of every other role change. Never who reads an actor now by a key. Counting exactly needs it (`log_counts.py`: a plain reader's end hidden, follower and holder differ).
-- **No route**: C was the only member of M that ever took T up. C is removed from M. No node holding M has T by M, so nobody may name M's log for T: T's holders never get M's new key, challenge the old one and serve C for good, until a member of M takes T up or an admin of T acts.
+- **No route**: issues/removed-party-reads-until-actors-rotate.md, 4.
 - **A fork holds up a purge at a store**: no side deletes there what a writer of the other stamped (spec/sync-store.md, Properties).
 - **Un-making an actor** stays: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it. Vision does not name it (issues/vision-inconsistencies.md should).
 
@@ -268,9 +268,6 @@ Also fixed: a store takes a delete only where it is valid on every side its entr
 - **Argued, not modelled**: `log_counts.py` has a simplified walk and one actor; a follower's judging through a chain of logs, and "cannot tell" while evidence is on its way, rest on a log copy pending as any role commit.
 
 ## 7. For Tess
-1. Ends of sync-only members travel in the clear to everything above (one rule). Or only once the party acts there: private, and one window of ciphertext at a time of its choosing.
-2. Rings: both ways with a wait (leads back), or one way as today.
-3. Is the first build right to leave out deposits and the public above read?
-4. May a blind store see which device stamped each entry, and anything above M see which actors read M?
-5. notes/principles.md (a removed party reading new content is a bug) against the windows this design keeps.
-6. From the proposal, still yours: two creation records for one tid, signing keys that sync.
+Answered: what an actor's log shows of parties that left or were removed is fine, and so is a fork holding up a purge at a store. The time a removed party reads on is a bug that may wait (issues/removed-party-reads-until-actors-rotate.md).
+
+Open, none blocking: deposits and the public above read, left out of the first build (§3); two creation records for one tid; signing keys that sync.
