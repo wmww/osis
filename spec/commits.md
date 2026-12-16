@@ -16,8 +16,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - the **paths**: for each thing it writes, the path it is written along, and its one purge author (spec/history.md §2). One path in the clear where every thing's is read off it, else the split form: the purge author in the clear and each thing's path sealed to the nodes that judge that thing (spec/wire.md §4 field 2). A write is never refused or split for its paths: one commit may write things its author reaches through different holders;
   - kind, content or role (§2), and whether it is a snapshot;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
-  - optional `expires` (spec/history.md §9);
-  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); per thing written (by a role commit: whose `keys.0` or `secrets.0` it writes), the write epoch its section there is sealed under (spec/wire.md §4 field 7);
+  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), optional `expires` (spec/history.md §9), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); per thing written (by a role commit: whose `keys.0` or `secrets.0` it writes), the write epoch its section there is sealed under (spec/wire.md §4 field 6);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, its list (spec/validity.md §1.7 List);
@@ -28,22 +27,22 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
 - The **header lists** (the aspect list, the purge list and a lowering's list) are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). A writer refuses a commit whose aspect list would go by link while it carries a `created.0` delta on its author.
 - **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID (spec/crypto.md §2).
 - **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §5).
-- **Size**: a commit is one blob (spec/sync-judgement.md §1). A delta pages (spec/crdt.md §8; a relay-only commit's never do, §2); each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
+- **Size**: a delta pages (spec/crdt.md §8; a relay-only commit's never do, §2); each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, would fit one blob of `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
 
 ## 2. Kinds
 A commit is of one kind; a commit spanning several is bad input (§4 Header faults).
 - **Content commit**: no delta on a role aspect (spec/data-model.md §9).
 - **Role commit**: deltas on role aspects only.
-  - Role commits MUST NOT carry `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
+  - No delta of a role commit has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
   - A role commit carries any number of grant writes, each judged alone (spec/validity.md §1), on things whose paths all read off its one `Path` (a `Split` is bad input there, spec/wire.md §4 field 2), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
   - A grant carries the grantee's `secrets.0` boxes; a lowering carries the rotation it requires where its author may rotate (spec/keys.md §13 Rotation duties). Other rotations, re-seals and `keys.0` writes change no grant; any of them may cover many things.
-- **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0` and that does not expire is a role commit. A snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
+- **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0`, none expiring, is a role commit. A snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
 - **Snapshot**: a content or role commit marked so, whose deltas each stand for an aspect's state (spec/crdt.md §8), with no writes of its own and empty counter ranges (spec/sync-compaction.md §1).
   - Its writer may write the aspect (admin for `keys.0` and `secrets.0`); a receiver judges it as any delta of its author, and a snapshot failing that gives nothing (spec/validity.md §2).
   - `roles.0` is never snapshotted: the role timeline walks every grant write (spec/validity.md §1).
 - **Ephemeral commit**: a content commit marked so, writing ephemeral value aspects (`+`, spec/data-model.md §2). It holds its author's own writes (§3), or is a snapshot of one aspect.
   - Such a snapshot's delta is the writer's state of the aspect, every author's writes under their stamps, with the tables over the sources in it. It carries no write of a delta with an `expires` (spec/crdt.md §8), and, of `secrets.0`, no record at an epoch its writer has not verified (spec/keys.md §9 Established and current).
-- **Relay-only commit**: a commit marked so, writing ephemeral signals (`+~`) in commit form, its deltas laid out as a snapshot's with empty tables. Its deltas never page (each must fit a blob alone; one linking a page is bad input), and it carries no `expires` and no `undoes`.
+- **Relay-only commit**: a commit marked so, writing ephemeral signals (`+~`) in commit form, its deltas laid out as a snapshot's with empty tables. Its deltas never page (each must fit a blob alone; one linking a page is bad input), and it carries no `undoes` and no delta with an `expires`.
 - Both of these:
   - carry no creation record: their things' records come in durable commits, and a part on a thing whose record is not held waits for it (§4);
   - give every delta purge-by `writer`, carry no purge request and no list by link; their large values are chunk trees (spec/data-model.md §6), and an ephemeral commit's deltas page as a durable commit's (spec/crdt.md §8);
@@ -63,7 +62,7 @@ A node verifies a commit's header once, then judges, holds and applies each delt
 - A commit's signature MUST verify under its signing key (the key the `author` field names, else its author's record's key). Receivers dedup by commit ID.
 - Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1.4 Path, spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
 - Two commits of one session whose counter ranges on one aspect overlap are both invalid, but for their `created.0` deltas.
-- A commit blob whose clear prefix disagrees with its header (its expiry, spec/sync-store.md §1) is bad input.
+- A commit blob whose clear prefix disagrees with its header (its class, the expiry of the deltas it lists, spec/wire.md §5) is bad input; while the header's lists are not resolved its expiry is not judged (Copies).
 
 ### Judged alone
 A fault of the header or signature refuses the commit, in any copy; each delta is judged by itself, from the signed header, its bytes and held data, and its fault never refuses another delta.
@@ -71,10 +70,12 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
   - a role aspect in a content commit, or any other but `created.0` in a role commit (§2);
   - `created.0` in a snapshot, an ephemeral or a relay-only commit;
   - a snapshot of `roles.0`;
-  - a role, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` beside such an aspect;
+  - a role, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` on one;
+  - an `expires` not after the commit's `ts`;
   - a content snapshot's delta without fixed retention whose purge-by is not `writer`;
   - purge on replace on a delta of a snapshot or role commit, of a signal or of an aspect of fixed retention;
   - `expires` or a purge item on a role commit;
+  - a purge item naming a thing on which the commit has no `purge.0` delta;
   - a purge item naming a role aspect;
   - a purge item on `created.0` by commit;
   - a lowering's list outside a role commit.
@@ -83,10 +84,10 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
 - A part whose markers its commit does not take (§2 Markers and kinds) is dropped as bytes not matching their header entry.
 - A delta that matches may itself be bad input. It never applies, and nothing marks it, so it is judged again if it comes again. It is bad input when:
   - it does not decode;
-  - a `created.0` delta that is not one minting of its record, or whose commit does not expire at its record's `expires` (spec/history.md §11);
+  - a `created.0` delta that is not one minting of its record, or that does not expire at its record's `expires` (spec/history.md §11);
   - a `roles.0` write inside an entry it did not create, or an entry it creates that is no grant of the form spec/data-model.md §9 gives; a `keys.0` write of a keyset recording a keyset left out with no cause (spec/wire.md §7 Left out);
   - a value held unchunked that spec/data-model.md §6 chunks;
-  - a page not framed for the delta: another salt than its link bears, or another expiry or class than its commit's (spec/wire.md §5);
+  - a page not framed for the delta: another salt than its link bears, another expiry than the delta's or another class than its commit's (spec/wire.md §5);
   - a carried write stamped after its commit.
 - A blob holding only such deltas, none of its parts waiting for a page or parked, is bad input. A delta waiting for a page or parked, or whose commit pends, is judged when that wait ends; its write epoch not taken in holds back no such judgement, which reads the delta alone.
 
@@ -98,7 +99,7 @@ A commit is **pending**, not applied and counted as not received, while it canno
   - a header list given by link is not resolved;
   - it is unjudgeable (Unjudgeable);
   - it is set aside (Set aside).
-- It is judged again exactly when an input of what keeps it pending moves (Apply, Judged again): what it awaits arriving or becoming known, the clock reaching its `ts` less `MAX_DRIFT` or its expiry, what is gone on a thing it writes, or the node's store being opened (an upgrade may read a parked one; one set aside is judged again only then).
+- It is judged again exactly when an input of what keeps it pending moves (Apply, Judged again): what it awaits arriving or becoming known, the clock reaching its `ts` less `MAX_DRIFT` or a delta's expiry, what is gone on a thing it writes, or the node's store being opened (an upgrade may read a parked one; one set aside is judged again only then).
 - A pending commit is as if it had not arrived: a deletion decided meanwhile stands, and the deleted body counts as never received (spec/history.md §10) until fetched again. Each part of it past its expiry goes as a waiting part past its expiry (spec/history.md §9).
 - A node's own commit never pends once applied: a part of it that turns unjudgeable there counts as its own invalid part (spec/history.md §10).
 - **Copies**: a pending commit's deltas are checked against their hashes before it is stored, except while its header lists are not resolved. It keeps the first copy of each delta it could not check and of a signature it could not verify. A copy that proves not to match goes, and the node judges again the copies it holds as blobs; this brings back no delta counting as never received. A copy of a part that hashes to its entry, under its thing's record held or the record the part carries, replaces a stored first copy of that slot that does not.

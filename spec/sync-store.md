@@ -19,8 +19,8 @@
 - **Layout**: **clear prefix** || ciphertext. The prefix holds a salt, an optional expiry `T` and the blob's **class**. Ciphertext: spec/crypto.md §4. Bytes, padding, **Blob ID** and the `MAX_BLOB` bound: spec/wire.md §5.
 - An add event or fetch answer whose bytes do not hash to its blob ID is ignored, whoever sends it.
 - **Class**: durable, ephemeral or relay-only, set as spec/wire.md §5 states; how each is held: §5, §6 Relay-only.
-- **Several blobs of one commit**: one commit may travel as several blobs (purge rewrites, certificate copies, concurrent re-encryptions): same header and commit ID, each with its own key, salt and ID.
-- **Prefix of a commit encryption**: its expiry is the commit's `expires`; a header-only blob (spec/history.md §8) has none (spec/wire.md §5). A node opening a blob of a commit refuses it unless its prefix expiry is the one this rule gives (from the header's `expires`, class and timestamp, and whether the blob carries sections).
+- **Several blobs of one commit**: one commit may travel as several blobs (one per expiry of its deltas, spec/sync-judgement.md §1 Bodies; purge rewrites, certificate copies, concurrent re-encryptions): same header and commit ID, each with its own key, salt and ID.
+- **Prefix of a commit encryption**: its expiry is that of each delta its sections list, all alike; a header-only blob (spec/history.md §8) has none (spec/wire.md §5). A node opening a blob of a commit refuses it unless its prefix expiry is the one this rule gives for every delta listed, opened or not.
 - **Chunk reuse**: a chunk reused by a later delta keeps its blob and prefix, unless it must be re-encrypted.
   - It is re-encrypted when one of these holds:
     - its class is not the new delta's commit's;

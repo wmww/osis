@@ -52,7 +52,7 @@ Not format constants (§11). Per-message caps: §11.2.
 | `MAX_WRITE_OPS` | 1024 ops in one `write` (§11.2) |
 | `MAX_PROOFS` | 256 proofs in one Prove or Proved (§11.2) |
 | `MAX_PROOF_COPIES` | 256 certificate copies in one Prove or Proved (§11.2) |
-| `MAX_FETCH_IDS` | 1024 IDs in one Fetch (blob IDs) or Want (commit IDs) (§11.2) |
+| `MAX_FETCH_IDS` | 1024 IDs in one Fetch (blob IDs) or bodies in one Want (§11.2) |
 | `MAX_RESUME_TAGS` | ⌊(`MAX_MESSAGE` − 64) / 63⌋ items in one Resume (§11.2; an item's encoding is at most 63 bytes) |
 
 ### Node policy
@@ -85,16 +85,15 @@ Not format constants. A value marked recommended is advice.
 
 ## 4. Commits
 ```
-Header    := [version, author, path, kind, ts, form, expires, aspects,
-              purge, undoes, blind, list, ephemeral, flags?]
+Header    := [version, author, path, kind, ts, form, aspects, purge, undoes, blind, list, ephemeral, flags?]
 Author    := tid | [tid, signing_key]     ; the thing signed as; the signing key, where it is not the record's
 Path      := [index, tid*, marks?]         ; the purge-author index, the listed things A1..Ak, the hops marked direct
 Paths     := Path | Split                  ; one Path for every thing written, or the split form
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
-Group     := [tid, WriteEpoch?, Aspect+]   ; the epoch the thing's section is sealed under, and its aspects, each its six items in turn
+Group     := [tid, WriteEpoch?, Aspect+]   ; the epoch the thing's section is sealed under, and its aspects, each its seven items in turn
 WriteEpoch := [epoch, [tid*]]             ; an epoch of the group's thing, its derivation list
-Aspect    := ak, lo, hi, by, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
+Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
 CommitBlobPlaintext := [Header, sig, [Section*]]
 Section   := [[ai*], [tid*], nonce, ciphertext]
@@ -112,24 +111,23 @@ Header fields by position:
 3. `kind`: 0 content, 1 role, 2 content snapshot, 3 role snapshot (spec/commits.md §2).
 4. `ts` (spec/crdt.md §2.2).
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
-6. `expires`: `Opt(T)`, the commit's expiry, wall ms (spec/history.md §9).
-7. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
+6. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
    - A group holds, after its tid, the thing's **write epoch**: the epoch the commit's section of its parts on the thing is sealed under (spec/crypto.md §4 Section). Of a content commit (`kind` 0 or 2) it is a read epoch (spec/keys.md §11 Writing; a part waits on it, spec/commits.md §4 Apply); of a role commit writing the thing's `keys.0` or `secrets.0`, the sync epoch its role parts there go under, at every node (spec/crypto.md §4 Who wraps under what). It is named with its derivation list, read as a `Section`'s: per hop up the record chain while the epoch is derived, the mint admin, ending at a random or frozen epoch (spec/keys.md §3 Freezing); the epoch named is that one, of the list's last thing (of the thing itself where the list is empty), the one a rotation commit made. A role commit's list is empty. A role commit's other groups have none.
    - Bad input: a group without a write epoch where one is due, or with one where none is; a derivation list longer than `MAX_CHAIN_DEPTH`, listing a tid twice or the group's own tid.
-8. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
-9. `undoes`: `Opt(commit_id)` (spec/history.md §14).
-10. `blind`: 16 random bytes (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
-11. `list`: `Opt(frontier)`, the list of the commit's lowerings made as explicit writes (spec/validity.md §1.7 List), a value of the core schema's `frontier` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`, inline or linked. Any other value there is bad input.
-12. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one. Present only with `kind` 2 and `form` 0, or `kind` 0, no `purge`, no list by link and no `created.0` aspect; every aspect's purge-by is `writer`; a relay-only commit is of `kind` 2 with no `expires` and no `undoes`, and a delta of it linking a page is bad input. Anything else is bad input.
-13. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a removal (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Other bits are reserved and MUST be zero. A `flags` of 0, a reserved bit, or a bit on a header it is not allowed on is bad input.
+7. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
+8. `undoes`: `Opt(commit_id)` (spec/history.md §14).
+9. `blind`: 16 random bytes (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
+10. `list`: `Opt(frontier)`, the list of the commit's lowerings made as explicit writes (spec/validity.md §1.7 List), a value of the core schema's `frontier` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`, inline or linked. Any other value there is bad input.
+11. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one. Present only with `kind` 2 and `form` 0, or `kind` 0, no `purge`, no list by link and no `created.0` aspect; every aspect's purge-by is `writer`; a relay-only commit is of `kind` 2, no aspect of it with an `expires`, with no `undoes`, and a delta of it linking a page is bad input. Anything else is bad input.
+12. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a removal (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Other bits are reserved and MUST be zero. A `flags` of 0, a reserved bit, or a bit on a header it is not allowed on is bad input.
 
-Aspect fields (its thing the group's `tid`): `ak` (text, spec/data-model.md §2, at most `MAX_AK_BYTES`); `lo`, `hi`: the counter range (`lo = hi = 0` for kinds 2, 3; else `1 <= lo < hi`); `by`: the purge-by (spec/history.md §2), plus 4 where the delta is purged on replace (spec/history.md §3); `hash`: the 32-byte delta hash of its one delta (spec/commits.md §1). `replaces`: `[]`, `[commit_id]` or `[commit_id, floor]` (`floor` ≥ 1; a floor of 0 is the second form, else bad input), the fire the delta claims to replace and that fire's floor (spec/history.md §7 Signals; where it may stand: spec/commits.md §2 Markers and kinds).
+Aspect fields (its thing the group's `tid`): `ak` (text, spec/data-model.md §2, at most `MAX_AK_BYTES`); `lo`, `hi`: the counter range (`lo = hi = 0` for kinds 2, 3; else `1 <= lo < hi`); `by`: the purge-by (spec/history.md §2), plus 4 where the delta is purged on replace (spec/history.md §3); `expires`: `Opt(T)`, the delta's expiry, wall ms (spec/history.md §9); `hash`: the 32-byte delta hash of its one delta (spec/commits.md §1). `replaces`: `[]`, `[commit_id]` or `[commit_id, floor]` (`floor` ≥ 1; a floor of 0 is the second form, else bad input), the fire the delta claims to replace and that fire's floor (spec/history.md §7 Signals; where it may stand: spec/commits.md §2 Markers and kinds).
 
 Header faults beyond these layouts: spec/commits.md §4 Header faults.
 
 - **Inline or link**: `aspects`, `purge` and `list` (not `path`, field 2) are each inline iff their canonical encoding is at most `CHUNK_THRESHOLD` bytes; otherwise the position holds a LINK value (`Opt(LINK)` for `list`) to a chunk tree (§6) of that canonical encoding, its content hashes keyed by the header's **list key** `kdf("header list", dedup secret of the header's author, skeleton)`, the skeleton being the header's canonical bytes with each position that goes by link holding `[]`. A decoder rejects an inline list above the threshold or a link to one at or below it or above `MAX_LIST_BYTES`.
 - **Commit ID** = BLAKE3(canonical bytes of `Header`); it covers `author` and `path`, a `Split`'s purge author and entries included. The signature `sig` is by the key `author` names (field 1) under `"osis v1 commit"` over the commit ID, raw in that key's case's form (§1; the key's agility case fixes it).
-- **Commit blob** plaintext: `CommitBlobPlaintext`, one blob carrying the whole commit (spec/sync-judgement.md §1 One blob per commit).
+- **Commit blob** plaintext: `CommitBlobPlaintext`, a blob carrying the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies).
   - A `Section` holds the parts of one thing (spec/crypto.md §4 Section): `[ai+]` the indices of its parts (`Part`, below), ascending, distinct, each with a part inside; `[tid*]` its **derivation list** where the section's epoch is derived (spec/keys.md §3 Derived epochs): per hop up the record chain, nearest first, the mint admin's tid, ending where the epoch is random (empty for a random epoch; at most `MAX_CHAIN_DEPTH`, no tid twice: else bad input); `nonce` 16 random bytes; `ciphertext` = XChaCha20-Poly1305 of the canonical `Contents` under the section key, nonce 24 zero bytes, AD = the commit ID. Sections sorted by their first `ai`; a part in two sections is bad input; zero sections is allowed (every delta purged). A copy's one section (spec/sync-judgement.md §2 Copies) has an empty derivation list.
   - Where `path` is a `Split`, every encryption of parts (a section, a copy's section, each re-encryption under a later epoch) has the plaintext `[[Part*], [PathKey*]]`, the second list (ascending by index, distinct) holding the path key of each thing whose parts it holds and no other. A header-only certificate copy of a split commit destroying things (`[tid, created.0]`, spec/history.md §11 Destruction) has one section of no part (`[ai*]` empty: allowed only where `path` is a `Split`) under its blob key carrying destroyed things' path keys and no other. A section carrying a path key its entry does not commit to, or the key of a thing none of its parts is on (of a thing the commit does not destroy, for a section of no part), holds no part of the commit; the latter is read once the aspect list is resolved. Where `path` is a `Path`, `Contents` is `[Part*]`.
   - Parts that open on an index the section does not list, a listed index with no part, or a plaintext that is no canonical `Contents`, are bad input.
@@ -151,8 +149,8 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 - The ciphertext runs from the end of the claim blocks to the end of the blob: XChaCha20-Poly1305 under the blob key, nonce 24 zero bytes, AD = the prefix bytes, plaintext = the padded plaintext. **Blob ID** = BLAKE3(whole blob).
 - **Padding** (Padmé; Nikitin et al., PURBs): for a plaintext P, let `L = len(P) + 1`, `E = floor(log2 L)`; if `E = 0`, `padme(L) = L`; else with `S` the bit length of `E` and `m = 2^(E - S) - 1`, `padme(L) = (L + m) & ~m`. The padded plaintext is `P || 0x80 || 0x00^(padme(L) - L)`. To unpad: strip trailing `0x00` bytes, then one `0x80`, which MUST be present; the padded length MUST equal `padme(len(P) + 1)`. Anything else is bad input.
 - Plaintext per blob kind: commit blob `CommitBlobPlaintext` (§4); chunk: the raw chunk bytes; tree node and link page: §6; page: §6; claim page: empty (Claim pages, below).
-- Class: a commit blob's class is that of its header's ephemeral marker (none: durable, 0: ephemeral, 1: relay-only); a mismatch is bad input. A chunk, tree node, page or link page has the class of the commit whose delta introduced it. A commit blob's expiry `T`: none for a header-only blob (no section); else a relay-only commit's header `ts` (wall ms) plus `MAX_DRIFT` (its header carries no `expires`), any other commit's header `expires`; any other is bad input.
-- A chunk or tree node of a linked header list (§4) has the commit's class and expiry.
+- Class: a commit blob's class is that of its header's ephemeral marker (none: durable, 0: ephemeral, 1: relay-only); a mismatch is bad input. A chunk, tree node, page or link page has the class of the commit whose delta introduced it. A commit blob's expiry `T`: none for a header-only blob (no section); else a relay-only commit's header `ts` (wall ms) plus `MAX_DRIFT` (its deltas have none), any other commit's the `expires` of every aspect its sections list, opened or not. Any other, or sections listing aspects of different `expires`, is bad input.
+- A page, chunk or tree node encrypted for a delta has the delta's expiry. A chunk or tree node of a linked header list (§4) has the commit's class and the latest expiry of its deltas, none where a delta has none.
 - **Claim blocks** (spec/sync-store.md §3 Claim block): an encryption of a commit holding role parts on a thing as a body carries one block per thing and sync epoch the rule there names, in the order its writer chose; any other blob (a copy among them) carries none (b = 0; a chunk, tree node, page or record blob with b ≠ 0 is bad input), but a claim page (below). A block is `sync_pk (32) || k (le16) || k claims || sig (64)`, or, paged, `sync_pk (32) || 0 (le16) || m (le32) || m page blob IDs (32 each) || sig (64)`: `sync_pk` the raw sync key of the epoch it is bound to, k and m each a power of two at least 2 (else bad input), the blob within `MAX_BLOB`, each claim `claim_key (32) || W (1200)`, `sig` a raw Ed25519 signature by `sync_pk` under `"osis v1 claim block"`, digest BLAKE3(unit_tid `||` salt `||` the block's bytes before `sig`), unit_tid the thing's, salt the prefix's. A block whose signature does not verify for the unit it is read under counts for nothing there.
   - **Claim pages**: a writer whose padded claims for a block number more than `CLAIM_PAGE` (the most claims, a power of two, whose bytes fit `PAGE_TARGET`: 32) splits them, in their random order, into pages of `CLAIM_PAGE` and carries the paged form, naming the pages in order. A **claim page** is a blob: its prefix is its commit blob's (class, expiry) with its own random salt and b = 1, its one block holding its share of the claims (inline, bound to the same sync key, signed under the page's salt); its plaintext is empty, under the key `kdf("claim page", blob key, page salt)`. A page counts only as one a verifying paged block names, under the same sync key, and only where its own block verifies; it is never a blob of its own (an encryption of a commit is never 17 bytes of ciphertext). A reader takes claims of any page size.
   - A blob's claim pages go with it under each unit: spec/sync-store.md §1 Where pages go.
@@ -251,7 +249,7 @@ HeadMoved [51, 0, tid]
 Units     [52, 0, tid, kind, n, round, [[unit, class]*], more, Opt(at)]
 Wants     [53, id, whole, [[address, wanted]*]] -> Ok | Error
 Found     [54, id, [[address, tid, [tid*]]*]] -> Ok
-Want      [47, id, max_reply, [[unit, [commit_id+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
+Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
 
 proof  := [creation, key, sig, [tid*]]
 item   := [0, hit, Opt(sig), level] | [2, unit, blob, wrap, sig]
@@ -276,7 +274,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Shared-set request ids**: `id`s of Beacons, Offer, NoRecord, Pull, Fetch (every Fetch fetches stream bodies) and Want are chosen by each side with its top bit set, and every other request's with it clear. An Error, FetchReply or Wanted with such an id answers that request.
 - **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` and `max_reply` are uints, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report`, `stored` bools; their meaning: spec/sync-streams.md §1 Reply bound, §4 (Reading, Pushes, Bodies, Reports). A Stream's `seq` is 0 where it has no cursor. A Stream with no cursor carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
 - **Fetch** (spec/sync-streams.md §4 Bodies), with a top-bit id: blob IDs grouped by unit, a blob ID at most once in a Fetch (the reply's items name blob IDs alone), at most `MAX_FETCH_IDS` in all its groups. FetchReply: its items in request order (spec/sync-streams.md §1 Reply bound), each the entry or none (an ID not held, or of a unit not shared there).
-- **Want** (spec/sync-streams.md §4 Want), with a top-bit id: commit IDs grouped by unit, at most `MAX_FETCH_IDS` in all, a commit ID at most once per unit. **Wanted**: one item per commit asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's group's unit, or none; the blob ID is the blob's (§5).
+- **Want** (spec/sync-streams.md §4 Want), with a top-bit id: bodies (spec/sync-judgement.md §1), each its commit's ID and its expiry, grouped by unit, at most `MAX_FETCH_IDS` in all, a body at most once per unit. **Wanted**: one item per body asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's group's unit, or none; the blob ID is the blob's (§5).
 - **Units** (spec/sync-opens.md §3 Statements, §4 Finding units): within the sender's open of sharing point `tid`, at most 4096 units a page.
   - `kind`: 0 size (no units; `n` the number of units the sender may name there, the thing units of its stubs and the kept units it keeps in a blind store aside), 1 list (a page of the sender's list), 2 name (units the sender names there, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names there, each with its class; every other unit of the page it does not name), 4 open (no units; the sender's open of `tid`: `n` 0 closed, 1 at sync, 2 at read).
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the listing's round (from 1), is 0 in every other kind.
@@ -309,7 +307,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
     | 8 | created | `[tid] -> Opt(stamp)` |
     | 9 | changed | `[tid] -> Opt(stamp)` |
-    | 10 | write | `[nonce, acts_as, [ak*], [op*], Opt(expiry)] -> Opt(commit)`, `acts_as` the thing its paths go through, at most `MAX_WRITE_OPS` ops |
+    | 10 | write | `[nonce, acts_as, [ak*], [op*]] -> Opt(commit)`, `acts_as` the thing its paths go through, at most `MAX_WRITE_OPS` ops |
     | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
     | 12 | redo | `[nonce, scope] -> Opt(commit)` |
     | 13 | revert | `[nonce, commit id] -> commit` |

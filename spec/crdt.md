@@ -37,7 +37,7 @@ A **dot** `(source, counter)`, counter ≥ 1, identifies one write for good and 
 - `Session(tid, nonce)`: a session of author `tid` under a random 16-byte nonce. The author is the thing its commits are signed as (spec/permissions.md §1).
   - A new start is a new session. Two copies of one store running at once, or one restored from a backup, are distinct sessions.
   - A node also begins a new session, under a nonce no earlier session of it used, once a session-form write of the current one turns invalid (spec/sync-compaction.md §2).
-  - Every content write, durable or ephemeral, uses the current session. Ephemeral writes with an expiry instead use a second session begun with it.
+  - Every content write, durable or ephemeral, uses the current session. Ephemeral writes with an expiry instead use a second session begun with it; an ephemeral commit holding writes with and without one is in commit form.
   - Counters are per (aspect, session), contiguous from 1 and never reused.
   - Counters are kept in memory only: a session leaves no counter behind.
   - A session-form commit carries its writes as its own. A snapshot carries them as foreign stamps (§8).
@@ -79,10 +79,9 @@ A delta's writes take counters from the range `[lo, hi)` of its source.
 ### 2.4 What merge reads from the header
 Merge reads only these header fields:
 - the commit's ts;
-- per delta, `(tid, ak, [lo, hi), delta hash)`, one delta per (tid, ak);
+- per delta, `(tid, ak, [lo, hi), delta hash)` and its `expires` (§4.7), one delta per (tid, ak);
 - the dot form: commit, or session with its nonce;
-- the snapshot mark (§8): a snapshot carries only foreign writes and takes no counters;
-- `expires` (§4.7).
+- the snapshot mark (§8): a snapshot carries only foreign writes and takes no counters.
 
 ## 3. Wire grammar
 Deltas and snapshots are osis canonical CBOR (spec/data-model.md §5). A **delta** is `[nonce, Sources, Commits, Fragment]`, a 16-byte random nonce first; its hash covers the whole array. Its writes are its writer's own, unless it is a snapshot's (§8).

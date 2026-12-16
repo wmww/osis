@@ -33,7 +33,7 @@
 ## 2. Ephemeral commits
 Ephemeral state lives in memory, converges among the nodes holding it as durable state does, outlives contact with its author, and is lost once no node holds it; a node that restarts gets it back from those that still do. Nothing is kept until everyone has seen it, and whether others are alive is never a condition of any rule.
 - **Sending**: a node's own writes of ephemeral aspects (spec/data-model.md §2) are ephemeral commits (spec/commits.md §2) like its durable writes are durable commits.
-  - **One commit**: a write's ephemeral writes are one commit (spec/commits.md §3; in session form, without `expires` under the node's session, with one under its second session, spec/crdt.md §2.1).
+  - **One commit**: a write's ephemeral writes are one commit (spec/commits.md §3; its form: spec/crdt.md §2.1).
   - **Ephemeral signals**: a write's ephemeral signal writes go as one relay-only commit, at once.
   - Its large values are chunked and its deltas page as durable ones do (spec/data-model.md §6, spec/crdt.md §8); a commit that still does not fit a blob is refused at the writer (spec/commits.md §1, §2).
 - **As durable bodies**: an ephemeral commit's bodies are judged, logged, relayed and deleted exactly as durable bodies are (spec/sync-judgement.md §1-§5, spec/sync-store.md §1, §6): a refusal under an older write key (code 9) is answered by stamping again under the new head.
@@ -57,7 +57,7 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
   - **Deleting at a peer that keeps S in a blind store**: a writer of S deletes the entries of a dropped commit at such a peer (spec/sync-store.md §6 Delete) once an entry of a snapshot covering it is held there. One dropped for no coverer (expired, its things freed) goes at once.
     - At a peer full for S a covering snapshot it lacks counts as held there (spec/sync-judgement.md §4 Deletes).
     - A forgotten commit's pages and trees go by its freed links (§1).
-  - **Superseded parts**: a node also drops a held part of a plain ephemeral commit that has `expires` once it is superseded by a valid held part of another plain ephemeral commit of its author on the same aspect, whatever else either commit holds, while no entry of its AK's timeline (spec/history.md §3 In force) is a `keep`.
+  - **Superseded parts**: a node also drops a held part, with an `expires`, of a plain ephemeral commit once it is superseded by a valid held part of another plain ephemeral commit of its author on the same aspect, whatever else either commit holds, while no entry of its AK's timeline (spec/history.md §3 In force) is a `keep`.
     - The superseding commit and part qualify when all of these hold:
       - its `expires` is not earlier;
       - each of its writes has a later `ts` than every write of the superseded part;
