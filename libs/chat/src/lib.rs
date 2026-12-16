@@ -92,11 +92,7 @@ pub fn relay(db: &Osis, c: Tid, account: Tid) -> Result<Vec<Tid>> {
     Ok(granted)
 }
 
-/// The purge-by a message on chat `c` carries: who may delete it, as the chat's settings say.
-pub fn message_purge_by(db: &Osis, c: Tid) -> Result<PurgeBy> {
-    Ok(purge_by_of(db.at(c, SETTINGS).get()?.as_ref()))
-}
-
+/// The purge-by a message carries: who may delete it, as the chat's settings say.
 fn purge_by_of(settings: Option<&schema::Settings>) -> PurgeBy {
     match settings.and_then(|s| s.purge.as_ref()) {
         None | Some(schema::Deletes::SenderOrAdmins) => PurgeBy::AuthorOrAdmin,
@@ -107,7 +103,7 @@ fn purge_by_of(settings: Option<&schema::Settings>) -> PurgeBy {
 
 /// Sends `m` on chat `c`, purgeable as the chat's settings say: its id.
 pub fn send(db: &Osis, c: Tid, m: &schema::Message) -> Result<CommitId> {
-    let by = message_purge_by(db, c)?;
+    let by = purge_by_of(db.at(c, SETTINGS).get()?.as_ref());
     let mut w = db.write();
     w.at(c, MSG).purge_by(by).fire(m)?;
     Ok(w.commit()?.ok_or_else(|| Error::Invalid("nothing written".into()))?.stamp.id)

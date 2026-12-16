@@ -80,16 +80,10 @@ impl Realm {
     /// ending at `until` if given. Whoever redeems it reads the profile and holds a role on the
     /// link's thing, so each side holds the other's keys and may grant the other roles. Until
     /// redeemed, whoever holds its text may read the profile: hand it over as a secret, and end
-    /// it (`Osis::end_link`, listed by `contact_links`) once it is not wanted.
+    /// it (`Osis::end_link`, among `Osis::links`) once it is not wanted.
     pub fn contact_link(&self, db: &Osis, until: Option<osis::Time>) -> Result<Link> {
         let p = self.profile(db)?.ok_or_else(|| Error::Invalid("the realm's profile is not here yet".into()))?;
         db.make_link(p, Role::Read, self.thing, LinkOpts { until, single_use: true })
-    }
-
-    /// The open contact links this node made for the realm (`contact_link`).
-    pub fn contact_links(&self, db: &Osis) -> Result<Vec<LinkInfo>> {
-        let p = self.profile(db)?;
-        Ok(db.links()?.into_iter().filter(|l| Some(l.target) == p).collect())
     }
 
     /// Redeems a contact link (`contact_link`) for the realm: holds the profile it names, records
@@ -338,10 +332,6 @@ fn tag_ok(secret: &[u8; 32], purpose: &str, items: &[Value]) -> bool {
     <[u8; 32]>::try_from(tag.as_slice()).is_ok_and(|t| mac(secret, purpose, &Value::List(body.to_vec())) == crypto::Secret32::from_bytes(t))
 }
 
-fn tid(v: &Value) -> Option<Tid> {
-    v.as_array().map(Tid::from_bytes)
-}
-
 /// An open offer to pair a new node (`Account::offer_pairing`). Dropping it ends the offer's
 /// link, and its things go here.
 pub struct Offering {
@@ -443,7 +433,7 @@ pub fn pair(store: Store, offer: &PairOffer, cfg: osis::Config) -> Result<Joinin
     let malformed = || Error::Invalid("malformed pairing offer".into());
     let [_, Value::Str(link), Value::Str(locator), profile, Value::Bytes(secret)] = items.as_slice() else { return Err(malformed()) };
     let (link, locator): (Link, Link) = (link.parse()?, locator.parse()?);
-    let (account, profile) = (locator.target()?, tid(profile).ok_or_else(malformed)?);
+    let (account, profile) = (locator.target()?, profile.as_array().map(Tid::from_bytes).ok_or_else(malformed)?);
     let secret: [u8; 32] = secret.as_slice().try_into().map_err(|_| malformed())?;
     let db = Osis::create(store, cfg)?;
     let keys = db.keys(db.node())?;

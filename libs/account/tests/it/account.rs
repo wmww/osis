@@ -129,7 +129,7 @@ fn a_contact_link_lets_both_grant_each_other() {
     w.at(p, osis::core::NAME).set(&"Alice".to_string()).unwrap();
     w.commit().unwrap();
     let link = aa.realm().contact_link(&alice, None).unwrap();
-    assert_eq!(aa.realm().contact_links(&alice).unwrap().len(), 1, "listed until redeemed");
+    assert_eq!(alice.links().unwrap().len(), 1, "listed until redeemed");
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     assert_eq!(who, aa.thing());
     assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), Some(p));
@@ -142,7 +142,7 @@ fn a_contact_link_lets_both_grant_each_other() {
         net.run();
         assert_eq!(to.at(t, osis::core::NAME).get().unwrap().as_deref(), Some(name), "told, the grantee reads");
     }
-    assert!(aa.realm().contact_links(&alice).unwrap().is_empty(), "single use");
+    assert!(alice.links().unwrap().is_empty(), "single use");
 }
 
 // notes/keys-holders.md (grant-time staleness): Bob removes Alice as a contact: he leaves the

@@ -16,6 +16,7 @@ use osis_commit::PurgeItem;
 use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
 use osis_engine::Mutation;
+use osis_schema::core_types::{CREATED, PURGE};
 use osis_schema::{AspectKey, SignalKey, ValueKey};
 use osis_schema::{RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, type_at, validate_write};
 use crate::commits::Commit;
@@ -274,7 +275,7 @@ impl<'d> Write<'d> {
     /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor
     /// (`NotActor` at commit otherwise: only an actor holds a role) the acting thing may write
     /// (`Permission` at commit otherwise). The mint admin is an ordinary admin, removable like any
-    /// other (spec/permissions.md §1.6 Admins).
+    /// other.
     ///
     /// With `expires` the thing ends then, whole, at every node, and nothing can keep it longer:
     /// the expiry is part of what makes its tid. This commit expires with it, so its other writes
@@ -314,15 +315,15 @@ impl<'d> Write<'d> {
 
 
     /// `holder` holds `t`: a strong to `t` in `holder`'s `holds.0`, so `t` syncs with `holder`
-    /// wherever `holder` is held (spec/sync-set.md §2) and stays while some held thing holds it.
+    /// wherever `holder` is held and stays while some held thing holds it.
     /// Holding a thing minted in this write is what keeps it (`create`); holding one granted here
-    /// syncs it (spec/sync-set.md §2 Granted is not held). Held by `Osis::node`, this node alone holds it.
+    /// syncs it. Held by `Osis::node`, this node alone holds it.
     pub fn hold(&mut self, holder: Tid, t: Tid) -> Result<()> {
         self.at(holder, crate::core::HOLDS).path(osis_schema::p![]).add(&Ref::Strong(Strong(t)))
     }
 
     /// `holder` holds `t` no more: every reference to `t` in `holder`'s `holds.0` goes, strong or
-    /// weak. What no held thing holds then leaves every node (spec/sync-set.md §3).
+    /// weak. What no held thing holds then leaves every node.
     pub fn unhold(&mut self, holder: Tid, t: Tid) -> Result<()> {
         for r in [Ref::Strong(Strong(t)), Ref::Weak(Weak(t))] {
             self.at(holder, crate::core::HOLDS).path(Path(vec![Step::Elem(Codec::to_value(&r))])).remove()?;
@@ -392,7 +393,7 @@ impl<'d> Write<'d> {
             (Some(a), Some(b)) if a != b => return Err(Error::Invalid(format!("this write creates a thing expiring at {}, and expires at {}: a commit has one expiry", b.0, a.0))),
             (a, b) => a.or(b),
         };
-        let r = db.locked(|l| {
+        db.locked(|l| {
             // the source invariant's second half: under the lock this commit takes, every thing it
             // writes is still this engine's. A write decided Local before a move fails here, never
             // lands in a sync unit that no longer syncs (crate::sources)
@@ -430,8 +431,7 @@ impl<'d> Write<'d> {
                 }
             }
             Ok(r)
-        })?;
-        Ok(r)
+        })
     }
 
     /// The engine mutation of the recorded ops, against the state `r` holds.
@@ -439,6 +439,8 @@ impl<'d> Write<'d> {
         let acting = self.db.acting;
         let Write { ops, keys, acts_as, .. } = self;
         let mut m = Mutation::new();
+        // the delta a purge request is written with
+        let stamped = |r: &Reader<'_>| PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) };
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
             match op {
@@ -494,14 +496,14 @@ impl<'d> Write<'d> {
                     // an ephemeral aspect's removal would be an ephemeral write: the request
                     // alone makes its writes gone
                     if k.signal() || k.ephemeral() {
-                        m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
+                        m.op(tid, &PURGE, stamped(r))?;
                     } else {
                         m.op(tid, k, PathOp { path: Vec::new(), op: Op::RemoveAspect })?;
                     }
                     m.purge(PurgeItem::Aspect { tid, ak: k.ak.clone() });
                 }
                 WriteOp::PurgeCommit { tid, key: k, commit } => {
-                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
+                    m.op(tid, &PURGE, stamped(r))?;
                     let ak = key(k)?.ak.clone();
                     // a fire's replacements held here go with it: a purge of a message purges
                     // every version of it
@@ -511,12 +513,12 @@ impl<'d> Write<'d> {
                     m.purge_commit(commit, tid, ak);
                 }
                 WriteOp::PurgeAuthor { tid, key: k, author } => {
-                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
+                    m.op(tid, &PURGE, stamped(r))?;
                     m.purge(PurgeItem::Author { tid, ak: key(k)?.ak.clone(), author });
                 }
                 WriteOp::PurgeThing(tid) => {
-                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
-                    m.purge(PurgeItem::Aspect { tid, ak: osis_schema::core_types::CREATED.name() });
+                    m.op(tid, &PURGE, stamped(r))?;
+                    m.purge(PurgeItem::Aspect { tid, ak: CREATED.name() });
                 }
             }
         }

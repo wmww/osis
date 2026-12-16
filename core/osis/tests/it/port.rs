@@ -511,7 +511,7 @@ fn a_write_on_a_split_thing_is_refused() {
     ready(b.set_source(t, Source::Node(w.addr.clone()))).unwrap();
     let mut x = b.write();
     x.at(t, v()).set(&Value::Int(6)).unwrap();
-    assert!(matches!(x.commit(), Err(Error::Invalid(m)) if m.contains("also carried by")));
+    assert!(matches!(x.commit(), Err(Error::Invalid(m)) if m.contains("also held through")));
 }
 
 // notes/client-port.md, Moving: sync unit sources outlive the process; until the node is

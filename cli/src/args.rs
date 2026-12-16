@@ -46,7 +46,7 @@ pub struct Global {
     /// never stored; what syncs is what both nodes hold
     #[arg(long, global = true, value_name = "ADDR")]
     pub dial: Vec<String>,
-    /// Materialization bound in bytes
+    /// The most a read holds, in bytes
     #[arg(long, global = true, value_name = "BYTES")]
     pub limit: Option<usize>,
     /// Run the command at this node as a thin client (URL#KEY; needs --client-secret, no store)

@@ -171,7 +171,7 @@ fn edit_keeps_concurrent_change_set_clobbers() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k)).get().unwrap(), Some(form("A", "b")));
 }
 
-// notes/api.md Reads, Large values: a value above the materialization bound fails TooLarge
+// notes/api.md Reads, Large values: a value above the read limit fails TooLarge
 // (chunked or not); a path read of a small position of the same aspect works.
 // spec/data-model.md §6
 #[test]

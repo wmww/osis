@@ -73,7 +73,7 @@ osis_base::impl_error!(Error {
     UnknownKeys { tid } => ("no keys of {tid} known here"),
     Permission { tid, needs } => ("needs {needs:?} on {tid} (or what writing it needs has not synced here yet)"),
     Type { path, reason } => ("type error at {path}: {reason}"),
-    TooLarge { limit } => ("value larger than the materialization bound ({limit} bytes)"),
+    TooLarge { limit } => ("value larger than the read limit ({limit} bytes)"),
     NotUndoable { commit, reason } => ("cannot revert {commit:?}: {reason:?}"),
     Stranded { things } => ("{} thing(s) stranded: they cannot sync", things.len()),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),

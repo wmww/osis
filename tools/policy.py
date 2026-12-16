@@ -275,7 +275,7 @@ COPY_DEFS = {"core/base/src/copying.rs", "core/crypto/src/rng.rs", "core/store/s
              "core/engine/src/local_peer.rs", "core/engine/src/engine/commits.rs",
              "core/store/src/cipher.rs", "core/store/src/lib.rs",
              "core/sync/src/driver/mod.rs", "core/sync/src/store/mod.rs", "core/sync/src/store/cipher.rs",
-             "core/osis/src/internals.rs", "core/osis/src/net.rs"}
+             "core/osis/src/internals.rs", "core/osis/src/manual_net.rs"}
 
 def product_lines(pat, skip):
     """(file, line number) of each line of a member's src/ (core/test's and files `skip(rel)` aside)

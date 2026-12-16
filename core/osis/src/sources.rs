@@ -166,7 +166,7 @@ impl ReadOnly {
         {
             for t in things {
                 if let Some(g) = self.locked(|l| split(l, *t, a))? {
-                    return Err(Error::Invalid(format!("{t} is read at {a} and also carried by {g}, which syncs elsewhere: move one of the sync units so the write reaches every holder")));
+                    return Err(Error::Invalid(format!("{t} is read at {a} and is also held through {g}, which syncs elsewhere: move one of them, so the write reaches every holder")));
                 }
             }
         }

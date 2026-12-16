@@ -1117,7 +1117,7 @@ fn status_out(s: &osis::Status) -> (Vec<String>, J) {
     let by = |x: &osis::ThingSync| x.stranded_by.iter().map(|b| format!("{} {}", b.party.0.to_uri(), did(b))).collect::<Vec<_>>().join(", ");
     let units = s.things.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
     let j = s.things.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::Arr(x.stranded_by.iter().map(|b| J::obj([("party", J::tid(b.party.0)), ("did", J::str(did(b)))])).collect()))]));
-    (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("units", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
+    (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("things", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
 }
 
 /// A notification kind's name, as `notifications` prints it.
