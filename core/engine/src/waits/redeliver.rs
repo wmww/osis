@@ -340,7 +340,7 @@ mod tests {
         assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "back once the name went: named again");
     }
 
-    // Core::redeliver (never removed in a transaction): a transaction that finds a named commit
+    // Kept::redeliver (never removed in a transaction): a transaction that finds a named commit
     // owed nothing and then fails leaves it named, as what it was named for comes back. Fails if
     // the act lets the name go (the commit, owed again, named no more).
     #[test]

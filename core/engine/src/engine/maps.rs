@@ -126,6 +126,18 @@ impl<O, M: Indexed> Indexed for Sole<O, M> {
     fn writes(&self) -> u64 {
         self.map.writes()
     }
+    fn store(&self, ix: &super::Indexes, txn: &mut Transaction<'_>, all: bool) -> Result<()> {
+        self.map.store(ix, txn, all)
+    }
+    fn unstored(&self) -> bool {
+        self.map.unstored()
+    }
+    fn load(&mut self, txn: &mut Transaction<'_>) -> Result<()> {
+        self.map.load(txn)
+    }
+    fn checked(&self, ix: &super::Indexes, txn: &mut Transaction<'_>) -> Result<()> {
+        self.map.checked(ix, txn)
+    }
     fn tables<'a>(&'a self, name: &'static str, out: &mut Vec<(&'static str, &'a dyn Table)>) {
         self.map.tables(name, out);
     }
@@ -739,6 +751,39 @@ mod tests {
     fn undo<T>(stretch: Undoable, live: &mut T, old: T) {
         *live = old;
         stretch.end(true);
+    }
+
+    // notes/engine.md, Where state lives: an index with an owner keeps its rows as it would alone.
+    // Fails if `Sole` leaves out a call with a default: its rows would never be stored, unseen.
+    #[test]
+    fn an_owned_index_keeps_its_rows() {
+        #[derive(Default)]
+        struct Rows;
+        impl Indexed for Rows {
+            fn commit(&mut self) {}
+            fn writes(&self) -> u64 {
+                0
+            }
+            fn store(&self, _: &super::super::Indexes, _: &mut Transaction<'_>, _: bool) -> Result<()> {
+                Err(crate::error::Error::BadInput("stored"))
+            }
+            fn unstored(&self) -> bool {
+                true
+            }
+            fn load(&mut self, _: &mut Transaction<'_>) -> Result<()> {
+                Err(crate::error::Error::BadInput("loaded"))
+            }
+            fn checked(&self, _: &super::super::Indexes, _: &mut Transaction<'_>) -> Result<()> {
+                Err(crate::error::Error::BadInput("checked"))
+            }
+        }
+        let mut x: Sole<(), Rows> = Sole::default();
+        let mut lp = crate::local_peer::LocalPeer::new(1, 1, osis_base::Time(1_000_000)).unwrap();
+        lp.peers[0].engine.read(|tx| {
+            let ix = super::super::Indexes::default();
+            assert!(x.unstored() && x.store(&ix, &mut tx.txn, false).is_err() && x.load(&mut tx.txn).is_err() && x.checked(&ix, &mut tx.txn).is_err());
+            Ok(())
+        }).unwrap();
     }
 
     // notes/engine.md, Derived values. A map's feed gives each key added
