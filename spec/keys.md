@@ -102,7 +102,7 @@ A floor keeps earlier keys from an actor granted without history.
 - A spent key needed again, because the rotation that spent it counts no more, is not looked for: no current key is left, or one is lacking, and the next writer rotates (§4 Due). Its nodes still hold its secret, so its history goes on.
 
 ## 10. Writing and passing on
-- A node **encrypts under** a key when it seals a section or a wrap under a secret derived from it (spec/crypto.md §4). It does so only under its newest current key of the thing, and not while a rotation of it is due there.
+- A node **encrypts under** a key when it seals a section or a wrap under a secret derived from it (spec/crypto.md §4). It does so only under its newest current key of the thing, and not while a rotation of it is due there, nor under a derived key while one of its mint admin is: a derived key follows one key of its mint admin, where a box is sealed to them all.
 - A section names the key it is sealed under. A write's validity is its author's path alone, never its key's: one whose key was made by a removed party stands.
 - **Passing on**: a node encrypts another's content part under a key only where the key's floor is at most that of a key under which it opened the part; its own part only where it is at most that of the key it wrote the part under. A key of floor 0 takes any. A blob is wrapped for a unit by the same rule for each content part it holds, so that its header reaches nobody the part may not.
 - A part that may not be passed on is left out of a fresh encryption, or goes in a held section as it came.
