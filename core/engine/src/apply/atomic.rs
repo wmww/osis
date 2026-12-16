@@ -616,14 +616,14 @@ fn after_store(tx: &mut Tx<'_>, j: &Joins) {
 /// (`validity::rejudge_all`); returns the aspects that flipped. Until nothing is stale.
 pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, Ak)>> {
     let mut all = Vec::new();
-    let mut first = held_changed;
-    while first || tx.core.stale() {
-        first = false;
+    let mut due = held_changed || tx.core.stale();
+    while due {
         let mut judged = BTreeSet::new();
         let flipped = validity::rejudge_all(tx, true, &mut judged)?;
         all.extend(flipped);
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
+        due = tx.core.moved_again();
     }
     Ok(all)
 }

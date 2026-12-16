@@ -925,7 +925,7 @@ pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<
         let n = tx.core.ix.commits.len() as u64;
         guard.round(flipped.len() as u64, || (2 * n + 4, format!("{n} held commits")));
         out.extend(flipped);
-        if !tx.core.stale() {
+        if !tx.core.moved_again() {
             return Ok(out.into_iter().collect());
         }
     }

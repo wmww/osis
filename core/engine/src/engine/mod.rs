@@ -953,6 +953,12 @@ impl Core {
         self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due())
     }
 
+    /// `stale`, but for verdicts that read a thing's keys as they wait to be read again (`memo::Cutoff`),
+    /// which no transaction does: judged once they are.
+    pub fn moved_again(&self) -> bool {
+        self.tables.validity.as_ref().is_some_and(|t| t.moved()) || self.tables.rights.as_ref().is_some_and(|t| t.moved())
+    }
+
     /// Notes that the running transaction writes the state of `k` (evicted on rollback).
     pub fn wrote(&mut self, k: (Tid, Ak)) {
         self.work.written.push_back(k);
