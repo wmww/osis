@@ -63,7 +63,7 @@ pub fn deliver(from: &Osis, to: &Osis) {
     let other = who != root;
     if other {
         let profile = who.realm().profile(from).unwrap().unwrap();
-        if !from.grants(profile).unwrap().contains_key(&root.thing()) {
+        if !from.grants(profile).unwrap().contains_key(&root.thing().into()) {
             from.grant_keys(profile, &to.keys(root.thing()).unwrap(), Role::Read, GrantOpts::default()).unwrap();
         }
         if !to.holds(root.thing(), profile).unwrap() {

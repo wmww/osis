@@ -35,10 +35,10 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 }
 
 // notes/chat.md Create, spec/history.md §9 (a write is one commit), spec/history.md §3 (The
-// setting), spec/keys.md §1 Epochs and keysets: a chat is one commit holding its record, its settings, its
+// setting), spec/keys.md §2: a chat is one commit holding its record, its settings, its
 // `retention^.0` (messages kept for good, the disappearing expiry, replacements refused when
-// editing is off, the retain default) and its holder's strong; minted with its holder, its epochs derived from the holder's until its
-// first grant gives it its keys; this account its admin.
+// editing is off, the retain default) and its holder's strong; minted with its holder, its key derived from the holder's until its
+// first grant gives it one of its own; this account its admin.
 #[test]
 fn create_is_one_whole_commit() {
     let db = node(1, &clock());
@@ -47,8 +47,8 @@ fn create_is_one_whole_commit() {
     let n = commits(&db);
     let c = create(&db, &Options { name: "room".into(), purge_by: PurgeBy::Admin, edit: None, disappear: Some(day), retain_copies: false }, a).unwrap();
     assert_eq!(commits(&db), n + 1, "one commit");
-    let keys = |db: &Osis, c: Tid| db.engine(|e| e.get_typed(&c, &osis::internals::core_types::KEYS).unwrap().is_some());
-    assert!(!keys(&db, c), "epochs derived until shared");
+    let keys = |db: &Osis, c: Tid| db.engine(|e| e.commit_ids().iter().filter_map(|x| e.header(x)).any(|h| h.aspects.iter().any(|a| a.tid == c && a.ak.as_str() == "keys.0")));
+    assert!(!keys(&db, c), "its key derived until shared");
     assert_eq!(db.role_on(c).unwrap(), Some(Role::Admin));
     let s = db.at(c, SETTINGS).get().unwrap().unwrap();
     assert_eq!((s.name.as_str(), s.purge), ("room", Some(Deletes::Admins)));
@@ -62,7 +62,7 @@ fn create_is_one_whole_commit() {
     assert_eq!(db.at(d, SETTINGS).get().unwrap().unwrap().purge, None, "author or admin");
     let other = node(2, &clock());
     deliver(&other, &db);
-    db.grant_keys(c, &db.keys(other.author()).unwrap(), Role::Read, Default::default()).unwrap();
+    db.grant(c, other.author(), Role::Read, Default::default()).unwrap();
     assert!(keys(&db, c), "its first grant gives it its keys");
 }
 
@@ -107,15 +107,15 @@ fn edit_is_own_and_purges_as_the_set_lets() {
     deliver(&bob, &alice);
     for (purge_by, gone) in [(PurgeBy::Admin, false), (PurgeBy::AuthorOrAdmin, true)] {
         let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node()).unwrap();
-        alice.grant_keys(c, &alice.keys(bob.author()).unwrap(), Role::Write, Default::default()).unwrap();
+        alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
         // alice hands bob the channel's locator, which he redeems (a grant tells nobody:
         // interim (notes/representation.md Build order): was First entry)
-        let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap().unwrap();
+        let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap();
         bob.engine(|e| e.follow_locator(&link)).unwrap();
         { let mut w = bob.write(); w.hold(bob.node(), c).unwrap(); w.commit().unwrap(); }
         let hers = post(&alice, c, "hers");
         deliver(&alice, &bob);
-        // what came while the channel's epochs were still derived, which bob could not open, again now he holds
+        // what came while the channel's key was still derived, which bob could not open, again now he holds
         // it (sync pulls a thing anew as it enters)
         deliver(&alice, &bob);
         assert!(matches!(edit(&bob, c, hers, "forged"), Err(Error::Invalid(_))), "another's message");
@@ -137,7 +137,7 @@ fn since_goes_by_arrival() {
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
     let c = create(&alice, &Options::default(), alice.node()).unwrap();
-    alice.grant_keys(c, &alice.keys(bob.author()).unwrap(), Role::Write, Default::default()).unwrap();
+    alice.grant(c, bob.author(), Role::Write, Default::default()).unwrap();
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
     w.hold(bob.node(), c).unwrap();

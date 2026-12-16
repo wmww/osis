@@ -8,7 +8,7 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, HolderKind, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
+use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, ActorKind, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
 use osis_cli::args::{Global, PAGE};
@@ -418,11 +418,11 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;
-            let ways = db.holders(t)?;
+            let ways = db.actors(t)?;
             let (m, links) = people_and_links(&ways);
             let name = db.at(t, SETTINGS).get()?.map(|s| s.name).unwrap_or_default();
             // through a thing, or none: a joiner's `via` is its link's thing
-            let via = |p: Tid| ways.iter().find(|h| h.thing == p).and_then(|h| match h.through.as_slice() {
+            let via = |p: Tid| ways.iter().find(|h| h.actor == p).and_then(|h| match h.through.as_slice() {
                 [k] => Some(*k),
                 _ => None,
             });
@@ -449,19 +449,19 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
     }
 }
 
-/// A chat's share view from its holders: the things holding it directly and those who joined by a
-/// link (each at its best role), and the links that work (a link's key still holds the link's thing).
-fn people_and_links(ways: &[osis::Holder]) -> (BTreeMap<Tid, Role>, BTreeMap<Tid, Role>) {
-    let is_link = |k: &Tid| ways.iter().any(|h| h.thing == *k && h.kind == HolderKind::Link && h.through.is_empty());
+/// A chat's share view from who holds a role on it: the things with one directly and those who joined by a
+/// link (each at its best role), and the links that work (the link itself is still an actor of its thing).
+fn people_and_links(ways: &[osis::ActorRole]) -> (BTreeMap<Tid, Role>, BTreeMap<Tid, Role>) {
+    let is_link = |k: &Tid| ways.iter().any(|h| h.actor == *k && h.kind == ActorKind::Link && h.through.is_empty());
     let mut people = BTreeMap::new();
     let mut links = BTreeMap::new();
-    for h in ways {
+    for (h, t) in ways.iter().filter_map(|h| Some((h, h.actor.thing()?))) {
         match (h.kind, h.through.as_slice()) {
-            (HolderKind::Link, []) if ways.iter().any(|x| x.kind == HolderKind::Key && x.through == [h.thing]) => {
-                links.insert(h.thing, h.role);
+            (ActorKind::Link, []) if ways.iter().any(|x| x.kind == ActorKind::Key && x.through == [t]) => {
+                links.insert(t, h.role);
             }
-            (HolderKind::Thing, through) if through.is_empty() || matches!(through, [k] if is_link(k)) => {
-                let r = people.entry(h.thing).or_insert(h.role);
+            (ActorKind::Thing, through) if through.is_empty() || matches!(through, [k] if is_link(k)) => {
+                let r = people.entry(t).or_insert(h.role);
                 *r = h.role.max(*r);
             }
             _ => {}

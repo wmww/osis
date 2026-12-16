@@ -84,7 +84,7 @@ pub fn relay(db: &Osis, c: Tid, account: Tid) -> Result<Vec<Tid>> {
     let ks = db.links()?.into_iter().filter(|l| l.target == c).map(|l| l.id.thing());
     let mut granted = Vec::new();
     for t in std::iter::once(c).chain(ks) {
-        if !db.grants(t)?.contains_key(&account) {
+        if !db.grants(t)?.contains_key(&account.into()) {
             db.grant(t, account, Role::Sync, GrantOpts::default())?;
             granted.push(t);
         }

@@ -55,6 +55,8 @@ pub fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
 /// its `holds.0`: spec/history.md §12 What a held thing needs).
 pub fn deliver(from: &Osis, to: &Osis) {
     let (root, who) = (to.node(), from.author());
+    // granted as one its user showed (spec/permissions.md §2.4)
+    to.engine(|e| e.core.faults.shown.insert(who));
     if who != to.author() && !to.holds(root, who).unwrap() {
         let mut w = to.write();
         w.hold(root, who).unwrap();

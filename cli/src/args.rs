@@ -135,7 +135,7 @@ pub struct ListArgs {
 /// How a role is taken away.
 #[derive(Args, Debug, Clone, Default)]
 pub struct SetRoleFlags {
-    /// On a removal: the removed holder's nodes retain a read-only copy (true) or erase it (false); default: the thing's (`retention^.0`, field retain)
+    /// On a removal: the removed actor's nodes retain a read-only copy (true) or erase it (false); default: the thing's (`retention^.0`, field retain)
     #[arg(long = "retain-copy", value_name = "BOOL")]
     pub retain_copy: Option<bool>,
 }
@@ -276,7 +276,7 @@ pub enum Cmd {
     },
     /// Revert any commit by its id
     Revert { id: String },
-    /// The roles granted on T, by holder (--watch: one line per change)
+    /// The roles granted on T, by actor (--watch: one line per change)
     Grants {
         t: String,
         #[arg(long)]
@@ -287,36 +287,36 @@ pub enum Cmd {
     },
     /// This node's role on T
     Role { t: String },
-    /// Everyone holding a role on T, directly or through another thing: holder, kind, role, when it
-    /// ends, and the things in between, one line per grant that makes it a holder
-    Holders { t: String },
+    /// Everyone holding a role on T, directly or through another thing: actor, kind, role, when it
+    /// ends, and the things in between, one line per way it has
+    Actors { t: String },
     /// This node's clock
     Now,
-    /// Grant HOLDER ROLE (sync, read, write, admin) on T, or change the grant's --until and --may-grant (no
-    /// ROLE: as it is). Never lowers. Waits until T's other holders hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
+    /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --until and --may-grant (no
+    /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {
         t: String,
-        holder: String,
+        actor: String,
         role: Option<String>,
         #[arg(long, value_name = "TS")]
         until: Option<String>,
-        /// HOLDER may add new holders, up to its own role
+        /// ACTOR may add new actors, up to its own role
         #[arg(long = "may-grant")]
         may_grant: bool,
-        /// What HOLDER reads of what was written before its first grant: from-now (the values as
+        /// What ACTOR reads of what was written before its first grant: from-now (the values as
         /// they stand then and what is written after, no earlier version or message), all, or as
-        /// it reads now (unset; a new holder: all)
+        /// it reads now (unset; a new actor: all)
         #[arg(long, value_name = "WHAT")]
         reads: Option<String>,
         /// Allow an --until on T's last admin: T may then be left with no admin, for good
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
     },
-    /// Make HOLDER's role on T this one: sync, read, write, admin, or none to remove. A role waits as
+    /// Make ACTOR's role on T this one: sync, read, write, admin, or none to remove. A role waits as
     /// `grant` does; a removal waits for nothing
     SetRole {
         t: String,
-        holder: String,
+        actor: String,
         role: String,
         #[command(flatten)]
         d: SetRoleFlags,
@@ -324,12 +324,12 @@ pub enum Cmd {
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
     },
-    /// Remove this account's own grant on T, or with --holder that of a thing this node is an
+    /// Remove this account's own grant on T, or with --actor that of a thing this node is an
     /// admin of (no catching up)
     Leave {
         t: String,
-        #[arg(long, value_name = "HOLDER")]
-        holder: Option<String>,
+        #[arg(long, value_name = "ACTOR")]
+        actor: Option<String>,
         /// Allow leaving T with no admin, for good: nobody can change its grants again
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
@@ -444,9 +444,9 @@ pub struct OpArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ForkCmd {
-    /// List them: `ID TARGET AUTHOR HOLDER SIDE [chosen]`, then how many removals were not examined
+    /// List them: `ID TARGET AUTHOR REMOVED SIDE [chosen]`, then how many removals were not examined
     Ls,
-    /// Take a side of a removal: `author` (it counts) or `holder` (it does not)
+    /// Take a side of a removal: `author` (it counts) or `removed` (it does not)
     Choose { id: String, side: String },
 }
 
@@ -501,7 +501,7 @@ pub enum ClientsCmd {
 pub enum LinkCmd {
     /// Make a link giving ROLE (read, write or admin) on T, and sync T if it does not yet; prints
     /// the link. It waits for no other node: the link names this node, and works while it runs
-    /// (`sync` waits until T's other holders hold it too)
+    /// (`sync` waits until T's other nodes hold it too)
     Make {
         t: String,
         role: String,

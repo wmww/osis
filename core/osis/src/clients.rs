@@ -81,15 +81,15 @@ impl Osis {
         // thing's record grant: spec/permissions.md §1.4 Path), never by a grant of its own, so the
         // thing acts for `admin` no longer than the node may (a node removed from the account,
         // notes/accounts.md Removing, loses its clients' roles there by the ordinary rules).
-        // The node thing holds the thing by a strong, and lists it as a client, in the transaction
-        // minting it (spec/sync-set.md §2 Minting a thing): all or nothing, so a failed call
-        // minted nothing and calling it again mints one thing
+        // `admin` holds the thing by a strong, as it does a link's: its readers may hold it, and what
+        // only this node held of it would have no source, so no wait on everything would end. The node
+        // thing lists it as a client. All in the transaction minting it (spec/sync-set.md §2 Minting a
+        // thing), so a failed call minted nothing and calling it again mints one thing
         let thing = self.engine(|e| {
-            let d = e.tid();
             let (ts, _) = e.mint_actors(&[osis_engine::MintAdmin::Thing(admin)], |ts| {
                 let mut m = osis_engine::Mutation::new();
                 for t in ts {
-                    m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*t)) })?;
+                    m.op(admin, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*t)) })?;
                     m.op(n, &ct::CLIENTS, PathOp { path: vec![PathSeg::Key(Value::Weak(*t))], op: Op::Set(entry.to_value()) })?;
                 }
                 Ok(vec![m])
@@ -131,6 +131,16 @@ impl Osis {
         }
         for t in self.engine(|x| x.grants_of(&thing)) {
             self.engine(|x| x.lower(&t, &Lowering { actor: thing.into(), new: None, retain: None }))?;
+        }
+        // let go where it is held, while this node may still write there
+        let admin = self.engine(|x| x.core.created(&thing).and_then(|r| r.mint_admin()));
+        if let Some(a) = admin
+            && self.role_on(a)? >= Some(Role::Write)
+            && self.holds(a, thing)?
+        {
+            let mut w = self.write();
+            w.unhold(a, thing)?;
+            w.commit()?;
         }
         let mut w = self.write();
         w.at(node, ct::CLIENTS).path(p![osis_base::Weak(thing)]).remove()?;

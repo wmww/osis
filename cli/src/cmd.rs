@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
-const SIDES: [(&str, osis::core::ForkSide); 2] = [("author", osis::core::ForkSide::Author), ("holder", osis::core::ForkSide::Holder)];
+const SIDES: [(&str, osis::core::ForkSide); 2] = [("author", osis::core::ForkSide::Author), ("removed", osis::core::ForkSide::Removed)];
 const KINDS: [(&str, CommitKind); 4] = [("content", CommitKind::Content), ("revert", CommitKind::Revert), ("role", CommitKind::Role), ("snapshot", CommitKind::Snapshot)];
 
 /// The name of `v` in a table of words.
@@ -460,14 +460,14 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let (t, raw) = (ctx.tid(&t)?, ctx.g.raw);
             watch_pages(ctx, count, move |r: &osis::Grants| grants_out(r, raw), |mut f| db.on_grants_change(t, move |_, r| f(r)))
         }
-        Cmd::Holders { t } => {
-            let hs = db.holders(ctx.tid(&t)?)?;
+        Cmd::Actors { t } => {
+            let hs = db.actors(ctx.tid(&t)?)?;
             let raw = ctx.g.raw;
             let lines: Vec<String> = hs.iter().map(|h| {
                 let via = if h.through.is_empty() { String::new() } else { format!(" via {}", h.through.iter().map(|t| t.to_uri()).collect::<Vec<_>>().join(",")) };
-                format!("{} {:?} {} {}{via}", h.thing.to_uri(), h.kind, h.role.name(), until_text(raw, h.until))
+                format!("{} {:?} {} {}{via}", h.actor, h.kind, h.role.name(), until_text(raw, h.until))
             }).collect();
-            let j = J::Arr(hs.iter().map(|h| J::obj([("thing", J::tid(h.thing)), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("until", until_j(h.until)), ("through", J::tids(&h.through))])).collect());
+            let j = J::Arr(hs.iter().map(|h| J::obj([("actor", J::str(h.actor.to_string())), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("until", until_j(h.until)), ("through", J::tids(&h.through))])).collect());
             ctx.emit(&lines, j)
         }
         Cmd::Now => {
@@ -478,18 +478,22 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let r = db.role_on(ctx.tid(&t)?)?;
             ctx.emit(&[r.map_or("none", Role::name).to_string()], J::obj([("role", J::opt(r.map(|r| J::str(r.name()))))]))
         }
-        Cmd::Grant { t, holder, role, until, may_grant, reads, leave_adminless } => {
-            let (t, m) = (ctx.tid(&t)?, ctx.tid(&holder)?);
+        Cmd::Grant { t, actor, role, until, may_grant, reads, leave_adminless } => {
+            let t = ctx.tid(&t)?;
+            let (m, who) = match actor.parse::<osis::KeyActor>() {
+                Ok(k) => (k.actor(), osis::Grantee::from(&k)),
+                Err(_) => ctx.actor(&actor).map(|a| (a, a.into()))?,
+            };
             let role = match role {
                 Some(r) => parse_role(&r)?,
                 None => db.grants(t)?.get(&m).map(|e| e.role).ok_or_else(|| exit(3, "no such grant"))?,
             };
-            db.grant(t, m, role, GrantOpts { until: opt_ts(&until)?, retain_copy: None, may_grant, reads: parse_reads(reads.as_deref())?, leave_adminless })?;
+            db.grant(t, who, role, GrantOpts { until: opt_ts(&until)?, retain_copy: None, may_grant, reads: parse_reads(reads.as_deref())?, leave_adminless })?;
             delivered(ctx, &[t])
         }
-        Cmd::SetRole { t, holder, role, d, leave_adminless } => {
+        Cmd::SetRole { t, actor, role, d, leave_adminless } => {
             let role = if role == "none" { None } else { Some(parse_role(&role)?) };
-            let (t, m, o) = (ctx.tid(&t)?, ctx.tid(&holder)?, SetRoleOpts { retain_copy: d.retain_copy, leave_adminless });
+            let (t, m, o) = (ctx.tid(&t)?, ctx.actor(&actor)?, SetRoleOpts { retain_copy: d.retain_copy, leave_adminless });
             db.set_role(t, m, role, o)?;
             // a role given is a grant; a removal gives nobody anything and waits for nothing
             match role {
@@ -497,9 +501,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 None => Ok(()),
             }
         }
-        Cmd::Leave { t, holder, leave_adminless } => {
-            let holder = holder.map_or_else(|| ctx.me(), |h| ctx.tid(&h))?;
-            Ok(db.leave(holder, ctx.tid(&t)?, SetRoleOpts { leave_adminless, ..SetRoleOpts::default() })?)
+        Cmd::Leave { t, actor, leave_adminless } => {
+            let actor = actor.map_or_else(|| ctx.me(), |h| ctx.tid(&h))?;
+            Ok(db.leave(actor, ctx.tid(&t)?, SetRoleOpts { leave_adminless, ..SetRoleOpts::default() })?)
         }
         Cmd::Retained { drop: Some(a) } => Ok(db.drop_retained_copy(ctx.tid(&a)?)?),
         Cmd::Retained { drop: None } => ctx.list(&db.retained_copies()?.iter().map(Tid::to_uri).collect::<Vec<_>>()),
@@ -556,10 +560,10 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 .iter()
                 .map(|d| {
                     let (chosen, flag) = if d.chosen { (" chosen", "true") } else { ("", "false") };
-                    let osis::Fork { id, target, author, holder, side: s, .. } = d;
+                    let osis::Fork { id, target, author, removed, side: s, .. } = d;
                     (
-                        format!("{id} {} {} {} {}{chosen}", target.to_uri(), author.to_uri(), holder.to_uri(), side(*s)),
-                        J::obj([("id", J::str(id.to_string())), ("target", J::tid(*target)), ("author", J::tid(*author)), ("holder", J::tid(*holder)), ("side", J::str(side(*s))), ("chosen", J::str(flag))]),
+                        format!("{id} {} {} {} {}{chosen}", target.to_uri(), author.to_uri(), removed, side(*s)),
+                        J::obj([("id", J::str(id.to_string())), ("target", J::tid(*target)), ("author", J::tid(*author)), ("removed", J::str(removed.to_string())), ("side", J::str(side(*s))), ("chosen", J::str(flag))]),
                     )
                 })
                 .unzip();
@@ -1094,17 +1098,16 @@ fn undo(ctx: &mut Ctx<'_>, s: &Scope, redo: bool) -> anyhow::Result<()> {
 
 fn grants_out(r: &osis::Grants, raw: bool) -> (Vec<String>, J) {
     let lines = r.iter().map(|(m, e)| {
-        format!("{} {} {}{}{}", m.to_uri(), e.role.name(), until_text(raw, e.until), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
+        format!("{} {} {}{}{}", m, e.role.name(), until_text(raw, e.until), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
     });
-    let j = r.iter().map(|(m, e)| J::obj([("holder", J::tid(*m)), ("role", J::str(e.role.name())), ("until", until_j(e.until)), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
+    let j = r.iter().map(|(m, e)| J::obj([("actor", J::str(m.to_string())), ("role", J::str(e.role.name())), ("until", until_j(e.until)), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
     (lines.collect(), J::Arr(j.collect()))
 }
 
 fn status_out(s: &osis::Status) -> (Vec<String>, J) {
-    let did = |b: &osis::core::StrandedBy| format!("{:?}", b.did);
-    let by = |x: &osis::ThingSync| x.stranded_by.iter().map(|b| format!("{} {}", b.party.0.to_uri(), did(b))).collect::<Vec<_>>().join(", ");
+    let by = |x: &osis::ThingSync| x.stranded_by.iter().map(Tid::to_uri).collect::<Vec<_>>().join(", ");
     let units = s.things.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
-    let j = s.things.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::Arr(x.stranded_by.iter().map(|b| J::obj([("party", J::tid(b.party.0)), ("did", J::str(did(b)))])).collect()))]));
+    let j = s.things.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::tids(&x.stranded_by.iter().copied().collect::<Vec<_>>()))]));
     (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("things", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
 }
 
@@ -1274,9 +1277,10 @@ fn inspect(ctx: &mut Ctx<'_>, i: InspectCmd) -> anyhow::Result<()> {
                     lines.push(format!("  state {f}"));
                 }
             }
-            lines.push(format!("epochs {:?}", db.engine(|e| e.epochs(&t))));
+            let (current, opens, due, missing) = db.engine(|e| e.keys_stand(&t));
+            lines.push(format!("keys: opens {opens} of {current} current, rotation due: {due}, boxes to add: {missing}"));
             for (m, e) in db.grants(t)? {
-                lines.push(format!("holder {} {:?}", m.to_uri(), e));
+                lines.push(format!("actor {m} {e:?}"));
             }
         }
         InspectCmd::Commit { id } => {

@@ -625,7 +625,7 @@ fn inspect_and_diag_plan_cli_4() {
     let shown = s.ok(&["show", &t]).out;
     assert!(shown.contains("created\t"), "{shown}");
     assert!(!s.ok(&["now"]).out.trim().is_empty());
-    assert!(s.ok(&["inspect", "thing", "me"]).out.contains("\nepochs Some("));
+    assert!(s.ok(&["inspect", "thing", "me"]).out.contains("\nkeys: opens 1 of 1 current"));
     let id = id_of(&s.ok(&["writes", "--thing", &s.kept_thing()]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));
     s.ok(&["notifications"]);

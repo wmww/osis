@@ -411,7 +411,7 @@ fn fitted(mut p: crate::CommitPage, limit: usize) -> crate::CommitPage {
 }
 
 /// A row that waits (`filter::WAIT`), as a future holding nothing of the node: the API call's
-/// own (`syncing`, `redeeming`), run on `h`.
+/// own (`syncing`, `redeeming`, `knowing`), run on `h`.
 fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
     fn boxed<R: Form>(f: impl std::future::Future<Output = Result<R>> + Send + 'static) -> Pending {
         Box::pin(async move { f.await.map(|r| r.to_wire()) })
@@ -424,6 +424,10 @@ fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
         method::REDEEM => {
             let (l, joiner): (crate::Link, Tid) = Form::from_wire(args)?;
             Ok(boxed(h.redeeming(&l, joiner)?))
+        }
+        method::WAIT_KNOWN => {
+            let (actor,) = Form::from_wire(args)?;
+            Ok(boxed(h.knowing(actor)))
         }
         m => Err(Error::Unsupported(format!("no row that waits {m}"))),
     }

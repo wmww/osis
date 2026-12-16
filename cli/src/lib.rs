@@ -23,7 +23,7 @@ use anyhow::anyhow;
 use args::{Cli, Global};
 use clap::Parser;
 use json::J;
-use osis::{AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
+use osis::{Actor, AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -54,7 +54,6 @@ pub fn usage(m: impl Into<String>) -> anyhow::Error {
 pub fn category(e: &Error) -> (i32, &'static str) {
     match e {
         Error::UnknownThing { .. } => (3, "UnknownThing"),
-        Error::UnknownKeys { .. } => (3, "UnknownKeys"),
         Error::Permission { .. } => (4, "Permission"),
         Error::Refused(_) => (4, "Refused"),
         Error::TooLarge { .. } => (5, "TooLarge"),
@@ -133,7 +132,7 @@ fn report(e: &anyhow::Error, json: bool, err: &mut dyn Write) -> i32 {
     } else if let Some(a) = e.downcast_ref::<Error>() {
         let (c, k) = category(a);
         let (tid, needs) = match a {
-            Error::UnknownThing { tid } | Error::UnknownKeys { tid } | Error::LeavesNoAdmin { tid } => (Some(*tid), None),
+            Error::UnknownThing { tid } | Error::LeavesNoAdmin { tid } => (Some(*tid), None),
             Error::Permission { tid, needs } => (Some(*tid), Some(needs.name())),
             _ => (None, None),
         };
@@ -404,6 +403,11 @@ impl Ctx<'_> {
     /// Resolves a tid argument: `osis://…`, bare, `me`, `node`, `$var`.
     pub fn tid(&self, s: &str) -> anyhow::Result<Tid> {
         self.alias(s).or_else(|| Tid::parse(s).ok()).ok_or_else(|| usage(format!("not a tid: {s}")))
+    }
+
+    /// An actor argument: a tid, or a key actor's URI as `grants` prints it.
+    pub fn actor(&self, s: &str) -> anyhow::Result<Actor> {
+        self.alias(s).map(Actor::Thing).or_else(|| s.parse().ok()).ok_or_else(|| usage(format!("not an actor: {s}")))
     }
 
     pub fn alias(&self, s: &str) -> Option<Tid> {

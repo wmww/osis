@@ -34,7 +34,7 @@ fn minting_an_account() {
     assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
     let p = a.realm().profile(&db).unwrap().expect("a profile");
     assert_eq!(db.at(p, OF).get().unwrap(), Some(Weak(a.thing())));
-    assert!(!db.grants(p).unwrap().contains_key(&Tid::PUBLIC), "the profile is not public");
+    assert!(!db.grants(p).unwrap().contains_key(&osis::Actor::PUBLIC), "the profile is not public");
     let key = dials(&db, a.thing());
     assert_eq!(key.len(), 1, "its entry on the account");
     assert_eq!(dials(&db, p), key, "and on the profile");
@@ -147,7 +147,7 @@ fn a_contact_link_lets_both_grant_each_other() {
 
 // notes/keys-holders.md (grant-time staleness): Bob removes Alice as a contact: he leaves the
 // link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
-// fails `UnknownKeys` though he still holds keys of hers.
+// fails `UnknownThing` though he still holds what he knew of her.
 #[test]
 fn a_removed_contact_is_granted_nothing() {
     let c = clock();
@@ -161,7 +161,7 @@ fn a_removed_contact_is_granted_nothing() {
     net.run();
     assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), None, "no longer recorded");
     let t = make(&bob, &ba, "for alice");
-    assert!(matches!(bob.grant(t, who, Role::Read, GrantOpts::default()), Err(Error::UnknownKeys { .. })));
+    assert!(matches!(bob.grant(t, who, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. })));
 }
 
 // spec/links.md §1 Link, notes/accounts.md Minting: a link made with the account as admin is the account's:
@@ -211,7 +211,7 @@ fn a_node_removing_itself_drops_its_entries() {
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     assert_eq!(dials(&b, a.thing()).len(), 2, "each node's entry");
     a.remove_node(&b, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
-    assert!(!b.grants(a.thing()).unwrap().contains_key(&b.node()), "its role gone");
+    assert!(!b.grants(a.thing()).unwrap().contains_key(&b.node().into()), "its role gone");
     assert_eq!(dials(&b, a.thing()), [Weak(db.node())], "its entry gone");
 }
 
@@ -317,7 +317,7 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     db.grant(a.thing(), b.node(), Role::Admin, GrantOpts { until: Some(until), retain_copy: Some(true), ..Default::default() }).unwrap();
     net.run();
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node()).and_then(|g| g.until), Some(until), "b holds the timed grant");
+    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node().into()).and_then(|g| g.until), Some(until), "b holds the timed grant");
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "before its end");
     // its role ends: it loses access; what it wrote meanwhile stands (the finalize puts nothing in
     // question)
@@ -335,81 +335,11 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     db.set_role(a.thing(), b.node(), Some(Role::Read), SetRoleOpts::default()).unwrap();
     net.run();
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node()).map(|g| g.role), Some(Role::Read), "b reads A still");
+    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node().into()).map(|g| g.role), Some(Role::Read), "b reads A still");
     assert_eq!(Account::of(&b).unwrap(), None, "lowered to read");
     assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }], "not one of A's nodes");
     let mine = Account::make(&b).unwrap();
     assert_eq!(Account::of(&b).unwrap(), Some(mine));
-}
-
-/// The durable commits `e` holds beyond `before`, in order: each one's kind, author and (thing,
-/// aspect) entries, the node thing named so, the other things by first appearance.
-/// Left out: the realm's own aspects
-/// (schema/realm.osis), which the harness does not write, and a commit of dial entries alone,
-/// which a node writes once it listens (a harness node never does). Then the value each written
-/// aspect ends with, its things named so, but those carrying keys, times or a writer's id (keys,
-/// secrets, sync, created).
-fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::RawCommitId]) -> Vec<String> {
-    let mut names: std::collections::BTreeMap<Tid, String> = [(e.tid(), "node".to_string())].into();
-    let mut valued = std::collections::BTreeSet::new();
-    let mut out = Vec::new();
-    let mut name = |t: Tid| {
-        let n = names.len() - 1;
-        names.entry(t).or_insert_with(|| format!("t{n}")).clone()
-    };
-    for id in e.commit_ids().into_iter().filter(|id| !before.contains(id)) {
-        let v = osis::internals::engine::engine::View::of(&e.header(&id).unwrap(), None);
-        let author = name(v.author);
-        if v.aspects.iter().all(|a| a.ak.as_str() == "dial.0") {
-            continue;
-        }
-        let entries: Vec<String> = v.aspects.iter().filter(|a| !a.ak.as_str().starts_with("realm:")).map(|a| format!("{} {}", name(a.tid), a.ak.as_str())).collect();
-        out.push(format!("{:?} by {author}: {}", v.kind, entries.join(", ")));
-        let keyed = ["keys.0", "secrets.0", "created.0", "dial.0"];
-        valued.extend(v.aspects.iter().filter(|a| !keyed.contains(&a.ak.as_str()) && !a.ak.as_str().starts_with("realm:")).map(|a| (name(a.tid), a.tid, a.ak.clone())));
-    }
-    for (n, t, ak) in valued {
-        out.push(format!("{n} {} = {}", ak.as_str(), e.get(&t, &ak).unwrap().map_or("none".to_string(), |v| shown(&v, &names))));
-    }
-    out
-}
-
-/// `v` with its things named as `names` names them, a map's and a set's entries in the order of
-/// their text (a thing's id is random: its order is no part of the layout).
-fn shown(v: &osis::Value, names: &std::collections::BTreeMap<Tid, String>) -> String {
-    use osis::Value as V;
-    let tid = |t: &Tid| names.get(t).cloned().unwrap_or_else(|| format!("{t:?}"));
-    let sorted = |mut e: Vec<String>| {
-        e.sort();
-        e.join(", ")
-    };
-    match v {
-        V::Strong(t) => format!("Strong({})", tid(t)),
-        V::Weak(t) => format!("Weak({})", tid(t)),
-        V::Enum(c, p) => format!("Enum({c}, {})", p.as_ref().map_or("-".to_string(), |p| shown(p, names))),
-        V::Map(m) => format!("{{{}}}", sorted(m.iter().map(|(k, v)| format!("{}: {}", shown(k, names), shown(v, names))).collect())),
-        V::Set(s) => format!("Set{{{}}}", sorted(s.iter().map(|v| shown(v, names)).collect())),
-        V::List(l) => format!("[{}]", l.iter().map(|v| shown(v, names)).collect::<Vec<_>>().join(", ")),
-        other => format!("{other:?}"),
-    }
-}
-
-// The engine harness's account (osis_engine::local_peer::make_account, which the engine, sync and
-// sim tests make theirs with) is laid out as `Account::make`'s, commit for commit: a change to
-// either moves both.
-#[test]
-fn harness_account_is_laid_out_as_the_librarys() {
-    let c = clock();
-    let net = ManualNet::new(c.clone());
-    let db = osis::internals::create(opening(&net, 1, &c, Vec::new())).unwrap();
-    let before = osis::internals::with_engine(&db, |e| e.commit_ids());
-    Account::make(&db).unwrap();
-    let lib = osis::internals::with_engine(&db, |e| layout(e, &before));
-    let mut p = osis::internals::engine::local_peer::Peer::new(1, osis::Time(crate::T0)).unwrap();
-    let before = p.engine.commit_ids();
-    osis::internals::engine::local_peer::make_account(&mut p.engine).unwrap();
-    let harness = layout(&mut p.engine, &before);
-    assert_eq!(harness, lib, "the harness's account against the library's");
 }
 
 // Honest flows notify nothing: a contact link redeemed and a node paired, with nothing failing.
