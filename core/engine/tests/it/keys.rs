@@ -20,6 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use Role::*;
 
+mod peers;
+
 struct World {
     nodes: Vec<Peer>,
     /// Every commit made, oldest first.
@@ -172,6 +174,8 @@ impl World {
             let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
             if a.closure_reads(&t) && a.some_reading_gives(&t, &me, Read) {
                 out.push(Unit::thing(t));
+            } else if a.closure_reads(&t) && a.some_reading_gives(&t, &me, Sync) {
+                out.push(Unit::kept(t));
             } else if b.follows_log(&t) && !b.closure_holds(&t) {
                 out.push(Unit::log(t));
             }

@@ -16,7 +16,31 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 `per_unit/units.rs`: the entries a commit has under a unit (`unit_entries`: bodies by expiry, role entries, what a log shows, a kept unit's copies and certificates), sealed and opened (`seal_entry`, `open_entry`), record blobs (`unit_records`, `seal_records`) and relays (`take_relays`).
 
-**What sync's step must still add to the engine**: the facts a body is judged by (spec/sync-judgement.md §3: required, kept, covered, stripped, purged; main has them in core/engine/src/per_unit/{facts,own,bodies}.rs, most of them free of keys), the node's own commits under a unit, rows per unit so that a change re-judges only what it moved (`unit_entries` is computed at each call, and reads the scope whole), and what a store asks of stamps. A held blob's sections (`seal_entry`'s `held`) are passed and not yet tested. The tests seal one entry at a time at will: nothing in the engine yet chooses which blob is kept, replaced or fetched.
+`per_unit/facts.rs`: what an entry is judged by (`BodyFacts`), carriers, how one blob loses to another, `may_log`, `seal_body` and `rewrap`. `per_unit/rows.rs`: those and a commit's units and entries as followed rows (`Engine::follow`). `per_unit/own.rs`: this node's own commits per unit. `closure/units.rs` `Over`: which kept units cover a thing. `sync/peers.rs`: what this node proves, the keys a peer is challenged on (a set per side of a fork), the role proofs give, the write that ended one, what is shown, whom a stamp is signed as, whether a store takes a stamp or a delete. **Tested**: peers.rs (core/engine/tests/it/keys/peers.rs; three of its refusals shown to fail when undone). **Not tested yet**: facts, rows, own, `seal_body` from held sections, `take_unresolved`, the per-side key sets, and that a challenge set lacking a key is not sent. They are main's code carried over in the main, and first run under sync's tests.
+
+### osis-sync: does not compile
+Only `store/` is rewritten, never compiled or run: no heads, claims or deposits; the store judges no stamp (its caller does, by `Engine::stamp_taken` and `Engine::deletes`); an entry no key opened waits under its unit (`store/follow.rs` `Shut`), a shut section is the engine's (`waits/redeliver.rs`). Everything else there, and every sync test, is still of the old design.
+
+**Design of `opens`**, not written:
+- A role splits in two, so it can be indexed: what a peer's proofs make it (actor, and whether at most sync), and a thing's roster (actor to role, the greatest over the readings). The units it may be named are those of its actors, by an index actor to units; `Engine::peer_role` is to be built of the same two.
+- **Held-set log**: one durable row per unit, its position and a digest of its class and roster. A start judges every unit and moves the position of those whose digest differs. A record keeps the position told and the actors proven then; a reconnect judges the units moved since and those of actors that came or went.
+- Nothing is named no more until the peer's first Actors message is in and every name recognized in it is answered, or a reconnect would take back everything named by key and name it again.
+- Every Name page is answered, if with nothing: the answer is the acknowledgement that moves the position told. A statement on a unit not named here is dropped, as naming it later is answered; but not one on a log, which its receiver may not name until it was named it.
+- A log is stated after the things it is for are shared, and is no part of the size that decides who lists.
+- **Wanted**: the asker pulls the unit a peer names for the thing, role entries first (spec/sync-opens.md §4), so the store must hold entries of a unit outside the sync set until its roster gives a role or the want ends. Show is for refusals alone, and one roster's giving commits must fit a message: not bounded yet.
+
+**What each other module becomes**, its shape following what opens offers (a shared unit with both classes, the peer's role, a source up or away):
+- `session`: proofs by `Engine::provers`; who a peer is, by `Proof::node`. No claims.
+- `streams`: no heads, claim pages, outdated members or stubs; role entries of a unit, and of the logs its thing reaches, before the rest, and a pass of them ended before a stamp or delete is judged. `want`: on a kept unit, a role entry or one whose stamp is taken now, so a refused stamp is fetched once the roster moves.
+- `read`: `body_units` covers every unit, so no certificates beside it; record blobs of two kinds, open and sealed; log units judged too, and a kept unit's role entries; at a store no head, a role commit never deleted there, `Engine::signer_of` for stamps and deletes. No deposits, promotions or mintings.
+- `unread`: goes. What is left of it is the want, above, and opening role entries, which the store does.
+- `leave`: `Engine::lost` and `lose` as passes end; an own self-removal out before its unit stops.
+- `status`: sources by what opens shares; stranded is what this node opens, with nothing sent.
+- `redeem`: links by key actor (`follow_link`), done when the join is held elsewhere.
+- `driver`: reports `passes_in_flight` at each step, or no duty of keys is run; no deposits or stranded.
+- osis-proto: class 3, a log's name with the addresses it is for (spec/wire.md §11.2 Units).
+
+**Waits on named-ends**: `BodyFacts::missing` is never true of a role commit, so a log's missing part is not asked for.
 
 **Not checked**: that a commit's `keys.0` and `secrets.0` agree (`osis_keys::well_formed` with both): each part is judged alone. A box named and absent opens for nobody, and the next writer rotates.
 

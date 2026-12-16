@@ -1,0 +1,164 @@
+//! What the roster says between two nodes (spec/sync-opens.md §2, §3, §6, spec/sync-store.md §4): the proofs
+//! are given as judged, since who signed them is sync's to check.
+
+use super::*;
+use osis_crypto::{KeyProof, SeededRng};
+use osis_engine::sync::Proven;
+
+impl World {
+    /// What node `i` proves: its key, claiming its node thing then `path`, and by key `keyed`.
+    fn proves(&self, i: usize, path: &[&str], keyed: &[&str]) -> Proven {
+        let tid = |n: &&str| self.actor(n).thing().unwrap();
+        let claims = std::iter::once(self.node(i)).chain(path.iter().map(tid)).collect();
+        let key = self.nodes[i].engine.identity().actor().id();
+        Proven { signed: [(key, [claims].into())].into(), keyed: keyed.iter().map(tid).collect() }
+    }
+
+    /// Whether node `i` answers a challenge of node `by` on actor `name`.
+    fn answers(&self, by: usize, i: usize, name: &str) -> bool {
+        let m = self.things[name];
+        let on = KeyProof { by_listener: true, actor: &m, dialer_challenge: &[1; 32], listener_challenge: &[2; 32], listener_key: &[3; 32] };
+        let mut rng = SeededRng::from_u64(3);
+        let sets = self.nodes[by].engine.challenge_keys(&m);
+        assert!(!sets.is_empty(), "nothing to ask");
+        let (sent, want): (Vec<_>, Vec<_>) = sets.iter().map(|s| on.challenge(&s.iter().map(|(k, p)| (*k, p)).collect::<Vec<_>>(), &mut rng).unwrap()).unzip();
+        self.nodes[i].engine.answer_challenge(&m, &on, &sent).is_some_and(|(n, mac)| osis_crypto::answers(&want[n as usize], &mac))
+    }
+}
+
+// §2 Signed proof, §3: a path proves the thing it ends at only along grants giving sync and no more. One read
+// of an actor is shown by its key alone, or whoever was removed from it would pass by the path it once had.
+#[test]
+fn a_signature_goes_no_further_than_sync() {
+    let mut w = World::new(3);
+    w.make(&["A", "B", "t"]);
+    for (on, to, role) in [("A", "#1", Read), ("B", "#1", Sync), ("t", "A", Write), ("t", "B", Write)] {
+        w.grants(0, on, to, role);
+    }
+    let t = w.things["t"];
+    let role = |p: Proven| w.nodes[0].engine.peer_role(&t, &p);
+    assert_eq!(role(w.proves(1, &["A"], &["#1"])), None, "a reader's signature");
+    assert_eq!(role(w.proves(1, &["A"], &["#1", "A"])), Some(Write), "its key");
+    assert_eq!(role(w.proves(1, &["B"], &["#1"])), Some(Sync), "at most sync, whatever B holds");
+    assert_eq!(role(w.proves(1, &["B"], &[])), None, "its node thing is read too, so shown by its key");
+    assert_eq!(role(w.proves(2, &["B"], &["#2"])), None, "a path no grant joins");
+}
+
+// §2 Key proof: once a removal's key is held by the peer, the removed party answers no challenge on it, and a
+// member that has not heard of the key is out of date, not locked out: it answers whoever is behind as it is.
+#[test]
+fn a_removed_reader_answers_no_challenge() {
+    let mut w = World::new(4);
+    w.make(&["A"]);
+    for to in ["#1", "#2"] {
+        w.grants(0, "A", to, Read);
+    }
+    assert!(w.answers(0, 1, "A") && w.answers(0, 2, "A"));
+    assert!(!w.answers(0, 3, "A"), "a stranger");
+    w.removes(0, "A", "#1");
+    assert!(!w.answers(0, 1, "A") && !w.answers(0, 2, "A"), "nobody else holds the new key yet");
+    assert!(w.answers(1, 2, "A"), "behind together");
+    w.tell();
+    assert!(w.answers(0, 2, "A") && !w.answers(0, 1, "A"));
+}
+
+// §6 Telling, Taking it, Show: whom a removal ended is shown that write alone and loses the role by it; one
+// holding a newer grant shows that to a peer that knows the removal alone, and is served again.
+#[test]
+fn an_ended_role_is_told_and_a_newer_one_shown() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    w.grants(0, "t", "#1", Read);
+    w.grants(0, "t", "#2", Admin);
+    let t = w.things["t"];
+    let one = w.proves(1, &[], &["#1"]);
+    assert_eq!(w.nodes[0].engine.role_ended(&t, &one), None, "a role that stands");
+    w.removes(2, "t", "#1");
+    let ended = w.nodes[2].engine.role_ended(&t, &one).expect("it was removed");
+    assert_eq!(w.nodes[2].engine.role_ended(&t, &w.proves(0, &[], &[])), None, "one that never had a role by this");
+    let shown = w.nodes[2].engine.shown(&[ended].into()).unwrap();
+    let pass = w.nodes[1].engine.open_pass();
+    w.nodes[1].engine.take_shown(&shown).unwrap();
+    assert_eq!(w.nodes[1].engine.acting_role(&w.node(1), &t), None);
+    w.nodes[1].engine.close_pass(pass).unwrap();
+
+    // node 0 hears of the removal and grants again; node 2 hears nothing of it
+    w.note();
+    w.sync(0);
+    w.grants_with(0, "t", "#1", Read, History::All);
+    let again = w.nodes[0].engine.role_given_by(&t);
+    assert!(again.is_empty() || !w.nodes[0].engine.shown(&again).unwrap().is_empty());
+    w.note();
+    w.sync(1);
+    assert_eq!(w.nodes[2].engine.peer_role(&t, &one), None);
+    let given = w.nodes[1].engine.role_given_by(&t);
+    let shown = w.nodes[1].engine.shown(&given).unwrap();
+    let pass = w.nodes[2].engine.open_pass();
+    w.nodes[2].engine.take_shown(&shown).unwrap();
+    assert_eq!(w.nodes[2].engine.peer_role(&t, &one), Some(Read), "shown the newer grant");
+    w.nodes[2].engine.close_pass(pass).unwrap();
+}
+
+// spec/sync-store.md §4 Judged, Properties (a removed writer stops): a stamp and a delete are judged by the
+// roster held now, at any depth of the path.
+#[test]
+fn a_removed_writer_stamps_nothing() {
+    let mut w = World::new(4);
+    w.make(&["A", "t"]);
+    for (on, to, role) in [("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)] {
+        w.grants(0, on, to, role);
+    }
+    let t = w.things["t"];
+    let by = |w: &World, i: usize| w.nodes[i].engine.signer_of(&t).map(|s| s.by);
+    assert!(by(&w, 2).is_none() && by(&w, 3).is_none(), "no writer");
+    let one = by(&w, 1).expect("a writer through A");
+    let store = |w: &World| (w.nodes[3].engine.stamps(&t, &one), w.nodes[3].engine.deletes(&t, &one, Some(&one)));
+    assert_eq!(store(&w), (true, true));
+    w.removes(0, "A", "#1");
+    w.tell();
+    assert_eq!(store(&w), (false, false));
+}
+
+// spec/sync-store.md §3 Readings, §4 Judged: a store under a fork takes what either side's writers stamp, and
+// no side deletes there what a writer of the other alone stamped.
+#[test]
+fn a_side_deletes_only_what_its_writers_stamped() {
+    let mut w = World::new(5);
+    w.make(&["t"]);
+    for (to, role) in [("#1", Admin), ("#2", Write), ("#3", Write), ("#4", Sync)] {
+        w.grants(0, "t", to, role);
+    }
+    let t = w.things["t"];
+    // two admins remove each other's writer and each other, neither knowing of the other's
+    for (by, other, writer) in [(0, "#1", "#3"), (1, "#0", "#2")] {
+        w.removes(by, "t", writer);
+        w.removes(by, "t", other);
+    }
+    let by: Vec<_> = (0..4).map(|i| w.nodes[i].engine.signer_of(&t).map(|s| s.by)).collect();
+    w.note();
+    w.sync(4);
+    let (zero, one) = (by[0].clone().expect("an admin"), by[1].clone().expect("an admin"));
+    let e = &w.nodes[4].engine;
+    assert!(e.stamps(&t, &zero) && e.stamps(&t, &one), "each holds on its side");
+    assert!(e.deletes(&t, &zero, Some(&zero)) && e.deletes(&t, &one, Some(&one)));
+    assert!(!e.deletes(&t, &zero, Some(&one)) && !e.deletes(&t, &one, Some(&zero)), "the other side's");
+}
+
+// spec/sync-judgement.md §2 The log, spec/history.md §11: a follower of a destroyed actor's log judges it
+// destroyed, by its witness's header and the request's, so challenges nobody on it and seals nothing to it.
+#[test]
+fn a_follower_learns_of_a_destruction() {
+    let mut w = World::new(3);
+    w.make(&["M", "t"]);
+    w.grants(0, "t", "M", Read);
+    w.grants(0, "t", "#1", Write);
+    let m = w.things["M"];
+    let asks = |w: &World| !w.nodes[1].engine.challenge_keys(&m).is_empty();
+    assert!(w.nodes[1].engine.follows_log(&m) && !w.nodes[1].engine.closure_holds(&m) && asks(&w));
+    let mut d = Mutation::new();
+    d.purge(osis_commit::PurgeItem::Aspect { tid: m, ak: osis_base::Ak::new("created.0").unwrap() });
+    w.nodes[0].engine.commit(d).unwrap();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.tell();
+    assert!(!asks(&w), "still an actor to its follower");
+}

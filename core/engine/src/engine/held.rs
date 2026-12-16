@@ -1018,7 +1018,9 @@ impl Timelines {
     /// The grants a stated path rests on (`Timeline::path_hops`), each then read by its target alone (`on`).
     pub fn path_hops(&self, key: osis_base::KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid) -> Option<Vec<(Actor, Tid)>> {
         // a record coming to be known moves what is read on its thing
-        path.iter().chain([&author, &on]).for_each(|t| drop(self.on(t)));
+        path.iter().chain([&author, &on]).for_each(|t| {
+            let _ = self.on(t);
+        });
         self.of.path_hops(key, author, path, direct, on)
     }
 
