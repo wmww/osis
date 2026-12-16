@@ -1,37 +1,43 @@
 # Priorities
-> Summary: The coordinator's plan: the work now (getting the project into shape for a new attempt at alpha), then the list that attempt starts from, the questions waiting on Tess, and what not to build.
+> Summary: The coordinator's plan: the keys branch now, the order of work after it lands, the list toward an alpha candidate, the questions waiting on Tess, and what not to build.
 
-## Now: getting into shape
-Tess is rethinking keys and permissions and writing the result into vision/ (issues/keys-permissions-rethink.md). Until that lands the job is not features or bugs. It is to leave code, spec and notes small, clear and easy to change, whatever design comes:
-1. **Understand**: how the pieces fit, where faults come from (notes/studies/bug-causes.md), written where a reader will look.
-2. **Cut**: code, tests, rules and notes nothing needs. Notes not yet cut: app, accounts, chat, client-port, cli, networking, and the keys, permissions, forks, stubs and opens notes. `tools/loc.py` at the start: core 120,839 lines and 142,140 of tests. Total volume goes down, never up.
-3. **Fewer concepts**: vision's words first; a named concept that is undefined, redundant or used once goes.
-4. **Structure**: crates and abstractions that make sense under any keys design; shared systems in place of hand-kept state (the memo system is the example).
+## Now: land the new keys design
+Branch `ballast-simple-keys`: one read key a thing, actors, rosters served by what they say (vision/crypto.md, vision/abstract-model.md Permissions; spec/keys.md). Where it stands: issues/simple-keys-build.md §0. Nothing else is built beside it.
 
-Rules for this phase:
-- Behaviour stays much the same. A small change is fine where the code gets better; a new problem is recorded.
-- Leave what the rethink will replace: claims, step keys, opens by credential, certificate epochs, stubs, lost access, fork sides. Cut around it, polish nothing inside it.
-- A large refactor gets a design first; Tess sees it only where it is dramatic and not plainly better.
-- Nothing is built at *Removed is never held*. Branches `never-held-2` (wt23), `never-held` (wt20), `forks-model` (wt2) and `joint-properties` (wt3) are kept, local to this machine.
+It lands when all of this holds:
+1. **Ordinary use works by hand**: two running apps create, share, remove and join again by a link; the dogfood script passes whole, its relay included (issues/relay-refuses-a-joined-member.md).
+2. **Every promise** in notes/promises.md is tested and passes, or is disabled on a named issue.
+3. **The security review says yes** to "would you let this sync your own data?": all of osis-sync read as an attacker would (issues/sync-security-review.md), and the guards run where the worlds run: the ear, the AEAD ledger, loops that end, reopening (issues/structural-guards.md).
+4. **The rules are read once more to be cut**: what later fixes made needless in spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2.
+5. **The engine's tests catch at least what main's do** for the same planted faults (they did when last measured), and the gate passes.
 
-### What the issues show
-Counts by `keys-rethink`, `purge` (the purge design decides it) or neither tag, at this writing: 62, 5 and 92 issues. Each was held against the code or spec it names, and every core test disabled on one was run and still fails. The 44 whose claim that does not settle say "Not checked since" and a hash.
+It is worth landing only as a clear improvement: less code, fewer rules, and main's faults that it fixes: one nonce used for several history entries, and deleted content left in the store file (both filed on main as critical).
 
-**92 stand whatever the rethink decides**, 42 of them above low. Less the test, spec and umbrella ones, few causes are behind them:
-1. **Single inputs are bounded, what they add up to is not.** A stranger evicts honest records, a dial list aims nodes at a victim, a peer that keeps answering holds up waits (issues/resource-limits.md, issues/dial-candidates.md, issues/stall-rule-reads-one-connection.md). Sync was never read as an attacker would (issues/sync-security-review.md).
-2. **An absence is taken for an answer.** A missing seed reads as "link ended", a value too large as a failed list, a blind store's lag as "synced" (issues/end-link-before-its-seed.md, issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md).
-3. **Judged on one moment and not again** (issues/diverged-while-held.md, issues/sync-unbuilt.md, issues/verdict-remnants.md).
-4. **Cost and memory follow what is held, not what changed**: node starts, a follower per commit, whole snapshots, rows left behind (issues/work-grows-past-change.md, issues/memory-per-commit.md, issues/zero-growth.md).
-5. **Ephemeral data has no settled meaning** (issues/ephemeral-signals.md, issues/connection-lived-data.md); issues/keep-alive-never-sheds.md and issues/superseded-entries-at-blind-stores.md come from that.
-6. **A call with several steps checks too late or too little**: issues/set-role-self-with-own-link.md, issues/close-leaves-adminless.md.
+## Next, in this order, each alone
+1. **Vision's words**, in one pass while nothing else is in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md). With it, every issue tagged `keys-rethink` is judged again: closed by the new design, or restated in its terms.
+2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md). Early, because it changes every format and every size. Crates first, then signatures and tids, then the transport.
+3. **Who may do what**, one line of work on the walk and grants, modelled and attacked before it is built:
+   - two admins revoking one actor apart is no fork (issues/two-removals-of-one-actor-fork.md): a user meets this with nobody hostile;
+   - the public as a normal actor (issues/public-as-normal-actor.md);
+   - may-grant that cannot be passed on, beside today's that can (once vision has it);
+   - rings of revocations as forks (issues/walk-open-readings.md, 4; issues/roles-model-defeat-dropped.md).
+4. **Purge and history to vision** (issues/purge-history-expiry.md): purge itself, history by parts, `changed` out of the API. History's window and expiry per delta are built.
+5. **Two open questions of design that block promises**: which writes a revocation may cancel, so that nothing a user sees depends on compaction (notes/studies/removal-reach.md); and a snapshot that alters another's words (issues/false-copies-loop-covers.md), which waits on the first.
+6. **Guards and structure that wait**: one driver for a transaction's end, acts counted beside ballast (issues/structural-guards.md); the engine's remaining tangles (issues/core-structure.md).
 
-**Behind the 62 that wait on the rethink**: the roster is locked by a secret it controls (opens, claims, certificates, stubs), a removal reaches back into writes others took in, and who may see what was never settled.
+## Then, toward an alpha candidate
+The bar: dogfood runs on current main and is used; every promise is tested; every big design decision is made and built in roughly its final form.
+1. **Dogfood for real** (notes/dogfood.md): nearly every fault so far was found by agents and tests, not by use.
+2. **What strangers can add up to**: storage, records, dials (issues/resource-limits.md, issues/dial-candidates.md, issues/stall-rule-reads-one-connection.md).
+3. **Work in proportion to change**: a node start that does not judge everything again (issues/start-cost-grows-with-held.md), then issues/many-things-cost.md and issues/memory-per-commit.md. vision/perf.md asks for tens of millions of things on a node.
+4. **Two nodes that cannot dial each other** (issues/p2p-own.md).
+5. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md).
+6. **Open faults that stand by themselves**: issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md, issues/close-leaves-adminless.md, issues/leaving-node-trusts-one-reader.md, issues/daemon-pair-join-unanswered.md, issues/diverged-while-held.md, issues/sync-unbuilt.md.
 
-**The worst that needs no rethink**: one hostile writer's snapshot keeps deleted content at every node (issues/false-copies-loop-covers.md). The purge design does not close it. The candidate that rested on history breaks in a model, and what is left waits on when a replaced body may go (notes/studies/removal-reach.md).
-
-**Sound**: no open issue touches a promise in the commit format and what is refused of a peer's bytes (osis-commit, osis-proto, osis-blob), the crypto, schemas, things and their aspects, or the merge rule itself. The merge has cost issues and one fault no API reaches; the store has one gap, erasing its root key. 27 of 75 lines in notes/promises.md hold with no exception.
-
-Everything below is the list the next attempt starts from; nobody works on it now.
+## What the last stretch taught
+- Wrong rules, not slips, were about half of past faults (notes/studies/bug-causes.md). A rule is modelled with a liar in the model, and read by someone who did not write it, before it is code.
+- What finds faults: reading as an attacker, histories that play features together, and the ear. A test written from a rule passes where the rule is wrong (notes/test-design.md).
+- A fault met twice is removed by its type or its checker, not fixed a third time.
 
 ## How to use and maintain
 - **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model, so a target one invites shortcuts.
@@ -42,63 +48,35 @@ Everything below is the list the next attempt starts from; nobody works on it no
 - **Failures are indicators, not the oracle** (Tess): look for the design problem a run of failures points at. Count bugs, never failing tests. A fix states why the design was broken in a way that holds whether or not the test exists.
 - Keep items a few lines with pointers; detail lives in notes and issues.
 
-## The work
-Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done. Decisions waiting on Tess: Waiting on Tess, below.
-**Waits on the rethink** (tag `keys-rethink`); build none of it before:
-1. **Keys and epochs**: an epoch's rotation commit taken by a backdated re-write (issues/backdated-rewrite-takes-an-epoch.md); Carried against what is sent (issues/carried-logging-unbuilt.md); a secret's status as a verdict (issues/void-grant-secret-status.md).
-2. **Opens** (issues/opens-as-a-verdict.md, issues/record-own-statements.md): a claimant through a third node's thing opens nothing (issues/claimants-moved-while-away.md); a node wanting a thing opens it on its own proof (issues/granted-strong-target-unfound.md).
-3. **Forks** (vision/forks.md, spec/validity.md §5, notes/forks.md): stores judging by an epoch's own side (issues/store-sides-found.md); a default side by own admin (issues/default-side-by-own-admin.md); a fork's network-wide end; the rules' own model fails in a few worlds (issues/roles-model-defeat-dropped.md).
-4. **Removal**: the list's bound and cost (issues/removal-list-cost.md); its result names what it dropped (issues/removal-result.md); a removed key's overlap voids honest writes (issues/overlap-among-valid-commits.md).
-5. **Evidence as the spec says** (issues/stated-path-certificates.md, issues/spec-code-gaps.md), and no designated node (issues/waits-on-a-designated-node.md).
-6. **Open bugs there**: issues/honest-run-stranded-left-out.md (fails on main), issues/public-role-stale-certificate.md, issues/stale-role-entries-while-wants-unanswered.md, issues/batch-removal-check-mid-batch.md, issues/key-grant-forks-unlisted.md.
-
-**The purge design's** (tag `purge`): issues/purge-history-expiry.md, beside issues/false-copies-loop-covers.md, which closes issues/strip-behind-a-gap.md and issues/rotations-first-or-last-pends.md, or must be shown not to.
-
-**Stands either way**:
-1. **What a hostile party can add up to** (What the issues show, 1), then the security review, begun with issues/leaving-node-trusts-one-reader.md.
-2. **Answers from an absence** (2): issues/end-link-before-its-seed.md, issues/field-rows-too-large.md, issues/waits-skip-kept-units-carrying.md, issues/set-role-self-with-own-link.md, issues/close-leaves-adminless.md.
-3. **Convergence faces left** (notes/pending.md; issues/diverged-while-held.md): the restamped refused entry's test; the Convergence rows of issues/sync-unbuilt.md; issues/verdict-remnants.md; issues/differential-classes.md.
-4. **Work and memory in proportion to change**: issues/start-cost-grows-with-held.md (a goal by vision/perf.md), issues/many-things-cost.md, issues/memory-per-commit.md.
-5. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md): engine views finished, then osis and kit on views.
-6. **A fault in peer data closes the node** where a local sync write meets it (issues/local-engine-calls-without-set-aside.md).
-7. **Other open bugs**: issues/daemon-pair-join-unanswered.md (once, under load), issues/seq-cold-written-in-place.md, issues/told-grantee-storage.md, issues/keep-alive-never-sheds.md, issues/superseded-entries-at-blind-stores.md.
-8. **Two nodes that cannot dial each other** never connect, and a link names no address (issues/p2p-own.md).
-9. **Dogfood on main** (notes/dogfood.md: no channel runs).
-
-## Tests
-Beside the work above: the path in notes/test-design.md (Path): the history harness now, an area's tests replaced as it is rewritten, the keys design's tests deleted when the rethink's build starts, the sync `World` after it. Plant faults as an audit of a rewritten module. Ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down; the gate is CPU-bound (issues/test-time.md).
-- **Debug checks proportional to change**: the whole index check is not yet (issues/index-check-not-per-transaction.md).
-- **Models earn their keep**: the fork TLA models go as their designs are built; crdt-model and roles-model stay.
-- **Over-complex machinery**: the memo extension behind chain costs (issues/record-chain-depth-cost.md), the order gaps (issues/order-gaps.md).
-
 ## Waiting on Tess
-Everything on keys, permissions, rosters and who sees what is in issues/keys-permissions-rethink.md. *Removed is never held* is paused with it (issues/removed-holds-what-never-held-lacks.md). The rest, most important first; each issue gives the choice and its cost.
-1. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone (a list kept for good), changing keys (a box per holder). Allowed, or a goal to build to?
-2. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess): may a node refuse a busy writer past its fair share, though it then no longer has everything?
-3. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back? vision/perf.md (Zero growth) promises none and leaves the deeper cases open.
-4. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): vision ends it once a party is removed on every side, but the removed party can then reopen it. Fine, or only when a party leaves by itself?
-5. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
-6. **What ephemeral means** (issues/connection-lived-data.md, issues/ephemeral-signals.md). Parked by Tess.
-7. **Writes an old build cannot read** (issues/parked-kept-for-good.md): pass them on only while their writer shows them, or longer?
-8. **Fork state as data** on the node thing, in place of a call of its own (issues/fork-state-on-the-node-thing.md)?
-9. **Reading while sync works** shows the state before the round (issues/ui-thread-waits-on-node.md). Fine?
-10. **Vision edits**: issues/vision-inconsistencies.md.
+Most important first; each issue gives the choice and its cost. None blocks the keys branch.
+1. **Which writes a revocation may cancel** (notes/studies/removal-reach.md): of the coherent answers only one is left, that a write another writer took in stands for good. Its price: two revoked parties can go on vouching for each other.
+2. **May-grant that cannot be passed on**, beside the one that can: vision's words for it.
+3. **What is fixed in a thing**: vision says only its tid; today also an expiry and a link's target (issues/vision-inconsistencies.md).
+4. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone (a list kept for good), changing keys (a box per holder). Allowed, or a goal to build to?
+5. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess): may a node refuse a busy writer past its fair share, though it then no longer has everything?
+6. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept the growth, remember writers instead, or let a long-gone node bring an old entry back? vision/perf.md (Zero growth) promises none and leaves the deeper cases open.
+7. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): vision ends it once a party is removed on every side, but the removed party can then reopen it. Fine, or only when a party leaves by itself?
+8. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
+9. **What ephemeral means** (issues/connection-lived-data.md, issues/ephemeral-signals.md). Parked by Tess.
+10. **Writes an old build cannot read** (issues/parked-kept-for-good.md): pass them on only while their writer shows them, or longer?
+11. **Fork state as data** on the node thing, in place of a call of its own (issues/fork-state-on-the-node-thing.md)?
+12. **Reading while sync works** shows the state before the round (issues/ui-thread-waits-on-node.md). Fine?
+13. **Vision edits**: issues/vision-inconsistencies.md.
 
 Not before alpha: recovery (issues/recovery-design.md), three picked durations (issues/magic-number-review.md), waking phones (issues/push-wake-ups.md), schema templates (issues/schema-templates.md), the two privacy defaults (issues/privacy.md).
 
-## Pending
-- Branch `never-held-2` (wt23, a4f97c0de9, local; claimed, do not release) holds the paused build. Where it stands: issues/removed-holds-what-never-held-lacks.md.
-- tools/policy.py reads untracked files, so a stale one in a reused worktree failed two gates. `tools/claim` should leave a worktree clean of them; tracked files only is no answer, since a new file must count.
-
 ## Later
-Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/thing-cost.md, Open); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
+*Removed is never held* judged again under the new design (issues/removed-holds-what-never-held-lacks.md); grants without history through actors (issues/history-less-grant.md); a party that reads on until the actors above it rotate (issues/removed-party-reads-until-actors-rotate.md); slimmer things (notes/thing-cost.md, Open); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
+
+Local branches kept on the machine that runs the keys branch: `never-held`, `never-held-2`, `forks-model`, `joint-properties`, `roster-served-model`. They go once it has landed.
 
 ## Not to build
 - A role or relation giving one thing standing to find another, and a request/accept exchange for first contact.
 - Outsiders verifying a thing's keys or head without reading it.
-- A list on a holder of what it holds roles on (grants belong to things).
-- No grant list with the holder, no taken or accepted grant, no fire kept as proof; no reachability tied to admin structure; no "person" concept: accounts are not people.
-- A weaker keys promise for removals from a holder; dropping addenda; dropping "No gain by a fork".
+- A list on an actor of what it has roles on (grants belong to things).
+- No grant list with the actor, no taken or accepted grant, no fire kept as proof; no reachability tied to admin structure; no "person" concept: accounts are not people.
+- Dropping addenda; dropping "No gain by a fork".
 - A store keeping one side; a peer or a rotation stating its side to a store; a node following another node's or an account's choice of side.
 - A grant waiting whole on the other side of a fork (keys would feed the walk; no fixpoint).
 - A rank among admins, or any authority above them.

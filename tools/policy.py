@@ -585,7 +585,6 @@ def ignore_issues():
 # `prefilter` can lower the text.
 DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "account root": r"(?i)\baccount[ _-]?roots?\b",
-    "node root": r"(?i)\bnode[ _-]?roots?\b",
     "account side": r"(?i)\baccount[ _-]?sides?\b",
     "account epoch": r"(?i)\baccount[ _-]?epochs?\b",
     "signing chain": r"(?i)\bsigning[ _-]?chains?\b",
@@ -620,7 +619,6 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "proven actor": r"(?i)\bprov(en|ed|ing) (an? |no )?actors?\b",
     "ActorEpochs": r"ActorEpochs|held_actors|forget_actor\b|MAX_READING_ACTORS|\bby_actor\b|\bactor_(run|role)\b|per_unit::actors|\b(drop|boxed)_actors\b",
     # a thing on a path, or a thing whose secrets are meant (notes/terms.md, Actor, Path)
-    "path actor": r"(?i)\b(through|via) (an? |another |the |its )?(ungranted |foreign )?actors?\b|\bforeign[ _-]actors?\b|\breading[ _-]only[ _-]actors?\b",
     "actor chain": r"(?i)\bactor[ _-]?chains?\b",
     # a grant without history (spec/keys.md §8) and a copy's excerpt (spec/sync-judgement.md §2
     # Copies); "cut" keeps its validity sense (spec/validity.md §2.1)
@@ -684,7 +682,6 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
 DEAD_WORDS_OK = {"actor chain": ("issues/vision-inconsistencies.md",),
-                 "node root": ("issues/vision-inconsistencies.md",),
                  "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
@@ -698,8 +695,6 @@ HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
     "demote": r"(?i)demot(e|ing)",
     "demotion": r"(?i)demotions?",
-    "revoke": r"(?i)revok(e|ing)",
-    "revocation": r"(?i)revocations?",
 }.items()}
 DEMOTE_CRDT = ("core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md")
 
