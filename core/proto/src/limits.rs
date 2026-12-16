@@ -47,9 +47,7 @@ pub const MAX_DELETE_ITEMS: usize = 1024;
 /// Blob IDs in one Fetch, and so items in its FetchReply; commit IDs in one Want, and so items in
 /// its Wanted (spec/wire.md §11.2).
 pub const MAX_FETCH_IDS: usize = 1024;
-/// Items in one Offer, and so answers in its Shared (spec/wire.md §11.2).
-pub const MAX_OFFER_ITEMS: usize = 1024;
-/// Units in one Units page, addresses in one Wants or Found (spec/wire.md §11.2 Units).
+/// Units in one Units page, names in one Actors (spec/wire.md §11.2).
 pub const MAX_UNITS: usize = 4096;
 /// An opaque node-log cursor (spec/wire.md §11.2 Pull).
 pub const MAX_CURSOR_BYTES: usize = 256;
@@ -57,16 +55,6 @@ pub const MAX_CURSOR_BYTES: usize = 256;
 pub const CLIENT_SECRET_LEN: usize = 32;
 /// A client-port session id, exactly (spec/wire.md §11.2 Client port).
 pub const SESSION_ID_LEN: usize = 16;
-
-
-/// Golomb-Rice parameter of a beacon filter (spec/wire.md §11.2 Beacons).
-pub const BEACON_P: u32 = 8;
-/// Entries in one filter; past it the connection closes (spec/wire.md §11.2 Beacons).
-pub const MAX_FILTER_ENTRIES: u64 = 1 << 22;
-/// The narrowest filter: `f` of an empty or one-entry filter (spec/wire.md §11.2 Beacons).
-pub const MIN_FILTER_WIDTH: u8 = BEACON_P as u8;
-/// The widest filter: `ceil(log2(MAX_FILTER_ENTRIES)) + 8` (spec/wire.md §11.2 Beacons).
-pub const MAX_FILTER_WIDTH: u8 = 22 + BEACON_P as u8;
 
 /// CBOR data items in one message, counted before it is decoded (spec/wire.md §12).
 pub const MAX_MESSAGE_ITEMS: usize = 1 << 20;
@@ -78,14 +66,6 @@ pub const MAX_MESSAGE_ITEMS: usize = 1 << 20;
 /// How long a complete pass waits for a peer whose record holds the unit: recommended
 /// 1 hour (spec/wire.md §2, spec/sync-status.md §1).
 pub const PASS_WAIT_MS: u64 = 60 * 60 * 1000;
-/// The recommended minimum deposit budget of a unit whose head has `claims` head claim keys
-/// (spec/sync-store.md §3): `64 + 4 × claims` entries and that many × 32 KiB bytes (spec/wire.md §2,
-/// spec/sync-deposits.md §1).
-pub fn deposit_budget(claims: usize) -> (usize, usize) {
-    let entries = 64 + 4 * claims;
-    (entries, entries * 32 * KIB)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +76,5 @@ mod tests {
         assert_eq!(MAX_MESSAGE, 9_437_184);
         assert_eq!(REPLY_BUDGET, 9_437_184 - 65_536);
         assert_eq!(MAX_RESUME_TAGS, 149_795);
-        assert_eq!(deposit_budget(4), (80, 80 * 32 * 1024));
     }
 }

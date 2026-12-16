@@ -3,7 +3,7 @@
 //! judged by the roster a node holds now; here is only whose signature it is, and over what.
 
 use crate::cbor::get_bytes;
-use crate::{Error, UnitName};
+use crate::{Error, UnitName, Wrap};
 use osis_base::cbor::encode;
 use osis_base::{BlobId, KeyActorId, Tid, Value};
 use osis_commit::Path;
@@ -63,17 +63,17 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    fn digest(by: &Along, unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
-        by.digest(unit, [Value::bytes(&blob.0), Value::bytes(wrap)])
+    fn digest(by: &Along, unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> [u8; 32] {
+        by.digest(unit, [Value::bytes(&blob.0), Value::bytes(wrap.as_bytes())])
     }
 
-    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> Stamp {
+    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Stamp {
         let sig = key.sign(Domain::Stamp, &Stamp::digest(&by, unit, blob, wrap));
         Stamp { by, sig }
     }
 
     /// Whether it is `key`'s, the signing key of the key actor it names, for this entry.
-    pub fn verify(&self, key: &VerifyingKey, unit: &UnitName, blob: &BlobId, wrap: &[u8]) -> Result<(), Error> {
+    pub fn verify(&self, key: &VerifyingKey, unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Result<(), Error> {
         key.verify(Domain::Stamp, &Stamp::digest(&self.by, unit, blob, wrap), &self.sig).map_err(|_| Error::Verify("stamp"))
     }
 
@@ -177,14 +177,14 @@ mod tests {
     // path it says
     #[test]
     fn a_stamp_binds_what_it_says() {
-        let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), [2; 57]);
+        let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), Wrap::Sealed([2; 57]));
         let vk = key(1).verifying_key();
         let s = Stamp::sign(&key(1), along(), &u, &b, &w);
         s.verify(&vk, &u, &b, &w).unwrap();
         assert!(s.verify(&key(2).verifying_key(), &u, &b, &w).is_err(), "another's key");
         assert!(s.verify(&vk, &Unit::thing(t(3)).name(), &b, &w).is_err(), "another unit");
         assert!(s.verify(&vk, &u, &BlobId([2; 32]), &w).is_err(), "another blob");
-        assert!(s.verify(&vk, &u, &b, &[3; 57]).is_err(), "another wrap");
+        assert!(s.verify(&vk, &u, &b, &Wrap::Sealed([3; 57])).is_err(), "another wrap");
         for by in others() {
             assert!(Stamp { by: by.clone(), ..s.clone() }.verify(&vk, &u, &b, &w).is_err(), "{by:?}");
             let own = Stamp::sign(&key(1), by, &u, &b, &w);
@@ -212,7 +212,7 @@ mod tests {
                 assert!(DeleteItem { by, ..d.clone() }.verify(&vk, &u).is_err());
             }
         }
-        let s = Stamp::sign(&key(1), along(), &u, &b, &[]);
+        let s = Stamp::sign(&key(1), along(), &u, &b, &Wrap::Open([0; 41]));
         assert!(DeleteItem { blob: b, salt: None, by: s.by, sig: s.sig }.verify(&vk, &u).is_err(), "a stamp");
     }
 }

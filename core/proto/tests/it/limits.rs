@@ -4,8 +4,7 @@
 //! forbids the unsafe code a counting allocator needs.
 
 use osis_base::{Value, cbor};
-use osis_proto::filter::encode_gcs;
-use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_MESSAGE, TOP_BIT};
+use osis_proto::limits::{MAX_MESSAGE, TOP_BIT};
 use osis_proto::{Error, FrameDecoder, Msg};
 
 // spec/wire.md §11.1, §12 (frame `MAX_MESSAGE`): a length prefix claiming a whole frame buffers
@@ -42,21 +41,6 @@ fn nesting_bounds() {
     assert!(Msg::decode(&call(nest(64))).is_ok());
     assert_eq!(Msg::decode(&call(nest(65))).unwrap_err().error, Error::Malformed("value too deep"));
     assert!(matches!(Msg::decode(&call(nest(600))).unwrap_err().error, Error::Cbor(_)));
-}
-
-// spec/wire.md §11.2 Beacons (a filter past 2^22 entries is refused): a page's values are
-// counted as they are read, never held, and a page of more than `MAX_FILTER_ENTRIES` is refused;
-// the decoded message holds the page's bytes only
-#[test]
-fn a_filter_page_is_counted_not_built() {
-    let page = |values: &[u64]| Msg::Beacons { id: TOP_BIT | 1, generation: 1, base: None, f: 30, lo: 0, hi: 1 << 30, gcs: encode_gcs(values, 0), more: false };
-    let n = MAX_FILTER_ENTRIES as usize;
-    let at = page(&vec![7; n]);
-    let body = at.encode();
-    assert!(body.len() <= MAX_MESSAGE, "{}", body.len());
-    let Ok(Msg::Beacons { gcs, .. }) = Msg::decode(&body) else { panic!() };
-    assert!(gcs.len() < body.len());
-    assert_eq!(Msg::decode(&page(&vec![7; n + 1]).encode()).unwrap_err().error, Error::Cap("filter entries"));
 }
 
 // spec/wire.md §11.2 (Per-message caps: Fetch 1024 IDs in all its groups): a Fetch's IDs count

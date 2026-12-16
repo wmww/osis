@@ -177,13 +177,33 @@ pub fn blob_id(blob: &[u8]) -> BlobId {
     osis_crypto::blob_id(blob)
 }
 
-/// Whether a wrap gives its blob's key in the clear, as a role entry's does (spec/sync-store.md §2
-/// Wraps); one of neither length a wrap has is bad input.
-pub fn is_open_wrap(wrap: &[u8]) -> Result<bool, Error> {
-    match wrap.len() {
-        osis_crypto::OPEN_WRAP_LEN => Ok(true),
-        osis_crypto::WRAP_LEN => Ok(false),
-        _ => Err(Error::Malformed("wrap length")),
+/// How a blob's key is given under a unit (spec/wire.md §5 Wrap): by its length, sealed (a filler
+/// among them) or in the clear, as a role entry's is (spec/sync-store.md §2 Wraps).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Wrap {
+    Sealed([u8; osis_crypto::WRAP_LEN]),
+    Open([u8; osis_crypto::OPEN_WRAP_LEN]),
+}
+
+impl Wrap {
+    /// One of another length is bad input.
+    pub fn from_slice(b: &[u8]) -> Result<Wrap, Error> {
+        match (b.try_into(), b.try_into()) {
+            (Ok(s), _) => Ok(Wrap::Sealed(s)),
+            (_, Ok(o)) => Ok(Wrap::Open(o)),
+            _ => Err(Error::Malformed("wrap length")),
+        }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Wrap::Sealed(b) => b,
+            Wrap::Open(b) => b,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        matches!(self, Wrap::Open(_))
     }
 }
 
@@ -191,18 +211,20 @@ pub fn is_open_wrap(wrap: &[u8]) -> Result<bool, Error> {
 /// `secrets` in the order to try them: the unit's read keys newest first, each followed by its
 /// roles secret, then the roles secrets held alone (spec/wire.md §5 Wrap). `None` if none does (a
 /// filler, or a key not held).
-pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<(Option<usize>, Secret32)> {
-    if is_open_wrap(wrap).ok()? {
-        return osis_crypto::read_open_wrap(wrap).ok().map(|(k, _)| (None, k));
-    }
+pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &Wrap) -> Option<(Option<usize>, Secret32)> {
+    let wrap = match wrap {
+        Wrap::Open(w) => return osis_crypto::read_open_wrap(w).ok().map(|(k, _)| (None, k)),
+        Wrap::Sealed(w) => w,
+    };
     secrets.into_iter().enumerate().find_map(|(i, s)| osis_crypto::unwrap(s, blob, wrap).ok().map(|k| (Some(i), k)))
 }
 
 /// The fetch order of a wrap that opens (spec/crypto.md §4), else `None`.
-pub fn wrap_order<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<u64> {
-    if is_open_wrap(wrap).ok()? {
-        return osis_crypto::read_open_wrap(wrap).ok().map(|x| x.1);
-    }
+pub fn wrap_order<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &Wrap) -> Option<u64> {
+    let wrap = match wrap {
+        Wrap::Open(w) => return osis_crypto::read_open_wrap(w).ok().map(|x| x.1),
+        Wrap::Sealed(w) => w,
+    };
     secrets.into_iter().find_map(|s| osis_crypto::unwrap_order(s, blob, wrap).ok().map(|x| x.1))
 }
 
@@ -289,13 +311,16 @@ mod tests {
     fn wraps() {
         let (old, new) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]));
         let (id, k) = (BlobId([3; 32]), Secret32::from_bytes([4; 32]));
-        let w = osis_crypto::wrap(&old, &id, &k, 1).unwrap();
+        let w = Wrap::Sealed(osis_crypto::wrap(&old, &id, &k, 1).unwrap());
         assert_eq!(unwrap_any([&new, &old], &id, &w), Some((Some(1), k.clone())));
-        let open = osis_crypto::open_wrap(&k, 7);
+        let open = Wrap::Open(osis_crypto::open_wrap(&k, 7));
         assert_eq!(unwrap_any([], &id, &open), Some((None, k)));
         assert_eq!((wrap_order([], &id, &open), wrap_order([&new, &old], &id, &w)), (Some(7), Some(1)));
-        assert!(is_open_wrap(&open).unwrap() && !is_open_wrap(&w).unwrap() && is_open_wrap(&w[1..]).is_err());
-        assert_eq!(unwrap_any([&new, &old], &id, &osis_crypto::filler_wrap(&mut SeededRng::from_u64(0))), None);
+        for x in [w, open] {
+            assert_eq!(Wrap::from_slice(x.as_bytes()).unwrap(), x);
+            assert!(Wrap::from_slice(&x.as_bytes()[1..]).is_err());
+        }
+        assert_eq!(unwrap_any([&new, &old], &id, &Wrap::Sealed(osis_crypto::filler_wrap(&mut SeededRng::from_u64(0)))), None);
     }
 
     proptest! {

@@ -3,7 +3,6 @@
 
 use crate::Error;
 use osis_base::{CreationRecord, Tid, Value};
-use osis_crypto::VerifyingKey;
 
 pub(crate) fn tid(t: &Tid) -> Value {
     Value::bytes(t.as_bytes())
@@ -15,10 +14,6 @@ pub(crate) fn get_bytes<const N: usize>(v: &Value, what: &'static str) -> Result
 
 pub(crate) fn get_tid(v: &Value, what: &'static str) -> Result<Tid, Error> {
     Ok(Tid::from_bytes(get_bytes(v, what)?))
-}
-
-pub(crate) fn get_key(v: &Value, what: &'static str) -> Result<VerifyingKey, Error> {
-    VerifyingKey::from_bytes(&get_bytes(v, what)?).map_err(|_| Error::Malformed(what))
 }
 
 pub(crate) fn get_uint(v: &Value, what: &'static str) -> Result<u64, Error> {

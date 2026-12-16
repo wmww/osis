@@ -1,5 +1,5 @@
 //! Protocol version 1 messages (spec/wire.md §11.2) with their caps and decoder limits (§12).
-//! Heads, delete items and holder keys are osis-blob's types. Decoding takes
+//! Wraps, stamps and delete items are osis-blob's types. Decoding takes
 //! only canonical CBOR (spec/data-model.md §5) in each kind's exact layout, so whatever decodes
 //! re-encodes to the bytes it came from.
 
@@ -8,21 +8,14 @@ use crate::api::{Outcome, Payload, value};
 use crate::dec::{self, Fields};
 use crate::limits::*;
 use crate::Proof;
-use osis_base::{BlobId, CommitId, Limits, Tid, Value, cbor};
+use osis_base::{BlobId, CommitId, KeyId, Limits, Value, cbor};
 use osis_blob::UnitName;
-pub use osis_crypto::Signature;
-pub use osis_blob::{Certificates, DeleteItem, WireHead};
+pub use osis_blob::{Certificates, DeleteItem, Stamp, Wrap};
 
-pub const WRAP_LEN: usize = osis_crypto::WRAP_LEN;
-/// A wrap: 57 bytes (spec/wire.md §5).
-pub type Wrap = [u8; WRAP_LEN];
-/// A stamp: a raw Ed25519 signature by the head's write key (spec/wire.md §11.2 Stamp).
-pub type Stamp = Signature;
 /// A request id, below 2^32 (spec/wire.md §11.1).
 pub type Id = u32;
 
-/// Status codes (spec/wire.md §11.2). An Error or a Shared may carry a code this build does not
-/// name.
+/// Status codes (spec/wire.md §11.2). An Error may carry a code this build does not name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Code(pub u64);
 
@@ -34,17 +27,14 @@ impl Code {
     /// A relay-only blob above `MAX_RELAY_BLOB`.
     pub const TOO_LARGE: Code = Code(3);
     pub const RATE_LIMITED: Code = Code(4);
-    pub const DEPOSIT_BUDGET_FULL: Code = Code(5);
     pub const TOMBSTONED: Code = Code(6);
     pub const EXPIRED: Code = Code(7);
-    pub const NOT_OPEN: Code = Code(8);
-    /// A signature under an earlier key of the unit's role.
-    pub const NOT_HEAD_KEY: Code = Code(9);
+    /// No stamp the roster a store holds gives write to (spec/sync-store.md §6).
+    pub const NO_STAMP: Code = Code(9);
     pub const UNSUPPORTED: Code = Code(11);
     pub const STORAGE_CAP: Code = Code(12);
     pub const UNKNOWN_UNIT: Code = Code(13);
-    /// Refused for no stated reason (an Offer item, a shared-set request with no shared set
-    /// kept).
+    /// Refused for no stated reason.
     pub const DECLINED: Code = Code(14);
 }
 
@@ -70,25 +60,19 @@ impl Cursor {
     }
 }
 
-/// `event := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [3, head] |
-/// [4, blob_id, code] | [5, Opt(cursor)]` (spec/wire.md §11.2 Events).
+/// `event := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
+/// [4, blob_id, code] | [6]` (spec/wire.md §11.2 Events).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// An entry added, or a deposited one stamped: its wrap and stamp replaced. No stamp:
-    /// deposited.
+    /// An entry added, or its stamp replaced. No stamp: a role entry, or one no writer stamped.
     Added { blob_id: BlobId, blob: Option<Vec<u8>>, wrap: Wrap, stamp: Option<Stamp> },
     Deleted(BlobId),
     /// The sender is full for the unit (true) or has room again (false). Only in a Stream
     /// with no cursor.
     Full(bool),
-    /// A new head.
-    Head(WireHead),
     /// The sender refused a pulled entry for anything but room, with the refusal's code. Only
     /// in a Stream with no cursor.
     Refused(BlobId, Code),
-    /// Whether the member is outdated (spec/sync-streams.md §4 Outdated members): true, its position
-    /// stands; false, whole again. Only in a message with a cursor.
-    Outdated(bool),
     /// The sender began holding the unit: its log of it starts a new incarnation
     /// (spec/sync-streams.md §3). Only in a message with a cursor.
     Began,
@@ -181,26 +165,15 @@ pub struct Stream {
     pub seq: u64,
 }
 
-/// A Deposit item `[2, unit, blob, wrap, sig]` (spec/wire.md §11.2 Offer, Deposit item).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DepositItem {
-    pub unit: UnitName,
-    pub blob: Vec<u8>,
-    pub wrap: Wrap,
-    /// By the deposit key under `"osis v1 deposit"` (`"osis v1 role entry"` for a role entry).
-    pub sig: Signature,
-}
-
-/// What a side does with S, as it declares opening S (spec/sync-opens.md §4 Source; `class`,
-/// spec/wire.md §11.2 Offer): how it holds S (spec/sync.md §3).
+/// As what a side names S to a peer (spec/sync-opens.md §4 Naming; spec/wire.md §11.2 Units `class`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SourceClass {
     /// It reads S (0).
     Reader,
     /// It keeps S in a blind store (1).
     Store,
-    /// It holds S's thing as a stub: S's role entries alone (2).
-    Stub,
+    /// It wants S's thing, whose roster it does not hold (2; a thing unit's name only).
+    Wanted,
 }
 
 impl SourceClass {
@@ -208,7 +181,7 @@ impl SourceClass {
         Value::uint(match self {
             SourceClass::Reader => 0,
             SourceClass::Store => 1,
-            SourceClass::Stub => 2,
+            SourceClass::Wanted => 2,
         })
     }
 
@@ -216,34 +189,8 @@ impl SourceClass {
         match n {
             0 => Ok(SourceClass::Reader),
             1 => Ok(SourceClass::Store),
-            2 => Ok(SourceClass::Stub),
+            2 => Ok(SourceClass::Wanted),
             _ => Err(Error::Malformed("class")),
-        }
-    }
-}
-
-/// An open's level (spec/sync-opens.md §4): `level` in a Hit, a Shared item and Members.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Level {
-    /// 0.
-    Sync,
-    /// 1: a read proof's open.
-    Read,
-}
-
-impl Level {
-    pub fn value(self) -> Value {
-        Value::uint(match self {
-            Level::Sync => 0,
-            Level::Read => 1,
-        })
-    }
-
-    pub fn of(n: u64) -> Result<Level, Error> {
-        match n {
-            0 => Ok(Level::Sync),
-            1 => Ok(Level::Read),
-            _ => Err(Error::Malformed("level")),
         }
     }
 }
@@ -251,47 +198,20 @@ impl Level {
 /// What a Units page is (spec/wire.md §11.2 Units).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitsKind {
-    /// 0: how many units the sender may name in the open (`n`) at listing round `round`, no units.
+    /// 0: how many units the sender may name as reader or store (`n`) at round `round`, no units.
     Size,
     /// 1: a page of the sender's list.
     List,
-    /// 2: units the sender names: its stubs' thing units, or changes.
+    /// 2: units the sender names, or names no longer.
     Name,
     /// 3: of the page answered, the units the sender names there, with its class.
     Answer,
-    /// 4: the sender's open of the sharing point (`n`: 0 closed, 1 at sync, 2 at read), no units.
-    Open,
 }
 
-/// `item := [0, hit, Opt(sig), level] | [2, unit, blob, wrap, sig]`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OfferItem {
-    /// A Hit with the open signature proving its credential, where it needs one; `level`: the
-    /// open's (spec/sync-opens.md §4).
-    Hit { hit: [u8; 32], sig: Option<Signature>, level: Level },
-    Deposit(DepositItem),
-}
+/// Per current key of an actor in one reading of the challenger's, ascending by ID, the key and a
+/// `sealed` value to it (`osis_crypto::KeyProof`).
+pub type ChallengeSet = Vec<(KeyId, Value)>;
 
-/// One answer of a Shared: `[code, Opt(tag), Opt(sig), level]`. Only code 0 carries anything
-/// (any other names level 0), and a `sig` only beside a tag.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SharedItem {
-    pub code: Code,
-    pub tag: Option<[u8; 32]>,
-    /// An open signature by a head sync key of the replier.
-    pub sig: Option<Signature>,
-    /// Accepting a Hit: the Hit's level.
-    pub level: Level,
-}
-
-impl SharedItem {
-    /// An answer carrying its code alone.
-    pub fn code(code: Code) -> SharedItem {
-        SharedItem { code, tag: None, sig: None, level: Level::Sync }
-    }
-}
-
-/// `ditem` is osis-blob's `DeleteItem`; a proof is a `Proof`.
 /// Every message after Hello (spec/wire.md §11.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Msg {
@@ -301,9 +221,6 @@ pub enum Msg {
     Pong { id: Id, wall_ms: u64 },
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
-    /// The answerer's head of S (spec/sync-store.md §6 Head).
-    Head { id: Id, unit_tid: Tid },
-    HeadReply { id: Id, head: WireHead },
     Delete { id: Id, unit: UnitName, items: Vec<DeleteItem> },
     /// Blob IDs to fetch, grouped by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
     Fetch { id: Id, max_reply: u64, ids: Vec<(UnitName, Vec<BlobId>)> },
@@ -321,9 +238,6 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    /// A unit the sender is stranded on, the holder it reads the unit's thing through and
-    /// that holder's holder keys (spec/wire.md §9).
-    Stranded { id: Id, unit_tid: Tid, holder: Tid, keys: Certificates },
     /// Proofs, and certificate copies of grant writes on their key hops and claimed paths with
     /// their evidence and records (spec/wire.md §11.2 Prove).
     Prove { id: Id, proofs: Vec<Proof>, copies: Certificates },
@@ -333,11 +247,14 @@ pub enum Msg {
     /// The tag of a listed record held, with the latest record position of the dialer's it was
     /// given.
     Resumed { id: Id, nonce: [u8; 32], tag: Option<[u8; 32]>, at: Option<RecordAt> },
-    /// One page of generation `generation` of a side's filter; `base` present: additions to it.
-    Beacons { id: Id, generation: u64, base: Option<u64>, f: u8, lo: u64, hi: u64, gcs: Vec<u8>, more: bool },
-    Offer { id: Id, items: Vec<OfferItem> },
-    /// `at`: the answerer's record position after a Hit it accepted added a proof.
-    Shared { id: Id, items: Vec<SharedItem>, at: Option<RecordAt> },
+    /// The thing actors the sender reads, each by its name on this connection
+    /// (`osis_crypto::actor_name`).
+    Actors { names: Vec<[u8; 32]> },
+    /// Asks the receiver to show it reads the actor of one of its names: per reading of the
+    /// sender's, a fresh secret sealed to each current key of the actor.
+    Challenge { id: Id, name: [u8; 32], sets: Vec<ChallengeSet> },
+    /// The index of a set the answerer opened whole, with its MAC; none: out of date.
+    Answer { id: Id, shown: Option<(u64, [u8; 32])> },
     NoRecord { id: Id },
     Pull(Box<Pull>),
     PullReply(Box<PullReply>),
@@ -346,17 +263,16 @@ pub enum Msg {
     /// (no listing from the start under way); `anchor`, a cursor of the requester's own log at or
     /// past its events of what the messages reported carried.
     Applied { cursor: Cursor, stored: bool, anchor: Option<Cursor> },
-    /// The sender's head of S moved (spec/sync-opens.md §5 HeadMoved).
-    HeadMoved { unit_tid: Tid },
-    /// Statements within the sender's open of `tid` (spec/sync-opens.md §3 Statements, §4 Finding
-    /// units); a unit's class none: gone (255). `n` only in a size or an open, `round` only in a
-    /// size or a list; `at`, the sender's record position, never in a size.
-    Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt> },
-    /// Addresses the sender wants (true) or no longer wants (spec/sync-opens.md §4 Wanted).
-    Wants { id: Id, whole: bool, items: Vec<([u8; 32], bool)> },
-    /// Per wanted address answered: the sharing point whose open covers the thing, and its record
-    /// chain up to its first sharing point, its mint admin first.
-    Found { id: Id, items: Vec<([u8; 32], Tid, Vec<Tid>)> },
+    /// What the sender names to the peer (spec/sync-opens.md §4 Statements, Finding); a unit's
+    /// class none: gone (255). `n` only in a size, `round` only in a size or a list; `at`, the
+    /// sender's record position, never in a size.
+    Units { kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt> },
+    /// The write that ended the receiver's role on the thing at `address`, with its evidence
+    /// (spec/sync-opens.md §6 Telling).
+    Ended { address: [u8; 32], shown: Certificates },
+    /// The role commits that give the sender its role there, each after its basis, to a peer that
+    /// refused it the thing (spec/sync-opens.md §6 Show).
+    Show { address: [u8; 32], shown: Certificates },
 }
 
 /// How a kind travels (spec/wire.md §11.1).
@@ -371,8 +287,8 @@ pub enum Flow {
 }
 
 /// Each request kind and the kind that answers it, beside Error (spec/wire.md §11.2).
-const REQUESTS: [(u64, u64); 18] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (32, 33), (34, 35), (36, 39), (37, 39), (40, 39), (41, 42), (47, 48), (49, 50), (53, 1), (54, 1)];
-const PUSHES: [u64; 5] = [29, 43, 44, 51, 52];
+const REQUESTS: [(u64, u64); 13] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (37, 39), (40, 1), (41, 42), (47, 48)];
+const PUSHES: [u64; 7] = [29, 36, 43, 44, 52, 53, 54];
 
 /// The flow of a kind version 1 knows, `None` for any other.
 pub fn flow(kind: u64) -> Option<Flow> {
@@ -394,7 +310,7 @@ pub fn answers(request: u64, reply: u64) -> bool {
 /// Kinds whose id has its top bit set: the shared set's and the stream's requests and their
 /// answers, Fetch and FetchReply among them (spec/wire.md §11.2 Shared-set request ids).
 pub fn top_bit_kind(kind: u64) -> bool {
-    matches!(kind, 19 | 20 | 36 | 37 | 39..=42 | 47 | 48)
+    matches!(kind, 19 | 20 | 37 | 39..=42 | 47 | 48)
 }
 
 /// A frame body that is not a valid message: its kind and request id when readable (`read`;
@@ -470,14 +386,13 @@ impl Msg {
             Sub { .. } => 27,
             Unsub { .. } => 28,
             Notify { .. } => 29,
-            Stranded { .. } => 30,
             Prove { .. } => 32,
             Proved { .. } => 33,
             Resume { .. } => 34,
             Resumed { .. } => 35,
-            Beacons { .. } => 36,
-            Offer { .. } => 37,
-            Shared { .. } => 39,
+            Actors { .. } => 36,
+            Challenge { .. } => 37,
+            Answer { .. } => 39,
             NoRecord { .. } => 40,
             Pull(_) => 41,
             PullReply(_) => 42,
@@ -485,12 +400,9 @@ impl Msg {
             Applied { .. } => 44,
             Want { .. } => 47,
             Wanted { .. } => 48,
-            Head { .. } => 49,
-            HeadReply { .. } => 50,
-            HeadMoved { .. } => 51,
             Units { .. } => 52,
-            Wants { .. } => 53,
-            Found { .. } => 54,
+            Ended { .. } => 53,
+            Show { .. } => 54,
         }
     }
 
@@ -498,10 +410,10 @@ impl Msg {
     pub fn id(&self) -> Id {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Challenge { id, .. } | Answer { id, .. } | NoRecord { id } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
-            Notify { .. } | Stream(_) | Applied { .. } | HeadMoved { .. } | Units { .. } => 0,
+            Notify { .. } | Actors { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => 0,
         }
     }
 
@@ -513,10 +425,10 @@ impl Msg {
     pub fn set_id(&mut self, new: Id) {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id = new,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Challenge { id, .. } | Answer { id, .. } | NoRecord { id } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
-            Notify { .. } | Stream(_) | Applied { .. } | HeadMoved { .. } | Units { .. } => {}
+            Notify { .. } | Actors { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => {}
         }
     }
 
@@ -524,7 +436,6 @@ impl Msg {
         use Msg as M;
         let k = Value::uint(self.kind());
         let id = Value::uint(u64::from(self.id()));
-        let s = |x: &Tid| Value::bytes(x.as_bytes());
         let u = |x: &UnitName| Value::bytes(&x.0);
         let items = match self {
             M::Error { code, .. } => vec![k, id, Value::uint(code.0)],
@@ -542,39 +453,36 @@ impl Msg {
             M::Sub { max_reply, filter, .. } => vec![k, id, Value::uint(*max_reply), filter.clone()],
             M::Unsub { sub_id, .. } => vec![k, id, Value::uint(u64::from(*sub_id))],
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
-            M::Stranded { unit_tid, holder, keys, .. } => {
-                let [commits, records] = keys.to_values();
-                vec![k, id, s(unit_tid), Value::bytes(holder.as_bytes()), commits, records]
-            }
             M::Prove { proofs, copies, .. } | M::Proved { proofs, copies, .. } => {
                 let [commits, records] = copies.to_values();
                 vec![k, id, proofs_value(proofs), commits, records]
             }
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
-            M::Beacons { generation, base, f, lo, hi, gcs, more, .. } => vec![k, id, Value::uint(*generation), Value::opt(base.map(Value::uint)), Value::uint(u64::from(*f)), Value::uint(*lo), Value::uint(*hi), Value::bytes(gcs), Value::Bool(*more)],
-            M::Offer { items, .. } => vec![k, id, Value::List(items.iter().map(offer_item_value).collect())],
-            M::Shared { items, at, .. } => vec![k, id, Value::List(items.iter().map(shared_item_value).collect()), Value::opt(at.as_ref().map(RecordAt::value))],
+            M::Actors { names } => vec![k, id, Value::List(names.iter().map(|n| Value::bytes(n)).collect())],
+            M::Challenge { name, sets, .. } => {
+                let set = |s: &ChallengeSet| Value::List(s.iter().map(|(key, v)| Value::List(vec![Value::bytes(&key.0), v.clone()])).collect());
+                vec![k, id, Value::bytes(name), Value::List(sets.iter().map(set).collect())]
+            }
+            M::Answer { shown, .. } => vec![k, id, Value::opt(shown.as_ref().map(|(set, mac)| Value::List(vec![Value::uint(*set), Value::bytes(mac)])))],
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral), opt_cursor(&p.anchor)],
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
             M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
-            M::Head { unit_tid, .. } => vec![k, id, s(unit_tid)],
-            M::HeadReply { head, .. } => vec![k, id, osis_blob::wire_head_value(head)],
-            M::HeadMoved { unit_tid } => vec![k, id, s(unit_tid)],
-            M::Units { tid, kind, n, round, units, more, at } => {
+            M::Units { kind, n, round, units, more, at } => {
                 let kind = match kind {
                     UnitsKind::Size => 0,
                     UnitsKind::List => 1,
                     UnitsKind::Name => 2,
                     UnitsKind::Answer => 3,
-                    UnitsKind::Open => 4,
                 };
                 let us = units.iter().map(|(x, c)| Value::List(vec![u(x), c.map_or(Value::uint(255), SourceClass::value)])).collect();
-                vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
+                vec![k, id, Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
             }
-            M::Wants { whole, items, .. } => vec![k, id, Value::Bool(*whole), Value::List(items.iter().map(|(a, w)| Value::List(vec![Value::bytes(a), Value::Bool(*w)])).collect())],
-            M::Found { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, p, c)| Value::List(vec![Value::bytes(a), s(p), Value::List(c.iter().map(s).collect())])).collect())],
+            M::Ended { address, shown } | M::Show { address, shown } => {
+                let [commits, records] = shown.to_values();
+                vec![k, id, Value::bytes(address), commits, records]
+            }
         };
         Value::List(items)
     }
@@ -654,12 +562,6 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
         27 => Msg::Sub { id, max_reply: max_reply(f)?, filter: value(f.next()?)? },
         28 => Msg::Unsub { id, sub_id: sub_id(f)? },
         29 => Msg::Notify { sub_id: sub_id(f)?, payload: Payload::from_value(f.next()?)? },
-        30 => {
-            let unit_tid = unit_tid(f)?;
-            let holder = Tid::from_bytes(f.fixed()?);
-            let (commits, records) = (f.next()?, f.next()?);
-            Msg::Stranded { id, unit_tid, holder, keys: Certificates::from_values(&commits, &records, usize::MAX)? }
-        }
         32 => {
             let (proofs, copies) = proofs(f)?;
             Msg::Prove { id, proofs, copies }
@@ -674,9 +576,9 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
             tags: f.tuples(0, MAX_RESUME_TAGS, "resume tags", |g| Ok((g.fixed()?, g.opt()?.map(RecordAt::of).transpose()?)))?,
         },
         35 => Msg::Resumed { id, nonce: f.fixed()?, tag: f.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?, at: f.opt()?.map(RecordAt::of).transpose()? },
-        36 => beacons(id, f)?,
-        37 => Msg::Offer { id, items: f.list(1, MAX_OFFER_ITEMS, "offer items")?.into_iter().map(offer_item).collect::<Result<_, _>>()? },
-        39 => Msg::Shared { id, items: f.list(1, MAX_OFFER_ITEMS, "shared items")?.into_iter().map(shared_item).collect::<Result<_, _>>()?, at: f.opt()?.map(RecordAt::of).transpose()? },
+        36 => Msg::Actors { names: f.list(0, MAX_UNITS, "actor names")?.into_iter().map(|v| dec::fixed(v, "actor name")).collect::<Result<_, _>>()? },
+        37 => Msg::Challenge { id, name: f.fixed()?, sets: f.list(1, usize::MAX, "challenge sets")?.into_iter().map(challenge_set).collect::<Result<_, _>>()? },
+        39 => Msg::Answer { id, shown: f.opt()?.map(|v| dec::tuple(v, "answer", |g| Ok((g.uint()?, g.fixed()?)))).transpose()? },
         40 => Msg::NoRecord { id },
         41 => Msg::Pull(Box::new(Pull {
             id,
@@ -707,38 +609,28 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
             Msg::Stream(Box::new(st))
         }
         44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(f)? },
-        51 => Msg::HeadMoved { unit_tid: unit_tid(f)? },
         52 => units_msg(f)?,
         53 => {
-            let whole = f.bool()?;
-            let items: Vec<([u8; 32], bool)> = f.tuples(0, MAX_UNITS, "wants", |g| Ok((g.fixed()?, g.bool()?)))?;
-            // a whole Wants names what is wanted, nothing else
-            if whole && items.iter().any(|(_, wanted)| !wanted) {
-                return Err(Error::Malformed("wants"));
-            }
-            Msg::Wants { id, whole, items }
+            let (address, shown) = shown(f)?;
+            Msg::Ended { address, shown }
         }
-        54 => Msg::Found {
-            id,
-            items: f.tuples(0, MAX_UNITS, "found", |g| Ok((g.fixed()?, unit_tid(g)?, g.list(0, usize::MAX, "found chain")?.into_iter().map(|t| dec::fixed(t, "tid").map(Tid::from_bytes)).collect::<Result<_, Error>>()?)))?,
-        },
-        49 => Msg::Head { id, unit_tid: unit_tid(f)? },
-        50 => Msg::HeadReply { id, head: head(f.next()?)? },
+        54 => {
+            let (address, shown) = shown(f)?;
+            Msg::Show { address, shown }
+        }
         _ => return Err(Error::UnknownKind(kind)),
     })
 }
 
-/// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
-/// Units): `n` only in a size or an open, no units in either; `round` (from 1) only in a size or a
-/// list; class 255 (gone) only in a name; `more` only in a list or a name; `at` never in a size.
+/// `Units [52, 0, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
+/// Units): `n` only in a size, which has no units; `round` (from 1) only in a size or a
+/// list; class 255 (gone) only in a name, 2 (wanted) only of a thing unit; `more` only in a list; `at` never in a size.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
-    let tid = unit_tid(f)?;
     let kind = match f.uint()? {
         0 => UnitsKind::Size,
         1 => UnitsKind::List,
         2 => UnitsKind::Name,
         3 => UnitsKind::Answer,
-        4 => UnitsKind::Open,
         _ => return Err(Error::Malformed("units kind")),
     };
     let n = f.uint()?;
@@ -756,14 +648,18 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let ok = (at.is_none() || kind != UnitsKind::Size) && match kind {
         UnitsKind::Size => round > 0 && units.is_empty() && !more,
         UnitsKind::List => n == 0 && round > 0 && units.iter().all(|(_, c)| c.is_some()),
-        UnitsKind::Name => n == 0 && round == 0,
+        UnitsKind::Name => n == 0 && round == 0 && !more,
         UnitsKind::Answer => n == 0 && round == 0 && !more && units.iter().all(|(_, c)| c.is_some()),
-        UnitsKind::Open => n <= 2 && round == 0 && units.is_empty() && !more,
     };
-    if !ok {
+    let fits = |(u, c): &(UnitName, Option<SourceClass>)| match c {
+        Some(SourceClass::Store) => u.0[0] == 1,
+        Some(SourceClass::Wanted) => u.0[0] == 0,
+        _ => true,
+    };
+    if !ok || !units.iter().all(fits) {
         return Err(Error::Malformed("units"));
     }
-    Ok(Msg::Units { tid, kind, n, round, units, more, at })
+    Ok(Msg::Units { kind, n, round, units, more, at })
 }
 
 /// Events only a Stream with no cursor carries (spec/wire.md §11.2 Events).
@@ -771,23 +667,30 @@ fn cursorless_only(e: &Event) -> bool {
     matches!(e, Event::Full(_) | Event::Refused(..))
 }
 
-/// `Beacons [36, id, generation, Opt(base), f, lo, hi, gcs, more]`: a width a filter of at most
-/// `MAX_FILTER_ENTRIES` can have, a range inside `[0, 2^f)`, and a page that decodes inside it
-/// (spec/wire.md §11.2 Beacons). The order of pages and the entry counts are the receiver's to
-/// check across pages.
-fn beacons(id: Id, f: &mut Fields) -> Result<Msg, Error> {
-    let generation = f.uint()?;
-    let base = f.opt()?.map(|v| dec::uint(v, "beacons base")).transpose()?;
-    let width = u8::try_from(f.uint()?).ok().filter(|w| (MIN_FILTER_WIDTH..=MAX_FILTER_WIDTH).contains(w)).ok_or(Error::Malformed("filter width"))?;
-    let (lo, hi) = (f.uint()?, f.uint()?);
-    if lo >= hi || hi > 1 << width {
-        return Err(Error::Malformed("filter page range"));
+/// Keys ascending by ID, distinct, each with a `sealed` value.
+fn challenge_set(v: Value) -> Result<ChallengeSet, Error> {
+    let key = |v| {
+        dec::tuple(v, "challenge key", |g| match (KeyId(g.fixed()?), g.next()?) {
+            (k, v @ Value::Enum(..)) => Ok((k, v)),
+            _ => Err(Error::Malformed("challenge key")),
+        })
+    };
+    let set: ChallengeSet = dec::list(v, 1, usize::MAX, "challenge set")?.into_iter().map(key).collect::<Result<_, _>>()?;
+    if !set.is_sorted_by(|a, b| a.0 < b.0) {
+        return Err(Error::Malformed("challenge keys not ascending by ID"));
     }
-    let gcs = f.bytes(MAX_MESSAGE)?;
-    if crate::filter::count_gcs(&gcs, lo, hi)? > MAX_FILTER_ENTRIES {
-        return Err(Error::Cap("filter entries"));
+    Ok(set)
+}
+
+/// `address, [copy+], [creation*]`.
+fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
+    let address = f.fixed()?;
+    let (commits, records) = (f.next()?, f.next()?);
+    let shown = Certificates::from_values(&commits, &records, usize::MAX)?;
+    if shown.commits.is_empty() {
+        return Err(Error::Malformed("no commit shown"));
     }
-    Ok(Msg::Beacons { id, generation, base, f: width, lo, hi, gcs, more: f.bool()? })
+    Ok((address, shown))
 }
 
 /// `[proof*], [copy*], [creation*]`: past `MAX_PROOFS` or `MAX_PROOF_COPIES` refused whole.
@@ -818,10 +721,6 @@ fn sub_id(f: &mut Fields) -> Result<Id, Error> {
     }
 }
 
-fn unit_tid(f: &mut Fields) -> Result<Tid, Error> {
-    Ok(Tid::from_bytes(f.fixed()?))
-}
-
 /// A unit's name (spec/wire.md §8 Unit): a kind byte, 0 or 1, then an address.
 fn unit(f: &mut Fields) -> Result<UnitName, Error> {
     let n: [u8; osis_blob::UNIT_NAME_LEN] = f.fixed()?;
@@ -831,50 +730,13 @@ fn unit(f: &mut Fields) -> Result<UnitName, Error> {
     Ok(UnitName(n))
 }
 
-/// `head := [[[sync_pk, [step_key*]]*], [write_pk*]]`: bounded by the message alone.
-fn head(v: Value) -> Result<WireHead, Error> {
-    Ok(osis_blob::wire_head_from(&v)?)
+fn wrap(f: &mut Fields) -> Result<Wrap, Error> {
+    Ok(Wrap::from_slice(&f.bytes(osis_crypto::WRAP_LEN)?)?)
 }
 
-fn offer_item(v: Value) -> Result<OfferItem, Error> {
-    dec::tuple(v, "offer item", |f| match f.uint()? {
-        0 => Ok(OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, level: Level::of(f.uint()?)? }),
-        2 => Ok(OfferItem::Deposit(DepositItem { unit: unit(f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) })),
-        _ => Err(Error::Malformed("offer item")),
-    })
-}
-
-fn offer_item_value(i: &OfferItem) -> Value {
-    let sig = |s: &Signature| Value::bytes(&s.0);
-    Value::List(match i {
-        OfferItem::Hit { hit, sig: s, level } => vec![Value::uint(0), Value::bytes(hit), Value::opt(s.as_ref().map(sig)), level.value()],
-        OfferItem::Deposit(d) => vec![Value::uint(2), Value::bytes(&d.unit.0), Value::bytes(&d.blob), Value::bytes(&d.wrap), sig(&d.sig)],
-    })
-}
-
-fn shared_item(v: Value) -> Result<SharedItem, Error> {
-    let item = dec::tuple(v, "shared item", |g| {
-        Ok(SharedItem {
-            code: Code(g.uint()?),
-            tag: g.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?,
-            sig: g.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?,
-            level: Level::of(g.uint()?)?,
-        })
-    })?;
-    let carries = item.tag.is_some() || item.level != Level::Sync;
-    if (item.code != Code::OK && carries) || (item.sig.is_some() && item.tag.is_none()) {
-        return Err(Error::Malformed("shared item"));
-    }
-    Ok(item)
-}
-
-fn shared_item_value(i: &SharedItem) -> Value {
-    Value::List(vec![
-        Value::uint(i.code.0),
-        Value::opt(i.tag.as_ref().map(|t| Value::bytes(t))),
-        Value::opt(i.sig.as_ref().map(|s| Value::bytes(&s.0))),
-        i.level.value(),
-    ])
+/// `Opt(stamp)`.
+fn stamp_of(f: &mut Fields) -> Result<Option<Stamp>, Error> {
+    Ok(f.opt()?.map(|v| Stamp::from_value(&v)).transpose()?)
 }
 
 /// An entry of a FetchReply or Wanted: `[blob, wrap, Opt(stamp)]`.
@@ -882,12 +744,12 @@ type ItemEntry = (Vec<u8>, Wrap, Option<Stamp>);
 
 /// A FetchReply or Wanted item: `[id, Opt([blob, wrap, Opt(stamp)])]`.
 fn item_entry(v: Value, what: &'static str) -> Result<([u8; 32], Option<ItemEntry>), Error> {
-    let entry = |v| dec::tuple(v, "item entry", |e| Ok((e.bytes(MAX_BLOB)?, e.fixed()?, e.opt()?.map(|v| dec::fixed(v, "stamp").map(Signature)).transpose()?)));
+    let entry = |v| dec::tuple(v, "item entry", |e| Ok((e.bytes(MAX_BLOB)?, wrap(e)?, stamp_of(e)?)));
     dec::tuple(v, what, |f| Ok((f.fixed()?, f.opt()?.map(entry).transpose()?)))
 }
 
 fn entry_item(id: &[u8; 32], entry: Option<&ItemEntry>) -> Value {
-    let e = entry.map(|(blob, wrap, stamp)| Value::List(vec![Value::bytes(blob), Value::bytes(wrap), Value::opt(stamp.as_ref().map(|s| Value::bytes(&s.0)))]));
+    let e = entry.map(|(blob, wrap, stamp)| Value::List(vec![Value::bytes(blob), Value::bytes(wrap.as_bytes()), Value::opt(stamp.as_ref().map(Stamp::to_value))]));
     Value::List(vec![Value::bytes(id), Value::opt(e)])
 }
 
@@ -906,17 +768,15 @@ fn event(v: Value) -> Result<Event, Error> {
             0 => Event::Added {
                 blob_id: BlobId(f.fixed()?),
                 blob: f.opt()?.map(|v| dec::bytes(v, MAX_BLOB, "blob")).transpose()?,
-                wrap: f.fixed()?,
-                stamp: f.opt()?.map(|v| dec::fixed(v, "stamp").map(Signature)).transpose()?,
+                wrap: wrap(f)?,
+                stamp: stamp_of(f)?,
             },
             1 => Event::Deleted(BlobId(f.fixed()?)),
             2 => Event::Full(f.bool()?),
-            3 => Event::Head(head(f.next()?)?),
             4 => match (BlobId(f.fixed()?), Code(f.uint()?)) {
                 (_, Code::OK | Code::STORAGE_CAP) => return Err(Error::Malformed("refused event code")),
                 (b, c) => Event::Refused(b, c),
             },
-            5 => Event::Outdated(f.bool()?),
             6 => Event::Began,
             _ => return Err(Error::Malformed("event")),
         })
@@ -925,29 +785,25 @@ fn event(v: Value) -> Result<Event, Error> {
 
 fn event_value(e: &Event) -> Value {
     Value::List(match e {
-        Event::Added { blob_id, blob, wrap, stamp } => vec![Value::uint(0), Value::bytes(&blob_id.0), Value::opt(blob.as_deref().map(Value::bytes)), Value::bytes(wrap), Value::opt(stamp.as_ref().map(|s| Value::bytes(&s.0)))],
+        Event::Added { blob_id, blob, wrap, stamp } => vec![Value::uint(0), Value::bytes(&blob_id.0), Value::opt(blob.as_deref().map(Value::bytes)), Value::bytes(wrap.as_bytes()), Value::opt(stamp.as_ref().map(Stamp::to_value))],
         Event::Deleted(id) => vec![Value::uint(1), Value::bytes(&id.0)],
         Event::Full(full) => vec![Value::uint(2), Value::Bool(*full)],
-        Event::Head(h) => vec![Value::uint(3), osis_blob::wire_head_value(h)],
         Event::Refused(id, code) => vec![Value::uint(4), Value::bytes(&id.0), Value::uint(code.0)],
-        Event::Outdated(e) => vec![Value::uint(5), Value::Bool(*e)],
         Event::Began => vec![Value::uint(6)],
     })
 }
 
 /// Bytes `[unit_tid, event]` takes inside a PullReply or Stream, exactly: what a server pages by
-/// against `max_reply`. Counted from the heads, so nothing is copied.
+/// against `max_reply`. Counted from the heads, so no blob is copied.
 pub fn stream_event_len(e: &Event) -> usize {
     let bstr = |n: usize| cbor::head_len(n as u64) + n;
     let uint = |n: u64| cbor::head_len(n);
     let opt = |inner: Option<usize>| 1 + inner.unwrap_or(0);
     let event = match e {
-        Event::Added { blob, stamp, .. } => 1 + 1 + bstr(32) + opt(blob.as_ref().map(|b| bstr(b.len()))) + bstr(WRAP_LEN) + opt(stamp.map(|_| bstr(64))),
+        Event::Added { blob, wrap, stamp, .. } => 1 + 1 + bstr(32) + opt(blob.as_ref().map(|b| bstr(b.len()))) + bstr(wrap.as_bytes().len()) + opt(stamp.as_ref().map(|s| cbor::encode(&s.to_value()).len())),
         Event::Deleted(_) => 1 + 1 + bstr(32),
         Event::Full(_) => 1 + 1 + 1,
-        Event::Head(h) => 1 + 1 + 1 + cbor::head_len(h.sync.len() as u64) + h.sync.iter().map(|(_, ss)| 1 + bstr(32) + cbor::head_len(ss.len() as u64) + ss.len() * bstr(32)).sum::<usize>() + cbor::head_len(h.write.len() as u64) + h.write.len() * bstr(32),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
-        Event::Outdated(_) => 1 + 1 + 1,
         Event::Began => 1 + 1,
     };
     1 + bstr(osis_blob::UNIT_NAME_LEN) + event
