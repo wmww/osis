@@ -1,17 +1,15 @@
 # Core's structure: the shape to bring it to
-> Summary: A study of how core's code fits together and what shape would make it small, clear and safe to change under any keys design: the engine is one module in practice (one 141-field struct every file reaches); proposals in order, each with what it deletes, its risk and what it waits for.
+> Summary: A study of how core's code fits together and what shape would make it small, clear and safe to change under any keys design: the engine was one module in practice, and most of its state now sits with the module that owns it; what is left, in order, each with what it deletes, its risk and what it waits for.
 > Priority: normal
 > Tags: engine, sync, store, base
 
 Claims are marked **m** (measured: counted in the tree at 296dcb546f), **r** (read in the code) or **g** (guessed). Line counts are `tools/loc.py` implementation lines unless said.
 
 ## The problem
-The model says a node's state is a function of the commits it holds. The engine builds that well in one respect: derived values record what they read (`osis_base::memo`), and 24 verdict tables re-judge themselves at each transaction's end (`engine/tables.rs`) **m**. But the facts under them, and everything else, sit in one place:
-- `Core` has 141 fields **m**: 51 memos, cutoffs and tables; 29 plain collections and 17 flags and counters kept by hand; 23 test faults and debug sets; 21 others. Under it `Indexes` has 101 maps **m**. Every file can read and write all of it.
+The model says a node's state is a function of the commits it holds. The engine builds that well in one respect: derived values record what they read (`osis_base::memo`), and 24 verdict tables re-judge themselves at each transaction's end (`engine/tables.rs`) **m**. What is still shared:
+- `Core` has 42 fields and `Indexes` 92 **m**. Outside the keys' and roles' state, a module's facts and derived values are its own (notes/engine.md, Where state lives).
 - `impl Engine` is spread over 62 files, `impl Core` over 14 **m**. Every engine directory refers to nearly every other (`engine/` names `apply` 101 times, `retention` 111, `sync` 64; `retention` names `engine` 214) **m**. There is no part of the engine an agent can hold alone.
-- Yet ownership exists in practice: 72 of the 101 indexes are written from one directory, and 45 are touched by at most two files **m**. It is not declared, so nothing keeps it.
-
-So the trouble is not the rules, the memo system or the crate list. It is that facts have no owner in the code. Sync is in better shape: each module is a state machine over a trait of its neighbours (`read::Ground`, `opens::Wire`...) **r**; its one bad spot is `opens/mod.rs` (4,679 lines, a 45-field struct) **m**, which the keys rethink replaces.
+So the trouble is not the rules, the memo system or the crate list. It is the state several modules write: the keys' and the state cache. Sync is in better shape: each module is a state machine over a trait of its neighbours (`read::Ground`, `opens::Wire`...) **r**; its one bad spot is `opens/mod.rs` (4,679 lines, a 45-field struct) **m**, which the keys rethink replaces.
 
 About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by the keys and permissions design: rotation, sides, flows, per_unit, evidence, opens, claims, certificates **g**. With it go 13,000 lines of tests inside the engine alone **m**. Nothing below polishes that third.
 
@@ -20,7 +18,7 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 |---|---|---|---|
 | engine `engine/` | 14,700 | `Core`, `Tx`, the transaction's end, index maps, writes, reads, paged states, refs | clean leaves inside: `pages.rs`, `maps.rs`, `held.rs`, `decoded.rs` read no `Core` **m** |
 | engine `apply/`, `retention/` | 6,900, 7,200 | taking commits in, validity, pending; drops, purge, history, snapshots | model rules; stable under any keys design **g** |
-| engine `sync/`, `per_unit/`, `evidence/` | 8,600 | three things mixed: the node closure and sync set (1,700), what a unit carries (5,400), waits on peers' word (900) **m** | the closure is the model's own concept; the engine's end calls `closure::settle` 7 times **m** |
+| engine `closure/`, `per_unit/`, `waits/`, `sync/` | 8,600 | the node closure and sync set (1,700); what a unit carries (5,400); waits on peers' word (900); the facade, proofs and dialing **m** | the closure is the model's own concept; the engine's end calls `closure::settle` 7 times **m** |
 | engine `rotation/`, `flows/`, `sides.rs`, `apply/keys.rs`, `engine/secrets.rs`, `engine/held.rs` | 7,800 | keys, role flows, forks | the rethink's |
 | engine `local_peer.rs`, `testing.rs`, `explain.rs` | 2,400 | test harness and debug text in product code | |
 | sync | 19,900 | ciphertext, peers, one step | reaches the engine by 205 `Engine` methods, 133 of them the facade's **m**; gives it about 35 commands, 5 pushed facts (`set_found`, `set_kept_at_readers`, `passes_in_flight`...) and drains 3 lists (`take_relays`, `take_refetch`, `take_wanted`) though the notes say it drains none **m** |
@@ -30,8 +28,8 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
 ## The shared systems
 - **Memo** (`Memo`, `Cutoff`, `Effects`, `Verdicts`): fits. Engine and sync name them at about 175 places **m** and little goes round it: 30 `unrecorded` reads and 25 whole-container reads in the engine **m**. Three hand-kept edges are left:
   - *Bare `Stamps` fields*: 32 outside container code, counted by file and only falling (tools/policy.py `bare_stamps`). The ones at risk of a write nobody stamps sit beside a plain map: `opens/mod.rs` (9) and `engine/held.rs` (10), both the rethink's. At least six others are pure feeds (`store/memory.rs` `fed`, `shreds`, `anew`, `syncs`, `unnamed`; `streams/known.rs`), where no value is kept beside them.
-  - *Followed keys dropped by hand*: 51 `unfollow` calls **m**. A `Verdicts` table bound to a feed needs none; `Cutoff` rows and plain `Effects` do.
-  - *The transaction's end*: about 40 settle calls placed by hand in 150 lines, with 11 lists cleared by hand between them **m** (issues/verdict-remnants.md, One driver).
+  - *Followed keys dropped by hand* (item 5). A `Verdicts` table bound to a feed needs none; `Cutoff` rows and plain `Effects` do.
+  - *The transaction's end*: about 40 settle calls placed by hand in 150 lines **m** (issues/verdict-remnants.md, One driver).
 - **Store rows**: one system for facts held whole in memory (`engine/facts.rs`; notes/engine-store.md, Local records). Still written by hand: the keys tables (`k/`, `ou/`, `cs/`, `b/`, `T/`, `K/`, `cl/`, `bs/`, `g/`), which the rethink replaces; the gone list (`v/`: a row holds an aspect's whole list, since one entry may name more counters than a key holds); schemas (`d/`: one parse shared by a schema's AKs); and records with no copy in memory (`c/`, `t/`, `w/`, `p/`, `pn/`, `z/`, `pi/`). The `node/*` tables are written from memory the same way, by a list in `engine/index.rs`; most are the keys'.
 - **Paging** (store B+tree, crdt pages and packed rows, engine paged states, chunk trees): each read only at its module doc; no duplication seen. Not examined in depth.
 - **Test harnesses**: notes/test-design.md owns the plan (one world harness in place of `LocalPeer` and the sync `World`). Nothing to add but item 6.
