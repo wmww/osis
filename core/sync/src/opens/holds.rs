@@ -6,7 +6,7 @@ use osis_base::memo::{Effects, Feed};
 use osis_base::{Actor, CommitId, KeyId, Role, Tid, Value};
 use osis_blob::{Certificates, UnitKind};
 use osis_crypto::{KeyProof, NodeRng};
-use osis_engine::sync::Proven;
+use osis_engine::sync::{Proven, key_mark};
 use osis_proto::ChallengeSet;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -140,10 +140,6 @@ pub struct NodeHolds<'a, 'c> {
     pub fx: &'a mut Fx,
 }
 
-fn mark(keys: impl IntoIterator<Item = KeyId>) -> [u8; 32] {
-    osis_base::hash::hash(&keys.into_iter().flat_map(|k| k.0).collect::<Vec<u8>>())
-}
-
 fn naming(cx: &Cx, s: &Unit) -> Option<Naming> {
     let of = |class| Naming { class, to: BTreeMap::new(), fors: BTreeSet::new() };
     match cx.store.synced(s).filter(|h| *h != Holding::Wanted) {
@@ -214,7 +210,7 @@ impl Holds for NodeHolds<'_, '_> {
             }
         }
         for m in fx.keys.due() {
-            if fx.keys.settle(&m, || cx.engine.challenge_keys(&m).iter().map(|s| mark(s.iter().map(|x| x.0))).collect()).is_some() {
+            if fx.keys.settle(&m, || cx.engine.challenge_keys(&m).iter().map(|s| key_mark(s.iter().map(|x| x.0))).collect()).is_some() {
                 out.keys.insert(m);
             }
         }
@@ -268,7 +264,7 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn marks(&mut self, m: &Tid) -> Vec<[u8; 32]> {
-        self.cx.engine.challenge_keys(m).iter().map(|s| mark(s.iter().map(|x| x.0))).collect()
+        self.cx.engine.challenge_keys(m).iter().map(|s| key_mark(s.iter().map(|x| x.0))).collect()
     }
 
     fn challenge(&mut self, m: &Tid, by: &KeyProof<'_>) -> Option<Asked> {
@@ -279,7 +275,7 @@ impl Holds for NodeHolds<'_, '_> {
             // a key nothing seals to is no key of a set: without it the rest would prove too little
             let (sent, mac) = by.challenge(&of, &mut self.cx.rng).ok()?;
             out.sets.push(sent);
-            out.want.push((mark(set.iter().map(|x| x.0)), mac));
+            out.want.push((key_mark(set.iter().map(|x| x.0)), mac));
         }
         (!out.sets.is_empty()).then_some(out)
     }

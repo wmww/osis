@@ -28,7 +28,7 @@ Each side proves on each connection the actors it acts through, over both sides'
   - The dialer proves first (Prove), the listener answers with its own (Proved). Its node's proof comes first, then its other own things' by ascending tid. The verifier stops at the first that does not verify; those before it stand.
 - **Key proof** of a thing actor M, that the peer reads M:
   - Each side sends the **actor names** of the thing actors it reads, each M's tid hashed with the verifier's challenge, so that only a party knowing M recognizes it: once after the signed proofs, with none where it reads no actor, and an actor's name again as it comes to open another set of its current keys.
-  - The verifier, recognizing M as a thing it holds or follows (spec/sync-judgement.md §2 Logs), sends a **challenge**: a fresh secret sealed to each current key of M (spec/keys.md §4) in its own reading; where it keeps the thing in a blind store and holds forks of M, one such set per side.
+  - The verifier, recognizing M as a thing it holds or follows (spec/sync-judgement.md §2 Logs) and not counting the peer as it by what else it proved (§3), sends a **challenge**: a fresh secret sealed to each current key of M (spec/keys.md §4) in its own reading; where it keeps the thing in a blind store and holds forks of M, one such set per side.
   - The peer answers with a MAC keyed by all the secrets of one set. It opens nothing for a challenge but one made so.
   - A peer that cannot open a whole set answers that it is **out of date**, and is served nothing through M.
   - When the verifier's current keys of M change, the proof ends and the verifier challenges again.
@@ -41,6 +41,7 @@ Each side proves on each connection the actors it acts through, over both sides'
 ## 3. What a peer is served as
 - A peer's **role** on thing T at a node is the greatest that T's roster, in the node's reading at its own clock, gives:
   - a thing actor proven by key proof, or a key actor proven by signature: its grant's role;
+  - a thing actor whose own roster, in the same reading, gives read or above to one the peer counts as by this line, the last or the public: its grant's role. Such a peer reads the actor, so it is not challenged for it, and the actor's keys changing ends nothing for it;
   - a thing proven by signature, from a key actor or from a thing proven by key proof: sync, where its grant gives a role;
   - the public.
   A node keeping T in a blind store takes the greatest over its readings (spec/sync-store.md §3).

@@ -262,7 +262,7 @@ impl Facts {
     /// a grant of sync and no more, at most sync.
     fn served_as(&self, p: &Proven) -> BTreeMap<Actor, Role> {
         let mut out = BTreeMap::from([(Actor::PUBLIC, Role::Admin)]);
-        out.extend(p.keyed.iter().map(|m| (Actor::Thing(*m), Role::Admin)));
+        out.extend(p.keyed.keys().map(|m| (Actor::Thing(*m), Role::Admin)));
         for (k, paths) in &p.signed {
             out.insert(Actor::Key(*k), Role::Admin);
             for x in paths.iter().flatten() {
@@ -406,7 +406,7 @@ impl Nodes {
         let (d, l) = (challenge(1), challenge(2));
         for (n, c, dialer, own, peer, of, claims) in [(i, ci, true, d, l, j, claims[1]), (j, cj, false, l, d, i, claims[0])] {
             let bind = Bind { dialer, own_challenge: own, peer_challenge: peer, listener_key: [9; 32], rank: 0 };
-            let signed = Proven { signed: BTreeMap::from([(key(of), BTreeSet::from([[&[node(of)], claims].concat()]))]), keyed: BTreeSet::new() };
+            let signed = Proven { signed: BTreeMap::from([(key(of), BTreeSet::from([[&[node(of)], claims].concat()]))]), keyed: BTreeMap::new() };
             let peer = osis_sync::session::Proven { node: Some(node(of)), signed, copies: Certificates::default() };
             self.nodes[n].ends.conns.insert(c, End { bind, peer, out: VecDeque::new(), asked: BTreeSet::new(), closed: false });
         }

@@ -85,7 +85,7 @@ fn a_removal_inside_an_account_reaches_what_it_reads() {
     all_read(&mut w, 0, 1, &[0]);
     forgot(&mut w, 0, 2);
     let t = thing(&w, 0);
-    let p = osis_engine::sync::Proven { keyed: [w.node(0).account.unwrap()].into(), ..Default::default() };
+    let p = osis_engine::sync::Proven { keyed: [(w.node(0).account.unwrap(), [0; 32])].into(), ..Default::default() };
     assert_eq!(w.engine(1).peer_role(&t, &p), Some(Role::Read), "the account reads it still");
     check(&mut w);
 }

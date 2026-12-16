@@ -11,7 +11,12 @@ impl World {
         let tid = |n: &&str| self.actor(n).thing().unwrap();
         let claims = std::iter::once(self.node(i)).chain(path.iter().map(tid)).collect();
         let key = self.nodes[i].engine.identity().actor().id();
-        Proven { signed: [(key, [claims].into())].into(), keyed: keyed.iter().map(tid).collect() }
+        Proven { signed: [(key, [claims].into())].into(), keyed: keyed.iter().map(|n| (tid(n), self.mark(i, tid(n)))).collect() }
+    }
+
+    /// The mark of the current keys of `m` as node `i` reads them.
+    fn mark(&self, i: usize, m: Tid) -> [u8; 32] {
+        osis_engine::sync::key_mark(self.nodes[i].engine.challenge_keys(&m).into_iter().next().into_iter().flatten().map(|k| k.0))
     }
 
     /// Whether node `i` answers a challenge of node `by` on actor `name`.
@@ -26,8 +31,8 @@ impl World {
     }
 }
 
-// §2 Signed proof, §3: a path proves the thing it ends at only along grants giving sync and no more. One read
-// of an actor is shown by its key alone, or whoever was removed from it would pass by the path it once had.
+// §2 Signed proof, §3: who proves an actor counts as each actor whose roster gives that one read, until the
+// roster gives it no more; a path proves the thing it ends at only along grants giving sync.
 #[test]
 fn a_signature_goes_no_further_than_sync() {
     let mut w = World::new(3);
@@ -37,10 +42,13 @@ fn a_signature_goes_no_further_than_sync() {
     }
     let t = w.things["t"];
     let role = |p: Proven| w.nodes[0].engine.peer_role(&t, &p);
-    assert_eq!(role(w.proves(1, &["A"], &["#1"])), None, "a reader's signature");
-    assert_eq!(role(w.proves(1, &["A"], &["#1", "A"])), Some(Write), "its key");
-    assert_eq!(role(w.proves(1, &["B"], &["#1"])), Some(Sync), "at most sync, whatever B holds");
-    assert_eq!(role(w.proves(1, &["B"], &[])), None, "its node thing is read too, so shown by its key");
+    assert_eq!(role(w.proves(1, &[], &[])), Some(Write), "its key actor reads its node thing, which reads A");
+    assert_eq!(role(w.proves(2, &["A"], &["#2"])), None, "a path no grant joins");
+    w.removes(0, "A", "#1");
+    let t = w.things["t"];
+    let role = |p: Proven| w.nodes[0].engine.peer_role(&t, &p);
+    assert_eq!(role(w.proves(1, &["A"], &["#1"])), None, "removed");
+    assert_eq!(role(w.proves(1, &["B"], &[])), Some(Sync), "at most sync, whatever B holds");
     assert_eq!(role(w.proves(2, &["B"], &["#2"])), None, "a path no grant joins");
 }
 
@@ -169,6 +177,28 @@ fn a_side_deletes_only_what_its_writers_stamped() {
     assert!(e.stamps(&t, &zero) && e.stamps(&t, &one), "each holds on its side");
     assert!(e.deletes(&t, &zero, Some(&zero)) && e.deletes(&t, &one, Some(&one)));
     assert!(!e.deletes(&t, &zero, Some(&one)) && !e.deletes(&t, &one, Some(&zero)), "the other side's");
+}
+
+// spec/sync-store.md §3 Readings: a role is asked of each side by itself. One that a side keeps on an actor, and
+// the other side keeps that actor on the thing, has a role on the thing on neither, and is served nothing.
+#[test]
+fn a_role_joins_no_two_sides() {
+    let mut w = World::new(4);
+    w.make(&["M", "t"]);
+    for (on, to, role) in [("M", "#1", Admin), ("t", "M", Admin), ("t", "#3", Sync)] {
+        w.grants(0, on, to, role);
+    }
+    let t = w.things["t"];
+    let role = |w: &World, i: usize| w.nodes[3].engine.peer_role(&t, &w.proves(i, &[], &[if i == 0 { "#0" } else { "#1" }]));
+    assert_eq!(role(&w, 1), Some(Admin));
+    w.removes(0, "M", "#1");
+    w.removes(1, "M", "#0");
+    w.removes(1, "t", "M");
+    w.note();
+    w.sync(3);
+    assert!(!w.nodes[3].engine.forks(usize::MAX).0.is_empty(), "the store holds the fork");
+    assert!(role(&w, 0).is_some(), "node 0 made the thing");
+    assert_eq!(role(&w, 1), None, "out of the actor on one side, the actor off the thing on the other");
 }
 
 // spec/sync-judgement.md §2 The log, spec/history.md §11: a follower of a destroyed actor's log judges it

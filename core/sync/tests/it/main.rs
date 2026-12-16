@@ -19,6 +19,7 @@ mod share;
 mod silent;
 mod read;
 mod retention;
+mod rotation;
 mod status;
 mod store;
 mod opens;

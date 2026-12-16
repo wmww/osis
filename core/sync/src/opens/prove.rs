@@ -20,6 +20,8 @@ enum Ask {
     Out { id: Id, want: Vec<([u8; 32], [u8; 32])>, again: bool },
     /// Proven over the keys of this mark.
     Shown([u8; 32]),
+    /// Not asked: the peer counts as it by what else it proved (`Holds::actors`).
+    Counts,
     /// Out of date, refused or not answered.
     Failed,
 }
@@ -114,7 +116,7 @@ impl Opens {
                     c.prove.ours.remove(&name);
                     if c.prove.asks.remove(m).is_some() {
                         c.prove.unknown.insert(name);
-                        c.prove.moved |= c.proven.keyed.remove(m);
+                        c.prove.moved |= c.proven.keyed.remove(m).is_some();
                     }
                 }
             }
@@ -170,7 +172,7 @@ impl Opens {
         for n in names {
             match c.prove.ours.get(&n) {
                 // a name again: it opens other keys of it than before
-                Some(m) if !matches!(c.prove.asks.get(m), Some(Ask::Out { .. } | Ask::Shown(_))) => drop(c.prove.asks.insert(*m, Ask::Due)),
+                Some(m) if !matches!(c.prove.asks.get(m), Some(Ask::Out { .. } | Ask::Shown(_) | Ask::Counts)) => drop(c.prove.asks.insert(*m, Ask::Due)),
                 Some(_) => {}
                 None => drop(c.prove.unknown.insert(n)),
             }
@@ -180,14 +182,23 @@ impl Opens {
     /// Sends each challenge due on `conn`, then reads what the peer is served as where that moved.
     pub(super) fn challenge(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        let due: Vec<Tid> = c.prove.asks.iter().filter(|(_, a)| **a == Ask::Due).map(|(m, _)| *m).collect();
-        for m in due {
+        // what it counts as by the rest of what it proved
+        let open = |a: &Ask| *a == Ask::Due || *a == Ask::Counts && c.prove.moved;
+        let open: Vec<Tid> = c.prove.asks.iter().filter(|(_, a)| open(a)).map(|(m, _)| *m).collect();
+        let rest = osis_engine::sync::Proven { keyed: c.proven.keyed.iter().filter(|(m, _)| !open.contains(m)).map(|(m, k)| (*m, *k)).collect(), ..c.proven.clone() };
+        let counts = if open.is_empty() { BTreeMap::new() } else { ctx.holds.actors(&rest) };
+        for m in open {
+            if counts.get(&osis_base::Actor::Thing(m)) == Some(&osis_base::Role::Admin) {
+                c.prove.moved |= c.proven.keyed.remove(&m).is_some();
+                c.prove.moved |= c.prove.asks.insert(m, Ask::Counts) != Some(Ask::Counts);
+                continue;
+            }
             let now = match ctx.holds.challenge(&m, &c.bind.proof(&m, true)) {
                 Some(a) => Ask::Out { id: ctx.wire.request(conn, Msg::Challenge { id: 0, name: actor_name(&m, &c.bind.own_challenge), sets: a.sets }), want: a.want, again: false },
                 None => Ask::Failed,
             };
             if now == Ask::Failed {
-                c.prove.moved |= c.proven.keyed.remove(&m);
+                c.prove.moved |= c.proven.keyed.remove(&m).is_some();
             }
             c.prove.asks.insert(m, now);
         }
@@ -224,11 +235,11 @@ impl Opens {
         let held = shown.and_then(|(i, mac)| want.get(usize::try_from(i).ok()?).filter(|(_, w)| answers(w, &mac)));
         let now = match held {
             Some((k, _)) => {
-                c.prove.moved |= c.proven.keyed.insert(m);
+                c.prove.moved |= c.proven.keyed.insert(m, *k) != Some(*k);
                 Ask::Shown(*k)
             }
             None => {
-                c.prove.moved |= c.proven.keyed.remove(&m);
+                c.prove.moved |= c.proven.keyed.remove(&m).is_some();
                 Ask::Failed
             }
         };
