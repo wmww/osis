@@ -16,7 +16,7 @@ One refactor on a branch: old code deleted, new code written. The proposal is is
 
 `per_unit/units.rs`: the entries a commit has under a unit (`unit_entries`: bodies by expiry, role entries, what a log shows, a kept unit's copies and certificates), sealed and opened (`seal_entry`, `open_entry`), record blobs (`unit_records`, `seal_records`) and relays (`take_relays`).
 
-**What sync's step must still add to the engine**: the facts a body is judged by (spec/sync-judgement.md §3: required, kept, covered, stripped, purged; main has them in core/engine/src/per_unit/{facts,own,bodies}.rs, most of them free of keys), the node's own commits under a unit, rows per unit so that a change re-judges only what it moved (`unit_entries` is computed at each call, and reads the scope whole), and what a store asks of stamps. A held blob's sections (`seal_entry`'s `held`) are passed and not yet tested.
+**What sync's step must still add to the engine**: the facts a body is judged by (spec/sync-judgement.md §3: required, kept, covered, stripped, purged; main has them in core/engine/src/per_unit/{facts,own,bodies}.rs, most of them free of keys), the node's own commits under a unit, rows per unit so that a change re-judges only what it moved (`unit_entries` is computed at each call, and reads the scope whole), and what a store asks of stamps. A held blob's sections (`seal_entry`'s `held`) are passed and not yet tested. The tests seal one entry at a time at will: nothing in the engine yet chooses which blob is kept, replaced or fetched.
 
 **Not checked**: that a commit's `keys.0` and `secrets.0` agree (`osis_keys::well_formed` with both): each part is judged alone. A box named and absent opens for nobody, and the next writer rotates.
 

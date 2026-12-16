@@ -251,6 +251,21 @@ impl World {
             r.holds(k)
         })
     }
+
+    /// Whether node `i` opens commit `c` on `on` as any other holder seals it afresh now (spec/keys.md §10).
+    fn is_passed(&mut self, i: usize, on: &str, c: &CommitId) -> bool {
+        let t = self.things[on];
+        let mut opened = false;
+        for from in (0..self.nodes.len()).filter(|n| *n != i).collect::<Vec<_>>() {
+            for u in [Unit::thing(t), Unit::kept(t)] {
+                for e in self.nodes[from].engine.unit_entries(&u, c).unwrap() {
+                    let Some(m) = self.nodes[from].engine.seal_entry(&u, &e, &[], &mut self.rng).unwrap() else { continue };
+                    opened |= !matches!(self.nodes[i].engine.open_entry(&u, &m.wrap, &m.bytes).unwrap(), Opened::Shut);
+                }
+            }
+        }
+        opened
+    }
 }
 
 /// What part `ai` of `b` reads as.
@@ -391,9 +406,11 @@ fn a_grant_without_history() {
     w.tell();
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"), "it reads what stands");
     assert!(!w.hears(1, &before), "it opens the write");
+    assert!(!w.is_passed(1, "t", &before), "it is handed the write under the new key");
     let after = w.writes(3, "t", "two").unwrap();
     w.tell();
     assert!(w.hears(1, &after));
+    assert!(w.is_passed(1, "t", &after));
     assert_eq!(w.reads(1, "t").as_deref(), Some("two"));
     w.grants(0, "t", "#2", Read);
     assert!(w.hears(2, &before), "one granted with history reads from before");
@@ -410,6 +427,7 @@ fn a_write_made_beside_a_grant_without_history() {
     w.grants_with(0, "t", "#1", Read, History::None);
     w.tell();
     assert!(!w.hears(1, &beside));
+    assert!(!w.is_passed(1, "t", &beside));
     assert_eq!(w.reads(1, "t").as_deref(), Some("beside"));
 }
 
