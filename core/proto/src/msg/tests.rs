@@ -74,7 +74,7 @@ fn ids() {
             Some(_) => assert_ne!(id, 0, "{name}"),
             None => panic!("{name}"),
         }
-        assert_eq!(top_bit_kind(kind), matches!(kind, 19 | 20 | 36..=42 | 47 | 48 | 55));
+        assert_eq!(top_bit_kind(kind), matches!(kind, 19 | 20 | 36 | 37 | 39..=42 | 47 | 48));
         if top_bit_kind(kind) {
             assert_ne!(id & crate::limits::TOP_BIT, 0, "{name}");
         }

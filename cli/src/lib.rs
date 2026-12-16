@@ -206,7 +206,8 @@ fn read_secret(file: &Path) -> anyhow::Result<osis::ClientSecret> {
     Ok(osis::ClientSecret::from_bytes(bytes))
 }
 
-const SCHEMAS_FILE: &str = "cli.toml";
+/// Beside the store: the schema files `schema add` registered.
+const SCHEMAS_FILE: &str = "cli-schemas";
 
 /// Exit 8 unless a store is at `d`.
 fn existing(d: &Path) -> anyhow::Result<()> {
@@ -300,35 +301,20 @@ fn create(sel: &Store, g: &Global) -> anyhow::Result<Osis> {
     Ok(db)
 }
 
-/// Schema paths registered in `<store>/cli.toml`: `schemas = [ "path", ... ]`, one per line.
+/// Schema paths registered with the store in `dir`, one per line.
 fn registered(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let text = match std::fs::read_to_string(dir.join(SCHEMAS_FILE)) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(anyhow!("{}: {e}", dir.join(SCHEMAS_FILE).display())),
-    };
-    let mut out = Vec::new();
-    for l in text.lines() {
-        let l = l.trim().trim_end_matches(',');
-        if l.starts_with('"') {
-            match text::parse(l, None, &text::no_aliases) {
-                Ok(osis::Value::Str(s)) => out.push(PathBuf::from(s)),
-                _ => return Err(anyhow!("{}: bad line {l}", SCHEMAS_FILE)),
-            }
-        }
+    let file = dir.join(SCHEMAS_FILE);
+    match std::fs::read_to_string(&file) {
+        Ok(t) => Ok(t.lines().map(PathBuf::from).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(anyhow!("{}: {e}", file.display())),
     }
-    Ok(out)
 }
 
 fn save_registered(dir: &Path, paths: &[PathBuf]) -> anyhow::Result<()> {
-    let mut s = String::from("# schemas registered by `osis schema add`\nschemas = [\n");
-    for p in paths {
-        s.push_str("  ");
-        text::quote(&mut s, &p.to_string_lossy());
-        s.push_str(",\n");
-    }
-    s.push_str("]\n");
-    std::fs::write(dir.join(SCHEMAS_FILE), s).map_err(|e| anyhow!("{}: {e}", dir.join(SCHEMAS_FILE).display()))
+    let file = dir.join(SCHEMAS_FILE);
+    let text: String = paths.iter().map(|p| format!("{}\n", p.display())).collect();
+    std::fs::write(&file, text).map_err(|e| anyhow!("{}: {e}", file.display()))
 }
 
 /// One invocation's state: the open store, flags, output, script variables.

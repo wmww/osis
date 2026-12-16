@@ -37,8 +37,8 @@ pub struct Global {
     #[arg(short, long, global = true)]
     pub quiet: bool,
     /// Notifications on stderr while a command that syncs runs (as `notifications --follow`)
-    #[arg(short, long, global = true, action = clap::ArgAction::Count)]
-    pub verbose: u8,
+    #[arg(short, long, global = true)]
+    pub verbose: bool,
     /// Do not announce this node on the local network or look for others there
     #[arg(long = "no-lan", global = true)]
     pub no_lan: bool,
@@ -189,14 +189,13 @@ pub enum Cmd {
     Fire(FireArgs),
     /// Remove an aspect or a map entry, set element or list element
     Rm(RmArgs),
-    /// A path op: splice A..B [V..] (a text position: splice A..B S), move A..B TO, undelete A..B,
-    /// add V, contribute N
+    /// A path op: splice A..B [V..] (a text position: splice A..B S), move A..B TO, add V,
+    /// contribute N
     Op(OpArgs),
     /// Write only what changed from --base to the value on stdin ($EDITOR on a terminal)
     Edit {
         t: String,
         ak: String,
-        path: Option<String>,
         /// What the script showed (required off a terminal)
         #[arg(long, value_name = "VALUE")]
         base: Option<String>,

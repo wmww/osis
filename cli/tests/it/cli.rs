@@ -726,7 +726,7 @@ fn clients_commands_plan_cli() {
     let add = s.ok(&["clients", "add", "--until", "1900000000000"]);
     let (thing, secret) = add.line().split_once(' ').unwrap();
     assert_eq!(secret.len(), 64);
-    assert_eq!(s.ok(&["clients", "ls"]).out, format!("{thing} 1900000000000\n"));
+    assert_eq!(s.ok(&["clients", "ls"]).out, format!("{thing} 2030-03-17T17:46:40Z\n"));
     assert!(s.ok(&["--json", "clients", "ls"]).out.contains("1900000000000"));
     let rotated = s.ok(&["clients", "rotate", thing]).line().to_string();
     assert_eq!(rotated.len(), 64);

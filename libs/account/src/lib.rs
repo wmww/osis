@@ -10,8 +10,8 @@
 //!
 //! Pairing a new node is transport-agnostic: the app carries two texts between the nodes (a QR
 //! code, the clipboard, a local socket), the pairing channel of notes/accounts.md: the offer
-//! (a single-use link to the account's profile and the account's locator, each naming where to
-//! reach the offering node, and a one-time secret) and the new node's request (its node thing's
+//! (a single-use link to an empty thing made for the offer and the account's locator, each naming
+//! where to reach the offering node, the account's profile, and a one-time secret) and the new node's request (its node thing's
 //! public key record, authenticated by the secret). The new node joins the offer's link; only
 //! once the offering node holds that join is it granted.
 

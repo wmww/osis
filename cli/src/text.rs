@@ -60,57 +60,70 @@ pub fn print(v: &Value, ty: Ty<'_>) -> String {
 }
 
 fn pv(o: &mut String, v: &Value, ty: Ty<'_>) {
-    match (kind_of(ty), v) {
-        (Kind::Timestamp, Value::Int(i)) => o.push_str(&rfc3339(*i).unwrap_or_else(|| i.to_string())),
-        (Kind::Duration, Value::Int(i)) => o.push_str(&duration_text(*i)),
-        (Kind::Struct(st), Value::Map(m)) if m.keys().all(|k| matches!(k, Value::Int(i) if *i >= 0)) => {
+    let kind = kind_of(ty);
+    match v {
+        Value::Int(i) => o.push_str(&match kind {
+            Kind::Timestamp => rfc3339(*i).unwrap_or_else(|| i.to_string()),
+            Kind::Duration => duration_text(*i),
+            _ => i.to_string(),
+        }),
+        Value::Float(f) => o.push_str(&float_text(f.get())),
+        Value::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
+        Value::Str(s) => quote(o, s),
+        Value::Bytes(b) => o.push_str(&format!("h'{}'", hex::encode(b))),
+        Value::Strong(t) => o.push_str(&format!("strong({})", t.to_uri())),
+        Value::Weak(t) => o.push_str(&format!("weak({})", t.to_uri())),
+        Value::Enum(c, p) => {
+            let cs = match &kind {
+                Kind::Enum(e) => case(e, *c),
+                _ => None,
+            };
+            o.push('#');
+            o.push_str(&cs.map_or_else(|| c.to_string(), |c| c.name.clone()));
+            if let Some(p) = p {
+                o.push('(');
+                pv(o, p, cs.and_then(|c| c.value.as_ref()).map(NestedType::get).as_ref());
+                o.push(')');
+            }
+        }
+        Value::List(l) => {
+            let t = if let Kind::List(t) = kind { Some(t.get()) } else { None };
+            seq(o, "[", "]", l.iter(), |o, x| pv(o, x, t.as_ref()))
+        }
+        Value::Set(s) => {
+            let t = if let Kind::Set(t) = kind { Some(t.get()) } else { None };
+            seq(o, "#{", "}", s.iter(), |o, x| pv(o, x, t.as_ref()))
+        }
+        Value::Map(m) => {
+            let (st, kt, vt) = match kind {
+                Kind::Struct(st) if m.keys().all(|k| matches!(k, Value::Int(i) if *i >= 0)) => (st, None, None),
+                Kind::Map(k, v) => (Vec::new(), Some(k.get()), Some(v.get())),
+                _ => (Vec::new(), None, None),
+            };
             seq(o, "{", "}", m.iter(), |o, (k, v)| {
                 let f = match k {
                     Value::Int(i) => u64::try_from(*i).ok().and_then(|id| field(&st, id)),
                     _ => None,
                 };
                 match f {
-                    Some(f) => {
-                        o.push_str(&f.name);
-                        o.push_str(": ");
-                        pv(o, v, Some(&f.ty.get()));
-                    }
-                    None => {
-                        pv(o, k, None);
-                        o.push_str(": ");
-                        pv(o, v, None);
-                    }
+                    Some(f) => o.push_str(&f.name),
+                    None => pv(o, k, kt.as_ref()),
                 }
-            })
-        }
-        (Kind::Enum(e), Value::Enum(c, p)) if case(&e, *c).is_some() => {
-            let cs = case(&e, *c);
-            o.push('#');
-            o.push_str(cs.map(|c| c.name.as_str()).unwrap_or(""));
-            if let Some(p) = p {
-                o.push('(');
-                let t = cs.and_then(|c| c.value.as_ref()).map(NestedType::get);
-                pv(o, p, t.as_ref());
-                o.push(')');
-            }
-        }
-        (Kind::List(t), Value::List(l)) => {
-            let t = t.get();
-            seq(o, "[", "]", l.iter(), |o, x| pv(o, x, Some(&t)))
-        }
-        (Kind::Set(t), Value::Set(l)) => {
-            let t = t.get();
-            seq(o, "#{", "}", l.iter(), |o, x| pv(o, x, Some(&t)))
-        }
-        (Kind::Map(kt, vt), Value::Map(m)) => {
-            let (kt, vt) = (kt.get(), vt.get());
-            seq(o, "{", "}", m.iter(), |o, (k, v)| {
-                pv(o, k, Some(&kt));
                 o.push_str(": ");
-                pv(o, v, Some(&vt));
+                pv(o, v, f.map(|f| f.ty.get()).as_ref().or(vt.as_ref()));
             })
         }
-        _ => plain(o, v),
+        // The API materializes links or fails TooLarge; never printed.
+        Value::Link(_) => o.push_str("<link>"),
+        Value::Unknown(u) => {
+            o.push_str(&format!("tag({}, ", u.tag()));
+            match u.content().to_value() {
+                Ok(c) => pv(o, &c, None),
+                // Not expected (the content was parsed canonical); raw bytes keep it readable.
+                Err(_) => o.push_str(&format!("h'{}'", hex::encode(u.content().as_bytes()))),
+            }
+            o.push(')');
+        }
     }
 }
 
@@ -123,45 +136,6 @@ fn seq<I: Iterator>(o: &mut String, open: &str, close: &str, it: I, mut f: impl 
         f(o, x);
     }
     o.push_str(close);
-}
-
-fn plain(o: &mut String, v: &Value) {
-    match v {
-        Value::Int(i) => o.push_str(&i.to_string()),
-        Value::Float(f) => o.push_str(&float_text(f.get())),
-        Value::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
-        Value::Str(s) => quote(o, s),
-        Value::Bytes(b) => o.push_str(&format!("h'{}'", hex::encode(b))),
-        Value::Strong(t) => o.push_str(&format!("strong({})", t.to_uri())),
-        Value::Weak(t) => o.push_str(&format!("weak({})", t.to_uri())),
-        Value::Enum(c, p) => {
-            o.push('#');
-            o.push_str(&c.to_string());
-            if let Some(p) = p {
-                o.push('(');
-                plain(o, p);
-                o.push(')');
-            }
-        }
-        Value::Map(m) => seq(o, "{", "}", m.iter(), |o, (k, v)| {
-            plain(o, k);
-            o.push_str(": ");
-            plain(o, v);
-        }),
-        Value::List(l) => seq(o, "[", "]", l.iter(), plain),
-        Value::Set(s) => seq(o, "#{", "}", s.iter(), plain),
-        // The API materializes links or fails TooLarge; never printed.
-        Value::Link(_) => o.push_str("<link>"),
-        Value::Unknown(u) => {
-            o.push_str(&format!("tag({}, ", u.tag()));
-            match u.content().to_value() {
-                Ok(c) => plain(o, &c),
-                // Not expected (the content was parsed canonical); raw bytes keep it readable.
-                Err(_) => o.push_str(&format!("h'{}'", hex::encode(u.content().as_bytes()))),
-            }
-            o.push(')');
-        }
-    }
 }
 
 /// Shortest decimal that reads back to the same bits, always with `.` or an exponent.

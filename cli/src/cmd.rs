@@ -48,6 +48,14 @@ pub(crate) fn parse_id(s: &str) -> anyhow::Result<CommitId> {
     s.parse().map_err(|_| usage(format!("not a commit id: {s}")))
 }
 
+/// When something ends, as text (`-`: never) and JSON.
+fn until_text(raw: bool, u: Option<osis::Time>) -> String {
+    u.map_or("-".into(), |u| ts_text(raw, u.0))
+}
+fn until_j(u: Option<osis::Time>) -> J {
+    J::opt(u.map(|u| J::int(u.0)))
+}
+
 fn ts_text(raw: bool, ms: u64) -> String {
     if raw { ms.to_string() } else { i64::try_from(ms).ok().and_then(text::rfc3339).unwrap_or_else(|| ms.to_string()) }
 }
@@ -145,7 +153,7 @@ pub(crate) fn delivered(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<()> {
 }
 
 fn links_j(ls: &[osis::LinkInfo]) -> J {
-    J::Arr(ls.iter().map(|l| J::obj([("id", J::str(l.id.to_string())), ("target", J::tid(l.target)), ("role", J::str(l.role.name().to_string())), ("until", J::opt(l.until.map(|u| J::int(u.0)))), ("single_use", J::Bool(l.single_use))])).collect())
+    J::Arr(ls.iter().map(|l| J::obj([("id", J::str(l.id.to_string())), ("target", J::tid(l.target)), ("role", J::str(l.role.name().to_string())), ("until", until_j(l.until)), ("single_use", J::Bool(l.single_use))])).collect())
 }
 
 fn scope(ctx: &Ctx<'_>, s: &Scope) -> anyhow::Result<osis::Scope> {
@@ -264,7 +272,7 @@ pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &m
     // -v on a command that syncs: notifications to stderr while it runs, best effort (not for
     // those that already print them on stdout)
     let streams = matches!(cli.cmd, Cmd::Serve { .. } | Cmd::Notifications { follow: true });
-    let verbose = (g.verbose > 0 && needs_net(&cli.cmd) && !streams).then(|| Verbose::start(&db, g.json)).transpose()?;
+    let verbose = (g.verbose && needs_net(&cli.cmd) && !streams).then(|| Verbose::start(&db, g.json)).transpose()?;
     std::thread::scope(|s| {
         let verbose = verbose.map(|(v, rx)| {
             s.spawn(move || {
@@ -366,7 +374,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         Cmd::Rm(a) => one_write(ctx, ScriptCmd::Rm(a)),
         Cmd::Op(a) => one_write(ctx, ScriptCmd::Op(a)),
         Cmd::Get { t, ak, path, stream, len } => get(ctx, &t, &ak, path.as_deref(), stream, len),
-        Cmd::Edit { t, ak, path, base } => edit(ctx, &t, &ak, path.as_deref(), base),
+        Cmd::Edit { t, ak, base } => edit(ctx, &t, &ak, base),
         Cmd::Write => write_script(ctx),
         Cmd::Show { t, width } => show(ctx, &t, width),
         Cmd::Aspects { t } => {
@@ -456,9 +464,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let raw = ctx.g.raw;
             let lines: Vec<String> = hs.iter().map(|h| {
                 let via = if h.through.is_empty() { String::new() } else { format!(" via {}", h.through.iter().map(|t| t.to_uri()).collect::<Vec<_>>().join(",")) };
-                format!("{} {:?} {} {}{via}", h.thing.to_uri(), h.kind, h.role.name(), h.until.map_or("-".into(), |u| ts_text(raw, u.0)))
+                format!("{} {:?} {} {}{via}", h.thing.to_uri(), h.kind, h.role.name(), until_text(raw, h.until))
             }).collect();
-            let j = J::Arr(hs.iter().map(|h| J::obj([("thing", J::tid(h.thing)), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("until", J::opt(h.until.map(|u| J::int(u.0)))), ("through", J::tids(&h.through))])).collect());
+            let j = J::Arr(hs.iter().map(|h| J::obj([("thing", J::tid(h.thing)), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("until", until_j(h.until)), ("through", J::tids(&h.through))])).collect());
             ctx.emit(&lines, j)
         }
         Cmd::Now => {
@@ -508,7 +516,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 ls.retain(|l| l.target == t);
             }
             let raw = ctx.g.raw;
-            let lines: Vec<String> = ls.iter().map(|l| format!("{} {} {} {} {}", l.id, l.role.name(), l.until.map_or("-".into(), |u| ts_text(raw, u.0)), if l.single_use { "single-use" } else { "-" }, l.target.to_uri())).collect();
+            let lines: Vec<String> = ls.iter().map(|l| format!("{} {} {} {} {}", l.id, l.role.name(), until_text(raw, l.until), if l.single_use { "single-use" } else { "-" }, l.target.to_uri())).collect();
             ctx.emit(&lines, links_j(&ls))
         }
         Cmd::Link(LinkCmd::End { id }) => {
@@ -643,10 +651,10 @@ fn get(ctx: &mut Ctx<'_>, t: &str, ak: &str, path: Option<&str>, stream: bool, l
         return Ok(());
     }
     let (v, pty) = match path {
-        None | Some("") => (db.at(t, key.clone()).get()?, key.value_type().map(|t| t.get())),
+        None | Some("") => (db.at(t, key.clone()).get()?, write::type_of(&key)),
         Some(p) => {
             let p = write::path(ctx, t, &key, p, false)?;
-            let pty = key.value_type().and_then(|t| t.at(&p)).map(|t| t.get());
+            let pty = write::type_at(&key, &p);
             (db.at(t, key.clone()).path(p).get::<osis::Value>()?, pty)
         }
     };
@@ -660,14 +668,11 @@ fn absent(t: Tid, ak: &str) -> anyhow::Error {
     exit(3, format!("absent: {ak} of {}", t.to_uri()))
 }
 
-fn edit(ctx: &mut Ctx<'_>, t: &str, ak: &str, path: Option<&str>, base: Option<String>) -> anyhow::Result<()> {
-    if path.is_some_and(|p| !p.is_empty()) {
-        return Err(usage("edit takes the whole aspect (the API edits aspects; use op or set for a path)"));
-    }
+fn edit(ctx: &mut Ctx<'_>, t: &str, ak: &str, base: Option<String>) -> anyhow::Result<()> {
     let t = ctx.tid(t)?;
     let key = ctx.aspect_key(ak)?;
     let db = ctx.db.clone();
-    let ty = key.value_type().map(|t| t.get());
+    let ty = write::type_of(&key);
     let ty = ty.as_ref();
     let (base, new) = match base {
         Some(b) => {
@@ -773,7 +778,7 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     for ak in &aks {
         let key = ctx.aspect_key(ak.as_str())?;
         let (s, j) = match db.at(t, key.clone()).get() {
-            Ok(Some(v)) => show_value(ctx, &v, key.value_type().map(|t| t.get()).as_ref()),
+            Ok(Some(v)) => show_value(ctx, &v, write::type_of(&key).as_ref()),
             // a value its schema does not read (a `mismatch` notification): shown untyped
             Ok(None) => match db.at(t, DynamicAspectKey::untyped(ak.clone())).get() {
                 Ok(Some(v)) => show_value(ctx, &v, None),
@@ -809,7 +814,7 @@ fn stamp_json(c: osis::Stamp) -> J {
 /// A change's line; its value printed by type `ty`, else by its aspect's.
 fn change_line(ctx: &Ctx<'_>, c: &Change<Value>, ty: Ty<'_>) -> String {
     let key = ctx.aspect_key(c.ak.as_str()).ok();
-    let own = key.as_ref().and_then(DynamicAspectKey::value_type).map(|t| t.get());
+    let own = key.as_ref().and_then(write::type_of);
     let ty = ty.or(own.as_ref());
     let (src, info) = match &c.origin {
         Origin::Initial => ("initial", None),
@@ -974,12 +979,12 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
             let key = ctx.aspect_key(ak)?;
             match path {
                 None | Some("") => {
-                    pty = key.value_type().map(|t| t.get());
+                    pty = write::type_of(&key);
                     db.at(t, DynamicAspectKey::untyped(a)).on_change(f)?
                 }
                 Some(p) => {
                     let p = write::path(ctx, t, &key, p, false)?;
-                    pty = key.value_type().and_then(|t| t.at(&p)).map(|t| t.get());
+                    pty = write::type_at(&key, &p);
                     db.at(t, key).path(p).on_change::<Value>(f)?
                 }
             }
@@ -1101,10 +1106,9 @@ fn undo(ctx: &mut Ctx<'_>, s: &Scope, redo: bool) -> anyhow::Result<()> {
 
 fn grants_out(r: &osis::Grants, raw: bool) -> (Vec<String>, J) {
     let lines = r.iter().map(|(m, e)| {
-        let until = e.until.map_or("-".into(), |u| ts_text(raw, u.0));
-        format!("{} {} {}{}{}", m.to_uri(), e.role.name(), until, if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
+        format!("{} {} {}{}{}", m.to_uri(), e.role.name(), until_text(raw, e.until), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
     });
-    let j = r.iter().map(|(m, e)| J::obj([("holder", J::tid(*m)), ("role", J::str(e.role.name())), ("until", J::opt(e.until.map(|u| J::int(u.0)))), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
+    let j = r.iter().map(|(m, e)| J::obj([("holder", J::tid(*m)), ("role", J::str(e.role.name())), ("until", until_j(e.until)), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
     (lines.collect(), J::Arr(j.collect()))
 }
 
@@ -1145,7 +1149,7 @@ fn notification_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey
     let about = match n.kind.as_ref().map(|k| k.to_value()) {
         Some(Value::Enum(c, Some(p))) => {
             let at = osis::Path(vec![osis::Step::Field(0), osis::Step::Case(c)]);
-            Some((p, key.and_then(DynamicAspectKey::value_type).and_then(|t| t.at(&at)).map(|t| t.get())))
+            Some((p, key.and_then(|k| write::type_at(k, &at))))
         }
         _ => None,
     };
@@ -1338,8 +1342,8 @@ fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
         }
         ClientsCmd::Ls => {
             let cs = ctx.db.clients()?;
-            let lines = cs.iter().map(|c| format!("{} {}", c.thing.to_uri(), c.until.map_or("-".to_string(), |u| u.0.to_string()))).collect::<Vec<_>>();
-            let j = J::Arr(cs.iter().map(|c| J::obj([("thing", J::tid(c.thing)), ("until", c.until.map_or(J::Null, |u| J::int(u.0)))])).collect());
+            let lines = cs.iter().map(|c| format!("{} {}", c.thing.to_uri(), until_text(ctx.g.raw, c.until))).collect::<Vec<_>>();
+            let j = J::Arr(cs.iter().map(|c| J::obj([("thing", J::tid(c.thing)), ("until", until_j(c.until))])).collect());
             ctx.emit(&lines, j)
         }
         ClientsCmd::Rm { thing } => {

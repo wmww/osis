@@ -24,7 +24,7 @@ pub struct Did {
 /// already wrote the aspect (its pending state is invisible, so the saved one cannot decide).
 pub fn path(ctx: &mut Ctx<'_>, t: Tid, key: &DynamicAspectKey, s: &str, write: bool) -> anyhow::Result<Path> {
     let al = |w: &str| ctx.alias(w);
-    let ty = key.value_type().map(|t| t.get());
+    let ty = type_of(key);
     let steps = text::parse_path(s, ty.as_ref(), &al).map_err(|e| usage(format!("bad path {s:?}: {e}")))?;
     let mut out = Vec::new();
     let mut cur: Option<Option<Value>> = None;
@@ -52,8 +52,13 @@ pub fn path(ctx: &mut Ctx<'_>, t: Tid, key: &DynamicAspectKey, s: &str, write: b
     Ok(Path(out))
 }
 
-/// The schema type at a path, for parsing what is written there.
-fn type_at(key: &DynamicAspectKey, p: &Path) -> Option<ValueType> {
+/// The type a registered schema gives `key`'s values.
+pub fn type_of(key: &DynamicAspectKey) -> Option<ValueType> {
+    key.value_type().map(|t| t.get())
+}
+
+/// The type it gives what is at a path in them.
+pub fn type_at(key: &DynamicAspectKey, p: &Path) -> Option<ValueType> {
     key.value_type()?.at(p).map(|t| t.get())
 }
 
@@ -122,7 +127,7 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     w.hold(holder, t)?;
     for pair in a.pairs.chunks(2) {
         let key = ctx.aspect_key(&pair[0])?;
-        let v = ctx.value(&pair[1], key.value_type().map(|t| t.get()).as_ref())?;
+        let v = ctx.value(&pair[1], type_of(&key).as_ref())?;
         w.at(t, key).set(&v)?;
     }
     if let Some(n) = &a.as_ {
@@ -160,7 +165,7 @@ fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs, overwrite: bool)
 fn fire(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &FireArgs) -> anyhow::Result<()> {
     let t = ctx.tid(&a.t)?;
     let key = ctx.aspect_key(&a.ak)?;
-    let v = ctx.value(&a.value, key.value_type().map(|t| t.get()).as_ref())?;
+    let v = ctx.value(&a.value, type_of(&key).as_ref())?;
     let mut at = with_flags(w.at(t, key.clone()), &a.w)?;
     match &a.replaces {
         Some(c) => at.replace(crate::cmd::parse_id(c)?, &v)?,
@@ -219,7 +224,6 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
                 pw.splice(r, &vs)?
             }
         }
-        "undelete" => return Err(crate::exit(1, "not built yet: undelete")),
         "add" => {
             n(1)?;
             pw.add(&ctx.value(&args[0], ety)?)?
